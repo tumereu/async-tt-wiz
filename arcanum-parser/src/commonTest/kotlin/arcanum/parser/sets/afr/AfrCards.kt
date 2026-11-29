@@ -249,3 +249,14 @@ fun packTactics(vararg steps: Step, targets: List<TargetSlot> = emptyList()) =
     triggered(attacksSelf, *steps, targets = targets, interveningIf = packTacticsCondition, abilityWord = "Pack tactics")
 val enchanted: Objects = Objects.AttachedTo(Objects.Self)
 fun enchant(filter: ObjectFilter): Keyword = Keyword.Enchant(TargetKind.Objects(filter))
+
+// afr chunk 09
+/** A Class level: "{cost}: Level N" and the abilities it adds (CR 717.2). */
+fun classLevel(cost: String, level: Int, vararg abilities: Ability) = Keyword.ClassLevel(manaCost(cost), level, abilities.toList())
+/** "When this Class becomes level N" (CR 717.4). */
+fun becomesLevel(level: Int): Trigger = Trigger.On(EventPattern.BecomesLevel(ObjectFilter.Is(Objects.Self), level))
+/** A loyalty ability "[±N]: …" (CR 606.4). */
+fun loyalty(amount: Int, vararg steps: Step, targets: List<TargetSlot> = emptyList()) =
+    Ability.Activated(Cost(listOf(CostPart.Loyalty(Value.Fixed(amount)))), Instructions(targets = targets, steps = steps.toList()), anyTime)
+/** "You get an emblem with "…"" (CR 114.1). */
+fun emblem(vararg abilities: Ability): Step = Step.Do(Effect.CreateEmblem(abilities.toList(), Players.You))

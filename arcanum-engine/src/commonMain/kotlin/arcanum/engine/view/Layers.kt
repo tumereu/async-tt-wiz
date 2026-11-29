@@ -532,7 +532,9 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 key = "s:$id:${instance.origin.key}",
                 // CR 613.7a: the object's timestamp, or the grant's if later
                 timestamp = maxOf(o.timestamp, instance.timestamp ?: 0),
-                cda = ability.characteristicDefining,
+                // afr chunk 09: an ability another effect or object grants (or an object grants itself) defines nothing: it applies in its
+                // ordinary layer by timestamp (CR 604.3a(2), (4))
+                cda = ability.characteristicDefining && instance.origin !is AbilityOrigin.FromEffect && instance.origin !is AbilityOrigin.FromAbility,
                 mechanics = ability.mechanics, you = you, self = id, names = Bindings.EMPTY,
                 affects = ability.affects, locked = null, condition = ability.condition,
                 holder = id, instance = instance, effect = null,

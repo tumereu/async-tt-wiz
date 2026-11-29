@@ -45,7 +45,8 @@ internal object Dmu {
     val DIDNT_PUT_ONTO_BATTLEFIELD = Regex("""If you didn't put a card onto the battlefield this way, (.+)\.""")
     // trk chunk 11: also "onto the battlefield tapped and the rest into your graveyard"
     val PUT_A_CARD_FROM_AMONG_REST = Regex("""Put an? (.+?) from among them (into your hand|onto the battlefield( tapped)?) and the rest (on the bottom of your library in a random order|into your graveyard)\.""")
-    val MAY_PUT_FROM_A_GRAVEYARD_UNDER_YOUR_CONTROL = Regex("""[Yy]ou may put an? (.+?) from a graveyard onto the battlefield( tapped)? under your control\.""")
+    // afr chunk 05: also "Put a creature card from any graveyard onto the battlefield under your control." (one, not optional)
+    val MAY_PUT_FROM_A_GRAVEYARD_UNDER_YOUR_CONTROL = Regex("""(?:([Yy]ou may p)|P)ut an? (.+?) from (?:a|any) graveyard onto the battlefield( tapped)? under your control\.""")
     val IF_SELF_IS_A = Regex("""If (.+?) is an? ([A-Z]\w+), (.+)\.""")
     val YOU_MAY_SACRIFICE_IF_YOU_DO = Regex("""You may sacrifice (an? .+?)\. If you do, (.+)""")
     val EACH_OPPONENT_MAY_SACRIFICE_SHARING = Regex("""[Ee]ach opponent may sacrifice (an? .+?) of their choice that shares a card type with it\.""")

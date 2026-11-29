@@ -248,7 +248,12 @@ sealed interface Effect {
     @Serializable @SerialName("unattach") data class Unattach(val objects: Objects) : Effect
     /** Roll a [sides]-sided die [count] times; [bind] names the result (read with [Value.Bound]). Answered by the host
      * (D25). */
-    @Serializable @SerialName("roll-die") data class RollDie(val sides: Int, val count: Int, val players: Players, val bind: String? = null) : Effect
+    @Serializable @SerialName("roll-die") data class RollDie(val sides: Int, val count: Int, val players: Players, val bind: String? = null,
+        // afr
+        /** The roll's own modifier, added to the natural result ("Roll a d20 and subtract the number of cards in your hand" is
+         * `Times(hand size, -1)`): [bind] names the result after it (CR 706.2). Null: none, the result is the natural result. */
+        val modifier: Value? = null,
+    ) : Effect
     /** Flip a coin; [bind] names whether it was won ([Condition.WonFlip]). Answered by the host (D25). */
     @Serializable @SerialName("flip-coin") data class FlipCoin(
         val players: Players, val bind: String? = null,

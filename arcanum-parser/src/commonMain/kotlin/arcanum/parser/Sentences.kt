@@ -4277,7 +4277,23 @@ internal class Sentences(
         // results table, CR 706.3a)
         Afr.ROLL_A_DIE.matchEntire(sentence)?.let { m ->
             val first = if (m.groupValues[1].isEmpty()) emptyList() else effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
-            return first + Step.Do(Effect.RollDie(m.groupValues[2].toInt(), 1, Players.You, bind = DIE_ROLL))
+            // afr chunk 05: "… and subtract the number of cards in your hand." (the result is the natural result changed so, CR 706.2)
+            val modifier = if (m.groupValues[3].isEmpty()) null else (context.value(m.groupValues[4]) ?: return null).let {
+                if (m.groupValues[3] == "add") it else Value.Times(it, -1)
+            }
+            return first + Step.Do(Effect.RollDie(m.groupValues[2].toInt(), 1, Players.You, bind = DIE_ROLL, modifier = modifier))
+        }
+        // afr chunk 05: "If the result is 0 or less, discard your hand." (the die roll's result, CR 706.2)
+        Afr.IF_THE_RESULT_IS.matchEntire(sentence)?.let { m ->
+            val comparison = if (m.groupValues[2] == "less") arcanum.api.Comparison.AtMost else arcanum.api.Comparison.AtLeast
+            val then = effect(m.groupValues[3].replaceFirstChar { it.uppercase() }, context) ?: return null
+            return listOf(Step.If(arcanum.api.Condition.Compare(Value.Bound(DIE_ROLL), comparison, Value.Fixed(m.groupValues[1].toInt())), then = then))
+        }
+        // afr chunk 05: "Its owner loses the game." in a trigger about an object (the event's object, as it last existed if it left, CR 603.10a;
+        // CR 104.3e)
+        if (sentence == "Its owner loses the game.") {
+            val of = if (context.event != null) Objects.EventObject(arcanum.api.EventRole.Before) else context.it ?: return null
+            return listOf(Step.Do(Effect.LoseGame(Players.OwnerOf(of))))
         }
         // afr chunk 02: "Its owner puts it on their choice of the top or bottom of their library." (the owner chooses, CR 608.2d)
         if (Afr.ITS_OWNER_PUTS_TOP_OR_BOTTOM.matches(sentence)) {
@@ -4412,12 +4428,20 @@ internal class Sentences(
         fun unspanned(slots: List<TargetSlot>) = slots.map { it.copy(span = null) }
         val base = line(rolls) ?: return null
         val baseInstructions = instructionsOf(base)?.takeIf { it.modes == null } ?: return null
-        if (!baseInstructions.steps.toString().contains("bind=$DIE_ROLL)")) return null
+        if (!baseInstructions.steps.toString().contains("bind=$DIE_ROLL, modifier=")) return null
         val restriction = Regex("""(?<=\.) Activate only .+$""").find(rolls)?.range?.first ?: rolls.length
+        fun unnamed(step: Step): Step = ((step as? Step.Do)?.effect as? Effect.Move)?.let { Step.Do(it.copy(postBind = null)) } ?: step
+        var prefix = baseInstructions.steps
+        // afr chunk 05: "10—19 | Create two of those tokens." names the token an earlier row creates
+        var token: Pair<String, String>? = null
         val branches = rows.map { row ->
             val (low, high, plus, flavored) = (Afr.DIE_RESULT.matchEntire(row) ?: return null).destructured
             // afr chunk 03: "1 | Trapped! — You lose 3 life." (a flavor word before the row's effect, CR 207.2d)
-            val text = modeBody(flavored)
+            val text = modeBody(flavored).let { t ->
+                val (noun, rest) = token ?: return@let t
+                Afr.OF_THOSE_TOKENS.replace(t) { "${it.groupValues[1]} $noun tokens$rest" }
+            }
+            Afr.CREATE_A_TOKEN.find(text)?.let { token = it.groupValues[1] to it.groupValues[2] }
             val condition = when {
                 high.isNotEmpty() -> arcanum.api.Condition.And(listOf(result(arcanum.api.Comparison.AtLeast, low), result(arcanum.api.Comparison.AtMost, high)))
                 plus.isNotEmpty() -> result(arcanum.api.Comparison.AtLeast, low)
@@ -4426,10 +4450,20 @@ internal class Sentences(
             val read = line(rolls.substring(0, restriction) + " " + text + rolls.substring(restriction)) ?: return null
             val instructions = instructionsOf(read) ?: return null
             if (with(read, null) != with(base, null) || unspanned(instructions.targets) != unspanned(baseInstructions.targets)) return null
-            if (instructions.steps.take(baseInstructions.steps.size) != baseInstructions.steps || instructions.steps.size == baseInstructions.steps.size) return null
-            Step.If(condition, then = instructions.steps.drop(baseInstructions.steps.size))
+            if (instructions.steps.size <= prefix.size) return null
+            // afr chunk 05: a row may name what a step of the rolling ability moved ("Copy that card." after "Exile target … card")
+            prefix = prefix.zip(instructions.steps).map { (had, read) ->
+                when {
+                    had == read -> had
+                    unnamed(had) != unnamed(read) -> return null
+                    unnamed(had) == had -> read
+                    unnamed(read) == read -> had
+                    else -> return null
+                }
+            }
+            Step.If(condition, then = instructions.steps.drop(prefix.size))
         }
-        return with(base, baseInstructions.copy(steps = baseInstructions.steps + branches))
+        return with(base, baseInstructions.copy(steps = prefix + branches))
     }
 
     /** afr chunk 02: Wild Shape's modes, "• 1/3 Turtle with hexproof." for "Until end of turn, target creature you control has that base power
@@ -4932,11 +4966,30 @@ internal class Sentences(
         val times = COPY_THAT_CARD_TIMES.matchEntire(sentence)?.let { m ->
             if (m.groupValues[1] == "X") context.definedX ?: return null else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
         }
-        if (sentence == "Copy them." || sentence == "Copy it." || times != null) {
-            val move = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.to.zone == Zone.Exile } ?: return null
+        // afr chunk 05: "When that creature dies, its owner loses the game." after one chosen card was put onto the battlefield: a delayed
+        // trigger about that permanent, the new object (CR 400.7), that triggers once (CR 603.7c)
+        Afr.WHEN_THAT_CREATURE_DIES.matchEntire(sentence)?.let { m ->
+            val at = steps.indexOfLast { st -> ((st as? Step.Do)?.effect as? Effect.Move)?.to?.zone == Zone.Battlefield }.takeIf { it >= 0 } ?: return@let
+            val put = (steps[at] as Step.Do).effect as Effect.Move
+            val chosen = (put.objects as? Objects.Bound)?.name ?: return@let
+            if (steps.none { st -> st is Step.Choose && st.bind == chosen && (st.choice as? arcanum.api.Choice.Objects)?.max == Value.Fixed(1) }) return@let
+            val name = put.postBind ?: "put $chosen"
+            val dies = EventPattern.ZoneChange(ObjectFilter.Is(Objects.Bound(name)), from = Zone.Battlefield, to = Zone.Graveyard)
+            val then = instructions(m.groupValues[1].replaceFirstChar { c -> c.uppercase() }, event = dies) ?: return null
+            return steps.take(at) + Step.Do(put.copy(postBind = name)) + steps.drop(at + 1) +
+                Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(dies), then))
+        }
+        // afr chunk 05: also "Copy that card." and after a die roll ("Exile target … card from a graveyard. Roll a d20. Copy that card.")
+        if (sentence == "Copy them." || sentence == "Copy it." || sentence == "Copy that card." || times != null) {
+            val at = steps.indexOfLast { st -> !(st is Step.Do && (st.effect is Effect.RollDie || st.effect is Effect.Remember)) }.takeIf { it >= 0 } ?: return null
+            val move = ((steps[at] as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.to.zone == Zone.Exile } ?: return null
             val bind = move.postBind ?: "exiled"
-            return steps.dropLast(1) + Step.Do(move.copy(postBind = bind)) +
+            return steps.take(at) + Step.Do(move.copy(postBind = bind)) + steps.drop(at + 1) +
                 Step.Do(Effect.CopyCard(Objects.Bound(bind), owner = Players.You, bind = COPIES, times = times ?: Value.Fixed(1)))
+        }
+        // afr chunk 05: "Copy each card exiled with this artifact." (the cards its exiles keep, CR 607.2a, 707.12)
+        Afr.COPY_EACH_CARD_EXILED_WITH.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
+            return steps + Step.Do(Effect.CopyCard(Objects.Remembered(EXILED_WITH), owner = Players.You, bind = COPIES))
         }
         // dsk gaps: "You may cast any number of the copies." / "You may cast the copy." after copying cards: each copy may be
         // cast (CR 707.12a), paying its costs
@@ -4944,7 +4997,9 @@ internal class Sentences(
         CAST_THE_COPIES.matchEntire(sentence)?.let { m ->
             val copy = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.CopyCard) ?: return null
             val free = m.groupValues[1].isNotEmpty()
-            val cast = { objects: Objects -> Step.May(listOf(Step.Do(Effect.Cast(objects, PlayKind.Cast, withoutPaying = free, caster = Players.You))), player = Players.You) }
+            // afr chunk 05: "… by paying {1} rather than paying its mana cost." (an alternative cost, CR 118.9)
+            val instead = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { Cost(costPart(it) ?: return null) }
+            val cast = { objects: Objects -> Step.May(listOf(Step.Do(Effect.Cast(objects, PlayKind.Cast, withoutPaying = free, cost = instead, caster = Players.You))), player = Players.You) }
             return steps + Step.ForEach(arcanum.api.Each.Objects(Objects.Bound(copy.bind)), bind = "copy", steps = listOf(cast(Objects.Bound("copy"))))
         }
         blbModify(sentence, steps, context)?.let { return it }
@@ -14907,7 +14962,7 @@ internal class Sentences(
         // dsk gaps
         val REPEAT_IF_MILLED_SHARE = Regex("""If two cards that share a (card type|color) were milled this way, (.+) and repeat this process\.""")
         val EXILE_ANY_NUMBER_FROM_YOUR_GRAVEYARD = Regex("""Exile any number of target (.+) from your graveyard\.""")
-        val CAST_THE_COPIES = Regex("""You may cast (?:any number of the copies|the copy|the copies)( without paying (?:their mana costs|its mana cost))?\.""")
+        val CAST_THE_COPIES = Regex("""You may cast (?:any number of the copies|the copy|the copies)( without paying (?:their mana costs|its mana cost))?(?: by paying (.+?) rather than paying (?:their mana costs|its mana cost))?\.""")
         val COPY_THAT_CARD_TIMES = Regex("""Copy (?:that card|it) (X|\w+) times\.""")
         const val COPIES = "copies"
         val SELF_DEALS_THAT_MUCH_TO_ANY_TARGET = Regex("""(.+) deals that much damage to any target\.""")
@@ -15149,12 +15204,14 @@ internal class Sentences(
         val ATTACH_SELF_TO_TARGET = Regex("""Attach (.+?) to (up to one )?target (.+)\.""")
         val ATTACH_SELF_TO_IT = Regex("""Attach (.+) to it\.""")
         val SACRIFICE_THAT = Regex("""Sacrifice that (\w+)\.""")
-        val RETURN_SELF_FROM_GRAVEYARD_TO_BATTLEFIELD = Regex("""Return (.+) from your graveyard to the battlefield( tapped)?(?: with (an?|\w+) (\S+) counters? on it)?\.""") // mh3 chunk 12: "with two +1/+1 counters"
+        // afr chunk 05: also "Return this card to the battlefield tapped." in an ability that works in the graveyard (CR 113.6b)
+        val RETURN_SELF_FROM_GRAVEYARD_TO_BATTLEFIELD = Regex("""Return (.+?)(?: from your graveyard)? to the battlefield( tapped)?(?: with (an?|\w+) (\S+) counters? on it)?\.""") // mh3 chunk 12: "with two +1/+1 counters"
         val TARGET_PLAYER_MILLS_SACRIFICED = Regex("""Target player mills cards equal to (?:(the sacrificed \w+)'s|its) (mana value|power|toughness)\.""")
         val PUT_UP_TO_TARGET_ON_BOTTOM = Regex("""Put up to (\w+) target (.+) from your graveyard on the bottom of your library\.""")
         val LOOK_TOP_OF_TARGET_LIBRARY = Regex("""Look at the top (card|(\w+) cards) of (target|each) player's library\.""")
         val AT_NEXT_UPKEEP = Regex("""(.+) at the beginning of the next turn's upkeep\.""")
-        val PUT_SELF_ON_TOP = Regex("""Put (.+) on top of its owner's library\.""")
+        // afr chunk 05: also "Put this card on top of your library." (its owner's, CR 400.3)
+        val PUT_SELF_ON_TOP = Regex("""Put (.+) on top of (?:its owner's|your) library\.""")
         // vow chunk 01: a list of subtypes stays in the condition ("If that creature is a Kraken, Leviathan, Octopus, or Serpent, …")
         val IF_INSTEAD = Regex("""If (.+?(?:, (?:or )?[A-Z]\w+)*), (.+) instead\.""")
         // chunk 21
@@ -23108,10 +23165,12 @@ internal class Sentences(
         }
         // dmu chunk 07: Soul of Windgrace, "you may put a land card from a graveyard onto the battlefield tapped under your control." (any
         // graveyard; a choice of zero or one, CR 110.2a)
+        // afr chunk 05: "Put a creature card from any graveyard …": exactly one (CR 608.2d)
         Dmu.MAY_PUT_FROM_A_GRAVEYARD_UNDER_YOUR_CONTROL.matchEntire(sentence)?.let { m ->
-            val filter = Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.InZone(Zone.Graveyard))
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, min = Value.Fixed(0), max = Value.Fixed(1)), bind = "chosen", chooser = Players.You),
-                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield, tapped = m.groupValues[2].isNotEmpty(), controller = Players.You))))
+            val filter = Filters.all(Filters.noun(m.groupValues[2]) ?: return null, ObjectFilter.InZone(Zone.Graveyard))
+            val min = if (m.groupValues[1].isEmpty()) 1 else 0
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, min = Value.Fixed(min), max = Value.Fixed(1)), bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield, tapped = m.groupValues[3].isNotEmpty(), controller = Players.You))))
         }
         // dmu chunk 02: after a look, "You may put one of those cards on top of your library." (the rest follow in "Put the rest …")
         if (sentence == "You may put one of those cards on top of your library.") {

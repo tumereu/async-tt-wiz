@@ -142,6 +142,17 @@ class PodControllerTest {
             marksFailure?.let { throw PodFailure(it) }
             return PodAcknowledged(id)
         }
+        var choiceFailure: String? = null
+        override suspend fun choice(token: String, id: String, input: SetPodDraftChoice): PodAcknowledged {
+            calls += "choice" to input
+            choiceFailure?.let { throw PodFailure(it) }
+            return PodAcknowledged(id)
+        }
+        override suspend fun turn(token: String, id: String, input: PodTurn): PodDetail {
+            calls += "turn" to input
+            saved = saved.copy(limited = saved.limited!!.copy(turn = saved.limited!!.turn + 1, currentPlayer = other.accountId))
+            return saved
+        }
         var notesFailure: String? = null
         override suspend fun notes(token: String, id: String, input: SetPodDeckNotes): PodAcknowledged {
             calls += "notes" to input
@@ -1071,6 +1082,69 @@ class PodControllerTest {
         assertNull(f.controller.state.detail!!.grid!!.mine.headGridId)
         assertFalse(f.controller.state.picking)
         assertEquals(2, f.api.reads)
+    }
+
+    // DRF-069, DRF-083 (owner, 2026-11-29: "Selected grid column/row choice disappears if you e.g. go to build tab"): the selected
+    // line survives tab switches, is saved about half a second after the last change, comes back from the server after a
+    // restart without being taken, and is dropped once its grid has moved on
+    @Test fun gridLineSurvivesTabSwitchesSavesDebouncedAndComesBackFromTheServer(): Unit = Fixture().use { f ->
+        f.api.saved = gridDetail(); f.open()
+        val row = DraftChoice.Line("grid-0", 0, GridLine(GridLineType.ROW, 1))
+        val column = row.copy(line = GridLine(GridLineType.COLUMN, 2))
+        f.controller.choose(row); f.controller.choose(column)
+        assertEquals(column, f.controller.draftChoice())
+        assertEquals(listOf(PodMarksDelayMillis), f.timers.map { it.first }) // the earlier change was coalesced
+        assertTrue(f.api.calls.isEmpty())
+        f.controller.tab(PodTab.BUILD); f.controller.tab(PodTab.DRAFT); f.controller.refresh(); f.deliver()
+        assertEquals(column, f.controller.draftChoice())
+        f.fire()
+        assertEquals(listOf<Any>(SetPodDraftChoice(attempt, column)), f.api.calls.filter { it.first == "choice" }.map { it.second })
+        // Only the grid you pick from now takes a choice
+        f.controller.choose(DraftChoice.Line("grid-1", 0, GridLine(GridLineType.ROW, 0)))
+        assertEquals(column, f.controller.draftChoice())
+        // After a restart the server's copy comes back, and nothing is taken by itself
+        f.controller.clear()
+        f.api.saved = gridDetail().copy(draftChoice = row); f.api.calls.clear(); f.open()
+        assertEquals(row, f.controller.draftChoice())
+        assertTrue(f.api.calls.none { it.first == "grid" })
+        // A saved line of a grid that has moved on is dropped
+        f.controller.clear()
+        f.api.saved = gridDetail().copy(draftChoice = row.copy(picks = 1)); f.open()
+        assertNull(f.controller.draftChoice())
+        // The pick spends the choice: no save of it goes out, and it is gone once the grid has moved on
+        f.controller.choose(column); f.controller.gridSelect("grid-0", GridLineType.COLUMN, 2); f.api.calls.clear(); f.fire(); f.deliver()
+        assertEquals(listOf("grid"), f.api.calls.map { it.first })
+        assertNull(f.controller.draftChoice())
+    }
+
+    private fun rotisserieDetail(turn: Int = 0, choice: DraftChoice? = null) = detail().copy(settings = DraftSettings.rotisserie(), draft = null,
+        limited = LimitedView(DraftMode.ROTISSERIE, self.accountId, listOf(self.accountId, other.accountId), emptyList(), false,
+            currentPlayer = self.accountId, turn = turn, turns = 10, board = List(4) { LimitedSlot(copy.copy(id = "pool-$it")) }),
+        draftChoice = choice)
+
+    // DRF-069, DRF-152: a Rotisserie card chosen before Confirm is kept like a Grid line, and a refused save is dropped quietly
+    @Test fun rotisserieCardIsKeptUntilItsTurnMovesOnAndARefusedSaveIsDropped(): Unit = Fixture().use { f ->
+        f.api.saved = rotisserieDetail(); f.open()
+        val card = DraftChoice.Card(0, "pool-2")
+        f.controller.choose(card)
+        f.controller.tab(PodTab.BUILD); f.controller.tab(PodTab.DRAFT)
+        assertEquals(card, f.controller.draftChoice())
+        f.api.choiceFailure = "choice_unavailable"
+        f.fire(); f.deliver()
+        assertNull(f.controller.state.error)
+        assertTrue(f.timers.isEmpty())
+        assertEquals(card, f.controller.draftChoice())
+        // A card of another turn is not taken; clearing on purpose is kept over the server's copy
+        f.controller.choose(DraftChoice.Card(1, "pool-1"))
+        assertEquals(card, f.controller.draftChoice())
+        f.controller.choose(null)
+        f.api.saved = rotisserieDetail(choice = card); f.controller.refresh(); f.deliver()
+        assertNull(f.controller.draftChoice())
+        // Restored after a restart while its turn lasts, dropped once it has moved on
+        f.controller.clear(); f.open()
+        assertEquals(card, f.controller.draftChoice())
+        f.api.saved = rotisserieDetail(turn = 1, choice = card); f.controller.refresh(); f.deliver()
+        assertNull(f.controller.draftChoice())
     }
 
     @Test fun rejectedGridSelectionKeepsBoardAndReleasesControls() = Fixture().use { f ->

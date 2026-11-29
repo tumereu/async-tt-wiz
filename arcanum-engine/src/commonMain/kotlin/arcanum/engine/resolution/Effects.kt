@@ -420,6 +420,8 @@ internal object Effects {
                 }
             }
             is Effect.Forget -> forget(scope, effect.key, effect.objects?.let { scope.objects(it) })
+            // mid chunk 09: a number noted for the source (CR 607.1), as it enters kept with the entering object (CR 614.12)
+            is Effect.Note -> note(scope, effect.key, arcanum.engine.state.NamedValue.Number(scope.eval().value(effect.value)))
             // CR 500.7: the most recently created extra turn is taken first
             is Effect.ExtraTurn -> scope.players(effect.players).forEach { p ->
                 val turn = act.state.turn
@@ -928,8 +930,10 @@ internal object Effects {
     /** The [arcanum.engine.decision.Decision.Targets] slot of [chosenAttackTarget]. */
     const val ATTACKING_SLOT = "attacking"
 
-    private fun attackTarget(scope: Scope, target: arcanum.api.AttackTarget): TargetRef? = when (target) {
-        arcanum.api.AttackTarget.Chosen -> chosenAttackTarget(scope.act, scope.actor, scope.self)
+    /** [attacker]: who controls the creature that attacks (mid chunk 09: the token's controller, not the player a "for each opponent" loop is
+     * at, CR 508.4). */
+    private fun attackTarget(scope: Scope, target: arcanum.api.AttackTarget, attacker: PlayerId = scope.actor): TargetRef? = when (target) {
+        arcanum.api.AttackTarget.Chosen -> chosenAttackTarget(scope.act, attacker, scope.self)
         is arcanum.api.AttackTarget.SameAs -> {
             arcanum.engine.combat.Combat.lastTarget(scope.act.state, scope.objects(target.objects))
                 ?: scope.act.state.opponents(scope.actor).firstOrNull()?.let { TargetRef.Player(it) }
@@ -940,13 +944,13 @@ internal object Effects {
         is arcanum.api.AttackTarget.PlayerOrTheirPlaneswalker -> {
             val act = scope.act
             val players = scope.players(target.players).toSet()
-            val options = arcanum.engine.combat.CombatRules.attackTargets(arcanum.engine.casting.Snapshot(act.state, viewOf = { act.view() }), scope.actor)
+            val options = arcanum.engine.combat.CombatRules.attackTargets(arcanum.engine.casting.Snapshot(act.state, viewOf = { act.view() }), attacker)
                 .filter { ref -> when (ref) {
                     is TargetRef.Player -> ref.id in players
                     is TargetRef.Object -> act.controllerOf(ref.id) in players &&
                         act.view()[ref.id]?.characteristics?.isType(CardType.Planeswalker) == true
                 } }
-            if (options.size <= 1) options.firstOrNull() else act.chooseTargets(scope.actor, scope.self, ATTACKING_SLOT, options, 1, 1).single()
+            if (options.size <= 1) options.firstOrNull() else act.chooseTargets(attacker, scope.self, ATTACKING_SLOT, options, 1, 1).single()
         }
     }
 
@@ -1178,7 +1182,7 @@ internal object Effects {
         val requests = scope.players(effect.controller).map { p -> Actions.TokenRequest(values, count, p, effect.tapped, attachTo) }
         // CR 508.4: with "attacking" alone each token's controller chooses what it attacks, as it is created
         val chosen = effect.attacking == arcanum.api.AttackTarget.Chosen
-        val attacking = effect.attacking?.takeIf { !chosen }?.let { attackTarget(scope, it) }
+        val attacking = effect.attacking?.takeIf { !chosen }?.let { attackTarget(scope, it, requests.firstOrNull()?.controller ?: scope.actor) }
         val batch = scope.batch
         if (batch != null) {
             // "for each …, create …": created with the other tokens of the loop, as one event; bound when they are
@@ -1730,6 +1734,16 @@ internal object Effects {
         val old = (before as? NamedValue.Objects)?.ids.orEmpty()
         val after = NamedValue.Objects(if (replace) ids else (old + ids).distinct())
         if (after != before) act.record(Change.Memory(self, key, before, after))
+    }
+
+    /** mid chunk 09: [value] noted as the source's card memory under [key], replacing what was there; as the source enters, kept with the
+     * entering object, as an "as enters" choice is (CR 614.12, 400.7). */
+    private fun note(scope: Scope, key: String, value: arcanum.engine.state.NamedValue) {
+        val entering = scope.entering
+        if (entering != null) { scope.entering = entering.copy(memory = entering.memory.with(key, value)); return }
+        val self = scope.self ?: return
+        val o = scope.act.state.obj(self) ?: return
+        if (o.linked[key] != value) scope.act.record(Change.Memory(self, key, o.linked[key], value))
     }
 
     private fun forget(scope: Scope, key: String, ids: List<ObjectId>?) {

@@ -49,6 +49,9 @@ interface Pods : Closeable {
     suspend fun destroy(token: String, id: String, input: PodRequest): PodAcknowledged
     /** Best-effort save of the caller's head-pack marks; refused (409) once that pack is no longer the head. */
     suspend fun marks(token: String, id: String, input: SetPodDraftMarks): PodAcknowledged = PodAcknowledged(id)
+    /** DRF-069: best-effort save of the caller's unconfirmed Grid, Rochester, Rotisserie or Winchester choice; refused (409)
+     * once it is no longer possible. */
+    suspend fun choice(token: String, id: String, input: SetPodDraftChoice): PodAcknowledged = PodAcknowledged(id)
     /** Saves the caller's private deck notes for the current attempt; latest wins. */
     suspend fun notes(token: String, id: String, input: SetPodDeckNotes): PodAcknowledged = PodAcknowledged(id)
     /** Prepare cube (creator, setup): the pod's prepared cube and moves between Main and Maybe. */
@@ -107,6 +110,7 @@ class PodApi(private val origin: String, private val client: HttpClient = Accoun
     override suspend fun leave(token: String, id: String, input: PodRequest): PodAcknowledged = call(token, path(id, "/leave"), DeckJson.format.encodeToString(input))
     override suspend fun destroy(token: String, id: String, input: PodRequest): PodAcknowledged = call(token, path(id), DeckJson.format.encodeToString(input), HttpMethod.Delete)
     override suspend fun marks(token: String, id: String, input: SetPodDraftMarks): PodAcknowledged = call(token, path(id, "/draft/marks"), DeckJson.format.encodeToString(input), HttpMethod.Put)
+    override suspend fun choice(token: String, id: String, input: SetPodDraftChoice): PodAcknowledged = call(token, path(id, "/draft/choice"), DeckJson.format.encodeToString(input), HttpMethod.Put)
     override suspend fun notes(token: String, id: String, input: SetPodDeckNotes): PodAcknowledged = call(token, path(id, "/build/notes"), DeckJson.format.encodeToString(input), HttpMethod.Put)
     override suspend fun cube(token: String, id: String): PodCube = call(token, path(id, "/cube"))
     override suspend fun moveCube(token: String, id: String, input: MovePodCubeCards): PodCube =

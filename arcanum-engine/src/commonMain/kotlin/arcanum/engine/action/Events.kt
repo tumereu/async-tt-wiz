@@ -30,9 +30,13 @@ sealed interface PlannedEvent {
         val cantBePrevented: Boolean = false,
     ) : PlannedEvent
 
-    /** [player] draws [count] cards (CR 121, 504.1). */
+    /** [player] draws [count] cards (CR 121, 504.1); then each of [also] draws, one after another (mid chunk 09: "You draw a card during
+     * each opponent's draw step", right after the turn-based draw, CR 504.1). */
     @Serializable @SerialName("draw")
-    data class Draw(val player: PlayerId, val count: Int, override val controller: PlayerId = player, override val source: ObjectId? = null) : PlannedEvent
+    data class Draw(
+        val player: PlayerId, val count: Int, override val controller: PlayerId = player, override val source: ObjectId? = null,
+        val also: List<ExtraDraw> = emptyList(),
+    ) : PlannedEvent
 
     /** [amount] counters of [kind] are put on each of [on] (CR 122.6): a Saga's lore counter after the draw step. */
     @Serializable @SerialName("counters")
@@ -64,6 +68,10 @@ sealed interface PlannedEvent {
     ) : PlannedEvent
 }
 
+/** mid chunk 09: [player] draws [count] cards as part of a [PlannedEvent.Draw]. */
+@Serializable
+data class ExtraDraw(val player: PlayerId, val count: Int)
+
 /**
  * Performs [PlannedEvent]s for flows outside resolution, through the event pipeline ([Actions]): an event that needs a
  * replacement decision (CR 616.1) or an "as enters" choice (CR 614.12) stops with [Continuation.Event] and is redone from
@@ -92,7 +100,10 @@ internal object Events {
         val cause = Cause(event.controller, event.source, key = "event:${act.state.nextTimestamp()}")
         when (event) {
             is PlannedEvent.Damage -> Actions.damage(act, cause, event.dealt, event.cantBePrevented)
-            is PlannedEvent.Draw -> Actions.draw(act, cause, event.player, event.count)
+            is PlannedEvent.Draw -> {
+                Actions.draw(act, cause, event.player, event.count)
+                event.also.forEach { Actions.draw(act, cause.copy(controller = it.player), it.player, it.count) }
+            }
             is PlannedEvent.Counters -> event.on.forEach {
                 Actions.putCounters(act, cause, arcanum.engine.state.TargetRef.Object(it), event.kind, event.amount)
             }

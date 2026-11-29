@@ -1005,9 +1005,35 @@ fun objectName(flow: FlowQuestions, play: TableBoard, id: ObjectId): String =
     if (!flow.shown(id)) "A hidden card"
     // D8 (owner 2026-11-19): a permanent that became a copy is named as the copied card its board card shows (CR 707.2)
     else copiedName(flow, play, id) ?: flow.engine?.obj(id)?.let { it.definition?.faces?.getOrNull(it.face)?.name }
+        ?: flow.engine?.let { stackItemName(flow, play, it, id) }
         ?: flow.engine?.let { arcanum.engine.Inspect.lastKnown(it, id) }?.characteristics?.name
         ?: flow.atwCard(id)?.let { CastController.cardName(play, it) }
-        ?: Faults.placeholder("CastPanel", "object without a name", "An object", mapOf("object" to id.toString()))
+        ?: Faults.placeholder("CastPanel", "object without a name", "An object", mapOf("object" to id.toString(),
+            "kind" to (id as? ObjectId.StackItem)?.let { flow.engine?.stackItems?.get(it)?.kind?.let { kind -> kind::class.simpleName } }.orEmpty()))
+
+/**
+ * PTJWHZ (prod fault report, 2026-11-27: a Valiant trigger's choice "about" Roughshod Duo's triggered ability read "An
+ * object"): a Stack item [id] named as the app names Stack entries elsewhere (STK-046, the history's texts): an ability by its
+ * source ("Roughshod Duo's ability"), a copy as a copy; also once it has left the Stack, by the engine's record of its removal.
+ * Null for anything else.
+ */
+private fun stackItemName(flow: FlowQuestions, play: TableBoard, state: arcanum.engine.state.GameState, id: ObjectId): String? {
+    val stackId = id as? ObjectId.StackItem ?: return null
+    val item = state.stackItems[stackId] ?: arcanum.engine.Inspect.events(state).asReversed().firstNotNullOfOrNull { logged ->
+        (logged.change as? arcanum.engine.change.Change.StackItemRemoved)?.item?.takeIf { it.id == stackId }
+    }
+    if (item == null) {
+        AppLog.warn("cast-panel", "Stack item $id to name is neither on the Stack nor in the engine's record of removed items")
+        return null
+    }
+    // Its source as the viewer may see it: a hidden source stays hidden (I-D27)
+    val name = org.asyncttwiz.automatum.ShownNames.of(state, item) { source ->
+        source?.let { if (!flow.shown(it)) "a hidden card" else state.obj(it)?.let { o -> o.definition?.faces?.getOrNull(o.face)?.name }
+            ?: arcanum.engine.Inspect.lastKnown(state, it)?.characteristics?.name ?: flow.atwCard(it)?.let { card -> CastController.cardName(play, card) } }
+    } ?: return null
+    if (state.stackItems[stackId] == null) AppLog.info("cast-panel", "Named $id by its last known record: $name")
+    return name.replaceFirstChar { it.uppercase() }
+}
 
 /** D8: the name of [id]'s board card when the board shows it as another card than its printed one (a copy, CR 707.2); null
  * otherwise (its card shows itself: a split card's halves are its own names too). */

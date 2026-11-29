@@ -306,6 +306,11 @@ sealed interface Effect {
     @Serializable @SerialName("remember") data class Remember(val key: String, val objects: Objects, val replace: Boolean = false) : Effect
     /** Forget [objects] under [key], or everything kept there when null. */
     @Serializable @SerialName("forget") data class Forget(val key: String, val objects: Objects? = null) : Effect
+    // mid
+    /** Note the number [value] as card memory of the source under [key], replacing what was noted there before, read later as
+     * [Value.Remembered] ("As this enchantment enters, note your life total", "Then note your life total": the source keeps the last
+     * number noted for it, a new object noting afresh, CR 607.1, 400.7). */
+    @Serializable @SerialName("note") data class Note(val key: String, val value: Value) : Effect
 
     /** [players] each take an extra turn after this one (CR 500.7); [mark] (dmr) names that turn, so a delayed trigger can wait for it
      * ("At the beginning of that turn's end step", [CreateDelayedTrigger.inTurn]). */

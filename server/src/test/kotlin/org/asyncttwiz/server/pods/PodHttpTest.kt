@@ -670,6 +670,47 @@ class PodHttpTest {
         f.send(f.c, "PUT", "/v1/pods/$pod/draft/marks", SetPodDraftMarks(attempt, other.id), 404)
     }
 
+    // DRF-069, DRF-083: a Grid's selected line is kept on the server for its member until their pick, or until the grid moves on
+    @Test fun `an unconfirmed grid line is private kept for its grid and pick and cleared by the pick`() = fixture { f ->
+        val pod = f.create(DraftMode.GRID).id
+        f.join(pod)
+        f.configure(pod, DraftSettings.grid().copy(grids = 2, gridsOpenAtOnce = 2))
+        f.start(pod)
+        fun code(body: String) = json.decodeFromString<PodError>(body).code
+        fun choose(who: SessionCreated, attempt: String, choice: DraftChoice?, status: Int = 200) =
+            f.send(who, "PUT", "/v1/pods/$pod/draft/choice", SetPodDraftChoice(attempt, choice), status)
+        val mine = f.get(f.a, pod)
+        val attempt = mine.draftAttemptId!!
+        val grid = mine.grid!!
+        val head = grid.publicView.grids.single { it.id == grid.mine.headGridId }
+        val other = grid.publicView.grids.single { it.id != head.id }
+        val line = DraftChoice.Line(head.id, 0, GridLine(GridLineType.COLUMN, 2))
+        choose(f.a, attempt, line)
+        assertEquals(line, f.get(f.a, pod).draftChoice)
+        assertNull(f.get(f.b, pod).draftChoice)
+        // Refused: a grid that is not your pick, a pick count that is not the grid's, a line outside the grid
+        assertEquals("choice_unavailable", code(choose(f.a, attempt, line.copy(gridId = other.id), 409)))
+        assertEquals("choice_unavailable", code(choose(f.a, attempt, line.copy(picks = 1), 409)))
+        assertEquals("choice_unavailable", code(choose(f.a, attempt, line.copy(line = GridLine(GridLineType.ROW, 3)), 409)))
+        assertEquals(line, f.get(f.a, pod).draftChoice)
+        // The pick clears it
+        f.select(f.a, pod, SelectPodGrid(id(), attempt, head.id, GridLineType.COLUMN, 2))
+        assertNull(f.get(f.a, pod).draftChoice)
+        // Bob's line is his until he picks
+        val bobs = f.get(f.b, pod).grid!!
+        val bobHead = bobs.mine.headGridId!!
+        choose(f.b, attempt, DraftChoice.Line(bobHead, bobs.publicView.log.count { it.gridId == bobHead }, GridLine(GridLineType.ROW, 0)))
+        assertNotNull(f.get(f.b, pod).draftChoice)
+        f.select(f.b, pod)
+        assertNull(f.get(f.b, pod).draftChoice)
+        // A booster draft takes no choice
+        val booster = f.create().id
+        f.join(booster)
+        val boosterAttempt = f.start(booster).draftAttemptId!!
+        assertEquals("wrong_draft_mode", code(f.send(f.a, "PUT", "/v1/pods/$booster/draft/choice",
+            SetPodDraftChoice(boosterAttempt, line), 409)))
+    }
+
     // DRF-165, DRF-207, DRF-208, DRF-211: the draft history is the caller's own picks with the packs as they came, named, a wheel's cards taken since,
     // and only for members of a Booster or Glimpse draft
     @Test fun `draft history lists the caller's picks with their packs and what a wheel lost`() = fixture { f ->

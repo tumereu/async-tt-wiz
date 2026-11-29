@@ -1,0 +1,1 @@
+Settings → Table on a phone with button navigation: "Hide navigation buttons" under Edge to edge, off by default (choice: no line under it).

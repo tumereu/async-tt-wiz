@@ -26,6 +26,7 @@ import org.asyncttwiz.server.generated.tables.PlayerPreparation.PLAYER_PREPARATI
 import org.asyncttwiz.server.generated.tables.PodInvitation.POD_INVITATION as INVITE
 import org.asyncttwiz.server.generated.tables.PodDeckNotes.POD_DECK_NOTES as NOTES
 import org.asyncttwiz.server.generated.tables.PodDraftMarks.POD_DRAFT_MARKS as MARKS
+import org.asyncttwiz.server.generated.tables.PodDraftChoice.POD_DRAFT_CHOICE as CHOICE
 import org.asyncttwiz.server.generated.tables.PodMember.POD_MEMBER as MEMBER
 import org.asyncttwiz.server.generated.tables.RequestIdentity.REQUEST_IDENTITY
 import org.asyncttwiz.server.generated.tables.SavedCube.SAVED_CUBE
@@ -621,6 +622,74 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
     private fun clearMarks(sql: DSLContext, pod: UUID, owner: UUID? = null) {
         sql.deleteFrom(MARKS).where(MARKS.POD_ID.eq(pod))
             .and(if (owner == null) DSL.trueCondition() else MARKS.ACCOUNT_ID.eq(owner)).execute()
+        // DRF-069: the attempt's unconfirmed choices go with its marks
+        if (owner == null && sql.deleteFrom(CHOICE).where(CHOICE.POD_ID.eq(pod)).execute() > 0)
+            log("pod $pod: unconfirmed draft choices cleared with the draft attempt")
+    }
+
+    private fun clearChoice(sql: DSLContext, pod: UUID, owner: UUID, why: String) {
+        if (sql.deleteFrom(CHOICE).where(CHOICE.POD_ID.eq(pod)).and(CHOICE.ACCOUNT_ID.eq(owner)).execute() > 0)
+            log("pod $pod: unconfirmed draft choice of $owner cleared by $why")
+    }
+
+    /** The caller's views of a Grid or limited draft, which their [DraftChoice] is checked against. */
+    private fun choiceViews(row: PodRecord, owner: UUID): Pair<PodGridView?, LimitedView?>? {
+        val stored = draft(row)
+        val player = owner.toString()
+        return when {
+            stored.grid != null -> PodGridView(GridEngine.publicView(stored.grid, player), GridEngine.privateView(stored.grid, player)) to null
+            stored.limited != null -> null to LimitedEngine.view(stored.limited, player)
+            else -> null
+        }
+    }
+
+    /**
+     * DRF-069: stores the caller's unconfirmed Grid, Rochester, Rotisserie or Winchester choice for the current attempt
+     * (latest wins; null clears it). Refused when it is no longer possible, so a late write cannot outlive the turn it was
+     * made at. Not request-identified, like [saveMarks].
+     */
+    fun saveChoice(principal: AccountService.Principal, id: String, input: SetPodDraftChoice): Result {
+        if (!DeckValidation.uuid(id)) return error(404, "not_found")
+        if (!DeckValidation.uuid(input.draftAttemptId)) return error(400, "invalid_request")
+        return runtime.transaction { connection ->
+            val sql = DSL.using(connection, SQLDialect.POSTGRES)
+            // A share lock orders this after (or before) a move, which takes the pod row for update.
+            val row = sql.selectFrom(POD).where(POD.ID.eq(UUID.fromString(id))).forShare().fetchOne()
+                ?: return@transaction error(404, "not_found")
+            val owner = UUID.fromString(principal.account.accountId)
+            member(sql, row, owner)?.let { return@transaction it }
+            if (row.draftAttemptId?.toString() != input.draftAttemptId) return@transaction error(409, "draft_attempt_expired")
+            if (row.phase != "DRAFTING") return@transaction error(409, "not_drafting")
+            val (grid, limited) = choiceViews(row, owner) ?: return@transaction error(409, "wrong_draft_mode")
+            val choice = input.choice
+            if (choice == null) {
+                clearChoice(sql, row.id, owner, "their clearing it")
+                return@transaction acknowledged(row)
+            }
+            choice.unavailable(grid, limited)?.let { why ->
+                log("pod ${row.id}: unconfirmed draft choice of $owner refused (${choice.describe()}): $why")
+                return@transaction error(409, "choice_unavailable")
+            }
+            sql.insertInto(CHOICE).set(CHOICE.POD_ID, row.id).set(CHOICE.DRAFT_ATTEMPT_ID, row.draftAttemptId)
+                .set(CHOICE.ACCOUNT_ID, owner).set(CHOICE.CHOICE, encoded(choice)).set(CHOICE.UPDATED_AT, DSL.currentOffsetDateTime())
+                .onConflict(CHOICE.POD_ID, CHOICE.DRAFT_ATTEMPT_ID, CHOICE.ACCOUNT_ID).doUpdate()
+                .set(CHOICE.CHOICE, encoded(choice)).set(CHOICE.UPDATED_AT, DSL.currentOffsetDateTime()).execute()
+            log("pod ${row.id}: unconfirmed draft choice of $owner saved: ${choice.describe()}")
+            acknowledged(row)
+        }
+    }
+
+    /** DRF-069: the caller's saved choice while it is still possible; one that is no longer possible is deleted, with why. */
+    private fun choice(sql: DSLContext, row: PodRecord, owner: UUID, grid: PodGridView?, limited: LimitedView?): DraftChoice? {
+        val attempt = row.draftAttemptId ?: return null
+        if (row.phase != "DRAFTING" || grid == null && limited == null) return null
+        val saved = sql.selectFrom(CHOICE).where(CHOICE.POD_ID.eq(row.id)).and(CHOICE.DRAFT_ATTEMPT_ID.eq(attempt))
+            .and(CHOICE.ACCOUNT_ID.eq(owner)).fetchOne() ?: return null
+        val choice = stored(row) { json.decodeFromString<DraftChoice>(saved.choice.data()) }
+        val why = choice.unavailable(grid, limited) ?: return choice
+        sql.deleteFrom(CHOICE).where(CHOICE.POD_ID.eq(row.id)).and(CHOICE.ACCOUNT_ID.eq(owner)).execute()
+        log("pod ${row.id}: unconfirmed draft choice of $owner dropped (${choice.describe()}): $why")
+        return null
     }
 
     /** Stores the caller's private notes for the current attempt (latest wins), during the draft and after it, submitted or not. */
@@ -660,6 +729,8 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
             val previous = gridState(row)!!
             val result = GridEngine.pick(previous, GridPick(owner.toString(), input.gridId, GridLine(input.line, input.index)))
             if (result.reason != null) return@mutate error(409, result.reason!!.name.lowercase())
+            // DRF-069: the caller's unconfirmed choice belonged to the move just made
+            clearChoice(sql, row.id, owner, "their grid pick")
             advanceGrid(sql, row, previous, result.state!!)
             detail(sql, row, owner)
         }
@@ -672,6 +743,8 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
             val previous = limitedState(row)!!
             val result = LimitedEngine.act(previous, LimitedMove(owner.toString(), input.action, input.turn, input.card, input.packId, input.pile, input.table))
             if (result.reason != null) return@mutate error(409, result.reason!!.name.lowercase())
+            // DRF-069: the caller's unconfirmed choice belonged to the move just made
+            clearChoice(sql, row.id, owner, "their ${input.action.name.lowercase()} move")
             advanceLimited(sql, row, previous, result.state!!)
             detail(sql, row, owner)
         }
@@ -1284,7 +1357,7 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
             if (after == null && (before != null || next.log.size != previous?.log?.size)) keepTakes(sql, row, next.seating, owner,
                 before != null) { GridEngine.publicView(next, player).log.filter { it.line != null }.map { DraftRecordTake(it.player, it.kept) } }
         }
-        if (next.finished && previous?.finished != true) clearDraftHints(sql, row.id, finished = true)
+        if (next.finished && previous?.finished != true) { clearDraftHints(sql, row.id, finished = true); clearMarks(sql, row.id) }
         save(sql, row)
     }
 
@@ -1313,7 +1386,7 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
                 keepTakes(sql, row, next.seating, owner, before != null) {
                     LimitedEngine.view(next, player).picks.map { DraftRecordTake(it.player, it.cards) } }
         }
-        if (next.finished && previous?.finished != true) clearDraftHints(sql, row.id, finished = true)
+        if (next.finished && previous?.finished != true) { clearDraftHints(sql, row.id, finished = true); clearMarks(sql, row.id) }
         save(sql, row)
     }
 
@@ -1604,7 +1677,8 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
                 ?.let { PodAutoStartOff(it, offAccount?.let(names::getValue)) },
             notes(sql, row, owner), limitedView, mine.deckCover,
             // DRF-119: why Build's Submit is still locked for the caller
-            stored.wait(owner.toString()).takeIf { row.phase == "DRAFTING" && mine.submittedDeck == null })
+            stored.wait(owner.toString()).takeIf { row.phase == "DRAFTING" && mine.submittedDeck == null },
+            choice(sql, row, owner, gridView, limitedView))
         return Result(status, json.encodeToString(result))
     }
 

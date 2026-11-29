@@ -272,7 +272,7 @@ internal object Steps {
                 // CR 103.8a: the starting player skips the draw of their first turn in a two-player game
                 if (s.turn.number == 1 && s.skipFirstDraw) Next.Priority
                 // Through the event pipeline, so replacements of draws apply (CR 121.6, 614)
-                else when (val p = arcanum.engine.action.Events.run(recorder, arcanum.engine.action.PlannedEvent.Draw(s.turn.active, 1))) {
+                else when (val p = arcanum.engine.action.Events.run(recorder, arcanum.engine.action.PlannedEvent.Draw(s.turn.active, 1, also = drawsDuring(s)))) {
                     is Progress.Waiting -> Next.Wait(p)
                     Progress.Done -> Next.Priority
                 }
@@ -420,6 +420,19 @@ internal object Steps {
         } catch (n: arcanum.engine.action.NeedDecision) {
             recorder.rollback(mark)
             Progress.Waiting(Pending(n.decision, Continuation.TurnBased(TurnAction.CleanupDiscard(answers))))
+        }
+    }
+
+    /** mid chunk 09: the players who also draw during this draw step ([Mechanic.DrawsDuringDrawSteps], "You draw a card during each
+     * opponent's draw step"), in APNAP order, each with how many cards (CR 504.1, 101.4). */
+    private fun drawsDuring(s: GameState): List<arcanum.engine.action.ExtraDraw> {
+        val snap = Snapshot(s)
+        return s.apnap().mapNotNull { player ->
+            val count = snap.view.players[player]?.mechanics.orEmpty().sumOf { applied ->
+                val m = applied.mechanic as? Mechanic.DrawsDuringDrawSteps ?: return@sumOf 0
+                if (snap.evaluator(player, self = applied.source, names = applied.names).matches(m.of, s.turn.active)) m.count else 0
+            }
+            if (count > 0) arcanum.engine.action.ExtraDraw(player, count) else null
         }
     }
 

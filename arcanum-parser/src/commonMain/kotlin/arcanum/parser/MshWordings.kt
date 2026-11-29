@@ -54,7 +54,8 @@ internal object Msh {
     val IS_ATTACKING = Regex("""(?:it's|he's|she's|(.+) is) attacking""")
     val IS_EQUIPPED = Regex("""(?:it's|he's|she's|(.+) is) (equipped|enchanted)""") // dmr chunk 05: enchanted
     val YOUVE_PUT_COUNTERS_ON_THIS_TURN = Regex("""you've put one or more (\S+) counters on (.+) this turn""")
-    val FEWER_THAN_CARDS_IN_HAND = Regex("""you have fewer than (\w+) cards in hand""")
+    // mid chunk 09: also "you have exactly thirteen cards in your hand", "… more than …"
+    val FEWER_THAN_CARDS_IN_HAND = Regex("""you have (fewer than|more than|exactly) (\w+) cards in (?:your )?hand""")
     val CANT_BE_BLOCKED_IF = Regex("""(.+) can't be blocked if (.+)\.""")
     val AS_LONG_AS_GETS_AND_ALL_TYPES = Regex("""As long as (.+), (.+?) gets \+(\d+)/\+(\d+) and is all creature types\.""")
     val CANT_ATTACK_YOU_OR_BLOCK = Regex("""(.+) can't attack you(?: or block (.+))?\.""") // rvr chunk 04: also "Creatures can't attack you."
@@ -265,7 +266,8 @@ internal object MshPhrases {
         }
         // msh: "you have fewer than ten cards in hand"
         Msh.FEWER_THAN_CARDS_IN_HAND.matchEntire(text)?.let { m ->
-            return Condition.Compare(Value.HandSize(Players.You), Comparison.Less, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))
+            val comparison = when (m.groupValues[1]) { "fewer than" -> Comparison.Less; "more than" -> Comparison.Greater; else -> Comparison.Equal }
+            return Condition.Compare(Value.HandSize(Players.You), comparison, Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null))
         }
         return null
     }

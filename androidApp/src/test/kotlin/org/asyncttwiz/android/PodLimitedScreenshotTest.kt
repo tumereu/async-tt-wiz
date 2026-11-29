@@ -337,6 +337,27 @@ class PodLimitedScreenshotTest {
         compose.onNodeWithTag("pod-limited-confirm").assertDoesNotExist()
     }
 
+    // DRF-069, DRF-226 (owner, 2026-11-29): a pile Alice framed before (another tab, a restart) is kept: the screen opens on its
+    // table, though table 1 is her pick too, with that pile framed; a tap on another pile changes the kept choice
+    @Test fun aKeptWinchesterPileOpensItsTableFramed() {
+        val first = listOf(listOf(copies[0], copies[1]), listOf(copies[2]), listOf(copies[3]))
+        val second = listOf(listOf(copies[4]), listOf(copies[5], copies[6], copies[7]), listOf(copies[8]))
+        val view = LimitedView(DraftMode.WINCHESTER, "alice", listOf("alice", "bob"), emptyList(), false,
+            currentPlayer = "alice", turn = 3, stack = 9, piles = first,
+            tables = listOf(LimitedTableView("alice", 3, 9, first), LimitedTableView("alice", 2, 8, second)))
+        var kept by mutableStateOf<DraftChoice?>(DraftChoice.Pile(1, 2, 1))
+        show({ "pod-winchester-${it.id}" }, second.flatten()) {
+            PodWinchesterView(view, members, definitions, false, { _, _, _, _, _, _ -> }, Modifier.fillMaxSize(), columns,
+                kept) { kept = it }
+        }
+        compose.onNodeWithText("Table 2 · Your pick").assertIsSelected()
+        compose.onNodeWithText("Take pile 2 (3 cards)").assertIsEnabled()
+        compose.onNodeWithTag("pod-winchester-copy-8").performClick()
+        compose.waitForIdle()
+        kotlin.test.assertEquals(DraftChoice.Pile(1, 2, 2), kept)
+        compose.onNodeWithText("Take pile 3 (1 card)").assertIsEnabled()
+    }
+
     // DRF-156, DRF-221, DRF-157, DRF-222, DRF-223: Winston tables get the same chip row ("Bob looks" as its pile line says); the screen opens on the
     // table where it is your pick, a pass keeps it there and a take moves on to a table where it is your pick.
     @Test fun winstonTablesChipRowOpensOnYourPick() {

@@ -76,4 +76,36 @@ class TableRoomTest : E2e() {
         waitUntil("Alice's table edge to edge") { alice.edgeToEdge }
         EdgeToEdgePreferences(AppPlatform.current).enabled = false
     }
+
+    // SYS-079, SYS-210 (owner, 2026-11-29, a player's request): on Alice's phone with button navigation, "Hide navigation buttons"
+    // is off by default; she turns it on in Settings → Table: her table hides the navigation bar and takes its strip; turned off,
+    // the table shows the bar and ends above it
+    @Test fun hideNavigationButtonsHidesTheBarOnTheTable() {
+        val preference = org.asyncttwiz.android.HideNavigationPreferences(AppPlatform.current)
+        preference.enabled = false
+        startGame()
+        waitUntil("Alice's menu") { alice.shows(hasTestTag("menu-SETTINGS")) }
+        alice.tagged("menu-SETTINGS").performClick()
+        waitUntil("Alice's settings") { alice.shows(hasTestTag("hide-navigation-setting")) }
+        assertTrue(alice.shows(hasTestTag("hide-navigation-setting") and isOff()), "off by default")
+        alice.tagged("hide-navigation-setting").performScrollTo().performClick()
+        waitUntil("the switch on") { alice.shows(hasTestTag("hide-navigation-setting") and isOn()) }
+        assertTrue(preference.enabled, "kept on the device")
+        alice.activity.onBackPressedDispatcher.onBackPressed()
+        bothOpen()
+        // A navigation bar of 48 dp at the bottom of Alice's window, as a phone with three buttons has
+        val density = alice.activity.resources.displayMetrics.density
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(alice.activity.window, false)
+        androidx.core.view.ViewCompat.dispatchApplyWindowInsets(alice.activity.window.decorView,
+            androidx.core.view.WindowInsetsCompat.Builder().setInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars(),
+                androidx.core.graphics.Insets.of(0, 0, 0, (48 * density).toInt())).build())
+        fun bottom() = alice.tagged("screen-content").fetchSemanticsNode().boundsInRoot.bottom
+        waitUntil("Alice's table hides the bar") { alice.tableShown && alice.hidesNavigation && !alice.navigationBarOnTable }
+        run()
+        val whole = bottom()
+        assertEquals(alice.activity.window.decorView.height.toFloat(), whole, 2f, "the table takes the bar's strip too")
+        preference.enabled = false
+        waitUntil("Alice's table shows the bar") { alice.navigationBarOnTable }
+        waitUntil("the table ends above the bar") { kotlin.math.abs(bottom() - (whole - 48 * density)) < 1f }
+    }
 }

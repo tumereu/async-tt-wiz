@@ -715,7 +715,9 @@ internal object Filters {
     // chunk 40
     private val OTHER = Regex("""(?:an)?other (.+)""")
     /** Keywords with a cost, as a filter names them ("with disguise"). */
-    private val KEYWORDS_NAMED_WITHOUT_COST: Map<String, arcanum.api.KeywordKind> = mapOf("disguise" to arcanum.api.Keyword.Disguise.Kind)
+    // mid chunk 09: also "creature with disturb" (CR 702.146a), "card with flashback" (CR 702.34a)
+    private val KEYWORDS_NAMED_WITHOUT_COST: Map<String, arcanum.api.KeywordKind> = mapOf("disguise" to arcanum.api.Keyword.Disguise.Kind,
+        "disturb" to arcanum.api.Keyword.Disturb.Kind, "flashback" to arcanum.api.Keyword.Flashback.Kind)
     private val OTHER_THAN_ATTACHED = Regex("""(.+) other than (?:enchanted|equipped) creature""")
     // chunk 42
     private val QUALIFIED_PERMANENT_CARD = Regex("""(.+) permanent cards?""")
@@ -1593,6 +1595,17 @@ internal object Conditions {
         if (text == "it's day") return Condition.IsDay
         // mid chunk 07: "it's neither day nor night" (the game has neither designation yet, CR 732.1)
         if (text == "it's neither day nor night") return Condition.And(listOf(Condition.Not(Condition.IsDay), Condition.Not(Condition.IsNight)))
+        // mid chunk 09: "your life total is greater than or equal to the last noted life total for this enchantment" (the number this object noted
+        // last, CR 607.1)
+        Mid.LIFE_TOTAL_COMPARED_TO_NOTED.matchEntire(text)?.takeIf { it.groupValues[2] in self || it.groupValues[2].startsWith("this ") }?.let { m ->
+            val comparison = when (m.groupValues[1]) {
+                "greater than or equal to" -> arcanum.api.Comparison.AtLeast
+                "less than or equal to" -> arcanum.api.Comparison.AtMost
+                "greater than" -> arcanum.api.Comparison.Greater
+                else -> arcanum.api.Comparison.Less
+            }
+            return Condition.Compare(Value.LifeOf(Players.You), comparison, Value.Remembered(NOTED_LIFE_TOTAL))
+        }
         // dsk chunk 14: "a player has 13 or less life"
         A_PLAYER_HAS_LIFE_OR_LESS.matchEntire(text)?.let { m ->
             return Condition.PlayerExists(PlayerFilter.Life(arcanum.api.Comparison.AtMost, Value.Fixed(m.groupValues[1].toInt())), atLeast = 1)
@@ -2133,6 +2146,8 @@ internal object Counters {
 
 /** chunk 26: card memory key for cards "exiled with" this object (CR 607.2a). */
 internal const val EXILED_WITH = "exiled"
+/** mid chunk 09: the life total an object noted for itself ("note your life total", CR 607.1). */
+internal const val NOTED_LIFE_TOTAL = "noted life total"
 /** chunk 30: numbers the text defines ("where X is the number of creatures you control", CR 107.3c). */
 internal object Values {
     /** [exiled]: what "the exiled card" refers to on this card (linked abilities, CR 607.2a); [its]: what "its" names in a number ("its

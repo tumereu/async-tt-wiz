@@ -1,0 +1,1 @@
+Alice's opening in landscape on a phone with button navigation: the table ends before the navigation bar's strip on the right (dark here; Android draws its buttons there).

@@ -96,13 +96,28 @@ class MainActivity : ComponentActivity() {
         consumeActivityIntent(intent)
         consumeResetIntent(intent)
     }
-    /** Whether the game table is shown: it hides the navigation bar too (SYS-079). Set from composition. */
+    /** Whether the game table is shown: it hides the navigation bar too when "Hide navigation buttons" is on (SYS-079,
+     * SYS-210). Set from composition. */
     private var tableShown = false
     private fun tableShown(shown: Boolean) {
         if (shown == tableShown) return
         tableShown = shown
+        val buttons = SystemBars.buttonNavigation(this)
+        if (shown) AppLog.info("display", "Table opens: ${if (buttons) "button" else "gesture"} navigation, Hide navigation buttons " +
+            "${if (hideNavigationOnTable) "on" else "off"}: the navigation bar " +
+            if (SystemBars.navigationShown(true, buttons, hideNavigationOnTable)) "shown, with room left for it" else "hidden")
         fullscreen()
     }
+    /** SYS-210: Settings → Table → "Hide navigation buttons". Set from composition. */
+    private var hideNavigationOnTable = false
+    private fun tableHidesNavigation(on: Boolean) {
+        if (on == hideNavigationOnTable) return
+        hideNavigationOnTable = on
+        if (tableShown) AppLog.info("display", "Hide navigation buttons ${if (on) "on" else "off"} on the table")
+        fullscreen()
+    }
+    /** SYS-079: the phone's navigation (button or gesture), read again whenever the bars are set; told to the screens. */
+    private val navigation = androidx.compose.runtime.mutableStateOf<SystemNavigation>(SystemNavigation.Buttons)
     /** SYS-085: whether the table is drawn into the camera's strip of the screen (Settings → Edge to edge). */
     private var edgeToEdge = false
     private fun tableEdgeToEdge(on: Boolean) {
@@ -118,11 +133,14 @@ class MainActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT < 30)
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
         val buttons = SystemBars.buttonNavigation(this)
+        SystemBars.navigation(buttons).let { kind ->
+            if (navigation.value != kind) { AppLog.info("display", "Navigation: ${if (buttons) "buttons" else "gestures"}"); navigation.value = kind }
+        }
         WindowInsetsControllerCompat(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.statusBars())
-            // The screens outside the table leave room for it (safe drawing insets).
-            if (SystemBars.navigationShown(tableShown, buttons)) show(WindowInsetsCompat.Type.navigationBars())
+            // The screens leave room for it (the table too, while it shows it: safe drawing or navigation bar insets).
+            if (SystemBars.navigationShown(tableShown, buttons, hideNavigationOnTable)) show(WindowInsetsCompat.Type.navigationBars())
             else hide(WindowInsetsCompat.Type.navigationBars())
         }
     }
@@ -246,9 +264,9 @@ class MainActivity : ComponentActivity() {
                     if (storage.state == StorageState.Ready) {
                         // I-D51: Automatum support icons work lists out with the device's card definitions.
                         androidx.compose.runtime.CompositionLocalProvider(LocalCardListSupport provides auth.cardListSupport,
-                            LocalCardMarks provides auth.cardMarks) {
+                            LocalCardMarks provides auth.cardMarks, LocalSystemNavigation provides navigation.value) {
                         AccountEntry(auth.controller, auth.reset, catalog, auth.deckImport, auth.decks, auth.lobby, auth.cubes, exit = ::finish, pods = auth.pods,
-                            tableShown = ::tableShown, tableEdgeToEdge = ::tableEdgeToEdge)
+                            tableShown = ::tableShown, tableHidesNavigation = ::tableHidesNavigation, tableEdgeToEdge = ::tableEdgeToEdge)
                         }
                     }
                     else Column(

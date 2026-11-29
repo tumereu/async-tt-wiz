@@ -20,6 +20,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import org.asyncttwiz.protocol.game.GameDevice
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -95,6 +97,27 @@ class HandDimTest {
         kit.tap(kit.item(card, PlayZone.HAND))
         val shake = kit.toolkit.shaking
         assertTrue(shake?.id == card && shake.reason.isNotBlank(), "the tap is taken: the card shakes, saying why: $shake")
+    }
+
+    // ZON-095, ZON-137, TRN-125 (owner, 2026-11-29: "tapping a card when it's time to put a card to bottom says 'nobody holds
+    // priority right now'"): after Alice's second mulligan the Keep / Bottom screen is open: her hand row is dimmed and a tap
+    // on it does nothing (no shake, no raise); her OK lights it again for the Keep / Mulligan decision
+    @Test fun theKeepBottomScreenDimsTheHandAndTakesNoTaps() {
+        val kit = EngineTableKit()
+        repeat(2) { assertIs<GameDevice.Acted.Sent>(kit.alice.mulligan()); kit.alice.tick(2_000L * (it + 1)) }
+        assertEquals(1, AutomatumOpening.bottomOwed(kit.alice.play()), "one card owed right after the second mulligan")
+        render(kit)
+        assertTrue(kit.toolkit.keepBottomOpen(kit.alice.play()), "the Keep / Bottom screen is open")
+        assertTrue(kit.toolkit.handDimmed(kit.alice.play()), "her hand row dimmed under it")
+        val card = kit.atw(kit.state().player(kit.me).hand.first())
+        kit.tap(kit.item(card, PlayZone.HAND))
+        assertNull(kit.toolkit.shaking, "a tap does nothing: no shake")
+        assertNull(kit.toolkit.hand.raised, "nor a raise")
+        assertIs<GameDevice.Acted.Sent>(kit.alice.bottom(listOf(card)))
+        kit.alice.tick(6_000)
+        version++
+        compose.waitForIdle()
+        assertFalse(kit.toolkit.handDimmed(kit.alice.play()), "the Keep / Mulligan decision: the hand is lit again")
     }
 
     // ZON-095, ZON-137 (owner notes 2026-11-14; report 8KK2M6, owner 2026-11-23): Alice's discard at her cleanup step is a

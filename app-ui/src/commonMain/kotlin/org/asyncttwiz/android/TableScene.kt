@@ -81,6 +81,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
             // A pending result blocks game actions only; looking at cards (hold preview, inspect) stays personal and allowed.
             if (currentRuntime.gameActionsBlocked && !gameLockAllows(intent) &&
                 !(intent is TableIntent.Actions && owner.actionItem?.publicPile == true)) return@TableGestureCoordinator
+            TableProbes.intent?.invoke(accountId, intent)
             if (intent !is TableIntent.Camera && intent !is TableIntent.Scroll && intent !is TableIntent.Overscroll)
                 DebugJank.action(intent::class.simpleName ?: "TableIntent")
             when (intent) {
@@ -330,6 +331,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
             TableProbes.composed?.invoke(accountId)
             TableProbes.composedWith?.invoke(accountId, listOf(game, play, runtime, layoutShown.value, handHover, presenceDot, toolkit))
             DebugJank.composed("table")
+            TableProbes.part?.invoke("table")
         }
         val compactHeader = maxWidth < 400.dp
         val toolbarWidth = if (compactHeader) 240f else TablePresentation.TOOLBAR
@@ -378,6 +380,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                 }
                 // WEB-068: a frame that built the scene again says so in the frame times
                 DebugJank.composed("scene")
+                TableProbes.part?.invoke("scene")
                 LaidScene(built, full, maxWidth to maxHeight, inputs)
             }
         }
@@ -850,6 +853,11 @@ object TableProbes {
     @kotlin.concurrent.Volatile var composedWith: ((me: String, inputs: List<Any?>) -> Unit)? = null
     /** Told each time a table is made (HIS-113: a table made anew mid-game drops a finger held on it), with its account. */
     @kotlin.concurrent.Volatile var made: ((me: String) -> Unit)? = null
+    /** WEB-068: told each time the table screen, a table or its scene of the board composes or is worked out again ("screen",
+     * "table", "scene"), as the frame times label a frame. */
+    @kotlin.concurrent.Volatile var part: ((what: String) -> Unit)? = null
+    /** Told of each intent a table's gestures make (a tap on the empty table: [TableIntent.EmptyTap]), with its account. */
+    @kotlin.concurrent.Volatile var intent: ((me: String, intent: TableIntent) -> Unit)? = null
     /** Told each time a table's combat target chips begin to fade in (CMB-001: once per combat), with its account and the
      * combat ([combatBandKey]). */
     @kotlin.concurrent.Volatile var chipsFadeIn: ((me: String, combat: String) -> Unit)? = null

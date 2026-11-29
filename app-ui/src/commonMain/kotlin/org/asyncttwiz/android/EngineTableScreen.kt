@@ -571,7 +571,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                         // The device's shown state the table reads through its routes: a new one composes it again
                         shownVersion = shown.version) }
                 // WEB-068: a frame that composed this screen again says so in the frame times
-                SideEffect { DebugJank.composed("screen") }
+                SideEffect { DebugJank.composed("screen"); TableProbes.part?.invoke("screen") }
                 // Web frame rate (owner, 2026-11-20): the game as the table reads it, the same object across its revisions; and the
                 // hooks the table had while the new ones are equal (Compose tells them apart by identity: new equal hooks
                 // composed the whole table again with every composition of this screen)

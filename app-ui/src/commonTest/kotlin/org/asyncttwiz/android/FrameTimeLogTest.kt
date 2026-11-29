@@ -73,4 +73,12 @@ class FrameTimeLogTest {
         log.end("left")
         assertTrue(lines.last().endsWith("no frames drawn"))
     }
+
+    // WEB-068 (prod reports YFJWGG, S2BBU5): a frame says what composed in it and, when the window had just resized, its new size
+    @Test fun aFramesLabelsSayWhatComposedAndAResize() {
+        assertEquals("anim=none action=EmptyTap", FrameTimeLog.frameLabels("anim=none action=EmptyTap", emptyList(), ""))
+        assertEquals("anim=none action=EmptyTap composed=table+screen+scene resized=1920x803",
+            FrameTimeLog.frameLabels("anim=none action=EmptyTap", listOf("table", "screen", "scene"), "1920x803"))
+        assertEquals("anim=none resized=1920x847", FrameTimeLog.frameLabels("anim=none", emptyList(), "1920x847"))
+    }
 }

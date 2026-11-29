@@ -90,12 +90,10 @@ actual object DebugJank {
             labels = "anim=" + (animations.joinToString("+").ifEmpty { "none" }) + " " +
                 tags.entries.joinToString(" ") { (key, value) -> "$key=$value" } + " catch_up=${catchUps.isNotEmpty()} action=$lastAction"
         }
-        // WEB-068: what composed in the refresh being reported (its frame callbacks ran before this refresh's meter frame)
-        val composedLabels = if (composedNow.isEmpty()) labels else "$labels composed=${composedNow.joinToString("+")}"
+        // WEB-068: what composed in the refresh being reported (its frame callbacks ran before this refresh's meter frame), and
+        // whether the window had just resized
+        val frameLabels = FrameTimeLog.frameLabels(labels, composedNow, resized)
         composedNow.clear()
-        // WEB-068 (prod reports YFJWGG, S2BBU5: half-second frames that were the window resizing as Firefox's menu bar came and
-        // went): a refresh in which the window's size changed says so, and to what
-        val frameLabels = if (resized.isEmpty()) composedLabels else "$composedLabels resized=$resized"
         frames.refresh(atMs, intervalMs, drawMs, otherMs, moving, group, frameLabels)
     }
 }
@@ -106,12 +104,14 @@ actual object DebugJank {
  * [refresh] for the refresh before it: its start, its length (to this one), how long the page's frame callbacks took in it
  * (negative: none ran, the page drew nothing), the page's other work seen during it (`atwFrameMeter.other`, added to
  * by the engine worker's messages, and input handling as the browser's event timing reports it) and the window's new size
- * when it changed since the refresh before ("1920x803", else empty). A hidden tab (Firefox still
+ * ("1920x803", else empty) on the first refresh the page drew in after the window resized (the resize event's). A hidden tab (Firefox still
  * runs its frames, every second or more) is no refresh: [reset] is called and the next visible one starts afresh.
  */
 private fun jsFrameMeter(refresh: (Double, Double, Double, Double, String) -> Unit, reset: () -> Unit): JsAny = js("""(() => {
     const now = () => performance.now();
-    const meter = { on: false, last: -1, a: -1, aMs: 0, b: -1, bMs: 0, other: 0, id: 0, size: '' };
+    const meter = { on: false, last: -1, a: -1, aMs: 0, b: -1, bMs: 0, other: 0, id: 0, resizedAt: -1, resizedTo: '' };
+    // WEB-068 (prod reports YFJWGG, S2BBU5): the window's last resize, until a refresh drawn after it is reported with it
+    window.addEventListener('resize', () => { meter.resizedAt = now(); meter.resizedTo = innerWidth + 'x' + innerHeight; });
     globalThis.atwFrameMeter = meter;
     const request = window.requestAnimationFrame.bind(window);
     // For frame callbacks that draw nothing (the hover cursor's, WEB-058): they don't make a refresh a drawn one
@@ -136,9 +136,9 @@ private fun jsFrameMeter(refresh: (Double, Double, Double, Double, String) -> Un
         const drew = meter.a === last ? meter.aMs : meter.b === last ? meter.bMs : -1;
         const other = meter.other;
         meter.other = 0;
-        const size = innerWidth + 'x' + innerHeight;
-        const resized = meter.size !== '' && meter.size !== size ? size : '';
-        meter.size = size;
+        // The refresh reported ends at this one's start: the resize came during it or before, and the page drew in it
+        let resized = '';
+        if (meter.resizedTo !== '' && meter.resizedAt < time && drew >= 0) { resized = meter.resizedTo; meter.resizedTo = ''; }
         refresh(last, time - last, drew, other, resized);
     };
     meter.run = (on) => {

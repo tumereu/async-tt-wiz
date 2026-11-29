@@ -1,0 +1,1 @@
+Settings → Table's card settings scrolled to the end: "Show mana costs" under the two full picture switches, on by default.

@@ -10,6 +10,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.SemanticsMatcher
@@ -159,14 +161,18 @@ class CardFacesScreenshotTest {
     }
 
     /** [viewer]'s table of [play] as the app draws it: portrait, [landscape] or ([desktop]) the desktop layout's; [plain]: as before
-     * the tint and mana costs ([today]). */
+     * the tint and mana costs ([today]). Drawn once per test; a later call changes only [plain] (the cards' sizes follow the
+     * Settings as they change). */
     private fun render(play: PlayState, viewer: String = a, landscape: Boolean = false, desktop: Boolean = false, plain: Boolean = false,
         toolkit: TableToolkitController = TableToolkitController(viewer, { engineTableBoard(play, viewer) }, { true }, { _, _ -> true })) {
+        plainNow = plain
+        if (drawn) { compose.waitForIdle(); return }
+        drawn = true
         compose.setContent {
             MaterialTheme {
                 NoRipples {
                     EngineFixtureTable(play, viewer) {
-                        val board = engineTableBoard(play, viewer).let { if (plain) today(it) else it }
+                        val board = engineTableBoard(play, viewer).let { if (plainNow) today(it) else it }
                         val hooks = TableRuntimeHooks(navigation = {}, chat = {}, history = {}, undo = { true }, controlsConnected = true)
                         if (desktop) CompositionLocalProvider(LocalAppLayout provides AppLayout.Desktop, LocalDesktopFrame provides DesktopFrame(false)) {
                             Column(Modifier.fillMaxSize().background(Color(0xfff3f5f5))) {
@@ -187,6 +193,9 @@ class CardFacesScreenshotTest {
         }
         compose.waitForIdle()
     }
+
+    private var plainNow by androidx.compose.runtime.mutableStateOf(false)
+    private var drawn = false
 
     /** [viewer]'s hand row items of [play] with [appearance]. */
     private fun handRow(play: PlayState, appearance: CardAppearance = CardAppearance(), viewer: String = a): List<TableItem> {
@@ -270,7 +279,7 @@ class CardFacesScreenshotTest {
             "Today: Alice's seven-card hand in landscape drawn as before, white cards with no colour and no mana cost.")
         render(handBoard, landscape = true)
         captureShot("$SCREENSHOTS/hand-faces/landscape-a.png",
-            "(a) The same hand in landscape at today's card size: faint tints and the mana cost as small symbols over each card's art (choice: pending the owner's pick).")
+            "(a) The same hand in landscape at today's card size: faint tints and the mana cost as small symbols over each card's art, where the fan's next card covers all but the last card's top-right corner (question for the owner; choice: pending the owner's pick).")
         withHandSize(1.15f) {
             render(handBoard, landscape = true)
             captureShot("$SCREENSHOTS/hand-faces/landscape-b115.png",
@@ -292,7 +301,7 @@ class CardFacesScreenshotTest {
             "Today: Alice's hand on the desktop table with \"Hand cards: full picture\" off, white cards with no colour and no mana cost.")
         render(handBoard, desktop = true)
         captureShot("$SCREENSHOTS/hand-faces/desktop-a.png",
-            "(a) The same desktop hand: faint tints and the mana cost symbols over each card's art, sized with the card's texts (choice: pending the owner's pick).")
+            "(a) The same desktop hand: faint tints and the mana cost symbols over each card's art, sized with the card's texts, where the fan's next card covers each card's top-right corner until it rises (question for the owner; choice: pending the owner's pick).")
     }
 
     // TBL-245: battlefields of every tint

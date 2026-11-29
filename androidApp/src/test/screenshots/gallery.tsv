@@ -527,11 +527,11 @@ number	item	screenshot	catalog	decisions	sequence
 853	Hand faces, portrait, (b) Hand card size 1.15×: tints, mana cost symbols larger with the cards (choice: the same place as (a))	hand-faces/portrait-b115.png	TBL-245 TBL-246		hand faces
 854	Hand faces, portrait, (b) Hand card size 1.3×: tints, mana cost symbols larger with the cards (choice: the same place as (a))	hand-faces/portrait-b130.png	TBL-245 TBL-246		hand faces
 855	Hand faces, landscape, today	hand-faces/landscape-today.png	TBL-019 TBL-239		hand faces
-856	Hand faces, landscape, (a) (choice: pending the owner's pick)	hand-faces/landscape-a.png	TBL-245 TBL-246		hand faces
+856	Hand faces, landscape, (a): the fan covers each card's top-right symbols but the last (question for the owner; choice: pending the owner's pick)	hand-faces/landscape-a.png	TBL-245 TBL-246		hand faces
 857	Hand faces, landscape, (b) Hand card size 1.15×	hand-faces/landscape-b115.png	TBL-245 TBL-246		hand faces
 858	Hand faces, landscape, (b) Hand card size 1.3×	hand-faces/landscape-b130.png	TBL-245 TBL-246		hand faces
 859	Hand faces, desktop table with full pictures off, today	hand-faces/desktop-today.png	TBL-019 TBL-239 WEB-022		hand faces
-860	Hand faces, desktop table with full pictures off, (a) (choice: pending the owner's pick)	hand-faces/desktop-a.png	TBL-245 TBL-246 WEB-022		hand faces
+860	Hand faces, desktop table with full pictures off, (a): the fan covers the symbols until a card rises (question for the owner; choice: pending the owner's pick)	hand-faces/desktop-a.png	TBL-245 TBL-246 WEB-022		hand faces
 861	Battlefields of every tint: each colour, gold, the hybrid's gradient, silver; lands of one colour, two (gradient), any colour (gold) and colourless (silver) (choice: the tint colours, keeping 84% of each text's contrast on white)	battlefield/tints.png	TBL-245		Card faces
 862	Discard panel: each card tinted, with its mana cost symbol, type icon and P/T	panels/discard-types-pt.png	TBL-239 TBL-245 TBL-246	ChooseObjects	Card faces
 863	Graveyard list: tints, mana costs, type icons, printed P/T and loyalty	zones/graveyard-types-pt.png	TBL-239 TBL-245 TBL-246		Card faces

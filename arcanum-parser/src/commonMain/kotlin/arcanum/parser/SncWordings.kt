@@ -23,7 +23,8 @@ internal object Snc {
     // snc chunk 04: "cards exiled with it" (in "the number of …")
     val CARDS_EXILED_WITH = Regex("""cards exiled with (.+)""")
     // snc chunk 05: "This creature deals 1 damage to target creature that's blocking it." (granted to the attacker: "it" is this creature)
-    val DEALS_DAMAGE_TO_TARGET_BLOCKING_IT = Regex("""(.+?) deals (\w+) damage to target (.+?) that's blocking it\.""")
+    // afr chunk 08: also "it deals 1 damage to target creature blocking it." (in "Whenever this creature becomes blocked")
+    val DEALS_DAMAGE_TO_TARGET_BLOCKING_IT = Regex("""(.+?) deals (\w+) damage to target (.+?) (?:that's )?blocking it\.""")
     // snc chunk 05: 'Enchanted creature can't attack or block and has "{7}: ..."'
     val ATTACHED_CANT_AND_HAS_QUOTED = Regex("""(?:Enchanted|Equipped) creature (can't .+?) and has "(.+)"""")
     // snc chunk 05: "two or more Equipment are attached to it"

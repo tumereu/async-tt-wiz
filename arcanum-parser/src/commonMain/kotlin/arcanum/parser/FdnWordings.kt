@@ -71,7 +71,8 @@ internal object Fdn {
     val SELF_BECOMES_SUBTYPES = Regex("""(.+?) becomes an? ((?:[A-Z]\w+ ?)+)\.""")
     val DEALS_DAMAGE_CREATE_EXCESS = Regex("""([^.]+ deals (?:X|\d+) damage to target [^.]+\.) Create a number of (.+? tokens?) equal to the amount of excess damage dealt to that creature this way\.""")
     val COPY_FOR_EACH_SPELL_CAST_BEFORE = Regex("""[Cc]opy it for each other (.+?) spell you've cast before it this turn\. You may choose new targets for the copies\.""")
-    val IT_HAD_A_COUNTER = Regex("""it had an? (\S+) counter on it""")
+    // afr chunk 08: also "it had two or more +1/+1 counters on it"
+    val IT_HAD_A_COUNTER = Regex("""it had (?:an?|(\w+) or more) (\S+) counters? on it""")
     val RETURN_IT_WITH_ONE_FEWER_AT_NEXT_END_STEP = Regex("""[Rr]eturn it to the battlefield with one fewer (\S+) counter on it at the beginning of the next end step\.""")
     val REMOVE_COUNTERS_FROM_AMONG = Regex("""Remove (\w+) counters from among (.+)""")
     val SPEND_ANY_TYPE_TO_CAST = Regex("""You (?:can spend mana of any type|may spend mana as though it were mana of (any color)) to cast (.+) spells\.""")

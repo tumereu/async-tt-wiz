@@ -465,7 +465,7 @@ private fun PodLibrarianSlot(id: String, copy: DraftCopy?, definition: CardDefin
             onClick { currentRefund(); true }
         }
         .hoverLook(HoverLook.Outline())
-        .pointerInput(copy, desktop) { podPickGestures(onTap = { currentRefund() },
+        .fingerTarget("librarian-slot-$id") { open -> copy?.let { currentInspect(it, open) } }.pointerInput(copy, desktop) { podPickGestures(onTap = { currentRefund() },
             onInspect = { open -> copy?.let { currentInspect(it, open) } },
             mouseClick = if (desktop) ({ _ -> currentRefund() }) else null) }) {
         Box {
@@ -698,7 +698,7 @@ private fun PodPickTray(
                         .testTag("pod-pick-tray-$id").semantics {
                             contentDescription = "${definitions[copy.definition]?.name ?: "Card"}, ${if (automatic) "automatic burn" else label.lowercase()} tray"
                             if (!automatic) onClick { currentOnUnmark(id); true }
-                        }.hoverLook(HoverLook.Outline(), enabled = !automatic).pointerInput(id, automatic, desktop) {
+                        }.hoverLook(HoverLook.Outline(), enabled = !automatic).fingerTarget(id) { currentOnInspect(copy, it) }.pointerInput(id, automatic, desktop) {
                             podPickGestures(onTap = { if (!automatic) currentOnUnmark(id) },
                                  onInspect = { currentOnInspect(copy, it) }, onInspectScroll = onInspectScroll,
                                  mouseClick = if (desktop) ({ _ -> if (!automatic) currentOnUnmark(id) }) else null)

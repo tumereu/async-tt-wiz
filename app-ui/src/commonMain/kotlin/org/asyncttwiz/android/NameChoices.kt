@@ -207,7 +207,7 @@ fun CardNameSection(cast: FlowQuestions, decision: Decision.ChooseCardName) {
     // What is written names a card when it is one of the names offered
     val named = chosen ?: suggestions.firstOrNull { CardSearchRules.foldName(it.name) == CardSearchRules.foldName(typed) }?.name
     val focus = LocalFocusManager.current
-    Section(choiceWhat(decision), choiceHint(decision)) {
+    Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
         OutlinedTextField(text, { text = it; chosen = null }, Modifier.fillMaxWidth().semantics { contentDescription = "Card name" },
             singleLine = true, leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(18.dp)) },
             placeholder = { Text("Find a card", fontSize = 12.sp) }, textStyle = LocalTextStyle.current.copy(fontSize = 13.sp))
@@ -263,7 +263,7 @@ val creatureTypes: List<Subtype> by lazy {
 @Composable
 fun CreatureTypeSection(cast: FlowQuestions, decision: Decision.ChooseSubtype) {
     var filter by remember(decision.id) { mutableStateOf("") }
-    Section("Choose a creature type", "Find a type and tap it.") {
+    Section("Choose a creature type", "Find a type and ${PointerWords.tap(desktopLayout(), lower = true)} it.") {
         OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth(), singleLine = true,
             placeholder = { Text("Find a type", fontSize = 12.sp) }, textStyle = LocalTextStyle.current.copy(fontSize = 13.sp))
         val shown = creatureTypes.filter { it.name.contains(filter.trim(), ignoreCase = true) }

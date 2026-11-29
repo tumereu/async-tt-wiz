@@ -339,7 +339,7 @@ private fun PodHistoryCard(copy: DraftCopy, definition: CardDefinition?, mark: P
     Box(Modifier.fillMaxWidth().aspectRatio(1f / 1.4f).onSizeChanged { preview.tileSize = it }.testTag(tag)
         .semantics { contentDescription = listOfNotNull(name, state, rating?.let { "rated ${podRatingText(it)}" }).joinToString(", ") }
         .clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)) {
-        PodLimitedArt(copy, definition, Modifier.fillMaxSize().alpha(if (gone) .4f else 1f).pointerInput(copy) {
+        PodLimitedArt(copy, definition, Modifier.fillMaxSize().alpha(if (gone) .4f else 1f).fingerTarget(copy.id) { preview.hold(copy, it) }.pointerInput(copy) {
             podPickGestures(onTap = {}, onInspect = { preview.hold(copy, it) }, onInspectScroll = { preview.scroll.dispatchRawDelta(it) })
         })
         if (mark != null) {

@@ -620,7 +620,7 @@ private fun PodGridSlot(board: GridPublicBoard, cell: PodGridCell, position: Int
             val currentInspect by rememberUpdatedState(inspect)
             val currentInspectScroll by rememberUpdatedState(inspectScroll)
             PodGridCard(copy, definitions[copy.definition], Modifier.fillMaxSize()
-                .graphicsLayer { alpha = artAlpha }
+                .graphicsLayer { alpha = artAlpha }.fingerTarget(copy.id) { currentInspect(copy, it) }
                 .pointerInput(copy) {
                     podPickGestures(onTap = {}, onInspect = { currentInspect(copy, it) },
                         onInspectScroll = { currentInspectScroll(it) })

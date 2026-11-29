@@ -522,6 +522,19 @@ number	item	screenshot	catalog	decisions	sequence
 796	Table on a phone with button navigation, landscape: the table ends before the bar's strip on the side	table/navigation-bar-landscape.png	SYS-079 SYS-210		Table navigation bar
 797	Settings → Table with button navigation: Hide navigation buttons, off (choice: no line under it)	settings/hide-navigation-buttons.png	SYS-210		Table navigation bar
 798	Settings → Table with gesture navigation: Hide navigation buttons greyed, saying why	settings/hide-navigation-gestures.png	SYS-210		Table navigation bar
+830	Before (owner report YFJWGG): the cleanup's discard at 1920 × 1080, the overlay 560 wide, its eight cards in two rows	desktop/panel-look-discard-1920-before.png	WEB-142 WEB-080		Wider panels
+831	After: the overlay as wide as its eight cards in one row want, up to 60% of the window (choice: the 60% cap); "Click the cards to discard"	desktop/panel-look-discard-1920.png	WEB-142 WEB-080 WEB-143		Wider panels
+832	Before: the same discard at 1280 × 720	desktop/panel-look-discard-1280-before.png	WEB-142 WEB-082		Wider panels
+833	After: at 1280 × 720 the eight cards fit one row too (choice: the 60% cap)	desktop/panel-look-discard-1280.png	WEB-142 WEB-082		Wider panels
+834	Alt held with the mouse over a card of the discard panel inspects it over the panel until let go (owner report YFJWGG)	desktop/alt-inspect-panel.png	WEB-086 WEB-024
+835	Before (owner report S2BBU5): the hover outline on a hand card, a square dark rectangle	desktop/panel-look-hand-hover-before.png	WEB-140		Card ring
+836	After: a light ring following the card's rounded corners with a soft glow (choice: the dark ink as a soft shadow, 1.5 dp ring)	desktop/panel-look-hand-hover.png	WEB-140		Card ring
+837	Before: the hover outline on a battlefield card	desktop/panel-look-battlefield-hover-before.png	WEB-140		Card ring
+838	After: the light ring and glow on the battlefield card	desktop/panel-look-battlefield-hover.png	WEB-140		Card ring
+839	Before: the left button down on a battlefield card, the amber square	desktop/panel-look-battlefield-pressed-before.png	WEB-140		Card ring
+840	After: the same ring stronger (choice: the same ink, stronger, instead of amber)	desktop/panel-look-battlefield-pressed.png	WEB-140		Card ring
+841	Before: a chosen panel card, its violet border	desktop/panel-look-panel-chosen-before.png	WEB-140		Card ring
+842	After: the strong ring and glow in violet (choice: violet kept for a chosen card)	desktop/panel-look-panel-chosen.png	WEB-140		Card ring
 851	Hand faces, portrait, today: the seven-card hand as drawn before, white cards with type icons and P/T	hand-faces/portrait-today.png	TBL-019 TBL-239		hand faces
 852	Hand faces, portrait, (a): faint colour tints and small mana cost symbols over the art at today's card size (choice: pending the owner's pick)	hand-faces/portrait-a.png	TBL-245 TBL-246		hand faces
 853	Hand faces, portrait, (b) Hand card size 1.15×: tints, mana cost symbols larger with the cards (choice: the same place as (a))	hand-faces/portrait-b115.png	TBL-245 TBL-246		hand faces

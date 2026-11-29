@@ -45,6 +45,9 @@ object AutomatumOpening {
 
     /** The Keep / Bottom screen's title, e.g. "Mulligan · put 1 on the bottom". */
     fun title(owed: Int) = "Mulligan · put $owed on the bottom"
-    fun hint(owed: Int) = if (owed == 1) "Tap the card to put on the bottom of your library, then OK."
-        else "Tap the $owed cards to put on the bottom of your library, then OK."
+    fun hint(owed: Int, desktop: Boolean = false): String {
+        val tap = if (desktop) "Click" else "Tap"
+        return if (owed == 1) "$tap the card to put on the bottom of your library, then OK."
+            else "$tap the $owed cards to put on the bottom of your library, then OK."
+    }
 }

@@ -95,8 +95,11 @@ fun automatumSupportTip(support: CardListSupport, shown: Int = 12): String {
 val AutomatumWarning = Color(0xffc77700)
 
 /** I-D52: why an unsupported list can't be used (hold the warning icon for its cards). */
-const val AUTOMATUM_DECK_BLOCKED = "Automatum can't play every card of this deck yet. Hold the warning sign to see which."
-const val AUTOMATUM_SOURCE_BLOCKED = "Automatum can't play every card of this source yet. Hold the warning sign to see which."
+val AUTOMATUM_DECK_BLOCKED: String get() = "Automatum can't play every card of this deck yet. ${warningSignHold()} to see which."
+val AUTOMATUM_SOURCE_BLOCKED: String get() = "Automatum can't play every card of this source yet. ${warningSignHold()} to see which."
+
+/** WEB-143: how to see the warning sign's cards: hold it on the phone, rest the pointer on it in the desktop layout (WEB-028). */
+private fun warningSignHold() = if (PointerWords.desktop) "Rest the pointer on the warning sign" else "Hold the warning sign"
 
 /**
  * I-D51 (LOB-115, DRF-161): an amber warning icon when [support] names cards Automatum plays by hand; nothing when it
@@ -113,7 +116,15 @@ fun AutomatumSupportIcon(support: CardListSupport?, modifier: Modifier = Modifie
 fun HoldWarningIcon(tip: String, modifier: Modifier = Modifier, onTap: (() -> Unit)? = null) {
     var tooltip by remember { mutableStateOf(false) }
     val tap by rememberUpdatedState(onTap)
+    // WEB-143, WEB-028: in the desktop layout resting the pointer on it shows its cards, as a control's tooltip shows
+    var rested by remember { mutableStateOf(false) }
+    val desktop = desktopLayout()
+    LaunchedEffect(rested, desktop) {
+        if (!desktop) return@LaunchedEffect
+        if (rested) { delay(HOVER_TOOLTIP_MILLIS); tooltip = true } else tooltip = false
+    }
     Box(modifier.sizeIn(minWidth = 32.dp, minHeight = 32.dp).semantics { contentDescription = tip }
+        .then(if (desktop) Modifier.mouseHover("warning") { rested = it } else Modifier)
         .pointerInput(Unit) {
             detectTapGestures(onPress = { tryAwaitRelease(); tooltip = false }, onTap = { tap?.invoke() },
                 onLongPress = { tooltip = true })

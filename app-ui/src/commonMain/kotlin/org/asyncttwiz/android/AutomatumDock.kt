@@ -368,7 +368,7 @@ fun ChoiceSourceName(name: String, small: Boolean = false) {
 @Composable
 fun ChoiceSource(card: ChoiceCardData, inspector: ChoiceInspector, modifier: Modifier = Modifier) {
     ChoiceCardFace(card, modifier.testTag(CHOICE_SOURCE_TAG)
-        .choiceCardGestures(card.key, tap = {}, hold = { inspector.hold(card, it) }, moved = inspector::moved), small = true)
+        .choiceCardGestures(card.key, tap = {}, hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), small = true)
 }
 
 /**

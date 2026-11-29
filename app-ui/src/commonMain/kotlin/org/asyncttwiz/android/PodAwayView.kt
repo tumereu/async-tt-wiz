@@ -95,7 +95,7 @@ private fun PodAwayPickRow(pick: PodAwayPick, me: String, members: List<AccountI
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         val shape = MaterialTheme.shapes.extraSmall
         Box(Modifier.width(36.dp).aspectRatio(1f / 1.4f).onSizeChanged { preview.tileSize = it }.testTag("pod-away-card-${pick.card.id}").clip(shape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-            .pointerInput(pick.card.id) {
+            .fingerTarget(pick.card.id) { preview.hold(pick.card, it) }.pointerInput(pick.card.id) {
                 podPickGestures(onTap = {}, onInspect = { preview.hold(pick.card, it) }, onInspectScroll = { preview.scroll.dispatchRawDelta(it) })
             }) {
             PodLimitedArt(pick.card, definitions[pick.card.definition], Modifier.fillMaxSize())

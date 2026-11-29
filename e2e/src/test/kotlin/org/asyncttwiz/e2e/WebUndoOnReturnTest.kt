@@ -121,7 +121,7 @@ class WebUndoOnReturnTest : E2e() {
                 val centre = "#centre-action"
                 waitUntil("Alice's centre text", timeoutSeconds = 30) { web.shows(centre) }
                 val label = web.page.locator(centre).first().getAttribute("aria-label").orEmpty()
-                assertTrue(label.startsWith("${bob.name} undid moves · Tap to watch"), "the centre text says what waits: $label")
+                assertTrue(label.startsWith("${bob.name} undid moves · Click to watch"), "the centre text says what waits: $label")
                 // Nothing moves while she waits: the undo isn't played (her app log would say the shown board was taken back)
                 web.page.waitForTimeout(2_000.0)
                 assertTrue(web.shows(centre), "the centre text stays until her click")

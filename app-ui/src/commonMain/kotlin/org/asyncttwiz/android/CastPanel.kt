@@ -515,7 +515,7 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             var value by remember(decision.id) { mutableIntStateOf(min) }
             // STK-052: a value in a gap of what can be paid greys Cast too
             val payable = (max == null || max >= min) && cast.payable(decision, value)
-            Section(choiceWhat(decision), choiceHint(decision)) {
+            Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
                 Stepper(value, min, max?.coerceAtLeast(min)) { value = it; cast.preview(decision, it) }
                 if (!payable) Text("It can't be paid now.", fontSize = 11.sp, color = Color(0xff4b5a5f))
                 OkRow(decision, payable) { cast.answer(Answer.Number(value)) }
@@ -525,7 +525,7 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
         // STK-229: a pile choice shows both piles
         is Decision.ChooseOption -> { val piles = decision.piles
             if (piles != null) PileChoiceSection(cast, flow, play, decision, piles)
-            else Section(choiceWhat(decision), choiceHint(decision)) {
+            else Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
             // 9HBW6Y: what the buttons show (an option's cost drawn in mana symbols, TBL-159), so a report of them explains itself
             LaunchedEffect(decision.id) {
                 AppLog.info("decision", "Option choice ${decision.id.value} shown: ${decision.options.joinToString(" | ") { option ->
@@ -538,7 +538,7 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
                 }
             }
         } }
-        is Decision.ChooseColor -> Section(choiceWhat(decision), choiceHint(decision)) {
+        is Decision.ChooseColor -> Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
             NumberedOptions(decision.among.map { color -> { cast.answer(Answer.ColorChoice(color)) } })
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (color in decision.among) OutlinedButton({ cast.answer(Answer.ColorChoice(color)) },
@@ -558,7 +558,7 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             val suggested = decision.suggested.associate { it.target to it.amount }
             var shares by remember(decision.id) { mutableStateOf(decision.among.associateWith { suggested[it] ?: decision.minEach }) }
             val lethal = decision.lethal.associate { it.target to it.amount }
-            Section(choiceWhat(decision), choiceHint(decision)) {
+            Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
                 for (target in decision.among) CardRow(card((target as? TargetRef.Object)?.id), inspector) {
                     if (target is TargetRef.Player) Icon(Icons.Outlined.Person, null, Modifier.size(24.dp), tint = MenuInk)
                     Text(targetName(flow, play, names, target) + (lethal[target]?.let { " (lethal $it)" } ?: ""),
@@ -570,7 +570,7 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
                 }
             }
         }
-        is Decision.Manual -> Section(choiceWhat(decision), choiceHint(decision)) {
+        is Decision.Manual -> Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
             CardText(decision.text, style = TextStyle(fontSize = 12.sp))
             // UI review round 2 #1: in a dock panel the step arrow's "Done" answers it (TRN-063); elsewhere its own button
             if (LocalDockSlot.current == null) ChoiceButton("Done", Icons.Outlined.Check, primary = true) { cast.answer(Answer.Done) }
@@ -580,7 +580,7 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
         is Decision.LegendRule -> LegendRuleSection(cast, flow, play, decision)
         is Decision.ChooseReplacement -> ReplacementOrderSection(cast, flow, play, decision)
         // Owner gallery review (2026-11-06, bug): each player as their avatar beside their name, as on their life square
-        is Decision.ChoosePlayer -> Section(choiceWhat(decision), choiceHint(decision)) {
+        is Decision.ChoosePlayer -> Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
             NumberedOptions(decision.options.map { player -> { cast.answer(Answer.Player(player)) } })
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (player in decision.options) PlayerChoiceButton(player.value, org.asyncttwiz.automatum.PlayerNames.of(names, player.value, "A player", "CastPanel")) {
@@ -609,7 +609,7 @@ fun OkRow(decision: Decision, enabled: Boolean, label: String = "OK", answer: ()
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ListedSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, names: Map<String, String>, decision: Decision) {
-    Section(choiceWhat(decision), choiceHint(decision)) {
+    Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
         NumberedOptions(flow.listedAnswers().map { answer -> { cast.answer(answer) } })
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (answer in flow.listedAnswers()) ChoiceButton(answerLabel(flow, play, names, decision, answer), Icons.Outlined.RadioButtonUnchecked) {
@@ -639,7 +639,7 @@ private fun ModesSection(cast: FlowQuestions, decision: Decision.Modes) {
         else if (decision.max == 1) cast.answer(Answer.Modes(listOf(mode.index)))
         else chosen = if (mode.index in chosen) chosen - mode.index else chosen + mode.index
     } })
-    Section(choiceWhat(decision), choiceHint(decision)) {
+    Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
         if (decision.repeatable) {
             for (mode in decision.options) {
                 val count = chosen.count { it == mode.index }
@@ -690,7 +690,7 @@ private fun modeText(mode: arcanum.engine.decision.ModeOption) = mode.text
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ManaSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.ManaPayment) {
-    Section("Mana · ${decision.cost}", choiceHint(decision)) {
+    Section("Mana · ${decision.cost}", choiceHint(decision, desktopLayout())) {
         // STK-024 (owner 2026-11-14): never a chip naming the cards a source's cost uses
         val groups = ManaPicks.groups(decision).filterNot { ManaPicks.usesObjects(it.first()) }
         val viewer = LocalChoiceFrame.current.viewer
@@ -708,7 +708,7 @@ fun ManaSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, deci
                     val source = (group.first() as? ManaUse.Ability)?.source
                     if (source != null) {
                         val card = choiceCardOf(flow, play, viewer, source, tapped = used != null)
-                        ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = { cast.toggleMana(group) }, hold = { inspector.hold(card, it) }, moved = inspector::moved)
+                        ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = { cast.toggleMana(group) }, hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved)
                             .semantics { contentDescription = "Mana source $label${if (used != null) ", tapped" else ""}" },
                             badge = label.substringAfterLast(' '))
                     } else FilterChip(used != null, { cast.toggleMana(group) },
@@ -753,7 +753,7 @@ private fun PaymentLine(cast: CastController, play: TableBoard) {
         Column(Modifier.semantics { contentDescription = "Payment: $line" }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (reason != null) CardText(reason, Modifier.semantics { contentDescription = "Not paid: $reason" }, color = Color(0xffb3261e),
                 style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium))
-            else Text(if (onTable.isEmpty()) "Tap a source on the table to change it." else "Outlined sources pay. Tap sources on the table to change them.",
+            else Text(if (onTable.isEmpty()) "${PointerWords.tap(desktopLayout())} a source on the table to change it." else "Outlined sources pay. ${PointerWords.tap(desktopLayout())} sources on the table to change them.",
                 fontSize = 11.sp, color = Color(0xff4b5a5f))
         }
         // STK-211 (owner 2026-11-19): a source paying with cards off the battlefield (collecting evidence, a discard): its cards are the

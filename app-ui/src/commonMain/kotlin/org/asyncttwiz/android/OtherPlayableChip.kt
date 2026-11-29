@@ -149,7 +149,7 @@ fun OtherPlayableList(cards: List<OtherPlayableChip.Shown>, play: TableBoard?, v
                             ChoiceCardFace(data, Modifier.choiceCardGestures(data.key, tap = {}, hold = { holding ->
                                 if (holding) AppLog.info("table", "Other player's playable card held: ${card.name} (${card.zone})")
                                 inspector.hold(data, holding)
-                            }, moved = inspector::moved))
+                            }, moved = inspector::moved, keyHold = { inspector.keyHold(data, it) }))
                             // The hand row's badge (TableCardDrawing.handZoneBadge): its size and place for this card's width
                             card.pile?.let { pile ->
                                 val r = zoneBadgeRadius(cardWidth.value)

@@ -1,0 +1,1 @@
+3: In the browser, choice windows with cards are wider, so the cards fit in one or two rows.

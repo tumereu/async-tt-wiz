@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.asyncttwiz.protocol.*
@@ -104,8 +105,24 @@ object DesktopTable {
     fun pilesRight(x: Float, places: Int) = x + LIFE + PILE_GAP + places * PILE_PITCH
     /** A prompt strip's most width (WEB-019): bottom-centre, above your seat header. */
     const val PROMPT_WIDTH = 640f
-    /** A centred overlay's width (WEB-019). */
+    /** A centred overlay's width (WEB-019), its least when its cards want more ([overlayWidth]). */
     const val OVERLAY_WIDTH = 560f
+    /** WEB-082 (prod report YFJWGG, owner 2026-11-29): the share of the window a centred overlay widens to at most for its
+     * cards. */
+    const val OVERLAY_MOST_SHARE = .6f
+    /** The room a panel's own frame and areas take beside its cards' row (dp at 1×): its padding, an area's padding and border. */
+    const val PANEL_SIDE_ROOM = 40f
+
+    /**
+     * WEB-082 (prod report YFJWGG, owner 2026-11-29: "There would be much more width here to show the choices, the dialog
+     * does not need to be that narrow"): a centred overlay's width in a window [window] wide whose battlefields end at
+     * [tableRight]: [OVERLAY_WIDTH], or as wide as its cards' row of [cards] dp (at 1×, drawn [UI_SCALE] larger) wants, up to
+     * [OVERLAY_MOST_SHARE] of the window, never past the battlefields less 32 at its sides.
+     */
+    fun overlayWidth(window: Float, tableRight: Float, cards: Float): Float {
+        val wanted = maxOf(OVERLAY_WIDTH, (cards + PANEL_SIDE_ROOM) * UI_SCALE)
+        return minOf(wanted, maxOf(OVERLAY_WIDTH, window * OVERLAY_MOST_SHARE), tableRight - 32f).coerceAtLeast(0f)
+    }
 
     /** WEB-015 (owner playtest 2026-11-15): the height at the window's bottom what floats over the battlefields takes
      * ([FLOAT]); in timeline mode with the timeline strip under it (WEB-021). */
@@ -243,11 +260,21 @@ fun DesktopPrompt(geometry: DesktopGeometry, place: PromptPlace, content: @Compo
         .testTag("prompt-dim").then(if (blocking) Modifier.pointerInput(Unit) {
             awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
         } else Modifier))
-    CompositionLocalProvider(LocalPromptDim provides dim) {
+    // WEB-082 (prod report YFJWGG): as wide as its cards want, up to 60 % of the window
+    val wish = remember { PanelWidthWish() }
+    val logged = remember { floatArrayOf(-1f) }
+    CompositionLocalProvider(LocalPromptDim provides dim, LocalPanelWidthWish provides wish) {
         Layout(content = { DesktopFittedScale(DesktopTable.UI_SCALE) { PanelWithGoOn(content) } }, modifier = Modifier.fillMaxSize()) { measurables, constraints ->
             val tableRight = geometry.tableRight.dp.roundToPx().coerceAtMost(constraints.maxWidth)
             val room = geometry.seatTop.dp.roundToPx().coerceIn(0, constraints.maxHeight)
-            val width = minOf(DesktopTable.OVERLAY_WIDTH.dp.roundToPx(), tableRight - 32.dp.roundToPx()).coerceAtLeast(0)
+            val cards = wish.widest
+            val wide = DesktopTable.overlayWidth(geometry.width, tableRight.toDp().value, cards)
+            if (wide != logged[0]) {
+                logged[0] = wide
+                AppLog.info("panel", "Desktop overlay ${wide.roundToInt()} dp wide (its cards' row ${cards.roundToInt()} dp at 1×, " +
+                    "window ${geometry.width.roundToInt()} dp)")
+            }
+            val width = wide.dp.roundToPx()
             val placeable = measurables.firstOrNull()?.measure(Constraints(minWidth = width, maxWidth = width,
                 maxHeight = (room - 32.dp.roundToPx()).coerceAtLeast(0)))
             layout(constraints.maxWidth, constraints.maxHeight) {
@@ -255,6 +282,31 @@ fun DesktopPrompt(geometry: DesktopGeometry, place: PromptPlace, content: @Compo
             }
         }
     }
+}
+
+/**
+ * WEB-082 (prod report YFJWGG, owner 2026-11-29): the widths a centred overlay's card rows want (dp at 1×, each a row of all
+ * its cards side by side), the overlay as wide as the widest wants ([DesktopTable.overlayWidth]). Main thread.
+ */
+@Stable
+class PanelWidthWish {
+    private val wishes = mutableStateMapOf<Any, Float>()
+    val widest: Float get() = wishes.values.maxOrNull() ?: 0f
+    fun put(key: Any, width: Float) { if (wishes[key] != width) wishes[key] = width }
+    fun remove(key: Any) { wishes.remove(key) }
+}
+
+/** The centred overlay's [PanelWidthWish] on the desktop table; null elsewhere (the phone, a strip). */
+val LocalPanelWidthWish = staticCompositionLocalOf<PanelWidthWish?> { null }
+
+/** WEB-082: a panel's row of [count] cards [cardWidth] wide, [gap] apart, would like this much room in a desktop overlay. */
+@Composable
+fun WishPanelCards(count: Int, cardWidth: Dp, gap: Dp) {
+    val wish = LocalPanelWidthWish.current ?: return
+    val key = remember { Any() }
+    val width = if (count <= 0) 0f else count * cardWidth.value + (count - 1) * gap.value
+    SideEffect { wish.put(key, width) }
+    DisposableEffect(wish, key) { onDispose { wish.remove(key) } }
 }
 
 /**

@@ -58,7 +58,7 @@ class FaultReportsTest {
         assertTrue("engine=none" in sent[1].description, sent[1].description)
         // A specific reason is none
         assertEquals("Already used as often as allowed this turn.",
-            chipRefusal(org.asyncttwiz.automatum.CardPlay.Refusal.Used, ability, "Ember Cairn", emptyMap(), "c7", gain))
+            chipRefusal(org.asyncttwiz.automatum.CardPlay.Refusal.Used(), ability, "Ember Cairn", emptyMap(), "c7", gain))
         assertEquals(2, sent.size)
         assertTrue(AppLog.text().contains("E/fault: Refusal: catch-all reason for Ember Cairn"))
     }

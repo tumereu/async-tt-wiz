@@ -121,20 +121,26 @@ class HoverLookTest {
         assertTrue(Color(after).red < Color(before).red, "darker, in its dark ink: ${Color(before)} -> ${Color(after)}")
     }
 
-    // WEB-140: a card the mouse is over shows a thin dark outline just inside its edge, its middle untouched
-    @Test fun aCardTheMouseIsOverShowsAThinDarkOutline() {
+    // WEB-140 (owner report S2BBU5, 2026-11-29): a card the mouse is over shows a light ring just outside its edge, following
+    // its rounded corners, with a soft glow beyond it; the card itself untouched
+    @Test fun aCardTheMouseIsOverShowsALightRingAroundIt() {
         compose.setContent {
-            Box(Modifier.background(Color.White).padding(8.dp)) {
+            Box(Modifier.testTag("frame").background(Color.White).padding(8.dp)) {
                 Box(Modifier.size(70.dp, 98.dp).testTag("card").background(Color.White).hoverLook(HoverLook.Outline()))
             }
         }
-        val image = { compose.onNodeWithTag("card").captureToImage().asAndroidBitmap() }
-        assertEquals(white, image().getPixel(1, 49), "no outline before the mouse comes")
+        val image = { compose.onNodeWithTag("frame").captureToImage().asAndroidBitmap() }
+        val density = compose.density.density
+        // The ring's middle: the gap and half its width outside the card's left edge, half way down
+        val ringX = ((8f - CARD_RING_GAP - CardRing.Hover.width / 2) * density).toInt()
+        val middleY = ((8f + 49f) * density).toInt()
+        assertEquals(white, image().getPixel(ringX, middleY), "no ring before the mouse comes")
         mouseTo("card")
         val hovered = image()
-        assertTrue(Color(hovered.getPixel(1, 49)).red < .6f, "the outline at the left edge: ${Color(hovered.getPixel(1, 49))}")
-        assertEquals(white, hovered.getPixel(35, 49), "the middle untouched")
+        assertTrue(Color(hovered.getPixel(ringX, middleY)).red < .85f, "the ring outside the left edge: ${Color(hovered.getPixel(ringX, middleY))}")
+        assertEquals(white, hovered.getPixel(((8f + 35f) * density).toInt(), middleY), "the card untouched")
+        assertEquals(white, hovered.getPixel(((8f + 4f) * density).toInt(), middleY), "nothing inside its edge")
         mouseAway()
-        assertEquals(white, image().getPixel(1, 49), "gone once the mouse left")
+        assertEquals(white, image().getPixel(ringX, middleY), "gone once the mouse left")
     }
 }

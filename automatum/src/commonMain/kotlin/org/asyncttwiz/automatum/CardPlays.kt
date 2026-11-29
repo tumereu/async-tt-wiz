@@ -59,8 +59,9 @@ data class CardPlay(
         @Serializable @SerialName("timing") data object Timing : Refusal
         /** A loyalty ability: once each turn, as a sorcery (CR 606.3). */
         @Serializable @SerialName("loyalty") data object Loyalty : Refusal
-        /** It was used as often as it may be this turn (or this game). */
-        @Serializable @SerialName("used") data object Used : Refusal
+        /** It was used as often as it may be [per] its limit's period: this turn ("only twice each turn", a land play, CR
+         * 602.5b, 305.2), this game (a once-per-game special action) or at all ("Activate only once"). */
+        @Serializable @SerialName("used") data class Used(val per: UsePeriod = UsePeriod.Turn) : Refusal
         /** The card belongs to (or is controlled by) another player: only they may play it. */
         @Serializable @SerialName("not-yours") data object NotYours : Refusal
         /** A {T} ability of a permanent already tapped (CR 107.5). */
@@ -107,6 +108,15 @@ data class CardPlay(
          * or null when it would begin it and the engine's options still leave it out (a target or a cost it can't have), for
          * the report a catch-all reason makes (LOB-090, TBL-123). */
         @Serializable @SerialName("other") data class Other(val detail: String? = null) : Refusal
+    }
+
+    /** The period a limit on uses counts in ([Refusal.Used]). */
+    @Serializable
+    sealed interface UsePeriod {
+        @Serializable @SerialName("turn") data object Turn : UsePeriod
+        @Serializable @SerialName("game") data object Game : UsePeriod
+        /** "Activate only once": as long as the object is that object. */
+        @Serializable @SerialName("ever") data object Ever : UsePeriod
     }
 }
 
@@ -306,11 +316,16 @@ class CardPlays private constructor(
             else -> null
         }
 
-        /** The refusals told by words common to casts, land plays and activations: timing, uses, else [CardPlay.Refusal.Other]. */
-        private fun legacy(message: String, loyalty: Boolean): CardPlay.Refusal = when {
+        /** The refusals told by words common to casts, land plays and activations: timing, uses (each in its period), else
+         * [CardPlay.Refusal.Other]. Internal for its tests. */
+        internal fun legacy(message: String, loyalty: Boolean): CardPlay.Refusal = when {
             loyalty && "loyalty ability" in message -> CardPlay.Refusal.Loyalty
             "as a sorcery" in message || "main phase" in message || "sorcery" in message -> CardPlay.Refusal.Timing
-            "time(s) each turn" in message || "only once" in message || "no land plays left" in message -> CardPlay.Refusal.Used
+            // Each limit in its own period: "only once each game" (a once-per-game special action) before
+            // "only once" (an "Activate only once" ability)
+            "only once each game" in message -> CardPlay.Refusal.Used(CardPlay.UsePeriod.Game)
+            "time(s) each turn" in message || "no land plays left" in message -> CardPlay.Refusal.Used(CardPlay.UsePeriod.Turn)
+            "only once" in message -> CardPlay.Refusal.Used(CardPlay.UsePeriod.Ever)
             else -> CardPlay.Refusal.Other(message.take(300))
         }
     }

@@ -1,0 +1,79 @@
+package org.asyncttwiz.android
+
+import arcanum.engine.decision.Answer
+import arcanum.engine.decision.Decision
+import arcanum.engine.state.TargetRef
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * HIS-253, HIS-254, HIS-091 (owner 2026-11-29): the game log says what was chosen while a spell was cast or an ability
+ * activated, after its targets, and under its line what paid its mana; a mana ability used on its own says its mana. On
+ * real engine events ([CastLogFixture]).
+ */
+class CastLogTextTest {
+    private fun CastLogFixture.blaze() = cast(blaze, TargetRef.Object(cub), sources = listOf(mountain, forest, treasure)) { d ->
+        if (d is Decision.ChooseObjects) Answer.Objects(listOf(pup)) else null
+    }
+
+    // HIS-253, HIS-254, HIS-243 (owner 2026-11-29: "You cast Fireball (X = 3) targeting Bob's Ember Cub · kicked · sacrificed Ash Pup"):
+    // the X after the name, the kicker and the creature sacrificed after the targets; under it what paid, the Treasure by its kind
+    @Test fun aKickedXSpellSaysItsChoicesAndWhatPaid() {
+        val f = CastLogFixture()
+        val blaze = f.blaze()
+        assertEquals("You cast Ember Blaze (X = 1) targeting Bob's Ember Cub · kicked · sacrificed Ash Pup", f.text(blaze))
+        assertEquals("Alice cast Ember Blaze (X = 1) targeting your Ember Cub · kicked · sacrificed Ash Pup", f.text(blaze, f.bob))
+        assertEquals(listOf("Paid with Mountain, Forest and a Treasure", "Treasure Token and Ash Pup died"), f.under(blaze))
+        assertEquals(listOf("Paid with Mountain, Forest and a Treasure", "Treasure Token and Ash Pup died"), f.under(blaze, f.bob))
+    }
+
+    // HIS-240, HIS-253, HIS-254: the sacrificed Pup and the sources in Alice's colour, for Bob too
+    @Test fun theChoicesAndSourcesAreInTheirPlayersColours() {
+        val f = CastLogFixture()
+        val blaze = f.blaze()
+        val pieces = EngineEventText.pieces(f.text(blaze, f.bob), EngineEventText.marks(blaze, f.state, "bob", f.names))
+        assertTrue(("Ash Pup" to "alice") in pieces, "$pieces")
+        assertTrue(("your Ember Cub" to "bob") in pieces, "$pieces")
+        val paid = EngineConsequences.of(blaze, f.state, "bob", f.names).first().pieces
+        assertEquals(listOf("Paid with " to null, "Mountain" to "alice", ", " to null, "Forest" to "alice", " and a " to null, "Treasure" to "alice"), paid)
+    }
+
+    // HIS-091 (owner 2026-11-29): a land tapped for mana on its own reads as what was done and its mana, not "activated Forest's ability"
+    @Test fun aLoneManaTapSaysItsMana() {
+        val f = CastLogFixture()
+        val tap = f.activate(f.otherForest)
+        assertEquals("You tapped Forest for {G}", f.text(tap))
+        assertEquals("Alice tapped Forest for {G}", f.text(tap, f.bob))
+        assertEquals(emptyList(), f.under(tap))
+    }
+
+    // HIS-253, HIS-254, HIS-246: life paid and a card discarded as additional costs; the life line under it stays (HIS-246)
+    @Test fun lifeAndADiscardPaidAsCosts() {
+        val f = CastLogFixture()
+        val toll = f.cast(f.toll, sources = listOf(f.mountain, f.forest)) { d -> if (d is Decision.ChooseObjects) Answer.Objects(listOf(f.spare)) else null }
+        assertEquals("You cast Ember Toll · paid 2 life · discarded Ember Spare", f.text(toll))
+        assertEquals("Alice cast Ember Toll · paid 2 life · discarded Ember Spare", f.text(toll, f.bob))
+        assertEquals(listOf("Paid with Mountain and Forest", "You discarded Ember Spare", "You paid 2 life (18)"), f.under(toll))
+    }
+
+    // HIS-253, STK-050, STK-220: the chosen mode as the Stack list words it, the other player's "you" by their name
+    @Test fun theChosenModeAsTheStackListWordsIt() {
+        val f = CastLogFixture()
+        val damage = f.cast(f.charm, TargetRef.Object(f.cub), sources = listOf(f.treasure)) { d -> if (d is Decision.Modes) Answer.Modes(listOf(0)) else null }
+        assertEquals("You cast Ember Charm targeting Bob's Ember Cub · Ember Charm deals 2 damage to any target", f.text(damage))
+        assertEquals(listOf("Paid with a Treasure", "Treasure Token died"), f.under(damage))
+        val g = CastLogFixture()
+        val life = g.cast(g.charm, sources = listOf(g.mountain)) { d -> if (d is Decision.Modes) Answer.Modes(listOf(1)) else null }
+        assertEquals("You cast Ember Charm · You gain 3 life", g.text(life))
+        assertEquals("Alice cast Ember Charm · Alice gains 3 life", g.text(life, g.bob))
+    }
+
+    // ZON-108, HIS-253, HIS-254 (owner 2026-11-29): the Defiler's granted cost paid reads "paid 2 life"; it cost the Kit its {R}, so nothing paid mana
+    @Test fun aGrantedCostPaidReadsAsTheLifePaid() {
+        val f = CastLogFixture(defiler = true)
+        val kit = f.cast(f.kit) { d -> if (d is Decision.May) Answer.YesNo(true) else null }
+        assertEquals("You cast Ember Kit · paid 2 life", f.text(kit))
+        assertEquals(listOf("You paid 2 life (18)"), f.under(kit))
+    }
+}

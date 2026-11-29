@@ -23,6 +23,7 @@ CastScreen.anyReduction(state): Boolean // whether a reduction may come to apply
 CastScreen.announcedMayPay(state, value): Boolean // false: proof that this X and every larger one can't be paid, even at the most every reduction could take
 CastScreen.selection(state, picked): Selection // the candidates that may be picked with these picked, and whether these are a finished selection, a total reached (CR 601.2c, 601.2f, 701.59a)
 CastScreen.castCosts(state): CastCosts // the smallest cost among the ways through the open choices, whether there can be others, Autotap's sources for it, the way to it
+CastScreen.spellAbilities(state): List<AbilityInstance> // the open cast's spell's abilities as it is becoming that spell: its own and those other objects give it (CR 601.2a-b), in the order its additional costs are asked
 CastScreen.fillPayment(state, pinned, removed, exact): List<ManaUse> // the open payment around a player's picks: pinned sources stay (their colour free), exact uses stay as given, removed aren't used, Autotap's order fills in the rest
 CastScreen.refusal(state, input[, view]): String?    // why perform refuses a land play, cast or activation at once, without performing it
 CastScreen.leftOut(state, input[, view, prefs]): String? // why options leaves out a cast or activation: its refusal, what refuses it as it is begun (targets, cost objects), "Not enough mana" (MANA_UNPAYABLE), or no choices lead to its end (NO_WAY)

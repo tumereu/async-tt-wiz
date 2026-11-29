@@ -301,6 +301,36 @@ class CastChipsTest {
         assertEquals(1, toolkit.cast.paySources().size, "the tap on the chip was the pile's: ${toolkit.cast.paySources()}")
     }
 
+    // ZON-108, ZON-082 (owner 2026-11-29): with Vahor's Ember Defiler out, a red Ember Whelp's chips are "Cast" and the Defiler's
+    // granted cost by what it costs, "Cast paying 2 life" ({R} less: {1}); the cast panel's extra says the Defiler's whole line
+    // with the Defiler
+    @Test fun aGrantedCostsChipIsItsShortNameAndThePanelItsWholeLine() {
+        deck = listOf(Choices.DEFILER, Choices.WHELP, "Mountain")
+        kit.opening()
+        kit.playLand()
+        val defiler = kit.atw(kit.hand(Choices.DEFILER).first())
+        assertTrue(toolkit.cast.start(defiler), "the Defiler is cast: ${toolkit.error}")
+        kit.playOn("the Defiler on the battlefield") { defiler in kit.field(Choices.DEFILER).map(kit::atw) && kit.aliceMain() }
+        val whelp = kit.atw(kit.hand(Choices.WHELP).first())
+        render()
+        raise(whelp)
+        val chips = toolkit.hand.chips!!
+        assertEquals(listOf("Cast" to "{1}{R}", "Cast paying 2 life" to "{1}"), chips.chips.map { it.name to it.cost })
+        refresh()
+        compose.onNodeWithContentDescription("Way Cast paying 2 life {1}").assertExists()
+        captureShot("$SCREENSHOTS/chips/cast-chips-granted-cost.png",
+            "Alice has Vahor's Ember Defiler and one Mountain out and tapped her Ember Whelp in hand: its chips are \"Cast\" {1}{R} and the Defiler's cost by what it costs, \"Cast paying 2 life\" {1} (choice: \"paying\" after the way, as \"with\" for a keyword).")
+        kit.tap(kit.item(whelp, PlayZone.HAND))
+        val hand = assertNotNull(toolkit.cast.hand, "the panel's ways and extras")
+        assertEquals(listOf("Pay 2 life"), hand.extras.map { it.name })
+        val full = assertNotNull(hand.extras.single().full)
+        assertTrue(full.startsWith("From ${Choices.DEFILER}: As an additional cost to cast red permanent spells, you may pay 2 life."), full)
+        refresh()
+        compose.onNodeWithText("+ $full").assertExists()
+        captureShot("$SCREENSHOTS/cast-panel/granted-cost-extra.png",
+            "Alice tapped her raised Ember Whelp to open its cast panel: its extra is the Defiler's cost, its whole line with the Defiler, \"+ From Vahor's Ember Defiler: As an additional cost to cast red permanent spells, you may pay 2 life. …\" (choice: \"From\" and the permanent, as a pool mana's rider says it; the chip up to 320 dp wide).")
+    }
+
     // ZON-080, ZON-110 (owner 2026-11-07): the screenshots: the Kit's chips, the Broodraider's "Cast…" chip, and the Kit's panel
     // paying with the hand-picked Shard (outlined) with Cast enabled, then greyed with the reason while nothing pays
     @Test fun screenshots() {

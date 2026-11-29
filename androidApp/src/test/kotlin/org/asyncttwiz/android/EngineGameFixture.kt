@@ -208,7 +208,14 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val PEEK = "Ember Peek"
         /** STK-230: a free sorcery scrying, then a sentence more: the scry's question has no words of the text. */
         const val PORTENT = "Ember Portent"
+        /** ZON-108 (owner 2026-11-29): a free creature giving the red permanent spells its controller casts an optional cost, the
+         * Defilers' wording: "As an additional cost to cast red permanent spells, you may pay 2 life. …" */
+        const val DEFILER = "Vahor's Ember Defiler"
+        /** A {1}{R} 2/2 creature: a red permanent spell the Defiler's cost may pay for. */
+        const val WHELP = "Ember Whelp"
     }
+    private val DEFILER_TEXT = "As an additional cost to cast red permanent spells, you may pay 2 life. Those spells cost {R} less to cast " +
+        "if you paid life this way. This effect reduces only the amount of red mana you pay."
     private val REBUKE_TEXT = "This spell costs {2} less to cast if it targets a tapped creature.\nExile target creature."
     private val KIT_TEXT = "Offspring {R} (You may pay an additional {R} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)"
     private val BROODRAIDER_TEXT = "Kicker {1} (You may pay an additional {1} as you cast this spell.)\nOffspring {R}\nDash {R}"
@@ -312,6 +319,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("peek", Choices.PEEK, "Sorcery", "Look at target opponent's hand. You may choose a nonland card from it. If you do, that player " +
             "discards that card, then draws a card."),
         free("portent", Choices.PORTENT, "Sorcery", "Scry 2. You gain 1 life."),
+        free("defiler", Choices.DEFILER, "Legendary Creature — Elemental", DEFILER_TEXT, "3", "3"),
+        Invented(DefinitionFace("whelp", Choices.WHELP, typeLine = "Creature — Elemental Dragon", manaCost = "{1}{R}", power = "2", toughness = "2"),
+            OracleCard(Choices.WHELP, "{1}{R}", "Creature — Elemental Dragon", "", "2", "2")),
         free("lancer", Choices.LANCER, "Creature — Elemental Soldier", "When this creature enters, it deals 2 damage to target creature an opponent controls.", "1", "1"),
         free("tollkeeper", Choices.TOLLKEEPER, "Creature — Elemental", "When this creature enters, you may pay {1}. If you do, draw a card.", "1", "1"),
         Invented(DefinitionFace("broodraider", Choices.BROODRAIDER, typeLine = "Creature — Elemental Warrior", manaCost = "{2}{R}",

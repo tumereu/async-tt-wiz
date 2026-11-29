@@ -1,0 +1,1 @@
+Alice holds the Ember Blaze event on the timeline: its bubble (at most 240 dp wide) shows the cast's whole text over several lines (question for the owner: is this too long for the bubble?).

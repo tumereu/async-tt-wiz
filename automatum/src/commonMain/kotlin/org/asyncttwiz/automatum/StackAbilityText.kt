@@ -289,8 +289,14 @@ object StackAbilityText {
     fun modes(item: MtgStackItem): List<String> {
         if (item.modes.isEmpty() || item.data.isEmpty()) return emptyList()
         val engine = decoded(item) ?: return emptyList()
-        val options = modeOptions(engine.ability) ?: return emptyList()
-        return engine.modes.map { index -> options.getOrNull(index)?.text?.trim()?.takeIf { it.isNotEmpty() }
+        return modes(engine)
+    }
+
+    /** [modes] of the engine's [item] (HIS-243: the game log's cast line says them as the Stack list does). */
+    fun modes(item: StackItem): List<String> {
+        if (item.modes.isEmpty()) return emptyList()
+        val options = modeOptions(item.ability) ?: return emptyList()
+        return item.modes.map { index -> options.getOrNull(index)?.text?.trim()?.takeIf { it.isNotEmpty() }
             ?: Faults.placeholder("StackAbilityText", "chosen mode without its text", "Mode ${index + 1}", mapOf("item" to item.id.toString(), "mode" to "$index")) }
     }
 

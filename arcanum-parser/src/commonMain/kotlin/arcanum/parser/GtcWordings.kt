@@ -168,7 +168,8 @@ internal object Gtc {
     val ATTACKS_A_PLAYER_AND_ISNT_BLOCKED = Regex("""(.+) attacks a player and isn't blocked""")
     val A_CREATURE_BLOCKS = Regex("""an? (.+) blocks""")
     val PLAYER_CASTS_FROM_HAND = Regex("""a player casts a spell from their hand""")
-    val YOU_CAST_FROM_YOUR_LIBRARY = Regex("""you cast an? (.+) spell from your library""")
+    // mid chunk 10: also "you cast a spell from your graveyard" (in "When this enchantment enters and whenever …")
+    val YOU_CAST_FROM_YOUR_LIBRARY = Regex("""you cast an? (?:(.+) )?spell from your (library|graveyard)""")
 
     val RETURN_SELF_TO_HAND_COST = Regex("""Return (.+) to its owner's hand""")
     val EXILE_SELF_COST = Regex("""Exile (.+)""")

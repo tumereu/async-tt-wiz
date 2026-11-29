@@ -274,13 +274,31 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
      * (plans made one after another for the same choices, [arcanum.engine.view.ViewCache.provisional]). */
     val snap: Snapshot = run {
         val paid = provisionalPaid()
+        val alternativeKeyword = provisionalAlternative()
         base.deepCopy().also { s ->
             s._stackItems[itemId] = item
             if (!isSpell && itemId !in s.stack) s._stack.add(itemId)
             // mkm: the card's optional costs chosen so far count as paid while its total cost is determined ("This spell costs {2} less to
             // cast if evidence was collected", CR 601.2f, 701.59c)
             if (paid.isNotEmpty()) s._objects[itemId]?.let { o -> s._objects[itemId] = o.copy(cast = (o.cast ?: arcanum.engine.state.CastFacts()).copy(paid = paid)) }
-        }.let { s -> Snapshot(s) { (if (paid.isEmpty()) base.viewCache?.provisional(item) { Layers.view(s) } else null) ?: Layers.view(s) } }
+            // mid chunk 10: the keyword alternative cost it is cast for, chosen before its costs are paid (CR 601.2b, 601.2h), so mana spendable
+            // only "to pay a disturb cost" may pay it
+            if (alternativeKeyword != null) s._objects[itemId]?.takeIf { it.cast?.alternative == null }?.let { o ->
+                s._objects[itemId] = o.copy(cast = (o.cast ?: arcanum.engine.state.CastFacts()).copy(alternative = arcanum.engine.state.PaidCost(alternativeKeyword, 1)))
+            }
+        }.let { s -> Snapshot(s) { (if (paid.isEmpty() && alternativeKeyword == null) base.viewCache?.provisional(item) { Layers.view(s) } else null) ?: Layers.view(s) } }
+    }
+
+    /** mid chunk 10: the keyword of the alternative cost or keyword permission (disturb, flashback) the spell is cast for, as it will be recorded
+     * once paid; null for none, and for those that change what the spell is (prototype, bestow: tested apart, CR 601.3e). */
+    private fun provisionalAlternative(): arcanum.api.KeywordKind? {
+        if (!isSpell) return null
+        // a permission from a keyword names it: printed on the card's face the cast started from (a disturbed spell is its back face by now)
+        val keyword = alternative?.second?.keyword ?: ((permission?.second as? AbilityOrigin.Expansion)?.root as? AbilityOrigin.Printed)?.let { root ->
+            if (root.card != null) null
+            else (base.obj(itemId)?.definition?.faces?.getOrNull(root.face)?.abilities?.getOrNull(root.index) as? arcanum.api.Keyword)?.kind
+        } ?: return null
+        return keyword.takeUnless { it == arcanum.api.Keyword.Prototype.Kind || it == arcanum.api.Keyword.Bestow.Kind }
     }
 
     /** mkm: the card's own optional additional costs chosen so far, as they will be recorded once paid. */

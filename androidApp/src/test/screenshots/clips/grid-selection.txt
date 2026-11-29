@@ -1,0 +1,1 @@
+Alice taps row 3's arrow on her pick: the band fades in behind the row as the other cards dim; then she taps column 2's: the band fades from the row to the column (choice: it fades over rather than sliding, as a row can't slide into a column).

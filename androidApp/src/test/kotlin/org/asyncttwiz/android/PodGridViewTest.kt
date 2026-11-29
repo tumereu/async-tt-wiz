@@ -191,41 +191,73 @@ class PodGridViewTest {
             mine = mine.copy(headGridId = if (next) later.id else null, queue = listOfNotNull(later.id.takeIf { next })))
     }
 
-    // DRF-295 (owner, 2026-11-21): after your pick, when your next grid is there, the grid you picked from fades out at
-    // the top while the next slides up into its place from underneath, in PodGridSwapMillis; the next grid ends where the
-    // picked one was
-    @Test fun thePickedGridFadesOutWhileTheNextSlidesUpIntoItsPlace() {
+    private fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
+
+    // DRF-295, DRF-326 (owner, 2026-11-21 and 2026-11-29): after your pick, when your next grid is there, it slides up from
+    // underneath into the pick spot in PodGridSwapMillis while the grid you picked from slides on to its place below it, nothing
+    // jumping; the log says so
+    @Test fun theNextGridSlidesUpWhileThePickedOneGoesToItsPlace() {
         var view by mutableStateOf(initial.copy(publicView = initial.publicView.copy(grids = listOf(board, board.copy(id = "later", number = 2))),
             mine = mine.copy(queue = listOf(board.id, "later"))))
         show(view = { view })
         compose.onNodeWithContentDescription("Select row 1").performClick()
-        val top = compose.onNodeWithText("Your pick · Grid 1/18").fetchSemanticsNode().positionInRoot.y
+        val top = top("Your pick · Grid 1/18")
+        val below = top("Your pick next · Grid 2/18")
         compose.mainClock.autoAdvance = false
         compose.runOnIdle { view = afterPick(next = true) }
         compose.waitForIdle()
         compose.mainClock.advanceTimeByFrame()
-        compose.onNodeWithTag("pod-grid-leaving").assertExists()
-        val start = compose.onNodeWithText("Your pick · Grid 2/18").fetchSemanticsNode().positionInRoot.y
-        assertTrue(start > top + 200f, "the next grid starts below the leaving one: $start, $top")
+        val start = top("Your pick · Grid 2/18")
+        assertEquals(below, start, 2f, "the next grid starts where it was")
+        assertEquals(top, top("Waiting for Bob · Grid 1/18"), 2f, "the picked grid starts where it was")
         compose.mainClock.advanceTimeBy(PodGridSwapMillis / 2L)
-        val middle = compose.onNodeWithText("Your pick · Grid 2/18").fetchSemanticsNode().positionInRoot.y
-        assertTrue(middle in top..start, "sliding up: $top < $middle < $start")
+        val middle = top("Your pick · Grid 2/18")
+        assertTrue(middle > top && middle < start, "sliding up: $top < $middle < $start")
+        val passing = top("Waiting for Bob · Grid 1/18")
+        assertTrue(passing > top && passing < below, "the picked grid sliding down: $top < $passing < $below")
         compose.mainClock.advanceTimeBy(PodGridSwapMillis.toLong())
-        compose.onNodeWithTag("pod-grid-leaving").assertDoesNotExist()
-        assertEquals(top, compose.onNodeWithText("Your pick · Grid 2/18").fetchSemanticsNode().positionInRoot.y, 1f)
-        assertTrue("Grid 1 picked: it fades out while grid 2 slides up into its place" in AppLog.text())
+        assertEquals(top, top("Your pick · Grid 2/18"), 1f)
+        assertEquals(below, top("Waiting for Bob · Grid 1/18"), 1f, "the picked grid in its place below")
+        assertTrue("Grid screen: grid 1 picked: it goes to its place, fading out and back in, as grid 2 slides up into your pick; " +
+            "you picked on grid 1: the band and avatars fade in" in AppLog.text(), AppLog.text())
     }
 
-    // DRF-295: no next grid to pick from: no fade, the waiting text shows at once
-    @Test fun withoutANextGridNothingSlides() {
+    // DRF-327, DRF-326: no next grid to pick from: the picked grid slides down to its place under the waiting text, which fades in
+    @Test fun theLastQueuedPickSlidesDownUnderTheWaitingText() {
         var view by mutableStateOf(initial)
         show(view = { view })
+        val top = top("Your pick · Grid 1/18")
         compose.mainClock.autoAdvance = false
         compose.runOnIdle { view = afterPick(next = false) }
         compose.waitForIdle()
         compose.mainClock.advanceTimeByFrame()
-        compose.onNodeWithTag("pod-grid-leaving").assertDoesNotExist()
         compose.onNodeWithText("Waiting for other players").assertExists()
+        assertEquals(top, top("Waiting for Bob · Grid 1/18"), 2f, "the grid starts where it was")
+        compose.mainClock.advanceTimeBy(PodGridSwapMillis * 2L)
+        val end = top("Waiting for Bob · Grid 1/18")
+        assertTrue(end > top + 10f, "below the waiting text: $top, $end")
+        assertTrue(top("Waiting for other players") < end)
+        compose.onAllNodesWithContentDescription("Select row 1").assertCountEquals(0)
+        compose.onNodeWithTag("pod-grid-grid-0-slot-0").assertExists()
+        assertTrue("grid 1 picked, your last queued: it goes to its place as the waiting text fades in" in AppLog.text())
+    }
+
+    // DRF-328, DRF-326: a grid reaching your pick slides up into the pick spot while the waiting text fades out where it was
+    @Test fun aGridReachingYourPickSlidesUpAsTheWaitingTextFadesOut() {
+        val waitingBoard = board.copy(currentPlayer = "bob")
+        var view by mutableStateOf(initial.copy(publicView = initial.publicView.copy(grids = listOf(waitingBoard)), mine = mine.copy(headGridId = null)))
+        show(view = { view })
+        val waitingAt = top("Waiting for Bob · Grid 1/18")
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { view = initial }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithTag("pod-waiting-leaving").assertExists()
+        assertEquals(waitingAt, top("Your pick · Grid 1/18"), 2f, "the grid starts where it was")
+        compose.mainClock.advanceTimeBy(PodGridSwapMillis * 2L)
+        compose.onNodeWithTag("pod-waiting-leaving").assertDoesNotExist()
+        assertTrue(top("Your pick · Grid 1/18") < waitingAt - 10f, "risen into the pick spot")
+        compose.onNodeWithContentDescription("Select row 1").assertIsEnabled()
     }
 
     @Test fun waitingShowsAllOpenBoardsReadOnlyWithoutBuildShortcutAndStillPreviews() {

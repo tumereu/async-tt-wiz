@@ -1,0 +1,1 @@
+Bob takes column 1 of grid 1, its last pick: it slides down into the finished grids below grid 3, which slides up, its header fading to "Finished", Bob's band fading in and the discarded cards dimming.

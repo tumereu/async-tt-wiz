@@ -1,0 +1,1 @@
+Three players: Bob takes row 1 of grid 2, which is refilled: the board slides down under its new "Before refill" label with Bob's band fading in, and the After refill board fades in under it, the frame with it (choice: the labels and frame fade in with it).

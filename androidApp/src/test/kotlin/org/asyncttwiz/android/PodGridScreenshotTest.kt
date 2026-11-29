@@ -207,9 +207,9 @@ class PodGridScreenshotTest {
                 "only its arrows gained.")
     }
 
-    // DRF-295 (owner, 2026-11-21): the gallery clip: Alice confirms row 2 of grid 1 and, with grid 2 waiting for her, grid 1 fades
-    // out while grid 2 slides up from underneath into its place (cards with their named placeholders, so every frame is the same
-    // run to run)
+    // DRF-295, DRF-326 (owner, 2026-11-21 and 2026-11-29): the gallery clip: Alice confirms row 2 of grid 1 and, with grid 2
+    // waiting for her, grid 2 slides up from underneath into the pick spot while grid 1 fades out over it, slides to its place
+    // below and fades back in (cards with their named placeholders, so every frame is the same run to run)
     @Test @Config(qualifiers = "w412dp-h892dp-port-xhdpi") fun clipOfTheNextGridSlidingUp() {
         val second = List(9) { DraftCopy("next-$it", "definition-${(it + 3) % 12}") }
         val first = GridPublicBoard("grid-1", 1, cards, alice.accountId, 1, false, slots = cards.map { GridPublicSlot(it) })
@@ -231,11 +231,185 @@ class PodGridScreenshotTest {
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
         compose.captureClip("$SCREENSHOTS/clips/grid-next-slides-up.webp",
-            "Alice confirmed row 2 of grid 1 with grid 2 waiting for her: grid 1 fades out while grid 2, Bob's column already taken, slides up from underneath into its place, its arrows ready.",
+            "Alice confirmed row 2 of grid 1 with grid 2 waiting for her: grid 2, Bob's column already taken, slides up from " +
+                "underneath into the pick spot, its arrows fading in, while grid 1 fades out over it, slides on to its place below " +
+                "and fades back in there with her band (choice: it fades back in over the last third of the move).",
             millis = 1_200L) { at ->
             if (at == 6 * CLIP_STEP_MILLIS) view = after
         }
         compose.onNodeWithText("Your pick · Grid 2/18").assertExists()
-        compose.onNodeWithTag("pod-grid-leaving").assertDoesNotExist()
+        compose.onNodeWithText("Waiting for Bob · Grid 1/18").assertExists()
+    }
+
+    /** Plays [after] on the Grid screen showing [before] as the gallery clip [name] (a key animation, from a step before it),
+     * after [prepare] (a selection, say) and settles. */
+    private fun clip(name: String, caption: String, before: GridViewData, after: GridViewData, players: List<AccountIdentity> = listOf(alice, bob),
+        prepare: () -> Unit = {}) {
+        var view by mutableStateOf(before)
+        compose.setContent { ScreenTheme { NoRipples { PodGridView(view, 18, definitions, players, false, { _, _, _ -> }) } } }
+        prepare()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.captureClip("$SCREENSHOTS/clips/$name.webp", caption, millis = 1_200L) { at ->
+            if (at == CLIP_LEAD_MILLIS) view = after
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+    }
+
+    private fun board(id: String, number: Int, copies: List<DraftCopy>, current: String?, taken: Map<Int, String> = emptyMap(),
+        refill: Set<Int> = emptySet(), finished: Boolean = false) =
+        GridPublicBoard(id, number, if (finished) List(9) { null } else copies.mapIndexed { index, copy -> copy.takeIf { index !in taken } },
+            current, 1, finished, slots = copies.mapIndexed { index, copy -> GridPublicSlot(copy, taken[index], refill = index in refill) })
+    private fun copies(prefix: String, shift: Int) = List(9) { DraftCopy("$prefix-$it", "definition-${(it + shift) % 12}") }
+    private fun rowOf(index: Int) = (0..2).associate { index * 3 + it to "" }
+    private fun columnOf(index: Int) = (0..2).associate { it * 3 + index to "" }
+    private fun Map<Int, String>.by(player: String) = mapValues { player }
+
+    // DRF-327 (owner, 2026-11-29: "when you pick the final grid pick that's queued for you, it doesn't fade/slide animate
+    // prettily"): Alice confirms row 2 of grid 1, her last queued grid; grid 2 waits for Bob
+    @Test @Config(qualifiers = "w412dp-h892dp-port-xhdpi") fun clipOfTheLastQueuedPick() {
+        val first = board("grid-1", 1, cards, alice.accountId)
+        val second = board("grid-2", 2, copies("next", 3), bob.accountId)
+        val before = GridViewData(GridPublicView(1, 9, false, listOf("alice", "bob"), listOf(first, second), emptyList()),
+            GridPrivateView(alice.accountId, emptyList(), first.id, queue = listOf(first.id), round = 1, rounds = 9))
+        val after = GridViewData(before.publicView.copy(grids = listOf(board("grid-1", 1, cards, bob.accountId, rowOf(1).by("alice")), second),
+            log = listOf(GridPublicPickLog("alice", "grid-1", line(GridLineType.ROW, 1), cards.slice(3..5), emptyList()))),
+            before.mine.copy(headGridId = null, queue = emptyList()))
+        clip("grid-last-pick", "Alice confirmed row 2 of grid 1, the last grid queued for her: the grid slides down to its place " +
+            "as the waiting text fades in above, its arrows and Confirm fading away, her band fading in on the row (choice: it stays " +
+            "in full view as it slides).", before, after) {
+            compose.onNodeWithContentDescription("Select row 2").performClick()
+        }
+        compose.onNodeWithTag("pod-waiting").assertExists()
+        compose.onNodeWithText("Waiting for Bob · Grid 1/18").assertExists()
+        compose.onNodeWithText("Waiting for Bob · Grid 2/18").assertExists()
+        compose.onNodeWithText("Confirm").assertDoesNotExist()
+    }
+
+    // DRF-328: Alice waits; Bob takes column 1 of grid 2, which slides up into her pick spot
+    @Test @Config(qualifiers = "w412dp-h892dp-port-xhdpi") fun clipOfAGridReachingYourPick() {
+        clip("grid-reaches-pick", "Alice waits; Bob takes column 1 of grid 2: it slides up into her pick spot past grid 1 as the " +
+            "waiting text fades out, its arrows and Confirm fading in, Bob's band and avatars fading in (choice: the waiting text " +
+            "fades where it was, over the rising grid).", waitingForBob(bobPicked = false), waitingForBob(bobPicked = true))
+        compose.onNodeWithText("Your pick · Grid 2/18").assertExists()
+        compose.onNodeWithTag("pod-waiting-leaving").assertDoesNotExist()
+    }
+
+    // DRF-329: Alice picks from grid 1; Bob takes column 3 of grid 2, which comes to her next
+    @Test @Config(qualifiers = "w412dp-h892dp-port-xhdpi") fun clipOfAnotherPlayersPick() {
+        val second = copies("next", 3)
+        val first = board("grid-1", 1, cards, alice.accountId)
+        val before = GridViewData(GridPublicView(1, 9, false, listOf("alice", "bob"), listOf(first, board("grid-2", 2, second, bob.accountId)),
+            emptyList()), GridPrivateView(alice.accountId, emptyList(), first.id, queue = listOf(first.id), round = 1, rounds = 9))
+        val after = GridViewData(before.publicView.copy(grids = listOf(first, board("grid-2", 2, second, alice.accountId, columnOf(2).by("bob"))),
+            log = listOf(GridPublicPickLog("bob", "grid-2", line(GridLineType.COLUMN, 2), listOf(second[2], second[5], second[8]),
+                emptyList()))), before.mine.copy(queue = listOf(first.id, "grid-2")))
+        clip("grid-other-pick", "Alice picks from grid 1; Bob takes column 3 of grid 2: his band and avatars fade in on it and its " +
+            "header fades from \"Waiting for Bob\" to \"Your pick next\" (choice: the taken cards keep their full colour, as in any " +
+            "grid but the one you pick from).", before, after)
+        compose.onNodeWithText("Your pick next · Grid 2/18").assertExists()
+    }
+
+    // DRF-330: three players; Bob makes the first pick of grid 2, whose row is refilled
+    @Test @Config(qualifiers = "w412dp-h1700dp-port-xhdpi") fun clipOfARefill() {
+        val second = copies("next", 3)
+        val first = board("grid-1", 1, cards, alice.accountId)
+        val before = GridViewData(GridPublicView(1, 9, false, listOf("alice", "bob", "carol"),
+            listOf(first, board("grid-2", 2, second, bob.accountId)), emptyList()),
+            GridPrivateView(alice.accountId, emptyList(), first.id, queue = listOf(first.id), round = 1, rounds = 9))
+        val refilled = refills + second.drop(3)
+        val after = GridViewData(before.publicView.copy(grids = listOf(first, board("grid-2", 2, refilled, carol.accountId, refill = setOf(0, 1, 2)))
+            , log = listOf(GridPublicPickLog("bob", "grid-2", line(GridLineType.ROW, 0), second.take(3), emptyList()))), before.mine)
+        clip("grid-refill", "Three players: Bob takes row 1 of grid 2, which is refilled: the board slides down under its new " +
+            "\"Before refill\" label with Bob's band fading in, and the After refill board fades in under it, the frame with it " +
+            "(choice: the labels and frame fade in with it).", before, after, listOf(alice, bob, carol))
+        compose.onNodeWithText("Before refill").assertExists()
+        compose.onNodeWithText("Waiting for Carol · Grid 2/18").assertExists()
+    }
+
+    // DRF-331: Bob makes the last pick of grid 1, which slides into the finished grids below grid 3
+    @Test @Config(qualifiers = "w412dp-h1700dp-port-xhdpi") fun clipOfAGridFinishing() {
+        val second = copies("next", 3)
+        val third = copies("third", 6)
+        val mine = board("grid-2", 2, second, alice.accountId)
+        val other = board("grid-3", 3, third, bob.accountId)
+        val alices = GridPublicPickLog("alice", "grid-1", line(GridLineType.ROW, 1), cards.slice(3..5), emptyList())
+        val before = GridViewData(GridPublicView(1, 9, false, listOf("alice", "bob"),
+            listOf(board("grid-1", 1, cards, bob.accountId, rowOf(1).by("alice")), mine, other), listOf(alices)),
+            GridPrivateView(alice.accountId, emptyList(), mine.id, queue = listOf(mine.id), round = 1, rounds = 9))
+        val bobs = GridPublicPickLog("bob", "grid-1", line(GridLineType.COLUMN, 0), listOf(cards[0], cards[6]),
+            listOf(cards[1], cards[2], cards[7], cards[8]))
+        val after = GridViewData(before.publicView.copy(grids = listOf(mine, other), log = listOf(alices, bobs),
+            finishedGrids = listOf(board("grid-1", 1, cards, null, rowOf(1).by("alice") + mapOf(0 to "bob", 6 to "bob"), finished = true))),
+            before.mine)
+        clip("grid-finishes", "Bob takes column 1 of grid 1, its last pick: it slides down into the finished grids below grid 3, " +
+            "which slides up, its header fading to \"Finished\", Bob's band fading in and the discarded cards dimming.", before, after)
+        compose.onNodeWithText("Finished · Grid 1/18").assertExists()
+    }
+
+    // DRF-332: Alice waits after round 1; round 2's grids open, grid 3 her pick
+    @Test @Config(qualifiers = "w412dp-h892dp-port-xhdpi") fun clipOfANewRoundOpening() {
+        val done = board("grid-1", 1, cards, null, rowOf(1).by("alice") + mapOf(0 to "bob", 6 to "bob"), finished = true)
+        val log = listOf(GridPublicPickLog("alice", "grid-1", line(GridLineType.ROW, 1), cards.slice(3..5), emptyList()),
+            GridPublicPickLog("bob", "grid-1", line(GridLineType.COLUMN, 0), listOf(cards[0], cards[6]), emptyList()))
+        val before = GridViewData(GridPublicView(1, 9, false, listOf("alice", "bob"), emptyList(), log, finishedGrids = listOf(done)),
+            GridPrivateView(alice.accountId, emptyList(), null, round = 1, rounds = 9))
+        val opened = board("grid-3", 3, copies("third", 6), alice.accountId)
+        val waiting = board("grid-4", 4, copies("fourth", 9), bob.accountId)
+        val after = GridViewData(before.publicView.copy(round = 2, grids = listOf(opened, waiting)),
+            before.mine.copy(headGridId = opened.id, queue = listOf(opened.id), round = 2))
+        clip("grid-new-round", "Round 2 opens while Alice waits: its grids fade in at the top, grid 3 her pick, as the waiting text " +
+            "fades out and finished grid 1 slides down below them.", before, after)
+        compose.onNodeWithText("Your pick · Grid 3/18").assertExists()
+    }
+
+    // DRF-083 (owner, 2026-11-29: "your current active selection is quite dim"): the gallery picture: grid 2 is Alice's pick with
+    // Bob's column 1 taken, grid 1 below with Alice's own row 2 taken; she selects row 3: a band in her table colour behind it,
+    // wider than a pick's band, its arrow lit, its cards at full brightness, the other live cards slightly dimmed
+    @Test @Config(qualifiers = "w412dp-h1200dp-port-xhdpi") fun theSelectedLineStandsOut() {
+        compose.setContent { ScreenTheme { NoRipples {
+            PodGridView(waitingForBob(bobPicked = true), 18, definitions, listOf(alice, bob), false, { _, _, _ -> })
+        } } }
+        compose.waitForIdle()
+        fun selectedCard() = compose.onNodeWithTag("pod-grid-grid-2-slot-7").captureToImage().asAndroidBitmap()
+        val unselected = selectedCard()
+        compose.onNodeWithContentDescription("Select row 3").performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        // No tint over the selected cards: a selected card looks as it did before
+        val selected = selectedCard()
+        listOf(selected.width / 2 to selected.height / 2, selected.width / 2 to selected.height / 5).forEach { (x, y) ->
+            assertEquals(unselected.getPixel(x, y), selected.getPixel(x, y), "pixel $x,$y of the selected card")
+        }
+        val file = File("$SCREENSHOTS/draft/grid-selected-line.png")
+        compose.onRoot().captureShot(file.path, "Grid draft for two after Alice taps row 3's arrow on grid 2, her pick: a band in her " +
+            "table colour lies behind the row, wider than a pick's band, its arrow lit, the row's cards at full brightness and the " +
+            "other live cards slightly dimmed; Bob's column 1 and, on grid 1 below, her own row 2 show as picks' bands (choice: the " +
+            "band runs from the arrow to past the last card, and the arrow is white and bold).")
+        val shot = ImageIO.read(file)
+        val density = RuntimeEnvironment.getApplication().resources.displayMetrics.density
+        val own = podGridColors(listOf("alice", "bob"), "alice").getValue("alice").toArgb()
+        val card = compose.onNodeWithTag("pod-grid-grid-2-slot-7").fetchSemanticsNode().boundsInRoot
+        // The band shows around the selected cards: above and below a card, further out than a pick's band reaches
+        listOf(card.top - (PodGridBandWidth.value + 2) * density, card.bottom + (PodGridBandWidth.value + 2) * density).forEach { y ->
+            assertEquals(own, shot.getRGB(card.center.x.toInt(), y.toInt()), "band at y=$y around $card")
+        }
+    }
+
+    // DRF-083, DRF-326: the gallery clip: Alice selects row 3, then column 2: the band fades in, then fades from the row to the column
+    @Test @Config(qualifiers = "w412dp-h892dp-port-xhdpi") fun clipOfTheSelectionBand() {
+        compose.setContent { ScreenTheme { NoRipples {
+            PodGridView(waitingForBob(bobPicked = true), 18, definitions, listOf(alice, bob), false, { _, _, _ -> })
+        } } }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.captureClip("$SCREENSHOTS/clips/grid-selection.webp", "Alice taps row 3's arrow on her pick: the band fades in behind " +
+            "the row as the other cards dim; then she taps column 2's: the band fades from the row to the column (choice: it fades " +
+            "over rather than sliding, as a row can't slide into a column).", millis = 1_700L) { at ->
+            if (at == CLIP_LEAD_MILLIS) compose.onNodeWithContentDescription("Select row 3").performClick()
+            if (at == CLIP_LEAD_MILLIS + 20 * CLIP_STEP_MILLIS) compose.onNodeWithContentDescription("Select column 2").performClick()
+        }
     }
 }

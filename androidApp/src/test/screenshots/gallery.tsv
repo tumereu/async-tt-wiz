@@ -332,7 +332,7 @@ number	item	screenshot	catalog	decisions	sequence
 402	Clip: Auto (Confirm's tip) turning on, the shine sweeping across Confirm and back	clips/autoconfirm-shine.webp	DRF-294 DRF-293		Autoconfirm
 403	Desktop draft: Auto off, the tip at Confirm's right end	desktop/autoconfirm-off.png	DRF-293 WEB-044		Autoconfirm
 404	Desktop draft: Auto on, the tip and Confirm yellow, Confirm with its shine	desktop/autoconfirm-on.png	DRF-293 DRF-294		Autoconfirm
-405	Clip: a grid picked, the next grid sliding up into its place as it fades	clips/grid-next-slides-up.webp	DRF-295
+405	Clip: a grid picked with the next queued: the next slides up into the pick spot while the picked grid fades out over it, slides to its place and fades back in (choice: back in over the last third)	clips/grid-next-slides-up.webp	DRF-295 DRF-326		Grid animations
 406	Desktop: What's new at twice the phone's width	desktop/whats-new.png	LOB-265
 410	Choice among revealed cards: one panel shows all of them, the ones that can't be chosen dimmed under "Other cards"	engine/choice-among-revealed.png	STK-224 STK-225 HIS-155		Choice among revealed cards
 411	Desktop table: the same choice among revealed cards as a centred overlay	desktop/choice-among-revealed.png	STK-224 STK-225 WEB-080		Choice among revealed cards
@@ -504,3 +504,11 @@ number	item	screenshot	catalog	decisions	sequence
 762	Landscape: Alice picks the Charm's target with Bob's arrow drawn; the target bar covers the battlefields' low end, so she panned the table up to see her Pups	stack/targets-apart-picking-landscape.png	STK-126 STK-047		Targets apart
 763	Grid draft: Alice waits, both grids waiting for Bob, their cards the size of a grid you pick from (blank room where arrows would be)	draft/grid-same-size-waiting.png	DRF-325		Grid same size
 764	Grid draft: Bob took column 1 of grid 2, now Alice's pick at the top: same card size, only its arrows gained	draft/grid-same-size-pick.png	DRF-325		Grid same size
+765	Clip: Alice picks her last queued grid: it slides down to its place as the waiting text fades in (choice: it stays in full view)	clips/grid-last-pick.webp	DRF-327 DRF-326		Grid animations
+766	Clip: a grid reaches Alice's pick while she waits: it slides up into the pick spot, the waiting text fading out where it was (choice)	clips/grid-reaches-pick.webp	DRF-328 DRF-326		Grid animations
+767	Clip: Bob picks on a grid Alice sees: his band and avatars fade in, the header fades to "Your pick next"	clips/grid-other-pick.webp	DRF-329 DRF-326		Grid animations
+768	Clip: a refill for three: the board slides under its new Before refill label, the After refill board fades in under it (choice: labels and frame fade in with it)	clips/grid-refill.webp	DRF-330 DRF-326		Grid animations
+769	Clip: a grid finishing slides into the finished grids, its header fading to Finished and its discards dimming	clips/grid-finishes.webp	DRF-331 DRF-326		Grid animations
+770	Clip: round 2's grids fade in at the top while finished grid 1 slides down and the waiting text fades out	clips/grid-new-round.webp	DRF-332 DRF-326		Grid animations
+771	Grid draft: Alice selects row 3 of her pick: a wide band in her table colour behind it, arrow lit, cards at full brightness; Bob's column and her own row on grid 1 below as picks' bands to compare (choice: band from the arrow to past the last card, arrow white and bold)	draft/grid-selected-line.png	DRF-083		Grid selected line
+772	Clip: Alice selects row 3, then column 2: the band fades in, then fades over to the column (choice: fades rather than slides)	clips/grid-selection.webp	DRF-083 DRF-326		Grid selected line

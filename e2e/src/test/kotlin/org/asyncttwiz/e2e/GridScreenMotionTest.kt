@@ -18,7 +18,7 @@ import kotlin.test.assertTrue
  * slide and fade instead of appearing or disappearing at once.
  */
 class GridScreenMotionTest : E2e() {
-    // DRF-325, DRF-295: a Grid pod for Alice and Bob, one grid each to start. Alice sees her grid and Bob's waiting
+    // DRF-325, DRF-295, DRF-327, DRF-328: a Grid pod for Alice and Bob, one grid each to start. Alice sees her grid and Bob's waiting
     // grid with cards of one size; she picks her grid, her last queued one: the waiting text shows and both grids stay; Bob
     // picks his grid, which comes to Alice as her pick with its cards still the same size
     @Test fun aWaitingGridKeepsItsSizeWhenItBecomesYourPick() {

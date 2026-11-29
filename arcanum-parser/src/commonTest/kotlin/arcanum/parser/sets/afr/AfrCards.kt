@@ -116,8 +116,9 @@ fun triggered(trigger: Trigger, vararg steps: Step, targets: List<TargetSlot> = 
               abilityWord: String? = null, triggersOnlyIf: Condition? = null, functionsIn: List<Zone>? = null) =
     Ability.Triggered(trigger, Instructions(targets = targets, steps = steps.toList()), interveningIf = interveningIf, perTurn = perTurn,
         abilityWord = abilityWord, triggersOnlyIf = triggersOnlyIf, functionsIn = functionsIn)
-fun activated(cost: Cost, vararg steps: Step, targets: List<TargetSlot> = emptyList(), rules: ActivationRules = anyTime, functionsIn: List<Zone>? = null) =
-    Ability.Activated(cost, Instructions(targets = targets, steps = steps.toList()), rules, functionsIn = functionsIn)
+fun activated(cost: Cost, vararg steps: Step, targets: List<TargetSlot> = emptyList(), rules: ActivationRules = anyTime, functionsIn: List<Zone>? = null,
+              abilityWord: String? = null) =
+    Ability.Activated(cost, Instructions(targets = targets, steps = steps.toList()), rules, functionsIn = functionsIn, abilityWord = abilityWord)
 fun static(vararg mechanics: Mechanic, affects: Objects = Objects.Self, condition: Condition? = null, characteristicDefining: Boolean = false) =
     Ability.Static(mechanics.toList(), affects = Affected.Objects(affects), condition = condition, characteristicDefining = characteristicDefining)
 fun playerStatic(vararg mechanics: Mechanic, players: Players = Players.You, condition: Condition? = null) =
@@ -228,3 +229,14 @@ val entersTapped: Ability = Ability.Static(listOf(Mechanic.Replacement(EventPatt
     modify = listOf(arcanum.api.Modification.EntersTapped))), affects = Affected.Objects(Objects.Self))
 /** "{T}: Add {C}." */
 val tapForColorless: Ability = activated(cost(tap), Step.Do(Effect.AddMana(arcanum.api.ManaProduction(arcanum.api.ManaKind.Fixed(ManaCost.parse("{C}")!!)), Players.You)))
+
+// ---- Modes and die rolls (chunk 02, shared since chunk 03)
+fun modal(vararg options: Mode) = Ability.Spell(Instructions(modes = modes(*options)))
+fun modalEnters(vararg options: Mode) = Ability.Triggered(entersSelf, Instructions(modes = modes(*options)))
+fun modalTriggered(trigger: Trigger, vararg options: Mode) = Ability.Triggered(trigger, Instructions(modes = modes(*options)))
+val roll: Step = doing(Effect.RollDie(20, 1, Players.You, bind = "roll"))
+fun rolled(comparison: Comparison, n: Int) = Condition.Compare(Value.Bound("roll"), comparison, n(n))
+/** CR 706.3a: "N1—N2 | …" is "If the result was in this range, …". */
+fun results(low: Int, high: Int, vararg then: Step) =
+    Step.If(Condition.And(listOf(rolled(Comparison.AtLeast, low), rolled(Comparison.AtMost, high))), then.toList())
+fun result(exactly: Int, vararg then: Step) = Step.If(rolled(Comparison.Equal, exactly), then.toList())

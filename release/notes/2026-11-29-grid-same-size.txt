@@ -1,0 +1,1 @@
+3: In Grid drafts every grid's cards are the same size, so a grid waiting for another player no longer shows larger than the one you pick from.

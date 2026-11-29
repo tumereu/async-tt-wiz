@@ -1579,6 +1579,8 @@ internal object Conditions {
         // vow chunk 07: "it's night", "it's day" (the game's designation, CR 732.1; neither: both false)
         if (text == "it's night") return Condition.IsNight
         if (text == "it's day") return Condition.IsDay
+        // mid chunk 07: "it's neither day nor night" (the game has neither designation yet, CR 732.1)
+        if (text == "it's neither day nor night") return Condition.And(listOf(Condition.Not(Condition.IsDay), Condition.Not(Condition.IsNight)))
         // dsk chunk 14: "a player has 13 or less life"
         A_PLAYER_HAS_LIFE_OR_LESS.matchEntire(text)?.let { m ->
             return Condition.PlayerExists(PlayerFilter.Life(arcanum.api.Comparison.AtMost, Value.Fixed(m.groupValues[1].toInt())), atLeast = 1)
@@ -2149,6 +2151,10 @@ internal object Values {
                 arcanum.api.Measure.Objects)
         }
         RvrPhrases.value(text)?.let { return it } // rvr
+        // mid chunk 06: "the number of creature cards exiled with this creature": the cards its exile keeps that are still exiled (CR 607.2a)
+        Mid.NUMBER_OF_CARDS_EXILED_WITH.matchEntire(text)?.let { m ->
+            return Value.Count(Objects.Where(Objects.Remembered(EXILED_WITH), Filters.all(Filters.noun(m.groupValues[1] + " card") ?: return null, ObjectFilter.InZone(Zone.Exile))))
+        }
         // neo chunk 03: "mana value less than or equal to that damage" (the amount of the damage event that triggered, CR 603.2c)
         if (text == "that damage") return Value.EventAmount
         // neo chunk 07: "the number of times this ability has resolved this turn" (counting this resolution)

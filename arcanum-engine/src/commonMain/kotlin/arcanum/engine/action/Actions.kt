@@ -262,8 +262,10 @@ internal object Actions {
         // spm: the entering permanent's own replacements read the names its spell's keyword costs made ("the returned creature")
         val names = if (m.memory.values.isEmpty() || r.source != m.id) r.names else Bindings(m.memory.values + r.names.values)
         // fdn chunk 11b: "enters with a counter for each creature of the chosen type": the type was chosen as it enters, its memory is on the move
+        // afr chunk 03: the event's object is the object moving ("for each mana from a Treasure spent to cast them", CR 614.1c, 106.3)
         val e = Evaluator(act.board(), Context(you = r.controller, self = r.source ?: m.id, names = names,
-            enteringMemory = m.memory.takeIf { r.source == m.id && it.values.isNotEmpty() }))
+            enteringMemory = m.memory.takeIf { r.source == m.id && it.values.isNotEmpty() },
+            event = arcanum.engine.state.TriggerEvent(objects = listOf(arcanum.engine.state.RoleObjects(arcanum.api.EventRole.After, listOf(m.id))))))
         for (mod in r.mechanic.modify) {
             move = when (mod) {
                 Modification.Skip -> return null

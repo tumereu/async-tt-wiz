@@ -339,12 +339,11 @@ private fun LobbyChatButton(controller: LobbyController, game: GameSummary, acco
     val podId = game.chatPodId
     val podView = podId?.let { id -> podChat?.views?.get(id) }?.takeIf { !it.unavailable }
     val podUnread = podView?.unread(accountId) ?: 0
-    val podAvailable = podChat != null && podId != null && podChat.views[podId]?.unavailable != true
     val gameUnread = controller.state.chat.unread
     val unread = ChatTabs.buttonUnread(gameUnread, podUnread)
     Box {
         HoldTip("Game chat") {
-            IconButton({ controller.openChat(tab = ChatTabs.opening(podAvailable, gameUnread, podUnread, controller.lastChatTab(game.id))) },
+            IconButton({ controller.openChat(from = "the lobby's chat button", podUnread = podUnread.takeIf { podView != null }) },
                 Modifier.size(48.dp).testTag("lobby-chat-button")
                     .semantics { stateDescription = if (unread > 0) "$unread unread messages" else "" }) { EntryIcon("Game chat", "chat") }
         }

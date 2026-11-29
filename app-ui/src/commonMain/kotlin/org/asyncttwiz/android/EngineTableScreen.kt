@@ -347,7 +347,6 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
     if (podChat != null && podId != null) PodChatRefresh(podChat, podId, state.chatOpen || chatDocked, "table")
     val podView = podId?.let { podChat?.views?.get(it) }?.takeIf { !it.unavailable }
     val podUnread = podView?.unread(accountId) ?: 0
-    val podAvailable = podChat != null && podId != null && podChat.views[podId]?.unavailable != true
     val overlay = toolkit.hasBackOverlay || chatLayer
     if (secondBackLeavesTable) BackHandler {
         // HIS-097: a branch's take-back can't be skipped or left
@@ -384,7 +383,8 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
     val waitLogged = remember(game.id) { AtomicReference<String?>(null) }
     // Web frame rate (owner, 2026-11-20: the desktop table stutters when plays happen): the table's hooks keep the same lambdas
     // while their captured values change (steadyHook), so a new lobby state alone doesn't compose the whole table again
-    val chatOpener = steadyHook { controller.openChat(tab = ChatTabs.opening(podAvailable, state.chatUnread, podUnread, controller.lastChatTab(game.id))) }
+    // LOB-145 (owner, 2026-11-29): the chat button opens Game, whatever was used last or is unread
+    val chatOpener = steadyHook { controller.openChat(podUnread = podUnread.takeIf { podView != null }) }
     val desktopFrame = if (desktopLayout) DesktopFrame(dockOpen) else null
     // WEB-031, WEB-032: the desktop table's hotkeys (§6), never while a text field has the keyboard
     val hotkeys = remember(game.id) { TableHotkeys() }
@@ -425,7 +425,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
             HotkeyAction.OpponentGraveyard -> did("the other player's graveyard", pile(opponent, PlayZone.GRAVEYARD))
             HotkeyAction.OpponentExile -> did("the other player's exile", pile(opponent, PlayZone.EXILE))
             HotkeyAction.Mode -> did("next response mode", !takingBack && routes.nextResponseMode())
-            HotkeyAction.Chat -> did("write in chat", (game.lifecycle == GameLifecycle.ACTIVE).also { if (it) controller.writeChat() })
+            HotkeyAction.Chat -> did("write in chat", (game.lifecycle == GameLifecycle.ACTIVE).also { if (it) controller.writeChat("the chat key") })
             HotkeyAction.Timeline -> when {
                 reviewPlay != null -> did("timeline mode off", true).also { routes.leaveReview() }
                 events.isNotEmpty() && !takingBack -> did("timeline mode on", true).also { routes.enterReview(events.last().id) }
@@ -472,8 +472,8 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                     if (dockOpen) controller.closeChat()
                     dockOpen = !dockOpen
                 }, chat = {
-                    // WEB-017, LOB-066: the dock's chat, unfolded and ready to type, on the tab with unread messages
-                    controller.writeChat(ChatTabs.opening(podAvailable, state.chatUnread, podUnread, controller.lastChatTab(game.id)))
+                    // WEB-017, LOB-066, LOB-162 (owner, 2026-11-29): the dock's chat, unfolded and ready to type, on Game
+                    controller.writeChat("the desktop chat button", podUnread.takeIf { podView != null })
                 }, chatUnread = ChatTabs.buttonUnread(state.chatUnread, podUnread))
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 // HIS-113, HIS-021 (full e2e run 2026-11-15, CombatHoldTest): the table stays the same one throughout the game.

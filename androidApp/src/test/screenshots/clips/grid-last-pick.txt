@@ -1,0 +1,1 @@
+Alice confirmed row 2 of grid 1, the last grid queued for her: the grid slides down to its place as the waiting text fades in above, its arrows and Confirm fading away, her band fading in on the row (choice: it stays in full view as it slides).

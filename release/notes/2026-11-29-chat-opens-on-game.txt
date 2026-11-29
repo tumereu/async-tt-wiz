@@ -1,0 +1,1 @@
+3: In a pod game the chat button always opens the game's chat; the Pod tab shows a dot while the pod has messages you haven't read.

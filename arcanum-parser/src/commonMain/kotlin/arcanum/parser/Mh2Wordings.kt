@@ -34,7 +34,7 @@ internal object Mh2 {
     val PUT_THAT_MANY_COUNTERS_ON = Regex("""([Yy]ou may )?[Pp]ut that many (\S+) counters on (.+)\.""")
     // mh2 chunk 03
     val X_TARGET_GAIN_UNTIL_EOT = Regex("""X target (.+?) gain (.+) until end of turn\.""")
-    val LOSE_ALL_ABILITIES = Regex("""(.+) lose all abilities\.""")
+    val LOSE_ALL_ABILITIES = Regex("""(.+?) lose all abilities(?: and have base power and toughness (\d+)/(\d+))?\.""")
     val ENTERS_WITH_COUNTER_FOR_EACH_EXILED_WITH_IT = Regex("""(.+) enters with an? (\S+) counter on it for each (.+?) card exiled with it\.""")
     val SWITCH_PT_UNTIL_EOT = Regex("""Switch (.+?)'s power and toughness until end of turn\.""")
     val SEARCH_OPPONENTS_LIBRARY_PUT_UNDER_YOUR_CONTROL = Regex("""Search target opponent's library for an? (.+?) card and put that card onto the battlefield under your control\. Then that player shuffles\.""")

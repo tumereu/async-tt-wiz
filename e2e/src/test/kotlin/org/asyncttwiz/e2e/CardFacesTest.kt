@@ -21,7 +21,7 @@ import kotlin.test.assertFalse
 class CardFacesTest : E2e() {
     private val inHandArea = hasAnyAncestor(hasContentDescription("Hand area"))
 
-    /** Alice casts her free Cog Reverie and answers "no" to its question: the panel to discard two of her cards opens. */
+    /** Alice casts her free Cog Reverie: the panel to discard two of her cards opens. */
     private fun toTheDiscardPanel() {
         startGame(TestDeck("Reveries", listOf(TestCards.mountain to 20, TestCards.reverie to 10, TestCards.cub to 10)),
             aliceSettings = PlaySettings(mode = ResponseMode.AutoSkip),
@@ -29,12 +29,12 @@ class CardFacesTest : E2e() {
         bothOpen()
         bothKeep(bobAway = false)
         alice.playFromHand("Cog Reverie", this)
-        waitUntil("the Reverie's question", along = listOf(bob)) {
+        // With no artifact card in her hand the engine asks the two cards to discard at once (no "Discard an artifact card?")
+        waitUntil("the discard panel", along = listOf(bob)) {
             if (alice.stepArrow() == "Resolve" || alice.stepArrow() == "Pass") alice.once { alice.tap(alice.stepArrow()!!) }
-            alice.state.pending?.decision is Decision.May && alice.showsText("No")
+            if (alice.state.pending?.decision is Decision.May && alice.showsText("No")) alice.once { alice.text("No").performClick() }
+            alice.showsText("Discard · 0")
         }
-        alice.text("No").performClick()
-        waitUntil("the discard panel") { alice.showsText("Discard · 0") }
     }
 
     // TBL-239, TBL-246 (owner, 2026-11-29): the discard panel's Ember Cub shows its creature icon and its P/T 2/1 on its bottom row,

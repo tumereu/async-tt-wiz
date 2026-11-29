@@ -5903,6 +5903,9 @@ internal class Sentences(
         var it: Objects? = null
         var them: Objects? = null
         var thatMuch: Value? = null
+        /** mid sweep: what "that many" / "that much" refers to: the amount an earlier part of these instructions defined ([thatMuch], the
+         * nearer one, CR 608.2c), else the triggering event's amount; null: neither (unread, never guessed). */
+        fun thatMany(): Value? = thatMuch ?: Value.EventAmount.takeIf { event != null }
         // chunk 20: the event's object in a trigger ("that creature")
         var that: Objects? = null
         // dsk chunk 01: the creature manifested ("that creature" after "manifest dread")
@@ -6384,7 +6387,7 @@ internal class Sentences(
                 PlayerFilter.ThisTurn(EventPattern.LoseLife(PlayerFilter.Any)))))))))
         }
         // dsk chunk 13: "You mill that many cards." (the event's amount)
-        if (sentence == "You mill that many cards.") return listOf(Step.Do(Effect.Mill(Players.You, Value.EventAmount)))
+        if (sentence == "You mill that many cards.") return listOf(Step.Do(Effect.Mill(Players.You, context.thatMany() ?: return null)))
         // dsk chunk 13: "If you put no cards into your hand this way, [effect]." (after choosing from among them)
         IF_YOU_PUT_NO_CARDS_INTO_HAND.matchEntire(sentence)?.let { m ->
             val then = effect(m.groupValues[1].replaceFirstChar { it.uppercase() }, context) ?: return null
@@ -13310,7 +13313,7 @@ internal class Sentences(
         }
         // rtr chunk 01: "That player mills that many cards." after combat damage to a player (the damage dealt)
         if (sentence == "That player mills that many cards." && context.event is EventPattern.Damage)
-            return listOf(Step.Do(Effect.Mill(Players.EventPlayer, Value.EventAmount)))
+            return listOf(Step.Do(Effect.Mill(Players.EventPlayer, context.thatMany() ?: return null)))
         // rtr chunk 01: "Target player mills X cards." (X defined by the ability)
         if (sentence == "Target player mills X cards.") return listOf(Step.Do(Effect.Mill(context.targetPlayer(), Value.Announced(name = "X"))))
         // rtr chunk 05: "That player discards a card at random.", "That player loses 2 life.", "That player draws an additional card.",
@@ -17262,7 +17265,7 @@ internal class Sentences(
                     Affected.Objects(Objects.Bound("exiled")), arcanum.api.Duration.EndOfTurn)))
         }
         // hob chunk 10: "That player mills that many cards." (the life lost)
-        if (Hob.THAT_PLAYER_MILLS_THAT_MANY.matches(sentence)) return listOf(Step.Do(Effect.Mill(Players.EventPlayer, Value.EventAmount)))
+        if (Hob.THAT_PLAYER_MILLS_THAT_MANY.matches(sentence)) return listOf(Step.Do(Effect.Mill(Players.EventPlayer, context.thatMany() ?: return null)))
         // hob chunk 10: "You draw a card and lose 1 life."
         Hob.YOU_DRAW_AND_LOSE.matchEntire(sentence)?.let { m ->
             val n = if (m.groupValues[1] == "a") 1 else hobN(m.groupValues[1]) ?: return null
@@ -19098,9 +19101,10 @@ internal class Sentences(
                     else Destination(Zone.Battlefield, tapped = m.groupValues[4].isNotEmpty()))),
                 Step.Do(Effect.Shuffle(Players.You)))
         }
-        // tmt chunk 04: "Add that much {R}." (the damage dealt, CR 120.3)
+        // tmt chunk 04: "Add that much {R}." (the damage dealt, CR 120.3); mid sweep: an amount defined earlier is the nearer one ("Sacrifice any
+        // number of lands, then add that much {C}.")
         Tmt.ADD_THAT_MUCH.matchEntire(sentence)?.let { m ->
-            return listOf(Step.Do(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse(m.groupValues[1]) ?: return null, times = Value.EventAmount)), Players.You)))
+            return listOf(Step.Do(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse(m.groupValues[1]) ?: return null, times = context.thatMany() ?: return null)), Players.You)))
         }
         // tmt chunk 03: "You create a 1/1 black Ninja creature token." ("you" after another subject)
         Tmt.YOU_CREATE.matchEntire(sentence)?.let { m -> return effect("Create " + m.groupValues[1], context) }
@@ -24242,7 +24246,7 @@ internal class Sentences(
         // permanents of their choice." (the source's controller as it last existed, CR 608.2h; that many: the damage dealt, CR 120.3)
         One.THAT_SOURCES_CONTROLLER_SACRIFICES.matchEntire(sentence)?.takeIf { context.event is EventPattern.Damage }?.let { m ->
             val player = Players.ControllerOf(Objects.EventObject(EventRole.Source))
-            val n = when (val c = m.groupValues[1]) { "that many" -> Value.EventAmount; "a", "an" -> Value.Fixed(1); else -> Value.Fixed(Numbers.count(c) ?: return null) }
+            val n = when (val c = m.groupValues[1]) { "that many" -> context.thatMany() ?: return null; "a", "an" -> Value.Fixed(1); else -> Value.Fixed(Numbers.count(c) ?: return null) }
             val filter = Filters.all(Filters.noun(m.groupValues[2]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))
             return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, min = n, max = n), bind = "sacrificed", chooser = player),
                 Step.Do(Effect.Sacrifice(Objects.Bound("sacrificed"))))
@@ -24257,7 +24261,7 @@ internal class Sentences(
         // one chunk 10: All Will Be One, "this enchantment deals that much damage to target opponent, creature an opponent controls, or planeswalker
         // an opponent controls." (one target, a player or a permanent, CR 115.4; that much: the counters put, CR 603.2)
         One.DEALS_TO_OPPONENT_CREATURE_OR_PLANESWALKER.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1].replaceFirstChar { c -> c.lowercase() }) }?.let { m ->
-            val amount = if (m.groupValues[2] == "that much") Value.EventAmount else Value.Fixed(m.groupValues[2].toInt())
+            val amount = if (m.groupValues[2] == "that much") context.thatMany() ?: return@let else Value.Fixed(m.groupValues[2].toInt())
             val opponents = ObjectFilter.ControlledBy(PlayerFilter.Opponent)
             val permanents = ObjectFilter.Or(listOf(ObjectFilter.Type(CardType.Creature), ObjectFilter.Type(CardType.Planeswalker)))
             context.targets += TargetSlot("opponent or permanent", TargetKind.Either(Filters.all(permanents, opponents), PlayerFilter.Opponent), min = Value.Fixed(1), max = Value.Fixed(1))
@@ -32785,7 +32789,7 @@ internal class Sentences(
         Eoe.THAT_PLAYER_GETS_POISON.matchEntire(sentence)?.let { m ->
             val players = playersIn(m.groupValues[1], context) ?: return null
             // mom chunk 01: "they get that many poison counters" (the damage dealt, CR 120.3)
-            val count = when (m.groupValues[2]) { "an additional" -> Value.Fixed(1); "that many" -> Value.EventAmount; else -> Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null) }
+            val count = when (m.groupValues[2]) { "an additional" -> Value.Fixed(1); "that many" -> context.thatMany() ?: return null; else -> Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null) }
             return listOf(Step.Do(Effect.GivePlayerCounters(players, Counters.kind(m.groupValues[3]) ?: return null, count)))
         }
         // "Create a token that's a copy of target artifact or enchantment you control, except it's legendary." (CR 707.9b)
@@ -35969,9 +35973,9 @@ internal class Sentences(
             val objects = ltrObjects(m.groupValues[1], context) ?: return@let
             return listOf(ltrUntilEndOfTurn(objects, Mechanic.CantBlock(attackers = ObjectFilter.Any)))
         }
-        // ltr chunk 09: "Add twice that much {G}." (for each attacking creature of the batch, CR 603.2c)
+        // ltr chunk 09: "Add twice that much {G}." (for each attacking creature of the batch, CR 603.2c); mid sweep: or an amount defined earlier
         Ltr.ADD_TWICE_THAT_MUCH.matchEntire(sentence)?.let { m ->
-            return listOf(Step.Do(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse(m.groupValues[1]) ?: return@let, times = Value.Times(Value.EventAmount, 2))), Players.You)))
+            return listOf(Step.Do(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse(m.groupValues[1]) ?: return@let, times = Value.Times(context.thatMany() ?: return@let, 2))), Players.You)))
         }
         // ltr chunk 06: "If that creature is legendary, its controller loses 3 life." ("its": that creature's, CR 608.2c)
         Ltr.IF_THAT_CREATURE_IS_ITS_CONTROLLER.matchEntire(sentence)?.let { m ->

@@ -211,6 +211,9 @@ internal object Effects {
                     val o = act.state.objOrThrow(id)
                     // CR 701.27, 101.2: "can't transform" wins over the instruction
                     if (act.view()[id]?.has { it == Mechanic.CantTransform } == true) return@forEach
+                    // mid sweep: daybound and nightbound say "This permanent can't transform except due to its daybound (nightbound) ability"
+                    // (CR 702.145b, e): only day and night transform it ([arcanum.engine.turn.DayNight.check])
+                    if (act.view()[id]?.characteristics?.abilities.orEmpty().any { it.ability == arcanum.api.Keyword.Daybound || it.ability == arcanum.api.Keyword.Nightbound }) return@forEach
                     // msh: a modal double-faced permanent transforms too (CR 701.27a), not into an instant or sorcery face (701.27d)
                     val layout = o.definition.layout
                     if (layout != Layout.Transform && layout != Layout.ModalDoubleFaced) return@forEach

@@ -12,8 +12,8 @@ import kotlin.test.Test
 class MidChunk17AuditTest {
     // CR 106.1b, 605.1a, 119.1: a tap mana ability of one mana of any colour (colors = null: all five)
     @Test
-    fun dawnhartRejuvenator() = card(
-        name = "Dawnhart Rejuvenator", cost = "{3}{G}", type = "Creature — Human Warlock", pt = "2/4",
+    fun dawnhartSprite() = card(
+        name = "Mid17 Dawnhart Sprite", cost = "{3}{G}", type = "Creature — Human Warlock", pt = "2/4",
         text = """
             When this creature enters, you gain 3 life.
             {T}: Add one mana of any color.

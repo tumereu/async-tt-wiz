@@ -158,6 +158,9 @@ data class Attacker(
     val targetRemoved: Boolean = false,
     /** The attacking band it is in (banding, CR 702.22c, e), by the number declared. */
     val band: Int? = null,
+    /** Its power as it became an attacking creature when attackers were declared (CR 508.1k); null for one put onto the battlefield
+     * attacking (never declared, CR 508.4). afr pack tactics reads it ("if you attacked with creatures with total power 6 or greater"). */
+    val declaredPower: Int? = null,
 )
 
 /** [id] blocks [attackers]; [player] is the defending player who declared it (CR 509.1g), null when unknown. */

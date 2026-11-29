@@ -1,5 +1,10 @@
 package arcanum.parser
 
+import arcanum.api.Comparison
+import arcanum.api.Condition
+import arcanum.api.Players
+import arcanum.api.Value
+
 /** Regular expressions of Adventures in the Forgotten Realms (afr) wordings read in [Sentences]. */
 internal object Afr {
     // afr chunk 01: "For each opponent, you create a 2/2 black Zombie creature token unless that player sacrifices a creature of their choice."
@@ -56,4 +61,27 @@ internal object Afr {
     val ATTACHED_OR_A_GETS = Regex("""([Ee]quipped|[Ee]nchanted) creature or (an? .+?) (gets .+?)\.?""")
     // afr chunk 04: "Pay 1 life for each card in your hand" (a cost)
     val PAY_LIFE_FOR_EACH = Regex("""[Pp]ay (\d+) life for each (.+)""")
+    // afr chunk 06: the predicate "is a Werewolf" ("…, gains trample, and is a Werewolf")
+    val IS_SUBTYPES_PREDICATE = Regex("""is an? ((?:[A-Z]\w+ )*[A-Z]\w+)""")
+    // afr chunk 06: "Until end of turn, this creature has base power and toughness 5/3, gains trample, and is a Werewolf."
+    val UNTIL_EOT_BASE_PT_LIST = Regex("""Until end of turn, (.+?) has base power and toughness (\d+)/(\d+), ([^.]+, and [^.]+)\.""")
+    val LIST_SEPARATOR = Regex(""", (?:and )?""")
+    // afr chunk 06: pack tactics, "you attacked with creatures with total power 6 or greater this combat"
+    val ATTACKED_WITH_TOTAL_POWER = Regex("""you attacked with creatures with total power (\d+) or greater this combat""")
+    // afr chunk 06: "Enchanted permanent is a Treasure artifact with "{T}, Sacrifice this artifact: Add one mana of any color," and it loses all
+    // other abilities."
+    val ATTACHED_IS_WITH_LOSES_OTHER_ABILITIES = Regex("""((?:Enchanted|Equipped) (?:creature|land|permanent|artifact)) is an? ([A-Z][A-Za-z ]+?) with "(.+?),?" and it loses all other abilities\.""")
+    // afr chunk 06: "Enchanted creature gets -2/-2. It gets -5/-5 instead as long as you've completed a dungeon."
+    val GETS_IT_GETS_INSTEAD_AS_LONG_AS = Regex("""(.+?) (gets [^.]+)\. (?:It|That creature) (gets [^.]+) instead as long as ([^.]+)\.""")
+}
+
+/** Conditions of Adventures in the Forgotten Realms (afr) wordings. */
+internal object AfrPhrases {
+    fun condition(text: String): Condition? {
+        // afr chunk 06: pack tactics, "you attacked with creatures with total power 6 or greater this combat": their power as declared (CR 508.1k)
+        Afr.ATTACKED_WITH_TOTAL_POWER.matchEntire(text)?.let { m ->
+            return Condition.Compare(Value.DeclaredAttackersPower(Players.You), Comparison.AtLeast, Value.Fixed(m.groupValues[1].toInt()))
+        }
+        return null
+    }
 }

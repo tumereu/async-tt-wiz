@@ -161,7 +161,7 @@ internal object Msh {
     val EXILE_FROM_GRAVEYARD_PLAY_UNTIL_NEXT_TURN = Regex("""[Ee]xile target (.+?) from your graveyard\. Until the end of your next turn, you may play that card\.""")
     val DEALS_DAMAGE_EQUAL_SPELL_MANA_VALUE = Regex("""(.+?) deals damage equal to that spell's mana value to any target\.""")
     val CREATE_TOKEN_OR_TOKEN = Regex("""[Cc]reate an? (\w+) token or an? (\w+) token\.""")
-    val DOUBLE_TARGET_PT = Regex("""Double target (.+?)'s power and toughness until end of turn\.""")
+    val DOUBLE_TARGET_PT = Regex("""Double ((?:target )?.+?)'s power and toughness until end of turn\.""")
     val CHOOSE_TARGET_DOUBLE_PT_GAINS = Regex("""Choose target (.+?)\. Until end of turn, double its power and toughness and it gains (.+)\.""")
     val LOSES_ALL_ABILITIES_AND_GAINS = Regex("""It loses all abilities and gains (.+)\.""")
     val CHOOSE_UP_TO_THAT_MANY_TARGETS_COUNTER = Regex("""Choose up to that many target (.+?)\. Put an? (\S+) counter on each of them\.""")

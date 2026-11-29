@@ -54,7 +54,8 @@ internal object Isd {
     // isd chunk 04: Wooden Stake
     val BLOCKS_OR_BECOMES_BLOCKED_BY_A = Regex("""(.+?) blocks or becomes blocked by an? (.+)""")
     // isd chunk 04: Sharpened Pitchfork: "equipped creature is a Human"
-    val ATTACHED_IS = Regex("""(equipped|enchanted) (?:creature|permanent) is (legendary|an? .+)""")
+    // afr chunk 06: also a color ("enchanted creature is red")
+    val ATTACHED_IS = Regex("""(equipped|enchanted) (?:creature|permanent) is (legendary|white|blue|black|red|green|an? .+)""")
     // isd chunk 05: Undead Alchemist
     val WOULD_DEAL_DAMAGE_TO_PLAYER_INSTEAD = Regex("""If (.+?) would deal (combat |noncombat |)damage to (a player|an opponent), instead (.+)\.""")
     // isd chunk 05: Caravan Vigil
@@ -91,8 +92,16 @@ internal object IsdPhrases {
     fun condition(text: String, self: Set<String>): arcanum.api.Condition? {
         // isd chunk 04: "equipped creature is a Human", "enchanted creature is legendary" (the object this permanent is attached to)
         Isd.ATTACHED_IS.matchEntire(text)?.let { m ->
-            val filter = if (m.groupValues[2] == "legendary") arcanum.api.ObjectFilter.Super(arcanum.api.Supertype.Legendary)
-                else Filters.noun(m.groupValues[2].substringAfter(' ')) ?: return null
+            val filter = when (m.groupValues[2]) {
+                "legendary" -> arcanum.api.ObjectFilter.Super(arcanum.api.Supertype.Legendary)
+                // afr chunk 06: "enchanted creature is red" (it has that color now, CR 105.2)
+                "white" -> arcanum.api.ObjectFilter.OfColor(arcanum.api.Color.White)
+                "blue" -> arcanum.api.ObjectFilter.OfColor(arcanum.api.Color.Blue)
+                "black" -> arcanum.api.ObjectFilter.OfColor(arcanum.api.Color.Black)
+                "red" -> arcanum.api.ObjectFilter.OfColor(arcanum.api.Color.Red)
+                "green" -> arcanum.api.ObjectFilter.OfColor(arcanum.api.Color.Green)
+                else -> Filters.noun(m.groupValues[2].substringAfter(' ')) ?: return null
+            }
             return arcanum.api.Condition.ObjectMatches(arcanum.api.Objects.AttachedTo(arcanum.api.Objects.Self), filter)
         }
         // isd chunk 02: "this creature didn't attack this turn" (Homicidal Brute's end step; the opposite of "attacked this turn")

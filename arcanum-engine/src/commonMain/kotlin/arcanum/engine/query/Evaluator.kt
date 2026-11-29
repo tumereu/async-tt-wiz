@@ -843,6 +843,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.RingTemptations -> players(value.players).sumOf { arcanum.engine.ring.TheRing.temptations(state, it) }
         is Value.DungeonsCompleted -> players(value.players).sumOf { arcanum.engine.dungeon.Dungeons.completed(state, it, value.named, value.differentlyNamed) }
         is Value.MostSharing -> mostSharing(value.quality, objects(value.objects))
+        // afr pack tactics: the creatures the active player declared as attackers this combat, each with its power as declared (CR 508.1k)
+        is Value.DeclaredAttackersPower -> if (state.turn.active !in players(value.players)) 0 else declaredAttackers().sumOf { it.declaredPower ?: 0 }
         // dft: a player's speed, 0 without speed (CR 702.179f)
         is Value.Speed -> players(value.players).sumOf { arcanum.engine.turn.Speed.of(state, it) }
         // dft: the X of the cycling that triggered this ability (CR 107.3a, 702.29c)
@@ -967,6 +969,15 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             c is arcanum.engine.change.Change.Combat && arcanum.engine.change.Meaning.AttackersDeclared in c.meanings
         } as? arcanum.engine.change.Change.Combat ?: return false
         return declared.after?.attackers.orEmpty().any { it.id == id }
+    }
+
+    /** The attackers declared this combat as they were declared (CR 508.1); none before attackers are declared. */
+    private fun declaredAttackers(): List<arcanum.engine.state.Attacker> {
+        if (state.combat == null || state.turn.step == arcanum.api.TurnStep.BeginningOfCombat) return emptyList()
+        val declared = state.eventsOf(state.turn.number).lastOrNull { c ->
+            c is arcanum.engine.change.Change.Combat && arcanum.engine.change.Meaning.AttackersDeclared in c.meanings
+        } as? arcanum.engine.change.Change.Combat ?: return emptyList()
+        return declared.after?.attackers.orEmpty()
     }
 
     private fun attackedAlone(id: ObjectId): Boolean {

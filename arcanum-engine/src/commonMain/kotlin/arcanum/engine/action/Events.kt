@@ -101,7 +101,7 @@ internal object Events {
                 // CR 508.1f before 508.1i–j: the attackers and the creatures enlisted are tapped before the costs are paid
                 arcanum.engine.combat.Combat.tapForAttack(act.state, act::record, event.attacks)
                 arcanum.engine.combat.Combat.payCosts(act, event.controller, costs)
-                arcanum.engine.combat.Combat.becomeAttacking(act::record, event.attacks)
+                arcanum.engine.combat.Combat.becomeAttacking(act.state, act::record, event.attacks)
             }
             is PlannedEvent.DeclareBlockers -> {
                 val costs = arcanum.engine.combat.CombatRules.blockCosts(arcanum.engine.casting.Snapshot(act.state), event.blocks)

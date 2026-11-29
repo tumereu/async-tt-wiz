@@ -85,6 +85,7 @@ internal class Sentences(
         mkmMulti(line)?.let { return it } // mkm
         dmrMulti(line)?.let { return it } // dmr
         neoMulti(line)?.let { return it } // neo
+        afrMulti(line)?.let { return it } // afr
         // one chunk 07: "This creature has trample as long as it has two or fewer oil counters on it. Otherwise, it has hexproof." (two statics, the
         // second while the condition fails)
         One.HAS_AS_LONG_AS_OTHERWISE.matchEntire(line)?.let { m ->
@@ -2566,6 +2567,11 @@ internal class Sentences(
             val subtypes = m.groupValues[1].split(' ').map { it.takeIf { t -> t in RulesWords.subtypes } ?: return null }
             return@flatMap listOf(Mechanic.SetTypes(addSubtypes = subtypes.map { arcanum.api.SubtypeRef.Literal(Subtype(it)) }))
         }
+        // afr chunk 06: "is a Werewolf" (its subtypes of that kind replaced, layer 4, CR 205.1a)
+        Afr.IS_SUBTYPES_PREDICATE.matchEntire(predicate)?.let { m ->
+            val subtypes = m.groupValues[1].split(' ').map { it.takeIf { t -> t in RulesWords.subtypes } ?: return null }
+            return@flatMap listOf(Mechanic.SetTypes(addSubtypes = subtypes.map { arcanum.api.SubtypeRef.Literal(Subtype(it)) }, replaceSubtypes = true))
+        }
         // neo chunk 04: "is a black Demon in addition to its other colors and types" (layers 4 and 5, CR 613.1d-e)
         Neo.IS_COLOR_SUBTYPES_IN_ADDITION_PREDICATE.matchEntire(predicate)?.let { m ->
             val color = BECOME_COLORS[m.groupValues[1]] ?: return null
@@ -2983,7 +2989,9 @@ internal class Sentences(
             // one chunk 06: "When this Aura enters, if enchanted creature has toxic, that creature gains hexproof": the creature the condition is
             // about, not the Aura that entered
             instructions(conditional?.groupValues?.get(2) ?: rest, event = event,
-                them = about?.objects?.takeIf { it != Objects.Self }, that = about?.objects?.takeIf { it is Objects.AttachedTo } ?: that(trigger), it = Objects.Self.takeIf { itIsSelf })
+                them = about?.objects?.takeIf { it != Objects.Self }, that = about?.objects?.takeIf { it is Objects.AttachedTo } ?: that(trigger),
+                // afr chunk 06: "When this Aura enters, if enchanted creature is red, tap it.": "it" is that creature too
+                it = Objects.Self.takeIf { itIsSelf } ?: about?.objects?.takeIf { it is Objects.AttachedTo })
         } finally { conditionAmount = null }
         triggerIt = null
         instructions = instructions?.let { itsOfTheTriggerObject(it, trigger, conditional?.groupValues?.get(2) ?: rest) }
@@ -4246,6 +4254,23 @@ internal class Sentences(
 
     /** afr: single sentences. */
     private fun afrEffect(sentence: String, context: Context): List<Step>? {
+        // afr chunk 06: "Until end of turn, this creature has base power and toughness 5/3, gains trample, and is a Werewolf." (layers 7b, 6 and
+        // 4; "is a Werewolf" replaces its creature types, CR 205.1a, 613.4b)
+        Afr.UNTIL_EOT_BASE_PT_LIST.matchEntire(sentence)?.let { m ->
+            val objects = Objects.Self.takeIf { isSelf(m.groupValues[1]) } ?: return@let
+            val mechanics = mutableListOf<Mechanic>(Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt())))
+            for (part in m.groupValues[4].split(Afr.LIST_SEPARATOR)) {
+                val subtypes = Afr.IS_SUBTYPES_PREDICATE.matchEntire(part)?.groupValues?.get(1)?.split(' ')
+                val mechanic: Mechanic = when {
+                    part.startsWith("gains ") -> Mechanic.GainAbilities(mshKeywords(part.removePrefix("gains ")) ?: return@let)
+                    subtypes != null && subtypes.all { it in RulesWords.subtypes } ->
+                        Mechanic.SetTypes(addSubtypes = subtypes.map { arcanum.api.SubtypeRef.Literal(Subtype(it)) }, replaceSubtypes = true)
+                    else -> return@let
+                }
+                mechanics += mechanic
+            }
+            return listOf(Step.Do(Effect.ApplyMechanics(mechanics, Affected.Objects(objects), arcanum.api.Duration.EndOfTurn)))
+        }
         // afr chunk 03: "Search your library for a card." (later sentences say where it goes: "it" is the card found, CR 701.23a)
         Afr.SEARCH_FOR_A.matchEntire(sentence)?.let { m ->
             val filter = Filters.noun(m.groupValues[1].removeArticle().removeSuffix(" card")) ?: return null
@@ -4481,7 +4506,31 @@ internal class Sentences(
     }
 
     /** afr: static lines. */
+    private fun afrMulti(line: String): List<Ability>? {
+        // afr chunk 06: "Enchanted creature gets -2/-2. It gets -5/-5 instead as long as you've completed a dungeon." (two statics: the second
+        // while the condition holds, the first while it doesn't, CR 611.3a)
+        Afr.GETS_IT_GETS_INSTEAD_AS_LONG_AS.matchEntire(line)?.let { m ->
+            val instead = line("${m.groupValues[1]} ${m.groupValues[3]} as long as ${m.groupValues[4]}.") as? Ability.Static ?: return@let
+            val first = line("${m.groupValues[1]} ${m.groupValues[2]}.") as? Ability.Static ?: return@let
+            val condition = instead.condition ?: return@let
+            if (first.condition != null) return@let
+            return listOf(first.copy(condition = arcanum.api.Condition.Not(condition)), instead)
+        }
+        return null
+    }
+
     private fun afrStatic(line: String): Ability? {
+        // afr chunk 06: 'Enchanted permanent is a Treasure artifact with "{T}, Sacrifice this artifact: Add one mana of any color," and it loses all
+        // other abilities.' (its card types and subtypes replaced, layer 4, CR 205.1a; its abilities lost and the quoted one gained, layer 6,
+        // CR 613.1f; its colors and supertypes kept)
+        Afr.ATTACHED_IS_WITH_LOSES_OTHER_ABILITIES.matchEntire(line)?.let { m ->
+            if (!Rtr.ATTACHED_SUBJECT.matches(m.groupValues[1])) return@let
+            val (types, subtypes) = typesAndSubtypes(m.groupValues[2]) ?: return@let
+            val granted = Sentences(setOf("this artifact", "this permanent", "this creature")).line(m.groupValues[3] + ".")
+                ?.takeIf { it !is Ability.Unparsed } ?: return@let
+            return Ability.Static(listOf(Mechanic.SetTypes(add = types, addSubtypes = subtypes, replaceTypes = true, replaceSubtypes = true),
+                Mechanic.LoseAbilities(), Mechanic.GainAbilities(listOf(granted))), affects = Affected.Objects(Objects.AttachedTo(Objects.Self)))
+        }
         // afr chunk 01: "Each opponent can't venture into the dungeon more than once each turn." (once one has ventured this turn, CR 101.2,
         // 701.49; the initiative's venture counts too, CR 727.2)
         Afr.CANT_VENTURE_MORE_THAN_ONCE.matchEntire(line)?.let { m ->
@@ -25195,9 +25244,10 @@ internal class Sentences(
                 ?: oneCostOnIt(m.groupValues[1].replaceFirstChar { it.uppercase() }, context)
                 ?: costPartsJoined(m.groupValues[1].replaceFirstChar { it.uppercase() }, context))?.let { parts ->
                 // snc chunk 03: "you may sacrifice another creature. When you do, … equal to that creature's power …": the sacrifice names
-                // the object the reflexive trigger reads, as it last existed (CR 603.12, 608.2h)
+                // the object the reflexive trigger reads, as it last existed (CR 603.12, 608.2h); afr chunk 06: also "the sacrificed creature's power"
                 val sacrificePart = (parts.singleOrNull() as? CostPart.Sacrifice)?.takeIf { it.what is CostObjects.Choose && it.preBind == null &&
-                    mh3NamesCreatures((it.what as CostObjects.Choose).filter) && m.groupValues[2].contains("that creature") }
+                    mh3NamesCreatures((it.what as CostObjects.Choose).filter) &&
+                    (m.groupValues[2].contains("that creature") || m.groupValues[2].contains("the sacrificed creature")) }
                 // neo chunk 07: in a triggered ability "it" stays the trigger's object ("Whenever a Samurai you control attacks alone, you may pay
                 // {1}. When you do, attach this Equipment to it."): the reflexive trigger keeps the event it was made in (CR 603.12, 608.2c)
                 val reflexive = instructions(m.groupValues[2].replaceFirstChar { it.uppercase() },
@@ -26774,8 +26824,11 @@ internal class Sentences(
                 Step.If(arcanum.api.Condition.Chose("token", a), then = listOf(create(a)), otherwise = listOf(create(b))))
         }
         // msh chunk 08: "Double target creature's power and toughness until end of turn." (+X/+X, CR 701.10b)
+        // afr chunk 06: "Double Targ Nar's power and toughness until end of turn." (this object)
         Msh.DOUBLE_TARGET_PT.matchEntire(sentence)?.let { m ->
-            val target = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
+            val target = if (m.groupValues[1].startsWith("target ")) context.target(Filters.slotName(m.groupValues[1].removePrefix("target ")),
+                Filters.noun(m.groupValues[1].removePrefix("target ")) ?: return null)
+            else Objects.Self.takeIf { isSelf(m.groupValues[1]) } ?: return null
             return listOf(mshUntilEndOfTurn(target, Mechanic.ModifyPowerToughness(mshPower(target), mshToughness(target))))
         }
         return null

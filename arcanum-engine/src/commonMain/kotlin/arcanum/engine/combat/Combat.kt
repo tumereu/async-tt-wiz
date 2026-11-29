@@ -112,7 +112,7 @@ internal object Combat {
     /** CR 508.1f, k: [attacks] become attacking creatures, tapped unless they have vigilance; [record] makes each change. */
     fun attack(state: GameState, record: (Change) -> Unit, attacks: List<arcanum.engine.input.Attack>) {
         tapForAttack(state, record, attacks)
-        becomeAttacking(record, attacks)
+        becomeAttacking(state, record, attacks)
     }
 
     /** CR 508.1f: the chosen attackers without vigilance become tapped; CR 508.1g, j, 702.154a: the creatures enlisted are
@@ -122,10 +122,15 @@ internal object Combat {
         CombatRules.tappedByAttack(Snapshot(state), attacks).forEach { record(Changes.tap(state, it)) }
     }
 
-    /** CR 508.1k: [attacks] become attacking creatures, once [tapForAttack] has tapped them and the costs are paid. */
-    fun becomeAttacking(record: (Change) -> Unit, attacks: List<arcanum.engine.input.Attack>) {
+    /** CR 508.1k: [attacks] become attacking creatures, once [tapForAttack] has tapped them and the costs are paid ([state] is the game
+     * then). Each keeps its power as it became attacking ([Attacker.declaredPower]), effects on attacking creatures included. */
+    fun becomeAttacking(state: GameState, record: (Change) -> Unit, attacks: List<arcanum.engine.input.Attack>) {
         // CR 508.1k: they become attacking creatures
-        record(Change.Combat(null, CombatState(attackers = attacks.map { Attacker(it.attacker, it.target, band = it.band) }), listOf(Meaning.AttackersDeclared)))
+        val attacking = CombatState(attackers = attacks.map { Attacker(it.attacker, it.target, band = it.band) })
+        // afr pack tactics: "if you attacked with creatures with total power 6 or greater this combat" reads their power as declared
+        val view = Snapshot(state.copy(_combat = attacking)).view
+        val declared = attacking.copy(attackers = attacking.attackers.map { it.copy(declaredPower = view[it.id]?.characteristics?.power ?: 0) })
+        record(Change.Combat(null, declared, listOf(Meaning.AttackersDeclared)))
         // CR 702.154a, c: "When you do" (the linked trigger, 607.2h) sees each creature an attacker enlisted
         attacks.forEach { a -> a.enlisted.forEach { record(Change.Happened(arcanum.engine.change.GameEvent.Enlisted(a.attacker, it))) } }
     }

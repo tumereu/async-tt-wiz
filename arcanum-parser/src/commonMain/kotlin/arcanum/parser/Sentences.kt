@@ -1176,10 +1176,13 @@ internal class Sentences(
         }
         // dft chunk 01: "Create that many tapped 2/2 black Zombie creature tokens." after discarding one or more cards: one per card
         // fdn chunk 08: "create that many 1/1 green Elf Warrior creature tokens" after other events: the event's amount (damage dealt, CR 120.3)
-        Dft.CREATE_THAT_MANY.matchEntire(sentence)?.takeIf { context.event != null }?.let { m ->
-            val (_, token) = Tokens.spec("two " + m.groupValues[2]) ?: return null
-            val count = if (context.event is EventPattern.Discard) Value.Count(Objects.EventObject(EventRole.After)) else Value.EventAmount
-            return listOf(Step.Do(Effect.CreateToken(token, count, Players.You, tapped = m.groupValues[1].isNotEmpty())))
+        // mid chunk 10: "then create twice that many 2/2 black Zombie creature tokens with decayed" after an earlier part of the ability defined the
+        // number (context.thatMuch), which comes before the event's
+        Dft.CREATE_THAT_MANY.matchEntire(sentence)?.takeIf { context.event != null || context.thatMuch != null }?.let { m ->
+            val (_, token) = Tokens.spec("two " + m.groupValues[3]) ?: return null
+            val many = context.thatMuch ?: if (context.event is EventPattern.Discard) Value.Count(Objects.EventObject(EventRole.After)) else Value.EventAmount
+            val count = if (m.groupValues[1].isEmpty()) many else Value.Times(many, 2)
+            return listOf(Step.Do(Effect.CreateToken(token, count, Players.You, tapped = m.groupValues[2].isNotEmpty())))
         }
         return null
     }
@@ -4116,6 +4119,13 @@ internal class Sentences(
 
     /** mid: sentences that read the steps before them. */
     private fun midModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        // mid chunk 10: Gisa: "They gain decayed." after cards were put onto the battlefield: those permanents, for good (CR 611.2a, 400.7)
+        Mid.THEY_GAIN.matchEntire(sentence)?.let { m ->
+            val put = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.to.zone == Zone.Battlefield } ?: return@let
+            val bound = put.postBind ?: return@let
+            val keywords = m.groupValues[1].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) ?: return@let }
+            return steps + Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(keywords)), Affected.Objects(Objects.Bound(bound)), arcanum.api.Duration.Indefinitely))
+        }
         // mid chunk 08: "If a player is dealt damage this way, scry 1." after damage to one target: only if that target is a player and the
         // damage was dealt, not all prevented (CR 120.1, 615.1a, 608.2c)
         Mid.IF_A_PLAYER_IS_DEALT_DAMAGE_THIS_WAY.matchEntire(sentence)?.let { m ->
@@ -4172,6 +4182,22 @@ internal class Sentences(
 
     /** mid: single sentences. */
     private fun midEffect(sentence: String, context: Context): List<Step>? {
+        // mid chunk 10: Gisa: "put all creature cards exiled with Gisa onto the battlefield under your control." (the cards its replacement exiled,
+        // CR 607.2a; each a new object, CR 400.7, named for "They gain …")
+        Mid.PUT_ALL_EXILED_WITH_ONTO_BATTLEFIELD.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            val cards = Objects.Where(Objects.Remembered(EXILED_WITH), Filters.noun(m.groupValues[1]) ?: return null)
+            context.it = Objects.Bound("returned")
+            return listOf(Step.Do(Effect.Move(cards, Destination(Zone.Battlefield, controller = Players.You), postBind = "returned")))
+        }
+        // mid chunk 10: Primal Adversary: "up to that many target lands you control become 3/3 Wolf creatures with haste that are still lands." (for
+        // good, CR 611.2a; the lands keep their types, CR 205.1b)
+        Mid.BECOME_PT_CREATURES_THAT_ARE_STILL.matchEntire(sentence)?.let { m ->
+            val targets = context.targets.size
+            val objects = gtcSubject(m.groupValues[1], context) ?: return null
+            val mechanics = gtcBecomes("a ${m.groupValues[2]}creature${m.groupValues[3]}")
+                ?: run { while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex); return null }
+            return listOf(Step.Do(Effect.ApplyMechanics(mechanics, Affected.Objects(objects), arcanum.api.Duration.Indefinitely)))
+        }
         // mid chunk 09: Sigarda's Splendor: "note your life total" (kept by this object, the last number noted replacing the one before, CR 607.1)
         if (Mid.NOTE_YOUR_LIFE_TOTAL.matches(sentence)) return listOf(Step.Do(Effect.Note(NOTED_LIFE_TOTAL, Value.LifeOf(Players.You))))
         // mid chunk 09: Moonveil Regent: "draw a card for each of that spell's colors" in a cast trigger (the spell cast, CR 105.1, 105.2)
@@ -4664,6 +4690,27 @@ internal class Sentences(
 
     /** mid: wordings of several sentences read as a whole. */
     private fun midWhole(text: String, context: Context): List<Step>? {
+        // mid chunk 10: the Adversaries: "you may pay {2}{R} any number of times. When you pay this cost one or more times, put that many …": the
+        // number of times chosen as it is paid, at most what can be paid (0: not paid); a reflexive trigger once for any number of payments
+        // above 0, "that many" in it that number (CR 603.12, 603.12a)
+        Mid.PAY_ANY_NUMBER_OF_TIMES_WHEN_YOU_PAY.matchEntire(text)?.let { m ->
+            val cost = ManaCost.parse(m.groupValues[1]) ?: return null
+            val times = Value.Bound("times")
+            seedThatMuch = times
+            val reflexive = try { instructions(m.groupValues[2].replaceFirstChar { it.uppercase() }, event = context.event) } finally { seedThatMuch = null } ?: return null
+            return listOf(Step.Pay(Cost(listOf(CostPart.Mana(cost, timesChosenAs = "times"))), payer = Players.You, mandatory = true, bind = "paid"),
+                Step.If(arcanum.api.Condition.Compare(times, arcanum.api.Comparison.AtLeast, Value.Fixed(1)), then = listOf(Step.Do(Effect.ReflexiveTrigger(reflexive)))))
+        }
+        // mid chunk 10: Old Stickfingers: "reveal cards from the top of your library until you reveal X creature cards. Put all creature cards revealed
+        // this way into your graveyard, then put the rest on the bottom of your library in a random order." (CR 701.20a; X of the spell cast, CR 107.3)
+        Mid.REVEAL_UNTIL_N_PUT_ALL_INTO_GRAVEYARD_REST_BOTTOM.matchEntire(text)?.let { m ->
+            val count = if (m.groupValues[1] == "X") (if (isSpell || announcedX) Value.Announced(name = "X") else Value.CastX(of = Objects.Self))
+                else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
+            val filter = Filters.noun(m.groupValues[2] + " card") ?: return null
+            return listOf(Step.Do(Effect.RevealUntil(filter, Players.You, count, reveal = true, foundBind = "found", restBind = "rest")),
+                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Graveyard))),
+                Step.Do(Effect.Move(Objects.Bound("rest"), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))))
+        }
         // mid chunk 09: Florian: "Look at the top X cards of your library. Exile one of those cards and put the rest on the bottom of your library in a
         // random order. You may play the exiled card this turn." (X by "where X is", read as announced here; the exiled card, CR 400.7)
         Mid.LOOK_EXILE_ONE_REST_BOTTOM_MAY_PLAY.matchEntire(text)?.let { m ->
@@ -8566,7 +8613,9 @@ internal class Sentences(
         // "Exile up to one other target nonland permanent."
         EXILE_UP_TO_TARGET.matchEntire(sentence)?.let { m ->
             // woe chunk 09r: "exile up to X target creatures" (X of the spell, CR 107.3m)
-            val n = if (m.groupValues[1] == "X") Value.Announced("X") else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
+            // mid chunk 10: also "exile up to that many target …" (the number an earlier part of the ability defines)
+            val n = if (m.groupValues[1] == "X") Value.Announced("X") else if (m.groupValues[1] == "that many") context.thatMuch ?: return null
+                else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
             val noun = m.groupValues[3]
             val base = Filters.noun(noun) ?: return null
             // rvr chunk 01: "Exile target artifact or enchantment. … exile up to one other target artifact or enchantment": "other" after a
@@ -10342,6 +10391,14 @@ internal class Sentences(
                 Objects.Target(name)
             }
         }
+        // mid chunk 10: "up to that many target lands you control" (the number an earlier part of the ability defines, CR 115.1)
+        (text.startsWith("Up to that many target ") || text.startsWith("up to that many target ")) && context.thatMuch != null -> {
+            val noun = text.substringAfter("that many target ")
+            Filters.noun(noun)?.let { filter ->
+                val name = Filters.slotName(noun).takeIf { base -> context.targets.none { it.name == base } }
+                name?.let { context.targets += TargetSlot(it, TargetKind.Objects(filter), min = Value.Fixed(0), max = context.thatMuch); Objects.Target(it) }
+            }
+        }
         else -> (Filters.noun(text.replaceFirstChar { it.lowercase() }) ?: Filters.noun(text))?.let { Objects.Each(it) }
     }
 
@@ -10389,6 +10446,14 @@ internal class Sentences(
     /** dsk chunk 02: what mana may be spent on ("cast Room spells and unlock doors", "cast an enchantment spell, unlock a door,
      * or turn a permanent face up"): spells, and the special actions of unlocking (CR 709.5e) and turning face up (116.2b). */
     private fun spendOnlyTo(text: String): ObjectFilter? {
+        // mid chunk 10: "pay a disturb cost or cast an instant or sorcery spell": a spell cast for its disturb cost (an alternative cost, CR 702.146a,
+        // 118.9), or the other use
+        Mid.PAY_KEYWORD_COST_OR.matchEntire(text)?.let { m ->
+            val kind = when (m.groupValues[1]) { "disturb" -> arcanum.api.Keyword.Disturb.Kind; "flashback" -> arcanum.api.Keyword.Flashback.Kind; else -> return null }
+            return ObjectFilter.Or(listOf(Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.WasPaid(kind, times = 1)),
+                CAST_SPELLS.matchEntire(m.groupValues[2])?.let { c -> Filters.noun(c.groupValues[1] + c.groupValues[2])?.let { Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), it) } }
+                    ?: return null))
+        }
         // dmu chunk 05: "cast an instant or sorcery spell or a kicked spell" (a spell whose kicker cost was paid, CR 702.33d)
         Dmu.SPEND_ONLY_OR_KICKED.matchEntire(text)?.let { m ->
             val first = Filters.noun(m.groupValues[1] + " spell") ?: return null
@@ -15500,7 +15565,8 @@ internal class Sentences(
         val ACTIVATE_ONLY_ONCE_EACH_TURN = Regex("""Activate only once each turn\.""")
         val X_IN_COST = Regex("""\bX\b""")
         val ONE_OR_MORE_ENTER = Regex("""one or more (.+) enter""")
-        val GROUP_CANT_BE_COUNTERED = Regex("""(.+ spells(?: .+)?) can't be countered\.""")
+        // mid chunk 10: also "Spells can't be countered." (every spell, CR 701.6)
+        val GROUP_CANT_BE_COUNTERED = Regex("""((?:.+ )?[Ss]pells(?: .+)?) can't be countered\.""")
         val TOKENS_PLUS_THAT_MANY = Regex("""If one or more tokens would be created under your control, those tokens plus that many (\d+/\d+ .+? creature) tokens are created instead\.""")
         val KEYWORD_COUNTERS_PLUS = Regex("""If an? (\w+) triggered ability would put one or more (\S+) counters on (an? .+?), that many plus (\w+) (\S+) counters are put on it instead\.""")
         val UNTIL_EOT_BASE_PT = Regex("""Until end of turn, (.+?) (?:has|have) base power and toughness (\d+|X)/(\d+|X)(?: and (.+))?\.""")
@@ -15554,7 +15620,7 @@ internal class Sentences(
         val IF_IT_ENTERED_UNDER_YOUR_CONTROL = Regex("""If it entered under your control, (.+)""")
         val PUT_ALL_EXILED_WITH_INTO_HANDS = Regex("""Put all cards exiled with (.+) into their owners' hands\.""")
         val SACRIFICE_A = Regex("""Sacrifice (another|an?) (.+)\.""")
-        val EXILE_UP_TO_TARGET = Regex("""Exile up to (\w+) (other )?target (.+)\.""")
+        val EXILE_UP_TO_TARGET = Regex("""Exile up to (that many|\w+) (other )?target (.+)\.""")
         val AT_BEGINNING_OF_NEXT_END_STEP = Regex("""At the beginning of the next end step, (.+)""")
         // mkm chunk 01: also with no "under … control" (the player who puts it there, CR 110.2a)
         val RETURN_IT_UNDER_OWNERS_CONTROL = Regex("""Return (?:that card|it) to the battlefield( tapped)?((?: and)? transformed)?(?: under (its owner's|your) control)?(?: with (\w+) (\S+) counters? on it)?\.""")
@@ -17562,7 +17628,7 @@ internal class Sentences(
             val cards = if (phrase.startsWith("non")) Filters.all(Filters.noun(phrase.substringBefore(' ')) ?: return null, Filters.noun(phrase.substringAfter(' ')) ?: return null)
                 else Filters.noun(phrase) ?: return null
             return Ability.Static(listOf(Mechanic.GainAbilities(listOf(arcanum.api.Keyword.Flashback(Cost(listOf(CostPart.ItsManaCost)))))),
-                affects = Affected.Objects(Objects.Each(cards)), condition = arcanum.api.Condition.YourTurn)
+                affects = Affected.Objects(Objects.Each(cards)), condition = arcanum.api.Condition.YourTurn.takeIf { line.startsWith("During your turn") })
         }
         // trk fixes: Scotty, "During your main phase, each card in your graveyard has beam me up. The beam me up cost is equal to that spell's
         // mana cost. Scotty can't be beamed up to cast a spell this way." (layer 6; the giver isn't returned for the beam me up it gives,
@@ -25743,11 +25809,15 @@ internal class Sentences(
                 uses = 1, perEvent = true)))
         }
         // neo chunk 10: "Up to X target creatures phase out." (X announced as the spell is cast, CR 601.2b; phasing, CR 702.26)
+        // mid chunk 10: also "up to that many other target artifacts, creatures, and/or enchantments phase out." (other than this object, CR 115.3)
         Neo.UP_TO_N_TARGET_PHASE_OUT.matchEntire(sentence)?.let { m ->
             val max = if (m.groupValues[1] == "X") (if (isSpell || announcedX) Value.Announced(name = "X") else return null)
+                else if (m.groupValues[1] == "that many") context.thatMuch ?: return null
                 else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
-            val name = Filters.slotName(m.groupValues[2])
-            context.targets += TargetSlot(name, TargetKind.Objects(Filters.noun(m.groupValues[2]) ?: return null), min = Value.Fixed(0), max = max)
+            val name = Filters.slotName(m.groupValues[3])
+            val noun = Filters.noun(m.groupValues[3]) ?: return null
+            val filter = if (m.groupValues[2].isEmpty()) noun else Filters.all(context.another(), noun)
+            context.targets += TargetSlot(name, TargetKind.Objects(filter), min = Value.Fixed(0), max = max)
             return listOf(Step.Do(Effect.PhaseOut(Objects.Target(name))))
         }
         // neo chunk 10: "Tatsunari and target Frog you control can't be blocked this turn except by creatures with flying or reach." (both, CR 509.1b)
@@ -27022,13 +27092,16 @@ internal class Sentences(
         }
         // msh chunk 08: "Target player gains 2 life, then searches their library for a basic land card, puts it onto the battlefield tapped,
         // then shuffles." (that player does it all, CR 701.23); mom chunk 13: also without the life
+        // mid chunk 10: also "Each player searches …" (each player in turn order, then all at once, CR 101.4, 608.2e), and "puts it onto the battlefield"
+        // untapped
         Msh.TARGET_PLAYER_GAINS_SEARCHES.matchEntire(sentence)?.let { m ->
-            val player = context.targetPlayer()
+            val filter = Filters.noun(m.groupValues[3]) ?: return null
+            val player = if (m.groupValues[1] == "Each player") Players.Each(PlayerFilter.Any) else context.targetPlayer()
             val each = Players.Bound("player")
             return listOf(Step.ForEach(arcanum.api.Each.Players(player), "player", listOfNotNull(
-                m.groupValues[1].takeIf { it.isNotEmpty() }?.let { Step.Do(Effect.GainLife(each, Value.Fixed(it.toInt()))) },
-                Step.Do(Effect.Search(each, Filters.noun(m.groupValues[2]) ?: return null, max = Value.Fixed(1), zones = listOf(Zone.Library), bind = "found", searcher = each)),
-                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield, tapped = true))),
+                m.groupValues[2].takeIf { it.isNotEmpty() }?.let { Step.Do(Effect.GainLife(each, Value.Fixed(it.toInt()))) },
+                Step.Do(Effect.Search(each, filter, max = Value.Fixed(1), zones = listOf(Zone.Library), bind = "found", searcher = each)),
+                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield, tapped = m.groupValues[4].isNotEmpty()))),
                 Step.Do(Effect.Shuffle(each))), together = true))
         }
         // msh chunk 08: "Put a +1/+1 counter on up to one target creature."

@@ -33,7 +33,7 @@ import arcanum.engine.state.TargetRef
 internal object Costs {
     fun describe(cost: Cost): String = cost.parts.joinToString(", ") { part ->
         when (part) {
-            is CostPart.Mana -> part.cost.toString()
+            is CostPart.Mana -> if (part.timesChosenAs != null) "${part.cost} any number of times" else part.cost.toString()
             is CostPart.PayLife -> "life"
             // "Pay forage?" rather than "Pay action?" for a definition without printed text
             is CostPart.Action -> arcanum.engine.decision.Texts.words(arcanum.engine.decision.Texts.className(part.action) ?: "action")
@@ -82,7 +82,9 @@ internal object Costs {
         return when (part) {
             // CR 118.3, 608.2g: mana abilities may be activated while paying; a cost is payable when a payment is found
             // An X nothing defines may be chosen as 0 (CR 107.3f)
-            is CostPart.Mana -> mayPay(scope, payer, manaCost(scope, part, unknownX(part.cost, part.x).associateWith { 0 })!!, hasX(part.cost))
+            // mid chunk 10: "pay {2}{R} any number of times": paying it 0 times is always possible (CR 603.12a)
+            is CostPart.Mana -> part.timesChosenAs != null ||
+                mayPay(scope, payer, manaCost(scope, part, unknownX(part.cost, part.x).associateWith { 0 })!!, hasX(part.cost))
             CostPart.ItsManaCost -> itsManaCost(scope)?.let { mayPay(scope, payer, it) } ?: false
             is CostPart.ItsManaCostLess -> itsManaCost(scope)?.let { mayPay(scope, payer, arcanum.engine.casting.Costs.reduce(it, part.less)) } ?: false
             is CostPart.Manual -> false
@@ -169,6 +171,18 @@ internal object Costs {
         return chosen
     }
 
+    /** mid chunk 10: "pay [cost] any number of times" (CR 603.12a): the payer chooses how many times, at most as many as they can pay (CR
+     * 118.3), bound to [name], then pays them all as one payment. */
+    private fun payAnyNumberOfTimes(scope: Scope, payer: PlayerId, part: CostPart.Mana, name: String) {
+        val once = withX(scope, part.cost, part.x) ?: return
+        fun repeated(n: Int) = ManaCost(List(n) { once.symbols }.flatten())
+        var most = 0
+        while (most < X_BOUND && mayPay(scope, payer, repeated(most + 1))) most++
+        val times = scope.act.chooseNumber(payer, scope.self, 0, most)
+        scope.bind(name, NamedValue.Number(times))
+        if (times > 0) scope.act.payMana(payer, scope.self, repeated(times))
+    }
+
     /** The largest X offered for a cost paid on resolution. */
     private const val X_BOUND = 99
 
@@ -208,7 +222,7 @@ internal object Costs {
         val act = scope.act
         val cause = scope.cause
         when (part) {
-            is CostPart.Mana -> {
+            is CostPart.Mana -> part.timesChosenAs?.let { payAnyNumberOfTimes(scope, payer, part, it) } ?: run {
                 val chosen = chooseX(scope, payer, unknownX(part.cost, part.x), cost = { manaCost(scope, part, it)!! })
                 act.payMana(payer, scope.self, manaCost(scope, part, chosen)!!, xCost = hasX(part.cost))
             }

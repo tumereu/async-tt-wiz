@@ -618,6 +618,18 @@ class CastabilityTest : E2e() {
         waitUntil("the mana chip activated") { alice.state.player(alice.me).manaPool.size == 2 && alice.tappedCount("Ember Cairn") == 1 && !alice.shows(add) }
     }
 
+    // TBL-123, TBL-160 (prod faults BQHYNK, YNLNTX, 2026-11-29: Professor Dellian Fel's −3 said the catch-all): a planeswalker with 2
+    // loyalty opens its chips, its [−3] greyed saying "Not enough loyalty." (CR 606.6), not the catch-all; its [+1] is usable
+    @Test fun aLoyaltyAbilityItCantPayIsGreyedWithNotEnoughLoyalty() {
+        start(deck(TestCards.professor to 40), mapOf("Ember Professor" to 1))
+        plays(alice, "Ember Professor")
+        alice.battlefieldCard("Ember Professor").performClick()
+        val plus = hasContentDescription("[+1]: You gain 1 life.")
+        val minus = hasContentDescription("[−3]: Destroy target creature. (Not enough loyalty.)")
+        waitUntil("both chips, the −3 greyed with its reason: ${alice.screen()}") { alice.shows(plus) && alice.shows(minus and isNotEnabled()) }
+        assertFalse(alice.shows(hasContentDescription(org.asyncttwiz.android.CHIP_CATCH_ALL, substring = true)), "no catch-all: ${alice.screen()}")
+    }
+
     // TBL-124, TBL-157 (owner, 2026-11-12: chips said only "Mana ability"): a dual land's two mana abilities, given by its land types (CR
     // 305.6) with no printed text, read as the mana they make; no chip says "Mana ability"
     @Test fun aDualLandsChipsNameTheManaTheyMake() {

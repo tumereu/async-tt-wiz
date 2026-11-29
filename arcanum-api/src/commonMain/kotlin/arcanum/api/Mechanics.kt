@@ -804,7 +804,14 @@ sealed interface TextWord {
 /** How a replacement effect changes an event (CR 614.1). */
 @Serializable
 sealed interface Modification {
-    @Serializable @SerialName("destination") data class ChangeDestination(val to: Destination) : Modification
+    @Serializable @SerialName("destination") data class ChangeDestination(
+        val to: Destination,
+        // mid chunk 10
+        /** The replacement's source keeps the object the moved card becomes as card memory under this key, added to what it kept ("If a
+         * creature an opponent controls would die, exile it instead." with "creature cards exiled with Gisa": linked abilities, CR
+         * 607.2a, 400.7). */
+        val remember: String? = null,
+    ) : Modification
     @Serializable @SerialName("enters-tapped") data object EntersTapped : Modification
     @Serializable @SerialName("enters-with-counters") data class EntersWithCounters(
         val kind: CounterKind, val amount: Value,

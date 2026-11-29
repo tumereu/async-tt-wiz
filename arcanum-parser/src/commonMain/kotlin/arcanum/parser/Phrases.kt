@@ -280,6 +280,16 @@ internal object Filters {
             val kind = Counters.kind(m.groupValues[2]) ?: return null
             return and(noun(m.groupValues[1]) ?: return null, ObjectFilter.HasCounter(kind, atLeast = 1))
         }
+        // mid chunk 10: "artifact card with a mana ability" (CR 605.1a); "card with flashback or disturb" (either keyword)
+        WITH_A_MANA_ABILITY.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
+            return and(noun(m.groupValues[1]) ?: return null, ObjectFilter.HasAbilityKind(arcanum.api.AbilityKind.Mana))
+        }
+        WITH_KEYWORD_OR_KEYWORD.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
+            fun kind(word: String) = OracleParser.keyword(word)?.kind ?: KEYWORDS_NAMED_WITHOUT_COST[word]
+            val first = kind(m.groupValues[2]) ?: return@let
+            val second = kind(m.groupValues[3]) ?: return@let
+            return and(noun(m.groupValues[1]) ?: return null, ObjectFilter.Or(listOf(ObjectFilter.HasKeyword(first), ObjectFilter.HasKeyword(second))))
+        }
         // chunk 47: "creatures with decayed": a keyword ability (CR 702)
         // fdn chunk 22: not "an instant card or a card with flash": the alternative after " or a" has its own noun, the " or " split owns it
         WITH_KEYWORD.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
@@ -734,6 +744,9 @@ internal object Filters {
     private val WITH_KEYWORDS = Regex("""(.+?) with ([a-z ]+(?:(?:,| or|, or) [a-z ]+)+|[a-z]+)""")
     // chunk 47
     private val WITH_KEYWORD = Regex("""(.+) with (\w+)""")
+    // mid chunk 10
+    private val WITH_A_MANA_ABILITY = Regex("""(.+) with an? mana ability""")
+    private val WITH_KEYWORD_OR_KEYWORD = Regex("""(.+) with (\w+) or (\w+)""")
     /** Keywords named by a bare word in "with <keyword>" though written with a number ("toxic 1"). */
     val AMOUNT_KEYWORD_KINDS: List<arcanum.api.KeywordKind> = listOf(arcanum.api.Keyword.Toxic.Kind)
     // chunk 51
@@ -1252,7 +1265,8 @@ internal object Events {
             return EventPattern.Cast(kind, by = PlayerFilter.Opponent)
         }
         Gtc.YOU_CAST_FROM_YOUR_LIBRARY.matchEntire(text)?.let { m ->
-            return EventPattern.Cast(Filters.noun(m.groupValues[1] + " spell") ?: return null, by = PlayerFilter.You, from = Zone.Library)
+            val spell = if (m.groupValues[1].isEmpty()) ObjectFilter.Any else Filters.noun(m.groupValues[1] + " spell") ?: return null
+            return EventPattern.Cast(spell, by = PlayerFilter.You, from = if (m.groupValues[2] == "library") Zone.Library else Zone.Graveyard)
         }
         // gtc chunk 06: "the beginning of the end step", "the beginning of each combat": every player's (CR 513.1, 507.1)
         when (text) {

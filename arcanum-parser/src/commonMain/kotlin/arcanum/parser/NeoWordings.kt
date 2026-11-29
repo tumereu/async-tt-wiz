@@ -23,7 +23,7 @@ internal object Neo {
     // neo fixes: The Dragon-Kami Reborn, after "Look at the top three cards of your library."
     val EXILE_ONE_FACE_DOWN_WITH_COUNTER_REST_BOTTOM = Regex("""Exile one of them face down with an? (\S+) counter on it, then put the rest on the bottom of your library in any order\.""")
     // neo chunk 10: "Up to X target creatures phase out."
-    val UP_TO_N_TARGET_PHASE_OUT = Regex("""Up to (\w+) target (.+) phase out\.""")
+    val UP_TO_N_TARGET_PHASE_OUT = Regex("""[Uu]p to (that many|\w+) (other )?target (.+) phase out\.""")
     // neo chunk 10: "For each of them, put your choice of a reach counter, a vigilance counter, or a trample counter on it."
     val FOR_EACH_OF_THEM_CHOICE_OF_COUNTERS = Regex("""For each of them, put your choice of (an? \S+ counter(?:, an? \S+ counter)*,? or an? \S+ counter) on it\.""")
     // neo chunk 10: "Tatsunari and target Frog you control can't be blocked this turn except by creatures with flying or reach."

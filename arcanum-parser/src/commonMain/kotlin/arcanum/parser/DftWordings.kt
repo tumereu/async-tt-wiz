@@ -24,7 +24,8 @@ internal object Dft {
     // woe chunk 07: also "… to the battlefield tapped"; isd chunk 05: also "a creature card at random" (Woodland Sleuth); rvr: also "to the battlefield"
     val RETURN_A_CARD_FROM_YOUR_GRAVEYARD = Regex("""[Rr]eturn an? (.+?) card( at random)? from your graveyard to (your hand|the battlefield)( tapped)?\.""")
     val RETURN_UP_TO_ONE_TARGET_TO_BATTLEFIELD = Regex("""Return up to one (other )?target (.+?) card from your graveyard to the battlefield\.""")
-    val CREATE_THAT_MANY = Regex("""[Cc]reate that many (tapped )?(.+)\.""")
+    // mid chunk 10: also "create twice that many …"
+    val CREATE_THAT_MANY = Regex("""[Cc]reate (twice )?that many (tapped )?(.+)\.""")
     // dft chunk 02
     val BECOMES_AN_ARTIFACT_CREATURE = Regex("""(.+?) becomes an artifact creature( until end of turn)?\.""")
     val ENTERS_WITH_ADDITIONAL_IF_MV_OTHERWISE = Regex("""Each other (.+?) you control enters with an additional (\S+) counter on it if its mana value is (\d+) or less\. Otherwise, it enters with (\w+) additional (\S+) counters on it\.""")

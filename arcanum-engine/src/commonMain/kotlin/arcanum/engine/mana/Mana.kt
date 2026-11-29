@@ -473,7 +473,7 @@ internal object Mana {
         parts.forEach { part ->
             when (part) {
                 CostPart.TapSelf, CostPart.UntapSelf -> exclusive = true
-                is CostPart.Mana -> if (part.times != null || part.x != null || part.cost.symbols.any { it is ManaSymbol.Variable }) unknown = true
+                is CostPart.Mana -> if (part.times != null || part.x != null || part.timesChosenAs != null || part.cost.symbols.any { it is ManaSymbol.Variable }) unknown = true
                     else own = ManaCost((own?.symbols ?: emptyList()) + part.cost.symbols)
                 CostPart.ItsManaCost, is CostPart.ItsManaCostLess, is CostPart.ManaCostOf -> unknown = true
                 is CostPart.PayLife -> { life += eval.value(part.amount); tier = maxOf(tier, 1) }

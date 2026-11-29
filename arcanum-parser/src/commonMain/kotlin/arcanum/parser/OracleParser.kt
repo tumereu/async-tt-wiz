@@ -565,6 +565,13 @@ object OracleParser {
         val instructions = when (ability) {
             is Ability.Activated -> ability.instructions
             is Ability.Triggered -> ability.instructions
+            // mid chunk 10: Gisa, "If a creature an opponent controls would die, exile it instead.": the replacement's exile is linked too
+            is Ability.Static -> return ability.copy(mechanics = ability.mechanics.map { m ->
+                if (m !is arcanum.api.Mechanic.Replacement) m else m.copy(modify = m.modify.map { mod ->
+                    if (mod is arcanum.api.Modification.ChangeDestination && mod.to.zone == arcanum.api.Zone.Exile && mod.remember == null)
+                        mod.copy(remember = EXILED_WITH) else mod
+                })
+            })
             else -> return ability
         }
         fun keeps(steps: List<arcanum.api.Step>): Boolean = steps.any { step ->

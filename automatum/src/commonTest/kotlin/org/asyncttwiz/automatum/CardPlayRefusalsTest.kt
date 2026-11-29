@@ -24,6 +24,8 @@ class CardPlayRefusalsTest {
         "Equipped creature gets +3/+0.\nDisguise {2}{R}\nEquip {1}{R}")
     private val days = Cards.invent("Plays Days", "{2}{B}{B}", "Sorcery",
         "Create two tapped 2/2 black Horror creature tokens.\nFlashback {4}{B}{B}")
+    private val sage = Cards.invent("Plays Sage", "{2}{U}{B}", "Legendary Planeswalker — Dellian",
+        "[+1]: You gain 1 life.\n[−3]: Destroy target creature.", loyalty = "3")
 
     // TBL-123 (CR 107.5): a tapped creature's {T}: Add {G} says it is tapped
     @Test fun aTappedPermanentIsTapped() {
@@ -61,6 +63,59 @@ class CardPlayRefusalsTest {
         table.put(alice, Zone.Battlefield, "Mountain", "Mountain", "Mountain")
         val turn = table.plays().of(card).single { it.kind == CardPlay.Kind.Special }
         assertEquals(CardPlay.Refusal.FaceUp, turn.refusal)
+    }
+
+    // TBL-123 (prod faults BQHYNK, YNLNTX; CR 606.6): a planeswalker with 2 loyalty: its −3 says there isn't enough loyalty,
+    // not the catch-all; its +1 is usable
+    @Test fun aLoyaltyAbilityCostingMoreThanItsLoyaltyIsNotEnoughLoyalty() {
+        val (card) = table.put(alice, Zone.Battlefield, sage)
+        table.update(card) { it.copy(counters = listOf(arcanum.engine.state.CounterEntry(arcanum.api.CounterKind.Loyalty, 2, 1))) }
+        val plays = table.plays().of(card)
+        assertEquals(CardPlay.Refusal.LoyaltyCounters, plays.single { it.text.startsWith("[−3]") }.refusal, "$plays")
+        assertNull(plays.single { it.text.startsWith("[+1]") }.refusal, "$plays")
+    }
+
+    // TBL-123 (prod faults BQHYNK, YNLNTX, 2026-11-29): each specific reason the engine gives for an activation, word for word, is its
+    // own refusal; only the engine's own catch-alls stay Other
+    @Test fun eachEngineReasonForAnActivationIsItsOwnRefusal() {
+        fun of(message: String) = CardPlays.activation("Can't activate that: $message", loyalty = false)
+        // CR 606.6
+        assertEquals(CardPlay.Refusal.LoyaltyCounters, CardPlays.activation("Can't activate that: not enough loyalty (CR 606.6)", loyalty = true))
+        assertEquals(CardPlay.Refusal.AsCast, of("only when this card could be cast"))
+        // CR 113.6
+        assertEquals(CardPlay.Refusal.NotHere("the graveyard"), of("it doesn't work from Graveyard (CR 113.6)"))
+        assertEquals(CardPlay.Refusal.NotHere("exile"), of("it doesn't work from Exile"))
+        // CR 602.2
+        assertEquals(CardPlay.Refusal.NotTheirs, of("alice may not activate it (CR 602.2)"))
+        // CR 602.5
+        assertEquals(CardPlay.Refusal.Stopped, of("an effect says it can't be activated (CR 602.5)"))
+        assertEquals(CardPlay.Refusal.Stopped, of("an effect says alice can't activate it (CR 602.5)"))
+        assertEquals(CardPlay.Refusal.OffBattlefield, of("it isn't on the battlefield"))
+        // CR 701.21
+        assertEquals(CardPlay.Refusal.CantSacrifice, of("it can't be sacrificed (CR 701.21)"))
+        // CR 119.4, 119.8
+        assertEquals(CardPlay.Refusal.Life, of("alice can't pay that life (CR 119.4, 119.8)"))
+        // CR 602.2b, 118.6
+        assertEquals(CardPlay.Refusal.Cost, of("its cost can't be paid (CR 602.2b)"))
+        assertEquals(CardPlay.Refusal.Cost, CardPlays.activation("it has no mana cost, an unpayable cost (CR 118.6)", false))
+        assertEquals(CardPlay.Refusal.Cost, CardPlays.activation("None of Sacrifice or Discard can be paid", false))
+        assertEquals(CardPlay.Refusal.Cost, CardPlays.activation("Not 4 different card types among them", false))
+        assertEquals(CardPlay.Refusal.Cost, CardPlays.activation("Their total power can't reach 6", false))
+        // CR 601.2h, 602.2b
+        assertEquals(CardPlay.Refusal.CostObjects("discard"), CardPlays.activation("Not enough to discard: 1 of 2", false))
+        // CR 700.2
+        assertEquals(CardPlay.Refusal.NoMode, CardPlays.activation("No mode can be chosen with what it needs (CR 700.2, 601.2c)", false))
+        assertEquals(CardPlay.Refusal.CantTurnFaceUp, of("it can't be turned face up"))
+        // Already mapped before (TBL-123), still mapped
+        assertEquals(CardPlay.Refusal.Tapped, of("it's tapped (CR 107.5)"))
+        assertEquals(CardPlay.Refusal.Used, of("only 1 time(s) each turn (CR 602.5b)"))
+        assertEquals(CardPlay.Refusal.Timing, of("only as a sorcery (CR 602.5d)"))
+        assertEquals(CardPlay.Refusal.Loyalty, CardPlays.activation("Can't activate that: a loyalty ability: once each turn, as a sorcery (CR 606.3)", true))
+        // The engine's own catch-alls stay the catch-all, reported with its words (LOB-241)
+        val vague = "Can't activate that: it can't be activated now (zone, cost, condition or who may activate)"
+        assertEquals(CardPlay.Refusal.Other(vague), CardPlays.activation(vague, false))
+        val noWay = arcanum.engine.CastScreen.NO_WAY
+        assertEquals(CardPlay.Refusal.Other(noWay), CardPlays.activation(noWay, false))
     }
 
     // ZON-107, TBL-118: a flashback card in the graveyard that can't be cast now has its greyed Cast, with the engine's

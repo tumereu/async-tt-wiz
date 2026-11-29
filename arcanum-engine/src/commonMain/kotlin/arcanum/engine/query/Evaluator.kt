@@ -424,9 +424,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 // A permanent that left is read as it last existed (CR 608.2h): "a permanent you controlled left"; an object of the history
                 // read as of its event ([Context.asOf]) as it was then, so one that entered and has left since still entered as a permanent
                 ObjectCategory.Permanent -> (then?.zone ?: zoneOf(id)) == Zone.Battlefield || (o == null && lki(id)?.zone == Zone.Battlefield)
-                // msh: a card tested as the spell it would be or is becoming as it is cast (CR 601.2a)
+                // A card on the Stack is a spell (CR 112.1): also while it is being cast, before its item is (CR 601.2a), so effects
+                // that apply to spells apply to it as its costs are determined (CR 601.2b, 613.1). msh: with prospectiveCast, a card
+                // tested as the spell it would be as it is cast
                 ObjectCategory.Spell -> state.stackItems[id]?.kind.let { it == StackItemKind.Spell || it is StackItemKind.SpellCopy } ||
-                    ctx.prospectiveCast && (prospectiveCastFrom(id) != null || state.obj(id)?.zone == Zone.Stack)
+                    state.obj(id)?.zone == Zone.Stack || ctx.prospectiveCast && prospectiveCastFrom(id) != null
                 ObjectCategory.StackAbility -> state.stackItems[id]?.kind.let { it == StackItemKind.Activated || it == StackItemKind.Triggered }
             }
             is ObjectFilter.Type -> {

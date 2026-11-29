@@ -66,7 +66,10 @@ class DraftChoiceKeptTest : E2e() {
         picker.tagged("pod-rotisserie-pool").performScrollToNode(hasTestTag("pod-rotisserie-$card"))
         picker.tagged("pod-rotisserie-$card").performClick()
         waitUntil("the card framed") { picker.shows(hasTestTag("pod-limited-confirm") and isEnabled()) && picker.shows(hasText(label)) }
-        waitUntil("the choice kept on the server") { ServerSetup.pod(picker.account, pod).draftChoice == DraftChoice.Card(0, card) }
+        // DRF-069: saved on the server about half a second after the choice (the app logs it)
+        waitUntil("the choice kept on the server") { org.asyncttwiz.android.AppLog.text().lines().any {
+            "unconfirmed choice saved on the server (card $card at turn 0)" in it } }
+        assertEquals(DraftChoice.Card(0, card), ServerSetup.pod(picker.account, pod).draftChoice)
         picker = restart(picker)
         open()
         waitUntil("the card still framed after the restart") { picker.shows(hasTestTag("pod-limited-confirm") and isEnabled()) }

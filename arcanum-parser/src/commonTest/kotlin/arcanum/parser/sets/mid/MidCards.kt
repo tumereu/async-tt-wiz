@@ -227,3 +227,5 @@ val transformSelf: Step = Step.Do(Effect.Transform(Objects.Self))
 val yourEndStep: Trigger = stepBegins(TurnStep.End, PlayerFilter.You)
 /** Coven: "you control three or more creatures with different powers" (CR 207.2c ability word; the powers counted as they differ) */
 val coven: Condition = Condition.Compare(Value.CountDistinct(Objects.Each(and(creature, you)), SharedQuality.Number(NumericProperty.Power)), Comparison.AtLeast, n(3))
+
+fun delayed(trigger: Trigger, vararg steps: Step): Step = Step.Do(Effect.CreateDelayedTrigger(trigger, Instructions(steps = steps.toList())))

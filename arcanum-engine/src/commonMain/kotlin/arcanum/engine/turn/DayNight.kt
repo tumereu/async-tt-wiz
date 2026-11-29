@@ -76,6 +76,8 @@ internal object DayNight {
             if (view[id]?.has { it == arcanum.api.Mechanic.CantTransform } == true) return@forEach // CR 701.27, 101.2
             act.record(Change.Face(id, o.face, 1 - o.face, listOf(Meaning.Transformed)))
             act.record(Change.Restamped(id, o.timestamp, state.nextTimestamp()))
+            // mid chunk 02: "As this permanent transforms into [face], …" happens as day or night transforms it too (CR 701.27i, 702.145c, f)
+            arcanum.engine.resolution.Effects.asTransforms(act, id)
         }
     }
 

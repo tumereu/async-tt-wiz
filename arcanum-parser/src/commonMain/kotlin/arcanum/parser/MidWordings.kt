@@ -12,4 +12,12 @@ internal object Mid {
     val LOOK_OPPONENT_EXILE_ONE_FACE_DOWN_OTHER_BOTTOM_MAY_PLAY = Regex("""Look at the top two cards of target opponent's library\. Exile one of them face down and put the other on the bottom of that library\. You may play the exiled card for as long as it remains exiled, and you may spend mana as though it were mana of any color to cast that spell\.""")
     // mid chunk 01: Wake to Slaughter, and the sentences after it
     val CHOOSE_UP_TO_TWO_OPPONENT_CHOOSES_HAND_OTHER_BATTLEFIELD = Regex("""Choose up to two target (.+?) in your graveyard\. An opponent chooses one of them\. Return that card to your hand\. Return the other to the battlefield under your control\.(?: (.+))?""")
+    // mid chunk 02: Arlinn, the Pack's Hope: "Until your next turn, you may cast creature spells as though they had flash, and each creature you control enters …"
+    val UNTIL_YOUR_NEXT_TURN_AND = Regex("""Until your next turn, (.+, and .+)\.""")
+    // mid chunk 02: "each creature blocking it gets -1/-1 until end of turn." (in "Whenever this creature becomes blocked")
+    val EACH_BLOCKING_IT = Regex("""[Ee]ach (.+?) blocking it (.+)""")
+    // mid chunk 02: "attach it to a player." (Curse of Leeches, as it transforms)
+    val ATTACH_IT_TO_A_PLAYER = Regex("""[Aa]ttach (it|this permanent) to a player\.""")
+    // mid chunk 02: "For each creature card exiled this way, each opponent loses 1 life and you gain 1 life."
+    val FOR_EACH_EXILED_THIS_WAY = Regex("""For each (.+?) exiled this way, (.+)""")
 }

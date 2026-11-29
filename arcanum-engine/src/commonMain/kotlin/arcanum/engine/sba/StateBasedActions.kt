@@ -73,25 +73,28 @@ internal object StateBasedActions {
         // fin: control changes made by continuous effects (CR 613.1b)
         ControlChanges.notice(act.recorder)
         val state = act.state
-        val view = act.view()
+        val pre = act.view()
         // hob: storied (CR 702.195a): a static ability, not a state-based action, but checked with them: any time its condition
         // holds, its player gets the designation at once, for the rest of the game; the checks then run again, so continuous
         // effects apply before triggers are looked for (702.195c)
         state.players.filter { !it.lost }.forEach { p ->
-            view.players[p.id]?.mechanics.orEmpty().mapNotNull { (it.mechanic as? Mechanic.GetsDesignation)?.designation }.distinct()
+            pre.players[p.id]?.mechanics.orEmpty().mapNotNull { (it.mechanic as? Mechanic.GetsDesignation)?.designation }.distinct()
                 .filter { it !in state.player(p.id).designations }
                 .forEach { act.record(arcanum.engine.change.Changes.designation(p.id, it, true)) }
         }
         // CR 702.179a: start your engines! gives a player with no speed speed 1 (a state-based action)
-        arcanum.engine.turn.Speed.check(act, view)
+        arcanum.engine.turn.Speed.check(act, pre)
         // CR 702.145c, d, f, g: day or night for daybound and nightbound permanents, and their transforming (at once, checked here)
-        arcanum.engine.turn.DayNight.check(act, view)
+        arcanum.engine.turn.DayNight.check(act, pre)
         // CR 701.54a: a Ring-bearer another player gained control of stops being one (checked here, as the designation ends at once)
-        arcanum.engine.ring.TheRing.check(act, view)
+        arcanum.engine.ring.TheRing.check(act, pre)
         // CR 702.95e: paired creatures that stop being creatures under the pairing player's control become unpaired at once
-        arcanum.engine.soulbond.Soulbond.check(act, view)
+        arcanum.engine.soulbond.Soulbond.check(act, pre)
         // CR 309.6: a dungeon whose venture marker is on its bottommost room, its room ability gone, is completed
         arcanum.engine.dungeon.Dungeons.check(act)
+        // mid chunk 02: the view again after the checks above changed anything (day or night transforming permanents, CR 702.145c, f): the
+        // state-based actions judge the permanents as they now are (a Curse face attached as it transformed is an Aura, not a creature)
+        val view = act.view()
         val toGraveyard = mutableListOf<ObjectId>()
         val destroyed = mutableListOf<ObjectId>()
         val unattach = mutableListOf<ObjectId>()

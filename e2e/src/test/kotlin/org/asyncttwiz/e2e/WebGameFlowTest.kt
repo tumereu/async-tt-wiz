@@ -20,7 +20,7 @@ class WebGameFlowTest : E2e() {
     // WEB-007, WEB-013, WEB-023, WEB-031, HIS-084, HIS-094, TRN-057, CMB-028: Alice keeps in her browser, plays a Mountain and casts
     // an Ember Cub by clicks while Bob is away, takes the cast back with Undo (nothing after it is Bob's) and casts it again;
     // Bob comes back and lets it resolve; Shift+Space ends her turn. She hides the page while Bob plays his Mountain and ends
-    // his turn; shown again, her table waits with "Bob has made moves · Tap to watch" and her click plays his turn back. In
+    // his turn; shown again, her table waits with "Bob has made moves · Click to watch" and her click plays his turn back. In
     // her next turn she goes to combat, a click stages her Cub, "Attack (1)" declares it, and its 2 damage reaches Bob's phone
     @Test fun aGameInTheBrowserAgainstAPhone() {
         startGame(alicePhone = false, bobSettings = PlaySettings(assume = AssumeResolves.Always),
@@ -83,7 +83,7 @@ class WebGameFlowTest : E2e() {
                 val centre = "#centre-action"
                 waitUntil("Alice's centre text", timeoutSeconds = 60) { web.shows(centre) }
                 val label = web.label(centre).orEmpty()
-                assertTrue(label.startsWith("${bob.name} has made moves · Tap to watch"), "the centre text says what waits: $label")
+                assertTrue(label.startsWith("${bob.name} has made moves · Click to watch"), "the centre text says what waits: $label")
                 web.tap(centre)
                 var clicked = System.nanoTime()
                 waitUntil("Bob's turn played back in Alice's browser, her Main 1", timeoutSeconds = 90) {

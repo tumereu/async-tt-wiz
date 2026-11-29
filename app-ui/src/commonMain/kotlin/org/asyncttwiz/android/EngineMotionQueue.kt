@@ -51,6 +51,14 @@ class EngineMotionQueue {
      * play shown not landed yet off the Stack: the board before it ([before]) stays drawn until the plays have landed. */
     private val heldBefore = mutableStateOf<Long?>(null)
     private var before: TableBoard? = null
+    /** HIS-031 (playtest Q): the delta tags of the run's boards ([EngineGame.Transition.stepChanges]: its steps, then the board
+     * itself), each given out once the table draws its board ([takeChanges]). */
+    private var segments: List<List<TableChange>> = emptyList()
+    /** The last board of the run ([segments]' index) the table drew, and the last whose tags were given out. */
+    private var reached = -1
+    private var released = -1
+    /** Tags of an earlier run a newer board ended before the table drew their boards: given out with the next. */
+    private var carried: List<TableChange> = emptyList()
 
     /** Composition: [version]'s board [live], with the steps of [transition] to show before it when it is new (a board
      * published again with the same transition, an action's preview, shows at once; a branch's take-back goes on, and so
@@ -86,6 +94,13 @@ class EngineMotionQueue {
             if (!takeBackGoesOn && !combatGoesOn && !heldGoesOn) {
                 steps = if (transition == null || transition.serial == serial || transition.jump) emptyList() else transition.steps
                 run++
+                // HIS-031 (playtest Q): what the run before had left to show is shown with the first board of this one
+                carried = carried + segments.drop(released + 1).flatten()
+                segments = if (transition == null || transition.serial == serial || transition.jump) emptyList()
+                    else transition.stepChanges.let { s -> if (s.isEmpty() || s.size == steps.size + 1) s
+                        else List(steps.size) { emptyList<TableChange>() } + listOf(s.flatten()) }
+                reached = -1
+                released = -1
                 heldForCards = false
                 // HIS-112 (owner playtest 2026-11-15, report VSVLSK: the caster's own trigger shown over a Stack its event had
                 // already resolved): a first step that takes an entry of a play shown not landed yet off the Stack waits, the
@@ -124,7 +139,21 @@ class EngineMotionQueue {
                 (if (heldForCards) "special actions shown landed in their cards" else "plays shown landed"))
             heldForCards = false
         }
+        reached = minOf(index, steps.size)
         return (this.steps.getOrNull(index) ?: live).also { last = it }
+    }
+
+    /**
+     * HIS-031 (playtest Q): the delta tags of the boards the table drew since the last call (the board [board] gave last included),
+     * each once: the table shows them as it draws each board, so a tag adding up pops with each change. Composition's side
+     * effect, right after [board].
+     */
+    fun takeChanges(): List<TableChange> {
+        val out = if (reached > released && segments.isNotEmpty()) carried + segments.subList(released + 1, minOf(reached + 1, segments.size)).flatten()
+            else carried
+        if (reached > released) released = reached
+        carried = emptyList()
+        return out
     }
 
     /** The key of what is drawn now, for the table's scene clock (each step is a scene of its own). */

@@ -676,6 +676,10 @@ data class EventTextMark(val text: String, val owner: String)
  * and control; library shuffles for their animation. Never on a load (a jump).
  */
 object EngineChanges {
+    /** HIS-031 (playtest Q): the kinds of change whose delta tags add up and pop with each board that brings one
+     * ([EngineGame.Transition.stepChanges]). */
+    val STEPPED: Set<TableChangeKind> = setOf(TableChangeKind.LIFE, TableChangeKind.PLAYER_COUNTER, TableChangeKind.CORNER)
+
     /** P/T of the battlefield's creatures by card id, as the table shows them: from [model]'s view (worked out once per
      * state). */
     fun powerToughness(model: org.asyncttwiz.protocol.game.GameModel): Map<String, Pair<Int, Int>> {

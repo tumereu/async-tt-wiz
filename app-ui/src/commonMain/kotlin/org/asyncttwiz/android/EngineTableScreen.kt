@@ -257,7 +257,9 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                     heldFlashes[card] = heldFlashes[card].orEmpty() + held
                     AppLog.info("game", "Flashes of ${card.take(24)} (${held.joinToString { it.key.kind.name }}) kept until its special action's play lands")
                 }
-                changes.applyEngine(t.cursor, t.jump, t.changes - kept.toSet(), t.shuffled)
+                // HIS-031 (playtest Q): the tags that add up show board by board as the table draws each ([stepped] below)
+                changes.applyEngine(t.cursor, t.jump, (t.changes - kept.toSet()).filterNot {
+                    t.stepChanges.isNotEmpty() && it.key.kind in EngineChanges.STEPPED }, t.shuffled)
                 // HIS-076 (owner playtest 2026-11-04 #5): live, the newest event just shown, yours too (your own action's
                 // text fades at the top like the other player's); quiet on open and return. HIS-168, HIS-236 (owner,
                 // 2026-11-22 and 2026-11-23): an undo, yours or the other player's, shows no text at the top
@@ -282,6 +284,18 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                 if (applied.drawn) routes.banners.post(change, shown.show)
             }
             applied.drawn = true
+            // HIS-031 (playtest Q, owner 2026-11-29: every change is seen): the delta tags of each board the table now draws, so
+            // a tag adding up pops with each change ("+1", "+2", "+3")
+            val stepped = motion.takeChanges()
+            if (stepped.isNotEmpty()) {
+                val held = stepped.filter { it.key.target in heldCards }
+                for ((card, list) in held.groupBy { it.key.target }) heldFlashes[card] = heldFlashes[card].orEmpty() + list
+                changes.add(stepped - held.toSet())
+                AppLog.info("game", "Delta tags shown with ${motion.key()}: " + stepped.joinToString {
+                    "${it.key.kind.name} ${it.key.target.take(8)} ${it.delta.joinToString("/")}" + (if (it in held) " (kept for its special action)" else "") +
+                        (changes.active[it.key]?.let { a -> " now ${a.tag}" } ?: "") })
+                EngineTableProbe.tagged?.invoke(accountId, stepped.mapNotNull { c -> changes.active[c.key] })
+            }
         }
         if (rewindingBranch) EngineTableProbe.rewinding?.invoke(accountId)
     }
@@ -741,6 +755,8 @@ object EngineTableProbe {
     @Volatile var rewinding: ((me: String) -> Unit)? = null
     /** HIS-112, HIS-031: the flashes a special action's card starts as its play lands in it. */
     @Volatile var flashed: ((me: String, changes: List<TableChange>) -> Unit)? = null
+    /** HIS-031 (playtest Q): the delta tags as they are once a board the table draws brought their change (each popping). */
+    @Volatile var tagged: ((me: String, tags: List<ActiveTableChange>) -> Unit)? = null
 }
 
 /** The ending tools on engine state (TRN-046, TRN-064): suggestions are table changes, conceding an engine input. */

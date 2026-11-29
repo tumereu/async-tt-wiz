@@ -262,7 +262,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                 // TRN-074: a take-back ends the banner showing
                 if (t.undone != null) routes.banners.drop()
                 // HIS-112, HIS-031 (owner, 2026-11-20): a special action's card flashes once its play lands in it, not before
-                val kept = if (t.jump) emptyList() else t.changes.filter { it.key.target in heldCards }
+                val kept = heldFlashesOf(t, heldCards)
                 for ((card, held) in kept.groupBy { it.key.target }) {
                     heldFlashes[card] = heldFlashes[card].orEmpty() + held
                     AppLog.info("game", "Flashes of ${card.take(24)} (${held.joinToString { it.key.kind.name }}) kept until its special action's play lands")
@@ -772,6 +772,13 @@ object EngineTableProbe {
     /** HIS-031 (playtest Q): the delta tags as they are once a board the table draws brought their change (each popping). */
     @Volatile var tagged: ((me: String, tags: List<ActiveTableChange>) -> Unit)? = null
 }
+
+/** HIS-112, HIS-031: the flashes of transition [t] kept until the special action shown of their card in [held] lands in it; the tags
+ * that come board by board ([EngineGame.Transition.stepChanges]) are kept as their boards bring them, never also from [t]'s sums
+ * (playtest Q review: a morph turned face up showed +4/+6 for +2/+3). */
+internal fun heldFlashesOf(t: EngineGame.Transition, held: Set<String>): List<TableChange> =
+    if (t.jump) emptyList() else t.changes.filter { it.key.target in held &&
+        !(t.stepChanges.isNotEmpty() && it.key.kind in EngineChanges.STEPPED) }
 
 /** TBL-150 (playtest Q): timeline mode's board shown before, for the beat Auto keeps after a resolution ([reviewBeatMillis]). */
 private class ReviewBeat {

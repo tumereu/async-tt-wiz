@@ -239,7 +239,8 @@ class HistorySceneAnimation(initial: TableScene) {
             // CMB-001 (owner playtest 2026-11-11): a combat copy gone from the band fades out where it was, over whatever
             // moves beneath it as the band closes
             val leaving = end[id] == null && item.viewport == "combat"
-            HistoryAnimatedItem(item.copy(cardTransform = face, leaving = leaving, dying = if (mark > 0) 1f else item.dying,
+            // TBL-125 (playtest Q review): the marker ends with the flight (a dead card landing in an open Graveyard panel isn't left red)
+            HistoryAnimatedItem(item.copy(cardTransform = face, leaving = leaving, dying = if (mark > 0 && t < 1f) 1f else item.dying,
                 flipScale = if (flipping) kotlin.math.abs(1f - 2f * flipProgress).coerceAtLeast(.02f) else 1f,
                 inTransit = item.kind == TableItemKind.CARD && (t < 1f && a.bounds != b.bounds && !reflow ||
                     !reflow && rotationProgress < 1f && a.item.faceTransform(a.bounds).rotation != b.item.faceTransform(b.bounds).rotation)), shuffledBounds,

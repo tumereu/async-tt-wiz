@@ -542,6 +542,11 @@ sealed interface Mechanic {
     /** The affected player can't win the game by an effect (CR 104.2b); being the last player left still wins (CR 104.2a). */
     @Serializable @SerialName("cant-win-game") data object CantWinGame : Mechanic
     @Serializable @SerialName("no-maximum-hand-size") data object NoMaximumHandSize : Mechanic
+    // mid
+    /** The affected player draws [count] cards during the draw step of each player matching [of] (judged from the affected player:
+     * "You draw a card during each opponent's draw step"), right after that step's turn-based draw and without using the Stack
+     * (CR 504.1, 504.2); a skipped draw step draws nothing (CR 103.8a). */
+    @Serializable @SerialName("draws-during-draw-steps") data class DrawsDuringDrawSteps(val of: PlayerFilter, val count: Int = 1) : Mechanic
     // tla
     /** The affected players don't lose unspent mana of [colors] as steps and phases end ("you don't lose unspent red mana as steps and
      * phases end", CR 106.4). */

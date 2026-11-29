@@ -59,6 +59,14 @@ internal object Dungeons {
     fun completed(state: GameState, player: PlayerId): Int =
         state.player(player).statuses.playerStatus<arcanum.engine.state.PlayerStatus.DungeonsCompleted>()?.count ?: 0
 
+    /** afr: how many dungeons named [named] [player] has completed, or (with [differentlyNamed]) how many different names among them (CR 201.2). */
+    fun completed(state: GameState, player: PlayerId, named: String?, differentlyNamed: Boolean): Int {
+        if (named == null && !differentlyNamed) return completed(state, player)
+        val names = state.player(player).statuses.playerStatus<arcanum.engine.state.PlayerStatus.DungeonsCompleted>()?.names.orEmpty()
+            .filter { named == null || it == named }
+        return if (differentlyNamed) names.distinct().size else names.size
+    }
+
     private fun isDungeon(o: GameObject): Boolean = o.definition.faces.firstOrNull()?.types?.contains(CardType.Dungeon) == true
 
     private fun rooms(o: GameObject): List<DungeonRoom> = o.definition.faces.firstOrNull()?.rooms.orEmpty()
@@ -121,8 +129,10 @@ internal object Dungeons {
     /** CR 309.7: [player] completes [dungeon] as it is removed from the game (back outside it, where it began). */
     private fun complete(act: Act, cause: Cause?, player: PlayerId, dungeon: GameObject) {
         val moved = Actions.move(act, cause, listOf(PlannedMove(dungeon.id, Zone.Outside, meanings = listOf(Meaning.LeftTheGame))))[dungeon.id]
-        val before = completed(act.state, player)
-        act.record(Change.PlayerStatusChanged(player, arcanum.engine.state.PlayerStatus.DungeonsCompleted(before).takeIf { before > 0 }, arcanum.engine.state.PlayerStatus.DungeonsCompleted(before + 1)))
+        val before = act.state.player(player).statuses.playerStatus<arcanum.engine.state.PlayerStatus.DungeonsCompleted>()
+        val name = dungeon.definition.faces.firstOrNull()?.name
+        act.record(Change.PlayerStatusChanged(player, before, arcanum.engine.state.PlayerStatus.DungeonsCompleted((before?.count ?: 0) + 1,
+            before?.names.orEmpty() + listOfNotNull(name))))
         act.record(Change.Happened(GameEvent.CompletedDungeon(player, moved ?: dungeon.id)))
     }
 

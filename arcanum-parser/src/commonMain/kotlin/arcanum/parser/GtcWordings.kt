@@ -157,8 +157,9 @@ internal object Gtc {
     val WOULD_DRAW_WHILE_NO_CARDS = Regex("""If you would draw a card while you have no cards in hand, instead (.+)\.""")
     val AS_LONG_AS_LIFE = Regex("""As long as you have (\d+) or more life and an opponent has (\d+) or less life, (.+?) ((?:gets|has) .+)\.""")
     /** "Spells with the chosen name you cast cost {2} less to cast.", "Spells with the chosen name cost {3} more to cast." (mh3: anyone's),
-     * "Spells your opponents cast with the chosen name cost {2} more to cast." (dmu chunk 05) */
-    val CHOSEN_NAME_COSTS_LESS = Regex("""Spells (?:with the chosen name( you cast)?|(your opponents) cast with the chosen name) cost (\{\d+\}) (less|more) to cast\.""")
+     * "Spells your opponents cast with the chosen name cost {2} more to cast." (dmu chunk 05),
+     * "Spells with the chosen name enchanted player casts cost {2} more to cast." (mid chunk 05) */
+    val CHOSEN_NAME_COSTS_LESS = Regex("""Spells (?:with the chosen name( you cast| enchanted player casts)?|(your opponents) cast with the chosen name) cost (\{\d+\}) (less|more) to cast\.""")
     val PREVENT_ALL_DAMAGE_TO_STATIC = Regex("""Prevent all damage that would be dealt to (.+)\.""")
     val CAN_ONLY_ATTACK_ALONE = Regex("""(.+) can only attack alone\.""")
     val ENTER_AS_COPY_EXCEPT_HAS_QUOTED = Regex("""You may have (.+?) enter as a copy of (?:any|an?) (.+?), except it has "(.+)"\.?""")
@@ -174,7 +175,7 @@ internal object Gtc {
     val MILL_COST = Regex("""Mill (\w+) cards?""")
 
     // woe chunk 04: the end optional; one chunk 02: also "any number of"
-    val MAY_REVEAL_UP_TO_FROM_AMONG = Regex("""You may reveal (?:up to (\w+)|any number of) (.+?) cards from among them( and put the revealed cards into your hand)?\.""")
+    val MAY_REVEAL_UP_TO_FROM_AMONG = Regex("""You may reveal (?:up to (\w+)|any number of) (.+?) cards from among them( and put (?:the revealed cards|them) into your hand)?\.""") // afr chunk 02: "put them"
     // rvr chunk 05: also "You may pay 2 life." (Savra, Queen of the Golgari)
     val MAY_PAY_MANA_IF_YOU_DO = Regex("""You may pay ((?:\{[^}]+\})+|\d+ life)\. If you do, (.+)""")
     val DEALS_DAMAGE_TO_ANY_TARGET_AT_RANDOM = Regex("""(.+?) deals (\d+) damage to any target chosen at random\.""")

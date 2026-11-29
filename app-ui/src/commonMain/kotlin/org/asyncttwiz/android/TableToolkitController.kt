@@ -380,11 +380,23 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         peek = inspection(id, group) ?: return
     }
 
-    /** What inspecting [id] shows ([peek]; WEB-026: the desktop's quick look of it), null when it can't be inspected. */
+    /** HIS-017: the board the table shows (timeline mode's reviewed board; live, the board's steps as they play), where a
+     * hold inspects its cards; null (the default, a table alone in tests): the live board. */
+    var shownBoard: () -> TableBoard? = { null }
+    /** The board a hold inspects on: the shown one ([shownBoard]) of this table's play, else the live one. */
+    private fun inspectedBoard(): TableBoard? = shownBoard()?.takeIf { TableActionScope(it.gameId, it.playId) == identity }
+        ?: current()
+
+    /** What inspecting [id] shows ([peek]; WEB-026: the desktop's quick look of it), null when it can't be inspected. HIS-017:
+     * judged on the board the table shows ([shownBoard]), so in timeline mode a card that has since moved, died or left the
+     * Stack inspects as it was there. */
     fun inspection(id: String, group: List<String>? = null): ManualInspection? {
-        val play = current() ?: return null
+        val play = inspectedBoard() ?: return null.also { AppLog.info("table", "Inspect of ${id.take(32)} refused: no board shown") }
         val first = group?.firstOrNull() ?: id
-        val card = CombatStackRules.inspection(play.board, first) ?: return null
+        val card = CombatStackRules.inspection(play.board, first) ?: return null.also {
+            AppLog.info("table", "Inspect of ${first.take(32)} refused: not on the shown board" +
+                (if (play !== current()) " (timeline mode's or the board's steps, not the live one)" else ""))
+        }
         return ManualInspection(play.gameId, play.playId, first,
             ManualDisclosure.permittedFaces(play.board, play.definitions, card, viewer, inspecting = true).map { it.faceId },
             stackEntryId = first.takeIf { it in CombatStackRules.stack(play.board).cards }, group = group.orEmpty().drop(1))

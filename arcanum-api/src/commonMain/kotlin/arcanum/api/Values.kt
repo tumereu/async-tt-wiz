@@ -120,8 +120,12 @@ sealed interface Value {
      * common"; a changeling shares every creature type). */
     /** How many times the Ring has tempted [players] this game (CR 701.54c). */
     @Serializable @SerialName("ring-temptations") data class RingTemptations(val players: Players) : Value
-    /** How many dungeons [players] have completed this game (CR 309.7: "if you've completed a dungeon"). */
-    @Serializable @SerialName("dungeons-completed") data class DungeonsCompleted(val players: Players) : Value
+    /** How many dungeons [players] have completed this game (CR 309.7: "if you've completed a dungeon"). afr: [named], only completed
+     * dungeons with that name ("if you haven't completed Tomb of Annihilation"); [differentlyNamed], each name once ("for each differently
+     * named dungeon you've completed", CR 201.2). */
+    @Serializable @SerialName("dungeons-completed") data class DungeonsCompleted(
+        val players: Players, val named: String? = null, val differentlyNamed: Boolean = false,
+    ) : Value
     @Serializable @SerialName("most-sharing") data class MostSharing(val objects: Objects, val quality: SharedQuality) : Value
     // dft
     /** The speed of [players] (one player): 0 for a player with no speed (CR 702.179f; "where X is your speed"). */

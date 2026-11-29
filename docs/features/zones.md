@@ -14,7 +14,7 @@ also lets you look through your deck as you play it, which changes nothing in th
 ## Hands
 
 - **ZON-001** Your hand row shows your cards face up. The other player's hand shows card backs. (r64)
-- **ZON-125** In portrait the other player's hand is a small fan of card backs in their life and pile row, after their piles, with its count at its right; it has no row of its own (the battlefields take that room). (r64)
+- **ZON-125** In portrait the other player's hand is a small fan of card backs in their life and pile row, after their piles (their dungeon too) and never over them, with its count at its right; it has no row of its own (the battlefields take that room). (r64, owner 2026-11-29)
 - **ZON-126** In landscape (phone layout) the other player's hand is their hand row in the top bar, looking just like yours (TBL-009); on the desktop table it is the same small fan as in portrait, with its count in their seat header, after their piles (WEB-016). (r64)
 - **ZON-127** Holding one of the other player's hand cards inspects it as a covered card (TBL-109); cards of their hand that are revealed or looked at open in a panel (HIS-110). (r64)
 - **ZON-002** A hand keeps its card order: hand cards slide aside when cards come or go, and a hand is never reordered (ZON-081). (r45)

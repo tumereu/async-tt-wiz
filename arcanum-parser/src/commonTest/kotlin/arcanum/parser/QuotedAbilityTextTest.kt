@@ -65,4 +65,58 @@ class QuotedAbilityTextTest {
         assertEquals(listOf("When this creature dies, return it to the battlefield tapped under its owner's control, then create a Wicked " +
             "Role token attached to it."), quotedTexts(face))
     }
+
+    // CR 113.1a (owner playtest 2026-11-29: a creature equipped with The Masamune showed it gains "Ability"): the replacement an
+    // Equipment grants in quotes keeps its words
+    @Test
+    fun anEquipmentsGrantedTriggerDoublerKeepsItsText() {
+        val face = OracleParser.parse(OracleCard("Mourning Edge", "{3}", "Legendary Artifact — Equipment",
+            "Equipped creature has \"If a creature dying causes a triggered ability of this creature or an emblem you own to trigger, that " +
+                "ability triggers an additional time.\"\nEquip {2}"))
+        assertEquals(listOf("If a creature dying causes a triggered ability of this creature or an emblem you own to trigger, that ability " +
+            "triggers an additional time."), quotedTexts(face))
+    }
+
+    // CR 113.1a: a restriction permanents are granted in quotes keeps its words
+    @Test
+    fun aGrantedAttackLimitKeepsItsText() {
+        val face = OracleParser.parse(OracleCard("Ledger Warden", "{1}{W}", "Legendary Creature — Human Advisor",
+            "Planeswalkers you control have \"No more than one creature can attack this planeswalker each combat.\"", power = "2", toughness = "1"))
+        assertEquals(listOf("No more than one creature can attack this planeswalker each combat."), quotedTexts(face))
+    }
+
+    // CR 113.1a, 106.6: a mana ability lands are granted in quotes keeps its words
+    @Test
+    fun aGrantedRestrictedManaAbilityKeepsItsText() {
+        val face = OracleParser.parse(OracleCard("Humming Zither", "{2}{U}{R}", "Artifact",
+            "Lands you control have \"{T}: Add two mana of any one color. Spend this mana only to cast instant and sorcery spells.\""))
+        assertEquals(listOf("{T}: Add two mana of any one color. Spend this mana only to cast instant and sorcery spells."), quotedTexts(face))
+    }
+
+    // CR 113.1a, 611.2b: the mana ability a trigger's lasting effect gives a land in quotes keeps its words
+    @Test
+    fun aLandsGrantedColorlessAbilityKeepsItsText() {
+        val face = OracleParser.parse(OracleCard("Hollow Tyrant", "{5}", "Legendary Creature — God",
+            "Whenever Hollow Tyrant attacks, put a blight counter on target land. For as long as that land has a blight counter on it, it " +
+                "loses all land types and abilities and has \"{T}: Add {C}.\"", power = "4", toughness = "4"))
+        assertEquals(listOf("{T}: Add {C}."), quotedTexts(face))
+    }
+
+    // CR 113.1a, 707.9b: the ability a copy token has as an exception in quotes keeps its words
+    @Test
+    fun aCopyTokensQuotedExceptionKeepsItsText() {
+        val face = OracleParser.parse(OracleCard("Thorn Rebel", "{2}{R}", "Legendary Creature — Human Rebel Warrior",
+            "Whenever a nontoken Equipment you control enters, create a token that's a copy of it, except it has \"This Equipment's equip " +
+                "abilities cost {2} less to activate.\" Sacrifice that token at the beginning of the next upkeep.", power = "3", toughness = "3"))
+        assertEquals(listOf("This Equipment's equip abilities cost {2} less to activate."), quotedTexts(face))
+    }
+
+    // CR 601.2b, 601.2f: the optional cost the spells are given has the line's words (it is printed in no quotes of its own)
+    @Test
+    fun aSpellsGrantedOptionalCostKeepsTheLinesText() {
+        val line = "As an additional cost to cast white permanent spells, you may pay 2 life. Those spells cost {W} less to cast if you paid " +
+            "life this way. This effect reduces only the amount of white mana you pay."
+        val face = OracleParser.parse(OracleCard("Zealot of Dawn", "{3}{W}{W}", "Creature — Phyrexian Human", line, power = "5", toughness = "5"))
+        assertEquals(listOf(line), quotedTexts(face))
+    }
 }

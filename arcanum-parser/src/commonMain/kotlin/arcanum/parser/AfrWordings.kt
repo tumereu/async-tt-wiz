@@ -1,0 +1,36 @@
+package arcanum.parser
+
+/** Regular expressions of Adventures in the Forgotten Realms (afr) wordings read in [Sentences]. */
+internal object Afr {
+    // afr chunk 01: "For each opponent, you create a 2/2 black Zombie creature token unless that player sacrifices a creature of their choice."
+    val FOR_EACH_UNLESS = Regex("""[Ff]or each (opponent|player), (.+?) unless (?:that player|they) (.+)\.""")
+    // afr chunk 01: "up to one target creature becomes a Bird with base power and toughness 1/1 and flying until end of turn."
+    val BECOMES_SUBTYPE_BASE_PT_UNTIL_EOT = Regex("""((?:[Uu]p to one )?(?:[Oo]ther )?[Tt]arget .+?) becomes an? ([A-Z]\w+(?: [A-Z]\w+)*) with base power and toughness (\d+)/(\d+)(?: and ([a-z, ]+?))? until end of turn\.""")
+    // afr chunk 01: "Each opponent can't venture into the dungeon more than once each turn."
+    val CANT_VENTURE_MORE_THAN_ONCE = Regex("""(Each opponent|Each player|You) can't venture into the dungeon more than once each turn\.""")
+    // afr chunk 02: "choose target creature an opponent controls" opening a trigger's instructions
+    val CHOOSE_TARGET_LOWER = Regex("""choose (target .+)\.""")
+    // afr chunk 02: "Roll a d20." and "…, then roll a d20." (CR 706.1a)
+    val ROLL_A_DIE = Regex("""(?:(.+), then r|R|r)oll an? d(\d+)\.""")
+    // afr chunk 02: a results table line, "1—9 | …", "20 | …" or "20+ | …" (CR 706.3a)
+    val DIE_RESULT = Regex("""(\d+)(?:—(\d+)|(\+))? \| (.+)""")
+    // afr chunk 02: "If an instant card or a card with flash is exiled this way, they lose 1 life." ("was exiled": Otj.IF_A_WAS_EXILED_THIS_WAY)
+    val IF_EXILED_THIS_WAY = Regex("""If an? (.+?) is exiled this way, (.+)""")
+    // afr chunk 02: "Return half the creatures they control to their owner's hand, rounded up."
+    val RETURN_HALF_THEY_CONTROL = Regex("""Return half the (.+?) (?:they control|that player controls) to (?:their|its) owner's hands?, rounded (up|down)\.""")
+    // afr chunk 02: Wild Shape: "Choose one. Until end of turn, target creature you control has that base power and toughness, becomes that
+    // creature type, and gains that ability." with "• 1/3 Turtle with hexproof." modes
+    val CHOOSE_ONE_BECOMES_THAT = Regex("""Choose one\. Until end of turn, (target .+?) has that base power and toughness, becomes that creature type, and gains that ability\.""")
+    val BECOMES_THAT_MODE = Regex("""(\d+)/(\d+) ([A-Z]\w+) with ([a-z ]+)\.""")
+    // afr chunk 02: Xanathar: "Until end of turn, that player can't cast spells, you may look at the top card of their library any time, you may
+    // play the top card of their library, and you may spend mana as though it were mana of any color to cast spells this way."
+    val UNTIL_EOT_CANT_CAST_YOU_PLAY_THEIR_TOP = Regex("""Until end of turn, that player can't cast spells, you may look at the top card of their library any time, you may play the top card of their library, and you may spend mana as though it were mana of any color to cast spells this way\.""")
+    // afr chunk 02: "Its owner puts it on their choice of the top or bottom of their library." (the object the instructions named)
+    val ITS_OWNER_PUTS_TOP_OR_BOTTOM = Regex("""Its owner puts (?:it|that (?:creature|card|permanent)) on their choice of the top or bottom of their library\.""")
+    // afr chunk 02: "Gain control of it until the end of your next turn."
+    val GAIN_CONTROL_OF_IT_UNTIL_YOUR_NEXT_TURN_ENDS = Regex("""Gain control of (?:it|that creature) until the end of your next turn\.""")
+    // afr chunk 02: "…, and you may spend mana as though it were mana of any color to cast it." after a permission to play or cast
+    val AND_SPEND_MANA_AS_ANY = Regex("""(.+), and you may spend mana as though it were mana of any (color|type) to cast (?:it|them|that spell|those spells)\.""")
+    // afr chunk 02: "You may put that card on top of your library." (the card the instructions named)
+    val PUT_IT_ON_TOP = Regex("""(You may p|P)ut (?:it|that card) on top of (?:your|its owner's) library\.""")
+}

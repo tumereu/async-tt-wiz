@@ -24,10 +24,11 @@ class YourMoveCueTest {
     private val cue = YourMoveCue()
 
     /** The board after [events], [status], [wait] ms after the last one; whether the cue came. */
-    private fun board(status: GameDevice.Status, vararg events: GameEvent, wait: Long = 5_000, held: Boolean = false): Boolean {
+    private fun board(status: GameDevice.Status, vararg events: GameEvent, wait: Long = 5_000, held: Boolean = false,
+        ownStep: Boolean = false): Boolean {
         clock += wait
         line += events
-        return cue.see(status, line.toList(), line.last().id, held, me, clock)
+        return cue.see(status, line.toList(), line.last().id, held, me, clock, ownStep)
     }
 
     private fun yourMove() = assertFalse(board(GameDevice.Status.YourMove), "the first board: opening a game brings no cue")
@@ -74,6 +75,16 @@ class YourMoveCueTest {
         board(waiting)
         assertFalse(board(GameDevice.Status.YourMove, input("1", other), held = true))
         assertTrue(board(GameDevice.Status.YourMove))
+    }
+
+    // TRN-075, LOB-146 (owner playtest 2026-11-29): after their play shown your phone passes for you (Quick): no cue then, nor
+    // when it has passed; the cue comes when the move really is yours
+    @Test fun notWhileYourPhonePassesForYou() {
+        board(waiting)
+        assertFalse(board(GameDevice.Status.YourMove, input("1", other), held = true, ownStep = true), "their play shown")
+        assertFalse(board(GameDevice.Status.YourMove, ownStep = true), "the show done, your phone about to pass")
+        assertFalse(board(waiting, input("2", me)), "your phone passed")
+        assertTrue(board(GameDevice.Status.YourMove, input("3", other)), "their next action passes the move to you")
     }
 
     // TRN-075: what was taken back no longer counts

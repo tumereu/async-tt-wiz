@@ -84,6 +84,9 @@ internal data class PlannedMove(
     // fra
     /** Marks it enters with ("enters prepared", CR 723.3a). */
     val marks: List<arcanum.api.ObjectMark> = emptyList(),
+    // mid chunk 10
+    /** Objects keeping the object it becomes as card memory under each key ([Modification.ChangeDestination.remember], CR 607.2a). */
+    val rememberedBy: List<Pair<ObjectId, String>> = emptyList(),
 )
 
 /**
@@ -151,6 +154,7 @@ internal object Actions {
         val final = replaced.filterNot { it.to == Zone.Battlefield && act.view()[it.id]?.has { m -> m == Mechanic.CantEnterBattlefield } == true }
             .mapNotNull { auraEntering(act, it) }
         val result = commitMoves(act, cause, final, linked)
+        final.forEach { pm -> pm.rememberedBy.forEach { (keeper, key) -> remember(act, keeper, key, result[pm.id]?.takeIf { act.state.obj(it)?.zone == pm.to }) } }
         insteads.forEach { (r, instance) -> runInstead(act, r, instance) }
         final.filter { it.randomOrder }.mapNotNull { result[it.id] }.filter { act.state.obj(it)?.zone == Zone.Library }
             .takeIf { it.size > 1 }?.let { LibraryPlaces.group(act.recorder, it) }
@@ -276,6 +280,8 @@ internal object Actions {
                     controller = mod.to.controller?.let { e.players(it).firstOrNull() } ?: move.controller,
                     // ecl: "exile that card with a dream counter on it" (CR 122.1)
                     counters = move.counters + mod.to.counters.map { it.kind to e.value(it.amount) },
+                    // mid chunk 10: "exile it instead" linked to "cards exiled with Gisa" (CR 607.2a)
+                    rememberedBy = move.rememberedBy + listOfNotNull(mod.remember?.let { key -> r.source?.let { it to key } }),
                 )
                 // CR 616.1e, 616.1f: "enters tapped" and "enters untapped" both apply, in the order the affected object's controller
                 // chose; the last one applied decides
@@ -319,6 +325,15 @@ internal object Actions {
             }
         }
         return move
+    }
+
+    /** mid chunk 10: [keeper] keeps [moved] as card memory under [key], added to what it kept (CR 607.2a); nothing when either is gone. */
+    private fun remember(act: Act, keeper: ObjectId, key: String, moved: ObjectId?) {
+        if (moved == null) return
+        val o = act.state.obj(keeper) ?: return
+        val before = o.linked[key]
+        val after = arcanum.engine.state.NamedValue.Objects(((before as? arcanum.engine.state.NamedValue.Objects)?.ids.orEmpty() + moved).distinct())
+        if (after != before) act.record(Change.Memory(keeper, key, before, after))
     }
 
     fun libraryPosition(position: Int): Changes.Position = when {

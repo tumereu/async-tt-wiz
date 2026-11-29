@@ -50,7 +50,14 @@ sealed interface CostChange {
 sealed interface CostPart {
     /** [cost], paid [times] times when given ("{1} for each creature"); [x] sets the value of {X} in it when the text
      * defines it ("pays {X}, where X is …"). */
-    @Serializable @SerialName("mana") data class Mana(val cost: ManaCost, val times: Value? = null, val x: Value? = null) : CostPart
+    @Serializable @SerialName("mana") data class Mana(
+        val cost: ManaCost, val times: Value? = null, val x: Value? = null,
+        // mid chunk 10
+        /** "Pay [cost] any number of times" as a spell or ability resolves: the payer chooses how many times as it is paid, from 0 up
+         * to as many times as they can pay it, and that number is bound to this name ("When you pay this cost one or more times, put
+         * that many …", CR 603.12a, 118.3). [times] isn't used with it. */
+        val timesChosenAs: String? = null,
+    ) : CostPart
     /** "Pay its mana cost" / a cost "equal to its mana cost" (the object's own mana cost). */
     @Serializable @SerialName("its-mana-cost") data object ItsManaCost : CostPart
     // isd

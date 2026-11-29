@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 165
+    const val VERSION: Int = 167
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -563,6 +563,13 @@ object OracleParser {
         val instructions = when (ability) {
             is Ability.Activated -> ability.instructions
             is Ability.Triggered -> ability.instructions
+            // mid chunk 10: Gisa, "If a creature an opponent controls would die, exile it instead.": the replacement's exile is linked too
+            is Ability.Static -> return ability.copy(mechanics = ability.mechanics.map { m ->
+                if (m !is arcanum.api.Mechanic.Replacement) m else m.copy(modify = m.modify.map { mod ->
+                    if (mod is arcanum.api.Modification.ChangeDestination && mod.to.zone == arcanum.api.Zone.Exile && mod.remember == null)
+                        mod.copy(remember = EXILED_WITH) else mod
+                })
+            })
             else -> return ability
         }
         fun keeps(steps: List<arcanum.api.Step>): Boolean = steps.any { step ->

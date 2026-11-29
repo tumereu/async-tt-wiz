@@ -1620,6 +1620,7 @@ internal class Sentences(
         dmrStatic(line)?.let { return it } // dmr
         broStatic(line)?.let { return it } // bro
         vowStatic(line)?.let { return it } // vow
+        midStatic(line)?.let { return it } // mid
         neoStatic(line)?.let { return it } // neo
         afrStatic(line)?.let { return it } // afr
         // dsk chunk 02: "You have no maximum hand size[ and don't lose the game for having 0 or less life]." (CR 402.2, 704.5a)
@@ -4055,6 +4056,11 @@ internal class Sentences(
 
     /** mid: trigger events. */
     private fun midTrigger(text: String): Pair<arcanum.api.Trigger.On, arcanum.api.Condition?>? {
+        // mid chunk 07: "day becomes night or night becomes day" (the game loses one designation and gains the other, CR 732.1a)
+        Mid.DAY_BECOMES_NIGHT.matchEntire(text)?.let { m ->
+            val changes = listOf(m.groupValues[1], m.groupValues[2]).filter { it.isNotEmpty() }.distinct()
+            return arcanum.api.Trigger.On(EventPattern.DayNightChanges(toNight = if (changes.size == 2) null else changes[0] == "day becomes night")) to null
+        }
         // mid chunk 05: "enchanted player casts a spell other than the first spell they cast each turn or copies a spell" (a Curse's player, CR 303.4e;
         // every spell but the first that player cast this turn, CR 603.2; a copy of a spell isn't cast, CR 707.10)
         if (Mid.ENCHANTED_PLAYER_CASTS_OTHER_THAN_FIRST_OR_COPIES.matches(text)) {
@@ -4067,6 +4073,19 @@ internal class Sentences(
         if (Mid.ENCHANTED_PLAYER_CASTS_SPELL_WITH_CHOSEN_NAME.matches(text))
             return arcanum.api.Trigger.On(EventPattern.Cast(Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.RememberedName(CHOSEN_NAME)),
                 PlayerFilter.Is(Players.AttachedTo(Objects.Self)))) to null
+        return null
+    }
+
+    /** mid: whole static lines. */
+    private fun midStatic(line: String): Ability? {
+        // mid chunk 07: "If it's neither day nor night, it becomes day as this creature enters." (checked and done as it enters, not on the
+        // Stack, CR 614.12; from neither it isn't "night becomes day", CR 732.1a)
+        Mid.IF_AS_SELF_ENTERS.matchEntire(line)?.takeIf { isSelf(it.groupValues[3]) }?.let { m ->
+            val condition = conditionWithAnd(m.groupValues[1]) ?: return@let
+            val read = instructions(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".")?.takeIf { it.targets.isEmpty() } ?: return@let
+            return Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
+                modify = listOf(Modification.AsEnters(listOf(Step.If(condition, then = read.steps)))))), affects = Affected.Objects(Objects.Self))
+        }
         return null
     }
 

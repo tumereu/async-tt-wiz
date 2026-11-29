@@ -38,4 +38,8 @@ internal object Mid {
     val PUT_NUMBER_OF_COUNTERS_EQUAL_TO = Regex("""[Pp]ut a number of (\S+) counters on (.+?) equal to (.+)\.""")
     // mid chunk 06: "Then if this creature has seven or more ember counters on it, remove them and transform this creature."
     val THEN_IF_HAS_COUNTERS_REMOVE_THEM_AND = Regex("""Then if (this \w+) has (.+? counters) on it, remove (?:them|those counters) and (.+)\.""")
+    // mid chunk 07: "If it's neither day nor night, it becomes day as this creature enters." (Brimstone Vandal)
+    val IF_AS_SELF_ENTERS = Regex("""If (.+?), (.+?) as (.+) enters\.""")
+    // mid chunk 07: "Whenever day becomes night or night becomes day"
+    val DAY_BECOMES_NIGHT = Regex("""(day becomes night|night becomes day)(?: or (day becomes night|night becomes day))?""")
 }

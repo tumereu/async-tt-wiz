@@ -78,7 +78,7 @@ actual object DebugJank {
         log.end(reason)
     }
 
-    private fun refresh(atMs: Double, intervalMs: Double, drawMs: Double, otherMs: Double) {
+    private fun refresh(atMs: Double, intervalMs: Double, drawMs: Double, otherMs: Double, resized: String) {
         if (changed) {
             changed = false
             val parts = ArrayList<String>(3)
@@ -91,8 +91,11 @@ actual object DebugJank {
                 tags.entries.joinToString(" ") { (key, value) -> "$key=$value" } + " catch_up=${catchUps.isNotEmpty()} action=$lastAction"
         }
         // WEB-068: what composed in the refresh being reported (its frame callbacks ran before this refresh's meter frame)
-        val frameLabels = if (composedNow.isEmpty()) labels else "$labels composed=${composedNow.joinToString("+")}"
+        val composedLabels = if (composedNow.isEmpty()) labels else "$labels composed=${composedNow.joinToString("+")}"
         composedNow.clear()
+        // WEB-068 (prod reports YFJWGG, S2BBU5: half-second frames that were the window resizing as Firefox's menu bar came and
+        // went): a refresh in which the window's size changed says so, and to what
+        val frameLabels = if (resized.isEmpty()) composedLabels else "$composedLabels resized=$resized"
         frames.refresh(atMs, intervalMs, drawMs, otherMs, moving, group, frameLabels)
     }
 }
@@ -101,13 +104,14 @@ actual object DebugJank {
  * The browser's display refreshes, timed: installed once, it wraps `requestAnimationFrame` (Compose and the page ask their
  * frames with it) to time each frame callback, and while running it has a frame of its own at every refresh, which calls
  * [refresh] for the refresh before it: its start, its length (to this one), how long the page's frame callbacks took in it
- * (negative: none ran, the page drew nothing) and the page's other work seen during it (`atwFrameMeter.other`, added to
- * by the engine worker's messages, and input handling as the browser's event timing reports it). A hidden tab (Firefox still
+ * (negative: none ran, the page drew nothing), the page's other work seen during it (`atwFrameMeter.other`, added to
+ * by the engine worker's messages, and input handling as the browser's event timing reports it) and the window's new size
+ * when it changed since the refresh before ("1920x803", else empty). A hidden tab (Firefox still
  * runs its frames, every second or more) is no refresh: [reset] is called and the next visible one starts afresh.
  */
-private fun jsFrameMeter(refresh: (Double, Double, Double, Double) -> Unit, reset: () -> Unit): JsAny = js("""(() => {
+private fun jsFrameMeter(refresh: (Double, Double, Double, Double, String) -> Unit, reset: () -> Unit): JsAny = js("""(() => {
     const now = () => performance.now();
-    const meter = { on: false, last: -1, a: -1, aMs: 0, b: -1, bMs: 0, other: 0, id: 0 };
+    const meter = { on: false, last: -1, a: -1, aMs: 0, b: -1, bMs: 0, other: 0, id: 0, size: '' };
     globalThis.atwFrameMeter = meter;
     const request = window.requestAnimationFrame.bind(window);
     // For frame callbacks that draw nothing (the hover cursor's, WEB-058): they don't make a refresh a drawn one
@@ -132,7 +136,10 @@ private fun jsFrameMeter(refresh: (Double, Double, Double, Double) -> Unit, rese
         const drew = meter.a === last ? meter.aMs : meter.b === last ? meter.bMs : -1;
         const other = meter.other;
         meter.other = 0;
-        refresh(last, time - last, drew, other);
+        const size = innerWidth + 'x' + innerHeight;
+        const resized = meter.size !== '' && meter.size !== size ? size : '';
+        meter.size = size;
+        refresh(last, time - last, drew, other, resized);
     };
     meter.run = (on) => {
         if (on === meter.on) return;

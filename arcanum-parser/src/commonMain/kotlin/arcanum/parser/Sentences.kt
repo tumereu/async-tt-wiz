@@ -1061,8 +1061,8 @@ internal class Sentences(
             return listOf(dftUntilEndOfTurn(Objects.EventObject(EventRole.Object), listOf(Mechanic.ModifyPowerToughness(
                 Value.Fixed(m.groupValues[1].toInt()), Value.Fixed(m.groupValues[2].toInt())))))
         }
-        // dft chunk 08: "this creature deals 4 damage to them." (the player of the event)
-        Dft.DEALS_DAMAGE_TO_THEM.matchEntire(sentence)?.takeIf { context.event is EventPattern.Cast }?.let { m ->
+        // dft chunk 08: "this creature deals 4 damage to them." (the player of the event); mid chunk 05: the player who copied a spell too
+        Dft.DEALS_DAMAGE_TO_THEM.matchEntire(sentence)?.takeIf { context.event is EventPattern.Cast || context.event is EventPattern.Copy }?.let { m ->
             val source = dftSubject(m.groupValues[1], context)?.takeIf { it !is Objects.Target } ?: return null
             return listOf(Step.Do(Effect.DealDamage(Recipients(players = Players.EventPlayer), Value.Fixed(m.groupValues[2].toInt()), source)))
         }
@@ -3117,6 +3117,7 @@ internal class Sentences(
         oneTrigger(text)?.let { return it } // one
         ltrTrigger(text)?.let { return it } // ltr
         mh2Trigger(text)?.let { return it } // mh2
+        midTrigger(text)?.let { return it } // mid
         dftTrigger(text)?.let { return it } // dft
         spmTrigger(text)?.let { return it } // spm
         mkmTrigger(text)?.let { return it } // mkm
@@ -4046,8 +4047,53 @@ internal class Sentences(
 
     // ---- mid: Innistrad: Midnight Hunt wordings (their regular expressions in [Mid])
 
+    /** mid: trigger events. */
+    private fun midTrigger(text: String): Pair<arcanum.api.Trigger.On, arcanum.api.Condition?>? {
+        // mid chunk 05: "enchanted player casts a spell other than the first spell they cast each turn or copies a spell" (a Curse's player, CR 303.4e;
+        // every spell but the first that player cast this turn, CR 603.2; a copy of a spell isn't cast, CR 707.10)
+        if (Mid.ENCHANTED_PLAYER_CASTS_OTHER_THAN_FIRST_OR_COPIES.matches(text)) {
+            val player = PlayerFilter.Is(Players.AttachedTo(Objects.Self))
+            return arcanum.api.Trigger.On(listOf(
+                EventPattern.Cast(ObjectFilter.Not(ObjectFilter.NthSpellThisTurn(ObjectFilter.Any, 1)), player),
+                EventPattern.Copy(ObjectFilter.Any, player))) to null
+        }
+        // mid chunk 05: "enchanted player casts a spell with the chosen name" (the name chosen as the Aura entered, CR 607.2d)
+        if (Mid.ENCHANTED_PLAYER_CASTS_SPELL_WITH_CHOSEN_NAME.matches(text))
+            return arcanum.api.Trigger.On(EventPattern.Cast(Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.RememberedName(CHOSEN_NAME)),
+                PlayerFilter.Is(Players.AttachedTo(Objects.Self)))) to null
+        return null
+    }
+
     /** mid: single sentences. */
     private fun midEffect(sentence: String, context: Context): List<Step>? {
+        // mid chunk 05: Vengeful Strangler: "When this creature dies, return it to the battlefield transformed under your control attached to target
+        // creature or planeswalker an opponent controls." (the new object, CR 400.7; the Aura it becomes enchants that permanent, CR 303.4f, 712.14a)
+        Mid.RETURN_IT_TRANSFORMED_ATTACHED_TO_TARGET.matchEntire(sentence)?.takeIf { (context.event as? EventPattern.ZoneChange)?.objects == ObjectFilter.Is(Objects.Self) }?.let { m ->
+            val noun = Filters.noun(m.groupValues[1]) ?: return null
+            val target = context.target(Filters.slotName(m.groupValues[1]), noun)
+            return listOf(Step.Do(Effect.Move(Objects.SelfAfter, Destination(Zone.Battlefield, controller = Players.You,
+                attachedTo = Recipients(objects = target), transformed = true))))
+        }
+        // mid chunk 05: Strangling Grasp: "enchanted permanent's controller sacrifices a nonland permanent of their choice, then that player loses 1 life."
+        // (the player fixed before the sacrifice: the Aura may leave with the permanent; they sacrifice only what they control, CR 701.21a)
+        Mid.ENCHANTED_CONTROLLER_SACRIFICES_THEN_LOSES_LIFE.matchEntire(sentence)?.let { m ->
+            val filter = Filters.noun(m.groupValues[1]) ?: return null
+            val player = Players.Bound("player")
+            return listOf(Step.ForEach(arcanum.api.Each.Players(Players.ControllerOf(Objects.AttachedTo(Objects.Self))), bind = "player", together = true, steps = listOf(
+                Step.Choose(arcanum.api.Choice.Objects(Filters.all(filter, ObjectFilter.ControlledBy(PlayerFilter.Is(player))), Value.Fixed(1), Value.Fixed(1)),
+                    bind = "sacrificed", chooser = player),
+                Step.Do(Effect.Sacrifice(Objects.Bound("sacrificed"))),
+                Step.Do(Effect.LoseLife(player, Value.Fixed(m.groupValues[2].toInt()))))))
+        }
+        // mid chunk 05: "any number of target players other than that player each draw cards equal to the number of Curses attached to that player."
+        // (in an enchanted player's trigger: the targets other than the Aura's player, the count read as it resolves, CR 303.4e, 608.2h)
+        Mid.ANY_NUMBER_OF_OTHER_PLAYERS_DRAW_FOR_EACH_ATTACHED.matchEntire(sentence)?.let { m ->
+            val enchanted = Players.AttachedTo(Objects.Self)
+            val kind = Filters.noun(m.groupValues[1]) ?: return null
+            context.targets += TargetSlot("players", TargetKind.Players(PlayerFilter.Not(PlayerFilter.Is(enchanted))), min = Value.Fixed(0), max = null)
+            return listOf(Step.Do(Effect.Draw(Players.Target("players"),
+                Value.Count(Objects.Each(Filters.all(kind, ObjectFilter.Attached(toPlayers = enchanted)))))))
+        }
         // mid chunk 01: "Tap up to one target creature you don't control, and that creature doesn't untap during its controller's next untap step."
         // (the creature the first part names, CR 502.3)
         Mid.AND_DOESNT_UNTAP_NEXT.matchEntire(sentence)?.let { m ->
@@ -8297,6 +8343,7 @@ internal class Sentences(
             // dmu chunk 05: "Spells your opponents cast with the chosen name …"
             val caster = when {
                 m.groupValues[2].isNotEmpty() -> PlayerFilter.Opponent
+                m.groupValues[1] == " enchanted player casts" -> PlayerFilter.Is(Players.AttachedTo(Objects.Self)) // mid chunk 05 (a Curse's player, CR 303.4e)
                 m.groupValues[1].isNotEmpty() -> PlayerFilter.You
                 else -> null
             }

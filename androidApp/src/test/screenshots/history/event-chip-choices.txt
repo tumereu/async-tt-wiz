@@ -1,0 +1,1 @@
+The event text chip at the top of the table with the cast's whole text, "You cast Ember Blaze (X = 1) targeting Bob's Ember Cub · kicked · sacrificed Ash Pup", on its two lines (question for the owner: is this too long for the chip?).

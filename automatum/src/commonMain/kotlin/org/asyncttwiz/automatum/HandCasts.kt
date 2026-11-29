@@ -42,7 +42,8 @@ data class CastWayChip(
  */
 @kotlinx.serialization.Serializable
 data class CastExtraChip(
-    /** "Kicker", "Buyback", "Offspring", "Gift", or "Optional cost". */
+    /** "Kicker", "Buyback", "Offspring", "Gift"; a cost without a keyword by what it costs ("Pay 2 life", "Pay {2}"), else
+     * "Optional cost". */
     val name: String,
     /** Its mana in printed symbols ("{4}"); null when it costs no mana (a gift, tapping creatures). */
     val cost: String?,
@@ -51,6 +52,10 @@ data class CastExtraChip(
     val repeatable: Boolean,
     /** Whether what the player has now pays the chosen way with this extra on (once more, for a repeatable one). */
     val affordable: Boolean,
+    /** ZON-108 (owner 2026-11-29): an extra another permanent gives the spell (the Defilers' "you may pay 2 life"), as the panels
+     * show it: its whole printed line with that permanent ("From Vahor's Ember Defiler: As an additional cost …"); null for
+     * the card's own. */
+    val full: String? = null,
 )
 
 /**
@@ -169,9 +174,9 @@ object HandCasts {
         val extraChips = extras.mapIndexed { i, (instance, mechanic) ->
             val more = chosen.toMutableList().also { it[i] = if (mechanic.repeatable) it[i] + 1 else 1 }
             val affordable = if (more == chosen) current.affordable else probe { start(plays[way], more) }.affordable
-            CastExtraChip(mechanic.keyword?.text ?: "Optional cost", manaOf(mechanic),
-                CastFlow.abilityText(cardDefinition, instance.origin)?.takeIf { it.isNotBlank() }
-                    ?: CastFlow.text(instance.ability), mechanic.repeatable, affordable)
+            val text = extraText(cardDefinition, instance)
+            CastExtraChip(mechanic.keyword?.text ?: paying(mechanic.cost)?.let { "Pay $it" } ?: "Optional cost", manaOf(mechanic),
+                text, mechanic.repeatable, affordable, first?.let { granted(it, instance, text) })
         }
         return HandCastOptions(cardId, ways, way, extraChips, chosen, current.sources, current.affordable, current.cost)
     }
@@ -210,11 +215,10 @@ object HandCasts {
             combos[i].map { times ->
                 val probe = if (times.none { it > 0 }) plain[i] else probe { start(plays[i], times) }
                 val on = extras[i].filterIndexed { e, _ -> times[e] > 0 }
-                val name = wayName(cardDefinition, plays[i]).let { way ->
-                    if (on.isEmpty()) way else "$way with " + on.joinToString(" and ") { (_, m) -> (m.keyword?.text ?: "optional cost").lowercase() }
-                }
+                val name = chipName(wayName(cardDefinition, plays[i]), on.map { it.second })
                 val texts = listOfNotNull(wayText(cardDefinition, plays[i])) + on.mapNotNull { (instance, _) ->
-                    CastFlow.abilityText(cardDefinition, instance.origin)?.takeIf { it.isNotBlank() } ?: CastFlow.text(instance.ability)
+                    val text = extraText(cardDefinition, instance)
+                    begun[i]?.let { granted(it, instance, text) } ?: text
                 }
                 CastChip(i, times, plays[i], name, probe.cost ?: costs[i].takeIf { times.none { it > 0 } }, texts.joinToString("\n").ifEmpty { null },
                     probe.affordable, probe.sources, probe.asks, probe.more)
@@ -223,6 +227,48 @@ object HandCasts {
         val payable = chips.filter { it.affordable }
         val cheapest = payable.ifEmpty { chips }.minByOrNull { manaValue(it.cost) }?.shownCost
         return HandCastChips(cardId, chips, count, cheapest, payable.isNotEmpty(), chips.first().sources)
+    }
+
+    /**
+     * ZON-108 (owner 2026-11-29): a complete way's chip name, [way] with the extras [on] paid: those of a keyword after "with"
+     * ("Cast with kicker and offspring"), one without a keyword by what it costs after "paying" ("Cast paying 2 life"; after the
+     * keywords' "Cast with kicker, paying 2 life"); one whose cost can't be said in a few words as "with optional cost".
+     */
+    internal fun chipName(way: String, on: List<Mechanic.AdditionalCost>): String {
+        if (on.isEmpty()) return way
+        val with = on.mapNotNull { m -> m.keyword?.text?.lowercase() ?: "optional cost".takeIf { paying(m.cost) == null } }
+        val paying = on.filter { it.keyword == null }.mapNotNull { paying(it.cost) }
+        return way + (if (with.isEmpty()) "" else " with " + with.joinToString(" and ")) +
+            (if (paying.isEmpty()) "" else (if (with.isEmpty()) "" else ",") + " paying " + paying.joinToString(" and "))
+    }
+
+    /** What a cost without a keyword costs in a few words, for its chip ("2 life", "{2}", "{2} and 2 life"); null when it is
+     * anything else (a sacrifice, a blight: its chip keeps "optional cost"). */
+    internal fun paying(cost: arcanum.api.Cost): String? {
+        if (cost.parts.isEmpty()) return null
+        val words = cost.parts.map { part ->
+            when (part) {
+                is CostPart.PayLife -> (part.amount as? arcanum.api.Value.Fixed)?.value?.let { "$it life" } ?: return null
+                is CostPart.Mana -> part.cost.toString()
+                else -> return null
+            }
+        }
+        return words.joinToString(" and ")
+    }
+
+    /** An extra's printed text: its line on the card, else its own words (a granted one's whole printed line). */
+    private fun extraText(definition: CardDefinition?, instance: AbilityInstance): String? =
+        CastFlow.abilityText(definition, instance.origin)?.takeIf { it.isNotBlank() } ?: CastFlow.text(instance.ability)
+
+    /**
+     * ZON-108 (owner 2026-11-29): [text] of an extra another permanent gives the spell cast in [flow] (CR 613.1f: an ability a
+     * static ability grants), with that permanent: "From Vahor's Ember Defiler: As an additional cost …"; null for the card's own.
+     */
+    private fun granted(flow: CastFlow, instance: AbilityInstance, text: String?): String? {
+        val origin = instance.origin as? arcanum.engine.view.AbilityOrigin.FromAbility ?: return null
+        val name = flow.state.obj(origin.source)?.let { o -> Engine.view(flow.state)[o.id]?.characteristics?.name ?: o.definition.faces.getOrNull(o.face)?.name }
+            ?: return text
+        return text?.let { "From $name: $it" }
     }
 
     /** Every combination of [size] extras on (1) or off (0): none first, then the first alone, the second alone, both, … */
@@ -464,8 +510,10 @@ object HandCasts {
     internal fun extrasOf(flow: CastFlow): List<Pair<AbilityInstance, Mechanic.AdditionalCost>> {
         if (flow.begin !is Input.Cast) return emptyList()
         // The spell on the Stack (a new object, CR 400.7): the cast's own, or the top of the Stack once nothing is asked
-        val spell = ((flow.call.pending?.continuation as? Continuation.Announcing)?.what as? Announced.Spell)?.card
-            ?: flow.state.stack.lastOrNull() ?: return emptyList()
+        // ZON-108 (owner 2026-11-29): while it is cast, with those other objects give it as the spell it is becoming (the Defilers')
+        if ((flow.call.pending?.continuation as? Continuation.Announcing)?.what is Announced.Spell)
+            return optionalCosts(CastScreen.spellAbilities(flow.call.working))
+        val spell = flow.state.stack.lastOrNull() ?: return emptyList()
         return optionalCosts(Engine.view(flow.state)[spell]?.characteristics?.abilities.orEmpty())
     }
 
@@ -484,12 +532,13 @@ object HandCasts {
         repeat(MAX_EXTRAS) {
             val pending = call.pending ?: return
             val announcing = pending.continuation as? Continuation.Announcing ?: return
-            val spell = announcing.what as? Announced.Spell ?: return
+            if (announcing.what !is Announced.Spell) return
             if (announcing.stage != AnnounceStage.Modes) return
             val decision = pending.decision
             if (decision !is Decision.May && decision !is Decision.ChooseNumber) return
             val asked = announcing.choices.costs.values.keys.count { it.startsWith(OPTIONAL_KEY) }
-            val optional = optionalCosts(Engine.view(call.working)[spell.card]?.characteristics?.abilities.orEmpty())
+            // Those other objects give the spell too, as the engine asks them (ZON-108)
+            val optional = optionalCosts(CastScreen.spellAbilities(call.working))
             // Every optional cost answered: a "splice onto it?" question follows (not an extra)
             if (asked >= optional.size) return
             val times = extras.getOrElse(asked) { 0 }.coerceAtLeast(0)

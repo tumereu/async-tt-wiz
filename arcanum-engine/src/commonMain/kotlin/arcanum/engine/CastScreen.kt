@@ -17,6 +17,17 @@ object CastScreen {
     fun castCosts(state: GameState): CastCosts = Options.castCosts(state)
 
     /**
+     * The abilities of the spell the open cast puts on the Stack as its costs are determined (CR 601.2a, 601.2b): its own and those
+     * other objects give it as the spell it is becoming (an optional additional cost "As an additional cost to cast red permanent
+     * spells, you may pay 2 life"), in the order its additional costs are asked. Empty without an open cast of a spell.
+     */
+    fun spellAbilities(state: GameState): List<arcanum.engine.view.AbilityInstance> {
+        val c = state.pending?.continuation as? arcanum.engine.decision.Continuation.Announcing ?: return emptyList()
+        if (c.what !is arcanum.engine.decision.Announced.Spell) return emptyList()
+        return arcanum.engine.casting.Plan(state, c).abilitiesAsSpell
+    }
+
+    /**
      * What may be picked next in the open choice of targets or objects with [picked] picked so far (castability §3, CR 601.2c,
      * 601.2f): a candidate is listed when some finished selection including it and [picked] can be paid and is legal, not when the
      * selection is payable right now, since a cost can fall as more are picked. A search bound keeps a candidate listed;

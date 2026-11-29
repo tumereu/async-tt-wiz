@@ -1,0 +1,1 @@
+3: A cost another card lets your spells pay, such as the 2 life of the Defilers, now has a short name on the cast chip ("Cast paying 2 life") and its whole text, with the card giving it, in the cast panel.

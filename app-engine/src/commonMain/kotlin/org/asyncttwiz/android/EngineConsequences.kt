@@ -7,6 +7,7 @@ import arcanum.engine.change.Meaning
 import arcanum.engine.change.Move
 import arcanum.engine.state.GameObject
 import arcanum.engine.state.GameState
+import arcanum.engine.state.NamedValue
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
 import arcanum.engine.state.StackItem
@@ -56,6 +57,8 @@ object EngineConsequences {
         })
         if (changes.isEmpty()) return emptyList()
         val reader = Reader(changes, state, viewer, names, sight)
+        // HIS-246 (owner 2026-11-29): a cast's or an activation's line says first what paid its mana
+        val paid = if (part == Part.All || part == Part.BeforeCombatDamage) paidWith(event, changes, reader) else null
         val groups = LinkedHashMap<Any, Group>()
         fun <G : Group> group(key: Any, make: () -> G): G {
             @Suppress("UNCHECKED_CAST")
@@ -106,8 +109,181 @@ object EngineConsequences {
             }
             else -> {}
         }
-        return render(groups.values.toList(), reader)
+        return listOfNotNull(paid) + render(groups.values.toList(), reader)
     }
+
+    /**
+     * HIS-243 (owner 2026-11-29): what was chosen while [event]'s spell was cast or its ability activated (CR 601.2b–h,
+     * 602.2b), each a part of its line after its targets, in the order the rules make them: the modes as the Stack list words
+     * them (STK-050), the optional costs paid ("kicked", "with offspring"), the life paid ("paid 2 life") and the objects
+     * that paid its other costs ("sacrificed Ash Pup", "discarded Ember Cub", "exiled …", "tapped …", "returned …"). Names in
+     * their players' colours (HIS-240), never what [viewer] couldn't see (HIS-062: "a card"); of a spell hidden from [viewer]
+     * only what its costs did in the open. Empty for any other event.
+     */
+    fun choices(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, sight: EngineEventText.Sight? = null): List<Line> {
+        val acting = acting(event) ?: return emptyList()
+        val changes = effective(event.engine?.changes.orEmpty())
+        val reader = Reader(changes, state, viewer, names, sight)
+        val item = acting.item
+        val facts = castFacts(item, changes, state)
+        val lines = ArrayList<Line>()
+        val shown = acting.spell == null || EngineEventText.visibleName(acting.spell, state, viewer, sight) != null
+        if (item != null && shown) {
+            // STK-050, STK-220: each chosen mode as the Stack list says it, the other player's "you" by their name
+            for (mode in org.asyncttwiz.automatum.StackAbilityText.modes(item)) {
+                val text = mode.trim().removeSuffix(".")
+                lines += if (item.controller.value == viewer) Line(listOf(text to null))
+                    else Line(org.asyncttwiz.automatum.ControllerWords.parts(text, reader.player(item.controller)).map { part ->
+                        when (part) {
+                            is org.asyncttwiz.automatum.ControllerWords.Part.Plain -> part.text to null
+                            is org.asyncttwiz.automatum.ControllerWords.Part.Name -> part.text to item.controller.value
+                        }
+                    })
+            }
+            // CR 601.2b, 702.33d: the optional costs paid, by keyword (multikicker is a kicker, CR 702.33c)
+            for (paid in facts?.paid.orEmpty()) {
+                val keyword = paid.keyword ?: continue
+                val times = if (paid.times > 1) " ${paid.times} times" else ""
+                lines += Line(listOf((if (keyword == arcanum.api.Keyword.Kicker.Kind) "kicked$times" else "with ${keyword.text.lowercase()}$times") to null))
+            }
+        }
+        // CR 601.2h, 119.4: life paid as a cost (an additional cost, Phyrexian mana), not by a mana ability (CR 605.3a)
+        val manaSources = manaAbilitySources(changes).mapNotNull { it.card }.toSet()
+        val life = changes.filterIsInstance<Change.Life>().filter { c ->
+            Meaning.LifePaid in c.meanings && c.before > c.after && c.by?.item == null && c.by?.source?.card !in manaSources
+        }.sumOf { it.before - it.after }
+        if (life > 0) lines += Line(listOf("paid $life life" to null))
+        // CR 601.2h: the objects its costs moved or tapped; a mana ability's own costs (a Treasure sacrificed) are its "Paid with"
+        val source = acting.source
+        val special = facts?.paidWith?.values?.values.orEmpty().flatMap { (it as? NamedValue.Objects)?.ids.orEmpty() }.toSet()
+        val verbs = LinkedHashMap<String, MutableList<Named>>()
+        fun add(verb: String, named: Named) { verbs.getOrPut(verb) { ArrayList() } += named }
+        for (change in changes) when (change) {
+            is Change.ZoneChange -> {
+                // Costs are the player's own action, with no cause (CR 601.2h) or the spell or ability itself as its cause
+                val by = change.by
+                if (source == null || (by != null && (by.item != null || by.source?.card != source))) continue
+                for (move in change.moves) {
+                    if (move.before.id.card == source || move.before.id.card in manaSources) continue
+                    when {
+                        Meaning.Sacrificed in move.meanings -> add("sacrificed", reader.leaving(move))
+                        Meaning.Discarded in move.meanings -> add("discarded", reader.public(move))
+                        Meaning.ReturnedToHand in move.meanings -> add("returned", reader.leaving(move))
+                        move.to == Zone.Exile -> add("exiled", reader.exiled(move))
+                    }
+                }
+            }
+            is Change.Status -> {
+                if (change.flag != arcanum.engine.state.StatusFlag.Tapped || !change.after || change.before || change.by != null) continue
+                if (Meaning.ManaAdded in change.meanings || change.id.card == source || change.id in special || change.id.card in manaSources) continue
+                add("tapped", reader.holder(TargetRef.Object(change.id)))
+            }
+            else -> {}
+        }
+        for ((verb, named) in verbs) {
+            val pieces = ArrayList<Pair<String, String?>>()
+            pieces += "$verb " to null
+            listInto(pieces, named)
+            lines += Line(joined(pieces))
+        }
+        return lines
+    }
+
+    /**
+     * HIS-246 (owner 2026-11-29): the indented line under a cast's or an activation's line saying what paid its mana: "Paid
+     * with Forest, Mountain and a Treasure", the sources of the mana spent (pool mana by the source that made it, CR 106.3)
+     * and the permanents tapped to pay (convoke, improvise, CR 702.51a, 702.126a), each once ("2 Forests"); null when no
+     * mana was paid, and for any other event (a mana ability used on its own says its mana in its own line).
+     */
+    private fun paidWith(event: GameEvent, changes: List<Change>, reader: Reader): Line? {
+        val acting = acting(event) ?: return null
+        val facts = castFacts(acting.item, changes, reader.state)
+        val ids = if (facts != null) facts.manaSources + facts.paidWith.values.values.flatMap { (it as? NamedValue.Objects)?.ids.orEmpty() }
+            // A special action (plot, unlock) keeps no facts: the mana abilities activated to pay it
+            else if (acting.item == null) manaAbilitySources(changes) else emptyList()
+        if (ids.isEmpty()) return null
+        // Each source once, counted: a card by its name ("Forest", "2 Forests"), a token as a token ("a Treasure", "2 Treasures")
+        val counted = LinkedHashMap<Pair<String, Boolean>, Pair<Int, String?>>()
+        for (id in ids.distinct()) {
+            val obj = reader.objectOf(id)
+            val name = reader.name(id) ?: obj?.takeIf { !it.faceDown }?.let(reader::objectName)
+                ?: reader.missing("mana source without a name", "a source", id)
+            val token = obj?.token == true
+            // A token by its kind, as "You created a Treasure token" says it ("Treasure Token" → "a Treasure")
+            val key = (if (token) name.removeSuffix(" Token").removeSuffix(" token") else name) to token
+            val before = counted[key]
+            counted[key] = ((before?.first ?: 0) + 1) to (before?.second ?: obj?.ctl?.value)
+        }
+        val named = counted.map { (key, value) ->
+            val (name, token) = key
+            val (n, whose) = value
+            when {
+                n == 1 && token -> Named(name, whose, prefix = "a${if (name.first().lowercaseChar() in "aeiou") "n" else ""} ")
+                n == 1 -> Named(name, whose)
+                else -> Named(plural(name), whose, prefix = "$n ")
+            }
+        }
+        AppLog.debug("game", "Paid with of ${event.id}: ${ids.joinToString()} -> ${named.joinToString { it.prefix + it.text }}")
+        val pieces = ArrayList<Pair<String, String?>>()
+        pieces += "Paid with " to null
+        listInto(pieces, named)
+        return Line(joined(pieces))
+    }
+
+    /** [name] for several of it: "Forests", "Treasures"; a name ending in "s" ("Plains") stays. */
+    private fun plural(name: String): String = when {
+        name.endsWith("s") -> name
+        name.endsWith("x") || name.endsWith("ch") || name.endsWith("sh") -> name + "es"
+        else -> name + "s"
+    }
+
+    /** The spell or ability [event] cast or activated: its Stack item (null for a special action), the card it comes from
+     * ([source]: a spell's own card, an ability's source) and, for a spell, its card as cast ([spell]). */
+    private class Acting(val item: StackItem?, val source: arcanum.engine.state.CardId?, val spell: ObjectId?)
+
+    /** [Acting] of [event]'s cast or activation; null for any other event and for a mana ability used on its own. */
+    private fun acting(event: GameEvent): Acting? = when (val input = event.engine?.steps?.firstOrNull { it.input != null }?.input) {
+        is arcanum.engine.input.Input.Cast -> Acting(EngineEventText.spell(event, input), (input.card as? ObjectId.Card)?.card, input.card)
+        is arcanum.engine.input.Input.Activate -> {
+            val item = EngineEventText.activated(event, input)
+            if (item == null && EngineEventText.manaAbility(event, input)) null else Acting(item, (input.source as? ObjectId.Card)?.card, null)
+        }
+        else -> null
+    }
+
+    /** How [item] was cast or paid for: a spell's facts as its card got them in [changes] (or has them now), an ability's own. */
+    private fun castFacts(item: StackItem?, changes: List<Change>, state: GameState?): arcanum.engine.state.CastFacts? {
+        item ?: return null
+        if (item.kind !is StackItemKind.Spell) return item.cast
+        return changes.filterIsInstance<Change.CastFactsChanged>().lastOrNull { it.id == item.id }?.after ?: state?.objects?.get(item.id)?.cast
+    }
+
+    /** The sources of the mana abilities activated in [changes], in order (CR 605.3a). */
+    private fun manaAbilitySources(changes: List<Change>): List<ObjectId> = changes.mapNotNull { c ->
+        ((c as? Change.Happened)?.event as? arcanum.engine.change.GameEvent.Activated)?.takeIf { it.manaAbility }?.source
+    }
+
+    private val ObjectId.card: arcanum.engine.state.CardId? get() = (this as? ObjectId.Card)?.card
+
+    /** [names] into [pieces] as a natural list, past three the first three and "and N more" (HIS-246). */
+    private fun listInto(pieces: MutableList<Pair<String, String?>>, names: List<Named>) {
+        val shown = if (names.size > 3) names.take(3) else names
+        shown.forEachIndexed { i, n ->
+            if (i > 0) pieces += (if (i == shown.size - 1 && names.size <= 3) " and " else ", ") to null
+            if (n.prefix.isNotEmpty()) pieces += n.prefix to null
+            pieces += n.text to n.whose
+            if (n.suffix.isNotEmpty()) pieces += n.suffix to null
+        }
+        if (names.size > 3) pieces += " and ${names.size - 3} more" to null
+    }
+
+    /** [pieces] with plain neighbours joined. */
+    private fun joined(pieces: List<Pair<String, String?>>): List<Pair<String, String?>> =
+        pieces.fold(ArrayList()) { acc, p ->
+            val last = acc.lastOrNull()
+            if (last != null && last.second == null && p.second == null) acc[acc.size - 1] = (last.first + p.first) to null else acc += p
+            acc
+        }
 
     /**
      * HIS-247 (owner 2026-11-22): the log-only line of an event the timeline doesn't show that dealt combat damage: "Combat
@@ -319,6 +495,15 @@ object EngineConsequences {
         /** A card drawn: named for its owner, a count for anyone else (HIS-062). */
         fun drawn(m: Move): Named? = if (m.after.owner.value != viewer) null
             else Named(objectName(m.after) ?: objectName(m.before) ?: missing("drawn card without a name", "a card", m.after.id), m.after.owner.value)
+
+        /** A card exiled to pay a cost: named for everyone unless it went face down, then "a card" (HIS-062). */
+        fun exiled(m: Move): Named {
+            val name = if (!m.after.faceDown) seenName(m) ?: objectName(m.after) else null
+            return Named(name ?: "a card", m.before.ctl.value.takeIf { name != null })
+        }
+
+        /** [id]'s object: as it is now, as it left in these changes, else null. */
+        fun objectOf(id: ObjectId): GameObject? = state?.objects?.get(id) ?: movedFrom(id)
 
         /** A card discarded or milled: public where it went (a graveyard), so named for everyone. */
         fun public(m: Move): Named {

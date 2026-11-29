@@ -320,6 +320,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
 
     /** sos: the card's abilities and those other objects give it as the spell it is becoming ("Each instant and sorcery spell you cast has
      * casualty 1": the spell has it as its costs are determined, CR 601.2a, 601.2b), seen with the provisional item on the Stack. */
+    internal val abilitiesAsSpell: List<AbilityInstance> get() = withGrantedAsSpell()
+
     private fun withGrantedAsSpell(): List<AbilityInstance> {
         val own = snap0Abilities()
         val origins = own.map { it.origin }.toSet()

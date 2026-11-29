@@ -498,10 +498,14 @@ private fun MoreChip(cost: String?, affordable: Boolean, tap: () -> Unit, hold: 
     }
 }
 
+/** How wide a granted extra's whole line may be in the cast panel (ZON-108). */
+private val FULL_EXTRA_WIDTH = 320.dp
+
 /** The "Cast…" chip's name (ZON-080). */
 const val MORE_NAME = "Cast…"
 
-/** An extra chip of the cast panel (ZON-082): amber-outlined, "+" and a check box; a repeatable one counts "×N" with "−". */
+/** An extra chip of the cast panel (ZON-082): amber-outlined, "+" and a check box; a repeatable one counts "×N" with "−". One
+ * another permanent gives the spell says its whole line with that permanent ([CastExtraChip.full], ZON-108). */
 @Composable
 fun ExtraChip(chip: CastExtraChip, times: Int, tap: () -> Unit, less: () -> Unit, hold: (Boolean) -> Unit) {
     val on = times > 0
@@ -521,8 +525,9 @@ fun ExtraChip(chip: CastExtraChip, times: Int, tap: () -> Unit, less: () -> Unit
             Icon(if (on) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, null, Modifier.size(16.dp),
                 tint = if (chip.affordable || on) AutotapAmber else Color(0xff8a9296))
             Spacer(Modifier.width(3.dp))
-            CardText("+ ${chip.name}", Modifier.weight(1f, fill = false).widthIn(max = CHIP_TEXT_WIDTH), color = ink,
-                style = TextStyle(fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold))
+            // ZON-108 (owner 2026-11-29): a granted extra's whole line, as wide as the panel lets it be
+            CardText("+ ${chip.full ?: chip.name}", Modifier.weight(1f, fill = false).widthIn(max = if (chip.full != null) FULL_EXTRA_WIDTH else CHIP_TEXT_WIDTH),
+                color = ink, style = TextStyle(fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold))
             chip.cost?.let { Spacer(Modifier.width(4.dp)); CardText(it, Modifier.widthIn(max = CHIP_COST_WIDTH), style = TextStyle(fontSize = 13.sp, lineHeight = 16.sp)) }
             if (chip.repeatable && on) {
                 Spacer(Modifier.width(4.dp))

@@ -47,16 +47,9 @@ private const val WRITE_FOCUS_WAIT_MS = 500L
 /** The chat panel's tabs in a pod game (LOB-145). */
 enum class ChatTab { GAME, POD }
 
-/** LOB-145: which tab the table's chat opens on, which tab is highlighted, and the chat button's count. */
+/** LOB-145, LOB-169: which tab is highlighted, and the chat button's count (the chat always opens on Game,
+ * [LobbyController.openChat]). */
 object ChatTabs {
-    /** The tab last used in this game ([last], owner 2026-11-10); before any, Game, or Pod when only the pod's chat holds
-     * unread messages ([pod]: the game has a pod chat to show). */
-    fun opening(pod: Boolean, gameUnread: Int, podUnread: Int, last: ChatTab? = null): ChatTab = when {
-        !pod -> ChatTab.GAME
-        last != null -> last
-        gameUnread == 0 && podUnread > 0 -> ChatTab.POD
-        else -> ChatTab.GAME
-    }
     /** [tab] holds a message the viewer hasn't seen while [selected] is shown. */
     fun highlighted(tab: ChatTab, selected: ChatTab, gameUnread: Int, podUnread: Int): Boolean =
         tab != selected && (if (tab == ChatTab.GAME) gameUnread else podUnread) > 0
@@ -138,7 +131,8 @@ private fun ChatTabRow(selected: ChatTab, gameUnread: Int, podUnread: Int, selec
                 .semantics { stateDescription = if (highlighted) "New messages" else "" }, text = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(name, fontWeight = if (highlighted) FontWeight.Bold else null)
-                    if (highlighted) Box(Modifier.size(6.dp).background(OpponentTableColor, CircleShape))
+                    // DRF-237's unread dot
+                    if (highlighted) UnreadDot(Modifier.testTag("chat-tab-${tab.name.lowercase()}-unread"))
                 }
             })
         }

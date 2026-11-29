@@ -263,4 +263,47 @@ class GameChatTest {
             controller.back(); assertNull(controller.state.selected); assertEquals(listOf(game.id), controller.state.games.map { it.id })
         } finally { controller.close() }
     }
+
+    // LOB-145, LOB-172, LOB-162 (owner, 2026-11-29): a pod game's chat opens on Game from the chat button, Write and the desktop's
+    // chat button, also after the Pod tab was used; the log says which tab opened and why
+    @Test fun aPodGamesChatAlwaysOpensOnGame() {
+        val podGame = game.copy(podId = id(), podName = "Cube night")
+        val wire = Wire()
+        val worker = object : AbstractExecutorService() {
+            override fun execute(command: Runnable) = command.run()
+            override fun shutdown() = Unit
+            override fun shutdownNow() = mutableListOf<Runnable>()
+            override fun isShutdown() = false
+            override fun isTerminated() = false
+            override fun awaitTermination(timeout: Long, unit: TimeUnit) = false
+        }
+        val api = object : Lobbies {
+            override suspend fun search(token: String, query: String) = UserSearch(emptyList())
+            override suspend fun contacts(token: String, after: String?) = ContactList(listOf(b))
+            override suspend fun games(token: String, invitations: Boolean, after: String?) = GameList(if (invitations) emptyList() else listOf(podGame))
+            override suspend fun head(token: String, id: String) = podGame
+            override suspend fun add(token: String, input: AddContact) = b
+            override suspend fun create(token: String, input: CreateInvitation) = podGame
+            override fun close() = Unit
+        }
+        val controller = LobbyController(api, { "token" }, worker, { it() }, gameConnection = wire, accountId = { a.accountId })
+        try {
+            controller.open(podGame.id)
+            wire.listener.opened(); wire.listener.message(GameWelcome(gameplayRulesVersion = CURRENT_GAMEPLAY_RULES_VERSION))
+            wire.listener.message(GameStreamReady(podGame.id, wire.frames.filterIsInstance<OpenGameStream>().last().streamId, "1"))
+            wire.listener.message(GameHead(podGame.id, "1", podGame.copy(revision = "1"), play = play))
+            controller.openChat(podUnread = 2)
+            assertEquals(ChatTab.GAME, controller.state.chatTab)
+            controller.chatTab(ChatTab.POD); assertEquals(ChatTab.POD, controller.state.chatTab)
+            controller.closeChat()
+            // Pod used last and only it unread: the chat button opens Game all the same
+            controller.openChat(podUnread = 2)
+            assertTrue(controller.state.chatOpen); assertEquals(ChatTab.GAME, controller.state.chatTab)
+            assertTrue("Chat opened on game from the chat button (pod game: always on Game, LOB-145; it was last on pod, " +
+                "0 game unread, 2 pod unread)" in AppLog.text(), AppLog.text())
+            controller.chatTab(ChatTab.POD); controller.closeChat()
+            controller.writeChat("the desktop chat button", 1)
+            assertEquals(ChatTab.GAME, controller.state.chatTab); assertTrue(controller.state.chatWrite)
+        } finally { controller.close() }
+    }
 }

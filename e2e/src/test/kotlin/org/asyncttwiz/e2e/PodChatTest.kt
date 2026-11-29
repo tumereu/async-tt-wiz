@@ -18,8 +18,8 @@ import kotlin.test.assertNotNull
 /**
  * Pod chat (owner, 2026-11-08), the overall flow: Alice writes in her pod's chat; Bob's Pods screen and pod screen show the
  * dot, and reading the chat clears it; in their pod game a pod message lights Bob's chat button without a bubble, the chat
- * opens on Pod, and the Pod tab is highlighted while he is on Game; a game message's bubble he taps counts as seen. The chat
- * opens on the tab last used in the game (owner, 2026-11-10), and a pod message sends no notification.
+ * opens on Game, and the Pod tab is highlighted while he is on Game; a game message's bubble he taps counts as seen. The chat
+ * button always opens Game, whatever tab was used last or is unread (owner, 2026-11-29).
  */
 class PodChatTest : E2e() {
     private val newMessages = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "New messages")
@@ -64,8 +64,11 @@ class PodChatTest : E2e() {
         ServerSetup.podChat(alice.account, pod, "Take your time")
         waitUntil("the chat dot on Bob's table") { bob.shows(hasContentDescription("Chat, 1 unread messages")) }
         assertFalse(bob.shows(hasTestTag("chat-bubble")), "a pod message shows no bubble: ${bob.screen()}")
-        // Only the pod's chat holds an unread message: the chat opens on Pod and reads it
+        // Only the pod's chat holds an unread message: the chat opens on Game all the same (owner, 2026-11-29), Pod with its dot;
+        // Pod shows the message and reads it
         bob.described("Chat, ", substring = true).performClick()
+        waitUntil("Bob's chat on Game, Pod with its dot") { bob.lobby.state.chatTab == ChatTab.GAME && bob.shows(podTab and newMessages) }
+        bob.node(podTab).performClick()
         waitUntil("Bob's chat on the Pod tab with Alice's message, read") {
             bob.lobby.state.chatTab == ChatTab.POD && bob.showsText("Take your time") && bob.pods.chat.view(pod).unread(bob.id) == 0
         }
@@ -86,8 +89,10 @@ class PodChatTest : E2e() {
         bob.node(hasTestTag("chat-bubble")).performClick()
         waitUntil("Bob's chat dot cleared") { bob.shows(hasContentDescription("Chat, 0 unread messages")) }
         bob.described("Chat, ", substring = true).performClick()
-        // LOB-145 (owner, 2026-11-10): it opens on Pod, the tab he used last in this game
-        waitUntil("Bob's chat open on Pod") { bob.lobby.state.chatTab == ChatTab.POD && bob.shows(gameTab) }
+        // LOB-145 (owner, 2026-11-29): it opens on Game, though he used Pod last in this game
+        waitUntil("Bob's chat open on Game") { bob.lobby.state.chatTab == ChatTab.GAME && bob.shows(podTab) }
+        bob.node(podTab).performClick()
+        waitUntil("Bob's Pod tab") { bob.lobby.state.chatTab == ChatTab.POD }
         assertFalse(bob.shows(gameTab and newMessages), "the tapped bubble's message counts as seen: ${bob.screen()}")
     }
 
@@ -107,35 +112,38 @@ class PodChatTest : E2e() {
         kotlin.test.assertEquals(hers, ServerSetup.notices(alice.account, pod), "none for Alice either")
     }
 
-    // LOB-145 (owner, 2026-11-10): a pod game's chat opens on the tab last used in that game, the other tab keeping its dot;
-    // Write and holding a bubble still open Game, which is then the tab last used
-    @Test fun aPodGamesChatOpensOnTheTabLastUsed() {
+    // LOB-145, LOB-169, LOB-172 (owner, 2026-11-29: "when in game, chat should open default to game chat. now it sometimes opens to
+    // pod, from the chat button"): in a pod game with unread pod chat and the Pod tab used last, the chat button opens Game, the
+    // Pod tab with its dot; Write and holding a bubble open Game too
+    @Test fun aPodGamesChatButtonAlwaysOpensGame() {
         launchPlayers()
         val name = "E2E chat tab ${UUID.randomUUID().toString().take(6)}"
         val game = ServerSetup.readyBoth(alice.account, bob.account, ServerSetup.podGame(alice.account, bob.account, name))
+        val pod = assertNotNull(game.podId)
         bob.openGame(game, this)
-        // Nothing unread: it opens on Game; Bob goes to Pod and closes the chat there
+        // Bob goes to Pod and closes the chat there
         bob.described("Chat, ", substring = true).performClick()
         waitUntil("Bob's chat on Game") { bob.lobby.state.chatTab == ChatTab.GAME && bob.shows(podTab) }
         bob.node(podTab).performClick()
         waitUntil("Bob's Pod tab") { bob.lobby.state.chatTab == ChatTab.POD }
         bob.described("Close chat").performClick()
-        // A game message: the chat opens on Pod all the same, the Game tab with its dot
-        ServerSetup.gameChat(alice.account, game, "Ready when you are")
-        waitUntil("Alice's bubble on Bob's table") { bob.shows(hasTestTag("chat-bubble")) }
-        bob.described("Chat, ", substring = true).performClick()
-        waitUntil("Bob's chat on Pod, Game with its dot") { bob.lobby.state.chatTab == ChatTab.POD && bob.shows(gameTab and newMessages) }
-        bob.described("Close chat").performClick()
         waitUntil("Bob's chat closed") { !bob.lobby.state.chatOpen }
-        // Holding the bubble opens Game (its long press, as the semantics action: the bubble goes as the chat reads it, before a
-        // finger could lift)
-        bob.node(hasTestTag("chat-bubble")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
-        waitUntil("Bob's chat on Game from the bubble") { bob.lobby.state.chatOpen && bob.lobby.state.chatTab == ChatTab.GAME }
+        // Only the pod's chat holds an unread message, and Pod was used last: the chat button opens Game, Pod with its dot
+        ServerSetup.podChat(alice.account, pod, "Who's next?")
+        waitUntil("the chat dot on Bob's table") { bob.shows(hasContentDescription("Chat, 1 unread messages")) }
+        bob.described("Chat, ", substring = true).performClick()
+        waitUntil("Bob's chat on Game, Pod with its dot") {
+            bob.lobby.state.chatOpen && bob.lobby.state.chatTab == ChatTab.GAME && bob.shows(podTab and newMessages)
+        }
+        assertFalse(bob.showsText("Who's next?"), "the pod message waits on the Pod tab: ${bob.screen()}")
         bob.described("Close chat").performClick()
         waitUntil("Bob's chat closed again") { !bob.lobby.state.chatOpen }
-        // Game is now the tab last used: the chat button opens it
-        bob.described("Chat, ", substring = true).performClick()
-        waitUntil("Bob's chat on Game, last used") { bob.lobby.state.chatOpen && bob.lobby.state.chatTab == ChatTab.GAME }
+        // Holding a game message's bubble opens Game (its long press, as the semantics action: the bubble goes as the chat reads
+        // it, before a finger could lift)
+        ServerSetup.gameChat(alice.account, game, "Ready when you are")
+        waitUntil("Alice's bubble on Bob's table") { bob.shows(hasTestTag("chat-bubble")) }
+        bob.node(hasTestTag("chat-bubble")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+        waitUntil("Bob's chat on Game from the bubble") { bob.lobby.state.chatOpen && bob.lobby.state.chatTab == ChatTab.GAME }
         bob.node(podTab).performClick()
         waitUntil("Bob's Pod tab again") { bob.lobby.state.chatTab == ChatTab.POD }
         bob.described("Close chat").performClick()

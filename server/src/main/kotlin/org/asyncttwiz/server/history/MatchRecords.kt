@@ -13,6 +13,7 @@ import org.asyncttwiz.server.generated.tables.EngineSeat.ENGINE_SEAT
 import org.asyncttwiz.server.generated.tables.Game.GAME
 import org.asyncttwiz.server.generated.tables.GamePlay.GAME_PLAY
 import org.asyncttwiz.server.generated.tables.MatchRecord.MATCH_RECORD
+import org.asyncttwiz.server.generated.tables.MatchReplay.MATCH_REPLAY
 import org.asyncttwiz.server.generated.tables.PlayerPreparation.PLAYER_PREPARATION
 import org.asyncttwiz.server.generated.tables.PodMember.POD_MEMBER
 import org.asyncttwiz.server.generated.tables.SavedDeck.SAVED_DECK
@@ -32,10 +33,12 @@ internal object MatchRecords {
      * lobby (its prepared decks are the decks it was played with). */
     fun finished(sql: DSLContext, summary: GameSummary, play: UUID, facts: EngineGames.MatchFacts, at: OffsetDateTime) {
         val starter = starter(sql, play)
-        write(sql, summary, play, at, facts.turns, facts.ending) { account ->
+        val record = write(sql, summary, play, at, facts.turns, facts.ending) { account ->
             MatchPlayer(account, facts.results[account.accountId], facts.mulligans[account.accountId] ?: 0,
                 facts.life[account.accountId], starter == account.accountId, lossCause = facts.causes[account.accountId])
-        }
+        } ?: return
+        // Replays (owner, 2026-11-29): every match that ended has one, kept with the record
+        MatchReplays.keep(sql, record, play, UUID.fromString(summary.inviter.accountId), UUID.fromString(summary.recipient.accountId), at)
     }
 
     /** [summary]'s match in play is ended by its game's deletion ([at]): an Unfinished record with the turn it reached. */
@@ -57,8 +60,9 @@ internal object MatchRecords {
         sql.select(GAME_PLAY.PAYLOAD).from(GAME_PLAY).where(GAME_PLAY.ID.eq(play)).fetchOne(GAME_PLAY.PAYLOAD)
             ?.let { StoredData.orSkip("game play", play) { json.decodeFromString(PlayState.serializer(), it).starter.accountId } }
 
+    /** Writes the record; its id, or null when [play] has one already. */
     private fun write(sql: DSLContext, summary: GameSummary, play: UUID, at: OffsetDateTime, turns: Int, ending: MatchEnding,
-        player: (AccountIdentity) -> MatchPlayer) {
+        player: (AccountIdentity) -> MatchPlayer): UUID? {
         val game = UUID.fromString(summary.id)
         val preparation = org.asyncttwiz.server.game.PreparationStore.read(sql, summary)
         val definitions = preparation.definitions.associate { it.digest to it.definition }
@@ -80,14 +84,18 @@ internal object MatchRecords {
         // DRF-039, DRF-235: a game orphaned by its pod's cancelled draft counts in the pod's standings no more (the record still
         // names the pod it came from)
         val orphaned = sql.select(GAME.POD_ORPHANED).from(GAME).where(GAME.ID.eq(game)).fetchOne(GAME.POD_ORPHANED) == true
-        sql.insertInto(MATCH_RECORD).set(MATCH_RECORD.ID, UUID.fromString(record.id)).set(MATCH_RECORD.PLAY_ID, play)
+        return sql.insertInto(MATCH_RECORD).set(MATCH_RECORD.ID, UUID.fromString(record.id)).set(MATCH_RECORD.PLAY_ID, play)
             .set(MATCH_RECORD.GAME_ID, game).set(MATCH_RECORD.POD_ID, summary.podId?.takeUnless { orphaned }?.let(UUID::fromString))
             .set(MATCH_RECORD.INVITER_ID, UUID.fromString(summary.inviter.accountId))
             .set(MATCH_RECORD.RECIPIENT_ID, UUID.fromString(summary.recipient.accountId))
             .set(MATCH_RECORD.STARTED_AT, started).set(MATCH_RECORD.ENDED_AT, at).set(MATCH_RECORD.FINISHED, ending !is MatchEnding.Unfinished)
             .set(MATCH_RECORD.RECORD, json.encodeToString(MatchRecord.serializer(), record))
-            .onConflict(MATCH_RECORD.PLAY_ID).doNothing().execute()
+            .onConflict(MATCH_RECORD.PLAY_ID).doNothing().execute().takeIf { it > 0 }?.let { UUID.fromString(record.id) }
     }
+
+    /** [viewer]'s record [match] as they may see it, or null when it isn't one of theirs. */
+    fun one(sql: DSLContext, viewer: UUID, match: UUID): MatchRecord? = visible(sql, viewer,
+        read(sql, MATCH_RECORD.ID.eq(match).and(MATCH_RECORD.INVITER_ID.eq(viewer).or(MATCH_RECORD.RECIPIENT_ID.eq(viewer))))).singleOrNull()
 
     /** Every record of [viewer]'s, newest first (GET /v1/history). */
     fun forAccount(sql: DSLContext, viewer: UUID): List<MatchRecord> =
@@ -101,7 +109,8 @@ internal object MatchRecords {
     fun forPod(sql: DSLContext, viewer: UUID, pod: UUID): PodMatches? {
         if (!sql.fetchExists(POD_MEMBER, POD_MEMBER.POD_ID.eq(pod).and(POD_MEMBER.ACCOUNT_ID.eq(viewer)))) return null
         val records = identities(sql, read(sql, MATCH_RECORD.POD_ID.eq(pod))).map { record ->
-            record.copy(players = record.players.map { it.copy(deck = null) }) }
+            // Replays (owner, 2026-11-29): only the match's two players may watch it
+            record.copy(players = record.players.map { it.copy(deck = null) }, replay = record.replay && record.player(viewer.toString()) != null) }
         val turn = DSL.field("(SELECT max(((s.resume_at)::jsonb ->> 'turn')::int) FROM engine_seat s WHERE s.play_id = {0})",
             Int::class.java, GAME.CURRENT_PLAY)
         val games = sql.select(GAME.ID, GAME.GAME_NAME, GAME.INVITER_ID, GAME.RECIPIENT_ID, turn).from(GAME)
@@ -112,11 +121,15 @@ internal object MatchRecords {
         return PodMatches(records, playing)
     }
 
-    private fun read(sql: DSLContext, where: org.jooq.Condition): List<MatchRecord> =
-        sql.select(MATCH_RECORD.ID, MATCH_RECORD.RECORD).from(MATCH_RECORD).where(where)
+    private fun read(sql: DSLContext, where: org.jooq.Condition): List<MatchRecord> {
+        // Replays (owner, 2026-11-29): whether the match's replay is kept
+        val replay = DSL.field(DSL.exists(DSL.selectOne().from(MATCH_REPLAY).where(MATCH_REPLAY.MATCH_ID.eq(MATCH_RECORD.ID))))
+        return sql.select(MATCH_RECORD.ID, MATCH_RECORD.RECORD, replay).from(MATCH_RECORD).where(where)
             .orderBy(MATCH_RECORD.ENDED_AT.desc(), MATCH_RECORD.ID).fetch()
             // A record the current code can't read is left out (SYS-052)
-            .mapNotNull { row -> StoredData.orSkip("match record", row.value1()) { json.decodeFromString(MatchRecord.serializer(), row.value2()!!) } }
+            .mapNotNull { row -> StoredData.orSkip("match record", row.value1()) {
+                json.decodeFromString(MatchRecord.serializer(), row.value2()!!).copy(replay = row.value3() == true) } }
+    }
 
     private fun accounts(sql: DSLContext, ids: Collection<UUID>): Map<UUID, AccountIdentity> =
         if (ids.isEmpty()) emptyMap() else sql.selectFrom(ACCOUNT).where(ACCOUNT.ID.`in`(ids.toSet())).fetch()

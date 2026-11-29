@@ -16,7 +16,8 @@ import org.jooq.impl.DSL
  * The game history's reads (spec game-history §3): GET /v1/history (the account's records, the Stats screen), GET
  * /v1/games/{id}/history (a game's records, its lobby's History tab) and GET /v1/pods/{id}/matches (a pod's matches,
  * its Games tab; members only), and the kept drafts (LOB-279): GET /v1/history/drafts (the account's, newest first) and GET
- * /v1/history/drafts/{id} (one with its draft history).
+ * /v1/history/drafts/{id} (one with its draft history); replays (owner, 2026-11-29): GET /v1/history/replays/{match} (a finished
+ * match's replay, [MatchReplays.read]) and GET /v1/history/replays/{match}/timeline?through= (an older page of it).
  */
 class HistoryHttp(private val runtime: ServiceRuntime) {
     private val accounts = AccountService(runtime)
@@ -31,7 +32,10 @@ class HistoryHttp(private val runtime: ServiceRuntime) {
         val pod = parts.size == 5 && parts.take(3) == listOf("", "v1", "pods") && parts[4] == "matches"
         val drafts = path == "/v1/history/drafts"
         val draft = parts.size == 5 && parts.take(4) == listOf("", "v1", "history", "drafts")
-        if (path != "/v1/history" && !game && !pod && !drafts && !draft) return false
+        // Replays (owner, 2026-11-29): a finished match's replay and its older pages, for its two players only
+        val replay = parts.size == 5 && parts.take(4) == listOf("", "v1", "history", "replays")
+        val replayPage = parts.size == 6 && parts.take(4) == listOf("", "v1", "history", "replays") && parts[5] == "timeline"
+        if (path != "/v1/history" && !game && !pod && !drafts && !draft && !replay && !replayPage) return false
         response.setHeader("Cache-Control", "no-store")
         response.setHeader("X-Content-Type-Options", "nosniff")
         fun reply(status: Int, body: String) {
@@ -48,7 +52,9 @@ class HistoryHttp(private val runtime: ServiceRuntime) {
             }
             if (request.method != "GET") { response.setHeader("Allow", "GET"); error(405, "method_not_allowed"); return true }
             if ((game || pod) && !DeckValidation.uuid(parts[3])) { error(404, "not_found"); return true }
-            if (draft && !DeckValidation.uuid(parts[4])) { error(404, "not_found"); return true }
+            if ((draft || replay || replayPage) && !DeckValidation.uuid(parts[4])) { error(404, "not_found"); return true }
+            val through = request.getParameter("through")
+            if (replayPage && (through == null || !DeckValidation.uuid(through))) { error(400, "invalid_request"); return true }
             val viewer = UUID.fromString(principal.account.accountId)
             val body = runtime.transaction { connection ->
                 val sql = DSL.using(connection, SQLDialect.POSTGRES)
@@ -62,6 +68,14 @@ class HistoryHttp(private val runtime: ServiceRuntime) {
                     draft -> DraftRecords.read(sql, viewer, UUID.fromString(parts[4])).let { record ->
                         log("draft ${parts[4]} of $viewer: " + (record?.let { "'${it.summary.podName}', ${it.history.picks.size} picks" } ?: "none such"))
                         record?.let { json.encodeToString(it) }
+                    }
+                    replay -> MatchReplays.read(sql, viewer, UUID.fromString(parts[4])).let { read ->
+                        if (read == null) log("replay ${parts[4]} for $viewer: none such (not kept, or not one of its players)")
+                        read?.let { json.encodeToString(it) }
+                    }
+                    replayPage -> MatchReplays.page(sql, viewer, UUID.fromString(parts[4]), through!!).let { page ->
+                        if (page == null) log("replay ${parts[4]} page to $through for $viewer: none such")
+                        page?.let { json.encodeToString(it) }
                     }
                     else -> json.encodeToString(MatchHistory(MatchRecords.forAccount(sql, viewer)))
                 }

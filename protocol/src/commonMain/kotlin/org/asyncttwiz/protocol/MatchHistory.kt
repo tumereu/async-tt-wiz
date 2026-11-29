@@ -24,6 +24,9 @@ import kotlinx.serialization.Serializable
     /** The two players, the game's inviter first. */
     val players: List<MatchPlayer>,
     val ending: MatchEnding,
+    /** Replays (owner, 2026-11-29): the server keeps this match's replay ([MatchReplay]); read with each list, never stored
+     * in the record. */
+    val replay: Boolean = false,
 ) {
     fun player(accountId: String): MatchPlayer? = players.firstOrNull { it.account.accountId == accountId }
     fun opponent(accountId: String): MatchPlayer? = players.firstOrNull { it.account.accountId != accountId }
@@ -86,6 +89,18 @@ fun lossCause(reason: arcanum.engine.setup.LossReason): LossCause? = when (reaso
 
 /** GET /v1/history (your records) and GET /v1/games/{id}/history (this game's): newest first. */
 @Serializable data class MatchHistory(val records: List<MatchRecord>)
+
+/**
+ * Replays (owner, 2026-11-29): a finished match as it was played, for its two players (GET /v1/history/replays/{match}):
+ * its [record] (as the viewer may see it), the [play] as it started (ids, containers, players, card data) and the engine
+ * state at the match's last event ([engine], [EngineSnapshot.replay]: its window is the line's last events, and older
+ * pages come from GET /v1/history/replays/{match}/timeline?through=, as a live game's timeline does). A replay is stored
+ * once per match and kept while it is among the last [KEPT] finished matches of either player, also after its game is
+ * deleted; a match finished without one (an Unfinished record) has none.
+ */
+@Serializable data class MatchReplay(val record: MatchRecord, val play: PlayState, val engine: EngineSnapshot) {
+    companion object { const val KEPT = 20 }
+}
 
 /** GET /v1/pods/{id}/matches: every finished match of the pod and every one in play, without decks (members only). */
 @Serializable data class PodMatches(val records: List<MatchRecord>, val playing: List<PodMatchInPlay> = emptyList())

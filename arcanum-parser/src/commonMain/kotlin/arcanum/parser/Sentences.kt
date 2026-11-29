@@ -4172,6 +4172,12 @@ internal class Sentences(
 
     /** afr: single sentences. */
     private fun afrEffect(sentence: String, context: Context): List<Step>? {
+        // afr chunk 03: "Search your library for a card." (later sentences say where it goes: "it" is the card found, CR 701.23a)
+        Afr.SEARCH_FOR_A.matchEntire(sentence)?.let { m ->
+            val filter = Filters.noun(m.groupValues[1].removeArticle().removeSuffix(" card")) ?: return null
+            context.it = Objects.Bound("found")
+            return listOf(Step.Do(Effect.Search(Players.You, filter, bind = "found", max = Value.Fixed(1), zones = listOf(Zone.Library), searcher = Players.You)))
+        }
         // afr chunk 01: "For each opponent, you create a 2/2 black Zombie creature token unless that player sacrifices a creature of their
         // choice." (each opponent may pay; for each who doesn't, the effect happens, CR 101.4, 118.12a)
         Afr.FOR_EACH_UNLESS.matchEntire(sentence)?.let { m ->
@@ -4301,7 +4307,9 @@ internal class Sentences(
         if (!baseInstructions.steps.toString().contains("bind=$DIE_ROLL)")) return null
         val restriction = Regex("""(?<=\.) Activate only .+$""").find(rolls)?.range?.first ?: rolls.length
         val branches = rows.map { row ->
-            val (low, high, plus, text) = (Afr.DIE_RESULT.matchEntire(row) ?: return null).destructured
+            val (low, high, plus, flavored) = (Afr.DIE_RESULT.matchEntire(row) ?: return null).destructured
+            // afr chunk 03: "1 | Trapped! — You lose 3 life." (a flavor word before the row's effect, CR 207.2d)
+            val text = modeBody(flavored)
             val condition = when {
                 high.isNotEmpty() -> arcanum.api.Condition.And(listOf(result(arcanum.api.Comparison.AtLeast, low), result(arcanum.api.Comparison.AtMost, high)))
                 plus.isNotEmpty() -> result(arcanum.api.Comparison.AtLeast, low)
@@ -4340,6 +4348,14 @@ internal class Sentences(
             return Ability.Static(listOf(Mechanic.CantDoKeywordAction(arcanum.api.KeywordActionKind.Venture)), affects = Affected.Players(who),
                 condition = arcanum.api.Condition.HappenedThisTurn(EventPattern.KeywordActionDone(arcanum.api.KeywordActionKind.Venture, them),
                     atLeast = 1, measure = arcanum.api.Measure.Events))
+        }
+        // afr chunk 03: "If you would create one or more Treasure tokens, instead create those tokens plus an additional Treasure token." (one more
+        // for each such event, CR 614.1a, 616.1)
+        Afr.CREATE_THOSE_PLUS_ADDITIONAL.matchEntire(line)?.let { m ->
+            val token = ((effect("Create a ${m.groupValues[2]} token.", Context())?.singleOrNull() as? Step.Do)?.effect as? Effect.CreateToken)?.token ?: return null
+            if (m.groupValues[1] !in RulesWords.subtypes) return null
+            return Ability.Static(listOf(Mechanic.Replacement(EventPattern.CreateToken(Filters.all(ObjectFilter.Sub(arcanum.api.SubtypeRef.Literal(Subtype(m.groupValues[1]))),
+                ObjectFilter.ControlledBy(PlayerFilter.You))), modify = listOf(Modification.AlsoCreate(token, Value.Fixed(1))))), affects = Affected.Objects(Objects.Self))
         }
         return null
     }
@@ -10201,7 +10217,10 @@ internal class Sentences(
             // otj merge: "put a +1/+1 counter on Taborax. If that creature was a Cleric": "it" may now be this object, but "that creature"
             // is still the trigger's (CR 603.10a, 608.2h)
             val that = context.that?.takeIf { context.it == Objects.Self && context.event != null }
-            return if (text.startsWith("that target ")) target else if (text.startsWith("that creature ") && event) target ?: that ?: context.it else context.it ?: target
+            // afr chunk 03: "that card" in a trigger about this object is the target card, never this permanent ("return target creature card from
+            // your graveyard to your hand. If that card is a Goblin card")
+            return if (text.startsWith("that target ")) target else if (text.startsWith("that creature ") && event) target ?: that ?: context.it
+                else if (text.startsWith("that card ") && event) target ?: context.it else context.it ?: target
         }
         // one chunk 09: "If it's equipped" in a spell: its object target (a spell is never equipped, CR 301.5)
         One.ITS_ATTACHED.matchEntire(text)?.takeIf { isSpell }?.let { m ->
@@ -11003,7 +11022,11 @@ internal class Sentences(
             val per = when (m.groupValues[3]) {
                 "opponent who lost life this turn" -> Value.CountPlayers(Players.Each(PlayerFilter.And(listOf(PlayerFilter.Opponent,
                     PlayerFilter.ThisTurn(EventPattern.LoseLife(PlayerFilter.Any))))))
-                else -> return null
+                // afr chunk 03: "for each mana from a Treasure spent to cast them" (the entering permanent's spell's mana, by its sources as they
+                // made it, CR 106.3, 400.7d)
+                else -> Afr.MANA_FROM_SPENT_TO_CAST_THEM.matchEntire(m.groupValues[3])?.let { spent ->
+                    Value.ManaSpent(of = Objects.EventObject(EventRole.After), source = Filters.noun(spent.groupValues[1]) ?: return null)
+                } ?: return null
             }
             return Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(entering, to = Zone.Battlefield),
                 modify = listOf(Modification.EntersWithCounters(kind, per)))), affects = Affected.Objects(Objects.Self))
@@ -13099,7 +13122,10 @@ internal class Sentences(
         }
         // rtr chunk 08: "Search your library for an instant card with mana value 3, reveal it, and put it into your hand."
         Rtr.SEARCH_REVEAL_AND_PUT_INTO_HAND.matchEntire(sentence)?.let { m ->
-            val filter = Filters.noun(m.groupValues[1]) ?: return null
+            // afr chunk 03: "a creature card with mana value equal to the number of harmony counters on Instrument of the Bards"
+            val filter = counterNoun(m.groupValues[1]) ?: Filters.noun(m.groupValues[1]) ?: return null
+            // afr chunk 03: a later "that card" is the card put into the hand (CR 400.7)
+            context.it = Objects.Bound("found")
             return listOf(Step.Do(Effect.Search(Players.You, filter, max = Value.Fixed(1), reveal = true, zones = listOf(Zone.Library), bind = "found",
                 searcher = Players.You)), Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Hand))))
         }
@@ -14439,7 +14465,8 @@ internal class Sentences(
         val YOU_AND_GAIN = Regex("""You and (.+) gain hexproof until end of turn\.""")
         // one chunk 07: "it wasn't an Aura" (the object as it was, CR 608.2h); otj chunk 10: "it's tapped" (a status of the object "it" names);
         // mom chunk 12: "that target is white and/or blue"
-        val IT_IS = Regex("""(?:that creature|that target|it)(?: (is|isn't|was|wasn't)|'s) (?:an? )?(.+)""")
+        // afr chunk 03: "that card is legendary" (the card the instructions named)
+        val IT_IS = Regex("""(?:that creature|that target|that card|it)(?: (is|isn't|was|wasn't)|'s) (?:an? )?(.+)""")
         // one chunk 03: "enchanted creature gets an additional +1/+0 and has first strike" (in addition to its other bonus, CR 613.4c)
         val ATTACHED_GETS_HAS_LOSES = Regex("""(?:Equipped|Enchanted) creature gets (?:an additional )?([+-]\d+)/([+-]\d+)(?: and has ([a-z ,]+?))?(?: and loses ([a-z ,]+?))?\.""")
         val RETURN_COUNTED_FROM_GRAVEYARD = Regex("""[Rr]eturn (up to )?(two|three|four|five) target (.+?) from your graveyard to (your hand|the battlefield)\.""")

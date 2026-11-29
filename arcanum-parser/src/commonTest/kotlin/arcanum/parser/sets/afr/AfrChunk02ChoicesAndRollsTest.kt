@@ -41,14 +41,6 @@ import kotlin.test.Test
  */
 class AfrChunk02ChoicesAndRollsTest {
 
-    private fun modal(vararg options: Mode) = Ability.Spell(Instructions(modes = modes(*options)))
-    private fun modalEnters(vararg options: Mode) = Ability.Triggered(entersSelf, Instructions(modes = modes(*options)))
-    private val roll = doing(Effect.RollDie(20, 1, Players.You, bind = "roll"))
-    private fun rolled(comparison: Comparison, n: Int) = Condition.Compare(Value.Bound("roll"), comparison, n(n))
-    /** CR 706.3a: "N1—N2 | …" is "If the result was in this range, …". */
-    private fun results(low: Int, high: Int, vararg then: Step) =
-        Step.If(Condition.And(listOf(rolled(Comparison.AtLeast, low), rolled(Comparison.AtMost, high))), then.toList())
-    private fun result(exactly: Int, vararg then: Step) = Step.If(rolled(Comparison.Equal, exactly), then.toList())
     private val creatureAnOpponentControls = slot("creature", creatureOpponentControls)
     private val yourCreatures = Objects.Each(creatureYouControl)
 

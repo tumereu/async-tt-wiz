@@ -11,9 +11,9 @@ import kotlin.test.assertFalse
  * the spell is named short on its cast chip.
  */
 class LogChoicesTest : E2e() {
-    // ZON-108, HIS-253, HIS-254: with Vahor's Ember Defiler out, Alice's Ember Whelp has the chip "Cast paying 2 life" {1}; its tap
+    // ZON-108, HIS-253, HIS-254, HIS-246: with Vahor's Ember Defiler out, Alice's Ember Whelp has the chip "Cast paying 2 life" {1}; its tap
     // casts it paying 2 life, her Mountain paying the {1}: both logs say "· paid 2 life" after the cast and "Paid with Mountain"
-    // under it, the life paid on its own line
+    // under it, and no "paid 2 life (18)" line repeating it (HIS-246, owner 2026-11-29: "Drop duplicates")
     @Test fun aGrantedCostsChipAndTheCastsLogLines() {
         startGame(TestDeck("Defiler", listOf(TestCards.mountain to 20, TestCards.defiler to 10, TestCards.whelp to 10)), TestDeck.glimmers(),
             deal = { a, _ -> listOf("Mountain", "Vahor's Ember Defiler", "Ember Whelp").all { it in hand(a) } })
@@ -35,11 +35,11 @@ class LogChoicesTest : E2e() {
             rows.dropWhile { it != line }.drop(1).takeWhile { it.startsWith("  ") }.map { it.trim() }
         alice.openGameLog(this)
         waitUntil("the cast in Alice's log: ${alice.gameLogRows()}") { "You cast Ember Whelp · paid 2 life" in alice.gameLogRows() }
-        assertEquals(listOf("Paid with Mountain", "You paid 2 life (18)"), under(alice.gameLogRows(), "You cast Ember Whelp · paid 2 life"))
+        assertEquals(listOf("Paid with Mountain"), under(alice.gameLogRows(), "You cast Ember Whelp · paid 2 life"))
         bob.openGameLog(this)
         val bobs = "${alice.name} cast Ember Whelp · paid 2 life"
         waitUntil("the cast in Bob's log: ${bob.gameLogRows()}") { bobs in bob.gameLogRows() }
-        assertEquals(listOf("Paid with Mountain", "${alice.name} paid 2 life (18)"), under(bob.gameLogRows(), bobs))
+        assertEquals(listOf("Paid with Mountain"), under(bob.gameLogRows(), bobs))
         assertFalse(alice.refusalSeen, "no refusal: ${alice.shownTexts}")
     }
 

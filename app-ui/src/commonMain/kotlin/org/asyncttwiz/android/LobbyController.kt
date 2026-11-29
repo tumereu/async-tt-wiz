@@ -72,29 +72,25 @@ class LobbyController(private val api: Lobbies, private val credential: () -> St
     val history = HistoryController(api, credential, worker, post)
     private val routes: LobbyActivityRoutes = LobbyActivityRoutes(scope, api, credential, accountId, worker, post, session, openGame,
         activityTarget)
-    /** LOB-145 (owner, 2026-11-10): the chat tab last shown in each game, by game id, while the app runs (personal UI). */
-    private val lastChatTabs = mutableMapOf<String, ChatTab>()
-    /** The chat tab last shown in [gameId]'s chat, null before any. */
-    fun lastChatTab(gameId: String): ChatTab? = lastChatTabs[gameId]
-    fun clear() { lastChatTabs.clear(); queue.clear(); epoch++; contactBook.clear(); deckPicker.clear(); routes.fence(); refresher.clear(); setupCancellation.clear(); personalChat.clear(); invitations.clear(); latest.clear(); releasedHeld.clear(); acceptOnRelease = null; session?.clear(); history.clear(); state = LobbyState() }
-    /** Opens the game's chat; [focus]: at that message (holding its bubble on the table, LOB-136); [tab]: on that tab in a pod
-     * game (LOB-145). */
-    fun openChat(focus: String? = null, tab: ChatTab = ChatTab.GAME) {
+    fun clear() { queue.clear(); epoch++; contactBook.clear(); deckPicker.clear(); routes.fence(); refresher.clear(); setupCancellation.clear(); personalChat.clear(); invitations.clear(); latest.clear(); releasedHeld.clear(); acceptOnRelease = null; session?.clear(); history.clear(); state = LobbyState() }
+    /** Opens the game's chat, in a pod game always on its Game tab (LOB-145, owner 2026-11-29: whatever was used last or is
+     * unread; the Pod tab keeps its dot, LOB-169); [focus]: at that message (holding its bubble on the table, LOB-136);
+     * [from] and [podUnread] only say in the log what opened it and what the Pod tab held. */
+    fun openChat(focus: String? = null, from: String = if (focus != null) "a held bubble" else "the chat button", podUnread: Int? = null) {
         // LOB-271 (owner, 2026-11-22): at the table and in the game's lobby before it starts
         val game = state.detail
         if (game != null && gameChatOpen(game)) {
-            AppLog.info("chat", "Chat opened on ${tab.name.lowercase()}" + (if (game.lifecycle == GameLifecycle.LOBBY) " in the game's lobby" else "") +
+            AppLog.info("chat", "Chat opened on game from $from" + (if (game.lifecycle == GameLifecycle.LOBBY) " in the game's lobby" else "") +
                 (focus?.let { " at message $it" } ?: "") +
-                (state.detail?.id?.let { id -> lastChatTabs[id]?.let { " (last used here: ${it.name.lowercase()})" } } ?: ""))
-            state.detail?.id?.let { lastChatTabs[it] = tab }
-            state = state.copy(chatOpen = true, chatFocus = focus, chatTab = tab); connectionState()
+                (if (game.chatPodId != null) " (pod game: always on Game, LOB-145; it was last on ${state.chatTab.name.lowercase()}, " +
+                    "${state.chat.unread} game unread" + (podUnread?.let { ", $it pod unread" } ?: "") + ")" else ""))
+            state = state.copy(chatOpen = true, chatFocus = focus, chatTab = ChatTab.GAME); connectionState()
         }
     }
     /** LOB-145: shows the Game or Pod tab of a pod game's chat. */
     fun chatTab(tab: ChatTab) {
         if ((state.chatOpen || chatDocked) && tab != state.chatTab) {
             AppLog.info("chat", "Chat tab ${tab.name.lowercase()}")
-            state.detail?.id?.let { lastChatTabs[it] = tab }
             state = state.copy(chatTab = tab, chatFocus = null)
         }
     }
@@ -109,9 +105,9 @@ class LobbyController(private val api: Lobbies, private val credential: () -> St
     }
     /** The game the open chat writes in: the open game's, or the one opened from the games list (LOB-148). */
     private val chatGame: GameSummary? get() = state.detail ?: state.listChat?.let { id -> state.games.firstOrNull { it.id == id } }
-    /** LOB-139: Write in the Life panel: the chat open with its input focused and the soft keyboard up; [tab]: on that tab
-     * in a pod game (WEB-017: the desktop's chat button, on the tab with unread messages). */
-    fun writeChat(tab: ChatTab = ChatTab.GAME) { openChat(tab = tab); if (state.chatOpen) { state = state.copy(chatWrite = true); chatWrites++ } }
+    /** LOB-139: Write in the Life panel: the chat open on Game with its input focused and the soft keyboard up (WEB-017,
+     * LOB-162: also the desktop's chat button and C, [from]). */
+    fun writeChat(from: String = "Write", podUnread: Int? = null) { openChat(from = from, podUnread = podUnread); if (state.chatOpen) { state = state.copy(chatWrite = true); chatWrites++ } }
     /** LOB-139, WEB-031: how often Write (or the desktop's chat key) asked for the input: each time takes the keyboard again. */
     var chatWrites by androidx.compose.runtime.mutableIntStateOf(0); private set
     fun closeChat() {

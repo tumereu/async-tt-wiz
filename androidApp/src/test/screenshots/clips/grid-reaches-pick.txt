@@ -1,0 +1,1 @@
+Alice waits; Bob takes column 1 of grid 2: it slides up into her pick spot past grid 1 as the waiting text fades out, its arrows and Confirm fading in, Bob's band and avatars fading in (choice: the waiting text fades where it was, over the rising grid).

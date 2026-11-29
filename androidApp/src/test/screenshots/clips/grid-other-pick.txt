@@ -1,0 +1,1 @@
+Alice picks from grid 1; Bob takes column 3 of grid 2: his band and avatars fade in on it and its header fades from "Waiting for Bob" to "Your pick next" (choice: the taken cards keep their full colour, as in any grid but the one you pick from).

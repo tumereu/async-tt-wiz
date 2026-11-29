@@ -4,6 +4,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import org.asyncttwiz.protocol.*
 import org.asyncttwiz.protocol.PodGridView as GridViewData
@@ -157,6 +159,28 @@ class PodGridViewTest {
         assertHighlighted(3, false)
     }
 
+    // DRF-325 (owner, 2026-11-29: "grids waiting for my opponent render larger"): your pick, your pick next, a grid waiting for
+    // Bob, a finished one and both boards of a refilled grid have cards of one size, lined up column by column
+    @Test fun everyGridsCardsAreTheSameSize() {
+        val refills = List(3) { DraftCopy("refill-$it", "definition-$it") }
+        val refilled = board.copy(id = "refilled", number = 5, currentPlayer = "bob", positions = refills + cards.drop(3),
+            slots = (refills + cards.drop(3)).mapIndexed { index, copy -> GridPublicSlot(copy, refill = index < 3) })
+        val log = listOf(GridPublicPickLog("alice", "refilled", GridLine(GridLineType.ROW, 0), cards.take(3), emptyList()))
+        val next = board.copy(id = "next", number = 2)
+        val waiting = board.copy(id = "waiting", number = 3, currentPlayer = "bob")
+        val done = board.copy(id = "done", number = 4, positions = List(9) { null }, currentPlayer = null, finished = true)
+        show(view = { initial.copy(publicView = initial.publicView.copy(grids = listOf(board, next, waiting, refilled), log = log,
+            finishedGrids = listOf(done)), mine = mine.copy(queue = listOf(board.id, next.id))) })
+        val picking = slot(4).getUnclippedBoundsInRoot()
+        listOf("next", "waiting", "done", "refilled", "refilled-stage0").forEach { grid ->
+            val other = compose.onNodeWithTag("pod-grid-$grid-slot-4").getUnclippedBoundsInRoot()
+            assertEquals(picking.width.value, other.width.value, 0.01f, "card width in $grid")
+            assertEquals(picking.height.value, other.height.value, 0.01f, "card height in $grid")
+            assertEquals(picking.left.value, other.left.value, 0.01f, "card place in $grid")
+        }
+        compose.onAllNodesWithContentDescription("Select row 1").assertCountEquals(1)
+    }
+
     /** Alice picked row 1 of grid 1, which went on to Bob; grid 2 is now her pick ([next]), or nothing is ([next] false). */
     private fun afterPick(next: Boolean): GridViewData {
         val picked = board.copy(currentPlayer = "bob", positions = List(3) { null } + cards.drop(3),
@@ -167,41 +191,73 @@ class PodGridViewTest {
             mine = mine.copy(headGridId = if (next) later.id else null, queue = listOfNotNull(later.id.takeIf { next })))
     }
 
-    // DRF-295 (owner, 2026-11-21): after your pick, when your next grid is there, the grid you picked from fades out at
-    // the top while the next slides up into its place from underneath, in PodGridSwapMillis; the next grid ends where the
-    // picked one was
-    @Test fun thePickedGridFadesOutWhileTheNextSlidesUpIntoItsPlace() {
+    private fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
+
+    // DRF-295, DRF-326 (owner, 2026-11-21 and 2026-11-29): after your pick, when your next grid is there, it slides up from
+    // underneath into the pick spot in PodGridSwapMillis while the grid you picked from slides on to its place below it, nothing
+    // jumping; the log says so
+    @Test fun theNextGridSlidesUpWhileThePickedOneGoesToItsPlace() {
         var view by mutableStateOf(initial.copy(publicView = initial.publicView.copy(grids = listOf(board, board.copy(id = "later", number = 2))),
             mine = mine.copy(queue = listOf(board.id, "later"))))
         show(view = { view })
         compose.onNodeWithContentDescription("Select row 1").performClick()
-        val top = compose.onNodeWithText("Your pick · Grid 1/18").fetchSemanticsNode().positionInRoot.y
+        val top = top("Your pick · Grid 1/18")
+        val below = top("Your pick next · Grid 2/18")
         compose.mainClock.autoAdvance = false
         compose.runOnIdle { view = afterPick(next = true) }
         compose.waitForIdle()
         compose.mainClock.advanceTimeByFrame()
-        compose.onNodeWithTag("pod-grid-leaving").assertExists()
-        val start = compose.onNodeWithText("Your pick · Grid 2/18").fetchSemanticsNode().positionInRoot.y
-        assertTrue(start > top + 200f, "the next grid starts below the leaving one: $start, $top")
+        val start = top("Your pick · Grid 2/18")
+        assertEquals(below, start, 2f, "the next grid starts where it was")
+        assertEquals(top, top("Waiting for Bob · Grid 1/18"), 2f, "the picked grid starts where it was")
         compose.mainClock.advanceTimeBy(PodGridSwapMillis / 2L)
-        val middle = compose.onNodeWithText("Your pick · Grid 2/18").fetchSemanticsNode().positionInRoot.y
-        assertTrue(middle in top..start, "sliding up: $top < $middle < $start")
+        val middle = top("Your pick · Grid 2/18")
+        assertTrue(middle > top && middle < start, "sliding up: $top < $middle < $start")
+        val passing = top("Waiting for Bob · Grid 1/18")
+        assertTrue(passing > top && passing < below, "the picked grid sliding down: $top < $passing < $below")
         compose.mainClock.advanceTimeBy(PodGridSwapMillis.toLong())
-        compose.onNodeWithTag("pod-grid-leaving").assertDoesNotExist()
-        assertEquals(top, compose.onNodeWithText("Your pick · Grid 2/18").fetchSemanticsNode().positionInRoot.y, 1f)
-        assertTrue("Grid 1 picked: it fades out while grid 2 slides up into its place" in AppLog.text())
+        assertEquals(top, top("Your pick · Grid 2/18"), 1f)
+        assertEquals(below, top("Waiting for Bob · Grid 1/18"), 1f, "the picked grid in its place below")
+        assertTrue("Grid screen: grid 1 picked: it goes to its place, fading out and back in, as grid 2 slides up into your pick; " +
+            "you picked on grid 1: the band and avatars fade in" in AppLog.text(), AppLog.text())
     }
 
-    // DRF-295: no next grid to pick from: no fade, the waiting text shows at once
-    @Test fun withoutANextGridNothingSlides() {
+    // DRF-327, DRF-326: no next grid to pick from: the picked grid slides down to its place under the waiting text, which fades in
+    @Test fun theLastQueuedPickSlidesDownUnderTheWaitingText() {
         var view by mutableStateOf(initial)
         show(view = { view })
+        val top = top("Your pick · Grid 1/18")
         compose.mainClock.autoAdvance = false
         compose.runOnIdle { view = afterPick(next = false) }
         compose.waitForIdle()
         compose.mainClock.advanceTimeByFrame()
-        compose.onNodeWithTag("pod-grid-leaving").assertDoesNotExist()
         compose.onNodeWithText("Waiting for other players").assertExists()
+        assertEquals(top, top("Waiting for Bob · Grid 1/18"), 2f, "the grid starts where it was")
+        compose.mainClock.advanceTimeBy(PodGridSwapMillis * 2L)
+        val end = top("Waiting for Bob · Grid 1/18")
+        assertTrue(end > top + 10f, "below the waiting text: $top, $end")
+        assertTrue(top("Waiting for other players") < end)
+        compose.onAllNodesWithContentDescription("Select row 1").assertCountEquals(0)
+        compose.onNodeWithTag("pod-grid-grid-0-slot-0").assertExists()
+        assertTrue("grid 1 picked, your last queued: it goes to its place as the waiting text fades in" in AppLog.text())
+    }
+
+    // DRF-328, DRF-326: a grid reaching your pick slides up into the pick spot while the waiting text fades out where it was
+    @Test fun aGridReachingYourPickSlidesUpAsTheWaitingTextFadesOut() {
+        val waitingBoard = board.copy(currentPlayer = "bob")
+        var view by mutableStateOf(initial.copy(publicView = initial.publicView.copy(grids = listOf(waitingBoard)), mine = mine.copy(headGridId = null)))
+        show(view = { view })
+        val waitingAt = top("Waiting for Bob · Grid 1/18")
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { view = initial }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithTag("pod-waiting-leaving").assertExists()
+        assertEquals(waitingAt, top("Your pick · Grid 1/18"), 2f, "the grid starts where it was")
+        compose.mainClock.advanceTimeBy(PodGridSwapMillis * 2L)
+        compose.onNodeWithTag("pod-waiting-leaving").assertDoesNotExist()
+        assertTrue(top("Your pick · Grid 1/18") < waitingAt - 10f, "risen into the pick spot")
+        compose.onNodeWithContentDescription("Select row 1").assertIsEnabled()
     }
 
     @Test fun waitingShowsAllOpenBoardsReadOnlyWithoutBuildShortcutAndStillPreviews() {
@@ -218,6 +274,7 @@ class PodGridViewTest {
     }
 
     private fun assertHoldPreview(target: SemanticsNodeInteraction) {
+        target.performScrollTo()
         target.performTouchInput { down(center); advanceEventTime(80) }
         compose.mainClock.advanceTimeBy(80)
         compose.onNodeWithTag("card-inspection").assertDoesNotExist()
@@ -366,8 +423,8 @@ class PodGridViewTest {
         compose.onNodeWithTag("pod-grid-grid-0-stage0-slot-0").assert(
             SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unselected"))
         // The earlier board lines up with the arrowed one, column by column.
-        val earlier = compose.onNodeWithTag("pod-grid-grid-0-stage0-slot-4").fetchSemanticsNode().boundsInRoot
-        val current = slot(4).fetchSemanticsNode().boundsInRoot
+        val earlier = compose.onNodeWithTag("pod-grid-grid-0-stage0-slot-4").getUnclippedBoundsInRoot()
+        val current = slot(4).getUnclippedBoundsInRoot()
         assertEquals(current.left, earlier.left)
         assertEquals(current.width, earlier.width)
         // A grid without a refill keeps one board and no labels.

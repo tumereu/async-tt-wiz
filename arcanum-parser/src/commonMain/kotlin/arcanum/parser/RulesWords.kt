@@ -649,6 +649,8 @@ internal object RulesWords {
         "search the room", "siege monster", "sneak attack", "wild magic surge",
         "archery", "two-weapon fighting", "tragic backstory", "split",
         "bear form", "grant an advantage", "rejuvenation",
+        "animate walking statue", "bewitching whispers", "drag below", "flurry of blows", "life drain", "mage hand",
+        "whispers of the grave",
     )
 
     /** An ability word or flavor word ([abilityWords], [flavorWords]), compared without case. */

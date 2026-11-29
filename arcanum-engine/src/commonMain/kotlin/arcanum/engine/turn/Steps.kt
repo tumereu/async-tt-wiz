@@ -168,8 +168,10 @@ internal object Steps {
         val events = s.eventsOf(s.turn.number)
         val began = events.indexOfLast { it is Change.Step && it.after.step == step && it.before.step != step }
         val madeThisStep = events.drop(began + 1).filterIsInstance<Change.EffectAdded>().map { it.effect.id }.toSet()
-        endEffectsNamed(recorder, except = madeThisStep) { d, you, names ->
-            d is Duration.ThroughNextStep && d.step == step && whose(recorder.state, d.whose, you, names)
+        // afr chunk 10: "this creature" in the step's player is the effect's source ("tap it and up to one target creature … They don't untap
+        // during their controllers' next untap steps", CR 502.3)
+        endEffectsNamed(recorder, except = madeThisStep) { d, you, names, source ->
+            d is Duration.ThroughNextStep && d.step == step && whose(recorder.state, d.whose, you, names, source)
         }
         if (step == TurnStep.EndOfCombat) {
             // CR 511.2: "until end of combat" effects end; CR 511.3: everything is removed from combat
@@ -179,8 +181,8 @@ internal object Steps {
     }
 
     /** Whether the active player is one of [players] for the effect's controller. */
-    private fun whose(s: GameState, players: Players, you: PlayerId, names: arcanum.engine.state.Bindings): Boolean =
-        s.turn.active in Snapshot(s).evaluator(you, names = names).players(players)
+    private fun whose(s: GameState, players: Players, you: PlayerId, names: arcanum.engine.state.Bindings, source: arcanum.engine.state.ObjectId?): Boolean =
+        s.turn.active in Snapshot(s).evaluator(you, self = source, names = names).players(players)
 
     private fun begin(recorder: Recorder, step: TurnStep) {
         val s = recorder.state
@@ -498,17 +500,17 @@ internal object Steps {
     /** Ends effect objects and delayed triggers whose duration [ends] says is over now. */
     private fun endEffects(
         recorder: Recorder, onlyController: PlayerId? = null, createdBefore: Int? = null, ends: (Duration, PlayerId) -> Boolean,
-    ) = endEffectsNamed(recorder, onlyController, createdBefore) { d, you, _ -> ends(d, you) }
+    ) = endEffectsNamed(recorder, onlyController, createdBefore) { d, you, _, _ -> ends(d, you) }
 
     private fun endEffectsNamed(
         recorder: Recorder, onlyController: PlayerId? = null, createdBefore: Int? = null, except: Set<arcanum.engine.state.EffectId> = emptySet(),
-        ends: (Duration, PlayerId, arcanum.engine.state.Bindings) -> Boolean,
+        ends: (Duration, PlayerId, arcanum.engine.state.Bindings, arcanum.engine.state.ObjectId?) -> Boolean,
     ) {
         recorder.state.effects.values.toList().forEach { e: EffectObject ->
             if (onlyController != null && e.controller != onlyController) return@forEach
             if (e.id in except) return@forEach
             if (createdBefore != null && e.createdTurn >= createdBefore) return@forEach
-            if (ends(e.duration, e.controller, e.names)) recorder.record(Change.EffectRemoved(e))
+            if (ends(e.duration, e.controller, e.names, e.source)) recorder.record(Change.EffectRemoved(e))
         }
         // fin: control that returns as the effects end is lost before the delayed triggers of the same duration end ("when you lose control
         // of that Equipment this turn", CR 514.2)
@@ -517,7 +519,7 @@ internal object Steps {
             val d = t.duration ?: return@forEach
             if (onlyController != null && t.controller != onlyController) return@forEach
             if (createdBefore != null && t.createdTurn >= createdBefore) return@forEach
-            if (ends(d, t.controller, t.names)) recorder.record(Change.DelayedTriggerRemoved(t, listOf(Meaning.EffectEnded)))
+            if (ends(d, t.controller, t.names, t.source)) recorder.record(Change.DelayedTriggerRemoved(t, listOf(Meaning.EffectEnded)))
         }
     }
 }

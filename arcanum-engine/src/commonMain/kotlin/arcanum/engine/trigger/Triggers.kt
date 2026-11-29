@@ -436,6 +436,18 @@ internal object Triggers {
         return missing.isNotEmpty()
     }
 
+    /** afr chunk 10: "triggers an additional time" for [triggers] that no event caused (room abilities, which trigger as a venture
+     * marker moves, CR 309.4c): the copies the rules without an event add (CR 603.2d). */
+    fun additionalWithoutEvent(state: GameState, triggers: List<WaitingTrigger>): List<WaitingTrigger> {
+        val view = Engine.view(state)
+        return view.game.rules.flatMap { applied ->
+            val m = applied.mechanic as? Mechanic.TriggersAdditionalTime ?: return@flatMap emptyList()
+            if (m.event != null) return@flatMap emptyList()
+            val e = Evaluator(ViewBoard(state, view), Context(applied.controller, applied.source, applied.names))
+            triggers.filter { t -> t.delayedTrigger == null && t.source != null && e.matches(m.sources, t.source!!) }
+        }
+    }
+
     /** "Triggers an additional time" (CR 603.2d). */
     private fun additional(state: GameState, view: View, change: Change, found: List<WaitingTrigger>): List<WaitingTrigger> =
         view.game.rules.flatMap { applied ->

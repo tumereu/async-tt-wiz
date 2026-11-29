@@ -529,10 +529,12 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
 
     private fun snap0Face() = plain.state.obj(itemId)?.let { o -> o.definition.faces.getOrNull(o.face) }
 
-    /** Cost changes that apply (CR 601.2f): from the game's rules and the ability's own (CR 602.2b). */
-    private fun changes(): Pair<List<ManaCost>, List<Pair<ManaCost, Int>>> {
+    /** Cost changes that apply (CR 601.2f): from the game's rules and the ability's own (CR 602.2b): increases, reductions with
+     * their minimums, and reductions of coloured mana only. */
+    private fun changes(): Triple<List<ManaCost>, List<Pair<ManaCost, Int>>, List<ManaCost>> {
         val increases = mutableListOf<ManaCost>()
         val reductions = mutableListOf<Pair<ManaCost, Int>>()
+        val coloredOnlyReductions = mutableListOf<ManaCost>()
         val chosen = chosenCostObjects()
         // woe chunk 04: the spell's own reductions on a condition about its optional costs ("This spell costs {2} less to cast if it's bargained"),
         // read from the choices made (CR 601.2b comes before 601.2f); the game's view can't know them before the spell is cast
@@ -558,7 +560,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             if (!NextSpells.appliesTo(snap.state, applied.effect, e, itemId)) return@forEach
             // rvr chunk 04: the count may be about the spell itself ("for each of the chosen colors it is")
             val mana = Costs.expand(m.change, e.with(e.ctx.copy(tested = itemId)))
-            if (m.change is CostChange.More) increases += mana else reductions += mana to m.minimum
+            // afr chunk 10: "This effect reduces only the amount of colored mana you pay" (no generic mana for a missing colour, unlike CR 118.7b, c)
+            if (m.change is CostChange.More) increases += mana else if (m.coloredOnly) coloredOnlyReductions += mana else reductions += mana to m.minimum
         }
         // tmt backfill: "the next noncreature spell you cast this turn has affinity for artifacts": a keyword an effect
         // grants the next spells whose meaning changes the spell's cost applies as that spell is cast (CR 601.2f, 611.2f)
@@ -585,7 +588,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             val own = snap.view[sourceId]?.characteristics?.manaCost
             if (entered && own != null) reductions += Costs.withX(own, emptyMap()) to 0
         }
-        return increases to reductions
+        return Triple(increases, reductions, coloredOnlyReductions)
     }
 
     /**
@@ -716,7 +719,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     }
 
     val total: TotalCost by lazy {
-        val (increases, reductions) = changes()
+        val (increases, reductions, coloredOnlyReductions) = changes()
         val x = choices.announced.mapNotNull { (k, v) -> k.singleOrNull()?.let { it to v } }.toMap()
         val its = plain.view[itemId]?.characteristics?.manaCost ?: plain.view[sourceId]?.characteristics?.manaCost
         // isd: "pay its mana cost" of an object the cost chose: read from the choice (CR 601.2b, 601.2f)
@@ -724,7 +727,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         Costs.total(contributions, eval, x, its, { key -> (choices.names[ONE_OF + key] as? NamedValue.Number)?.value },
             increases, reductions, manaCostOf = { objects ->
                 chosen.objects(objects).takeIf { it.isNotEmpty() }?.map { id -> plain.view[id]?.characteristics?.manaCost }
-            }, coloredOnly = additionalCosts.flatMap { (inst, m) ->
+            }, coloredOnly = coloredOnlyReductions + additionalCosts.flatMap { (inst, m) ->
                 // dmu: an optional additional cost that, paid, reduces the spell's coloured mana (the Defilers, CR 601.2f)
                 val r = m.reducesBy ?: return@flatMap emptyList()
                 List((if (m.optional) optionalTimes(inst) else 1) ?: 0) { r }

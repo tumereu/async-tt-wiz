@@ -247,8 +247,11 @@ internal object Filters {
 
         // blb chunk 08: "creature you control without flying", "… that entered the battlefield this turn"
         WITHOUT_KEYWORD.matchEntire(phrase)?.let { m ->
-            OracleParser.keyword(m.groupValues[2].replaceFirstChar { it.uppercase() })?.let { k ->
-                return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.HasKeyword(k.kind)))
+            // afr chunk 10: also a list, "without first strike, double strike, or vigilance" (none of them)
+            val keywords = m.groupValues[2].split(WITHOUT_KEYWORD_LIST).map { OracleParser.keyword(it.replaceFirstChar { c -> c.uppercase() }) }
+            if (keywords.all { it != null }) {
+                val base = noun(m.groupValues[1]) ?: return null
+                return all(base, *keywords.map { ObjectFilter.Not(ObjectFilter.HasKeyword(it!!.kind)) }.toTypedArray())
             }
         }
         ENTERED_THIS_TURN.matchEntire(phrase)?.let { m ->
@@ -536,7 +539,7 @@ internal object Filters {
         // chunk 21: "permanent an opponent controls with mana value 2 or less": drop the "with" part first
         // blb chunk 06: "… that was dealt damage this turn" is not part of the name; blb chunk 10: nor statuses as alternatives
         // mom chunk 05: "planeswalker that was activated this turn or tapped creature" names both kinds ("permanent")
-        val core = (STATUS_ALTERNATIVES.matchEntire(phrase)?.groupValues?.get(2) ?: phrase).replace(" that was activated this turn", "").substringBefore(" that was ").substringBefore(" that targets ").substringBefore(" that crewed ").substringBefore(" that saddled ") /* tmt chunks 09, 14 */.substringBefore(" that dealt ").substringBefore(" that attacked ").substringBefore(" that isn't exactly ").substringBefore(" that's exactly ") /* mom chunk 01 */.substringBefore(" that entered ").substringBefore(" that has ") /* rvr chunk 05 */.replace(WITHOUT_A_COUNTER_SUFFIX, "") /* neo chunk 03 */.substringBefore(" without ").substringBefore(" with ").substringBefore(" other than ") /* lci chunk 04 */
+        val core = (STATUS_ALTERNATIVES.matchEntire(phrase)?.groupValues?.get(2) ?: phrase).replace(" that was activated this turn", "").substringBefore(" that was ").substringBefore(" that targets ").substringBefore(" that crewed ").substringBefore(" that saddled ") /* tmt chunks 09, 14 */.substringBefore(" that dealt ").substringBefore(" that attacked ").substringBefore(" that isn't exactly ").substringBefore(" that's exactly ") /* mom chunk 01 */.substringBefore(" that entered ").substringBefore(" that has ") /* rvr chunk 05 */.replace(WITHOUT_A_COUNTER_SUFFIX, "") /* neo chunk 03 */.substringBefore(" without ").substringBefore(" with ").substringBefore(" other than ") /* lci chunk 04 */.substringBefore(" not named ") /* afr chunk 10 */
             .let { Mkm.OWNED_NOT_CONTROLLED.matchEntire(it)?.groupValues?.get(1) ?: it } // mkm chunk 01
             .let { CONTROLLED.matchEntire(it)?.groupValues?.get(1) ?: it }
             .substringBefore(" in your graveyard").substringBefore(" from a graveyard").substringBefore(" from your graveyard").substringBefore(" in a graveyard") // chunk 31, otj chunk 04, mkm chunk 09
@@ -717,7 +720,8 @@ internal object Filters {
     // blb chunk 09
     private val OWN_IN_EXILE_AND_GRAVEYARD = Regex("""(.+) you own in exile and in your graveyard""")
     // blb chunk 08
-    private val WITHOUT_KEYWORD = Regex("""(.+) without ([a-z ]+)""")
+    private val WITHOUT_KEYWORD = Regex("""(.+) without ([a-z ]+(?:, [a-z ]+)*(?:,? or [a-z ]+)?)""")
+    private val WITHOUT_KEYWORD_LIST = Regex(""",? or |, """)
     private val ENTERED_THIS_TURN = Regex("""(.+) that entered the battlefield this turn""")
     // rtr chunk 05
     private val DEALT_DAMAGE_THIS_TURN_AS_SOURCE = Regex("""(.+) that dealt damage this turn""")

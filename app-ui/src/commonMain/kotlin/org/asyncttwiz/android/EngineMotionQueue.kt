@@ -94,8 +94,9 @@ class EngineMotionQueue {
             if (!takeBackGoesOn && !combatGoesOn && !heldGoesOn) {
                 steps = if (transition == null || transition.serial == serial || transition.jump) emptyList() else transition.steps
                 run++
-                // HIS-031 (playtest Q): what the run before had left to show is shown with the first board of this one
-                carried = carried + segments.drop(released + 1).flatten()
+                // HIS-031 (playtest Q): what the run before had left to show is shown with the first board of this one; never on a
+                // jump (a load, a reload, a lost race: nothing flashes, review 2026-11-29)
+                carried = if (transition?.jump == true) emptyList() else carried + segments.drop(released + 1).flatten()
                 segments = if (transition == null || transition.serial == serial || transition.jump) emptyList()
                     else transition.stepChanges.let { s -> if (s.isEmpty() || s.size == steps.size + 1) s
                         else List(steps.size) { emptyList<TableChange>() } + listOf(s.flatten()) }

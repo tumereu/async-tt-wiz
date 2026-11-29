@@ -1127,7 +1127,9 @@ internal object Events {
         PUT_INTO_YOUR_GRAVEYARD_FROM_ANYWHERE.matchEntire(text)?.let { m ->
             val cards = listOfNotNull(subject(m.groupValues[1], self) ?: return null,
                 ObjectFilter.Category(arcanum.api.ObjectCategory.Card).takeIf { m.groupValues[1].contains("card") })
-            return EventPattern.ZoneChange(Filters.all(*cards.toTypedArray(), ObjectFilter.OwnedBy(PlayerFilter.You)), to = Zone.Graveyard)
+            // mid chunk 04: "one or more creature cards are put into graveyards from anywhere" (any player's graveyard)
+            val owner = if (m.groupValues[2] == "your graveyard") listOf(ObjectFilter.OwnedBy(PlayerFilter.You)) else emptyList()
+            return EventPattern.ZoneChange(Filters.all(*cards.toTypedArray(), *owner.toTypedArray()), to = Zone.Graveyard)
         }
         // chunk 50: "you cast a spell from anywhere other than your hand" (CR 601.2a: cast from where it was)
         YOU_CAST_NOT_FROM_HAND.matchEntire(text)?.let { m ->
@@ -1421,7 +1423,7 @@ internal object Events {
     // chunk 50
     private val YOU_CAST_NOT_FROM_HAND = Regex("""you cast an? (?:(.+) )?spell from anywhere other than your hand""")
     private val BEGINNING_OF_EACH = Regex("""the beginning of each (upkeep|end step)""")
-    private val PUT_INTO_YOUR_GRAVEYARD_FROM_ANYWHERE = Regex("""(.+) (?:is|are) put into your graveyard from anywhere""")
+    private val PUT_INTO_YOUR_GRAVEYARD_FROM_ANYWHERE = Regex("""(.+) (?:is|are) put into (your graveyard|graveyards) from anywhere""")
     // chunk 52
     private val EXILED_FROM_THE_BATTLEFIELD = Regex("""(.+) is exiled from the battlefield""")
     // chunk 56

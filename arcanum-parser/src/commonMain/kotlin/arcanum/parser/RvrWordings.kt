@@ -82,7 +82,7 @@ internal object Rvr {
     // rvr chunk 05: Ilharg, the Raze-Boar
     val RETURN_PUT_TO_HAND_AT_NEXT_END_STEP = Regex("""Return (that creature|that card|it) to (your|its owner's) hand at the beginning of the next end step\.""")
     // rvr chunk 05: Tomik, Distinguished Advokist
-    val CANT_BE_TARGETS_OF_OPPONENTS = Regex("""(.+?) can't be the targets of spells or abilities your opponents control\.""")
+    val CANT_BE_TARGETS_OF_OPPONENTS = Regex("""(.+?) can't be the targets of spells or abilities( your opponents control)?\.""")
     val ON_BATTLEFIELD_OR_IN_GRAVEYARDS = Regex("""(.+?) (on the battlefield|in graveyards)""")
     val OPPONENTS_CANT_PLAY_LANDS_FROM = Regex("""(Your opponents|Each opponent|Each player) can't play (.+?) from (graveyards|exile)\.""")
     // rvr chunk 05: Mindleech Mass

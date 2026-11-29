@@ -2077,11 +2077,12 @@ internal class Sentences(
             return Ability.Static(listOf(Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent))), affects = Affected.Players(Players.You))
         // fdn chunk 10b: "Prevent all combat damage that would be dealt to and dealt by this creature." (CR 615.1): two preventions
         // isd chunk 03: also "… enchanted creature." (a rule of the Aura's about the creature it enchants, CR 303.4)
-        Fdn.PREVENT_COMBAT_TO_AND_BY_SELF.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) || attachedSubject(it.groupValues[1]) != null }?.let {
-            val self = ObjectFilter.Is(attachedSubject(it.groupValues[1]) ?: Objects.Self)
-            return Ability.Static(listOf(
-                Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Any, RecipientFilter(objects = self), combat = true)),
-                Mechanic.Prevention(EventPattern.Damage(self, RecipientFilter(objects = ObjectFilter.Any, players = PlayerFilter.Any), combat = true))), affects = Affected.Objects(Objects.Self))
+        // mid chunk 03: also "Prevent all combat damage that would be dealt by enchanted creature." (only the second prevention)
+        Fdn.PREVENT_COMBAT_TO_AND_BY_SELF.matchEntire(line)?.takeIf { isSelf(it.groupValues[2]) || attachedSubject(it.groupValues[2]) != null }?.let {
+            val self = ObjectFilter.Is(attachedSubject(it.groupValues[2]) ?: Objects.Self)
+            val dealtBy = Mechanic.Prevention(EventPattern.Damage(self, RecipientFilter(objects = ObjectFilter.Any, players = PlayerFilter.Any), combat = true))
+            val dealtTo = Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Any, RecipientFilter(objects = self), combat = true))
+            return Ability.Static(if (it.groupValues[1].isEmpty()) listOf(dealtBy) else listOf(dealtTo, dealtBy), affects = Affected.Objects(Objects.Self))
         }
         // fdn chunk 10a: "Prevent all noncombat damage that would be dealt to other creatures you control." (CR 615.1)
         Fdn.PREVENT_ALL_NONCOMBAT_DAMAGE_TO.matchEntire(line)?.let { m ->
@@ -4092,6 +4093,15 @@ internal class Sentences(
             val filter = Filters.noun(m.groupValues[1]) ?: return@let
             val steps = effect(m.groupValues[2].replaceFirstChar { it.uppercase() }, context) ?: return@let
             return listOf(Step.Repeat(Value.Count(Objects.Where(exiled, filter)), steps))
+        }
+        // mid chunk 03: "This creature gains hexproof from that color until end of turn and can't be blocked by creatures of that color this turn."
+        // (after "Choose a color.", the color chosen as it resolves, CR 702.11d, 509.1b)
+        Mid.SELF_GAINS_HEXPROOF_FROM_CHOSEN_AND_UNBLOCKABLE.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val color = ObjectFilter.OfColor(ColorRef.Chosen("color"))
+            val blockers = Filters.noun(m.groupValues[2]) ?: return null
+            return listOf(
+                tmtUntilEndOfTurn(Objects.Self, Mechanic.GainAbilities(listOf(arcanum.api.Keyword.HexproofFrom(color)))),
+                tmtUntilEndOfTurn(Objects.Self, Mechanic.CantBeBlockedBy(Filters.all(blockers, color))))
         }
         attempt(context) { afrEffect(sentence, context) }?.let { return it } // afr
         return null
@@ -22326,7 +22336,9 @@ internal class Sentences(
                 Filters.all(Filters.noun(noun) ?: return@let, ObjectFilter.InZone(zone))
             }
             val affected = if (parts.size == 1) parts.single() else ObjectFilter.Or(parts)
-            return Ability.Static(listOf(Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent))), affects = Affected.Objects(Objects.Each(affected)))
+            // mid chunk 04: Dennick, Pious Apprentice: without "your opponents control", nobody's spells or abilities can target them (CR 115.1)
+            val by = if (m.groupValues[2].isEmpty()) ObjectFilter.Any else ObjectFilter.ControlledBy(PlayerFilter.Opponent)
+            return Ability.Static(listOf(Mechanic.CantBeTargeted(by = by)), affects = Affected.Objects(Objects.Each(affected)))
         }
         // rvr chunk 05: Tomik: "Your opponents can't play land cards from graveyards." (CR 305.1, 101.2)
         Rvr.OPPONENTS_CANT_PLAY_LANDS_FROM.matchEntire(line)?.let { m ->

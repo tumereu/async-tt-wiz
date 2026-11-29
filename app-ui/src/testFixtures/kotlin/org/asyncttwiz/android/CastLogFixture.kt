@@ -35,8 +35,9 @@ import org.asyncttwiz.protocol.game.GameEvent
  * Blaze ({X}{R}, kicker {1}, a creature sacrificed as it is cast: X damage to any target), Ember Charm (choose one: 2 damage to
  * any target, or you gain 3 life), Ember Toll ({1}{R}, discard a card and pay 2 life as it is cast: draw two cards) and Vahor's
  * Ember Defiler's granted cost (red permanent spells may cost 2 life and {R} less, the Defilers' wording); Bob has an Ember Cub.
+ * Alice's Ash Pup may have a dies trigger ([pupDies]).
  */
-class CastLogFixture(defiler: Boolean = false, aliceLife: Int = 20) {
+class CastLogFixture(defiler: Boolean = false, aliceLife: Int = 20, pupDies: Boolean = false) {
     val alice = PlayerId("alice")
     val bob = PlayerId("bob")
     val names = mapOf("alice" to "Alice", "bob" to "Bob")
@@ -57,7 +58,8 @@ class CastLogFixture(defiler: Boolean = false, aliceLife: Int = 20) {
     val forest = add(alice, Zone.Battlefield, card("Forest", null, "Basic Land — Forest"))
     val otherForest = add(alice, Zone.Battlefield, card("Forest", null, "Basic Land — Forest"))
     val treasure = add(alice, Zone.Battlefield, CardDefinition(Layout.Normal, listOf(arcanum.api.PredefinedTokens.face("Treasure")!!)), token = true)
-    val pup = add(alice, Zone.Battlefield, card("Ash Pup", "{R}", "Creature — Elemental Dog", "", "1", "1"))
+    /** With [pupDies]: "When this creature dies, you gain 1 life." */
+    val pup = add(alice, Zone.Battlefield, card("Ash Pup", "{R}", "Creature — Elemental Dog", if (pupDies) "When this creature dies, you gain 1 life." else "", "1", "1"))
     val cub = add(bob, Zone.Battlefield, card("Ember Cub", "{R}", "Creature — Elemental Cat", "", "2", "1"))
     val blaze = add(alice, Zone.Hand, card("Ember Blaze", "{X}{R}", "Sorcery",
         "Kicker {1}\nAs an additional cost to cast this spell, sacrifice a creature.\nEmber Blaze deals X damage to any target."))

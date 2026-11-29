@@ -400,6 +400,9 @@ object TestCards {
         "1", "1")
     /** TBL-021, TBL-135: a free planeswalker, its loyalty the number in its corner. */
     val sage = card("Ember Sage", "Legendary Planeswalker — Chandra", "{0}", "[+1]: You gain 1 life.", loyalty = "3")
+    /** TBL-123 (prod faults BQHYNK, YNLNTX): a free planeswalker with 2 loyalty and a [−3] it can't pay yet (CR 606.6). */
+    val professor = card("Ember Professor", "Legendary Planeswalker — Chandra", "{0}", "[+1]: You gain 1 life.\n[−3]: Destroy target creature.",
+        loyalty = "2")
     /** TBL-234, TBL-237: free Lizards and Goblins and a lord of each, whose subtype shows as a tag while a card you can see refers to it. */
     val basker = card("Sunbaked Basker", "Creature — Lizard", "{0}", power = "1", toughness = "1")
     val scaleChief = card("Dunescale Chief", "Creature — Lizard Warrior", "{0}", "Other Lizards you control get +1/+1.", "2", "2")

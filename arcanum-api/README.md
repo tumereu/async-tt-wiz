@@ -79,8 +79,11 @@ The definition model (overview in `Definitions.kt`):
   ("Hexproof from", "Role token"). `reminders(text, names)` (and `rulesWords`, with whether each is explained) is a card's
   rules reminders: the rules words its text names but doesn't explain with reminder text on the same line, ability and
   flavor words, reminder text and the card's own names aside; verbs count in their forms ("explores", "foraging").
+  `types`, `typesOf(typeLine)`: the card types, supertypes and subtypes with rules of their own (Legendary, Planeswalker,
+  Battle, Siege, Saga, Class, Case, Room, Aura, Equipment; not Vehicle or Spacecraft, which crew and station explain), which
+  `reminders(text, names, typeLines)` lists first, whatever reminder text the card prints.
   `:arcanum-tools:setSupport` checks that every rules word the supported sets print, and every keyword ability the
-  parser reads on them, is covered and found in the card's text.
+  parser reads on them, is covered and found in the card's text, and that every such type their cards have gets its chip.
 - Duskmourn (set `dsk`): Rooms (CR 709.5: `Door`, `ObjectMark.Unlocked`, `Effect.UnlockDoor`/`LockDoor`,
   `EventPattern.Unlock`, `NumericProperty.UnlockedDoors`, `AbilityKind.Unlock`), manifest dread
   (`KeywordAction.ManifestDread`, `EventPattern.ManifestDread`, `ObjectMark.Manifested`, `Mechanic.CantBeTurnedFaceUp`),

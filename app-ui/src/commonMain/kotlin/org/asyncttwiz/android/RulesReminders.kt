@@ -39,14 +39,18 @@ import org.asyncttwiz.protocol.CardDefinition
  * token kind (Treasure, Food, Monster Role, ...) and card state its printed text names but doesn't explain with reminder
  * text, from Automatum's own glossary ([RulesGlossary.reminders]); its names (Oracle and printed, each face and part) never
  * count. Owner 2026-11-21 (E6): what the shown printing prints: a face's [org.asyncttwiz.protocol.DefinitionFace.printedText]
- * where its printing leaves out or adds reminder text (a retro frame's "Disturb {1}{W}"), else its Oracle text.
+ * where its printing leaves out or adds reminder text (a retro frame's "Disturb {1}{W}"), else its Oracle text. Owner
+ * 2026-11-29: first the types with rules of their own its type lines name ([RulesGlossary.types]: Saga, Planeswalker,
+ * Legendary, …), each face's and printed part's, even where the card explains them with reminder text.
  */
 fun cardReminders(definition: CardDefinition): List<RulesGlossary.Entry> {
     val texts = definition.faces.flatMap { face -> listOf(face.printedText ?: face.rulesText) + face.parts.map { it.rulesText } }
         .filter { it.isNotBlank() }
-    if (texts.isEmpty()) return emptyList()
+    val typeLines = definition.faces.flatMap { face -> if (face.parts.isEmpty()) listOf(face.typeLine) else face.parts.map { it.typeLine } }
+        .filter { it.isNotBlank() }
+    if (texts.isEmpty() && typeLines.isEmpty()) return emptyList()
     val names = listOf(definition.name) + definition.faces.flatMap { face -> listOfNotNull(face.name, face.printedName) + face.parts.map { it.name } }
-    return RulesGlossary.reminders(texts.distinct().joinToString("\n"), names.distinct())
+    return RulesGlossary.reminders(texts.distinct().joinToString("\n"), names.distinct(), typeLines.distinct())
 }
 
 /** The test tag of one rules reminder chip (TBL-209). */

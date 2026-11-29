@@ -13,8 +13,10 @@ import com.google.gson.JsonObject
  * are left out: they mean nothing to the rules, and the ability labels printed that way (exhaust, max speed, ...) have
  * explanations by arcanum-api's own test. Owner 2026-11-21 (E6, every rules word explained): the keywords the parser reads on
  * the card ([read], [keywordsRead]: granted ones too) must each have an explanation the glossary finds in the card's
- * text ([RulesGlossary.named], reminder text included), whatever the card data lists. Returns one line per gap ("Food: no
- * explanation", "Ward: not found in its text", "Flying: read by the parser, not named in its text"); empty when there is none.
+ * text ([RulesGlossary.named], reminder text included), whatever the card data lists. Owner 2026-11-29: each type with rules of
+ * its own ([RulesGlossary.types]: Saga, Planeswalker, Legendary, …) the card data gives a face gets its chip from the face's type
+ * line. Returns one line per gap ("Food: no explanation", "Ward: not found in its text", "Flying: read by the parser, not named
+ * in its text", "Saga: no type chip from …"); empty when there is none.
  */
 internal fun glossaryGaps(faces: List<JsonObject>, read: Set<String> = emptySet()): List<String> {
     fun field(face: JsonObject, key: String) = face.get(key)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
@@ -41,7 +43,14 @@ internal fun glossaryGaps(faces: List<JsonObject>, read: Set<String> = emptySet(
             else -> null
         }
     }
-    return (listedGaps + readGaps).distinct()
+    // Owner 2026-11-29: every type with rules of its own ([RulesGlossary.types]) the card data gives a face (MTGJSON's supertypes,
+    // types and subtypes) gets its chip from the face's type line, whatever reminder text the card prints
+    val typeGaps = faces.flatMap { face ->
+        val typed = listOf("supertypes", "types", "subtypes").flatMap { key -> face.getAsJsonArray(key)?.map { it.asString }.orEmpty() }
+        val chips = RulesGlossary.reminders(text, names, listOf(field(face, "type"))).map { it.name }
+        RulesGlossary.types.values.filter { it.name in typed && it.name !in chips }.map { "${it.name}: no type chip from \"${field(face, "type")}\"" }
+    }
+    return (listedGaps + readGaps + typeGaps).distinct()
 }
 
 /** The ids of the keyword abilities ([arcanum.api.KeywordKind]) [definition] has anywhere: its own and those it grants (every

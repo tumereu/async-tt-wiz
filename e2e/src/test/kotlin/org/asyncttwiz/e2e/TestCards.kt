@@ -229,6 +229,9 @@ object TestCards {
         flavorName = "Sparkfang the Kitten")
     /** A free creature with nothing to do. */
     val pup = card("Ash Pup", "Creature — Elemental Dog", "{0}", power = "1", toughness = "1")
+    /** A free creature exiling an opponent's creature until it leaves (TBL-241, TBL-242; Banisher Priest's template, CR 610.3). */
+    val banisher = card("Banisher Cub", "Creature — Cat Cleric", "{0}", "When this creature enters, exile target creature an " +
+        "opponent controls until this creature leaves the battlefield.", "2", "2")
     /** A free creature with trample (CMB-033: its damage divides among its blockers and the defender). */
     val brute = card("Cinder Brute", "Creature — Elemental Ox", "{0}", "Trample", "2", "2")
     /** Problem report JVPJ8Y: a free 4/3 without trample: blocked by two Ash Pups, its damage divides order-free (STK-033). */

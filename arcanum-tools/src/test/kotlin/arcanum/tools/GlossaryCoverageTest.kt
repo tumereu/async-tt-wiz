@@ -35,6 +35,19 @@ class GlossaryCoverageTest {
         assertEquals(setOf("flying", "vigilance"), keywordsRead(definition))
     }
 
+    // TBL-209 (owner 2026-11-29): each type with rules of its own the card data gives a face has its chip from the face's type line,
+    // reminder text or not
+    @Test
+    fun typesWithRulesOfTheirOwnHaveTheirChips() {
+        fun typed(type: String, supertypes: String, types: String, subtypes: String) = JsonParser.parseString(
+            """{"name": "Tale of Embers", "type": ${quote(type)}, "text": "(As this Saga enters, add a lore counter.)\nI — Scry 1.", "keywords": ["Scry"],
+            "supertypes": [$supertypes], "types": [$types], "subtypes": [$subtypes]}""").asJsonObject
+        assertEquals(emptyList(), glossaryGaps(listOf(typed("Legendary Enchantment — Saga", "\"Legendary\"", "\"Enchantment\"", "\"Saga\""))))
+        // A type line the chips can't read
+        assertEquals(listOf("Saga: no type chip from \"Enchantment Saga\""),
+            glossaryGaps(listOf(typed("Enchantment Saga", "", "\"Enchantment\"", "\"Saga\""))))
+    }
+
     @Test
     fun listsRulesWordsWithoutAnExplanation() {
         assertEquals(listOf("Moonbend: no explanation"), glossaryGaps(listOf(face("Tide Caller", "Moonbend {2}: Draw a card.", "Moonbend"))))

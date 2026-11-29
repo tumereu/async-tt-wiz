@@ -114,10 +114,11 @@ fun inspectFaces(card: InspectedCard, shown: Int = 0, flipped: Boolean = false, 
 @Composable
 fun InspectPopup(tiles: List<InspectTile>, scroll: ScrollState) = InspectPopup(listOf(InspectGroup("card", tiles)), scroll)
 
-/** [InspectPopup] of several cards ([groups]), each with what changed on it; [swipe]: its pinned mode, when it has one. */
+/** [InspectPopup] of several cards ([groups]), each with what changed on it; [swipe]: its pinned mode, when it has one;
+ * [linked]: what holding a linked card inspects (TBL-241). */
 @Composable
-fun InspectPopup(groups: List<InspectGroup>, scroll: ScrollState, swipe: InspectSwipe? = null) {
-    Popup(WindowOrigin, properties = PopupProperties(focusable = false)) { InspectContent(groups, scroll, swipe) }
+fun InspectPopup(groups: List<InspectGroup>, scroll: ScrollState, swipe: InspectSwipe? = null, linked: ChoiceInspector? = null) {
+    Popup(WindowOrigin, properties = PopupProperties(focusable = false)) { InspectContent(groups, scroll, swipe, linked) }
 }
 
 /** Places a popup at the window's top left corner, whatever its anchor. */
@@ -133,10 +134,14 @@ private object WindowOrigin : PopupPositionProvider {
  */
 data class InspectChange(val text: String, val source: String? = null)
 
-/** One card in Inspect: its pictures ([tiles]: a card's faces, or an ability's tile) kept together, then its [changes] and
- * its rules [reminders] (TBL-209). */
+/** One card in Inspect: its pictures ([tiles]: a card's faces, or an ability's tile) kept together, then its [changes], the
+ * cards linked to it ([links], TBL-241) and its rules [reminders] (TBL-209). */
 data class InspectGroup(val key: String, val tiles: List<InspectTile>, val changes: List<InspectChange> = emptyList(),
-    val reminders: List<arcanum.api.RulesGlossary.Entry> = emptyList())
+    val reminders: List<arcanum.api.RulesGlossary.Entry> = emptyList(), val links: List<InspectLink> = emptyList())
+
+/** TBL-241, TBL-242: one section of the cards linked to an inspected card: its [title] ("Exiled with it", "Exiled by Banisher
+ * Cub until it leaves the battlefield") and the [cards], drawn as small cards (a card the viewer may not see a card back). */
+data class InspectLink(val title: String, val cards: List<ChoiceCardData>)
 
 @Composable
 fun InspectContent(tiles: List<InspectTile>, scroll: ScrollState) = InspectContent(listOf(InspectGroup("card", tiles)), scroll)
@@ -145,10 +150,18 @@ fun InspectContent(tiles: List<InspectTile>, scroll: ScrollState) = InspectConte
  * Inspect (TBL-104): the cards' pictures over the dimmed screen, each the size of a card filling the screen, in portrait
  * one under another with each card's changes under it, in landscape side by side with them beside it; a thin line
  * separates cards (a card's faces stay together). [scroll] follows the holding finger. With [swipe] (pinned mode) a drag
- * to the left shrinks the cards and slides the changes next to them, and a close button comes in at the top right.
+ * to the left shrinks the cards and slides the changes next to them, and a close button comes in at the top right. [linked]:
+ * what holding one of the cards linked to them inspects (TBL-241).
  */
 @Composable
-fun InspectContent(groups: List<InspectGroup>, scroll: ScrollState, swipe: InspectSwipe? = null) {
+fun InspectContent(groups: List<InspectGroup>, scroll: ScrollState, swipe: InspectSwipe? = null, linked: ChoiceInspector? = null) =
+    CompositionLocalProvider(LocalLinkedInspector provides linked) { InspectLayout(groups, scroll, swipe) }
+
+/** What holding a linked card in Inspect inspects (TBL-241); null where nothing does. */
+private val LocalLinkedInspector = androidx.compose.runtime.staticCompositionLocalOf<ChoiceInspector?> { null }
+
+@Composable
+private fun InspectLayout(groups: List<InspectGroup>, scroll: ScrollState, swipe: InspectSwipe?) {
     val pinned = swipe?.pinned == true
     val progress by animateFloatAsState(swipe?.let { if (it.pinned) 1f else it.progress } ?: 0f,
         if (pinned) tween(200) else snap(), label = "inspect pin")
@@ -302,8 +315,9 @@ fun pinnedChangesWidth(groups: List<InspectGroup>, room: DpSize, width: Dp): Dp 
     return ((width - fixed) / panels).coerceIn(MIN_SIDE_CHANGES_WIDTH, SIDE_CHANGES_WIDTH)
 }
 
-/** Whether a card in landscape Inspect has something beside its pictures: changes or rules reminders (TBL-209). */
-private val InspectGroup.side: Boolean get() = changes.isNotEmpty() || reminders.isNotEmpty()
+/** Whether a card in landscape Inspect has something beside its pictures: changes, linked cards (TBL-241) or rules reminders
+ * (TBL-209). */
+private val InspectGroup.side: Boolean get() = changes.isNotEmpty() || reminders.isNotEmpty() || links.isNotEmpty()
 
 /**
  * A card in portrait Inspect: its pictures, then its changes and its rules reminders (TBL-209) under them. At [progress] of the pinned swipe the pictures
@@ -329,7 +343,9 @@ private fun PortraitGroup(group: InspectGroup, room: DpSize, progress: Float, pi
                 val left = 1f - progress * 2f
                 ChangesPanel(group.changes, false, Modifier.width(width).folded(left).graphicsLayer { alpha = left })
             }
-            // TBL-209: the rules reminders stay under the card, pinned too, where taps reach them (TBL-210)
+            // TBL-241: the linked cards and TBL-209: the rules reminders stay under the card, pinned too, where taps and holds reach
+            // them (TBL-210)
+            LinksPanel(group.links, Modifier.width(width))
             RulesReminders(group.reminders, explained, pinned, Modifier.width(width))
         }
         // TBL-131: beside the card, each change its own block; an unchanged card says "No changes", faded
@@ -385,15 +401,54 @@ private fun LandscapeGroup(group: InspectGroup, room: DpSize, changesWidth: Dp, 
             group.changes.isNotEmpty() -> Column(Modifier.align(Alignment.Top).width(changesWidth), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (progress > 0f) ChangeBlocks(group.changes, pinned, Modifier.fillMaxWidth())
                 else ChangesPanel(group.changes, false, Modifier.fillMaxWidth())
+                LinksPanel(group.links, Modifier.fillMaxWidth())
                 RulesReminders(group.reminders, explained, pinned)
             }
-            // TBL-209: an unchanged card's reminders in the middle of the room beside it, under "No changes" when pinned
-            group.reminders.isNotEmpty() -> Column(Modifier.width(changesWidth).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp,
-                Alignment.CenterVertically)) {
+            // TBL-209, TBL-241: an unchanged card's linked cards and reminders in the middle of the room beside it, under "No changes"
+            // when pinned
+            group.reminders.isNotEmpty() || group.links.isNotEmpty() -> Column(Modifier.width(changesWidth).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
                 if (progress > 0f) NoChanges(Modifier.fillMaxWidth().graphicsLayer { alpha = progress })
+                LinksPanel(group.links, Modifier.fillMaxWidth())
                 RulesReminders(group.reminders, explained, pinned)
             }
             progress > 0f -> NoChanges(Modifier.width(changesWidth).fillMaxHeight().graphicsLayer { alpha = progress })
+        }
+    }
+}
+
+/** The test tag of a linked card's section in Inspect (TBL-241). */
+const val INSPECT_LINK_TAG = "inspect-link"
+
+/**
+ * TBL-241, TBL-242: the cards linked to an inspected card, one dark rounded panel per section: its title, then its cards as
+ * small cards ([ChoiceCardFace], a card the viewer may not see a card back); holding one inspects it on top of this Inspect
+ * ([LocalLinkedInspector]) where a finger or the pointer can reach it (pinned Inspect).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LinksPanel(links: List<InspectLink>, modifier: Modifier = Modifier) {
+    if (links.isEmpty()) return
+    val inspector = LocalLinkedInspector.current
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        links.forEach { link ->
+            Column(Modifier.fillMaxWidth().testTag(INSPECT_LINK_TAG).semantics { contentDescription = "Linked cards: ${link.title}" }
+                .clip(RoundedCornerShape(12.dp)).background(InspectChangesColor).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                CardText(link.title, color = Color.White, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.sp, lineHeight = 17.sp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    link.cards.forEach { card ->
+                        key(card.key) {
+                            ChoiceCardFace(card, if (inspector == null) Modifier else Modifier.choiceCardGestures(card.key, tap = {},
+                                hold = { holding ->
+                                    if (holding) AppLog.info("inspect", "Linked card held in Inspect (${link.title}): ${card.cardId} " +
+                                        if (card.shown) card.name else "covered")
+                                    inspector.hold(card, holding)
+                                }, moved = inspector::moved), small = true)
+                        }
+                    }
+                }
+            }
         }
     }
 }

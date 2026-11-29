@@ -926,8 +926,10 @@ internal object Effects {
         }
     }
 
-    private const val UNTIL_SOURCE = "\$until-source"
-    private const val UNTIL_RETURNED = "\$until-returned"
+    /** An "until it leaves the battlefield" return's names (CR 610.3): the object it waits for, and the objects it returns
+     * ([arcanum.engine.view.ObjectLinks] reads them). */
+    internal const val UNTIL_SOURCE = "\$until-source"
+    internal const val UNTIL_RETURNED = "\$until-returned"
 
     /** CR 508.4: [player] chooses what a creature they control put onto the battlefield attacking attacks: a defending player, a
      * planeswalker a defending player controls or a battle one protects (asked only when there is more than one, any number of players). */

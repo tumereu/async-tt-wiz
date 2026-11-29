@@ -38,7 +38,11 @@ class AltInspectPanelTest : E2e() {
                 alice.shows(hasContentDescription("Hand area")) && alice.settled(this)
         }
         assertIs<Decision.ChooseObjects>(alice.state.pending?.decision)
-        alice.nodes(inHandArea and hasClickAction())[0].performMouseInput { moveTo(center) }
+        // A card of the Hand area (not its "All to Hand" button): taller than wide
+        val cards = alice.nodes(inHandArea and hasClickAction())
+        val card = cards.fetchSemanticsNodes().indexOfFirst { it.boundsInRoot.height > it.boundsInRoot.width * 1.2f }
+        assertTrue(card >= 0, "a card in the Hand area: ${alice.screen()}")
+        cards[card].performMouseInput { moveTo(center) }
         run()
         assertTrue(!alice.shows(hasTestTag("card-inspection")), "nothing inspected before Alt: ${alice.screen()}")
         assertTrue(alice.key("Alt", true), "the finger key taken")

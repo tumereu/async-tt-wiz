@@ -22,4 +22,14 @@ internal object Mid {
     val FOR_EACH_EXILED_THIS_WAY = Regex("""For each (.+?) exiled this way, (.+)""")
     // mid chunk 03: Sungold Sentinel, after "Choose a color."
     val SELF_GAINS_HEXPROOF_FROM_CHOSEN_AND_UNBLOCKABLE = Regex("""(This \w+) gains hexproof from that color until end of turn and can't be blocked by (\w+) of that color this turn\.""")
+    // mid chunk 05: "enchanted player casts a spell other than the first spell they cast each turn or copies a spell" (Curse of Shaken Faith)
+    val ENCHANTED_PLAYER_CASTS_OTHER_THAN_FIRST_OR_COPIES = Regex("""enchanted player casts a spell other than the first spell they cast each turn or copies a spell""")
+    // mid chunk 05: Curse of Surveillance
+    val ANY_NUMBER_OF_OTHER_PLAYERS_DRAW_FOR_EACH_ATTACHED = Regex("""[Aa]ny number of target players other than that player each draw cards equal to the number of (\w+)s attached to that player\.""")
+    // mid chunk 05: Vengeful Strangler: "return it to the battlefield transformed under your control attached to target creature or planeswalker an opponent controls."
+    val RETURN_IT_TRANSFORMED_ATTACHED_TO_TARGET = Regex("""[Rr]eturn it to the battlefield transformed under your control attached to target (.+)\.""")
+    // mid chunk 05: Strangling Grasp
+    val ENCHANTED_CONTROLLER_SACRIFICES_THEN_LOSES_LIFE = Regex("""[Ee]nchanted (?:permanent|creature)'s controller sacrifices an? (.+?) of their choice, then that player loses (\d+) life\.""")
+    // mid chunk 05: "Whenever enchanted player casts a spell with the chosen name"
+    val ENCHANTED_PLAYER_CASTS_SPELL_WITH_CHOSEN_NAME = Regex("""enchanted player casts a spell with the chosen name""")
 }

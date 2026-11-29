@@ -533,8 +533,10 @@ internal class Sentences(
         // dft chunk 14: "This spell costs {1} less to cast if it targets a Mount or Vehicle you control." (the spell's target you control, CR 601.2f);
         // rvr chunk 02: "… a creature you control with a +1/+1 counter on it."
         Dft.COSTS_LESS_IF_TARGETS_YOU_CONTROL.matchEntire(line)?.takeIf { isSpell }?.let { m ->
-            val filter = if (m.groupValues[3].isNotEmpty()) Filters.noun(m.groupValues[2] + " you control" + m.groupValues[3]) ?: return null
-                else Filters.all(Filters.noun(m.groupValues[2]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You))
+            // afr chunk 07: "a blue permanent you don't control" (the spell's target an opponent or another player controls)
+            val control = ObjectFilter.ControlledBy(if (m.groupValues[3] == "control") PlayerFilter.You else PlayerFilter.Not(PlayerFilter.You))
+            val filter = if (m.groupValues[4].isNotEmpty()) Filters.noun(m.groupValues[2] + " you " + m.groupValues[3] + m.groupValues[4]) ?: return null
+                else Filters.all(Filters.noun(m.groupValues[2]) ?: return null, control)
             return Ability.Static(listOf(Mechanic.CostChange(ObjectFilter.Is(Objects.Self), arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[1]) ?: return null, Value.Fixed(1)))),
                 affects = Affected.Objects(Objects.Self), condition = arcanum.api.Condition.ObjectMatches(Objects.Target(DFT_YOU_CONTROL_TARGET), filter))
         }
@@ -3157,6 +3159,8 @@ internal class Sentences(
         ltrTrigger(text)?.let { return it } // ltr
         mh2Trigger(text)?.let { return it } // mh2
         midTrigger(text)?.let { return it } // mid
+        // afr chunk 07: "you roll one or more dice" (once for each instruction to roll, CR 706.1)
+        if (text == "you roll one or more dice" || text == "you roll a die") return arcanum.api.Trigger.On(EventPattern.RollDie(PlayerFilter.You)) to null
         dftTrigger(text)?.let { return it } // dft
         spmTrigger(text)?.let { return it } // spm
         mkmTrigger(text)?.let { return it } // mkm
@@ -3927,6 +3931,7 @@ internal class Sentences(
                 ?: tryWhole(::mkmWhole) // mkm
                 ?: tryWhole(::eoeWhole) // eoe
                 ?: tryWhole(::midWhole) // mid
+                ?: tryWhole(::afrWhole) // afr
                 ?: tryWhole(::tdmWhole) // tdm
                 ?: tryWhole(::spmWhole) // spm
                 ?: tryWhole(::eclWhole) // ecl
@@ -4451,6 +4456,34 @@ internal class Sentences(
     }
 
     /** afr: cost parts. */
+    /** afr: wordings of several sentences read as one. */
+    private fun afrWhole(text: String, context: Context): List<Step>? {
+        // afr chunk 07: "When this creature dies, exile it. If you do, exile the top card of your library. Until the end of your next turn, you may play
+        // one of those cards." ("those cards": this card and the top card, one of them in all, CR 611.2a; nothing if this card wasn't exiled, CR 608.2c)
+        // afr chunk 07: "exile the top card of your library. For as long as it remains exiled, it has "You may cast this card from exile as long as you've
+        // cast another spell this turn."" (its owner, you, may cast it, CR 109.5; "another spell": any other than this card, which is a new object once
+        // cast, CR 400.7; the permission ends as it leaves exile, CR 611.2b)
+        Afr.EXILE_TOP_IT_HAS_MAY_CAST_AS_LONG_AS.matchEntire(text)?.let { m ->
+            val condition = if (m.groupValues[2] == "you've cast another spell this turn")
+                arcanum.api.Condition.HappenedThisTurn(EventPattern.Cast(ObjectFilter.Any, PlayerFilter.You), atLeast = 1, measure = arcanum.api.Measure.Events)
+                else Conditions.condition(m.groupValues[2], self) ?: return null
+            val kind = if (m.groupValues[1] == "cast") arcanum.api.PlayKind.Cast else arcanum.api.PlayKind.Play
+            return listOf(Step.Do(Effect.Move(Objects.LibraryCards(Players.You, Value.Fixed(1), fromTop = true), Destination(Zone.Exile), postBind = "exiled")),
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, kind, holder = PlayerFilter.You, condition = condition)),
+                    arcanum.api.Affected.Objects(Objects.Bound("exiled")), arcanum.api.Duration.Indefinitely)))
+        }
+        if (Afr.EXILE_IT_IF_YOU_DO_EXILE_TOP_PLAY_ONE.matches(text)) {
+            val it = context.it ?: return null
+            return listOf(Step.Do(Effect.Move(it, Destination(Zone.Exile), postBind = "exiled")),
+                Step.If(arcanum.api.Condition.Compare(Value.Count(Objects.Bound("exiled")), arcanum.api.Comparison.AtLeast, Value.Fixed(1)), then = listOf(
+                    Step.Do(Effect.Move(Objects.LibraryCards(Players.You, Value.Fixed(1), fromTop = true), Destination(Zone.Exile), postBind = "exiledTop")),
+                    Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, arcanum.api.PlayKind.Play, holder = PlayerFilter.You, total = 1)),
+                        arcanum.api.Affected.Objects(Objects.Union(listOf(Objects.Bound("exiled"), Objects.Bound("exiledTop")))),
+                        arcanum.api.Duration.UntilEndOfYourNextTurn)))))
+        }
+        return null
+    }
+
     private fun afrCostPart(text: String): List<CostPart>? {
         // afr chunk 04: "Pay 1 life for each card in your hand" (the amount fixed as the cost is determined, CR 601.2f, 602.2b)
         Afr.PAY_LIFE_FOR_EACH.matchEntire(text)?.let { m ->
@@ -4571,6 +4604,25 @@ internal class Sentences(
     }
 
     private fun afrStatic(line: String): Ability? {
+        // afr chunk 07: "You may cast this card from your graveyard if a creature not named Ebondeath, Dracolich died this turn." (CR 601.2a)
+        Afr.MAY_CAST_SELF_FROM_GRAVEYARD_IF.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val condition = Conditions.condition(m.groupValues[2], self) ?: return@let
+            return Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, arcanum.api.PlayKind.Cast, holder = PlayerFilter.You)),
+                affects = Affected.Objects(Objects.Self), condition = condition)
+        }
+        // afr chunk 07: "If you would roll one or more dice, instead roll that many dice plus one and ignore the lowest roll." (a replacement, CR 614.1a,
+        // 706.6)
+        if (line == "If you would roll one or more dice, instead roll that many dice plus one and ignore the lowest roll.")
+            return Ability.Static(listOf(Mechanic.Replacement(EventPattern.RollDie(PlayerFilter.You), modify = listOf(Modification.RollExtraIgnoreLowest))),
+                affects = Affected.Objects(Objects.Self))
+        // afr chunk 07: "During your turn, this creature is a Bear with base power and toughness 4/2. (It loses all other creature types.)" (its
+        // creature types replaced, layer 4, CR 205.1b; its base power and toughness set, layer 7b, CR 613.4b)
+        Afr.IS_SUBTYPES_WITH_BASE_PT.matchEntire(line)?.let { m ->
+            val affects = if (isSelf(m.groupValues[1])) Objects.Self else if (Rtr.ATTACHED_SUBJECT.matches(m.groupValues[1])) Objects.AttachedTo(Objects.Self) else return@let
+            val (types, subtypes) = typesAndSubtypes(m.groupValues[2])?.takeIf { it.first.isEmpty() } ?: return@let
+            return Ability.Static(listOf(Mechanic.SetTypes(addSubtypes = subtypes, replaceSubtypes = true),
+                Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[3].toInt()), Value.Fixed(m.groupValues[4].toInt()))), affects = Affected.Objects(affects))
+        }
         // afr chunk 06: 'Enchanted permanent is a Treasure artifact with "{T}, Sacrifice this artifact: Add one mana of any color," and it loses all
         // other abilities.' (its card types and subtypes replaced, layer 4, CR 205.1a; its abilities lost and the quoted one gained, layer 6,
         // CR 613.1f; its colors and supertypes kept)
@@ -8167,7 +8219,14 @@ internal class Sentences(
         // in addition to its other creature types." / "… creatures you control have base power and toughness X/X and gain
         // all creature types." (layers 4 and 7b, CR 613.4b; the affected set is fixed as it resolves, CR 611.2c)
         UNTIL_EOT_BASE_PT.matchEntire(sentence)?.let { m ->
-            val filter = Filters.noun(m.groupValues[1].removePrefix("each ")) ?: return null
+            // afr chunk 07: "Until end of turn, target creature you control has base power and toughness X/X and becomes a Giant in addition to its
+            // other types." (the target, CR 115.1)
+            val subject = if (m.groupValues[1].startsWith("target ")) {
+                val noun = m.groupValues[1].removePrefix("target ")
+                val name = tmtNewSlotName(context, Filters.slotName(noun))
+                context.targets += tmtSlot(name, Filters.noun(noun) ?: return null)
+                Objects.Target(name)
+            } else Objects.Each(Filters.noun(m.groupValues[1].removePrefix("each ")) ?: return null)
             val x = if (isSpell || announcedX) Value.Announced(name = "X") else Value.CastX(of = Objects.Self)
             fun pt(text: String): Value = if (text == "X") x else Value.Fixed(text.toInt())
             val mechanics = mutableListOf<Mechanic>(Mechanic.SetPowerToughness(pt(m.groupValues[2]), pt(m.groupValues[3])))
@@ -8179,7 +8238,7 @@ internal class Sentences(
                     mechanics += Mechanic.SetTypes(addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(Subtype(type))))
                 }
             }
-            return listOf(Step.Do(Effect.ApplyMechanics(mechanics, arcanum.api.Affected.Objects(Objects.Each(filter)), arcanum.api.Duration.EndOfTurn)))
+            return listOf(Step.Do(Effect.ApplyMechanics(mechanics, arcanum.api.Affected.Objects(subject), arcanum.api.Duration.EndOfTurn)))
         }
         // chunk 40: "This creature gets +2/+2 until end of turn."
         SELF_GETS_UNTIL_EOT.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
@@ -8412,7 +8471,10 @@ internal class Sentences(
             // reads (this permanent), not an earlier "it" (the attacking creature)
             if (m.groupValues[1].endsWith(" on it") && (condition as? arcanum.api.Condition.ObjectMatches)?.objects == Objects.Self) context.it = Objects.Self
             val before = context.targets.size
-            val then = condition?.let { effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) }
+            // afr chunk 07: "[Then] if you have fewer than three cards in hand, draw cards equal to the difference." (the amount it compares)
+            val lastIf = tmtLastIf
+            if (condition != null) tmtLastIf = condition
+            val then = try { condition?.let { effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) } } finally { tmtLastIf = lastIf }
             if (condition != null && then != null) {
                 // rvr fixes: a condition settled as the spell is cast ("If you cast this spell during your main phase, you may exile up to one
                 // other target …") decides whether the spell has the targets of its effect at all: the spell's text defines the number of targets
@@ -10529,7 +10591,8 @@ internal class Sentences(
             val that = context.that?.takeIf { context.it == Objects.Self && context.event != null }
             // afr chunk 03: "that card" in a trigger about this object is the target card, never this permanent ("return target creature card from
             // your graveyard to your hand. If that card is a Goblin card")
-            return if (text.startsWith("that target ")) target else if (text.startsWith("that creature ") && event) target ?: that ?: context.it
+            // afr chunk 07: "that permanent" after a creature-or-planeswalker target is the target
+            return if (text.startsWith("that target ")) target else if (text.startsWith("that permanent ")) target ?: context.it else if (text.startsWith("that creature ") && event) target ?: that ?: context.it
                 else if (text.startsWith("that card ") && event) target ?: context.it else context.it ?: target
         }
         // one chunk 09: "If it's equipped" in a spell: its object target (a spell is never equipped, CR 301.5)
@@ -14787,7 +14850,7 @@ internal class Sentences(
         // one chunk 07: "it wasn't an Aura" (the object as it was, CR 608.2h); otj chunk 10: "it's tapped" (a status of the object "it" names);
         // mom chunk 12: "that target is white and/or blue"
         // afr chunk 03: "that card is legendary" (the card the instructions named)
-        val IT_IS = Regex("""(?:that creature|that target|that card|it)(?: (is|isn't|was|wasn't)|'s) (?:an? )?(.+)""")
+        val IT_IS = Regex("""(?:that creature|that permanent|that target|that card|it)(?: (is|isn't|was|wasn't)|'s) (?:an? )?(.+)""")
         // one chunk 03: "enchanted creature gets an additional +1/+0 and has first strike" (in addition to its other bonus, CR 613.4c)
         val ATTACHED_GETS_HAS_LOSES = Regex("""(?:Equipped|Enchanted) creature gets (?:an additional )?([+-]\d+)/([+-]\d+)(?: and has ([a-z ,]+?))?(?: and loses ([a-z ,]+?))?\.""")
         val RETURN_COUNTED_FROM_GRAVEYARD = Regex("""[Rr]eturn (up to )?(two|three|four|five) target (.+?) from your graveyard to (your hand|the battlefield)\.""")
@@ -15441,7 +15504,7 @@ internal class Sentences(
         val TOKENS_PLUS_THAT_MANY = Regex("""If one or more tokens would be created under your control, those tokens plus that many (\d+/\d+ .+? creature) tokens are created instead\.""")
         val KEYWORD_COUNTERS_PLUS = Regex("""If an? (\w+) triggered ability would put one or more (\S+) counters on (an? .+?), that many plus (\w+) (\S+) counters are put on it instead\.""")
         val UNTIL_EOT_BASE_PT = Regex("""Until end of turn, (.+?) (?:has|have) base power and toughness (\d+|X)/(\d+|X)(?: and (.+))?\.""")
-        val BECOMES_ADDITIONAL_TYPE = Regex("""becomes an? (\w+) in addition to its other creature types""")
+        val BECOMES_ADDITIONAL_TYPE = Regex("""becomes an? (\w+) in addition to its other (?:creature )?types""") // afr chunk 07: "its other types"
         val SELF_GETS_UNTIL_EOT = Regex("""(.+) gets ([+-](?:\d+|X))/([+-](?:\d+|X)) until end of turn\.""")
         val CANT_BE_BLOCKED_EXCEPT_BY_THIS_TURN = Regex("""(.+) can't be blocked this turn except by creatures with (\w+)\.""")
         val TAP_OR_UNTAP = Regex("""Tap or untap (?:(another )?target (.+)|(equipped creature|enchanted creature))\.""")

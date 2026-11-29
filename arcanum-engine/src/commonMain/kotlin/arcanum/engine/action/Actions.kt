@@ -315,7 +315,7 @@ internal object Actions {
                     else move.copy(attacking = arcanum.engine.resolution.Effects.chosenAttackTarget(act, move.controller ?: act.controllerOf(move.id)
                         ?: act.state.obj(move.id)!!.owner, r.source))
                 // fin: transforming and coin flips aren't zone changes
-                is Modification.AsTransforms, is Modification.AsTurnedFaceUp, Modification.WinFlips -> move
+                is Modification.AsTransforms, is Modification.AsTurnedFaceUp, Modification.WinFlips, Modification.RollExtraIgnoreLowest -> move
             }
         }
         return move

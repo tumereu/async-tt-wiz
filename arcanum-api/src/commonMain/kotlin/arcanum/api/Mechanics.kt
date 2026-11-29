@@ -864,6 +864,11 @@ sealed interface Modification {
     /** On a [Mechanic.Replacement] of [EventPattern.FlipCoin]: the coins come up heads and the flipping player wins those flips ("those
      * coins come up heads and you win those flips", CR 705.2). */
     @Serializable @SerialName("win-flips") data object WinFlips : Modification
+    // afr
+    /** On a [Mechanic.Replacement] of [EventPattern.RollDie]: the player rolls one more die and ignores the lowest roll ("instead roll that many
+     * dice plus one and ignore the lowest roll", CR 614.1a). Each such replacement applies once, so two of them add two dice and ignore the
+     * two lowest; an ignored roll never happened (CR 706.6). */
+    @Serializable @SerialName("roll-extra-ignore-lowest") data object RollExtraIgnoreLowest : Modification
     /** "Lands you control enter untapped": the permanent enters untapped even if another effect would have it enter tapped (applied last). */
     @Serializable @SerialName("enters-untapped") data object EntersUntapped : Modification
     // trk

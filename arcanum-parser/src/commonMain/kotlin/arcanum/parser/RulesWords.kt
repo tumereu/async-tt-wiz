@@ -648,6 +648,7 @@ internal object RulesWords {
         "invoke duplicity",
         "search the room", "siege monster", "sneak attack", "wild magic surge",
         "archery", "two-weapon fighting",
+        "bear form", "grant an advantage", "rejuvenation",
     )
 
     /** An ability word or flavor word ([abilityWords], [flavorWords]), compared without case. */

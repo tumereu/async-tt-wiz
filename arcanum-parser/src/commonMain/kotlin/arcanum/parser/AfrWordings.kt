@@ -73,6 +73,14 @@ internal object Afr {
     val ATTACHED_IS_WITH_LOSES_OTHER_ABILITIES = Regex("""((?:Enchanted|Equipped) (?:creature|land|permanent|artifact)) is an? ([A-Z][A-Za-z ]+?) with "(.+?),?" and it loses all other abilities\.""")
     // afr chunk 06: "Enchanted creature gets -2/-2. It gets -5/-5 instead as long as you've completed a dungeon."
     val GETS_IT_GETS_INSTEAD_AS_LONG_AS = Regex("""(.+?) (gets [^.]+)\. (?:It|That creature) (gets [^.]+) instead as long as ([^.]+)\.""")
+    // afr chunk 07: Flameskull's rejuvenation (after "When this creature dies, ")
+    val EXILE_IT_IF_YOU_DO_EXILE_TOP_PLAY_ONE = Regex("""Exile it\. If you do, exile the top card of your library\. Until the end of your next turn, you may play one of those cards\.""")
+    // afr chunk 07: Monk Class level 3 (after "At the beginning of your upkeep, ")
+    val EXILE_TOP_IT_HAS_MAY_CAST_AS_LONG_AS = Regex("""[Ee]xile the top card of your library\. For as long as it remains exiled, it has "You may (cast|play) this card from exile as long as (.+?)\."""")
+    // afr chunk 07: "You may cast this card from your graveyard if a creature not named Ebondeath, Dracolich died this turn."
+    val MAY_CAST_SELF_FROM_GRAVEYARD_IF = Regex("""You may cast (.+?) from your graveyard if ([^.]+)\.""")
+    // afr chunk 07: "This creature is a Bear with base power and toughness 4/2." (after "During your turn, ")
+    val IS_SUBTYPES_WITH_BASE_PT = Regex("""(.+?) is an? ((?:[A-Z]\w+ )*[A-Z]\w+) with base power and toughness (\d+)/(\d+)\.""")
 }
 
 /** Conditions of Adventures in the Forgotten Realms (afr) wordings. */

@@ -67,7 +67,17 @@ class EngineCardPlaysTest {
         val played = start(state, assertNotNull(table.plays(state).of(first).single().input)).state
         val greyed = table.plays(played).of(second).single()
         assertNull(greyed.input)
-        assertEquals(CardPlay.Refusal.Used, greyed.refusal)
+        assertEquals(CardPlay.Refusal.Used(), greyed.refusal)
+    }
+
+    // TBL-123 (owner, 2026-11-29: a once-per-game special action refused said "this turn"): the engine's limits on uses are
+    // each told in their own period (a turn's, CR 602.5b and 305.2; a game's, a once-per-game special action's; or at all)
+    @Test fun aUseLimitIsToldInItsOwnPeriod() {
+        assertEquals(CardPlay.Refusal.Used(CardPlay.UsePeriod.Game), CardPlays.legacy("Can't activate that: only once each game", false))
+        assertEquals(CardPlay.Refusal.Used(CardPlay.UsePeriod.Turn),
+            CardPlays.legacy("Can't activate that: only 2 time(s) each turn (CR 602.5b)", false))
+        assertEquals(CardPlay.Refusal.Used(CardPlay.UsePeriod.Turn), CardPlays.legacy("Can't play that: no land plays left this turn (CR 305.2)", false))
+        assertEquals(CardPlay.Refusal.Used(CardPlay.UsePeriod.Ever), CardPlays.legacy("Can't activate that: only once", false))
     }
 
     // TBL-126 (CR 602.2): an ability with a cost to pay opens the cast panel's payment, and the activation goes out

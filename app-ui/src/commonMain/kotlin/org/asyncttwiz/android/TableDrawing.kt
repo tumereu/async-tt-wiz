@@ -176,20 +176,30 @@ fun DrawScope.drawTable(scene: TableScene, viewer: String, turnPlayer: String, p
     val focused = listOfNotNull(preview.pressedId?.let { id -> scene.items.firstOrNull { it.id == id }?.cardId })
     val relatedSources = scene.items.filter { it.cardId in focused }.mapNotNull { it.sourceId }.toSet()
     fun outlines(i: TableItem, b: TableBounds, card: Boolean = false, glowScale: Float = 1f) {
-        if (i.sourceId != null && i.sourceId in relatedSources) {
+        // WEB-140: on the desktop table the card a click is on shows its strong ring instead (below), not this square too
+        if (i.sourceId != null && i.sourceId in relatedSources && !(scene.desktop && i.id == preview.pressedId)) {
             val inset = if (card) -2f else 3f
             drawRect(Color(0xffbd982f), xy(b.x + inset, b.y + inset),
                 size((b.width - 2 * inset).coerceAtLeast(0f), (b.height - 2 * inset).coerceAtLeast(0f)), style = Stroke(2 * density))
         }
         val outset = if (card) 2f else 0f
-        // WEB-140: the item the mouse is over, as a card shows hover off the table (HoverLook.Outline): a thin dark outline,
-        // under the press's amber one
-        if (i.id == hovered) {
-            val width = HOVER_OUTLINE_WIDTH
-            val o = if (card) outset else -width / 2
-            drawRect(HoverOutlineInk, xy(b.x - o, b.y - o), size(b.width + 2 * o, b.height + 2 * o), style = Stroke(width * density))
+        // WEB-140 (prod report S2BBU5, owner 2026-11-29): on the desktop table the item the mouse is over shows the light ring
+        // with its glow around its rounded corners, and the one a click is on the strong one (as a card off the table does,
+        // HoverLook.Outline); a card's ring lies outside its edge, a pile's or life square's inside it (they are drawn clipped
+        // to their bounds). The phone's press keeps its amber outline.
+        val ring = when {
+            !scene.desktop -> null
+            i.id == preview.pressedId -> CardRing.Strong
+            i.id == hovered -> CardRing.Hover
+            else -> null
         }
-        if (i.id == preview.pressedId) drawRect(Color(0xffe7ab24), xy(b.x - outset, b.y - outset),
+        if (ring != null) {
+            val radius = (if (card || i.kind == TableItemKind.PILE || i.kind == TableItemKind.DUNGEON) b.width / 14f else 2f)
+            val inside = if (card) 0f else cardRingReach(ring)
+            val at = xy(b.x + inside, b.y + inside)
+            drawCardRing(at.x, at.y, (b.width - 2 * inside).coerceAtLeast(0f) * density, (b.height - 2 * inside).coerceAtLeast(0f) * density,
+                (radius - inside).coerceAtLeast(0f) * density, ring, CardRingInk, density, if (card) glowScale else 1f)
+        } else if (i.id == preview.pressedId) drawRect(Color(0xffe7ab24), xy(b.x - outset, b.y - outset),
             size(b.width + 2 * outset, b.height + 2 * outset), style = Stroke(2 * density))
         if (sources.isNotEmpty() && i.zone == PlayZone.BATTLEFIELD && !i.projection && i.cardId in sources) {
             drawRect(AutotapAmber.copy(alpha = .35f), xy(b.x - outset - 2, b.y - outset - 2),
@@ -223,7 +233,7 @@ fun DrawScope.drawTable(scene: TableScene, viewer: String, turnPlayer: String, p
         // Preserve clipped/occluded edges, but leave room around a whole face for its outline.
         // ... more for the card a finger is down on, whose glow grows (TBL-117); on the desktop table more for its larger
         // cards, whose glows grow with them (TableScene.glowScale)
-        val outset = if (i.kind != TableItemKind.CARD) 0f else (if (pressed?.first == i.id) 8f else 4f) * scene.glowScale(i)
+        val outset = if (i.kind != TableItemKind.CARD) 0f else (if (pressed?.first == i.id || scene.desktop && (i.id == hovered || i.id == preview.pressedId)) 8f else 4f) * scene.glowScale(i)
         val left = part.x - if (part.x == i.bounds.x) outset else 0f
         val top = part.y - if (part.y == i.bounds.y) outset else 0f
         val right = part.right + if (part.right == i.bounds.right) outset else 0f

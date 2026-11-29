@@ -544,11 +544,11 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                         },
                         centreAction = if (reviewPlay == null && (catchUp || pausedStop) && !takingBack && watchTappedAt != shown.version)
                             // HIS-094, HIS-106, HIS-108: what waits: a take-back held on the return, or the other player's moves
-                            TableCentreAction(if (shown.branchStop) "${routes.opponentName} responded differently from here · Tap to continue"
+                            TableCentreAction(if (shown.branchStop) "${routes.opponentName} responded differently from here · ${PointerWords.tap(desktopLayout)} to continue"
                             else when (shown.takeBack?.undo) {
-                                false -> "${routes.opponentName} responded differently · Tap to watch"
-                                true -> "${routes.opponentName} undid moves · Tap to watch"
-                                null -> "${routes.opponentName} has made moves · Tap to watch"
+                                false -> "${routes.opponentName} responded differently · ${PointerWords.tap(desktopLayout)} to watch"
+                                true -> "${routes.opponentName} undid moves · ${PointerWords.tap(desktopLayout)} to watch"
+                                null -> "${routes.opponentName} has made moves · ${PointerWords.tap(desktopLayout)} to watch"
                             }, watch)
                             else null,
                         boardTap = if (reviewPlay == null && playing && !shown.pausing && !takingBack) pausePlayback else null,
@@ -571,7 +571,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                         // The device's shown state the table reads through its routes: a new one composes it again
                         shownVersion = shown.version) }
                 // WEB-068: a frame that composed this screen again says so in the frame times
-                SideEffect { DebugJank.composed("screen") }
+                SideEffect { DebugJank.composed("screen"); TableProbes.part?.invoke("screen") }
                 // Web frame rate (owner, 2026-11-20): the game as the table reads it, the same object across its revisions; and the
                 // hooks the table had while the new ones are equal (Compose tells them apart by identity: new equal hooks
                 // composed the whole table again with every composition of this screen)

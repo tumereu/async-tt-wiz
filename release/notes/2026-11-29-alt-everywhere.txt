@@ -1,0 +1,1 @@
+2: In the browser, holding Alt over a card shows it large everywhere: in choice windows such as the discard at the end of your turn, in lists and in draft screens.

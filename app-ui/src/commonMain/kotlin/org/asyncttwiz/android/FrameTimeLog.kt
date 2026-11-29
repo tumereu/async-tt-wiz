@@ -135,6 +135,17 @@ class FrameTimeLog(private val log: (String) -> Unit, private val windowMs: Doub
     }
 
     companion object {
+        /**
+         * WEB-068: a frame's labels: what showed ([labels]), what composed in it ([composed]: "screen", "table", "scene") and
+         * (prod reports YFJWGG, S2BBU5: half-second frames that were the window resizing as Firefox's menu bar came and went)
+         * the window's new size when it had just resized ([resized], "1920x803"; empty when it hadn't).
+         */
+        fun frameLabels(labels: String, composed: Collection<String>, resized: String): String = buildString {
+            append(labels)
+            if (composed.isNotEmpty()) append(" composed=").append(composed.joinToString("+"))
+            if (resized.isNotEmpty()) append(" resized=").append(resized)
+        }
+
         /** A frame over this many display frames is slow (a refresh missed). */
         const val SLOW_FACTOR = 1.5
         /** A stretch is logged when it had this many slow frames, or one of [LONG_FRAME_MS] or more. */

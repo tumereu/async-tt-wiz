@@ -51,7 +51,8 @@ import org.asyncttwiz.protocol.MatchEnding
 import org.asyncttwiz.protocol.ResultNotice
 
 /** TRN-065: why Ready is greyed while the last result waits for your OK. */
-const val RESULT_FIRST = "Tap OK on the last game's result first."
+/** WEB-143: the phone taps, the desktop clicks. */
+val RESULT_FIRST: String get() = "${PointerWords.tap()} OK on the last game's result first."
 
 /** The test tag of the game end dialog (TRN-065). */
 const val GAME_END_DIALOG_TAG = "game-end-dialog"

@@ -1,0 +1,1 @@
+Before the owner's reports of 2026-11-29: Alice's Ember Unveiling revealed her top cards and asks her to choose a creature card: she clicked the Ash Pup in the centred overlay and moved the mouse away; the chosen Pup shows its chosen look.

@@ -1,0 +1,1 @@
+2: In the browser, the card under the mouse and the card you click show a smooth rounded ring with a soft glow.

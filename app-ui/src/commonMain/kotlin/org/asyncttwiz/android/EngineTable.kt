@@ -478,7 +478,7 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
             GameDevice.Offer.AssumeBlockers -> assuming()?.let { placed ->
                 if (placed.blocks.isEmpty()) WaitAction("Assume no blockers", AssumeIcon,
                     "Assume $name doesn't block and go on; if they block when they come back, the game goes back there. " +
-                        "Tap or drag their creatures onto your attackers to assume blocks instead.",
+                        "${PointerWords.tap()} or drag their creatures onto your attackers to assume blocks instead.",
                     hold = { assumeBlocks(g, placed) }, holdName = "Assume no blockers") { assumeBlocks(g, placed) }
                 else WaitAction("Assume blockers", AssumeIcon,
                     "Assume $name blocks as placed on the lanes and go on; if they block differently when they come back, the game goes back there",
@@ -821,8 +821,8 @@ fun RowScope.EngineToggleCells(routes: EngineTableRoutes, enabled: Boolean) {
         }
         val filled = (on == true || on == null) && !greyed
         val tooltip = when (name) {
-            "Response mode" -> "Response mode: ${settings.mode.label()}. ${settings.mode.meaning()} Tap for the next mode; it applies from the next point on."
-            "Assume resolves setting" -> "Assume resolves: ${settings.assume.label()}. ${settings.assume.meaning()} Tap for the next choice."
+            "Response mode" -> "Response mode: ${settings.mode.label()}. ${settings.mode.meaning()} ${PointerWords.tap()} for the next mode; it applies from the next point on."
+            "Assume resolves setting" -> "Assume resolves: ${settings.assume.label()}. ${settings.assume.meaning()} ${PointerWords.tap()} for the next choice."
             else -> "Autotap mana sources: casting pays by itself, with mana in your pool first"
         }
         val control = MenuControl(name, enabled && !greyed, selected = on == true, color = fillColor,

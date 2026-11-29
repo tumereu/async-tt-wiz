@@ -320,8 +320,20 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
                 androidx.compose.runtime.DisposableEffect(decision.id) {
                     onDispose { if (chosen.isNotEmpty()) AppLog.info("decision", "Choice ${decision.id.value}'s panel left the table with $chosen picked") }
                 }
-                val offered = selection?.candidates?.mapNotNull { (it as? arcanum.engine.state.TargetRef.Object)?.id } ?: decision.options
-                CardPicks(decision.options.filter { it in offered }.mapNotNull { cards[it.toString()] }, chosen, inspector) { key ->
+                // STK-231 (owner playtest 2026-11-29, Postmortem Professor's "Exile an instant or sorcery card from your graveyard"):
+                // what the choice offered before any pick stays shown beside the picks, unpicked, so a pick is seen among the others
+                // and can be changed; picks only ever add what can be paid with them (castability §3)
+                var unpicked by remember(decision.id) { mutableStateOf<List<ObjectId>?>(null) }
+                androidx.compose.runtime.LaunchedEffect(decision.id) {
+                    cast.selectionOf(emptyList()) { s -> unpicked = s?.candidates?.mapNotNull { (it as? arcanum.engine.state.TargetRef.Object)?.id } }
+                }
+                val offered = (selection?.candidates?.mapNotNull { (it as? arcanum.engine.state.TargetRef.Object)?.id } ?: decision.options) +
+                    (unpicked ?: decision.options) + objectsOf(ids, chosen)
+                val shownCards = decision.options.filter { it in offered }
+                androidx.compose.runtime.LaunchedEffect(decision.id, shownCards.size) {
+                    AppLog.info("decision", "Choice ${decision.id.value} shows ${shownCards.size} of ${decision.options.size} cards, $chosen picked")
+                }
+                CardPicks(shownCards.mapNotNull { cards[it.toString()] }, chosen, inspector) { key ->
                     chosen = when {
                         key in chosen -> chosen - key
                         decision.max == 1 -> listOf(key)

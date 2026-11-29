@@ -216,3 +216,7 @@ fun chapter(number: Int, vararg steps: Step, targets: List<TargetSlot> = emptyLi
 fun chapters(numbers: List<Int>, vararg steps: Step, targets: List<TargetSlot> = emptyList()) =
     Ability.Triggered(Trigger.Chapter(numbers), Instructions(targets = targets, steps = steps.toList()))
 fun ifThen(condition: Condition, vararg then: Step, otherwise: List<Step> = emptyList()): Step = Step.If(condition, then.toList(), otherwise)
+
+// ---- mid chunk 02
+fun dies(filter: ObjectFilter): Trigger = on(EventPattern.ZoneChange(filter, from = Zone.Battlefield, to = Zone.Graveyard))
+val yourUpkeep: Trigger = stepBegins(TurnStep.Upkeep, PlayerFilter.You)

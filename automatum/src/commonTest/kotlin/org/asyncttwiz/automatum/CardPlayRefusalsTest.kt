@@ -108,7 +108,7 @@ class CardPlayRefusalsTest {
         assertEquals(CardPlay.Refusal.CantTurnFaceUp, of("it can't be turned face up"))
         // Already mapped before (TBL-123), still mapped
         assertEquals(CardPlay.Refusal.Tapped, of("it's tapped (CR 107.5)"))
-        assertEquals(CardPlay.Refusal.Used, of("only 1 time(s) each turn (CR 602.5b)"))
+        assertEquals(CardPlay.Refusal.Used(), of("only 1 time(s) each turn (CR 602.5b)"))
         assertEquals(CardPlay.Refusal.Timing, of("only as a sorcery (CR 602.5d)"))
         assertEquals(CardPlay.Refusal.Loyalty, CardPlays.activation("Can't activate that: a loyalty ability: once each turn, as a sorcery (CR 606.3)", true))
         // The engine's own catch-alls stay the catch-all, reported with its words (LOB-241)

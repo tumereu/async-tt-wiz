@@ -25,7 +25,11 @@ fun GameplayCardInspection(state: TableBoard, viewer: String, inspection: Manual
         return
     }
     val groups = remember(state, viewer, inspection, names, combat) { gameInspectGroups(state, viewer, inspection, card, names, combat) }
-    InspectPopup(groups, scroll ?: rememberScrollState(), swipe)
+    // TBL-241: holding a card linked to one shown inspects it on top, as a panel's card does (its own Inspect drawn here, never by
+    // the table's host, so it lies over this one)
+    val linked = remember(inspection.cardId) { ChoiceInspector() }
+    InspectPopup(groups, scroll ?: rememberScrollState(), swipe, linked.takeIf { groups.any { it.links.isNotEmpty() } })
+    CompositionLocalProvider(LocalInspectHost provides null) { ChoiceInspection(linked, state, viewer) }
 }
 
 /** The pictures [GameplayCardInspection] shows of [card], held as [inspection] says. */
@@ -62,9 +66,37 @@ fun gameInspectGroups(state: TableBoard, viewer: String, inspection: ManualInspe
     // STK-050 (owner 2026-11-06): a spell on the Stack shows what was chosen for it (modes, X, targets), as abilities do
     val chosen = if (state.board.stackEffects.any { it.id == entry } && held.none { it is InspectTile.Covered })
         StackAbilities.details(state, entry, viewer, names).map { InspectChange(it) } else emptyList()
+    // TBL-241, TBL-242: the cards linked to each, whatever the viewer may see of it (a link is public; each linked card shows as the
+    // viewer may see it)
+    val links = links(state, viewer, listOf(card.id) + below.map { it.id })
     // TBL-209: each card's rules reminders, from the faces the viewer may see of it
-    return listOf(InspectGroup(card.id, held, chosen + changes[card.id].orEmpty(), reminders(state, viewer, card, inspection, held))) +
-        others.map { (member, tiles) -> InspectGroup(member.id, tiles, changes[member.id].orEmpty(), reminders(state, viewer, member, null, tiles)) }
+    return listOf(InspectGroup(card.id, held, chosen + changes[card.id].orEmpty(), reminders(state, viewer, card, inspection, held),
+        links[card.id].orEmpty())) +
+        others.map { (member, tiles) -> InspectGroup(member.id, tiles, changes[member.id].orEmpty(), reminders(state, viewer, member, null, tiles),
+            links[member.id].orEmpty()) }
+}
+
+/** TBL-241, TBL-242: the sections of cards linked to each of [cardIds] ([org.asyncttwiz.automatum.ComputedBoard.links]), each linked
+ * card as [viewer] may see it: a face-down card they may not look at is a card back. */
+private fun links(state: TableBoard, viewer: String, cardIds: List<String>): Map<String, List<InspectLink>> {
+    val found = AutomatumBoards.compute(state, viewer).links(cardIds, viewer)
+    if (found.isEmpty()) return emptyMap()
+    val shown = found.mapValues { (_, sections) -> sections.map { section ->
+        InspectLink(section.title, section.cardIds.mapNotNull { id -> linkedCard(state, viewer, id) })
+    }.filter { it.cards.isNotEmpty() } }.filterValues { it.isNotEmpty() }
+    // TBL-241 (logging rule): what Inspect links, each card as shown to the viewer, for a problem report
+    AppLog.info("inspect", "Inspect links for ${viewer.take(8)}: " + shown.entries.joinToString { (card, sections) ->
+        "$card " + sections.joinToString { s -> "${s.title} [${s.cards.joinToString { c -> "${c.cardId}${if (c.shown) " ${c.name}" else " (back)"}" }}]" } })
+    return shown
+}
+
+/** TBL-241, TBL-242: the board's card [id] as a small linked card in Inspect, as [viewer] may see it: a face-down card they may not
+ * look at is a card back (hidden information, ZON-073); null when the board has no such card. */
+internal fun linkedCard(state: TableBoard, viewer: String, id: String): ChoiceCardData? {
+    val linked = state.board.cards.firstOrNull { it.id == id } ?: return null
+    val visible = !ManualDisclosure.faceDownFrontHidden(state.board, linked, viewer) &&
+        ManualDisclosure.permittedFaces(state.board, state.definitions, linked, viewer, inspecting = true).isNotEmpty()
+    return choiceCard(state, viewer, "linked/$id", id, visible, "a card")
 }
 
 /** STK-050: the panel of the ability on the Stack [entry] (its source [card]), null when [entry] is no ability there. */

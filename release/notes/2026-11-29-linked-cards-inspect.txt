@@ -1,0 +1,1 @@
+2: Holding a card shows the cards linked to it: what it exiled until it leaves the battlefield, the cards exiled with it, haunting and pairs, and on the exiled card what holds it.

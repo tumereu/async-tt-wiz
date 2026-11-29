@@ -535,3 +535,10 @@ number	item	screenshot	catalog	decisions	sequence
 840	After: the same ring stronger (choice: the same ink, stronger, instead of amber)	desktop/panel-look-battlefield-pressed.png	WEB-140		Card ring
 841	Before: a chosen panel card, its violet border	desktop/panel-look-panel-chosen-before.png	WEB-140		Card ring
 842	After: the strong ring and glow in violet (choice: violet kept for a chosen card)	desktop/panel-look-panel-chosen.png	WEB-140		Card ring
+881	Linked cards: holding the creature that exiled Bob's creature until it leaves shows "Exiled with it" (choice: one dark panel per link under the changes)	inspect/linked-exiler.png	TBL-241		Linked cards
+882	Linked cards: holding the exiled creature says what holds it, the exiler as a small card	inspect/linked-exiled.png	TBL-242		Linked cards
+883	Linked cards: pinned, the linked cards stay under the shrunk card, where a hold inspects them	inspect/linked-pinned.png	TBL-241		Linked cards
+884	Linked cards: a face-down hideaway card, face up to its controller who may look at it	inspect/linked-hideaway-own.png	TBL-241 ZON-073		Linked cards
+885	Linked cards: the same hideaway card to the opponent, a card back	inspect/linked-hideaway-other.png	TBL-241 ZON-073		Linked cards
+886	Card type chips: a Saga's chip first, explained when tapped (choice: the explanation's words)	inspect/type-chip-saga.png	TBL-209 TBL-210		Card type chips
+887	Card type chips: a legendary planeswalker's Legendary and Planeswalker chips, Planeswalker explained (choice: the words)	inspect/type-chip-planeswalker.png	TBL-209 TBL-210		Card type chips

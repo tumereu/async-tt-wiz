@@ -104,6 +104,10 @@ data class ShownCounter(val kind: CounterKind?, val name: String, val count: Int
  * turn") and, when known, the name of what it comes from ([source]). */
 data class EffectChange(val text: String, val source: String? = null)
 
+/** TBL-241, TBL-242: one section of the cards linked to a card as Inspect shows it ([ComputedBoard.links]): its [title] ("Exiled
+ * with it", "Exiled by Banisher Cub until it leaves the battlefield") and the linked cards, by ATW card id. */
+data class CardLink(val title: String, val cardIds: List<String>)
+
 /**
  * The engine's view of a game's board (I1): [cards] by ATW card id for the Battlefield cards the engine gives values,
  * from the game's own engine state and view ([of]). When the device couldn't work the board out ([failed], the reason in
@@ -327,6 +331,44 @@ class ComputedBoard private constructor(
             o.linked.values.keys.filter { !SecretChoices.isMarker(it) && arcanum.engine.state.Secrets.isSecret(o, it) }
                 .joinToString { key -> "$key=${o.linked[key]} known by ${arcanum.engine.state.Secrets.knownBy(o, key)?.map { it.value }}" }
                 .takeIf { it.isNotEmpty() }?.let { card to it }
+        }.toMap()
+    }
+
+    /**
+     * TBL-241, TBL-242 (owner, 2026-11-29): the cards the rules link to each of [cardIds], wherever it is, as Inspect shows them
+     * (the engine's [arcanum.engine.view.ObjectView.links]), one [CardLink] per section, the linked cards by ATW card id. On the
+     * card that holds them: "Exiled with it" (cards exiled until it leaves the battlefield, CR 610.3, and every card in exile its
+     * linked abilities remember, CR 607.2a: "exiled with", imprint, hideaway, craft), "Haunted by" (CR 702.55b), "Paired with"
+     * (CR 702.95b). On a linked card, what holds it, named as [viewer] may see it: "Exiled by Banisher Cub until it leaves the
+     * battlefield", "Exiled with Ember Lens", "Haunting Ember Cub". A chosen object stays a chosen value ([states]); what phases
+     * out until a permanent leaves isn't shown.
+     */
+    fun links(cardIds: List<String>, viewer: String): Map<String, List<CardLink>> {
+        val state = state ?: return emptyMap()
+        val view = view ?: return emptyMap()
+        val ids = ids ?: return emptyMap()
+        fun atw(id: ObjectId): String? = (id as? ObjectId.Card)?.let { ids.atw(it.card) }
+        fun name(id: ObjectId): String = visibleName(state, view, id) ?: "a card"
+        fun shown(key: String) = !key.startsWith("chosen") && !SecretChoices.isMarker(key)
+        fun inExile(id: ObjectId) = state.obj(id)?.zone == Zone.Exile
+        return cardIds.distinct().mapNotNull { card ->
+            val engine = ids.engine(card)
+            val id = state.objects.keys.firstOrNull { (it as? ObjectId.Card)?.card == engine } ?: return@mapNotNull null
+            val links = view[id]?.links.orEmpty()
+            fun of(kind: (arcanum.engine.view.LinkKind) -> Boolean) = links.filter { kind(it.kind) }.flatMap { it.objects }.distinct()
+            val exiledWith = of { it is arcanum.engine.view.LinkKind.Holds && !it.phasedOut ||
+                it is arcanum.engine.view.LinkKind.Remembers && shown(it.key) }.filter(::inExile)
+            val heldBy = of { it is arcanum.engine.view.LinkKind.HeldBy && !it.phasedOut }
+            val keptBy = if (!inExile(id)) emptyList() else of { it is arcanum.engine.view.LinkKind.RememberedBy && shown(it.key) } - heldBy.toSet()
+            val sections = buildList {
+                add(CardLink("Exiled with it", exiledWith.mapNotNull(::atw)))
+                add(CardLink("Haunted by", of { it == arcanum.engine.view.LinkKind.HauntedBy }.mapNotNull(::atw)))
+                add(CardLink("Paired with", of { it == arcanum.engine.view.LinkKind.PairedWith }.mapNotNull(::atw)))
+                heldBy.forEach { add(CardLink("Exiled by ${name(it)} until it leaves the battlefield", listOfNotNull(atw(it)))) }
+                keptBy.forEach { add(CardLink("Exiled with ${name(it)}", listOfNotNull(atw(it)))) }
+                of { it == arcanum.engine.view.LinkKind.Haunts }.forEach { add(CardLink("Haunting ${name(it)}", listOfNotNull(atw(it)))) }
+            }.filter { it.cardIds.isNotEmpty() }
+            sections.takeIf { it.isNotEmpty() }?.let { card to it }
         }.toMap()
     }
 

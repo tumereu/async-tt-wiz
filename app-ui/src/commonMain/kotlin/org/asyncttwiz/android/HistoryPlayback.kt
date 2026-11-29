@@ -59,6 +59,15 @@ const val HAND_REFLOW_DURATION_MILLIS = 220
 const val STACK_VANISH_MILLIS = 300
 /** STK-006: how far it rises meanwhile, as a share of its height. */
 const val STACK_VANISH_RISE = .3f
+/** TBL-038 (playtest Q, owner 2026-11-29: "deaths read as deaths"): how long a card that died shows its death's marker where it
+ * was before it flies to the graveyard, at Card move speed 1× (scaled by it). */
+const val DEATH_MARK_MILLIS = 250
+/** TBL-038: how much smaller the card grows meanwhile (8%). */
+const val DEATH_MARK_SHRINK = .08f
+/** TBL-038: the share of the marker over which its red wash rises to full. */
+const val DEATH_MARK_RISE = .4f
+/** TBL-038: the death's marker's red (the attack's red-orange family, darker). */
+val DeathMarkRed = androidx.compose.ui.graphics.Color(0xffd32f2f)
 private val DOCK_PILE_ZONES = setOf(PlayZone.LIBRARY, PlayZone.GRAVEYARD, PlayZone.EXILE)
 
 /** The scene consumer samples these bounds for drawing AND hit testing/accessibility. No mutation waypoint queue. */
@@ -80,6 +89,17 @@ class HistorySceneAnimation(initial: TableScene) {
     private var stackFlightIds: Set<String> = emptySet()
     /** STK-006: the Stack entries rising and fading out as they leave the Stack (or, taken back, falling and fading in). */
     private var vanishingIds: Set<String> = emptySet()
+    /** TBL-038 (playtest Q): the cards that died, showing their death's marker before they fly to the graveyard. */
+    private var dyingIds: Set<String> = emptySet()
+    /** TBL-038: how long the death's marker shows at the scene's card move speed. */
+    private fun deathMarkDuration() = kotlin.math.round(DEATH_MARK_MILLIS * DEFAULT_CARD_MOVE_SPEED / sceneMoveSpeed).toInt().coerceAtLeast(1)
+    /** TBL-038: [a] at [scale] of its size about its centre, with its death's marker shown [mark] (0–1) far. */
+    private fun marked(a: HistoryAnimatedItem, scale: Float, mark: Float): HistoryAnimatedItem {
+        val b = a.bounds
+        return HistoryAnimatedItem(a.item.copy(dying = mark, cardTransform = a.item.cardTransform?.let {
+            it.copy(width = it.width * scale, height = it.height * scale) }),
+            TableBounds(b.center.x - b.width * scale / 2, b.center.y - b.height * scale / 2, b.width * scale, b.height * scale), a.alpha)
+    }
     /** STK-006: how long [vanishingIds] take at the scene's card move speed (TBL-038). */
     private fun vanishDuration() = kotlin.math.round(STACK_VANISH_MILLIS * DEFAULT_CARD_MOVE_SPEED / sceneMoveSpeed).toInt().coerceAtLeast(1)
     private var shufflingPileIds: Set<String> = emptySet()
@@ -137,14 +157,23 @@ class HistorySceneAnimation(initial: TableScene) {
     fun frame(progress: Float, presentation: TableScene = destination): List<HistoryAnimatedItem> {
         val sceneProgress = progress.coerceIn(0f, 1f)
         val elapsed = sceneProgress * durationMillis
-        fun channel(duration: Int) = (elapsed / duration).coerceIn(0f, 1f)
         if (presentation !== latestScene) {
             latestScene = presentation
             latestItems = presentation.items.associateBy { it.animationId }
         }
         return (end.keys + start.keys).map { id ->
-            val a = start[id] ?: end.getValue(id).copy(alpha = 0f)
+            val from = start[id] ?: end.getValue(id).copy(alpha = 0f)
             val b = end[id] ?: start.getValue(id).copy(alpha = 0f)
+            // TBL-038 (playtest Q): a card that died shows its death's marker where it was (a red wash, shrinking a little), then
+            // flies to the graveyard from there
+            val mark = if (id in dyingIds) deathMarkDuration() else 0
+            if (mark > 0 && elapsed < mark) {
+                val m = elapsed / mark
+                return@map marked(from, 1f - DEATH_MARK_SHRINK * (1f - (1f - m) * (1f - m)), m)
+            }
+            val a = if (mark > 0) marked(from, 1f - DEATH_MARK_SHRINK, 1f) else from
+            val local = elapsed - mark
+            fun channel(duration: Int) = (local / duration).coerceIn(0f, 1f)
             // Most of a large board is stationary during a tap. Reuse its immutable drawings
             // instead of allocating transforms and copied items for every card on every frame.
             // STK-006 (owner playtest 2026-11-15): a Stack entry that goes nowhere rises a little and fades out where it is (taken
@@ -210,7 +239,7 @@ class HistorySceneAnimation(initial: TableScene) {
             // CMB-001 (owner playtest 2026-11-11): a combat copy gone from the band fades out where it was, over whatever
             // moves beneath it as the band closes
             val leaving = end[id] == null && item.viewport == "combat"
-            HistoryAnimatedItem(item.copy(cardTransform = face, leaving = leaving,
+            HistoryAnimatedItem(item.copy(cardTransform = face, leaving = leaving, dying = if (mark > 0) 1f else item.dying,
                 flipScale = if (flipping) kotlin.math.abs(1f - 2f * flipProgress).coerceAtLeast(.02f) else 1f,
                 inTransit = item.kind == TableItemKind.CARD && (t < 1f && a.bounds != b.bounds && !reflow ||
                     !reflow && rotationProgress < 1f && a.item.faceTransform(a.bounds).rotation != b.item.faceTransform(b.bounds).rotation)), shuffledBounds,
@@ -223,7 +252,9 @@ class HistorySceneAnimation(initial: TableScene) {
         /** HIS-112: Stack entries whose play shown flew into their place: arriving, they appear there. */
         landed: Set<String> = emptySet(),
         /** STK-006: the board is a take-back's (an undo, a rewind): what left the Stack comes back the way it went. */
-        takenBack: Boolean = false): Boolean {
+        takenBack: Boolean = false,
+        /** TBL-038 (playtest Q): the cards (ids) that died: leaving the battlefield, each shows its death's marker first. */
+        dying: Set<String> = emptySet()): Boolean {
         val freshShuffle = shuffles.isNotEmpty() && shuffleCursor != null && shuffleCursor != lastShuffleCursor
         if (target.animationTargets == destination.animationTargets && !freshShuffle) {
             if (shuffleCursor != null) lastShuffleCursor = shuffleCursor
@@ -369,6 +400,14 @@ class HistorySceneAnimation(initial: TableScene) {
         }
         stackFlightIds = flights.map { it.entry.animationId }.toSet() + realFlights + madeTokens.map { it.item.animationId }
         vanishingIds = vanishing
+        // TBL-038 (playtest Q): the battlefield cards that died and leave it now (destroyed, sacrificed, a token too)
+        dyingIds = if (takenBack || dying.isEmpty()) emptySet() else start.values.filter { s ->
+            val item = s.item
+            item.kind == TableItemKind.CARD && !item.projection && item.viewport != "combat" && item.zone == PlayZone.BATTLEFIELD &&
+                item.cardId in dying && end[item.animationId].let { it == null || it.item.zone != PlayZone.BATTLEFIELD }
+        }.mapTo(HashSet()) { it.item.animationId }
+        if (dyingIds.isNotEmpty()) AppLog.info("game", "Death marker at ${shuffleCursor?.take(8)}: " +
+            "${dyingIds.joinToString { it.removePrefix("card/").take(8) }} for ${deathMarkDuration()} ms before flying to the graveyard")
         // Rotation changes its endpoint AABB/anchor too; that alone is not a move. Any other
         // transition (including a move alongside a tap) keeps the longer scene duration.
         rotatingCardIds = end.values.mapNotNull { b ->
@@ -382,7 +421,7 @@ class HistorySceneAnimation(initial: TableScene) {
             maxOf(moveDuration(a, b),
                 if (a.item.faceTransform(a.bounds).rotation != b.item.faceTransform(b.bounds).rotation) CARD_ROTATION_DURATION_MILLIS else 0,
                 if (flipping(a, b)) CARD_FLIP_DURATION_MILLIS else 0,
-                if (a.alpha != b.alpha) CARD_FADE_DURATION_MILLIS else 0)
+                if (a.alpha != b.alpha) CARD_FADE_DURATION_MILLIS else 0) + if (id in dyingIds) deathMarkDuration() else 0
         }?.coerceAtLeast(if (shufflingPileIds.isEmpty()) 1 else LIBRARY_SHUFFLE_DURATION_MILLIS) ?: 1
         if (vanishing.isNotEmpty()) durationMillis = maxOf(durationMillis, vanishDuration())
         // CMB-001: a battlefield moving (the band opening or closing) takes as long as a card moving as far

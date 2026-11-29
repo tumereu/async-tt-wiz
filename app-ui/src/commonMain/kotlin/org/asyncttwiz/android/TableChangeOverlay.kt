@@ -109,6 +109,7 @@ private fun TableElementChange(active: ActiveTableChange, progress: State<Float>
     appearance: CardAppearance, item: (String) -> TableItem?, tagsOnly: Boolean) {
         val key = active.change.key
         if (key.kind == TableChangeKind.FACE) return // Existing scene flip owns the transform.
+        if (key.kind == TableChangeKind.DIES) return // TBL-038: the scene draws the death's marker on the card itself.
         val paint = remember { NativeTextPaint().apply { isFakeBoldText = true } }
         Canvas(Modifier.fillMaxSize()) {
             val t = progress.value

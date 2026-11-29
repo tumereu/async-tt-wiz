@@ -162,6 +162,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                 reviewPlay != null -> null
                 hidden.isNotEmpty() -> "plays shown not landed yet (${hidden.joinToString { it.take(24) }})"
                 heldCards.isNotEmpty() -> "special actions shown not landed yet (${heldCards.joinToString { it.take(24) }})"
+                stackAnimation.beat?.done == false -> "the beat after the resolution of ${stackAnimation.beat?.entries?.joinToString { it.take(24) }}"
                 stackAnimation.busy -> "the top entry's arrows (step 4 of ${(stackAnimation.targeting?.entry ?: stackAnimation.pending)?.take(24)})"
                 motion.playing -> "the board's steps (${motion.key()})"
                 else -> null
@@ -202,6 +203,14 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
         if (stackAnimation.pending == entry) {
             AppLog.info("game", "Stack entry ${entry.take(24)} step 4 begins without its board settling")
             stackAnimation.settled(play, moveMultiplier, routes.viewPause, gameWaits)
+        }
+    } }
+    // TBL-150 (playtest Q): a resolution's beat whose board never settles in time (nothing moved on it) still plays
+    stackAnimation.beat?.takeIf { !it.done }?.let { b -> LaunchedEffect(b) {
+        delay(((2 * MAX_CARD_MOVE_DURATION_MILLIS + DEATH_MARK_MILLIS) / cardMoveMultiplier(moveMultiplier)).toLong() + 100)
+        if (!b.done) {
+            AppLog.info("game", "Resolution beat after ${b.entries.joinToString { it.take(24) }} begins without its board settling")
+            stackAnimation.beatThrough(b, moveMultiplier, routes.viewPause)
         }
     } }
     // HIS-113: a combat holds the view on the damage (owner 2026-11-25: not on the attackers) for the plays' time, once the table
@@ -508,8 +517,10 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                     logOpen = true
                 }
                 val leaveTimeline = { routes.leaveReview() }
+                // TBL-150 (playtest Q): Auto keeps a beat after an event that resolved something you can see
+                val reviewBeat = remember(game.id) { ReviewBeat() }.millis(reviewPlay, moveMultiplier)
                 val reviewPanel: @Composable (@Composable () -> Unit) -> Unit = { _ ->
-                    EngineReviewPanel(routes, timeline, accountId, landscape, playbackPause) { playbackSettingsOpen = true }
+                    EngineReviewPanel(routes, timeline, accountId, landscape, playbackPause, reviewBeat) { playbackSettingsOpen = true }
                 }
                 val rewindPanel: @Composable (@Composable () -> Unit) -> Unit = { _ -> EngineRewindPanel(landscape) }
                 val watch = { watchTappedAt = shown.version; engine.startPlayback(); controller.engineSent() }
@@ -662,7 +673,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
  */
 @Composable
 fun EngineReviewPanel(routes: EngineTableRoutes, events: List<HistoryTimelineEvent>, viewer: String, landscape: Boolean,
-    pauseMillis: Long, onSettings: () -> Unit = {}) {
+    pauseMillis: Long, beatMillis: Long = 0L, onSettings: () -> Unit = {}) {
     val cursor = routes.review ?: return
     val at = events.indexOfFirst { it.id == cursor }.takeIf { it >= 0 } ?: return
     val engine = routes.engine
@@ -671,7 +682,9 @@ fun EngineReviewPanel(routes: EngineTableRoutes, events: List<HistoryTimelineEve
     LaunchedEffect(at, events.size, engine?.shownVersion) { if (at < OLDER_HISTORY_MARGIN) engine?.loadOlder() }
     LaunchedEffect(routes.reviewPlaying, cursor) {
         if (!routes.reviewPlaying) return@LaunchedEffect
-        delay(pauseMillis.coerceIn(100L, 10_000L))
+        // TBL-150 (playtest Q): after an event that resolved something you can see, the beat too
+        if (beatMillis > 0) AppLog.info("timeline", "Auto at ${cursor.take(8)}: a beat of $beatMillis ms after its resolution, then the pause")
+        delay(pauseMillis.coerceIn(100L, 10_000L) + beatMillis)
         if (at >= events.lastIndex) routes.leaveReview() else routes.review = events[at + 1].id
     }
     val position = HistoryPosition(cursor, HistoryMode.PLAYBACK, routes.reviewPlaying, cursor)
@@ -757,6 +770,24 @@ object EngineTableProbe {
     @Volatile var flashed: ((me: String, changes: List<TableChange>) -> Unit)? = null
     /** HIS-031 (playtest Q): the delta tags as they are once a board the table draws brought their change (each popping). */
     @Volatile var tagged: ((me: String, tags: List<ActiveTableChange>) -> Unit)? = null
+}
+
+/** TBL-150 (playtest Q): timeline mode's board shown before, for the beat Auto keeps after a resolution ([reviewBeatMillis]). */
+private class ReviewBeat {
+    private var before: TableBoard? = null
+    private var now: TableBoard? = null
+    private var beat = 0L
+
+    /** The beat after [board] (timeline mode's board; null outside it) at Card move speed [multiplier]. */
+    fun millis(board: TableBoard?, multiplier: Float): Long {
+        if (board == null) { before = null; now = null; beat = 0L; return 0L }
+        if (board.nodeId != now?.nodeId) {
+            before = now
+            now = board
+            beat = reviewBeatMillis(before, board, multiplier)
+        }
+        return beat
+    }
 }
 
 /** The ending tools on engine state (TRN-046, TRN-064): suggestions are table changes, conceding an engine input. */

@@ -105,7 +105,7 @@ in undo.md.
 - **HIS-111** The timeline (timeline mode's strip, Previous and playback) and the Undo dialog's strip reach back to the game's first event ("The game began", with the flag) however long the game is. Nothing limits how many events back you can look or undo. (r58)
 - **HIS-172** Older events load from the server as you go back: a small spinner at the strip's left end while they come, the board staying at the last point shown until the next one's events are in. Play never waits for them. (r58)
 - **HIS-013** The Auto button reads "Auto: off" (green play icon) or "Auto: on" (orange pause icon), or at the last event "Exit timeline" (HIS-015); tapping toggles automatic playback. Timeline mode is the read-only history viewer: it never stops for your decisions and nothing in it acts on the game. (r53)
-- **HIS-023** Starting Auto takes its first step right away; later steps keep the pause. (r31)
+- **HIS-023** Starting Auto takes its first step right away; later steps keep the pause, and after an event that resolved something you can see the resolution's beat too (TBL-150). (r31)
 - **HIS-009** When playback starts or stops (by hand or at the end), a large play or pause sign flashes in the board's top-right corner. (r54)
 - **HIS-015** Navigating to the last event by hand stays in timeline mode, and there (also as timeline mode opens, at the newest event) the Auto button reads "Exit timeline" with a close icon: one tap leaves timeline mode at once, to where you were (HIS-018). Moving back from the last event makes it Auto again. (r61)
 - **HIS-173** Automatic playback reaching the end returns to play mode by itself, its button still "Auto: on" and its animation still playing. (r61)

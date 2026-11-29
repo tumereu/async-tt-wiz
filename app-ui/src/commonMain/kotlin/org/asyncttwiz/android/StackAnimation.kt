@@ -50,10 +50,16 @@ object StackSchedule {
     const val ARROW_STAGGER_MILLIS = 80L
     /** Step 4: the arrows stay drawn this long after the last has grown, before the entry may resolve. */
     const val ARROW_READ_MILLIS = 400L
-    /** Step 4: a repeat's read time is no shorter than this. */
-    const val ARROW_READ_FLOOR_MILLIS = 150L
-    /** Step 5: the shortest share of its effect's animation a repeat's resolution takes (0.15 s of a 0.35 s card move). */
-    const val RESOLUTION_FLOOR_SHARE = 150.0 / MAX_CARD_MOVE_DURATION_MILLIS
+    /** Step 4: a repeat's read time is no shorter than this (playtest Q, owner 2026-11-29: the repeat floor from 0.15 s). */
+    const val ARROW_READ_FLOOR_MILLIS = 300L
+    /** Step 5: the shortest share of its effect's animation a repeat's resolution takes (0.3 s of a 0.35 s card move; playtest Q,
+     * owner 2026-11-29: from 0.15 s). */
+    const val RESOLUTION_FLOOR_SHARE = 300.0 / MAX_CARD_MOVE_DURATION_MILLIS
+    /** Step 5 (TBL-150, playtest Q, owner 2026-11-29: "being able to see all resolve one by one with the beat"): after a
+     * resolution that changed something you can see, the table rests this long before what comes next. */
+    const val BEAT_MILLIS = 350L
+    /** Step 5: a repeat's beat is no shorter than this. */
+    const val BEAT_FLOOR_MILLIS = 300L
     /** Step 5: the arrows fade out over this long as the effect reaches their targets. */
     const val ARROW_FADE_MILLIS = 300L
 
@@ -87,6 +93,10 @@ object StackSchedule {
     /** Step 4 as a whole for [targets] arrows (0: the step is skipped). */
     fun targetingMillis(targets: Int, multiplier: Float, repeats: Int = 0): Long = if (targets <= 0) 0L else
         arrowGrowMillis(multiplier, repeats) + (targets - 1) * arrowStaggerMillis(multiplier, repeats) + arrowReadMillis(multiplier, repeats)
+
+    /** Step 5 (TBL-150): the beat after a resolution that changed something you can see, at Card move speed [multiplier], shorter
+     * for a repeat of the same ability in its chain (down to [BEAT_FLOOR_MILLIS]). */
+    fun beatMillis(multiplier: Float, repeats: Int = 0): Long = scaled(BEAT_MILLIS, BEAT_FLOOR_MILLIS, multiplier, repeats)
 
     /** Step 5: the share of its effect's animation time a resolution takes (1 the first time, shorter for a repeat). */
     fun resolutionShare(repeats: Int): Double = if (repeats <= 0) 1.0 else maxOf(RESOLUTION_FLOOR_SHARE, playShowRepeatFactor(repeats))
@@ -189,6 +199,8 @@ object StackAnimationProbe {
     @kotlin.concurrent.Volatile var resolving: ((me: String, entries: List<String>) -> Unit)? = null
     /** HIS-112: each play shown that landed on [me]'s table (its entry appears on the Stack from then on). */
     @kotlin.concurrent.Volatile var landed: ((me: String, entry: String) -> Unit)? = null
+    /** TBL-150 (playtest Q): each beat after a resolution as it starts on [me]'s table: the entries that resolved and its length. */
+    @kotlin.concurrent.Volatile var beat: ((me: String, entries: List<String>, millis: Long) -> Unit)? = null
 }
 
 /**
@@ -225,8 +237,26 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
     var pending by mutableStateOf<String?>(null)
         private set
 
-    /** Whether a step of the Stack animation holds the table where it is (step 4 pending or running). */
-    val busy: Boolean get() = pending != null || targeting?.let { !it.done } == true
+    /** TBL-150 (playtest Q, owner 2026-11-29): the beat owed after the resolution begun on the board drawn (it changed something you
+     * can see): it rests the table once that board has settled, before what comes next; null when none is owed or playing. */
+    var beat by mutableStateOf<Beat?>(null)
+        private set
+
+    /** Whether a step of the Stack animation holds the table where it is (step 4 pending or running, a resolution's beat owed or
+     * playing). */
+    val busy: Boolean get() = pending != null || targeting?.let { !it.done } == true || beat?.done == false
+
+    /** TBL-150: the beat after the resolution of [entries] on the board at [node], the [repeats]th repeat of its ability in its
+     * chain (shorter, StackSchedule.beatMillis). */
+    class Beat(val entries: List<String>, val node: String, val repeats: Int) {
+        internal var started = false
+        internal var skipped = false
+        /** Its length, set as it starts. */
+        var total = 0L
+            internal set
+        var done by mutableStateOf(false)
+            internal set
+    }
 
     /** Step 4 of [entry] on the board drawn: [targets] arrows at Card move speed [multiplier]. */
     class Targeting(val entry: String, val targets: Int, val multiplier: Float) {
@@ -308,6 +338,7 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
                 (if (it.all { e -> e in landed }) "landed" else "no longer shown") }.orEmpty())
         // The first board drawn (the table opened, back from timeline mode or a take-back) is taken as it is
         if (instant || before == null) targeting?.takeIf { !it.done }?.skipped = true
+        if (instant || before == null) endBeat("a board taken as it is")
         val asIs = instant || before == null
         takenAsIs = asIs
         val stack = CombatStackRules.stack(unhidden.board).cards
@@ -322,6 +353,12 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
             val share = StackSchedule.resolutionShare(repeats)
             val now = org.asyncttwiz.appui.elapsedRealtime()
             resolving = Triple(gone, now, share)
+            // TBL-150 (playtest Q): a resolution that changed something you can see owes a beat after it
+            endBeat("the next resolution began")
+            val seen = resolutionVisible(beforeUnhidden ?: before, unhidden)
+            beat = if (seen) Beat(gone, play.nodeId, repeats) else null
+            AppLog.info("game", "Stack entries ${gone.joinToString { it.take(24) }} resolve at ${play.nodeId.take(8)}: " +
+                if (seen) "a beat after their effect (repeat $repeats)" else "nothing seen changed besides the Stack: no beat")
             StackAnimationProbe.resolving?.invoke(viewer, gone)
             for (entry in gone) {
                 val waited = waitingSince.remove(entry)
@@ -350,6 +387,43 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
         pending = top
     }
 
+    /**
+     * TBL-150 (playtest Q, owner 2026-11-29): [b], the beat after a resolution, plays now at Card move speed [multiplier] (the
+     * table settled on its board, or never did in time): the table rests for StackSchedule.beatMillis, a finger held or Alt
+     * ([pause]) pausing it. Returns when it is done; a second call meanwhile waits for it.
+     */
+    suspend fun beatThrough(b: Beat, multiplier: Float, pause: ViewPause?) {
+        if (b.done) return
+        if (b.started) { snapshotFlow { b.done }.first { it }; return }
+        b.started = true
+        b.total = StackSchedule.beatMillis(multiplier, b.repeats)
+        StackAnimationProbe.beat?.invoke(viewer, b.entries, b.total)
+        val start = withFrameMillis { it }
+        var last = start
+        var paused = 0L
+        var elapsed = 0L
+        DebugJank.animation("resolution beat", true)
+        try {
+            while (elapsed < b.total && !b.skipped) {
+                val now = withFrameMillis { it }
+                if (pause?.paused == true) paused += now - last else elapsed += now - last
+                last = now
+            }
+        } finally { b.done = true; DebugJank.animation("resolution beat", false) }
+        AppLog.info("game", "Resolution beat after ${b.entries.joinToString { it.take(24) }} at ${b.node.take(8)}: ${last - start} ms of " +
+            "${b.total} ms (repeat ${b.repeats})" + (if (paused > 0) ", paused $paused ms by a finger or Alt" else "") +
+            if (b.skipped) ", ended early" else "")
+    }
+
+    /** TBL-150: the beat owed or playing ends at once ([why] for the log). */
+    private fun endBeat(why: String) {
+        val b = beat?.takeIf { !it.done } ?: return
+        b.skipped = true
+        if (!b.started) b.done = true
+        AppLog.info("game", "Resolution beat after ${b.entries.joinToString { it.take(24) }} at ${b.node.take(8)} ended at once ($why)" +
+            if (b.started) "" else " before it began")
+    }
+
     /** Whether the table's settle on the board drawn waits for step 4 ([settled]): one is pending or playing. */
     val holdsSettle: Boolean get() = busy
 
@@ -370,6 +444,8 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
      */
     suspend fun settled(play: TableBoard, multiplier: Float, pause: ViewPause?, why: () -> String) {
         resolved()
+        // TBL-150 (playtest Q): the beat after a resolution comes before anything else (the next entry's arrows, the next step)
+        beat?.takeIf { !it.done }?.let { beatThrough(it, multiplier, pause) }
         targeting?.takeIf { !it.done }?.let { running ->
             // Another settle while step 4 plays: it waits for that step (the board's steps go on only after it)
             snapshotFlow { running.done }.first { it }
@@ -439,6 +515,7 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
             (running?.let { "step 4 of ${it.entry.take(24)}" } ?: "step 4 of ${pending?.take(24)} before it began"))
         pending = null
         resolving = null
+        endBeat(why)
         // The next board drawn is taken as it is
         previous = null
         previousUnhidden = null

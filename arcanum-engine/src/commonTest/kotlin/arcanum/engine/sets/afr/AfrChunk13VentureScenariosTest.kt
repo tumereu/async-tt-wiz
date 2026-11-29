@@ -18,7 +18,7 @@ class AfrChunk13VentureScenariosTest {
     private val crypt = AfrDungeons.crypt
     private val warren = AfrDungeons.warren
     private val stair = AfrDungeons.stair
-    private val bear = Cards.invent("Plain Cub", "{1}{G}", "Creature — Bear", "", "2/2")
+    private val bear = Cards.invent("Plain Burrow Cub", "{1}{G}", "Creature — Bear", "", "2/2")
     private val ox = Cards.invent("Stout Ox Pal", "{2}{G}", "Creature — Ox", "", "2/2")
     private val prick = Cards.invent("Cinder Prick", "{R}", "Instant", "Cinder Prick deals 2 damage to target creature.")
 

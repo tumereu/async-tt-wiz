@@ -16,8 +16,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 /**
- * TBL-239 (owner, 2026-11-22): the viewer's hand cards show the battlefield's bottom row, their card types and the P/T
- * (a planeswalker's loyalty) Automatum works out; the Stack's cards their types; never the other player's hidden hand.
+ * TBL-239 (owner, 2026-11-22; every small card, owner 2026-11-29): every card the viewer may see outside the battlefield shows
+ * the battlefield's bottom row, their card types and the P/T (a planeswalker's loyalty) Automatum works out; never the other
+ * player's hidden hand.
  */
 class OffBattlefieldValuesTest {
     init {
@@ -63,8 +64,8 @@ class OffBattlefieldValuesTest {
         assertEquals("1/1", computed(viewer = table.bob).offBattlefield.getValue(theirs).corner)
     }
 
-    // TBL-239: a spell on the Stack shows its types (for both players), no P/T
-    @Test fun aSpellOnTheStackShowsItsTypes() {
+    // TBL-239 (owner, 2026-11-29): a spell on the Stack shows its types and P/T (for both players)
+    @Test fun aSpellOnTheStackShowsItsTypesAndPowerAndToughness() {
         val basker = table.put(table.bob, Zone.Hand, "Sunbaked Basker").single()
         val before = table.state()
         val id = table.obj(basker)
@@ -76,6 +77,19 @@ class OffBattlefieldValuesTest {
             turn = before.turn, priority = before.priority, timestampCounter = 100)
         val shown = computed(state).offBattlefield.getValue(basker)
         assertEquals(listOf("Creature"), shown.cardTypes)
-        assertNull(shown.corner)
+        assertEquals("1/1", shown.corner)
+    }
+
+    // TBL-239 (owner, 2026-11-29): a card in a graveyard or in exile shows its types and its printed P/T, a planeswalker its
+    // printed loyalty, for both players; a library card stays hidden
+    @Test fun graveyardAndExileCardsShowTheirTypesAndPrintedValues() {
+        val plow = table.put(table.bob, Zone.Graveyard, "Brass Plow").single()
+        val vela = table.put(table.bob, Zone.Exile, "Vela, Ember Seer").single()
+        val hidden = table.put(table.bob, Zone.Library, "Sunbaked Basker").single()
+        val board = computed()
+        assertEquals(listOf("Artifact", "Creature"), board.offBattlefield.getValue(plow).cardTypes)
+        assertEquals("2/2", board.offBattlefield.getValue(plow).corner)
+        assertEquals("4", board.offBattlefield.getValue(vela).corner)
+        assertFalse(hidden in board.offBattlefield, "a library card is hidden")
     }
 }

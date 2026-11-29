@@ -42,12 +42,17 @@ fun CardSettings(preferences: CardAppearancePreferences = rememberCardAppearance
             FULL_PICTURE_HAND_TAG, appearance.handFullPicture) { preferences.fullPicture(hand = true, enabled = it) }
         FullPictureSwitch("Battlefield cards: full picture", "Show battlefield cards as their printed card picture",
             FULL_PICTURE_BATTLEFIELD_TAG, appearance.battlefieldFullPicture) { preferences.fullPicture(hand = false, enabled = it) }
+        // TBL-247 (owner 2026-11-29): the mana cost symbols on hand, panel and picker cards, for each layout
+        FullPictureSwitch("Show mana costs", "Show the mana cost on your hand's cards and the cards of panels",
+            MANA_COSTS_TAG, appearance.manaCosts) { preferences.manaCosts(it) }
     }
 }
 
 /** The test tags of the full picture switches (TBL-139). */
 const val FULL_PICTURE_HAND_TAG = "full-picture-hand"
 const val FULL_PICTURE_BATTLEFIELD_TAG = "full-picture-battlefield"
+/** The test tag of the "Show mana costs" switch (TBL-247). */
+const val MANA_COSTS_TAG = "show-mana-costs"
 
 @Composable
 private fun FullPictureSwitch(label: String, detail: String, tag: String, checked: Boolean, change: (Boolean) -> Unit) {

@@ -272,6 +272,11 @@ data class TableItem(
     val cardTypes: List<String> = emptyList(),
     /** TBL-234 (owner, 2026-11-21): its subtypes a card the viewer can see refers to, drawn as small tags ([SubtypeTags]). */
     val subtypeTags: List<String> = emptyList(),
+    /** TBL-245 (owner, 2026-11-29): the faint tint of its frame ([CardTints]); null: white (no values worked out, or hidden). */
+    val tint: org.asyncttwiz.automatum.FrameTint? = null,
+    /** TBL-246 (owner, 2026-11-29): its mana cost ("{2}{W}"), drawn as symbols over its art's top-right corner; null where they
+     * don't show (off the hand and panels, the switch off, TBL-247, a full picture, no cost). */
+    val manaCost: String? = null,
 ) {
     /** The card title's colour on the table: blue while it entered this turn, else the default text colour. */
     val titleColor: Int get() = if (enteredThisTurn) EnteredThisTurnTitleColor else NativeColors.DKGRAY
@@ -787,10 +792,9 @@ object TablePresentation {
                 if (a.basePower != null && a.baseToughness != null) "${a.basePower}/${a.baseToughness}" else null }
             // STK-046: an ability on the Stack names itself as an ability, with its text
             val ability = if (zone == PlayZone.STACK && projection && !hidden) StackAbilities.of(play, viewId, viewer) else null
-            // TBL-239 (owner, 2026-11-22): a card of the viewer's hand (and hand row) shows the battlefield's bottom row, its types and
-            // the P/T (loyalty, defense) Automatum works out; a card on the Stack its types
-            val framed = if (values && !frozen && ability == null && (zone == PlayZone.HAND || zone == PlayZone.STACK))
-                computed.offBattlefield[card.id] else null
+            // TBL-239 (owner, 2026-11-22; every small card, owner 2026-11-29): a card off the battlefield (the viewer's hand and hand
+            // row, the Stack) shows the battlefield's bottom row, its types and the P/T (loyalty, defense) Automatum works out
+            val framed = if (values && !frozen && ability == null && zone != PlayZone.BATTLEFIELD) computed.offBattlefield[card.id] else null
             val handFramed = framed?.takeIf { zone == PlayZone.HAND }
             // TBL-139 (owner 2026-11-16): hand and battlefield cards as their whole printed picture, as the layout's Settings say
             val artwork = art(card, hidden)
@@ -815,21 +819,24 @@ object TablePresentation {
                     else if (frozen) "Retained effect, read-only" else "Projection"}, $label" else label,
                  if (hidden) "" else title, if (projection && zone == PlayZone.STACK) CombatStackRules.controller(play.board, viewId) else card.owner,
                  zone, kind = TableItemKind.CARD, viewport = viewport,
-                cardId = viewId, covered = hidden, tapped = tapped, corner = if (!values) "" else autoCorner ?: if (handFramed != null) handFramed.corner.orEmpty() else card.corner,
+                cardId = viewId, covered = hidden, tapped = tapped, corner = if (!values) "" else autoCorner ?: if (framed != null) framed.corner.orEmpty() else card.corner,
                 damage = if (!values) "" else card.damage,
                 footprint = footprint, sourceId = if (frozen) null else card.id, projection = projection, frozen = frozen,
                 token = card.token,
                    typeIcon = if (hidden) "" else cardTypeIcon(f?.typeLine.orEmpty()),
                     artwork = if (fullPicture) artwork?.fullPicture() else artwork, fullPicture = fullPicture,
                     typeLine = if (hidden) "" else f?.typeLine.orEmpty(), faceId = card.faceId,
-                    changedPowerToughness = if (autoCorner != null || handFramed != null) false
+                    changedPowerToughness = if (autoCorner != null || framed != null) false
                         else if (faceDown) changedFaceDownPowerToughness(card.corner) else !hidden && changedPowerToughness(card.corner, f),
                     cornerColor = if (autoCorner != null) auto?.let { computedCornerColor(it.trend) }
-                        else handFramed?.takeIf { it.corner != null }?.let { computedCornerColor(it.trend) },
+                        else framed?.takeIf { it.corner != null }?.let { computedCornerColor(it.trend) },
                     cornerHourglass = autoCorner != null && auto?.untilEndOfTurn == true,
                     crew = auto?.crew?.let { "Crew $it" }, automatumMarks = auto?.marks.orEmpty(), automatumState = auto?.states?.isNotEmpty() == true,
                     counterBubbles = auto?.bubbles.orEmpty(), effectsMarker = auto != null && card.id in computed.withEffects,
                     cardTypes = (auto?.cardTypes ?: framed?.cardTypes).orEmpty(), subtypeTags = auto?.tags.orEmpty(),
+                    // TBL-245: its frame's tint (a face-down card shows only its back); TBL-246, TBL-247: a hand card's mana cost
+                    tint = if (hidden) null else (auto ?: framed)?.frame,
+                    manaCost = handFramed?.manaCost?.takeIf { !hidden && !fullPicture && appearance.manaCosts },
                     frontTypeLine = if (hidden) "" else definitions[card.definition]?.faces?.firstOrNull()?.typeLine.orEmpty(),
                     enteredThisTurn = entered, coveredTitle = coveredTitle, stackAbility = ability,
                     stackCopy = zone == PlayZone.STACK && projection && !hidden && CombatStackRules.copyEntry(play.board, viewId)).also { if (draw) items += it }
@@ -1086,6 +1093,8 @@ object TablePresentation {
                 val title = zone.name.lowercase()
                 // ZON-092: a card in it carries counters (time counters on a suspended card, CR 702.62a)
                 val countersInside = zone == PlayZone.EXILE && c.cards.any { id -> byId[id]?.typedCounters?.any { it.count != 0 } == true }
+                // TBL-239, TBL-245 (owner, 2026-11-29): its top card's bottom row and tint, as every small card's
+                val topValues = if (hidden) null else top?.let { computed.offBattlefield[it.id] }
                 items += TableItem(c.id, b, "${name(player.accountId)} $title, ${c.cards.size} cards${if (c.keepTopRevealed) ", keep top card revealed" else ""}" +
                     if (countersInside) ", cards with counters" else "", c.cards.size.toString(),
                     top?.owner ?: player.accountId, zone, c.cards, viewport = dp.id, covered = hidden,
@@ -1095,9 +1104,10 @@ object TablePresentation {
                     keepTopRevealed = c.keepTopRevealed, countersInside = countersInside,
                     faceTitle = if (hidden || top == null) "" else face(top)?.shownName
                         ?: Faults.placeholder("TablePresentation", "pile's top card without its definition", "", mapOf("card" to top.id)),
-                    corner = if (hidden) "" else top?.corner.orEmpty(),
+                    corner = if (hidden) "" else topValues?.let { it.corner.orEmpty() } ?: top?.corner.orEmpty(),
                     typeIcon = if (hidden) "" else cardTypeIcon(face(top)?.typeLine.orEmpty()), artwork = art(top, hidden),
-                    changedPowerToughness = !hidden && changedPowerToughness(top?.corner.orEmpty(), face(top)))
+                    changedPowerToughness = topValues == null && !hidden && changedPowerToughness(top?.corner.orEmpty(), face(top)),
+                    cardTypes = topValues?.cardTypes.orEmpty(), tint = topValues?.frame)
             }
             // The player counters' room stays, empty (I-D52: no counters by hand); in portrait right of the piles (landscape
             // has none: the bar row holds only the life square, piles and emblems)

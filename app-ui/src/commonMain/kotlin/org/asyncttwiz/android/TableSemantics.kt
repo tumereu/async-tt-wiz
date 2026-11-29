@@ -106,6 +106,8 @@ fun TableItemNode(facts: TableNodeFacts, rendered: State<TableRenderFrame>, coor
     }.semantics {
         contentDescription = item.label
         facts.marks?.let { this[TableMarks] = it }
+        // TBL-246: the mana cost it shows as symbols, for tests
+        item.manaCost?.let { this[CardManaCost] = it }
         facts.state?.let { stateDescription = it }
         onClick("Actions") { coordinator.actions(item); true }
         val commands = mutableListOf<CustomAccessibilityAction>()

@@ -6,6 +6,8 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.launch
@@ -55,7 +57,36 @@ data class ChoiceCardData(val key: String, val cardId: String?, val name: String
     /** The battlefield's type glyph, shown while the art is missing. */
     val typeIcon: String = "",
     /** STK-046: a Stack entry that is an ability ([key] is the entry): drawn as its ability token, inspected with its text. */
-    val ability: StackAbilityShown? = null)
+    val ability: StackAbilityShown? = null,
+    /** TBL-239, TBL-245, TBL-246 (owner, 2026-11-29): what Automatum works out for its frame ([CardFaceValues]); null without. */
+    val values: CardFaceValues? = null)
+
+/**
+ * TBL-239, TBL-245, TBL-246 (owner, 2026-11-29): what a small card's frame shows of the values Automatum works out: its [tint],
+ * its card types as icons ([cardTypes]) and its [corner] (P/T, loyalty, defense; [cornerColor]: a changed P/T's colour) on its
+ * bottom row, and its [manaCost] as symbols.
+ */
+data class CardFaceValues(val tint: org.asyncttwiz.automatum.FrameTint?, val cardTypes: List<String>, val corner: String,
+    val cornerColor: Int?, val manaCost: String?) {
+    /** The bottom row as its semantics say it ("Creature, 2/1"); empty without one. */
+    val words: String get() = (cardTypes + listOfNotNull(corner.ifEmpty { null })).joinToString(", ")
+
+    companion object {
+        /** The values [play]'s board has for card [cardId] as the battlefield or (off it) its bottom row shows them; null without. */
+        fun of(play: TableBoard, cardId: String): CardFaceValues? {
+            val computed = play.values?.computed ?: return null
+            val card = computed.cards[cardId] ?: computed.offBattlefield[cardId] ?: return null
+            return CardFaceValues(card.frame, card.cardTypes, card.corner.orEmpty(),
+                card.corner?.let { computedCornerColor(card.trend) }, card.manaCost)
+        }
+    }
+}
+
+/** TBL-239 (owner, 2026-11-29): a small card's bottom row as it reads ([CardFaceValues.words]), for tests. */
+val ChoiceCardValues = SemanticsPropertyKey<String>("ChoiceCardValues")
+
+/** TBL-246 (owner, 2026-11-29): the mana cost a card shows as symbols ("{1}{R}"), while they show (TBL-247), for tests. */
+val CardManaCost = SemanticsPropertyKey<String>("CardManaCost")
 
 /** The [ChoiceCardData] of ATW card [cardId] on [play]'s board as [viewer] may see it ([shown]); [fallback] names an
  * object that is no card. */
@@ -67,7 +98,8 @@ fun choiceCard(play: TableBoard, viewer: String, key: String, cardId: String?, s
     val face = definition?.faces?.firstOrNull { it.faceId == card.faceId } ?: definition?.faces?.firstOrNull()
     val art = if (shown && definition != null && face != null) face.tableArtwork(definition.faces.indexOf(face))?.forTable() else null
     return ChoiceCardData(key, card.id, if (shown) face?.shownName ?: fallback else "Hidden card", art, shown, card.token,
-        card.owner == viewer, tapped, if (shown) TablePresentation.cardTypeIcon(face?.typeLine.orEmpty()) else "")
+        card.owner == viewer, tapped, if (shown) TablePresentation.cardTypeIcon(face?.typeLine.orEmpty()) else "",
+        values = if (shown) CardFaceValues.of(play, card.id) else null)
 }
 
 /** STK-044 (owner playtest 2026-11-06): the width and height of a choice's card: the 28 × 40 dp base the hand, piles and
@@ -88,28 +120,46 @@ fun ChoiceCardFace(card: ChoiceCardData, modifier: Modifier = Modifier, selected
     small: Boolean = false, area: CardArea = CardArea.PANELS) {
     val (width, height) = choiceCardSize(area)
     val owner = if (card.own) OwnTableColor else OpponentTableColor
+    val values = card.values?.takeIf { card.shown && card.ability == null }
+    // TBL-246, TBL-247: its mana cost as symbols, while the layout's Settings show them
+    val manaCost = values?.manaCost?.takeIf { rememberCardAppearance().manaCosts }
     // A tapped card lies sideways, taking its sideways room
     Box(modifier.size(if (card.tapped) height else width, if (card.tapped) width else height)
-        .semantics { contentDescription = card.name + if (selected) ", chosen" else "" }, contentAlignment = Alignment.Center) {
+        .semantics {
+            contentDescription = card.name + if (selected) ", chosen" else ""
+            values?.words?.takeIf { it.isNotEmpty() }?.let { this[ChoiceCardValues] = it }
+            manaCost?.let { this[CardManaCost] = it }
+        }, contentAlignment = Alignment.Center) {
         val ability = card.ability
         if (ability != null && card.shown) AbilityTokenFace(ability, card.art, card.own, Modifier.requiredSize(width, height),
             card.typeIcon)
         else Box(Modifier.requiredSize(width, height).then(if (card.tapped) Modifier.rotate(90f) else Modifier)
-            .cardFrame(card.token, owner).then(if (card.shown) Modifier else Modifier.background(Color(0xff506b61)))) {
+            // TBL-245 (owner, 2026-11-29): its frame in its colours' faint tint
+            .cardFrame(card.token, owner, background = CardTints.brush(values?.tint, Float.POSITIVE_INFINITY))
+            .then(if (card.shown) Modifier else Modifier.background(Color(0xff506b61)))) {
             // The battlefield card's proportions at any Panels size: the name a quarter of the width high
             val name = (width.value * if (small) .24f else .26f).sp
+            // TBL-239 (owner, 2026-11-29): the battlefield's bottom row, its type icons and its P/T, where it has values
+            val bottomRow = values != null && (values.cardTypes.isNotEmpty() || values.corner.isNotEmpty())
             if (card.shown) Column(Modifier.fillMaxSize().padding(horizontal = width * .07f, vertical = height * .04f)) {
                 Text(card.name, fontSize = name, lineHeight = name * 1.15f, fontWeight = FontWeight.Bold, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, color = MenuInk)
-                Box(Modifier.fillMaxWidth().weight(1f).padding(vertical = height * .04f)) {
+                Box(Modifier.fillMaxWidth().weight(1f).padding(top = height * .04f, bottom = height * if (bottomRow) .02f else .04f)) {
                     // As on the battlefield: the type glyph while there is no art
                     CardArtwork(card.art, "", 192, 140, Modifier.fillMaxSize(), crop = true, placeholder = {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(card.typeIcon, fontSize = (width.value * .45f).sp, color = MenuInk)
                         }
                     })
+                    // TBL-246: the mana cost over the art's top-right corner
+                    if (manaCost != null) Canvas(Modifier.matchParentSize().clearAndSetSemantics {}) {
+                        val unit = width.toPx() / 28f
+                        drawManaPips(manaCost, right = size.width - .6f * unit, top = .6f * unit, room = size.width - 1.2f * unit,
+                            pip = MANA_PIP_SIZE * unit)
+                    }
                 }
-                Spacer(Modifier.height(height * .12f))
+                if (values != null && bottomRow) CardBottomRow(values, width, height * .17f)
+                else Spacer(Modifier.height(height * .12f))
             }
         }
         if (selected) Box(Modifier.fillMaxSize().border(3.dp, AutomatumViolet, RoundedCornerShape(4.dp)))
@@ -117,6 +167,42 @@ fun ChoiceCardFace(card: ChoiceCardData, modifier: Modifier = Modifier, selected
             color = AutomatumViolet, contentColor = Color.White) {
             Text(badge, Modifier.padding(horizontal = 4.dp), fontSize = 8.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold)
         }
+    }
+}
+
+/** TBL-239 (owner, 2026-11-29): a small card's bottom row as the battlefield draws it: its type icons ([CardTypeIcons]) at the
+ * left and its corner (P/T, loyalty, defense) at the right, [height] tall on a card [width] wide. */
+@Composable
+private fun CardBottomRow(values: CardFaceValues, width: androidx.compose.ui.unit.Dp, height: androidx.compose.ui.unit.Dp) {
+    val corner = (width.value * .25f).sp
+    Row(Modifier.fillMaxWidth().height(height), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.weight(1f).fillMaxHeight().clearAndSetSemantics {}) {
+            val icon = minOf(size.height * .8f, width.toPx() * TYPE_ICON_SIZE / 28f)
+            val gap = icon * .16f
+            var at = 0f
+            for (type in CardTypeIcons.fit(values.cardTypes, size.width + gap, icon + gap)) {
+                CardTypeIcons.path(type, icon)?.let { path -> translate(at, (size.height - icon) / 2) { drawPath(path, CardTypeIcons.Ink) } }
+                at += icon + gap
+            }
+        }
+        if (values.corner.isNotEmpty()) Text(values.corner, Modifier.clearAndSetSemantics {}, fontSize = corner, lineHeight = corner,
+            fontWeight = FontWeight.Bold, maxLines = 1, color = values.cornerColor?.let { Color(it) } ?: MenuInk)
+    }
+}
+
+/** TBL-246 (owner, 2026-11-29): mana cost [cost] as a row of small round symbols ([drawCardSymbol]) ending at [right] from [top]
+ * (px), each [pip] across, smaller where they don't all fit [room]; each on a thin white ring, readable on any art. */
+fun androidx.compose.ui.graphics.drawscope.DrawScope.drawManaPips(cost: String, right: Float, top: Float, room: Float, pip: Float) {
+    val tokens = manaCostTokens(cost)
+    if (tokens.isEmpty() || room <= 0f) return
+    val gap = pip * .08f
+    val each = minOf(pip, (room + gap) / tokens.size - gap)
+    var at = right - tokens.size * (each + gap) + gap
+    for (token in tokens) {
+        val center = Offset(at + each / 2, top + each / 2)
+        drawCircle(Color.White, each / 2 * 1.12f, center)
+        drawCardSymbol(token, center, each / 2)
+        at += each + gap
     }
 }
 

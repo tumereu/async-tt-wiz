@@ -1,0 +1,72 @@
+package org.asyncttwiz.e2e
+
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.performClick
+import arcanum.engine.decision.Decision
+import org.asyncttwiz.android.CardAppearancePreferences
+import org.asyncttwiz.android.CardManaCost
+import org.asyncttwiz.android.ChoiceCardValues
+import org.asyncttwiz.appui.AppPlatform
+import org.asyncttwiz.protocol.game.PlaySettings
+import org.asyncttwiz.protocol.game.ResponseMode
+import org.junit.Test
+import kotlin.test.assertFalse
+
+/**
+ * Owner playtest, 2026-11-29 (TBL-239, TBL-246, TBL-247): the cards of a choice panel show the battlefield's bottom row, their
+ * type icons and P/T, and the mana cost symbols, which "Show mana costs" hides.
+ */
+class CardFacesTest : E2e() {
+    private val inHandArea = hasAnyAncestor(hasContentDescription("Hand area"))
+
+    /** Alice casts her free Cog Reverie and answers "no" to its question: the panel to discard two of her cards opens. */
+    private fun toTheDiscardPanel() {
+        startGame(TestDeck("Reveries", listOf(TestCards.mountain to 20, TestCards.reverie to 10, TestCards.cub to 10)),
+            aliceSettings = PlaySettings(mode = ResponseMode.AutoSkip),
+            deal = { a, _ -> "Cog Reverie" in hand(a) && "Ember Cub" in hand(a) })
+        bothOpen()
+        bothKeep(bobAway = false)
+        alice.playFromHand("Cog Reverie", this)
+        waitUntil("the Reverie's question", along = listOf(bob)) {
+            if (alice.stepArrow() == "Resolve" || alice.stepArrow() == "Pass") alice.once { alice.tap(alice.stepArrow()!!) }
+            alice.state.pending?.decision is Decision.May && alice.showsText("No")
+        }
+        alice.text("No").performClick()
+        waitUntil("the discard panel") { alice.showsText("Discard · 0") }
+    }
+
+    // TBL-239, TBL-246 (owner, 2026-11-29): the discard panel's Ember Cub shows its creature icon and its P/T 2/1 on its bottom row,
+    // and its mana cost; its Mountain its land icon and no mana cost
+    @Test fun aDiscardPanelsCardShowsItsTypeAndPowerAndToughness() {
+        toTheDiscardPanel()
+        val cub = hasContentDescription("Ember Cub") and inHandArea
+        waitUntil("the Cub's bottom row in the panel: ${alice.screen()}") {
+            alice.shows(cub and SemanticsMatcher.expectValue(ChoiceCardValues, "Creature, 2/1"))
+        }
+        kotlin.test.assertTrue(alice.shows(cub and SemanticsMatcher.expectValue(CardManaCost, "{R}")), "its mana cost: ${alice.screen()}")
+        val mountain = hasContentDescription("Mountain") and inHandArea
+        kotlin.test.assertTrue(alice.shows(mountain and SemanticsMatcher.expectValue(ChoiceCardValues, "Land")), "the land's icon")
+        assertFalse(alice.shows(mountain and SemanticsMatcher.keyIsDefined(CardManaCost)), "a land has no mana cost")
+    }
+
+    // TBL-247 (owner, 2026-11-29): with "Show mana costs" off, neither Alice's hand nor the discard panel shows a mana cost; their
+    // bottom rows stay
+    @Test fun showManaCostsOffHidesTheSymbols() {
+        val preferences = CardAppearancePreferences(AppPlatform.current)
+        preferences.manaCosts(false)
+        try {
+            toTheDiscardPanel()
+            val cub = hasContentDescription("Ember Cub") and inHandArea
+            waitUntil("the Cub's bottom row in the panel: ${alice.screen()}") {
+                alice.shows(cub and SemanticsMatcher.expectValue(ChoiceCardValues, "Creature, 2/1"))
+            }
+            assertFalse(alice.shows(SemanticsMatcher.keyIsDefined(CardManaCost)), "no mana cost anywhere: ${alice.screen()}")
+            preferences.manaCosts(true)
+            waitUntil("the symbols back with the switch on") { alice.shows(cub and SemanticsMatcher.expectValue(CardManaCost, "{R}")) }
+        } finally {
+            preferences.manaCosts(true)
+        }
+    }
+}

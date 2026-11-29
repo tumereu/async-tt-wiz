@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 163
+    const val VERSION: Int = 164
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -35,7 +35,10 @@ object OracleParser {
     val subtypes: Set<String> get() = RulesWords.subtypes
 
     /** Parses a whole face: its printed characteristics and its rules text. */
-    fun parse(printed: OracleCard): FaceDefinition {
+    fun parse(printed: OracleCard): FaceDefinition = parse(printed, linkedExile = false)
+
+    /** [parse], where [linkedExile] says another face of the same object refers to cards "exiled with" it (CR 607.1b). */
+    private fun parse(printed: OracleCard, linkedExile: Boolean): FaceDefinition {
         val card = printed.copy(text = joinBrokenReminders(printed.text))
         val face = characteristics(card)
         // CR 309.4: a dungeon card's text is its rooms
@@ -49,7 +52,7 @@ object OracleParser {
         val isSpell = face.types.any { it == arcanum.api.CardType.Instant || it == arcanum.api.CardType.Sorcery }
         // mh3 chunk 06: a bestow card calls itself "this Aura" (it is one when cast bestowed, CR 702.103b)
         val self = selfNames(card.name, face).let { names -> if (BESTOW_LINE.containsMatchIn(card.text)) names + "this Aura" else names }
-        var abilities = abilities(card.text, self, isSpell)
+        var abilities = abilities(card.text, self, isSpell, linkedElsewhere = linkedExile)
         val hasX = face.manaCost?.symbols?.any { it is arcanum.api.ManaSymbol.Variable } == true ||
             // ecl chunk 13: "As an additional cost to cast this spell, blight X." (X announced as it is cast, CR 601.2b)
             abilities.any { a -> a is Ability.Static && a.mechanics.any { it is arcanum.api.Mechanic.XAtMost } } ||
@@ -94,7 +97,20 @@ object OracleParser {
      * creature and Adventure, CR 709, 712, 716) parsed on its own with [parse], in printed order, under [layout].
      */
     fun parseCard(layout: arcanum.api.Layout, faces: List<OracleCard>): arcanum.api.CardDefinition =
-        arcanum.api.CardDefinition(layout, faces.map(::parse))
+        arcanum.api.CardDefinition(layout, faces.mapIndexed { i, face ->
+            // mid chunk 08: a transforming card's faces are one object, so an exile on one face is linked to "exiled with it" on the other
+            // (CR 607.1b, 712.15) when that face exiles nothing itself (Olag, Ludevic's Hubris); a face with its own exile keeps only its own
+            // cards (rulings register, VOW: Hauken's Insight)
+            parse(face, linkedExile = layout == arcanum.api.Layout.Transform &&
+                faces.filterIndexed { j, _ -> j != i }.any { other ->
+                    (EXILED_WITH_IT.containsMatchIn(other.text) || other.text.contains("exiled with ${other.name.substringBefore(',')}")) &&
+                        !OWN_EXILE.containsMatchIn(other.text.replace(EXILED_WITH_WORDS, "")) })
+        })
+
+    private val OWN_EXILE = Regex("""\b[Ee]xiles?\b""")
+    private val EXILED_WITH_WORDS = Regex("""exiled with""")
+
+    private val EXILED_WITH_IT = Regex("""exiled with (?:it|this \w+)\b""")
 
     /**
      * The [arcanum.api.Layout] of a card printed with [faces] (in printed order) under the card-data layout name [name]
@@ -169,10 +185,11 @@ object OracleParser {
         self.filter { it.contains('.') }.sortedByDescending { it.length }.fold(line) { l, name -> l.replace(name, name.replace(".", "")) }
 
     /** Lines that are only reminder text ("({W/P} can be paid with either {W} or 2 life.)") give no ability. */
-    private fun abilities(text: String, self: Set<String>, isSpell: Boolean = false): List<Ability> {
+    private fun abilities(text: String, self: Set<String>, isSpell: Boolean = false, linkedElsewhere: Boolean = false): List<Ability> {
         // chunks 21, 26: abilities that exile are linked to "cards exiled with [this]" (CR 607.2a)
         // dsk chunk 09: "each card exiled with it"
-        val linkedExile = self.any { text.contains("exiled with $it") } || text.contains("exiled with it ") || text.contains("exiled with it.")
+        // mid chunk 08: also when the other face of a transforming card refers to them (CR 607.1b: both faces' abilities are printed on the object)
+        val linkedExile = linkedElsewhere || self.any { text.contains("exiled with $it") } || text.contains("exiled with it ") || text.contains("exiled with it.")
         val sentences = Sentences(self, isSpell, linkedExile = linkedExile,
             chosenCardType = text.contains("choose a card type")) // dmu chunk 06
         // chunk 33: "the exiled card" in a later ability refers to the cards an earlier ability exiled (linked

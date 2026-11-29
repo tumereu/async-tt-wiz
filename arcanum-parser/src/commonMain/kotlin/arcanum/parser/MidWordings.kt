@@ -33,13 +33,21 @@ internal object Mid {
     // mid chunk 05: "Whenever enchanted player casts a spell with the chosen name"
     val ENCHANTED_PLAYER_CASTS_SPELL_WITH_CHOSEN_NAME = Regex("""enchanted player casts a spell with the chosen name""")
     // mid chunk 06: Hostile Hostel's Creeping Inn: "where X is the number of creature cards exiled with this creature"
-    val NUMBER_OF_CARDS_EXILED_WITH = Regex("""the number of (.+?) cards exiled with (this \w+)""")
+    val NUMBER_OF_CARDS_EXILED_WITH = Regex("""the number of (.+?) cards exiled with (this \w+|it)""")
     // mid chunk 06: Smoldering Egg: "put a number of ember counters on this creature equal to the amount of mana spent to cast that spell."
     val PUT_NUMBER_OF_COUNTERS_EQUAL_TO = Regex("""[Pp]ut a number of (\S+) counters on (.+?) equal to (.+)\.""")
     // mid chunk 06: "Then if this creature has seven or more ember counters on it, remove them and transform this creature."
-    val THEN_IF_HAS_COUNTERS_REMOVE_THEM_AND = Regex("""Then if (this \w+) has (.+? counters) on it, remove (?:them|those counters) and (.+)\.""")
+    val THEN_IF_HAS_COUNTERS_REMOVE_THEM_AND = Regex("""Then if (this \w+|it) has (.+? counters) on it, remove (?:them|those counters) and (.+)\.""")
     // mid chunk 07: "If it's neither day nor night, it becomes day as this creature enters." (Brimstone Vandal)
     val IF_AS_SELF_ENTERS = Regex("""If (.+?), (.+?) as (.+) enters\.""")
     // mid chunk 07: "Whenever day becomes night or night becomes day"
     val DAY_BECOMES_NIGHT = Regex("""(day becomes night|night becomes day)(?: or (day becomes night|night becomes day))?""")
+    // mid chunk 08: "If a player is dealt damage this way, scry 1." (Play with Fire)
+    val IF_A_PLAYER_IS_DEALT_DAMAGE_THIS_WAY = Regex("""If a player is dealt damage this way, (.+)""")
+    // mid chunk 08: "Add {C}. Spend this mana only to cast a spell from your graveyard." (Lord of the Forsaken)
+    val ADD_MANA_ONLY_SPELL_FROM_YOUR_GRAVEYARD = Regex("""Add (.+)\. Spend this mana only to cast (?:an? )?(\w+ )?spells? from your graveyard\.""")
+    // mid chunk 08: Olag, Ludevic's Hubris: "it becomes a copy of a creature card exiled with it, except …"
+    val BECOMES_COPY_OF_CARD_EXILED_WITH_EXCEPT = Regex("""(It|.+?) becomes a copy of an? (.+?) exiled with (?:it|this \w+), except (.+)\.""")
+    // mid chunk 08: "it's a legendary blue and black Zombie in addition to its other colors and types" (a copy exception)
+    val COPY_EXCEPT_LEGENDARY_COLORS_SUBTYPE_IN_ADDITION = Regex("""it's an? (legendary )?([a-z]+(?: and [a-z]+)*) ([A-Z]\w+(?: [A-Z]\w+)*) in addition to its other colors and types""")
 }

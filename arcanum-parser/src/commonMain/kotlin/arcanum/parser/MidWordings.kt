@@ -85,4 +85,10 @@ internal object Mid {
     val REVEAL_UNTIL_N_PUT_ALL_INTO_GRAVEYARD_REST_BOTTOM = Regex("""[Rr]eveal cards from the top of your library until you reveal (\w+) (.+?) cards\. Put all \2 cards revealed this way into your graveyard, then put the rest on the bottom of your library in a random order\.""")
     // mid chunk 10: Unblinking Observer: "Spend this mana only to pay a disturb cost or cast an instant or sorcery spell."
     val PAY_KEYWORD_COST_OR = Regex("""pay an? (\w+) cost or (cast .+)""")
+    // mid fixes: Enduring Angel: "If your life total would be reduced to 0 or less, instead transform this creature and your life total becomes 3."
+    val LIFE_TOTAL_WOULD_BE_REDUCED_INSTEAD = Regex("""If (your|an opponent's|a player's) life total would be reduced to (\d+) or less, instead (.+)""")
+    // mid fixes: "Then if this creature didn't transform this way, you lose the game."
+    val IF_DIDNT_TRANSFORM_THIS_WAY = Regex("""(?:Then )?[Ii]f (.+?) didn't transform this way, (.+)""")
+    // mid fixes: "transform this creature and your life total becomes 3"
+    val TRANSFORM_AND = Regex("""(Transform (?:this \w+|it)) and (.+)\.""")
 }

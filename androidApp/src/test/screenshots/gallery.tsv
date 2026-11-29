@@ -502,3 +502,5 @@ number	item	screenshot	catalog	decisions	sequence
 760	Alice picks the Charm's target: her violet glows and Bob's red arrow and highlight together, the targeted Pup's violet glow on top with the red ringing just outside it (choice: the red moves out so both show)	stack/targets-apart-picking.png	STK-126 STK-125 STK-047		Targets apart
 761	Landscape: the targeted Pup lies apart, Bob's arrow to it	stack/targets-apart-landscape.png	TBL-178 STK-058		Targets apart
 762	Landscape: Alice picks the Charm's target with Bob's arrow drawn; the target bar covers the battlefields' low end, so she panned the table up to see her Pups	stack/targets-apart-picking-landscape.png	STK-126 STK-047		Targets apart
+763	Grid draft: Alice waits, both grids waiting for Bob, their cards the size of a grid you pick from (blank room where arrows would be)	draft/grid-same-size-waiting.png	DRF-325		Grid same size
+764	Grid draft: Bob took column 1 of grid 2, now Alice's pick at the top: same card size, only its arrows gained	draft/grid-same-size-pick.png	DRF-325		Grid same size

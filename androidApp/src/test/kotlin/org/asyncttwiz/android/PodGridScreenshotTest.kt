@@ -10,6 +10,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import coil3.asImage
 import coil3.memory.MemoryCache
@@ -165,6 +167,44 @@ class PodGridScreenshotTest {
         compose.waitForIdle()
         compose.onRoot().captureShot(File(directory, "pod-grid-column.png").path,
             "Three-player Grid draft after Alice selects row 3 of the live grid, then taps to select column 3.")
+    }
+
+    /** Two players: Alice took row 2 of grid 1, now Bob's; grid 2 waits for Bob, or with [bobPicked] Bob took its column 1 and
+     * it is Alice's pick. */
+    private fun waitingForBob(bobPicked: Boolean): GridViewData {
+        val second = List(9) { DraftCopy("next-$it", "definition-${(it + 3) % 12}") }
+        val first = GridPublicBoard("grid-1", 1, cards.mapIndexed { index, copy -> copy.takeIf { index / 3 != 1 } }, bob.accountId, 1, false,
+            slots = cards.mapIndexed { index, copy -> GridPublicSlot(copy, "alice".takeIf { index / 3 == 1 }) })
+        val next = GridPublicBoard("grid-2", 2, second.mapIndexed { index, copy -> copy.takeIf { !bobPicked || index % 3 != 0 } },
+            if (bobPicked) alice.accountId else bob.accountId, 1, false,
+            slots = second.mapIndexed { index, copy -> GridPublicSlot(copy, "bob".takeIf { bobPicked && index % 3 == 0 }) })
+        val log = listOfNotNull(GridPublicPickLog("alice", "grid-1", line(GridLineType.ROW, 1), cards.slice(3..5), emptyList()),
+            GridPublicPickLog("bob", "grid-2", line(GridLineType.COLUMN, 0), listOf(second[0], second[3], second[6]), emptyList())
+                .takeIf { bobPicked })
+        return GridViewData(GridPublicView(1, 9, false, listOf("alice", "bob"), listOf(first, next), log),
+            GridPrivateView(alice.accountId, emptyList(), next.id.takeIf { bobPicked }, queue = listOfNotNull(next.id.takeIf { bobPicked }),
+                round = 1, rounds = 9))
+    }
+
+    // DRF-325 (owner, 2026-11-29: "grids waiting for my opponent render larger"): the gallery sequence: Alice waits with both grids
+    // waiting for Bob; Bob takes column 1 of grid 2 and it becomes her pick, its cards the same size, only its arrows gained
+    @Test @Config(qualifiers = "w412dp-h892dp-port-xhdpi") fun aWaitingGridBecomesYourPickAtTheSameSize() {
+        var view by mutableStateOf(waitingForBob(bobPicked = false))
+        compose.setContent { ScreenTheme { NoRipples { PodGridView(view, 18, definitions, listOf(alice, bob), false, { _, _, _ -> }) } } }
+        compose.waitForIdle()
+        val waiting = compose.onNodeWithTag("pod-grid-grid-2-slot-4").getUnclippedBoundsInRoot()
+        compose.onRoot().captureShot("$SCREENSHOTS/draft/grid-same-size-waiting.png",
+            "Grid draft for two, Alice waiting: grid 1 (her row 2 taken) and grid 2 both wait for Bob, their cards the size of a " +
+                "grid you pick from, blank room where the arrows would be.")
+        view = waitingForBob(bobPicked = true)
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitForIdle()
+        val picking = compose.onNodeWithTag("pod-grid-grid-2-slot-4").getUnclippedBoundsInRoot()
+        assertEquals(waiting.width.value, picking.width.value, .01f)
+        assertEquals(waiting.height.value, picking.height.value, .01f)
+        compose.onRoot().captureShot("$SCREENSHOTS/draft/grid-same-size-pick.png",
+            "Bob took column 1 of grid 2, which is now Alice's pick at the top: its cards the same size as while it waited, " +
+                "only its arrows gained.")
     }
 
     // DRF-295 (owner, 2026-11-21): the gallery clip: Alice confirms row 2 of grid 1 and, with grid 2 waiting for her, grid 1 fades

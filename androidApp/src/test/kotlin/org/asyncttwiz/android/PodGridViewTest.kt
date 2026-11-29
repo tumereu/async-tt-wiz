@@ -4,6 +4,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import org.asyncttwiz.protocol.*
 import org.asyncttwiz.protocol.PodGridView as GridViewData
@@ -157,6 +159,28 @@ class PodGridViewTest {
         assertHighlighted(3, false)
     }
 
+    // DRF-325 (owner, 2026-11-29: "grids waiting for my opponent render larger"): your pick, your pick next, a grid waiting for
+    // Bob, a finished one and both boards of a refilled grid have cards of one size, lined up column by column
+    @Test fun everyGridsCardsAreTheSameSize() {
+        val refills = List(3) { DraftCopy("refill-$it", "definition-$it") }
+        val refilled = board.copy(id = "refilled", number = 5, currentPlayer = "bob", positions = refills + cards.drop(3),
+            slots = (refills + cards.drop(3)).mapIndexed { index, copy -> GridPublicSlot(copy, refill = index < 3) })
+        val log = listOf(GridPublicPickLog("alice", "refilled", GridLine(GridLineType.ROW, 0), cards.take(3), emptyList()))
+        val next = board.copy(id = "next", number = 2)
+        val waiting = board.copy(id = "waiting", number = 3, currentPlayer = "bob")
+        val done = board.copy(id = "done", number = 4, positions = List(9) { null }, currentPlayer = null, finished = true)
+        show(view = { initial.copy(publicView = initial.publicView.copy(grids = listOf(board, next, waiting, refilled), log = log,
+            finishedGrids = listOf(done)), mine = mine.copy(queue = listOf(board.id, next.id))) })
+        val picking = slot(4).getUnclippedBoundsInRoot()
+        listOf("next", "waiting", "done", "refilled", "refilled-stage0").forEach { grid ->
+            val other = compose.onNodeWithTag("pod-grid-$grid-slot-4").getUnclippedBoundsInRoot()
+            assertEquals(picking.width.value, other.width.value, 0.01f, "card width in $grid")
+            assertEquals(picking.height.value, other.height.value, 0.01f, "card height in $grid")
+            assertEquals(picking.left.value, other.left.value, 0.01f, "card place in $grid")
+        }
+        compose.onAllNodesWithContentDescription("Select row 1").assertCountEquals(1)
+    }
+
     /** Alice picked row 1 of grid 1, which went on to Bob; grid 2 is now her pick ([next]), or nothing is ([next] false). */
     private fun afterPick(next: Boolean): GridViewData {
         val picked = board.copy(currentPlayer = "bob", positions = List(3) { null } + cards.drop(3),
@@ -218,6 +242,7 @@ class PodGridViewTest {
     }
 
     private fun assertHoldPreview(target: SemanticsNodeInteraction) {
+        target.performScrollTo()
         target.performTouchInput { down(center); advanceEventTime(80) }
         compose.mainClock.advanceTimeBy(80)
         compose.onNodeWithTag("card-inspection").assertDoesNotExist()
@@ -366,8 +391,8 @@ class PodGridViewTest {
         compose.onNodeWithTag("pod-grid-grid-0-stage0-slot-0").assert(
             SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unselected"))
         // The earlier board lines up with the arrowed one, column by column.
-        val earlier = compose.onNodeWithTag("pod-grid-grid-0-stage0-slot-4").fetchSemanticsNode().boundsInRoot
-        val current = slot(4).fetchSemanticsNode().boundsInRoot
+        val earlier = compose.onNodeWithTag("pod-grid-grid-0-stage0-slot-4").getUnclippedBoundsInRoot()
+        val current = slot(4).getUnclippedBoundsInRoot()
         assertEquals(current.left, earlier.left)
         assertEquals(current.width, earlier.width)
         // A grid without a refill keeps one board and no labels.

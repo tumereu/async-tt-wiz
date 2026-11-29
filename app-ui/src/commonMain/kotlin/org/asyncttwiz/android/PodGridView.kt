@@ -227,18 +227,18 @@ private fun PodGridBlock(board: GridPublicBoard, view: GridViewData, totalGrids:
         Text(podGridHeader(board, view, totalGrids, members), Modifier.padding(top = 8.dp),
             style = MaterialTheme.typography.bodySmall)
         val stages = remember(board, log) { gridBoardStages(board, log) }
-        // A refilled grid shows each of its boards, oldest first, framed together as one grid.
-        val group = if (stages.size > 1) Modifier.fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small).padding(6.dp)
-            else Modifier.fillMaxWidth()
-        Column(group.testTag("pod-grid-${board.id}-group"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // A refilled grid shows each of its boards, oldest first, framed together as one grid. DRF-325: every grid keeps the
+        // frame's room, so its cards are as large as a refilled grid's
+        val frame = if (stages.size > 1) MaterialTheme.colorScheme.outlineVariant else Color.Transparent
+        Column(Modifier.fillMaxWidth().border(PodGridFrameBorder, frame, MaterialTheme.shapes.small).padding(PodGridFramePadding)
+            .testTag("pod-grid-${board.id}-group"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             stages.forEachIndexed { index, stage ->
                 val latest = index == stages.lastIndex
                 podGridStageLabel(index, stages.size)?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 PodGridBoard(board, stage, latest, if (latest) "pod-grid-${board.id}" else "pod-grid-${board.id}-stage$index",
-                    rules.takeIf { latest }, rules != null, selected.takeIf { latest }, enabled,
+                    rules.takeIf { latest }, selected.takeIf { latest }, enabled,
                     onSelect = onSelect, definitions = definitions, members = members, colors = colors,
                     inspect = inspect, inspectScroll = inspectScroll)
             }
@@ -264,30 +264,40 @@ fun podGridArtAlpha(cell: PodGridCell, live: Boolean, highlighted: Boolean, sele
     else -> 1f
 }
 
+/** DRF-325: the room above a board for its column arrows, kept by every board whether it has arrows or not. */
+val PodGridArrowRow = 40.dp
+
+/** DRF-325: the room left of a board for its row arrows (and the gap after them), kept by every board. */
+val PodGridArrowColumn = 44.dp
+
+/** DRF-325: a refilled grid's frame (DRF-086), whose room every grid keeps. */
+val PodGridFrameBorder = 1.dp
+val PodGridFramePadding = 6.dp
+
 /**
  * One board of a grid ([stage], see [gridBoardStages]) with a band in its picker's colour under each pick's line.
- * Arrows only when [rules] is given (the grid you are picking from now); [arrowSpace] keeps an earlier board of that
- * grid aligned with the arrowed one. [tag] prefixes the test tags.
+ * Arrows only when [rules] is given (the grid you are picking from now); every board keeps their room (DRF-325), so all
+ * grids' cards are the same size and a grid becoming your pick only gains its arrows. [tag] prefixes the test tags.
  */
 @Composable
 private fun PodGridBoard(board: GridPublicBoard, stage: GridBoardStage, latest: Boolean, tag: String, rules: PodGridRules?,
-    arrowSpace: Boolean, selected: GridLine?, enabled: Boolean,
+    selected: GridLine?, enabled: Boolean,
     onSelect: (GridLine) -> Unit, definitions: Map<String, CardDefinition>, members: List<AccountIdentity>,
     colors: Map<String, Color>, inspect: (DraftCopy, Boolean) -> Unit, inspectScroll: (Float) -> Unit = {}) {
     val cells = podGridCells(board, stage.slots, latest)
     // Cells touch so bands run unbroken along their line; the cards keep apart by the band space around each.
     Column(Modifier.fillMaxWidth()) {
-        if (rules != null) Row(Modifier.fillMaxWidth()) {
-            Spacer(Modifier.width(44.dp))
-            repeat(3) { column ->
+        Row(Modifier.fillMaxWidth().height(PodGridArrowRow)) {
+            Spacer(Modifier.width(PodGridArrowColumn))
+            if (rules != null) repeat(3) { column ->
                 PodGridArrow(GridLine(GridLineType.COLUMN, column), rules, selected, enabled, Modifier.weight(1f), onSelect)
             }
         }
         repeat(3) { row ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (rules != null) PodGridArrow(GridLine(GridLineType.ROW, row), rules, selected, enabled,
-                    Modifier.width(40.dp), onSelect)
-                if (rules != null || arrowSpace) Spacer(Modifier.width(if (rules != null) 4.dp else 44.dp))
+                    Modifier.width(PodGridArrowColumn - 4.dp), onSelect)
+                Spacer(Modifier.width(if (rules != null) 4.dp else PodGridArrowColumn))
                 repeat(3) { column ->
                     val position = row * 3 + column
                     val bands = podGridBands(stage.picks, position).mapNotNull { pick -> pick.line?.let { it to (colors[pick.player] ?: OpponentTableColor) } }

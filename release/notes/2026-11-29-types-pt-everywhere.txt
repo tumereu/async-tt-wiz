@@ -1,0 +1,1 @@
+3: Cards in choice panels, graveyard and exile lists, searches and on the Stack show their card type icons and power and toughness, as your hand does.

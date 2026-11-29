@@ -115,6 +115,10 @@ fun cardPanels(scene: TableScene, play: TableBoard, viewer: String, panels: List
     val definitions = play.definitions.associateBy { it.digest }
     val containers = play.board.containers.associateBy { it.id }
     val exileStates = play.values?.computed?.exileStates.orEmpty()
+    // TBL-239, TBL-245, TBL-246 (owner, 2026-11-29): every card shows its bottom row, its tint and its mana cost (as the layout's
+    // Settings say, TBL-247), as the hand's do
+    val offBattlefield = play.values?.computed?.offBattlefield.orEmpty()
+    val manaCosts = scene.appearance.manaCosts
     val items = panels.flatMap { panel -> panel.rows.mapNotNull { row ->
         val card = cards[row.entry.cardId] ?: return@mapNotNull null
         val definition = definitions[card.definition]?.definition
@@ -123,19 +127,21 @@ fun cardPanels(scene: TableScene, play: TableBoard, viewer: String, panels: List
             face.tableArtwork(definition.faces.indexOf(face))?.forTable()
         // ZON-091: counters on a card in exile (a suspended card's time counters) show as on the battlefield: bubbles (TBL-135)
         val counters = org.asyncttwiz.automatum.ComputedBoard.shownCounters(card.typedCounters)
+        val values = if (row.entry.faceVisible) offBattlefield[card.id] else null
         TableItem("card/${card.id}", row.bounds,
             "${panel.title} panel: ${row.entry.name}${if (row.copies > 1) ", ×${row.copies}" else ""}" +
                 counters.joinToString("") { ", ${it.words}" }, if (row.entry.faceVisible) row.entry.name else "",
             owner = card.owner, zone = containers[card.containerId]?.zone, kind = TableItemKind.CARD,
             viewport = panel.viewport.id, cardId = card.id, covered = !row.entry.faceVisible,
             artwork = art,
-            corner = if (row.entry.faceVisible) card.corner else "",
+            corner = if (!row.entry.faceVisible) "" else values?.let { it.corner.orEmpty() } ?: card.corner,
             damage = if (row.entry.faceVisible) card.damage else "",
             copies = row.copies, token = card.token,
             // ZON-094: the state a card has in exile first, as on the battlefield (TBL-133)
             automatumMarks = exileStates[card.id].orEmpty(), counterBubbles = counters,
             typeIcon = if (row.entry.faceVisible) TablePresentation.cardTypeIcon(face?.typeLine.orEmpty()) else "",
-            changedPowerToughness = row.entry.faceVisible && changedPowerToughness(card.corner, face))
+            changedPowerToughness = values == null && row.entry.faceVisible && changedPowerToughness(card.corner, face),
+            cardTypes = values?.cardTypes.orEmpty(), tint = values?.frame, manaCost = values?.manaCost?.takeIf { manaCosts })
     } }
     val ids = panels.flatMap { it.display.cardIds }.toSet()
     return scene.copy(items = scene.items.filterNot { it.cardId in ids } + items,

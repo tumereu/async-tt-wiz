@@ -535,6 +535,21 @@ number	item	screenshot	catalog	decisions	sequence
 840	After: the same ring stronger (choice: the same ink, stronger, instead of amber)	desktop/panel-look-battlefield-pressed.png	WEB-140		Card ring
 841	Before: a chosen panel card, its violet border	desktop/panel-look-panel-chosen-before.png	WEB-140		Card ring
 842	After: the strong ring and glow in violet (choice: violet kept for a chosen card)	desktop/panel-look-panel-chosen.png	WEB-140		Card ring
+851	Hand faces, portrait, today: the seven-card hand as drawn before, white cards with type icons and P/T	hand-faces/portrait-today.png	TBL-019 TBL-239		hand faces
+852	Hand faces, portrait, (a): faint colour tints and small mana cost symbols over the art at today's card size (choice: pending the owner's pick)	hand-faces/portrait-a.png	TBL-245 TBL-246		hand faces
+853	Hand faces, portrait, (b) Hand card size 1.15×: tints, mana cost symbols larger with the cards (choice: the same place as (a))	hand-faces/portrait-b115.png	TBL-245 TBL-246		hand faces
+854	Hand faces, portrait, (b) Hand card size 1.3×: tints, mana cost symbols larger with the cards (choice: the same place as (a))	hand-faces/portrait-b130.png	TBL-245 TBL-246		hand faces
+855	Hand faces, landscape, today	hand-faces/landscape-today.png	TBL-019 TBL-239		hand faces
+856	Hand faces, landscape, (a): the fan covers each card's top-right symbols but the last (question for the owner; choice: pending the owner's pick)	hand-faces/landscape-a.png	TBL-245 TBL-246		hand faces
+857	Hand faces, landscape, (b) Hand card size 1.15×	hand-faces/landscape-b115.png	TBL-245 TBL-246		hand faces
+858	Hand faces, landscape, (b) Hand card size 1.3×	hand-faces/landscape-b130.png	TBL-245 TBL-246		hand faces
+859	Hand faces, desktop table with full pictures off, today	hand-faces/desktop-today.png	TBL-019 TBL-239 WEB-022		hand faces
+860	Hand faces, desktop table with full pictures off, (a): the fan covers the symbols until a card rises (question for the owner; choice: pending the owner's pick)	hand-faces/desktop-a.png	TBL-245 TBL-246 WEB-022		hand faces
+861	Battlefields of every tint: each colour, gold, the hybrid's gradient, silver; lands of one colour, two (gradient), any colour (gold) and colourless (silver) (choice: the tint colours, keeping 84% of each text's contrast on white)	battlefield/tints.png	TBL-245		Card faces
+862	Discard panel: each card tinted, with its mana cost symbol, type icon and P/T	panels/discard-types-pt.png	TBL-239 TBL-245 TBL-246	ChooseObjects	Card faces
+863	Graveyard list: tints, mana costs, type icons, printed P/T and loyalty	zones/graveyard-types-pt.png	TBL-239 TBL-245 TBL-246		Card faces
+864	The hand with "Show mana costs" off: tints, type icons and P/T, no symbols	hand-faces/mana-costs-off.png	TBL-247		Card faces
+865	Settings → Table: "Show mana costs", on by default (choice: under the full picture switches)	settings/show-mana-costs.png	TBL-247		Card faces
 881	Linked cards: holding the creature that exiled Bob's creature until it leaves shows "Exiled with it" (choice: one dark panel per link under the changes)	inspect/linked-exiler.png	TBL-241		Linked cards
 882	Linked cards: holding the exiled creature says what holds it, the exiler as a small card	inspect/linked-exiled.png	TBL-242		Linked cards
 883	Linked cards: pinned, the linked cards stay under the shrunk card, where a hold inspects them	inspect/linked-pinned.png	TBL-241		Linked cards

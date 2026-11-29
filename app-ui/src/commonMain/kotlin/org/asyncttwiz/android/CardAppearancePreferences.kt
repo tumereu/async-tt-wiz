@@ -20,7 +20,9 @@ data class CardAppearance(
     /** TBL-139 (owner 2026-11-16): hand cards drawn as their whole printed picture rather than the app's card frame. */
     val handFullPicture: Boolean = false,
     /** TBL-139 (owner 2026-11-16): battlefield cards drawn as their whole printed picture rather than the app's card frame. */
-    val battlefieldFullPicture: Boolean = false
+    val battlefieldFullPicture: Boolean = false,
+    /** TBL-247 (owner 2026-11-29): the mana cost symbols on hand, panel and picker cards (TBL-246) show. */
+    val manaCosts: Boolean = true,
 ) {
     /** The slider size of [area] (TBL-034), as Settings shows it. */
     fun slider(area: CardArea) = cardScale(if (customizeAreas) areas[area] ?: cardSize else cardSize)
@@ -73,7 +75,14 @@ class CardAppearancePreferences(platform: AppPlatform, layout: AppLayout = AppLa
             cardScale(text), store.getBoolean("custom-text", defaults.customizeText),
             CardTextScalePart.entries.associateWith { cardScale(store.getFloat("text/${it.name}", text)) }, defaults.layout,
             store.getBoolean(HAND_FULL_PICTURE, defaults.handFullPicture),
-            store.getBoolean(BATTLEFIELD_FULL_PICTURE, defaults.battlefieldFullPicture))
+            store.getBoolean(BATTLEFIELD_FULL_PICTURE, defaults.battlefieldFullPicture),
+            store.getBoolean(MANA_COSTS, defaults.manaCosts))
+    }
+
+    /** TBL-247: the mana cost symbols (TBL-246) show, or not ([enabled]). */
+    fun manaCosts(enabled: Boolean) {
+        AppLog.info("settings", "Show mana costs ${if (enabled) "on" else "off"} ($layoutName)")
+        store.edit().putBoolean(MANA_COSTS, enabled).apply()
     }
 
     /** TBL-139: hand cards ([hand]) or battlefield cards drawn as their whole printed picture, or not ([enabled]). */
@@ -103,6 +112,7 @@ class CardAppearancePreferences(platform: AppPlatform, layout: AppLayout = AppLa
     private companion object {
         const val HAND_FULL_PICTURE = "full-picture/hand"
         const val BATTLEFIELD_FULL_PICTURE = "full-picture/battlefield"
+        const val MANA_COSTS = "mana-costs"
     }
 }
 

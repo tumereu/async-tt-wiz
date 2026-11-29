@@ -1,0 +1,1 @@
+With "Show mana costs" off, Alice's seven-card hand keeps its tints, type icons and P/T, without the mana cost symbols.

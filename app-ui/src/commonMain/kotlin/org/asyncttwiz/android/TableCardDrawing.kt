@@ -317,7 +317,8 @@ class TableCardPainter(val density: Float, scene: TableScene, val cache: TableDr
         val ability = i.stackAbility
         if (ability != null && !i.covered) { abilityFace(i, ability, color, z); copyMarker(i, x + cardWidth - 5f * z, y + 1f * z, z); return@translate }
         val outline = cache.outline(cardWidth * density, cardHeight * density, i.token)
-        drawPath(outline, if (i.covered) Color(0xff506b61) else Color.White)
+        // TBL-245 (owner, 2026-11-29): the frame (name row, the frame around the art, the bottom row) in its colours' faint tint
+        if (i.covered) drawPath(outline, Color(0xff506b61)) else drawPath(outline, CardTints.brush(i.tint, cardWidth * density))
         val art = i.artwork?.key?.let(artwork::get)
         val mode = tableArtworkMode(i.artwork, art != null, i.fullPicture)
         // TBL-139 (owner 2026-11-16): a full picture is the printed card, its own P/T printed on it: the app's P/T badge only
@@ -392,10 +393,23 @@ class TableCardPainter(val density: Float, scene: TableScene, val cache: TableDr
         crewLine()
         damageBadge()
         cardAnnotations(i, x, y, z)
+        // TBL-246: its mana cost over the art's top-right corner, under a hand row card's zone badge (ZON-079)
+        i.manaCost?.let { cost ->
+            val badge = if (i.handZone != null) 2 * zoneBadgeRadius(cardWidth) - 2f else 0f
+            manaPips(cost, right = cardWidth - 2 * ez - .6f * tz, top = maxOf(artTop + .6f * tz, badge + .5f * tz),
+                room = cardWidth - 4 * ez - 1.2f * tz, size = MANA_PIP_SIZE * valueScale * tz)
+        }
         copyMarker(i, x + cardWidth - 4f * z, y - 1f * z, z)
         paint.textSize = 11 * density
         }
     }
+
+    /**
+     * TBL-246 (owner, 2026-11-29): mana cost [cost] as a row of small round symbols ([drawCardSymbol]) ending at [right] from [top]
+     * (card-local dp), each [size] across, smaller where they don't all fit [room] ([drawManaPips], as panel cards draw them).
+     */
+    fun DrawScope.manaPips(cost: String, right: Float, top: Float, room: Float, size: Float) =
+        drawManaPips(cost, right * density, top * density, room * density, size * density)
 
     /**
      * D7 (owner 2026-11-19): the copy marker of a copied spell or ability on the Stack ([TableItem.stackCopy]): a small violet disc
@@ -463,6 +477,9 @@ const val DESKTOP_HAND_EDGE_SCALE = 2f
 
 /** TBL-233: a type icon's width at the P/T & counters text size 1× (card units). */
 const val TYPE_ICON_SIZE = 5f
+
+/** TBL-246: a mana cost symbol's width at the P/T & counters text size 1× (card units). */
+const val MANA_PIP_SIZE = 5f
 
 /** TBL-139: a full picture's border width (dp), thin at any card size. */
 const val FULL_PICTURE_EDGE = 1.5f

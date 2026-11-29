@@ -1,0 +1,1 @@
+2: Cards in your hand and in choice panels show their mana cost. You can hide it in Settings → Table with "Show mana costs".

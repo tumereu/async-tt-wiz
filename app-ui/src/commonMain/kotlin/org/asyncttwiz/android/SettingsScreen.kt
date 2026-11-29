@@ -72,6 +72,8 @@ fun SettingsContent(catalog: CatalogViewModel?, accountId: String, logout: () ->
                 CardMoveSpeedSetting(accountId)
                 EventTextSetting(accountId)
                 EdgeToEdgeSetting()
+                // SYS-210: the navigation bar on the table (Android only)
+                HideNavigationSetting()
                 CardSettings()
             }
             HorizontalDivider()
@@ -129,6 +131,8 @@ private fun DesktopSettings(catalog: CatalogViewModel?, accountId: String, logou
             CardMoveSpeedSetting(accountId)
             EventTextSetting(accountId)
             EdgeToEdgeSetting()
+            // SYS-210: the navigation bar on the table (Android only)
+            HideNavigationSetting()
             CardSettings()
         }
         SettingsGroup("Timeline playback") { PlaybackSettings(preferences, accountId, heading = false, moveSpeed = false, plays = true) }

@@ -441,7 +441,20 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         val first = plays.firstOrNull { it.refusal != null && (it.kind == org.asyncttwiz.automatum.CardPlay.Kind.Cast ||
             it.kind == org.asyncttwiz.automatum.CardPlay.Kind.Play) } ?: plays.firstOrNull { it.refusal != null }
         val name = CastController.cardName(play, cardId)
-        return first?.refusal?.let { engineRefusal(it, first.kind, name, playerNames, cardId, first.text) }
+        val refusal = first?.refusal
+        // ZON-095, ZON-137 (owner, 2026-11-29: "if you can't interact with hand cards, they are grayed out"): a hand card refused
+        // because nobody holds priority means the row should have been dimmed and inert; only the opening's Keep / Mulligan
+        // decision keeps it lit (TRN-062). Any other such refusal is a gap in [handDimmed]: logged as an error and reported.
+        if (refusal is org.asyncttwiz.automatum.CardPlay.Refusal.Priority && refusal.holder == null &&
+            !(AutomatumDrags.opening(play.board, viewer) && !keepBottomOpen(play))) {
+            val state = play.engine?.state
+            org.asyncttwiz.protocol.Faults.report("HandRefusal", "hand card refused as nobody holds priority while the hand row is lit",
+                mapOf("card" to "$name ($cardId)", "dimmed" to handDimmed(play).toString(), "turn" to "${state?.turn?.number}",
+                    "step" to "${state?.turn?.step}", "pending" to "${state?.pending?.decision?.let { "${it.kind} of ${it.player.value.take(8)}" }}",
+                    "opening" to AutomatumDrags.opening(play.board, viewer).toString(), "panel" to "cast ${cast.open}, choice " +
+                    "${flows.answering?.kind}, panel $panel", "declaring" to "${declaring(play)?.chip}"))
+        }
+        return refusal?.let { engineRefusal(it, first.kind, name, playerNames, cardId, first.text) }
             ?: refusalReason(null, "hand card $name ($cardId): ${plays.size} plays, none refused")
     }
 
@@ -467,13 +480,14 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
      * ZON-095 (owner notes 2026-11-14): while a cast (its target bar too), a choice of the viewer's or another panel (a reveal, a
      * Library, the deck view, the Stack's list, the table menu) is open, the viewer's hand row is dimmed and takes no taps, unless
      * the open choice is about a card in their hand (a discard, a cost discarding or exiling one). On [play], the board acted on.
-     * TRN-062 (owner playtest 2026-11-20): never during the viewer's opening: its Keep / Mulligan decision is the opening
-     * itself, and the hand they decide on shows at full strength.
+     * TRN-062 (owner playtest 2026-11-20): never during the viewer's Keep / Mulligan decision: it is the opening itself, and
+     * the hand they decide on shows at full strength. The Keep / Bottom screen after a mulligan (STK-043, TRN-125; owner,
+     * 2026-11-29) is a panel like any other: the hand row is dimmed under it and takes no taps ([keepBottomOpen]).
      * TBL-128 (owner, report 8KK2M6, 2026-11-23): and whenever nobody holds priority ([nobodyHoldsPriority]), whatever the
      * choice is about.
      */
     fun handDimmed(play: TableBoard): Boolean {
-        if (nobodyHoldsPriority(play)) return true
+        if (nobodyHoldsPriority(play) || keepBottomOpen(play)) return true
         val answering = flows.answering?.takeUnless { AutomatumDrags.opening(play.board, viewer) }
         val open = cast.open || answering != null || revealing() || panel != null
         if (!open) return false
@@ -497,8 +511,14 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
             combat.readyOrLast(play)?.choices?.declaring.let { it != null && it != viewer }
     }
 
+    /** ZON-095, TRN-125 (owner, 2026-11-29): the viewer's Keep / Bottom screen is open on [play] (the cards a mulligan puts
+     * on the bottom, [OpeningKeepHost]): their hand row is dimmed and inert under it, as under any panel. */
+    fun keepBottomOpen(play: TableBoard): Boolean = AutomatumDrags.opening(play.board, viewer) && AutomatumOpening.bottomOwed(play) > 0
+
     /** Why the viewer's hand row is dimmed on [play] ([handDimmed]), for the log. */
-    private fun dimmedWhy(play: TableBoard): String = if (nobodyHoldsPriority(play)) "nobody holds priority (choice " +
+    private fun dimmedWhy(play: TableBoard): String = if (keepBottomOpen(play)) "the Keep / Bottom screen is open " +
+        "(${AutomatumOpening.bottomOwed(play)} owed)"
+        else if (nobodyHoldsPriority(play)) "nobody holds priority (choice " +
         "${play.engine?.state?.pending?.decision?.let { "${it.kind} of ${it.player.value.take(8)}" }}, over ${play.engine?.state?.let { arcanum.engine.Engine.result(it) } != null})"
         else "a panel is open (cast ${cast.open}, choice ${flows.answering?.kind}, panel $panel)"
 

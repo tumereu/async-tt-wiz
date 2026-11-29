@@ -71,4 +71,37 @@ class OpeningBottomTest : E2e() {
         assertTrue(usedScreen, "the bottom was asked in the Keep / Bottom screen")
         assertFalse(alice.refusalSeen, "no refusal: ${alice.shownTexts}")
     }
+
+    // ZON-095, ZON-137, TRN-125 (owner, 2026-11-29: "Mulliganing, tapping a card when it's time to put a card to bottom says
+    // 'nobody holds priority right now' ... if you can't interact with hand cards, they are grayed out"): Alice mulligans twice;
+    // while the Keep / Bottom screen is open her hand row is dimmed and a tap on one of its cards shows nothing: no bubble, no
+    // shake, nothing raised
+    @Test fun theHandRowUnderTheKeepBottomScreenIsDimmedAndATapShowsNothing() {
+        startGame()
+        bothOpen()
+        bob.tap("Keep")
+        waitUntil("Bob's keep on Alice's table") { bobsKeepOnAlicesTable() }
+        repeat(2) { round ->
+            val before = alice.state.player(alice.me).hand.toList()
+            alice.tap("Mulligan")
+            waitUntil("Alice's hand after mulligan ${round + 1}") { alice.state.player(alice.me).hand.toList() != before }
+        }
+        waitUntil("the Keep / Bottom screen") { alice.shows(bottomScreen) }
+        run()
+        waitUntil("Alice's hand row dimmed under the screen") { org.asyncttwiz.android.AppLog.text().lines().any {
+            "Hand row of ${alice.id.take(8)} dimmed under the Keep / Bottom screen" in it } }
+        val hand = alice.state.player(alice.me).hand.toList()
+        val tapped = cardName(alice.state, hand.first())!!
+        val from = alice.shownTexts.size
+        alice.handCard(tapped).performClick()
+        repeat(3) { run() }
+        val told = alice.shownTexts.drop(from)
+        assertFalse(told.any { "holds priority now" in it }, "Alice told nothing: $told")
+        assertFalse(alice.shows(androidx.compose.ui.test.hasTestTag("refusal-bubble")), "no bubble: ${alice.screen()}")
+        assertEquals(null, alice.raisedInHand(), "nothing raised")
+        assertTrue(org.asyncttwiz.android.AppLog.text().lines().any { "Tap on hand card" in it && "Keep / Bottom screen" in it },
+            "the tap logged as done nothing")
+        assertTrue(alice.shows(bottomScreen), "the Keep / Bottom screen stays open")
+        assertEquals(hand, alice.state.player(alice.me).hand.toList(), "her hand unchanged")
+    }
 }

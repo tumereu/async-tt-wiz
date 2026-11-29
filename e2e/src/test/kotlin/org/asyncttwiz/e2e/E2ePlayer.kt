@@ -131,6 +131,10 @@ internal class E2ePlayer(val account: TestAccount, private val compose: ComposeT
     val pods = PodController(PodApi(link.origin, authenticationRequired = ::authenticationRequired),
         DeckApi(link.origin, authenticationRequired = ::authenticationRequired), auth::sessionToken, worker("pods"), post,
         setRepository = setRepository ?: catalog?.let { records -> org.asyncttwiz.android.StoredPodSets { records.repository } },
+        // DRF-069: marks and unconfirmed choices saved on the server, as the app's (AuthViewModel)
+        marksScheduler = org.asyncttwiz.appui.newSingleThreadScheduler("${account.name}-pod-marks", daemon = true).let { schedule ->
+            org.asyncttwiz.android.PodMarksScheduler { delay, task -> schedule(delay, task) }
+        },
         // DRF-252: the draft filter's rarities from the phone's card records, as the app's (AuthViewModel); DRF-312: the bot
         // debug view's card ratings
         filters = catalog?.let { records ->
@@ -201,6 +205,14 @@ internal class E2ePlayer(val account: TestAccount, private val compose: ComposeT
     /** SYS-085: whether the screen last asked for the table edge to edge (MainActivity's display cutout mode). */
     var edgeToEdge = false
         private set
+    /** SYS-079: whether the screen last said the game table is shown (MainActivity sets the navigation bar by it). */
+    var tableShown = false
+        private set
+    /** SYS-210: whether the screen last said "Hide navigation buttons" is on. */
+    var hidesNavigation = false
+        private set
+    /** SYS-079, SYS-210: whether this phone's (button navigation) game table shows the navigation bar, as MainActivity sets it. */
+    val navigationBarOnTable: Boolean get() = tableShown && !hidesNavigation
 
     /** Whether the screen showed a short-lived text containing [text] ([shownTexts]). */
     fun told(text: String): Boolean = shownTexts.any { text in it }
@@ -332,10 +344,12 @@ internal class E2ePlayer(val account: TestAccount, private val compose: ComposeT
                     podSeen.display(podScreen, podVersion, token, shown)
                 }
                 CompositionLocalProvider(LocalShownTexts provides { text: String -> shownTexts += text },
-                    LocalCardListSupport provides cardListSupport) {
+                    LocalCardListSupport provides cardListSupport,
+                    // SYS-079: a phone with button navigation, as MainActivity tells it
+                    org.asyncttwiz.android.LocalSystemNavigation provides org.asyncttwiz.android.SystemNavigation.Buttons) {
                     Surface(Modifier.fillMaxSize()) { AccountEntry(auth, reset, catalog = catalog, lobby = lobby, pods = pods,
                         deckImport = deckImport.takeIf { decksShown }, decks = decks.takeIf { decksShown },
-                        tableEdgeToEdge = { edgeToEdge = it },
+                        tableEdgeToEdge = { edgeToEdge = it }, tableShown = { tableShown = it }, tableHidesNavigation = { hidesNavigation = it },
                         layout = if (desktop) org.asyncttwiz.android.AppLayout.Desktop else org.asyncttwiz.android.rememberAppLayout()) }
                 }
             }

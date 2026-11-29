@@ -1,0 +1,1 @@
+3: In every draft mode, a choice you haven't confirmed yet (a Grid row or column, a Rochester or Rotisserie card, a Winchester pile) stays chosen when you switch tabs, close the app or open the draft on another device.

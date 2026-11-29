@@ -513,3 +513,7 @@ number	item	screenshot	catalog	decisions	sequence
 771	Clip: round 2's grids fade in at the top while finished grid 1 slides down and the waiting text fades out	clips/grid-new-round.webp	DRF-332 DRF-326		Grid animations
 772	Grid draft: Alice selects row 3 of her pick: a wide band in her table colour behind it, arrow lit, cards at full brightness; Bob's column and her own row on grid 1 below as picks' bands to compare (choice: band from the arrow to past the last card, arrow white and bold)	draft/grid-selected-line.png	DRF-083		Grid selected line
 773	Clip: Alice selects row 3, then column 2: the band fades in, then fades over to the column (choice: fades rather than slides)	clips/grid-selection.webp	DRF-083 DRF-326		Grid selected line
+774	Table on a phone with button navigation, portrait: the table ends above the navigation bar's strip	table/navigation-bar-portrait.png	SYS-079 SYS-210		Table navigation bar
+775	Table on a phone with button navigation, landscape: the table ends before the bar's strip on the side	table/navigation-bar-landscape.png	SYS-079 SYS-210		Table navigation bar
+776	Settings → Table with button navigation: Hide navigation buttons, off (choice: no line under it)	settings/hide-navigation-buttons.png	SYS-210		Table navigation bar
+777	Settings → Table with gesture navigation: Hide navigation buttons greyed, saying why	settings/hide-navigation-gestures.png	SYS-210		Table navigation bar

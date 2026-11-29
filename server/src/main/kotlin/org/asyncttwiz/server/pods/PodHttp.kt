@@ -50,7 +50,7 @@ class PodHttp @JvmOverloads constructor(private val runtime: ServiceRuntime,
                 action in listOf("invitations", "invitations/cancel", "members/remove", "accept", "decline", "start", "auto-start", "pick", "grid/select", "turn", "submit", "leave", "cancel", "challenge") -> "POST"
                 // DRF-039: a deck in an orphaned game's lobby
                 parts.size == 4 && parts[1] == "games" && parts[3] == "deck" -> "PUT"
-                action in listOf("cube/move", "build/move", "build/basics", "build/name", "build/cover", "build/notes", "draft/marks", "rotisserie/queue", "rotisserie/seen") -> "PUT"
+                action in listOf("cube/move", "build/move", "build/basics", "build/name", "build/cover", "build/notes", "draft/marks", "draft/choice", "rotisserie/queue", "rotisserie/seen") -> "PUT"
                 else -> { error(response, 404, "not_found"); return true }
             }
             if (request.method !in allowed.split(", ")) {
@@ -97,6 +97,7 @@ class PodHttp @JvmOverloads constructor(private val runtime: ServiceRuntime,
                     action == "chat" -> pods.sendChat(principal, id, json.decodeFromString<SendPodChat>(text))
                     action == "chat/read" -> pods.chatRead(principal, id, json.decodeFromString<ReadChat>(text))
                     action == "draft/marks" -> pods.saveMarks(principal, id, json.decodeFromString<SetPodDraftMarks>(text))
+                    action == "draft/choice" -> pods.saveChoice(principal, id, json.decodeFromString<SetPodDraftChoice>(text))
                     action == "build/notes" -> pods.saveNotes(principal, id, json.decodeFromString<SetPodDeckNotes>(text))
                      action == "submit" -> pods.submit(principal, id, json.decodeFromString<SubmitPodDeck>(text))
                      action == "challenge" -> pods.challenge(principal, id, json.decodeFromString<ChallengeFromPod>(text))

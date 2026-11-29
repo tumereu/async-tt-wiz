@@ -545,11 +545,13 @@ private fun PodDraftScreen(controller: PodController, detail: PodDetail, account
                 // DRF-292: with "Show bot picks" on (test builds) the draft screens show the bot's scores and pick
                 PodTab.DRAFT -> NeedsCardRecords(Modifier.fillMaxSize()) { PodDraftBotScope(controller.filters, detail.source) { if (detail.settings.mode.limited) PodLimitedDraftView(detail, accountId, definitions,
                     state.picking || state.uncertain, controller::turn, Modifier.fillMaxSize(), pickColumns, waiting, mainMenu, controller::queue,
-                    filter = controller.filters.of(detail.id, PodFilterPlace.Pool), filters = controller.filters)
+                    filter = controller.filters.of(detail.id, PodFilterPlace.Pool), filters = controller.filters,
+                    choice = controller.draftChoice(), onChoice = controller::choose)
                 else if (detail.settings.mode == DraftMode.GRID) PodGridView(detail.grid, detail.settings.grids,
                     definitions, detail.members.map { it.account }, state.picking || state.uncertain,
                     controller::gridSelect, Modifier.fillMaxSize(), waitingText = waiting, onMainMenu = mainMenu,
-                    autoconfirm = autoconfirm.first, onAutoconfirm = autoconfirm.second)
+                    autoconfirm = autoconfirm.first, onAutoconfirm = autoconfirm.second,
+                    choice = controller.draftChoice(), onChoice = controller::choose)
                 else PodPickView(detail.draft?.head, detail.settings, definitions,
                     state.uncertain, { keep, burn -> controller.pick(keep, burn) }, Modifier.fillMaxSize(),
                     librarians = detail.draft?.pool.orEmpty().filter { it.librarian }, onConfirmLibrarians = controller::pick,

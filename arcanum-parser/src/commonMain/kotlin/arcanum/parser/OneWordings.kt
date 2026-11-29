@@ -44,8 +44,9 @@ internal object One {
     val WHILE_ATTACHED_MAY_BECOME_COPY = Regex("""[Ff]or as long as (.+?) remains attached to (?:it|that creature), you may have that creature become a copy of another target (\w+ you control)\.""")
     // one chunk 08: Compleat Devotion, Hexgold Slash, Porcelain Zealot
     val IT_HAS_KEYWORD = Regex("""(?:that creature|it) has ([a-z]+)""")
-    val IF_IT_INSTEAD = Regex("""If ((?:that creature|it) .+?), (?:instead (.+)|(.+) instead)\.""")
-    val SELF_DEALS_N_TO_IT = Regex("""(.+) deals (\d+) damage to (?:that creature|it)""")
+    // afr chunk 07: "that permanent" (a creature or planeswalker target), "[This] deals 6 damage instead" (to the same recipient)
+    val IF_IT_INSTEAD = Regex("""If ((?:that creature|that permanent|it) .+?), (?:instead (.+)|(.+) instead)\.""")
+    val SELF_DEALS_N_TO_IT = Regex("""(.+) deals (\d+) damage(?: to (?:that creature|that permanent|it))?""")
     // one chunk 08: The Filigree Sylex
     val COST_AND_SACRIFICE = Regex("""([A-Z].+?) and (sacrifice .+)""")
     // one chunk 03: Goliath Hatchery, "choose a creature you control, then draw cards equal to its total toxic value."

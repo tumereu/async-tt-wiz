@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 167
+    const val VERSION: Int = 168
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -495,12 +495,14 @@ object OracleParser {
     /** dft chunk 14: "This spell costs {1} less to cast if it targets a Mount or Vehicle you control": the spell's first target you control. */
     private fun dftCostTargetYouControl(abilities: List<Ability>): List<Ability> {
         val slots = abilities.filterIsInstance<Ability.Spell>().flatMap { it.instructions.targets }
-        val yours = arcanum.api.ObjectFilter.ControlledBy(arcanum.api.PlayerFilter.You)
-        val slot = slots.firstOrNull { s -> ((s.what as? arcanum.api.TargetKind.Objects)?.filter as? arcanum.api.ObjectFilter.And)?.all?.contains(yours) == true }
         return abilities.map { ability ->
             val static = ability as? Ability.Static ?: return@map ability
             val condition = static.condition as? arcanum.api.Condition.ObjectMatches ?: return@map ability
             if ((condition.objects as? arcanum.api.Objects.Target)?.slot != "dft: target you control") return@map ability
+            // afr chunk 07: "you don't control": the target whose filter has that control
+            val control = (condition.filter as? arcanum.api.ObjectFilter.And)?.all?.lastOrNull { it is arcanum.api.ObjectFilter.ControlledBy }
+                ?: arcanum.api.ObjectFilter.ControlledBy(arcanum.api.PlayerFilter.You)
+            val slot = slots.firstOrNull { s -> ((s.what as? arcanum.api.TargetKind.Objects)?.filter as? arcanum.api.ObjectFilter.And)?.all?.contains(control) == true }
             if (slot != null) return@map static.copy(condition = condition.copy(objects = arcanum.api.Objects.Target(slot.name)))
             // otj chunk 15: "if it targets a permanent you control" with "up to two target nonland permanents": the spell's only object slot, true
             // when any chosen target is yours (CR 601.2f); a slot of exactly one target is tested directly

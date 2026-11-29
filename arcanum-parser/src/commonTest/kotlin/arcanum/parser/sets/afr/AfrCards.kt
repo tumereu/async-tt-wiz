@@ -240,3 +240,12 @@ fun rolled(comparison: Comparison, n: Int) = Condition.Compare(Value.Bound("roll
 fun results(low: Int, high: Int, vararg then: Step) =
     Step.If(Condition.And(listOf(rolled(Comparison.AtLeast, low), rolled(Comparison.AtMost, high))), then.toList())
 fun result(exactly: Int, vararg then: Step) = Step.If(rolled(Comparison.Equal, exactly), then.toList())
+
+// afr chunk 06
+/** Pack tactics: "if you attacked with creatures with total power 6 or greater this combat" (their power as declared, CR 508.1k). */
+val packTacticsCondition: Condition = Condition.Compare(Value.DeclaredAttackersPower(Players.You), Comparison.AtLeast, n(6))
+/** "Pack tactics — Whenever this creature attacks, if you attacked with creatures with total power 6 or greater this combat, …" (CR 603.4) */
+fun packTactics(vararg steps: Step, targets: List<TargetSlot> = emptyList()) =
+    triggered(attacksSelf, *steps, targets = targets, interveningIf = packTacticsCondition, abilityWord = "Pack tactics")
+val enchanted: Objects = Objects.AttachedTo(Objects.Self)
+fun enchant(filter: ObjectFilter): Keyword = Keyword.Enchant(TargetKind.Objects(filter))

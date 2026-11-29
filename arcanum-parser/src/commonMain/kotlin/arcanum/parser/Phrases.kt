@@ -506,6 +506,8 @@ internal object Filters {
             val named = all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Named(m.groupValues[2]))
             return if (m.groupValues[3].isEmpty()) named else all(named, ObjectFilter.ControlledBy(PlayerFilter.You))
         }
+        // afr chunk 07: "a creature not named Ebondeath, Dracolich" (CR 201.2)
+        AFR_NOT_NAMED.matchEntire(phrase)?.let { m -> return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.Named(m.groupValues[2]))) }
         return null
     }
 
@@ -519,6 +521,7 @@ internal object Filters {
     // dmu chunk 02: also "with toughness less than the number of basic land types among lands you control"
     private val GTC_WITH_POWER_AT_MOST_VALUE = Regex("""(.+) with (power|toughness|mana value) less than (or equal to )?(.+)""")
     private val GTC_DEALT_DAMAGE_THIS_TURN = Regex("""(.+) that dealt damage this turn""")
+    private val AFR_NOT_NAMED = Regex("""((?:an? )?(?:other )?(?:creatures?|permanents?)) not named (.+)""")
     private val GTC_NAMED = Regex("""((?:other )?(?:creatures?|permanents?)(?: you control)?) named (.+?)( you control)?""")
 
     /** "creature you control" → every such object; "card named [this card] in each graveyard". */
@@ -1526,6 +1529,7 @@ internal object Conditions {
         HobPhrases.condition(text)?.let { return it } // hob
         FraPhrases.condition(text, self)?.let { return it } // fra
         InrPhrases.condition(text, self)?.let { return it } // inr
+        AfrPhrases.condition(text)?.let { return it } // afr
         // vow chunk 06: "an Equipment named Groom's Finery is attached to a creature you control" (any such permanent, CR 201.2, 301.5)
         Vow.NAMED_IS_ATTACHED_TO.matchEntire(text)?.let { m ->
             val to = Filters.noun(m.groupValues[3]) ?: return@let
@@ -1979,7 +1983,8 @@ internal object Conditions {
     private val NO_COUNTERS_ON_IT = Regex("""there are no (\S+) counters on (.+)""")
     private val THE_DISCARDED_CARD_WAS = Regex("""the discarded card (was|wasn't) an? (.+)""")
     // dsk chunk 10
-    private val A_DIED_THIS_TURN = Regex("""an? ([\w-]+(?: [\w-]+)?) died this turn""")
+    // afr chunk 07: also "a creature not named Ebondeath, Dracolich died this turn"
+    private val A_DIED_THIS_TURN = Regex("""an? ([\w-]+(?: [\w-]+)?|creature not named .+?) died this turn""")
     private val DEFENDING_PLAYER_CONTROLS_NO = Regex("""defending player controls no (.+)""")
     // dsk chunk 09
     private val CAST_IT = Regex("""you cast it( from your hand| from your graveyard)?""")

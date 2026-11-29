@@ -845,6 +845,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.RingTemptations -> players(value.players).sumOf { arcanum.engine.ring.TheRing.temptations(state, it) }
         is Value.DungeonsCompleted -> players(value.players).sumOf { arcanum.engine.dungeon.Dungeons.completed(state, it, value.named, value.differentlyNamed) }
         is Value.MostSharing -> mostSharing(value.quality, objects(value.objects))
+        // afr pack tactics: the creatures the active player declared as attackers this combat, each with its power as declared (CR 508.1k)
+        is Value.DeclaredAttackersPower -> if (state.turn.active !in players(value.players)) 0 else declaredAttackersPower()
         // dft: a player's speed, 0 without speed (CR 702.179f)
         is Value.Speed -> players(value.players).sumOf { arcanum.engine.turn.Speed.of(state, it) }
         // dft: the X of the cycling that triggered this ability (CR 107.3a, 702.29c)
@@ -969,6 +971,22 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             c is arcanum.engine.change.Change.Combat && arcanum.engine.change.Meaning.AttackersDeclared in c.meanings
         } as? arcanum.engine.change.Change.Combat ?: return false
         return declared.after?.attackers.orEmpty().any { it.id == id }
+    }
+
+    /** afr pack tactics: the total power of the attackers declared this combat, each as it became attacking (CR 508.1k); 0 before
+     * attackers are declared. Right after the declaration, while its attack triggers are detected (CR 603.4) and before their
+     * powers are recorded ([arcanum.engine.change.GameEvent.AttackedWithPower]), they are the declared attackers' powers now. */
+    private fun declaredAttackersPower(): Int {
+        if (state.combat == null || state.turn.step == arcanum.api.TurnStep.BeginningOfCombat) return 0
+        board.readingLog()
+        val events = state.eventsOf(state.turn.number)
+        val at = events.indexOfLast { c -> c is arcanum.engine.change.Change.Combat && arcanum.engine.change.Meaning.AttackersDeclared in c.meanings }
+        if (at < 0) return 0
+        val recorded = events.subList(at + 1, events.size)
+            .mapNotNull { ((it as? arcanum.engine.change.Change.Happened)?.event as? arcanum.engine.change.GameEvent.AttackedWithPower) }
+        val declared = (events[at] as arcanum.engine.change.Change.Combat).after?.attackers.orEmpty()
+        if (recorded.isEmpty() && declared.isNotEmpty()) { board.readingPowerToughness(); return declared.sumOf { board.characteristics(it.id)?.power ?: 0 } }
+        return recorded.sumOf { it.power }
     }
 
     private fun attackedAlone(id: ObjectId): Boolean {

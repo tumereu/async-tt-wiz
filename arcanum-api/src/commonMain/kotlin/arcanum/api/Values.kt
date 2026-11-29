@@ -126,6 +126,11 @@ sealed interface Value {
     @Serializable @SerialName("dungeons-completed") data class DungeonsCompleted(
         val players: Players, val named: String? = null, val differentlyNamed: Boolean = false,
     ) : Value
+    /** The total power of the creatures [players] attacked with this combat, each with its power as it became an attacking creature when
+     * attackers were declared (CR 508.1k); one since removed from combat or gone still counts with that power, and one put onto the
+     * battlefield attacking was never declared and doesn't count (CR 508.4). 0 before attackers are declared. afr pack tactics: "if you
+     * attacked with creatures with total power 6 or greater this combat". */
+    @Serializable @SerialName("declared-attackers-power") data class DeclaredAttackersPower(val players: Players) : Value
     @Serializable @SerialName("most-sharing") data class MostSharing(val objects: Objects, val quality: SharedQuality) : Value
     // dft
     /** The speed of [players] (one player): 0 for a player with no speed (CR 702.179f; "where X is your speed"). */

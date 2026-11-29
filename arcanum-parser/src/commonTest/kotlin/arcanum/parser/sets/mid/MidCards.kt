@@ -220,3 +220,10 @@ fun ifThen(condition: Condition, vararg then: Step, otherwise: List<Step> = empt
 // ---- mid chunk 02
 fun dies(filter: ObjectFilter): Trigger = on(EventPattern.ZoneChange(filter, from = Zone.Battlefield, to = Zone.Graveyard))
 val yourUpkeep: Trigger = stepBegins(TurnStep.Upkeep, PlayerFilter.You)
+
+// ---- mid chunk 03
+val enchanted: Objects = Objects.AttachedTo(Objects.Self)
+val transformSelf: Step = Step.Do(Effect.Transform(Objects.Self))
+val yourEndStep: Trigger = stepBegins(TurnStep.End, PlayerFilter.You)
+/** Coven: "you control three or more creatures with different powers" (CR 207.2c ability word; the powers counted as they differ) */
+val coven: Condition = Condition.Compare(Value.CountDistinct(Objects.Each(and(creature, you)), SharedQuality.Number(NumericProperty.Power)), Comparison.AtLeast, n(3))

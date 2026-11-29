@@ -216,7 +216,7 @@ internal object Effects {
                 if (layout == Layout.ModalDoubleFaced && (arcanum.api.CardType.Instant in other.types || arcanum.api.CardType.Sorcery in other.types)) return@forEach
                 act.record(Change.Face(id, o.face, 1 - o.face, listOf(Meaning.Transformed)))
                 act.record(Change.Restamped(id, o.timestamp, act.state.nextTimestamp()))
-                asTransforms(scope, id)
+                asTransforms(act, id)
             }
             // CR 707.3, 110.5: a flip card flips, and so does a permanent that's a copy of one; the status is the object's own, and
             // what isn't a flip card keeps the face it has up (CR 712.6c)
@@ -1206,9 +1206,9 @@ internal object Effects {
 
     /** CR 707.10: a copy of a spell or ability is put on the Stack (not cast); it may get new targets. */
     /** fin: "As this creature transforms into [name], …": the face it transformed into does it as it transforms (CR 614.1c, as with "as
-     * enters", 614.12), before anything sees the permanent transformed; choices it remembers are kept on the permanent. */
-    private fun asTransforms(scope: Scope, id: ObjectId) {
-        val act = scope.act
+     * enters", 614.12), before anything sees the permanent transformed; choices it remembers are kept on the permanent. Also when day or
+     * night transforms it (mid chunk 02, [arcanum.engine.turn.DayNight.check]). */
+    internal fun asTransforms(act: arcanum.engine.action.Act, id: ObjectId) {
         val controller = act.controllerOf(id) ?: return
         val steps = act.view()[id]?.characteristics?.abilities.orEmpty()
             .flatMap { (it.ability as? arcanum.api.Ability.Static)?.mechanics.orEmpty() }.filterIsInstance<Mechanic.Replacement>()

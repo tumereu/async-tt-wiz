@@ -4057,6 +4057,40 @@ internal class Sentences(
             val first = effect(m.groupValues[1] + ".", context) ?: return null
             return first + (effect("That creature doesn't untap during its controller's next untap step.", context) ?: return null)
         }
+        // mid chunk 02: "Until your next turn, A, and B." is "Until your next turn, A." and "Until your next turn, B." (both last until then, CR 611.2b);
+        // the first ", and " both halves read at
+        Mid.UNTIL_YOUR_NEXT_TURN_AND.matchEntire(sentence)?.let { m ->
+            val body = m.groupValues[1]
+            var at = body.indexOf(", and ")
+            while (at >= 0) {
+                val split = at
+                attempt(context) {
+                    val first = effect("Until your next turn, ${body.take(split)}.", context)
+                    first?.let { a -> effect("Until your next turn, ${body.drop(split + ", and ".length)}.", context)?.let { a + it } }
+                }?.let { return it }
+                at = body.indexOf(", and ", at + 1)
+            }
+        }
+        // mid chunk 02: "Whenever this creature becomes blocked, each creature blocking it gets -1/-1 until end of turn." ("it" is this creature,
+        // the blockers as it resolves, CR 509.1h, 611.2c)
+        Mid.EACH_BLOCKING_IT.matchEntire(sentence)?.takeIf { (context.event as? EventPattern.BecomesBlocked)?.attacker == ObjectFilter.Is(Objects.Self) }?.let { m ->
+            return effect("Each ${m.groupValues[1]} blocking this creature ${m.groupValues[2]}", context)
+        }
+        // mid chunk 02: Curse of Leeches: "As this permanent transforms into Curse of Leeches, attach it to a player." (its controller chooses a
+        // player; one it can't enchant leaves it unattached, CR 701.3b, 303.4d)
+        Mid.ATTACH_IT_TO_A_PLAYER.matchEntire(sentence)?.takeIf { it.groupValues[1] != "it" || context.it == null || context.it == Objects.Self }?.let {
+            return listOf(
+                Step.Choose(arcanum.api.Choice.Player(PlayerFilter.Any), bind = "player", chooser = Players.You),
+                Step.Do(Effect.Attach(Objects.Self, Recipients(players = Players.Bound("player")))))
+        }
+        // mid chunk 02: "For each creature card exiled this way, each opponent loses 1 life and you gain 1 life." (the rest once for each such
+        // card that got there, CR 400.7, 608.2c)
+        Mid.FOR_EACH_EXILED_THIS_WAY.matchEntire(sentence)?.let { m ->
+            val exiled = context.thisWay ?: return@let
+            val filter = Filters.noun(m.groupValues[1]) ?: return@let
+            val steps = effect(m.groupValues[2].replaceFirstChar { it.uppercase() }, context) ?: return@let
+            return listOf(Step.Repeat(Value.Count(Objects.Where(exiled, filter)), steps))
+        }
         attempt(context) { afrEffect(sentence, context) }?.let { return it } // afr
         return null
     }
@@ -5733,9 +5767,12 @@ internal class Sentences(
         if (sentence == "Put each card exiled with it into its owner's hand." || sentence == "Put the cards exiled with it into their owner's hand.")
             return listOf(Step.Do(Effect.Move(Objects.Remembered(EXILED_WITH), Destination(Zone.Hand))))
         // dsk chunk 09: "Tap any number of untapped creatures you control." ("tapped this way" afterwards)
+        // mid chunk 02: "Then transform any number of Human Werewolves you control." (chosen as it resolves, CR 701.27a)
         TAP_ANY_NUMBER.matchEntire(sentence)?.let { m ->
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.noun(m.groupValues[1]) ?: return null, min = Value.Fixed(0), max = null),
-                bind = "tapped", chooser = Players.You), Step.Do(Effect.Tap(Objects.Bound("tapped"))))
+            val bind = if (m.groupValues[1] == "Tap") "tapped" else "transformed"
+            val chosen = Objects.Bound(bind)
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.noun(m.groupValues[2]) ?: return null, min = Value.Fixed(0), max = null),
+                bind = bind, chooser = Players.You), Step.Do(if (bind == "tapped") Effect.Tap(chosen) else Effect.Transform(chosen)))
         }
         // dsk chunk 09: "This creature gets +1/+1 until end of turn for each creature tapped this way."
         SELF_GETS_FOR_EACH_TAPPED.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
@@ -8634,11 +8671,13 @@ internal class Sentences(
                 Step.Do(Effect.Draw(each, greatest)))
         }
         // gtc chunk 04: "This turn, each creature you control enters with an additional +1/+1 counter on it." (CR 614.1c)
+        // mid chunk 02: "Until your next turn, each creature you control enters with …" (Arlinn, the Pack's Hope; CR 611.2b)
         Gtc.THIS_TURN_ENTERS_WITH_ADDITIONAL.matchEntire(sentence)?.let { m ->
-            val filter = Filters.noun(m.groupValues[1]) ?: return null
-            val kind = Counters.kind(m.groupValues[2]) ?: return null
+            val filter = Filters.noun(m.groupValues[2]) ?: return null
+            val kind = Counters.kind(m.groupValues[3]) ?: return null
+            val duration = if (m.groupValues[1] == "This turn") arcanum.api.Duration.EndOfTurn else arcanum.api.Duration.UntilYourNextTurn
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(EventPattern.ZoneChange(filter, to = Zone.Battlefield),
-                modify = listOf(Modification.EntersWithCounters(kind, Value.Fixed(1))))), null, arcanum.api.Duration.EndOfTurn)))
+                modify = listOf(Modification.EntersWithCounters(kind, Value.Fixed(1))))), null, duration)))
         }
         // gtc chunk 04: "Move any number of +1/+1 counters from target creature onto another target creature with the same
         // controller."
@@ -9221,9 +9260,12 @@ internal class Sentences(
                 Step.Do(Effect.DealDamage(second, Value.Fixed(m.groupValues[4].toInt()), source = source)))
         }
         // dgm: "Target creature you control with a +1/+1 counter on it fights target creature an opponent controls."
+        // mid chunk 02: "Another target Wolf or Werewolf you control fights target creature you don't control." (another: not this object, CR 115.3)
         Gtc.TARGET_FIGHTS_TARGET.matchEntire(sentence)?.let { m ->
-            val first = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
-            val second = context.target(Filters.slotName(m.groupValues[2]), Filters.noun(m.groupValues[2]) ?: return null)
+            val noun = Filters.noun(m.groupValues[2]) ?: return null
+            val first = context.target(Filters.slotName(m.groupValues[2]),
+                if (m.groupValues[1] == "Target") noun else Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), noun))
+            val second = context.target(Filters.slotName(m.groupValues[3]), Filters.noun(m.groupValues[3]) ?: return null)
             return listOf(Step.Do(Effect.Fight(first, second)))
         }
         // dgm: "Choose any target. Draw three cards, then discard a card. [This] deals damage equal to the discarded card's mana value
@@ -14557,7 +14599,7 @@ internal class Sentences(
         val TARGET_CANT_BE_BLOCKED_THIS_TURN = Regex("""(Target|Another target) (.+) can't be blocked this turn\.""")
         val THAT_MANY_CARDS = Regex("""(Draw|Discard) that many cards\.""")
         val IF_OPPONENT_CONTROLS_THAT = Regex("""If an opponent controls that creature, (.+)""")
-        val TAP_ANY_NUMBER = Regex("""Tap any number of (.+)\.""")
+        val TAP_ANY_NUMBER = Regex("""(Tap|Transform) any number of (.+)\.""")
         val SELF_GETS_FOR_EACH_TAPPED = Regex("""(.+) gets \+(\d+)/\+(\d+) until end of turn for each creature tapped this way\.""")
         val RETURN_N_OR_M_TARGETS_TO_HAND = Regex("""Return (\w+) or (\w+) target (.+?) to your hand\.""")
         val IT_BECOMES_COLOR_SUBTYPE = Regex("""It becomes an? (\w+) (\w+) in addition to its other colors and types\.""")

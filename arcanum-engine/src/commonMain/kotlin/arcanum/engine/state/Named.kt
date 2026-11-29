@@ -36,7 +36,8 @@ sealed interface NamedValue {
     /** mh2: several coins flipped at once, how many were won and lost (CR 705). */
     @Serializable @SerialName("flips") data class Flips(val won: Int, val lost: Int) : NamedValue
     /** Die results, in rolling order. */
-    @Serializable @SerialName("rolls") data class Rolls(val results: List<Int>) : NamedValue
+    /** Die results; [modifier] is added to their total (CR 706.2). */
+    @Serializable @SerialName("rolls") data class Rolls(val results: List<Int>, val modifier: Int = 0) : NamedValue
     /** A spell as it last was on the Stack, with its choices and what it looked like ([StackItem.snapshots]): epic copies it each
      * upkeep after it has left (CR 702.50a). Read as objects, it is its id. */
     @Serializable @SerialName("spell") data class Spell(val item: StackItem) : NamedValue

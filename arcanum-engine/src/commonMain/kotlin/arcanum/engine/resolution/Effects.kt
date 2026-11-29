@@ -322,7 +322,8 @@ internal object Effects {
                 val player = scope.players(effect.players).firstOrNull() ?: scope.actor
                 val rolls = (act.random(player, scope.self, RandomKind.Die(effect.sides, effect.count)) as Answer.DieRolls).results
                 act.record(Change.Happened(GameEvent.DieRolled(player, effect.sides, rolls)))
-                scope.bind(effect.bind, NamedValue.Rolls(rolls))
+                // afr: the instruction's modifier makes the result from the natural result (CR 706.2); the event keeps the natural one
+                scope.bind(effect.bind, NamedValue.Rolls(rolls, effect.modifier?.let { scope.value(it) } ?: 0))
             }
             is Effect.FlipCoin -> {
                 val player = scope.players(effect.players).firstOrNull() ?: scope.actor

@@ -646,6 +646,7 @@ internal object RulesWords {
         "make camp", "psionic spells", "rouse the party", "set off traps", "song of rest", "stand and fight", "start a brawl",
         "circle of death", "lift the curse", "pry it open", "smash it", "smash the chest", "steal its eyes", "trapped!",
         "invoke duplicity",
+        "search the room", "siege monster", "sneak attack", "wild magic surge",
     )
 
     /** An ability word or flavor word ([abilityWords], [flavorWords]), compared without case. */

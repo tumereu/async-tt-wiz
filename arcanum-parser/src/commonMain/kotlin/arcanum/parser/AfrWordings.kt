@@ -11,9 +11,19 @@ internal object Afr {
     // afr chunk 02: "choose target creature an opponent controls" opening a trigger's instructions
     val CHOOSE_TARGET_LOWER = Regex("""choose (target .+)\.""")
     // afr chunk 02: "Roll a d20." and "…, then roll a d20." (CR 706.1a)
-    val ROLL_A_DIE = Regex("""(?:(.+), then r|R|r)oll an? d(\d+)\.""")
+    // afr chunk 05: also "Roll a d20 and subtract the number of cards in your hand." (the roll's modifier, CR 706.2)
+    val ROLL_A_DIE = Regex("""(?:(.+), then r|R|r)oll an? d(\d+)(?: and (add|subtract) (.+?))?\.""")
+    // afr chunk 05: "Copy each card exiled with this artifact."
+    val COPY_EACH_CARD_EXILED_WITH = Regex("""Copy each card exiled with (.+)\.""")
+    // afr chunk 05: "If the result is 0 or less, discard your hand." (the die roll's result, CR 706.2)
+    val IF_THE_RESULT_IS = Regex("""If the result is (\d+) or (less|more|greater), (.+)""")
+    // afr chunk 05: "When that creature dies, its owner loses the game." (a delayed trigger about the creature named before, CR 603.7)
+    val WHEN_THAT_CREATURE_DIES = Regex("""When (?:that creature|it) dies, (.+)""")
     // afr chunk 02: a results table line, "1—9 | …", "20 | …" or "20+ | …" (CR 706.3a)
     val DIE_RESULT = Regex("""(\d+)(?:—(\d+)|(\+))? \| (.+)""")
+    // afr chunk 05: a die row's "Create a 1/1 red Goblin creature token." and a later row's "Create two of those tokens."
+    val CREATE_A_TOKEN = Regex("""[Cc]reate an? (.+?) token( with [^.]+)?\.""")
+    val OF_THOSE_TOKENS = Regex("""\b(\w+) of those tokens""")
     // afr chunk 02: "If an instant card or a card with flash is exiled this way, they lose 1 life." ("was exiled": Otj.IF_A_WAS_EXILED_THIS_WAY)
     val IF_EXILED_THIS_WAY = Regex("""If an? (.+?) is exiled this way, (.+)""")
     // afr chunk 02: "Return half the creatures they control to their owner's hand, rounded up."

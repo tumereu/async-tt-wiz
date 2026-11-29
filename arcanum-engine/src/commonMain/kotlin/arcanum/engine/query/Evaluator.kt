@@ -900,7 +900,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     private fun boundNumber(value: NamedValue?): Int = when (value) {
         is NamedValue.Number -> value.value
-        is NamedValue.Rolls -> value.results.sum()
+        is NamedValue.Rolls -> value.results.sum() + value.modifier
         is NamedValue.Objects -> value.ids.size
         else -> 0
     }

@@ -1,0 +1,1 @@
+2: In Firefox, pressing Alt no longer opens the browser menu bar, so the table no longer jumps and stutters.

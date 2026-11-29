@@ -42,7 +42,7 @@ fun OpeningKeepHost(toolkit: TableToolkitController, play: TableBoard, scene: Ta
     AboveHand(handRow(scene, viewer), PromptPlace.Choice) {
         // TRN-063 (owner playtest 2026-11-09): its OK is the main button
         val ready = state.second.size == owed && toolkit.enabled()
-        val onMain = MainButtonAction(MainAction("OK", Icons.Outlined.Check, refusal = AutomatumOpening.hint(owed).takeIf { !ready },
+        val onMain = MainButtonAction(MainAction("OK", Icons.Outlined.Check, refusal = AutomatumOpening.hint(owed, desktopLayout()).takeIf { !ready },
             tooltip = AutomatumOpening.title(owed)) {
             AppLog.info("game", "Keep or bottom: OK on the main button with ${state.second.size} of $owed in Bottom")
             toolkit.confirmBottom(state.second)
@@ -51,7 +51,7 @@ fun OpeningKeepHost(toolkit: TableToolkitController, play: TableBoard, scene: Ta
             if (!onMain) ChoiceButton("OK", Icons.Outlined.Check, enabled = ready, primary = true) { toolkit.confirmBottom(state.second) }
         }) {
             Text(AutomatumOpening.title(owed), fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            ChoiceHintText(AutomatumOpening.hint(owed))
+            ChoiceHintText(AutomatumOpening.hint(owed, desktopLayout()))
             TwoAreaChoice(state, cards, ChoiceArea("Keep", areaIcon("Keep")), ChoiceArea("Bottom", areaIcon("Bottom")), inspector,
                 Modifier.fillMaxWidth())
         }

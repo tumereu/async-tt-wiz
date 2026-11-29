@@ -640,7 +640,7 @@ private fun stagingChips(play: TableBoard, combat: CombatController?, choices: o
         val pickingThis = picking == CombatController.Picking.Band(card)
         if (choosing && card in choices.banding || band != null) add(StagingChip("Band", Icons.Outlined.Link,
             band != null, pickingThis,
-            "Banding: tap Band, then the other attackers to band with it; a creature blocking one of a band blocks them all.",
+            "Banding: ${PointerWords.tap(lower = true)} Band, then the other attackers to band with it; a creature blocking one of a band blocks them all.",
             if (band != null) "In a band" else "Band", onTap = if (card in choices.banding) tap { pickBand(card) } else null))
     }
 }

@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -88,6 +89,7 @@ fun ChoiceCardFace(card: ChoiceCardData, modifier: Modifier = Modifier, selected
     small: Boolean = false, area: CardArea = CardArea.PANELS) {
     val (width, height) = choiceCardSize(area)
     val owner = if (card.own) OwnTableColor else OpponentTableColor
+    val desktop = desktopLayout()
     // A tapped card lies sideways, taking its sideways room
     Box(modifier.size(if (card.tapped) height else width, if (card.tapped) width else height)
         .semantics { contentDescription = card.name + if (selected) ", chosen" else "" }, contentAlignment = Alignment.Center) {
@@ -112,7 +114,11 @@ fun ChoiceCardFace(card: ChoiceCardData, modifier: Modifier = Modifier, selected
                 Spacer(Modifier.height(height * .12f))
             }
         }
-        if (selected) Box(Modifier.fillMaxSize().border(3.dp, AutomatumViolet, RoundedCornerShape(4.dp)))
+        // WEB-140 (prod report S2BBU5, owner 2026-11-29): on the desktop layout a chosen card shows the strong ring with its glow
+        // around its rounded corners (in the Automatum violet); the phone's keeps its violet border
+        if (selected) Box(Modifier.fillMaxSize().then(if (desktop) Modifier.drawBehind {
+            drawCardRing(0f, 0f, size.width, size.height, CARD_RING_RADIUS.dp.toPx(), CardRing.Strong, AutomatumViolet, density)
+        } else Modifier.border(3.dp, AutomatumViolet, RoundedCornerShape(4.dp))))
         if (badge != null) Surface(Modifier.align(Alignment.BottomStart).padding(1.dp), shape = CircleShape,
             color = AutomatumViolet, contentColor = Color.White) {
             Text(badge, Modifier.padding(horizontal = 4.dp), fontSize = 8.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold)
@@ -142,6 +148,20 @@ class ChoiceInspector {
             scroll.dispatchRawDelta(-scroll.value.toFloat())
             swipe.begin()
         } else if (held?.key == card.key && !swipe.released()) held = null
+    }
+
+    /** WEB-024 (prod report YFJWGG): the desktop's finger key held over [card] ([holding]) inspects it as the table's Alt
+     * Inspect does (the pictures with their changes beside them, no close button) until it is let go. */
+    fun keyHold(card: ChoiceCardData, holding: Boolean) {
+        if (holding) {
+            if (!card.shown || card.cardId == null) {
+                AppLog.info("keys", "Finger key over ${card.key.take(40)}: not inspected (${if (card.shown) "no card" else "covered"})")
+                return
+            }
+            held = card
+            scroll.dispatchRawDelta(-scroll.value.toFloat())
+            swipe.holdByKey()
+        } else if (held?.key == card.key) close()
     }
 
     /** The holding finger is [dx], [dy] dp from where the hold began and moved [step] px up or down just now (positive
@@ -213,11 +233,13 @@ fun ChoiceInspection(inspector: ChoiceInspector, play: TableBoard, viewer: Strin
  * A choice's card's gestures (I-D48): tap, hold (Inspect while held), and drag (positions in the root's coordinates).
  * Hold wins after [CardPeekHoldMillis] without moving; moving past the touch slop first drags. While held, the finger's
  * movement goes to [moved] (TBL-127's scroll, the pinned swipe: [ChoiceInspector.moved]). [touched]: HIS-126, a finger is down on it
- * (true from the down, false once it lifts or the gesture ends), before it is known to be a hold.
+ * (true from the down, false once it lifts or the gesture ends), before it is known to be a hold. [keyHold]: WEB-024, on the
+ * desktop layout the finger key held over it opens it this way until let go ([ChoiceInspector.keyHold], [fingerTarget]).
  */
 fun Modifier.choiceCardGestures(key: Any, tap: () -> Unit, hold: (Boolean) -> Unit,
     drag: ((DragPhase, Offset) -> Unit)? = null,
-    moved: ((dx: Float, dy: Float, step: Float) -> Unit)? = null, touched: ((Boolean) -> Unit)? = null): Modifier = composed {
+    moved: ((dx: Float, dy: Float, step: Float) -> Unit)? = null, touched: ((Boolean) -> Unit)? = null,
+    keyHold: ((Boolean) -> Unit)? = null): Modifier = composed {
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val currentTap by rememberUpdatedState(tap)
     val currentHold by rememberUpdatedState(hold)
@@ -225,7 +247,8 @@ fun Modifier.choiceCardGestures(key: Any, tap: () -> Unit, hold: (Boolean) -> Un
     val currentMoved by rememberUpdatedState(moved)
     val currentTouched by rememberUpdatedState(touched)
     val density = LocalDensity.current.density
-    onGloballyPositioned { coordinates = it }.hoverLook(HoverLook.Outline()).pointerInput(key) {
+    (if (keyHold != null) fingerTarget(key.toString(), keyHold) else this)
+        .onGloballyPositioned { coordinates = it }.hoverLook(HoverLook.Outline()).pointerInput(key) {
         awaitEachGesture {
             val down = awaitFirstDown()
             currentTouched?.invoke(true)
@@ -348,6 +371,8 @@ fun TwoAreaChoice(state: TwoAreas, cards: Map<String, ChoiceCardData>, first: Ch
     var pointer by remember { mutableStateOf(Offset.Zero) }
     var origin by remember { mutableStateOf(Offset.Zero) }
     val (width, height) = choiceCardSize()
+    // WEB-082 (prod report YFJWGG): on the desktop table the overlay widens for all its cards in a row
+    WishPanelCards(cards.size, width, 6.dp)
     val half = with(LocalDensity.current) { height.toPx() / 2 }
     // STK-044 (owner playtest 2026-11-06): a card that moves (a tap, a drop, "All to …") slides from where it was to its
     // new place and the others slide to close the gap, at the card move speed (TBL-038)
@@ -408,7 +433,7 @@ fun TwoAreaChoice(state: TwoAreas, cards: Map<String, ChoiceCardData>, first: Ch
                                 .zIndex(if (slides[key]?.isRunning == true) 1f else 0f)
                                 .alpha(if (dragged == key) .3f else 1f)
                                 .choiceCardGestures(key, tap = { state.tap(key, single = second == null) },
-                                    hold = { inspector.hold(card, it) }, moved = inspector::moved, drag = { phase, at ->
+                                    hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved, drag = { phase, at ->
                                         when (phase) {
                                             DragPhase.Start -> { dragged = key; pointer = at }
                                             DragPhase.Move -> pointer = at
@@ -418,7 +443,7 @@ fun TwoAreaChoice(state: TwoAreas, cards: Map<String, ChoiceCardData>, first: Ch
                                     }),
                                 badge = if (area.ordered && keys.size > 1) "${index + 1}" else null)
                         } }
-                        if (keys.isEmpty()) Text(if (second == null) "" else "Tap a card to move it here", Modifier.align(Alignment.CenterVertically),
+                        if (keys.isEmpty()) Text(if (second == null) "" else "${PointerWords.tap(desktopLayout())} a card to move it here", Modifier.align(Alignment.CenterVertically),
                             fontSize = 11.sp, color = Color(0xff4b5a5f))
                     }
                 }

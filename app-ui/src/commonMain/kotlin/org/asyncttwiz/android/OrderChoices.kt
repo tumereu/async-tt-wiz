@@ -108,7 +108,7 @@ fun DragOrderList(keys: List<String>, move: (Int, Int) -> Unit, describe: (Strin
 /** A row's card and its whole line (a trigger's, a replacement effect's): holding the card inspects it. */
 @Composable
 private fun RowScope.OrderRowContent(card: ChoiceCardData, line: String, inspector: ChoiceInspector) {
-    ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = {}, hold = { inspector.hold(card, it) }, moved = inspector::moved))
+    ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = {}, hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved))
     CardText(line, Modifier.weight(1f), color = Color(0xff26343a),
         style = androidx.compose.ui.text.TextStyle(fontSize = 11.sp, lineHeight = 14.sp))
 }
@@ -157,7 +157,7 @@ fun OrderTriggersSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBo
     val cards = remember(decision.id, IdentityKey(play)) { HashMap<Int, ChoiceCardData>() }
     fun line(index: Int): String = lines.getOrPut(index) { lineOf(index) }
     fun card(index: Int): ChoiceCardData = cards.getOrPut(index) { cardOf(index) }
-    Section(choiceWhat(decision), choiceHint(decision)) {
+    Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
         DragOrderList(order.map { "$it" }, { from, to -> order = order.moved(from, to) },
             describe = { key -> "Trigger: ${line(key.toInt())}" }) { key, _ ->
             val index = key.toInt()
@@ -187,7 +187,7 @@ fun ReplacementOrderSection(cast: FlowQuestions, flow: FlowQuestions, play: Tabl
     fun card(option: ReplacementOption): ChoiceCardData =
         (option.source?.let { choiceCardOf(flow, play, viewer, it) } ?: ChoiceCardData("replacement/${option.index}", null, name(option), null,
             shown = true)).copy(key = "replacement/${option.index}")
-    Section(choiceWhat(decision), choiceHint(decision)) {
+    Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
         DragOrderList(order.map { "$it" }, { from, to -> order = order.moved(from, to) },
             describe = { key -> options.getValue(key.toInt()).let { "Replacement: ${it.text ?: name(it)}" } }) { key, _ ->
             val option = options.getValue(key.toInt())

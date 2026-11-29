@@ -147,7 +147,7 @@ fun DivisionRows(draft: DivisionDraft, play: TableBoard, names: Map<String, Stri
                         val played = play.board.cards.singleOrNull { it.id == ref.cardId }
                         val face = choiceCard(play, viewer, ref.cardId, ref.cardId, played?.isFaceDown == false, name)
                         ChoiceCardFace(face, Modifier.padding(vertical = 2.dp)
-                            .choiceCardGestures(ref.cardId, tap = {}, hold = { inspector.hold(face, it) }, moved = inspector::moved), small = true)
+                            .choiceCardGestures(ref.cardId, tap = {}, hold = { inspector.hold(face, it) }, keyHold = { inspector.keyHold(face, it) }, moved = inspector::moved), small = true)
                     }
                     else -> {}
                 }

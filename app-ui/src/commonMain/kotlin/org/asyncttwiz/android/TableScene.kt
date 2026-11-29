@@ -202,13 +202,22 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
         val group = presentation?.invoke()?.let { shown -> shown.groupOf(id)?.takeIf { it.members.size > 1 && it.key != shown.expandedGroup } }
         toolkit?.peek(id, group?.inspectOrder)
     }
-    // WEB-024: the cards outside the scene the finger key inspects (the play shown)
+    // WEB-024: the cards outside the scene the finger key inspects (the play shown, a panel's cards, a list's)
     val fingerTargets = remember(coordinator) { FingerTargets() }
+    // WEB-024 (prod report YFJWGG): the card's own Inspect the finger key holds open (a panel's card), until it is let go
+    val fingerOpened = remember(coordinator) { arrayOfNulls<(Boolean) -> Unit>(1) }
     fun applyFinger(effects: List<DesktopFingerKey.Effect>) {
         for (effect in effects) when (effect) {
             is DesktopFingerKey.Effect.Pause -> currentViewPause?.key = effect.on
-            is DesktopFingerKey.Effect.Inspect -> keyInspect(effect.cardId)
-            DesktopFingerKey.Effect.Close -> { peekSwipe.begin(); toolkit?.peek(null) }
+            is DesktopFingerKey.Effect.Inspect -> fingerTargets.open?.takeIf { fingerTargets.hovered == effect.cardId }?.let { open ->
+                mouse.dismissLook()
+                fingerOpened[0] = open
+                open(true)
+            } ?: keyInspect(effect.cardId)
+            DesktopFingerKey.Effect.Close -> fingerOpened[0]?.let { open ->
+                fingerOpened[0] = null
+                open(false)
+            } ?: run { peekSwipe.begin(); toolkit?.peek(null) }
         }
     }
     DesktopKeyboard.Listen(desktopFrame != null) { key ->

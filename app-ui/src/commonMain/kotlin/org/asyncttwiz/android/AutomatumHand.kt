@@ -551,7 +551,7 @@ private fun ChipDetails(play: TableBoard, cardId: String, options: HandCastChips
     val chip = options.chips.getOrNull(held)
     if (chip == null && held != HandController.MORE) return
     val title = chip?.let { "${it.name}${it.cost?.let { c -> " $c" }.orEmpty()}" } ?: "$MORE_NAME${options.cheapest?.let { " $it" }.orEmpty()}"
-    val text = if (chip == null) "${options.count} ways to cast it: tap to choose in the cast panel."
+    val text = if (chip == null) "${options.count} ways to cast it: ${PointerWords.tap(desktopLayout(), lower = true)} to choose in the cast panel."
         else listOfNotNull(wayText(play, cardId, CastWayChip(chip.input, chip.name, chip.shownCost, null, chip.affordable)), chip.text)
             .distinct().joinToString("\n").ifEmpty { null }
     val affordable = chip?.affordable ?: options.affordable

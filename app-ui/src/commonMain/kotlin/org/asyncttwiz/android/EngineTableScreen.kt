@@ -544,11 +544,11 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                         },
                         centreAction = if (reviewPlay == null && (catchUp || pausedStop) && !takingBack && watchTappedAt != shown.version)
                             // HIS-094, HIS-106, HIS-108: what waits: a take-back held on the return, or the other player's moves
-                            TableCentreAction(if (shown.branchStop) "${routes.opponentName} responded differently from here · Tap to continue"
+                            TableCentreAction(if (shown.branchStop) "${routes.opponentName} responded differently from here · ${PointerWords.tap(desktopLayout)} to continue"
                             else when (shown.takeBack?.undo) {
-                                false -> "${routes.opponentName} responded differently · Tap to watch"
-                                true -> "${routes.opponentName} undid moves · Tap to watch"
-                                null -> "${routes.opponentName} has made moves · Tap to watch"
+                                false -> "${routes.opponentName} responded differently · ${PointerWords.tap(desktopLayout)} to watch"
+                                true -> "${routes.opponentName} undid moves · ${PointerWords.tap(desktopLayout)} to watch"
+                                null -> "${routes.opponentName} has made moves · ${PointerWords.tap(desktopLayout)} to watch"
                             }, watch)
                             else null,
                         boardTap = if (reviewPlay == null && playing && !shown.pausing && !takingBack) pausePlayback else null,

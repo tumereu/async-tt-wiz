@@ -24,7 +24,8 @@ const val REVEAL_OK_TAG = "reveal-ok"
 
 /** HIS-110, TRN-063 (owner, 2026-11-07): why the main button is greyed and game actions are refused while a reveal panel
  * is open, until its OK. */
-const val REVEAL_BUSY = "Dismiss the reveal first: tap OK."
+/** WEB-143: the phone taps, the desktop clicks. */
+val REVEAL_BUSY: String get() = "Dismiss the reveal first: ${PointerWords.tap(lower = true)} OK."
 
 /**
  * HIS-114 (owner playtest 2026-11-09): the reveal panel's title for cards that left a public pile for a hidden zone, moved
@@ -144,8 +145,9 @@ fun RevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Reveal, nam
             FlowRow(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 // HIS-110 (owner, 2026-11-07): the revealed cards at the hand's card size, wrapping (the panel scrolls)
+                WishPanelCards(cards.size, choiceCardSize(CardArea.HAND).first, 6.dp)
                 for (card in cards) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = {},
-                    hold = { inspector.hold(card, it) }, moved = inspector::moved), area = CardArea.HAND)
+                    hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), area = CardArea.HAND)
             }
             ChoiceInspection(inspector, play, viewer)
         }

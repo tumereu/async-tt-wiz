@@ -93,36 +93,37 @@ data class ObjectsShape(
     enum class Shape { Places, Order, Pick }
 
     companion object {
-        fun of(d: Decision.ChooseObjects): ObjectsShape {
+        fun of(d: Decision.ChooseObjects, desktop: Boolean = PointerWords.desktop): ObjectsShape {
+            val tap = PointerWords.tap(desktop)
             val text = plainText(d.text)
             val n = d.options.size
             val count = countText(d.min, d.max, n)
             return when {
                 text == "Put on the bottom" -> ObjectsShape(Shape.Places, "Scry $n",
-                    "Tap a card to move it between Top and Bottom; drag to order them (1 is nearest the top).",
+                    "$tap a card to move it between Top and Bottom; drag to order them (1 is nearest the top).",
                     "Top", "Bottom", orderFirst = true, orderSecond = true)
                 text == "Put into your graveyard" -> ObjectsShape(Shape.Places, "Surveil $n",
-                    "Tap a card to move it between Top and Graveyard; drag to order the top (1 on top).",
+                    "$tap a card to move it between Top and Graveyard; drag to order the top (1 on top).",
                     "Top", "Graveyard", orderFirst = true)
                 text == "First pile" || text == "Face-up pile" -> {
                     val faceUp = text == "Face-up pile"
-                    ObjectsShape(Shape.Places, "Separate into piles", "Tap a card to move it to the other pile.",
+                    ObjectsShape(Shape.Places, "Separate into piles", "$tap a card to move it to the other pile.",
                         if (faceUp) "Face-up pile" else "Pile 1", if (faceUp) "Face-down pile" else "Pile 2", chosenFirst = true)
                 }
                 text.startsWith("Discard") -> ObjectsShape(Shape.Places,
                     if (text.startsWith("Discard down")) text else if (d.min == d.max) "Discard ${d.min}" else "Discard",
-                    "Tap the cards to discard ($count).", "Hand", "Discard")
+                    "$tap the cards to discard ($count).", "Hand", "Discard")
                 text.startsWith("Put ") && text.endsWith("on the bottom of your library") -> ObjectsShape(Shape.Places, "Mulligan",
-                    "Tap the cards to put on the bottom ($count).", "Keep", "Bottom")
+                    "$tap the cards to put on the bottom ($count).", "Keep", "Bottom")
                 text.startsWith("Order") -> ObjectsShape(Shape.Order, "Order",
-                    "Drag the cards into order, or tap them in order: 1 goes on top.",
+                    "Drag the cards into order, or ${tap.lowercase()} them in order: 1 goes on top.",
                     if ("on the bottom" in text) "Bottom" else "Top")
                 // STK-056: a search is titled by what is searched, up to the sentence's first comma ("Search your
                 // library for a basic land card"), an activated ability's cost left out
                 SEARCH.find(text) != null -> ObjectsShape(Shape.Pick,
                     SEARCH.find(text)?.groupValues?.get(1)?.trim().orEmpty().replaceFirstChar { it.uppercase() },
-                    "Tap ${pickCount(d.min, d.max, n)}, then OK.", "Cards", search = true)
-                else -> ObjectsShape(Shape.Pick, pickTitle(text), "Tap ${d.total?.let(::reaching) ?: pickCount(d.min, d.max, n)}, then OK.", "Cards")
+                    "$tap ${pickCount(d.min, d.max, n)}, then OK.", "Cards", search = true)
+                else -> ObjectsShape(Shape.Pick, pickTitle(text), "$tap ${d.total?.let(::reaching) ?: pickCount(d.min, d.max, n)}, then OK.", "Cards")
             }
         }
 
@@ -202,21 +203,21 @@ fun choiceWhat(decision: Decision): String = when (decision) {
 }
 
 /** A short instruction for an open decision (I-D47); null when its own sentence says it all. */
-fun choiceHint(decision: Decision): String? = when (decision) {
-    is Decision.Modes -> if (decision.max == 1) "Tap a mode." else "Tap the modes, then OK."
+fun choiceHint(decision: Decision, desktop: Boolean = PointerWords.desktop): String? = when (decision) {
+    is Decision.Modes -> if (decision.max == 1) "${PointerWords.tap(desktop)} a mode." else "${PointerWords.tap(desktop)} the modes, then OK."
     is Decision.Announce -> "Set the value, then OK."
-    is Decision.ManaPayment -> "Tap the sources to pay with, then Pay."
-    is Decision.ChooseObjects -> ObjectsShape.of(decision).instruction
+    is Decision.ManaPayment -> "${PointerWords.tap(desktop)} the sources to pay with, then Pay."
+    is Decision.ChooseObjects -> ObjectsShape.of(decision, desktop).instruction
     // STK-229: each pile has its own Choose button
-    is Decision.ChooseOption -> decision.text ?: if (decision.piles != null) null else "Tap one."
-    is Decision.ChooseColor, is Decision.ChoosePlayer, is Decision.ChooseCardType -> "Tap one."
-    is Decision.ChooseSubtype -> if (decision.among == null) "Find a type and tap it." else "Tap one."
-    is Decision.ChooseCardName -> "Find the card and tap its name, then OK."
+    is Decision.ChooseOption -> decision.text ?: if (decision.piles != null) null else "${PointerWords.tap(desktop)} one."
+    is Decision.ChooseColor, is Decision.ChoosePlayer, is Decision.ChooseCardType -> "${PointerWords.tap(desktop)} one."
+    is Decision.ChooseSubtype -> if (decision.among == null) "Find a type and ${PointerWords.tap(desktop, lower = true)} it." else "${PointerWords.tap(desktop)} one."
+    is Decision.ChooseCardName -> "Find the card and ${PointerWords.tap(desktop, lower = true)} its name, then OK."
     is Decision.ChooseNumber -> "Set the number, then OK."
     is Decision.Divide -> "Give each its share; all ${decision.amount} must be divided."
     is Decision.OrderTriggers -> "Drag them by their handles into the order they resolve, the top one first, then OK."
     is Decision.ChooseReplacement -> "Drag them by their handles into the order they apply, the top one first, then OK."
-    is Decision.LegendRule -> "Tap the ${decision.name} to keep; the others go to the graveyard."
+    is Decision.LegendRule -> "${PointerWords.tap(desktop)} the ${decision.name} to keep; the others go to the graveyard."
     is Decision.Manual -> "Automatum can't do this part yet: it is skipped."
     is Decision.Targets, is Decision.May, is Decision.Random, is Decision.NamedCard -> null
 }
@@ -286,7 +287,8 @@ fun choiceCardOf(flow: FlowQuestions, play: TableBoard, viewer: String, id: Obje
  */
 @Composable
 fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.ChooseObjects) {
-    val shape = remember(decision) { ObjectsShape.of(decision) }
+    val desktop = desktopLayout()
+    val shape = remember(decision, desktop) { ObjectsShape.of(decision, desktop) }
     val viewer = LocalChoiceFrame.current.viewer
     val cards = decision.options.associate { it.toString() to choiceCardOf(flow, play, viewer, it) }
     val ids = decision.options.associateBy { it.toString() }
@@ -388,7 +390,7 @@ fun PileChoiceSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard
                 else cards.joinToString(prefix = "[", postfix = "]") { (if (it.shown) it.name else "hidden") + " ${it.cardId ?: it.key}" }
         })
     }
-    Section(choiceWhat(decision), choiceHint(decision)) {
+    Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
         NumberedOptions(areas.map { area -> { cast.answer(Answer.Option(area.option)) } })
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for (area in areas) {
@@ -406,7 +408,7 @@ fun PileChoiceSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (card in cards) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = {},
-                            hold = { inspector.hold(card, it) }, moved = inspector::moved))
+                            hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved))
                         if (cards.isEmpty()) Text("No cards", fontSize = 11.sp, color = Color(0xff4b5a5f))
                     }
                 }
@@ -443,12 +445,13 @@ fun amongOthers(flow: FlowQuestions, decision: Decision.ChooseObjects): List<Obj
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OtherCards(cards: List<ChoiceCardData>, inspector: ChoiceInspector) {
+    WishPanelCards(cards.size, choiceCardSize().first, 6.dp)
     Text("Other cards", Modifier.semantics { heading() }, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
         color = Color(0xff4b5a5f))
     FlowRow(Modifier.semantics { contentDescription = "Other cards, ${cards.size}" }, horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (card in cards) ChoiceCardFace(card, Modifier.alpha(.55f).choiceCardGestures(card.key, tap = {},
-            hold = { inspector.hold(card, it) }, moved = inspector::moved))
+            hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved))
     }
 }
 
@@ -459,7 +462,7 @@ fun LegendRuleSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard
     val inspector = remember(decision.id) { ChoiceInspector() }
     var kept by remember(decision.id) { mutableStateOf<String?>(null) }
     val ids = decision.among.associateBy { it.toString() }
-    Section(choiceWhat(decision), choiceHint(decision)) {
+    Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
         CardPicks(decision.among.map { choiceCardOf(flow, play, viewer, it) }, listOfNotNull(kept), inspector) { kept = it }
         // TRN-063 (owner playtest 2026-11-09): Keep is the main button
         OkRow(decision, kept != null, label = "Keep") { kept?.let { ids[it] }?.let { cast.answer(Answer.Keep(it)) } }
@@ -471,9 +474,11 @@ fun LegendRuleSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CardPicks(cards: List<ChoiceCardData>, chosen: List<String>, inspector: ChoiceInspector, toggle: (String) -> Unit) {
+    // WEB-082 (prod report YFJWGG): on the desktop table the overlay widens for all of them in a row
+    WishPanelCards(cards.size, choiceCardSize().first, 6.dp)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (card in cards) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = { toggle(card.key) },
-            hold = { inspector.hold(card, it) }, moved = inspector::moved), selected = card.key in chosen,
+            hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), selected = card.key in chosen,
             badge = chosen.indexOf(card.key).takeIf { it >= 0 && chosen.size > 1 }?.let { "${it + 1}" })
     }
 }
@@ -483,7 +488,7 @@ fun CardPicks(cards: List<ChoiceCardData>, chosen: List<String>, inspector: Choi
 @Composable
 fun CardRow(card: ChoiceCardData?, inspector: ChoiceInspector, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (card != null) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = {}, hold = { inspector.hold(card, it) }, moved = inspector::moved), small = true)
+        if (card != null) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = {}, hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), small = true)
         content()
     }
 }

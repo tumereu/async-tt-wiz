@@ -109,7 +109,10 @@ fun rememberAppLayout(): AppLayout {
     val hovers = pointerHovers()
     val layout = AppLayouts.choose(choice, width, height, hovers)
     val logged = remember { arrayOfNulls<AppLayout>(1) }
-    SideEffect { if (logged[0] != layout) {
+    SideEffect {
+        // WEB-143: texts made outside composition word the pointer for the layout drawn
+        PointerWords.desktop = layout == AppLayout.Desktop
+        if (logged[0] != layout) {
         logged[0] = layout
         AppLog.info("layout", "Layout ${if (layout == AppLayout.Desktop) "desktop" else "phone"} (setting ${choice.key}, " +
             "window ${width}x$height, pointer ${if (hovers) "hovers" else "doesn't hover"})")

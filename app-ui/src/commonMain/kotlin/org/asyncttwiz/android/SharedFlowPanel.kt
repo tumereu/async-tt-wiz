@@ -189,7 +189,7 @@ private fun AboutRow(label: String, items: List<AboutItem>, inspector: ChoiceIns
         Text("$label:", Modifier.align(Alignment.CenterVertically), fontSize = 12.sp, color = Color(0xff4b5a5f))
         for (item in items) when (item) {
             is AboutItem.Card -> ChoiceCardFace(item.card, Modifier.choiceCardGestures(item.card.key, tap = {},
-                hold = { inspector.hold(item.card, it) }, moved = inspector::moved), small = true)
+                hold = { inspector.hold(item.card, it) }, keyHold = { inspector.keyHold(item.card, it) }, moved = inspector::moved), small = true)
             is AboutItem.Player -> Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Person, null, Modifier.size(18.dp), tint = MenuInk)
                 Text(item.name, fontSize = 12.sp)
@@ -205,7 +205,7 @@ private fun WaitingBar(play: TableBoard, text: String, card: ChoiceCardData?, ac
     val inspector = remember(card?.key) { ChoiceInspector() }
     AutomatumDockBar("Automatum waiting") {
         if (card != null) ChoiceCardFace(card, Modifier.padding(end = 8.dp, top = 2.dp, bottom = 2.dp)
-            .choiceCardGestures(card.key, tap = {}, hold = { inspector.hold(card, it) }, moved = inspector::moved), small = true)
+            .choiceCardGestures(card.key, tap = {}, hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), small = true)
         if (progress == null) Text(text, Modifier.weight(1f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         else Column(Modifier.weight(1f).padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -429,7 +429,7 @@ fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden
             shownLine?.let { AskedText(it, asked.takeIf { _ -> abilityText == null && it == shownText }, "Question") }
         }
         if (about.isNotEmpty()) AboutRow("About", about.map { AboutItem.Card(choiceCardOf(questions, play, viewer, it)) }, inspector)
-        (if (payment != null) PAY_OR_DECLINE else choiceHint(decision))?.let { ChoiceHintText(it) }
+        (if (payment != null) payOrDecline(desktopLayout()) else choiceHint(decision, desktopLayout()))?.let { ChoiceHintText(it) }
         CompositionLocalProvider(LocalChoiceFrame provides LocalChoiceFrame.current.copy(headed = true, shownText = shownText)) {
             when {
                 decision is Decision.ManaPayment -> {
@@ -608,4 +608,5 @@ private fun prompt(flows: SharedFlowController, flow: SharedShown, play: TableBo
 }
 
 /** STK-049: the instruction of a cost one may pay or decline. */
-const val PAY_OR_DECLINE = "Tap the sources to pay with, then Pay; or Don't pay."
+/** WEB-143: the phone taps, the desktop clicks. */
+fun payOrDecline(desktop: Boolean) = "${PointerWords.tap(desktop)} the sources to pay with, then Pay; or Don't pay."

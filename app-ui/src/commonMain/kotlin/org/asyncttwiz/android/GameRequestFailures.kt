@@ -16,7 +16,7 @@ fun refusalText(reason: String?): String = when (reason) {
     "automatumUnsupported" -> "Automatum can't play every card of this deck yet. Choose another deck."
     "starterRequired" -> "Choose the starting player to get ready."
     // TRN-065, LOB-046
-    "resultNotSeen" -> "Both players tap OK on the last game's result first."
+    "resultNotSeen" -> "Both players ${PointerWords.tap(lower = true)} OK on the last game's result first."
     // LOB-135
     "notHost" -> "Only the player who created this game can change its settings."
     // LOB-249, LOB-250, LOB-254, LOB-256, LOB-260

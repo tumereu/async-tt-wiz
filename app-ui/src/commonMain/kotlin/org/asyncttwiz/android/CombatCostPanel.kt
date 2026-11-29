@@ -160,7 +160,7 @@ fun CombatCostPanel(toolkit: TableToolkitController, play: TableBoard) {
     }) {
         ChoiceHead(title, null, inspector)
         // CMB-098 (owner, 2026-11-26): an exert is no cost (CR 701.43): "you may", not "you may pay"
-        if (optional.isNotEmpty()) Section("As they attack, you may", "Tap a card to pay its cost, again not to.") {
+        if (optional.isNotEmpty()) Section("As they attack, you may", "${PointerWords.tap(desktopLayout())} a card to pay its cost, again not to.") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (row in optional) OptionalCard(play, viewer, row, inspector) {
                     AppLog.info("combat", "Costs panel: ${row.card}'s ${row.cost.label} ${if (row.paid) "no longer paid" else "paid"}")
@@ -198,7 +198,7 @@ private fun OptionalCard(play: TableBoard, viewer: String, row: OptionalRow, ins
                 contentDescription = "${row.cost.label} ${card.name} as it attacks"
                 stateDescription = if (row.paid) "paid" else "not paid"
             }
-            .choiceCardGestures(card.key, tap = toggle, hold = { inspector.hold(card, it) }, moved = inspector::moved),
+            .choiceCardGestures(card.key, tap = toggle, hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved),
             selected = row.paid)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(if (row.paid) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, null, Modifier.size(14.dp),
@@ -216,7 +216,7 @@ private fun RequiredCard(play: TableBoard, viewer: String, cardId: String, cost:
     val card = choiceCard(play, viewer, "required/$cardId/${cost.label}/${cost.source}", cardId, true, combatName(play, cardId))
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         ChoiceCardFace(card, Modifier.semantics { contentDescription = "${card.name} pays ${cost.label}" }
-            .choiceCardGestures(card.key, tap = {}, hold = { inspector.hold(card, it) }, moved = inspector::moved))
+            .choiceCardGestures(card.key, tap = {}, hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved))
         Surface(shape = RoundedCornerShape(6.dp), color = Color.White, border = BorderStroke(1.5.dp, AutotapAmber)) {
             CardText(cost.label, Modifier.padding(horizontal = 4.dp), style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold,
                 color = Color(0xff7a4a00)), maxLines = 1)
@@ -256,8 +256,8 @@ private fun CostsMana(flows: SharedFlowController, play: TableBoard, payment: ar
         val reason = if (flows.paid) null else SharedFlowController.owed(due, flows.mana.isEmpty())
         if (reason != null) CardText(reason, Modifier.semantics { contentDescription = "Not paid: $reason" }, color = Color(0xffb3261e),
             style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium))
-        else Text(if (flows.mana.none { flows.tableSource(it) != null }) "Tap a source on the table to change it."
-            else "Outlined sources pay. Tap sources on the table to change them.", fontSize = 11.sp, color = Color(0xff4b5a5f))
+        else Text(if (flows.mana.none { flows.tableSource(it) != null }) "${PointerWords.tap(desktopLayout())} a source on the table to change it."
+            else "Outlined sources pay. ${PointerWords.tap(desktopLayout())} sources on the table to change them.", fontSize = 11.sp, color = Color(0xff4b5a5f))
         val others = ManaPicks.groups(payment).filter { group -> flows.tableSource(group.first()) == null && !ManaPicks.usesObjects(group.first()) }
         if (others.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for (group in others) {

@@ -7,6 +7,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.launch
@@ -295,25 +296,70 @@ fun NumberedOptions(options: List<() -> Unit>) {
 }
 
 /**
- * WEB-024, WEB-086: a card outside the table's scene the finger key inspects when the pointer is over it (the play shown):
- * the card id the table's Inspect opens. Set by the mouse entering and leaving it. Main thread.
+ * WEB-024, WEB-086: a card outside the table's scene the finger key inspects when the pointer is over it (the play shown, a
+ * panel's or a list's card): its id, which the table's Inspect opens, or [open] when the card has an Inspect of its own (a
+ * panel's card: its panel's Inspect, drawn over the panel). Set by the mouse entering and leaving it. Main thread.
  */
 @Stable
 class FingerTargets {
     var hovered: String? = null; private set
-    fun enter(id: String) { hovered = id }
-    fun leave(id: String) { if (hovered == id) hovered = null }
+    /** The hovered card's own Inspect, opened (true) while the finger key is held over it and closed (false) as it is let
+     * go; null: the table's Inspect of [hovered]. */
+    var open: ((Boolean) -> Unit)? = null; private set
+    fun enter(id: String, open: ((Boolean) -> Unit)? = null) { hovered = id; this.open = open }
+    fun leave(id: String) { if (hovered == id) { hovered = null; open = null } }
 }
 
 /** The desktop table's [FingerTargets]; null in the phone layout. */
 val LocalFingerTargets = staticCompositionLocalOf<FingerTargets?> { null }
 
-/** WEB-024: the finger key over this inspects [id] (the table's Inspect of that card or Stack entry). */
+/**
+ * WEB-024, WEB-086 (prod report YFJWGG, owner 2026-11-29: "Alt hover does not work in discard window. Should work in all
+ * windows"): the finger key (Alt, or Shift) held with the pointer over this card inspects it until let go, as holding a finger
+ * on it does on the phone: on the desktop table the table's Inspect of [id] (a card or Stack entry), or the card's own
+ * Inspect [open] when it has one (a panel's card); elsewhere in the desktop layout (a pod's screens) [open], heard by this
+ * card while the pointer is on it. Nothing in the phone layout.
+ */
 @Composable
-fun androidx.compose.ui.Modifier.fingerTarget(id: String): androidx.compose.ui.Modifier {
-    val targets = LocalFingerTargets.current ?: return this
+fun androidx.compose.ui.Modifier.fingerTarget(id: String, open: ((Boolean) -> Unit)? = null): androidx.compose.ui.Modifier {
+    val current by rememberUpdatedState(open)
+    val opener = remember { { on: Boolean -> current?.invoke(on); Unit } }
+    val targets = LocalFingerTargets.current
+    if (targets == null) return if (open != null && desktopLayout()) fingerInspectAlone(id, opener) else this
     DisposableEffect(targets, id) { onDispose { targets.leave(id) } }
-    return mouseHover(id) { over -> if (over) targets.enter(id) else targets.leave(id) }
+    return mouseHover(id) { over -> if (over) targets.enter(id, opener.takeIf { current != null }) else targets.leave(id) }
+}
+
+/** [fingerTarget] off the desktop table: the card hears the finger keys itself while the pointer is on it, and their
+ * release while its Inspect is open. */
+@Composable
+private fun androidx.compose.ui.Modifier.fingerInspectAlone(id: String, open: (Boolean) -> Unit): androidx.compose.ui.Modifier {
+    var over by remember { mutableStateOf(false) }
+    val finger = remember { DesktopFingerKey() }
+    DesktopKeyboard.Listen(over || finger.held) { key ->
+        fun apply(effects: List<DesktopFingerKey.Effect>, how: String) {
+            if (effects.all { it is DesktopFingerKey.Effect.Pause }) return
+            AppLog.info("keys", "Finger key ${key.key} $how over ${id.take(40)}: ${effects.joinToString()}")
+            for (effect in effects) when (effect) {
+                is DesktopFingerKey.Effect.Inspect -> open(true)
+                DesktopFingerKey.Effect.Close -> open(false)
+                is DesktopFingerKey.Effect.Pause -> Unit
+            }
+        }
+        if (key.key != "Alt" && key.key != "Shift") {
+            // WEB-086: Shift pressed with another key is that key's hotkey: what it opened closes at once
+            if (key.down && !key.repeat) apply(finger.chord(), "lifted by ${key.key} (a chord)")
+            return@Listen false
+        }
+        if (key.repeat) return@Listen finger.held
+        if (key.down && key.textField) return@Listen false
+        val effects = if (key.down) finger.press(key.key, id.takeIf { over }) else finger.release(key.key)
+        apply(effects, if (key.down) "down" else key.lost?.let { "let go ($it)" } ?: "up")
+        effects.isNotEmpty() || finger.held
+    }
+    // A card that goes while its Inspect is open closes it
+    DisposableEffect(Unit) { onDispose { if (finger.held) open(false) } }
+    return mouseHover(id) { over = it }
 }
 
 /** WEB-031: the hotkey a page key is, in [bindings]: the chord ([KeyChord.of]) and its action, when the key goes down and no

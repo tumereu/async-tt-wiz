@@ -235,7 +235,8 @@ fun VisualDeckCard(tile: PreparationTile, key: String, title: String,
     val name = tile.name
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("deck-card-$key")) {
         val width = with(LocalDensity.current) { maxWidth.roundToPx().coerceAtLeast(1) }
-        Box(Modifier.fillMaxWidth().aspectRatio(1f / 1.4f)
+        // WEB-024 (prod report YFJWGG): on the desktop layout Alt held over it shows it as holding it does
+        Box(Modifier.fillMaxWidth().aspectRatio(1f / 1.4f).fingerTarget(key) { currentHold(it) }
             .pointerInput(key) {
                 podPickGestures(onTap = {}, onInspect = { currentHold(it) }, onInspectScroll = { currentHoldScroll(it) })
             }

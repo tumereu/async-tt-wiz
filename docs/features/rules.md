@@ -112,5 +112,6 @@ menu, dialog, button and card-list conventions.
 
 ## Screen edges
 
-- **SYS-079** The status bar is always hidden. On a phone that uses button navigation (three or two buttons) the navigation bar (back, home, recents) shows on every screen except the game table, which keeps it hidden (a swipe from the edge shows it for a moment); screens leave room for it. With gesture navigation it stays hidden everywhere. (r55)
+- **SYS-079** The status bar is always hidden. On a phone that uses button navigation (three or two buttons) the navigation bar (back, home, recents) shows on every screen, the game table too unless "Hide navigation buttons" is on (SYS-210), in portrait and landscape (where Android puts it); screens leave room for it. With gesture navigation it stays hidden everywhere. (r55; owner, 2026-11-29)
+- **SYS-210** Settings → Table has a "Hide navigation buttons" switch under Edge to edge (Android only; off by default, saved on the device): on, the game table hides the navigation bar and takes its strip too (a swipe from the edge shows the bar for a moment, as Android does). With gesture navigation the switch stays listed, greyed, with the line "Your phone uses gesture navigation". (owner, 2026-11-29, a player's request)
 - **SYS-085** Settings → Table has an "Edge to edge" switch (off by default, saved on the device): on, the game table also takes the strip of the screen around the camera (the display cutout), in portrait and landscape; off, the table keeps out of it. Other screens always keep out of it. (r64)

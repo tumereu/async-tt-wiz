@@ -148,6 +148,16 @@ class PodController(private val api: Pods, private val cubes: Cubes, private val
     private data class NotesWrite(val key: PodNotesKey, val notes: PodDeckNotes, val token: String, val retries: Int = 0)
     private var notesPending: NotesWrite? = null
     private var notesCancel: (() -> Unit)? = null
+    /**
+     * DRF-069: the unconfirmed Grid, Rochester, Rotisserie or Winchester choice per pod and attempt (a null value: cleared on
+     * purpose), saved like marks: debounced, latest wins, off the serialized queue; adopted from the server when absent.
+     */
+    private val draftChoices = mutableStateMapOf<PodNotesKey, DraftChoice?>()
+    private data class ChoiceWrite(val key: PodNotesKey, val choice: DraftChoice?, val token: String, val retries: Int = 0)
+    private var choicePending: ChoiceWrite? = null
+    private var choiceCancel: (() -> Unit)? = null
+    /** The choices a move was just sent for: dropped without a warning once the server's answer has moved past them. */
+    private val choicesMoved = mutableMapOf<PodNotesKey, DraftChoice>()
     /** Build undo for the open pod's current attempt; survives tab switches, not restarts. */
     private var buildHistory by mutableStateOf<PodBuildHistory?>(null)
     // DRF-169: a set goes to the pod by its code; the server builds its packs from its card catalog
@@ -225,7 +235,8 @@ class PodController(private val api: Pods, private val cubes: Cubes, private val
         away = null; picksSent.clear(); landing = false; lookingAt = null
         pickMarks.clear(); marksCancel?.invoke(); marksCancel = null
         deckNotes.clear(); notesCancel?.invoke(); notesCancel = null; buildHistory = null
-        synchronized(marksLock) { marksPending = null; pickedPacks.clear(); notesPending = null }
+        draftChoices.clear(); choiceCancel?.invoke(); choiceCancel = null; choicesMoved.clear()
+        synchronized(marksLock) { marksPending = null; pickedPacks.clear(); notesPending = null; choicePending = null }
     }
     fun dismissError() { state = state.copy(error = null, notice = null) }
     /** [tab]: the tab to show once the pod has loaded, when it has that tab (else the usual one). */
@@ -590,10 +601,18 @@ class PodController(private val api: Pods, private val cubes: Cubes, private val
     private suspend fun sendMarks() {
         val write = synchronized(marksLock) { marksPending.also { marksPending = null } } ?: return
         val input = SetPodDraftMarks(write.key.attempt, write.key.pack, write.marks.keeps, write.marks.burns, write.marks.librarians)
-        try { api.marks(write.token, write.key.pod, input) }
+        val what = "pack ${write.key.pack} pick ${write.key.pick}: ${write.marks.keeps.size} keep, ${write.marks.burns.size} burn, " +
+            "${write.marks.librarians.size} Librarian"
+        try {
+            api.marks(write.token, write.key.pod, input)
+            AppLog.info("pod", "Pod ${write.key.pod.take(8)}: marks saved on the server ($what)")
+        }
         catch (failure: Exception) {
             // Marks are a convenience: a refusal (pack already picked, attempt over) is dropped; a lost connection retries a little.
-            if (!transientServiceFailure(failure) || write.retries >= 3) return
+            val retrying = transientServiceFailure(failure) && write.retries < 3
+            AppLog.info("pod", "Pod ${write.key.pod.take(8)}: marks not saved ($what): ${failure.message ?: failure::class.simpleName}" +
+                if (retrying) "; retrying" else "; dropped")
+            if (!retrying) return
             post {
                 if (closed) return@post
                 val scheduler = marksScheduler ?: return@post
@@ -609,7 +628,10 @@ class PodController(private val api: Pods, private val cubes: Cubes, private val
     private fun syncMarks(detail: PodDetail) {
         val draft = detail.draft
         val current = (listOfNotNull(draft?.head) + draft?.queuedPacks.orEmpty()).mapNotNull { marksKey(detail, it) }.toSet()
-        pickMarks.keys.filter { it.pod == detail.id && it !in current }.forEach { pickMarks.remove(it) }
+        pickMarks.keys.filter { it.pod == detail.id && it !in current }.forEach {
+            AppLog.info("pod", "Pod ${detail.id.take(8)}: marks of pack ${it.pack} pick ${it.pick} dropped: that pack has moved on")
+            pickMarks.remove(it)
+        }
         val head = draft?.head ?: return
         val key = marksKey(detail, head) ?: return
         synchronized(marksLock) { pickedPacks.removeAll { it.pod == detail.id && it !in current }; if (key in pickedPacks) return }
@@ -620,6 +642,9 @@ class PodController(private val api: Pods, private val cubes: Cubes, private val
         // Spent Librarians are cards of the pack for this pick, so their keep/burn marks come back with them.
         val cards = head.cards.map { it.id }.toSet() + librarians
         pickMarks[key] = PodPickMarks(head.id, saved.keeps.filter { it in cards }, saved.burns.filter { it in cards }, librarians)
+        AppLog.info("pod", "Pod ${detail.id.take(8)}: marks of pack ${head.id} pick ${head.pick} restored from the server " +
+            "(${pickMarks[key]?.keeps?.size} keep, ${pickMarks[key]?.burns?.size} burn, ${librarians.size} Librarian; " +
+            "${saved.keeps.size + saved.burns.size - (pickMarks[key]?.keeps?.size ?: 0) - (pickMarks[key]?.burns?.size ?: 0)} no longer in it)")
     }
     private fun notesKey(detail: PodDetail?): PodNotesKey? =
         detail?.takeIf { it.phase != PodPhase.SETUP }?.draftAttemptId?.let { PodNotesKey(detail.id, it) }
@@ -662,6 +687,83 @@ class PodController(private val api: Pods, private val cubes: Cubes, private val
         if (key == null || key in deckNotes) return
         detail.notes?.let { deckNotes[key] = it.podNotesSanitized() }
     }
+    private fun choiceKey(detail: PodDetail?): PodNotesKey? = detail?.takeIf {
+        it.phase == PodPhase.DRAFTING && (it.settings.mode == DraftMode.GRID || it.settings.mode.limited && it.settings.mode != DraftMode.SEALED)
+    }?.draftAttemptId?.let { PodNotesKey(detail.id, it) }
+    /** DRF-069: the open pod's unconfirmed Grid, Rochester, Rotisserie or Winchester choice, kept across tabs and restarts. */
+    fun draftChoice(): DraftChoice? = choiceKey(state.detail)?.let { draftChoices[it] }
+    /** DRF-069: local intent made before Confirm (null clears it); saved to the server ~[PodMarksDelayMillis] after the last
+     * change, latest wins. Never confirms anything by itself. */
+    fun choose(choice: DraftChoice?) {
+        val detail = state.detail ?: return
+        val key = choiceKey(detail) ?: return
+        if (key in draftChoices && draftChoices[key] == choice) return
+        choice?.unavailable(detail.grid, detail.limited)?.let { why ->
+            AppLog.warn("pod", "Pod ${detail.id.take(8)}: unconfirmed choice ${choice.describe()} not kept: $why"); return
+        }
+        draftChoices[key] = choice
+        AppLog.info("pod", "Pod ${detail.id.take(8)}: unconfirmed choice ${choice?.describe() ?: "cleared"}; saved in $PodMarksDelayMillis ms")
+        val scheduler = marksScheduler ?: return
+        val token = credential() ?: return
+        synchronized(marksLock) { choicePending = ChoiceWrite(key, choice, token) }
+        scheduleChoice(scheduler, PodMarksDelayMillis)
+    }
+    private fun scheduleChoice(scheduler: PodMarksScheduler, delay: Long) {
+        choiceCancel?.invoke()
+        choiceCancel = scheduler.schedule(delay, ::sendChoice)
+    }
+    /** Runs on the scheduler thread; never touches Compose state directly. */
+    private suspend fun sendChoice() {
+        val write = synchronized(marksLock) { choicePending.also { choicePending = null } } ?: return
+        val what = write.choice?.describe() ?: "cleared"
+        try {
+            api.choice(write.token, write.key.pod, SetPodDraftChoice(write.key.attempt, write.choice))
+            AppLog.info("pod", "Pod ${write.key.pod.take(8)}: unconfirmed choice saved on the server ($what)")
+        } catch (failure: Exception) {
+            // A convenience like marks: a refusal (its turn moved on, the attempt is over) is dropped; a lost connection retries a little.
+            val retrying = transientServiceFailure(failure) && write.retries < 3
+            AppLog.info("pod", "Pod ${write.key.pod.take(8)}: unconfirmed choice not saved ($what): " +
+                "${failure.message ?: failure::class.simpleName}" + if (retrying) "; retrying" else "; dropped")
+            if (!retrying) return
+            post {
+                if (closed) return@post
+                val scheduler = marksScheduler ?: return@post
+                val retry = synchronized(marksLock) {
+                    if (choicePending != null) false else { choicePending = write.copy(retries = write.retries + 1); true }
+                }
+                if (retry) scheduleChoice(scheduler, PodMarksDelayMillis * 10)
+            }
+        }
+    }
+    /** A move was sent: its choice is spent (the server clears its copy with the move), and no unsent save of it goes out. */
+    private fun choiceMoved(detail: PodDetail) {
+        val key = choiceKey(detail) ?: return
+        draftChoices[key]?.let { choicesMoved[key] = it }
+        synchronized(marksLock) { if (choicePending?.key == key) choicePending = null }
+    }
+    /**
+     * DRF-069: keeps the local choice only while it is still possible (the grid, pack, pile or turn may have moved on; dropped
+     * quietly, logged with why) and adopts the server's saved one when there is none locally.
+     */
+    private fun syncChoice(detail: PodDetail) {
+        val key = choiceKey(detail)
+        draftChoices.keys.filter { it.pod == detail.id && it != key }.forEach { draftChoices.remove(it) }
+        choicesMoved.keys.filter { it.pod == detail.id && it != key }.forEach { choicesMoved.remove(it) }
+        if (key == null) return
+        val id = detail.id.take(8)
+        draftChoices[key]?.let { local ->
+            val why = local.unavailable(detail.grid, detail.limited) ?: return@let
+            draftChoices.remove(key)
+            if (choicesMoved.remove(key) == local) AppLog.info("pod", "Pod $id: unconfirmed choice ${local.describe()} taken by your move")
+            else AppLog.info("pod", "Pod $id: unconfirmed choice ${local.describe()} dropped: $why")
+        }
+        if (key in draftChoices) return
+        val saved = detail.draftChoice ?: return
+        val why = saved.unavailable(detail.grid, detail.limited)
+        if (why != null) { AppLog.info("pod", "Pod $id: saved unconfirmed choice ${saved.describe()} dropped: $why"); return }
+        draftChoices[key] = saved
+        AppLog.info("pod", "Pod $id: unconfirmed choice ${saved.describe()} restored from the server")
+    }
     fun gridSelect(gridId: String, line: GridLineType, index: Int) {
         val detail = state.detail?.takeIf { it.phase == PodPhase.DRAFTING && it.settings.mode == DraftMode.GRID } ?: return
         val grid = detail.grid ?: return
@@ -669,6 +771,7 @@ class PodController(private val api: Pods, private val cubes: Cubes, private val
         val attempt = detail.draftAttemptId ?: return
         if (state.picking || state.uncertain || !PodGridRules(board, grid.mine).canSelect(GridLine(line, index))) return
         val input = SelectPodGrid(requestId(), attempt, gridId, line, index)
+        choiceMoved(detail)
         enqueue(Write(detail.id, attempt, pick = true, send = { api.gridSelect(it, detail.id, input) }))
     }
     /** A Rochester, Rotisserie, Winston or Winchester move; nothing is predicted, the server's answer shows. */
@@ -677,6 +780,7 @@ class PodController(private val api: Pods, private val cubes: Cubes, private val
         val attempt = detail.draftAttemptId ?: return
         if (state.picking || state.uncertain) return
         val input = PodTurn(requestId(), attempt, action, turn, card, packId, pile, table)
+        choiceMoved(detail)
         enqueue(Write(detail.id, attempt, pick = true, send = { api.turn(it, detail.id, input) }))
     }
     /** The open pod's draft history (DRF-165) once loaded; null while loading or after a failure ([historyFailed]). */
@@ -952,6 +1056,7 @@ class PodController(private val api: Pods, private val cubes: Cubes, private val
         accepted = detail
         syncMarks(detail)
         syncNotes(detail)
+        syncChoice(detail)
         if (buildHistory?.pod == detail.id && (detail.submitted || buildHistory?.attempt != detail.draftAttemptId)) buildHistory = null
         val tabs = podTabs(detail)
         // DRF-076: a challenge's notification asks for Games (DRF-122), which a member still drafting doesn't have yet

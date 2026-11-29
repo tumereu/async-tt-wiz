@@ -102,6 +102,8 @@ import kotlinx.serialization.SerialName
     val deckCover: String? = null,
     /** Caller-only, while the pod drafts: why the caller's own draft isn't done yet (DRF-119); null once it is. */
     val draftWait: PodDraftWait? = null,
+    /** Caller-only, while the pod drafts: their saved unconfirmed Grid, Rochester, Rotisserie or Winchester choice (DRF-069). */
+    val draftChoice: DraftChoice? = null,
 )
 /** A member's private deck notes and tally counters (W, U, B, R, G, C, gold, neutral) for one draft attempt. */
 @Serializable data class PodDeckNotes(val text: String = "", val counters: List<Int> = List(COUNTERS) { 0 }) {

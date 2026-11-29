@@ -615,6 +615,15 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                 AppLog.info("table", "Hand row of ${accountId.take(8)} " + if (noPriorityDim) "dimmed: nobody holds priority " +
                     "(taps do nothing, holding inspects)" else "lit again: a player holds priority")
             }
+            // ZON-095, TRN-125 (owner, 2026-11-29): and under the Keep / Bottom screen after a mulligan; logged when it starts and ends
+            val keepBottomDim = handDim && toolkit?.keepBottomOpen(play) == true
+            val keepBottomDimLogged = remember { booleanArrayOf(false) }
+            LaunchedEffect(keepBottomDim) {
+                if (keepBottomDim == keepBottomDimLogged[0]) return@LaunchedEffect
+                keepBottomDimLogged[0] = keepBottomDim
+                AppLog.info("table", "Hand row of ${accountId.take(8)} " + if (keepBottomDim) "dimmed under the Keep / Bottom screen " +
+                    "(taps do nothing, holding inspects)" else "lit again: the Keep / Bottom screen closed")
+            }
             // TBL-117 (owner playtest 2026-11-06): the glow of the card a finger is down on grows a little and brightens
             val pressedId by remember(coordinator) { derivedStateOf { preview.pressedId } }
             val pressGlow = rememberPressGlow(pressedId)

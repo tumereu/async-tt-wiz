@@ -251,20 +251,36 @@ fun PodGridView(
     /** DRF-293: the draft's Auto toggle (personal UI); null keeps it in this composition only (previews and tests). */
     autoconfirm: Boolean? = null,
     onAutoconfirm: (Boolean) -> Unit = {},
+    /** DRF-069: the selected line kept by the pod's controller across tabs and restarts; without [onChoice], this composition's. */
+    choice: DraftChoice? = null,
+    onChoice: ((DraftChoice?) -> Unit)? = null,
 ) {
     var localAuto by remember { mutableStateOf(false) }
     val auto = autoconfirm ?: localAuto
     val setAuto: (Boolean) -> Unit = { on -> if (autoconfirm == null) localAuto = on; onAutoconfirm(on) }
     val head = view?.let(::podGridHead)
     val log = view?.publicView?.log.orEmpty()
-    // A refill can preserve both the grid id and player: reset on the authoritative board/log too.
-    var selected by remember(head, log.count { it.gridId == head?.id }) { mutableStateOf<GridLine?>(null) }
+    // A refill can preserve both the grid id and player: a line is chosen at the grid's pick count, and only shows while the
+    // authoritative log still has it (DRF-069: kept, as the controller's choice, until then)
+    val (chosen, choose) = rememberPodDraftChoice(choice, onChoice)
+    val picks = log.count { it.gridId == head?.id }
+    val selected = (chosen as? DraftChoice.Line)?.takeIf { head != null && it.gridId == head.id && it.picks == picks }?.line
+    // The same grid's board changing under a chosen line (the server refilled it) drops the line, as a new pick count does
+    val lastHead = remember { Ref<GridPublicBoard>() }
+    LaunchedEffect(head) {
+        val before = lastHead.value
+        lastHead.value = head
+        if (before != null && head != null && before.id == head.id && before.positions != head.positions && selected != null) {
+            AppLog.info("pod", "Grid ${head.number} (${head.id}): its board changed under the chosen line, dropped")
+            choose(null)
+        }
+    }
     val rules = if (head != null) PodGridRules(head, view.mine) else null
     val confirm: (GridLine?) -> Unit = { line ->
         if (head != null) line?.takeIf { !busy && rules?.canSelect(it) == true }?.let { onConfirm(head.id, it.type, it.index) }
     }
     val select: (GridLine) -> Unit = { line ->
-        selected = line
+        if (head != null) choose(DraftChoice.Line(head.id, picks, line))
         // DRF-293: with Auto on, tapping a line's arrow takes that line at once, as Confirm would (only a tap made now, never
         // turning Auto on over a line already chosen)
         if (auto && head != null && !busy && rules?.canSelect(line) == true) {

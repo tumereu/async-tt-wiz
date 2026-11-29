@@ -518,3 +518,7 @@ number	item	screenshot	catalog	decisions	sequence
 792	Question: holding the cast's event on the timeline: its bubble shows the whole text over several lines: too long?	history/timeline-hold-choices.png	HIS-253 HIS-061		Log choices
 793	With Vahor's Ember Defiler out, a red Ember Whelp's chips: "Cast" {1}{R} and the Defiler's granted cost by what it costs, "Cast paying 2 life" {1} (choice: "paying" after the way, as "with" before a keyword)	chips/cast-chips-granted-cost.png	ZON-108		Granted cost
 794	The Whelp's cast panel: the Defiler's cost as an extra with its whole line and the Defiler, "+ From Vahor's Ember Defiler: As an additional cost …" (choice: "From" and the permanent, as a pool mana's rider says it; the chip up to 320 dp wide)	cast-panel/granted-cost-extra.png	ZON-082 ZON-108		Granted cost
+795	Table on a phone with button navigation, portrait: the table ends above the navigation bar's strip	table/navigation-bar-portrait.png	SYS-079 SYS-210		Table navigation bar
+796	Table on a phone with button navigation, landscape: the table ends before the bar's strip on the side	table/navigation-bar-landscape.png	SYS-079 SYS-210		Table navigation bar
+797	Settings → Table with button navigation: Hide navigation buttons, off (choice: no line under it)	settings/hide-navigation-buttons.png	SYS-210		Table navigation bar
+798	Settings → Table with gesture navigation: Hide navigation buttons greyed, saying why	settings/hide-navigation-gestures.png	SYS-210		Table navigation bar

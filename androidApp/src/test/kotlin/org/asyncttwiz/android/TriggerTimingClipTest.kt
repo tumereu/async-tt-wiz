@@ -132,6 +132,29 @@ class TriggerTimingClipTest {
         s.clip("trigger-timing/targeted-trigger.webp", CAPTION_TARGETED, millis = 3_800, act = { s.tapInHand(Choices.LANCER) })
     }
 
+    // TBL-150, HIS-031, HIS-138, HIS-112 (playtest Q, owner 2026-11-29: "with multiple triggers on the stack, i suspect some anims
+    // play too fast. ex life gain, counters, deaths"): Alice casts an Ash Pup with three Kindle Chaplains out, each gaining her 1
+    // life as it enters; the three triggers resolve one after another
+    @Test fun threeLifeGainTriggers() {
+        val s = open(TriggerTimingGames.threeAndPup(Choices.CHAPLAIN))
+        s.tapInHand(Choices.PUP)
+        s.run(1_000)
+        val answers = listOf(Answer("OK", 1_000))
+        s.clip("trigger-timing/life-gain.webp", CAPTION_LIFE_GAIN, millis = 8_000, act = { s.tapInHand(Choices.PUP) },
+            during = { s.answer(answers, it) })
+    }
+
+    // TBL-150, HIS-031, HIS-138, HIS-112 (playtest Q): Alice casts an Ash Pup with three Kindle Wardens out, each putting a +1/+1
+    // counter on itself as it enters; the three triggers resolve one after another
+    @Test fun countersOnSeveralCreatures() {
+        val s = open(TriggerTimingGames.threeAndPup(Choices.WARDEN))
+        s.tapInHand(Choices.PUP)
+        s.run(1_000)
+        val answers = listOf(Answer("OK", 1_000))
+        s.clip("trigger-timing/counters.webp", CAPTION_COUNTERS, millis = 8_000, act = { s.tapInHand(Choices.PUP) },
+            during = { s.answer(answers, it) })
+    }
+
     // Each caption: what the clip shows, how the test got there, and the waits it holds (as the app's log measured them)
     private companion object {
         const val CAPTION_YOUR_ATTACK = "Alice taps Attack (2) with her Ember Raider and Spark Harrier staged (the clip starts 0.3 s " +
@@ -160,6 +183,14 @@ class TriggerTimingClipTest {
             "resolves at once and a 0.33 s playback pause follows, the four fly in in 0.43 s, then show 1.25 s, 0.83 s, 0.56 s " +
             "and 0.37 s (each repeat 35% shorter) with flights of 0.25, 0.16, 0.11 and 0.1 s, then resolve one by one with their " +
             "effects at 100%, 65%, 43% and 43% of the time and the 0.33 s playback pause between Bob's events: about 6.3 s in all."
+        const val CAPTION_LIFE_GAIN = "Alice casts an Ash Pup with three Kindle Chaplains out (the test raised it with a tap; the " +
+            "clip starts 0.3 s before the tap that casts it), each Chaplain gaining her 1 life as it enters, the test tapping OK on " +
+            "the triggers' order 1 s after it is asked: the three triggers show one after another, each repeat shorter, and " +
+            "resolve one by one."
+        const val CAPTION_COUNTERS = "Alice casts an Ash Pup with three Kindle Wardens out (the test raised it with a tap; the " +
+            "clip starts 0.3 s before the tap that casts it), each Warden putting a +1/+1 counter on itself as it enters, the test " +
+            "tapping OK on the triggers' order 1 s after it is asked: the three triggers show one after another, each repeat " +
+            "shorter, and resolve one by one."
         const val CAPTION_TARGETED = "Alice casts a Spark Lancer (the test raised it with a tap; the clip starts 0.3 s before the " +
             "tap that casts it) and its enters trigger plays out until her move again: the spell resolves at once, the trigger " +
             "flies in in 0.29 s, shows 1.25 s and flies 0.25 s to the Stack, its arrow to Bob's Ash Pup grows and is read in " +

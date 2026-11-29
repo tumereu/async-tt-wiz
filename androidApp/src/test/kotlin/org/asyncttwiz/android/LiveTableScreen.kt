@@ -263,6 +263,23 @@ internal object TriggerTimingGames {
         return kit
     }
 
+    /** Playtest Q (owner, 2026-11-29): Alice's Main 1 with three of [creature] on her battlefield (each with "Whenever another
+     * creature you control enters, …") and an Ash Pup in her hand. */
+    fun threeAndPup(creature: String): LiveTableKit {
+        val kit = LiveTableKit(EngineGameFixture(aliceCards = listOf(creature, Choices.PUP), bobCards = listOf("Mountain")))
+        kit.keep()
+        kit.playUntil("Alice's Main 1 with three of $creature out", plan = { game, s ->
+            // The triggers of those already out, in the order the engine lists them
+            val asked = s.pending?.decision?.takeIf { arcanum.engine.Host.decider(s, it.player) == arcanum.engine.state.PlayerId(game.me) }
+            val answer = asked?.let { d -> arcanum.engine.Engine.options(s, arcanum.engine.state.PlayerId(game.me), org.asyncttwiz.protocol.game.EnginePreferences.of(s))
+                .filterIsInstance<arcanum.engine.input.Input.Answer>().firstOrNull { it.decision == d.id } }
+            if (answer != null) { game.send(listOf(answer)); true }
+            else if (game === kit.alice && kit.inMain(game) && kit.field(creature, kit.me, s).size < 3) { kit.cast(game, creature); true }
+            else false
+        }) { kit.inMain(kit.alice) && kit.field(creature, kit.me).size >= 3 && kit.state().stack.isEmpty() }
+        return kit
+    }
+
     /** Alice's second Main 1 with Ember Unmakings in her hand; Bob has four Ash Mourners on the battlefield. */
     fun unmakingAtMourners(): LiveTableKit {
         val kit = LiveTableKit(EngineGameFixture(aliceCards = listOf(Choices.UNMAKING), bobCards = listOf(Choices.MOURNER)))

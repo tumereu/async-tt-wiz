@@ -191,6 +191,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val WARDEN = "Kindle Warden"
         /** A free 1/1 with "When this creature dies, you gain 1 life." */
         const val MOURNER = "Ash Mourner"
+        /** Playtest Q (owner, 2026-11-29): a free 1/1 with "Whenever another creature you control enters, you gain 1 life." */
+        const val CHAPLAIN = "Kindle Chaplain"
         /** A free "Destroy all creatures." sorcery. */
         const val UNMAKING = "Ember Unmaking"
         /** A free 1/1 with "When this creature enters, it deals 2 damage to target creature an opponent controls." */
@@ -306,6 +308,7 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("harrier", Choices.HARRIER, "Creature — Elemental Warrior", "Haste\nWhenever this creature attacks, it deals 1 damage to target opponent.", "2", "1"),
         free("kindleherald", Choices.KINDLE_HERALD, "Creature — Elemental", "When this creature enters, create a 1/1 red Elemental creature token.", "1", "1"),
         free("warden", Choices.WARDEN, "Creature — Elemental Soldier", "Whenever another creature you control enters, put a +1/+1 counter on this creature.", "1", "1"),
+        free("chaplain", Choices.CHAPLAIN, "Creature — Elemental Cleric", "Whenever another creature you control enters, you gain 1 life.", "1", "1"),
         free("mourner", Choices.MOURNER, "Creature — Spirit", "When this creature dies, you gain 1 life.", "1", "1"),
         free("unmaking", Choices.UNMAKING, "Sorcery", "Destroy all creatures."),
         free("destiny", Choices.DESTINY, "Sorcery", "Look at the top three cards of your library and separate them into a face-down pile " +

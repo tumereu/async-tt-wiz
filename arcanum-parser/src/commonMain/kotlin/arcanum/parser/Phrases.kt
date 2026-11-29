@@ -2149,6 +2149,10 @@ internal object Values {
                 arcanum.api.Measure.Objects)
         }
         RvrPhrases.value(text)?.let { return it } // rvr
+        // mid chunk 06: "the number of creature cards exiled with this creature": the cards its exile keeps that are still exiled (CR 607.2a)
+        Mid.NUMBER_OF_CARDS_EXILED_WITH.matchEntire(text)?.let { m ->
+            return Value.Count(Objects.Where(Objects.Remembered(EXILED_WITH), Filters.all(Filters.noun(m.groupValues[1] + " card") ?: return null, ObjectFilter.InZone(Zone.Exile))))
+        }
         // neo chunk 03: "mana value less than or equal to that damage" (the amount of the damage event that triggered, CR 603.2c)
         if (text == "that damage") return Value.EventAmount
         // neo chunk 07: "the number of times this ability has resolved this turn" (counting this resolution)

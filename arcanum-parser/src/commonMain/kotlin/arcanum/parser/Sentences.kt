@@ -4072,6 +4072,21 @@ internal class Sentences(
 
     /** mid: single sentences. */
     private fun midEffect(sentence: String, context: Context): List<Step>? {
+        // mid chunk 06: "Put a number of ember counters on this creature equal to the amount of mana spent to cast that spell." (the number as it
+        // resolves; the spell the trigger is about, CR 601.2h, 122.1)
+        Mid.PUT_NUMBER_OF_COUNTERS_EQUAL_TO.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            val kind = Counters.kind(m.groupValues[1]) ?: return null
+            return listOf(Step.Do(Effect.PutCounters(Objects.Self, kind, context.value(m.groupValues[3]) ?: return null)))
+        }
+        // mid chunk 06: "Then if this creature has seven or more ember counters on it, remove them and transform this creature." (every counter of
+        // that kind, then the rest; checked as this part of the ability resolves, CR 608.2c)
+        Mid.THEN_IF_HAS_COUNTERS_REMOVE_THEM_AND.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val condition = Conditions.condition("${m.groupValues[1]} has ${m.groupValues[2]} on it", self) ?: return null
+            val kind = Counters.kind(m.groupValues[2].substringAfter(" or more ").removeSuffix(" counters")) ?: return null
+            val rest = effect(m.groupValues[3].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
+            return listOf(Step.If(condition, then = listOf(Step.Do(Effect.RemoveCounters(Objects.Self, kind,
+                Value.Of(arcanum.api.NumericProperty.Counters(kind), Objects.Self, arcanum.api.Combine.Single)))) + rest))
+        }
         // mid chunk 05: Vengeful Strangler: "When this creature dies, return it to the battlefield transformed under your control attached to target
         // creature or planeswalker an opponent controls." (the new object, CR 400.7; the Aura it becomes enchants that permanent, CR 303.4f, 712.14a)
         Mid.RETURN_IT_TRANSFORMED_ATTACHED_TO_TARGET.matchEntire(sentence)?.takeIf { (context.event as? EventPattern.ZoneChange)?.objects == ObjectFilter.Is(Objects.Self) }?.let { m ->
@@ -33269,7 +33284,9 @@ internal class Sentences(
         // mh2 chunk 03: "Creatures lose all abilities." (layer 6, CR 613.1f)
         Mh2.LOSE_ALL_ABILITIES.matchEntire(line)?.let { m ->
             val objects = Filters.objects(m.groupValues[1].replaceFirstChar { it.lowercase() }.removeSuffix("s")) ?: return@let
-            return Ability.Static(listOf(Mechanic.LoseAbilities()), affects = Affected.Objects(objects))
+            // mid chunk 06: "Creature tokens you control lose all abilities and have base power and toughness 3/3." (layers 6 and 7b, CR 613.1f, 613.4b)
+            val baseSize = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { Mechanic.SetPowerToughness(Value.Fixed(it.toInt()), Value.Fixed(m.groupValues[3].toInt())) }
+            return Ability.Static(listOfNotNull(Mechanic.LoseAbilities(), baseSize), affects = Affected.Objects(objects))
         }
         // mh2 chunk 03: "This creature enters with a +1/+1 counter on it for each instant and sorcery card exiled with it." (the cards
         // exiled to pay for delve, CR 702.66a; CR 614.1c)

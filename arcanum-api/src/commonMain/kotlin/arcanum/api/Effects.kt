@@ -169,6 +169,10 @@ sealed interface Effect {
         val token: TokenSpec, val count: Value, val controller: Players,
         val tapped: Boolean = false, val attacking: AttackTarget? = null, val attachedTo: Recipients? = null,
         val bind: String? = null,
+        // afr chunk 08
+        /** Counters each token enters with ("The token enters with half that many +1/+1 counters on it"), put on as it enters, so
+         * replacements on putting counters see them (CR 122.6, 614.1c); amounts fixed as the effect resolves (CR 608.2h). */
+        val counters: List<CountersToPut> = emptyList(),
     ) : Effect
     // dsk gaps
     /** "Copy them" (CR 707.12): a copy of each card of [objects], created in the zone the card is in and owned by

@@ -1188,7 +1188,9 @@ internal object Effects {
         // became illegal) isn't created (CR 303.4i)
         if (effect.attachedTo != null && attachTo == null) { scope.bind(effect.bind, NamedValue.Objects(emptyList())); return }
         // CR 608.2f: "each player creates …" creates every player's tokens at once, one event
-        val requests = scope.players(effect.controller).map { p -> Actions.TokenRequest(values, count, p, effect.tapped, attachTo) }
+        // afr chunk 08: counters the tokens enter with, by the effect itself (CR 122.6)
+        val withCounters = effect.counters.map { it.kind to e.value(it.amount) }.filter { it.second > 0 }
+        val requests = scope.players(effect.controller).map { p -> Actions.TokenRequest(values, count, p, effect.tapped, attachTo, withCounters) }
         // CR 508.4: with "attacking" alone each token's controller chooses what it attacks, as it is created
         val chosen = effect.attacking == arcanum.api.AttackTarget.Chosen
         val attacking = effect.attacking?.takeIf { !chosen }?.let { attackTarget(scope, it, requests.firstOrNull()?.controller ?: scope.actor) }

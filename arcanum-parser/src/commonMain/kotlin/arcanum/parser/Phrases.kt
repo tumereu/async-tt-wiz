@@ -521,7 +521,8 @@ internal object Filters {
     // dmu chunk 02: also "with toughness less than the number of basic land types among lands you control"
     private val GTC_WITH_POWER_AT_MOST_VALUE = Regex("""(.+) with (power|toughness|mana value) less than (or equal to )?(.+)""")
     private val GTC_DEALT_DAMAGE_THIS_TURN = Regex("""(.+) that dealt damage this turn""")
-    private val AFR_NOT_NAMED = Regex("""((?:an? )?(?:other )?(?:creatures?|permanents?)) not named (.+)""")
+    // afr chunk 08: also "Dragon card not named Tiamat" (a subtype's cards)
+    private val AFR_NOT_NAMED = Regex("""((?:an? )?(?:other )?(?:[A-Z]\w+ )?(?:creatures?|permanents?|cards?)) not named ((?:(?! that ).)+)""")
     private val GTC_NAMED = Regex("""((?:other )?(?:creatures?|permanents?)(?: you control)?) named (.+?)( you control)?""")
 
     /** "creature you control" → every such object; "card named [this card] in each graveyard". */
@@ -2218,7 +2219,8 @@ internal object Values {
         // gtc chunk 04: "the number of +1/+1 counters removed this way": the number chosen as the cost was paid (announced, CR 601.2f)
         if (LazyRegexes.COUNTERS_REMOVED_THIS_WAY.matches(text)) return Value.Announced(name = "X")
         // dsk chunk 12: "the power of the creature you chose or the card you revealed" (the beheld creature, CR 701.4a)
-        if (text == "the power of the creature you chose or the card you revealed") return Value.Of(arcanum.api.NumericProperty.Power, Objects.Bound("beheld"), Combine.Single)
+        // afr chunk 08: "the power of that card or creature" (after "If you revealed a Dragon card or chose a Dragon as you cast this spell")
+        if (text == "the power of the creature you chose or the card you revealed" || text == "the power of that card or creature") return Value.Of(arcanum.api.NumericProperty.Power, Objects.Bound("beheld"), Combine.Single)
         // snc chunk 09: "the greatest power and/or toughness among other creatures you control" (the greatest of all those numbers)
         if (text.startsWith("the greatest power and/or toughness among ")) {
             val among = Filters.objects(text.removePrefix("the greatest power and/or toughness among ")) ?: return null

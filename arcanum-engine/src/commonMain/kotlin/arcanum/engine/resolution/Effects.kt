@@ -320,7 +320,16 @@ internal object Effects {
                 inTurn = effect.inTurn?.let { (scope.names.values[it] as? NamedValue.Name)?.name ?: return })
             is Effect.RollDie -> {
                 val player = scope.players(effect.players).firstOrNull() ?: scope.actor
-                val rolls = (act.random(player, scope.self, RandomKind.Die(effect.sides, effect.count)) as Answer.DieRolls).results
+                // afr: "instead roll that many dice plus one and ignore the lowest roll", once for each such replacement (CR 614.1a, 706.6)
+                val linked = mutableListOf<arcanum.engine.decision.WaitingTrigger>()
+                val extra = arcanum.engine.action.Replacements.apply(act, scope.cause, 0, player, null,
+                    proposed = { Change.Happened(GameEvent.DieRolled(player, effect.sides, emptyList())) },
+                    modify = { k, r, _ -> if (arcanum.api.Modification.RollExtraIgnoreLowest in r.mechanic.modify) k + 1 else k },
+                    instead = { r, instance -> Actions.runInstead(act, r, instance) }, linked = linked) ?: 0
+                arcanum.engine.action.Replacements.addLinked(act, linked)
+                val rolled = (act.random(player, scope.self, RandomKind.Die(effect.sides, effect.count + extra)) as Answer.DieRolls).results
+                // CR 706.6: the ignored rolls never happened (ties for the lowest are the same number, whichever is ignored)
+                val rolls = rolled.toMutableList().apply { repeat(extra) { minOrNull()?.let { low -> remove(low) } } }
                 act.record(Change.Happened(GameEvent.DieRolled(player, effect.sides, rolls)))
                 // afr: the instruction's modifier makes the result from the natural result (CR 706.2); the event keeps the natural one
                 scope.bind(effect.bind, NamedValue.Rolls(rolls, effect.modifier?.let { scope.value(it) } ?: 0))

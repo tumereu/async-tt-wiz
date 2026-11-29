@@ -63,6 +63,14 @@ object EngineConsequences {
         // HIS-246, HIS-254 (owner 2026-11-29: "drop duplicates for sacrifice, life pay etc"): a mana source its own mana ability
         // sacrificed (a Treasure) is in the "Paid with" line: no "Treasure Token died" under it again
         val paidAndGone = paidIds.toSet()
+        // HIS-246 (owner 2026-11-29): what its costs did, its line says (HIS-253: "sacrificed Ash Pup", "paid 2 life"), so no
+        // indented line repeats it ("Ash Pup died", "You paid 2 life (18)")
+        val costs = if (part == Part.All || part == Part.BeforeCombatDamage) acting(event)?.let { a ->
+            costUses(a, castFacts(a.item, changes, state), changes) } else null
+        costs?.takeIf { it.life.isNotEmpty() || it.objects.isNotEmpty() }?.let { c ->
+            AppLog.debug("game", "Consequences of ${event.id}: its line says its costs, not repeated: ${c.life.size} life payment(s); " +
+                c.objects.filter { it.what is Move }.joinToString { "${it.verb} ${(it.what as Move).before.id}" })
+        }
         val groups = LinkedHashMap<Any, Group>()
         fun <G : Group> group(key: Any, make: () -> G): G {
             @Suppress("UNCHECKED_CAST")
@@ -72,6 +80,7 @@ object EngineConsequences {
             is Change.StackItemAdded -> if (change.item.kind is StackItemKind.Triggered)
                 group("triggered") { Group.Triggered() }.names += reader.ability(change.item)
             is Change.ZoneChange -> if (!triggersOnly) for (move in change.moves) {
+                if (costs?.has(move) == true) continue
                 when {
                     move.from == Zone.Battlefield && move.to != Zone.Battlefield && Meaning.Sacrificed in move.meanings &&
                         move.before.id in paidAndGone -> AppLog.debug("game", "Consequences of ${event.id}: ${move.before.id} " +
@@ -88,7 +97,7 @@ object EngineConsequences {
                         group("milled" to move.before.owner) { Group.Cards(move.before.owner, "milled") }.names += reader.public(move)
                 }
             }
-            is Change.Life -> if (!triggersOnly && change.before != change.after) {
+            is Change.Life -> if (!triggersOnly && change.before != change.after && costs?.has(change) != true) {
                 val verb = when {
                     Meaning.LifePaid in change.meanings -> "paid"
                     change.after > change.before -> "gained"
@@ -154,38 +163,17 @@ object EngineConsequences {
                 lines += Line(listOf((if (keyword == arcanum.api.Keyword.Kicker.Kind) "kicked$times" else "with ${keyword.text.lowercase()}$times") to null))
             }
         }
-        // CR 601.2h, 119.4: life paid as a cost (an additional cost, Phyrexian mana), not by a mana ability (CR 605.3a)
-        val manaSources = manaAbilitySources(changes).mapNotNull { it.card }.toSet()
-        val life = changes.filterIsInstance<Change.Life>().filter { c ->
-            Meaning.LifePaid in c.meanings && c.before > c.after && c.by?.item == null && c.by?.source?.card !in manaSources
-        }.sumOf { it.before - it.after }
+        val uses = costUses(acting, facts, changes)
+        val life = uses.life.sumOf { it.before - it.after }
         if (life > 0) lines += Line(listOf("paid $life life" to null))
-        // CR 601.2h: the objects its costs moved or tapped; a mana ability's own costs (a Treasure sacrificed) are its "Paid with"
-        val source = acting.source
-        val special = facts?.paidWith?.values?.values.orEmpty().flatMap { (it as? NamedValue.Objects)?.ids.orEmpty() }.toSet()
         val verbs = LinkedHashMap<String, MutableList<Named>>()
-        fun add(verb: String, named: Named) { verbs.getOrPut(verb) { ArrayList() } += named }
-        for (change in changes) when (change) {
-            is Change.ZoneChange -> {
-                // Costs are the player's own action, with no cause (CR 601.2h) or the spell or ability itself as its cause
-                val by = change.by
-                if (source == null || (by != null && (by.item != null || by.source?.card != source))) continue
-                for (move in change.moves) {
-                    if (move.before.id.card == source || move.before.id.card in manaSources) continue
-                    when {
-                        Meaning.Sacrificed in move.meanings -> add("sacrificed", reader.leaving(move))
-                        Meaning.Discarded in move.meanings -> add("discarded", reader.public(move))
-                        Meaning.ReturnedToHand in move.meanings -> add("returned", reader.leaving(move))
-                        move.to == Zone.Exile -> add("exiled", reader.exiled(move))
-                    }
-                }
+        for (use in uses.objects) verbs.getOrPut(use.verb) { ArrayList() } += when (val what = use.what) {
+            is Move -> when (use.verb) {
+                "discarded" -> reader.public(what)
+                "exiled" -> reader.exiled(what)
+                else -> reader.leaving(what)
             }
-            is Change.Status -> {
-                if (change.flag != arcanum.engine.state.StatusFlag.Tapped || !change.after || change.before || change.by != null) continue
-                if (Meaning.ManaAdded in change.meanings || change.id.card == source || change.id in special || change.id.card in manaSources) continue
-                add("tapped", reader.holder(TargetRef.Object(change.id)))
-            }
-            else -> {}
+            else -> reader.holder(TargetRef.Object((what as Change.Status).id))
         }
         for ((verb, named) in verbs) {
             val pieces = ArrayList<Pair<String, String?>>()
@@ -194,6 +182,51 @@ object EngineConsequences {
             lines += Line(joined(pieces))
         }
         return lines
+    }
+
+    /** What [Acting]'s costs did as its line says it (HIS-253): the life paid, and each object its costs moved or tapped with
+     * the verb its line uses ("sacrificed", "discarded", "returned", "exiled": a [Move]; "tapped": a [Change.Status]). */
+    private class CostUses(val life: List<Change.Life>, val objects: List<Use>) {
+        class Use(val verb: String, val what: Any)
+
+        /** Whether [change] is one of these (HIS-246: its indented line would only repeat the cast's line). */
+        fun has(change: Change.Life) = life.any { it === change }
+        fun has(move: Move) = objects.any { it.what === move }
+    }
+
+    private fun costUses(acting: Acting, facts: arcanum.engine.state.CastFacts?, changes: List<Change>): CostUses {
+        // CR 601.2h, 119.4: life paid as a cost (an additional cost, Phyrexian mana), not by a mana ability (CR 605.3a)
+        val manaSources = manaAbilitySources(changes).mapNotNull { it.card }.toSet()
+        val life = changes.filterIsInstance<Change.Life>().filter { c ->
+            Meaning.LifePaid in c.meanings && c.before > c.after && c.by?.item == null && c.by?.source?.card !in manaSources
+        }
+        // CR 601.2h: the objects its costs moved or tapped; a mana ability's own costs (a Treasure sacrificed) are its "Paid with"
+        val source = acting.source
+        val special = facts?.paidWith?.values?.values.orEmpty().flatMap { (it as? NamedValue.Objects)?.ids.orEmpty() }.toSet()
+        val objects = ArrayList<CostUses.Use>()
+        for (change in changes) when (change) {
+            is Change.ZoneChange -> {
+                // Costs are the player's own action, with no cause (CR 601.2h) or the spell or ability itself as its cause
+                val by = change.by
+                if (source == null || (by != null && (by.item != null || by.source?.card != source))) continue
+                for (move in change.moves) {
+                    if (move.before.id.card == source || move.before.id.card in manaSources) continue
+                    when {
+                        Meaning.Sacrificed in move.meanings -> objects += CostUses.Use("sacrificed", move)
+                        Meaning.Discarded in move.meanings -> objects += CostUses.Use("discarded", move)
+                        Meaning.ReturnedToHand in move.meanings -> objects += CostUses.Use("returned", move)
+                        move.to == Zone.Exile -> objects += CostUses.Use("exiled", move)
+                    }
+                }
+            }
+            is Change.Status -> {
+                if (change.flag != arcanum.engine.state.StatusFlag.Tapped || !change.after || change.before || change.by != null) continue
+                if (Meaning.ManaAdded in change.meanings || change.id.card == source || change.id in special || change.id.card in manaSources) continue
+                objects += CostUses.Use("tapped", change)
+            }
+            else -> {}
+        }
+        return CostUses(life, objects)
     }
 
     /**

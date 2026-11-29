@@ -157,6 +157,25 @@ fun catchAllRefusal(where: String, shown: String, refusal: org.asyncttwiz.automa
         "where" to where, "card" to "$name (${cardId.orEmpty()})", "ability" to text.orEmpty(), "kind" to (kind::class.simpleName ?: "?"),
         "engine" to (refusal.detail ?: "none: the engine would begin it, its options leave it out (a target or a cost it can't have)")))
 
+/**
+ * Problem-report rule (prod faults BQHYNK, YNLNTX): each refusal reason a greyed row or chip says, logged with the card, the
+ * ability and what the engine gave ([org.asyncttwiz.automatum.CardPlay.Refusal]), once per card, ability and reason per run
+ * (the menus are drawn often), so a report about a reason shows where it came from.
+ */
+internal object RefusalLog {
+    private const val KEPT = 500
+    private val said = LinkedHashSet<String>()
+
+    fun said(refusal: org.asyncttwiz.automatum.CardPlay.Refusal, kind: org.asyncttwiz.automatum.CardPlay.Kind, name: String,
+        cardId: String?, text: String?, words: String) {
+        val key = "$cardId|$text|$refusal"
+        val new = org.asyncttwiz.appui.synchronized(said) {
+            if (key in said) false else { said += key; if (said.size > KEPT) said.remove(said.first()); true }
+        }
+        if (new) AppLog.debug("table", "Refusal for $name (${cardId.orEmpty()}) ${kind::class.simpleName} \"${text.orEmpty()}\": $refusal -> \"$words\"")
+    }
+}
+
 /** An ability's chip; with [refusal] greyed, saying why under its words: a tap only shakes it. */
 @Composable
 fun AbilityChip(text: String, tap: () -> Unit, hold: (Boolean) -> Unit, refusal: String? = null) {

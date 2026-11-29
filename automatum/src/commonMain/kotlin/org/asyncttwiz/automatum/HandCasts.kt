@@ -509,11 +509,10 @@ object HandCasts {
     /** The spell's optional additional costs as it is cast in [flow] (CR 601.2b), in the order the engine asks them. */
     internal fun extrasOf(flow: CastFlow): List<Pair<AbilityInstance, Mechanic.AdditionalCost>> {
         if (flow.begin !is Input.Cast) return emptyList()
-        // The spell on the Stack (a new object, CR 400.7): the cast's own, or the top of the Stack once nothing is asked
-        // ZON-108 (owner 2026-11-29): while it is cast, with those other objects give it as the spell it is becoming (the Defilers')
-        if ((flow.call.pending?.continuation as? Continuation.Announcing)?.what is Announced.Spell)
-            return optionalCosts(CastScreen.spellAbilities(flow.call.working))
-        val spell = flow.state.stack.lastOrNull() ?: return emptyList()
+        // The spell on the Stack (a new object, CR 400.7): the cast's own, or the top of the Stack once nothing is asked. ZON-108
+        // (owner 2026-11-29): its view has those other objects give it as a spell too (the Defilers', CR 601.2a, 613.1)
+        val spell = ((flow.call.pending?.continuation as? Continuation.Announcing)?.what as? Announced.Spell)?.card
+            ?: flow.state.stack.lastOrNull() ?: return emptyList()
         return optionalCosts(Engine.view(flow.state)[spell]?.characteristics?.abilities.orEmpty())
     }
 
@@ -532,13 +531,13 @@ object HandCasts {
         repeat(MAX_EXTRAS) {
             val pending = call.pending ?: return
             val announcing = pending.continuation as? Continuation.Announcing ?: return
-            if (announcing.what !is Announced.Spell) return
+            val spell = announcing.what as? Announced.Spell ?: return
             if (announcing.stage != AnnounceStage.Modes) return
             val decision = pending.decision
             if (decision !is Decision.May && decision !is Decision.ChooseNumber) return
             val asked = announcing.choices.costs.values.keys.count { it.startsWith(OPTIONAL_KEY) }
-            // Those other objects give the spell too, as the engine asks them (ZON-108)
-            val optional = optionalCosts(CastScreen.spellAbilities(call.working))
+            // Those other objects give the spell too, in its view, as the engine asks them (ZON-108)
+            val optional = optionalCosts(Engine.view(call.working)[spell.card]?.characteristics?.abilities.orEmpty())
             // Every optional cost answered: a "splice onto it?" question follows (not an extra)
             if (asked >= optional.size) return
             val times = extras.getOrElse(asked) { 0 }.coerceAtLeast(0)

@@ -73,4 +73,16 @@ internal object Mid {
     val DRAW_DURING_EACH_DRAW_STEP = Regex("""You draw (a card|\w+ cards) during each (opponent|other player|player)'s draw step\.?""")
     // mid chunk 09: Katilda: "one mana of any of this creature's colors"
     val MANA_OF_ANY_OF_SELF_COLORS = Regex("""(\w+) mana of any of (.+?)(?:'s)? colors""")
+    // mid chunk 10: the Adversaries: "you may pay {2}{R} any number of times. When you pay this cost one or more times, …"
+    val PAY_ANY_NUMBER_OF_TIMES_WHEN_YOU_PAY = Regex("""[Yy]ou may pay ((?:\{[^}]+\})+) any number of times\. When you pay this cost one or more times, (.+)""")
+    // mid chunk 10: Primal Adversary: "up to that many target lands you control become 3/3 Wolf creatures with haste that are still lands."
+    val BECOME_PT_CREATURES_THAT_ARE_STILL = Regex("""(.+?) become (\d+/\d+ (?:[A-Z][a-z]+ )*)creatures( with .+?)? that are still (\w+)\.""")
+    // mid chunk 10: Gisa: "put all creature cards exiled with Gisa onto the battlefield under your control."
+    val PUT_ALL_EXILED_WITH_ONTO_BATTLEFIELD = Regex("""[Pp]ut all (.+?) exiled with (.+?) onto the battlefield under your control\.""")
+    // mid chunk 10: "They gain decayed." after cards were put onto the battlefield
+    val THEY_GAIN = Regex("""They gain (.+)\.""")
+    // mid chunk 10: Old Stickfingers
+    val REVEAL_UNTIL_N_PUT_ALL_INTO_GRAVEYARD_REST_BOTTOM = Regex("""[Rr]eveal cards from the top of your library until you reveal (\w+) (.+?) cards\. Put all \2 cards revealed this way into your graveyard, then put the rest on the bottom of your library in a random order\.""")
+    // mid chunk 10: Unblinking Observer: "Spend this mana only to pay a disturb cost or cast an instant or sorcery spell."
+    val PAY_KEYWORD_COST_OR = Regex("""pay an? (\w+) cost or (cast .+)""")
 }

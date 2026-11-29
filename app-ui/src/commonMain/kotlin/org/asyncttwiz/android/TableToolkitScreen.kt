@@ -161,7 +161,11 @@ const val WORKING_OUT = "Automatum is working out what this card can do…"
 /** The reason shown for something the engine doesn't allow now (§3 I4), in plain words; an ability's catch-all is also
  * reported ([catchAllRefusal], with [cardId] and the ability's [text]). */
 fun engineRefusal(refusal: org.asyncttwiz.automatum.CardPlay.Refusal, kind: org.asyncttwiz.automatum.CardPlay.Kind,
-    name: String, names: Map<String, String>, cardId: String? = null, text: String? = null): String = when (refusal) {
+    name: String, names: Map<String, String>, cardId: String? = null, text: String? = null): String =
+    refusalWords(refusal, kind, name, names, cardId, text).also { RefusalLog.said(refusal, kind, name, cardId, text, it) }
+
+private fun refusalWords(refusal: org.asyncttwiz.automatum.CardPlay.Refusal, kind: org.asyncttwiz.automatum.CardPlay.Kind,
+    name: String, names: Map<String, String>, cardId: String?, text: String?): String = when (refusal) {
     is org.asyncttwiz.automatum.CardPlay.Refusal.Priority ->
         refusal.holder?.let { "${org.asyncttwiz.automatum.PlayerNames.of(names, it, "The other player", "engineRefusal")} holds priority now." } ?: "Nobody holds priority now."
     org.asyncttwiz.automatum.CardPlay.Refusal.Timing -> "Only in your main phase while the Stack is empty."
@@ -180,6 +184,19 @@ fun engineRefusal(refusal: org.asyncttwiz.automatum.CardPlay.Refusal, kind: org.
     org.asyncttwiz.automatum.CardPlay.Refusal.NoTarget -> "Nothing it can target now."
     org.asyncttwiz.automatum.CardPlay.Refusal.FaceUp -> "$name is face up already."
     org.asyncttwiz.automatum.CardPlay.Refusal.Condition -> "Its condition isn't met now."
+    // TBL-123 (prod faults BQHYNK, YNLNTX, 2026-11-29): the engine's other specific reasons, each in plain words
+    org.asyncttwiz.automatum.CardPlay.Refusal.LoyaltyCounters -> "Not enough loyalty."
+    org.asyncttwiz.automatum.CardPlay.Refusal.AsCast -> "Only when $name could be cast."
+    is org.asyncttwiz.automatum.CardPlay.Refusal.NotHere -> refusal.zone?.let { "It doesn't work from $it." } ?: "It doesn't work from where $name is."
+    org.asyncttwiz.automatum.CardPlay.Refusal.NotTheirs -> "You can't activate it."
+    org.asyncttwiz.automatum.CardPlay.Refusal.Stopped -> "An effect stops it now."
+    org.asyncttwiz.automatum.CardPlay.Refusal.OffBattlefield -> "$name isn't on the battlefield."
+    org.asyncttwiz.automatum.CardPlay.Refusal.CantSacrifice -> "$name can't be sacrificed."
+    org.asyncttwiz.automatum.CardPlay.Refusal.Life -> "You can't pay that life."
+    org.asyncttwiz.automatum.CardPlay.Refusal.Cost -> "Its cost can't be paid now."
+    is org.asyncttwiz.automatum.CardPlay.Refusal.CostObjects -> "Not enough to ${refusal.what}."
+    org.asyncttwiz.automatum.CardPlay.Refusal.NoMode -> "No mode can be chosen now."
+    org.asyncttwiz.automatum.CardPlay.Refusal.CantTurnFaceUp -> "$name can't be turned face up."
     org.asyncttwiz.automatum.CardPlay.Refusal.NotYours -> when (kind) {
         org.asyncttwiz.automatum.CardPlay.Kind.Cast, org.asyncttwiz.automatum.CardPlay.Kind.Play -> CastController.NOT_YOURS
         else -> "Only its controller can do that."

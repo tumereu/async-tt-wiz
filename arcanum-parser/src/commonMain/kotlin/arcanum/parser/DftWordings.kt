@@ -24,7 +24,8 @@ internal object Dft {
     // woe chunk 07: also "… to the battlefield tapped"; isd chunk 05: also "a creature card at random" (Woodland Sleuth); rvr: also "to the battlefield"
     val RETURN_A_CARD_FROM_YOUR_GRAVEYARD = Regex("""[Rr]eturn an? (.+?) card( at random)? from your graveyard to (your hand|the battlefield)( tapped)?\.""")
     val RETURN_UP_TO_ONE_TARGET_TO_BATTLEFIELD = Regex("""Return up to one (other )?target (.+?) card from your graveyard to the battlefield\.""")
-    val CREATE_THAT_MANY = Regex("""[Cc]reate that many (tapped )?(.+)\.""")
+    // mid chunk 10: also "create twice that many …"
+    val CREATE_THAT_MANY = Regex("""[Cc]reate (twice )?that many (tapped )?(.+)\.""")
     // dft chunk 02
     val BECOMES_AN_ARTIFACT_CREATURE = Regex("""(.+?) becomes an artifact creature( until end of turn)?\.""")
     val ENTERS_WITH_ADDITIONAL_IF_MV_OTHERWISE = Regex("""Each other (.+?) you control enters with an additional (\S+) counter on it if its mana value is (\d+) or less\. Otherwise, it enters with (\w+) additional (\S+) counters on it\.""")
@@ -102,7 +103,8 @@ internal object Dft {
     val MAY_SEARCH_LIBRARY_AND_OR_GRAVEYARD_REVEAL_HAND = Regex("""You may search your library and/or graveyard for an? (.+?), reveal it, and put it into your hand\. If you search your library this way, shuffle\.""")
     val EACH_ATTACKING_AN_OPPONENT_HAS = Regex("""Each (\w+) that's attacking one of your opponents has ([a-z ,]+)\.""")
     val MAY_PUT_FROM_HAND_IF_ARTIFACT_COUNTERS = Regex("""You may put an? (.+?) card from your hand onto the battlefield\. If you put an artifact onto the battlefield this way, put (\w+) (\S+) counters on it\.""")
-    val COSTS_LESS_IF_TARGETS_YOU_CONTROL = Regex("""This spell costs (\{\d+\}) less to cast if it targets an? (.+?) you control( with .+)?\.""")
+    // afr chunk 07: also "if it targets a blue permanent you don't control"
+    val COSTS_LESS_IF_TARGETS_YOU_CONTROL = Regex("""This spell costs (\{\d+\}) less to cast if it targets an? (.+?) you (control|don't control)( with .+)?\.""")
     val RETURN_UP_TO_ONE_EACH_TO_HAND = Regex("""Return (up to one target .+) from your graveyard to your hand\.""")
     val HAVE_BASE_PT_AND_ARE_IN_ADDITION = Regex("""(.+?) have base power and toughness (\d+)/(\d+) and are (\w+?)s in addition to their other (?:creature )?types\.""")
     // dft chunk 15

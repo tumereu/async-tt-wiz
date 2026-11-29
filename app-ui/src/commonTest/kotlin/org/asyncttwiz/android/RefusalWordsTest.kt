@@ -48,6 +48,22 @@ class RefusalWordsTest {
             assertEquals("Grovewatch Druid is face up already.", said(org.asyncttwiz.automatum.CardPlay.Refusal.FaceUp))
             assertEquals("Its condition isn't met now.", said(org.asyncttwiz.automatum.CardPlay.Refusal.Condition))
         })
+        // TBL-123 (prod faults BQHYNK, YNLNTX, 2026-11-29): the engine's other specific reasons, each said, none reported
+        assertEquals(emptyList(), reported {
+            assertEquals("Not enough loyalty.", said(org.asyncttwiz.automatum.CardPlay.Refusal.LoyaltyCounters))
+            assertEquals("Only when Grovewatch Druid could be cast.", said(org.asyncttwiz.automatum.CardPlay.Refusal.AsCast))
+            assertEquals("It doesn't work from the graveyard.", said(org.asyncttwiz.automatum.CardPlay.Refusal.NotHere("the graveyard")))
+            assertEquals("It doesn't work from where Grovewatch Druid is.", said(org.asyncttwiz.automatum.CardPlay.Refusal.NotHere(null)))
+            assertEquals("You can't activate it.", said(org.asyncttwiz.automatum.CardPlay.Refusal.NotTheirs))
+            assertEquals("An effect stops it now.", said(org.asyncttwiz.automatum.CardPlay.Refusal.Stopped))
+            assertEquals("Grovewatch Druid isn't on the battlefield.", said(org.asyncttwiz.automatum.CardPlay.Refusal.OffBattlefield))
+            assertEquals("Grovewatch Druid can't be sacrificed.", said(org.asyncttwiz.automatum.CardPlay.Refusal.CantSacrifice))
+            assertEquals("You can't pay that life.", said(org.asyncttwiz.automatum.CardPlay.Refusal.Life))
+            assertEquals("Its cost can't be paid now.", said(org.asyncttwiz.automatum.CardPlay.Refusal.Cost))
+            assertEquals("Not enough to discard.", said(org.asyncttwiz.automatum.CardPlay.Refusal.CostObjects("discard")))
+            assertEquals("No mode can be chosen now.", said(org.asyncttwiz.automatum.CardPlay.Refusal.NoMode))
+            assertEquals("Grovewatch Druid can't be turned face up.", said(org.asyncttwiz.automatum.CardPlay.Refusal.CantTurnFaceUp))
+        })
         val faults = reported { engineRefusal(org.asyncttwiz.automatum.CardPlay.Refusal.Other("x"), ability, "Grovewatch Druid", emptyMap(), "c1", "{T}: Add {G}.") }
         assertEquals(listOf("Refusal: catch-all reason for Grovewatch Druid: {T}: Add {G}."), faults.map { it.key })
     }

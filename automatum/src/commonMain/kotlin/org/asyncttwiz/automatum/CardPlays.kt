@@ -78,6 +78,32 @@ data class CardPlay(
         @Serializable @SerialName("face-up") data object FaceUp : Refusal
         /** Its own restriction ("Activate only if …", CR 602.5b) or a special action's condition doesn't hold. */
         @Serializable @SerialName("condition") data object Condition : Refusal
+        /** A loyalty ability whose cost removes more loyalty counters than the permanent has (CR 606.6; prod faults BQHYNK,
+         * YNLNTX). */
+        @Serializable @SerialName("loyalty-counters") data object LoyaltyCounters : Refusal
+        /** An ability usable only when its card could be cast (an "activate only as … could cast" ability, a special action
+         * timed as its card). */
+        @Serializable @SerialName("as-cast") data object AsCast : Refusal
+        /** It doesn't function from the zone its card is in (CR 113.6): [zone] in words ("the graveyard"), null when unknown. */
+        @Serializable @SerialName("zone") data class NotHere(val zone: String?) : Refusal
+        /** The player isn't among those who may activate it (CR 602.2: "Any player may activate", "an opponent"). */
+        @Serializable @SerialName("who") data object NotTheirs : Refusal
+        /** An effect says it (or what the player activates) can't be activated (CR 602.5). */
+        @Serializable @SerialName("stopped") data object Stopped : Refusal
+        /** A {T} or {Q} cost of a card that isn't on the battlefield. */
+        @Serializable @SerialName("off-battlefield") data object OffBattlefield : Refusal
+        /** Its cost sacrifices it and it can't be sacrificed (CR 701.21). */
+        @Serializable @SerialName("cant-sacrifice") data object CantSacrifice : Refusal
+        /** Its cost pays life the player can't pay (CR 119.4, 119.8). */
+        @Serializable @SerialName("life") data object Life : Refusal
+        /** Another part of its cost can't be paid now (CR 602.2b, 118.6). */
+        @Serializable @SerialName("cost") data object Cost : Refusal
+        /** Too few objects for its cost ([what]: the cost's words, "discard", "sacrifice"; CR 601.2h, 602.2b). */
+        @Serializable @SerialName("cost-objects") data class CostObjects(val what: String) : Refusal
+        /** None of its modes can be chosen with what it needs (CR 700.2, 601.2c). */
+        @Serializable @SerialName("no-mode") data object NoMode : Refusal
+        /** A turn-face-up action of a permanent an effect says can't be turned face up. */
+        @Serializable @SerialName("cant-turn-face-up") data object CantTurnFaceUp : Refusal
         /** Anything else: a cost that can't be paid, no legal target, a condition not met. [detail]: the engine's own refusal,
          * or null when it would begin it and the engine's options still leave it out (a target or a cost it can't have), for
          * the report a catch-all reason makes (LOB-090, TBL-123). */
@@ -242,18 +268,52 @@ class CardPlays private constructor(
                 ?: (if (input is Input.Activate) CastScreen.leftOut(state, input, view, EnginePreferences.of(state)) else null)
                 ?: return CardPlay.Refusal.Other()
             val loyalty = (ability as? Ability.Activated)?.cost?.parts?.any { it is CostPart.Loyalty } == true
-            return when {
-                // Prod faults 2VLVQG, NNJWE3, S2AJML, T3CN7C: the engine's specific reasons (CR 107.5, 302.6, 702.37e)
-                input !is Input.Activate -> legacy(message, loyalty)
-                "it's tapped" in message -> CardPlay.Refusal.Tapped
-                "it's untapped" in message -> CardPlay.Refusal.Untapped
-                "summoning sickness" in message -> CardPlay.Refusal.SummoningSick
-                message.startsWith("Not enough mana") -> CardPlay.Refusal.Mana
-                message.startsWith("Not enough legal targets") -> CardPlay.Refusal.NoTarget
-                "it isn't face down" in message -> CardPlay.Refusal.FaceUp
-                "its condition isn't met" in message -> CardPlay.Refusal.Condition
-                else -> legacy(message, loyalty)
-            }
+            return if (input is Input.Activate) activation(message, loyalty) else legacy(message, loyalty)
+        }
+
+        /**
+         * An activation's (or special action's) refusal from the engine's [message] ([CastScreen.refusal], [CastScreen.leftOut]):
+         * each specific reason the engine gives as its own [CardPlay.Refusal]; only the engine's own catch-alls ("it can't be
+         * activated now (zone, cost, …)", none of its choices leading to its end) stay [CardPlay.Refusal.Other], reported.
+         */
+        internal fun activation(message: String, loyalty: Boolean): CardPlay.Refusal = when {
+            // Prod faults 2VLVQG, NNJWE3, S2AJML, T3CN7C: the engine's specific reasons (CR 107.5, 302.6, 702.37e)
+            "it's tapped" in message -> CardPlay.Refusal.Tapped
+            "it's untapped" in message -> CardPlay.Refusal.Untapped
+            "summoning sickness" in message -> CardPlay.Refusal.SummoningSick
+            message.startsWith("Not enough mana") -> CardPlay.Refusal.Mana
+            message.startsWith("Not enough legal targets") -> CardPlay.Refusal.NoTarget
+            "it isn't face down" in message -> CardPlay.Refusal.FaceUp
+            "its condition isn't met" in message -> CardPlay.Refusal.Condition
+            // Prod faults BQHYNK, YNLNTX (Professor Dellian Fel's −3 with 2 loyalty): CR 606.6
+            "not enough loyalty" in message -> CardPlay.Refusal.LoyaltyCounters
+            "only when this card could be cast" in message -> CardPlay.Refusal.AsCast
+            "it doesn't work from " in message -> CardPlay.Refusal.NotHere(zoneWords(message.substringAfter("it doesn't work from ").substringBefore(" (").trim()))
+            " may not activate it" in message -> CardPlay.Refusal.NotTheirs
+            "an effect says" in message -> CardPlay.Refusal.Stopped
+            "it isn't on the battlefield" in message -> CardPlay.Refusal.OffBattlefield
+            "it can't be sacrificed" in message -> CardPlay.Refusal.CantSacrifice
+            "can't pay that life" in message -> CardPlay.Refusal.Life
+            "it can't be turned face up" in message -> CardPlay.Refusal.CantTurnFaceUp
+            message.startsWith("No mode can be chosen") -> CardPlay.Refusal.NoMode
+            message.startsWith("Not enough to ") -> CardPlay.Refusal.CostObjects(message.removePrefix("Not enough to ").substringBefore(":").trim().lowercase())
+            "its cost can't be paid" in message || "an unpayable cost" in message || (message.startsWith("None of ") && message.endsWith(" can be paid")) ||
+                (message.startsWith("Not ") && " different " in message && " among them" in message) ||
+                (message.startsWith("Their total ") && " can't reach " in message) -> CardPlay.Refusal.Cost
+            else -> legacy(message, loyalty)
+        }
+
+        /** A zone as the engine names it ("Graveyard") in words ("the graveyard"); null for one it doesn't name. */
+        private fun zoneWords(zone: String): String? = when (zone) {
+            "Hand" -> "the hand"
+            "Graveyard" -> "the graveyard"
+            "Library" -> "the library"
+            "Exile" -> "exile"
+            "Battlefield" -> "the battlefield"
+            "Stack" -> "the Stack"
+            "Command" -> "the command zone"
+            "Outside" -> "outside the game"
+            else -> null
         }
 
         /** The refusals told by words common to casts, land plays and activations: timing, uses (each in its period), else

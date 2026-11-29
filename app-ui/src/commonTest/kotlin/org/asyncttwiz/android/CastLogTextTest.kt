@@ -18,14 +18,24 @@ class CastLogTextTest {
     }
 
     // HIS-253, HIS-254, HIS-243 (owner 2026-11-29: "You cast Fireball (X = 3) targeting Bob's Ember Cub · kicked · sacrificed Ash Pup"):
-    // the X after the name, the kicker and the creature sacrificed after the targets; under it what paid, the Treasure by its kind
+    // the X after the name, the kicker and the creature sacrificed after the targets; under it what paid, the Treasure by its kind.
+    // HIS-246 (owner 2026-11-29: "Drop duplicates for sacrifice, life pay etc"): no "Ash Pup died" under it; the Treasure a mana
+    // ability sacrificed isn't on the line, so its line stays
     @Test fun aKickedXSpellSaysItsChoicesAndWhatPaid() {
         val f = CastLogFixture()
         val blaze = f.blaze()
         assertEquals("You cast Ember Blaze (X = 1) targeting Bob's Ember Cub · kicked · sacrificed Ash Pup", f.text(blaze))
         assertEquals("Alice cast Ember Blaze (X = 1) targeting your Ember Cub · kicked · sacrificed Ash Pup", f.text(blaze, f.bob))
-        assertEquals(listOf("Paid with Mountain, Forest and a Treasure", "Ash Pup died"), f.under(blaze))
-        assertEquals(listOf("Paid with Mountain, Forest and a Treasure", "Ash Pup died"), f.under(blaze, f.bob))
+        assertEquals(listOf("Paid with Mountain, Forest and a Treasure"), f.under(blaze))
+        assertEquals(listOf("Paid with Mountain, Forest and a Treasure"), f.under(blaze, f.bob))
+    }
+
+    // HIS-246 (owner 2026-11-29): what the costs didn't say stays: the sacrificed Pup's dies trigger, though not "Ash Pup died"
+    @Test fun aSacrificedCreaturesTriggerStaysUnderTheLine() {
+        val f = CastLogFixture(pupDies = true)
+        val blaze = f.blaze()
+        assertEquals("You cast Ember Blaze (X = 1) targeting Bob's Ember Cub · kicked · sacrificed Ash Pup", f.text(blaze))
+        assertEquals(listOf("Paid with Mountain, Forest and a Treasure", "Ash Pup's ability triggered"), f.under(blaze))
     }
 
     // HIS-240, HIS-253, HIS-254: the sacrificed Pup and the sources in Alice's colour, for Bob too
@@ -48,13 +58,15 @@ class CastLogTextTest {
         assertEquals(emptyList(), f.under(tap))
     }
 
-    // HIS-253, HIS-254, HIS-246: life paid and a card discarded as additional costs; the life line under it stays (HIS-246)
+    // HIS-253, HIS-254, HIS-246: life paid and a card discarded as additional costs; their lines under it would repeat the line
+    // (owner 2026-11-29: "Drop duplicates"), so only what paid the mana is under it
     @Test fun lifeAndADiscardPaidAsCosts() {
         val f = CastLogFixture()
         val toll = f.cast(f.toll, sources = listOf(f.mountain, f.forest)) { d -> if (d is Decision.ChooseObjects) Answer.Objects(listOf(f.spare)) else null }
         assertEquals("You cast Ember Toll · paid 2 life · discarded Ember Spare", f.text(toll))
         assertEquals("Alice cast Ember Toll · paid 2 life · discarded Ember Spare", f.text(toll, f.bob))
-        assertEquals(listOf("Paid with Mountain and Forest", "You discarded Ember Spare", "You paid 2 life (18)"), f.under(toll))
+        assertEquals(listOf("Paid with Mountain and Forest"), f.under(toll))
+        assertEquals(listOf("Paid with Mountain and Forest"), f.under(toll, f.bob))
     }
 
     // HIS-253, STK-050, STK-220: the chosen mode as the Stack list words it, the other player's "you" by their name
@@ -70,11 +82,12 @@ class CastLogTextTest {
         assertEquals("Alice cast Ember Charm · Alice gains 3 life", g.text(life, g.bob))
     }
 
-    // ZON-108, HIS-253, HIS-254 (owner 2026-11-29): the Defiler's granted cost paid reads "paid 2 life"; it cost the Kit its {R}, so nothing paid mana
+    // ZON-108, HIS-253, HIS-254 (owner 2026-11-29): the Defiler's granted cost paid reads "paid 2 life"; it cost the Kit its {R}, so nothing paid mana;
+    // HIS-246: no "You paid 2 life (18)" under it
     @Test fun aGrantedCostPaidReadsAsTheLifePaid() {
         val f = CastLogFixture(defiler = true)
         val kit = f.cast(f.kit) { d -> if (d is Decision.May) Answer.YesNo(true) else null }
         assertEquals("You cast Ember Kit · paid 2 life", f.text(kit))
-        assertEquals(listOf("You paid 2 life (18)"), f.under(kit))
+        assertEquals(emptyList(), f.under(kit))
     }
 }

@@ -49,8 +49,11 @@ class GameLogChoicesTest {
         compose.setContent { MaterialTheme { NoRipples { GameLogPanel(lines, "alice", {}, {}) } } }
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Paid with Mountain, Forest and a Treasure").assertExists()
+        // HIS-246 (owner 2026-11-29: "Drop duplicates for sacrifice, life pay etc"): the sacrifice the line says isn't repeated under it
+        // HIS-254: nor the Treasure its mana ability sacrificed, which the "Paid with" line names
+        assertEquals(listOf("Paid with Mountain, Forest and a Treasure"), f.under(f.events.first()))
         captureShot("$SCREENSHOTS/history/game-log-choices.png",
-            "Alice's game log after she cast Ember Blaze with X = 1, kicked, sacrificing her Ash Pup, at Bob's Ember Cub, and then tapped her other Forest on its own: the cast's line says \"(X = 1)\" after the name and \"· kicked · sacrificed Ash Pup\" after the target, under it \"Paid with Mountain, Forest and a Treasure\" (choice: the token by its kind, \"a Treasure\") and what died, then \"You tapped Forest for {G}\" with the green mana symbol.")
+            "Alice's game log after she cast Ember Blaze with X = 1, kicked, sacrificing her Ash Pup, at Bob's Ember Cub, and then tapped her other Forest on its own: the cast's line says \"(X = 1)\" after the name and \"· kicked · sacrificed Ash Pup\" after the target, under it \"Paid with Mountain, Forest and a Treasure\" (choice: the token by its kind, \"a Treasure\"), but no \"Treasure Token died\" or \"Ash Pup died\" (the lines say they were spent), then \"You tapped Forest for {G}\" with the green mana symbol.")
     }
 
     // HIS-253, HIS-075 (owner 2026-11-29: if it gets too long for the chip, ask): the cast's whole text in the event chip, two lines

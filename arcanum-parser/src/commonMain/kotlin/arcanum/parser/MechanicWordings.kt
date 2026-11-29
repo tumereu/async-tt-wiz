@@ -105,6 +105,11 @@ internal object MechanicWordings {
         // CR 309.7
         if (text == "you've completed a dungeon") return Condition.Compare(Value.DungeonsCompleted(arcanum.api.Players.You),
             arcanum.api.Comparison.AtLeast, Value.Fixed(1))
+        // afr chunk 01: "if you haven't completed Tomb of Annihilation" (a dungeon with that name, CR 201.2, 309.7)
+        COMPLETED_NAMED.matchEntire(text)?.let { m ->
+            val done = Condition.Compare(Value.DungeonsCompleted(arcanum.api.Players.You, named = m.groupValues[2]), arcanum.api.Comparison.AtLeast, Value.Fixed(1))
+            return if (m.groupValues[1] == "haven't") Condition.Not(done) else done
+        }
         if (text == "you control a Ring-bearer") return Condition.Exists(yourRingBearer, 1)
         // CR 701.37b: "As long as this creature is monstrous, …"; otj chunk 03: "if this creature is saddled" / "isn't saddled" (CR 702.171b)
         IS_MONSTROUS.matchEntire(text)?.takeIf { isSelf(it.groupValues[1], self) || it.groupValues[1] == "it" }?.let {
@@ -114,6 +119,8 @@ internal object MechanicWordings {
         }
         return null
     }
+
+    private val COMPLETED_NAMED = Regex("""you(?:'ve| (haven't)) completed ((?:[A-Z][a-z']*)(?: (?:of|the|[A-Z][a-z']*))*)""")
 
     private val PUT_COUNTERS_ON_RING_BEARER = Regex("""Put (a|an|one|two|three) (\S+) counters? on your Ring-bearer\.""")
 

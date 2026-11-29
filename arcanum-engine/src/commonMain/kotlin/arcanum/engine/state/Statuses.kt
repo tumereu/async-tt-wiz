@@ -160,8 +160,9 @@ sealed interface PlayerStatus {
     /** How many times the Ring has tempted the player (CR 701.54c); its abilities stop growing at four. */
     @Serializable @SerialName("ring-tempted") data class RingTempted(val times: Int) : PlayerStatus { override val key: String get() = "ring-tempted" }
 
-    /** How many dungeons the player has completed this game (CR 309.6). */
-    @Serializable @SerialName("dungeons-completed") data class DungeonsCompleted(val count: Int) : PlayerStatus {
+    /** How many dungeons the player has completed this game (CR 309.6); afr: [names], the completed dungeons' names, one for each
+     * ("if you haven't completed Tomb of Annihilation", "differently named dungeon"). */
+    @Serializable @SerialName("dungeons-completed") data class DungeonsCompleted(val count: Int, val names: List<String> = emptyList()) : PlayerStatus {
         override val key: String get() = "dungeons-completed"
     }
 

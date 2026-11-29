@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
@@ -480,18 +481,11 @@ class DesktopTableTest : E2e() {
         assertTrue(!alice.refusalSeen, "nothing refused")
     }
 
-    /** How far [x], [y] of [picture] is from white towards a printed card's beige text box: its red over its blue (0 on white
-     * or grey). */
-    private fun beigeAt(picture: android.graphics.Bitmap, x: Float, y: Float): Int {
-        val pixel = picture.getPixel(x.toInt(), y.toInt())
-        return ((pixel shr 16) and 255) - (pixel and 255)
-    }
-
     // TBL-139, TBL-146, WEB-022 (owner 2026-11-16): in her desktop layout's Settings Alice finds "Hand cards: full picture" on and
     // "Battlefield cards: full picture" off; her Ember Twin on the battlefield (with its token copy, the test cards' one card
-    // with a picture) shows the app's white frame. She turns the battlefield's on: back at the table the Twin shows its whole
-    // printed card (the test pictures' beige text box low on the card, where the app's frame is white; looked at right of the
-    // type icons' white chip a full picture has at its bottom left, TBL-236)
+    // with a picture) shows the app's frame, faintly red as the red card it is (TBL-019, TBL-245). She turns the battlefield's on:
+    // back at the table the Twin shows its whole printed card (the test pictures' beige text box low on the card, where the app's
+    // frame is its tint; looked at right of the type icons' white chip a full picture has at its bottom left, TBL-236)
     @Test fun theFullPictureSettings() {
         startGame(TestDeck.thirds(TestCards.twin), aliceDesktop = true, deal = { a, _ -> "Mountain" in hand(a) && "Ember Twin" in hand(a) })
         bothOpen()
@@ -507,14 +501,19 @@ class DesktopTableTest : E2e() {
         // [settle]: the frames of a second first, so a white spot is the frame's and not a picture still coming. Not while
         // waiting for the beige: a wait's every round moving the phones' clock on by a second ran it two hours ahead in a
         // minute's timeout, and its background syncs spent the accounts' lobby limit for the tests after it (2026-11-21)
-        fun textBox(settle: Boolean): Int {
+        // Low on the card, between the type icons and the P/T of the app's frame (TBL-233), right of a full picture's chip
+        fun spot(settle: Boolean): Int {
             if (settle) repeat(3) { run(skip = java.time.Duration.ofMillis(300)) }
             val card = alice.battlefieldCard("Ember Twin").fetchSemanticsNode().boundsInWindow
-            // Low on the card, between the type icons and the P/T of the app's frame (TBL-233), right of a full picture's chip
-            return beigeAt(alice.picture(), card.left + card.width * .45f, card.top + card.height * .8f)
+            return alice.picture().getPixel((card.left + card.width * .45f).toInt(), (card.top + card.height * .8f).toInt())
         }
-        val frame = textBox(settle = true)
-        assertTrue(frame <= 4, "the app's white frame on the battlefield: $frame")
+        /** Whether [pixel] is the red card's frame tint (TBL-245), within a few steps in each channel. */
+        fun redFrame(pixel: Int): Boolean = org.asyncttwiz.android.CardTints.Red.toArgb().let { tint ->
+            listOf(16, 8, 0).all { shift -> kotlin.math.abs(((pixel shr shift) and 255) - ((tint shr shift) and 255)) <= 4 } }
+        // how far the spot is towards a printed card's beige text box: its red over its blue (0 on the frame's tint)
+        fun textBox(settle: Boolean): Int = spot(settle).let { if (redFrame(it)) 0 else ((it shr 16) and 255) - (it and 255) }
+        val frame = spot(settle = true)
+        assertTrue(redFrame(frame), "the app's frame on the battlefield, in the red card's tint: ${frame.toUInt().toString(16)}")
         alice.pressKey("?", shift = true)
         waitUntil("the list of keys") { sheetShown() }
         alice.tagged("hotkey-sheet-settings").performClick()

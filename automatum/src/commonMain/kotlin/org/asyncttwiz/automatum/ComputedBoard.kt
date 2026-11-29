@@ -12,6 +12,7 @@ import arcanum.api.Layer
 import arcanum.api.Zone
 import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
+import arcanum.engine.state.PlayerId
 import arcanum.engine.state.TargetRef
 import arcanum.engine.view.AbilityInstance
 import arcanum.engine.view.AbilityOrigin
@@ -42,6 +43,8 @@ import org.asyncttwiz.protocol.SubmittedDefinition
  * - [cardTypes]: TBL-233: its card types now ("Artifact", "Creature"), after type-changing effects (layer 4).
  * - [tags]: TBL-234: its subtypes the cards the viewer can see refer to ([RelevantSubtypes]), in its type line's order, then
  *   those it has only as every creature type (changeling, CR 702.73a) by name.
+ * - [frame]: TBL-245: the faint colour its frame takes from its colours now ([CardFrames.tint]); null when not worked out.
+ * - [manaCost]: TBL-246: its mana cost as its symbols' text ("{2}{W/U}"); null without one.
  */
 @kotlinx.serialization.Serializable
 data class ComputedCard(
@@ -63,6 +66,8 @@ data class ComputedCard(
     val crew: Int? = null,
     val cardTypes: List<String> = emptyList(),
     val tags: List<String> = emptyList(),
+    val frame: FrameTint? = null,
+    val manaCost: String? = null,
 ) {
     /** The computed P/T as the corner shows it ("3/3"); for a permanent without P/T its primary counter's count (TBL-021:
      * "4" loyalty); null when it has neither. */
@@ -135,9 +140,10 @@ class ComputedBoard private constructor(
      * view, so the page doesn't run the layers for each board it receives; null: worked out here when first read. */
     private val givenWithEffects: Set<String>? = null,
     /**
-     * TBL-239 (owner, 2026-11-22): the cards outside the Battlefield the table draws with the battlefield's bottom row, by ATW
-     * card id: the viewer's hand and hand row ([handRow]) with their card types and [ComputedCard.corner] (a creature's P/T, a
-     * planeswalker's loyalty, a battle's defense), and the Stack's cards with their card types; only cards the viewer may see.
+     * TBL-239 (owner, 2026-11-22; every small card, owner 2026-11-29): the cards outside the Battlefield the table and panels
+     * draw with the battlefield's bottom row, by ATW card id, with their card types, [ComputedCard.corner] (a creature's P/T, a
+     * planeswalker's loyalty, a battle's defense), frame tint and mana cost: those the viewer may see (their hand, hand row
+     * [handRow], the Stack, graveyards, exile) and the cards of a choice they make now.
      */
     val offBattlefield: Map<String, ComputedCard> = emptyMap(),
 ) {
@@ -473,6 +479,9 @@ class ComputedBoard private constructor(
                     tags = if (relevant.isEmpty()) emptyList()
                         else (chars.subtypes.filter { it in relevant } + relevant.filter { it !in chars.subtypes && chars.hasSubtype(it) }
                             .sortedBy { it.name }).map { it.name },
+                    // TBL-245: an effect that changes its colours changes its frame's tint
+                    frame = CardFrames.tint(chars),
+                    manaCost = CardFrames.manaCost(chars),
                 )
             }
             val exile = board.containers.filter { it.zone == PlayZone.EXILE }.flatMap { it.cards }.toSet()
@@ -490,38 +499,52 @@ class ComputedBoard private constructor(
         }
 
         /**
-         * TBL-239 (owner, 2026-11-22): [offBattlefield]'s values: the viewer's hand cards and hand row cards ([handRow], which they
-         * may see) with their card types and P/T, or a planeswalker's loyalty or a battle's defense (the
-         * printed number, as no counters are on it there); the Stack's cards the viewer may see with their card types.
+         * TBL-239 (owner, 2026-11-22; every small card, owner 2026-11-29): [offBattlefield]'s values: every card outside the
+         * battlefield the viewer may see (their hand and hand row, [handRow], the Stack, graveyards, exile, revealed cards) and the
+         * cards of a choice the viewer makes now (a search's library cards), with their card types and P/T, or a planeswalker's
+         * loyalty or a battle's defense (the printed number, as no counters are on it there), their frame's tint (TBL-245) and
+         * mana cost (TBL-246).
          */
         private fun offBattlefield(board: BoardState, state: GameState, view: View, viewer: String, ids: CardIds,
             handRow: List<String>): Map<String, ComputedCard> {
-            val ownHand = board.containers.filter { it.zone == PlayZone.HAND && it.accountId == viewer }.flatMap { it.cards }.toSet()
             // a spell's card stays in the zone it was cast from (STK-001): the Stack's cards are those the engine has there
             val battlefield = board.containers.filter { it.zone == PlayZone.BATTLEFIELD }.flatMap { it.cards }.toSet()
             val rowCards = handRow.toSet()
+            val choosing = choiceCards(state, viewer)
             val shown = LinkedHashMap<String, ComputedCard>()
             for (card in board.cards) {
                 if (card.id in battlefield) continue
-                val framed = card.id in ownHand || card.id in rowCards
-                val o = view[ObjectId.Card(ids.engine(card.id), card.zoneChanges)] ?: continue
-                if (!framed && o.zone != Zone.Stack) continue
-                if (card.id !in rowCards && !CardVisibility.isVisibleFaceUp(board, card, viewer)) continue
+                val id = ObjectId.Card(ids.engine(card.id), card.zoneChanges)
+                val o = view[id] ?: continue
+                if (card.id !in rowCards && id !in choosing && !CardVisibility.isVisibleFaceUp(board, card, viewer)) continue
                 val chars = o.characteristics ?: continue
                 val base = o.base ?: chars
-                val pt = framed && chars.power != null && chars.toughness != null
+                val pt = chars.power != null && chars.toughness != null
                 fun counted(kind: CounterKind, count: Int?) = count?.let { ShownCounter(kind, counterName(EngineCodec.counterName(kind)), it) }
                 shown[card.id] = ComputedCard(cardId = card.id,
                     power = chars.power.takeIf { pt }, toughness = chars.toughness.takeIf { pt },
                     basePower = base.power.takeIf { pt }, baseToughness = base.toughness.takeIf { pt },
-                    primary = if (!framed || pt) null else when {
+                    primary = if (pt) null else when {
                         chars.isType(CardType.Planeswalker) -> counted(CounterKind.Loyalty, chars.loyalty)
                         chars.isType(CardType.Battle) -> counted(CounterKind.Defense, chars.defense)
                         else -> null
                     },
-                    cardTypes = chars.types.map(CardType::toString))
+                    cardTypes = chars.types.map(CardType::toString),
+                    frame = CardFrames.tint(chars), manaCost = CardFrames.manaCost(chars))
             }
             return shown
+        }
+
+        /** TBL-239: the cards of the choice [viewer] makes now (D60: the chooser sees them, a search's library cards too): the
+         * options and the cards beside them of a choice of cards, the face-up piles of a pile choice. */
+        private fun choiceCards(state: GameState, viewer: String): Set<ObjectId> {
+            val decision = state.pending?.decision?.takeIf { it.player == PlayerId(viewer) } ?: return emptySet()
+            return when (decision) {
+                is arcanum.engine.decision.Decision.ChooseObjects -> (decision.options + decision.others).toSet()
+                is arcanum.engine.decision.Decision.ChooseOption -> decision.piles?.let { piles ->
+                    (piles.first + if (piles.secondFaceDown) emptyList() else piles.second).toSet() }.orEmpty()
+                else -> emptySet()
+            }
         }
 
         private fun manual(board: BoardState, submitted: List<SubmittedDefinition>, definitions: Map<String, CardDefinition>,

@@ -83,6 +83,27 @@ class CardSettingsUiTest {
         context.getSharedPreferences("card-sizes-desktop", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
+    // TBL-247 (owner 2026-11-29): "Show mana costs", on by default in both layouts and kept for each layout
+    @Test fun showManaCostsIsKeptForEachLayout() {
+        context.getSharedPreferences("card-sizes-desktop", Context.MODE_PRIVATE).edit().clear().commit()
+        val phone = CardAppearancePreferences(AppPlatform.current)
+        val desktop = CardAppearancePreferences(AppPlatform.current, AppLayout.Desktop)
+        assertTrue(phone.read().manaCosts)
+        assertTrue(desktop.read().manaCosts)
+        compose.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { CardSettings(phone) } } }
+        compose.onNodeWithText("Show mana costs").assertExists()
+        compose.onNodeWithTag(MANA_COSTS_TAG).performScrollTo().assertIsOn().performClick()
+        compose.onNodeWithTag(MANA_COSTS_TAG).assertIsOff()
+        compose.runOnIdle {
+            assertFalse(phone.read().manaCosts)
+            assertFalse(CardAppearancePreferences(AppPlatform.current).read().manaCosts, "saved on the device")
+            assertTrue(desktop.read().manaCosts, "the desktop layout's own")
+        }
+        compose.onNodeWithTag(MANA_COSTS_TAG).performClick()
+        compose.runOnIdle { assertTrue(phone.read().manaCosts) }
+        context.getSharedPreferences("card-sizes-desktop", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
     @OptIn(ExperimentalRoborazziApi::class)
     private fun screenshots(landscape: Boolean) {
         val f = TableStatesFixture

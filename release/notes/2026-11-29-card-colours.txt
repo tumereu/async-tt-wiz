@@ -1,0 +1,1 @@
+2: Cards are faintly tinted in their colours: gold for multicoloured cards, two colours blending on hybrid cards and dual lands, silver for colourless ones.

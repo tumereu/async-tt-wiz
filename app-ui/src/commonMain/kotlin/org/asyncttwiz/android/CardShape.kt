@@ -36,9 +36,10 @@ fun cardShape(token: Boolean): Shape = object : Shape {
         Outline.Generic(cardSilhouette(size.width, size.height, token, radius = with(density) { 2.dp.toPx() }))
 }
 
-/** Preview artwork and its owner-colored outline share the table silhouette. */
-fun Modifier.cardFrame(token: Boolean, owner: Color, projection: Boolean = false): Modifier =
-    clip(cardShape(token)).background(Color.White).drawWithContent {
+/** Preview artwork and its owner-colored outline share the table silhouette; [background] fills the card (TBL-245: its tint). */
+fun Modifier.cardFrame(token: Boolean, owner: Color, projection: Boolean = false,
+    background: androidx.compose.ui.graphics.Brush = androidx.compose.ui.graphics.SolidColor(Color.White)): Modifier =
+    clip(cardShape(token)).background(background).drawWithContent {
         drawContent()
         val inset = 1.dp.toPx()
         drawPath(cardSilhouette(size.width - 2 * inset, size.height - 2 * inset, token, inset, inset,

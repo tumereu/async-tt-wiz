@@ -140,7 +140,9 @@ fun OtherPlayableList(cards: List<OtherPlayableChip.Shown>, play: TableBoard?, v
             val (cardWidth, _) = choiceCardSize()
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 cards.forEachIndexed { n, card ->
-                    val data = ChoiceCardData("other-playable/$n", card.cardId, card.name, card.artwork, shown = card.cardId != null, own = false)
+                    // TBL-239, TBL-245, TBL-246 (owner, 2026-11-29): its bottom row, tint and mana cost as every small card's
+                    val data = ChoiceCardData("other-playable/$n", card.cardId, card.name, card.artwork, shown = card.cardId != null, own = false,
+                        values = if (play == null) null else card.cardId?.let { CardFaceValues.of(play, it) })
                     Column(Modifier.widthIn(min = cardWidth).semantics(mergeDescendants = true) { contentDescription = "${card.name}, ${card.zone}" },
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Box {

@@ -136,7 +136,8 @@ internal object Gtc {
     val PUT_N_COUNTERS_ON_ATTACHED = Regex("""Put (two|three|four) (\S+) counters on enchanted creature\.""")
     val RETURN_AT_NEXT_COMBAT_WITH_HASTE = Regex("""At the beginning of the next combat, return those cards to the battlefield under their owner's control and those creatures gain haste until end of turn\.""")
     val EXILE_ALL_POSTBIND = Regex("""Exile all (creatures you control)\.""")
-    val LIFE_TOTAL_BECOMES = Regex("""That player's life total becomes (\d+)\.""")
+    // mid fixes: also "Your life total becomes 3."
+    val LIFE_TOTAL_BECOMES = Regex("""(That player's|Your) life total becomes (\d+)\.""")
     val ASSIGNS_NO_COMBAT_DAMAGE = Regex("""(.+) assigns no combat damage this combat\.""")
     val DEALS_DAMAGE_EQUAL_POWER_RETURNED = Regex("""(.+?) deals damage to (any target) equal to the power of the card returned this way\.""")
     val NEXT_FIRST_MAIN_ADD_X = Regex("""At the beginning of your next first main phase, add X mana in any combination of colors, where X is that spell's mana value\.""")

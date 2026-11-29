@@ -140,6 +140,9 @@ internal object EventMatcher {
         is EventPattern.GainLife -> life(e, change, pattern.players, Meaning.LifeGained)
         is EventPattern.LoseLife -> life(e, change, pattern.players, Meaning.LifeLost)
         is EventPattern.PayLife -> life(e, change, pattern.players, Meaning.LifePaid)
+        // mid fixes: a life total reduced to the number or less (CR 614.1a); the proposed reduction is the whole event's (Actions.reduceLife)
+        is EventPattern.LifeTotalReduced -> (change as? Change.Life)?.takeIf { it.after < it.before && it.after <= pattern.toAtMost }
+            ?.let { life(e, it, pattern.players, Meaning.LifeLost) }.orEmpty()
         is EventPattern.Draw -> moves(change).filter { Meaning.Drew in it.meanings && e.matches(pattern.players, it.before.owner) &&
                 (pattern.exceptFirstIn?.let { step -> !firstDrawIn(e.board.state, step, it.before.owner) } ?: true) }
             .map { TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.after.id))), listOf(it.before.owner)) }

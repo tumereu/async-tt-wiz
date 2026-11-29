@@ -701,6 +701,7 @@ internal object Actions {
         var excess = 0
         val excessTo = mutableMapOf<TargetRef, Int>()
         val lifelink = mutableMapOf<PlayerId, Int>()
+        val lifeLosses = linkedMapOf<PlayerId, MutableList<LifeLoss>>()
         dealt.forEach { d ->
             val source = board.characteristics(d.source)
             val keywords = source?.keywords.orEmpty().map { it.kind }.toSet()
@@ -716,8 +717,9 @@ internal object Actions {
                     if (Keyword.Infect in keywords) putCounters(act, giver, r, CounterKind.Poison, d.amount)
                     // CR 120.3a: damage dealt to a player causes that player to lose that much life, so life-loss replacements apply
                     // (lci chunk 09: "If an opponent would lose life …, they lose twice that much life instead"); mh3: a player who can't
-                    // lose life keeps their life total (CR 119.8, in loseLife)
-                    else loseLife(act, cause, r.id, d.amount)
+                    // lose life keeps their life total (CR 119.8, in lifeLoss); mid fixes: the losses of one damage event reduce the life
+                    // total together (CR 510.2, 614.1a: "If your life total would be reduced to 0 or less"), made below
+                    else lifeLoss(act, cause, r.id, d.amount, listOf(Meaning.LifeLost))?.let { lifeLosses.getOrPut(r.id) { mutableListOf() } += it }
                     val toxic = source?.keywords.orEmpty().filterIsInstance<Keyword.Toxic>().sumOf { it.amount }
                     if (d.combat && toxic > 0) putCounters(act, giver, r, CounterKind.Poison, toxic)
                 }
@@ -754,6 +756,7 @@ internal object Actions {
                 lifelink[controller] = (lifelink[controller] ?: 0) + d.amount
             }
         }
+        lifeLosses.forEach { (player, losses) -> reduceLife(act, cause, player, losses) }
         lifelink.forEach { (player, amount) -> gainLife(act, cause, player, amount) }
         Replacements.addLinked(act, linked)
         afterwards.forEach { it() }
@@ -943,18 +946,48 @@ internal object Actions {
     }
 
     /** [player] loses [amount] life (CR 119.3); returns the life actually lost. */
-    fun loseLife(act: Act, cause: Cause?, player: PlayerId, amount: Int, meanings: List<Meaning> = listOf(Meaning.LifeLost)): Int {
-        if (amount <= 0 || act.state.player(player).lost) return 0
+    fun loseLife(act: Act, cause: Cause?, player: PlayerId, amount: Int, meanings: List<Meaning> = listOf(Meaning.LifeLost)): Int =
+        reduceLife(act, cause, player, listOfNotNull(lifeLoss(act, cause, player, amount, meanings)))
+
+    /** mid fixes: one source's loss of life, after the replacements of that source's loss (CR 119.10), not yet made ([reduceLife]). */
+    class LifeLoss(val amount: Int, val meanings: List<Meaning>, val linked: List<WaitingTrigger>)
+
+    /** The loss of [amount] life [player] would have from one source after its replacements (doubling, "instead", CR 119.10, 614.1a); null:
+     * none. The replacements of their life total being reduced wait for the whole event ([reduceLife]). */
+    private fun lifeLoss(act: Act, cause: Cause?, player: PlayerId, amount: Int, meanings: List<Meaning>): LifeLoss? {
+        if (amount <= 0 || act.state.player(player).lost) return null
         // mh3: CR 119.8
-        if (cantLoseLife(act, player)) return 0
+        if (cantLoseLife(act, player)) return null
         val linked = mutableListOf<WaitingTrigger>()
         val final = Replacements.apply(act, cause, amount, player, null,
             proposed = { n -> Changes.life(act.state, player, -n, meanings) },
             modify = { n, r, _ -> modifyAmount(act, n, r) },
-            instead = { r, instance -> runInstead(act, r, instance) }, linked = linked) ?: 0
-        if (final > 0) act.record(Changes.life(act.state, player, -final, meanings))
-        Replacements.addLinked(act, linked)
-        return final.coerceAtLeast(0)
+            instead = { r, instance -> runInstead(act, r, instance) }, linked = linked,
+            skip = { r, _ -> r.mechanic.event is arcanum.api.EventPattern.LifeTotalReduced }) ?: 0
+        return LifeLoss(final, meanings, linked)
+    }
+
+    /**
+     * mid fixes: [player] loses the life of [losses], those of one event (several sources' combat damage at once, CR 510.2), each recorded
+     * as its own loss (CR 119.10), unless an "instead" replacement of their life total being reduced by them all applies ("If your life
+     * total would be reduced to 0 or less, instead …", CR 614.1a, [EventPattern.LifeTotalReduced]): then none of it is lost. Returns the
+     * life lost.
+     */
+    private fun reduceLife(act: Act, cause: Cause?, player: PlayerId, losses: List<LifeLoss>): Int {
+        val total = losses.sumOf { it.amount.coerceAtLeast(0) }
+        var replaced = false
+        if (total > 0 && Replacements.candidates(act, cause).any { it.mechanic.event is arcanum.api.EventPattern.LifeTotalReduced }) {
+            val linked = mutableListOf<WaitingTrigger>()
+            replaced = Replacements.apply(act, cause, total, player, null,
+                proposed = { n -> Changes.life(act.state, player, -n, listOf(Meaning.LifeLost)) },
+                modify = { n, _, _ -> n },
+                instead = { r, instance -> runInstead(act, r, instance) }, linked = linked,
+                skip = { r, _ -> r.mechanic.event !is arcanum.api.EventPattern.LifeTotalReduced }) == null
+            Replacements.addLinked(act, linked)
+        }
+        if (!replaced) losses.forEach { if (it.amount > 0) act.record(Changes.life(act.state, player, -it.amount, it.meanings)) }
+        losses.forEach { Replacements.addLinked(act, it.linked) }
+        return if (replaced) 0 else total
     }
 
     /** mh3: [player] can't lose life (CR 119.8). */

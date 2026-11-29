@@ -160,10 +160,11 @@ class VowChunk01TransformScenariosTest {
         assertEquals(0, face(seer))
     }
 
-    // CR 406.3: the card is exiled face down; paying {4}{U}{U} transforms it; CR 607.2a: the card the front face exiled isn't among the cards
-    // exiled with the back face's first ability
+    // CR 406.3: the card is exiled face down; paying {4}{U}{U} transforms it; CR 607.1b, 607.2a: the faces' abilities are printed on one
+    // object, so the card the front face exiled is exiled with the back face too and can be cast with it (mid fixes: this test said it
+    // couldn't, against CR 607.1b)
     @Test
-    fun theFrontExilesFaceDownAndTransformsWhenPaid() = scenario {
+    fun theFrontExilesFaceDownTransformsAndTheInsightCastsThatCard() = scenario {
         alice.battlefield(odric, "Island", "Island", "Island", "Island", "Island", "Island")
         alice.hand(bear)
         alice.library(ox, ox)
@@ -172,7 +173,10 @@ class VowChunk01TransformScenariosTest {
         assertEquals(1, face(odric))
         expect { bear.zone shouldBe Zone.Exile }
         assertTrue(state.obj(card(bear))!!.faceDown)
-        assertTrue(Engine.options(state, alice.id).filterIsInstance<Input.Cast>().none { it.card == card(bear) })
+        assertTrue(Engine.options(state, alice.id).filterIsInstance<Input.Cast>().any { it.card == card(bear) })
+        alice.casts(bear, way = permitted(bear))
+        playOut()
+        expect { bear.zone shouldBe Zone.Battlefield }
     }
 
     // CR 406.3, 607.2a: the upkeep exiles face down; once during your turn, one of those cards is cast without paying its mana cost

@@ -62,7 +62,8 @@ internal object Fra {
     val NO_GRAVEYARD_FOR_ZERO_LOYALTY = Regex("""(.+?) aren't put into their owners' graveyards for having 0 loyalty\.""")
     val ENTERING_DOESNT_TRIGGER = Regex("""(.+?) entering(?: the battlefield)? don't cause abilities(?: of (.+?))? to trigger\.""")
     val SPELLS_HAVE_KEYWORD = Regex("""(.+? spells you control) have ([a-z ]+)\.""")
-    val SPELLS_OPPONENTS_CAST_COST_MORE = Regex("""(.+? spells) your opponents cast cost (\{\d+\}) more to cast\.""")
+    // afr chunk 08: also "Spells your opponents cast during your turn cost {1} more to cast."
+    val SPELLS_OPPONENTS_CAST_COST_MORE = Regex("""(.+? spells|Spells) your opponents cast( during your turn)? cost (\{\d+\}) more to cast\.""")
     val COSTS_X_LESS_WHERE = Regex("""(.+?) costs \{X\} less to cast, where X is (.+)\.""")
     val COSTS_LESS_IF = Regex("""(.+?) costs ((?:\{[^}]+\})+) less to cast if (.+?)\.""") // snc chunk 07: the condition without "if"
     val GETS_FOR_EVERY = Regex("""(.+?) gets \+(\d+)/\+(\d+) for every (\w+) (cards in your graveyard)\.""")
@@ -113,7 +114,8 @@ internal object Fra {
     val IF_THAT_LAND_IS_ADD = Regex("""If that land is an? (.+?), (add .+)\.""")
     val DEALS_DAMAGE_TO_THAT_CREATURES_CONTROLLER = Regex("""(.+?) deals (\d+) damage to that (creature|permanent)'s controller\.""") // rvr chunk 04: permanent
     val DEALS_DAMAGE_TO_UP_TO_ONE_AND_PLAYER = Regex("""(.+?) deals (\d+) damage to up to one target (.+?) and (\d+) damage to target player\.""")
-    val SEARCH_UP_TO_X_DIFFERENT_NAMES = Regex("""Search your library for up to X (.+?) with different names, reveal them, put them into your hand, then shuffle\.""")
+    // afr chunk 08: also a number, and "up to five Dragon cards not named Tiamat that each have different names"
+    val SEARCH_UP_TO_X_DIFFERENT_NAMES = Regex("""[Ss]earch your library for up to (X|\w+) (.+?) (?:with|that each have) different names, reveal them, put them into your hand, then shuffle\.""")
     val UNTAP_UP_TO = Regex("""Untap up to (\w+) target (.+)\.""")
     val UNTAP_ALL = Regex("""Untap all (.+)\.""")
     val UNTIL_NEXT_TURN_WHENEVER_ATTACK_OPPONENT = Regex("""Until your next turn, whenever one or more creatures attack one of your opponents, those creatures get \+(\d+)/\+(\d+) and gain (\w+) until end of turn\.""")

@@ -23,7 +23,8 @@ internal object Neo {
     // neo fixes: The Dragon-Kami Reborn, after "Look at the top three cards of your library."
     val EXILE_ONE_FACE_DOWN_WITH_COUNTER_REST_BOTTOM = Regex("""Exile one of them face down with an? (\S+) counter on it, then put the rest on the bottom of your library in any order\.""")
     // neo chunk 10: "Up to X target creatures phase out."
-    val UP_TO_N_TARGET_PHASE_OUT = Regex("""[Uu]p to (that many|\w+) (other )?target (.+) phase out\.""")
+    // afr chunk 08: also "any number of other target creatures you control phase out."
+    val UP_TO_N_TARGET_PHASE_OUT = Regex("""(?:[Uu]p to (that many|\w+)|[Aa]ny number of) (other )?target (.+) phase out\.""")
     // neo chunk 10: "For each of them, put your choice of a reach counter, a vigilance counter, or a trample counter on it."
     val FOR_EACH_OF_THEM_CHOICE_OF_COUNTERS = Regex("""For each of them, put your choice of (an? \S+ counter(?:, an? \S+ counter)*,? or an? \S+ counter) on it\.""")
     // neo chunk 10: "Tatsunari and target Frog you control can't be blocked this turn except by creatures with flying or reach."
@@ -86,7 +87,8 @@ internal object Neo {
     // neo chunk 09: "Whenever a Vehicle you control attacks" (the subtype a later "that Vehicle" names)
     val WHENEVER_A_SUBTYPE = Regex("""^(?:(?:When|Whenever) )?an? ([A-Z][a-z]+) """)
     // neo chunk 09: "If this spell's additional cost was paid, Voltage Surge deals 4 damage instead."
-    val IF_DEALS_AMOUNT_INSTEAD = Regex("""If (.+?), (.+?) deals (.+?) damage instead\.""")
+    // afr chunk 08: also "… deals damage equal to the power of that card or creature instead."
+    val IF_DEALS_AMOUNT_INSTEAD = Regex("""If (.+?), (.+?) deals (?:(.+?) damage|damage equal to (.+?)) instead\.""")
     // neo chunk 09: "X plus 2", "X minus one"
     val PLUS_OR_MINUS = Regex("""(.+) (plus|minus) (\w+)""")
     // neo chunk 09: "X minus one 2/2 white Samurai creature tokens with vigilance" (a count that isn't a plain number)

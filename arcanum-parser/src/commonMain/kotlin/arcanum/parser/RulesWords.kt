@@ -647,7 +647,7 @@ internal object RulesWords {
         "circle of death", "lift the curse", "pry it open", "smash it", "smash the chest", "steal its eyes", "trapped!",
         "invoke duplicity",
         "search the room", "siege monster", "sneak attack", "wild magic surge",
-        "archery", "two-weapon fighting",
+        "archery", "two-weapon fighting", "tragic backstory", "split",
         "bear form", "grant an advantage", "rejuvenation",
     )
 

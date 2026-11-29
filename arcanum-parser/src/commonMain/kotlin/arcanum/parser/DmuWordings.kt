@@ -40,7 +40,8 @@ internal object Dmu {
     val FOR_EACH_DESTROYED_CONTROLLER_CREATES = Regex("""For each (.+?) destroyed this way, its controller creates (.+)\.""")
     // dmu chunk 05
     val MAY_CAST_AS_FLASH_IF = Regex("""You may cast this spell as though it had flash if (.+)\.""")
-    val SPEND_ONLY_OR_KICKED = Regex("""cast (?:an? )?(.+?) spell or a kicked spell""")
+    // afr chunk 08: also "cast an instant or sorcery spell or to gain a Class level"
+    val SPEND_ONLY_OR_KICKED = Regex("""cast (?:an? )?(.+?) spell or (a kicked spell|to gain a Class level)""")
     val PUT_IT_ON_BOTTOM = Regex("""(You may p|P)ut (?:it|that card) on the bottom of your library\.""")
     val DIDNT_PUT_ONTO_BATTLEFIELD = Regex("""If you didn't put a card onto the battlefield this way, (.+)\.""")
     // trk chunk 11: also "onto the battlefield tapped and the rest into your graveyard"

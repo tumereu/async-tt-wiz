@@ -81,6 +81,12 @@ internal object Afr {
     val MAY_CAST_SELF_FROM_GRAVEYARD_IF = Regex("""You may cast (.+?) from your graveyard if ([^.]+)\.""")
     // afr chunk 07: "This creature is a Bear with base power and toughness 4/2." (after "During your turn, ")
     val IS_SUBTYPES_WITH_BASE_PT = Regex("""(.+?) is an? ((?:[A-Z]\w+ )*[A-Z]\w+) with base power and toughness (\d+)/(\d+)\.""")
+    // afr chunk 08: "reveal a Dragon card from your hand or choose a Dragon you control" (behold, CR 701.4a)
+    // afr chunk 08: "… create a token that's a copy of it at the beginning of the next end step. The token enters with half that many +1/+1 counters on it,
+    // rounded down."
+    val THE_TOKEN_ENTERS_WITH_HALF_THAT_MANY = Regex("""(.+? token that's a copy of .+?)\. The token enters with (half )?that many (\S+) counters on it(?:, rounded (down|up))?\.""")
+    val REVEALED_OR_CHOSE_AS_CAST = Regex("""you revealed an? (.+) card or chose an? (.+) as you cast this spell""")
+    val REVEAL_OR_CHOOSE_BEHOLD = Regex("""[Rr]eveal an? (.+) card from your hand or choose an? (.+) you control""")
 }
 
 /** Conditions of Adventures in the Forgotten Realms (afr) wordings. */
@@ -89,6 +95,10 @@ internal object AfrPhrases {
         // afr chunk 06: pack tactics, "you attacked with creatures with total power 6 or greater this combat": their power as declared (CR 508.1k)
         Afr.ATTACKED_WITH_TOTAL_POWER.matchEntire(text)?.let { m ->
             return Condition.Compare(Value.DeclaredAttackersPower(Players.You), Comparison.AtLeast, Value.Fixed(m.groupValues[1].toInt()))
+        }
+        // afr chunk 08: "you revealed a Dragon card or chose a Dragon as you cast this spell": the optional behold cost was paid (CR 701.4a, 601.2b)
+        Afr.REVEALED_OR_CHOSE_AS_CAST.matchEntire(text)?.takeIf { it.groupValues[1] == it.groupValues[2] }?.let {
+            return Condition.Paid(null, times = 1, of = arcanum.api.Objects.Self)
         }
         return null
     }

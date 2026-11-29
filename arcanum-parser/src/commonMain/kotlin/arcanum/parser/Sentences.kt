@@ -3055,8 +3055,10 @@ internal class Sentences(
         val upTo = chooseText.startsWith("choose up to ")
         val choose = CHOOSE_MODES.matchEntire(if (upTo) "choose " + chooseText.removePrefix("choose up to ") else chooseText) ?: return null
         val n = Numbers.count(choose.groupValues[1]) ?: return null
-        val options = modeLines.map { arcanum.api.Mode(instructions(thatSubtypeIsTheAttacker(m.groupValues[2], trigger, modeBody(it)), that = that(trigger)) ?: return null,
-            text = it) }
+        // afr chunk 02: X in this permanent's enters trigger is the X chosen for the spell it was, in its modes too (CR 107.3m)
+        val castX = trigger.events == listOf(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield)) && modeLines.none { "where X is" in it }
+        val options = modeLines.map { arcanum.api.Mode(instructions(thatSubtypeIsTheAttacker(m.groupValues[2], trigger, modeBody(it)), that = that(trigger))
+            ?.let { i -> if (castX) i.withX(Value.CastX(of = Objects.Self)) else i } ?: return null, text = it) }
         if (options.isEmpty()) return null
         val unchosen = choose.groupValues[2].isNotEmpty()
         val thisTurn = choose.groupValues[3].isNotEmpty()
@@ -4120,7 +4122,141 @@ internal class Sentences(
                 (if (keywords.isEmpty()) emptyList() else listOf(Mechanic.GainAbilities(keywords)))
             return listOf(eoeUntilEndOfTurn(target, *mechanics.toTypedArray()))
         }
+        // afr chunk 02: "Roll a d20." and "choose target creature an opponent controls, then roll a d20." (the result, CR 706.2, named "roll" for the
+        // results table, CR 706.3a)
+        Afr.ROLL_A_DIE.matchEntire(sentence)?.let { m ->
+            val first = if (m.groupValues[1].isEmpty()) emptyList() else effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
+            return first + Step.Do(Effect.RollDie(m.groupValues[2].toInt(), 1, Players.You, bind = DIE_ROLL))
+        }
+        // afr chunk 02: "Its owner puts it on their choice of the top or bottom of their library." (the owner chooses, CR 608.2d)
+        if (Afr.ITS_OWNER_PUTS_TOP_OR_BOTTOM.matches(sentence)) {
+            val it = context.it ?: return null
+            return listOf(Step.Choose(arcanum.api.Choice.Option(listOf("top", "bottom")), bind = "position", chooser = Players.OwnerOf(it)),
+                Step.If(arcanum.api.Condition.Chose("position", "top"), then = listOf(Step.Do(Effect.Move(it, Destination(Zone.Library, libraryPosition = 0)))),
+                    otherwise = listOf(Step.Do(Effect.Move(it, Destination(Zone.Library, libraryPosition = -1))))))
+        }
+        // afr chunk 02: "Gain control of it until the end of your next turn." (the object the instructions named, CR 611.2a)
+        if (Afr.GAIN_CONTROL_OF_IT_UNTIL_YOUR_NEXT_TURN_ENDS.matches(sentence)) context.it?.let {
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.You)), Affected.Objects(it), arcanum.api.Duration.UntilEndOfYourNextTurn)))
+        }
+        // afr chunk 02: "Until the end of your next turn, you may play that card, and you may spend mana as though it were mana of any color to cast
+        // it." (the permission's spells: any colour pays coloured costs, CR 609.4b; "of any type" pays {C} too, CR 106.1b)
+        Afr.AND_SPEND_MANA_AS_ANY.matchEntire(sentence)?.let { m ->
+            val steps = effect(m.groupValues[1] + ".", context) ?: return null
+            var permissions = 0
+            val color = m.groupValues[2] == "color"
+            val spent = steps.map { step ->
+                val apply = (step as? Step.Do)?.effect as? Effect.ApplyMechanics ?: return@map step
+                Step.Do(apply.copy(mechanics = apply.mechanics.map { mechanic ->
+                    if (mechanic is Mechanic.MayPlay) { permissions++; mechanic.copy(manaAsAnyColorOnly = color, manaAsAnyColor = !color) } else mechanic
+                }))
+            }
+            return spent.takeIf { permissions > 0 }
+        }
+        // afr chunk 02: "You may put that card on top of your library." (the card the instructions named, CR 401.1)
+        Afr.PUT_IT_ON_TOP.matchEntire(sentence)?.let { m ->
+            val move = Step.Do(Effect.Move(context.it ?: return null, Destination(Zone.Library, libraryPosition = 0)))
+            return listOf(if (m.groupValues[1] == "P") move else Step.May(listOf(move), player = Players.You))
+        }
+        // afr chunk 02: "choose target opponent" opening a trigger's instructions (no step: the target is what later sentences name)
+        Afr.CHOOSE_TARGET_LOWER.matchEntire(sentence)?.let { m -> return effect("Choose ${m.groupValues[1]}.", context) }
+        // afr chunk 02: "Choose target player. Return half the creatures they control to their owner's hand, rounded up." (the spell's
+        // controller chooses which, CR 608.2d)
+        Afr.RETURN_HALF_THEY_CONTROL.matchEntire(sentence)?.let { m ->
+            val player = context.lastPlayer ?: return null
+            val theirs = Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))
+            val half = Value.Half(Value.Count(Objects.Each(theirs)), roundUp = m.groupValues[2] == "up")
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(theirs, half, half), bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))))
+        }
+        // afr chunk 02: Xanathar: "Until end of turn, that player can't cast spells, you may look at the top card of their library any time, you
+        // may play the top card of their library, and you may spend mana as though it were mana of any color to cast spells this way." (the
+        // permission is yours for whichever card is on top, CR 305.1, 601.2a, 609.4b)
+        if (Afr.UNTIL_EOT_CANT_CAST_YOU_PLAY_THEIR_TOP.matches(sentence)) {
+            val player = context.lastPlayer ?: return null
+            val eot = arcanum.api.Duration.EndOfTurn
+            return listOf(
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantCast(ObjectFilter.Any)), Affected.Players(player), eot)),
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.LibraryCards(player, Value.Fixed(1), fromTop = true))), Affected.Players(Players.You), eot)),
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You, manaAsAnyColorOnly = true)),
+                    Affected.Objects(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.Is(player))))), eot)))
+        }
         return null
+    }
+
+    /** afr: sentences that change the steps before them. */
+    private fun afrModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        // afr chunk 02: "If an instant card or a card with flash is exiled this way, they lose 1 life." after an exile: the card that got there
+        // (CR 400.7, 608.2c)
+        Afr.IF_EXILED_THIS_WAY.matchEntire(sentence)?.let { m ->
+            val index = steps.indexOfLast { ((it as? Step.Do)?.effect as? Effect.Move)?.to?.zone == Zone.Exile }.takeIf { it >= 0 } ?: return null
+            val move = (steps[index] as Step.Do).effect as Effect.Move
+            val bind = move.postBind ?: "exiled"
+            val kind = Filters.noun(m.groupValues[1]) ?: return null
+            val then = effect(m.groupValues[2].replaceFirstChar { it.uppercase() }, context) ?: return null
+            val exiled = arcanum.api.Condition.Compare(Value.Count(Objects.Where(Objects.Bound(bind), Filters.all(kind, ObjectFilter.InZone(Zone.Exile)))),
+                arcanum.api.Comparison.AtLeast, Value.Fixed(1))
+            return steps.toMutableList().also { it[index] = Step.Do(move.copy(postBind = bind)) } + Step.If(exiled, then = then)
+        }
+        return null
+    }
+
+    /** afr chunk 02: the name of a die roll's result, read by its results table. */
+    private val DIE_ROLL = "roll"
+
+    /**
+     * afr chunk 02: a die roll and its results table (CR 706.3a, b): [rolls] is the ability that rolls (its result named [DIE_ROLL]), each
+     * of [rows] ("1—9 | [effect]", "20 | …", "20+ | …") a range of results and its effect, "If the result was in this range, [effect]".
+     * A row's effect is read as part of [rolls]'s ability, after its instructions (before an "Activate only …" restriction), so it names
+     * that ability's targets and objects; it may add no target of its own. Null when the line or a row doesn't read so.
+     */
+    fun dieResults(rolls: String, rows: List<String>): Ability? {
+        fun result(comparison: arcanum.api.Comparison, n: String) = arcanum.api.Condition.Compare(Value.Bound(DIE_ROLL), comparison, Value.Fixed(n.toInt()))
+        fun instructionsOf(a: Ability): Instructions? = when (a) {
+            is Ability.Spell -> a.instructions
+            is Ability.Activated -> a.instructions
+            is Ability.Triggered -> a.instructions
+            else -> null
+        }
+        fun with(a: Ability, ins: Instructions?): Ability = when (a) {
+            is Ability.Spell -> a.copy(instructions = ins ?: Instructions(), text = null)
+            is Ability.Activated -> a.copy(instructions = ins ?: Instructions(), text = null)
+            is Ability.Triggered -> a.copy(instructions = ins ?: Instructions(), text = null)
+            else -> a
+        }
+        fun unspanned(slots: List<TargetSlot>) = slots.map { it.copy(span = null) }
+        val base = line(rolls) ?: return null
+        val baseInstructions = instructionsOf(base)?.takeIf { it.modes == null } ?: return null
+        if (!baseInstructions.steps.toString().contains("bind=$DIE_ROLL)")) return null
+        val restriction = Regex("""(?<=\.) Activate only .+$""").find(rolls)?.range?.first ?: rolls.length
+        val branches = rows.map { row ->
+            val (low, high, plus, text) = (Afr.DIE_RESULT.matchEntire(row) ?: return null).destructured
+            val condition = when {
+                high.isNotEmpty() -> arcanum.api.Condition.And(listOf(result(arcanum.api.Comparison.AtLeast, low), result(arcanum.api.Comparison.AtMost, high)))
+                plus.isNotEmpty() -> result(arcanum.api.Comparison.AtLeast, low)
+                else -> result(arcanum.api.Comparison.Equal, low)
+            }
+            val read = line(rolls.substring(0, restriction) + " " + text + rolls.substring(restriction)) ?: return null
+            val instructions = instructionsOf(read) ?: return null
+            if (with(read, null) != with(base, null) || unspanned(instructions.targets) != unspanned(baseInstructions.targets)) return null
+            if (instructions.steps.take(baseInstructions.steps.size) != baseInstructions.steps || instructions.steps.size == baseInstructions.steps.size) return null
+            Step.If(condition, then = instructions.steps.drop(baseInstructions.steps.size))
+        }
+        return with(base, baseInstructions.copy(steps = baseInstructions.steps + branches))
+    }
+
+    /** afr chunk 02: Wild Shape's modes, "• 1/3 Turtle with hexproof." for "Until end of turn, target creature you control has that base power
+     * and toughness, becomes that creature type, and gains that ability." (its creature types replaced, CR 205.1b, 613.1d, f). */
+    fun becomesThatModes(line: String, modeLines: List<String>): Instructions? {
+        val m = Afr.CHOOSE_ONE_BECOMES_THAT.matchEntire(line) ?: return null
+        val options = modeLines.map { text ->
+            val mode = Afr.BECOMES_THAT_MODE.matchEntire(text) ?: return null
+            val (p, t, type, keyword) = mode.destructured
+            val sentence = "${m.groupValues[1].replaceFirstChar { it.uppercase() }} becomes a $type with base power and toughness $p/$t and $keyword until end of turn."
+            arcanum.api.Mode(instructions(sentence) ?: return null, text = text)
+        }
+        if (options.isEmpty()) return null
+        return Instructions(modes = arcanum.api.Modes(options, min = 1, max = 1, chooser = Players.You))
     }
 
     /** afr: static lines. */
@@ -4482,6 +4618,7 @@ internal class Sentences(
         tmtModify(sentence, steps, context)?.let { return it } // tmt
         mshModify(sentence, steps, context)?.let { return it } // msh
         hobModify(sentence, steps, context)?.let { return it } // hob
+        afrModify(sentence, steps, context)?.let { return it } // afr
         fraModify(sentence, steps, context)?.let { return it } // fra
         dmuModify(sentence, steps, context)?.let { return it } // dmu
         woeModify(sentence, steps, context)?.let { return it } // woe
@@ -31886,8 +32023,8 @@ internal class Sentences(
             val noun = Filters.noun(m.groupValues[2]) ?: return null
             val name = Filters.slotName(m.groupValues[2])
             context.targets += TargetSlot(name, TargetKind.Objects(Filters.all(noun, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))),
-                min = Value.Fixed(0), max = Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null),
-                totalAtMost = arcanum.api.Choice.TotalLimit(arcanum.api.NumericProperty.ManaValue, Value.Fixed(m.groupValues[3].toInt())))
+                min = Value.Fixed(0), max = eoeCount(m.groupValues[1]) ?: return null,
+                totalAtMost = arcanum.api.Choice.TotalLimit(arcanum.api.NumericProperty.ManaValue, eoeCount(m.groupValues[3]) ?: return null))
             // snc chunk 09: also without the counters
             if (m.groupValues[4].isEmpty()) return listOf(Step.Do(Effect.Move(Objects.Target(name), Destination(Zone.Battlefield))))
             return listOf(Step.Do(Effect.Move(Objects.Target(name), Destination(Zone.Battlefield), postBind = "returned")),
@@ -31895,6 +32032,10 @@ internal class Sentences(
         }
         return null
     }
+
+    /** afr chunk 02: a number word, digits or X (the spell's announced X; in a permanent's abilities the X it was cast with, CR 107.3m). */
+    private fun eoeCount(text: String): Value? = if (text == "X") (if (isSpell || announcedX) Value.Announced(name = "X") else Value.CastX(of = Objects.Self))
+        else (Numbers.count(text) ?: text.toIntOrNull())?.let { Value.Fixed(it) }
 
     // ---- tdm: Tarkir: Dragonstorm (tdm chunks 01–14)
 

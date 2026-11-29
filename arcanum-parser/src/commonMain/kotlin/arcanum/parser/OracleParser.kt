@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 159
+    const val VERSION: Int = 160
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -244,6 +244,25 @@ object OracleParser {
                 while (i < lines.size && !LEVEL_BAND.matches(REMINDER.replace(lines[i], "").trim())) band += lines[i++].trim()
                 val printed = band.joinToString("\n")
                 result += levelBand(line, band.drop(1), sentences) ?: Ability.Unparsed(printed)
+                raws += printed
+                continue
+            }
+            // afr chunk 02: a die roll and its results table, "N1—N2 | [effect]", "N | [effect]" or "N+ | [effect]" lines: one ability (CR 706.3a, b)
+            if (i < lines.size && DIE_ROLLED.containsMatchIn(line) && Afr.DIE_RESULT.matches(REMINDER.replace(lines[i], "").trim())) {
+                val rows = mutableListOf<String>()
+                while (i < lines.size && Afr.DIE_RESULT.matches(REMINDER.replace(lines[i], "").trim())) rows += REMINDER.replace(lines[i++], "").trim()
+                val printed = (listOf(raw.trim()) + rows).joinToString("\n")
+                result += sentences.dieResults(line, rows) ?: Ability.Unparsed(printed)
+                raws += printed
+                continue
+            }
+            // afr chunk 02: Wild Shape's "Choose one. Until end of turn, target creature you control has that base power and toughness, …" and its
+            // "• 1/3 Turtle with hexproof." modes (CR 700.2)
+            if (isSpell && i < lines.size && lines[i].startsWith("• ") && Afr.CHOOSE_ONE_BECOMES_THAT.matches(line)) {
+                val modeLines = mutableListOf<String>()
+                while (i < lines.size && lines[i].startsWith("• ")) modeLines += REMINDER.replace(lines[i++].removePrefix("• "), "").trim()
+                val printed = (listOf(raw.trim()) + modeLines.map { "• $it" }).joinToString("\n")
+                result += sentences.becomesThatModes(line, modeLines)?.let { Ability.Spell(it) } ?: Ability.Unparsed(printed)
                 raws += printed
                 continue
             }
@@ -984,6 +1003,8 @@ object OracleParser {
     private val PAWPRINT_MODE = Regex("""((?:\{P\})+) — (.+)""")
     // blb chunk 05
     // eoe chunk 01
+    /** afr chunk 02: a line that rolls a die (CR 706.1a), before its results table. */
+    private val DIE_ROLLED = Regex("""\b[Rr]oll an? d\d+\b""")
     private val STATION_SYMBOL = Regex("""(\d+)\+ \| (.+)""")
     private val STATION_CREATURE_AT = Regex("""It's an artifact creature at (\d+)\+\.""")
     private val CLASS_LEVEL = Regex("""((?:\{[^}]+\})+): Level (\d+)""")

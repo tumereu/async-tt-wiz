@@ -56,6 +56,10 @@ internal class LiveTableScreen(private val compose: ComposeContentTestRule, val 
                 toolkit = found
                 (found.engine as? EngineTableRoutes)?.stackAnimation?.let(::onFrameClock)
             }
+            inputs.filterIsInstance<TableRuntimeHooks>().firstOrNull()?.changes?.takeIf { it !== changes }?.let { found ->
+                changes = found
+                onFrameClock(found)
+            }
         }
         // The table's Automatum work done on the main thread as it is asked, as tests of the table do: on a busy machine a
         // worker thread's result could come in a frame later than on an idle one
@@ -76,6 +80,16 @@ internal class LiveTableScreen(private val compose: ComposeContentTestRule, val 
     private fun onFrameClock(animation: StackAnimation) {
         val field = StackAnimation::class.java.getDeclaredField("clock").apply { isAccessible = true }
         field.set(animation, { compose.mainClock.currentTime })
+    }
+
+    /** The table's change flashes (HIS-031), as the table told them. */
+    private var changes: TableChanges? = null
+
+    /** The change flashes' clock (their tags adding up within 1.5 s, HIS-031) on the frame clock, as on a phone: under test the
+     * app's monotonic clock runs on the main looper's, which runs ahead of the frames. */
+    private fun onFrameClock(changes: TableChanges) {
+        val field = TableChanges::class.java.getDeclaredField("now").apply { isAccessible = true }
+        field.set(changes, { compose.mainClock.currentTime })
     }
 
     /** The world besides the table for the frame now: the main looper's (Robolectric's) clock kept up with the frame clock

@@ -302,7 +302,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                 changes.add(stepped - held.toSet())
                 AppLog.info("game", "Delta tags shown with ${motion.key()}: " + stepped.joinToString {
                     "${it.key.kind.name} ${it.key.target.take(8)} ${it.delta.joinToString("/")}" + (if (it in held) " (kept for its special action)" else "") +
-                        (changes.active[it.key]?.let { a -> " now ${a.tag}" } ?: "") })
+                        (changes.active[it.key]?.tag?.takeIf { t -> t.isNotEmpty() }?.let { t -> " now $t" } ?: "") })
                 EngineTableProbe.tagged?.invoke(accountId, stepped.mapNotNull { c -> changes.active[c.key] })
             }
         }

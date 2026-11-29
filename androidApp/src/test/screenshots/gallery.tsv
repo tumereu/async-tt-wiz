@@ -550,3 +550,9 @@ number	item	screenshot	catalog	decisions	sequence
 863	Graveyard list: tints, mana costs, type icons, printed P/T and loyalty	zones/graveyard-types-pt.png	TBL-239 TBL-245 TBL-246		Card faces
 864	The hand with "Show mana costs" off: tints, type icons and P/T, no symbols	hand-faces/mana-costs-off.png	TBL-247		Card faces
 865	Settings → Table: "Show mana costs", on by default (choice: under the full picture switches)	settings/show-mana-costs.png	TBL-247		Card faces
+901	Resolutions one by one, before: three life-gain triggers resolving at today's pace, the life tag adding up without a beat between	clips/trigger-timing/life-gain-before.webp	TBL-150 HIS-031 HIS-138	OrderTriggers	Resolutions one by one
+902	After: the same three, each followed by a 0.35 s beat (a repeat's 0.3 s), the life tag popping with each gain (choice: the pop 0.2 s, a third larger)	clips/trigger-timing/life-gain.webp	TBL-150 HIS-031 HIS-138 TBL-038	OrderTriggers	Resolutions one by one
+903	Before: three Kindle Wardens' counter triggers resolving at today's pace	clips/trigger-timing/counters-before.webp	TBL-150 HIS-031 HIS-138	OrderTriggers	Resolutions one by one
+904	After: each counter lands with its P/T tag popping, then a 0.35 s beat (a repeat's 0.3 s) before the next	clips/trigger-timing/counters.webp	TBL-150 HIS-031 HIS-138 TBL-038	OrderTriggers	Resolutions one by one
+905	Before: a board wipe with four dies triggers, the creatures flying straight to the graveyard, repeats down to 0.15 s	clips/trigger-timing/board-wipe-before.webp	TBL-150 HIS-138 TBL-125		Resolutions one by one
+906	After: the dying creatures show a 0.25 s death marker first (choice: a red wash and edge as each shrinks 8%, kept while it flies), each trigger's gain then a beat, repeats no shorter than 0.3 s	clips/trigger-timing/board-wipe.webp	TBL-150 HIS-138 TBL-125 HIS-031 TBL-038		Resolutions one by one

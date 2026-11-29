@@ -2203,7 +2203,10 @@ internal class Sentences(
             ?: AS_LONG_AS_LAST.matchEntire(line)?.let { it.groupValues[2] to it.groupValues[1] + "." })?.let { (text, rest) ->
             // snc chunk 05: "Equipped creature has double strike as long as two or more Equipment are attached to it." ("it" is the
             // equipped creature, so the count is of what is attached to it, CR 301.5)
-            val condition = conditionWithAnd(text) ?: Snc.ATTACHMENTS_ATTACHED_TO_IT.matchEntire(text)?.takeIf { rest.startsWith("Equipped ") || rest.startsWith("Enchanted ") }?.let { m ->
+            // afr chunk 04: "Equipped creature can't be blocked as long as its power is 3 or less.": "its" is the equipped creature
+            val condition = conditionWithAnd(text)?.let { c ->
+                if (text.startsWith("its ") && Rtr.ATTACHED_SUBJECT.find(rest)?.range?.first == 0) aboutAttached(c) else c
+            } ?: Snc.ATTACHMENTS_ATTACHED_TO_IT.matchEntire(text)?.takeIf { rest.startsWith("Equipped ") || rest.startsWith("Enchanted ") }?.let { m ->
                 arcanum.api.Condition.Compare(Value.Count(Objects.AttachmentsOf(Objects.AttachedTo(Objects.Self), Filters.noun(m.groupValues[2]) ?: return@let null)),
                     arcanum.api.Comparison.AtLeast, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return@let null))
             }
@@ -2460,6 +2463,17 @@ internal class Sentences(
         Value.CountDistinct(Filters.objects(m.groupValues[2], self) ?: return null, quality)
     }
 
+    /** afr chunk 04: [condition] with this object's checks moved to the object it is attached to ("its" in "Equipped creature … as long as its
+     * power is 3 or less"). */
+    private fun aboutAttached(condition: arcanum.api.Condition): arcanum.api.Condition = when (condition) {
+        is arcanum.api.Condition.ObjectMatches ->
+            if (condition.objects == Objects.Self) condition.copy(objects = Objects.AttachedTo(Objects.Self)) else condition
+        is arcanum.api.Condition.And -> arcanum.api.Condition.And(condition.all.map { aboutAttached(it) })
+        is arcanum.api.Condition.Or -> arcanum.api.Condition.Or(condition.any.map { aboutAttached(it) })
+        is arcanum.api.Condition.Not -> arcanum.api.Condition.Not(aboutAttached(condition.condition))
+        else -> condition
+    }
+
     /** chunk 41: what "for each [phrase]" counts: "+1/+1 counter on this Equipment" (its counters), or matching objects. */
     private fun perEach(phrase: String, itIsSelf: Boolean = false): Value? {
         // dmr chunk 05: "other spell cast this turn" (by any player; not this object's own spell, CR 400.7)
@@ -2472,6 +2486,8 @@ internal class Sentences(
         }
         // trk chunk 10: "dilemma you've faced this turn" (each time you faced one, CR 700.17)
         if (phrase == "dilemma you've faced this turn") return Value.EventsThisTurn(EventPattern.FaceDilemma(PlayerFilter.You), Measure.Events)
+        // afr chunk 04: "card in your hand"
+        if (phrase == "card in your hand") return Value.HandSize(Players.You)
         // afr chunk 01: "differently named dungeon you've completed" (each name once, CR 201.2, 309.7)
         if (phrase == "differently named dungeon you've completed") return Value.DungeonsCompleted(Players.You, differentlyNamed = true)
         COUNTER_ON.matchEntire(phrase)?.takeIf { isSelf(it.groupValues[2]) || (itIsSelf && it.groupValues[2] == "it") }?.let { m ->
@@ -3417,6 +3433,7 @@ internal class Sentences(
     }
 
     private fun costPartRules(text: String): List<CostPart>? {
+        afrCostPart(text)?.let { return it } // afr
         // mom chunk 07: "exile this card" in a trigger on this object dying: the card it became in the graveyard, not this permanent (CR 400.7)
         if (text == "Exile this card") triggerIt?.takeIf { it.second == Zone.Graveyard }?.let { return listOf(CostPart.Exile(CostObjects.These(it.first), from = Zone.Graveyard)) }
         // fin chunk 12: "Pay life equal to Raubahn's power" (ward's cost, read where the card's name isn't known: the permanent with the ward)
@@ -4276,6 +4293,40 @@ internal class Sentences(
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.LibraryCards(player, Value.Fixed(1), fromTop = true))), Affected.Players(Players.You), eot)),
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You, manaAsAnyColorOnly = true)),
                     Affected.Objects(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.Is(player))))), eot)))
+        }
+        // afr chunk 04: "you may have this Equipment become a 2/1 Construct artifact creature with flying and ward {1}." (you choose as it
+        // resolves, CR 608.2d; the becoming read as "this Equipment becomes …")
+        // "If you do, it isn't an Equipment." is part of the same change: it loses that subtype too (CR 205.1a; an Equipment that isn't one can't
+        // equip, 301.5c)
+        Afr.YOU_MAY_HAVE_BECOME.matchEntire(sentence)?.let { m ->
+            val steps = effect("${m.groupValues[1].replaceFirstChar { it.uppercase() }} becomes ${m.groupValues[2]}.", context) ?: return null
+            if (m.groupValues[3].isEmpty()) return listOf(Step.May(steps, Players.You))
+            val apply = (steps.singleOrNull() as? Step.Do)?.effect as? Effect.ApplyMechanics ?: return null
+            if (apply.mechanics.none { it is Mechanic.SetTypes } || m.groupValues[3] !in RulesWords.subtypes) return null
+            val lost = arcanum.api.SubtypeRef.Literal(Subtype(m.groupValues[3]))
+            val changed = apply.copy(mechanics = apply.mechanics.map { if (it is Mechanic.SetTypes) it.copy(removeSubtypes = it.removeSubtypes + lost) else it })
+            return listOf(Step.May(listOf(Step.Do(changed)), Players.You))
+        }
+        // afr chunk 04: "equipped creature or a creature you control named Vecna gets +X/+X until end of turn" (one creature of those, chosen
+        // as it resolves: it doesn't target, CR 608.2d)
+        Afr.ATTACHED_OR_A_GETS.matchEntire(sentence)?.let { m ->
+            val other = Filters.noun(m.groupValues[2].removeArticle()) ?: return null
+            val from = Objects.Union(listOf(Objects.AttachedTo(of = Objects.Self), Objects.Each(other)))
+            context.it = Objects.Bound("chosen")
+            val gets = effect("It ${m.groupValues[3]}.", context) ?: return null
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(1), Value.Fixed(1), from = from), bind = "chosen",
+                chooser = Players.You)) + gets
+        }
+        return null
+    }
+
+    /** afr: cost parts. */
+    private fun afrCostPart(text: String): List<CostPart>? {
+        // afr chunk 04: "Pay 1 life for each card in your hand" (the amount fixed as the cost is determined, CR 601.2f, 602.2b)
+        Afr.PAY_LIFE_FOR_EACH.matchEntire(text)?.let { m ->
+            val each = perEach(m.groupValues[2]) ?: return null
+            val n = m.groupValues[1].toInt()
+            return listOf(CostPart.PayLife(if (n == 1) each else Value.Times(each, n)))
         }
         return null
     }
@@ -13293,12 +13344,15 @@ internal class Sentences(
         }
         // fra chunk 07: "Equip {3}. This ability costs {1} less to activate for each +1/+1 counter on the creature it targets." (CR 702.6,
         // 601.2f)
-        Fra.EQUIP_COSTS_LESS_PER_COUNTER.matchEntire(line)?.let { m ->
+        // afr chunk 04: "Equip {3}. This ability costs {1} less to activate for each other Equipment you control." (CR 601.2f)
+        Fra.EQUIP_COSTS_LESS_FOR_EACH.matchEntire(line)?.let { m ->
             val cost = ManaCost.parse(m.groupValues[1]) ?: return null
             val less = ManaCost.parse(m.groupValues[2]) ?: return null
-            val kind = Counters.kind(m.groupValues[3]) ?: return null
-            return arcanum.api.Keyword.Equip(Cost.mana(cost), costChange = arcanum.api.CostChange.Less(less,
-                Value.Of(arcanum.api.NumericProperty.Counters(kind), Objects.Target("creature"), arcanum.api.Combine.Single)))
+            val count = Fra.COUNTER_ON_EQUIP_TARGET.matchEntire(m.groupValues[3])?.let { c ->
+                Value.Of(arcanum.api.NumericProperty.Counters(Counters.kind(c.groupValues[1]) ?: return null), Objects.Target("creature"),
+                    arcanum.api.Combine.Single)
+            } ?: Filters.objects(m.groupValues[3])?.let { Value.Count(it) } ?: return null
+            return arcanum.api.Keyword.Equip(Cost.mana(cost), costChange = arcanum.api.CostChange.Less(less, count))
         }
         // fra chunk 05: "When Uldaros Theorix enters, if you cast him, exile up to one target nonland card of each card type from your
         // graveyard. Copy those cards. You may cast any number of spells with total mana value 6 or less from among the copies without

@@ -125,7 +125,9 @@ internal object Fra {
     val BEHOLD = Regex("""[Bb]ehold an? (.+)""")
     val EXILE_FROM_HAND_TARGET_GAINS_UNTIL_CAST = Regex("""(.+?, Exile this card from your hand): Target (.+?) gains "(.+)" until this card is cast from exile\. You may cast this card for as long as it remains exiled\.""")
     val DIES_IF_NOT_TOKEN_COPY = Regex("""When (.+?) dies, if it isn't a token, create a token that's a copy of it\.""")
-    val EQUIP_COSTS_LESS_PER_COUNTER = Regex("""Equip (\{[^}]+\}(?:\{[^}]+\})*)\. This ability costs (\{\d+\}) less to activate for each (\S+) counter on the creature it targets\.""")
+    /** afr chunk 04: also "for each other Equipment you control" (any counted objects). */
+    val EQUIP_COSTS_LESS_FOR_EACH = Regex("""Equip (\{[^}]+\}(?:\{[^}]+\})*)\. This ability costs (\{\d+\}) less to activate for each (.+?)\.""")
+    val COUNTER_ON_EQUIP_TARGET = Regex("""(\S+) counter on the creature it targets""")
     val EXILE_EACH_TYPE_COPY_CAST = Regex("""When (.+?) enters, if you cast (?:him|her|it), exile up to one target (.+?) card of each card type from your graveyard\. Copy those cards\. You may cast any number of spells with total mana value (\d+) or less from among the copies without paying their mana costs\.""")
     val PUT_ITS_COUNTERS_ON = Regex("""Put its counters on (up to one )?target (.+)\.""")
     val PUT_N_COUNTERS_ON_EACH = Regex("""Put (X|two|three|four) (\S+) counters on each (.+)\.""")

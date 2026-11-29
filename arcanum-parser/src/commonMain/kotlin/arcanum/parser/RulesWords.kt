@@ -645,6 +645,7 @@ internal object RulesWords {
         "form a party", "gentle repose", "hide", "interrogate them", "intimidate them", "journey on", "learn their secrets", "make a retreat",
         "make camp", "psionic spells", "rouse the party", "set off traps", "song of rest", "stand and fight", "start a brawl",
         "circle of death", "lift the curse", "pry it open", "smash it", "smash the chest", "steal its eyes", "trapped!",
+        "invoke duplicity",
     )
 
     /** An ability word or flavor word ([abilityWords], [flavorWords]), compared without case. */

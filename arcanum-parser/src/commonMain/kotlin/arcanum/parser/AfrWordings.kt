@@ -39,4 +39,11 @@ internal object Afr {
     val CREATE_THOSE_PLUS_ADDITIONAL = Regex("""If you would create one or more ([A-Z]\w+) tokens, instead create those tokens plus an additional (\1) token\.""")
     // afr chunk 03: "Search your library for a card." on its own (the sentences after it move the card)
     val SEARCH_FOR_A = Regex("""Search your library for (an? [^,]+?)\.""")
+    // afr chunk 04: "you may have this Equipment become a 2/1 Construct artifact creature with flying and ward {1}. If you do, it isn't an
+    // Equipment." (read as "… becomes …")
+    val YOU_MAY_HAVE_BECOME = Regex("""[Yy]ou may have (.+?) become (an? [^.]+?)\.(?: If you do, (?:it|this \w+) isn't an? ([A-Z]\w+)\.)?""")
+    // afr chunk 04: "equipped creature or a creature you control named Vecna gets +X/+X until end of turn"
+    val ATTACHED_OR_A_GETS = Regex("""([Ee]quipped|[Ee]nchanted) creature or (an? .+?) (gets .+?)\.?""")
+    // afr chunk 04: "Pay 1 life for each card in your hand" (a cost)
+    val PAY_LIFE_FOR_EACH = Regex("""[Pp]ay (\d+) life for each (.+)""")
 }

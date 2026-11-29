@@ -182,7 +182,7 @@ internal object Ltr {
     val NONBASIC_LANDWALK = Regex("""[Nn]onbasic landwalk""")
     val ADD_MANA_OF_ANY_COLOR_AMONG = Regex("""[Aa]dd one mana of any color among (.+)\.""")
     val SACRIFICE_SELF_AND_A = Regex("""Sacrifice (.+?) and (an? .+)""")
-    val YOU_HAVE_N_OR_LESS_LIFE = Regex("""you have (\d+) or (less|more) life""")
+    val YOU_HAVE_N_OR_LESS_LIFE = Regex("""you have (?:exactly )?(\d+)(?: or (less|more))? life""")
     val CHOOSE_UP_TO_THEN_DESTROY_THE_REST = Regex("""[Cc]hoose up to (\w+) (.+?), then destroy the rest\.""")
 }
 
@@ -278,7 +278,9 @@ internal object LtrPhrases {
     fun condition(text: String): arcanum.api.Condition? {
         // ltr chunk 14: "you have 5 or less life"; fdn chunk 07: "you have 25 or more life"
         Ltr.YOU_HAVE_N_OR_LESS_LIFE.matchEntire(text)?.let { m ->
-            return arcanum.api.Condition.Compare(Value.LifeOf(arcanum.api.Players.You), if (m.groupValues[2] == "less") Comparison.AtMost else Comparison.AtLeast, Value.Fixed(m.groupValues[1].toInt()))
+            // mid chunk 06: "you have exactly 13 life"
+            return arcanum.api.Condition.Compare(Value.LifeOf(arcanum.api.Players.You), when (m.groupValues[2]) { "less" -> Comparison.AtMost; "more" -> Comparison.AtLeast; else -> Comparison.Equal },
+                Value.Fixed(m.groupValues[1].toInt()))
         }
         // ltr chunk 07: "you control a creature with the greatest power among creatures on the battlefield" (ties count, CR 208.1)
         if (Ltr.CONTROL_CREATURE_WITH_GREATEST_POWER.matches(text)) {

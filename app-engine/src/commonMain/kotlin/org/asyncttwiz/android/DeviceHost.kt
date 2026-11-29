@@ -155,6 +155,7 @@ class DeviceHost(private val post: (String) -> Unit, private val now: () -> Long
                 is DeviceRequest.HoldEnd -> { var shownEnd = true; game.holdEnd(r.message) { shownEnd = false }; done(r.id, DeviceResult.Flag(shownEnd)) }
                 is DeviceRequest.Refused -> game.refused(r.action, r.reason)
                 is DeviceRequest.Reveals -> game.assumeReveals(r.value)
+                is DeviceRequest.Seat -> game.seat(r.account)
                 is DeviceRequest.Tick -> game.tick(r.now)
                 is DeviceRequest.Take -> done(r.id, DeviceResult.Actions(game.take(r.now)))
                 is DeviceRequest.Away -> game.away()

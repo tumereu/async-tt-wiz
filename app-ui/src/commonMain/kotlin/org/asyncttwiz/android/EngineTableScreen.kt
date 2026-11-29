@@ -371,6 +371,10 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
     // HIS-008: timeline mode's look, also while a branch's take-back goes back (HIS-106)
     val reviewing = reviewPlay != null || rewindingBranch
     var playbackSettingsOpen by remember(game.id) { mutableStateOf(false) }
+    // HIS-272: timeline mode's Jump to a turn
+    var turnJumpOpen by remember(game.id) { mutableStateOf(false) }
+    if (reviewPlay == null && turnJumpOpen) turnJumpOpen = false
+    val openTurnJump = steadyHook { routes.reviewPlaying = false; turnJumpOpen = true }
     // HIS-239: the game log, personal UI over the table
     var logOpen by remember(game.id) { mutableStateOf(false) }
     val timeline = engine.timeline.events(engine, names)
@@ -466,6 +470,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
             // WEB-020: the desktop table's global top row
             if (desktopFrame != null) DesktopTopRow(game, play, accountId, toolkit, reviewing, hamburger.takeIf { !takingBack },
                 if (reviewPlay != null) ({ routes.leaveReview() }) else null, changes, dockOpen,
+                jumpToTurn = if (reviewPlay != null) openTurnJump else null,
                 toggleDock = {
                     AppLog.info("game", "Desktop chat dock ${if (dockOpen) "folded away" else "shown"}")
                     // The docked chat doesn't turn into the side panel
@@ -569,7 +574,8 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                         // WEB-017: the game chat docked at the right (the Stack stays on the table, STK-007)
                         desktopDock = if (!chatDocked) null else dock,
                         // The device's shown state the table reads through its routes: a new one composes it again
-                        shownVersion = shown.version) }
+                        shownVersion = shown.version,
+                        jumpToTurn = if (reviewPlay != null) openTurnJump else null) }
                 // WEB-068: a frame that composed this screen again says so in the frame times
                 SideEffect { DebugJank.composed("screen"); TableProbes.part?.invoke("screen") }
                 // Web frame rate (owner, 2026-11-20): the game as the table reads it, the same object across its revisions; and the
@@ -602,6 +608,13 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
     }
     // HIS-010, HIS-028: the timeline panel's gear opens the playback settings
     if (playbackSettingsOpen) PlaybackSettingsDialog(playbackPreferences, accountId) { playbackSettingsOpen = false }
+    // HIS-272: Jump to a turn
+    if (turnJumpOpen && reviewId != null) TurnJumpDialog(timeline, reviewId, accountId, names, shown.olderComplete, engine.historyLoading,
+        earlier = { AppLog.info("timeline", "Jump to a turn: earlier turns asked for"); engine.loadOlder() },
+        pick = { id, label ->
+            AppLog.info("timeline", "Jump to a turn: $label (${id.take(8)}) from ${reviewId.take(8)}")
+            turnJumpOpen = false; routes.reviewPlaying = false; routes.review = id
+        }, dismiss = { turnJumpOpen = false })
     // HIS-239: the game log (the timeline's events and texts, HIS-091); it closes when a branch's take-back starts or timeline
     // mode opens
     if (logOpen && (takingBack || reviewPlay != null)) {
@@ -648,26 +661,44 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
  */
 @Composable
 fun EngineReviewPanel(routes: EngineTableRoutes, events: List<HistoryTimelineEvent>, viewer: String, landscape: Boolean,
-    pauseMillis: Long, onSettings: () -> Unit = {}) {
+    pauseMillis: Long,
+    /** HIS-268: a replay's panel: no Exit timeline, Auto greyed at the last event and stopping there. */
+    replay: Boolean = false, onSettings: () -> Unit = {}) {
     val cursor = routes.review ?: return
     val at = events.indexOfFirst { it.id == cursor }.takeIf { it >= 0 } ?: return
     val engine = routes.engine
     // HIS-005 (owner 2026-11-07): coming near the oldest event held asks for older history, back to the game's first event;
     // also after each board published, as a page may bring only events the strip doesn't show (the next one is asked then)
     LaunchedEffect(at, events.size, engine?.shownVersion) { if (at < OLDER_HISTORY_MARGIN) engine?.loadOlder() }
-    LaunchedEffect(routes.reviewPlaying, cursor) {
+    // HIS-270: at the playback speed chosen
+    val speed = TimelineSpeed.factor
+    LaunchedEffect(routes.reviewPlaying, cursor, speed) {
         if (!routes.reviewPlaying) return@LaunchedEffect
-        delay(pauseMillis.coerceIn(100L, 10_000L))
-        if (at >= events.lastIndex) routes.leaveReview() else routes.review = events[at + 1].id
+        // HIS-268: a replay's Auto stops at the last event
+        if (replay && at >= events.lastIndex) { routes.reviewPlaying = false; return@LaunchedEffect }
+        delay(TimelineSpeed.pause(pauseMillis.coerceIn(100L, 10_000L)))
+        if (at >= events.lastIndex) { if (replay) routes.reviewPlaying = false else routes.leaveReview() }
+        else {
+            routes.review = events[at + 1].id
+            if (replay && at + 1 >= events.lastIndex) {
+                AppLog.info("timeline", "Replay Auto reached the last event ${events[at + 1].id.take(8)}: it stops there")
+                routes.reviewPlaying = false
+            }
+        }
     }
     val position = HistoryPosition(cursor, HistoryMode.PLAYBACK, routes.reviewPlaying, cursor)
     val strip: @Composable () -> Unit = {
         Box(Modifier.fillMaxWidth().height(TableTimelineHeight.dp)) {
+            val gear = if (landscape) 36.dp else 40.dp
             HistoryTimeline(events, cursor, viewer, { routes.reviewPlaying = false }, { routes.review = it }, Modifier.fillMaxWidth(),
-                loadingStart = engine != null && engine.historyLoading && engine.observedShown?.olderComplete == false)
-            IconButton(onClick = { routes.reviewPlaying = false; onSettings() }, modifier = Modifier.align(Alignment.CenterEnd)
-                .background(TimelineBarColor).size(if (landscape) 36.dp else 40.dp)) {
-                Icon(Icons.Outlined.Settings, contentDescription = "Playback settings")
+                loadingStart = engine != null && engine.historyLoading && engine.observedShown?.olderComplete == false,
+                endInset = gear + 40.dp)
+            // HIS-270: the playback speed chip before the gear
+            Row(Modifier.align(Alignment.CenterEnd).background(TimelineBarColor), verticalAlignment = Alignment.CenterVertically) {
+                TimelineSpeedChip(Modifier.padding(start = 2.dp, end = 2.dp))
+                IconButton(onClick = { routes.reviewPlaying = false; onSettings() }, modifier = Modifier.size(gear)) {
+                    Icon(Icons.Outlined.Settings, contentDescription = "Playback settings")
+                }
             }
         }
     }
@@ -677,8 +708,10 @@ fun EngineReviewPanel(routes: EngineTableRoutes, events: List<HistoryTimelineEve
                 onPrevious = { routes.reviewPlaying = false; routes.review = events[(at - 1).coerceAtLeast(0)].id },
                 onNext = { routes.reviewPlaying = false; routes.review = events[(at + 1).coerceAtMost(events.lastIndex)].id },
                 onPlay = { routes.reviewPlaying = true }, onPause = { routes.reviewPlaying = false },
-                // HIS-015, HIS-018 (owner, 2026-11-08): at the last event one tap leaves timeline mode, to where you were
-                onExit = if (at == events.lastIndex && !routes.reviewPlaying) routes::leaveReview else null)
+                // HIS-015, HIS-018 (owner, 2026-11-08): at the last event one tap leaves timeline mode, to where you were;
+                // HIS-268: a replay has no Exit timeline, its Auto greyed there
+                onExit = if (!replay && at == events.lastIndex && !routes.reviewPlaying) routes::leaveReview else null,
+                autoEnabled = !replay || at < events.lastIndex)
         }
     }
     val desktop = LocalDesktopGeometry.current

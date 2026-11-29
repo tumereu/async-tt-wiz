@@ -1,0 +1,1 @@
+Timeline mode in a long game (80 events over 12 turns), at event 41: a thin scrubber runs along the strip's bottom edge with a tick at each new turn and its knob at the event shown, and the strip ends with the speed chip (tapped to 2x) before the gear (choice: the chip's place and look, speeds 1x, 2x and 4x, the scrubber's look).

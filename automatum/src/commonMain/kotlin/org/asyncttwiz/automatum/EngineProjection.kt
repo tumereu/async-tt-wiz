@@ -64,15 +64,16 @@ object EngineProjection {
     /** The board of [model] for [viewer], on [base] (the play as it started: its ids, containers, players, card data);
      * [nodeId] is the shown event; [attention]: who acts on it for the viewer (TRN-013); [move]: whose move the game is
      * for the viewer (TRN-058); [tokenArt] finds the engine's tokens' pictures (SYS-072), which the caller keeps in
-     * [pictures] across boards. */
+     * [pictures] across boards. [sight]: a replay's (owner, 2026-11-29): what at least one player could see is shown, not
+     * what [viewer] could ([viewer] is then only whose seat is at the bottom). */
     fun project(base: PlayState, model: GameModel, viewer: String, nodeId: String, attention: String? = null,
         staging: Staging? = null, tokenArt: TokenArt = TokenArt.None, pictures: MutableMap<ObjectId, SubmittedDefinition> = HashMap(),
-        move: String? = null): Board {
+        move: String? = null, sight: ReplaySight? = null): Board {
         val state = model.engine
         val table = model.table
         val me = PlayerId(viewer)
         // The model's view and visible set (worked out once per state)
-        val visible = model.visible(me)
+        val visible = sight?.visible ?: model.visible(me)
         val view = runCatching { model.view() }.getOrNull()
         val board0 = base.board
         val definitions = base.definitions.associateBy { it.digest }.toMutableMap()
@@ -149,7 +150,8 @@ object EngineProjection {
                 covered = !seen || obj.faceDown, tapped = obj.tapped,
                 token = obj.token || obj.isCopyOfCard,
                 explicitlyCovered = obj.faceDown,
-                knownToAll = seen && hiddenZone && !(playZone == PlayZone.HAND && obj.owner == me),
+                // A replay shows what anyone saw face up from either seat (its sight: HIS-263)
+                knownToAll = seen && hiddenZone && (sight != null || !(playZone == PlayZone.HAND && obj.owner == me)),
                 damage = obj.damage.takeIf { it > 0 }?.toString().orEmpty(),
                 enteredTurn = obj.controlSince?.turn?.toString().orEmpty(),
                 zoneChanges = obj.id.zoneChanges, timestamp = obj.timestamp,

@@ -37,7 +37,9 @@ val SeriesThem = Color(0xffeb6834)
  * and graphs drawn in the app) and Drafts (the kept drafts, LOB-280; their card ratings read through [filters]).
  */
 @Composable
-fun StatsContent(history: HistoryController, me: String, filters: PodCardFilters? = null, openDeck: ((String) -> Unit)?) {
+fun StatsContent(history: HistoryController, me: String, filters: PodCardFilters? = null,
+    /** HIS-264: opens a match's replay from its details. */
+    watchReplay: ((MatchRecord) -> Unit)? = null, openDeck: ((String) -> Unit)?) {
     LaunchedEffect(Unit) { history.loadStats() }
     val list = history.stats
     val choice = history.choice
@@ -80,7 +82,7 @@ fun StatsContent(history: HistoryController, me: String, filters: PodCardFilters
             StatsTab.Drafts -> StatsDraftsTab(history, me, choice.opponent, filters, Modifier.weight(1f).fillMaxWidth())
         }
     }
-    details?.let { MatchDetailsDialog(it, me, openDeck) { details = null } }
+    details?.let { record -> MatchDetailsDialog(record, me, openDeck, watchReplay?.let { watch -> { watch(record) } }) { details = null } }
 }
 
 /** The Graphs tab: summary tiles, then each graph; an empty selection says so instead of drawing empty graphs. */

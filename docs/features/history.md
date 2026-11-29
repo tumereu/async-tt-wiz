@@ -1,7 +1,8 @@
 # History
 
 The game timeline: what an event is and how it reads, how the other player's moves play back on your table (live and
-when catching up), where playback stops, the event text chip, timeline mode, the game log and the playback settings.
+when catching up), where playback stops, the event text chip, timeline mode, the game log, the playback settings and
+replays of finished matches.
 
 ## How it works
 
@@ -10,7 +11,8 @@ other player's events back as animations, one at a time, whether you watch live 
 finger held on the table pauses what your view is waiting on, and the main button skips it. Catching up starts only when you tap the text in the
 middle of the board, and it stops wherever you have to decide. A short text at the top says what just happened.
 Timeline mode is a read-only viewer for looking back through the whole game, and the game log lists the same events as
-lines of text. What a play shown, a combat hold or a
+lines of text. A finished match can be watched again as a replay: timeline mode over the whole match, showing what
+either player could see. What a play shown, a combat hold or a
 reveal looks like is described with the Stack, combat and choices; assumed answers and branches in async-play.md; undo
 in undo.md.
 
@@ -96,7 +98,7 @@ in undo.md.
 - **HIS-008** In timeline mode (and while a branch's take-back goes back, HIS-106) the top and bottom bars turn grey, the battlefield is dimmed, and the board centre shows a faint "Timeline mode" label with icon and, on its own line, the playback status "Playing" or "Paused" with its icon. Catch-up playback never looks like this. (r53)
 - **HIS-007** In portrait the hand, piles and life sit directly above the bottom bar in play mode and above the timeline panel in timeline mode; the two cross-fade in about 200 ms. The timeline panel is taller there (its strip above Previous / Auto / Next), so entering timeline mode moves them up by the strip's height and leaving moves them back. (r60)
 - **HIS-169** In landscape your life, piles and hand sit in the bottom bar itself (TBL-009), and the timeline panel's strip and Previous / Auto / Next take the controls' fixed-width place at its right end, so nothing moves on entering or leaving timeline mode. (r60)
-- **HIS-010** In the phone layout (the desktop table: WEB-021) the timeline panel has the strip with a playback settings gear at its end, and below it Previous, the Auto button and Next. Previous/Next are plain borderless arrows, Next at the last event too. There is no game tree button. (r61)
+- **HIS-010** In the phone layout (the desktop table: WEB-021) the timeline panel has the strip with the playback speed chip (HIS-270) and a playback settings gear at its end, and below it Previous, the Auto button and Next. Previous/Next are plain borderless arrows, Next at the last event too. There is no game tree button. (r61; owner, 2026-11-29)
 - **HIS-005** On the strip each event is a 20 dp icon at a 24 dp pitch, coloured by who made it (your teal, the opponent's red, system grey). There is one line of play: no branch lines or markers. (r57)
 - **HIS-170** Where the turn or step changed between two events, a thin vertical line sits in the gap between them with a small label at its top right, "T3 · Combat" ("Opening" before the first turn), in the colour of the player whose turn it is; a new turn's line is stronger. A turn where nothing happened shows only as such a line. (r57)
 - **HIS-171** When several turn or step changes fall between two events only the latest shows, and where labels would overlap the newer keeps its label (the lines all show). (r57)
@@ -109,6 +111,9 @@ in undo.md.
 - **HIS-009** When playback starts or stops (by hand or at the end), a large play or pause sign flashes in the board's top-right corner. (r54)
 - **HIS-015** Navigating to the last event by hand stays in timeline mode, and there (also as timeline mode opens, at the newest event) the Auto button reads "Exit timeline" with a close icon: one tap leaves timeline mode at once, to where you were (HIS-018). Moving back from the last event makes it Auto again. (r61)
 - **HIS-173** Automatic playback reaching the end returns to play mode by itself, its button still "Auto: on" and its animation still playing. (r61)
+- **HIS-270** The strip ends with a playback speed chip before the gear, "1×", "2×" or "4×": a tap moves to the next (after 4× back to 1×) and holding it says "Playback speed"; Auto steps at the History playback pause (HIS-174) divided by it. It is 1× whenever the app starts, and the same in every game and replay. (owner, 2026-11-29)
+- **HIS-271** When the timeline holds more events than the strip shows, a scrubber runs along the strip's bottom edge: a thin track standing for the whole timeline (as far back as it is loaded, HIS-172) with a tick at each new turn and a knob at the event shown; dragging along it moves through the game, showing the knob's event as it goes, and stops Auto. (owner, 2026-11-29)
+- **HIS-272** In timeline mode (and in a replay) the top bar's step square (TRN-007; on the desktop table a list button in its top row, WEB-020) opens "Jump to a turn": a list of the timeline's turns ("Opening", "Turn 1 · You", "Turn 2 · Bob" …, the turn shown marked) and "The end"; a tap moves to that turn's first event (The end: the last event) and stops Auto. While older events aren't loaded, "Earlier turns" at its top loads the next older page (HIS-172). (owner, 2026-11-29)
 - **HIS-016** In timeline mode double tap does nothing (no error), a one-finger drag on empty table pans, and card menus do not act on the game. (r45)
 - **HIS-017** Hold-inspect works on every face-up card in timeline mode too, and there holding a card stops Auto, which stays off after the release. (r61)
 - **HIS-018** "Return to current" in the top bar, and Back, leave timeline mode to where you were: live play, or the catch-up paused with its centre text (HIS-094). (r53)
@@ -135,3 +140,14 @@ in undo.md.
 - **LOB-240** The History playback pause is 1 s by default, adjustable from 0.1 s to 10 s. (r74)
 - **LOB-082** "Show plays and combat" is 1.2 s by default, adjustable from 0 to 3 s in 0.1 s steps (shown as "<n> s each"); 0 reads "Off": no play shows and no combat holds (HIS-112, HIS-113). It is how long a play shown holds in the middle, not scaled by Card move speed (TBL-038). (r74)
 
+## Replays
+
+- **HIS-260** Every match that ended with a final result (by the rules, conceded or agreed, LOB-126) has a replay from the moment it ended. Only the match's two players can watch it. (owner, 2026-11-29)
+- **HIS-261** The server keeps each player's last 20 finished matches' replays: a match's replay is stored once and kept while it is among the last 20 of either of its players. Deleting its game, by hand or by the cleanup, never removes it (LOB-182). (owner, 2026-11-29)
+- **HIS-262** A match whose game was deleted while it was in play (an Unfinished record, LOB-127) has no replay. (owner, 2026-11-29)
+- **HIS-263** A replay shows anything at least one player could see at that moment of the game: both hands from the opening, mulligans and draws, each player's face-down cards, and the cards a player looked at (a search, a scry, a look at the top of a library) while they looked at them. These show face up whichever seat is at the bottom; the order of a library and cards nobody saw stay hidden. (owner, 2026-11-29)
+- **HIS-264** A match's details (LOB-131) have a "Watch replay" button (a play icon and the text) while its replay is kept, from Stats' History tab and from a game lobby's History tab (LOB-129); in both lists such a match's row has a small replay icon before its result chip. (owner, 2026-11-29)
+- **HIS-265** Watch replay closes the details and opens the replay full screen over where it was opened, at the game's first event ("The game began") with Auto off: "Loading replay…" while its events come, "Couldn't load the replay." with Retry on a failure. Back, or its Close button, closes it to that screen. (owner, 2026-11-29)
+- **HIS-266** A replay looks like timeline mode (HIS-008: the grey bars and its panel, HIS-010, HIS-270, HIS-271) with your seat at the bottom; the board's centre says "Replay · <game> · vs <opponent>" over the playback status, and the battlefield is dimmed half as much as in timeline mode, as the replay is the main view. (owner, 2026-11-29)
+- **HIS-267** A replay's top bar has Close in the menu button's place, the turn line and the step square (Jump to a turn, HIS-272), then Game log and Swap sides, each an icon (holding one says what it does). Swap sides puts the other player's seat at the bottom at the same event; again, yours. (owner, 2026-11-29)
+- **HIS-268** A replay is read-only: hold-inspect (HIS-017), the Stack list, browsing piles and the playback settings work as in timeline mode, and its game log (HIS-239) moves the replay to the event of a line tapped. Nothing in it acts on the game: no Table actions, no chat, no Exit timeline; at the last event the Auto button reads "Auto: off" greyed, and Auto reaching it stops there. (owner, 2026-11-29)

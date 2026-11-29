@@ -557,3 +557,13 @@ number	item	screenshot	catalog	decisions	sequence
 885	Linked cards: the same hideaway card to the opponent, a card back	inspect/linked-hideaway-other.png	TBL-241 ZON-073		Linked cards
 886	Card type chips: a Saga's chip first, explained when tapped (choice: the explanation's words)	inspect/type-chip-saga.png	TBL-209 TBL-210		Card type chips
 887	Card type chips: a legendary planeswalker's Legendary and Planeswalker chips, Planeswalker explained (choice: the words)	inspect/type-chip-planeswalker.png	TBL-209 TBL-210		Card type chips
+921	Replay: opened from a match's details at the game's first event, Auto off, both hands face up, labelled with the game and the opponent (choice: the label's replay icon; Close, Game log and Swap sides as icons: a cross, a list, up-and-down arrows)	replay/opened.png	HIS-263 HIS-265 HIS-266 HIS-267		Replays
+922	Replay: Swap sides puts the other player's seat at the bottom, at the same event	replay/swapped.png	HIS-267		Replays
+923	Replay: the game log from its top bar; a tap on a line moves the replay there	replay/game-log.png	HIS-268 HIS-239		Replays
+924	Replay: the step square's Jump to a turn, the turn shown marked, The end last (choice: a dialog with a check by the turn shown)	replay/jump-to-turn.png	HIS-272		Replays
+925	Replay: at The end, the Auto button greyed (no Exit timeline in a replay)	replay/the-end.png	HIS-268		Replays
+926	Replay: couldn't be read, with Retry and Close (choice: the words and buttons)	replay/failed.png	HIS-265		Replays
+927	A match's details: Watch replay beside Close while its replay is kept (choice: its place by Close)	replay/details-watch.png	HIS-264 LOB-131		Replays
+928	Stats rows: a small replay icon before the result chip of a match whose replay is kept (choice: the icon and its place)	replay/row-icon.png	HIS-264 LOB-176 LOB-129		Replays
+929	Timeline mode in a long game: the scrubber along the strip's bottom edge and the speed chip (2×) before the gear (choice: speeds 1×, 2×, 4×; the chip's and the scrubber's look)	timeline/long-scrubber.png	HIS-270 HIS-271 HIS-010		Timeline for long games
+930	Replay on the desktop table: Close, Jump to a turn, Game log and Swap sides in the top row, no chat dock (choice: a numbered-list icon for Jump to a turn there)	replay/desktop.png	HIS-266 HIS-267 HIS-272		Replays

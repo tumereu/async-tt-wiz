@@ -30,8 +30,9 @@ inline fun TableBoardOverlays(game: GameSummary, play: TableBoard, accountId: St
     if (runtime.reviewing) scene.boardArea?.let { board ->
         // Purely visual siblings: no pointer handlers, so review gestures and chrome stay usable.
         Box(Modifier.offset(board.x.dp, board.y.dp).size(board.width.dp, board.height.dp)
-            .background(Color.Black.copy(alpha = .12f)), contentAlignment = Alignment.Center) {
-            TimelineCentreText(runtime.timelinePlayback ?: TimelinePlaybackStatus.PAUSED)
+            // HIS-266: a replay is the main view: dimmed half as much, labelled with its game and opponent
+            .background(Color.Black.copy(alpha = if (runtime.replay != null) .06f else .12f)), contentAlignment = Alignment.Center) {
+            TimelineCentreText(runtime.timelinePlayback ?: TimelinePlaybackStatus.PAUSED, runtime.replay?.label)
         }
     }
     // HIS-112: a play shown in the middle of the table takes the place of the wait's words and the Stack line

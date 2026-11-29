@@ -158,6 +158,8 @@ fun AuthenticatedShell(controller: AuthController, landscapeWindow: Boolean, cat
             pods?.state?.let { it.error != null || it.notice != null || it.uncertain } == true
         ServerUnreachableNote(!tabletop && !messageShown && (lobby?.state?.unreachable == true || pods?.state?.unreachable == true),
             Modifier.align(Alignment.BottomCenter))
+        // HIS-265: a replay full screen over where it was opened
+        lobby?.replays?.view?.let { ReplayOverlay(lobby.replays, it, landscapeWindow) }
     }
     // Own the single dialog host here, outside route/orientation branches, not in MainActivity.
     // This also keeps dialogs available when the authenticated shell is composed on its own.
@@ -377,6 +379,7 @@ fun ShellContent(destination: ShellDestination, hamburger: Boolean, open: () -> 
                 // The account's server: the lobby's (the same as the build's in the app)
                 accountSettings = rememberAccountSettingsSource(accountId, auth, lobby?.accountOrigin ?: org.asyncttwiz.appui.AppBuild.ACCOUNT_ORIGIN))
             else if (destination == ShellDestination.STATS && lobby != null) StatsContent(lobby.history, accountId, pods?.filters,
+                { record -> lobby.replays.open(record, accountId, "Stats") },
                 decks?.let { library -> { id: String -> navigate(ShellDestination.DECKS); library.open(id) } })
             else InitialLoadArea(destination != ShellDestination.MENU || lobby == null || lobby.state.loaded,
                 failed = lobby?.state?.error != null, retry = { lobby?.refresh() }, loading = lobby?.state?.busy == true) {

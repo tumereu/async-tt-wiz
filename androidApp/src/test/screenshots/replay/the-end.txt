@@ -1,0 +1,1 @@
+Alice jumped to The end: the replay shows the match's last event, and its Auto button is greyed there (no Exit timeline in a replay).

@@ -7,6 +7,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,6 +103,9 @@ fun MatchRow(record: MatchRecord, me: String, open: () -> Unit) {
                     Text("${matchDate(record)} · T${record.turns} · ${matchEndText(record)}", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                // HIS-264: a match whose replay is kept
+                if (record.replay) Icon(Icons.Outlined.Replay, "Replay kept",
+                    Modifier.size(18.dp).testTag("match-replay-${record.id}"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 ResultChip(record.player(me)?.result, record.finished)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -113,11 +119,19 @@ fun MatchRow(record: MatchRecord, me: String, open: () -> Unit) {
 }
 
 /** A record's details (§3.3): everything it holds, including mulligans, final life, duration, play/draw, the reason, and
- * Open deck for the viewer's own deck while it is saved ([openDeck]). */
+ * Open deck for the viewer's own deck while it is saved ([openDeck]); HIS-264: Watch replay while its replay is kept
+ * ([watchReplay]: the details close and the replay opens). */
 @Composable
-fun MatchDetailsDialog(record: MatchRecord, me: String, openDeck: ((String) -> Unit)?, dismiss: () -> Unit) {
+fun MatchDetailsDialog(record: MatchRecord, me: String, openDeck: ((String) -> Unit)?, watchReplay: (() -> Unit)? = null, dismiss: () -> Unit) {
     AlertDialog(onDismissRequest = dismiss, modifier = Modifier.testTag("match-details"),
         confirmButton = { TextButton(dismiss) { Text("Close") } },
+        dismissButton = if (record.replay && watchReplay != null) ({
+            FilledTonalButton({ dismiss(); watchReplay() }, Modifier.testTag("watch-replay")) {
+                Icon(Icons.Outlined.PlayCircle, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Watch replay")
+            }
+        }) else null,
         title = { Text(record.gameName, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {

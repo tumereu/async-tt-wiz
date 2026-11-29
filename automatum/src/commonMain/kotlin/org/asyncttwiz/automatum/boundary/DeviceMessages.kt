@@ -49,6 +49,8 @@ sealed interface DeviceRequest {
     @Serializable @SerialName("hold-end") data class HoldEnd(override val id: Long, val message: GameRevision) : DeviceRequest
     @Serializable @SerialName("refused") data class Refused(override val id: Long, val action: GameAction, val reason: String?) : DeviceRequest
     @Serializable @SerialName("reveals") data class Reveals(override val id: Long, val value: AssumeReveals) : DeviceRequest
+    /** Replays (owner, 2026-11-29, Swap sides): whose seat is at the bottom of the replay's boards. */
+    @Serializable @SerialName("seat") data class Seat(override val id: Long, val account: String) : DeviceRequest
     @Serializable @SerialName("tick") data class Tick(override val id: Long, val now: Long) : DeviceRequest
     /** What to send now, drained: [DeviceResult.Actions]. */
     @Serializable @SerialName("take") data class Take(override val id: Long, val now: Long) : DeviceRequest

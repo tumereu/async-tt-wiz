@@ -1,0 +1,1 @@
+A finished match's details on Alice's Stats: Watch replay (a play icon and the text) beside Close while the match's replay is kept (choice: its place by Close).

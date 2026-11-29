@@ -76,7 +76,7 @@ class StatsDraftsScreenshotTest {
     private val filters = PodCardFilters(readRatings = { code -> if (code == "TST") table else emptyMap() })
 
     private fun show() {
-        compose.setContent { ScreenTheme { NoRipples { StatsContent(history, alex.accountId, filters, null) } } }
+        compose.setContent { ScreenTheme { NoRipples { StatsContent(history, alex.accountId, filters, openDeck = null) } } }
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
     }

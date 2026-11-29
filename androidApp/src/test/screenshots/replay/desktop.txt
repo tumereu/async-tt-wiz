@@ -1,0 +1,1 @@
+Alice's replay on the desktop table: timeline mode's look with the replay's label, Close at the top row's left end and Jump to a turn, Game log and Swap sides at its right end instead of the chat and Table actions (choice: a numbered-list icon for Jump to a turn on the desktop, which has no step square).

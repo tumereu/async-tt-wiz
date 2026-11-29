@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -46,7 +47,74 @@ import org.asyncttwiz.appui.AppPlatform
  * the game went through since the event before it, drawn as a labelled line in the gap before this event.
  */
 data class HistoryTimelineEvent(val id: String, val icon: HistoryIcon, val description: String,
-    val author: String?, val separator: TimelineSeparator? = null, val label: String = "Change")
+    val author: String?, val separator: TimelineSeparator? = null, val label: String = "Change",
+    /** HIS-272: the turn the event was made in (0: the opening) and that turn's player; null when not known. */
+    val turn: Int? = null, val turnPlayer: String? = null)
+
+/**
+ * HIS-272 (owner, 2026-11-29: jump by turn for long games): the turns on a timeline, each with its first event, oldest
+ * first ([of]); [number] 0 is the opening.
+ */
+data class TimelineTurn(val number: Int, val player: String?, val eventId: String) {
+    /** "Opening", "Turn 3 · You", "Turn 4 · Bob". */
+    fun label(viewer: String, names: Map<String, String>): String = if (number <= 0) "Opening"
+        else "Turn $number · " + if (player == viewer) "You" else names[player] ?: "the other player"
+
+    companion object {
+        /** The turns of [events] in order: a new one wherever an event's turn differs from the event's before it. */
+        fun of(events: List<HistoryTimelineEvent>): List<TimelineTurn> {
+            val turns = ArrayList<TimelineTurn>()
+            for (e in events) {
+                val number = e.turn ?: continue
+                if (turns.lastOrNull()?.number != number) turns += TimelineTurn(number, e.turnPlayer, e.id)
+            }
+            return turns
+        }
+
+        /** The turn [cursor] is in, of [turns] on [events]; null when not known. */
+        fun at(events: List<HistoryTimelineEvent>, turns: List<TimelineTurn>, cursor: String): TimelineTurn? {
+            val index = events.indexOfFirst { it.id == cursor }.takeIf { it >= 0 } ?: return null
+            val starts = turns.map { t -> events.indexOfFirst { it.id == t.eventId } }
+            return turns.withIndex().lastOrNull { (n, _) -> starts[n] in 0..index }?.value
+        }
+    }
+}
+
+/**
+ * HIS-270 (owner, 2026-11-29): the timeline's playback speed, 1x, 2x or 4x: Auto steps at the History playback pause divided
+ * by it. Personal, the same in every game and replay, 1x whenever the app starts.
+ */
+object TimelineSpeed {
+    val steps = listOf(1, 2, 4)
+    var factor by mutableIntStateOf(1)
+        private set
+
+    /** The next speed (after 4x back to 1x). */
+    fun next() {
+        factor = steps[(steps.indexOf(factor) + 1) % steps.size]
+        AppLog.info("timeline", "Timeline playback speed ${factor}x")
+    }
+
+    /** Auto's pause between steps at the speed now, from the History playback pause [pauseMillis] (HIS-174). */
+    fun pause(pauseMillis: Long): Long = pauseMillis / factor
+}
+
+/** HIS-270: the speed chip at the strip's end: "1×", "2×" or "4×"; a tap moves to the next. */
+@Composable
+fun TimelineSpeedChip(modifier: Modifier = Modifier, onTap: () -> Unit = {}) {
+    val factor = TimelineSpeed.factor
+    HoldTip("Playback speed") {
+        Surface(modifier.size(width = 36.dp, height = 28.dp).testTag("timeline-speed").semantics {
+            contentDescription = "Playback speed"; stateDescription = "${factor}×"; role = Role.Button
+        }.pointerInput(Unit) { detectTapGestures(onTap = { onTap(); TimelineSpeed.next() }) },
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp), color = Color.White,
+            border = BorderStroke(1.dp, MenuBorder), contentColor = Color(0xff253d44)) {
+            Box(contentAlignment = Alignment.Center) {
+                Text("${factor}×", fontSize = 13.sp, fontWeight = if (factor > 1) FontWeight.Bold else FontWeight.Normal)
+            }
+        }
+    }
+}
 
 /**
  * HIS-005: the turn and step the game had reached before an event, when it moved on since the event before it (the
@@ -96,6 +164,8 @@ fun HistoryTimeline(events: List<HistoryTimelineEvent>, selectedId: String, view
     onPause: () -> Unit, onSelect: (String) -> Unit, modifier: Modifier = Modifier,
     /** HIS-005 (owner 2026-11-07): older events are on their way: a small spinner where the next older event goes. */
     loadingStart: Boolean = false,
+    /** HIS-271: the room the strip's end controls take over it, which the scrubber's track leaves free. */
+    endInset: androidx.compose.ui.unit.Dp = 0.dp,
     eventIcon: @Composable (HistoryIcon) -> Unit = { HistoryEventIcon(it) }) {
     val positions = remember(IdentityKey(events)) { events.withIndex().associate { it.value.id to it.index } }
     val selected = positions[selectedId] ?: -1
@@ -160,6 +230,8 @@ fun HistoryTimeline(events: List<HistoryTimelineEvent>, selectedId: String, view
                 pause(); select(event.id)
             }
         }
+        // HIS-271 (owner, 2026-11-29): a long timeline has a scrubber along the strip's bottom edge
+        if (events.size * pitch > width) TimelineScrubber(events, selected, endInset, pause, select)
         // HIS-005: the older events loading, in the place of the next older one (only when it is in view)
         val loadingX = HistoryTimelineLayout.x(-1, windowCenter, width, pitch)
         if (loadingStart && loadingX >= -12f) CircularProgressIndicator(Modifier.align(Alignment.CenterStart).offset((loadingX - 7f).dp)
@@ -167,6 +239,57 @@ fun HistoryTimeline(events: List<HistoryTimelineEvent>, selectedId: String, view
             color = SeparatorInk, strokeWidth = 1.5.dp)
     }
 }
+
+/** HIS-271: where along the scrubber's track ([start] to [end], the same units as [x]) an event of [count] lies, and back. */
+object ScrubberLayout {
+    fun x(index: Int, count: Int, start: Float, end: Float): Float =
+        if (count <= 1) start else start + (end - start) * index / (count - 1)
+    fun index(x: Float, count: Int, start: Float, end: Float): Int =
+        if (count <= 1 || end <= start) 0 else (((x - start) / (end - start)) * (count - 1)).roundToInt().coerceIn(0, count - 1)
+}
+
+/** HIS-271: the scrubber: a thin track for the whole timeline along the strip's bottom edge, a tick at each new turn, a knob
+ * at the event shown; a tap or a drag along it shows the event there (Auto stops). */
+@Composable
+private fun BoxWithConstraintsScope.TimelineScrubber(events: List<HistoryTimelineEvent>, selected: Int,
+    endInset: androidx.compose.ui.unit.Dp, pause: () -> Unit, select: (String) -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    val start = 10f
+    val end = (maxWidth - endInset).value - 10f
+    val ticks = remember(IdentityKey(events)) { events.indices.filter { events[it].separator?.newTurn == true } }
+    val selectedNow by rememberUpdatedState(selected)
+    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(16.dp).testTag(TimelineScrubberTag).semantics {
+        contentDescription = "Scrubber"
+        progressBarRangeInfo = ProgressBarRangeInfo(selected.toFloat(), 0f..events.lastIndex.toFloat())
+    }.pointerInput(IdentityKey(events), density, start, end) {
+        fun at(x: Float) = events[ScrubberLayout.index(x / density, events.size, start, end)].id
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            down.consume(); pause(); select(at(down.position.x))
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) { change.consume(); break }
+                change.consume(); select(at(change.position.x))
+            }
+        }
+    }) {
+        Canvas(Modifier.fillMaxSize()) {
+            val y = size.height - 5.dp.toPx()
+            val x0 = start.dp.toPx(); val x1 = end.dp.toPx()
+            drawLine(SeparatorInk.copy(alpha = .35f), Offset(x0, y), Offset(x1, y), 2.dp.toPx())
+            for (i in ticks) {
+                val x = ScrubberLayout.x(i, events.size, start, end).dp.toPx()
+                drawLine(SeparatorInk.copy(alpha = .55f), Offset(x, y - 3.dp.toPx()), Offset(x, y + 3.dp.toPx()), 1.dp.toPx())
+            }
+            val knob = ScrubberLayout.x(selectedNow, events.size, start, end).dp.toPx()
+            drawCircle(Color(0xff287f85), 5.dp.toPx(), Offset(knob, y))
+        }
+    }
+}
+
+/** HIS-271: the test tag of the scrubber. */
+const val TimelineScrubberTag = "timeline-scrubber"
 
 /** HIS-005: the test tag of a separator's line; its content description is its label. */
 const val TimelineSeparatorTag = "timeline-separator"
@@ -311,27 +434,31 @@ fun historyIconGlyph(icon: HistoryIcon): String = when (icon) {
 @Composable
 fun HistoryTransport(position: HistoryPosition, previousEnabled: Boolean, nextEnabled: Boolean,
     onPrevious: () -> Unit, onNext: () -> Unit, onPlay: () -> Unit, onPause: () -> Unit,
-    modifier: Modifier = Modifier, controlsEnabled: Boolean = true, onExit: (() -> Unit)? = null) {
+    modifier: Modifier = Modifier, controlsEnabled: Boolean = true, onExit: (() -> Unit)? = null,
+    /** HIS-268: a replay's Auto at the last event: greyed. */
+    autoEnabled: Boolean = true) {
     val current by rememberUpdatedState(position)
     val play by rememberUpdatedState(onPlay)
     val pause by rememberUpdatedState(onPause)
     val exit by rememberUpdatedState(onExit)
-    val toggle = { if (controlsEnabled) { exit?.invoke() ?: if (current.playing) pause() else play() } }
+    val autoLive = controlsEnabled && (autoEnabled || onExit != null)
+    val toggle = { if (autoLive) { exit?.invoke() ?: if (current.playing) pause() else play() } }
     val exits = onExit != null
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onPrevious, modifier = Modifier.size(48.dp).semantics { contentDescription = "Previous" },
                 enabled = previousEnabled && controlsEnabled) { TableChromeIcon("previous") }
-            Surface(Modifier.weight(1f).heightIn(min = 48.dp).pressFeedback().hoverLook(HoverLook.Tint(MenuInk), controlsEnabled).semantics {
+            Surface(Modifier.weight(1f).heightIn(min = 48.dp).pressFeedback().hoverLook(HoverLook.Tint(MenuInk), autoLive)
+                .graphicsLayer { alpha = if (autoLive) 1f else .45f }.testTag("timeline-auto").semantics {
                 role = Role.Button
                 if (exits) contentDescription = EXIT_TIMELINE
                 else {
                     contentDescription = "Auto advance"
                     stateDescription = if (position.playing) "Auto: on" else "Auto: off"
                 }
-                if (!controlsEnabled) disabled() else onClick { toggle(); true }
-            }.pointerInput(controlsEnabled) {
-                if (!controlsEnabled) return@pointerInput
+                if (!autoLive) disabled() else onClick { toggle(); true }
+            }.pointerInput(autoLive) {
+                if (!autoLive) return@pointerInput
                 detectTapGestures(onTap = { toggle() })
             }, color = Color.White, contentColor = Color(0xff253d44), border = BorderStroke(1.dp, MenuBorder)) {
                 BoxWithConstraints(contentAlignment = Alignment.CenterStart) {

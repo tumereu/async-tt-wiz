@@ -139,7 +139,8 @@ class EngineTimeline {
             shownBefore = before
             val text = if (EngineEventText.ownPress(e, game.me) != null) EngineEventText.timelineText(e, state, game.me, names)
                 else texts.getOrPut(e.id) { EngineEventText.of(e, state, game.me, names, sight) }
-            events += HistoryTimelineEvent(e.id, EngineEventText.icon(e), text, EngineEventText.colourOf(e, players), separator)
+            events += HistoryTimelineEvent(e.id, EngineEventText.icon(e), text, EngineEventText.colourOf(e, players), separator,
+                turn = before.number.coerceAtLeast(0), turnPlayer = before.active.value)
         }
         return Part(line, names, events, at, shownBefore)
     }

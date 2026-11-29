@@ -1,0 +1,1 @@
+Alice's replay couldn't be read from the server: "Couldn't load the replay." under its label, with Retry and Close (choice: the words and the buttons).

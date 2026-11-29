@@ -64,24 +64,39 @@ private fun jsVibrate(millis: Int): Unit = js("""{
  * The desktop layout's keyboard (WEB-024, WEB-031): every key press and release on the page goes to
  * [key] (its name, down or up, time, a held key's repeat, the modifiers), which says whether the app took it (and asks
  * [jsTyping] whether a text field has the keyboard); a taken Alt keeps the browser's own Alt handling (its menu bar) off.
+ * WEB-024 (prod reports YFJWGG, S2BBU5, owner 2026-11-29: Firefox's menu bar came and went on Alt, resizing the window, the
+ * table laid out again in half-second frames): the key-up of an Alt whose press was taken is the page's too, whatever the app
+ * says of it then (Firefox shows its menu bar on an Alt key-up whose default runs).
  * WEB-025 (prod report 96PB2X, 2026-11-16: Alt's key-up never came, the table stayed paused): a key down is let go when its
  * key-up can't come any more ([lost], the reason): the window loses the focus, the page is hidden, a text field takes the
  * keyboard ([jsTyping] after a focus move; the app lets only the finger keys go then). A pointer event whose modifiers say
- * a modifier the page saw go down isn't held any more goes to [modifiers] (only then: not every move crosses into the app).
+ * a modifier the page saw go down isn't held any more goes to [modifiers] (only then: not every move crosses into the app),
+ * but not one in the first 100 ms after its press: Firefox's first pointer move after Alt went down could still
+ * say it was up (YFJWGG: the Inspect it opened closed again 1 to 6 ms later).
  */
 internal fun jsListenKeys(key: (String, Boolean, Double, Boolean, Boolean, Boolean, Boolean, Boolean) -> Boolean,
     lost: (String, Boolean) -> Unit, modifiers: (Boolean, Boolean, Boolean, Boolean, String) -> Unit): Unit = js("""{
     // The modifiers seen going down and not up, for the pointer events' check
     const mods = new Set();
+    // When each of them went down (the event's time), for the pointer events' grace
+    const modsAt = {};
     // WEB-031: the keys whose press a hotkey took: their release is the app's too
     const taken = new Set();
+    // WEB-024: an Alt whose press the page took: its release is the page's too (Firefox's menu bar comes on its key-up)
+    let altTaken = false;
     const modifierNames = ['Alt', 'Shift', 'Control', 'Meta'];
     const send = (event, down) => {
         if (typeof event.key !== 'string') return;
-        if (modifierNames.includes(event.key)) { if (down) mods.add(event.key); else mods.delete(event.key); }
+        if (modifierNames.includes(event.key)) {
+            if (down) { if (!mods.has(event.key)) modsAt[event.key] = event.timeStamp; mods.add(event.key); } else mods.delete(event.key);
+        }
         const took = key(event.key, down, event.timeStamp, event.repeat === true, event.altKey, event.shiftKey, event.ctrlKey,
             event.metaKey);
-        if (took && event.cancelable && event.key === 'Alt') event.preventDefault();
+        if (event.key === 'Alt') {
+            const ours = took || (!down && altTaken);
+            if (down) { if (took) altTaken = true; } else altTaken = false;
+            if (ours && event.cancelable) event.preventDefault();
+        }
         if (event.key === 'Alt' || event.key === 'Shift') return;
         // WEB-031: a hotkey the app took is the app's only, its press and its release: no browser default (Tab's focus move,
         // Space's scroll) and no second handling by the focused control
@@ -94,7 +109,7 @@ internal fun jsListenKeys(key: (String, Boolean, Double, Boolean, Boolean, Boole
     };
     window.addEventListener('keydown', (event) => send(event, true), true);
     window.addEventListener('keyup', (event) => send(event, false), true);
-    window.addEventListener('blur', () => { mods.clear(); lost('the window lost the focus', true); });
+    window.addEventListener('blur', () => { mods.clear(); altTaken = false; lost('the window lost the focus', true); });
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState !== 'visible') { mods.clear(); lost('the page was hidden', true); }
     });
@@ -112,7 +127,9 @@ internal fun jsListenKeys(key: (String, Boolean, Double, Boolean, Boolean, Boole
         if (mods.size === 0) return;
         const flags = { Alt: event.altKey, Shift: event.shiftKey, Control: event.ctrlKey, Meta: event.metaKey };
         let stale = false;
-        for (const name of Array.from(mods)) if (!flags[name]) { mods.delete(name); stale = true; }
+        for (const name of Array.from(mods)) if (!flags[name] && event.timeStamp - (modsAt[name] || 0) > 100) {
+            mods.delete(name); stale = true;
+        }
         if (stale) modifiers(event.altKey, event.shiftKey, event.ctrlKey, event.metaKey, what);
     };
     window.addEventListener('pointerdown', pointer('a pointer press'), true);

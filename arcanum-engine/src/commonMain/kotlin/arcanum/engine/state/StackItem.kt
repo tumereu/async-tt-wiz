@@ -101,6 +101,9 @@ data class TriggerEvent(
     // ltr chunk 11
     /** The kinds of counter the event put ("one of each of those kinds of counters"). */
     val counterKinds: List<arcanum.api.CounterKind> = emptyList(),
+    // afr chunk 12
+    /** The results of the dice the event rolled, after the roll's modifiers (CR 706.2): "If any of those results was 10 or higher". */
+    val rolls: List<Int> = emptyList(),
 )
 
 /** The objects of an event in one [role] ("it", "that creature"). */

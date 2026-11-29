@@ -219,7 +219,9 @@ sealed interface EventPattern {
     /** An Aura, Equipment or Fortification matching [objects] becomes attached to something matching [to]. Role object
      * (the attachment); role [EventRole.To] the object it became attached to. */
     @Serializable @SerialName("attach") data class Attach(val objects: ObjectFilter, val to: ObjectFilter) : EventPattern
-    @Serializable @SerialName("roll-die") data class RollDie(val players: PlayerFilter) : EventPattern
+    /** A player matching [players] rolls one or more dice, once for each instruction to roll (CR 706.1); afr: [natural], only a roll in
+     * which a die's natural result is that number, once for each such die ("When you roll a natural 20", CR 706.2). */
+    @Serializable @SerialName("roll-die") data class RollDie(val players: PlayerFilter, val natural: Int? = null) : EventPattern
     /** A player matching [players] flips a coin (CR 705); mh2: [won], only a flip that player wins ("whenever you win a coin flip", CR 705.2). */
     @Serializable @SerialName("flip-coin") data class FlipCoin(val players: PlayerFilter, val won: Boolean = false) : EventPattern
     /** A Vehicle matching [objects] becomes crewed (CR 702.122). Roles object (the Vehicle), other combatant unused. */

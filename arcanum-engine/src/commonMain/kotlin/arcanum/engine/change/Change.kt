@@ -482,8 +482,9 @@ sealed interface GameEvent {
     @Serializable @SerialName("revealed") data class Revealed(val player: PlayerId, val ids: List<ObjectId>) : GameEvent
     /** [player] flipped a coin (CR 705). */
     @Serializable @SerialName("coin") data class CoinFlipped(val player: PlayerId, val won: Boolean) : GameEvent
-    /** [player] rolled dice with [sides] sides (CR 706). */
-    @Serializable @SerialName("die") data class DieRolled(val player: PlayerId, val sides: Int, val results: List<Int>) : GameEvent
+    /** [player] rolled dice with [sides] sides (CR 706): [results] are the natural results, [modifier] the roll's own modifier added to
+     * each (afr: the result is natural + modifier, CR 706.2). */
+    @Serializable @SerialName("die") data class DieRolled(val player: PlayerId, val sides: Int, val results: List<Int>, val modifier: Int = 0) : GameEvent
     /** [player] searched [library]'s library (CR 701.23). */
     @Serializable @SerialName("searched") data class Searched(val player: PlayerId, val library: PlayerId) : GameEvent
     /** [player] copied the spell or ability [copy] (CR 707.10), by the effect of [by] (the copier: the object whose ability or

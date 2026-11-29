@@ -291,7 +291,11 @@ internal object EventMatcher {
         }
         is EventPattern.Unattach -> unattached(e, change, pattern)
         is EventPattern.RollDie -> ((change as? Change.Happened)?.event as? GameEvent.DieRolled)
-            ?.takeIf { e.matches(pattern.players, it.player) }?.let { listOf(TriggerEvent(players = listOf(it.player), amount = it.results.sum())) }.orEmpty()
+            ?.takeIf { e.matches(pattern.players, it.player) }?.let { rolled ->
+                val event = TriggerEvent(players = listOf(rolled.player), amount = rolled.results.sum(), rolls = rolled.results.map { r -> r + rolled.modifier })
+                // afr: "When you roll a natural 20": once for each die whose natural result is that number (CR 706.2)
+                if (pattern.natural == null) listOf(event) else List(rolled.results.count { r -> r == pattern.natural }) { event }
+            }.orEmpty()
         is EventPattern.FlipCoin -> ((change as? Change.Happened)?.event as? GameEvent.CoinFlipped)
             ?.takeIf { e.matches(pattern.players, it.player) && (!pattern.won || it.won) /* mh2 */ }?.let { listOf(TriggerEvent(players = listOf(it.player))) }.orEmpty()
         // CR 702.29c: the card discarded to pay a cycling cost, seen as it was in the hand

@@ -330,9 +330,10 @@ internal object Effects {
                 val rolled = (act.random(player, scope.self, RandomKind.Die(effect.sides, effect.count + extra)) as Answer.DieRolls).results
                 // CR 706.6: the ignored rolls never happened (ties for the lowest are the same number, whichever is ignored)
                 val rolls = rolled.toMutableList().apply { repeat(extra) { minOrNull()?.let { low -> remove(low) } } }
-                act.record(Change.Happened(GameEvent.DieRolled(player, effect.sides, rolls)))
-                // afr: the instruction's modifier makes the result from the natural result (CR 706.2); the event keeps the natural one
-                scope.bind(effect.bind, NamedValue.Rolls(rolls, effect.modifier?.let { scope.value(it) } ?: 0))
+                // afr: the instruction's modifier makes the result from the natural result (CR 706.2); the event keeps both
+                val modifier = effect.modifier?.let { scope.value(it) } ?: 0
+                act.record(Change.Happened(GameEvent.DieRolled(player, effect.sides, rolls, modifier)))
+                scope.bind(effect.bind, NamedValue.Rolls(rolls, modifier))
             }
             is Effect.FlipCoin -> {
                 val player = scope.players(effect.players).firstOrNull() ?: scope.actor

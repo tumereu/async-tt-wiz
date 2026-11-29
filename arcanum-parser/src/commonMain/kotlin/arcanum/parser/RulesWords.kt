@@ -654,6 +654,7 @@ internal object RulesWords {
         "acid breath", "beacon of hope", "binding contract", "cold breath", "combat inspiration", "cunning action", "dissolve",
         "divine intervention", "dominate monster", "engulf", "fire breath", "keen senses", "poison breath", "stunning strike",
         "tail spikes", "whirlwind",
+        "teleport", "dark one's own luck",
     )
 
     /** An ability word or flavor word ([abilityWords], [flavorWords]), compared without case. */

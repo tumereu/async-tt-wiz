@@ -49,7 +49,31 @@ internal object Afr {
     // afr chunk 02: "You may put that card on top of your library." (the card the instructions named)
     val PUT_IT_ON_TOP = Regex("""(You may p|P)ut (?:it|that card) on top of (?:your|its owner's) library\.""")
     // afr chunk 03: "mana from a Treasure spent to cast them" in "Other creatures you control enter with an additional +1/+1 counter on them for each …"
+    // afr chunk 09: 'target land you control becomes a creature with haste and "This creature's power and toughness are each equal to …"'
+    val TARGET_BECOMES_CREATURE_WITH_QUOTED = Regex("""[Tt]arget (.+?) becomes a creature with ([a-z ,]+?) and "(.+?)"\.?""")
+    // afr chunk 09: "exile this artifact, all creatures and planeswalkers with …, and all creature and planeswalker cards in graveyards with …"
+    val NUMBER_OF_COUNTERS_ON_IT = Regex("""the number of (\S+) counters on it""")
+    val EXILE_SELF_AND_ALL_LIST = Regex("""[Ee]xile (this \w+), (all .+?), and (all .+)\.""")
+    // afr chunk 09: "Exchange your hand and library" (CR 701.12d, f)
+    val EXCHANGE_YOUR_ZONES = Regex("""[Ee]xchange your (hand|graveyard|library) and (hand|graveyard|library)\.""")
+    // afr chunk 09: "As this creature enters, you may reveal a Dragon card from your hand. If you do or if you control a Dragon, this creature enters
+    // with a +1/+1 counter on it."
+    val AS_ENTERS_MAY_REVEAL_IF_YOU_DO_OR_COUNTER = Regex("""As (.+?) enters, you may reveal an? (.+?) from your hand\. If you do or if (.+?), (.+?) enters with an? (\S+) counter on it\.""")
+    // afr chunk 09: "exile up to that many target cards from their graveyard" (a damage trigger's amount)
+    val EXILE_UP_TO_THAT_MANY_FROM_THEIR_GRAVEYARD = Regex("""[Ee]xile up to that many target (.+?) from (?:their|that player's) graveyard\.""")
+    // afr chunk 09: "Put a +1/+1 counter on this creature for each creature card exiled this way.", "You gain 1 life for each noncreature card
+    // exiled this way."
+    val COUNTER_FOR_EACH_EXILED_THIS_WAY = Regex("""Put an? (\S+) counter on (.+?) for each (\w+) card exiled this way\.""")
+    val GAIN_LIFE_FOR_EACH_EXILED_THIS_WAY = Regex("""You gain (\d+) life for each (\w+) card exiled this way\.""")
+    // afr chunk 09: "Then that creature deals damage equal to its power to target creature an opponent controls." after a target
+    val THEN_THAT_CREATURE_DEALS = Regex("""(?:Then )?that creature (deals .+)""", RegexOption.IGNORE_CASE)
+    // afr chunk 09: "an opponent is dealt combat damage by one or more creatures you control"
+    val IS_DEALT_COMBAT_DAMAGE_BY_ONE_OR_MORE = Regex("""an? (opponent|player) is dealt combat damage by one or more (.+)""")
+    // afr chunk 09: "that player lost less than 8 life this turn"
+    val THAT_PLAYER_LOST_LESS_THAN = Regex("""(?:that player|they) lost less than (\d+) life this turn""")
     val MANA_FROM_SPENT_TO_CAST_THEM = Regex("""mana from an? (.+?) spent to cast them""")
+    // afr chunk 09: "for each mana from a Treasure that was spent to cast this spell"
+    val MANA_FROM_SPENT_TO_CAST_THIS_SPELL = Regex("""mana from an? (.+?) (?:that was )?spent to cast this spell""")
     // afr chunk 03: "If you would create one or more Treasure tokens, instead create those tokens plus an additional Treasure token."
     val CREATE_THOSE_PLUS_ADDITIONAL = Regex("""If you would create one or more ([A-Z]\w+) tokens, instead create those tokens plus an additional (\1) token\.""")
     // afr chunk 03: "Search your library for a card." on its own (the sentences after it move the card)
@@ -95,6 +119,11 @@ internal object AfrPhrases {
         // afr chunk 06: pack tactics, "you attacked with creatures with total power 6 or greater this combat": their power as declared (CR 508.1k)
         Afr.ATTACKED_WITH_TOTAL_POWER.matchEntire(text)?.let { m ->
             return Condition.Compare(Value.DeclaredAttackersPower(Players.You), Comparison.AtLeast, Value.Fixed(m.groupValues[1].toInt()))
+        }
+        // afr chunk 09: "that player lost less than 8 life this turn" (the trigger's player; damage is life lost, CR 120.3, 119.3)
+        Afr.THAT_PLAYER_LOST_LESS_THAN.matchEntire(text)?.let { m ->
+            return Condition.Compare(Value.EventsThisTurn(arcanum.api.EventPattern.LoseLife(arcanum.api.PlayerFilter.Is(Players.EventPlayer)), arcanum.api.Measure.Amount),
+                Comparison.Less, Value.Fixed(m.groupValues[1].toInt()))
         }
         // afr chunk 08: "you revealed a Dragon card or chose a Dragon as you cast this spell": the optional behold cost was paid (CR 701.4a, 601.2b)
         Afr.REVEALED_OR_CHOSE_AS_CAST.matchEntire(text)?.takeIf { it.groupValues[1] == it.groupValues[2] }?.let {

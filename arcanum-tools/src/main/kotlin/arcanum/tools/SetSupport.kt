@@ -25,10 +25,12 @@ fun main(args: Array<String>) {
     val codes = wanted.ifEmpty { supported.keys.toList() }
     val results = HashMap<String, Pair<Int, List<Pair<String, List<String>>>>>()
     val glossary = LinkedHashMap<String, List<String>>()
+    val wordless = LinkedHashMap<String, List<String>>()
     val version = forEachPinnedSet(codes) { code, records ->
         val cards = setCards(records, keepOnline = onlineSet(records))
         results[code] = cards.size to cards.mapNotNull { card -> card.handParts().takeIf { it.isNotEmpty() }?.let { card.name to it } }
         cards.forEach { card -> glossaryGaps(card.faces, card.keywordsRead()).takeIf { it.isNotEmpty() }?.let { glossary.putIfAbsent(card.name, it) } }
+        cards.forEach { card -> card.wordless().takeIf { it.isNotEmpty() }?.let { wordless.putIfAbsent(card.name, it) } }
     }
     var failed = 0
     var total = 0
@@ -43,7 +45,10 @@ fun main(args: Array<String>) {
     // The rules reminders: every rules word these cards print has its plain-words explanation (glossaryGaps)
     println("Rules glossary: ${glossary.size} cards print rules words without an explanation or out of its reach")
     glossary.forEach { (name, gaps) -> println("  $name\n" + gaps.joinToString("\n") { "    - $it" }) }
-    if (failed > 0 || glossary.isNotEmpty()) exitProcess(1)
+    // The words of abilities inside abilities (an Equipment's quoted grant, a token's): none shows a stand-in (wordlessAbilities)
+    println("Ability words: ${wordless.size} cards have an ability inside an ability without its words")
+    wordless.forEach { (name, gaps) -> println("  $name\n" + gaps.joinToString("\n") { "    - $it" }) }
+    if (failed > 0 || glossary.isNotEmpty() || wordless.isNotEmpty()) exitProcess(1)
 }
 
 /** The supported sets in file order: code → name. */
@@ -71,6 +76,14 @@ internal class SetCard(val name: String, val layout: String, val faces: List<Jso
             return listOf("unreadable: ${e.message ?: e::class.simpleName}") // printed values the parser can't read
         }
         return CardSupport.manualParts(definition)
+    }
+
+    /** The abilities inside the card's abilities without words of their own ([wordlessAbilities]); none when it can't read it. */
+    fun wordless(): List<String> {
+        val printed = faces.map(::oracleCard)
+        val layout = OracleParser.layout(layout, printed) ?: return emptyList()
+        val definition = try { OracleParser.parseCard(layout, printed) } catch (e: RuntimeException) { return emptyList() }
+        return wordlessAbilities(definition)
     }
 
     /** The keywords the parser reads on the card ([keywordsRead]); none when it can't read it (handParts says so). */

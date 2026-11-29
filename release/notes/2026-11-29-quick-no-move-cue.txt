@@ -1,0 +1,1 @@
+2: The Your move sound and vibration no longer come when Quick is about to pass for you, for example right after the other player's play has been shown.

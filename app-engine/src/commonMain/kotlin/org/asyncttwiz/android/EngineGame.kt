@@ -216,6 +216,10 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
          * own action's early board ([ownActionShown]) also when the device folds the player's own pass in next
          * ([GameDevice.ownPassFollows], owner 2026-11-16). */
         val ownStepHeld: Boolean = false,
+        /** TRN-075 (owner playtest 2026-11-29): on the player's move, the device makes their next step itself, whatever holds the
+         * view meanwhile ([GameDevice.ownStepNext]: their pass by their response mode, an End turn or a Resolve chain going on):
+         * the move isn't passing to them, so no Your move cue. */
+        val ownStepComes: Boolean = false,
         /** HIS-112 (owner playtest 2026-11-15, report VSVLSK): on an own action's early board ([ownActionShown]), the plays its
          * event will show that aren't open yet (the player's own triggers its action put on the Stack): their entries stay
          * off the table's board from the first board that has them, so nothing of them shows before their play does. */
@@ -515,7 +519,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             device.needsReload, device.pausing, takingBack,
             device.reveal, device.olderEvents, device.olderComplete, device.show, device.showDone, heldWork, branchStop, lastTurnChange, device.combatHold,
             opponentAt = if (status is GameDevice.Status.Waiting) device.opponentAt() else null, moments = device.openMoments,
-            ownStepHeld = status == GameDevice.Status.YourMove && device.ownStepHeld || stepNext, engine = engine,
+            ownStepHeld = status == GameDevice.Status.YourMove && device.ownStepHeld || stepNext,
+            ownStepComes = status == GameDevice.Status.YourMove && device.ownStepNext, engine = engine,
             rest = restShown(device.rest(), device.move?.value), requestHeld = requestHeldBack())
         lastShown = shown
         timing?.let { it.boardEnd = clock(); it.version = shown.version; play.values?.promisePlays() }
@@ -669,7 +674,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             last.localHead, last.drafting, last.request, last.indicator, last.undoTarget, last.line, last.held, last.transition,
             last.needsReload, last.pausing, last.takingBack, last.reveal, last.older, last.olderComplete, last.show,
             last.showDone, last.takeBack, last.branchStop, last.turnChange, last.combatHold, ownActionShown = true, opponentAt = last.opponentAt, moments = last.moments,
-            ownStepHeld = last.ownStepHeld || passFollows, coming = comingShows(last.moments), engine = engine, requestHeld = last.requestHeld)
+            ownStepHeld = last.ownStepHeld || passFollows, ownStepComes = last.ownStepComes || passFollows, coming = comingShows(last.moments),
+            engine = engine, requestHeld = last.requestHeld)
         timing.boardEnd = clock(); timing.version = shown.version
         play.values?.promisePlays()
         worker.main {

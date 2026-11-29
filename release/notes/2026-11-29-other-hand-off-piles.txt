@@ -1,0 +1,1 @@
+3: The other player's hand no longer covers their piles when they have round chips beside it; fewer of their emblems show there instead, the rest under "+N".

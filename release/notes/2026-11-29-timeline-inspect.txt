@@ -1,0 +1,1 @@
+2: In timeline mode, holding a card inspects it again, also a card that has since moved, died or left the Stack.

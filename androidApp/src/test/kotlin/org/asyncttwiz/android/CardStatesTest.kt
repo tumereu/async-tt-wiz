@@ -346,13 +346,19 @@ class CardStatesTest {
     }
 
     // TRN-072, TRN-069, TRN-053, TRN-126 (owner gallery review 2026-11-10, gallery 157): on the 320 dp phone, where the opponent's fourth
-    // pile leaves the least room, each player's room, states and emblems are round chips over two lines, all of them shown
+    // pile leaves the least room, your room, states and emblems are round chips over two lines, all of them shown. ZON-125, TRN-126
+    // (owner playtest 2026-11-29): the opponent's chips get only what their piles and hand's fan leave, at least one chip's room:
+    // their states fold into "+N" there, every one of them shown or under it, clear of their three piles and their fan
     @Test fun roundChipsFitTwoLinesWhereTheDungeonLeavesTheLeastRoom() {
         val all = scene(board(withEmblems(f.initial)) { playerStates(); dungeon() }, width = 320f)
         val opponent = all.items.single { it.id == "life/${f.b}" }
-        assertEquals(listOf("Room: Hall of Moths", "Initiative", "City's blessing", "Ring 4/4", "Energy 5"), opponent.stateChips.map { it.label })
-        assertEquals(1, opponent.emblemChips.size)
-        assertEquals(2, (opponent.stateChips.map { it.bounds } + opponent.emblemChips).map { it.y }.distinct().size, "two lines")
+        assertEquals(listOf("Room: Hall of Moths", "Initiative", "City's blessing", "Ring 4/4", "Energy 5"),
+            opponent.stateChips.flatMap { placed -> placed.chip?.let { listOf(it.label) } ?: placed.hidden.map { it.label } }, "all shown or under +N")
+        assertTrue(opponent.stateChips.isNotEmpty(), "at least one chip shown")
+        val fan = all.items.single { it.kind == TableItemKind.HAND && it.handFan && it.owner == f.b }
+        for (chip in opponent.stateChips.map { it.bounds } + opponent.emblemChips) assertTrue(chip.x >= fan.bounds.right, "$chip after the fan ${fan.bounds}")
+        for (zone in listOf("LIBRARY", "GRAVEYARD", "EXILE")) assertTrue(all.items.single { it.id == f.id("b/$zone") }.bounds.right <= fan.bounds.x,
+            "the fan clear of the $zone pile")
         val own = all.items.single { it.id == "life/${f.a}" }
         assertEquals(listOf("Monarch", "Speed 2", "Ring 2/4", "Poison 3"), own.stateChips.map { it.label })
         assertEquals(2, own.emblemChips.size)
@@ -491,6 +497,47 @@ class CardStatesTest {
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Card inspection content").assertDoesNotExist()
+    }
+
+    /** Bob with four emblems and two cards he may use from other zones (the ▶ chip, ZON-136), as Alice's table shows them. */
+    private fun playableAndEmblems(): Pair<PlayState, TableBoard> {
+        val play = f.initial.copy(board = f.initial.board.copy(engineRecords = listOf("Creatures you control get +1/+1.",
+            "Spells you cast cost {1} less to cast.", "Your opponents can't gain life.", "You have no maximum hand size.")
+            .mapIndexed { n, text -> EngineRecord("emblem:${n + 1}", EngineRecordKind.Emblem, n + 1L, "{}", f.b, text) }))
+        val grave = f.initial.board.cards.first { it.containerId == f.id("b/GRAVEYARD") }
+        return play to withOthersPlayable(board(play) { }, listOf(org.asyncttwiz.automatum.OtherPlayable(grave.id, "graveyard"),
+            org.asyncttwiz.automatum.OtherPlayable(null, "library")))
+    }
+
+    /** On [scene], Bob's hand fan lies after his three piles, over none of them, and his round chips after the fan, over neither. */
+    private fun assertBobsRowApart(scene: TableScene, where: String) {
+        val piles = listOf("LIBRARY", "GRAVEYARD", "EXILE").map { zone -> scene.items.single { it.id == f.id("b/$zone") } }
+        val fan = scene.items.single { it.kind == TableItemKind.HAND && it.handFan && it.owner == f.b }
+        val dock = scene.viewports.single { it.id == "dock/${f.b}" }
+        for (pile in piles) {
+            assertTrue(pile.bounds.right <= fan.bounds.x, "$where: Bob's hand fan ${fan.bounds} clear of his ${pile.zone} pile ${pile.bounds}")
+            assertTrue(pile.bounds.x >= dock.bounds.x && pile.bounds.right <= dock.bounds.right,
+                "$where: his ${pile.zone} pile ${pile.bounds} whole in his row's piles ${dock.bounds}, not scrolled under the fan")
+        }
+        val chips = scene.items.single { it.id == "life/${f.b}" }.let { life -> life.stateChips.map { it.bounds } + life.emblemChips }
+        assertTrue(chips.isNotEmpty(), "$where: his chips shown")
+        for (chip in chips) assertTrue(chip.x >= fan.bounds.right, "$where: his chip $chip after his fan ${fan.bounds}")
+    }
+
+    // ZON-136, ZON-125, TRN-126, TRN-053 (owner playtest 2026-11-29: the ▶ chip pushed the other player's hand over their exile pile):
+    // Bob's ▶ chip takes one of his row's chip places, so fewer of his emblems show (the rest in "+N"), and his hand's fan stays
+    // after his piles, clear of them
+    @Test fun theOtherPlayersPlayableChipTakesAnEmblemsPlaceNotTheirPiles() {
+        val (play, table) = playableAndEmblems()
+        assertBobsRowApart(scene(table), "412 dp")
+        assertBobsRowApart(scene(table, width = 320f, height = 640f), "320 dp")
+        val life = scene(table).items.single { it.id == "life/${f.b}" }
+        assertTrue(life.stateChips.any { it.playable.isNotEmpty() }, "the ▶ chip shown: ${life.stateChips.map { it.label }}")
+        render(play, table)
+        compose.onRoot().captureShot("$SCREENSHOTS/states/other-playable-emblems.png",
+            "Bob may play two cards from other zones and has four emblems: on Alice's table his row shows his life square, his three " +
+                "piles and his hand's small fan after them, clear of the piles; then his round chips, the cyan \"▶2\" chip taking one of " +
+                "their places, so fewer of his emblems show by themselves and a \"+N\" chip holds the rest.")
     }
 
     // TRN-072, TRN-073, TRN-053, TRN-069: with chips, emblems and a dungeon together

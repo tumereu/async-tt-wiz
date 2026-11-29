@@ -33,4 +33,10 @@ internal object Afr {
     val AND_SPEND_MANA_AS_ANY = Regex("""(.+), and you may spend mana as though it were mana of any (color|type) to cast (?:it|them|that spell|those spells)\.""")
     // afr chunk 02: "You may put that card on top of your library." (the card the instructions named)
     val PUT_IT_ON_TOP = Regex("""(You may p|P)ut (?:it|that card) on top of (?:your|its owner's) library\.""")
+    // afr chunk 03: "mana from a Treasure spent to cast them" in "Other creatures you control enter with an additional +1/+1 counter on them for each …"
+    val MANA_FROM_SPENT_TO_CAST_THEM = Regex("""mana from an? (.+?) spent to cast them""")
+    // afr chunk 03: "If you would create one or more Treasure tokens, instead create those tokens plus an additional Treasure token."
+    val CREATE_THOSE_PLUS_ADDITIONAL = Regex("""If you would create one or more ([A-Z]\w+) tokens, instead create those tokens plus an additional (\1) token\.""")
+    // afr chunk 03: "Search your library for a card." on its own (the sentences after it move the card)
+    val SEARCH_FOR_A = Regex("""Search your library for (an? [^,]+?)\.""")
 }

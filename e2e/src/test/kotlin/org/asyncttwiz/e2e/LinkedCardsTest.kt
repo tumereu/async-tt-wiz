@@ -31,11 +31,10 @@ class LinkedCardsTest : E2e() {
         bob.hold("To combat")
         waitUntil("Alice's Main 1", along = listOf(bob)) { alice.inOwnMain() }
         alice.playFromHand("Banisher Cub", this)
-        waitUntil("the Cub's trigger asks its target", along = listOf(bob)) {
-            alice.field("Banisher Cub").isNotEmpty() && alice.state.pending?.decision is arcanum.engine.decision.Decision.Targets
-        }
-        alice.battlefieldCard("Ash Pup", owner = bob).performClick()
+        // The Pup is the trigger's only legal target, so it may be chosen at once
         waitUntil("the Pup exiled", along = listOf(bob)) {
+            if (alice.state.pending?.decision is arcanum.engine.decision.Decision.Targets && alice.showsOnBattlefield("Ash Pup", bob))
+                alice.once { alice.battlefieldCard("Ash Pup", owner = bob).performClick() }
             if (alice.stepArrow() == "Resolve") alice.once { alice.tap("Resolve") }
             alice.named(alice.state.exile, "Ash Pup").isNotEmpty() && alice.state.stack.isEmpty() && alice.inOwnMain()
         }

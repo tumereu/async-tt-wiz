@@ -236,6 +236,9 @@ internal class Sentences(
         // vow chunk 06: "Equipped creature gets +2/+0. It gets an additional +0/+2 and has first strike as long as …": two static abilities, "it" being
         // the first one's subject (CR 611.3a; "an additional" bonus is one more modification, CR 613.4c)
         Vow.ATTACHED_STATIC_THEN_IT.matchEntire(line)?.let { m ->
+            // afr chunk 07r: a line a static rule reads whole stays one ability ("Enchanted creature is a Turtle with base power and toughness
+            // 0/1. It can't attack and loses all abilities.")
+            static(line)?.let { return listOf(it) }
             val first = line("${m.groupValues[1]} ${m.groupValues[2]}.") as? Ability.Static ?: return@let
             val second = line("${m.groupValues[1]} ${m.groupValues[3]}") as? Ability.Static ?: return@let
             return listOf(first, second)

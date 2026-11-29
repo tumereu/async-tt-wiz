@@ -22149,7 +22149,9 @@ internal class Sentences(
                 Filters.all(Filters.noun(noun) ?: return@let, ObjectFilter.InZone(zone))
             }
             val affected = if (parts.size == 1) parts.single() else ObjectFilter.Or(parts)
-            return Ability.Static(listOf(Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent))), affects = Affected.Objects(Objects.Each(affected)))
+            // mid chunk 04: Dennick, Pious Apprentice: without "your opponents control", nobody's spells or abilities can target them (CR 115.1)
+            val by = if (m.groupValues[2].isEmpty()) ObjectFilter.Any else ObjectFilter.ControlledBy(PlayerFilter.Opponent)
+            return Ability.Static(listOf(Mechanic.CantBeTargeted(by = by)), affects = Affected.Objects(Objects.Each(affected)))
         }
         // rvr chunk 05: Tomik: "Your opponents can't play land cards from graveyards." (CR 305.1, 101.2)
         Rvr.OPPONENTS_CANT_PLAY_LANDS_FROM.matchEntire(line)?.let { m ->

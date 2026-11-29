@@ -550,6 +550,13 @@ number	item	screenshot	catalog	decisions	sequence
 863	Graveyard list: tints, mana costs, type icons, printed P/T and loyalty	zones/graveyard-types-pt.png	TBL-239 TBL-245 TBL-246		Card faces
 864	The hand with "Show mana costs" off: tints, type icons and P/T, no symbols	hand-faces/mana-costs-off.png	TBL-247		Card faces
 865	Settings → Table: "Show mana costs", on by default (choice: under the full picture switches)	settings/show-mana-costs.png	TBL-247		Card faces
+881	Linked cards: holding the creature that exiled Bob's creature until it leaves shows "Exiled with it" (choice: one dark panel per link under the changes)	inspect/linked-exiler.png	TBL-241		Linked cards
+882	Linked cards: holding the exiled creature says what holds it, the exiler as a small card	inspect/linked-exiled.png	TBL-242		Linked cards
+883	Linked cards: pinned, the linked cards stay under the shrunk card, where a hold inspects them	inspect/linked-pinned.png	TBL-241		Linked cards
+884	Linked cards: a face-down hideaway card, face up to its controller who may look at it	inspect/linked-hideaway-own.png	TBL-241 ZON-073		Linked cards
+885	Linked cards: the same hideaway card to the opponent, a card back	inspect/linked-hideaway-other.png	TBL-241 ZON-073		Linked cards
+886	Card type chips: a Saga's chip first, explained when tapped (choice: the explanation's words)	inspect/type-chip-saga.png	TBL-209 TBL-210		Card type chips
+887	Card type chips: a legendary planeswalker's Legendary and Planeswalker chips, Planeswalker explained (choice: the words)	inspect/type-chip-planeswalker.png	TBL-209 TBL-210		Card type chips
 901	Resolutions one by one, before: three life-gain triggers resolving at today's pace, the life tag adding up without a beat between	clips/trigger-timing/life-gain-before.webp	TBL-150 HIS-031 HIS-138	OrderTriggers	Resolutions one by one
 902	After: the same three, each followed by a 0.35 s beat (a repeat's 0.3 s), the life tag popping with each gain (choice: the pop 0.2 s, a third larger)	clips/trigger-timing/life-gain.webp	TBL-150 HIS-031 HIS-138 TBL-038	OrderTriggers	Resolutions one by one
 903	Before: three Kindle Wardens' counter triggers resolving at today's pace	clips/trigger-timing/counters-before.webp	TBL-150 HIS-031 HIS-138	OrderTriggers	Resolutions one by one

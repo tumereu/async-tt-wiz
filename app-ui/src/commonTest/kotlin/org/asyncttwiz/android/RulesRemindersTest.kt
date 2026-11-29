@@ -57,6 +57,34 @@ class RulesRemindersTest {
         assertEquals(emptyList(), cardReminders(core))
     }
 
+    // TBL-209 (owner 2026-11-29): the types with rules of their own come first, from each face's type line (an adventure's parts'),
+    // even where the card prints reminder text explaining them (most Sagas do); a Vehicle has none
+    @Test fun typesWithRulesOfTheirOwnComeFirst() {
+        val saga = CardDefinition("Tale of Embers", listOf(DefinitionFace("a", "Tale of Embers", typeLine = "Enchantment — Saga",
+            rulesText = "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after II.)\nI — Scry 2.\nII — Draw a card.")))
+        assertEquals(listOf("Saga", "Scry"), cardReminders(saga).map { it.name })
+        val walker = CardDefinition("Ember Sage", listOf(DefinitionFace("a", "Ember Sage", typeLine = "Legendary Planeswalker — Chandra",
+            rulesText = "[+1]: You gain 1 life.")))
+        assertEquals(listOf("Legendary", "Planeswalker"), cardReminders(walker).map { it.name })
+        val vehicle = CardDefinition("Ember Cart", listOf(DefinitionFace("a", "Ember Cart", typeLine = "Artifact — Vehicle", rulesText = "Crew 1")))
+        assertEquals(listOf("Crew"), cardReminders(vehicle).map { it.name })
+        val adventure = CardDefinition("Ember Knight // Bold Charge", listOf(DefinitionFace("a", "Ember Knight", typeLine = "Creature — Human Knight // Sorcery — Adventure",
+            parts = listOf(PrintedPart("Ember Knight", typeLine = "Legendary Creature — Human Knight"), PrintedPart("Bold Charge", typeLine = "Sorcery — Adventure")))),
+            layout = "adventure")
+        assertEquals(listOf("Legendary"), cardReminders(adventure).map { it.name })
+    }
+
+    // TBL-209: a covered card shows no type chips either: its type line would tell what it is
+    @Test fun aCoveredCardHasNoTypeChips() {
+        val definition = f.definition.copy(faces = listOf(f.definition.faces.single().copy(typeLine = "Legendary Enchantment — Saga", rulesText = "")))
+        val submitted = SubmittedDefinition(DeckJson.digest(definition), definition)
+        val play = f.play(hand = 1, board = 1)
+        val table = tableBoard(play.copy(board = play.board.copy(cards = play.board.cards.map { it.copy(definition = submitted.digest) }),
+            definitions = listOf(submitted)))
+        assertEquals(listOf("Legendary", "Saga"), reminders(table, "a/BATTLEFIELD/0", "b"))
+        assertEquals(emptyList(), reminders(table, "b/HAND/0", "a"))
+    }
+
     // TBL-209: every face and printed part counts, each word once, and a printed name counts as the card's own
     @Test fun everyFaceAndPartCounts() {
         val card = CardDefinition("Ember Squire // Bold Charge", listOf(DefinitionFace("a", "Ember Squire", rulesText = "Haste",

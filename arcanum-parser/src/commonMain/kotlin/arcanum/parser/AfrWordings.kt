@@ -111,6 +111,14 @@ internal object Afr {
     val THE_TOKEN_ENTERS_WITH_HALF_THAT_MANY = Regex("""(.+? token that's a copy of .+?)\. The token enters with (half )?that many (\S+) counters on it(?:, rounded (down|up))?\.""")
     val REVEALED_OR_CHOSE_AS_CAST = Regex("""you revealed an? (.+) card or chose an? (.+) as you cast this spell""")
     val REVEAL_OR_CHOOSE_BEHOLD = Regex("""[Rr]eveal an? (.+) card from your hand or choose an? (.+) you control""")
+    // afr chunk 10
+    val MAY_PLAY_FROM_OUTSIDE_THIS_TURN = Regex("""[Yy]ou may (play|cast) an? (.+?) you own from outside the game this turn\.""")
+    val REDUCES_ONLY_COLORED = Regex("""(.+? cost (?:\{[WUBRG]\})+ less to cast\.) This effect reduces only the amount of colored mana you pay\.""")
+    val ROOM_ABILITIES_ADDITIONAL_TIME = Regex("""Room abilities of (.+?) trigger an additional time\.""")
+    val IF_N_OR_MORE_RETURNED_THIS_WAY = Regex("""If (\w+) or more (.+?) were returned to your hand this way, (.+)""")
+    val LIFE_TOTAL_BECOMES_EQUAL_TO = Regex("""[Yy]our life total becomes equal to (.+)\.""")
+    val GETS_X_WHERE_X_IS_NUMBER_OF_OTHER = Regex("""(.+) gets \+X/\+(X|0), where X is the number of other (.+)\.""")
+    val TAP_SELF_AND_TARGET = Regex("""[Tt]ap (it|this \w+) and ((?:up to one )?target .+)\.""")
 }
 
 /** Conditions of Adventures in the Forgotten Realms (afr) wordings. */

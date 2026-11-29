@@ -64,6 +64,11 @@ data class ObjectView(
     /** Its statuses ([GameObject.statuses]) with those the view derives: a Class on the battlefield that has gained no level
      * shows level 1 ([arcanum.engine.state.ObjectStatus.ClassLevel], CR 717.2a). */
     val statuses: List<arcanum.engine.state.ObjectStatus> = emptyList(),
+    /** The objects the rules link to it now, both ways, one [ObjectLink] per kind ([LinkKind]): the cards its linked abilities
+     * remember and the objects that remember it (CR 607.2a: "exiled with", imprint, hideaway, craft), what it exiled until it
+     * leaves the battlefield and what holds it so (CR 610.3), the creature it haunts and the cards haunting it (CR 702.55b), the
+     * creature it is paired with (CR 702.95b). Only objects that exist now; none on a copy of a spell. */
+    val links: List<ObjectLink> = emptyList(),
 ) {
     val name: String? get() = characteristics?.name
     val power: Int? get() = characteristics?.power

@@ -157,10 +157,6 @@ internal object SosPhrases {
         FIVE_OR_MORE_MANA_SPENT.matchEntire(text)?.let { m ->
             return Condition.Compare(Value.ManaSpent(of = thatSpell), Comparison.AtLeast, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))
         }
-        // sos chunk 05: "you gained 2 or more life this turn" (counted by the life gained, CR 119.9)
-        GAINED_N_OR_MORE_LIFE.matchEntire(text)?.let { m ->
-            return Condition.HappenedThisTurn(EventPattern.GainLife(PlayerFilter.You), atLeast = m.groupValues[1].toInt(), measure = Measure.Amount)
-        }
         // sos chunk 08: "one or more cards were put into exile this turn" (from anywhere; tokens aren't cards)
         if (text == "one or more cards were put into exile this turn")
             return Condition.HappenedThisTurn(EventPattern.ZoneChange(ObjectFilter.Category(ObjectCategory.Card), to = Zone.Exile), atLeast = 1, measure = Measure.Events)
@@ -261,7 +257,6 @@ internal object SosPhrases {
     }
 
     private val FIVE_OR_MORE_MANA_SPENT = Regex("""(\w+) or more mana was spent to cast that spell""")
-    private val GAINED_N_OR_MORE_LIFE = Regex("""you gained (\d+) or more life this turn""")
     private val TOTAL_TOUGHNESS = Regex("""(.+) have total toughness (\d+) or greater""")
     private val CAST_THIS_TURN = Regex("""you've cast an? (.+?) spell this turn""")
     private val CARDS_IN_YOUR_HAND = Regex("""you have (\w+) or more cards in (?:your )?hand""") // mom chunk 02: "in hand"

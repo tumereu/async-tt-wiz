@@ -1,0 +1,1 @@
+Pinned game Inspect of a Saga printing its own reminder text: under the card the chips Saga, then Scry, and a tap on Saga shows what a Saga does in the dark rule popup above it (choice: the explanation's words).

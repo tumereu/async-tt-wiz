@@ -1,0 +1,1 @@
+2: Holding a card now also explains its card types with special rules: Sagas, planeswalkers, battles, legendary, Classes, Cases, Rooms, Auras and Equipment.

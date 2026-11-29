@@ -1,0 +1,1 @@
+Pinned game Inspect of a legendary planeswalker: under the card the chips Legendary and Planeswalker, and a tap on Planeswalker shows what a planeswalker does in the dark rule popup (choice: the explanation's words).

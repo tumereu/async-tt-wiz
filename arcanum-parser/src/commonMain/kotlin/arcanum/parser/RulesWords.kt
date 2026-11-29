@@ -639,7 +639,7 @@ internal object RulesWords {
         // one: ONE's ability word, not in the pinned CR 207.2c list
         "corrupted",
         // afr
-        "climb over", "displacement", "rappel down", "tie up",
+        "climb over", "displacement", "lightning breath", "rappel down", "tie up",
         "antimagic cone", "bardic inspiration", "befriend them", "break their chains", "charge them", "cone of cold", "cure wounds",
         "dispel magic", "distract the guard", "fear ray", "fend them off", "fight the current", "find a crossing", "foil their scheme",
         "form a party", "gentle repose", "hide", "interrogate them", "intimidate them", "journey on", "learn their secrets", "make a retreat",

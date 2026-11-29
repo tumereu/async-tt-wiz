@@ -46,7 +46,8 @@ internal object Vow {
     // vow chunk 07: Skulking Killer: "… if that opponent controls no other creatures" (the target's controller)
     val IF_THAT_PLAYER_CONTROLS_NO_OTHER = Regex("""(.+) if that (?:opponent|player) controls no other (.+?)\.""")
     // vow chunk 07: Arm the Cathars: "Until end of turn, A gets +3/+3, B gets +2/+2, and C gets +1/+1."
-    val UNTIL_EOT_LIST_OF_GETS = Regex("""Until end of turn, ((?:[^,]+ gets [+-]\d+/[+-]\d+, )+and [^,]+ gets [+-]\d+/[+-]\d+)\.""")
+    // afr chunk 09: also "until your next turn, …"
+    val UNTIL_EOT_LIST_OF_GETS = Regex("""[Uu]ntil (end of turn|your next turn), ((?:[^,]+ gets [+-]\d+/[+-]\d+, )+and [^,]+ gets [+-]\d+/[+-]\d+)\.""")
     // vow chunk 08: Into the Night: "It becomes night." (CR 732.1)
     val IT_BECOMES_DAY_OR_NIGHT = Regex("""It becomes (day|night)\.""")
     // vow chunk 08: By Invitation Only: "Choose a number between 0 and 13." ("that many" after it is the number)

@@ -62,7 +62,8 @@ internal object Trk {
     // trk chunk 10: "Each Equipment token you control becomes a copy of target Equipment you control until end of turn." (CR 707.2, 611.2c)
     val EACH_BECOMES_COPY_OF_TARGET_UNTIL_EOT = Regex("""Each (.+?) becomes a copy of target (.+?) until end of turn\.""")
     // trk chunk 11: "Each opponent loses life equal to the life that player lost this turn."
-    val EACH_LOSES_LIFE_THAT_PLAYER_LOST_THIS_TURN = Regex("""Each (opponent|player) loses life equal to the life that player lost this turn\.""")
+    // afr chunk 09: also "the life they lost this turn"
+    val EACH_LOSES_LIFE_THAT_PLAYER_LOST_THIS_TURN = Regex("""Each (opponent|player) loses life equal to the life (?:that player|they) lost this turn\.""")
     // trk chunk 11: "Choose up to two target cards in graveyards. The owners of those cards shuffle them into their libraries." (mid chunk 01: and
     // later sentences, "You gain 2 life.")
     val CHOOSE_TARGETS_IN_GRAVEYARDS_OWNERS_SHUFFLE = Regex("""Choose (up to )?(\w+) target (.+?) in graveyards\. The owners of those cards shuffle them into their libraries\.(?: (.+))?""")

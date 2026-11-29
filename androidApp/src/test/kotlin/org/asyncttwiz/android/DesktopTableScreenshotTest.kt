@@ -862,7 +862,7 @@ class DesktopTableScreenshotTest {
         val (panel, bottom, eye) = keepBottomOverlay()
         assertWhole(1440f, 900f, panel, bottom, eye)
         captureShot("$SCREENSHOTS/desktop/keep-bottom-overlay.png",
-            "Bob kept and Alice mulliganed twice on the desktop table at 1440 × 900: the Keep / Bottom overlay is drawn as large as fits over the battlefields (less than 1.3×), its Keep area with her seven cards, its whole Bottom area and its eye in view, OK on the main button.")
+            "Bob kept and Alice mulliganed twice on the desktop table at 1440 × 900: the Keep / Bottom overlay is drawn as large as fits over the battlefields (less than 1.3×), its Keep area with her seven cards, its whole Bottom area and its eye in view, OK on the main button; her hand row below is dimmed.")
     }
 
     // WEB-019, WEB-082: the same in a 1280 × 720 window: drawn smaller still, the overlay whole in its room with its eye (where even

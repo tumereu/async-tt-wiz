@@ -551,6 +551,15 @@ object TestCards {
     val destiny = card("Ember Destiny", "Sorcery", "{0}", "Look at the top three cards of your library and separate them into a face-down " +
         "pile and a face-up pile. An opponent chooses one of the piles. Put that pile into your hand and the other into your graveyard.")
 
+    /** Problem report PTJWHZ: a free Valiant creature (Veteran Guardmouse's wording, its effect a scry): its trigger's choice is
+     * about the spell or ability that targeted it. */
+    val squire = card("Ember Squire", "Creature — Mouse Soldier", "{0}",
+        "Valiant — Whenever this creature becomes the target of a spell or ability you control for the first time each turn, scry 1.",
+        "1", "1")
+    /** Problem report PTJWHZ: a free creature whose enters trigger targets a creature of yours. */
+    val cheerer = card("Ember Cheerer", "Creature — Mouse", "{0}",
+        "When this creature enters, target creature you control gets +1/+1 until end of turn.", "1", "1")
+
     /** Every test card, by name (the catalog's collector numbers follow this order). */
     val all: List<TestCard> by lazy {
         TestCards::class.java.declaredFields.filter { TestCard::class.java.isAssignableFrom(it.type) }

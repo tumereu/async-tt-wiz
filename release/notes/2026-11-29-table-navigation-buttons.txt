@@ -1,0 +1,1 @@
+2: On a phone with navigation buttons, the game table now shows them. Settings → Table → "Hide navigation buttons" hides them on the table as before.

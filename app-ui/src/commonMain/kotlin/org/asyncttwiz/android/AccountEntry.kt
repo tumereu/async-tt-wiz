@@ -33,12 +33,26 @@ import org.asyncttwiz.appui.AppPlatform
 
 private val Teal = Color(0xff107e7a)
 
+/**
+ * The room a screen leaves for the system's parts of the screen: every screen but the table all of it (safe drawing); the
+ * table the camera's strip (none edge to edge, SYS-085) and, when it shows the navigation bar ([navigationRoom], SYS-079),
+ * the bar's strip.
+ */
+@Composable
+fun Modifier.screenInsets(tabletop: Boolean, edgeToEdge: Boolean, navigationRoom: Boolean): Modifier {
+    if (!tabletop) return windowInsetsPadding(WindowInsets.safeDrawing)
+    val camera = if (edgeToEdge) WindowInsets(0, 0, 0, 0) else WindowInsets.displayCutout
+    return windowInsetsPadding(if (navigationRoom) camera.union(WindowInsets.navigationBars) else camera)
+}
+
 @Composable
 fun AccountEntry(controller: AuthController, reset: ResetController, catalog: CatalogViewModel? = null,
     deckImport: DeckImportController? = null, decks: DeckLibraryController? = null, lobby: LobbyController? = null,
     cubes: CubeController? = null, exit: () -> Unit = {}, pods: PodController? = null,
-    /** Told whether the game table is shown, which keeps the navigation bar hidden (SYS-079). */
+    /** Told whether the game table is shown, which hides the navigation bar when "Hide navigation buttons" is on (SYS-079). */
     tableShown: (Boolean) -> Unit = {},
+    /** Told whether "Hide navigation buttons" is on (SYS-079, SYS-210): the table then hides the navigation bar. */
+    tableHidesNavigation: (Boolean) -> Unit = {},
     /** Told whether the table is shown edge to edge (SYS-085): drawn into the camera's strip of the screen. */
     tableEdgeToEdge: (Boolean) -> Unit = {},
     /** WEB-013: the layout to draw in (the phone layout on Android; in a browser by the window and the Layout setting). */
@@ -55,7 +69,11 @@ fun AccountEntry(controller: AuthController, reset: ResetController, catalog: Ca
     val tabletop = state.account != null && state.destination == ShellDestination.GAMES && lobby?.state?.selected != null &&
         lobby?.state?.detail?.lifecycle == org.asyncttwiz.protocol.GameLifecycle.ACTIVE
     val edgeToEdge = rememberEdgeToEdge().first.value
-    SideEffect { tableShown(tabletop); tableEdgeToEdge(tabletop && edgeToEdge) }
+    val hideNavigation = rememberHideNavigation().first.value
+    // SYS-079 (owner, 2026-11-29): with button navigation the table shows the navigation bar and leaves room for it, as other
+    // screens do, unless "Hide navigation buttons" is on
+    val navigationRoom = tableNavigationShown(LocalSystemNavigation.current, hideNavigation)
+    SideEffect { tableHidesNavigation(hideNavigation); tableShown(tabletop); tableEdgeToEdge(tabletop && edgeToEdge) }
     val theme: @Composable (@Composable () -> Unit) -> Unit = { content ->
         if (tabletop) MaterialTheme(content = content) else ScreenTheme(content)
     }
@@ -72,12 +90,11 @@ fun AccountEntry(controller: AuthController, reset: ResetController, catalog: Ca
         // only permanent cutouts (and the keyboard) may change its available geometry.
         Box(Modifier.fillMaxSize().background(ScreenBackground)
             // SYS-085: edge to edge, the table also takes the camera's strip
-            .windowInsetsPadding(if (!tabletop) WindowInsets.safeDrawing else if (edgeToEdge) WindowInsets(0, 0, 0, 0)
-                else WindowInsets.displayCutout).imePadding()) {
+            .screenInsets(tabletop, edgeToEdge, navigationRoom).imePadding()) {
             // LOB-091 (owner 2026-11-14): on the desktop layout the card records' status lies over the top of the page,
             // so nothing under it moves when it comes or goes; on the phone it sits above the page
             val statusOver = layout == AppLayout.Desktop
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().testTag("screen-content")) {
             if (state.account == null && catalog != null && !statusOver) CatalogDownloadStatus(catalog)
             Box(Modifier.weight(1f).fillMaxWidth()) {
             when {

@@ -62,14 +62,17 @@ fun PodLimitedDraftView(detail: PodDetail, accountId: String, definitions: Map<S
     busy: Boolean, send: PodTurnSender, modifier: Modifier, columns: PodPickColumns, waitingText: String,
     onMainMenu: (() -> Unit)?, queue: (List<String>) -> Unit = {},
     /** The Rotisserie pool's filter (DRF-250) and the pod's filters it reads rarities through (DRF-252). */
-    filter: PodCardFilterState = remember { PodCardFilterState() }, filters: PodCardFilters = remember { PodCardFilters() }) {
+    filter: PodCardFilterState = remember { PodCardFilterState() }, filters: PodCardFilters = remember { PodCardFilters() },
+    /** DRF-069: the card or pile chosen before Confirm, kept by the pod's controller across tabs and restarts. */
+    choice: DraftChoice? = null, onChoice: ((DraftChoice?) -> Unit)? = null) {
     val view = detail.limited
     val members = detail.members.map { it.account }
     when (view?.mode) {
-        DraftMode.ROTISSERIE -> PodRotisserieView(view, members, definitions, busy, send, modifier, columns, filter, filters, queue)
-        DraftMode.ROCHESTER -> PodRochesterView(view, members, definitions, busy, send, modifier, columns)
+        DraftMode.ROTISSERIE -> PodRotisserieView(view, members, definitions, busy, send, modifier, columns, filter, filters, choice, onChoice, queue)
+        DraftMode.ROCHESTER -> PodRochesterView(view, members, definitions, busy, send, modifier, columns, choice, onChoice)
+        // Winston has nothing chosen before its Take and Pass
         DraftMode.WINSTON -> PodWinstonView(view, members, definitions, busy, send, modifier, columns)
-        DraftMode.WINCHESTER -> PodWinchesterView(view, members, definitions, busy, send, modifier, columns)
+        DraftMode.WINCHESTER -> PodWinchesterView(view, members, definitions, busy, send, modifier, columns, choice, onChoice)
         else -> Box(modifier, contentAlignment = Alignment.Center) { PodPickWaiting(waitingText, onMainMenu) }
     }
 }
@@ -87,6 +90,17 @@ class PodLimitedPreview {
         // Several fingers may hold cards: the latest hold shows, and only its release closes.
         if (open) { scroll.dispatchRawDelta(-scroll.value.toFloat()); held = copy } else if (held == copy) held = null
     }
+}
+
+/**
+ * DRF-069: a draft screen's choice made before Confirm: the pod controller's [choice] when [onChoice] is given (kept across
+ * tab switches, app restarts and your other devices), otherwise this composition's own (previews and tests). A screen shows a
+ * choice only while it still names the screen's current turn.
+ */
+@Composable
+fun rememberPodDraftChoice(choice: DraftChoice?, onChoice: ((DraftChoice?) -> Unit)?): Pair<DraftChoice?, (DraftChoice?) -> Unit> {
+    var local by remember { mutableStateOf<DraftChoice?>(null) }
+    return if (onChoice != null) choice to onChoice else local to { next: DraftChoice? -> local = next }
 }
 
 @Composable
@@ -255,10 +269,12 @@ fun podQueueClearedText(copy: DraftCopy, definitions: Map<String, CardDefinition
 fun PodRotisserieView(view: LimitedView, members: List<AccountIdentity>, definitions: Map<String, CardDefinition>,
     busy: Boolean, send: PodTurnSender, modifier: Modifier, columns: PodPickColumns,
     filter: PodCardFilterState = remember { PodCardFilterState() }, filters: PodCardFilters = remember { PodCardFilters() },
-    queue: (List<String>) -> Unit = {}) {
+    choice: DraftChoice? = null, onChoice: ((DraftChoice?) -> Unit)? = null, queue: (List<String>) -> Unit = {}) {
     val mine = view.currentPlayer == view.player
     val queued = view.pickQueue.map { it.id }
-    var selected by remember(view.turn) { mutableStateOf<String?>(null) }
+    // DRF-069: the card chosen at this turn, kept until the turn moves on
+    val (chosen, choose) = rememberPodDraftChoice(choice, onChoice)
+    val selected = (chosen as? DraftChoice.Card)?.takeIf { it.packId == null && it.turn == view.turn }?.card
     val preview = remember { PodLimitedPreview() }
     PodLimitedBoardPrefetch(view, definitions, preview)
     val colors = remember(view.seating, view.player) { podGridColors(view.seating, view.player) }
@@ -285,7 +301,7 @@ fun PodRotisserieView(view: LimitedView, members: List<AccountIdentity>, definit
                     PodLimitedCard(copy, definitions[copy.definition], slot.pickedBy, members, colors, selected == copy.id,
                         "pod-rotisserie-${copy.id}", preview, badge = if (position >= 0) "${position + 1}" else null, bot = bot) {
                         val free = slot.pickedBy == null && !view.finished
-                        if (free && selected != copy.id && (mine || position < 0)) selected = copy.id
+                        if (free && selected != copy.id && (mine || position < 0)) choose(DraftChoice.Card(view.turn, copy.id))
                     }
                 }
             }
@@ -306,7 +322,7 @@ fun PodRotisserieView(view: LimitedView, members: List<AccountIdentity>, definit
         if (mine) PodLimitedConfirm(name?.let { "Pick $it" } ?: "Confirm", !busy && selected != null) {
             selected?.let { send(LimitedAction.TAKE_CARD, view.turn, it, null, null, 0) }
         } else if (!view.finished) PodLimitedConfirm(name?.let { "Queue $it" } ?: "Queue", !busy && selected != null) {
-            selected?.let { queue(queued + it); selected = null }
+            selected?.let { queue(queued + it); choose(null) }
         }
     }
     PodLimitedPreviewHost(preview, definitions)
@@ -326,9 +342,13 @@ fun podRochesterHeader(pack: LimitedPackView, view: LimitedView, members: List<A
  */
 @Composable
 fun PodRochesterView(view: LimitedView, members: List<AccountIdentity>, definitions: Map<String, CardDefinition>,
-    busy: Boolean, send: PodTurnSender, modifier: Modifier, columns: PodPickColumns) {
+    busy: Boolean, send: PodTurnSender, modifier: Modifier, columns: PodPickColumns,
+    choice: DraftChoice? = null, onChoice: ((DraftChoice?) -> Unit)? = null) {
     val packs = remember(view) { podRochesterOrder(view) }
-    var selected by remember(view.packs.map { it.picks }) { mutableStateOf<Pair<String, String>?>(null) }
+    // DRF-069: the card chosen in a pack at its pick, kept until that pack moves on
+    val (chosen, choose) = rememberPodDraftChoice(choice, onChoice)
+    val selected = (chosen as? DraftChoice.Card)?.let { card -> card.packId?.let { pack -> pack to card } }?.takeIf { (pack, card) ->
+        view.packs.any { it.id == pack && it.picks == card.turn && it.currentPlayer == view.player } }?.let { (pack, card) -> pack to card.card }
     val preview = remember { PodLimitedPreview() }
     PodLimitedBoardPrefetch(view, definitions, preview)
     val colors = remember(view.seating, view.player) { podGridColors(view.seating, view.player) }
@@ -360,7 +380,7 @@ fun PodRochesterView(view: LimitedView, members: List<AccountIdentity>, definiti
                     val mine = pack.currentPlayer == view.player && slot.pickedBy == null
                     PodLimitedCard(copy, definitions[copy.definition], slot.pickedBy, members, colors,
                         selected == pack.id to copy.id, "pod-rochester-${copy.id}", preview, bot = bots[pack.id]) {
-                        if (mine && selected != pack.id to copy.id) selected = pack.id to copy.id
+                        if (mine && selected != pack.id to copy.id) choose(DraftChoice.Card(pack.picks, copy.id, pack.id))
                     }
                 }
             }
@@ -468,9 +488,10 @@ class PodTableChoice(shown: Int) {
 }
 
 @Composable
-private fun rememberPodTableChoice(view: LimitedView): PodTableChoice {
+private fun rememberPodTableChoice(view: LimitedView, kept: Int? = null): PodTableChoice {
     val choice = rememberSaveable(saver = androidx.compose.runtime.saveable.Saver<PodTableChoice, Int>({ it.shown }, { PodTableChoice(it) })) {
-        PodTableChoice(podFirstTableToPick(view) ?: 0)
+        // DRF-069: a pile chosen before (another tab, a restart) opens its table
+        PodTableChoice(kept ?: podFirstTableToPick(view) ?: 0)
     }
     LaunchedEffect(view) {
         val (index, turn) = choice.acted ?: return@LaunchedEffect
@@ -531,18 +552,21 @@ fun PodWinstonView(view: LimitedView, members: List<AccountIdentity>, definition
  */
 @Composable
 fun PodWinchesterView(view: LimitedView, members: List<AccountIdentity>, definitions: Map<String, CardDefinition>,
-    busy: Boolean, send: PodTurnSender, modifier: Modifier, columns: PodPickColumns) {
-    val choice = rememberPodTableChoice(view)
+    busy: Boolean, send: PodTurnSender, modifier: Modifier, columns: PodPickColumns,
+    pileChoice: DraftChoice? = null, onChoice: ((DraftChoice?) -> Unit)? = null) {
+    // DRF-069: the pile chosen at a table's turn, kept until that table moves on
+    val (kept, choose) = rememberPodDraftChoice(pileChoice, onChoice)
+    val choice = rememberPodTableChoice(view, (kept as? DraftChoice.Pile)?.takeIf { it.unavailable(null, view) == null }?.table)
     val index = choice.index(view)
     val table = view.table(index)
     val mine = table.currentPlayer == view.player && !view.finished
-    var chosen by remember(index, table.turn) { mutableStateOf<Int?>(null) }
+    val chosen = (kept as? DraftChoice.Pile)?.takeIf { it.table == index && it.turn == table.turn }?.pile
     val preview = remember { PodLimitedPreview() }
     PodLimitedBoardPrefetch(view, definitions, preview)
     Column(modifier.padding(horizontal = 8.dp)) {
         PodTableChips(view, members, choice, "winchester")
         PodPiles(table, members, definitions, columns, preview, { it == chosen }, "winchester", Modifier.weight(1f).fillMaxWidth(),
-            onTap = { pile, _ -> if (mine && chosen != pile) chosen = pile })
+            onTap = { pile, _ -> if (mine && chosen != pile) choose(DraftChoice.Pile(index, table.turn, pile)) })
         if (mine) PodLimitedConfirm(chosen?.let { "Take pile ${it + 1} (${podCardCount(table.piles[it].size)})" } ?: "Confirm",
             !busy && chosen != null) { chosen?.let { choice.acted = index to table.turn; send(LimitedAction.TAKE_PILE, table.turn, null, null, it, index) } }
     }

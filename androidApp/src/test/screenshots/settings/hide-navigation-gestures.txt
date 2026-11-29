@@ -1,0 +1,1 @@
+Settings → Table on a phone with gesture navigation: "Hide navigation buttons" greyed, saying "Your phone uses gesture navigation".

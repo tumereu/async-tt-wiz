@@ -439,6 +439,85 @@ class LimitedDraftHttpTest {
         assertTrue(f.get(seating[0], pod).limited!!.picks.all { take -> take.cards.all { it != null } })
     }
 
+    // DRF-069: an unconfirmed Rotisserie, Rochester or Winchester choice is kept on the server per member and attempt, private,
+    // refused when it is not possible, dropped once its turn has moved on, and cleared by the member's own move and by cancelling
+    @Test fun `unconfirmed limited choices are private kept until their turn moves on and cleared by the move`() = fixture { f ->
+        fun rows(pod: String) = f.db.connection().use { connection ->
+            connection.prepareStatement("select count(*) from pod_draft_choice where pod_id = ?").use { statement ->
+                statement.setObject(1, UUID.fromString(pod)); statement.executeQuery().use { it.next(); it.getInt(1) }
+            }
+        }
+        fun choose(who: SessionCreated, pod: String, attempt: String, choice: DraftChoice?, status: Int = 200) =
+            f.send(who, "PUT", "/v1/pods/$pod/draft/choice", SetPodDraftChoice(attempt, choice), status)
+        // Rotisserie: the player to pick chooses a card; the other chooses one to queue
+        val rotisserie = f.create(DraftSettings.rotisserie().copy(cardsPerPlayer = 5))
+        f.join(rotisserie, f.b)
+        val started = json.decodeFromString<PodDetail>(f.start(rotisserie))
+        val attempt = started.draftAttemptId!!
+        val (first, second) = started.limited!!.seating.map(f::session)
+        val board = started.limited!!.board.map { it.copy.id }
+        val mine = DraftChoice.Card(0, board[0])
+        choose(first, rotisserie, attempt, mine)
+        assertEquals(mine, f.get(first, rotisserie).draftChoice)
+        assertNull(f.get(second, rotisserie).draftChoice, "private to its member")
+        // Latest wins; the other member's choice is their own
+        val changed = DraftChoice.Card(0, board[1])
+        choose(first, rotisserie, attempt, changed)
+        choose(second, rotisserie, attempt, DraftChoice.Card(0, board[2]))
+        assertEquals(changed, f.get(first, rotisserie).draftChoice)
+        assertEquals(DraftChoice.Card(0, board[2]), f.get(second, rotisserie).draftChoice)
+        assertEquals(2, rows(rotisserie))
+        // Refused: another turn, a card not on the board, a choice of another mode, an old attempt
+        assertEquals("choice_unavailable", f.code(choose(first, rotisserie, attempt, DraftChoice.Card(3, board[0]), 409)))
+        assertEquals("choice_unavailable", f.code(choose(first, rotisserie, attempt, DraftChoice.Card(0, "nowhere"), 409)))
+        assertEquals("choice_unavailable", f.code(choose(first, rotisserie, attempt, DraftChoice.Pile(0, 0, 0), 409)))
+        assertEquals("draft_attempt_expired", f.code(choose(first, rotisserie, id(), mine, 409)))
+        f.send(f.c, "PUT", "/v1/pods/$rotisserie/draft/choice", SetPodDraftChoice(attempt, mine), 404)
+        // The pick clears the picker's choice; the other's, made at the turn that moved on, is dropped when read
+        f.turn(first, rotisserie, PodTurn(id(), attempt, LimitedAction.TAKE_CARD, 0, board[1]))
+        assertEquals(1, rows(rotisserie))
+        assertNull(f.get(first, rotisserie).draftChoice)
+        assertNull(f.get(second, rotisserie).draftChoice, "its turn moved on")
+        assertEquals(0, rows(rotisserie))
+        // Null clears a choice
+        choose(second, rotisserie, attempt, DraftChoice.Card(1, board[3]))
+        choose(second, rotisserie, attempt, null)
+        assertNull(f.get(second, rotisserie).draftChoice)
+        // Cancelling the draft clears every choice
+        choose(second, rotisserie, attempt, DraftChoice.Card(1, board[3]))
+        f.send(f.a, "POST", "/v1/pods/$rotisserie/cancel", PodDraftRequest(id(), attempt))
+        assertEquals(0, rows(rotisserie))
+
+        // Rochester: a card of a pack where it is your pick, at that pack's pick
+        val rochester = f.create(DraftSettings.rochester().copy(packsPerPlayer = 1, cardsPerPack = 6))
+        f.join(rochester, f.b)
+        val rochesterAttempt = json.decodeFromString<PodDetail>(f.start(rochester)).draftAttemptId!!
+        val view = f.get(f.a, rochester).limited!!
+        val pack = view.packs.first { it.currentPlayer == f.a.account.accountId }
+        val other = view.packs.first { it.currentPlayer != f.a.account.accountId }
+        val card = DraftChoice.Card(pack.picks, pack.slots.first().copy.id, pack.id)
+        assertEquals("choice_unavailable", f.code(choose(f.a, rochester, rochesterAttempt,
+            DraftChoice.Card(other.picks, other.slots.first().copy.id, other.id), 409)))
+        choose(f.a, rochester, rochesterAttempt, card)
+        assertEquals(card, f.get(f.a, rochester).draftChoice)
+        f.turn(f.a, rochester, PodTurn(id(), rochesterAttempt, LimitedAction.TAKE_CARD, pack.picks, card.card, pack.id))
+        assertNull(f.get(f.a, rochester).draftChoice)
+
+        // Winchester: a pile of a table at its turn
+        val winchester = f.create(DraftSettings.winchester().copy(packsPerPlayer = 1, cardsPerPack = 6))
+        f.join(winchester, f.b)
+        val winchesterStart = json.decodeFromString<PodDetail>(f.start(winchester))
+        val current = f.session(winchesterStart.limited!!.currentPlayer!!)
+        val waiting = f.session(winchesterStart.limited!!.seating.first { it != current.account.accountId })
+        val pile = DraftChoice.Pile(0, 0, 1)
+        assertEquals("choice_unavailable", f.code(choose(waiting, winchester, winchesterStart.draftAttemptId!!, pile, 409)))
+        choose(current, winchester, winchesterStart.draftAttemptId!!, pile)
+        assertEquals(pile, f.get(current, winchester).draftChoice)
+        f.turn(current, winchester, PodTurn(id(), winchesterStart.draftAttemptId!!, LimitedAction.TAKE_PILE, 0, pile = 1))
+        assertNull(f.get(current, winchester).draftChoice)
+        assertEquals(0, rows(winchester))
+    }
+
     // DRF-158, DRF-224, DRF-023, DRF-193: Winchester tables, each with its own stack, piles and turn order one seat later; both players pick
     // at once, a move names its table, and the draft ends when every table is empty.
     @Test fun `Winchester HTTP tables split the cards and let both players pick at once`() = fixture { f ->

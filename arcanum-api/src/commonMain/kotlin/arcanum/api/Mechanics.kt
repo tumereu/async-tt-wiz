@@ -444,6 +444,10 @@ sealed interface Mechanic {
      * count may name the spell or ability being paid for as [Objects.Tested] ("{1} less for each of the chosen colors it is"). */
     @Serializable @SerialName("cost-change") data class CostChange(
         val what: ObjectFilter, val change: arcanum.api.CostChange, val minimum: Int = 0,
+        // afr chunk 10
+        /** A reduction that "reduces only the amount of colored mana you pay": each coloured symbol of [change] takes off one mana of its
+         * colour, never generic mana for a colour the cost lacks (unlike CR 118.7b, c). */
+        val coloredOnly: Boolean = false,
     ) : Mechanic {
         override val stacking: Stacking get() = Stacking.Independent
     }

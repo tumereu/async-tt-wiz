@@ -58,7 +58,8 @@ internal object Spm {
     val RETURN_SELF_AND_TARGET_FROM_GRAVEYARD = Regex("""Return (.+?) and target (.+?) from your graveyard to the battlefield( tapped)?\.""")
     val PUT_SELF_FROM_HAND_ONTO_BATTLEFIELD = Regex("""Put (.+?) from your hand onto the battlefield\.""")
     val MAY_CAST_FROM_GRAVEYARD_BY_DISCARDING = Regex("""You may cast (.+?) from your graveyard by discarding a card in addition to paying its other costs\.""")
-    val RETURN_UP_TO_DIFFERENT_NAMES = Regex("""Return up to (\w+) target (.+?) with different names from your graveyard to the battlefield\.""")
+    // afr chunk 10: also "Return X target cards with different mana values from your graveyard to your hand."
+    val RETURN_UP_TO_DIFFERENT_NAMES = Regex("""Return (up to (\w+)|X) target (.+?) with different (names|mana values) from your graveyard to (the battlefield|your hand)\.""")
     val MAY_CAST_FROM_HAND_MV_AT_MOST_FREE = Regex("""You may cast an? (.+?) spell from your hand with mana value less than or equal to (.+?) without paying its mana cost\.""")
     val MAY_CAST_TWO_KINDS_FROM_TOP = Regex("""You may cast (\w+) spells and (\w+) spells from the top of your library\.""")
 

@@ -122,8 +122,9 @@ internal object Dungeons {
         val o = act.state.objOrThrow(dungeon)
         act.record(Change.ObjectStatusChanged(dungeon, o.statuses.status<arcanum.engine.state.ObjectStatus.VentureRoom>(), arcanum.engine.state.ObjectStatus.VentureRoom(room)))
         val r = rooms(o).getOrNull(room) ?: return
-        arcanum.engine.trigger.Triggers.addWaiting(act.recorder, listOf(WaitingTrigger(o.owner,
-            Ability.Triggered(arcanum.api.Trigger.On(emptyList()), r.instructions, text = r.name), null, dungeon)))
+        val trigger = WaitingTrigger(o.owner, Ability.Triggered(arcanum.api.Trigger.On(emptyList()), r.instructions, text = r.name), null, dungeon)
+        // afr chunk 10: "Room abilities of dungeons you own trigger an additional time" (CR 603.2d)
+        arcanum.engine.trigger.Triggers.addWaiting(act.recorder, listOf(trigger) + arcanum.engine.trigger.Triggers.additionalWithoutEvent(act.state, listOf(trigger)))
     }
 
     /** CR 309.7: [player] completes [dungeon] as it is removed from the game (back outside it, where it began). */

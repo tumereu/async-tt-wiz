@@ -227,6 +227,12 @@ internal object SosPhrases {
         if (text == "the amount of life you gained this turn") return Value.EventsThisTurn(EventPattern.GainLife(PlayerFilter.You), Measure.Amount)
         // woe chunk 08: "the amount of life you lost this turn"
         if (text == "the amount of life you lost this turn") return Value.EventsThisTurn(EventPattern.LoseLife(PlayerFilter.You), Measure.Amount)
+        // mid chunk 09: "the number of creatures you attacked with this turn" (each creature you declared as an attacker this turn, once, even if it has
+        // left since, CR 508.1, 700.4; one put onto the battlefield attacking never attacked, CR 508.4)
+        if (text == "the number of creatures you attacked with this turn")
+            return Value.EventsThisTurn(EventPattern.Attack(Filters.all(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.You))), Measure.Objects)
+        // mid chunk 09: "the total amount of life your opponents lost this turn" (all of them added up, CR 119.3)
+        if (text == "the total amount of life your opponents lost this turn") return Value.EventsThisTurn(EventPattern.LoseLife(PlayerFilter.Opponent), Measure.Amount)
         // sos chunk 09: "the number of differently named lands you control"
         DIFFERENTLY_NAMED.matchEntire(text)?.let { m ->
             return Value.CountDistinct(Filters.objects(m.groupValues[1]) ?: return null, SharedQuality.Name)

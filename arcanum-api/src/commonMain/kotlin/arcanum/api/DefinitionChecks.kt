@@ -130,8 +130,9 @@ object DefinitionChecks {
                         // nor does revealing them ("As this land enters, you may reveal a Soldier card from your hand", CR 614.12); dmu:
                         // milling as it enters is part of the replacement ("As this creature enters, mill three cards for each time it was
                         // kicked.", CR 614.1c); mid: the game's designation set as it enters ("If it's neither day nor night, it becomes
-                        // day as this creature enters", CR 732.1, not on the Stack)
-                        if (step.typeName() == "do" && ((step["effect"] as? JsonObject)?.typeName() !in setOf("look", "reveal", "mill", "day-night")))
+                        // day as this creature enters", CR 732.1, not on the Stack); mid chunk 09: a number noted as it enters ("As this
+                        // enchantment enters, note your life total", CR 607.1)
+                        if (step.typeName() == "do" && ((step["effect"] as? JsonObject)?.typeName() !in setOf("look", "reveal", "mill", "day-night", "note")))
                             found += "\"as enters\" may only pay, choose, check or modify how it enters, not do effects (CR 614.12)"
                     }
                     visitShallow(element["steps"]) { step ->
@@ -139,7 +140,7 @@ object DefinitionChecks {
                     }
                     var decides = false
                     visitAll(element["steps"] ?: JsonArray(emptyList())) { if (it.typeName() in setOf("pay", "choose") ||
-                        it.typeName() == "do" && (it["effect"] as? JsonObject)?.typeName() in setOf("mill", "day-night")) decides = true }
+                        it.typeName() == "do" && (it["effect"] as? JsonObject)?.typeName() in setOf("mill", "day-night", "note")) decides = true }
                     if (!decides) found += "\"as enters\" without a payment or choice: write the modification directly, with the static ability's condition"
                 }
                 if (type == "pay" && ((element["cost"] != null) == ((element["steps"] as? JsonArray)?.isNotEmpty() == true)))

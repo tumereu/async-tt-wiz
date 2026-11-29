@@ -82,7 +82,8 @@ internal object Gtc {
 
     val PLAYERS_DEALT_DAMAGE_CANT_CAST = Regex("""Players dealt damage this way can't cast (.+?) spells this turn\.""")
     // afr chunk 10: also "Return all cards exiled with this artifact to their owner's hand."
-    val RETURN_A_CARD_EXILED_WITH = Regex("""Return (a card|all cards) exiled with (.+) to (?:its|their) owner's hand\.""")
+    // afr chunk 11: also "… to their owner's hand and you lose that much life."
+    val RETURN_A_CARD_EXILED_WITH = Regex("""Return (a card|all cards) exiled with (.+?) to (?:its|their) owner's hand( and you lose that much life)?\.""")
     val PUT_REVEALED_INTO_HAND_REST_GRAVEYARD = Regex("""Put all (.+?) cards revealed this way into your hand and the rest into your graveyard\.""")
     val SELF_GAINS_PROTECTION_OF_CHOICE = Regex("""(.+) gains protection from the color of your choice until end of turn\.""")
     val IT_HAS_QUOTED = Regex("""It has "(.+)"\.?""")

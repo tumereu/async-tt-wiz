@@ -65,6 +65,18 @@ class RulesRemindersTest : E2e() {
         }
     }
 
+    // TBL-209 (owner 2026-11-29: card type explanations): holding the Ember Sage, a legendary planeswalker, in Alice's pack shows
+    // Legendary and Planeswalker chips first, each explained
+    @Test fun aPlaneswalkersTypesAreExplainedFirst() {
+        holdTheOnlyCardOfAPack(TestCards.sage) {
+            val chips = alice.nodes(chip).fetchSemanticsNodes().sortedWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left }))
+                .map { node -> node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }.joinToString { it.text } }
+            assertTrue(chips.take(2) == listOf("Legendary", "Planeswalker"), "the types first: $chips")
+            assertTrue(alice.showsText(RulesGlossary.types.getValue("planeswalker").text) &&
+                alice.showsText(RulesGlossary.types.getValue("legendary").text), "each explained: ${alice.screen()}")
+        }
+    }
+
     /** A pod drafting packs of only [card]: Alice holds the first card of her pack ([held] while held), and Inspect closes on the
      * release. */
     private fun holdTheOnlyCardOfAPack(card: TestCard, held: () -> Unit) {

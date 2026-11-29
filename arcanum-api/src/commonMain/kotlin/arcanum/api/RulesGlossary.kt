@@ -2,9 +2,9 @@ package arcanum.api
 
 /**
  * Explanations of the keywords ([KeywordKind]), keyword actions ([KeywordAction], and scry, surveil, mill
- * and fight, which are effects of their own), states ([states]), token kinds ([tokens]) and other rules words ([terms]) the
- * libraries know, for players who hold one to see what it means, and the ones a card's text leaves unexplained
- * ([reminders]).
+ * and fight, which are effects of their own), states ([states]), token kinds ([tokens]), other rules words ([terms]) and card
+ * types with rules of their own ([types]) the libraries know, for players who hold one to see what it means, and the ones a
+ * card's text leaves unexplained ([reminders]).
  *
  * Every text here is written as MTG reminder text (owner 2026-11-21): the official reminder-text template's wording where
  * the keyword or keyword action has one, made generic (a number becomes N, a cost "its flashback cost"), and a short
@@ -131,10 +131,33 @@ object RulesGlossary {
      * A card explains a word with reminder text: a parenthesis later on the same line as the word ("Ward {2} (Whenever
      * …)", "Create a Food token. (It's an artifact …)"); one explained place explains the word for the whole card.
      * Words inside reminder text aren't counted, nor ability and flavor words leading a line ("Landfall — …"); verbs count
-     * in their forms too ("explores", "foraging", "transformed").
+     * in their forms too ("explores", "foraging", "transformed"). First come the [types] its [typeLines] name ([typesOf]), whatever
+     * reminder text the card prints ("Saga" on a Saga explaining its chapters).
      */
-    fun reminders(text: String, names: Collection<String> = emptyList()): List<Entry> =
-        rulesWords(text, names).filterValues { !it }.keys.toList()
+    fun reminders(text: String, names: Collection<String> = emptyList(), typeLines: Collection<String> = emptyList()): List<Entry> =
+        (typeLines.flatMap(::typesOf) + rulesWords(text, names).filterValues { !it }.keys).distinct()
+
+    /**
+     * The card types, supertypes and subtypes with special rules a player may not know from the card itself ([types], owner
+     * 2026-11-29: Sagas, planeswalkers, battles, …), by id ("saga", "legendary"), each written as reminder text like the
+     * keywords'. Vehicles and Spacecraft aren't among them: their crew and station explain them.
+     */
+    val types: Map<String, Entry> by lazy { TYPES.associate { (id, name, text) -> id to Entry(id, name, text) } }
+
+    /** The [types] type line [typeLine] names ("Legendary Enchantment — Saga" → Legendary, Saga), in its order: the words before
+     * its dash as card types and supertypes, those after it as subtypes; each part of a type line of several ("… // …") alike. */
+    fun typesOf(typeLine: String): List<Entry> = typeLine.split(" // ").flatMap { part ->
+        val (main, sub) = part.split(" — ", " - ", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+        fun words(text: String) = text.split(' ').map { it.trim() }.filter { it.isNotEmpty() }
+        words(main).mapNotNull { word -> TYPE_WORDS[word]?.takeIf { it !in SUBTYPES } } +
+            words(sub).mapNotNull { word -> TYPE_WORDS[word]?.takeIf { it in SUBTYPES } }
+    }.distinct().map { types.getValue(it) }
+
+    /** The printed words of [types], to their ids. */
+    private val TYPE_WORDS: Map<String, String> by lazy { TYPES.associate { (id, name, _) -> name to id } }
+
+    /** Which of [types] are subtypes (after a type line's dash). */
+    private val SUBTYPES = setOf("saga", "siege", "class", "case", "room", "aura", "equipment")
 
     /** Every rules word [reminders] finds in [text] (with the card's own [names]), in the order the text first names them,
      * each with whether the card explains it itself. */
@@ -550,6 +573,32 @@ object RulesGlossary {
         Triple("wicked-role", "Wicked Role", "It's an Aura token with enchant creature, \"Enchanted creature gets +1/+1.\" and \"When this token is put into a graveyard from the battlefield, each opponent loses 1 life.\" If you put another Role on that creature, the older one goes to the graveyard."),
         Triple("young-hero-role", "Young Hero Role", "It's an Aura token with enchant creature and \"Enchanted creature has 'Whenever this creature attacks, if its toughness is 3 or less, put a +1/+1 counter on it.'\" If you put another Role on that creature, the older one goes to the graveyard."),
         Triple("role", "Role", "It's an Aura token with enchant creature; each kind of Role (Monster, Royal …) gives the enchanted creature its own bonus. If you put another Role on a creature, your older Role there goes to the graveyard."),
+    )
+
+    // Card types, supertypes and subtypes with rules of their own (CR 205.4d, 306, 310, 303.4, 301.5, 709, 714, 716, 717, 719),
+    // in the order a type line prints them: (id, printed word, explanation); the official reminder text's words where there is one
+    // (a Siege's, a Class's, a Room's), else a short sentence in the same register
+    private val TYPES: List<Triple<String, String, String>> = listOf(
+        Triple("legendary", "Legendary", "If you control two or more legendary permanents with the same name, choose one of them and put the " +
+            "rest into their owners' graveyards."),
+        Triple("planeswalker", "Planeswalker", "Activate only one loyalty ability of this planeswalker each turn, and only as a sorcery. It can " +
+            "be attacked. Damage dealt to it removes that many loyalty counters, and with none left it's put into its owner's graveyard."),
+        Triple("battle", "Battle", "This battle enters with defense counters equal to its defense, and players other than its protector can " +
+            "attack it. Damage dealt to it removes that many defense counters; with none left, it's defeated and put into its owner's graveyard."),
+        Triple("siege", "Siege", "As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, " +
+            "exile it, then you may cast it transformed without paying its mana cost."),
+        Triple("saga", "Saga", "As this Saga enters and after your draw step, add a lore counter. Each chapter ability triggers when a lore " +
+            "counter brings the count to its number. Sacrifice this Saga after its last chapter ability has resolved."),
+        Triple("class", "Class", "Gain the next level as a sorcery to add its ability. This Class keeps every level it has gained while it's " +
+            "on the battlefield."),
+        Triple("case", "Case", "At the beginning of your end step, if this Case isn't solved and its To solve condition is true, it becomes " +
+            "solved. Its Solved ability applies only once it's solved, and it stays solved."),
+        Triple("room", "Room", "You may cast either half. That door unlocks on the battlefield. As a sorcery, you may pay the mana cost of a " +
+            "locked door to unlock it."),
+        Triple("aura", "Aura", "This Aura is attached to what it enchants. If that leaves the battlefield or it can't legally enchant it " +
+            "anymore, the Aura is put into its owner's graveyard."),
+        Triple("equipment", "Equipment", "Equip attaches this Equipment to a creature you control, only as a sorcery. If that creature leaves " +
+            "the battlefield, the Equipment stays on the battlefield, unattached."),
     )
 
     // Other rules words (CR 701, 702): the [AbilityLabel]s by serial name (solved is a state), then actions and words of their own

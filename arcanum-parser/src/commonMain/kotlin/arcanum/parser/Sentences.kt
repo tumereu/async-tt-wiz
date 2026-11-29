@@ -8421,8 +8421,14 @@ internal class Sentences(
                 then = listOf(Step.Do(Effect.ReflexiveTrigger(reflexive)))))
         }
         // chunk 21: "Put a card exiled with this artifact into its owner's graveyard."
-        PUT_EXILED_WITH_INTO_GRAVEYARD.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
-            val filter = Filters.noun(m.groupValues[1]) ?: return null
+        PUT_EXILED_WITH_INTO_GRAVEYARD.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[3]) }?.let { m ->
+            val filter = Filters.noun(m.groupValues[2]) ?: return null
+            // afr chunk 11: a target card exiled with it is looked for in exile (CR 607.2a, 115.1)
+            if (m.groupValues[1] == "target") {
+                context.targets += dftSlot("card", Filters.all(filter, ObjectFilter.InZone(Zone.Exile), ObjectFilter.Is(Objects.Remembered(EXILED_WITH))))
+                context.it = Objects.Target("card")
+                return listOf(Step.Do(Effect.Move(Objects.Target("card"), Destination(Zone.Graveyard))))
+            }
             context.it = Objects.Bound("moved")
             return listOf(
                 Step.Choose(arcanum.api.Choice.Objects(filter, min = Value.Fixed(1), max = Value.Fixed(1), from = Objects.Remembered(EXILED_WITH)), bind = "chosen", chooser = Players.You),
@@ -9883,8 +9889,12 @@ internal class Sentences(
         // gtc chunk 11: "Return a card exiled with this creature to its owner's hand." (CR 607.2a)
         Gtc.RETURN_A_CARD_EXILED_WITH.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
             // afr chunk 10: "Return all cards exiled with this artifact to their owner's hand." (each to its owner's, CR 400.3, 607.2a)
+            // afr chunk 11: "… and you lose that much life": a life for each card returned (CR 607.2a)
+            val loses = m.groupValues[3].isNotEmpty()
             if (m.groupValues[1] == "all cards") return listOf(Step.Do(Effect.Move(Objects.Where(Objects.Remembered(EXILED_WITH), ObjectFilter.InZone(Zone.Exile)),
-                Destination(Zone.Hand))))
+                Destination(Zone.Hand), postBind = "returned".takeIf { loses }))) +
+                listOfNotNull(Step.Do(Effect.LoseLife(Players.You, Value.Count(Objects.Bound("returned")))).takeIf { loses })
+            if (loses) return null
             return listOf(
                 Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(1), Value.Fixed(1),
                     from = Objects.Where(Objects.Remembered(EXILED_WITH), ObjectFilter.InZone(Zone.Exile))), bind = "chosen", chooser = Players.You),
@@ -12118,7 +12128,9 @@ internal class Sentences(
             val name = ("other " + Filters.slotName(m.groupValues[1])).let { if (context.targets.any { t -> t.name == it }) nextTargetName(it, context.targets.map { t -> t.name }) else it }
             context.targets += TargetSlot(name, TargetKind.Objects(Filters.noun(m.groupValues[1]) ?: return null), min = Value.Fixed(0), max = Value.Fixed(1),
                 distinctFrom = earlier)
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(ptChange(m.groupValues[2]) ?: return null, ptChange(m.groupValues[3]) ?: return null)),
+            val keywords = m.groups[4]?.value?.split(LazyRegexes.AND_LIST)?.map { OracleParser.keyword(it) ?: return null }.orEmpty()
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(ptChange(m.groupValues[2]) ?: return null, ptChange(m.groupValues[3]) ?: return null)) +
+                listOfNotNull(keywords.takeIf { it.isNotEmpty() }?.let { Mechanic.GainAbilities(it) }),
                 Affected.Objects(Objects.Target(name)), arcanum.api.Duration.EndOfTurn)))
         }
         // blb chunk 10: "Arc Conduction deals 6 damage to target creature and 2 damage to up to one target creature token."
@@ -15326,7 +15338,8 @@ internal class Sentences(
         val CREATE_X_COPIES_OF_TARGET = Regex("""Create X tokens that are copies of target (.+)\.""")
         val GROUP_GAINS_UNTIL_YOUR_NEXT_TURN = Regex("""(.+) gain ([a-z ,]+) until your next turn\.""")
         val GAIN_LIFE_FOR_EACH = Regex("""You gain (\d+) life for each (.+)\.""")
-        val UP_TO_ONE_OTHER_TARGET_GETS = Regex("""Up to one other target (.+) gets ([+-]\d+)/([+-]\d+) until end of turn\.""")
+        // afr chunk 11: also "… and gains lifelink until end of turn."
+        val UP_TO_ONE_OTHER_TARGET_GETS = Regex("""Up to one other target (.+) gets ([+-]\d+)/([+-]\d+)(?: and gains ([a-z ,]+?))? until end of turn\.""")
         val DEALS_TO_TARGET_AND_UP_TO_ONE = Regex("""(.+) deals (\d+) damage to target (.+?) and (\d+) damage to up to one (other )?target (.+)\.""") // otj chunk 11: other
         val IT_DEALS_POWER_TO_TARGET = Regex("""It deals damage equal to its power to target (.+)\.""")
         val OWNER_PUTS_TOP_OR_BOTTOM = Regex("""Target (.+)'s owner puts it on their choice of the top or bottom of their library\.""")
@@ -15875,7 +15888,8 @@ internal class Sentences(
         val YOU_MAY_PUT_FROM_HAND = Regex("""([Yy]ou|Target opponent|Target player) may put an? (.+?) from (?:your|their) hand onto the battlefield( blocking that creature)?\.""") // mh3 chunk 01: another player
         val PUT_COUNTERS = Regex("""Put (a|an|one|two|three|four|five|six|seven|eight|nine|ten) (\S+) counters? on (.+)\.""")
         val WHEN_EXILED_THIS_WAY = Regex("""When an? (.+) is exiled this way, (.+)""")
-        val PUT_EXILED_WITH_INTO_GRAVEYARD = Regex("""Put an? (.+?) exiled with (.+) into its owner's graveyard\.""")
+        // afr chunk 11: also "Put target creature card with mana value X exiled with this creature into its owner's graveyard."
+        val PUT_EXILED_WITH_INTO_GRAVEYARD = Regex("""Put (an?|target) (.+?) exiled with (.+) into its owner's graveyard\.""")
         val THAT_CONTROLLER_CREATES = Regex("""That \w+'s controller creates (.+ tokens?)\.""")
         val GAIN_LIFE_FOR_EACH_SPELL_CAST = Regex("""(.+) gains? (\d+) life for each spell you've cast this turn\.""")
         val OPPONENT_GAINS_CONTROL = Regex("""An opponent gains control of (.+)\.""")

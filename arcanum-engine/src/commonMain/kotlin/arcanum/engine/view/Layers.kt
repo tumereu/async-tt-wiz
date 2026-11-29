@@ -859,13 +859,14 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
 
         val evaluator = Evaluator(board, Context(you = state.turn.active))
         val objects = LinkedHashMap<ObjectId, ObjectView>()
+        val links = ObjectLinks.of(state)
         state.objects.values.forEach { o ->
             val controller = board.work[o.id]?.controller
             objects[o.id] = ObjectView(
                 id = o.id, owner = o.owner, controller = controller, zone = o.zone,
                 characteristics = board.work[o.id]?.chars?.let { withAdditionalCosts(it, objectMechanics[o.id]) }, mechanics = objectMechanics[o.id].orEmpty(),
                 summoningSick = evaluator.summoningSick(o, controller), obj = o, base = initial[o.id], copiable = copiable.values(o.id),
-                basePower = board.basePowers[o.id], statuses = viewStatuses(o),
+                basePower = board.basePowers[o.id], statuses = viewStatuses(o), links = links[o.id].orEmpty(),
             )
         }
         state.stackItems.values.filter { it.kind is StackItemKind.SpellCopy }.forEach { item ->

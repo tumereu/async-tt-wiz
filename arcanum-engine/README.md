@@ -40,6 +40,9 @@ Inspect.events(state): List<LoggedChange>        // the tagged events the state 
 view[id].statuses: List<ObjectStatus>             // ClassLevel (1 for a Class without one stored, CR 717.2), VentureRoom, Goaded, Protector, …
                                                   // Playable (view only): the players who may use a card from outside a hand: a permission lets them cast or
                                                   // play it (how, CR 601.3), or its activated abilities and special actions they may use there (abilities, CR 113.6, 602.2)
+view[id].links: List<ObjectLink>                  // the objects linked to it now, both ways, by LinkKind: Remembers/RememberedBy(key) (linked abilities'
+                                                  // memory, CR 607.2a: exiled with, imprint, hideaway, craft, chosen), Holds/HeldBy (exiled or phased out
+                                                  // until it leaves the battlefield, CR 610.3), Haunts/HauntedBy (CR 702.55b), PairedWith (CR 702.95b)
 view.players[p].statuses: List<PlayerStatus>      // Speed, RingTempted, DungeonsCompleted, Designated(designation)
 view.game.statuses: List<GameStatus>              // DayNight (CR 732); none while it is neither; view.game.rules: the rules in force
 Inspect.lastKnown(state, id): ObjectSnapshot?     // what an object that no longer exists was as it last existed (CR 608.2h): a choice can still offer one (CR 701.44c, d)

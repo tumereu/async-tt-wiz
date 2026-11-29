@@ -4093,6 +4093,22 @@ internal class Sentences(
         return null
     }
 
+    /** mid: sentences that read the steps before them. */
+    private fun midModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        // mid chunk 08: "If a player is dealt damage this way, scry 1." after damage to one target: only if that target is a player and the
+        // damage was dealt, not all prevented (CR 120.1, 615.1a, 608.2c)
+        Mid.IF_A_PLAYER_IS_DEALT_DAMAGE_THIS_WAY.matchEntire(sentence)?.let { m ->
+            val damage = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return null
+            val slot = damage.to.target?.takeIf { damage.to.objects == null && damage.to.players == null } ?: return null
+            val bind = damage.bind ?: "dealt"
+            val rest = effect(m.groupValues[1].replaceFirstChar { it.uppercase() }, context) ?: return null
+            return steps.dropLast(1) + Step.Do(damage.copy(bind = bind)) + Step.If(arcanum.api.Condition.And(listOf(
+                arcanum.api.Condition.Compare(Value.Bound(bind), arcanum.api.Comparison.AtLeast, Value.Fixed(1)),
+                arcanum.api.Condition.PlayerMatches(Players.Target(slot), PlayerFilter.Any))), then = rest)
+        }
+        return null
+    }
+
     /** mid: whole static lines. */
     private fun midStatic(line: String): Ability? {
         // mid chunk 07: "If it's neither day nor night, it becomes day as this creature enters." (checked and done as it enters, not on the
@@ -4108,6 +4124,26 @@ internal class Sentences(
 
     /** mid: single sentences. */
     private fun midEffect(sentence: String, context: Context): List<Step>? {
+        // mid chunk 08: Olag, Ludevic's Hubris: "it becomes a copy of a creature card exiled with it, except its name is …" (as it transforms: a card
+        // its exile keeps that is still exiled, chosen by its controller, CR 607.2a, 707.9b; for as long as it stays on the battlefield, CR 611.2b)
+        Mid.BECOMES_COPY_OF_CARD_EXILED_WITH_EXCEPT.matchEntire(sentence)?.takeIf { (it.groupValues[1] == "It" && (context.it == null || context.it == Objects.Self)) ||
+            isSelf(it.groupValues[1]) }?.let { m ->
+            val noun = Filters.noun(m.groupValues[2]) ?: return null
+            val except = copyExceptions(m.groupValues[3]) ?: return null
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.all(noun, ObjectFilter.InZone(Zone.Exile), ObjectFilter.Is(Objects.Remembered(EXILED_WITH))),
+                    Value.Fixed(1), Value.Fixed(1)), bind = "copied", chooser = Players.You),
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CopyOf(Objects.Bound("copied"), except = except)), Affected.Objects(Objects.Self),
+                    arcanum.api.Duration.Indefinitely)))
+        }
+        // mid chunk 08: "Add {C}. Spend this mana only to cast a spell from your graveyard." (a spell of a card of yours cast from your graveyard,
+        // CR 106.6, 601.2a)
+        Mid.ADD_MANA_ONLY_SPELL_FROM_YOUR_GRAVEYARD.matchEntire(sentence)?.let { m ->
+            val kind = mana(m.groupValues[1]) ?: return null
+            val spells = if (m.groupValues[2].isEmpty()) null else Filters.noun(m.groupValues[2].trim()) ?: return null
+            val restriction = listOfNotNull(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), spells, ObjectFilter.OwnedBy(PlayerFilter.You),
+                ObjectFilter.Where(arcanum.api.Condition.CastFrom(Zone.Graveyard, Objects.Tested)))
+            return listOf(Step.Do(Effect.AddMana(ManaProduction(kind, restriction = Filters.all(*restriction.toTypedArray())), players = Players.You)))
+        }
         // mid chunk 06: "Put a number of ember counters on this creature equal to the amount of mana spent to cast that spell." (the number as it
         // resolves; the spell the trigger is about, CR 601.2h, 122.1)
         Mid.PUT_NUMBER_OF_COUNTERS_EQUAL_TO.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
@@ -4116,8 +4152,10 @@ internal class Sentences(
         }
         // mid chunk 06: "Then if this creature has seven or more ember counters on it, remove them and transform this creature." (every counter of
         // that kind, then the rest; checked as this part of the ability resolves, CR 608.2c)
-        Mid.THEN_IF_HAS_COUNTERS_REMOVE_THEM_AND.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            val condition = Conditions.condition("${m.groupValues[1]} has ${m.groupValues[2]} on it", self) ?: return null
+        // mid chunk 08: also "Then if it has three or more ritual counters on it, remove them and transform it." after a step on this object
+        Mid.THEN_IF_HAS_COUNTERS_REMOVE_THEM_AND.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) || it.groupValues[1] == "it" && context.it == Objects.Self }?.let { m ->
+            val subject = if (m.groupValues[1] == "it") "this permanent" else m.groupValues[1]
+            val condition = Conditions.condition("$subject has ${m.groupValues[2]} on it", self + "this permanent") ?: return null
             val kind = Counters.kind(m.groupValues[2].substringAfter(" or more ").removeSuffix(" counters")) ?: return null
             val rest = effect(m.groupValues[3].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
             return listOf(Step.If(condition, then = listOf(Step.Do(Effect.RemoveCounters(Objects.Self, kind,
@@ -4784,6 +4822,7 @@ internal class Sentences(
         isdModify(sentence, steps, context)?.let { return it } // isd
         broModify(sentence, steps)?.let { return it } // bro
         vowModify(sentence, steps, context)?.let { return it } // vow
+        midModify(sentence, steps, context)?.let { return it } // mid
         // gtc chunk 06: "He's still a planeswalker." / "It's still a land." after it became a creature in addition to its types:
         // a reminder (CR 205.1b), nothing changes
         // gtc chunk 11: 'Create a 1/1 white and black Cleric creature token. It has "[ability]."' (CR 111.4: part of the token)
@@ -10133,6 +10172,10 @@ internal class Sentences(
 
     /** dsk chunk 01: "it's a Reflection in addition to its other creature types" (CR 707.9b). */
     private fun copyExceptions(text: String): List<arcanum.api.CopyException>? {
+        // mid chunk 08: "its name is Olag, Ludevic's Hubris, it's 4/4, and …" (the name first, a comma inside it, CR 707.9b)
+        Gtc.EXCEPT_NAME_IS.find(text)?.takeIf { it.range.first == 0 }?.let { m ->
+            return listOf(arcanum.api.CopyException.Name(m.groupValues[1])) + (copyExceptions(text.substring(m.range.last + 1)) ?: return null)
+        }
         // dsk chunk 13: "it's a 1/1 red Balloon creature in addition to its other colors and types and it has flying and haste"
         PT_COLOR_TYPE_IN_ADDITION.matchEntire(text)?.let { m ->
             val color = Tokens.color(m.groupValues[3]) ?: return null
@@ -10176,6 +10219,13 @@ internal class Sentences(
         return parts.flatMap { part ->
             // trk chunk 09: also "it isn't legendary"
             if (part == "it's not legendary" || part == "it isn't legendary") return@flatMap listOf(arcanum.api.CopyException.Types(removeSupertypes = listOf(Supertype.Legendary)))
+            // mid chunk 08: "it's a legendary blue and black Zombie in addition to its other colors and types" (all added, CR 707.9b)
+            Mid.COPY_EXCEPT_LEGENDARY_COLORS_SUBTYPE_IN_ADDITION.matchEntire(part)?.let { m ->
+                val colors = m.groupValues[2].split(" and ").map { ColorRef.Literal(Tokens.color(it) ?: return null) }
+                val subtypes = m.groupValues[3].split(' ').map { arcanum.api.SubtypeRef.Literal(Subtype(it.takeIf { w -> w in RulesWords.subtypes } ?: return null)) }
+                return@flatMap listOf(arcanum.api.CopyException.Colors(colors, add = true), arcanum.api.CopyException.Types(addSubtypes = subtypes,
+                    addSupertypes = listOfNotNull(Supertype.Legendary.takeIf { m.groupValues[1].isNotEmpty() })))
+            }
             Regex("""it's an? (\d+)/(\d+) (\w+) (\w+) in addition to its other colors and types""").matchEntire(part)?.let { m ->
                 val color = Tokens.color(m.groupValues[3]) ?: return null
                 val subtype = m.groupValues[4].takeIf { it in RulesWords.subtypes } ?: return null
@@ -12509,6 +12559,9 @@ internal class Sentences(
             Rtr.LOSES_LIFE.matchEntire(m.groupValues[1])?.let { l -> return listOf(Step.Do(Effect.LoseLife(player, Value.Fixed(l.groupValues[1].toInt())))) }
             Rtr.MILLS.matchEntire(m.groupValues[1])?.let { l -> return listOf(Step.Do(Effect.Mill(player, Value.Fixed(Numbers.count(l.groupValues[1]) ?: return null)))) }
             if (m.groupValues[1] == "discards a card") return listOf(Step.Do(Effect.Discard(player, Value.Fixed(1), ObjectFilter.Any)))
+            // mid chunk 08: "Its controller investigates." after destroying a target (that player creates the Clue, CR 701.16a)
+            if (m.groupValues[1] == "investigates") return listOf(Step.ForEach(arcanum.api.Each.Players(player), "player",
+                listOf(Step.Do(Effect.Action(arcanum.api.KeywordAction.Investigate(Value.Fixed(1))))), together = true))
         }
         // rtr chunk 02: "Until end of turn, target creature gets +1/+0 and gains first strike and lifelink." and the other
         // wordings of a pump the shared rules don't read (layers 6, 7c; CR 611.2c)

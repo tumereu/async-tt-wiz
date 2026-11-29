@@ -1,0 +1,1 @@
+3: The game log no longer repeats a Treasure sacrificed for its mana under a cast, and an ability usable once each game that was used says "Already used this game."

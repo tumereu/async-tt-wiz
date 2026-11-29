@@ -58,7 +58,11 @@ object EngineConsequences {
         if (changes.isEmpty()) return emptyList()
         val reader = Reader(changes, state, viewer, names, sight)
         // HIS-246 (owner 2026-11-29): a cast's or an activation's line says first what paid its mana
-        val paid = if (part == Part.All || part == Part.BeforeCombatDamage) paidWith(event, changes, reader) else null
+        val paidIds = if (part == Part.All || part == Part.BeforeCombatDamage) paidSources(event, changes, reader) else emptyList()
+        val paid = paidWith(event, paidIds, reader)
+        // HIS-246, HIS-254 (owner 2026-11-29: "drop duplicates for sacrifice, life pay etc"): a mana source its own mana ability
+        // sacrificed (a Treasure) is in the "Paid with" line: no "Treasure Token died" under it again
+        val paidAndGone = paidIds.toSet()
         val groups = LinkedHashMap<Any, Group>()
         fun <G : Group> group(key: Any, make: () -> G): G {
             @Suppress("UNCHECKED_CAST")
@@ -69,6 +73,9 @@ object EngineConsequences {
                 group("triggered") { Group.Triggered() }.names += reader.ability(change.item)
             is Change.ZoneChange -> if (!triggersOnly) for (move in change.moves) {
                 when {
+                    move.from == Zone.Battlefield && move.to != Zone.Battlefield && Meaning.Sacrificed in move.meanings &&
+                        move.before.id in paidAndGone -> AppLog.debug("game", "Consequences of ${event.id}: ${move.before.id} " +
+                            "sacrificed for its mana is in its Paid with line, not a line of its own")
                     move.from == Zone.Battlefield && move.to != Zone.Battlefield -> {
                         val owner = move.after.owner.takeIf { move.to == Zone.Hand || move.to == Zone.Library }
                         group(Triple("left", move.to, owner)) { Group.Left(move.to, owner) }.names += reader.leaving(move)
@@ -195,12 +202,7 @@ object EngineConsequences {
      * and the permanents tapped to pay (convoke, improvise, CR 702.51a, 702.126a), each once ("2 Forests"); null when no
      * mana was paid, and for any other event (a mana ability used on its own says its mana in its own line).
      */
-    private fun paidWith(event: GameEvent, changes: List<Change>, reader: Reader): Line? {
-        val acting = acting(event) ?: return null
-        val facts = castFacts(acting.item, changes, reader.state)
-        val ids = if (facts != null) facts.manaSources + facts.paidWith.values.values.flatMap { (it as? NamedValue.Objects)?.ids.orEmpty() }
-            // A special action (plot, unlock) keeps no facts: the mana abilities activated to pay it
-            else if (acting.item == null) manaAbilitySources(changes) else emptyList()
+    private fun paidWith(event: GameEvent, ids: List<ObjectId>, reader: Reader): Line? {
         if (ids.isEmpty()) return null
         // Each source once, counted: a card by its name ("Forest", "2 Forests"), a token as a token ("a Treasure", "2 Treasures")
         val counted = LinkedHashMap<Pair<String, Boolean>, Pair<Int, String?>>()
@@ -228,6 +230,16 @@ object EngineConsequences {
         pieces += "Paid with " to null
         listInto(pieces, named)
         return Line(joined(pieces))
+    }
+
+    /** The sources of the mana [event]'s cast or activation spent and the permanents tapped to pay it ([paidWith]'s), in order;
+     * none for any other event. */
+    private fun paidSources(event: GameEvent, changes: List<Change>, reader: Reader): List<ObjectId> {
+        val acting = acting(event) ?: return emptyList()
+        val facts = castFacts(acting.item, changes, reader.state)
+        return if (facts != null) facts.manaSources + facts.paidWith.values.values.flatMap { (it as? NamedValue.Objects)?.ids.orEmpty() }
+            // A special action (plot, unlock) keeps no facts: the mana abilities activated to pay it
+            else if (acting.item == null) manaAbilitySources(changes) else emptyList()
     }
 
     /** [name] for several of it: "Forests", "Treasures"; a name ending in "s" ("Plains") stays. */

@@ -24,8 +24,8 @@ class CastLogTextTest {
         val blaze = f.blaze()
         assertEquals("You cast Ember Blaze (X = 1) targeting Bob's Ember Cub · kicked · sacrificed Ash Pup", f.text(blaze))
         assertEquals("Alice cast Ember Blaze (X = 1) targeting your Ember Cub · kicked · sacrificed Ash Pup", f.text(blaze, f.bob))
-        assertEquals(listOf("Paid with Mountain, Forest and a Treasure", "Treasure Token and Ash Pup died"), f.under(blaze))
-        assertEquals(listOf("Paid with Mountain, Forest and a Treasure", "Treasure Token and Ash Pup died"), f.under(blaze, f.bob))
+        assertEquals(listOf("Paid with Mountain, Forest and a Treasure", "Ash Pup died"), f.under(blaze))
+        assertEquals(listOf("Paid with Mountain, Forest and a Treasure", "Ash Pup died"), f.under(blaze, f.bob))
     }
 
     // HIS-240, HIS-253, HIS-254: the sacrificed Pup and the sources in Alice's colour, for Bob too
@@ -62,7 +62,8 @@ class CastLogTextTest {
         val f = CastLogFixture()
         val damage = f.cast(f.charm, TargetRef.Object(f.cub), sources = listOf(f.treasure)) { d -> if (d is Decision.Modes) Answer.Modes(listOf(0)) else null }
         assertEquals("You cast Ember Charm targeting Bob's Ember Cub · Ember Charm deals 2 damage to any target", f.text(damage))
-        assertEquals(listOf("Paid with a Treasure", "Treasure Token died"), f.under(damage))
+        // HIS-254 (owner 2026-11-29): the Treasure its mana ability sacrificed is in the "Paid with" line only
+        assertEquals(listOf("Paid with a Treasure"), f.under(damage))
         val g = CastLogFixture()
         val life = g.cast(g.charm, sources = listOf(g.mountain)) { d -> if (d is Decision.Modes) Answer.Modes(listOf(1)) else null }
         assertEquals("You cast Ember Charm · You gain 3 life", g.text(life))

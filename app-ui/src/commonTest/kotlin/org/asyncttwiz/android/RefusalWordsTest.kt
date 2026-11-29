@@ -52,6 +52,17 @@ class RefusalWordsTest {
         assertEquals(listOf("Refusal: catch-all reason for Grovewatch Druid: {T}: Add {G}."), faults.map { it.key })
     }
 
+    // TBL-123 (owner, 2026-11-29: a once-per-game special action refused said "Already used as often as allowed this turn."):
+    // each limit on uses says its own period
+    @Test fun aUsedUpAbilitySaysItsLimitsPeriod() {
+        val special = org.asyncttwiz.automatum.CardPlay.Kind.Special
+        fun said(per: org.asyncttwiz.automatum.CardPlay.UsePeriod) =
+            engineRefusal(org.asyncttwiz.automatum.CardPlay.Refusal.Used(per), special, "Ember Companion", emptyMap())
+        assertEquals("Already used as often as allowed this turn.", said(org.asyncttwiz.automatum.CardPlay.UsePeriod.Turn))
+        assertEquals("Already used this game.", said(org.asyncttwiz.automatum.CardPlay.UsePeriod.Game))
+        assertEquals("Already used: it can be used only once.", said(org.asyncttwiz.automatum.CardPlay.UsePeriod.Ever))
+    }
+
     // TBL-212, HIS-089: an Undo that can't do anything says why in plain words; an unknown reason is reported (TBL-213)
     @Test fun anUndoThatCantSaysWhy() {
         assertEquals("Nothing to undo yet.", undoRefusal("nothing"))

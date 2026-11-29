@@ -166,7 +166,12 @@ fun engineRefusal(refusal: org.asyncttwiz.automatum.CardPlay.Refusal, kind: org.
         refusal.holder?.let { "${org.asyncttwiz.automatum.PlayerNames.of(names, it, "The other player", "engineRefusal")} holds priority now." } ?: "Nobody holds priority now."
     org.asyncttwiz.automatum.CardPlay.Refusal.Timing -> "Only in your main phase while the Stack is empty."
     org.asyncttwiz.automatum.CardPlay.Refusal.Loyalty -> "A loyalty ability: once each turn, in your main phase while the Stack is empty."
-    org.asyncttwiz.automatum.CardPlay.Refusal.Used -> "Already used as often as allowed this turn."
+    // Each limit in its own period (owner, 2026-11-29: a once-per-game special action said "this turn")
+    is org.asyncttwiz.automatum.CardPlay.Refusal.Used -> when (refusal.per) {
+        org.asyncttwiz.automatum.CardPlay.UsePeriod.Turn -> "Already used as often as allowed this turn."
+        org.asyncttwiz.automatum.CardPlay.UsePeriod.Game -> "Already used this game."
+        org.asyncttwiz.automatum.CardPlay.UsePeriod.Ever -> "Already used: it can be used only once."
+    }
     // TBL-123 (prod faults 2VLVQG, NNJWE3, S2AJML, 8M35M6, WCT9GA, HMZSXN, T3CN7C): the engine's own reason, not the catch-all
     org.asyncttwiz.automatum.CardPlay.Refusal.Tapped -> "$name is tapped."
     org.asyncttwiz.automatum.CardPlay.Refusal.Untapped -> "$name is untapped."

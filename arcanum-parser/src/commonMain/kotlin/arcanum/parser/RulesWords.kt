@@ -651,6 +651,9 @@ internal object RulesWords {
         "bear form", "grant an advantage", "rejuvenation",
         "animate walking statue", "bewitching whispers", "drag below", "flurry of blows", "life drain", "mage hand",
         "whispers of the grave",
+        "acid breath", "beacon of hope", "binding contract", "cold breath", "combat inspiration", "cunning action", "dissolve",
+        "divine intervention", "dominate monster", "engulf", "fire breath", "keen senses", "poison breath", "stunning strike",
+        "tail spikes", "whirlwind",
     )
 
     /** An ability word or flavor word ([abilityWords], [flavorWords]), compared without case. */

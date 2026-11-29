@@ -4188,6 +4188,15 @@ internal class Sentences(
 
     /** mid: sentences that read the steps before them. */
     private fun midModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        // mid fixes: "Then if this creature didn't transform this way, you lose the game." after transforming it: if it didn't (it isn't a
+        // double-faced permanent, CR 701.27d, or can't transform)
+        Mid.IF_DIDNT_TRANSFORM_THIS_WAY.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val at = steps.indexOfLast { ((it as? Step.Do)?.effect as? Effect.Transform)?.let { t -> t.objects == Objects.Self && t.bind == null } == true }
+            if (at < 0) return null
+            val then = effect(m.groupValues[2].replaceFirstChar { it.uppercase() }.let { if (it.endsWith(".")) it else "$it." }, context) ?: return null
+            return steps.mapIndexed { i, step -> if (i == at) (step as Step.Do).copy(effect = (step.effect as Effect.Transform).copy(bind = "transformed")) else step } +
+                Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.NonEmpty("transformed")), then = then)
+        }
         // mid chunk 10: Gisa: "They gain decayed." after cards were put onto the battlefield: those permanents, for good (CR 611.2a, 400.7)
         Mid.THEY_GAIN.matchEntire(sentence)?.let { m ->
             val put = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.to.zone == Zone.Battlefield } ?: return@let
@@ -4217,6 +4226,15 @@ internal class Sentences(
 
     /** mid: whole static lines. */
     private fun midStatic(line: String): Ability? {
+        // mid fixes: Enduring Angel: "If your life total would be reduced to 0 or less, instead transform this creature and your life total becomes 3.
+        // Then if this creature didn't transform this way, you lose the game." (one reduction for all the life one event would take, by loss,
+        // payment, damage or a new total, CR 614.1a, 119.3–119.5, 120.3a; none of it is lost)
+        Mid.LIFE_TOTAL_WOULD_BE_REDUCED_INSTEAD.matchEntire(line)?.let { m ->
+            val players = when (m.groupValues[1]) { "your" -> PlayerFilter.You; "an opponent's" -> PlayerFilter.Opponent; else -> PlayerFilter.Any }
+            val instead = instructions(m.groupValues[3].replaceFirstChar { it.uppercase() })?.takeIf { it.targets.isEmpty() } ?: return null
+            return Ability.Static(listOf(Mechanic.Replacement(EventPattern.LifeTotalReduced(players, m.groupValues[2].toInt()), instead = instead)),
+                affects = Affected.Objects(Objects.Self))
+        }
         // mid chunk 09: Rem Karolus: "If a spell would deal damage to you or another permanent you control, prevent that damage." (any spell's damage,
         // whoever controls it, CR 615.1a; a source is the spell itself, CR 609.7; the recipients as the damage would be dealt)
         Mid.IF_SOURCE_WOULD_DEAL_DAMAGE_PREVENT.matchEntire(line)?.let { m ->
@@ -4251,6 +4269,11 @@ internal class Sentences(
 
     /** mid: single sentences. */
     private fun midEffect(sentence: String, context: Context): List<Step>? {
+        // mid fixes: Enduring Angel: "Transform this creature and your life total becomes 3." (two instructions in order, CR 608.2c)
+        Mid.TRANSFORM_AND.matchEntire(sentence)?.let { m ->
+            val first = effect(m.groupValues[1] + ".", context) ?: return null
+            return first + (effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) ?: return null)
+        }
         // mid chunk 10: Gisa: "put all creature cards exiled with Gisa onto the battlefield under your control." (the cards its replacement exiled,
         // CR 607.2a; each a new object, CR 400.7, named for "They gain …")
         Mid.PUT_ALL_EXILED_WITH_ONTO_BATTLEFIELD.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
@@ -10300,7 +10323,9 @@ internal class Sentences(
         }
         // dgm: "that player's life total becomes 1. This creature assigns no combat damage this combat." (CR 119.5, 510.1)
         Gtc.LIFE_TOTAL_BECOMES.matchEntire(sentence)?.let { m ->
-            return listOf(Step.Do(Effect.SetLife(Players.EventPlayer, Value.Fixed(m.groupValues[1].toInt()))))
+            // mid fixes: "Your life total becomes 3." (CR 119.5)
+            val who = if (m.groupValues[1] == "Your") Players.You else Players.EventPlayer
+            return listOf(Step.Do(Effect.SetLife(who, Value.Fixed(m.groupValues[2].toInt()))))
         }
         Gtc.ASSIGNS_NO_COMBAT_DAMAGE.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
             return listOf(apply(listOf(Mechanic.AssignsNoCombatDamage), Objects.Self, arcanum.api.Duration.EndOfCombat))

@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 171
+    const val VERSION: Int = 173
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -98,17 +98,13 @@ object OracleParser {
      */
     fun parseCard(layout: arcanum.api.Layout, faces: List<OracleCard>): arcanum.api.CardDefinition =
         arcanum.api.CardDefinition(layout, faces.mapIndexed { i, face ->
-            // mid chunk 08: a transforming card's faces are one object, so an exile on one face is linked to "exiled with it" on the other
-            // (CR 607.1b, 712.15) when that face exiles nothing itself (Olag, Ludevic's Hubris); a face with its own exile keeps only its own
-            // cards (rulings register, VOW: Hauken's Insight)
+            // mid chunk 08, mid fixes: a transforming card's faces are one object, so every exile instruction on one face is linked to
+            // "exiled with it" on the other (CR 607.1b, 607.2a, 712.15), also when that face exiles cards itself (Hauken's Insight plays the
+            // cards both faces exiled)
             parse(face, linkedExile = layout == arcanum.api.Layout.Transform &&
                 faces.filterIndexed { j, _ -> j != i }.any { other ->
-                    (EXILED_WITH_IT.containsMatchIn(other.text) || other.text.contains("exiled with ${other.name.substringBefore(',')}")) &&
-                        !OWN_EXILE.containsMatchIn(other.text.replace(EXILED_WITH_WORDS, "")) })
+                    EXILED_WITH_IT.containsMatchIn(other.text) || other.text.contains("exiled with ${other.name.substringBefore(',')}") })
         })
-
-    private val OWN_EXILE = Regex("""\b[Ee]xiles?\b""")
-    private val EXILED_WITH_WORDS = Regex("""exiled with""")
 
     private val EXILED_WITH_IT = Regex("""exiled with (?:it|this \w+)\b""")
 

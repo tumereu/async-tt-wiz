@@ -205,18 +205,24 @@ internal object Effects {
             is Effect.Unattach -> onBattlefield(scope, effect.objects).forEach { Actions.attach(act, it, null) }
             // CR 701.28: only a transforming double-faced permanent transforms; it gets a new timestamp (CR 613.7g). What
             // represents it decides, not its copiable values (CR 712.7): a double-faced token does, a copy on a one-faced card doesn't
-            is Effect.Transform -> onBattlefield(scope, effect.objects).forEach { id ->
-                val o = act.state.objOrThrow(id)
-                // CR 701.27, 101.2: "can't transform" wins over the instruction
-                if (act.view()[id]?.has { it == Mechanic.CantTransform } == true) return@forEach
-                // msh: a modal double-faced permanent transforms too (CR 701.27a), not into an instant or sorcery face (701.27d)
-                val layout = o.definition.layout
-                if (layout != Layout.Transform && layout != Layout.ModalDoubleFaced) return@forEach
-                val other = o.definition.faces.getOrNull(1 - o.face) ?: return@forEach
-                if (layout == Layout.ModalDoubleFaced && (arcanum.api.CardType.Instant in other.types || arcanum.api.CardType.Sorcery in other.types)) return@forEach
-                act.record(Change.Face(id, o.face, 1 - o.face, listOf(Meaning.Transformed)))
-                act.record(Change.Restamped(id, o.timestamp, act.state.nextTimestamp()))
-                asTransforms(act, id)
+            is Effect.Transform -> {
+                val transformed = mutableListOf<ObjectId>()
+                onBattlefield(scope, effect.objects).forEach { id ->
+                    val o = act.state.objOrThrow(id)
+                    // CR 701.27, 101.2: "can't transform" wins over the instruction
+                    if (act.view()[id]?.has { it == Mechanic.CantTransform } == true) return@forEach
+                    // msh: a modal double-faced permanent transforms too (CR 701.27a), not into an instant or sorcery face (701.27d)
+                    val layout = o.definition.layout
+                    if (layout != Layout.Transform && layout != Layout.ModalDoubleFaced) return@forEach
+                    val other = o.definition.faces.getOrNull(1 - o.face) ?: return@forEach
+                    if (layout == Layout.ModalDoubleFaced && (arcanum.api.CardType.Instant in other.types || arcanum.api.CardType.Sorcery in other.types)) return@forEach
+                    act.record(Change.Face(id, o.face, 1 - o.face, listOf(Meaning.Transformed)))
+                    act.record(Change.Restamped(id, o.timestamp, act.state.nextTimestamp()))
+                    asTransforms(act, id)
+                    transformed += id
+                }
+                // mid fixes: "if this creature didn't transform this way" (CR 701.27d)
+                effect.bind?.let { scope.bind(it, NamedValue.Objects(transformed)) }
             }
             // CR 707.3, 110.5: a flip card flips, and so does a permanent that's a copy of one; the status is the object's own, and
             // what isn't a flip card keeps the face it has up (CR 712.6c)

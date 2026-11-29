@@ -134,7 +134,9 @@ sealed interface Effect {
     @Serializable @SerialName("untap") data class Untap(val objects: Objects) : Effect
     /** Attach an Aura, Equipment or Fortification to an object or player (CR 701.3). */
     @Serializable @SerialName("attach") data class Attach(val objects: Objects, val to: Recipients) : Effect
-    @Serializable @SerialName("transform") data class Transform(val objects: Objects) : Effect
+    /** Transform each of [objects] that can (CR 701.27); [bind] (mid fixes) names those that transformed, for "if this creature didn't
+     * transform this way" (CR 701.27d: a permanent that isn't double-faced doesn't). */
+    @Serializable @SerialName("transform") data class Transform(val objects: Objects, val bind: String? = null) : Effect
     /** Flip a flip card (CR 710). */
     @Serializable @SerialName("flip") data class Flip(val objects: Objects) : Effect
     /** [players] skip their next turn. */

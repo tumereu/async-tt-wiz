@@ -286,8 +286,9 @@ class VowChunk01TransformTest {
         ),
     )
 
-    // CR 406.3: you may look at the face-down card while it stays exiled; CR 607.2a: Insight plays only the cards its own first ability
-    // exiled (the front face's ability exiles none "with" it); CR 305.1, 601.2a: one land or spell a turn, without paying its mana cost
+    // CR 406.3: you may look at the face-down card while it stays exiled; CR 607.1b, 607.2a: both faces' abilities are printed on the one
+    // object, so the cards the front face's ability exiled are exiled with it too and Insight may play them (mid fixes: this test said only
+    // its own first ability's, against CR 607.1b); CR 305.1, 601.2a: one land or spell a turn, without paying its mana cost
     @Test
     fun jacobHaukenInspector() = cardFaces(Layout.Transform,
         card(
@@ -301,6 +302,7 @@ class VowChunk01TransformTest {
                 draw(1),
                 Step.Choose(Choice.Objects(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.You))), n(1), n(1)), bind = "chosen", chooser = Players.You),
                 doing(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")),
+                doing(Effect.Remember("exiled", Objects.Bound("exiled"))),
                 doing(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.Bound("exiled"))), Affected.Players(Players.You), Duration.Indefinitely)),
                 Step.Pay(manaCost("{4}{U}{U}"), payer = Players.You, bind = "paid"),
                 ifThen(Condition.Did("paid"), transformSelf)),

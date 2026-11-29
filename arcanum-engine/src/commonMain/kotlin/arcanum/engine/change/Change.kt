@@ -524,6 +524,10 @@ sealed interface GameEvent {
     /** A mutating creature spell, card [card], merged with [permanent] as it resolved, on top or under it (CR 702.140c, d). */
     @Serializable @SerialName("mutated") data class Mutated(val permanent: ObjectId, val card: ObjectId, val onTop: Boolean) : GameEvent
     @Serializable @SerialName("enlisted") data class Enlisted(val attacker: ObjectId, val enlisted: ObjectId) : GameEvent
+    // afr
+    /** [attacker] became an attacking creature as attackers were declared, with power [power] then (CR 508.1k); recorded right
+     * after the declaration ([Change.Combat] with [Meaning.AttackersDeclared]). Pack tactics totals it. */
+    @Serializable @SerialName("attacked-with-power") data class AttackedWithPower(val attacker: ObjectId, val power: Int) : GameEvent
     /** The Ring tempted [player] (CR 701.54d); [bearer]: the creature they chose as their Ring-bearer, if they could. */
     @Serializable @SerialName("ring-tempted") data class RingTempted(val player: PlayerId, val bearer: ObjectId?) : GameEvent
     /** Day became night ([night]) or night became day (CR 732.1a). */

@@ -969,12 +969,23 @@ class GameDevice(
                 } else remember("own ${if (r.exiled != null) "library exile" else "reveal"} in ${e.id} shows nothing new, no panel: ${r.cards.map { it.value }} by " +
                     "${r.sourceName}, $seenIn")
             }
-            if (showPlays) momentsIn(e, me).takeIf { it.isNotEmpty() }?.let { moments ->
-                showsOpen += moments
-                remember("view holds open in ${e.id.take(8)}: ${moments.map { m -> when (m) {
-                    is CombatHold -> "combat ${m.kind::class.simpleName}"
-                    is PlayShow -> if (m.kind == PlayKind.Special) "special action ${m.ability?.key} of ${m.entry}" else "play"
-                } }}")
+            if (showPlays) momentsIn(e, me).let { moments ->
+                if (moments.isNotEmpty()) {
+                    showsOpen += moments
+                    remember("view holds open in ${e.id.take(8)}: ${moments.map { m -> when (m) {
+                        is CombatHold -> "combat ${m.kind::class.simpleName}"
+                        is PlayShow -> if (m.kind == PlayKind.Special) "special action ${m.ability?.key} of ${m.entry}"
+                            else "${m.kind::class.simpleName} play ${m.entry} by ${m.by.value.take(8)} (card ${m.card?.value?.take(8)})"
+                    } }}")
+                }
+                // HIS-112 (owner playtest 2026-11-29: an Equip the other player didn't see happen): each activation of the other
+                // player's in the event, with the play shown for it or none
+                val activations = e.engine?.steps.orEmpty().mapNotNull { (it.input as? Input.Activate)?.takeIf { a -> a.player != me } }
+                if (activations.isNotEmpty()) remember("activations of the other player in ${e.id.take(8)}: " + activations.joinToString { a ->
+                    val shown = moments.filterIsInstance<PlayShow>().firstOrNull { it.entry == a.source || it.card == (a.source as? ObjectId.Card)?.card }
+                    "${a.ability.key} of ${a.source} " + (shown?.let { "shown as ${it.kind::class.simpleName} ${it.entry}" }
+                        ?: "with no play shown (a mana ability, or none put on the Stack)")
+                })
             }
         }
     }

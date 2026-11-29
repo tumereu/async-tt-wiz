@@ -984,8 +984,9 @@ object TablePresentation {
             val rowY = dockRowY[index]
             val rowHeight = dockRowHeights[index]
             val spacing = dockSpacing
-            // ZON-001: the other player's row holds their hand's fan after the piles
-            val pilesDock = portraitDockWidth(pileWidth, 3)
+            // ZON-001: the other player's row holds their hand's fan after the piles; ZON-125 (owner playtest 2026-11-29: their hand
+            // lay over their exile pile) after all of them, their dungeon too
+            val pilesDock = portraitDockWidth(pileWidth, if (fan) places else 3)
             val fanRoom = if (fan) fanWidth + FAN_GAP else 0f
             val portraitDock = pilesDock + fanRoom
             val portraitCounters = (width - portraitDock).coerceAtLeast(0f)
@@ -1003,7 +1004,11 @@ object TablePresentation {
                 else (if (portraitCounters >= gridWidth) width - gridWidth
                 else if (shrink) portraitDock
                 else maxOf(width - gridWidth, minOf(portraitDock, width))).let { full ->
-                    if (emblems) minOf(full, width - EmblemChips.MIN_AREA_WIDTH - 16f).coerceAtLeast(0f) else full }
+                    // TRN-126: the chips' room; ZON-125, ZON-136 (owner playtest 2026-11-29): beside the other player's hand's fan
+                    // only what the piles and the fan leave, at least one chip's (fewer chips show, the rest in "+N"), so the
+                    // fan never lies over their piles
+                    val chipsRoom = if (fan) EmblemChips.SIZE else EmblemChips.MIN_AREA_WIDTH
+                    if (emblems) minOf(full, width - chipsRoom - 16f).coerceAtLeast(0f) else full }
             // ZON-001: the fan keeps its place at the row's end; the piles scroll left of it when there isn't room for both
             val rowRight = dockX + dockWidth
             // WEB-016: a desktop seat header's life square and piles are larger than the landscape bar row's
@@ -1012,8 +1017,7 @@ object TablePresentation {
             // ZON-126: in landscape the other player's whole bar row (their fan lies over it after the piles, in a port of its own)
             val dock = if (desktopFan) TableBounds(dockX, rowY, barPilesRight(dockX, places) - dockX, rowHeight)
                 else TableBounds(dockX, rowY, (dockWidth - if (landscape) 0f else fanRoom).coerceAtLeast(0f), rowHeight)
-            val dp = port("dock/${player.accountId}", dock, if (landscape) dock.width else pilesDock +
-                (places - 3) * spacing, bar = landscape)
+            val dp = port("dock/${player.accountId}", dock, if (landscape) dock.width else portraitDockWidth(pileWidth, places), bar = landscape)
             val pilePitch = if (desktop != null) DesktopTable.PILE_PITCH else Landscape.PILE_PITCH
             val lifeSide = if (desktop != null) DesktopTable.LIFE else Landscape.LIFE
             // Each pile's left edge: in landscape centred in its own touch target after the life square

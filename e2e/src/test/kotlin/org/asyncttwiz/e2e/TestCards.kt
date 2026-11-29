@@ -320,6 +320,10 @@ object TestCards {
     val vigil = card("Ember Vigil", "Creature — Vampire", "{0}", "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.", "0", "1")
     /** Free Equipment whose equip cost sacrifices a creature (owner, 2026-11-11: which pick is which, the target or the sacrifice). */
     val hauberk = card("Ember Hauberk", "Artifact — Equipment", "{0}", "Equipped creature gets +4/+2.\nEquip—Sacrifice a creature.")
+    /** Equipment granting a quoted ability (owner playtest 2026-11-29: a creature equipped with a card of this wording showed it
+     * gains "Ability"; HIS-112: the other player didn't see how the Equip happened), with an equip of {1}. */
+    val mourningEdge = card("Mourning Edge", "Artifact — Equipment", "{0}", "Equipped creature has \"If a creature dying causes a " +
+        "triggered ability of this creature or an emblem you own to trigger, that ability triggers an additional time.\"\nEquip {1}")
     /** A free gift sorcery with two targets in one sentence (owner, prod 0.2.0: picking its targets highlighted no phrase, STK-047, STK-142). */
     val quarrel = card("Ember Quarrel", "Sorcery", "{0}", "Gift a tapped Fish (You may promise an opponent a gift as you cast this spell. " +
         "If you do, they create a tapped 1/1 blue Fish creature token before its other effects.)\nChoose target creature you control and " +

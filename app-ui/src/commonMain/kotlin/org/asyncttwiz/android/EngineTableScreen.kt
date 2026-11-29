@@ -142,6 +142,8 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
         .let { b -> routes.assuming()?.board(b) ?: b }
     val play = if (reviewPlay != null) unhidden else stackAnimation.board(unhidden, hidden)
     SideEffect {
+        // HIS-017: a hold inspects the board shown (timeline mode's, the board's steps), with a play shown's entry on it
+        toolkit.shownBoard = { unhidden }
         routes.motionBusy = { motion.playing }
         // TRN-165 (owner 2026-11-19): what the main button skips of the table's own animations, and how
         routes.viewBusy = { reviewPlay == null && (motion.playing || stackAnimation.busy) }
@@ -291,7 +293,14 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
     val moveVibration = rememberMoveVibration()
     val recordShown = LocalShownTexts.current
     SideEffect {
-        val cue = moveCue.see(shown.status, shown.line, shown.tip, shown.show != null || shown.combatHold != null || shown.reveal != null, accountId, uptimeMillis())
+        // Owner playtest 2026-11-29: none while the phone makes the player's next step itself (Quick passing after a play shown)
+        val cue = moveCue.see(shown.status, shown.line, shown.tip, shown.show != null || shown.combatHold != null || shown.reveal != null, accountId,
+            uptimeMillis(), ownStep = shown.ownStepComes)
+        if (shown.ownStepComes && shown.version != applied.cueWithheld) {
+            applied.cueWithheld = shown.version
+            AppLog.info("game", "Your move cue: none on board v${shown.version}, the phone makes the next step itself (" +
+                "${shown.settings.mode::class.simpleName}${if (shown.show != null) ", after the play shown" else ""})")
+        }
         if (cue && reviewPlay == null) {
             routes.moveCue++
             val why = "the move passed to ${accountId.take(8)} in game ${game.id.take(8)}"
@@ -722,7 +731,7 @@ private class ReviewKept { var board: TableBoard? = null }
 
 /** What the engine table applied once: the last transition and the board reviewed; [drawn]: the table has drawn a live
  * board of this game (a transition applied later animates from it). */
-private class AppliedMarks { var transition = 0L; var reviewed: String? = null; var drawn = false; var turnChange = 0L }
+private class AppliedMarks { var transition = 0L; var reviewed: String? = null; var drawn = false; var turnChange = 0L; var cueWithheld = -1L }
 
 /** Tests: what the engine table did with the boards it was given (main thread, after composition), with its player's
  * account id: each transition it applied, and whether it opened on it ([applied]'s `opened`: no board of the game drawn

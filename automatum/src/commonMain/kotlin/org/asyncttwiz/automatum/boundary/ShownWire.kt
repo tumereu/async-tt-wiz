@@ -70,6 +70,8 @@ class ShownWire(
     val rest: RestWire? = null,
     /** HIS-251: the other player's undo request waits until the view catches up (the app's `EngineGame.Shown.requestHeld`). */
     val requestHeld: Boolean = false,
+    /** TRN-075: the device makes the player's next step itself (the app's `EngineGame.Shown.ownStepComes`). */
+    val ownStepComes: Boolean = false,
 ) {
     companion object {
         fun encode(wire: ShownWire): String = EngineMessages.json.encodeToString(serializer(), wire)

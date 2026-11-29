@@ -13309,7 +13309,8 @@ internal class Sentences(
             val holders = fraPlural(m.groupValues[1] + " you control") ?: return null
             val granted = Ability.Static(listOf(Mechanic.MaximumAttackers(Numbers.count(m.groupValues[2]) ?: return null, target = Recipients(objects = Objects.Self))),
                 affects = Affected.Objects(Objects.Each(ObjectFilter.Type(CardType.Creature))))
-            return Ability.Static(listOf(Mechanic.GainAbilities(listOf(granted))), affects = Affected.Objects(Objects.Each(holders)))
+            val worded = with(OracleParser) { granted.withText(line.substringAfter('"').substringBeforeLast('"')) }
+            return Ability.Static(listOf(Mechanic.GainAbilities(listOf(worded))), affects = Affected.Objects(Objects.Each(holders)))
         }
         // fra chunk 09: 'Planeswalkers you control have "[+2]: This planeswalker deals 1 damage to each opponent and you gain 1 life."'
         Fra.HAVE_QUOTED_LOYALTY.matchEntire(line)?.let { m ->
@@ -22486,8 +22487,9 @@ internal class Sentences(
             val mana = ManaCost.parse(m.groupValues[3])?.takeIf { it.symbols == listOf(arcanum.api.ManaSymbol.Colored(color)) } ?: return null
             val spells = Filters.all(Filters.noun("${m.groupValues[1]} permanent spell") ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You))
             val cost = Mechanic.AdditionalCost(cost = Cost(listOf(CostPart.PayLife(Value.Fixed(m.groupValues[2].toInt())))), optional = true, reducesBy = mana)
-            return Ability.Static(listOf(Mechanic.GainAbilities(listOf(Ability.Static(listOf(cost), affects = Affected.Objects(Objects.Self))))),
-                affects = Affected.Objects(Objects.Each(spells)))
+            // The spells' optional cost has the line's words (it has no quoted words of its own)
+            val granted = with(OracleParser) { Ability.Static(listOf(cost), affects = Affected.Objects(Objects.Self)).withText(line) }
+            return Ability.Static(listOf(Mechanic.GainAbilities(listOf(granted))), affects = Affected.Objects(Objects.Each(spells)))
         }
         // dmu chunk 05: "You may cast this spell as though it had flash if X is 3 or less." (CR 702.8a; this spell's X as announced, CR 601.2b:
         // cast when only an instant could be, the X chosen must make it so, CR 601.2e, 601.3a)
@@ -26495,7 +26497,10 @@ internal class Sentences(
     }
 
     /** sos: a quoted ability given to other objects ('"{T}: Add {C}."'). */
-    private fun sosQuotedAbility(text: String): Ability? {
+    private fun sosQuotedAbility(text: String): Ability? = sosQuotedRead(text)?.let { with(OracleParser) { it.withText(text) } }
+
+    /** [sosQuotedAbility] without its words. */
+    private fun sosQuotedRead(text: String): Ability? {
         val inner = Sentences(setOf("this land", "this creature", "this permanent"))
         // sos chunk 13: "{T}: Add two mana of any one color. Spend this mana only to cast instant and sorcery spells." (CR 106.6)
         if (Sos.ADD_TWO_MANA_ANY_ONE_COLOR_SPEND_ONLY.matches(text))
@@ -30368,6 +30373,7 @@ internal class Sentences(
             val step = m.groupValues[2]
             val ability = Ability.Static(listOf(Mechanic.CostChange(ObjectFilter.AbilityOf(keyword = arcanum.api.Keyword.Equip.Kind, source = ObjectFilter.Is(Objects.Self)),
                 arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[1]) ?: return null, Value.Fixed(1)))), affects = arcanum.api.Affected.Objects(Objects.Self))
+                .let { with(OracleParser) { it.withText("This Equipment's equip abilities cost ${m.groupValues[1]} less to activate.") } }
             val whenStep = if (step == "upkeep") arcanum.api.TurnStep.Upkeep else arcanum.api.TurnStep.End
             return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(it, except = listOf(arcanum.api.CopyException.AddAbilities(listOf(ability)))),
                 Value.Fixed(1), Players.You, bind = "tokens")),
@@ -30564,6 +30570,7 @@ internal class Sentences(
             val trigger = (triggered("Whenever ${m.groupValues[1]}, draw a card.") as? Ability.Triggered)?.trigger ?: return null
             val ability = Ability.Static(listOf(Mechanic.CostChange(ObjectFilter.AbilityOf(keyword = arcanum.api.Keyword.Equip.Kind, source = ObjectFilter.Is(Objects.Self)),
                 arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[2]) ?: return null, Value.Fixed(1)))), affects = arcanum.api.Affected.Objects(Objects.Self))
+                .let { with(OracleParser) { it.withText("This Equipment's equip abilities cost ${m.groupValues[2]} less to activate.") } }
             val whenStep = if (m.groupValues[3] == "upkeep") arcanum.api.TurnStep.Upkeep else arcanum.api.TurnStep.End
             return Ability.Triggered(trigger, Instructions(steps = listOf(
                 Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(Objects.EventObject(EventRole.After), except = listOf(arcanum.api.CopyException.AddAbilities(listOf(ability)))),
@@ -30785,7 +30792,7 @@ internal class Sentences(
             val target = Objects.Target("land")
             return Ability.Triggered(on(EventPattern.Attack(selfIs)), Instructions(targets = listOf(TargetSlot("land", TargetKind.Objects(land), min = Value.Fixed(1),
                 max = Value.Fixed(1))), steps = listOf(Step.Do(Effect.PutCounters(target, kind, Value.Fixed(1))),
-                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.LoseAllLandTypes, Mechanic.LoseAbilities(), Mechanic.GainAbilities(listOf(addC))),
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.LoseAllLandTypes, Mechanic.LoseAbilities(), Mechanic.GainAbilities(listOf(with(OracleParser) { addC.withText("{T}: Add {C}.") }))),
                     arcanum.api.Affected.Objects(target), arcanum.api.Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(target, ObjectFilter.HasCounter(kind, atLeast = 1))))))))
         }
         // "Whenever you tap a land for {C}, add an additional {C}." (CR 106.12)
@@ -30832,7 +30839,9 @@ internal class Sentences(
         if (line == "Equipped creature has \"If a creature dying causes a triggered ability of this creature or an emblem you own to trigger, that ability triggers an additional time.\"") {
             val granted = Ability.Static(listOf(Mechanic.TriggersAdditionalTime(EventPattern.ZoneChange(creature, from = Zone.Battlefield, to = Zone.Graveyard),
                 ObjectFilter.Or(listOf(selfIs, Filters.all(ObjectFilter.InZone(Zone.Command), ObjectFilter.OwnedBy(PlayerFilter.You)))))), affects = arcanum.api.Affected.Objects(Objects.Self))
-            return Ability.Static(listOf(Mechanic.GainAbilities(listOf(granted))), affects = arcanum.api.Affected.Objects(equipped))
+            // With the quoted words, as a printed line's (owner playtest 2026-11-29: shown as the placeholder "Ability")
+            val worded = with(OracleParser) { granted.withText(line.substringAfter('"').substringBeforeLast('"')) }
+            return Ability.Static(listOf(Mechanic.GainAbilities(listOf(worded))), affects = arcanum.api.Affected.Objects(equipped))
         }
         // "{3}: Until end of turn, this creature's base power becomes equal to the number of Towns you control." (layer 7b)
         Fin.BASE_POWER_BECOMES.matchEntire(line)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->

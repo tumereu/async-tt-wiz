@@ -1,0 +1,1 @@
+3: An ability an Equipment or another card gives in quotes now shows its own words when you inspect the card, instead of just "Ability".

@@ -1621,6 +1621,7 @@ internal class Sentences(
         broStatic(line)?.let { return it } // bro
         vowStatic(line)?.let { return it } // vow
         neoStatic(line)?.let { return it } // neo
+        afrStatic(line)?.let { return it } // afr
         // dsk chunk 02: "You have no maximum hand size[ and don't lose the game for having 0 or less life]." (CR 402.2, 704.5a)
         NO_MAXIMUM_HAND_SIZE.matchEntire(line)?.let { m ->
             val noMax = line.startsWith("You have")
@@ -2469,6 +2470,8 @@ internal class Sentences(
         }
         // trk chunk 10: "dilemma you've faced this turn" (each time you faced one, CR 700.17)
         if (phrase == "dilemma you've faced this turn") return Value.EventsThisTurn(EventPattern.FaceDilemma(PlayerFilter.You), Measure.Events)
+        // afr chunk 01: "differently named dungeon you've completed" (each name once, CR 201.2, 309.7)
+        if (phrase == "differently named dungeon you've completed") return Value.DungeonsCompleted(Players.You, differentlyNamed = true)
         COUNTER_ON.matchEntire(phrase)?.takeIf { isSelf(it.groupValues[2]) || (itIsSelf && it.groupValues[2] == "it") }?.let { m ->
             return Value.Of(arcanum.api.NumericProperty.Counters(Counters.kind(m.groupValues[1]) ?: return null), Objects.Self, arcanum.api.Combine.Single)
         }
@@ -2555,7 +2558,8 @@ internal class Sentences(
         // one chunk 10: "can't attack or block"
         if (predicate == "can't attack or block") return@flatMap listOf(Mechanic.CantAttack(), Mechanic.CantBlock(attackers = ObjectFilter.Any))
         listOf(GETS_PT.matchEntire(predicate)?.let { m ->
-            val per = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { amongCount(it) ?: Value.Count(Filters.objects(it) ?: return null) }
+            // afr chunk 01: also what isn't objects ("for each differently named dungeon you've completed", [perEach])
+            val per = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { amongCount(it) ?: Filters.objects(it)?.let { o -> Value.Count(o) } ?: perEach(it) ?: return null }
             fun amount(n: Int): Value = when {
                 per == null || n == 0 -> Value.Fixed(n)
                 n == 1 -> per
@@ -4053,7 +4057,58 @@ internal class Sentences(
             val first = effect(m.groupValues[1] + ".", context) ?: return null
             return first + (effect("That creature doesn't untap during its controller's next untap step.", context) ?: return null)
         }
+        attempt(context) { afrEffect(sentence, context) }?.let { return it } // afr
         return null
+    }
+
+    // ---- afr: Adventures in the Forgotten Realms wordings (their regular expressions in [Afr])
+
+    /** afr: single sentences. */
+    private fun afrEffect(sentence: String, context: Context): List<Step>? {
+        // afr chunk 01: "For each opponent, you create a 2/2 black Zombie creature token unless that player sacrifices a creature of their
+        // choice." (each opponent may pay; for each who doesn't, the effect happens, CR 101.4, 118.12a)
+        Afr.FOR_EACH_UNLESS.matchEntire(sentence)?.let { m ->
+            val cost = theirCost(m.groupValues[3]) ?: m.groupValues[3].split(" or ").map { theirCost(it) ?: return null }.let { Cost(listOf(CostPart.OneOf(it))) }
+            val each = if (m.groupValues[1] == "player") PlayerFilter.Any else PlayerFilter.Opponent
+            val targets = context.targets.size
+            val steps = effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context)?.takeIf { context.targets.size == targets } ?: return null
+            return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(each)), bind = m.groupValues[1], together = true,
+                steps = unlessPays(Players.Bound(m.groupValues[1]), cost, steps)))
+        }
+        // afr chunk 01: "up to one target creature becomes a Bird with base power and toughness 1/1 and flying until end of turn." (its
+        // creature types replaced, other types kept, CR 205.1b; layers 4, 6 and 7b, CR 613.1d, f, 613.4b)
+        Afr.BECOMES_SUBTYPE_BASE_PT_UNTIL_EOT.matchEntire(sentence)?.let { m ->
+            val subtypes = m.groupValues[2].split(' ').map { arcanum.api.SubtypeRef.Literal(Subtype(it.takeIf { s -> s in RulesWords.subtypes } ?: return null)) }
+            val keywords = if (m.groupValues[5].isEmpty()) emptyList() else m.groupValues[5].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it.trim()) ?: return null }
+            val target = eoeTarget(m.groupValues[1], context) ?: return null
+            val mechanics = listOf(Mechanic.SetTypes(addSubtypes = subtypes, replaceSubtypes = true),
+                Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[3].toInt()), Value.Fixed(m.groupValues[4].toInt()))) +
+                (if (keywords.isEmpty()) emptyList() else listOf(Mechanic.GainAbilities(keywords)))
+            return listOf(eoeUntilEndOfTurn(target, *mechanics.toTypedArray()))
+        }
+        return null
+    }
+
+    /** afr: static lines. */
+    private fun afrStatic(line: String): Ability? {
+        // afr chunk 01: "Each opponent can't venture into the dungeon more than once each turn." (once one has ventured this turn, CR 101.2,
+        // 701.49; the initiative's venture counts too, CR 727.2)
+        Afr.CANT_VENTURE_MORE_THAN_ONCE.matchEntire(line)?.let { m ->
+            val who = when (m.groupValues[1]) { "Each opponent" -> Players.Each(PlayerFilter.Opponent); "Each player" -> Players.Each(PlayerFilter.Any); else -> Players.You }
+            val them = if (who == Players.You) PlayerFilter.You else PlayerFilter.Is(Players.Affected)
+            return Ability.Static(listOf(Mechanic.CantDoKeywordAction(arcanum.api.KeywordActionKind.Venture)), affects = Affected.Players(who),
+                condition = arcanum.api.Condition.HappenedThisTurn(EventPattern.KeywordActionDone(arcanum.api.KeywordActionKind.Venture, them),
+                    atLeast = 1, measure = arcanum.api.Measure.Events))
+        }
+        return null
+    }
+
+    /** One cost of "unless they/that player [cost]" in the third person ("sacrifices a creature of their choice") as a cost ("Sacrifice a
+     * creature", CR 118.12a); null when it doesn't read. */
+    private fun theirCost(text: String): Cost? {
+        val verb = text.substringBefore(' ')
+        val plain = BlbGaps.THIRD_PERSON[verb]?.let { it + text.removePrefix(verb) } ?: text
+        return Cost(costPart(plain.removeSuffix(" of their choice").replaceFirstChar { it.uppercase() }) ?: return null)
     }
 
     /** mid: wordings of several sentences read as a whole. */
@@ -15104,12 +15159,7 @@ internal class Sentences(
         // dungeons: "Each player loses 2 life unless they discard a card.", "… unless they sacrifice a creature, artifact, or land of
         // their choice." (one cost naming several types, read whole before it is split into options)
         BlbGaps.EACH_OPPONENT_UNLESS.matchEntire(sentence)?.let { m ->
-            fun option(text: String): Cost? {
-                val verb = text.substringBefore(' ')
-                val plain = BlbGaps.THIRD_PERSON[verb]?.let { it + text.removePrefix(verb) } ?: text
-                return Cost(costPart(plain.removeSuffix(" of their choice").replaceFirstChar { it.uppercase() }) ?: return null)
-            }
-            val cost = option(m.groupValues[3]) ?: m.groupValues[3].split(" or ").map { option(it) ?: return@let }.let { Cost(listOf(CostPart.OneOf(it))) }
+            val cost = theirCost(m.groupValues[3]) ?: m.groupValues[3].split(" or ").map { theirCost(it) ?: return@let }.let { Cost(listOf(CostPart.OneOf(it))) }
             val each = if (m.groupValues[1] == "player") PlayerFilter.Any else PlayerFilter.Opponent
             val player = Players.Bound(m.groupValues[1])
             val effect = BlbGaps.LOSES_LIFE.matchEntire(m.groupValues[2])?.let { Effect.LoseLife(player, Value.Fixed(it.groupValues[1].toInt())) } ?: return@let
@@ -33136,11 +33186,16 @@ internal class Sentences(
             val noun = Filters.noun(m.groupValues[2] + " card") ?: return null
             val seen = Objects.Bound("seen")
             val chosen = Objects.Bound("chosen")
+            // afr chunk 01: "If it's legendary, you gain 3 life." about the card put into your hand (none chosen: nothing is, CR 608.2c)
+            val then = if (m.groupValues[3].isEmpty()) emptyList() else {
+                context.it = chosen
+                effect(m.groupValues[3].trim(), context) ?: return null
+            }
             return listOf(Step.Do(Effect.LookAt(Objects.LibraryCards(Players.You, Value.Fixed(count), fromTop = true), Players.You, bind = "seen")),
                 Step.Choose(arcanum.api.Choice.Objects(noun, Value.Fixed(0), Value.Fixed(1), from = seen), bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Reveal(chosen)),
-                Step.Do(Effect.Move(chosen, Destination(Zone.Hand))),
-                Step.Do(Effect.Move(Objects.Except(seen, chosen), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))))
+                Step.Do(Effect.Move(chosen, Destination(Zone.Hand)))) + then +
+                Step.Do(Effect.Move(Objects.Except(seen, chosen), Destination(Zone.Library, libraryPosition = -1, randomOrder = true)))
         }
         // mh2 chunk 11: "Reveal the top two cards of your library. Put one of them into your hand and the other into your graveyard. If you put an
         // artifact card into your hand this way, you gain 3 life."

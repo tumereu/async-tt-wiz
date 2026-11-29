@@ -1840,6 +1840,8 @@ internal object Effects {
     private fun keywordAction(scope: Scope, action: KeywordAction, bind: String?) {
         // Connive goes one permanent at a time and says so for each (CR 701.50c)
         if (action is KeywordAction.Connive) return connive(scope, action)
+        // afr: a player who can't do it ("can't venture into the dungeon more than once each turn") doesn't, and it isn't done (CR 101.2)
+        if (scope.act.view().players[scope.actor]?.mechanics.orEmpty().any { (it.mechanic as? arcanum.api.Mechanic.CantDoKeywordAction)?.action == action.kind }) return
         val done = when (action) {
             is KeywordAction.Explore, is KeywordAction.Blight, is KeywordAction.ManifestDread, is KeywordAction.Airbend, is KeywordAction.Earthbend,
             KeywordAction.Forage, KeywordAction.Foretell, is KeywordAction.CollectEvidence -> emptyList()

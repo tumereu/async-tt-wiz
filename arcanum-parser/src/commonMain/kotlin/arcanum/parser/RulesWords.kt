@@ -638,6 +638,8 @@ internal object RulesWords {
         "hailing frequencies", "open a channel", "reckless behavior",
         // one: ONE's ability word, not in the pinned CR 207.2c list
         "corrupted",
+        // afr
+        "climb over", "displacement", "rappel down", "tie up",
     )
 
     /** An ability word or flavor word ([abilityWords], [flavorWords]), compared without case. */

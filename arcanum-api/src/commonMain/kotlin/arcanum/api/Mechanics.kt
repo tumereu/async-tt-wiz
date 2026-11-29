@@ -528,6 +528,10 @@ sealed interface Mechanic {
      * life (CR 119.4b). With [CantGainLife]: "your life total can't change". */
     @Serializable @SerialName("cant-lose-life") data object CantLoseLife : Mechanic
     @Serializable @SerialName("cant-lose-game") data object CantLoseGame : Mechanic
+    // afr
+    /** The affected player can't do the keyword action [action] (CR 101.2): when they would, they don't, and it isn't done. With a
+     * condition on the static: "Each opponent can't venture into the dungeon more than once each turn" (CR 701.49). */
+    @Serializable @SerialName("cant-do-keyword-action") data class CantDoKeywordAction(val action: KeywordActionKind) : Mechanic
     // one chunk 07
     /** The affected players can't get counters of [kind] ("you can't get additional poison counters this turn", CR 122.1, 101.2): putting
      * them on such a player does nothing. */

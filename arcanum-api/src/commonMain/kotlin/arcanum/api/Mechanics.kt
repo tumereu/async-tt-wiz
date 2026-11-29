@@ -81,6 +81,9 @@ sealed interface Mechanic {
         val replaceTypes: Boolean = false, val replaceSubtypes: Boolean = false,
         // mh2
         val removeSupertypes: List<Supertype> = emptyList(),
+        // afr
+        /** Subtypes the object loses ("it isn't an Equipment", CR 205.1a), after [addSubtypes]. */
+        val removeSubtypes: List<SubtypeRef> = emptyList(),
     ) : Mechanic {
         override val layer: Layer get() = Layer.Type
         override val stacking: Stacking get() = Stacking.Independent

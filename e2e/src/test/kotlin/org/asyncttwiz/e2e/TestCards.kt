@@ -243,6 +243,15 @@ object TestCards {
         "Each opponent mills fourteen cards.\nCycling {R} ({R}, Discard this card: Draw a card.)\nWhen you cycle this card, each opponent mills four cards.")
     /** A free instant dealing 1 damage to any target (a targeted spell that needs no mana). */
     val flick = card("Ember Flick", "Instant", "{0}", "Ember Flick deals 1 damage to any target.")
+    /** ZON-108 (owner 2026-11-29): a free creature giving its controller's red permanent spells an optional cost, the Defilers' wording. */
+    val defiler = card("Vahor's Ember Defiler", "Legendary Creature — Elemental", "{0}", "As an additional cost to cast red permanent spells, " +
+        "you may pay 2 life. Those spells cost {R} less to cast if you paid life this way. This effect reduces only the amount of red mana you pay.", "3", "3")
+    /** A {1}{R} 2/2: a red permanent spell the Defiler's cost may pay for. */
+    val whelp = card("Ember Whelp", "Creature — Elemental Dragon", "{1}{R}", "", "2", "2")
+    /** STK-231 (owner playtest 2026-11-29, Postmortem Professor's wording): a free 1/1 whose ability from the graveyard exiles one of
+     * its owner's instant or sorcery cards there as a cost. */
+    val lecturer = card("Grave Lecturer", "Creature — Zombie Warlock", "{0}",
+        "{R}, Exile an instant or sorcery card from your graveyard: Return this card from your graveyard to the battlefield.", "1", "1")
     /** Owner playtest 2026-11-15 (a cast that makes a trigger, Firebrand Archer style): each noncreature spell its controller
      * casts puts its trigger on the Stack above that spell. */
     val archer = card("Ember Archer", "Creature — Human Archer", "{0}",

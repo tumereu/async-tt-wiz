@@ -474,4 +474,31 @@ class EngineHandCastsTest {
         assertTrue(eyeMana.none { flow.pays(convokes.filter { c -> table.obj(peeper) !in c.objects } + it) },
             "the Eye's mana can't be spent on a creature spell: " + eyeMana)
     }
+
+    // ZON-108, ZON-082 (owner 2026-11-29): an optional cost another permanent gives the spell (the Defilers' wording) is an extra too:
+    // its chip names it by what it costs, "Cast paying 2 life" ({R} less: free), and the panel's extra says its whole line with
+    // the permanent
+    @Test fun aGrantedOptionalCostIsAnExtraNamedByWhatItCosts() {
+        val defiler = arcanum.engine.cards.Cards.invent("Vahor's Ember Defiler", "{2}{R}", "Legendary Creature — Elemental",
+            "As an additional cost to cast red permanent spells, you may pay 2 life. Those spells cost {R} less to cast if you paid life this way. " +
+                "This effect reduces only the amount of red mana you pay.", "3/3")
+        val whelp = arcanum.engine.cards.Cards.invent("Ember Whelp", "{1}{R}", "Creature — Elemental Dragon", "", "2/2")
+        table.put(alice, Zone.Battlefield, defiler, "Mountain")
+        val (card) = table.put(alice, Zone.Hand, whelp)
+        assertEquals(listOf("Cast" to "{1}{R}", "Cast paying 2 life" to "{1}"), assertNotNull(chips(card)).chips.map { it.name to it.cost })
+        val extra = assertNotNull(options(card)).extras.single()
+        assertEquals("Pay 2 life", extra.name)
+        assertEquals("From Vahor's Ember Defiler: As an additional cost to cast red permanent spells, you may pay 2 life. Those spells cost {R} " +
+            "less to cast if you paid life this way. This effect reduces only the amount of red mana you pay.", extra.full)
+    }
+
+    // ZON-108: the chips' names of extras without a keyword: by what they cost after "paying", after the keywords' "with"
+    @Test fun chipNamesOfExtrasWithoutAKeyword() {
+        fun cost(vararg parts: arcanum.api.CostPart) = arcanum.api.Mechanic.AdditionalCost(cost = arcanum.api.Cost(parts.toList()), optional = true)
+        val life = cost(arcanum.api.CostPart.PayLife(arcanum.api.Value.Fixed(2)))
+        val kicker = arcanum.api.Mechanic.AdditionalCost(arcanum.api.Keyword.Kicker.Kind, arcanum.api.Cost(listOf(arcanum.api.CostPart.Mana(arcanum.api.ManaCost.parse("{1}")!!))), optional = true)
+        assertEquals("Cast paying 2 life", HandCasts.chipName("Cast", listOf(life)))
+        assertEquals("Cast with kicker, paying 2 life", HandCasts.chipName("Cast", listOf(kicker, life)))
+        assertEquals("Cast with optional cost", HandCasts.chipName("Cast", listOf(cost(arcanum.api.CostPart.Sacrifice(arcanum.api.CostObjects.Self)))))
+    }
 }

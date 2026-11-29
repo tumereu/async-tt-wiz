@@ -837,6 +837,13 @@ internal object Events {
             val second = event("${m.groupValues[1]} ${m.groupValues[2]}", self) ?: event(m.groupValues[2], self) ?: return null
             return listOf(EventPattern.ZoneChange(subject, to = Zone.Battlefield), second)
         }
+        // mid chunk 08: "a creature dies or a creature card is put into a graveyard from a library" (one ability, two events of their own
+        // subjects, CR 603.2, 700.4)
+        DIES_OR_OTHER_EVENT.matchEntire(text)?.let { m ->
+            val subject = subject(m.groupValues[1], self) ?: return null
+            val second = event(m.groupValues[2], self) ?: return null
+            return listOf(EventPattern.ZoneChange(subject, from = Zone.Battlefield, to = Zone.Graveyard), second)
+        }
         return null
     }
 
@@ -877,6 +884,8 @@ internal object Events {
         // rvr chunk 05: "this card is put into your graveyard from your library" (Narcomoeba)
         PUT_INTO_YOUR_GRAVEYARD_FROM_LIBRARY.matchEntire(text)?.let { m ->
             val subject = subject(m.groupValues[1], self) ?: return null
+            // mid chunk 08: "into a graveyard from a library": any player's card (CR 404.1)
+            if (m.groupValues[2] == "a") return EventPattern.ZoneChange(subject, from = Zone.Library, to = Zone.Graveyard)
             val owner = if (m.groupValues[2] == "your") PlayerFilter.You else PlayerFilter.Opponent
             // rvr chunk 05: this card goes only to its owner's graveyard, yours (CR 400.3, 108.3)
             if (subject == ObjectFilter.Is(Objects.Self) && owner == PlayerFilter.You)
@@ -1340,7 +1349,8 @@ internal object Events {
     // dsk chunk 12
     private val BECOMES_TARGET_OF_OPPONENTS = Regex("""(.+) becomes the target of a spell or ability an opponent controls""")
     // isd chunk 05: also "a creature card is put into an opponent's graveyard from their library" (each card, its owner's graveyard and library)
-    private val PUT_INTO_YOUR_GRAVEYARD_FROM_LIBRARY = Regex("""(.+) (?:is|are) put into (your|an opponent's) graveyard from (?:your|their) library""")
+    // mid chunk 08: also "a creature card is put into a graveyard from a library" (anyone's)
+    private val PUT_INTO_YOUR_GRAVEYARD_FROM_LIBRARY = Regex("""(.+) (?:is|are) put into (your|an opponent's|a) graveyard from (?:your|their|a) library""")
     // dsk chunk 10
     private val IS_DEALT_DAMAGE = Regex("""(.+) is dealt damage""")
     private val A_SOURCE_DEALS_DAMAGE_TO = Regex("""a source deals damage to (.+)""")
@@ -1409,6 +1419,7 @@ internal object Events {
     private val YOU_SACRIFICE = Regex("""you sacrifice an? (.+)""")
     // chunk 35
     // rvr chunk 05
+    private val DIES_OR_OTHER_EVENT = Regex("""(.+?) dies or (.+)""")
     private val DIES_OR_EXILED_FROM_BATTLEFIELD = Regex("""(.+) dies or is put into exile from the battlefield""")
     private val DIES_OR_PUT_INTO_GRAVEYARD = Regex("""(.+) dies or (.+) is put into a graveyard from the battlefield""")
     // chunk 36

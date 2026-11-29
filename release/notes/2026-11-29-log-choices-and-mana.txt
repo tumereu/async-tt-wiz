@@ -1,0 +1,1 @@
+2: The game log now says what was chosen as a spell was cast or an ability used (X, the mode, kicker, what was sacrificed or discarded, life paid) and, under it, what paid its mana; a land tapped on its own says the mana it made.

@@ -251,6 +251,8 @@ private sealed interface Op {
         val remove: List<CardType>, val replaceTypes: Boolean, val replaceSubtypes: Boolean,
         // mh2: "isn't legendary" (CR 205.4)
         val removeSupertypes: List<Supertype> = emptyList(),
+        // afr: "it isn't an Equipment" (CR 205.1a)
+        val removeSubtypes: List<Subtype> = emptyList(),
     ) : Op
     data object AllCreatureTypes : Op
     /** ecl: no creature types (layer 4). */
@@ -635,7 +637,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             is Mechanic.ControlledBy -> ev.players(mechanic.players).firstOrNull()?.let { Op.Control(it) }
             is Mechanic.SetTypes -> Op.Types(
                 mechanic.add, mechanic.addSubtypes.flatMap { ev.subtypes(it) }, mechanic.addSupertypes, mechanic.remove,
-                mechanic.replaceTypes, mechanic.replaceSubtypes, mechanic.removeSupertypes,
+                mechanic.replaceTypes, mechanic.replaceSubtypes, mechanic.removeSupertypes, mechanic.removeSubtypes.flatMap { ev.subtypes(it) },
             )
             Mechanic.AllCreatureTypes -> Op.AllCreatureTypes
             Mechanic.LoseAllCreatureTypes -> Op.LoseAllCreatureTypes
@@ -709,7 +711,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 val typesRemoved = (c.types - types.toSet()).isNotEmpty()
                 val kept = if (typesRemoved) c.subtypes.filter { s -> Subtypes.kindOf(s).types.any { it in types } } else c.subtypes
                 val noCreatureTypes = typesRemoved && SubtypeKind.Creature.types.none { it in types }
-                val subtypes = (kept.filterNot { Subtypes.kindOf(it) in replacedKinds } + op.addSubtypes).distinct()
+                val subtypes = (kept.filterNot { Subtypes.kindOf(it) in replacedKinds } + op.addSubtypes).distinct() - op.removeSubtypes.toSet()
                 // CR 305.7: a land whose subtype is set to basic land types loses the abilities from its rules text and
                 // old land types (it gets the new types' mana abilities after layer 4)
                 val setsBasicLandType = op.replaceSubtypes && op.addSubtypes.any { it in Subtypes.basicLandTypes }

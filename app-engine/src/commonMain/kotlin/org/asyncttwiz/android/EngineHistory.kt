@@ -84,14 +84,19 @@ object EngineEventText {
         return when (input) {
             null -> tableText(event, author())
             is Input.StartGame -> "The game began"
-            // HIS-243 (owner 2026-11-21): a spell or ability names what it targeted as it went on the Stack
-            is Input.Cast -> "${who(input.player)} cast ${card(input.card)}" +
-                targeting(targets(spell(event, input), state, viewer, names, input.player, sight))
+            // HIS-243 (owner 2026-11-21): a spell or ability names what it targeted as it went on the Stack; (owner 2026-11-29)
+            // its announced values after its name and what was chosen as it was cast after its targets
+            is Input.Cast -> spell(event, input).let { item ->
+                "${who(input.player)} cast ${card(input.card)}" + announced(item.takeIf { name(input.card, state, viewer, sight) != null }) +
+                    targeting(targets(item, state, viewer, names, input.player, sight)) + chosen(event, state, viewer, names, sight)
+            }
             is Input.PlayLand -> "${who(input.player)} played ${card(input.card)}"
             // STK-046: an ability is named as its source's ability, never as if the card were cast; HIS-091 (owner playtest
             // 2026-11-07): cycling reads as cycling ("Bob cycled Fractured Sanity"), another keyword's ability by its keyword
-            is Input.Activate -> activation(event, input, state, viewer, who(input.player), sight) +
-                targeting(targets(activated(event, input), state, viewer, names, input.player, sight))
+            is Input.Activate -> activated(event, input).let { item ->
+                activation(event, input, state, viewer, who(input.player), sight) + announced(item) +
+                    targeting(targets(item, state, viewer, names, input.player, sight)) + chosen(event, state, viewer, names, sight)
+            }
             // §29.2 (owner 2026-11-04): passes are implied: a pass reads only as what it led to ("Storm Spark resolved",
             // "Turn 3 → Bob", the new step); one that led to nothing shows nowhere ([hidden])
             is Input.PassPriority -> passOutcome(event, state, viewer, names, sight).orEmpty()
@@ -131,18 +136,66 @@ object EngineEventText {
                 state?.let { s -> s.objects[input.source] ?: s.objects.values.lastOrNull { it.card == card } }?.definition }
             org.asyncttwiz.automatum.CastFlow.specialActionDone(definition, input.ability, name)?.let { return "$who $it" }
         }
+        // HIS-091 (owner 2026-11-29): a mana ability used on its own says what was done and the mana it made: "You tapped Forest
+        // for {G}"
+        if (item == null && manaAbility(event, input)) return "$who ${manaUse(event, input, state, viewer, sight)}"
         if (name != null && item != null && org.asyncttwiz.automatum.StackAbilityText.cycling(item)) return "$who cycled $name"
         val kind = item?.let { org.asyncttwiz.automatum.StackAbilityText.kind(it) }?.takeIf { it != "Activated ability" }
         return "$who activated ${name?.let { "$it's ${kind?.replaceFirstChar { c -> c.lowercase() } ?: "ability"}" } ?: "an ability"}"
     }
 
+    /**
+     * HIS-091 (owner 2026-11-29): what a mana ability used on its own did, by its cost (CR 605.3a): "tapped Forest for {G}"
+     * when it tapped its source, "sacrificed Ember Pup for {R}" when it sacrificed it, else "used Ember Urn for {G}{G}"; its
+     * mana as the app draws mana symbols, in the order it was made.
+     */
+    private fun manaUse(event: GameEvent, input: Input.Activate, state: GameState?, viewer: String, sight: Sight?): String {
+        val changes = event.engine?.changes.orEmpty()
+        val card = (input.source as? ObjectId.Card)?.card
+        val tapped = changes.any { it is Change.Status && it.flag == arcanum.engine.state.StatusFlag.Tapped && it.after && !it.before &&
+            (it.id as? ObjectId.Card)?.card == card }
+        val sacrificed = changes.filterIsInstance<Change.ZoneChange>().flatMap { it.moves }
+            .firstOrNull { it.before.id.let { id -> (id as? ObjectId.Card)?.card == card } && arcanum.engine.change.Meaning.Sacrificed in it.meanings }
+        val name = name(input.source, state, viewer, sight)
+            ?: sacrificed?.let { m -> m.seen?.characteristics?.name ?: m.before.definition?.faces?.getOrNull(m.before.face)?.name }
+            ?: org.asyncttwiz.protocol.Faults.placeholder("EngineEventText", "mana source without a name", "a source", mapOf("source" to input.source.toString()))
+        val mana = changes.filterIsInstance<Change.ManaPool>().filter { arcanum.engine.change.Meaning.ManaAdded in it.meanings && it.after.size > it.before.size }
+            .flatMap { it.after.drop(it.before.size) }.joinToString("") { unit -> "{${unit.color?.symbol ?: 'C'}}" }
+        val verb = when {
+            tapped -> "tapped"
+            sacrificed != null -> "sacrificed"
+            else -> "used"
+        }
+        return "$verb $name" + if (mana.isEmpty()) "" else " for $mana"
+    }
+
+    /** Whether [input] in [event] was a mana ability's activation (CR 605): it put nothing on the Stack and made mana. */
+    internal fun manaAbility(event: GameEvent, input: Input.Activate): Boolean = event.engine?.changes.orEmpty().any { c ->
+        ((c as? Change.Happened)?.event as? arcanum.engine.change.GameEvent.Activated)?.let { it.manaAbility && it.source == input.source } == true
+    } && activated(event, input) == null
+
+    /** HIS-243 (owner 2026-11-29): the values [item] announced (CR 107.3, 601.2b) after its name: " (X = 3)"; nothing without any. */
+    private fun announced(item: StackItem?): String {
+        val values = item?.announced.orEmpty()
+        if (values.isEmpty()) return ""
+        return values.entries.joinToString(", ", prefix = " (", postfix = ")") { (name, value) -> "$name = $value" }
+    }
+
+    /** HIS-243 (owner 2026-11-29): what was chosen as [event]'s spell was cast or its ability activated
+     * ([EngineConsequences.choices]), each after " · "; nothing when nothing was. */
+    private fun chosen(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, sight: Sight?): String {
+        val choices = EngineConsequences.choices(event, state, viewer, names, sight)
+        if (choices.isEmpty()) return ""
+        return choices.joinToString("") { " · " + it.text }
+    }
+
     /** The ability [input] put on the Stack in [event], or null (a mana ability, a special action). */
-    private fun activated(event: GameEvent, input: Input.Activate): StackItem? =
+    internal fun activated(event: GameEvent, input: Input.Activate): StackItem? =
         event.engine?.changes.orEmpty().filterIsInstance<Change.StackItemAdded>().map { it.item }
             .firstOrNull { it.kind is StackItemKind.Activated && it.origin == input.ability }
 
     /** The spell [input] put on the Stack in [event], or null. */
-    private fun spell(event: GameEvent, input: Input.Cast): StackItem? {
+    internal fun spell(event: GameEvent, input: Input.Cast): StackItem? {
         val card = (input.card as? ObjectId.Card)?.card ?: return null
         return event.engine?.changes.orEmpty().filterIsInstance<Change.StackItemAdded>().map { it.item }
             .firstOrNull { it.kind is StackItemKind.Spell && (it.id as? ObjectId.Card)?.card == card }
@@ -491,6 +544,9 @@ object EngineEventText {
         val ids: Set<ObjectId> by lazy { Host.visible(state, PlayerId(viewer)) }
     }
 
+    /** [name] for the game log's other texts ([EngineConsequences.choices]). */
+    internal fun visibleName(id: ObjectId?, state: GameState?, viewer: String, sight: Sight? = null): String? = name(id, state, viewer, sight)
+
     /** The name of [id] as [viewer] may see it in [state] (the card's latest object), or null; [sight], when of the same
      * state and viewer, says what they see. */
     private fun name(id: ObjectId?, state: GameState?, viewer: String, sight: Sight? = null): String? {
@@ -519,10 +575,14 @@ object EngineEventText {
         // HIS-240, HIS-244 (owner 2026-11-21): a target seen by its whole words ("Bob's Ember Cub", "Ember Cub in your graveyard") in its
         // controller's colour (its owner's off the battlefield and the Stack); a hidden one ("a card in Bob's hand") stays plain
         fun targets(named: List<Named>) { named.forEach { n -> n.whose?.let { marks += EventTextMark(n.text, it) } } }
+        // HIS-243, HIS-240 (owner 2026-11-29): the names in what was chosen as it was cast ("sacrificed Ash Pup")
+        fun choices() = EngineConsequences.choices(event, state, viewer, names, sight).forEach { line ->
+            line.pieces.forEach { (text, whose) -> if (whose != null) marks += EventTextMark(text, whose) }
+        }
         when (val input = event.engine?.steps?.firstOrNull { it.input != null }?.input) {
-            is Input.Cast -> { card(input.card, input.player); targets(targets(spell(event, input), state, viewer, names, input.player, sight)) }
+            is Input.Cast -> { card(input.card, input.player); targets(targets(spell(event, input), state, viewer, names, input.player, sight)); choices() }
             is Input.PlayLand -> card(input.card, input.player)
-            is Input.Activate -> { card(input.source, input.player); targets(targets(activated(event, input), state, viewer, names, input.player, sight)) }
+            is Input.Activate -> { card(input.source, input.player); targets(targets(activated(event, input), state, viewer, names, input.player, sight)); choices() }
             is Input.DeclareAttackers -> targets(attacked(input, state, viewer, names, sight).map { it.first })
             else -> {}
         }

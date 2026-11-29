@@ -1167,6 +1167,11 @@ private fun EnginePlayback(routes: EngineTableRoutes) {
         AppLog.info("game", "Playback woken by board v${shown.version} (after v$from): next step after " +
             "${last?.id?.take(8) ?: "no event held"} in $wait ms" + if (pause?.paused == true) ", paused by a finger or Inspect" else "")
         if (pause != null) pause.wait(wait) else if (wait > 0) delay(wait)
+        // TBL-150 (playtest Q review): the next event waits for the beat after a resolution shown (a newer board would end it)
+        if (!shown.takingBack && stack.beatOwed) {
+            AppLog.info("game", "Playback: the next step after ${last?.id?.take(8)} waits for the beat after a resolution")
+            snapshotFlow { stack.beatOwed }.first { !it }
+        }
         // The callback form (the device may be in the browser's worker; Android answers at once)
         if (game.observedShown?.status is GameDevice.Status.Playing) game.step { event ->
             AppLog.info("game", "Playback step on board v${shown.version}: " +

@@ -242,13 +242,17 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
     var beat by mutableStateOf<Beat?>(null)
         private set
 
-    /** Whether a step of the Stack animation holds the table where it is (step 4 pending or running, a resolution's beat owed or
-     * playing). */
-    val busy: Boolean get() = pending != null || targeting?.let { !it.done } == true || beat?.done == false
+    /** Whether a step of the Stack animation holds the table where it is (step 4 pending or running). A resolution's beat never
+     * does (playtest Q review: it never delays a newer board, your own action's included): see [beatOwed]. */
+    val busy: Boolean get() = pending != null || targeting?.let { !it.done } == true
+
+    /** TBL-150: a resolution's beat is owed or playing: the board's next step, playback's next event and the next play shown wait
+     * for it; a newer board ends it at once ([boardChanged]). */
+    val beatOwed: Boolean get() = beat?.done == false
 
     /** TBL-150: the beat after the resolution of [entries] on the board at [node], the [repeats]th repeat of its ability in its
      * chain (shorter, StackSchedule.beatMillis). */
-    class Beat(val entries: List<String>, val node: String, val repeats: Int) {
+    class Beat(val entries: List<String>, val node: String, val repeats: Int, internal val serial: Long? = null) {
         internal var started = false
         internal var skipped = false
         /** Its length, set as it starts. */
@@ -356,7 +360,7 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
             // TBL-150 (playtest Q): a resolution that changed something you can see owes a beat after it
             endBeat("the next resolution began")
             val seen = resolutionVisible(beforeUnhidden ?: before, unhidden)
-            beat = if (seen) Beat(gone, play.nodeId, repeats) else null
+            beat = if (seen) Beat(gone, play.nodeId, repeats, boardSerial) else null
             AppLog.info("game", "Stack entries ${gone.joinToString { it.take(24) }} resolve at ${play.nodeId.take(8)}: " +
                 if (seen) "a beat after their effect (repeat $repeats)" else "nothing seen changed besides the Stack: no beat")
             StackAnimationProbe.resolving?.invoke(viewer, gone)
@@ -415,6 +419,17 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
             if (b.skipped) ", ended early" else "")
     }
 
+    /** The transition of the board the device published last ([boardChanged]). */
+    private var boardSerial: Long? = null
+
+    /** TBL-150, TBL-202 (playtest Q review): the board the device published is the one of transition [serial]: a newer board
+     * (another transition: your own action, the other player's event, the server's) ends a beat owed for an older one at once. */
+    fun boardChanged(serial: Long?) {
+        if (serial == boardSerial) return
+        boardSerial = serial
+        beat?.takeIf { !it.done && it.serial != serial }?.let { endBeat("a newer board (transition $serial)") }
+    }
+
     /** TBL-150: the beat owed or playing ends at once ([why] for the log). */
     private fun endBeat(why: String) {
         val b = beat?.takeIf { !it.done } ?: return
@@ -425,7 +440,7 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
     }
 
     /** Whether the table's settle on the board drawn waits for step 4 ([settled]): one is pending or playing. */
-    val holdsSettle: Boolean get() = busy
+    val holdsSettle: Boolean get() = busy || beatOwed
 
     /** The table settled on the board it draws: a step 5 begun on it is over (logged with its length). */
     fun resolved() {

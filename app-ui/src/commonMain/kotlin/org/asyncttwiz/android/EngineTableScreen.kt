@@ -153,7 +153,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
             stackAnimation.end("skipped by $why")
             if (steps) AppLog.info("game", "Table skipped to the live board ${live.nodeId.take(8)} ($why)")
         }
-        routes.showReady = { !stackAnimation.busy && motion.reachedEntries() }
+        routes.showReady = { !stackAnimation.busy && !stackAnimation.beatOwed && motion.reachedEntries() }
         // HIS-112, STK-058, TBL-125 (owner playtest 2026-11-15: "'You may pay' was asked before the trigger had animated to
         // its place on the Stack"): a choice asked while something resolves waits for the plays shown to land, the top
         // entry's arrows and the board's steps up to it
@@ -162,7 +162,6 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                 reviewPlay != null -> null
                 hidden.isNotEmpty() -> "plays shown not landed yet (${hidden.joinToString { it.take(24) }})"
                 heldCards.isNotEmpty() -> "special actions shown not landed yet (${heldCards.joinToString { it.take(24) }})"
-                stackAnimation.beat?.done == false -> "the beat after the resolution of ${stackAnimation.beat?.entries?.joinToString { it.take(24) }}"
                 stackAnimation.busy -> "the top entry's arrows (step 4 of ${(stackAnimation.targeting?.entry ?: stackAnimation.pending)?.take(24)})"
                 motion.playing -> "the board's steps (${motion.key()})"
                 else -> null
@@ -186,6 +185,8 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
         // take-back): nothing flashes for what was passed
         if (heldFlashes.keys.retainAll(heldCards)) AppLog.info("game", "Special action flashes dropped: their plays ended without landing")
         stackAnimation.prune(shown.moments)
+        // TBL-150 (playtest Q review): a newer board ends the beat after an older one's resolution at once
+        if (reviewPlay == null) stackAnimation.boardChanged(shown.transition?.serial)
         if (reviewPlay == null) stackAnimation.drawn(play, instant = shown.transition?.let { it.jump || it.undone != null } ?: true,
             unhidden = unhidden, hidden = hidden)
     }

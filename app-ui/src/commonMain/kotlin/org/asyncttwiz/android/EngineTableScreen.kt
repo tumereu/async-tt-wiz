@@ -22,6 +22,8 @@ import arcanum.engine.setup.GameResult
 import arcanum.engine.state.PlayerId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import org.asyncttwiz.protocol.*
 import org.asyncttwiz.protocol.game.GameDevice
@@ -519,7 +521,8 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                 }
                 val leaveTimeline = { routes.leaveReview() }
                 // TBL-150 (playtest Q): Auto keeps a beat after an event that resolved something you can see
-                val reviewBeat = remember(game.id) { ReviewBeat() }.millis(reviewPlay, moveMultiplier)
+                val reviewBeat = remember(game.id) { ReviewBeat() }
+                SideEffect { reviewBeat.see(reviewPlay, moveMultiplier) }
                 val reviewPanel: @Composable (@Composable () -> Unit) -> Unit = { _ ->
                     EngineReviewPanel(routes, timeline, accountId, landscape, playbackPause, reviewBeat) { playbackSettingsOpen = true }
                 }
@@ -674,18 +677,28 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
  */
 @Composable
 fun EngineReviewPanel(routes: EngineTableRoutes, events: List<HistoryTimelineEvent>, viewer: String, landscape: Boolean,
-    pauseMillis: Long, beatMillis: Long = 0L, onSettings: () -> Unit = {}) {
+    pauseMillis: Long, beat: ReviewBeat? = null, onSettings: () -> Unit = {}) {
     val cursor = routes.review ?: return
     val at = events.indexOfFirst { it.id == cursor }.takeIf { it >= 0 } ?: return
     val engine = routes.engine
     // HIS-005 (owner 2026-11-07): coming near the oldest event held asks for older history, back to the game's first event;
     // also after each board published, as a page may bring only events the strip doesn't show (the next one is asked then)
     LaunchedEffect(at, events.size, engine?.shownVersion) { if (at < OLDER_HISTORY_MARGIN) engine?.loadOlder() }
+    // HIS-023: whether Auto has stepped since it turned on (no beat before its first step)
+    val autoStepped = remember { booleanArrayOf(false) }
     LaunchedEffect(routes.reviewPlaying, cursor) {
-        if (!routes.reviewPlaying) return@LaunchedEffect
-        // TBL-150 (playtest Q): after an event that resolved something you can see, the beat too
-        if (beatMillis > 0) AppLog.info("timeline", "Auto at ${cursor.take(8)}: a beat of $beatMillis ms after its resolution, then the pause")
-        delay(pauseMillis.coerceIn(100L, 10_000L) + beatMillis)
+        if (!routes.reviewPlaying) { autoStepped[0] = false; return@LaunchedEffect }
+        val pause = pauseMillis.coerceIn(100L, 10_000L)
+        val first = !autoStepped[0]
+        // TBL-150 (playtest Q review): after an event that resolved something you can see, the beat too, by the board actually shown
+        // (in the browser the cursor's board comes later); the pause counts from the step either way
+        val started = uptimeMillis()
+        val wait = if (beat == null) pause else withTimeoutOrNull(pause) {
+            snapshotFlow { reviewAutoDelay(cursor, beat.shown, pause, first) }.filterNotNull().first()
+        } ?: pause
+        if (wait > pause) AppLog.info("timeline", "Auto at ${cursor.take(8)}: a beat of ${wait - pause} ms after its resolution, then the pause")
+        delay((wait - (uptimeMillis() - started)).coerceAtLeast(0L))
+        autoStepped[0] = true
         if (at >= events.lastIndex) routes.leaveReview() else routes.review = events[at + 1].id
     }
     val position = HistoryPosition(cursor, HistoryMode.PLAYBACK, routes.reviewPlaying, cursor)
@@ -780,21 +793,23 @@ internal fun heldFlashesOf(t: EngineGame.Transition, held: Set<String>): List<Ta
     if (t.jump) emptyList() else t.changes.filter { it.key.target in held &&
         !(t.stepChanges.isNotEmpty() && it.key.kind in EngineChanges.STEPPED) }
 
-/** TBL-150 (playtest Q): timeline mode's board shown before, for the beat Auto keeps after a resolution ([reviewBeatMillis]). */
-private class ReviewBeat {
+/** TBL-150 (playtest Q): timeline mode's board shown and the one before, for the beat Auto keeps after a resolution
+ * ([reviewBeatMillis]). */
+class ReviewBeat {
     private var before: TableBoard? = null
     private var now: TableBoard? = null
-    private var beat = 0L
 
-    /** The beat after [board] (timeline mode's board; null outside it) at Card move speed [multiplier]. */
-    fun millis(board: TableBoard?, multiplier: Float): Long {
-        if (board == null) { before = null; now = null; beat = 0L; return 0L }
-        if (board.nodeId != now?.nodeId) {
-            before = now
-            now = board
-            beat = reviewBeatMillis(before, board, multiplier)
-        }
-        return beat
+    /** The node of the board shown and the beat after it (state: Auto waits for the cursor's board, [reviewAutoDelay]). */
+    var shown by mutableStateOf<Pair<String, Long>?>(null)
+        private set
+
+    /** Timeline mode shows [board] (null outside it) at Card move speed [multiplier]. */
+    fun see(board: TableBoard?, multiplier: Float) {
+        if (board == null) { before = null; now = null; shown = null; return }
+        if (board.nodeId == now?.nodeId) return
+        before = now
+        now = board
+        shown = board.nodeId to reviewBeatMillis(before, board, multiplier)
     }
 }
 

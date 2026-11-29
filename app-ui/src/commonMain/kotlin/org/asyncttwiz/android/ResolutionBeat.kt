@@ -30,6 +30,16 @@ private fun computed(play: TableBoard) = play.values?.computed?.cards.orEmpty().
 }
 
 /**
+ * HIS-023, TBL-150 (playtest Q review): timeline mode Auto's wait at [cursor]: the History playback pause, plus the beat of the board
+ * shown ([shown]: its node and beat) when it is the cursor's; null while the cursor's board isn't shown yet (the browser's engine
+ * side answers later). No beat before Auto's [first] step after it turns on.
+ */
+fun reviewAutoDelay(cursor: String, shown: Pair<String, Long>?, pauseMillis: Long, first: Boolean): Long? {
+    if (shown?.first != cursor) return null
+    return pauseMillis + if (first) 0L else shown.second
+}
+
+/**
  * TBL-150 (playtest Q): the beat timeline mode's Auto keeps after showing [now] when it comes from [before] by a resolution that
  * changed something you can see (an entry left the Stack, [resolutionVisible]), at Card move speed [multiplier]; else 0.
  */

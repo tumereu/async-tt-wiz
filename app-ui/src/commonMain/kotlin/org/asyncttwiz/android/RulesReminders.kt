@@ -50,7 +50,12 @@ fun cardReminders(definition: CardDefinition): List<RulesGlossary.Entry> {
         .filter { it.isNotBlank() }
     if (texts.isEmpty() && typeLines.isEmpty()) return emptyList()
     val names = listOf(definition.name) + definition.faces.flatMap { face -> listOfNotNull(face.name, face.printedName) + face.parts.map { it.name } }
-    return RulesGlossary.reminders(texts.distinct().joinToString("\n"), names.distinct(), typeLines.distinct())
+    return RulesGlossary.reminders(texts.distinct().joinToString("\n"), names.distinct(), typeLines.distinct()).also { entries ->
+        // Playtest 2026-11-30 (a showcase printing without its Sneak chip): what the lookup read for this printing and found
+        val read = if (definition.faces.any { it.printedText != null }) "its printing's own text" else "its Oracle text"
+        AppLog.info("inspect", "Rules reminders of ${definition.name} (printing ${definition.printingId ?: "unknown"}): read $read, " +
+            "found ${entries.joinToString { it.name }.ifEmpty { "none" }}")
+    }
 }
 
 /** The test tag of one rules reminder chip (TBL-209). */

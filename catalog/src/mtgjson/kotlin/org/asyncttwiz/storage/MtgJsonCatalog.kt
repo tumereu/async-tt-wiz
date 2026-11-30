@@ -39,6 +39,7 @@ class MtgJsonCatalog(private val recordBytes: Int = 256 * 1024, private val fiel
         var tokens = 0L
         var alchemy = 0L
         var onlineOnly = 0L
+        var printedTexts = 0L
         val languages = sortedMapOf<String, Long>()
         val reasons = sortedMapOf<String, Long>()
         val batch = ArrayList<CatalogPrinting>(100)
@@ -81,7 +82,7 @@ class MtgJsonCatalog(private val recordBytes: Int = 256 * 1024, private val fiel
                             }
                             if (record == null) { skipped++; continue }
                             batch += record
-                            traits += searchTraits(element.asJsonObject, record.token)
+                            traits += searchTraits(element.asJsonObject, record.token).also { if (it.printedText.isNotEmpty()) printedTexts++ }
                             count++
                             if (record.token) tokens++
                             if (record.name.startsWith("A-")) alchemy++
@@ -119,7 +120,7 @@ class MtgJsonCatalog(private val recordBytes: Int = 256 * 1024, private val fiel
         index.addBatch(batch, traits)
         progress(count)
         Logger.getLogger(MtgJsonCatalog::class.java.name).info(
-            "MTGJSON records: imported=$count skipped=$skipped reasons=$reasons tokens=$tokens alchemy=$alchemy onlineOnly=$onlineOnly languages=$languages")
+            "MTGJSON records: imported=$count skipped=$skipped reasons=$reasons tokens=$tokens alchemy=$alchemy onlineOnly=$onlineOnly printedTexts=$printedTexts languages=$languages")
         return expected.copy(records = count)
     }
 
@@ -187,17 +188,37 @@ class MtgJsonCatalog(private val recordBytes: Int = 256 * 1024, private val fiel
         return printed.takeUnless { it.equals(face, ignoreCase = true) || it.length > 256 }.orEmpty()
     }
 
-    /** TBL-209 (owner 2026-11-21, E6: reminders follow what the shown printing prints): MTGJSON's `originalText` where it is the
-     * Oracle `text` with reminder text left out or added, and nothing else changed (a retro frame's "Disturb {1}{W}" without its
-     * reminder); empty where it is the same or worded otherwise (an old printing's wording, whose rules words the Oracle text
-     * names anyway). Lenient, like [searchTraits]. */
+    /** TBL-209 (owner 2026-11-21, E6: reminders follow what the shown printing prints): the text a printing prints where it
+     * leaves out or adds reminder text its Oracle `text` gives, else empty. MTGJSON's `originalText` where it is the Oracle text
+     * with reminder text left out or added and nothing else changed (a retro frame's "Disturb {1}{W}" without its reminder);
+     * where it is worded otherwise (an old printing's wording, whose rules words the Oracle text names anyway), the Oracle text
+     * without its reminder text when it prints none at all, else empty. Without an `originalText` (MTGJSON gives none for the
+     * newer sets), a printing in an alternate frame ([alternateFrame]) counts as leaving its reminder text out (playtest
+     * 2026-11-30: the borderless showcase Leonardo's Technique prints "Sneak {1}{W}" without the reminder its regular printing
+     * and the Oracle text have). Lenient, like [searchTraits]. */
     private fun printedText(json: JsonObject): String {
         fun field(key: String) = json.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString.orEmpty()
         val printed = field("originalText")
         val oracle = field("text")
-        if (printed.isEmpty() || printed == oracle) return ""
+        if (printed == oracle) return ""
         fun bare(text: String) = text.replace(REMINDER, "").replace(SPACES, " ").trim()
-        return printed.takeIf { bare(it) == bare(oracle) }.orEmpty()
+        val reminded = REMINDER.containsMatchIn(oracle)
+        return when {
+            printed.isNotEmpty() && bare(printed) == bare(oracle) -> printed
+            printed.isNotEmpty() -> if (reminded && !REMINDER.containsMatchIn(printed)) withoutReminders(oracle) else ""
+            reminded && alternateFrame(json) -> withoutReminders(oracle)
+            else -> ""
+        }
+    }
+
+    /** Whether a printing is in a frame that leaves reminder text out (looked at across the supported sets, 2026-11-30: nearly
+     * all of them do where MTGJSON tells): borderless, full art, or a showcase, extended-art or inverted frame. */
+    private fun alternateFrame(json: JsonObject): Boolean {
+        val effects = json.get("frameEffects")?.takeIf { it.isJsonArray }?.asJsonArray
+            ?.mapNotNull { effect -> effect.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString }.orEmpty()
+        fun flag(key: String) = json.get(key)?.takeIf { it.isJsonPrimitive }?.asJsonPrimitive
+        return flag("borderColor")?.takeIf { it.isString }?.asString == "borderless" ||
+            flag("isFullArt")?.takeIf { it.isBoolean }?.asBoolean == true || effects.any { it in ALTERNATE_FRAMES }
     }
 
     /** A card's `relatedCards.tokens` (token printing ids); a token's `relatedCards.reverseRelated` (and the older
@@ -216,6 +237,12 @@ class MtgJsonCatalog(private val recordBytes: Int = 256 * 1024, private val fiel
         /** Reminder text with the space before it. */
         private val REMINDER = Regex("""\s*\([^)]*\)""")
         private val SPACES = Regex("""\s+""")
+        /** MTGJSON `frameEffects` of the frames that leave reminder text out ([alternateFrame]). */
+        private val ALTERNATE_FRAMES = setOf("showcase", "extendedart", "inverted")
+
+        /** [text] without its reminder text: each line's, and a line of reminder text only left out. */
+        private fun withoutReminders(text: String): String = text.lines().map { it.replace(REMINDER, "").trim() }.filter { it.isNotEmpty() }
+            .joinToString("\n")
 
         // Exhaustive consumers: DeckImportResolver, DeckSavePlan/DeckEditorSource, card inspection,
         // CatalogIndex aliases/token search and ArtworkReference; flavorName and faceFlavorName: the name a printing

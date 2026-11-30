@@ -1,0 +1,1 @@
+3: Holding a card in a special frame (borderless, showcase, extended art) now explains its keywords too, such as Sneak, when that printing leaves out their explanation.

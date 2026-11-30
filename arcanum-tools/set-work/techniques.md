@@ -68,7 +68,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   object). In an ability an Aura or Equipment grants, its own name is `Objects.Granter`.
 - "where X is" inside a quoted ability (an emblem, a granted ability) belongs to that ability, not the outer one; at top
   level the clause is cut before the Whole/Effect rules run: read X from `context.definedX` and match the sentence without it.
-- Mode labels ("• <Name> — ...") are flavor words: add them to `RulesWords.flavorWords`. Titles and dotted abbreviations
+- Mode labels ("• <Name> — ...") and flavor words before a plain ability ("<Name> — ...") are flavor words: add them to
+  `RulesWords.flavorWords` (an activated ability gets its as `abilityWord`; one inside a die row is stripped too). Titles and dotted abbreviations
   (Dr., Capt., U.S.S.) don't end sentences; a legendary name also answers to first+last word or title+last name.
 - "X enters tapped/untapped" triggers are `ZoneChange(And(subject, [Not] HasStatus(Tapped)))`; both replacements apply in
   the chosen order, last wins. Player-bound results that outlast the resolution ("that opponent" after a control change, a
@@ -160,6 +161,12 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   mark the turn (`markExtraTurn`) + `Duration.DuringTurn(mark)`, not a delayed upkeep trigger. "it's night/day" are
   `Condition.IsNight/IsDay`; daybound/nightbound are plain keywords (the engine runs day/night). "If your life total would
   be reduced to N or less" is `EventPattern.LifeTotalReduced`, judged once per event however many sources deal damage.
+  Lifelink gains are one life-gain event per source (its damage to all recipients summed), combat or not, so "whenever
+  you gain life" triggers and "if you would gain life" replacements apply per source (CR 120.3f, 702.15b, 119.10).
+- Die rolls: a results table ("N—M | ...") after "roll a dN" is read by `Sentences.dieResults` into the rolling ability,
+  each row `If(Compare(Bound("roll"), ...))`; "You may roll again." wraps roll and table in `Step.RepeatWhile` (CR 706.3c).
+- "Those creatures don't untap during their controllers' next untap steps" of a group: `ThroughNextStep(ControllerOf(group))`;
+  the engine splits it into one effect per object, each ending at its own controller's step (CR 611.2, 502.3).
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`) comes before the first move; afterwards only
@@ -186,7 +193,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - A trigger with targets or a "may": `resolveAll()` after the cast, then `Answer.Targets`, `allPass()`, then
   `Answer.YesNo`; an empty optional slot is `Answer.Targets(emptyList())`. `resolve()` resolves one item, to act before a
   trigger resolves. Modes of a triggered ability with no legal target are unavailable (CR 700.2b).
-  Casting several chosen cards asks "Order to cast" (`chooses(a, b)` again). Answering a cast's `Targets` by hand leaves its `ManaPayment` open: finish with `playOut()`. Which ways a card can be
+  Casting several chosen cards asks "Order to cast" (`chooses(a, b)` again); several copies ask "Choose the next card" with
+  ids no name shows: answer `ChooseObjects` with `options.first()`. Answering a cast's `Targets` or `Division` by hand leaves its `ManaPayment` open: finish with `playOut()`. Which ways a card can be
   cast now (free casts, permissions): `Engine.options(state, p.id).filterIsInstance<Input.Cast>()` lists payable ones.
 - `activates(name, ability = i)` counts activated abilities only, mana abilities included, from 0 (a planeswalker's
   loyalty abilities in printed order). A planeswalker needs `battlefield(x, counters = listOf(CounterKind.Loyalty to n))`;
@@ -195,7 +203,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   on the Stack; reconfigure is #0 (attach, target) and #1 (unattach). A +1/+1 counter at setup makes a creature modified.
 - An "exile any number of <color> cards" additional cost asks `ChooseObjects` even with none (`alice.chooses()`, then the
   `ManaPayment` suggestion); a one-of additional cost is a `ChooseOption` ("Tap", "Pay {1}").
-- Combat with a trampler or several blockers needs `divideAsSuggested()`; trample excess is power minus blocker toughness.
+- Combat with a trampler or several blockers needs `divideAsSuggested()` once `pending is Decision.Divide` (pass until
+  then); trample excess is power minus blocker toughness. An unblockable attacker skips the declare-blockers step.
   Attack after `advanceTo(TurnStep.DeclareAttackers)`; check "can't block" with `assertFailsWith` on `blocks`.
 - Names: `name.zone` needs a unique name; a card in several zones (a token copy sharing a name) is ambiguous. Library
   fillers are basic lands (only the five basic land types have test cards). Tokens are named "<Subtype> Token". A copied permanent keeps
@@ -230,6 +239,10 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   amount caps its slot's targets at the amount (CR 601.2d); zero targets for "up to" stays legal (CR 115.6). Test them on a
   trigger too. A mark is read with `state.obj(card(x))?.marks?.contains(ObjectMark.Suspected)`.
 - A step that runs without priority (untap-step choices, end-step triggers): loop `resolve()` while `pending == null`.
+  After answering a resolving trigger, `while (state.stack.isNotEmpty() && pending == null) allPass()`: a plain `allPass()`
+  on an empty Stack moves to the next step. Same-kind replacements ask `Decision.ChooseReplacement` (`Answer.Replacement(i)`).
+  Die results: `random(Answer.DieRolls(listOf(n)))` before the move, one value per die. A player who lost takes their cards
+  out of the game (CR 800.4a).
 - Day/night turns with `change(Change.GameStatusChanged(GameStatus.DayNight(night = true), GameStatus.DayNight(night =
   false)))` + `settle()`; it stays day into the next turn when the active player casts a spell (CR 732.2a). A refused X
   answer leaves `Decision.Announce` open (check `.min`); "pay ... any number of times" is `Answer.Number(n)`, then pay.

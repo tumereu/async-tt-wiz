@@ -11,21 +11,17 @@ import arcanum.engine.decision.Decision
 import org.asyncttwiz.android.CardAppearancePreferences
 import org.asyncttwiz.android.CardManaCost
 import org.asyncttwiz.android.MANA_COSTS_TAG
-import org.asyncttwiz.android.ManaSymbolSize
-import org.asyncttwiz.android.manaSymbolSizeTag
 import org.asyncttwiz.android.ShellDestination
 import org.asyncttwiz.android.ChoiceCardValues
 import org.asyncttwiz.appui.AppPlatform
 import org.asyncttwiz.protocol.game.PlaySettings
 import org.asyncttwiz.protocol.game.ResponseMode
 import org.junit.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
 /**
- * Owner playtest, 2026-11-29 (TBL-239, TBL-246, TBL-247, TBL-248): the cards of a choice panel show the battlefield's bottom row,
- * their type icons and P/T, and, with "Show mana costs" on (off by default since 2026-11-30), the mana cost symbols in their name
- * row at the "Mana symbol size".
+ * Owner playtest, 2026-11-29 (TBL-239, TBL-246, TBL-247): the cards of a choice panel show the battlefield's bottom row, their
+ * type icons and P/T, and, with "Show mana costs" on (off by default since 2026-11-30), the mana cost symbols in their name row.
  */
 class CardFacesTest : E2e() {
     private val inHandArea = hasAnyAncestor(hasContentDescription("Hand area"))
@@ -66,9 +62,8 @@ class CardFacesTest : E2e() {
         }
     }
 
-    // TBL-247, TBL-248 (owner, 2026-11-30): "Show mana costs" is off by default: neither Alice's hand nor the discard panel shows a
-    // mana cost, their bottom rows stay. In Settings she turns it on and picks the Large symbol size; back at her table the panel's
-    // Cub shows its cost
+    // TBL-247 (owner, 2026-11-30): "Show mana costs" is off by default: neither Alice's hand nor the discard panel shows a mana
+    // cost, their bottom rows stay. In Settings she turns it on; back at her table the panel's Cub shows its cost
     @Test fun showManaCostsIsOffByDefaultAndTurnedOnInSettings() {
         val preferences = CardAppearancePreferences(AppPlatform.current)
         try {
@@ -80,12 +75,8 @@ class CardFacesTest : E2e() {
             assertFalse(alice.shows(SemanticsMatcher.keyIsDefined(CardManaCost)), "no mana cost anywhere by default: ${alice.screen()}")
             alice.auth.navigate(ShellDestination.SETTINGS)
             waitUntil("Alice's \"Show mana costs\", off") { alice.shows(hasTestTag(MANA_COSTS_TAG) and isOff()) }
-            assertFalse(alice.shows(hasTestTag(manaSymbolSizeTag(ManaSymbolSize.Large))), "no symbol size while the costs are off")
             alice.tagged(MANA_COSTS_TAG).performScrollTo().performClick()
-            waitUntil("the symbol sizes") { alice.shows(hasTestTag(manaSymbolSizeTag(ManaSymbolSize.Large))) }
-            alice.tagged(manaSymbolSizeTag(ManaSymbolSize.Large)).performScrollTo().performClick()
-            waitUntil("Large saved") { preferences.read().manaSymbolSize == ManaSymbolSize.Large }
-            assertEquals(true, preferences.read().manaCosts)
+            waitUntil("\"Show mana costs\" saved") { preferences.read().manaCosts }
             alice.auth.navigate(ShellDestination.MENU)
             alice.openGame(game, this)
             waitUntil("the Cub's mana cost in the panel: ${alice.screen()}") { alice.shows(cub and SemanticsMatcher.expectValue(CardManaCost, "{R}")) }
@@ -93,7 +84,6 @@ class CardFacesTest : E2e() {
             waitUntil("the symbols gone with the switch off") { !alice.shows(SemanticsMatcher.keyIsDefined(CardManaCost)) }
         } finally {
             preferences.manaCosts(false)
-            preferences.manaSymbolSize(ManaSymbolSize.Medium)
         }
     }
 }

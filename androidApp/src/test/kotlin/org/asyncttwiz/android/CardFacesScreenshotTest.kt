@@ -41,8 +41,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * TBL-245, TBL-246, TBL-247, TBL-248, TBL-239 (owner, 2026-11-29, 2026-11-30): card faces show their colours as a faint tint,
- * their mana cost as symbols in the name row of hand and panel cards (with a switch, off by default, and a size), and their type
+ * TBL-245, TBL-246, TBL-247, TBL-239 (owner, 2026-11-29, 2026-11-30): card faces show their colours as a faint tint,
+ * their mana cost as symbols the name text's height in the name row of hand and panel cards (with a switch, off by default), and their type
  * icons and P/T on every small card. Boards made by hand of
  * invented cards (wording from real oracle templates), with the engine state of the same cards ([EngineFixture]).
  */
@@ -188,17 +188,12 @@ class CardFacesScreenshotTest {
     }
     private fun List<TableItem>.named(name: String) = single { it.label.startsWith("$name, ") }
 
-    /** The [layout]'s "Show mana costs" on (TBL-247) at "Mana symbol size" [size] (TBL-248) while [block] runs. */
-    private fun withManaCosts(layout: AppLayout = AppLayout.Phone, size: ManaSymbolSize = ManaSymbolSize.Medium, block: () -> Unit) {
+    /** The [layout]'s "Show mana costs" on (TBL-247) while [block] runs. */
+    private fun withManaCosts(layout: AppLayout = AppLayout.Phone, block: () -> Unit) {
         val preferences = CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current, layout)
         preferences.manaCosts(true)
-        preferences.manaSymbolSize(size)
-        try { block() } finally { preferences.manaCosts(false); preferences.manaSymbolSize(ManaSymbolSize.Medium) }
+        try { block() } finally { preferences.manaCosts(false) }
     }
-
-    /** TBL-248: the [layout]'s "Mana symbol size" [size] from now on. */
-    private fun symbolSize(size: ManaSymbolSize, layout: AppLayout = AppLayout.Phone) =
-        CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current, layout).manaSymbolSize(size)
 
     // TBL-245: the tint rule as the table shows it: mono, gold, hybrid, colourless, the lands' kinds; a hand card's mana cost
     @Test fun eachCardTakesItsTint() {
@@ -238,49 +233,29 @@ class CardFacesScreenshotTest {
             "By default (\"Show mana costs\" off), Alice's seven-card hand shows its tints, type icons and P/T, without the mana cost symbols.")
     }
 
-    // TBL-246, TBL-248 (owner, 2026-11-30): with "Show mana costs" on, the mana cost sits at the right end of each card's name row,
-    // the name clipped at it; at each "Mana symbol size", portrait
+    // TBL-246 (owner, 2026-11-30): with "Show mana costs" on, the mana cost sits at the right end of each card's name row, each
+    // symbol the name text's height, the name clipped at it; portrait
     @Test fun handFacesPortrait() = withManaCosts {
         render(handBoard)
         compose.onNode(SemanticsMatcher.expectValue(CardManaCost, "{2}{W}{U}{B}")).assertExists()
-        captureShot("$SCREENSHOTS/hand-faces/portrait-medium.png",
-            "Alice's seven-card hand in portrait with \"Show mana costs\" on at the Medium symbol size (the default): each card's mana cost as symbols at the right end of its name row, the name clipped at them, nothing over the art (choice: Medium a little under the name's height; the symbols take at most about half the row).")
-        symbolSize(ManaSymbolSize.Small)
-        render(handBoard)
-        captureShot("$SCREENSHOTS/hand-faces/portrait-small.png",
-            "The same hand with the Small mana symbol size: smaller symbols, more of each name (choice: 0.8× Medium).")
-        symbolSize(ManaSymbolSize.Large)
-        render(handBoard)
-        captureShot("$SCREENSHOTS/hand-faces/portrait-large.png",
-            "The same hand with the Large mana symbol size: larger symbols, less of each name (choice: 1.25× Medium).")
+        captureShot("$SCREENSHOTS/hand-faces/portrait.png",
+            "Alice's seven-card hand in portrait with \"Show mana costs\" on: each card's mana cost as symbols the name text's height at the right end of its name row, the name clipped at them, nothing over the art; the four-symbol cost shrinks to fit (choice: the symbols take at most about two thirds of the row).")
     }
 
-    // TBL-246, TBL-248: the same in landscape
+    // TBL-246: the same in landscape
     @Test @Config(qualifiers = "w892dp-h412dp-land-mdpi") fun handFacesLandscape() = withManaCosts {
         render(handBoard, landscape = true)
-        captureShot("$SCREENSHOTS/hand-faces/landscape-medium.png",
-            "Alice's hand in landscape with \"Show mana costs\" on at the Medium symbol size: the symbols at the right end of each name row, where the fan's next card covers them on all but the last card.")
-        symbolSize(ManaSymbolSize.Small)
-        render(handBoard, landscape = true)
-        captureShot("$SCREENSHOTS/hand-faces/landscape-small.png", "The same landscape hand with the Small mana symbol size.")
-        symbolSize(ManaSymbolSize.Large)
-        render(handBoard, landscape = true)
-        captureShot("$SCREENSHOTS/hand-faces/landscape-large.png", "The same landscape hand with the Large mana symbol size.")
+        captureShot("$SCREENSHOTS/hand-faces/landscape.png",
+            "Alice's hand in landscape with \"Show mana costs\" on: the symbols the name text's height at the right end of each name row, where the fan's next card covers them on all but the last card.")
     }
 
-    // TBL-246, TBL-248 (WEB-015): the desktop table's hand with "Hand cards: full picture" off (its default shows printed pictures,
+    // TBL-246 (WEB-015): the desktop table's hand with "Hand cards: full picture" off (its default shows printed pictures,
     // unchanged)
     @Test @Config(qualifiers = "w1440dp-h900dp-land-mdpi") fun handFacesOnTheDesktopTable() = withManaCosts(AppLayout.Desktop) {
         CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current, AppLayout.Desktop).fullPicture(hand = true, enabled = false)
         render(handBoard, desktop = true)
-        captureShot("$SCREENSHOTS/hand-faces/desktop-medium.png",
-            "Alice's hand on the desktop table with \"Hand cards: full picture\" off and \"Show mana costs\" on at the Medium symbol size: the symbols at the right end of each name row, sized with the name, where the fan's next card covers them until a card rises.")
-        symbolSize(ManaSymbolSize.Small, AppLayout.Desktop)
-        render(handBoard, desktop = true)
-        captureShot("$SCREENSHOTS/hand-faces/desktop-small.png", "The same desktop hand with the Small mana symbol size.")
-        symbolSize(ManaSymbolSize.Large, AppLayout.Desktop)
-        render(handBoard, desktop = true)
-        captureShot("$SCREENSHOTS/hand-faces/desktop-large.png", "The same desktop hand with the Large mana symbol size.")
+        captureShot("$SCREENSHOTS/hand-faces/desktop.png",
+            "Alice's hand on the desktop table with \"Hand cards: full picture\" off and \"Show mana costs\" on: the symbols the name text's height at the right end of each name row, where the fan's next card covers them until a card rises.")
     }
 
     // TBL-245: battlefields of every tint
@@ -307,7 +282,7 @@ class CardFacesScreenshotTest {
         assertEquals("{1}{G}", stalkerRow.manaCost)
         assertEquals("3", scene.items.single { it.label == "Graveyard panel: Ash Oracle" }.corner, "its printed loyalty")
         captureShot("$SCREENSHOTS/zones/graveyard-types-pt.png",
-            "Alice's graveyard list opened by a double tap on her graveyard, \"Show mana costs\" on: each card tinted in its colours with its mana cost symbols at the right end of its name row (the name clipped at them), its type icons and in its corner a creature's printed P/T or the planeswalker's printed loyalty 3.")
+            "Alice's graveyard list opened by a double tap on her graveyard, \"Show mana costs\" on: each card tinted in its colours with its mana cost symbols, the name text's height, at the right end of its name row (the name clipped at them), its type icons and in its corner a creature's printed P/T or the planeswalker's printed loyalty 3.")
     }
 
     // TBL-239, TBL-245, TBL-246: the cards of a discard panel (Alice's discard to hand size, played on the simulated server) show
@@ -337,20 +312,19 @@ class CardFacesScreenshotTest {
             compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Storm Spark") and inHand and
                 SemanticsMatcher.expectValue(ChoiceCardValues, "Instant") and SemanticsMatcher.expectValue(CardManaCost, "{R}")).onFirst().assertExists()
             captureShot("$SCREENSHOTS/panels/discard-types-pt.png",
-                "Alice's discard to hand size with \"Show mana costs\" on: each card of the Hand area tinted red (her Mountains as red lands), with its mana cost symbol at the right end of its name row (the name clipped at it), its type icon and an Ember Cub's P/T 2/1 on its bottom row.")
+                "Alice's discard to hand size with \"Show mana costs\" on: each card of the Hand area tinted red (her Mountains as red lands), with its mana cost symbol, the name text's height, at the right end of its name row (the name clipped at it), its type icon and an Ember Cub's P/T 2/1 on its bottom row.")
         } finally {
             AutomatumBoards.reset()
         }
     }
 
-    // TBL-247, TBL-248: the switch and the symbol size in Settings → Table
+    // TBL-247: the switch in Settings → Table
     @Test fun theShowManaCostsSwitch() {
         val preferences = CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current)
         compose.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { CardSettings(preferences) } } }
         compose.onNodeWithTag(MANA_COSTS_TAG).performScrollTo().performClick()
-        compose.onNodeWithTag(manaSymbolSizeTag(ManaSymbolSize.Large)).performScrollTo()
         compose.waitForIdle()
         captureShot("$SCREENSHOTS/settings/show-mana-costs.png",
-            "Settings → Table's card settings scrolled to the end after a tap on \"Show mana costs\" (off by default): the switch on and under it \"Mana symbol size\", Small, Medium (chosen, the default) or Large, shown only while the costs show (choice: radio rows as the other choices of Settings).")
+            "Settings → Table's card settings scrolled to the end after a tap on \"Show mana costs\" (off by default): the switch on, the last of the card settings.")
     }
 }

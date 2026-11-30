@@ -56,6 +56,16 @@ class RulesRemindersTest : E2e() {
         }
     }
 
+    // TBL-209 (playtest 2026-11-30: a borderless showcase Leonardo's Technique had no Sneak explanation in the draft): a printing in
+    // an alternate frame leaves out the reminder text its Oracle text gives, so holding the showcase Moonlit Technique in Alice's
+    // pack reminds Sneak, explained in reminder-text words
+    @Test fun anAlternateFramePrintingHasItsKeywordReminded() {
+        holdTheOnlyCardOfAPack(TestCards.moonlitTechnique) {
+            assertTrue(alice.shows(chip and hasText("Sneak")), alice.screen())
+            assertTrue(alice.showsText(RulesGlossary.keywords.getValue("sneak").text), "Sneak explained: ${alice.screen()}")
+        }
+    }
+
     // TBL-209, TBL-210, DRF-063: holding a Lark in Alice's pack shows Flying and Haste under it, each explained, since a release
     // closes this Inspect
     @Test fun inADraftThePackCardsKeywordsAreExplained() {

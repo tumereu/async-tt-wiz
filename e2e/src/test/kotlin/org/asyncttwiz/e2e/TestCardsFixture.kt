@@ -39,6 +39,8 @@ object TestCardsFixture {
             addProperty("name", card.name)
             card.flavorName?.let { addProperty("flavorName", it) }
             card.originalText?.let { addProperty("originalText", it) }
+            card.borderColor?.let { addProperty("borderColor", it) }
+            if (card.frameEffects.isNotEmpty()) add("frameEffects", strings(card.frameEffects))
             addProperty("setCode", set)
             addProperty("number", number)
             addProperty("language", "English")

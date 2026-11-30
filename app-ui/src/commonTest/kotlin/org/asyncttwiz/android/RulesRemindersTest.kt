@@ -3,6 +3,7 @@ package org.asyncttwiz.android
 import org.asyncttwiz.protocol.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** TBL-209: which rules reminders a card shows in Inspect, in a game and outside one. */
 class RulesRemindersTest {
@@ -55,6 +56,21 @@ class RulesRemindersTest {
         val core = CardDefinition("Sky Gull", listOf(DefinitionFace("a", "Sky Gull", rulesText = "Flying",
             printedText = "Flying (This creature can't be blocked except by creatures with flying or reach.)")))
         assertEquals(emptyList(), cardReminders(core))
+    }
+
+    // TBL-209 (playtest 2026-11-30: a showcase printing without its Sneak chip): a printing in an alternate frame, whose card data
+    // holds its Oracle text without the reminder text, has Sneak reminded where the regular printing explains it itself; the app
+    // log says what the lookup read for each printing and found
+    @Test fun anAlternatePrintingWithoutReminderTextHasItsKeywordReminded() {
+        val oracle = "Sneak {1}{W} (You may cast this spell for {1}{W} if you also return an unblocked attacker you control to hand " +
+            "during the declare blockers step.)\nReturn target creature card with mana value 2 or less from your graveyard to the battlefield."
+        fun printing(id: String, printed: String?) = CardDefinition("Moonlit Technique",
+            listOf(DefinitionFace("a", "Moonlit Technique", typeLine = "Sorcery", rulesText = oracle, printedText = printed)), printingId = id)
+        assertEquals(emptyList(), cardReminders(printing("regular-printing", null)))
+        assertEquals(listOf("Sneak"), cardReminders(printing("showcase-printing", "Sneak {1}{W}\n" + oracle.substringAfter("\n"))).map { it.name })
+        val log = AppLog.text().lines()
+        assertTrue(log.any { "regular-printing" in it && "its Oracle text" in it && "found none" in it }, AppLog.text().takeLast(800))
+        assertTrue(log.any { "showcase-printing" in it && "its printing's own text" in it && "found Sneak" in it }, AppLog.text().takeLast(800))
     }
 
     // TBL-209 (owner 2026-11-29): the types with rules of their own come first, from each face's type line (an adventure's parts'),

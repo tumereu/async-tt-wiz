@@ -23,10 +23,11 @@ data class TestFace(val name: String, val typeLine: String, val manaCost: String
  * MTGJSON's, [scryfallId] a picture id of its own (invented) or none, [token] a token record (as dungeons are, CR 309),
  * [flavorName] the name its printing gives it instead of its own (MTGJSON's `flavorName`, LOB-150), for a card of one face;
  * [originalText] the text its printing prints where it isn't its Oracle text (MTGJSON's `originalText`, TBL-209), for a card
- * of one face.
+ * of one face; [borderColor] and [frameEffects] its printing's frame (MTGJSON's), none given for the regular frame.
  */
 class TestCard(val name: String, val faces: List<TestFace>, val layout: String = "normal", val set: String = TestCards.SET,
-    val scryfallId: String? = null, val token: Boolean = false, val flavorName: String? = null, val originalText: String? = null) {
+    val scryfallId: String? = null, val token: Boolean = false, val flavorName: String? = null, val originalText: String? = null,
+    val borderColor: String? = null, val frameEffects: List<String> = emptyList()) {
     /** The printing a deck or cube names it by (its first face's). */
     val printingId: String get() = faces.first().id
     /** Its card data, exactly as the server builds it from the catalog (CatalogCards.definition). */
@@ -77,9 +78,9 @@ object TestCards {
 
     private fun card(name: String, typeLine: String, manaCost: String = "", rulesText: String = "", power: String = "",
         toughness: String = "", loyalty: String = "", scryfallId: String? = null, set: String = SET, flavorName: String? = null,
-        originalText: String? = null) =
+        originalText: String? = null, borderColor: String? = null, frameEffects: List<String> = emptyList()) =
         TestCard(name, listOf(TestFace(name, typeLine, manaCost, rulesText, power, toughness, loyalty)), set = set, scryfallId = scryfallId,
-            flavorName = flavorName, originalText = originalText)
+            flavorName = flavorName, originalText = originalText, borderColor = borderColor, frameEffects = frameEffects)
 
     private const val LEARN = "Learn. (You may reveal a Lesson card you own from outside the game and put it into your hand, or discard a card to draw a card.)"
 
@@ -132,6 +133,11 @@ object TestCards {
     val gloamWisp = card("Gloam Wisp", "Creature — Spirit", "{1}{R}",
         "Flying\nWard {1} (Whenever this creature becomes the target of a spell or ability an opponent controls, counter it unless that player pays {1}.)",
         "1", "1", originalText = "Flying\nWard {1}")
+    /** TBL-209 (playtest 2026-11-30: a showcase printing had no Sneak chip): a borderless showcase printing, which leaves out the
+     * reminder text its Oracle text gives Sneak, and MTGJSON gives no `originalText` for it, so its Inspect reminds Sneak. */
+    val moonlitTechnique = card("Moonlit Technique", "Sorcery", "{2}{R}",
+        "Sneak {1}{R} (You may cast this spell for {1}{R} if you also return an unblocked attacker you control to hand during the declare blockers step.)\n" +
+            "Draw two cards.", borderColor = "borderless", frameEffects = listOf("inverted", "showcase"))
     /** Empties its caster's hand for free. */
     val thoughts = card("Empty Thoughts", "Sorcery", "{0}", "Discard your hand.")
     // Castability (castability spec §6): free permanents, so a board is out on the first turn

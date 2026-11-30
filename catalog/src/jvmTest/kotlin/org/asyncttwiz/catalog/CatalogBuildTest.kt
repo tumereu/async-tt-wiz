@@ -177,6 +177,38 @@ class CatalogBuildTest {
         assertFalse("printedText" in CardCatalogFormat.encode(gulls.getValue("4")), "left out when empty")
     }
 
+    // TBL-209 (playtest 2026-11-30: a borderless showcase printing had no Sneak chip; MTGJSON gives no originalText for the newer
+    // sets): a printing in an alternate frame without an originalText counts as leaving out its Oracle text's reminder text, as
+    // does one worded otherwise that prints no reminder text; one in the regular frame, or whose originalText gives the reminder,
+    // keeps none
+    @Test fun `an alternate frame or an old wording without reminder text leaves it out`() {
+        val root = com.google.gson.JsonParser.parseString(allPrintings.readText()).asJsonObject
+        val cards = root.getAsJsonObject("data").getAsJsonObject("DCK").getAsJsonArray("cards")
+        val gull = cards.map { it.asJsonObject }.single { it["name"].asString == "Test Gull" && it["number"].asString == "4" }
+        fun variant(number: String, change: com.google.gson.JsonObject.() -> Unit) = cards.add(gull.deepCopy().apply {
+            addProperty("uuid", java.util.UUID.nameUUIDFromBytes("gull/$number".encodeToByteArray()).toString())
+            addProperty("number", number)
+            remove("originalText")
+            getAsJsonObject("identifiers").addProperty("scryfallId", java.util.UUID.nameUUIDFromBytes("gull art/$number".encodeToByteArray()).toString())
+            change()
+        })
+        fun effects(vararg names: String) = com.google.gson.JsonArray().apply { names.forEach { add(it) } }
+        variant("7") { addProperty("borderColor", "borderless"); add("frameEffects", effects("inverted", "showcase")) }
+        variant("8") { add("frameEffects", effects("extendedart")) }
+        variant("9") { addProperty("isFullArt", true) }
+        variant("10") { add("frameEffects", effects("extendedart")); addProperty("originalText", gull["text"].asString) }
+        variant("11") { addProperty("borderColor", "black"); add("frameEffects", effects("legendary")) }
+        variant("12") { addProperty("originalText", "Flying\nWard 1") }
+        val built = CatalogBuilder(lines("supported-sets.txt").map { it.substringBefore(' ') }.toSet(), lines("supported-cards.txt").toSet())
+            .build { root.toString().byteInputStream() }.catalog
+        val gulls = built.printings.filter { it.set == "DCK" && built.faces[it.face].name == "Test Gull" }.associate { it.number to it.printedText }
+        val left = "Flying\nWard {1}"
+        assertEquals(mapOf("4" to "", "5" to left, "6" to "", "7" to left, "8" to left, "9" to left, "10" to "", "11" to "", "12" to left), gulls)
+        val showcase = CatalogCards.definition(built, built.printings.single { it.set == "DCK" && it.number == "7" })
+        assertEquals(left, showcase.faces.single().printedText)
+        assertTrue(showcase.faces.single().rulesText.startsWith("Flying\nWard {1} (Whenever"), "the rules read the Oracle text")
+    }
+
     // SYS-082, SYS-204: a reversible printing (the same card on both sides) counts as the card it shows
     @Test fun `a reversible printing is the card it shows`() {
         val reversible = catalog.faces.filter { it.layout == "reversible_card" }

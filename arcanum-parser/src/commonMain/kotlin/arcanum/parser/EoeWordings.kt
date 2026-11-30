@@ -179,7 +179,8 @@ internal object Eoe {
     val BECOMES_TAPPED_OR_DEALT_DAMAGE = Regex("""(.+?) becomes tapped or is dealt damage""")
     val RETURN_IF_IT_WAS_ATTACKING_CREATE = Regex("""Return target (.+?) to its owner's hand\. If it was attacking, create (.+)""")
     val GETS_PLUS_X_WHERE = Regex("""(.+?) gets \+X/\+0, where X is (.+)\.""")
-    val COSTS_LESS_DURING_YOUR_TURN = Regex("""This spell costs (\{\d+\}) less to cast during your turn\.""")
+    // stx chunk 05: Closing Statement: "This spell costs {2} less to cast during your end step."
+    val COSTS_LESS_DURING_YOUR_TURN = Regex("""This spell costs (\{\d+\}) less to cast during your (turn|end step)\.""")
     val FIRST_TIME_CREATE_TOKENS_COPIES_INSTEAD = Regex("""The first time you would create one or more tokens each turn, you may instead create that many tokens that are copies of (.+)\.""")
     val GET_UNTIL_YOUR_NEXT_TURN = Regex("""(.+?) get ([+-]\d+)/([+-]\d+) until your next turn\.""")
     val AS_LONG_AS_DRAW_PLUS_ONE = Regex("""As long as (.+?), if you would draw one or more cards, you draw that many cards plus one instead\.""")

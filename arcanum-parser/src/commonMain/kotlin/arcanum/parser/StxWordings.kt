@@ -1,5 +1,8 @@
 package arcanum.parser
 
+import arcanum.api.Condition
+import arcanum.api.Objects
+
 /** Regular expressions of Strixhaven: School of Mages (stx) wordings read in [Sentences]. */
 internal object Stx {
     // stx chunk 01: Professor Onyx: "Repeat this process six more times." (the steps before it run once more for each time)
@@ -32,4 +35,29 @@ internal object Stx {
     // stx chunk 04: Tanazir Quandrix: "you may have the base power and toughness of other creatures you control become equal to Tanazir Quandrix's
     // power and toughness until end of turn."
     val MAY_HAVE_BASE_PT_OF_BECOME_EQUAL = Regex("""[Yy]ou may have the base power and toughness of (.+?) become equal to (.+?)'s power and toughness until end of turn\.""")
+    // stx chunk 05: Baleful Mastery: "If the {1}{B} cost was paid, an opponent draws a card."
+    val THE_COST_WAS_PAID = Regex("""the ((?:\{[^}]+\})+) cost was paid""")
+    // stx chunk 05: Baleful Mastery: "an opponent draws a card." (one opponent you choose as it resolves)
+    val AN_OPPONENT_DOES = Regex("""[Aa]n opponent (.+)""")
+    // stx chunk 05: Mercurial Transformation: "Until end of turn, target nonland permanent loses all abilities and becomes your choice of a blue Frog
+    // creature with base power and toughness 1/1 or a blue Octopus creature with base power and toughness 4/4."
+    val UNTIL_EOT_LOSES_ALL_BECOMES_CHOICE = Regex("""Until end of turn, (target .+?) loses all abilities and becomes your choice of (an? .+? creature with base power and toughness \d+/\d+) or (an? .+? creature with base power and toughness \d+/\d+)\.""")
+    val COLOR_CREATURE_WITH_BASE = Regex("""an? (white|blue|black|red|green) ([A-Z]\w+) creature with base power and toughness (\d+)/(\d+)""")
+    // stx chunk 05: Plargg, Dean of Chaos: "Reveal cards … until you reveal …. You may cast that card without paying its mana cost. Put all revealed
+    // cards not cast this way on the bottom of your library in a random order."
+    val REVEAL_UNTIL_MAY_CAST_REST_BOTTOM = Regex("""(Reveal cards from the top of your library until you reveal .+?\.) You may cast that card without paying its mana cost\. Put all revealed cards not cast this way on the bottom of your library in a random order\.""")
+    // stx chunk 05: Oriq Loremage: "Search your library for a card, put it into your graveyard, then shuffle. If it's an instant or sorcery card, …"
+    val SEARCH_INTO_GRAVEYARD_IF_IT = Regex("""(Search your library for [^.]+?, put (?:it|that card) into your graveyard, then shuffle\.) (If it's [^.]+\.)""")
+    // stx chunk 05: Containment Breach: "If its mana value is 2 or less, …" (about the object an earlier sentence acted on)
+    val ITS_NUMBER_IS = Regex("""its (power|toughness|mana value) is (\d+) or (greater|less)""")
+}
+
+/** Conditions of Strixhaven: School of Mages (stx) wordings read in [Conditions]. */
+internal object StxPhrases {
+    fun condition(text: String): Condition? {
+        // stx chunk 05: Baleful Mastery: "the {1}{B} cost was paid": the keywordless alternative cost it was cast for (CR 118.9; a copy copies that
+        // choice, CR 707.10)
+        if (Stx.THE_COST_WAS_PAID.matches(text)) return Condition.Paid(times = 1, of = Objects.Self, alternative = true)
+        return null
+    }
 }

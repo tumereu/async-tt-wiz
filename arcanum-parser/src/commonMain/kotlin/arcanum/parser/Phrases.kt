@@ -196,6 +196,10 @@ internal object Filters {
         TARGETS_ONLY_A_SINGLE.matchEntire(phrase)?.let { m ->
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.SingleTarget(noun(m.groupValues[2]) ?: return null))
         }
+        // stx chunk 05: Killian, Ink Duelist: "spells you cast that target a creature" (any of its targets, CR 115.1)
+        SPELLS_THAT_TARGET.matchEntire(phrase)?.let { m ->
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Targets(objects = Objects.Each(noun(m.groupValues[2]) ?: return null)))
+        }
         // dsk chunk 07: "Insects and Spiders": either of two plural subtypes
         PLURAL_SUBTYPES_AND.matchEntire(phrase)?.let { m ->
             val a = noun(m.groupValues[1]); val b = noun(m.groupValues[2])
@@ -647,6 +651,7 @@ internal object Filters {
     // trk chunk 11: also "cards named …"
     private val NAMED = Regex("""cards? named (.+?)( in each graveyard)?""")
     // dsk chunk 08
+    private val SPELLS_THAT_TARGET = Regex("""((?:.+ )?[Ss]pells you cast) that target an? (.+)""")
     private val TARGETS_ONLY_A_SINGLE = Regex("""(.+ spell) that targets only a single (.+)""")
     // dsk chunk 07
     private val PLURAL_SUBTYPES_AND = Regex("""([A-Z][a-z]+s) and ([A-Z][a-z]+s)""")
@@ -1560,6 +1565,7 @@ internal object Conditions {
         FraPhrases.condition(text, self)?.let { return it } // fra
         InrPhrases.condition(text, self)?.let { return it } // inr
         AfrPhrases.condition(text)?.let { return it } // afr
+        StxPhrases.condition(text)?.let { return it } // stx
         // vow chunk 06: "an Equipment named Groom's Finery is attached to a creature you control" (any such permanent, CR 201.2, 301.5)
         Vow.NAMED_IS_ATTACHED_TO.matchEntire(text)?.let { m ->
             val to = Filters.noun(m.groupValues[3]) ?: return@let

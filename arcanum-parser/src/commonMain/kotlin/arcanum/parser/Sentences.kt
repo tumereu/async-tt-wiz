@@ -84,6 +84,7 @@ internal class Sentences(
         lciMulti(line)?.let { return it } // lci
         mkmMulti(line)?.let { return it } // mkm
         dmrMulti(line)?.let { return it } // dmr
+        khmMulti(line)?.let { return it } // khm
         neoMulti(line)?.let { return it } // neo
         afrMulti(line)?.let { return it } // afr
         // one chunk 07: "This creature has trample as long as it has two or fewer oil counters on it. Otherwise, it has hexproof." (two statics, the
@@ -1682,6 +1683,7 @@ internal class Sentences(
         broStatic(line)?.let { return it } // bro
         vowStatic(line)?.let { return it } // vow
         midStatic(line)?.let { return it } // mid
+        khmStatic(line)?.let { return it } // khm
         neoStatic(line)?.let { return it } // neo
         afrStatic(line)?.let { return it } // afr
         stxStatic(line)?.let { return it } // stx
@@ -4086,6 +4088,7 @@ internal class Sentences(
                 ?: tryWhole(::mh2Whole) // mh2
                 ?: if (body.contains(". ")) tryWhole(::dftWhole) // dft
                 ?: tryWhole(::mkmWhole) // mkm
+                ?: tryWhole(::khmWhole) // khm
                 ?: tryWhole(::eoeWhole) // eoe
                 ?: tryWhole(::midWhole) // mid
                 ?: tryWhole(::afrWhole) // afr
@@ -4961,7 +4964,7 @@ internal class Sentences(
             return listOf(Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(1), Value.Fixed(1), from = from), bind = "chosen",
                 chooser = Players.You)) + gets
         }
-        return null
+        return khmEffect(sentence, context) // khm
     }
 
     /** afr: cost parts. */
@@ -5033,6 +5036,91 @@ internal class Sentences(
         return null
     }
 
+    // ---- khm: Kaldheim wordings (their regular expressions in [Khm])
+
+    /** khm: lines that are more than one ability, or one ability with a sentence that changes it. */
+    private fun khmMulti(line: String): List<Ability>? {
+        // khm chunk 01: "Foretelling cards from your hand costs {1} less and can be done on any player's turn.": a cost change and a timing
+        // permission naming foretelling's special action (CR 702.143a, 601.2f, 116.2h)
+        Khm.FORETELLING_COSTS_LESS.matchEntire(line)?.let { m ->
+            val foretelling = ObjectFilter.AbilityOf(keyword = arcanum.api.Keyword.Foretell.Kind)
+            val less = Ability.Static(listOf(Mechanic.CostChange(Filters.all(foretelling, ObjectFilter.ControlledBy(PlayerFilter.You)),
+                arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[1]) ?: return null, Value.Fixed(1)))), affects = Affected.Objects(Objects.Self))
+            if (m.groupValues[2].isEmpty()) return listOf(less)
+            return listOf(less, Ability.Static(listOf(Mechanic.ActivateAtInstantSpeed(foretelling)), affects = Affected.Players(Players.You)))
+        }
+        // khm chunk 01: "<triggered ability>. This ability triggers only if <this> is on the battlefield or if <this> is in your graveyard and
+        // <condition>." (it works in both zones, CR 113.6; the condition is part of the trigger event, CR 603.2)
+        Khm.TRIGGERS_ONLY_IF_HERE_OR_IN_GRAVEYARD.matchEntire(line)?.takeIf { isSelf(it.groupValues[2]) && isSelf(it.groupValues[3]) }?.let { m ->
+            val triggered = line(m.groupValues[1]) as? Ability.Triggered ?: return null
+            if (triggered.functionsIn != null || triggered.triggersOnlyIf != null) return null
+            val also = Conditions.condition(m.groupValues[4], self) ?: return null
+            val onlyIf = arcanum.api.Condition.Or(listOf(
+                arcanum.api.Condition.ObjectMatches(Objects.Self, ObjectFilter.InZone(Zone.Battlefield)),
+                arcanum.api.Condition.And(listOf(arcanum.api.Condition.ObjectMatches(Objects.Self, ObjectFilter.InZone(Zone.Graveyard)), also))))
+            return listOf(triggered.copy(functionsIn = listOf(Zone.Battlefield, Zone.Graveyard), triggersOnlyIf = onlyIf))
+        }
+        return null
+    }
+
+    /** khm: static lines. */
+    private fun khmStatic(@Suppress("UNUSED_PARAMETER") line: String): Ability? = null
+
+    /** khm: single sentences. */
+    private fun khmEffect(sentence: String, context: Context): List<Step>? {
+        // khm chunk 01: "you may exile any number of non-Angel creatures you control until this creature leaves the battlefield." (chosen as it
+        // resolves, none allowed, not targeted; they return when it leaves, CR 610.3)
+        Khm.MAY_EXILE_ANY_NUMBER_UNTIL_LEAVES.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            val filter = Filters.noun(m.groupValues[1]) ?: (Filters.objects(m.groupValues[1]) as? Objects.Each)?.filter ?: return null
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(0), null), bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), untilLeaves = Objects.Self)))
+        }
+        // khm chunk 01: "Return up to two creature cards of that type from your graveyard …" after "Choose a creature type.": the chosen type
+        // (chosen by this ability as it resolves, not kept by the card: [arcanum.api.SubtypeRef.Chosen], as [eclWhole3] reads it)
+        if (" of that type " in sentence) {
+            val steps = effect(sentence.replace(" of that type ", " of the chosen type "), context) ?: return null
+            val json = kotlinx.serialization.json.Json
+            val serializer = kotlinx.serialization.builtins.ListSerializer(Step.serializer())
+            val remembered = json.encodeToString(ObjectFilter.serializer(), ObjectFilter.Sub(arcanum.api.SubtypeRef.Remembered("type")))
+            val chosen = json.encodeToString(ObjectFilter.serializer(), ObjectFilter.Sub(arcanum.api.SubtypeRef.Chosen("type")))
+            return json.decodeFromString(serializer, json.encodeToString(serializer, steps).replace(remembered, chosen))
+        }
+        return null
+    }
+
+    /** khm: wordings of several sentences read as one. */
+    private fun khmWhole(text: String, context: Context): List<Step>? {
+        // khm chunk 01: "Choose target nonlegendary creature. The next time one or more creatures or planeswalkers enter this turn, they enter as
+        // copies of the chosen creature.": a one-time replacement of the next such event, under any player's control, each of them a copy of the
+        // target as they enter (CR 614.1c, 616.1, 707.2)
+        Khm.CHOOSE_TARGET_NEXT_ENTER_AS_COPIES.matchEntire(text)?.let { m ->
+            val filter = Filters.noun(m.groupValues[1]) ?: return null
+            if (!m.groupValues[1].endsWith(m.groupValues[3])) return null
+            val entering = Filters.noun(m.groupValues[2].replace("creatures", "creature").replace("planeswalkers", "planeswalker")) ?: return null
+            val chosen = context.target(Filters.slotName(m.groupValues[1]), filter)
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(EventPattern.ZoneChange(entering, to = Zone.Battlefield),
+                modify = listOf(arcanum.api.Modification.EntersAsCopy(ObjectFilter.Is(chosen), optional = false)))), null, arcanum.api.Duration.EndOfTurn,
+                uses = 1, perEvent = true)))
+        }
+        return null
+    }
+
+    /** khm: sentences that change the steps before them. */
+    private fun khmModify(sentence: String, steps: List<Step>, @Suppress("UNUSED_PARAMETER") context: Context): List<Step>? {
+        // khm chunk 01: "Target opponent discards two cards. If fewer than two cards were discarded this way, you draw cards equal to the
+        // difference." (the cards actually discarded, CR 701.9a)
+        Khm.FEWER_DISCARDED_DRAW_DIFFERENCE.matchEntire(sentence)?.let { m ->
+            val n = Numbers.count(m.groupValues[1]) ?: return null
+            val discard = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.Discard ?: return null
+            if (discard.postBind != null) return null
+            val discarded = Value.Count(Objects.Bound("discarded"))
+            return steps.dropLast(1) + Step.Do(discard.copy(postBind = "discarded")) +
+                Step.If(arcanum.api.Condition.Compare(discarded, arcanum.api.Comparison.Less, Value.Fixed(n)),
+                    then = listOf(Step.Do(Effect.Draw(Players.You, Value.Difference(Value.Fixed(n), discarded)))))
+        }
+        return null
+    }
+
     private val AFR_COST_EXILED = "exiled"
 
     private fun afrCostPart(text: String): List<CostPart>? {
@@ -5086,7 +5174,7 @@ internal class Sentences(
                 arcanum.api.Comparison.AtLeast, Value.Fixed(n))
             return steps.toMutableList().also { it[index] = Step.Do(move.copy(postBind = bind)) } + Step.If(returned, then = then)
         }
-        return null
+        return khmModify(sentence, steps, context) // khm
     }
 
     /** afr chunk 02: the name of a die roll's result, read by its results table. */
@@ -6219,9 +6307,12 @@ internal class Sentences(
                 itCondition(m.groupValues[1], context)
             } ?: run { context.it = outerIt; return null }
             // chunk 35: "create two of those tokens instead": the same token, another number
+            // khm chunk 01: "create X of those tokens instead" (X announced for the cost it was cast for, CR 107.3, 601.2b)
             val more = OF_THOSE_TOKENS.matchEntire(m.groupValues[2])?.let { t ->
                 val create = effect as? Effect.CreateToken ?: return null
-                listOf(Step.Do(create.copy(count = Value.Fixed(Numbers.count(t.groupValues[1]) ?: return null))))
+                val count = Numbers.count(t.groupValues[1])?.let { Value.Fixed(it) }
+                    ?: Value.Announced(name = "X").takeIf { t.groupValues[1] == "X" } ?: return null
+                listOf(Step.Do(create.copy(count = count)))
             }
             val before = context.targets.size
             val then = try { more ?: effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) } finally { context.it = outerIt } ?: return null
@@ -6230,6 +6321,12 @@ internal class Sentences(
             val targetsFrom = context.previous?.first
             if (condition is arcanum.api.Condition.Paid && targetsFrom != null && before < context.targets.size)
                 insteadTargets(context, targetsFrom, before, then, condition)
+            // khm chunk 01: "Return up to two creature cards … If this spell was foretold, return all … instead.": the choice the replaced move
+            // needs is replaced with it (nothing is chosen for an instruction that doesn't happen, CR 608.2c)
+            val chose = steps.getOrNull(steps.size - 2) as? Step.Choose
+            val moved = (last.effect as? Effect.Move)?.objects as? Objects.Bound
+            if (chose != null && moved != null && chose.bind == moved.name && chose.choice is arcanum.api.Choice.Objects)
+                return steps.dropLast(2) + Step.If(condition, then = then, otherwise = listOf(chose, last))
             return steps.dropLast(1) + Step.If(condition, then = then, otherwise = listOf(last))
         }
         // otj chunk 12: "It gets -4/-0 until end of turn instead if you control an outlaw.", "Put a +1/+1 counter on it instead if it's a Mount.",

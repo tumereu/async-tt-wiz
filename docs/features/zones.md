@@ -6,7 +6,7 @@ Hand, library, graveyard and exile piles and their view, moving cards between zo
 
 Each player has a hand, a library, a graveyard and an exile pile. Your hand row shows your cards face up and keeps
 their order; the other player's hand shows only card backs and a count. The piles show only their top card with a
-count, and a library never shows a card face to anyone. Graveyards and exiles are public: a tap opens a search view of
+count, and a library shows no card face, except its top card to a player an ability lets look at it. Graveyards and exiles are public: a tap opens a search view of
 either player's that you may look through freely, without the other player knowing. Nobody moves cards between zones by
 hand: Automatum moves them as the rules say, and a drag only means what it means to Automatum. Your own library's menu
 also lets you look through your deck as you play it, which changes nothing in the game.
@@ -30,7 +30,8 @@ also lets you look through your deck as you play it, which changes nothing in th
 ## Piles on the table
 
 - **ZON-031** Library, graveyard and exile piles show only their top card at single-card size, with a card count. (r45)
-- **ZON-012** A library pile never shows a card face to either player (no "known card" marker). (r45)
+- **ZON-012** A library pile never shows a card face to either player (no "known card" marker), except a top card someone may look at (ZON-143). (r45; problem report 22C24A, 2026-11-30)
+- **ZON-143** While an ability lets you look at the top card of your library (CR 401.5: "You may look at the top card of your library any time"), your Library pile shows that card face up to you with the eye in its corner, and the new top card after every draw or other change, also while a choice is pending; holding the pile previews it as a graveyard's top card (ZON-032). A top card played revealed shows so to both players. While a spell is being cast or an ability activated, a top card that changed meanwhile (a Bird cast from the top) stays hidden until the spell has been cast (CR 401.5). (problem report 22C24A, 2026-11-30)
 - **ZON-030** A graveyard or exile pile shows its newest card on top; removing it shows the next one down, and cards arriving together land in order so the last one is on top (milling 3 puts the third on top). (r27)
 - **ZON-092** An exile pile holding a card with counters (a suspended card's time counters, say) carries a small marker at its top-right corner, opposite its count: a violet dot ringed in white with a white centre. (r58)
 - **ZON-032** Holding a graveyard or exile pile previews its top card. (r8)

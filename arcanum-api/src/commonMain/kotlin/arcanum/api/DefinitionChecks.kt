@@ -338,6 +338,8 @@ object DefinitionChecks {
         // vow chunk 04: an alternative cost with {X} in it ("Cleave {X}{R}{W}") has X announced as the spell is cast for it (CR 107.3, 601.2b)
         val alternativeX = abilities.any { a ->
             val ability = runCatching { json.decodeFromJsonElement(Ability.serializer(), a) }.getOrNull()
+            // khm chunk 01: a foretell cost with {X} ("Foretell {X}{X}{W}") is paid as an alternative cost (CR 702.143a, 601.2b)
+            (ability is Keyword.Foretell && ability.cost.parts.any { p -> p is CostPart.Mana && p.cost.symbols.any { it is ManaSymbol.Variable } }) ||
             ((ability as? Keyword)?.let { KeywordExpansions.expand(it) } ?: listOfNotNull(ability)).any { e ->
                 e is Ability.Static && e.mechanics.any { m -> m is Mechanic.AlternativeCost &&
                     m.cost.parts.any { p -> p is CostPart.Mana && p.cost.symbols.any { it is ManaSymbol.Variable } } }

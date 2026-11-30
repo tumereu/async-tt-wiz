@@ -65,6 +65,13 @@ sealed interface EventPattern {
     /** [players] pay life (CR 119.4, 118.3b: a cost or an effect's payment, such as Phyrexian mana or "you may pay 2 life"); its amount
      * ([Value.EventAmount]) is the life to be paid. A payment is also a loss of life, so [LoseLife] matches it too. */
     @Serializable @SerialName("pay-life") data class PayLife(val players: PlayerFilter) : EventPattern
+    // mid fixes
+    /** The life total of a player matching [players] would be reduced to [toAtMost] or less ("If your life total would be reduced to 0 or
+     * less", CR 614.1a): by losing life, paying it, being dealt damage or having it set lower (CR 119.3, 119.4, 119.5, 120.3a). All the life
+     * a player would lose in one simultaneous event (combat damage from several sources, CR 510.2) is one reduction, judged on the total
+     * after every replacement of each source's loss (CR 119.10, 616.1f); replacing it, none of that life is lost. Amount ([Value.EventAmount]):
+     * the life the reduction would take. */
+    @Serializable @SerialName("life-total-reduced") data class LifeTotalReduced(val players: PlayerFilter, val toAtMost: Int = 0) : EventPattern
     /** A player draws a card ("your second card each turn" is [Trigger.On.nthThisTurn]); [exceptFirstIn]: not the first card
      * that player draws in each of their own [exceptFirstIn] steps ("except the first one they draw in each of their draw
      * steps", dgm). */

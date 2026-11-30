@@ -257,3 +257,7 @@ fun boast(cost: String, vararg steps: Step, targets: List<TargetSlot> = emptyLis
 val vehicle: ObjectFilter = sub("Vehicle")
 val enchantCreatureOrVehicle: Keyword = Keyword.Enchant(TargetKind.Objects(or(creature, vehicle)))
 val exileSelfFromGraveyard: CostPart = CostPart.Exile(CostObjects.Self, from = Zone.Graveyard)
+
+// ---- khm chunk 04: Equip
+fun equip(cost: String): Keyword = Keyword.Equip(manaCost(cost))
+val equippedCreature: Objects = Objects.AttachedTo(Objects.Self)

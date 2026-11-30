@@ -617,6 +617,8 @@ sealed interface KeywordAction {
     @Serializable @SerialName("ring-tempts") data object TheRingTemptsYou : KeywordAction
     /** Exert [objects]: they don't untap during their controller's next untap step (CR 701.43). */
     @Serializable @SerialName("exert") data class Exert(val objects: Objects) : KeywordAction
+    /** khm chunk 04: unattach [objects] as a cost ("Unattach Toralf's Hammer: ..."), CR 701.3d; it can be paid only while it is attached to something. */
+    @Serializable @SerialName("unattach") data class Unattach(val objects: Objects) : KeywordAction
     /** Behold [count] [filter]s: reveal them from your hand and/or choose them among permanents you control, each a different
      * object (CR 701.4a; ecl: "Behold three Elementals"). */
     @Serializable @SerialName("behold") data class Behold(val filter: ObjectFilter, val count: Value) : KeywordAction

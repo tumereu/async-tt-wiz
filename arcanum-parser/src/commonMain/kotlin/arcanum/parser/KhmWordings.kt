@@ -26,4 +26,13 @@ internal object Khm {
     val ENCHANTED_IS_SUPERTYPE = Regex("""Enchanted (land|creature|permanent|artifact) is (snow|legendary)\.""")
     // khm chunk 03: "Enchanted creature has base power 0 and has "<quoted ability>"" (layers 7b and 6, CR 613.4b, 613.1f)
     val ENCHANTED_HAS_BASE_POWER_AND_QUOTED = Regex("""Enchanted (creature) has base (power|toughness) (\d+) and has "(.+)"""")
+    // khm chunk 04: "you may attach target Aura or Equipment attached to a creature you control to target creature you control." (CR 701.3, 303.4, 301.5)
+    val MAY_ATTACH_TARGET_ATTACHMENT_TO_TARGET = Regex("""[Yy]ou may attach target Aura or Equipment attached to (an? .+?) to target (.+?)\.""")
+    // khm chunk 04: "you may search your library, hand, and/or graveyard for a Rune card and put it onto the battlefield attached to this Equipment.
+    // If you search your library this way, shuffle." (CR 701.23, 303.4, 301.5)
+    val MAY_SEARCH_PUT_ATTACHED_SHUFFLE = Regex("""[Yy]ou may search your library, hand, and/or graveyard for (an? .+?) and put it onto the battlefield attached to (.+?)\. If you search your library this way, shuffle\.""")
+    // khm chunk 04: "Toralf deals damage equal to the excess to any target other than that permanent." (the excess is the trigger's amount, CR 120.4a)
+    val DEALS_EXCESS_TO_ANY_OTHER_THAN_THAT = Regex("""(.+?) deals damage equal to the excess to any target other than that (?:permanent|creature)\.""")
+    // khm chunk 04: "Equipped creature gets +3/+0 as long as it's legendary." (a bonus while the attached creature has a quality, CR 613.4c, 301.5)
+    val ATTACHED_GETS_AS_LONG_AS_ITS = Regex("""(?:Equipped|Enchanted) creature gets ([+-]\d+)/([+-]\d+) as long as it's (legendary|an? .+?|[a-z]+)\.""")
 }

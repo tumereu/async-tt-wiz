@@ -139,7 +139,11 @@ internal object Filters {
         }
         // one chunk 04: "creatures you control that are equipped" (have an Equipment attached, CR 301.5)
         THAT_ARE_EQUIPPED.matchEntire(phrase)?.let { m ->
-            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Attached(attachments = ObjectFilter.Sub(arcanum.api.Subtype("Equipment"))))
+            // khm chunk 04: also "that are enchanted" (an Aura attached) and "that are enchanted or equipped" (either, CR 303.4, 301.5)
+            val kinds = listOf("equipped" to "Equipment", "enchanted" to "Aura").filter { it.first in m.groupValues[2] }.sortedBy { m.groupValues[2].indexOf(it.first) }.map {
+                ObjectFilter.Attached(attachments = ObjectFilter.Sub(arcanum.api.Subtype(it.second)))
+            }
+            return all(noun(m.groupValues[1]) ?: return null, if (kinds.size == 1) kinds[0] else ObjectFilter.Or(kinds))
         }
         // snc chunk 05: "creature that's blocking this creature" (CR 509.1h)
         SNC_BLOCKING_THIS_CREATURE.matchEntire(phrase)?.let { m ->
@@ -737,7 +741,7 @@ internal object Filters {
     private val WITH_CHOSEN_NAME = Regex("""(.+?) with the chosen name""")
     private val OF_CHOSEN_COLOR = Regex("""(.+) of the chosen color""")
     private val OF_THAT_COLOR = Regex("""(.+) of that color""")
-    private val THAT_ARE_EQUIPPED = Regex("""(.+) that (?:are|is) equipped""")
+    private val THAT_ARE_EQUIPPED = Regex("""(.+) that (?:are|is) (equipped|enchanted|enchanted or equipped|equipped or enchanted)""")
     private val WITH_ATTACHED = Regex("""(.+?) with an? ([A-Z]\w+) attached to (?:it|them)""")
     private val SNC_BLOCKING_THIS_CREATURE = Regex("""(.+?) (?:that's )?blocking this creature""")
     private val THATS_A_OR_A = Regex("""(.+) that's an? (\w+) or (?:an? )?(\w+)""")

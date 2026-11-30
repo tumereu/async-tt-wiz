@@ -278,6 +278,11 @@ internal object CombatRules {
         }.flatMap { id ->
             mechanics(snap, id).mapNotNull { applied ->
                 val m = applied.mechanic as? Mechanic.MustAttack ?: return@mapNotNull null
+                // khm: "attack a player other than you if able": only an attack on another player meets it (CR 508.1d)
+                m.playerOtherThan?.let { excluded ->
+                    val not = recipients(snap, applied, id, Recipients(players = excluded))
+                    return@mapNotNull AttackRequirement(id, snap.state.players.filter { !it.lost && it.id != player }.map { TargetRef.Player(it.id) }.filter { it !in not })
+                }
                 AttackRequirement(id, m.target?.let { recipients(snap, applied, id, it) })
             } + snap.state.obj(id)!!.goadedBy.flatMap { goader ->
                 val others = snap.state.players.filter { !it.lost && it.id != goader && it.id != player }.map { TargetRef.Player(it.id) }

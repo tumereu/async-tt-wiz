@@ -4,6 +4,33 @@ import arcanum.api.ObjectFilter
 
 /** Regular expressions of Kaldheim (khm) wordings read in [Sentences]. */
 internal object Khm {
+    // khm chunk 11: Axgard Armory: "an Aura card and/or an Equipment card" (up to one of each)
+    // khm chunk 11: Koll: "it was enchanted or equipped" (a dies trigger's object as it last existed)
+    val IT_WAS_ATTACHED = Regex("""it was (enchanted or equipped|equipped or enchanted|enchanted|equipped)""")
+    // khm chunk 11: Icebreaker Kraken: "artifacts and creatures target opponent controls don't untap during that player's next untap step."
+    val THEY_CONTROL_DONT_UNTAP_DURING_THAT_PLAYERS_NEXT = Regex("""(.+?) target (opponent|player) controls don't untap during that player's next untap step\.""")
+    // khm chunk 11: Surtland Flinger: "If the sacrificed creature was a Giant, this creature deals twice that much damage instead."
+    val IF_SACRIFICED_WAS_DEALS_TWICE_INSTEAD = Regex("""If the sacrificed (?:creature|permanent) was (.+?), (.+?) deals twice that much damage instead\.""")
+    // khm chunk 11: Replicating Ring: 'create eight colorless snow artifact tokens named Replicated Ring with "{T}: Add one mana of any color."'
+    val CREATE_N_NAMED_TOKENS_WITH = Regex("""[Cc]reate (\w+) (.+?) tokens named ([A-Z][A-Za-z' ]+) with "(.+)"\.""")
+    // khm chunk 11: Kaldring, the Rimestaff
+    const val IF_YOU_DO_IT_ENTERS_TAPPED = "If you do, it enters tapped."
+    // khm chunk 11: Reckless Crew: "For each of those tokens, you may attach an Equipment you control to it."
+    val FOR_EACH_OF_THOSE_TOKENS_MAY_ATTACH = Regex("""For each of those tokens, you may attach an? (.+?) to it\.""")
+    // khm chunk 11: Fire Giant's Fury: "<effect on a target>. Whenever it deals combat damage to a player this turn, <sentences>"
+    val TARGET_EFFECT_THEN_WHENEVER_IT_DEALS_COMBAT_DAMAGE_THIS_TURN = Regex("""([^.]+?\.) Whenever (?:it|that creature) deals combat damage to a player this turn, (.+)""")
+    // khm chunk 11: Tergrid: "an opponent sacrifices a nontoken permanent or discards a permanent card"
+    val PLAYER_SACRIFICES_OR_DISCARDS = Regex("""(an opponent|a player|you) (sacrifices? .+?) or (discards? .+)""")
+    // khm chunk 11: Tergrid: "you may put that card from a graveyard onto the battlefield under your control" (only from a graveyard)
+    val MAY_PUT_THAT_CARD_FROM_A_GRAVEYARD_ONTO_BATTLEFIELD = Regex("""[Yy]ou may put that card from a graveyard onto the battlefield under your control\.""")
+    // khm chunk 11: Kardur: "until your next turn, creatures your opponents control attack each combat if able and attack a player other than you if able."
+    val UNTIL_NEXT_TURN_ATTACK_EACH_COMBAT_AND_OTHER_THAN_YOU = Regex("""[Uu]ntil your next turn, (.+?) attack each combat if able and attack a player other than you if able\.""")
+    // khm chunk 11: Aegar: "a Giant, Wizard, or spell you controlled dealt damage to it this turn"
+    val YOU_CONTROLLED_DEALT_DAMAGE_TO_IT_THIS_TURN = Regex("""an? (.+?) you controlled dealt damage to it this turn""")
+    val IF_YOU_CONTROLLED_DEALT_DAMAGE_TO_IT_THIS_TURN = Regex("""if (an? [^.]+? you controlled dealt damage to it this turn), (.+)""")
+    // khm chunk 11: Burning-Rune Demon
+    val MAY_SEARCH_EXACTLY_TWO_DIFFERENT_OPPONENT_CHOOSES = Regex("""[Yy]ou may search your library for exactly (\w+) cards not named (.+?) that have different names\. If you do, reveal those cards\. An opponent chooses one of them\. Put the chosen card into your hand and the other into your graveyard, then shuffle\.""")
+    val CARD_AND_OR_CARD = Regex("""an? (.+? card) and/or an? (.+? card)""")
     // khm chunk 01: "Foretelling cards from your hand costs {1} less and can be done on any player's turn." (CR 702.143a, 601.2f)
     val FORETELLING_COSTS_LESS = Regex("""Foretelling cards from your hand costs (\{\d+\}) less( and can be done on any player's turn)?\.""")
     // khm chunk 01: "At the beginning of your upkeep, … This ability triggers only if Quakebringer is on the battlefield or if Quakebringer is in
@@ -142,7 +169,22 @@ internal object KhmPhrases {
     // khm chunk 10: Weathered Runestone: "nonland permanent cards in graveyards and libraries" (a card in either zone)
     private val IN_GRAVEYARDS_AND_LIBRARIES = Regex("""(.+?) in graveyards and libraries""")
 
+    // khm chunk 11: Frostpyre Arcanist: "instant or sorcery card with the same name as a card in your graveyard" (CR 201.2)
+    private val WITH_SAME_NAME_AS = Regex("""(.+?) with the same name as an? (.+)""")
+    // khm chunk 11: Pyre of Heroes: "creature card that shares a creature type with the sacrificed creature and has mana value equal to 1 plus that
+    // creature's mana value" (the sacrificed creature as it last existed, CR 608.2h, 205.3d)
+    private val SHARES_TYPE_WITH_SACRIFICED_AND_MV_PLUS = Regex("""(.+?) that shares a creature type with the sacrificed (\w+) and has mana value equal to (\d+) plus that \w+'s mana value""")
+
     fun noun(phrase: String): ObjectFilter? {
+        WITH_SAME_NAME_AS.matchEntire(phrase)?.let { m ->
+            return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.SameNameAs(arcanum.api.Objects.Each(Filters.noun(m.groupValues[2]) ?: return null)))
+        }
+        SHARES_TYPE_WITH_SACRIFICED_AND_MV_PLUS.matchEntire(phrase)?.let { m ->
+            val sacrificed = arcanum.api.Objects.Bound(SACRIFICED)
+            val manaValue = arcanum.api.Value.Of(arcanum.api.NumericProperty.ManaValue, sacrificed, arcanum.api.Combine.Single)
+            return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.Shares(arcanum.api.SharedQuality.CreatureType, sacrificed),
+                ObjectFilter.ManaValue(arcanum.api.Comparison.Equal, arcanum.api.Value.Sum(listOf(arcanum.api.Value.Fixed(m.groupValues[3].toInt()), manaValue))))
+        }
         IN_GRAVEYARDS_AND_LIBRARIES.matchEntire(phrase)?.let { m ->
             val inGraveyards = Filters.noun("${m.groupValues[1]} in graveyards") as? ObjectFilter.And ?: return null
             val graveyard = ObjectFilter.InZone(arcanum.api.Zone.Graveyard)

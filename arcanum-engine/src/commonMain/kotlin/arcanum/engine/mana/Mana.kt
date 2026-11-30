@@ -399,7 +399,7 @@ internal object Mana {
                 val eval = snap.evaluator(player, self = use.source)
                 var index = 0
                 costParts(ability).filter { choosesObjects(it) }.mapNotNull { part ->
-                    val c = arcanum.engine.casting.Costs.objectChoice(snap, player, null, part, eval) ?: return@mapNotNull null
+                    val c = arcanum.engine.casting.Costs.objectChoice(snap, player, null, part, eval, use.source.takeIf { CostPart.TapSelf in ability.cost.parts }) ?: return@mapNotNull null
                     arcanum.engine.decision.ManaCostChoice(use.source, use.ability, index++, c.options, c.min, c.max, c.total, c.text)
                 }
             }
@@ -501,7 +501,7 @@ internal object Mana {
                     when {
                         what == CostObjects.Self -> { exclusive = true; leaves += id; if (part is CostPart.TapObjects) unknown = true }
                         what is CostObjects.Choose -> {
-                            val choice = arcanum.engine.casting.Costs.objectChoice(snap, player, null, part, eval)
+                            val choice = arcanum.engine.casting.Costs.objectChoice(snap, player, null, part, eval, id.takeIf { CostPart.TapSelf in parts })
                             if (choice == null || (part is CostPart.Discard && part.random)) unknown = true
                             else {
                                 val single = choice.min <= 1 && choice.total == null && choice.shared == null && choice.distinct == null

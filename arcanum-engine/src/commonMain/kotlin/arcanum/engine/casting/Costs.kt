@@ -236,7 +236,7 @@ internal object Costs {
         val distinct: arcanum.api.Distinct? = null,
     )
 
-    fun objectChoice(snap: Snapshot, player: PlayerId, self: ObjectId?, part: CostPart, eval: Evaluator): ObjectChoice? {
+    fun objectChoice(snap: Snapshot, player: PlayerId, self: ObjectId?, part: CostPart, eval: Evaluator, tappedByCost: ObjectId? = null): ObjectChoice? {
         val what: CostObjects = when (part) {
             is CostPart.Sacrifice -> part.what
             is CostPart.TapObjects -> part.what
@@ -280,7 +280,8 @@ internal object Costs {
             else -> emptyList()
         }
         val options = candidates.filter { id ->
-            id != self && eval.matches(choose.filter, id) && when (part) {
+            // CR 602.2b, 701.26a: the {T} of the same cost has tapped the source first, so "Tap an untapped creature" can't be the source
+            id != self && !(part is CostPart.TapObjects && id == tappedByCost) && eval.matches(choose.filter, id) && when (part) {
                 // neo chunk 06: "can't crew Vehicles": not tapped for that keyword's cost (CR 702.122a)
                 is CostPart.TapObjects -> s.obj(id)?.tapped == false && (choose.total?.property as? arcanum.api.NumericProperty.PowerFor)
                     ?.let { p -> snap.view[id]?.has { it is Mechanic.CantTapFor && it.keyword == p.keyword } } != true

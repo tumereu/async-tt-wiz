@@ -52,7 +52,7 @@ internal object Msh {
     val OPPONENT_HAS_CAST_THIS_TURN = Regex("""an opponent has cast a spell this turn""")
     val POWER_AT_MOST = Regex("""(?:its|his|her|(.+)'s) power is (\d+) or (less|greater)""")
     val IS_ATTACKING = Regex("""(?:it's|he's|she's|(.+) is) attacking""")
-    val IS_EQUIPPED = Regex("""(?:it's|he's|she's|(.+) is) (equipped|enchanted)""") // dmr chunk 05: enchanted
+    val IS_EQUIPPED = Regex("""(?:it's|he's|she's|(.+) is) (equipped|enchanted|enchanted or equipped|equipped or enchanted)""") // dmr chunk 05: enchanted; khm chunk 10: either
     val YOUVE_PUT_COUNTERS_ON_THIS_TURN = Regex("""you've put one or more (\S+) counters on (.+) this turn""")
     // mid chunk 09: also "you have exactly thirteen cards in your hand", "… more than …"
     // stx chunk 05: also "you have exactly zero or seven cards in hand" (either number)
@@ -258,8 +258,10 @@ internal object MshPhrases {
         }
         // msh chunk 04: "he's equipped" (CR 301.5); dmr chunk 05: "this creature is enchanted" (CR 303.4)
         Msh.IS_EQUIPPED.matchEntire(text)?.takeIf { it.groupValues[1].isEmpty() || isSelf(it.groupValues[1]) }?.let {
-            val by = if (it.groupValues[2] == "enchanted") "Aura" else "Equipment"
-            return Condition.ObjectMatches(Objects.Self, ObjectFilter.Attached(attachments = ObjectFilter.Sub(arcanum.api.Subtype(by))))
+            // khm chunk 10: "it's enchanted or equipped" (an Aura or an Equipment attached, in the order the words name them)
+            val kinds = listOf("equipped" to "Equipment", "enchanted" to "Aura").filter { k -> k.first in it.groupValues[2] }
+                .sortedBy { k -> it.groupValues[2].indexOf(k.first) }.map { k -> ObjectFilter.Attached(attachments = ObjectFilter.Sub(arcanum.api.Subtype(k.second))) }
+            return Condition.ObjectMatches(Objects.Self, kinds.singleOrNull() ?: ObjectFilter.Or(kinds))
         }
         // msh chunk 04: "you've put one or more +1/+1 counters on Beast this turn" (by your spells and abilities)
         // vow chunk 07: "you've put one or more +1/+1 counters on a creature this turn" (any creature, any controller's)

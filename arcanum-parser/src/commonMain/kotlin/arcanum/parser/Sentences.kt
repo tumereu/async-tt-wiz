@@ -24999,7 +24999,9 @@ internal class Sentences(
             val it = context.it as? Objects.Bound ?: context.targets.lastOrNull()?.takeIf { t -> t.what is TargetKind.Objects && context.it == null }
                 ?.let { t -> Objects.Target(t.name) } ?: return@let
             val granting = Sentences(setOf("this land", "this creature", "this permanent", "this artifact"))
+            // afr close: the abilities of a line read by `multi` get the quoted words, as a printed line's (a host shows wordless ones by a stand-in)
             val abilities = granting.multi(m.groupValues[1])?.takeIf { a -> a.isNotEmpty() && a.none { x -> x is Ability.Unparsed } }
+                ?.map { a -> with(OracleParser) { a.withText(m.groupValues[1]) } }
                 ?: listOf(granting.line(m.groupValues[1])?.takeIf { a -> a !is Ability.Unparsed } ?: return null)
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(abilities)), Affected.Objects(it), arcanum.api.Duration.Indefinitely)))
         }

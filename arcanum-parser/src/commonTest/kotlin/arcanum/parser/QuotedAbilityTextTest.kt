@@ -119,4 +119,13 @@ class QuotedAbilityTextTest {
         val face = OracleParser.parse(OracleCard("Zealot of Dawn", "{3}{W}{W}", "Creature — Phyrexian Human", line, power = "5", toughness = "5"))
         assertEquals(listOf(line), quotedTexts(face))
     }
+
+    // CR 113.1a, 611.2a: a line of two abilities an effect gives a target in quotes ('It gains "…"') gives each the quoted words
+    @Test
+    fun abilitiesATargetGainsInOneQuotedLineKeepTheirText() {
+        val quoted = "You can't lose the game and your opponents can't win the game."
+        val face = OracleParser.parse(OracleCard("Ledger of Dawn", "{W}{W}{W}", "Legendary Artifact — Book",
+            "{W}{W}{W}, {T}, Exile Ledger of Dawn: Put an enlightened counter on target Angel. It gains \"$quoted\" Activate only as a sorcery."))
+        assertEquals(listOf(quoted, quoted), quotedTexts(face))
+    }
 }

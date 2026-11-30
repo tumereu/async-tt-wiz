@@ -700,7 +700,9 @@ internal object Actions {
         }
         var excess = 0
         val excessTo = mutableMapOf<TargetRef, Int>()
-        val lifelink = mutableMapOf<PlayerId, Int>()
+        // afr close: one life-gain event per lifelink source, its damage to every recipient of this event summed (CR 120.3f, 702.15b,
+        // 119.10), so "whenever you gain life" triggers and "if you would gain life" replacements see each source's gain on its own
+        val lifelink = linkedMapOf<ObjectId, Pair<PlayerId, Int>>()
         val lifeLosses = linkedMapOf<PlayerId, MutableList<LifeLoss>>()
         dealt.forEach { d ->
             val source = board.characteristics(d.source)
@@ -753,11 +755,11 @@ internal object Actions {
             }
             if (Keyword.Lifelink in keywords) {
                 val controller = board.controller(d.source) ?: return@forEach
-                lifelink[controller] = (lifelink[controller] ?: 0) + d.amount
+                lifelink[d.source] = controller to ((lifelink[d.source]?.second ?: 0) + d.amount)
             }
         }
         lifeLosses.forEach { (player, losses) -> reduceLife(act, cause, player, losses) }
-        lifelink.forEach { (player, amount) -> gainLife(act, cause, player, amount) }
+        lifelink.values.forEach { (player, amount) -> gainLife(act, cause, player, amount) }
         Replacements.addLinked(act, linked)
         afterwards.forEach { it() }
         return DamageResult(dealt, excess, excessTo)

@@ -87,4 +87,32 @@ class StxChunk05rLeftoversTest {
                 doing(Effect.Move(Objects.Where(Objects.Bound("rest"), inZone(Zone.Exile)), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
             )), Duration.EndOfTurn))),
     )
+
+    // stx fixes: CR 603.10a (a dies trigger), 400.7 (the exiled card is a new object), 608.2h and 707.2 ("that creature": its copiable values as
+    // it last existed on the battlefield), 707.9b (the exceptions), 118.12 ("If you do"), 603.6c (the token's leaves-the-battlefield trigger);
+    // the token keeps the card its creating ability exiled, so "the exiled card" in its quoted ability is that card (CR 607.2a)
+    @Test
+    fun hofriGhostforge() = card(
+        name = "Ghostkiln Smith",
+        cost = "{3}{R}{W}",
+        type = "Legendary Creature — Dwarf Cleric",
+        pt = "4/5",
+        text = """
+            Spirits you control get +1/+1 and have trample and haste.
+            Whenever another nontoken creature you control dies, exile it. If you do, create a token that's a copy of that creature, except it's a Spirit in addition to its other types and it has "When this token leaves the battlefield, return the exiled card to its owner's graveyard."
+        """,
+    ) parsesTo abilities(
+        static(pt(1, 1), has(Keyword.Trample, Keyword.Haste), affects = Objects.Each(and(sub("Spirit"), you))),
+        triggered(on(EventPattern.ZoneChange(and(another, not(token), creature, you), from = Zone.Battlefield, to = Zone.Graveyard)),
+            move(Objects.EventObject(EventRole.After), Zone.Exile, postBind = "exiled"),
+            ifThen(Condition.Compare(Value.Count(Objects.Bound("exiled")), Comparison.AtLeast, n(1)),
+                create(TokenSpec.CopyOf(Objects.EventObject(EventRole.Before), listOf(
+                    CopyException.Types(addSubtypes = listOf(SubtypeRef.Literal(Subtype("Spirit")))),
+                    CopyException.AddAbilities(listOf(triggered(on(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield)),
+                        move(Objects.Remembered("exiled"), Zone.Graveyard)))),
+                )), bind = "token"),
+                doing(Effect.Remember("exiled", Objects.Bound("exiled"), on = Objects.Bound("token"))),
+            ),
+        ),
+    )
 }

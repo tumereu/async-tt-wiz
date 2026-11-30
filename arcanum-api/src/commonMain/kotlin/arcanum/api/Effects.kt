@@ -308,8 +308,11 @@ sealed interface Effect {
     ) : Effect
     /** Keep [objects] on the source as card memory under [key] (CR 607 linked abilities: "exiled with ~"). */
     /** Keep [objects] as card memory of the source under [key], added to what is already kept there ("exiled with ~"
-     * covers every card it ever exiled, CR 607.2a); [replace] starts over. */
-    @Serializable @SerialName("remember") data class Remember(val key: String, val objects: Objects, val replace: Boolean = false) : Effect
+     * covers every card it ever exiled, CR 607.2a); [replace] starts over. [on] (stx fixes) keeps them on those objects instead of the source: a
+     * token the same ability created keeps the card it exiled, read by the token's own ability as "the exiled card" (Hofri Ghostforge, CR 607.2a,
+     * 400.7). */
+    @Serializable @SerialName("remember") data class Remember(val key: String, val objects: Objects, val replace: Boolean = false,
+        val on: Objects? = null) : Effect
     /** Forget [objects] under [key], or everything kept there when null. */
     @Serializable @SerialName("forget") data class Forget(val key: String, val objects: Objects? = null) : Effect
     // mid

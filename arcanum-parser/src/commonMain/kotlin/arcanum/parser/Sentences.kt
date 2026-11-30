@@ -298,6 +298,10 @@ internal class Sentences(
     /** chunk 33: what "the exiled card" means on this card (linked abilities, CR 607.2a); null when nothing links. */
     var exiledCard: Objects? = null
 
+    /** stx fixes: while the instructions after "Exile it. If you do," are read, the name the exile bound the card by: a token created there whose
+     * quoted ability says "the exiled card" keeps that card as its own memory (CR 607.2a, 400.7). */
+    private var exiledThisWay: String? = null
+
     /** mom sweep: whether an exile here keeps its cards as "exiled with" this object: a later ability says "the exiled card" or names cards
      * "exiled with" this object (CR 607.2a). */
     private val remembersExile: Boolean get() = linkedExile || exiledCard == Objects.Remembered(EXILED_WITH)
@@ -11963,10 +11967,11 @@ internal class Sentences(
         if (text == "Enchanted creature" || text == "Equipped creature" || text == "enchanted creature" || text == "equipped creature") Objects.AttachedTo(Objects.Self) else null
 
     /** dsk chunk 01: "it's a Reflection in addition to its other creature types" (CR 707.9b). */
-    private fun copyExceptions(text: String): List<arcanum.api.CopyException>? {
+    /** stx fixes: [exiled] is what "the exiled card" means in a quoted ability of the copy (null: nothing). */
+    private fun copyExceptions(text: String, exiled: Objects? = null): List<arcanum.api.CopyException>? {
         // mid chunk 08: "its name is Olag, Ludevic's Hubris, it's 4/4, and …" (the name first, a comma inside it, CR 707.9b)
         Gtc.EXCEPT_NAME_IS.find(text)?.takeIf { it.range.first == 0 }?.let { m ->
-            return listOf(arcanum.api.CopyException.Name(m.groupValues[1])) + (copyExceptions(text.substring(m.range.last + 1)) ?: return null)
+            return listOf(arcanum.api.CopyException.Name(m.groupValues[1])) + (copyExceptions(text.substring(m.range.last + 1), exiled) ?: return null)
         }
         // dsk chunk 13: "it's a 1/1 red Balloon creature in addition to its other colors and types and it has flying and haste"
         PT_COLOR_TYPE_IN_ADDITION.matchEntire(text)?.let { m ->
@@ -12036,7 +12041,7 @@ internal class Sentences(
             Vow.COPY_EXCEPT_HAS_QUOTED.matchEntire(part)?.let { m ->
                 val quoted = m.groupValues[1].let { if (it.endsWith(".")) it else "$it." }
                 return@flatMap listOf(arcanum.api.CopyException.AddAbilities(listOf(with(OracleParser) {
-                    (Sentences(setOf("this token", "this creature")).line(quoted) ?: return null).withText(quoted) })))
+                    (Sentences(setOf("this token", "this creature")).also { s -> s.exiledCard = exiled }.line(quoted) ?: return null).withText(quoted) })))
             }
             listOf(Regex("""it's (\d+)/(\d+)""").matchEntire(part)?.let { arcanum.api.CopyException.PowerToughness(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
                 // lci chunk 10: "it's an artifact in addition to its other types" (a card type, CR 707.9b); bro chunk 03: several, "it's an
@@ -21900,7 +21905,12 @@ internal class Sentences(
         // fdn chunk 01: "Exile it. If you do, you gain 4 life.": whether it was exiled decides (gone before it resolves, it can't be, CR 400.7)
         Fdn.EXILE_IT_IF_YOU_DO.matchEntire(text)?.let { m ->
             val it = context.it ?: return null
-            val then = effect(m.groupValues[1].replaceFirstChar { c -> c.uppercase() }, context) ?: return null
+            // stx fixes: what the next sentence's "the exiled card" can keep (a token it creates remembers it, Hofri Ghostforge, CR 607.2a)
+            val outer = exiledThisWay
+            exiledThisWay = "exiled"
+            // a quoted ability's own period ends the sentence ('… it has "…graveyard."'): the sentence's period after the quote
+            val rest = m.groupValues[1].let { if (it.endsWith(".\"")) it.dropLast(2) + "\"." else it }
+            val then = try { effect(rest.replaceFirstChar { c -> c.uppercase() }, context) } finally { exiledThisWay = outer } ?: return null
             return listOf(Step.Do(Effect.Move(it, Destination(Zone.Exile), postBind = "exiled")),
                 Step.If(arcanum.api.Condition.Compare(Value.Count(Objects.Bound("exiled")), arcanum.api.Comparison.AtLeast, Value.Fixed(1)), then = then))
         }
@@ -26330,12 +26340,20 @@ internal class Sentences(
         // inr chunk 07: "create a token that's a copy of that creature" (the creature the trigger or an earlier sentence named, CR 707.2) and
         // "…, except it's 1/1, it's a Spirit in addition to its other types, and it has flying" (CR 707.9b)
         // vow chunk 03: "create a token that's a copy of enchanted creature, except it's a Spirit in addition to its other types." (CR 707.2, 707.9b)
+        // stx fixes: Hofri Ghostforge, after "Exile it. If you do,": "that creature" is the trigger's creature as it last existed on the battlefield
+        // (the exiled card is a new object, CR 400.7, 608.2h, 707.2), and a quoted ability saying "the exiled card" means the card this ability
+        // exiled, which the token keeps (CR 607.2a)
         Inr.CREATE_COPY_OF_THAT.matchEntire(sentence)?.let { m ->
-            val of = if (m.groupValues[2].isNotEmpty()) Objects.AttachedTo(Objects.Self) else context.it ?: return null
-            val except = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { copyExceptions(it) ?: return null }.orEmpty()
+            val exiledKey = exiledThisWay
+            val lastKnown = exiledKey != null && " copy of that creature" in sentence && context.it == Objects.EventObject(arcanum.api.EventRole.After)
+            val of = if (m.groupValues[2].isNotEmpty()) Objects.AttachedTo(Objects.Self)
+                else if (lastKnown) Objects.EventObject(arcanum.api.EventRole.Before) else context.it ?: return null
+            val keeps = exiledKey != null && "the exiled card" in m.groupValues[3]
+            val except = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { copyExceptions(it, exiled = if (keeps) Objects.Remembered(exiledKey!!) else null) ?: return null }.orEmpty()
             val attacking = m.groupValues[1].isNotEmpty()
             return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(of, except), count = Value.Fixed(1), controller = Players.You,
-                tapped = attacking, attacking = arcanum.api.AttackTarget.Chosen.takeIf { attacking })))
+                tapped = attacking, attacking = arcanum.api.AttackTarget.Chosen.takeIf { attacking }, bind = "token".takeIf { keeps }))) +
+                if (keeps) listOf(Step.Do(Effect.Remember(exiledKey!!, Objects.Bound(exiledKey), on = Objects.Bound("token")))) else emptyList()
         }
         // inr chunk 07: "Create a black Zombie creature token with power equal to that card's power and toughness equal to that card's toughness."
         // (CR 111.4: the values are fixed as it is created)

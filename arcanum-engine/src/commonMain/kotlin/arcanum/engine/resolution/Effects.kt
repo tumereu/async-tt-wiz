@@ -427,7 +427,12 @@ internal object Effects {
             }
             is Effect.ChangeTargets -> changeTargets(scope, effect)
             is Effect.SeparatePiles -> separatePiles(scope, effect)
-            is Effect.Remember -> remember(scope, effect.key, scope.objects(effect.objects), effect.replace)
+            is Effect.Remember -> {
+                val ids = scope.objects(effect.objects)
+                // stx fixes: on other objects (a token this ability created keeps the card it exiled, CR 607.2a)
+                if (effect.on == null) remember(scope, effect.key, ids, effect.replace)
+                else for (holder in scope.objects(effect.on!!)) remember(scope, effect.key, ids, effect.replace, holder)
+            }
             // blb: CR 717.2a, b: the level is a designation of the permanent, kept as its status
             is Effect.SetClassLevel -> onBattlefield(scope, effect.objects).forEach { id ->
                 val o = act.state.obj(id) ?: return@forEach
@@ -1764,9 +1769,9 @@ internal object Effects {
     }
 
     /** Card memory of the source (CR 607.2a): adds up unless replaced. */
-    private fun remember(scope: Scope, key: String, ids: List<ObjectId>, replace: Boolean) {
+    private fun remember(scope: Scope, key: String, ids: List<ObjectId>, replace: Boolean, holder: ObjectId? = null) {
         val act = scope.act
-        val self = scope.self ?: return
+        val self = holder ?: scope.self ?: return
         val o = act.state.obj(self) ?: return
         val before = o.linked[key]
         val old = (before as? NamedValue.Objects)?.ids.orEmpty()

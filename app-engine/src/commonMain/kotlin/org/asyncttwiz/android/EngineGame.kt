@@ -634,11 +634,30 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
      */
     private fun table(projected: EngineProjection.Board, model: GameModel, nodeId: String, viewer: String = me,
         sight: org.asyncttwiz.automatum.ReplaySight? = null): TableBoard {
-        val visible = sight?.visible ?: runCatching { model.visible(PlayerId(viewer)) }.getOrDefault(emptySet())
+        val seen = sight?.visible ?: runCatching { model.visible(PlayerId(viewer)) }.getOrDefault(emptySet())
+        logLibraryTops(model, viewer, nodeId, seen, sight != null)
+        // CR 401.5: what [LibraryTopSight] withholds while a spell is being cast stays out of sight
+        val visible = org.asyncttwiz.automatum.LibraryTopSight.sight(model.engine, seen)
         val engine = org.asyncttwiz.protocol.game.EngineView(model.engine, model.table, PlayerId(viewer), visible)
         val values = EngineBoardValues.make(projected, gameId, engine.state, viewer, runCatching { model.view() }.getOrNull(), visible, worker,
             engine.table, lines)
         return TableBoard(gameId, base.id, nodeId, projected.board, projected.definitions, engine, values)
+    }
+
+    /** ZON-143 (problem report 22C24A): the last line [logLibraryTops] logged for each viewer (and for a replay's sight). */
+    private val libraryTopsLogged = HashMap<String, String>()
+
+    /**
+     * ZON-143 (problem report 22C24A, CR 401.5): logs what a board made for [viewer] shows of each library's top card and why
+     * ([org.asyncttwiz.automatum.LibraryTopSight.describe]) when that changed since the last board made for them. Engine thread.
+     */
+    private fun logLibraryTops(model: GameModel, viewer: String, nodeId: String, visible: Set<arcanum.engine.state.ObjectId>, replay: Boolean) {
+        val line = runCatching {
+            org.asyncttwiz.automatum.LibraryTopSight.describe(model.engine, runCatching { model.view() }.getOrNull(), visible, viewer)
+        }.getOrElse { "not worked out: ${it::class.simpleName}: ${it.message}" }
+        val key = if (replay) "$viewer/replay" else viewer
+        if (libraryTopsLogged.put(key, line) != line)
+            AppLog.info("game", "Library tops on ${if (replay) "the replay" else "the board"} for $viewer at $nodeId (game $gameId): $line")
     }
 
     /** [this] board on [nodeId] with [board] (the same engine state and values). */

@@ -62,9 +62,6 @@ class PodYourPicksTest {
         assertEquals(1, first.rank)
         assertEquals(copy(30), first.best.first())
         assertNull(assertNotNull(podReviewRotisserie(DraftReviewPick.Rotisserie(1, copy(31), 0), record, definitions, ratings)).rank)
-        // Without ratings only the pick shows
-        assertNull(podReviewRotisserie(pick, record, definitions, null))
-        assertEquals("Pick 4", podReviewHeader(pick, record.summary.settings, null))
     }
 
     // DRF-338: the rank reads as a place
@@ -79,6 +76,6 @@ class PodYourPicksTest {
         val review = listOf(DraftReviewPick.Winston(1, 0, listOf(DraftReviewPile(0, listOf(copy(1))), DraftReviewPile(1, listOf(copy(2)))),
             copy(3)), DraftReviewPick.Rochester(1, 1, listOf(copy(4), copy(5)), "c4"))
         assertEquals((1..5).map(::copy) + copy(9), podReviewPrefetchCards(PodYourPicks(record(review, DraftSettings.winston(),
-            pool = listOf(copy(9))), alice)))
+            pool = listOf(copy(9))), alice, ratings)))
     }
 }

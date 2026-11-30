@@ -48,6 +48,53 @@ class StatsDraftsTest {
         assertEquals(listOf(copy(3)), picks[1].cards)
     }
 
+    // LOB-281 (owner, 2026-11-30: "is there a reason not to just display a loader whilst waiting for them?"): a kept draft's
+    // dialog shows "Loading…" until both the draft and its set's card ratings are read, then the draft with them; the draft
+    // failing to read says so first, then the ratings missing (no card records yet, or none read at all)
+    @Test fun aKeptDraftWaitsForItsDraftAndRatings() {
+        val rotisserie = draft("1", alice, bob, settings = DraftSettings.rotisserie())
+        val booster = draft("2", alice, bob)
+        val record = DraftRecord(rotisserie, PodDraftHistory(emptyList()))
+        val table = DraftBotRatings("TST", mapOf("Test Bear" to 540))
+        fun review(draft: DraftRecordSummary, record: HistoryList<DraftRecord>?, ratings: Map<String, DraftBotRatings?>,
+            reads: Boolean = true) = statsDraftReview(draft, record, reads, ratings)
+        // Each on its way
+        assertEquals(StatsDraftReview.Loading, review(rotisserie, HistoryList(loading = true), emptyMap()))
+        assertEquals(StatsDraftReview.Loading, review(rotisserie, HistoryList(record), emptyMap()))
+        assertEquals(StatsDraftReview.Loading, review(rotisserie, HistoryList(loading = true), mapOf("TST" to table)))
+        assertEquals(StatsDraftReview.Ready(record, table), review(rotisserie, HistoryList(record), mapOf("TST" to table)))
+        // The draft failing, its own dialog's words; before the ratings'
+        assertEquals(StatsDraftReview.Failed("Couldn't load the picks", draft = true),
+            review(rotisserie, HistoryList(failed = true), mapOf("TST" to null)))
+        assertEquals(StatsDraftReview.Failed("Couldn't load the draft history", draft = true), review(booster, HistoryList(failed = true), emptyMap()))
+        // No ratings from card records, none read here, or no set with them
+        val ratingsFailed = StatsDraftReview.Failed(STATS_DRAFT_RATINGS_FAILURE, draft = false)
+        assertEquals(ratingsFailed, review(rotisserie, HistoryList(record), mapOf("TST" to null)))
+        assertEquals(ratingsFailed, review(booster, HistoryList(loading = true), mapOf("TST" to null)))
+        assertEquals(ratingsFailed, review(rotisserie, HistoryList(record), emptyMap(), reads = false))
+        assertEquals(ratingsFailed, review(rotisserie.copy(source = set.copy(botRatings = false)), HistoryList(record), emptyMap()))
+    }
+
+    // LOB-281: Retry asks card records again for ratings they didn't have, and they're on their way again until the answer
+    @Test fun ratingsWithoutAnAnswerAreAskedAgain() {
+        var answer = emptyMap<String, Int>()
+        val waiting = mutableListOf<org.asyncttwiz.appui.Runnable>()
+        val filters = PodCardFilters(worker = { waiting += it }, readRatings = { answer })
+        assertEquals(true, filters.readsRatings)
+        assertEquals(false, PodCardFilters().readsRatings)
+        filters.loadRatings("TST")
+        assertEquals(false, "TST" in filters.ratings)
+        waiting.removeAt(0).run()
+        assertEquals(mapOf<String, DraftBotRatings?>("TST" to null), filters.ratings)
+        answer = mapOf("Test Bear" to 540)
+        filters.loadRatings("TST")
+        assertEquals(false, "TST" in filters.ratings, "on its way again")
+        waiting.removeAt(0).run()
+        assertEquals(answer, filters.ratings["TST"]?.table)
+        filters.loadRatings("TST")
+        assertEquals(emptyList(), waiting, "read once it has them")
+    }
+
     // LOB-281, DRF-212: a kept draft's history has its pod's cards per row range: 15 for a set with a booster recipe, else the
     // pack size (Arena: the offer's)
     @Test fun aKeptDraftsHistoryTakesItsPodsPackSize() {

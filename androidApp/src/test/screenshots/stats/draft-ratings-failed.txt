@@ -1,0 +1,1 @@
+Tapping Rotisserie night in Stats' Drafts tab on a phone whose card records have no ratings yet: the Picks dialog says it couldn't load the card ratings, with Retry (choice: the words "Couldn't load the card ratings").

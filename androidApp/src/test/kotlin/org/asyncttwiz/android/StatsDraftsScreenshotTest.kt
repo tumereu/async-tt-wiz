@@ -73,7 +73,7 @@ class StatsDraftsScreenshotTest {
         DraftHistoryPick(1, 4, copies(0, 6, 13), kept = listOf("c6"), takenSince = copies(3, 10), returning = true),
         DraftHistoryPick(2, 1, copies(2, 5, 9, 11, 12, 13), kept = listOf("c9"), round = 2)),
         definitions, seating = listOf(alex.accountId, riley.accountId, PodBots.id(1))))
-    private val filters = PodCardFilters(readRatings = { code -> if (code == "TST") table else emptyMap() })
+    private var filters = PodCardFilters(readRatings = { code -> if (code == "TST") table else emptyMap() })
 
     private fun show() {
         compose.setContent { ScreenTheme { NoRipples { StatsContent(history, alex.accountId, filters, openDeck = null) } } }
@@ -342,6 +342,62 @@ class StatsDraftsScreenshotTest {
         compose.runOnIdle { history.draftRecords = mapOf("d5" to HistoryList(failed = true)) }
         compose.onNodeWithText("Couldn't load the picks").assertIsDisplayed()
         compose.onNodeWithTag("pod-picks-retry").assertIsDisplayed()
+    }
+
+    // LOB-281 (owner, 2026-11-30: "is there a reason not to just display a loader whilst waiting for them? i.e. not even show
+    // the picks at all before"): with the draft read but its card ratings still on their way the dialog shows only "Loading…",
+    // then the whole list at once with the ratings
+    @Test fun aKeptDraftWaitsForItsCardRatings() {
+        val waiting = mutableListOf<Runnable>()
+        filters = PodCardFilters(worker = { waiting += it }, readRatings = { code -> if (code == "TST") table else emptyMap() })
+        history.stats = HistoryList(records)
+        history.drafts = HistoryList(listOf(rotisserie) + drafts)
+        history.draftRecords = mapOf("d5" to HistoryList(rotisserieRecord))
+        history.choice = StatsChoice(tab = StatsTab.Drafts)
+        show()
+        compose.onNodeWithTag("stats-draft-d5").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Loading…").assertIsDisplayed()
+        compose.onNodeWithTag("pod-your-picks").assertDoesNotExist()
+        compose.onNodeWithText("riley (4)").assertDoesNotExist()
+        captureShot("$SCREENSHOTS/stats/draft-loading-ratings.png", "Tapping Rotisserie night in Stats' Drafts tab while its card " +
+            "ratings are still being read on the phone: the Picks dialog shows only Loading…, no picks yet, though the draft itself is read.")
+        compose.runOnIdle { waiting.toList().also { waiting.clear() }.forEach(Runnable::run) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("pod-your-picks").assertIsSelected()
+        compose.onNodeWithTag("pod-ratings-citation", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("pod-your-picks-header-0").assertTextContains("Pick 2 · Best available")
+    }
+
+    // LOB-281 (owner, 2026-11-30): without card ratings on the phone (card records not installed yet, or the read failed) the
+    // dialog says so with Retry, the Picks and the draft history alike; Retry reads them again
+    @Test fun aKeptDraftWithoutCardRatingsOffersRetry() {
+        var ratings = emptyMap<String, Int>()
+        filters = PodCardFilters(readRatings = { ratings })
+        history.stats = HistoryList(records)
+        history.drafts = HistoryList(listOf(rotisserie) + drafts)
+        history.draftRecords = mapOf("d5" to HistoryList(rotisserieRecord), "d1" to HistoryList(friday))
+        history.choice = StatsChoice(tab = StatsTab.Drafts)
+        show()
+        compose.onNodeWithTag("stats-draft-d1").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Couldn't load the card ratings").assertIsDisplayed()
+        compose.onNodeWithTag("pod-history-retry").assertIsDisplayed()
+        compose.onNodeWithText("Pack 1 · Pick 1").assertDoesNotExist()
+        compose.onNode(hasContentDescription("Close draft history")).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("stats-draft-d5").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Couldn't load the card ratings").assertIsDisplayed()
+        compose.onNodeWithTag("pod-your-picks").assertDoesNotExist()
+        captureShot("$SCREENSHOTS/stats/draft-ratings-failed.png", "Tapping Rotisserie night in Stats' Drafts tab on a phone whose " +
+            "card records have no ratings yet: the Picks dialog says it couldn't load the card ratings, with Retry " +
+            "(choice: the words \"Couldn't load the card ratings\").")
+        ratings = table
+        compose.onNodeWithTag("pod-picks-retry").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("pod-your-picks").assertIsSelected()
+        compose.onNodeWithTag("pod-ratings-citation", useUnmergedTree = true).assertExists()
     }
 
     private fun hasTestTagPrefix(prefix: String) = SemanticsMatcher("test tag starts with $prefix") { node ->

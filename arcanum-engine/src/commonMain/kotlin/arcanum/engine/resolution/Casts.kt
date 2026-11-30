@@ -79,7 +79,8 @@ internal object Casts {
                 is arcanum.api.CostPart.PayLife -> p.copy(amount = arcanum.api.Value.Fixed(e.value(p.amount)))
                 else -> p
             } }) }
-            arcanum.engine.casting.Casting.castByEffect(act, caster, id, effect.withoutPaying, cost, effect.transformed, effect.manaAsAnyType)?.let { cast += it }
+            arcanum.engine.casting.Casting.castByEffect(act, caster, id, effect.withoutPaying, cost, effect.transformed, effect.manaAsAnyType,
+                effect.costChange)?.let { cast += it }
         }
         scope.bind(effect.bind, NamedValue.Objects(cast))
     }

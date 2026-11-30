@@ -162,6 +162,10 @@ internal object Filters {
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.OwnedBy(PlayerFilter.You),
                 ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Exile), ObjectFilter.InZone(Zone.Graveyard))))
         }
+        // stx chunk 07: "nonland cards you own in exile" (Kianne, Imbraham; with study counters on them: [WITH_COUNTERS] around it)
+        OWN_IN_EXILE.matchEntire(phrase)?.let { m ->
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.OwnedBy(PlayerFilter.You), ObjectFilter.InZone(Zone.Exile))
+        }
         // dsk chunk 01: "a Room card that doesn't have the same name as a Room you control" (CR 709.4a: either name)
         NOT_SAME_NAME_AS.matchEntire(phrase)?.let { m ->
             // woe chunk 05: "another permanent you control": any permanent but the one tested (CR 201.2a)
@@ -742,6 +746,7 @@ internal object Filters {
     private val TOUGHNESS_GREATER_THAN_POWER = Regex("""(.+) (?:with|that each have) (toughness greater than (?:its|their) power|power equal to its toughness)""")
     // blb chunk 09
     private val OWN_IN_EXILE_AND_GRAVEYARD = Regex("""(.+) you own in exile and in your graveyard""")
+    private val OWN_IN_EXILE = Regex("""(.+) you own in exile""") // stx chunk 07
     // blb chunk 08
     private val WITHOUT_KEYWORD = Regex("""(.+) without ([a-z ]+(?:, [a-z ]+)*(?:,? or [a-z ]+)?)""")
     private val WITHOUT_KEYWORD_LIST = Regex(""",? or |, """)

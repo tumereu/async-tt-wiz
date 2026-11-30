@@ -33,7 +33,8 @@ internal object Isd {
     // isd chunk 01: Divine Reckoning: "Each player chooses a creature they control. Destroy the rest." (the rest of that kind of permanent)
     val EACH_CHOOSES_ONE_THEY_CONTROL_REST = Regex("""Each (player|opponent) chooses (an?|\w+) ([a-z]+) they control\. (Destroy|Exile) (the rest|all other permanents)\.""")
     // isd chunk 02: Ludevic's Test Subject
-    val THEN_IF_N_COUNTERS_REMOVE_ALL_AND = Regex("""(?:Then )?[Ii]f there are (\w+) or more (\S+) counters on (.+?), remove all of them and (.+)\.""")
+    // stx chunk 07: also "Then if it has ten or more point counters on it, remove them all and that player loses the game."
+    val THEN_IF_N_COUNTERS_REMOVE_ALL_AND = Regex("""(?:Then )?[Ii]f (?:there are (\w+) or more (\S+) counters on (.+?)|it has (\w+) or more (\S+) counters on it), remove (?:all of them|them all) and (.+)\.""")
     // isd chunk 02: Moonmist
     val OTHER_THAN = Regex("""(creatures?|permanents?) other than ([A-Z][\w-]+(?:(?:,| and| or) (?:and |or )?[A-Z][\w-]+)*)""")
     // isd chunk 02: Civilized Scholar

@@ -764,6 +764,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is ColorRef.Chosen -> (ctx.names[ref.name] as? NamedValue.Colors)?.colors.orEmpty()
         is ColorRef.Remembered -> (selfMemory(ref.key) as? NamedValue.Colors)?.colors.orEmpty()
         is ColorRef.Of -> objects(ref.objects).flatMap { characteristics(it)?.colors.orEmpty() }.distinct()
+        // khm chunk 09: "any other color" (CR 105.1)
+        is ColorRef.Other -> colors(ref.of).let { not -> Color.all.filter { it !in not } }
     }
 
     fun subtypes(ref: SubtypeRef): List<Subtype> = when (ref) {
@@ -873,10 +875,14 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.StartingLife -> players(value.players).sumOf { state.player(it).startingLife }
         is Value.ManaSpent -> objects(value.of).sumOf { id ->
             val spent = facts(id)?.manaSpent.orEmpty()
+            // khm chunk 08: only mana of the colours that object has (CR 105.2)
+            val colors = value.colorsOf?.let { of -> colors(arcanum.api.ColorRef.Of(of)).toSet() }
             when {
                 // hob: only mana from sources matching (as they last existed, CR 106.3)
                 // snc fixes: each source as it produced the mana (CR 106.3)
-                value.source != null -> facts(id)?.let { f -> f.manaSources.withIndex().count { (i, s) -> matchesAsThen(value.source!!, s, f.manaSourcesThen.getOrNull(i)) } } ?: 0
+                value.source != null -> facts(id)?.let { f -> f.manaSources.withIndex().count { (i, s) -> matchesAsThen(value.source!!, s, f.manaSourcesThen.getOrNull(i)) &&
+                    (colors == null || f.manaSourceColor(i) in colors) } } ?: 0
+                colors != null -> spent.filter { it.color in colors }.sumOf { it.amount }
                 // mh3: only colorless mana (CR 106.1b)
                 value.colorless -> spent.filter { it.color == null }.sumOf { it.amount }
                 value.distinctColors -> spent.filter { it.color != null && it.amount > 0 }.map { it.color }.distinct().size
@@ -1347,7 +1353,8 @@ internal object History {
         val state = evaluator.board.state
         val casts = state.eventsOf(state.turn.number).filter { arcanum.engine.trigger.EventMatcher.isCast(it) }
             .map { (it as arcanum.engine.change.Change.StackItemAdded).item }
-        val found = casts.indexOfFirst { it.id == id }
+        // khm chunk 08: a permanent is judged as the spell it was ("if it was the second spell you cast this turn", CR 400.7d)
+        val found = casts.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: casts.indexOfFirst { Lki.newObject(state, it.id) == id }
         // tla: a spell on the Stack not yet cast (its costs being determined, CR 601.2f) is the next one cast
         val beingCast = found < 0 && state.obj(id)?.zone == Zone.Stack
         if (found < 0 && !beingCast) return false

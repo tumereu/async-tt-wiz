@@ -352,6 +352,10 @@ sealed interface ColorRef {
     /** Each colour of [objects]; for mana and colour-setting only (a filter for "shares a colour with" is
      * [ObjectFilter.Shares]). */
     @Serializable @SerialName("of") data class Of(val objects: Objects) : ColorRef
+    // khm chunk 09
+    /** Each colour that isn't one of [of]'s ("two mana of any one color and two mana of any other color": a colour other than the one chosen,
+     * CR 105.1); all five when [of] stands for none. */
+    @Serializable @SerialName("other") data class Other(val of: ColorRef) : ColorRef
 }
 
 /** Object categories (CR 109.1, 110, 111, 112, 113). */

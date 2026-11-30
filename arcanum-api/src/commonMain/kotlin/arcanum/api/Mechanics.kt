@@ -340,6 +340,10 @@ sealed interface Mechanic {
          * spend mana as though it were mana of any color to cast that spell"): coloured mana doesn't pay {C} (colorless isn't a
          * colour, CR 106.1b, 609.4b); [manaAsAnyColor] is mana of any type. */
         val manaAsAnyColorOnly: Boolean = false,
+        // khm chunk 08
+        /** Only mana from snow sources may be spent as though it were mana of any colour for them ("you may spend mana from snow
+         * sources as though it were mana of any color to cast those spells", CR 609.4b; snow mana, CR 106.3, 107.4h). */
+        val snowAsAnyColor: Boolean = false,
     ) : Mechanic
     /** "You may pay [cost] rather than pay this spell's mana cost" (CR 118.9). [faceDown]: cast face down as a 2/2 for
      * {3} (morph, disguise, CR 702.37c); the keyword's own cost is paid in the special action that turns it face up.
@@ -857,6 +861,10 @@ sealed interface Modification {
      * it is done; on an [EventPattern.Tap] with `forMana = true`, the mana produced by tapping that permanent for mana ("it produces three
      * times as much of that mana instead", CR 106.12b). */
     @Serializable @SerialName("multiply") data class MultiplyAmount(val factor: Int) : Modification
+    // khm chunk 08
+    /** The event's amount divided by [divisor], rounded down, or up if [roundUp] (CR 107.1a): "they put half that many of each of those
+     * kinds of counters on that permanent or player instead, rounded down" (per kind of counter, CR 614.1a). */
+    @Serializable @SerialName("divide") data class DivideAmount(val divisor: Int, val roundUp: Boolean = false) : Modification
     // dmr
     /** Of a permanent tapped for mana ([EventPattern.Tap] with forMana): it produces [mana] instead of any other type and amount
      * (CR 106.12, 614.1a; "If a land is tapped for two or more mana, it produces {C} instead", the amount checked by the

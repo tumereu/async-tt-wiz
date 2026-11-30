@@ -65,7 +65,7 @@ internal object One {
     val REVEAL_X_PLUS_CHOOSE_AND_OR_IF_X_BATTLEFIELD_OR_HAND = Regex(
         """Reveal the top X plus (\w+) cards of your library\. Choose (an? .+? card) and/or (an? .+? card) from among them\. Put those cards into your hand and the rest on the bottom of your library in a random order\. If X is (\d+) or more, instead put the chosen cards onto the battlefield or into your hand and the rest on the bottom of your library in a random order\.""")
     val ARE_TYPE_SAME_IS_TRUE_FOR_SPELLS_AND_CARDS = Regex(
-        """(.+?) you control are (the chosen type|artifacts|enchantments) in addition to their other types\. The same is true for (.+?) spells you control and (.+?) cards you own that aren't on the battlefield\.""")
+        """(.+?) you control are (the chosen type|artifacts|enchantments|every creature type)(?: in addition to their other types)?\. The same is true for (.+?) spells you control and (.+?) cards you own that aren't on the battlefield\.""")
     val CANT_BE_TARGET_OF_SPELLS_OR_ABILITIES_FROM = Regex("""(.+?) can't be the target of (\S+) spells your opponents control or abilities from \2 sources your opponents control\.""")
     val THAT_SOURCES_CONTROLLER_SACRIFICES = Regex("""That source's controller sacrifices (that many|an?|\w+) (.+?) of their choice\.""")
     val ATTACH_ALL_ATTACHED_TO_THAT_TO = Regex("""Attach all (Equipment|Auras) attached to (?:that creature|it) to (.+)\.""")

@@ -188,7 +188,7 @@ internal object Fin {
     val RETURN_IT_TO_BATTLEFIELD = Regex("""Return it to the battlefield( tapped)?\.""")
     val TRANSFORM_THEN_ATTACH = Regex("""Transform (.+?), then attach it to an? (.+)\.""")
     val CREATURES_OTHER_THAN_SELF_AND_CHOSEN_GET = Regex("""Until end of turn, creatures other than (.+?) and the chosen creature get ([+-]\d+)/([+-]\d+)\.""")
-    val WOULD_DEAL_DAMAGE_DOUBLE = Regex("""If an? (.+?) would deal damage to a permanent or player, it deals double that damage instead\.""")
+    val WOULD_DEAL_DAMAGE_DOUBLE = Regex("""If an? (.+?) would deal damage to a permanent or player, it deals double that damage(?: to that permanent or player)? instead\.""")
     val AS_TRANSFORMS_CHOOSE_OPPONENT = Regex("""As (.+?) transforms into (.+), choose an opponent\.""")
     val AS_TRANSFORMS_INTO = Regex("""As (.+?) transforms into (.+)""")
     val WHEN_CHOSEN_LEAVES = Regex("""When the chosen creature leaves the battlefield, (.+)""")
@@ -198,7 +198,8 @@ internal object Fin {
     val ADD_X_ANY_COMBINATION = Regex("""Add (X|\w+) mana in any combination of \{([WUBRG])\} and/or \{([WUBRG])\}\.""")
     // fin chunk 07
     val MAY_RETURN_TO_HAND = Regex("""You may return (another .+?) to its owner's hand\.""")
-    val MAY_ATTACH_ANY_NUMBER = Regex("""You may attach any number of (.+?) to target (.+)\.""")
+    // khm chunk 08: also "Attach any number of Equipment you control to it." (the creature chosen before)
+    val MAY_ATTACH_ANY_NUMBER = Regex("""(?:You may a|A)ttach any number of (.+?) to (?:target (.+)|(it))\.""")
     // mom chunk 01: also "your library, graveyard, and/or outside the game" (CR 400.11)
     val SEARCH_LIBRARY_AND_OR_GRAVEYARD = Regex("""Search your library(, graveyard, and/or outside the game| and/or graveyard) for an? (.+?), reveal it, and put it into your hand\. If you search your library this way, shuffle\.""")
     val OPPONENT_GAINS_CONTROL_IF_THEY_DO = Regex("""Target opponent gains control of another target (.+?)\. If they do, (.+)\.""")

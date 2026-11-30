@@ -581,14 +581,24 @@ class GameSession(private val connection: GameConnection, private val credential
      * table every second and after every action. */
     fun engineTick(gameId: String) {
         val game = engineGame(gameId) ?: return
-        // HIS-035, HIS-006: back, with everything the server had: live again unless there is something to catch up on
-        if (game.awayPaused && caughtUp(gameId)) {
-            AppLog.info("game", "Game ${gameId.take(8)} back: the server's backlog is in (stream ready with its head, no revisions asked for or held), revision ${game.revision}")
-            game.returned()
-        }
+        returnIfCaughtUp(gameId, "at the table's tick")
         game.tick(now())
         pumpEngine(gameId)
         statusChanged()
+    }
+
+    /**
+     * HIS-035, HIS-006, HIS-205: back, with everything the server had ([caughtUp]): [gameId]'s open game is live again unless
+     * there is something to catch up on. Checked after every server message ([receive]) as well as at the table's tick: a
+     * revision that comes after the backlog is in is live (gate e2e RewindOnReturnTest, 2026-11-30: the other player's undo
+     * came between the head that ended the backlog and the next tick, and was held for a tap as if the app were still away).
+     */
+    private fun returnIfCaughtUp(gameId: String, at: String) {
+        val game = engineGames[gameId] ?: return
+        if (!game.awayPaused || !caughtUp(gameId)) return
+        AppLog.info("game", "Game ${gameId.take(8)} back: the server's backlog is in (stream ready with its head, no revisions " +
+            "asked for or held), revision ${game.revision}, $at")
+        game.returned()
     }
 
     /** Sends what [gameId]'s engine game has to send, in order, on the ordinary queue. */
@@ -839,6 +849,11 @@ class GameSession(private val connection: GameConnection, private val credential
         }
     }
     private fun receive(message: GameServerMessage) {
+        receiveMessage(message)
+        // HIS-035, HIS-205: the message that completed what the server had makes the open game live before the next one comes
+        for (gameId in engineGames.keys.toList()) returnIfCaughtUp(gameId, "after ${simpleClassName(message)}")
+    }
+    private fun receiveMessage(message: GameServerMessage) {
         when (message) {
             is GameWelcome -> {
                 require(message.protocolMajor == 1 && message.engineVersion == 1 && message.readFormat == 1)

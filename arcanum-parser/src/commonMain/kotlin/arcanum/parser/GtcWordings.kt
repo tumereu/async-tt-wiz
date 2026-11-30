@@ -60,7 +60,7 @@ internal object Gtc {
     val GAIN_THAT_ABILITY = Regex("""(.+) gain that ability until end of turn\.""")
     // rvr chunk 03: also "Until your next turn, "; mom chunk 07: also "… until your next turn" (Wrenn and Realmbreaker)
     val BECOMES = Regex("""(Until end of turn, |Until your next turn, )?(.+?) becomes (an? .+?)(?: and gains (.+?))?( until end of turn| until your next turn)?( and can't be blocked this turn)?\.""")
-    val BECOMES_DESCRIPTION = Regex("""an? (?:(\d+)/(\d+) )?(?:((?:white|blue|black|red|green)(?: and (?:white|blue|black|red|green))?) )?((?:[A-Z][a-z]+ )*)(artifact creature|creature)(?: with (.+))?""")
+    val BECOMES_DESCRIPTION = Regex("""an? (?:(\d+|X)/(\d+|X) )?(?:((?:white|blue|black|red|green)(?: and (?:white|blue|black|red|green))?) )?((?:[A-Z][a-z]+ )*)(artifact creature|creature)(?: with (.+))?""")
     val PT_EACH_EQUAL = Regex("""power and toughness each equal to (.+)""")
     val COUNTERS_ON_SELF = Regex("""the number of (\S+) counters on (?:him|her|it|this creature|this permanent)""")
     val PUT_COUNTER_FOR_EACH = Regex("""Put an? (\S+) counter on (.+?) for each (.+)\.""")

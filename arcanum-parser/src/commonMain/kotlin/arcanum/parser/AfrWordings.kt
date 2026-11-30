@@ -119,11 +119,20 @@ internal object Afr {
     val LIFE_TOTAL_BECOMES_EQUAL_TO = Regex("""[Yy]our life total becomes equal to (.+)\.""")
     val GETS_X_WHERE_X_IS_NUMBER_OF_OTHER = Regex("""(.+) gets \+X/\+(X|0), where X is the number of other (.+)\.""")
     val TAP_SELF_AND_TARGET = Regex("""[Tt]ap (it|this \w+) and ((?:up to one )?target .+)\.""")
+    // afr chunk 12
+    val YOU_ROLL_A_NATURAL = Regex("""you roll a natural (\d+)""")
+    val ANY_OF_THOSE_RESULTS_OR_HIGHER = Regex("""any of those results was (\d+) or higher""")
+    val POWER_BECOMES_THIS_WAY = Regex("""(.+? gets \+\d+/[+-]\d+ until end of turn\.) When its power becomes (\d+) this way, (.+)""")
 }
 
 /** Conditions of Adventures in the Forgotten Realms (afr) wordings. */
 internal object AfrPhrases {
     fun condition(text: String): Condition? {
+        // afr chunk 12: "any of those results was 10 or higher" in a die-roll trigger: the highest result of the triggering roll, after its
+        // modifiers (CR 706.2)
+        Afr.ANY_OF_THOSE_RESULTS_OR_HIGHER.matchEntire(text)?.let { m ->
+            return Condition.Compare(Value.HighestEventRoll, Comparison.AtLeast, Value.Fixed(m.groupValues[1].toInt()))
+        }
         // afr chunk 06: pack tactics, "you attacked with creatures with total power 6 or greater this combat": their power as declared (CR 508.1k)
         Afr.ATTACKED_WITH_TOTAL_POWER.matchEntire(text)?.let { m ->
             return Condition.Compare(Value.DeclaredAttackersPower(Players.You), Comparison.AtLeast, Value.Fixed(m.groupValues[1].toInt()))

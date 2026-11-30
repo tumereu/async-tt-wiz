@@ -1967,6 +1967,12 @@ internal class Sentences(
             return Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
                 modify = listOf(Modification.EntersTapped))), affects = Affected.Objects(Objects.Self), condition = arcanum.api.Condition.Not(condition))
         }
+        // afr chunk 12: "If you control two or more other lands, this land enters tapped." (checked as it enters, CR 614.1c)
+        IF_ENTERS_TAPPED.matchEntire(line)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            val condition = Conditions.condition(m.groupValues[1], self) ?: return null
+            return Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
+                modify = listOf(Modification.EntersTapped))), affects = Affected.Objects(Objects.Self), condition = condition)
+        }
         ENTERS_TAPPED.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let {
             return Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
                 modify = listOf(Modification.EntersTapped))), affects = Affected.Objects(Objects.Self))
@@ -3097,6 +3103,12 @@ internal class Sentences(
         // otj sweep: "Whenever another creature you control enters, if its power is 3 or greater, …": the creature that entered (mom sweep's
         // intervening-if reading of the same, CR 603.4, 608.2h, merged into this one)
         val ifCondition = interveningIf?.let { c -> conditional?.groupValues?.get(1)?.let { itsOfTheTriggerObject(arcanum.api.Condition.serializer(), c, trigger, it) } ?: c }
+            // afr chunk 14: "When this creature enters, if mana from a Treasure was spent to cast it, …": "it" is the permanent that entered
+            // (after the event, as in "for each mana spent to cast them"), not the spell of a cast trigger (CR 106.3, 603.4)
+            ?.let { c ->
+                val spent = (c as? arcanum.api.Condition.Compare)?.left as? Value.ManaSpent
+                val entered = (trigger.events.singleOrNull() as? EventPattern.ZoneChange)?.takeIf { e -> e.to == Zone.Battlefield }
+                if (spent != null && entered != null && spent.of == Objects.EventObject(EventRole.Object)) c.copy(left = spent.copy(of = that(trigger))) else c }
         return Ability.Triggered(trigger.copy(oneOrMore = oneOrMore), instructions, interveningIf = ifCondition,
             functionsIn = zones, perTurn = perTurn, triggersOnlyIf = onlyIf, once = once, actionOncePerTurn = actionOnce)
     }
@@ -3232,6 +3244,8 @@ internal class Sentences(
             PlayerFilter.You)) to (TmtPhrases.condition("it's the first combat phase of the turn", emptySet()) ?: return null)
         // afr chunk 07: "you roll one or more dice" (once for each instruction to roll, CR 706.1)
         if (text == "you roll one or more dice" || text == "you roll a die") return arcanum.api.Trigger.On(EventPattern.RollDie(PlayerFilter.You)) to null
+        // afr chunk 12: "When you roll a natural 20" (a die showing that number before modifiers, CR 706.2)
+        Afr.YOU_ROLL_A_NATURAL.matchEntire(text)?.let { m -> return arcanum.api.Trigger.On(EventPattern.RollDie(PlayerFilter.You, natural = m.groupValues[1].toInt())) to null }
         dftTrigger(text)?.let { return it } // dft
         spmTrigger(text)?.let { return it } // spm
         mkmTrigger(text)?.let { return it } // mkm
@@ -4738,6 +4752,16 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Move(Objects.LibraryCards(Players.You, Value.Fixed(1), fromTop = true), Destination(Zone.Exile), postBind = "exiled")),
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, kind, holder = PlayerFilter.You, condition = condition)),
                     arcanum.api.Affected.Objects(Objects.Bound("exiled")), arcanum.api.Duration.Indefinitely)))
+        }
+        // afr chunk 12: "Inferno of the Star Mounts gets +1/+0 until end of turn. When its power becomes 20 this way, it deals 20 damage to any
+        // target." (a reflexive trigger, CR 603.12: only when the pump leaves its power exactly at that number)
+        Afr.POWER_BECOMES_THIS_WAY.matchEntire(text)?.let { m ->
+            val pump = effect(m.groupValues[1], context)?.singleOrNull() as? Step.Do ?: return null
+            val pumped = ((pump.effect as? Effect.ApplyMechanics)?.affects as? Affected.Objects)?.objects ?: return null
+            if (pumped != Objects.Self) return null
+            val reflexive = instructions(m.groupValues[3].replaceFirstChar { it.uppercase() }, it = pumped) ?: return null
+            return listOf(pump, Step.If(arcanum.api.Condition.Compare(Value.Of(arcanum.api.NumericProperty.Power, pumped, arcanum.api.Combine.Single),
+                arcanum.api.Comparison.Equal, Value.Fixed(m.groupValues[2].toInt())), then = listOf(Step.Do(Effect.ReflexiveTrigger(reflexive)))))
         }
         if (Afr.EXILE_IT_IF_YOU_DO_EXILE_TOP_PLAY_ONE.matches(text)) {
             val it = context.it ?: return null
@@ -10556,7 +10580,9 @@ internal class Sentences(
         val types = if (artifactCreature) listOf(CardType.Artifact, CardType.Creature) else listOf(CardType.Creature)
         val colors = m.groupValues[3].takeIf { it.isNotEmpty() }?.split(" and ")?.map { ColorRef.Literal(BECOME_COLORS[it] ?: return null) }
         var keywords: List<Ability>? = null
-        var pt: Pair<Value, Value>? = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { Value.Fixed(it.toInt()) to Value.Fixed(m.groupValues[2].toInt()) }
+        // afr chunk 12: "becomes an X/X green Hydra creature" (the X announced for the ability, CR 107.3a)
+        fun printed(n: String): Value = if (n == "X") Value.Announced(name = "X") else Value.Fixed(n.toInt())
+        var pt: Pair<Value, Value>? = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { printed(it) to printed(m.groupValues[2]) }
         m.groupValues[6].takeIf { it.isNotEmpty() }?.let { with ->
             val each = Gtc.PT_EACH_EQUAL.matchEntire(with)
             if (each != null) {
@@ -15596,6 +15622,7 @@ internal class Sentences(
         val DESTROY_ALL = Regex("""Destroy all (.+)\.""")
         // dsk chunk 14
         val ENTERS_TAPPED_UNLESS = Regex("""(.+) enters tapped unless (.+)\.""")
+        val IF_ENTERS_TAPPED = Regex("""If (.+?), (.+) enters tapped\.""")
         val WITHOUT_SAME_NAME = Regex("""(.+) that don't have the same name as (.+)""")
         val ENTERS_TAPPED_AS_IT_ENTERS = Regex("""(.+) enters tapped\. As it enters, (.+)""")
         val SACRIFICE_OTHER_THAN_THAT_OR_SELF = Regex("""Sacrifice an? (.+) other than that creature or (.+)""")
@@ -17246,9 +17273,12 @@ internal class Sentences(
         // hob chunk 10: "Target opponent sacrifices a creature of their choice." (the new template for "sacrifices a creature")
         Hob.SACRIFICES_OF_THEIR_CHOICE.matchEntire(sentence)?.let { m -> return effect(m.groupValues[1] + ".", context) }
         // hob chunk 10: "exile up to one target card from an opponent's graveyard."; lci chunk 11: "exile target card from …"
+        // afr chunk 12: "Whenever this creature attacks, exile target card from defending player's graveyard." (the player it attacks, CR 506.2)
         Hob.EXILE_UP_TO_ONE_FROM_OPPONENTS_GRAVEYARD.matchEntire(sentence)?.let { m ->
+            val owner = if (m.groupValues[2] == "an opponent") PlayerFilter.Opponent else PlayerFilter.Is(Players.DefendingPlayerOf(
+                ((context.event as? EventPattern.Attack)?.attacker as? ObjectFilter.Is)?.objects ?: return null))
             context.targets += hobSlot("card", Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Card), ObjectFilter.InZone(Zone.Graveyard),
-                ObjectFilter.OwnedBy(PlayerFilter.Opponent)), min = if (m.groupValues[1].isEmpty()) 1 else 0)
+                ObjectFilter.OwnedBy(owner)), min = if (m.groupValues[1].isEmpty()) 1 else 0)
             // bro chunk 08: "If it was a creature card, …" afterwards is the exiled target, not the trigger's object (CR 608.2h); "that player"
             // is the graveyard's owner (CR 404.1)
             context.it = Objects.Target("card")

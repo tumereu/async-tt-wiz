@@ -170,9 +170,15 @@ internal object Filters {
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.SameNameAs(Objects.Each(noun(m.groupValues[2].removeArticle()) ?: return null))))
         }
         // vow chunk 09: "basic land card that doesn't share a land type with a land you control" (with none of them, CR 205.3i)
+        // afr chunk 12: "creature spell that doesn't share a creature type with a creature you control or a creature card in your graveyard"
+        // (CR 205.3d)
         NOT_SHARING_LAND_TYPE.matchEntire(phrase)?.let { m ->
-            return all(noun(m.groupValues[1]) ?: return null,
-                ObjectFilter.Not(ObjectFilter.Shares(arcanum.api.SharedQuality.LandType, Objects.Each(noun(m.groupValues[2].removeArticle()) ?: return null))))
+            val quality = if (m.groupValues[2] == "land") arcanum.api.SharedQuality.LandType else arcanum.api.SharedQuality.CreatureType
+            // "a creature you control or a creature card in your graveyard": two nouns, each with its own zone
+            val alternatives = m.groupValues[3].split(Regex(""" or (?=an? )""")).map { noun(it.removeArticle()) }
+            val with = if (alternatives.size > 1 && alternatives.all { it != null }) ObjectFilter.Or(alternatives.filterNotNull())
+                else noun(m.groupValues[3].removeArticle()) ?: return null
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.Shares(quality, Objects.Each(with))))
         }
         // mkm chunk 08: "creatures that don't have a name" (a face-down permanent has none, CR 708.2a)
         WITHOUT_A_NAME.matchEntire(phrase)?.let { m -> return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.HasName)) }
@@ -636,7 +642,7 @@ internal object Filters {
     private val PLURAL_SUBTYPES_AND = Regex("""([A-Z][a-z]+s) and ([A-Z][a-z]+s)""")
     // dsk chunk 01
     private val WITHOUT_A_NAME = Regex("""(.+) that (?:don't|doesn't) have a name""")
-    private val NOT_SHARING_LAND_TYPE = Regex("""(.+) that doesn't share a land type with (.+)""")
+    private val NOT_SHARING_LAND_TYPE = Regex("""(.+) that doesn't share a (land|creature) type with (.+)""")
     // neo chunk 08: "Aura card with a different name than each Aura you control" (no name shared with any of them, CR 201.2)
     private val NOT_SAME_NAME_AS = Regex("""(.+) (?:that doesn't have the same name as|with a different name than each) (.+)""")
     // (also "Kithkin or Soldier spells you cast": "you cast" belongs to every alternative, CR 601.2f)

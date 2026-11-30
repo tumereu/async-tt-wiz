@@ -261,7 +261,7 @@ class StatsDraftsScreenshotTest {
             .assert(hasContentDescription("picked by riley", substring = true))
         compose.onNodeWithTag("pod-your-picks-0-grid-slot-1", useUnmergedTree = true)
             .assert(hasContentDescription("picked by alex", substring = true))
-        compose.onNodeWithTag("pod-your-picks-0-grid-slot-4", useUnmergedTree = true)
+        compose.onNodeWithTag("pod-your-picks-0-grid-slot-5", useUnmergedTree = true)
             .assert(hasContentDescription("rated ", substring = true))
         captureShot("$SCREENSHOTS/stats/your-picks-grid.png", "Tapping Grid club in Stats' Drafts tab opens its Picks on Your picks " +
             "(choice: a Your picks chip with alex's avatar first in the chip row, chosen on opening): Grid 2 as it was when alex picked, " +
@@ -290,7 +290,8 @@ class StatsDraftsScreenshotTest {
                 DraftReviewPile(2, copies(3)), DraftReviewPile(3, copies(4, 5, 6), taken = true))),
             DraftReviewPick.Winchester(2, 0, listOf(DraftReviewPile(0, copies(0, 7)), DraftReviewPile(1, copies(1, 2, 8), taken = true),
                 DraftReviewPile(2, copies(3, 9)), DraftReviewPile(3, copies(10))))),
-            listOf(DraftRecordTake(alex.accountId, copies(4, 5, 6)), DraftRecordTake(alex.accountId, copies(1, 2, 8))))
+            listOf(DraftRecordTake(alex.accountId, copies(4, 5, 6)), DraftRecordTake(riley.accountId, copies(11, 12)),
+                DraftRecordTake(alex.accountId, copies(1, 2, 8))))
         openYourPicks(record)
         compose.onNodeWithTag("pod-your-picks-header-0").assertTextEquals("Pick 1")
         compose.onNodeWithTag("pod-your-picks-0-pile-3", useUnmergedTree = true).assertTextEquals("Pile 4 · 3 cards · taken")
@@ -307,7 +308,8 @@ class StatsDraftsScreenshotTest {
                 DraftReviewPile(2, copies(3, 4), taken = true))),
             DraftReviewPick.Winston(2, 0, listOf(DraftReviewPile(0, copies(0, 1, 5)), DraftReviewPile(1, copies(2, 6)),
                 DraftReviewPile(2, copies(7))), drawn = copies(13).single())),
-            listOf(DraftRecordTake(alex.accountId, copies(3, 4)), DraftRecordTake(alex.accountId, copies(13))))
+            listOf(DraftRecordTake(alex.accountId, copies(3, 4)), DraftRecordTake(riley.accountId, listOf(null, null)),
+                DraftRecordTake(alex.accountId, copies(13))))
         openYourPicks(record)
         compose.onNodeWithTag("pod-your-picks-0-pile-0", useUnmergedTree = true).assertTextEquals("Pile 1 · passed")
         compose.onNodeWithTag("pod-your-picks-0-pile-2", useUnmergedTree = true).assertTextEquals("Pile 3 · taken")
@@ -323,7 +325,7 @@ class StatsDraftsScreenshotTest {
         compose.onNodeWithTag("pod-your-picks-header-0").assertTextContains("Pick 2 · ", substring = true)
         compose.onNodeWithTag("pod-your-picks-0-c3", useUnmergedTree = true).assert(hasContentDescription("kept", substring = true))
         captureShot("$SCREENSHOTS/stats/your-picks-rotisserie.png", "A kept Rotisserie draft opened from Stats on Your picks: each " +
-            "of alex's picks with its rank among the cards still free then (\"Pick 2 · Best available\", \"Pick 5 · 9th best available\"), the best rated of " +
+            "of alex's picks with its rank among the cards still free then (\"Pick 2 · Best available\", \"Pick 5 · 8th best available\"), the best rated of " +
             "those cards best first with their chips, alex's pick green with ✓ among them (choice: \"Best available\" for the top card).")
     }
 

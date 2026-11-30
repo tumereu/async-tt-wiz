@@ -286,13 +286,13 @@ fun PodRow(pod: PodSummary, accountId: String?, open: () -> Unit, modifier: Modi
             // DRF-012: the side menu's compact stack of the other members (LOB-018).
             AvatarStack(podNavigationAvatars(pod.members, accountId), ring = fill, width = stackWidth)
             Column(Modifier.weight(1f)) {
-                Text(pod.name, fontWeight = FontWeight.SemiBold)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (quick) "Your pick" else podStatus(pod), style = MaterialTheme.typography.bodySmall)
-                    // DRF-012: the pod's chat holds messages of other members you haven't read
-                    if (chatUnread > 0) UnreadDot(Modifier.testTag("pod-chat-unread-${pod.id}")
-                        .semantics { stateDescription = "$chatUnread unread chat messages" })
+                // DRF-012 (owner, 2026-11-30): while the pod's chat holds messages of other members you haven't read, the chat
+                // bubble every game and pod row has right after its name
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(pod.name, Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold)
+                    UnreadChatMark(chatUnread, pod.id)
                 }
+                Text(if (quick) "Your pick" else podStatus(pod), style = MaterialTheme.typography.bodySmall)
             }
             EntryIcon(null, "chevron")
         }

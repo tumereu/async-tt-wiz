@@ -45,9 +45,9 @@ class PodChatTest : E2e() {
         waitUntil("Alice's message stored") { alice.pods.chat.view(pod).messages.any { it.text == "Good draft! Ready for our match?" } }
         alice.described("Close chat").performClick()
 
-        // Bob: the dot on the pod's row and on its chat button; seeing the message in the chat reads it
+        // Bob: the chat bubble on the pod's row (owner, 2026-11-30) and the dot on its chat button; seeing the message in the chat reads it
         bob.auth.navigate(ShellDestination.PODS)
-        waitUntil("the dot on Bob's pod row") { bob.shows(hasTestTag("pod-chat-unread-$pod")) }
+        waitUntil("the chat bubble on Bob's pod row") { bob.shows(hasTestTag("unread-chat-$pod")) }
         bob.text("$name pod").performScrollTo().performClick()
         waitUntil("the dot on Bob's pod chat button") { bob.shows(hasTestTag("pod-chat-unread")) }
         bob.tagged("pod-chat-button").performClick()
@@ -97,7 +97,7 @@ class PodChatTest : E2e() {
     }
 
     // DRF-170, DRF-237, DRF-012, LOB-277 (owner, 2026-11-26): a pod message notifies the other member (one chat notice, never its
-    // author), and the in-app dot on the Pods list shows it too
+    // author), and the in-app chat bubble on the Pods list shows it too (owner, 2026-11-30)
     @Test fun aPodMessageNotifiesTheOtherMember() {
         launchPlayers()
         val name = "E2E pod chat quiet ${UUID.randomUUID().toString().take(6)}"
@@ -107,7 +107,7 @@ class PodChatTest : E2e() {
         val hers = ServerSetup.notices(alice.account, pod)
         ServerSetup.podChat(alice.account, pod, "Anyone up for a rematch?")
         bob.auth.navigate(ShellDestination.PODS)
-        waitUntil("the dot on Bob's pod row") { bob.shows(hasTestTag("pod-chat-unread-$pod")) }
+        waitUntil("the chat bubble on Bob's pod row") { bob.shows(hasTestTag("unread-chat-$pod")) }
         kotlin.test.assertEquals(before + "POD_CHAT", ServerSetup.notices(bob.account, pod), "the message's notice for Bob")
         kotlin.test.assertEquals(hers, ServerSetup.notices(alice.account, pod), "none for Alice either")
     }

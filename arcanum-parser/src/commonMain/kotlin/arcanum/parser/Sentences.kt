@@ -10310,9 +10310,9 @@ internal class Sentences(
             at = text.indexOf(", ", at + 2)
         }
         // khm chunk 11: a list of three or more ("search your library for …, reveal them, put them into your hand, then shuffle"): the first
-        // effect, then the rest as a list, read in order with the context the first leaves (CR 608.2c)
+        // effect, then the rest as a list about what the first found ("them"), read in order with the context the first leaves (CR 608.2c)
         at = text.indexOf(", ")
-        if (at > 0 && text.indexOf(", ", at + 2) > 0) {
+        if (at > 0 && text.indexOf(", ", at + 2) > 0 && text.substring(at + 2).contains(" them")) {
             val targets = context.targets.size
             val first = effect(text.substring(0, at) + ".", context)
             val rest = first?.let { listOfEffects(text.substring(at + 2).replaceFirstChar { c -> c.uppercase() }, context) }

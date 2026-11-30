@@ -1737,6 +1737,10 @@ internal object Conditions {
         WAS_KICKED.matchEntire(text)?.takeIf { it.groupValues[1] == "it" || it.groupValues[1] in self }?.let {
             return Condition.Paid(arcanum.api.Keyword.Kicker.Kind, times = if (it.groupValues[2].isEmpty()) 1 else 2, of = Objects.Self)
         }
+        // khm chunk 01: "this spell was foretold": a foretold card before it was cast, whatever cost it was cast for (CR 702.143c)
+        WAS_FORETOLD.matchEntire(text)?.takeIf { it.groupValues[1] == "it" || it.groupValues[1] in self }?.let {
+            return Condition.ObjectMatches(Objects.Self, ObjectFilter.CastMarked(arcanum.api.ObjectMark.Foretold))
+        }
         // mh3 chunk 08: "it escaped", "Phlage escaped": cast with its escape cost (CR 702.138c)
         ESCAPED.matchEntire(text)?.takeIf { it.groupValues[1] == "it" || it.groupValues[1] in self }?.let {
             return Condition.Paid(arcanum.api.Keyword.Escape.Kind, times = 1, of = Objects.Self)
@@ -2021,6 +2025,7 @@ internal object Conditions {
     private val MANA_WAS_SPENT = Regex("""((?:\{[WUBRGC]\})+) (was|wasn't) spent to cast it""")
     // chunk 33
     private val WAS_KICKED = Regex("""(.+) was kicked( twice)?""")
+    private val WAS_FORETOLD = Regex("""(.+) was foretold""")
     private val ESCAPED = Regex("""(.+) escaped""")
     // lci chunk 07: "permanent types" too (CR 110.4a)
     // snc chunk 06: "mana values" too (CR 202.3)

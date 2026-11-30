@@ -489,6 +489,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // dmu chunk 05: a spell being paid for, its optional costs chosen so far (on its provisional item)
             is ObjectFilter.WasPaid -> facts(id).let { f -> (f?.paid.orEmpty().ifEmpty { state.stackItems[id]?.cast?.paid.orEmpty() } + listOfNotNull(f?.alternative)) }
                 .filter { it.keyword == filter.keyword }.sumOf { it.times } >= filter.times
+            // khm chunk 01: "this spell was foretold": its card had the mark as it was cast (CR 702.143c)
+            is ObjectFilter.CastMarked -> facts(id)?.marksAsCast?.contains(filter.mark) == true
             is ObjectFilter.HasStatus -> hasStatus(id, o, filter.status)
             // gtc chunk 07: the blocking relation of this combat (CR 509.1a, 509.1h)
             is ObjectFilter.Blocking -> objects(filter.objects).let { them -> state.combat?.blockers.orEmpty().any { b -> b.id == id && b.attackers.any { it in them } } }

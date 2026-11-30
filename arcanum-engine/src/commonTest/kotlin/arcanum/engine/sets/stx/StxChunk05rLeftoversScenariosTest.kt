@@ -9,6 +9,9 @@ import arcanum.engine.input.CastWay
 import arcanum.engine.scenario.scenario
 import arcanum.engine.sets.ltr.permitted
 import arcanum.engine.sets.ltr.playOut
+import arcanum.engine.scenario.CardRef
+import arcanum.api.Keyword
+import arcanum.api.Subtype
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -137,6 +140,61 @@ class StxChunk05rLeftoversScenariosTest {
         expect {
             bob.life shouldBe 18
             alice.graveyard has note
+        }
+    }
+
+    private val ghostkiln = Cards.invent("Ghostkiln Smith", "{3}{R}{W}", "Legendary Creature — Dwarf Cleric", """
+        Spirits you control get +1/+1 and have trample and haste.
+        Whenever another nontoken creature you control dies, exile it. If you do, create a token that's a copy of that creature, except it's a Spirit in addition to its other types and it has "When this token leaves the battlefield, return the exiled card to its owner's graveyard."
+    """, "4/5")
+    private val grizzly = Cards.invent("Study Hall Grizzly", "{1}{G}", "Creature — Bear", "", "2/2")
+    private val scorch = Cards.invent("Seminar Scorch", "{R}", "Instant", "Seminar Scorch deals 3 damage to target creature.")
+    private fun arcanum.engine.scenario.Scenario.onlyToken() = state.battlefield.single { state.obj(it)?.token == true }
+    private val mirror = Cards.invent("Mirror Pupil", "{3}{U}", "Creature — Shapeshifter",
+        "You may have this creature enter as a copy of a creature on the battlefield.", "0/0")
+
+    // stx fixes (Hofri Ghostforge): CR 603.10a, 400.7: the dead creature's card is exiled and a token copy (CR 707.2) that's also a Spirit (CR
+    // 707.9b) is created, getting +1/+1, trample and haste; CR 603.6c, 607.2a: when the token leaves, the card it keeps goes to the graveyard
+    @Test
+    fun ghostkilnTokenReturnsTheExiledCardWhenItLeaves() = scenario {
+        alice.battlefield(ghostkiln, grizzly, "Mountain", "Mountain")
+        alice.hand(scorch, scorch)
+        alice.casts(scorch, target = grizzly)
+        playOut()
+        expect {
+            alice.exile has grizzly
+            val token = CardRef(onlyToken(), "token")
+            token.power shouldBe 3
+            (Subtype("Spirit") in token.subtypes) shouldBe true
+            token hasKeyword Keyword.Trample.kind
+            token hasKeyword Keyword.Haste.kind
+        }
+        alice.casts(scorch, target = grizzly)
+        playOut()
+        expect {
+            state.battlefield.none { state.obj(it)?.token == true } shouldBe true
+            alice.exile lacks grizzly
+            alice.graveyard has grizzly
+        }
+    }
+
+    // stx fixes (Hofri Ghostforge): CR 608.2h, 707.2: "that creature" is the creature as it last existed on the battlefield, so the token copies
+    // what it was copying (Bob's Basilisk), not the exiled card's printed values (a 0/0 that would die at once, CR 704.5f)
+    @Test
+    fun ghostkilnCopiesTheCreatureAsItLastExisted() = scenario {
+        alice.battlefield(ghostkiln, "Island", "Island", "Island", "Island", "Mountain")
+        alice.hand(mirror, scorch)
+        bob.battlefield(Cards.invent("Tenured Basilisk", "{3}{G}", "Creature — Basilisk", "", "3/3"))
+        alice.casts(mirror)
+        playOut("Tenured Basilisk")
+        alice.casts(scorch, target = mirror)
+        playOut()
+        expect {
+            alice.exile has mirror
+            val token = CardRef(onlyToken(), "token")
+            token.power shouldBe 4
+            (Subtype("Basilisk") in token.subtypes) shouldBe true
+            (Subtype("Spirit") in token.subtypes) shouldBe true
         }
     }
 }

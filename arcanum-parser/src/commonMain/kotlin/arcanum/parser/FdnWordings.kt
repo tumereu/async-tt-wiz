@@ -25,7 +25,8 @@ internal object Fdn {
     // vow chunk 09: also "When you don't control a legendary Vampire" / "When you control no Islands" (CR 603.8)
     val WHEN_THERE_ARE = Regex("""When (there are .+?|.+? has (?:\w+ or (?:fewer|more)|no) \S+ counters on (?:it|him|her)|this \w+ has [a-z]+|you control no [^,]+|you don't control an? [^,]+), (.+)""")
     // fdn chunk 01: "If you do" after a mandatory exile (CR 118.12)
-    val EXILE_IT_IF_YOU_DO = Regex("""Exile it\. If you do, ([^.]+\.)""")
+    // stx fixes: also a sentence with a quoted ability ('… and it has "When this token leaves the battlefield, …"')
+    val EXILE_IT_IF_YOU_DO = Regex("""Exile it\. If you do, ((?:[^."]|"[^"]*")+(?:\.|(?<=\.")))""")
     // fdn chunk 02: the counter and the count on the same object, named by the ability
     val COUNTER_ON_IT_THEN_IF_IT_HAS = Regex("""[Pp]ut an? (\S+) counter on it\. Then if it has (\w+) or more (\S+) counters on it, (.+)""")
     // fdn chunk 02: an Aura's own card, after the creature it enchanted died

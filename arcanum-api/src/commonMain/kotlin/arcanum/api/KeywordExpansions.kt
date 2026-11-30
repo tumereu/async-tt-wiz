@@ -888,7 +888,11 @@ object KeywordExpansions {
             Affected.Objects(Objects.Bound(WARP_EXILED)), Duration.Indefinitely))))
 
     /** The names keyword costs make for the spell, which its permanent keeps too (CR 400.7d: "the returned creature"). */
-    val COST_NAMES: Set<String> = setOf(SNEAK_RETURNED, WEB_SLINGING_RETURNED, CASUALTY_SACRIFICED)
+    val COST_NAMES: Set<String> = setOf(SNEAK_RETURNED, WEB_SLINGING_RETURNED, CASUALTY_SACRIFICED, ADDITIONAL_COST_SACRIFICED)
+
+    /** stx: the permanents sacrificed for a spell's own additional cost, read by its "When you do" trigger ("you may sacrifice one or more
+     * creatures. When you do, copy this spell for each creature sacrificed this way", CR 603.12, 601.2h). */
+    const val ADDITIONAL_COST_SACRIFICED: String = "additional-cost-sacrificed"
 
     /** snc fixes: the creature sacrificed for [Keyword.CasualtyX]: its power is X (CR 702.153a, 107.3, 608.2h). */
     const val CASUALTY_SACRIFICED: String = "casualty-sacrificed"

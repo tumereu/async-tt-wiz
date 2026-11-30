@@ -185,8 +185,9 @@ internal object LciPhrases {
         Lci.ATTACKS_THE_PLAYER_WITH_MOST_LIFE.matchEntire(text)?.let { m ->
             return EventPattern.Attack(Events.subjectOf(m.groupValues[1], self) ?: return null, target = RecipientFilter(players = mostLife))
         }
-        // lci chunk 02: "you activate an ability that isn't a mana ability" (CR 605.1a, 602.2)
+        // lci chunk 02: "you activate an ability that isn't a mana ability" (CR 605.1a, 602.2); stx: "an opponent activates ..."
         if (text == "you activate an ability that isn't a mana ability") return EventPattern.Activate(ObjectFilter.Any, PlayerFilter.You)
+        if (text == "an opponent activates an ability that isn't a mana ability") return EventPattern.Activate(ObjectFilter.Any, PlayerFilter.Opponent)
         return null
     }
 

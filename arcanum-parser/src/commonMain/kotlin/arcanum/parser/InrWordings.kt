@@ -52,6 +52,8 @@ internal object Inr {
     val EXCEPT_ENTERS_WITH_ADDITIONAL_COUNTERS = Regex("""it enters with (X|\w+) (?:additional )?(\S+) counters? on it( if you control that (?:creature|permanent))?""")
     // inr chunk 07: Odric, Lunarch Marshal (CR 608.2h)
     val GAIN_IF_ONE_HAS_SAME_FOR = Regex("""(Creatures you control) gain ([a-z ]+) until end of turn if (an? .+?) has \2\. The same is true for (.+)\.""")
+    // stx chunk 08: Thunderous Orator, "it gains flying until end of turn if you control a creature with flying. The same is true for …"
+    val IT_GAINS_IF_YOU_CONTROL_WITH_SAME_FOR = Regex("""[Ii]t gains ([a-z ]+) until end of turn if you control (an? .+?) with \1\. The same is true for (.+)\.""")
     // inr chunk 07: Tamiyo, Field Researcher (CR 603.7c)
     val CHOOSE_TARGETS_UNTIL_NEXT_TURN_WHENEVER_DEALS = Regex("""Choose up to (one|two|three) target (creatures?)\. Until your next turn, whenever (?:either of those creatures|any of those creatures|that creature) deals (combat damage(?: to a player)?), (.+)""")
     // inr chunk 07: Emrakul, the Promised End (CR 724.1, 500.7)
@@ -92,7 +94,8 @@ internal object Inr {
     // inr chunk 09: Sigarda, Host of Herons
     val OPPONENTS_CANT_CAUSE_YOU_TO_SACRIFICE = Regex("""Spells and abilities your opponents control can't cause you to sacrifice permanents\.""")
     // inr chunk 09: Mirrorwing Dragon
-    val PLAYER_CASTS_SPELL_THAT_TARGETS_ONLY = Regex("""a player casts an? (.+?) spell that targets only (.+)""")
+    // stx chunk 08: also "you cast an instant or sorcery spell that targets only this creature" (Reflective Golem)
+    val PLAYER_CASTS_SPELL_THAT_TARGETS_ONLY = Regex("""(?:a player casts|(you) cast) an? (.+?) spell that targets only (.+)""")
     val THAT_PLAYER_COPIES_FOR_EACH_COULD_TARGET =
         Regex("""That player copies that spell for each (other )?(.+?) they control that the spell could target\. Each copy targets a different one of those \w+\.""")
     val RETURN_THEN_THAT_PLAYER_DISCARDS_IF = Regex("""Return target (.+?) to its owner's hand\. Then that player discards a card(?: if (.+))?\.""")

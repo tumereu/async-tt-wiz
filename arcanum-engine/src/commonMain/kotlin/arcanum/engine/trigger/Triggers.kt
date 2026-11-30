@@ -112,7 +112,7 @@ internal object Triggers {
                 if (!dt.repeats) delayedFired += dt
             }
         }
-        if (found.isNotEmpty()) addWaiting(recorder, found)
+        if (found.isNotEmpty()) addWaiting(recorder, if (permanentEntered(state, now, change)) found.map { it.copy(enteringCaused = true) } else found)
         delayedFired.forEach { recorder.record(Change.DelayedTriggerRemoved(it, listOf(Meaning.Triggered))) }
     }
 
@@ -154,6 +154,12 @@ internal object Triggers {
     }
 
     /** Puts [triggers] among those waiting to go on the Stack (CR 603.2, 603.3). */
+    /** stx chunk 08: [change] is a permanent entering the battlefield, so the abilities it triggers were caused by a permanent entering
+     * (CR 603.2, as "triggers an additional time" judges it, CR 603.2d). */
+    private val PERMANENT_ENTERS = arcanum.api.EventPattern.ZoneChange(arcanum.api.ObjectFilter.Category(arcanum.api.ObjectCategory.Permanent), to = arcanum.api.Zone.Battlefield)
+    private fun permanentEntered(state: GameState, view: View, change: Change): Boolean =
+        EventMatcher.instances(Evaluator(ViewBoard(state, view), Context(state.turn.active)), PERMANENT_ENTERS, change).isNotEmpty()
+
     fun addWaiting(recorder: Recorder, triggers: List<WaitingTrigger>) {
         if (triggers.isEmpty()) return
         val before = recorder.state.triggered.toList()
@@ -567,9 +573,11 @@ internal object Triggers {
         act.record(Change.StackItemAdded(item, act.state.stack.size, listOf(Meaning.Triggered)))
         // tla: its source attacking made it trigger (CR 603.2): "attacking causes a triggered ability of that creature to trigger"
         val source = t.source
-        if (source != null && (ability.trigger as? arcanum.api.Trigger.On)?.events.orEmpty().any { it is arcanum.api.EventPattern.Attack } &&
-            t.event.objects.any { it.role == arcanum.api.EventRole.Object && source in it.ids })
-            act.record(Change.Happened(arcanum.engine.change.GameEvent.AbilityTriggered(source, stackId, attack = true)))
+        val attack = (ability.trigger as? arcanum.api.Trigger.On)?.events.orEmpty().any { it is arcanum.api.EventPattern.Attack } &&
+            t.event.objects.any { it.role == arcanum.api.EventRole.Object && source in it.ids }
+        // stx chunk 08: a permanent entering made it trigger (CR 603.2): "a permanent entering causes a triggered ability to trigger"
+        if (source != null && (attack || t.enteringCaused))
+            act.record(Change.Happened(arcanum.engine.change.GameEvent.AbilityTriggered(source, stackId, attack = attack, entering = t.enteringCaused)))
     }
 
     /** dsk backfill: an amount divided among a triggered ability's targets is divided as it is put on the Stack (CR 603.3d,

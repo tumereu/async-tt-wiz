@@ -2275,6 +2275,10 @@ internal object Values {
             return Value.CountDistinct(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))), SharedQuality.CardType)
         // dsk chunk 04: "where X is its power" (this object's; lci fixes: or what [its] names)
         if (text == "its power") return Value.Of(arcanum.api.NumericProperty.Power, its, Combine.Single)
+        // stx chunk 05r: "that card's mana value" when [its] is the card a step bound ([Sentences] passes it only then, CR 400.7)
+        Stx.THAT_CARDS_NUMBER.matchEntire(text)?.takeIf { its is Objects.Bound }?.let { m ->
+            return Value.Of(Dmr.property(m.groupValues[1]), its, Combine.Single)
+        }
         // dsk chunk 03: "the number of counters on this creature" (every kind; as it last existed once it has left, CR 608.2h)
         if (text == "the number of counters on this creature") return Value.Of(arcanum.api.NumericProperty.Counters(null), Objects.Self, Combine.Single)
         // mh3 chunk 04: "the number of counters on permanents you control": every counter of every kind on those permanents added up

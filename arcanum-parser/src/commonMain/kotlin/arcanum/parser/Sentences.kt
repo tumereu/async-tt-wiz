@@ -4587,6 +4587,23 @@ internal class Sentences(
             context.it = Objects.Bound("put")
             return first + (effect(m.groupValues[2], context) ?: return null)
         }
+        // stx chunk 05r: Codie: "Add {W}{U}{B}{R}{G}. When you next cast a spell this turn, …. …. …." (the sentences after the trigger are its
+        // instructions, CR 603.7a)
+        Stx.THEN_WHEN_YOU_NEXT_CAST.matchEntire(text)?.let { m ->
+            val first = effect(m.groupValues[1], context) ?: return null
+            return first + (finNextCast(m.groupValues[2], context) ?: return null)
+        }
+        // stx chunk 05r: Codie: "When you next cast a spell this turn, exile cards from the top of your library until you exile an instant or sorcery
+        // card with lesser mana value. Until end of turn, you may cast that card without paying its mana cost. Put each other card exiled this way
+        // on the bottom of your library in a random order." (lesser than the spell cast; the found card stays exiled, castable until end of turn)
+        Stx.EXILE_UNTIL_LESSER_MAY_CAST_UNTIL_EOT_REST_BOTTOM.matchEntire(text)?.takeIf { context.event is EventPattern.Cast }?.let { m ->
+            val lesser = ObjectFilter.ManaValue(arcanum.api.Comparison.Less, Value.Of(arcanum.api.NumericProperty.ManaValue, Objects.EventObject(EventRole.Object), arcanum.api.Combine.Single))
+            val filter = Filters.all(Filters.noun(m.groupValues[1]) ?: return null, lesser)
+            return listOf(Step.Do(Effect.RevealUntil(filter, Players.You, Value.Fixed(1), reveal = false, into = Zone.Exile, foundBind = "found", restBind = "rest")),
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, withoutPaying = true, holder = PlayerFilter.You)),
+                    Affected.Objects(Objects.Bound("found")), arcanum.api.Duration.EndOfTurn)),
+                Step.Do(Effect.Move(Objects.Where(Objects.Bound("rest"), ObjectFilter.InZone(Zone.Exile)), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))))
+        }
         // stx chunk 05: Plargg, Dean of Chaos: "Reveal cards from the top of your library until you reveal a nonlegendary, nonland card with mana
         // value 3 or less. You may cast that card without paying its mana cost. Put all revealed cards not cast this way on the bottom of your library
         // in a random order." (cast while the ability resolves, CR 608.2g; the cast card is no longer in the library)
@@ -5154,6 +5171,10 @@ internal class Sentences(
         Stx.HAS_THE_LOYALTY_ABILITIES_OF.matchEntire(line)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
             val affected = Objects.Each(Filters.noun(m.groupValues[1].removePrefix("Each ").removePrefix("each ")) ?: return@let)
             return Ability.Static(listOf(Mechanic.GainAbilitiesOf(Objects.Self, onlyLoyalty = true)), affects = Affected.Objects(affected))
+        }
+        // stx chunk 05r: Codie: "You can't cast permanent spells." (artifact, battle, creature, enchantment and planeswalker spells, CR 110.4b)
+        Stx.YOU_CANT_CAST_KIND_SPELLS.matchEntire(line)?.let { m ->
+            return Ability.Static(listOf(Mechanic.CantCast(Filters.spellKind(m.groupValues[1]) ?: return@let)), affects = Affected.Players(Players.You))
         }
         return null
     }
@@ -6053,6 +6074,15 @@ internal class Sentences(
             val may = effect.mechanics.singleOrNull() as? Mechanic.MayPlay ?: return null
             return steps.dropLast(1) + Step.Do(effect.copy(mechanics = listOf(may.copy(then = Destination(Zone.Exile), thenInsteadOf = Zone.Graveyard))))
         }
+        // stx chunk 05r: Mavinda: "If that spell doesn't target a creature you control, it costs {8} more to cast this way." after the permission:
+        // the spell cast with it, judged by its targets as its cost is determined (CR 601.2c, 601.2f; no targets: more)
+        if (effect is Effect.ApplyMechanics) Stx.IF_THAT_SPELL_DOESNT_TARGET_COSTS_MORE.matchEntire(sentence)?.let { m ->
+            val may = effect.mechanics.singleOrNull() as? Mechanic.MayPlay ?: return null
+            if (may.costChange != null || may.how != PlayKind.Cast) return null
+            val targeted = arcanum.api.Condition.ObjectMatches(Objects.Affected, ObjectFilter.Targets(objects = Objects.Each(Filters.noun(m.groupValues[1]) ?: return null)))
+            val more = arcanum.api.CostChange.More(ManaCost.parse(m.groupValues[2]) ?: return null, Value.If(arcanum.api.Condition.Not(targeted), Value.Fixed(1)))
+            return steps.dropLast(1) + Step.Do(effect.copy(mechanics = listOf(may.copy(costChange = more))))
+        }
         // chunk 12
         // "If you search your library this way, shuffle.": only when an earlier search could search the library.
         if (sentence == "If you search your library this way, shuffle.") {
@@ -6210,7 +6240,10 @@ internal class Sentences(
 
         /** [Values.value] with "its" read as [its]. */
         fun value(text: String, exiled: Objects? = null): Value? =
-            if (text == "the difference" && difference != null) difference else Values.value(text, exiled, its())
+            if (text == "the difference" && difference != null) difference
+            // stx chunk 05r: "that card's mana value" after a step bound the card it names ("it": the exiled or discarded card, CR 400.7)
+            else if (Stx.THAT_CARDS_NUMBER.containsMatchIn(text) && it is Objects.Bound) Values.value(text, exiled, it!!)
+            else Values.value(text, exiled, its())
 
         /** dsk chunk 07: the target slot of "the creature you control" (the one whose filter that noun names). */
         fun slotFor(noun: String): Objects? = Filters.noun(noun)?.let { filter ->
@@ -13752,7 +13785,12 @@ internal class Sentences(
         // owner's control." (the cards linked to this object, CR 607.2a); vow chunk 07: "Put the exiled cards onto the battlefield …"
         Rtr.RETURN_THE_EXILED_CARDS.matchEntire(sentence)?.let { m ->
             val cards = exiledCard ?: return null
-            val to = if (m.groupValues[1] == "to their owners' hands") Destination(Zone.Hand) else Destination(Zone.Battlefield, controller = Players.OwnerOf(cards))
+            // stx chunk 05r: "Return the exiled card to its owner's graveyard." (a card goes to its owner's graveyard, CR 404.1)
+            val to = when (m.groupValues[1]) {
+                "to their owners' hands" -> Destination(Zone.Hand)
+                "to its owner's graveyard" -> Destination(Zone.Graveyard)
+                else -> Destination(Zone.Battlefield, controller = Players.OwnerOf(cards))
+            }
             return listOf(Step.Do(Effect.Move(cards, to)))
         }
         // rtr chunk 01: "You may exile up to three other target creatures from the battlefield and/or creature cards from graveyards."
@@ -15510,7 +15548,7 @@ internal class Sentences(
         val ENCHANTED_BECOMES_TAPPED = Regex("""enchanted (?:land|creature|permanent) becomes tapped""")
         // mkm chunk 01: also without "you may" and with "up to X" (Aurelia's Vindicator)
         val EXILE_UP_TO_TARGETS_AND_OR_CARDS = Regex("""(You may e|E)xile (up to \w+) (other )?target (.+?) from the battlefield (?:and/)?or (.+?) from (?:graveyards|a graveyard)\.""")
-        val RETURN_THE_EXILED_CARDS = Regex("""(?:Return|Put) (?:the exiled cards?|all cards exiled with it) (to their owners' hands|(?:to|onto) the battlefield under (?:their|its) owner's control|(?:to|onto) the battlefield under their owners' control)\.""") // inr chunk 08: card
+        val RETURN_THE_EXILED_CARDS = Regex("""(?:Return|Put) (?:the exiled cards?|all cards exiled with it) (to their owners' hands|to its owner's graveyard|(?:to|onto) the battlefield under (?:their|its) owner's control|(?:to|onto) the battlefield under their owners' control)\.""") // stx chunk 05r: to its owner's graveyard; inr chunk 08: card
         // rtr chunk 01
         val SACRIFICE_IT_UNLESS_YOU = Regex("""Sacrifice (it|this \w+) unless you (.+)\.""")
         val EXCHANGE_CONTROL_OF_SELF_AND_TARGET = Regex("""(You may )?[Ee]xchange control of (.+) and target (.+)\.""")
@@ -16077,7 +16115,7 @@ internal class Sentences(
         val ALTERNATIVE_COST_FOR_SPELLS = Regex("""(Once each turn, )?[Yy]ou may (?:pay (\{[^ ]+\})|(collect evidence \d+)) rather than pay the mana cost for (?:a spell|spells|([A-Za-z ]+?) spells) you cast( from exile)?\.""") // inr chunk 09: "Zombie creature spells"
         val GETS_AND_GAINS_UNTIL_EOT = Regex("""(.+?) gets ([+-](?:\d+|X))/([+-](?:\d+|X)) and (gains|loses) (.+) until (end of turn|your next turn)\.""")
         // mh3 chunk 09: "the amount of life you gained this turn"
-        val DEALS_DAMAGE_EQUAL_TO = Regex("""(.+?) deals damage equal to (the number of .+?|the power of .+?|the amount of .+?|the (?:exiled card|sacrificed creature)'s (?:power|toughness|mana value)) to (any target|target .+|each opponent|that creature|each \w+ and each \w+)\.""") // snc chunk 08: each creature and each planeswalker; isd chunk 07: the exiled card's (neo chunk 07: mana value); bro chunk 08: the sacrificed creature's; dmu chunk 06: that creature
+        val DEALS_DAMAGE_EQUAL_TO = Regex("""(.+?) deals damage equal to (the number of .+?|the power of .+?|the amount of .+?|the (?:exiled card|sacrificed creature)'s (?:power|toughness|mana value)|that card's (?:power|toughness|mana value)) to (any target|target .+|each opponent|that creature|each \w+ and each \w+)\.""") // stx chunk 05r: that card's (the bound card); snc chunk 08: each creature and each planeswalker; isd chunk 07: the exiled card's (neo chunk 07: mana value); bro chunk 08: the sacrificed creature's; dmu chunk 06: that creature
         // dungeons: no duration ("You may play them."): for as long as they remain exiled
         val YOU_MAY_PLAY_EXILED = Regex("""You may (play|cast) (it|them|that card)(?: (this turn|until the end of your next turn))?\.""") // dmu chunk 05: that card // inr chunk 08: cast
         val MILL_THEN_RETURN_FROM_AMONG_THEM = Regex("""Mill (\w+) cards, then return up to (\w+) (.+) from among them to your hand\.""")
@@ -18158,14 +18196,19 @@ internal class Sentences(
         // (a reflexive trigger, CR 603.12)
         // woe chunk 10, lci chunk 04: "When you discard a card this way, …" (any card: it triggers whenever a card was discarded);
         // lci chunk 04: "When you discard a card this way, target player mills cards equal to its mana value." ("it" is the discarded card)
+        // stx chunk 05r: Flamethrower Sonata: discard first, then draw; "an instant or sorcery card" (the discarded card's types, CR 603.12)
         Tla.LOOT_WHEN_DISCARD_NONLAND.matchEntire(sentence)?.let { m ->
             val discarded = Objects.Bound("discarded")
-            val reflexive = instructions(m.groupValues[2], it = discarded) ?: return null
-            val condition = if (m.groupValues[1].isEmpty()) arcanum.api.Condition.NonEmpty("discarded")
-                else arcanum.api.Condition.ObjectMatches(discarded, ObjectFilter.Not(ObjectFilter.Type(CardType.Land)))
-            return listOf(Step.Do(Effect.Draw(Players.You, Value.Fixed(1))),
-                Step.Do(Effect.Discard(Players.You, Value.Fixed(1), ObjectFilter.Any, preBind = "discarded")),
-                Step.If(condition, then = listOf(Step.Do(Effect.ReflexiveTrigger(reflexive)))))
+            val reflexive = instructions(m.groupValues[3], it = discarded) ?: return null
+            val condition = when (m.groupValues[2]) {
+                "" -> arcanum.api.Condition.NonEmpty("discarded")
+                "nonland " -> arcanum.api.Condition.ObjectMatches(discarded, ObjectFilter.Not(ObjectFilter.Type(CardType.Land)))
+                else -> arcanum.api.Condition.ObjectMatches(discarded, Filters.noun(m.groupValues[2] + "card") ?: return null)
+            }
+            val draw = Step.Do(Effect.Draw(Players.You, Value.Fixed(1)))
+            val discard = Step.Do(Effect.Discard(Players.You, Value.Fixed(1), ObjectFilter.Any, preBind = "discarded"))
+            return (if (m.groupValues[1].isEmpty()) listOf(draw, discard) else listOf(discard, draw)) +
+                Step.If(condition, then = listOf(Step.Do(Effect.ReflexiveTrigger(reflexive))))
         }
         // "tap up to one target creature. It doesn't untap during its controller's untap step for as long as you control Ty Lee."
         Tla.TAP_DOESNT_UNTAP_AS_LONG_AS.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
@@ -21489,6 +21532,14 @@ internal class Sentences(
         }
         // otj chunk 04: "Then you may exile a card from a graveyard." (chosen as it resolves, not targeted: zero or one, CR 608.2d); "it" and
         // "that card" are then the card in exile (CR 400.7)
+        // stx chunk 05r: Torrent Sculptor: "exile an instant or sorcery card from your graveyard." (one, if there is one, chosen as it resolves,
+        // CR 608.2d; "that card" is then the card in exile, CR 400.7)
+        Stx.EXILE_A_FROM_YOUR_GRAVEYARD.matchEntire(sentence)?.let { m ->
+            val filter = Filters.noun(m.groupValues[1]) ?: return null
+            context.it = Objects.Bound("exiled")
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), postBind = "exiled")))
+        }
         Otj.MAY_EXILE_A_FROM_GRAVEYARD.matchEntire(sentence)?.let { m ->
             val filter = Filters.noun(m.groupValues[1]) ?: return null
             context.it = Objects.Bound("exiled")

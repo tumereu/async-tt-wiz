@@ -50,6 +50,17 @@ internal object Stx {
     val SEARCH_INTO_GRAVEYARD_IF_IT = Regex("""(Search your library for [^.]+?, put (?:it|that card) into your graveyard, then shuffle\.) (If it's [^.]+\.)""")
     // stx chunk 05: Containment Breach: "If its mana value is 2 or less, …" (about the object an earlier sentence acted on)
     val ITS_NUMBER_IS = Regex("""its (power|toughness|mana value) is (\d+) or (greater|less)""")
+    // stx chunk 05r: Torrent Sculptor: "half that card's mana value" after an exile that bound the card
+    val THAT_CARDS_NUMBER = Regex("""that card's (power|toughness|mana value)""")
+    // stx chunk 05r: Torrent Sculptor: "exile an instant or sorcery card from your graveyard." (chosen as it resolves, no target)
+    // stx chunk 05r: Mavinda, Students' Advocate
+    val IF_THAT_SPELL_DOESNT_TARGET_COSTS_MORE = Regex("""If that spell doesn't target an? (.+?), it costs ((?:\{[^}]+\})+) more to cast this way\.""")
+    // stx chunk 05r: Codie, Vociferous Codex
+    val YOU_CANT_CAST_KIND_SPELLS = Regex("""You can't cast ([a-z]+ spells)\.""")
+    val EXILE_UNTIL_LESSER_MAY_CAST_UNTIL_EOT_REST_BOTTOM = Regex("""Exile cards from the top of your library until you exile an? (.+?) with lesser mana value\. Until end of turn, you may cast that card without paying its mana cost\. Put each other card exiled this way on the bottom of your library in a random order\.""")
+    // stx chunk 05r: Codie: "Add {W}{U}{B}{R}{G}. When you next cast a spell this turn, …" (every later sentence is the delayed trigger's)
+    val THEN_WHEN_YOU_NEXT_CAST = Regex("""([^."]+\.) (When you next cast an? .+? this turn, .+)""")
+    val EXILE_A_FROM_YOUR_GRAVEYARD = Regex("""[Ee]xile an? (.+? card from your graveyard)\.""")
 }
 
 /** Conditions of Strixhaven: School of Mages (stx) wordings read in [Conditions]. */

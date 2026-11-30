@@ -510,7 +510,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             }
             is ObjectFilter.ManaValue -> c != null && compare(manaValue(id, c), filter.comparison, valueTesting(id, filter.value))
             is ObjectFilter.Targets -> {
-                val item = state.stackItems[id]
+                // stx chunk 05r: also the spell being cast, as its cost is determined after its targets are chosen (CR 601.2c, 601.2f)
+                val item = state.stackItems[id] ?: ctx.stackItem?.takeIf { it.id == id }
                 val targets = item?.targets?.values?.flatten().orEmpty()
                 val objectsTargeted = filter.objects?.let { objects(it).toSet() }.orEmpty()
                 val playersTargeted = filter.players?.let { players(it).toSet() }.orEmpty()

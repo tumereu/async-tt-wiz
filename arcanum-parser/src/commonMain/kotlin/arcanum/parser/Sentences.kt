@@ -5196,11 +5196,32 @@ internal class Sentences(
             val base = if (m.groupValues[2] == "power") Mechanic.SetPowerToughness(n, null) else Mechanic.SetPowerToughness(null, n)
             return Ability.Static(listOf(base, Mechanic.GainAbilities(listOf(granted))), affects = attached)
         }
+        // khm chunk 05: Moritte: enters as a copy of a permanent you control, legendary and snow too, and as a creature with two more +1/+1
+        // counters and changeling (the counters and the ability only as that type, CR 614.1c, 707.9b)
+        Khm.MAY_ENTER_AS_COPY_EXCEPT_SUPERTYPES_IF_CREATURE.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val of = Filters.noun(m.groupValues[2]) ?: return null
+            val supertypes = listOf(m.groupValues[3], m.groupValues[4]).map { n -> when (n) { "legendary" -> Supertype.Legendary; "snow" -> Supertype.Snow; else -> return null } }
+            val type = Filters.noun(m.groupValues[5]) ?: return null
+            val cardType = ((type as? ObjectFilter.Type)?.cardType as? arcanum.api.CardTypeRef.Literal)?.cardType ?: return null
+            val keyword = keywords(m.groupValues[8]) ?: return null
+            val counters = Modification.EntersWithCounters(Counters.kind(m.groupValues[7]) ?: return null, Value.Fixed(Numbers.count(m.groupValues[6]) ?: return null), ifEntersAs = type)
+            val except = listOf(arcanum.api.CopyException.Types(addSupertypes = supertypes), arcanum.api.CopyException.IfType(cardType, listOf(arcanum.api.CopyException.AddAbilities(keyword))))
+            return Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
+                modify = listOf(Modification.EntersAsCopy(of, except, optional = true, withCounters = listOf(counters))))), affects = Affected.Objects(Objects.Self))
+        }
         return null
     }
 
     /** khm: single sentences. */
     private fun khmEffect(sentence: String, context: Context): List<Step>? {
+        // khm chunk 05: Orvar: "create a token that's a copy of one of those permanents": one of the other permanents the cast spell targets,
+        // chosen as it resolves (CR 115.1, 608.2c, 707.2)
+        Khm.COPY_OF_ONE_OF_THOSE.matchEntire(sentence)?.takeIf { context.event is EventPattern.Cast }?.let {
+            val those = Filters.all(ObjectFilter.InZone(Zone.Battlefield), ObjectFilter.ControlledBy(PlayerFilter.You), ObjectFilter.Not(ObjectFilter.Is(Objects.Self)),
+                ObjectFilter.TargetedBy(Objects.EventObject(EventRole.Object)))
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(those, Value.Fixed(1), Value.Fixed(1)), bind = "copied", chooser = Players.You),
+                Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(Objects.Bound("copied")), Value.Fixed(1), Players.You, bind = "token")))
+        }
         // khm chunk 02: "You may have Arni's base power become 1 plus the greatest power among other creatures you control until end of turn."
         // (layer 7b, the number found as it resolves, CR 613.4b, 608.2h; toughness unchanged)
         Khm.MAY_HAVE_BASE_POWER_BECOME_PLUS_GREATEST.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->

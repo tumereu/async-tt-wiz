@@ -420,6 +420,8 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
                 CopyException.OwnPowerToughness -> f
                 // snc fixes: fixed as the copy is made (Effects.addCopy, CR 707.9b, 306.5b)
                 is CopyException.Loyalty -> (e.loyalty as? arcanum.api.Value.Fixed)?.let { f.copy(loyalty = PrintedNumber.Fixed(it.value)) } ?: f
+                // khm chunk 05: only when the copy is that type so far (CR 707.9b)
+                is CopyException.IfType -> if (e.cardType in f.types) exceptions(f, e.then) else f
             }
         }
 

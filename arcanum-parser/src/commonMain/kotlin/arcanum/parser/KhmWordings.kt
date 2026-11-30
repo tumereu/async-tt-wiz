@@ -35,4 +35,15 @@ internal object Khm {
     val DEALS_EXCESS_TO_ANY_OTHER_THAN_THAT = Regex("""(.+?) deals damage equal to the excess to any target other than that (?:permanent|creature)\.""")
     // khm chunk 04: "Equipped creature gets +3/+0 as long as it's legendary." (a bonus while the attached creature has a quality, CR 613.4c, 301.5)
     val ATTACHED_GETS_AS_LONG_AS_ITS = Regex("""(?:Equipped|Enchanted) creature gets ([+-]\d+)/([+-]\d+) as long as it's (legendary|an? .+?|[a-z]+)\.""")
+    // khm chunk 05: "you control three or more creatures that share a creature type" (the most creatures with one type in common, CR 205.3m)
+    val CONTROL_N_SHARE_CREATURE_TYPE = Regex("""you control (\w+) or more (.+?) that share a creature type""")
+    // khm chunk 05: "it targets one or more other permanents you control" (of the spell that triggered it, CR 115.1)
+    val IT_TARGETS_ONE_OR_MORE_OTHER = Regex("""it targets one or more other (.+)""")
+    // khm chunk 05: "create a token that's a copy of one of those permanents" (chosen as it resolves, CR 707.2)
+    val COPY_OF_ONE_OF_THOSE = Regex("""[Cc]reate a token that's a copy of one of those permanents\.""")
+    // khm chunk 05: "a spell or ability an opponent controls causes you to discard this card" (CR 701.9)
+    val OPPONENT_CAUSES_YOU_DISCARD = Regex("""a spell or ability an opponent controls causes you to discard (.+)""")
+    // khm chunk 05: "You may have Moritte enter as a copy of a permanent you control, except it's legendary and snow in addition to its other types
+    // and, if it's a creature, it enters with two additional +1/+1 counters on it and has changeling." (CR 707.9b, 614.1c)
+    val MAY_ENTER_AS_COPY_EXCEPT_SUPERTYPES_IF_CREATURE = Regex("""You may have (.+?) enter as a copy of an? (.+?), except it's ([a-z]+) and ([a-z]+) in addition to its other types and, if it's an? (\w+), it enters with (\w+) additional (\S+) counters on it and has (\w+)\.""")
 }

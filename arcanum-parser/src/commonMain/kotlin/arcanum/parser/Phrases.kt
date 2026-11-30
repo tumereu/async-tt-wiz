@@ -1612,6 +1612,18 @@ internal object Conditions {
             return Condition.ObjectMatches(Objects.Self, Filters.noun(m.groupValues[2]) ?: return@let)
         }
         Dmu.condition(text)?.let { return it } // dmu
+        // khm chunk 05: "you control three or more creatures that share a creature type"
+        Khm.CONTROL_N_SHARE_CREATURE_TYPE.matchEntire(text)?.let { m ->
+            val creatures = Filters.all(Filters.noun(m.groupValues[2].removeSuffix("s")) ?: return@let, ObjectFilter.ControlledBy(PlayerFilter.You))
+            return Condition.Compare(Value.MostSharing(Objects.Each(creatures), SharedQuality.CreatureType), Comparison.AtLeast,
+                Value.Fixed(Numbers.count(m.groupValues[1]) ?: return@let))
+        }
+        // khm chunk 05: "it targets one or more other permanents you control": the spell of a cast trigger targets one of them
+        Khm.IT_TARGETS_ONE_OR_MORE_OTHER.matchEntire(text)?.let { m ->
+            val others = Filters.all(Filters.noun(m.groupValues[1].removeSuffix("s").replace("permanents", "permanent")) ?: return@let,
+                ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), ObjectFilter.TargetedBy(Objects.EventObject(arcanum.api.EventRole.Object)))
+            return Condition.Exists(others, 1)
+        }
         // dgm: "this creature isn't a token" (CR 111.1)
         GTC_ISNT_A_TOKEN.matchEntire(text)?.takeIf { it.groupValues[1] in self || it.groupValues[1].replaceFirstChar { c -> c.lowercase() } in self }?.let {
             return Condition.Not(Condition.ObjectMatches(Objects.Self, ObjectFilter.Category(arcanum.api.ObjectCategory.Token)))

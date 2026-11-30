@@ -1191,6 +1191,10 @@ internal object Events {
         EXILED_FROM_THE_BATTLEFIELD.matchEntire(text)?.let { m ->
             return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, from = Zone.Battlefield, to = Zone.Exile)
         }
+        // stx chunk 01: "this creature is put into exile" (from anywhere, CR 603.6, 406.1)
+        STX_PUT_INTO_EXILE.matchEntire(text)?.let { m ->
+            return EventPattern.ZoneChange(subject(m.groupValues[1], self) ?: return null, to = Zone.Exile)
+        }
         // chunk 56: "this creature transforms into [its back face's name]": it transforms and then has that name (CR 701.27f)
         TRANSFORMS_INTO.matchEntire(text)?.let { m ->
             // mom chunk 04: "a permanent you control transforms into a Phyrexian": it is one after transforming (CR 701.27a; not a look-back
@@ -1466,6 +1470,7 @@ internal object Events {
     private val BEGINNING_OF_EACH = Regex("""the beginning of each (upkeep|end step)""")
     private val PUT_INTO_YOUR_GRAVEYARD_FROM_ANYWHERE = Regex("""(.+) (?:is|are) put into (your graveyard|graveyards) from anywhere""")
     // chunk 52
+    private val STX_PUT_INTO_EXILE = Regex("""(.+) is put into exile""")
     private val EXILED_FROM_THE_BATTLEFIELD = Regex("""(.+) is exiled from the battlefield""")
     // chunk 56
     private val TRANSFORMS_INTO = Regex("""(.+) transforms into (.+)""")

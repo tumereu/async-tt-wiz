@@ -20,7 +20,7 @@ internal object One {
     // one chunk 01: Carnivorous Canopy, Reject Imperfection, Serum Snare (and tmt's "If its mana value was 4 or less"): the earlier target's
     // mana value as it last existed (CR 608.2h)
     val IF_MANA_VALUE_WAS = Regex(
-        """If (?:(?:its|that (?:permanent|spell|creature|card)'s) mana value was|(?:it|that (?:permanent|spell|creature|card)) had mana value) (\d+) or (less|greater), (.+)""")
+        """If (?:(?:its|that (?:permanent|spell|creature|card)'s) mana value was|(?:it|that (?:permanent|spell|creature|card)) (?:had|has) mana value) (\d+) or (less|greater), (.+)""")
     // one chunk 01: Expand the Sphere
     val IF_PUT_FEWER_REPEAT_DIFFERENCE = Regex("""If you put fewer than (\w+) (?:\w+ )?(?:lands|cards) onto the battlefield this way, (.+) a number of times equal to the difference\.""")
     // one chunk 01: Ichormoon Gauntlet

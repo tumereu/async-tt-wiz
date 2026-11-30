@@ -200,7 +200,7 @@ internal object Msh {
     val ADAPTOID = Regex("""Choose another target creature\. If that creature has (\w+) and (.+?) doesn't, put an? \1 counter on \2\. Do the same for (.+)\.""")
     val FEWER_THAN_DRAW_DIFFERENCE = Regex("""At the beginning of your end step, if you have fewer than (\w+) cards in hand, draw cards equal to the difference\.""")
     val PAY_CREATE_COPY_IF_NOT_CREATURE = Regex("""[Yy]ou may pay (\{[^}]+\})\. If you do, create a token that's a copy of it\. If the token isn't a creature, it becomes an? (\d+)/(\d+) ([A-Z][A-Za-z ]+?) creature in addition to its other types\.""")
-    val LOOK_REVEAL_AND_PUT_REST_ANY_ORDER = Regex("""Look at the top (\w+) cards of your library\. You may reveal an? (.+?) from among them and put it into your hand\. Put the rest on the bottom of your library in any order\.""")
+    val LOOK_REVEAL_AND_PUT_REST_ANY_ORDER = Regex("""Look at the top (\w+) cards of your library\. You may reveal an? (.+?) from among them and put (?:it|that card) into your hand\. Put the rest on the bottom of your library in any order\.""")
     val COUNTERS_THEN_LOOK_PUT_TRANSFORM = Regex("""Put (\w+) (\S+) counters on (.+?), then look at the top (\w+) cards of your library\. You may put an? (.+?) from among them onto the battlefield\. If it's a double-faced card, you may transform it\. Put the rest on the bottom of your library in a random order\.""")
     val DRAW_THEN_GAINS_QUOTED = Regex("""Draw a card\. Until end of turn, (.+?) gains "(.+)"""")
     val BASE_POWER_EQUAL_TO = Regex("""(.+?)'s base power is equal to (.+)\.""")

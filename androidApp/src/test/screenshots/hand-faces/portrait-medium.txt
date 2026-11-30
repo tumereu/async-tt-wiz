@@ -1,1 +1,0 @@
-Alice's seven-card hand in portrait with "Show mana costs" on at the Medium symbol size (the default): each card's mana cost as symbols at the right end of its name row, the name clipped at them, nothing over the art (choice: Medium a little under the name's height; the symbols take at most about half the row).

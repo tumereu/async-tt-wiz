@@ -56,9 +56,6 @@ class TableCardPainter(val density: Float, scene: TableScene, val cache: TableDr
     val noteScale = scene.appearance.text(CardTextScalePart.VALUES)
     val valueScale = scene.appearance.text(CardTextScalePart.VALUES)
     val titleBand = cardTitleBand(titleScale)
-    /** TBL-248: the mana cost symbols' size. */
-    val manaSymbolSize = scene.appearance.manaSymbolSize
-    val manaSymbolScale = manaSymbolSize.scale
     val artBottom = 40f - maxOf(10f, 7f * valueScale + 3f)
     fun DrawScope.text(value: String, x: Float, y: Float, max: Int = 16) {
         drawNativeText(value.take(max), x * density, y * density, paint)
@@ -365,12 +362,12 @@ class TableCardPainter(val density: Float, scene: TableScene, val cache: TableDr
         val textColor = paint.color
         if (i.enteredThisTurn) paint.color = i.titleColor
         // TBL-246 (owner, 2026-11-30): the mana cost at the name row's right end (before a hand row card's zone badge, ZON-079),
-        // the name clipped at it, never shortened with an ellipsis
+        // the name clipped at it, never shortened with an ellipsis; each symbol exactly the name text's height (owner, 2026-11-30)
         val titleCost = i.manaCost
         if (titleCost != null) {
             val right = minOf(cardWidth - titleInset, cardWidth - (if (i.handZone != null) 2 * zoneBadgeRadius(cardWidth) - 1f else 0f))
-            val pip = minOf(MANA_TITLE_PIP_SHARE * 28f * titleScale * manaSymbolScale, titleBand - 2f) * tz
-            val room = (right - titleInset) * manaTitleRoomShare(manaSymbolSize)
+            val pip = paint.textSize / density
+            val room = (right - titleInset) * MANA_TITLE_ROOM_SHARE
             val pips = manaPipsWidth(titleCost, room, pip)
             val each = manaPipSize(manaCostTokens(titleCost).size, room, pip)
             manaPips(titleCost, right, top = titleBand * tz / 2 - each / 2, room = room, size = pip)

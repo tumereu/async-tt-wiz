@@ -1,1 +1,1 @@
-Alice's discard to hand size: each card of the Hand area tinted red (her Mountains as red lands), with its mana cost symbol over its art, its type icon and an Ember Cub's P/T 2/1 on its bottom row.
+Alice's discard to hand size with "Show mana costs" on: each card of the Hand area tinted red (her Mountains as red lands), with its mana cost symbol at the right end of its name row (the name clipped at it), its type icon and an Ember Cub's P/T 2/1 on its bottom row.

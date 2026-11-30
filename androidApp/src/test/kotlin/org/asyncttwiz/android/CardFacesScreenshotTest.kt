@@ -21,12 +21,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
-import arcanum.engine.Engine
-import arcanum.engine.state.PlayerId
-import org.asyncttwiz.automatum.ComputedBoard
 import org.asyncttwiz.automatum.FrameTint
 import org.asyncttwiz.protocol.*
 import org.junit.After
@@ -43,8 +41,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * TBL-245, TBL-246, TBL-247, TBL-239 (owner, 2026-11-29): card faces show their colours as a faint tint, their mana cost as
- * symbols on hand and panel cards (with a switch), and their type icons and P/T on every small card. Boards made by hand of
+ * TBL-245, TBL-246, TBL-247, TBL-248, TBL-239 (owner, 2026-11-29, 2026-11-30): card faces show their colours as a faint tint,
+ * their mana cost as symbols in the name row of hand and panel cards (with a switch, off by default, and a size), and their type
+ * icons and P/T on every small card. Boards made by hand of
  * invented cards (wording from real oracle templates), with the engine state of the same cards ([EngineFixture]).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -146,33 +145,17 @@ class CardFacesScreenshotTest {
         bf(a, forest, forest, mountain) + grave(a, stalker, mediator, pact, torrent, oracle, ford, mountain) + hand(a, mountain) +
         bf(b, mountain, mountain) + hand(b, mountain)) }
 
-    /** [board] as the table drew it before TBL-245 and TBL-246 (no tint, no mana cost), for the comparison's "today". */
-    private fun today(board: TableBoard): TableBoard {
-        val values = assertNotNull(board.values)
-        val wire = values.computed.wire()
-        fun plain(cards: Map<String, org.asyncttwiz.automatum.ComputedCard>) = cards.mapValues { it.value.copy(frame = null, manaCost = null) }
-        val state = assertNotNull(board.engine).state
-        val computed = ComputedBoard.restored(ComputedBoard.Wire(plain(wire.cards), wire.unsupported, wire.manualAbilities,
-            wire.manualCards, wire.exileStates, wire.handRow, wire.computed, wire.withEffects, wire.othersPlayable,
-            plain(wire.offBattlefield)), state)
-        val view = Engine.view(state)
-        return board.copy(values = EngineBoardValues(a, computed, org.asyncttwiz.automatum.EngineProjection.Board(board.board, board.definitions),
-            board.gameId, state, view, arcanum.engine.Host.visible(state, PlayerId(a), view), EngineWorker.Direct))
-    }
-
-    /** [viewer]'s table of [play] as the app draws it: portrait, [landscape] or ([desktop]) the desktop layout's; [plain]: as before
-     * the tint and mana costs ([today]). Drawn once per test; a later call changes only [plain] (the cards' sizes follow the
-     * Settings as they change). */
-    private fun render(play: PlayState, viewer: String = a, landscape: Boolean = false, desktop: Boolean = false, plain: Boolean = false,
+    /** [viewer]'s table of [play] as the app draws it: portrait, [landscape] or ([desktop]) the desktop layout's. Drawn once per
+     * test; a later call only lets it settle (the cards and their symbols follow the Settings as they change). */
+    private fun render(play: PlayState, viewer: String = a, landscape: Boolean = false, desktop: Boolean = false,
         toolkit: TableToolkitController = TableToolkitController(viewer, { engineTableBoard(play, viewer) }, { true }, { _, _ -> true })) {
-        plainNow = plain
         if (drawn) { compose.waitForIdle(); return }
         drawn = true
         compose.setContent {
             MaterialTheme {
                 NoRipples {
                     EngineFixtureTable(play, viewer) {
-                        val board = engineTableBoard(play, viewer).let { if (plainNow) today(it) else it }
+                        val board = engineTableBoard(play, viewer)
                         val hooks = TableRuntimeHooks(navigation = {}, chat = {}, history = {}, undo = { true }, controlsConnected = true)
                         if (desktop) CompositionLocalProvider(LocalAppLayout provides AppLayout.Desktop, LocalDesktopFrame provides DesktopFrame(false)) {
                             Column(Modifier.fillMaxSize().background(Color(0xfff3f5f5))) {
@@ -194,7 +177,6 @@ class CardFacesScreenshotTest {
         compose.waitForIdle()
     }
 
-    private var plainNow by androidx.compose.runtime.mutableStateOf(false)
     private var drawn = false
 
     /** [viewer]'s hand row items of [play] with [appearance]. */
@@ -206,17 +188,21 @@ class CardFacesScreenshotTest {
     }
     private fun List<TableItem>.named(name: String) = single { it.label.startsWith("$name, ") }
 
-    /** The phone layout's Hand card size [size] (TBL-034) while [block] runs. */
-    private fun withHandSize(size: Float, block: () -> Unit) {
-        val preferences = CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current, AppLayout.Phone)
-        preferences.customizeAreas(true)
-        preferences.setSize(size, CardArea.HAND)
-        try { block() } finally { preferences.customizeAreas(false) }
+    /** The [layout]'s "Show mana costs" on (TBL-247) at "Mana symbol size" [size] (TBL-248) while [block] runs. */
+    private fun withManaCosts(layout: AppLayout = AppLayout.Phone, size: ManaSymbolSize = ManaSymbolSize.Medium, block: () -> Unit) {
+        val preferences = CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current, layout)
+        preferences.manaCosts(true)
+        preferences.manaSymbolSize(size)
+        try { block() } finally { preferences.manaCosts(false); preferences.manaSymbolSize(ManaSymbolSize.Medium) }
     }
+
+    /** TBL-248: the [layout]'s "Mana symbol size" [size] from now on. */
+    private fun symbolSize(size: ManaSymbolSize, layout: AppLayout = AppLayout.Phone) =
+        CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current, layout).manaSymbolSize(size)
 
     // TBL-245: the tint rule as the table shows it: mono, gold, hybrid, colourless, the lands' kinds; a hand card's mana cost
     @Test fun eachCardTakesItsTint() {
-        val items = handRow(handBoard)
+        val items = handRow(handBoard, CardAppearance(manaCosts = true))
         assertEquals(FrameTint.Mono('G'), items.named("Grove Stalker").tint)
         assertEquals(FrameTint.Gold, items.named("Tidecaller Pact").tint)
         assertEquals(FrameTint.Pair('R', 'W'), items.named("Cinderhorn Mediator").tint)
@@ -225,7 +211,8 @@ class CardFacesScreenshotTest {
         assertEquals("{X}{R}", items.named("Blazing Torrent").manaCost)
         assertNull(items.named("Tidegrove Ford").manaCost, "a land has no mana cost")
         val board = engineTableBoard(tintBoard, a)
-        val field = TablePresentation.scene(game, board, a, 412f, 892f, false, computed = assertNotNull(board.values).computed).items
+        val field = TablePresentation.scene(game, board, a, 412f, 892f, false, appearance = CardAppearance(manaCosts = true),
+            computed = assertNotNull(board.values).computed).items
             .filter { it.kind == TableItemKind.CARD && it.zone == PlayZone.BATTLEFIELD && it.owner == a && !it.projection }
         assertEquals(FrameTint.Mono('G'), field.first { it.label.startsWith("Forest, ") }.tint)
         assertEquals(FrameTint.Gold, field.named("Prism Hollow").tint)
@@ -235,73 +222,65 @@ class CardFacesScreenshotTest {
         assertTrue(handRow(handBoard, viewer = b).none { it.owner == a })
     }
 
-    // TBL-247: with "Show mana costs" off no hand card shows its mana cost; its tint, types and P/T stay
-    @Test fun theSwitchHidesTheManaCosts() {
-        val off = handRow(handBoard, CardAppearance(manaCosts = false))
+    // TBL-247 (owner, 2026-11-30: "default off"): by default no hand card shows its mana cost; its tint, types and P/T stay
+    @Test fun theManaCostsAreOffByDefault() {
+        assertEquals(false, CardAppearance().manaCosts)
+        assertEquals(false, DesktopCardAppearance.manaCosts)
+        val off = handRow(handBoard)
         assertTrue(off.all { it.manaCost == null })
         assertEquals(FrameTint.Mono('G'), off.named("Grove Stalker").tint)
         assertEquals("2/2", off.named("Grove Stalker").corner)
-        assertEquals("{1}{G}", handRow(handBoard).named("Grove Stalker").manaCost)
-        CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current, AppLayout.Phone).manaCosts(false)
+        assertEquals("{1}{G}", handRow(handBoard, CardAppearance(manaCosts = true)).named("Grove Stalker").manaCost)
         render(handBoard)
         compose.onNodeWithContentDescription("Grove Stalker, owner Alice, untapped, Creature, 2/2").assertExists()
         kotlin.test.assertEquals(0, compose.onAllNodes(SemanticsMatcher.keyIsDefined(CardManaCost)).fetchSemanticsNodes().size)
         captureShot("$SCREENSHOTS/hand-faces/mana-costs-off.png",
-            "With \"Show mana costs\" off, Alice's seven-card hand keeps its tints, type icons and P/T, without the mana cost symbols.")
+            "By default (\"Show mana costs\" off), Alice's seven-card hand shows its tints, type icons and P/T, without the mana cost symbols.")
     }
 
-    // TBL-245, TBL-246 (owner, 2026-11-29): the comparison the owner picks from, portrait: today, (a) small symbols on today's
-    // card size, (b) the Hand card size 1.15× and 1.3× with the symbols in the same place
-    @Test fun handFacesPortrait() {
-        render(handBoard, plain = true)
-        captureShot("$SCREENSHOTS/hand-faces/portrait-today.png",
-            "Today: Alice's seven-card hand in portrait drawn as before, white cards with their type icons and P/T, no colour and no mana cost.")
+    // TBL-246, TBL-248 (owner, 2026-11-30): with "Show mana costs" on, the mana cost sits at the right end of each card's name row,
+    // the name clipped at it; at each "Mana symbol size", portrait
+    @Test fun handFacesPortrait() = withManaCosts {
         render(handBoard)
         compose.onNode(SemanticsMatcher.expectValue(CardManaCost, "{2}{W}{U}{B}")).assertExists()
-        captureShot("$SCREENSHOTS/hand-faces/portrait-a.png",
-            "(a) The same hand at today's card size: each card faintly tinted in its colours (green, gold, the hybrid's red-to-white, silver, the dual land's green-to-blue) with its mana cost as small symbols over its art's top-right corner (choice: pending the owner's pick).")
-        withHandSize(1.15f) {
-            render(handBoard)
-            captureShot("$SCREENSHOTS/hand-faces/portrait-b115.png",
-                "(b) The same hand with the Hand card size at 1.15×: the tints and the mana cost symbols, larger with the cards, at the art's top right (choice: the same place as in (a)).")
-        }
-        withHandSize(1.3f) {
-            render(handBoard)
-            captureShot("$SCREENSHOTS/hand-faces/portrait-b130.png",
-                "(b) The same hand with the Hand card size at 1.3×: the tints and the mana cost symbols, larger with the cards, at the art's top right (choice: the same place as in (a)).")
-        }
+        captureShot("$SCREENSHOTS/hand-faces/portrait-medium.png",
+            "Alice's seven-card hand in portrait with \"Show mana costs\" on at the Medium symbol size (the default): each card's mana cost as symbols at the right end of its name row, the name clipped at them, nothing over the art (choice: Medium a little under the name's height; the symbols take at most about half the row).")
+        symbolSize(ManaSymbolSize.Small)
+        render(handBoard)
+        captureShot("$SCREENSHOTS/hand-faces/portrait-small.png",
+            "The same hand with the Small mana symbol size: smaller symbols, more of each name (choice: 0.8× Medium).")
+        symbolSize(ManaSymbolSize.Large)
+        render(handBoard)
+        captureShot("$SCREENSHOTS/hand-faces/portrait-large.png",
+            "The same hand with the Large mana symbol size: larger symbols, less of each name (choice: 1.25× Medium).")
     }
 
-    // TBL-245, TBL-246: the same comparison in landscape
-    @Test @Config(qualifiers = "w892dp-h412dp-land-mdpi") fun handFacesLandscape() {
-        render(handBoard, landscape = true, plain = true)
-        captureShot("$SCREENSHOTS/hand-faces/landscape-today.png",
-            "Today: Alice's seven-card hand in landscape drawn as before, white cards with no colour and no mana cost.")
+    // TBL-246, TBL-248: the same in landscape
+    @Test @Config(qualifiers = "w892dp-h412dp-land-mdpi") fun handFacesLandscape() = withManaCosts {
         render(handBoard, landscape = true)
-        captureShot("$SCREENSHOTS/hand-faces/landscape-a.png",
-            "(a) The same hand in landscape at today's card size: faint tints and the mana cost as small symbols over each card's art, where the fan's next card covers all but the last card's top-right corner (question for the owner; choice: pending the owner's pick).")
-        withHandSize(1.15f) {
-            render(handBoard, landscape = true)
-            captureShot("$SCREENSHOTS/hand-faces/landscape-b115.png",
-                "(b) The same hand in landscape with the Hand card size at 1.15×, tints and mana cost symbols larger with the cards.")
-        }
-        withHandSize(1.3f) {
-            render(handBoard, landscape = true)
-            captureShot("$SCREENSHOTS/hand-faces/landscape-b130.png",
-                "(b) The same hand in landscape with the Hand card size at 1.3×, tints and mana cost symbols larger with the cards.")
-        }
+        captureShot("$SCREENSHOTS/hand-faces/landscape-medium.png",
+            "Alice's hand in landscape with \"Show mana costs\" on at the Medium symbol size: the symbols at the right end of each name row, where the fan's next card covers them on all but the last card.")
+        symbolSize(ManaSymbolSize.Small)
+        render(handBoard, landscape = true)
+        captureShot("$SCREENSHOTS/hand-faces/landscape-small.png", "The same landscape hand with the Small mana symbol size.")
+        symbolSize(ManaSymbolSize.Large)
+        render(handBoard, landscape = true)
+        captureShot("$SCREENSHOTS/hand-faces/landscape-large.png", "The same landscape hand with the Large mana symbol size.")
     }
 
-    // TBL-245, TBL-246 (WEB-015): the desktop table's hand with "Hand cards: full picture" off (its default shows printed pictures,
-    // unchanged): today and (a)
-    @Test @Config(qualifiers = "w1440dp-h900dp-land-mdpi") fun handFacesOnTheDesktopTable() {
+    // TBL-246, TBL-248 (WEB-015): the desktop table's hand with "Hand cards: full picture" off (its default shows printed pictures,
+    // unchanged)
+    @Test @Config(qualifiers = "w1440dp-h900dp-land-mdpi") fun handFacesOnTheDesktopTable() = withManaCosts(AppLayout.Desktop) {
         CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current, AppLayout.Desktop).fullPicture(hand = true, enabled = false)
-        render(handBoard, desktop = true, plain = true)
-        captureShot("$SCREENSHOTS/hand-faces/desktop-today.png",
-            "Today: Alice's hand on the desktop table with \"Hand cards: full picture\" off, white cards with no colour and no mana cost.")
         render(handBoard, desktop = true)
-        captureShot("$SCREENSHOTS/hand-faces/desktop-a.png",
-            "(a) The same desktop hand: faint tints and the mana cost symbols over each card's art, sized with the card's texts, where the fan's next card covers each card's top-right corner until it rises (question for the owner; choice: pending the owner's pick).")
+        captureShot("$SCREENSHOTS/hand-faces/desktop-medium.png",
+            "Alice's hand on the desktop table with \"Hand cards: full picture\" off and \"Show mana costs\" on at the Medium symbol size: the symbols at the right end of each name row, sized with the name, where the fan's next card covers them until a card rises.")
+        symbolSize(ManaSymbolSize.Small, AppLayout.Desktop)
+        render(handBoard, desktop = true)
+        captureShot("$SCREENSHOTS/hand-faces/desktop-small.png", "The same desktop hand with the Small mana symbol size.")
+        symbolSize(ManaSymbolSize.Large, AppLayout.Desktop)
+        render(handBoard, desktop = true)
+        captureShot("$SCREENSHOTS/hand-faces/desktop-large.png", "The same desktop hand with the Large mana symbol size.")
     }
 
     // TBL-245: battlefields of every tint
@@ -311,32 +290,29 @@ class CardFacesScreenshotTest {
             "Alice's battlefield of green, blue, black, white and red creatures, the gold Sage, the red-to-white hybrid Mediator, a silver artifact and a red planeswalker, with a green Forest, a blue Island, a white Plains, the green-to-blue Tidegrove Ford, the gold any-colour Prism Hollow and the silver colourless Dustwind Flats; Bob's the same kinds, no mana cost on any battlefield card.")
     }
 
-    // TBL-239, TBL-245, TBL-246: a graveyard list's cards show their tints, mana costs, type icons and printed P/T or loyalty
-    @Test fun aGraveyardListShowsTypesAndPowerAndToughness() = graveyardList("$SCREENSHOTS/zones/graveyard-types-pt.png",
-        "Alice's graveyard list opened by a double tap on her graveyard: each card tinted in its colours with its mana cost symbols, its type icons and in its corner a creature's printed P/T or the planeswalker's printed loyalty 3.")
-
-    private fun graveyardList(shot: String, caption: String) {
+    // TBL-239, TBL-245, TBL-246: a graveyard list's cards show their tints, mana costs (with "Show mana costs" on), type icons and
+    // printed P/T or loyalty
+    @Test fun aGraveyardListShowsTypesAndPowerAndToughness() = withManaCosts {
         val toolkit = TableToolkitController(a, { engineTableBoard(graveBoard, a) }, { true }, { _, _ -> true })
         render(graveBoard, toolkit = toolkit)
         compose.onNodeWithContentDescription("Alice graveyard, 7 cards").performTouchInput { doubleClick() }
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         val board = engineTableBoard(graveBoard, a)
-        val scene = TablePresentation.scene(game, board, a, 412f, 892f, false, toolkit.layoutState.value, computed = assertNotNull(board.values).computed)
+        val scene = TablePresentation.scene(game, board, a, 412f, 892f, false, toolkit.layoutState.value,
+            appearance = CardAppearance(manaCosts = true), computed = assertNotNull(board.values).computed)
         val stalkerRow = scene.items.single { it.label == "Graveyard panel: Grove Stalker" }
         assertEquals(listOf("Creature"), stalkerRow.cardTypes)
         assertEquals("2/2", stalkerRow.corner)
         assertEquals("{1}{G}", stalkerRow.manaCost)
         assertEquals("3", scene.items.single { it.label == "Graveyard panel: Ash Oracle" }.corner, "its printed loyalty")
-        captureShot(shot, caption)
+        captureShot("$SCREENSHOTS/zones/graveyard-types-pt.png",
+            "Alice's graveyard list opened by a double tap on her graveyard, \"Show mana costs\" on: each card tinted in its colours with its mana cost symbols at the right end of its name row (the name clipped at them), its type icons and in its corner a creature's printed P/T or the planeswalker's printed loyalty 3.")
     }
 
     // TBL-239, TBL-245, TBL-246: the cards of a discard panel (Alice's discard to hand size, played on the simulated server) show
-    // their tints, mana costs, type icons and P/T
-    @Test fun aDiscardPanelShowsTypesAndPowerAndToughness() = discardPanel("$SCREENSHOTS/panels/discard-types-pt.png",
-        "Alice's discard to hand size: each card of the Hand area tinted red (her Mountains as red lands), with its mana cost symbol over its art, its type icon and an Ember Cub's P/T 2/1 on its bottom row.")
-
-    private fun discardPanel(shot: String, caption: String) {
+    // their tints, mana costs (with "Show mana costs" on), type icons and P/T
+    @Test fun aDiscardPanelShowsTypesAndPowerAndToughness() = withManaCosts {
         val kit = EngineTableKit()
         try {
             kit.toAliceDiscard()
@@ -360,87 +336,21 @@ class CardFacesScreenshotTest {
                 SemanticsMatcher.expectValue(ChoiceCardValues, "Creature, 2/1")).onFirst().assertExists()
             compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Storm Spark") and inHand and
                 SemanticsMatcher.expectValue(ChoiceCardValues, "Instant") and SemanticsMatcher.expectValue(CardManaCost, "{R}")).onFirst().assertExists()
-            captureShot(shot, caption)
+            captureShot("$SCREENSHOTS/panels/discard-types-pt.png",
+                "Alice's discard to hand size with \"Show mana costs\" on: each card of the Hand area tinted red (her Mountains as red lands), with its mana cost symbol at the right end of its name row (the name clipped at it), its type icon and an Ember Cub's P/T 2/1 on its bottom row.")
         } finally {
             AutomatumBoards.reset()
         }
     }
 
-    /** TBL-246 variant (c), the owner's prototype (2026-11-30): the [layout]'s Hand card size 1.3× and the mana costs in the name
-     * row while [block] runs. */
-    private fun withVariantC(layout: AppLayout = AppLayout.Phone, block: () -> Unit) {
-        val preferences = CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current, layout)
-        preferences.customizeAreas(true)
-        preferences.setSize(1.3f, CardArea.HAND)
-        preferences.manaCostsInTitle(true)
-        try { block() } finally { preferences.manaCostsInTitle(false); preferences.customizeAreas(false) }
-    }
-
-    // TBL-246 variant (c) (owner gallery review 2026-11-30: "mana cost on title bar, taking space from the name"): the setting is
-    // read, off by default, and leaves which cards show a mana cost as it was
-    @Test fun variantCIsOffByDefaultAndKeepsWhichCardsShowCosts() {
-        val preferences = CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current)
-        assertEquals(false, preferences.read().manaCostsInTitle)
-        withVariantC {
-            assertTrue(preferences.read().manaCostsInTitle)
-            val items = handRow(handBoard, preferences.read())
-            assertEquals("{2}{W}{U}{B}", items.named("Triumvirate Sage").manaCost)
-            assertNull(items.named("Tidegrove Ford").manaCost, "a land has no mana cost")
-            assertTrue(handRow(handBoard, preferences.read().copy(manaCosts = false)).all { it.manaCost == null },
-                "\"Show mana costs\" off still hides them (TBL-247)")
-        }
-        assertEquals(false, preferences.read().manaCostsInTitle)
-        // The symbols' row: as wide as its symbols, shrinking them where the room is short
-        assertEquals(5f * 2 + .4f, manaPipsWidth("{1}{G}", room = 100f, pip = 5f), .001f)
-        assertEquals(10f, manaPipsWidth("{2}{W}{U}{B}", room = 10f, pip = 5f), .001f)
-        assertEquals(0f, manaPipsWidth("", room = 10f, pip = 5f))
-    }
-
-    // TBL-246 variant (c): the owner's prototype in portrait, landscape and on the desktop table (beside (a) and (b))
-    @Test fun handFacesVariantCPortrait() = withVariantC {
-        render(handBoard)
-        compose.onNode(SemanticsMatcher.expectValue(CardManaCost, "{2}{W}{U}{B}")).assertExists()
-        captureShot("$SCREENSHOTS/hand-faces/portrait-c.png",
-            "(c) The same hand with the Hand card size at 1.3× and each card's mana cost as symbols at the right end of its name row, the name shortened with an ellipsis before them, nothing over the art; the same faint tints (choice: the symbols a little under the name's height, taking at most about half the row).")
-    }
-
-    @Test @Config(qualifiers = "w892dp-h412dp-land-mdpi") fun handFacesVariantCLandscape() = withVariantC {
-        render(handBoard, landscape = true)
-        captureShot("$SCREENSHOTS/hand-faces/landscape-c.png",
-            "(c) The same hand in landscape with the Hand card size at 1.3× and the mana cost symbols at the right end of each name row, where the fan's next card covers them on all but the last card (choice: the symbols a little under the name's height, taking at most about half the row).")
-    }
-
-    @Test @Config(qualifiers = "w1440dp-h900dp-land-mdpi") fun handFacesVariantCOnTheDesktopTable() = withVariantC(AppLayout.Desktop) {
-        CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current, AppLayout.Desktop).fullPicture(hand = true, enabled = false)
-        render(handBoard, desktop = true)
-        captureShot("$SCREENSHOTS/hand-faces/desktop-c.png",
-            "(c) The same desktop hand (\"Hand cards: full picture\" off) with the Hand card size at 1.3× and the mana cost symbols at the right end of each name row, sized with the name, where the fan's next card covers them until a card rises (choice: the symbols a little under the name's height, taking at most about half the row).")
-    }
-
-    // TBL-246 variant (c) on the other small cards: the battlefield (no mana costs there, as in (a)), a graveyard list, a discard panel
-    @Test fun battlefieldVariantC() = withVariantC {
-        render(tintBoard)
-        captureShot("$SCREENSHOTS/battlefield/tints-c.png",
-            "(c) The battlefields of every tint with variant (c) on: battlefield cards unchanged, their faint tints and no mana cost (as in (a), TBL-246), the hand's cards 1.3× (question for the owner: should battlefield cards also show their mana cost in the name row).")
-    }
-
-    @Test fun aGraveyardListVariantC() = withVariantC {
-        graveyardList("$SCREENSHOTS/zones/graveyard-c.png",
-            "(c) Alice's graveyard list opened by a double tap on her graveyard: each card tinted, its mana cost symbols at the right end of its name row, the name shortened before them, its type icons and P/T or loyalty on its bottom row, nothing over the art.")
-    }
-
-    @Test fun aDiscardPanelVariantC() = withVariantC {
-        discardPanel("$SCREENSHOTS/panels/discard-c.png",
-            "(c) Alice's discard to hand size: each card of the Hand area tinted, its mana cost symbol at the right end of its name row, the name shortened before it, its type icon and P/T on its bottom row, nothing over the art.")
-    }
-
-    // TBL-247: the switch in Settings → Table
+    // TBL-247, TBL-248: the switch and the symbol size in Settings → Table
     @Test fun theShowManaCostsSwitch() {
         val preferences = CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current)
         compose.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { CardSettings(preferences) } } }
-        compose.onNodeWithTag(MANA_COSTS_TAG).performScrollTo()
+        compose.onNodeWithTag(MANA_COSTS_TAG).performScrollTo().performClick()
+        compose.onNodeWithTag(manaSymbolSizeTag(ManaSymbolSize.Large)).performScrollTo()
         compose.waitForIdle()
         captureShot("$SCREENSHOTS/settings/show-mana-costs.png",
-            "Settings → Table's card settings scrolled to the end: \"Show mana costs\" under the two full picture switches, on by default.")
+            "Settings → Table's card settings scrolled to the end after a tap on \"Show mana costs\" (off by default): the switch on and under it \"Mana symbol size\", Small, Medium (chosen, the default) or Large, shown only while the costs show (choice: radio rows as the other choices of Settings).")
     }
 }

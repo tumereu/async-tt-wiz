@@ -21,12 +21,11 @@ data class CardAppearance(
     val handFullPicture: Boolean = false,
     /** TBL-139 (owner 2026-11-16): battlefield cards drawn as their whole printed picture rather than the app's card frame. */
     val battlefieldFullPicture: Boolean = false,
-    /** TBL-247 (owner 2026-11-29): the mana cost symbols on hand, panel and picker cards (TBL-246) show. */
-    val manaCosts: Boolean = true,
-    /** TBL-246 variant (c), a prototype for the owner's pick (owner gallery review 2026-11-30: "mana cost on title bar, taking space
-     * from the name"): the mana cost symbols at the right end of the card's name row, the name shortened before them, rather
-     * than over the art. Off by default; no Settings switch until the owner picks ([CardAppearancePreferences.manaCostsInTitle]). */
-    val manaCostsInTitle: Boolean = false,
+    /** TBL-247 (owner 2026-11-29; off by default since 2026-11-30): the mana cost symbols on hand, panel and picker cards (TBL-246)
+     * show. */
+    val manaCosts: Boolean = false,
+    /** TBL-248 (owner 2026-11-30): how large those symbols are drawn in the name row. */
+    val manaSymbolSize: ManaSymbolSize = ManaSymbolSize.Medium,
 ) {
     /** The slider size of [area] (TBL-034), as Settings shows it. */
     fun slider(area: CardArea) = cardScale(if (customizeAreas) areas[area] ?: cardSize else cardSize)
@@ -35,6 +34,20 @@ data class CardAppearance(
     /** How large battlefield cards are drawn (before zoom): the card size on top of the layout's own ([layout]). */
     val battlefield: Float get() = cardScale(cardSize) * layout.battlefield
     fun text(part: CardTextScalePart) = cardScale(if (customizeText) text[part] ?: textSize else textSize)
+}
+
+/** TBL-248 (owner 2026-11-30: "another setting controls 'pip size'"): the sizes of the mana cost symbols in a card's name row
+ * (TBL-246), each [scale] times the Medium size; [key] as saved. */
+sealed class ManaSymbolSize(val key: String, val label: String, val scale: Float) {
+    data object Small : ManaSymbolSize("small", "Small", .8f)
+    data object Medium : ManaSymbolSize("medium", "Medium", 1f)
+    data object Large : ManaSymbolSize("large", "Large", 1.25f)
+
+    companion object {
+        val all: List<ManaSymbolSize> get() = listOf(Small, Medium, Large)
+        /** The size saved as [key]; Medium for none. */
+        fun of(key: String?): ManaSymbolSize = all.firstOrNull { it.key == key } ?: Medium
+    }
 }
 
 /** WEB-022: how much larger than the phone's a layout draws the cards of the battlefield and each area at the same slider
@@ -80,13 +93,14 @@ class CardAppearancePreferences(platform: AppPlatform, layout: AppLayout = AppLa
             CardTextScalePart.entries.associateWith { cardScale(store.getFloat("text/${it.name}", text)) }, defaults.layout,
             store.getBoolean(HAND_FULL_PICTURE, defaults.handFullPicture),
             store.getBoolean(BATTLEFIELD_FULL_PICTURE, defaults.battlefieldFullPicture),
-            store.getBoolean(MANA_COSTS, defaults.manaCosts), store.getBoolean(MANA_COSTS_IN_TITLE, defaults.manaCostsInTitle))
+            store.getBoolean(MANA_COSTS, defaults.manaCosts),
+            ManaSymbolSize.of(store.getString(MANA_SYMBOL_SIZE, defaults.manaSymbolSize.key)))
     }
 
-    /** TBL-246 variant (c), the owner's prototype: the mana cost symbols in the name row ([enabled]) or over the art. */
-    fun manaCostsInTitle(enabled: Boolean) {
-        AppLog.info("settings", "Mana costs ${if (enabled) "in the name row" else "over the art"} ($layoutName)")
-        store.edit().putBoolean(MANA_COSTS_IN_TITLE, enabled).apply()
+    /** TBL-248: the mana cost symbols drawn at [size]. */
+    fun manaSymbolSize(size: ManaSymbolSize) {
+        AppLog.info("settings", "Mana symbol size ${size.label} ($layoutName)")
+        store.edit().putString(MANA_SYMBOL_SIZE, size.key).apply()
     }
 
     /** TBL-247: the mana cost symbols (TBL-246) show, or not ([enabled]). */
@@ -123,7 +137,7 @@ class CardAppearancePreferences(platform: AppPlatform, layout: AppLayout = AppLa
         const val HAND_FULL_PICTURE = "full-picture/hand"
         const val BATTLEFIELD_FULL_PICTURE = "full-picture/battlefield"
         const val MANA_COSTS = "mana-costs"
-        const val MANA_COSTS_IN_TITLE = "mana-costs/in-title"
+        const val MANA_SYMBOL_SIZE = "mana-costs/symbol-size"
     }
 }
 

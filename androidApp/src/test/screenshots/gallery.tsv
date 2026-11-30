@@ -535,27 +535,20 @@ number	item	screenshot	catalog	decisions	sequence
 840	After: the same ring stronger (choice: the same ink, stronger, instead of amber)	desktop/panel-look-battlefield-pressed.png	WEB-140		Card ring
 841	Before: a chosen panel card, its violet border	desktop/panel-look-panel-chosen-before.png	WEB-140		Card ring
 842	After: the strong ring and glow in violet (choice: violet kept for a chosen card)	desktop/panel-look-panel-chosen.png	WEB-140		Card ring
-851	Hand faces, portrait, today: the seven-card hand as drawn before, white cards with type icons and P/T	hand-faces/portrait-today.png	TBL-019 TBL-239		hand faces
-852	Hand faces, portrait, (a): faint colour tints and small mana cost symbols over the art at today's card size (choice: pending the owner's pick)	hand-faces/portrait-a.png	TBL-245 TBL-246		hand faces
-853	Hand faces, portrait, (b) Hand card size 1.15×: tints, mana cost symbols larger with the cards (choice: the same place as (a))	hand-faces/portrait-b115.png	TBL-245 TBL-246		hand faces
-854	Hand faces, portrait, (b) Hand card size 1.3×: tints, mana cost symbols larger with the cards (choice: the same place as (a))	hand-faces/portrait-b130.png	TBL-245 TBL-246		hand faces
-855	Hand faces, landscape, today	hand-faces/landscape-today.png	TBL-019 TBL-239		hand faces
-856	Hand faces, landscape, (a): the fan covers each card's top-right symbols but the last (question for the owner; choice: pending the owner's pick)	hand-faces/landscape-a.png	TBL-245 TBL-246		hand faces
-857	Hand faces, landscape, (b) Hand card size 1.15×	hand-faces/landscape-b115.png	TBL-245 TBL-246		hand faces
-858	Hand faces, landscape, (b) Hand card size 1.3×	hand-faces/landscape-b130.png	TBL-245 TBL-246		hand faces
-859	Hand faces, desktop table with full pictures off, today	hand-faces/desktop-today.png	TBL-019 TBL-239 WEB-022		hand faces
-860	Hand faces, desktop table with full pictures off, (a): the fan covers the symbols until a card rises (question for the owner; choice: pending the owner's pick)	hand-faces/desktop-a.png	TBL-245 TBL-246 WEB-022		hand faces
 861	Battlefields of every tint: each colour, gold, the hybrid's gradient, silver; lands of one colour, two (gradient), any colour (gold) and colourless (silver) (choice: the tint colours, keeping 84% of each text's contrast on white)	battlefield/tints.png	TBL-245		Card faces
-862	Discard panel: each card tinted, with its mana cost symbol, type icon and P/T	panels/discard-types-pt.png	TBL-239 TBL-245 TBL-246	ChooseObjects	Card faces
-863	Graveyard list: tints, mana costs, type icons, printed P/T and loyalty	zones/graveyard-types-pt.png	TBL-239 TBL-245 TBL-246		Card faces
-864	The hand with "Show mana costs" off: tints, type icons and P/T, no symbols	hand-faces/mana-costs-off.png	TBL-247		Card faces
-865	Settings → Table: "Show mana costs", on by default (choice: under the full picture switches)	settings/show-mana-costs.png	TBL-247		Card faces
-866	Hand faces, portrait, (c): Hand card size 1.3×, the mana cost symbols at the right end of the name row, the name shortened before them, nothing over the art (choice: the symbols a little under the name's height, at most about half the row; pending the owner's pick)	hand-faces/portrait-c.png	TBL-245 TBL-246		Mana costs in the name row (c)
-867	Hand faces, landscape, (c): the fan covers each card's name-row symbols but the last's	hand-faces/landscape-c.png	TBL-245 TBL-246		Mana costs in the name row (c)
-868	Hand faces, desktop table with full pictures off, (c): the fan covers the name-row symbols until a card rises (question for the owner)	hand-faces/desktop-c.png	TBL-245 TBL-246 WEB-022		Mana costs in the name row (c)
-869	Battlefields of every tint with (c) on: battlefield cards unchanged, no mana costs there (question for the owner: should (c) put them in battlefield name rows too)	battlefield/tints-c.png	TBL-245 TBL-246		Mana costs in the name row (c)
-870	Discard panel, (c): each card's mana cost at the right end of its name row	panels/discard-c.png	TBL-239 TBL-245 TBL-246	ChooseObjects	Mana costs in the name row (c)
-871	Graveyard list, (c): mana costs in the name rows, the names shortened before them	zones/graveyard-c.png	TBL-239 TBL-245 TBL-246		Mana costs in the name row (c)
+862	Discard panel with "Show mana costs" on: each card tinted, its mana cost symbol at the right end of its name row (the name clipped at it), its type icon and P/T	panels/discard-types-pt.png	TBL-239 TBL-245 TBL-246	ChooseObjects	Card faces
+863	Graveyard list with "Show mana costs" on: tints, mana costs in the name rows, type icons, printed P/T and loyalty	zones/graveyard-types-pt.png	TBL-239 TBL-245 TBL-246		Card faces
+864	The hand by default ("Show mana costs" off): tints, type icons and P/T, no symbols	hand-faces/mana-costs-off.png	TBL-247		Card faces
+865	Settings → Table: "Show mana costs" (off by default) and, while on, "Mana symbol size" Small, Medium (default) or Large (choice: radio rows, shown only while the costs show; Medium the size of the (c) prototype)	settings/show-mana-costs.png	TBL-247 TBL-248		Card faces
+866	Mana costs in the name row, portrait, Medium (the default size): the name clipped at the symbols, nothing over the art (choice: the symbols a little under the name's height, at most about half the row)	hand-faces/portrait-medium.png	TBL-245 TBL-246 TBL-248		Mana costs in the name row
+867	Landscape, Medium: the fan covers each card's name-row symbols but the last's	hand-faces/landscape-medium.png	TBL-245 TBL-246 TBL-248		Mana costs in the name row
+868	Desktop table with full pictures off, Medium: the fan covers the name-row symbols until a card rises	hand-faces/desktop-medium.png	TBL-245 TBL-246 TBL-248 WEB-022		Mana costs in the name row
+872	Portrait, Small mana symbols (choice: 0.8× Medium)	hand-faces/portrait-small.png	TBL-246 TBL-248		Mana costs in the name row
+873	Portrait, Large mana symbols (choice: 1.25× Medium)	hand-faces/portrait-large.png	TBL-246 TBL-248		Mana costs in the name row
+874	Landscape, Small mana symbols	hand-faces/landscape-small.png	TBL-246 TBL-248		Mana costs in the name row
+875	Landscape, Large mana symbols	hand-faces/landscape-large.png	TBL-246 TBL-248		Mana costs in the name row
+876	Desktop table, Small mana symbols	hand-faces/desktop-small.png	TBL-246 TBL-248 WEB-022		Mana costs in the name row
+877	Desktop table, Large mana symbols	hand-faces/desktop-large.png	TBL-246 TBL-248 WEB-022		Mana costs in the name row
 881	Linked cards: holding the creature that exiled Bob's creature until it leaves shows "Exiled with it" (choice: one dark panel per link under the changes)	inspect/linked-exiler.png	TBL-241		Linked cards
 882	Linked cards: holding the exiled creature says what holds it, the exiler as a small card	inspect/linked-exiled.png	TBL-242		Linked cards
 883	Linked cards: pinned, the linked cards stay under the shrunk card, where a hold inspects them	inspect/linked-pinned.png	TBL-241		Linked cards

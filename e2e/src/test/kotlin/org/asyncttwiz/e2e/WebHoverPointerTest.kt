@@ -121,11 +121,16 @@ class WebHoverPointerTest : E2e() {
                 // once its opening animation has ended and the mirror has copied its last frame ([E2eBrowser.settledBox])
                 val overlay = web.settledBox(panel)
                 assertEquals((1440 - 320) / 2.0, overlay.x + overlay.width / 2, 4.0, "the overlay centred on the battlefields: ${show(overlay)}")
-                // 560 wide at 1.3×, or narrower where it is drawn smaller to fit the height (not below 1×; the hand dealt decides)
-                assertTrue(overlay.width <= 563 && overlay.width >= 560 / 1.3 - 3, "the overlay's width: ${show(overlay)}")
+                // WEB-142: at least 560 wide, wider for her seven cards side by side, at most 60% of the window: as wide as the
+                // app says it laid it out, the Keep area's cards in one row
+                val wide = overlayWidth(web)
+                assertTrue(overlay.width >= 560 - 3 && overlay.width <= 1440 * .6 + 3 && kotlin.math.abs(overlay.width - wide) <= 3,
+                    "the overlay's width: ${show(overlay)}, laid out $wide wide")
                 // A card of her hand (the test deck's Mountains, Storm Sparks and Ember Cubs) in the overlay's Keep area
                 val named = ":is([aria-label='Mountain'], [aria-label='Storm Spark'], [aria-label='Ember Cub'])"
                 val card = "div[aria-label='Keep area'] $named"
+                val row = web.boxes(card)
+                assertTrue(row.size == 7 && row.all { kotlin.math.abs(it.y - row.first().y) <= 1 }, "her seven cards in one row: ${row.map(::show)}")
                 val cardBox = web.box(card)
                 assertTrue(cardBox.x >= overlay.x && cardBox.x + cardBox.width <= overlay.x + overlay.width + .5 &&
                     cardBox.y >= overlay.y && cardBox.y + cardBox.height <= overlay.y + overlay.height + .5, "the card in the overlay: ${show(cardBox)}, ${show(overlay)}")
@@ -143,9 +148,10 @@ class WebHoverPointerTest : E2e() {
         }
     }
 
-    // WEB-019, WEB-058 (found 2026-11-15: the mirror had the Keep / Bottom overlay drawn at 1.2× with its 1.25× layout, 11 px
-    // left of the middle, its last card on a second row, in about one run of three): in a window 1440 × 860 the overlay after
-    // two mulligans is too tall at 1.3× (her seven cards on two rows) and is drawn a step smaller each frame until it fits.
+    // WEB-019, WEB-058, WEB-142 (found 2026-11-15: the mirror had the Keep / Bottom overlay drawn at 1.2× with its 1.25× layout,
+    // 11 px left of the middle, its last card on a second row, in about one run of three): in a window 1440 × 780 the overlay
+    // after two mulligans is too tall at 1.3× (its seven cards in one row since WEB-142, the window lower to keep it too tall)
+    // and is drawn a step smaller each frame until it fits.
     // Once the mirror has kept its place for longer than it waits to copy the screen, it has the overlay where the page's
     // picture shows the white panel: in the middle of the battlefields, its room's width wide and shorter than at the size it
     // last filled, a card of the Keep area inside it
@@ -153,7 +159,7 @@ class WebHoverPointerTest : E2e() {
         startGame(alicePhone = false)
         bob.openGame(game, this)
         bob.tap("Keep")
-        E2eBrowser(width = 1440, height = 860).use { web ->
+        E2eBrowser(width = 1440, height = 780).use { web ->
             try {
                 web.signIn(aliceAccount, "/games/${game.id}")
                 waitUntil("Keep among Alice's quick actions in her browser", timeoutSeconds = 180) { web.showsControl("Keep") }
@@ -174,7 +180,7 @@ class WebHoverPointerTest : E2e() {
                 val overlay = web.settledBox(panel)
                 val filled = web.console.mapNotNull { fills.find(it) }.last().groupValues.let { it[1].toDouble() * it[2].toDouble() }
                 assertEquals((1440 - 320) / 2.0, overlay.x + overlay.width / 2, 2.0, "the overlay centred on the battlefields: ${show(overlay)}")
-                assertEquals(560.0, overlay.width, 3.0, "the overlay its room's width: ${show(overlay)}")
+                assertEquals(overlayWidth(web), overlay.width, 3.0, "the overlay its room's width (WEB-142): ${show(overlay)}")
                 assertTrue(overlay.height < filled - 2, "the overlay at the size it fits, shorter than the $filled it filled: ${show(overlay)}")
                 // The labelled node is the panel without its footer (the OK row below it, white too): its left edge, width and
                 // top are the white panel's, its bottom inside it
@@ -212,6 +218,12 @@ class WebHoverPointerTest : E2e() {
         return com.microsoft.playwright.options.BoundingBox().apply {
             x = left.toDouble(); y = top.toDouble(); width = (right - left + 1).toDouble(); height = (bottom - top + 1).toDouble()
         }
+    }
+
+    /** WEB-142: the width the page last laid its centred overlay out at ("Desktop overlay 608 dp wide (…)"; dp are CSS px). */
+    private fun overlayWidth(web: E2eBrowser): Double {
+        val laid = Regex("""Desktop overlay (\d+) dp wide""")
+        return checkNotNull(web.console.mapNotNull { laid.find(it) }.lastOrNull()) { "no overlay width in the page's log" }.groupValues[1].toDouble()
     }
 
     private fun show(box: com.microsoft.playwright.options.BoundingBox) = "(${box.x}, ${box.y}) ${box.width} × ${box.height}"

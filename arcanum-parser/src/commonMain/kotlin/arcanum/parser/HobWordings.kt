@@ -168,6 +168,9 @@ internal object HobPhrases {
         if (text == "you have an enduring story") return enduringStory
         // hob chunk 12: "mana from a Treasure was spent to cast it" (the spell of a cast trigger, CR 106.3)
         // mom chunk 11: "three or more mana from creatures was spent to cast it" (at least that much of it, CR 106.3)
+        // khm chunk 07: "{S} was spent to cast this spell" (mana from a snow source, CR 107.4h; a permanent keeps it, CR 400.7d)
+        if (text == "{S} was spent to cast this spell") return Condition.Compare(Value.ManaSpent(of = Objects.Self,
+            source = arcanum.api.ObjectFilter.Super(arcanum.api.Supertype.Snow)), arcanum.api.Comparison.Greater, Value.Fixed(0))
         MANA_FROM_SPENT.matchEntire(text)?.let { m ->
             // snc chunk 07: "mana from a Treasure was spent to activate this ability" (the ability's own mana, CR 602.2b)
             // afr chunk 07: "mana from a Treasure was spent to cast this spell" (the spell itself, CR 601.2h)

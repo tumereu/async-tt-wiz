@@ -22,7 +22,7 @@ internal object Gtc {
     val DRAW_CARDS_EQUAL_TO = Regex("""Draw cards equal to (.+)\.""")
     val TAP_X_TARGETS = Regex("""Tap X target (.+)\.""")
     // vow chunk 08: also "Target creature doesn't untap during its controller's next untap step."
-    val DOESNT_UNTAP_NEXT = Regex("""(That creature|The chosen creature|It|Those creatures|They|[Tt]arget [a-z]+(?: [a-z]+)*?) (?:doesn't|don't) untap during (?:its|their) controller's next untap step\.""")
+    val DOESNT_UNTAP_NEXT = Regex("""(That creature|That permanent|The chosen creature|It|Those creatures|They|[Tt]arget [a-z]+(?: [a-z]+)*?) (?:doesn't|don't) untap during (?:its|their) controller's next untap step\.""")
     val CONTROLLER_CREATES = Regex("""(?:That creature's|Its) controller creates (.+)\.""")
     val MOVE_COUNTER = Regex("""Move (a|an|one|two) (?:(\S+) )?counters? from (.+) onto (.+)\.""") // mh3 chunk 11: "a counter" (any kind)
     val PUT_ON_TOP = Regex("""Put (target .+) on top of its owner's library\.""")
@@ -84,7 +84,8 @@ internal object Gtc {
     // afr chunk 10: also "Return all cards exiled with this artifact to their owner's hand."
     // afr chunk 11: also "… to their owner's hand and you lose that much life."
     val RETURN_A_CARD_EXILED_WITH = Regex("""Return (a card|all cards) exiled with (.+?) to (?:its|their) owner's hand( and you lose that much life)?\.""")
-    val PUT_REVEALED_INTO_HAND_REST_GRAVEYARD = Regex("""Put all (.+?) cards revealed this way into your hand and the rest into your graveyard\.""")
+    // khm chunk 07: also "Put all cards of the chosen type revealed this way into your hand and the rest on the bottom of your library in any order."
+    val PUT_REVEALED_INTO_HAND_REST_GRAVEYARD = Regex("""Put all (.+?) revealed this way into your hand and the rest (into your graveyard|on the bottom of your library in any order)\.""")
     val SELF_GAINS_PROTECTION_OF_CHOICE = Regex("""(.+) gains protection from the color of your choice until end of turn\.""")
     val IT_HAS_QUOTED = Regex("""It has "(.+)"\.?""")
     val RETURN_A_CARD_NAMED = Regex("""Return a card named (.+) from your graveyard to the battlefield\.""")

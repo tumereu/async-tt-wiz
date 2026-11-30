@@ -211,7 +211,8 @@ internal object SosPhrases {
         }
         // sos chunk 02: "the amount of mana spent to cast that spell"
         MANA_SPENT.matchEntire(text)?.let { m ->
-            return Value.ManaSpent(of = if (m.groupValues[1] == "that spell") thatSpell else Objects.Self)
+            return Value.ManaSpent(of = if (m.groupValues[2] == "that spell") thatSpell else Objects.Self,
+                source = if (m.groupValues[1] == "mana") null else ObjectFilter.Super(arcanum.api.Supertype.Snow))
         }
         // sos chunk 12: "the number of instant and sorcery cards in your graveyard"
         if (text == "the number of instant and sorcery cards in your graveyard")
@@ -265,7 +266,8 @@ internal object SosPhrases {
     private val YOU_PUT_COUNTER_ON_THIS_TURN = Regex("""you put a counter on (.+) this turn""")
     private val ISNT_A_CREATURE = Regex("""(.+) isn't a creature""")
     private val COLORS_SPENT = Regex("""the number of colors of mana spent to cast (this spell|this creature|it|that spell)""")
-    private val MANA_SPENT = Regex("""the amount of mana spent to cast (this spell|that spell)""")
+    // khm chunk 07: also "the amount of {S} spent to cast this spell" (mana from a snow source, CR 107.4h)
+    private val MANA_SPENT = Regex("""the amount of (mana|\{S\}) spent to cast (this spell|that spell)""")
     private val DIFFERENTLY_NAMED = Regex("""the number of differently named (.+)""")
     private val MANA_VALUE_AT_MOST_VALUE = Regex("""(.+) with mana value less than or equal to (.+)""")
 }

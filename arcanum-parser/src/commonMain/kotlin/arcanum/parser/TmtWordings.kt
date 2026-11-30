@@ -49,8 +49,8 @@ internal object Tmt {
     val RETURN_TARGET_AND_SAME_NAME = Regex("""Return target (.+?) and all other cards with the same name as that card from your graveyard to the battlefield( tapped)?\.""")
     val NUMBER_OF_COUNTERS_ON = Regex("""the number of counters on (.+)""")
     val PUT_FROM_THAT_PLAYERS_GRAVEYARD = Regex("""[Pp]ut up to one target (.+?) from that player's graveyard onto the battlefield under your control\. It enters tapped and attacking that player\.""")
-    // woe chunk 08: "If a permanent you controlled or a token was destroyed this way, …"
-    val DESTROY_IF_TYPE_DESTROYED = Regex("""Destroy target (.+?)\. If an? (\w+|.+? you controlled or an? \w+) was destroyed this way, (.+)""")
+    // woe chunk 08: "If a permanent you controlled or a token was destroyed this way, …"; khm chunk 07: also "is destroyed"
+    val DESTROY_IF_TYPE_DESTROYED = Regex("""Destroy target (.+?)\. If an? (\w+|.+? you controlled or an? \w+) (?:was|is) destroyed this way, (.+)""")
     val GAIN_LIFE_EQUAL_TO_ITS = Regex("""[Yy]ou gain life equal to its (power|toughness)\.""")
     val KICKED_INSTEAD = Regex("""If this spell was kicked, that creature gets ([+-]\d+)/([+-]\d+) until end of turn instead\.""")
     val GAIN_CONTROL_OF_ALL_UNTIL_EOT = Regex("""Gain control of all (.+?) until end of turn\. Untap them\. They gain (\w+) until end of turn\.""")

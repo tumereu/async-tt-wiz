@@ -6044,8 +6044,11 @@ internal class Sentences(
 
         /** mom sweep: in a trigger on this object's own zone change ("When this creature enters, tap target creature. …"), the object target
          * named before, which "that creature" or "its" then means rather than this object (CR 608.2c); else null. */
+        // afr chunk 16: also "When this Class becomes level 3, return target creature card ... You gain life equal to that creature's
+        // toughness": the event's object is this Class, so "that creature" is the target
         fun targetInSelfZoneChange(): Objects? =
-            if ((event as? EventPattern.ZoneChange)?.objects != ObjectFilter.Is(Objects.Self)) null
+            if ((event as? EventPattern.ZoneChange)?.objects != ObjectFilter.Is(Objects.Self) &&
+                (event as? EventPattern.BecomesLevel)?.objects != ObjectFilter.Is(Objects.Self)) null
             else targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }
 
         // chunk 35
@@ -13412,7 +13415,7 @@ internal class Sentences(
         }
         // rtr chunk 06: "You gain life equal to that creature's toughness." (the event's creature, as it entered)
         Rtr.GAIN_LIFE_EQUAL_TO_THAT_CREATURES.matchEntire(sentence)?.let { m ->
-            val that = context.that ?: return null
+            val that = context.targetInSelfZoneChange() ?: context.that ?: return null
             val property = if (m.groupValues[1] == "power") arcanum.api.NumericProperty.Power else arcanum.api.NumericProperty.Toughness
             return listOf(Step.Do(Effect.GainLife(Players.You, Value.Of(property, that, arcanum.api.Combine.Single))))
         }

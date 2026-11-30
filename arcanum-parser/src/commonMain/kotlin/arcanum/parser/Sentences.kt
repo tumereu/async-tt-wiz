@@ -2586,6 +2586,10 @@ internal class Sentences(
             val spells = Value.EventsThisTurn(EventPattern.Cast(by = PlayerFilter.You, spell = ObjectFilter.Any), measure = Measure.Events)
             return if (phrase.endsWith("first")) Value.Max(listOf(Value.Difference(spells, Value.Fixed(1)), Value.Fixed(0))) else spells
         }
+        // znr chunk 02: "time it has attacked this turn" (each declaration of it as an attacker, so one more for an additional combat phase, CR 506.3, 500.8;
+        // "it" is each creature the static ability affects in turn)
+        if (phrase == "time it has attacked this turn")
+            return Value.EventsThisTurn(EventPattern.Attack(ObjectFilter.Is(Objects.Affected)), arcanum.api.Measure.Events)
         // trk chunk 10: "dilemma you've faced this turn" (each time you faced one, CR 700.17)
         if (phrase == "dilemma you've faced this turn") return Value.EventsThisTurn(EventPattern.FaceDilemma(PlayerFilter.You), Measure.Events)
         // afr chunk 04: "card in your hand"
@@ -4183,7 +4187,8 @@ internal class Sentences(
                 ?: tryWhole(::hobEffect)
                 ?: tryWhole(::finWhole) /* fin */
                 ?: tryWhole(::broWhole) /* bro */
-                ?: tryWhole(::dmuWhole) /* dmu */ else null
+                ?: tryWhole(::dmuWhole) /* dmu */
+                ?: tryWhole(::znrWhole) /* znr */ else null
             if (whole == null) while (context.targets.size > wholeFrom) context.targets.removeAt(context.targets.lastIndex)
             if (whole != null) steps += whole
             else {
@@ -4588,6 +4593,13 @@ internal class Sentences(
 
     /** znr: single sentences. */
     private fun znrEffect(sentence: String, context: Context): List<Step>? {
+        // znr chunk 02: Omnath: "Omnath deals 4 damage to each opponent and each planeswalker you don't control." (one damage event, CR 120.2; "you
+        // don't control" includes planeswalkers of every other player, CR 102.2)
+        Znr.DEALS_TO_EACH_OPPONENT_AND_PLANESWALKER_YOU_DONT_CONTROL.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            return listOf(Step.Do(Effect.DealDamage(Recipients(players = Players.Each(PlayerFilter.Opponent),
+                objects = Objects.Each(Filters.all(ObjectFilter.Type(CardType.Planeswalker), ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFilter.You))))),
+                Value.Fixed(m.groupValues[2].toInt()), Objects.Self)))
+        }
         // znr chunk 01: "Target player creates an X/X blue Illusion creature token, where X is the number of cards in their hand." (that player's
         // hand as it resolves, CR 107.3c, 111.1)
         Znr.TARGET_PLAYER_CREATES_X_TOKEN_HAND.matchEntire(sentence)?.let { m ->
@@ -4618,6 +4630,19 @@ internal class Sentences(
             if (event.objects != ObjectFilter.Is(Objects.Self) || event.to != Zone.Battlefield) return@let
             if (context.it != Objects.Self && context.it != Objects.EventObject(EventRole.After)) return@let
             return effect(m.groupValues[1] + " this permanent" + m.groupValues[2], context)
+        }
+        return null
+    }
+
+    /** znr: wordings of several sentences read as a whole. */
+    private fun znrWhole(text: String, context: Context): List<Step>? {
+        // znr chunk 02: Moraug: "there's an additional combat phase after this phase. At the beginning of that combat, untap all creatures you control."
+        // (CR 500.8; the added phase is the next combat, so the delayed trigger of the next beginning of combat is that one's, CR 603.7)
+        Znr.ADDITIONAL_COMBAT_THEN_UNTAP_AT_ITS_BEGINNING.matchEntire(text)?.let {
+            val yours = ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.You)))
+            return listOf(Step.Do(Effect.ExtraCombat()),
+                Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.BeginningOfCombat, PlayerFilter.Any)),
+                    Instructions(steps = listOf(Step.Do(Effect.Untap(Objects.Each(yours))))), duration = arcanum.api.Duration.EndOfTurn)))
         }
         return null
     }
@@ -14374,12 +14399,16 @@ internal class Sentences(
         // "You may put a Bird creature card from your hand or graveyard onto the battlefield with a finality counter on it."
         BlbGaps2.MAY_PUT_FROM_HAND_OR_GRAVEYARD.matchEntire(sentence)?.let { m ->
             val filter = Filters.noun(m.groupValues[1]) ?: return null
-            val counters = m.groupValues[3].takeIf { it.isNotEmpty() }?.let {
-                listOf(arcanum.api.CountersToPut(Counters.kind(it) ?: return null, Value.Fixed(1)))
+            // znr chunk 02: "with two +1/+1 counters on it" (a number of counters, CR 122.6)
+            // znr chunk 02: the zones may follow "onto the battlefield" ("… onto the battlefield from your hand or graveyard with two +1/+1 counters on it")
+            val zones = m.groupValues[2].ifEmpty { m.groupValues[3] }.ifEmpty { return null }
+            val counters = m.groupValues[5].takeIf { it.isNotEmpty() }?.let {
+                val count = if (m.groupValues[4] == "a" || m.groupValues[4] == "an") 1 else Numbers.count(m.groupValues[4]) ?: return null
+                listOf(arcanum.api.CountersToPut(Counters.kind(it) ?: return null, Value.Fixed(count)))
             }.orEmpty()
             // dmu chunk 07: "… onto the battlefield attached to Danitha." (an Aura or Equipment put there attached, not cast: no target, CR 303.4f, 301.5c)
-            val attachedTo = m.groupValues[4].takeIf { it.isNotEmpty() }?.let { if (isSelf(it)) arcanum.api.Recipients(objects = Objects.Self) else return null }
-            val where = if (m.groupValues[2] == "graveyard") ObjectFilter.InZone(Zone.Graveyard)
+            val attachedTo = m.groupValues[6].takeIf { it.isNotEmpty() }?.let { if (isSelf(it)) arcanum.api.Recipients(objects = Objects.Self) else return null }
+            val where = if (zones == "graveyard") ObjectFilter.InZone(Zone.Graveyard)
                 else ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.InZone(Zone.Graveyard)))
             return listOf(
                 Step.Choose(arcanum.api.Choice.Objects(Filters.all(filter, where, ObjectFilter.OwnedBy(PlayerFilter.You)),
@@ -16710,7 +16739,7 @@ internal class Sentences(
         val EXILE_UNTIL = Regex("""Exile cards from the top of your library until you exile (.+)\.""")
         val MAY_CAST_IT_BY = Regex("""You may cast (?:that card|it) by (.+) rather than paying its mana cost\.""")
         // khm chunk 06: also "from your graveyard" (Harald Unites the Elves)
-        val MAY_PUT_FROM_HAND_OR_GRAVEYARD = Regex("""You may put an? (.+) from your (hand or graveyard|graveyard) onto the battlefield(?: with an? (\S+) counter on it| attached to (.+))?\.""")
+        val MAY_PUT_FROM_HAND_OR_GRAVEYARD = Regex("""You may put an? (.+?)(?: from your (hand or graveyard|graveyard))? onto the battlefield(?: from your (hand or graveyard|graveyard))?(?: with (an?|\w+) (\S+) counters? on it| attached to (.+))?\.""")
         // khm chunk 08: also "exile that card with an ice counter on it instead" (Draugr Necromancer)
         val COUNTERS_YOU_PUT_TWICE_OR_HALF = Regex("""If (you|an opponent) would put one or more counters on a permanent or player, (put twice|they put half) that many of each of those kinds of counters on that permanent or player instead(, rounded down)?\.""")
         val IF_WOULD_DIE_EXILE = Regex("""If an? (.+?) would die, exile (?:it|that card)(?: with an? (\S+) counter on it)? instead\.""")

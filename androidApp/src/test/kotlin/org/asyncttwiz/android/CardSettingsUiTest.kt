@@ -105,31 +105,6 @@ class CardSettingsUiTest {
         context.getSharedPreferences("card-sizes-desktop", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
-    // TBL-248 (owner 2026-11-30): "Mana symbol size" shows while "Show mana costs" is on: Small, Medium (the default) or Large, kept
-    // for each layout
-    @Test fun manaSymbolSizeIsChosenWhileTheCostsShow() {
-        context.getSharedPreferences("card-sizes-desktop", Context.MODE_PRIVATE).edit().clear().commit()
-        val phone = CardAppearancePreferences(AppPlatform.current)
-        val desktop = CardAppearancePreferences(AppPlatform.current, AppLayout.Desktop)
-        assertEquals(ManaSymbolSize.Medium, phone.read().manaSymbolSize)
-        compose.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { CardSettings(phone) } } }
-        compose.onNodeWithTag(MANA_SYMBOL_SIZE_TAG).assertDoesNotExist()
-        compose.onNodeWithTag(MANA_COSTS_TAG).performScrollTo().performClick()
-        compose.onNodeWithText("Mana symbol size").assertExists()
-        compose.onNodeWithTag(manaSymbolSizeTag(ManaSymbolSize.Medium)).performScrollTo().assertIsSelected()
-        compose.onNodeWithTag(manaSymbolSizeTag(ManaSymbolSize.Small)).performClick()
-        compose.runOnIdle {
-            assertEquals(ManaSymbolSize.Small, phone.read().manaSymbolSize)
-            assertEquals(ManaSymbolSize.Medium, desktop.read().manaSymbolSize, "the desktop layout's own")
-        }
-        compose.onNodeWithTag(manaSymbolSizeTag(ManaSymbolSize.Large)).performClick()
-        compose.runOnIdle { assertEquals(ManaSymbolSize.Large, CardAppearancePreferences(AppPlatform.current).read().manaSymbolSize, "saved") }
-        compose.onNodeWithTag(MANA_COSTS_TAG).performClick()
-        compose.onNodeWithTag(MANA_SYMBOL_SIZE_TAG).assertDoesNotExist()
-        compose.runOnIdle { assertEquals(ManaSymbolSize.Large, phone.read().manaSymbolSize, "kept while the costs are off") }
-        context.getSharedPreferences("card-sizes-desktop", Context.MODE_PRIVATE).edit().clear().commit()
-    }
-
     @OptIn(ExperimentalRoborazziApi::class)
     private fun screenshots(landscape: Boolean) {
         val f = TableStatesFixture

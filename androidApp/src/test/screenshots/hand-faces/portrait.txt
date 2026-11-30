@@ -1,0 +1,1 @@
+Alice's seven-card hand in portrait with "Show mana costs" on: each card's mana cost as symbols the name text's height at the right end of its name row, the name clipped at them, nothing over the art; the four-symbol cost shrinks to fit (choice: the symbols take at most about two thirds of the row).

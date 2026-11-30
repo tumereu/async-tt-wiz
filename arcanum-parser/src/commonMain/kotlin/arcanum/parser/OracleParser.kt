@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 181
+    const val VERSION: Int = 182
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -407,7 +407,8 @@ object OracleParser {
             }
             val previous = result.lastOrNull()
             // dsk chunk 07: "If …, instead …" replaces the whole spell
-            val instead = if (previous is Ability.Spell) sentences.insteadOf(line, previous) ?: sentences.insteadAll(line, previous) else null
+            val instead = if (previous is Ability.Spell) sentences.insteadOf(line, previous) ?: sentences.insteadAll(line, previous)
+                ?: sentences.allOfTheAbove(line, previous) /* stx chunk 03 */ else null
             var parsed = if (instead == null) keywordLine(line) ?: flavorKeywordLine(line) ?: sentences.multi(line) ?: sentences.line(line)?.let(::listOf) ?: keywordThenSentence(line, sentences)
                 ?: sentences.finMulti(line) /* fin */ else null
             // msh: a legendary creature's "he"/"she"/"him"/"her" read as "it" when the line can't be read as written

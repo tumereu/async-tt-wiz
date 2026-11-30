@@ -15,4 +15,14 @@ internal object Stx {
     val MAY_HAVE_IT_GAIN_UNTIL_EOT = Regex("""You may have (?:it|that creature) gain ([a-z ,]+?) until end of turn\.""")
     // stx chunk 02: Retriever Phoenix: "If you would learn, you may instead return this card to the battlefield."
     val IF_YOU_WOULD_MAY_INSTEAD = Regex("""[Ii]f you would (\w+), you may instead (.+?)\.?""")
+    // stx chunk 03: Kasmina, Enigma Sage: "Each other planeswalker you control has the loyalty abilities of Kasmina."
+    val HAS_THE_LOYALTY_ABILITIES_OF = Regex("""(.+?) ha(?:s|ve) the loyalty abilities of (.+?)\.""")
+    // stx chunk 03: Multiple Choice: "If X is 4 or more, do all of the above."
+    val IF_X_AT_LEAST_ALL_OF_THE_ABOVE = Regex("""If X is (\d+) or more, do all of the above\.""")
+    // stx chunk 03: Ingenious Mastery
+    val IF_THE_COST_WAS_PAID_OTHERWISE = Regex("""If the ((?:\{[^}]+\})+) cost was paid, (.+?)\. If that cost wasn't paid, (.+)\.""")
+    val AN_OPPONENT_CREATES_AND_THEY = Regex("""[Aa]n opponent creates (.+ tokens?) and they (scry|surveil) (\w+)\.""")
+    // stx chunk 03: Multiple Choice
+    val MAY_CHOOSE_A_PLAYER_THEY = Regex("""(?:If (.+?), )?[Yy]ou may choose a player\. They (.+)""")
+    val X_IS = Regex("""X is (\d+)""")
 }

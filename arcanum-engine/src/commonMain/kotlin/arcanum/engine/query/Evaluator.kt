@@ -1108,7 +1108,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val facts = facts(id) ?: return@any false
             // mkm chunk 03: no keyword is the spell's own additional cost ("if evidence was collected", CR 701.59c, 607.2), never an
             // alternative cost without a keyword ("you may collect evidence 10 rather than pay the mana cost")
-            val paid = (facts.paid + listOfNotNull(facts.alternative?.takeIf { condition.keyword != null }))
+            // stx chunk 03: an alternative cost without a keyword only when the condition names it so ("If the {2}{U} cost was paid")
+            val paid = (if (condition.alternative) listOfNotNull(facts.alternative)
+                else facts.paid + listOfNotNull(facts.alternative?.takeIf { condition.keyword != null }))
                 .filter { it.keyword == condition.keyword && (condition.costIndex == null || it.costIndex == condition.costIndex) }
             paid.sumOf { it.times } >= condition.times
         }

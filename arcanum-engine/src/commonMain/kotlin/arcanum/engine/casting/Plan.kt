@@ -777,8 +777,13 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         snap0Abilities().any { (it.ability as? Ability.Static)?.mechanics.orEmpty().any { m -> m == Mechanic.CantSpendMana } }
 
     /** ecl: the greatest X may be ("X can't be greater than the greatest toughness among creatures you control", CR 107.3a). */
-    fun xMaximum(): Int? = snap0Abilities().flatMap { (it.ability as? Ability.Static)?.mechanics.orEmpty() }
+    fun xMaximum(): Int? = if (xOnlyZero()) 0 else snap0Abilities().flatMap { (it.ability as? Ability.Static)?.mechanics.orEmpty() }
         .filterIsInstance<Mechanic.XAtMost>().minOfOrNull { eval.value(it.max) }
+
+    /** stx chunk 03: a spell with {X} in its mana cost cast while paying neither that mana cost nor a cost that includes X (an alternative cost
+     * without X, or without paying its mana cost): the only legal choice for X is 0 (CR 107.3b). */
+    fun xOnlyZero(): Boolean = isSpell && (alternative != null || permission?.first?.withoutPaying == true) && !Costs.mentionsX(contributions) &&
+        (plain.view[itemId]?.characteristics?.manaCost ?: snap0Face()?.manaCost)?.symbols?.any { it is arcanum.api.ManaSymbol.Variable } == true
 
     /** The least X may be ("X can't be 0", CR 107.3). */
     private fun xMinimum(): Int = if (!isSpell) (ability as? Ability.Activated)?.rules?.minimumX ?: 0 // tla: an activated ability's own

@@ -85,7 +85,7 @@ class IsdChunk05MillMorbidTest {
         )),
         triggered(
             on(EventPattern.ZoneChange(and(creature, ObjectFilter.OwnedBy(PlayerFilter.Opponent)), from = Zone.Library, to = Zone.Graveyard)),
-            move(Objects.EventObject(EventRole.After), Zone.Exile),
+            move(Objects.EventObject(EventRole.After), Zone.Exile, postBind = "exiled"),
             create(zombie),
         ),
     )

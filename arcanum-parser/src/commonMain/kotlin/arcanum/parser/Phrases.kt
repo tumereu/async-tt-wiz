@@ -180,6 +180,16 @@ internal object Filters {
                 else noun(m.groupValues[3].removeArticle()) ?: return null
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.Shares(quality, Objects.Each(with))))
         }
+        // stx chunk 03: "an instant or sorcery card that shares a color with this planeswalker" (its colors as the ability resolves, or as it last
+        // existed, CR 105.4, 608.2h)
+        SHARING_WITH_THIS.matchEntire(phrase)?.let { m ->
+            val quality = when (m.groupValues[2]) {
+                "color" -> arcanum.api.SharedQuality.Color
+                "card type" -> arcanum.api.SharedQuality.CardType
+                else -> arcanum.api.SharedQuality.CreatureType
+            }
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Shares(quality, Objects.Self))
+        }
         // mkm chunk 08: "creatures that don't have a name" (a face-down permanent has none, CR 708.2a)
         WITHOUT_A_NAME.matchEntire(phrase)?.let { m -> return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.HasName)) }
         // dsk chunk 08: "an instant or sorcery spell that targets only a single creature you control" (CR 115.7)
@@ -642,6 +652,8 @@ internal object Filters {
     private val PLURAL_SUBTYPES_AND = Regex("""([A-Z][a-z]+s) and ([A-Z][a-z]+s)""")
     // dsk chunk 01
     private val WITHOUT_A_NAME = Regex("""(.+) that (?:don't|doesn't) have a name""")
+    // stx chunk 03: "an instant or sorcery card that shares a color with this planeswalker"
+    private val SHARING_WITH_THIS = Regex("""(.+) that shares an? (color|card type|creature type) with this (?:creature|planeswalker|artifact|enchantment|permanent|land)""")
     private val NOT_SHARING_LAND_TYPE = Regex("""(.+) that doesn't share a (land|creature) type with (.+)""")
     // neo chunk 08: "Aura card with a different name than each Aura you control" (no name shared with any of them, CR 201.2)
     private val NOT_SAME_NAME_AS = Regex("""(.+) (?:that doesn't have the same name as|with a different name than each) (.+)""")

@@ -46,4 +46,14 @@ internal object Khm {
     // khm chunk 05: "You may have Moritte enter as a copy of a permanent you control, except it's legendary and snow in addition to its other types
     // and, if it's a creature, it enters with two additional +1/+1 counters on it and has changeling." (CR 707.9b, 614.1c)
     val MAY_ENTER_AS_COPY_EXCEPT_SUPERTYPES_IF_CREATURE = Regex("""You may have (.+?) enter as a copy of an? (.+?), except it's ([a-z]+) and ([a-z]+) in addition to its other types and, if it's an? (\w+), it enters with (\w+) additional (\S+) counters on it and has (\w+)\.""")
+    // khm chunk 06: "the creature you control gets +1/+0 and gains indestructible until end of turn" (a target named before by its noun)
+    val THE_SLOT_GETS_AND_GAINS = Regex("""[Tt]he (.+?) gets ([+-]\d+)/([+-]\d+) and gains ([a-z ,]+) until end of turn\.""")
+    // khm chunk 06: Egon: "exile two cards from your graveyard." (CR 609.3)
+    val EXILE_N_CARDS_FROM_YOUR_GRAVEYARD = Regex("""[Ee]xile (\w+) cards from your graveyard\.""")
+    // khm chunk 06: King Narfi's Betrayal: "Then you may exile a creature or planeswalker card from each graveyard." (CR 404.1, 607.2a)
+    val MAY_EXILE_CARD_FROM_EACH_GRAVEYARD = Regex("""(?:Then )?[Yy]ou may exile an? (.+? card) from each graveyard\.""")
+    // khm chunk 06: King Narfi's Betrayal: "you may cast spells from among cards exiled with this Saga until end of turn." (CR 607.2a)
+    val MAY_CAST_SPELLS_FROM_AMONG_EXILED_WITH_UNTIL_EOT = Regex("""You may cast spells from among cards exiled with (.+?) until end of turn\.""")
+    // khm chunk 06: The Three Seasons: "Choose three cards in each graveyard. Their owners shuffle those cards into their libraries." (CR 400.3, 701.24a)
+    val CHOOSE_CARDS_IN_EACH_GRAVEYARD_OWNERS_SHUFFLE = Regex("""Choose (\w+) cards in each graveyard\. Their owners shuffle those cards into their libraries\.""")
 }

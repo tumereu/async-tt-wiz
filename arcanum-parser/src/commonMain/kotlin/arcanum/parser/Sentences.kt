@@ -5214,6 +5214,23 @@ internal class Sentences(
 
     /** khm: single sentences. */
     private fun khmEffect(sentence: String, context: Context): List<Step>? {
+        // khm chunk 06: King Narfi's Betrayal: "Then you may exile a creature or planeswalker card from each graveyard." (up to one card of each
+        // graveyard, chosen by you, CR 404.1; kept as exiled with this object, CR 607.2a)
+        Khm.MAY_EXILE_CARD_FROM_EACH_GRAVEYARD.matchEntire(sentence)?.let { m ->
+            val kind = Filters.noun(m.groupValues[1]) ?: return@let
+            val player = Players.Bound("player")
+            val card = Filters.all(kind, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(player)))
+            return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Any)), "player", listOf(
+                Step.Choose(arcanum.api.Choice.Objects(card, Value.Fixed(0), Value.Fixed(1)), bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), postBind = "exiled"))) +
+                (if (remembersExile) listOf(Step.Do(Effect.Remember(EXILED_WITH, Objects.Bound("exiled")))) else emptyList()), together = true))
+        }
+        // khm chunk 06: King Narfi's Betrayal: "Until end of turn, you may cast spells from among cards exiled with this Saga" (read as "… until end
+        // of turn."; the cards its linked ability exiled, CR 607.2a, 601.2a)
+        Khm.MAY_CAST_SPELLS_FROM_AMONG_EXILED_WITH_UNTIL_EOT.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You)),
+                Affected.Objects(Objects.Remembered(EXILED_WITH)), arcanum.api.Duration.EndOfTurn)))
+        }
         // khm chunk 05: Orvar: "create a token that's a copy of one of those permanents": one of the other permanents the cast spell targets,
         // chosen as it resolves (CR 115.1, 608.2c, 707.2)
         Khm.COPY_OF_ONE_OF_THOSE.matchEntire(sentence)?.takeIf { context.event is EventPattern.Cast }?.let {
@@ -5287,6 +5304,18 @@ internal class Sentences(
 
     /** khm: wordings of several sentences read as one. */
     private fun khmWhole(text: String, context: Context): List<Step>? {
+        // khm chunk 06: The Three Seasons: "Choose three cards in each graveyard. Their owners shuffle those cards into their libraries." (no targets;
+        // you choose in each graveyard, as many as it has up to three, CR 609.3; each card into its owner's library, which that player shuffles,
+        // CR 400.3, 701.24a)
+        Khm.CHOOSE_CARDS_IN_EACH_GRAVEYARD_OWNERS_SHUFFLE.matchEntire(text)?.let { m ->
+            val n = Numbers.count(m.groupValues[1]) ?: return@let
+            val player = Players.Bound("player")
+            val cards = Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(player)))
+            return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Any)), "player", listOf(
+                Step.Choose(arcanum.api.Choice.Objects(cards, Value.Fixed(n), Value.Fixed(n)), bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Library))),
+                Step.Do(Effect.Shuffle(player))), together = true))
+        }
         // khm chunk 04: "you may search your library, hand, and/or graveyard for a Rune card and put it onto the battlefield attached to this
         // Equipment. If you search your library this way, shuffle." (the shuffle only when the library was searched, CR 701.23)
         Khm.MAY_SEARCH_PUT_ATTACHED_SHUFFLE.matchEntire(text)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
@@ -6455,12 +6484,16 @@ internal class Sentences(
             return steps.dropLast(2) + pay.copy(cost = cost.copy(parts = listOf(discard.copy(postBind = "discarded")))) + iff.copy(then = listOf(
                 Step.If(arcanum.api.Condition.Compare(Value.Count(discarded), arcanum.api.Comparison.AtLeast, Value.Fixed(1)), then = then, otherwise = iff.then)))
         }
+        // chunk 56: "Add {R}. Until end of turn, you don't lose this mana as steps and phases end." (CR 106.4); khm chunk 06: also after
+        // "add {W}{W}{W} and you gain 3 life." (the mana the ability added, wherever it is among its steps)
+        if (sentence == "Until end of turn, you don't lose this mana as steps and phases end.") {
+            val at = steps.indexOfLast { it is Step.Do && it.effect is Effect.AddMana }
+            if (at < 0) return null
+            val add = (steps[at] as Step.Do).effect as Effect.AddMana
+            return steps.toMutableList().also { it[at] = Step.Do(add.copy(mana = add.mana.copy(keptUntil = arcanum.api.Duration.EndOfTurn))) }
+        }
         val last = steps.lastOrNull() as? Step.Do ?: return null
         val effect = last.effect
-        // chunk 56: "Add {R}. Until end of turn, you don't lose this mana as steps and phases end." (CR 106.4)
-        if (sentence == "Until end of turn, you don't lose this mana as steps and phases end." && effect is Effect.AddMana) {
-            return steps.dropLast(1) + Step.Do(effect.copy(mana = effect.mana.copy(keptUntil = arcanum.api.Duration.EndOfTurn)))
-        }
         // chunk 56: "You may cast target … card from your graveyard this turn. If that spell would be put into your
         // graveyard, exile it instead.": the replacement goes with the permission, to the spell cast with it
         if (sentence == "If that spell would be put into your graveyard, exile it instead." && effect is Effect.ApplyMechanics) {
@@ -13752,12 +13785,13 @@ internal class Sentences(
         // "You may put a Bird creature card from your hand or graveyard onto the battlefield with a finality counter on it."
         BlbGaps2.MAY_PUT_FROM_HAND_OR_GRAVEYARD.matchEntire(sentence)?.let { m ->
             val filter = Filters.noun(m.groupValues[1]) ?: return null
-            val counters = m.groupValues[2].takeIf { it.isNotEmpty() }?.let {
+            val counters = m.groupValues[3].takeIf { it.isNotEmpty() }?.let {
                 listOf(arcanum.api.CountersToPut(Counters.kind(it) ?: return null, Value.Fixed(1)))
             }.orEmpty()
             // dmu chunk 07: "… onto the battlefield attached to Danitha." (an Aura or Equipment put there attached, not cast: no target, CR 303.4f, 301.5c)
-            val attachedTo = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { if (isSelf(it)) arcanum.api.Recipients(objects = Objects.Self) else return null }
-            val where = ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.InZone(Zone.Graveyard)))
+            val attachedTo = m.groupValues[4].takeIf { it.isNotEmpty() }?.let { if (isSelf(it)) arcanum.api.Recipients(objects = Objects.Self) else return null }
+            val where = if (m.groupValues[2] == "graveyard") ObjectFilter.InZone(Zone.Graveyard)
+                else ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.InZone(Zone.Graveyard)))
             return listOf(
                 Step.Choose(arcanum.api.Choice.Objects(Filters.all(filter, where, ObjectFilter.OwnedBy(PlayerFilter.You)),
                     min = Value.Fixed(0), max = Value.Fixed(1)), bind = "chosen", chooser = Players.You),
@@ -16079,7 +16113,8 @@ internal class Sentences(
         val CREATE_X_TOKENS = Regex("""[Cc]reate X (.+ tokens(?: with .+)?)\.""")
         val EXILE_UNTIL = Regex("""Exile cards from the top of your library until you exile (.+)\.""")
         val MAY_CAST_IT_BY = Regex("""You may cast (?:that card|it) by (.+) rather than paying its mana cost\.""")
-        val MAY_PUT_FROM_HAND_OR_GRAVEYARD = Regex("""You may put an? (.+) from your hand or graveyard onto the battlefield(?: with an? (\S+) counter on it| attached to (.+))?\.""")
+        // khm chunk 06: also "from your graveyard" (Harald Unites the Elves)
+        val MAY_PUT_FROM_HAND_OR_GRAVEYARD = Regex("""You may put an? (.+) from your (hand or graveyard|graveyard) onto the battlefield(?: with an? (\S+) counter on it| attached to (.+))?\.""")
         val IF_WOULD_DIE_EXILE = Regex("""If an? (.+?) would die, exile it instead\.""")
     }
 
@@ -23799,9 +23834,12 @@ internal class Sentences(
         // otj chunk 08: "If you can't, create a Treasure token." after a mandatory choice: nothing was chosen (CR 609.3)
         Otj.IF_YOU_CANT.matchEntire(sentence)?.let { m ->
             val choose = steps.lastOrNull { it is Step.Choose } as? Step.Choose ?: return null
-            if (((choose.choice as? arcanum.api.Choice.Objects)?.min as? Value.Fixed)?.value?.let { it >= 1 } != true) return null
+            val min = ((choose.choice as? arcanum.api.Choice.Objects)?.min as? Value.Fixed)?.value?.takeIf { it >= 1 } ?: return null
             val then = effect(m.groupValues[1].replaceFirstChar { it.uppercase() }, context) ?: return null
-            return steps + Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.NonEmpty(choose.bind)), then = then)
+            // khm chunk 06: Egon, "exile two cards from your graveyard. If you can't, …": fewer than the number chosen (CR 609.3)
+            val cant = if (min == 1) arcanum.api.Condition.Not(arcanum.api.Condition.NonEmpty(choose.bind))
+                else arcanum.api.Condition.Compare(Value.Count(Objects.Bound(choose.bind)), arcanum.api.Comparison.Less, Value.Fixed(min))
+            return steps + Step.If(cant, then = then)
         }
         // stx chunk 01: Professor Onyx: "Each opponent may discard a card. If they don't, they lose 3 life.": each opponent who didn't loses it, so the
         // consequence runs inside the loop for that opponent (CR 101.4, 608.2c; not once for "the" player of the whole step)
@@ -24634,6 +24672,13 @@ internal class Sentences(
             val slot = context.slotFor(m.groupValues[1].removePrefix("The ")) ?: return@let
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(ptChange(m.groupValues[2]) ?: return null, ptChange(m.groupValues[3]) ?: return null)),
                 Affected.Objects(slot), arcanum.api.Duration.EndOfTurn)))
+        }
+        // khm chunk 06: "the creature you control gets +1/+0 and gains indestructible until end of turn" (the same, with keywords)
+        Khm.THE_SLOT_GETS_AND_GAINS.matchEntire(sentence)?.let { m ->
+            val slot = context.slotFor(m.groupValues[1]) ?: return@let
+            val keywords = m.groupValues[4].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) ?: return null }
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(ptChange(m.groupValues[2]) ?: return null,
+                ptChange(m.groupValues[3]) ?: return null), Mechanic.GainAbilities(keywords)), Affected.Objects(slot), arcanum.api.Duration.EndOfTurn)))
         }
         if (Dmu.THAT_PLAYER_MAY_DRAW_ADDITIONAL.matches(sentence) && context.event != null) {
             val player = context.lastPlayer ?: Players.EventPlayer
@@ -31203,6 +31248,14 @@ internal class Sentences(
             val from = if (m.groupValues[3] == "hand") handOf(player)
                 else Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(player)))
             return listOf(Step.Choose(arcanum.api.Choice.Objects(from, Value.Fixed(n), Value.Fixed(n)), bind = "chosen", chooser = player),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile))))
+        }
+        // khm chunk 06: Egon: "exile two cards from your graveyard." (you choose as it resolves, as many as you can, CR 609.3; "If you can't" reads
+        // the chosen cards)
+        Khm.EXILE_N_CARDS_FROM_YOUR_GRAVEYARD.matchEntire(sentence)?.let { m ->
+            val n = Numbers.count(m.groupValues[1])?.takeIf { it >= 2 } ?: return@let
+            val from = Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(from, Value.Fixed(n), Value.Fixed(n)), bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile))))
         }
         // ecl chunk 12: "Return two target creature cards that share a creature type from your graveyard to your hand."

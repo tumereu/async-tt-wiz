@@ -29,8 +29,9 @@ internal object Vow {
     val RETURN_THIS_CARD_TO_BATTLEFIELD = Regex("""[Rr]eturn this card to the battlefield( transformed)?(?: under (your|its owner's) control)?(?: attached to target (player|opponent))?\.""")
     // vow chunk 06: Grolnok, the Omnivore
     val MAY_PLAY_OWNED_IN_EXILE_WITH_COUNTERS = Regex("""You may play lands and cast spells from among cards you own in exile with (\S+) counters on them\.""")
-    // vow chunk 06: Old Rutstein: "If a land card is milled this way, create a Treasure token." after a mill
-    val IF_CARD_MILLED_THIS_WAY = Regex("""If an? (.+? card) (?:is|was) milled this way, (.+)""")
+    // vow chunk 06: Old Rutstein: "If a land card is milled this way, create a Treasure token." after a mill; khm chunk 06: "If at least one
+    // Angel card is milled this way, …" (the same)
+    val IF_CARD_MILLED_THIS_WAY = Regex("""If (?:an?|at least one) (.+? card) (?:is|was) milled this way, (.+)""")
     // vow chunk 06: Bride's Gown: "an Equipment named Groom's Finery is attached to a creature you control" (a condition)
     val NAMED_IS_ATTACHED_TO = Regex("""an? (\S+) named (.+?) is attached to an? (.+)""")
     // vow chunk 06: Bride's Gown: "Equipped creature gets +2/+0. It gets an additional +0/+2 and has first strike as long as …"

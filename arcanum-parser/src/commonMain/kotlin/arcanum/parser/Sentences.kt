@@ -24121,8 +24121,10 @@ internal class Sentences(
             if ((each.each as? arcanum.api.Each.Players) == null || pay.payer != Players.Bound(each.bind) || pay.bind != "paid") return@let
             val lastPlayer = context.lastPlayer
             context.lastPlayer = Players.Bound(each.bind)
-            val then = try { effect(m.groupValues[1].replaceFirstChar { it.uppercase() }, context) } finally { context.lastPlayer = lastPlayer } ?: return null
-            return steps.dropLast(1) + each.copy(steps = each.steps + Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did("paid")), then = then))
+            val then = try { effect(m.groupValues[2].replaceFirstChar { it.uppercase() }, context) } finally { context.lastPlayer = lastPlayer } ?: return null
+            // stx sweep: whatever the consequence ("you draw a card"), it is about that opponent's choice, so once for each who did or didn't
+            val did = arcanum.api.Condition.Did("paid")
+            return steps.dropLast(1) + each.copy(steps = each.steps + Step.If(if (m.groupValues[1] == "do") did else arcanum.api.Condition.Not(did), then = then))
         }
         // stx chunk 07: Search for Blex: "You lose 3 life for each card you put into your hand this way." after "You may put any number of them into
         // your hand …" (the cards chosen and moved, CR 608.2c)
@@ -25567,17 +25569,28 @@ internal class Sentences(
             val filter = Filters.noun(m.groupValues[1]) ?: return null
             val it = context.it
             context.it = Objects.Bound("chosen")
+            // stx sweep: "that player" afterwards is the chosen object's controller ("Choose a creature an opponent controls, then exile all other
+            // creatures that player controls", CR 608.2c), not a triggering event's player
+            if (context.lastPlayer == null) context.lastPlayer = Players.ControllerOf(Objects.Bound("chosen"))
             // stx chunk 10: "Choose a creature or planeswalker, then destroy all other creatures and planeswalkers.": "other" is the chosen one, not
             // this spell (CR 608.2d)
-            val allOther = Regex("""(destroy|exile) all other (.+)""").matchEntire(m.groupValues[2])
+            // stx sweep: and every other mass instruction ("return all other creatures to their owners' hands", "tap all other creatures")
+            val allOther = Regex("""(destroy|exile|return|tap|untap|sacrifice) all other (.+)""").matchEntire(m.groupValues[2])
             val then = if (allOther != null) {
                 val steps = effect(tmtSentence("${allOther.groupValues[1]} all ${allOther.groupValues[2]}"), context) ?: run { context.it = it; return null }
                 val except = ObjectFilter.Not(ObjectFilter.Is(Objects.Bound("chosen")))
                 steps.map { step ->
                     val effect = (step as? Step.Do)?.effect
-                    val each = when (effect) { is Effect.Destroy -> effect.objects; is Effect.Move -> effect.objects; else -> null } as? Objects.Each ?: return null
+                    val each = when (effect) {
+                        is Effect.Destroy -> effect.objects; is Effect.Move -> effect.objects; is Effect.Sacrifice -> effect.objects
+                        is Effect.Tap -> effect.objects; is Effect.Untap -> effect.objects; else -> null
+                    } as? Objects.Each ?: return null
                     val others = Objects.Each(Filters.all(except, each.filter))
-                    Step.Do(when (effect) { is Effect.Destroy -> effect.copy(objects = others); is Effect.Move -> effect.copy(objects = others); else -> return null })
+                    Step.Do(when (effect) {
+                        is Effect.Destroy -> effect.copy(objects = others); is Effect.Move -> effect.copy(objects = others)
+                        is Effect.Sacrifice -> effect.copy(objects = others); is Effect.Tap -> effect.copy(objects = others)
+                        is Effect.Untap -> effect.copy(objects = others); else -> return null
+                    })
                 }
             } else effect(tmtSentence(m.groupValues[2]), context) ?: run { context.it = it; return null }
             return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = Players.You)) + then

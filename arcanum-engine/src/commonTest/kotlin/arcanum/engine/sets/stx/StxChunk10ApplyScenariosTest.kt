@@ -42,10 +42,10 @@ class StxChunk10ApplyScenariosTest {
         Flying
         {4}, Exile a card from your graveyard: Target creature gains flying until end of turn.
     """, "1/2")
-    private val walker = Cards.invent("Campus Walker", "{3}{U}", "Planeswalker — Campus", "", null, "4")
+    private val walker = Cards.invent("Quadrangle Seer", "{3}{U}", "Planeswalker — Campus", "", null, "4")
     private val ox = Cards.invent("Lecture Hall Ox", "{1}{G}", "Creature — Ox", "", "2/2")
     private val brute = Cards.invent("Quad Brute", "{3}{R}", "Creature — Ogre", "", "4/3")
-    private val ogre = Cards.invent("Quad Ogre", "{3}{R}", "Creature — Ogre", "", "4/3")
+    private val ogre = Cards.invent("Cloister Ogre Chief", "{3}{R}", "Creature — Ogre", "", "4/3")
     private val cub = Cards.invent("Dorm Cub", "{1}", "Creature — Bear", "", "1/1")
 
     // CR 118.12, 603.4: paying 2 life gives flying

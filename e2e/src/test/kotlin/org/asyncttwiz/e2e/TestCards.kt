@@ -213,6 +213,11 @@ object TestCards {
     val conniver = card("Ember Schemer", "Creature — Human Rogue", "{0}",
         "When this creature enters, it connives. (Draw a card, then discard a card. If you discarded a nonland card, put a +1/+1 counter on this creature.)",
         "1", "1")
+    /** ZON-143 (problem report 22C24A, Traveling Chocobo's wording): a free Bird whose controller may look at the top card of their
+     * library any time, conniving as it enters (draw, then discard: a new top card while a choice is pending). */
+    val lookout = card("Ember Lookout", "Creature — Bird", "{0}",
+        "You may look at the top card of your library any time.\nWhen this creature enters, it connives. (Draw a card, then discard a card. " +
+            "If you discarded a nonland card, put a +1/+1 counter on this creature.)", "1", "1")
     /** A free creature with start your engines! (CR 702.179): its controller gets speed, which a sourceless trigger raises. */
     val racer = card("Ember Racer", "Creature — Goblin Pilot", "{0}",
         "Start your engines! (If you have no speed, it starts at 1. It increases once on each of your turns when an opponent loses life. Max speed is 4.)",
@@ -621,6 +626,9 @@ data class TestDeck(val name: String, val entries: List<Pair<TestCard, Int>>,
 
         /** 40 cards: Mountains and Ember Schemers (connive as they enter). */
         fun schemers() = TestDeck("Schemers", listOf(TestCards.mountain to 20, TestCards.conniver to 20))
+
+        /** 40 cards: Mountains and Ember Lookouts (ZON-143: look at the top card of your library any time). */
+        fun lookouts() = TestDeck("Lookouts", listOf(TestCards.mountain to 20, TestCards.lookout to 20))
 
         /** 40 cards: Mountains, Ember Racers (start your engines!) and Storm Sparks. */
         fun racers() = TestDeck("Racers", listOf(TestCards.mountain to 14, TestCards.racer to 13, TestCards.spark to 13))

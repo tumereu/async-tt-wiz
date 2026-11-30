@@ -235,7 +235,9 @@ object EngineProjection {
                 else -> spells + here.filter { it.first.zone != Zone.Stack }
                     .sortedWith(compareBy<Pair<GameObject, String>> { it.first.timestamp }.thenBy { it.second }).map { it.second }
             }
-            c.copy(cards = ids, layers = emptyList())
+            // ZON-143 (problem report 22C24A, CR 401.5): the library's top card the viewer may look at now ([LibraryTopSight])
+            val seenTop = if (c.zone == PlayZone.LIBRARY) LibraryTopSight.top(state, visible, c.accountId)?.let(byObject::get) else null
+            c.copy(cards = ids, layers = emptyList(), seenTop = seenTop)
         }
 
         val players = board0.players.map { p ->

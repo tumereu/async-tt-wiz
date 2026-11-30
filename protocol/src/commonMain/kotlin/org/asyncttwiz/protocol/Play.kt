@@ -81,7 +81,11 @@ object PlayerStatus {
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val temp: Boolean = false,
     /** Rules v29: which of the player's Temp piles (1..4) this is. Only meaningful when [temp]; old
      * snapshots have only pile 1 and therefore omit it. */
-    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val tempNumber: Int = 1)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val tempNumber: Int = 1,
+    /** ZON-143 (problem report 22C24A, CR 401.5): on a board made for one viewer, a Library's top card that viewer may look at
+     * now (an ability says "you may look at the top card of your library any time", or it's played revealed): its pile shows
+     * it face up to them. Null: they may not, or no such board. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val seenTop: String? = null)
 
 /** A player's ordinary zone container; never the Temp pile, which shares the LIBRARY zone. */
 fun BoardState.zoneContainer(accountId: String?, zone: PlayZone): PlayContainer? =
@@ -98,6 +102,7 @@ object CardVisibility {
     fun isVisibleFaceUp(board: BoardState, card: PlayCard, viewer: String): Boolean {
         val container = board.containers.singleOrNull { it.id == card.containerId } ?: return false
         if (container.zone == PlayZone.LIBRARY && container.keepTopRevealed && container.cards.firstOrNull() == card.id) return true
+        if (container.zone == PlayZone.LIBRARY && container.seenTop == card.id) return true
         if (card.knownToAll) return true
         if (board.contentsDisplays.any { it.panelVersion >= 3 && it.containerId == card.containerId &&
                 card.id in it.cardIds && it.faceVisibleTo(card.id, viewer) }) return true

@@ -265,6 +265,33 @@ class TablePresentationTest {
             }
     }
 
+    // ZON-143, ZON-012 (problem report 22C24A, CR 401.5): a Library whose top card the board's viewer may look at shows it face up
+    // with the eye and names it, also under a spell cast from that library (STK-001), and holding it previews that card; the
+    // other piles stay covered
+    @Test fun aLibraryTopCardTheViewerMayLookAtShowsFaceUpWithTheEye() {
+        val base = TableFixture.play(library = 3)
+        val library = TableFixture.container("a", PlayZone.LIBRARY)
+        for (underSpell in listOf(false, true)) {
+            val seen = if (underSpell) "a/LIBRARY/1" else "a/LIBRARY/0"
+            val play = base.copy(board = base.board.copy(cards = base.board.cards.map { if (it.id == seen) it.copy(covered = false) else it },
+                containers = base.board.containers.map { if (it.id == library) it.copy(seenTop = seen) else it }))
+            val scene = TableFixture.scene(play)
+            val pile = scene.items.single { it.id == library }
+            assertFalse(pile.covered, "under a spell $underSpell")
+            assertTrue(pile.keepTopRevealed, "the eye")
+            assertEquals("Secret face", pile.faceTitle)
+            assertNotNull(pile.artwork)
+            assertTrue(pile.label.endsWith(", 3 cards, top card Secret face"), pile.label)
+            assertEquals(seen, pile.cards.first(), "holding it previews the card shown")
+            assertEquals(3, pile.cards.size)
+            assertEquals("Secret face", TablePresentation.inspection(tableBoard(play), "b", seen)?.name,
+                "a card shown on the board is no covered card to inspect")
+            val theirs = scene.items.single { it.id == TableFixture.container("b", PlayZone.LIBRARY) }
+            assertTrue(theirs.covered)
+            assertFalse(theirs.keepTopRevealed)
+        }
+    }
+
     // TBL-179, SYS-155 (owner, 2026-11-27): an attached card peeks out above the card in front of it by exactly its title bar as drawn,
     // whatever the card size, title text size and zoom: its name shows and its art, which begins under the title bar, lies wholly
     // behind the card in front; several stack upward one title bar apart

@@ -23,6 +23,13 @@ class TableChanges(private val now: () -> Long = { nanoTime() / 1_000_000 }) {
         if (jump) { clear(); motionCursor = null; return }
         motionCursor = cursor
         shuffledLibraries = shuffled
+        add(changes)
+    }
+    /**
+     * HIS-031 (playtest Q): [changes] shown from now on, each adding up with the same value's change shown within [WINDOW_MS]
+     * ("+1" then "+2"): every change starts the value's clock anew (its own serial), so its flash and its tag's pop show again.
+     */
+    fun add(changes: List<TableChange>) {
         val time = now()
         active.entries.removeAll { time - it.value.started >= WINDOW_MS }
         for (change in changes) {
@@ -43,5 +50,15 @@ class TableChanges(private val now: () -> Long = { nanoTime() / 1_000_000 }) {
     companion object {
         const val HOLD_MS = 1_000L
         const val WINDOW_MS = 1_500L
+        /** HIS-031 (playtest Q): a tag pops this long each time its value changes: it grows by [TAG_POP] and settles back. */
+        const val TAG_POP_MS = 200L
+        const val TAG_POP = .35f
+
+        /** HIS-031 (playtest Q): the delta tag's size at [progress] (0–1) of its value's clock: [TAG_POP] larger at the change,
+         * back to 1 after [TAG_POP_MS]. */
+        fun tagScale(progress: Float): Float {
+            val t = (progress * WINDOW_MS / TAG_POP_MS).coerceIn(0f, 1f)
+            return 1f + TAG_POP * (1f - t) * (1f - t)
+        }
     }
 }

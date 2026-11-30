@@ -416,8 +416,10 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                     fun bump() { frameRevision.intValue++; if (!step.cameraOnly) animationRevision.intValue++ }
                     val faceChanges = rt.changes?.active?.keys?.filter { it.kind == TableChangeKind.FACE }?.map { it.target }?.toSet().orEmpty()
                     val shuffles = if (step.navigation) emptySet() else rt.changes?.shuffles(play.nodeId).orEmpty()
+                    // TBL-038 (playtest Q): the cards that died, each showing its death's marker before it flies to the graveyard
+                    val deaths = rt.changes?.active?.keys?.filter { it.kind == TableChangeKind.DIES }?.map { it.target }?.toSet().orEmpty()
                     if (animation.retarget(target, progress.value, faceChanges, shuffles, play.nodeId, rt.landedEntries.toSet(),
-                            rt.takenBack)) {
+                            rt.takenBack, deaths)) {
                         DebugLatency.tapAnimation(game.id, animation.rotatingCardIds)
                         progress.snapTo(0f)
                         bump()

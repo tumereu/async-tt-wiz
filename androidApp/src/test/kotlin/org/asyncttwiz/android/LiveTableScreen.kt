@@ -56,6 +56,10 @@ internal class LiveTableScreen(private val compose: ComposeContentTestRule, val 
                 toolkit = found
                 (found.engine as? EngineTableRoutes)?.stackAnimation?.let(::onFrameClock)
             }
+            inputs.filterIsInstance<TableRuntimeHooks>().firstOrNull()?.changes?.takeIf { it !== changes }?.let { found ->
+                changes = found
+                onFrameClock(found)
+            }
         }
         // The table's Automatum work done on the main thread as it is asked, as tests of the table do: on a busy machine a
         // worker thread's result could come in a frame later than on an idle one
@@ -76,6 +80,16 @@ internal class LiveTableScreen(private val compose: ComposeContentTestRule, val 
     private fun onFrameClock(animation: StackAnimation) {
         val field = StackAnimation::class.java.getDeclaredField("clock").apply { isAccessible = true }
         field.set(animation, { compose.mainClock.currentTime })
+    }
+
+    /** The table's change flashes (HIS-031), as the table told them. */
+    private var changes: TableChanges? = null
+
+    /** The change flashes' clock (their tags adding up within 1.5 s, HIS-031) on the frame clock, as on a phone: under test the
+     * app's monotonic clock runs on the main looper's, which runs ahead of the frames. */
+    private fun onFrameClock(changes: TableChanges) {
+        val field = TableChanges::class.java.getDeclaredField("now").apply { isAccessible = true }
+        field.set(changes, { compose.mainClock.currentTime })
     }
 
     /** The world besides the table for the frame now: the main looper's (Robolectric's) clock kept up with the frame clock
@@ -260,6 +274,23 @@ internal object TriggerTimingGames {
             if (game === kit.bob && kit.inMain(game) && kit.field(Choices.WARDEN, kit.other, s).isEmpty()) { kit.cast(game, Choices.WARDEN); true }
             else false
         }) { kit.inMain(kit.bob) && kit.field(Choices.WARDEN, kit.other, kit.state(kit.f.b)).isNotEmpty() }
+        return kit
+    }
+
+    /** Playtest Q (owner, 2026-11-29): Alice's Main 1 with three of [creature] on her battlefield (each with "Whenever another
+     * creature you control enters, …") and an Ash Pup in her hand. */
+    fun threeAndPup(creature: String): LiveTableKit {
+        val kit = LiveTableKit(EngineGameFixture(aliceCards = listOf(creature, Choices.PUP), bobCards = listOf("Mountain")))
+        kit.keep()
+        kit.playUntil("Alice's Main 1 with three of $creature out", plan = { game, s ->
+            // The triggers of those already out, in the order the engine lists them
+            val asked = s.pending?.decision?.takeIf { arcanum.engine.Host.decider(s, it.player) == arcanum.engine.state.PlayerId(game.me) }
+            val answer = asked?.let { d -> arcanum.engine.Engine.options(s, arcanum.engine.state.PlayerId(game.me), org.asyncttwiz.protocol.game.EnginePreferences.of(s))
+                .filterIsInstance<arcanum.engine.input.Input.Answer>().firstOrNull { it.decision == d.id } }
+            if (answer != null) { game.send(listOf(answer)); true }
+            else if (game === kit.alice && kit.inMain(game) && kit.field(creature, kit.me, s).size < 3) { kit.cast(game, creature); true }
+            else false
+        }) { kit.inMain(kit.alice) && kit.field(creature, kit.me).size >= 3 && kit.state().stack.isEmpty() }
         return kit
     }
 

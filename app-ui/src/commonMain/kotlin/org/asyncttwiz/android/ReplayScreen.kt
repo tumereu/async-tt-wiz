@@ -153,6 +153,10 @@ private fun ReplayTable(replays: ReplayController, view: ReplayView, engine: Eng
             engine.event(play.nodeId)?.let { eventText.post(it.id, engine.timeline.reviewText(engine, it, names)) }
         }
     }
+    // TBL-150: Auto's beat after a resolution, as in timeline mode
+    val moveMultiplier by rememberCardMovePreferences(me).multiplierState()
+    val reviewBeat = remember(engine) { ReviewBeat() }
+    SideEffect { reviewBeat.see(reviewNow, moveMultiplier) }
     var playbackSettingsOpen by remember(engine) { mutableStateOf(false) }
     var logOpen by remember(engine) { mutableStateOf(false) }
     var turnJumpOpen by remember(engine) { mutableStateOf(false) }
@@ -177,7 +181,7 @@ private fun ReplayTable(replays: ReplayController, view: ReplayView, engine: Eng
                 val hooks = TableRuntimeHooks(reviewing = true, liveView = false, controlsConnected = false, changes = changes,
                     log = openLog, gameActionsBlocked = true,
                     timelinePlayback = if (routes.reviewPlaying) TimelinePlaybackStatus.PLAYING else TimelinePlaybackStatus.PAUSED,
-                    bottomPanel = { _ -> EngineReviewPanel(routes, timeline, seat, landscape, playbackPause, replay = true) { playbackSettingsOpen = true } },
+                    bottomPanel = { _ -> EngineReviewPanel(routes, timeline, seat, landscape, playbackPause, reviewBeat, replay = true) { playbackSettingsOpen = true } },
                     shownVersion = shown.version, jumpToTurn = openTurnJump, replay = replay)
                 key(engine) {
                     TableSurface(game, play, seat, landscape || desktopLayout, Modifier.fillMaxSize(), connected = false,

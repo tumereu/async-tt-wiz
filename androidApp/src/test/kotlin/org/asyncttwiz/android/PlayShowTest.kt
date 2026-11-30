@@ -315,11 +315,12 @@ class PlayShowTest {
     }
 
     // HIS-112, HIS-138 (owner playtest 2026-11-11): the same ability shown again in one chain shows 35% shorter each time, down to
-    // 0.15 s (never longer than the setting), its flight likewise down to 0.1 s at Card move speed 1×; the first the whole time
+    // 0.3 s (playtest Q, owner 2026-11-29: from 0.15 s; never longer than the setting), its flight likewise down to 0.1 s at Card
+    // move speed 1×; the first the whole time
     @Test fun aRepeatedAbilityShowsFasterEachTimeDownToAFloor() {
-        assertEquals(listOf(1_200L, 780L, 507L, 330L, 214L, 150L, 150L), (0..6).map { playShowMillis(1_200, it) })
-        assertEquals(6_781L, (0 until 30).sumOf { playShowMillis(1_200, it) }, "30 repeats of 1.2 s shown: under 7 s in all")
-        assertEquals(listOf(100L, 100L), (0..1).map { playShowMillis(100, it) }, "a setting below the floor stays as it is")
+        assertEquals(listOf(1_200L, 780L, 507L, 330L, 300L, 300L, 300L), (0..6).map { playShowMillis(1_200, it) })
+        assertEquals(10_617L, (0 until 30).sumOf { playShowMillis(1_200, it) }, "30 repeats of 1.2 s shown: under 11 s in all")
+        assertEquals(listOf(200L, 200L), (0..1).map { playShowMillis(200, it) }, "a setting below the floor stays as it is")
         assertEquals(listOf(3_000L, 1_950L), (0..1).map { playShowMillis(3_000, it) })
         assertEquals(listOf(250, 163, 106, 100, 100), (0..4).map { playShowFlightMillis(1f, it) })
         assertEquals(listOf(125, 81, 53, 50), (0..3).map { playShowFlightMillis(2f, it) })

@@ -191,6 +191,9 @@ data class TableItem(
     /** CMB-001 (owner playtest 2026-11-11): a combat copy fading out where it was as the band closes: clipped to the table
      * rather than the band, covering nothing beneath it, taking no touch. */
     val leaving: Boolean = false,
+    /** TBL-038 (playtest Q): a card that died, on its way to the graveyard: how far (0–1) its death's marker (a red wash as it
+     * shrinks a little where it was) has shown; 1 while it flies there; 0 for every other card. */
+    val dying: Float = 0f,
     val flipScale: Float = 1f, val copies: Int = 1, val faceTitle: String = "",
     val countBadge: TableBounds? = null, val typeLine: String = "", val keepTopRevealed: Boolean = false,
     val faceId: String? = null, val changedPowerToughness: Boolean = false, val frontTypeLine: String = typeLine,

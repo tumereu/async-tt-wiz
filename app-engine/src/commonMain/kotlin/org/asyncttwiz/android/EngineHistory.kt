@@ -676,6 +676,19 @@ data class EventTextMark(val text: String, val owner: String)
  * and control; library shuffles for their animation. Never on a load (a jump).
  */
 object EngineChanges {
+    /** HIS-031 (playtest Q): the kinds of change whose delta tags add up and pop with each board that brings one
+     * ([EngineGame.Transition.stepChanges]). */
+    val STEPPED: Set<TableChangeKind> = setOf(TableChangeKind.LIFE, TableChangeKind.PLAYER_COUNTER, TableChangeKind.CORNER,
+        TableChangeKind.DIES)
+
+    /** TBL-038 (playtest Q): the cards (ATW card ids) [change] puts into a graveyard from the battlefield (they die, CR 700.4:
+     * destroyed, sacrificed, a creature with lethal damage or no toughness, a token too). */
+    fun died(change: Change): List<String> = if (change !is Change.ZoneChange) emptyList() else change.moves
+        .filter { it.before.zone == arcanum.api.Zone.Battlefield && it.after.zone == arcanum.api.Zone.Graveyard }.map { it.before.id.card.value }
+
+    /** TBL-038 (playtest Q): the cards [events] put into a graveyard from the battlefield ([died]). */
+    fun died(events: List<GameEvent>): Set<String> = events.flatMapTo(LinkedHashSet()) { e -> e.engine?.changes.orEmpty().flatMap(::died) }
+
     /** P/T of the battlefield's creatures by card id, as the table shows them: from [model]'s view (worked out once per
      * state). */
     fun powerToughness(model: org.asyncttwiz.protocol.game.GameModel): Map<String, Pair<Int, Int>> {

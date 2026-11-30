@@ -664,6 +664,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val play = board(last.board.nodeId, attention, last.board.board.move)
         play.values?.origin = lineOrigin()
         previewed = play
+        previewPt = EngineChanges.powerToughness(device.model)
         val engine = play.engine?.state ?: return null.also {
             Faults.report("EngineGame", "preview board without engine state", mapOf("game" to gameId, "node" to last.board.nodeId))
         }
@@ -737,7 +738,12 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         /** §29.4: an undo (a rewind) took back events shown here: who undid, and the first action taken back with the
          * state it was shown on (for its words, "Undid: cast Storm Spark"); an undo has no [steps] (HIS-108: one animation), a branch's take-back flies the cards back
          * step by step (HIS-106). */
-        val undone: Undone? = null)
+        val undone: Undone? = null,
+        /** HIS-031 (playtest Q, owner 2026-11-29: every change is seen): the delta tags of [changes] that add up (life, P/T,
+         * [EngineChanges.STEPPED]) as each board brings them: index i what step i of [steps] brings over the board before it
+         * (index 0 over the board shown before), the last what the board itself brings over the last step; the table shows each
+         * as it draws that board, so the tag pops with each change. Empty for a jump or a take-back: [changes] show at once. */
+        val stepChanges: List<List<org.asyncttwiz.android.TableChange>> = emptyList())
 
     /** §29.4: what an undo took back of what this player had seen: [by] undid, [event] first (null when unknown). With
      * [branch] (HIS-097) it is a branch's take-back: [by] answered differently than assumed, the note says so. */
@@ -765,6 +771,12 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     private var loaded = true
     /** The board [preview] published last (engine thread): the next transition's steps start with it. */
     private var previewed: TableBoard? = null
+    /** HIS-031 (playtest Q): [previewed]'s P/T, for its delta tags ([stepChanges]). */
+    private var previewPt: Map<String, Pair<Int, Int>>? = null
+    /** HIS-031 (playtest Q): the P/T of each board [boardsAlong] made last, for their delta tags ([stepChanges]). */
+    private val stepPt = ArrayList<Pair<TableBoard, Map<String, Pair<Int, Int>>>>()
+    /** TBL-038 (playtest Q): the cards that died on the way to each board [boardsAlong] made last ([stepChanges]). */
+    private val stepDied = ArrayList<Pair<TableBoard, Set<String>>>()
 
     private fun transition(before: TableBoard?, after: TableBoard, tip: String, line: List<GameEvent>, attention: String?, move: String?) {
         val ptAfter = EngineChanges.powerToughness(device.model)
@@ -780,12 +792,21 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val changes = if (jump || before == null) emptyList() else EngineChanges.between(before, after, pt, ptAfter, forward + backward)
         // On the transition's node, so the table animates it as one of its steps
         val shownFirst = previewed?.with(nodeId = tip)
+        stepPt.clear()
+        stepDied.clear()
         val steps = if (jump || forward.isEmpty()) emptyList() else runCatching {
             val base = org.asyncttwiz.automatum.boundary.StateOrigin.Line(device.session.lineStart, line, device.session.draftEvent())
             EngineMotion.trim(motionSteps(forward, tip, attention, move, previewed = shownFirst != null, base = base), before, after, shownFirst)
         }.onFailure { AppLog.info("engine", "No motion steps: ${it.message}") }.getOrDefault(emptyList())
+        val stepChanges = if (jump || before == null || backward.isNotEmpty()) emptyList()
+            else stepChanges(before, steps, after, ptAfter, shownFirst, EngineChanges.died(forward))
+        if (stepChanges.size > 1 && stepChanges.any { it.isNotEmpty() }) AppLog.info("game", "Transition ${transitions + 1}: delta tags by board, " +
+            stepChanges.mapIndexed { i, c -> "${if (i < steps.size) "step ${i + 1}" else "the board"}: " +
+                c.joinToString { "${it.key.kind.name} ${it.key.target.take(8)} ${it.delta.joinToString("/")}" }.ifEmpty { "none" } }.joinToString("; "))
+        else if (stepChanges.any { c -> c.any { it.key.kind == TableChangeKind.DIES } }) AppLog.info("game", "Transition ${transitions + 1}: " +
+            "deaths shown with the board itself: ${stepChanges.flatten().filter { it.key.kind == TableChangeKind.DIES }.joinToString { it.key.target.take(8) }}")
         val transition = Transition(++transitions, tip, jump, changes, if (jump) emptySet() else EngineChanges.shuffled(after, forward),
-            forward, backward, steps)
+            forward, backward, steps, stepChanges = stepChanges)
         lastTransition = transition
         // TRN-074 (review 171522fa63-a): the board corrected after the player's own move lost a race is a jump, yet no undo:
         // a turn change among the events new to them shows its banner
@@ -798,6 +819,38 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         })?.let { lastTurnChange = it }
         pt = ptAfter
         loaded = false
+    }
+
+    /**
+     * HIS-031 (playtest Q): what each board of a transition brings of the delta tags that add up ([EngineChanges.STEPPED]): from
+     * [before] along [steps] to [after] ([ptAfter] its P/T), each board's P/T as [motionSteps] or [preview] worked it out
+     * ([shownFirst]: the action's own board shown at once). The sums are what the transition changed.
+     */
+    private fun stepChanges(before: TableBoard, steps: List<TableBoard>, after: TableBoard, ptAfter: Map<String, Pair<Int, Int>>,
+        shownFirst: TableBoard?, died: Set<String>): List<List<org.asyncttwiz.android.TableChange>> {
+        var lastBoard = before
+        var lastPt = pt
+        // TBL-038: the deaths of each step [boardsAlong] made, those of the steps left out going with the next step kept, the rest
+        // with the board itself
+        var walked = 0
+        val shown = HashSet<String>()
+        return (steps + after).map { board ->
+            val known = when {
+                board === after -> ptAfter
+                board === shownFirst -> previewPt
+                else -> stepPt.firstOrNull { it.first === board }?.second
+            }
+            val now = known ?: lastPt
+            val at = stepDied.indexOfFirst { it.first === board }
+            val deaths = when {
+                board === after -> died - shown
+                at >= walked -> stepDied.subList(walked, at + 1).flatMapTo(LinkedHashSet()) { it.second }.also { walked = at + 1 }
+                else -> emptySet()
+            }.filter { it in died && shown.add(it) }
+            EngineChanges.between(lastBoard, board, lastPt, now, emptyList()).filter { it.key.kind in EngineChanges.STEPPED }
+                .plus(deaths.map { org.asyncttwiz.android.TableChange(org.asyncttwiz.android.TableChangeKey(it, TableChangeKind.DIES)) })
+                .also { lastBoard = board; lastPt = now }
+        }
     }
 
     /**
@@ -901,13 +954,18 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val state = start.engine
         var seen = EngineMotion.objects(state)
         // Each step's origin (the event it is in and how many of its changes are applied), for the page
-        class Step(val play: EngineProjection.Board, val model: GameModel, val dealt: Boolean, val origin: org.asyncttwiz.automatum.boundary.StateOrigin?)
+        class Step(val play: EngineProjection.Board, val model: GameModel, val dealt: Boolean, val origin: org.asyncttwiz.automatum.boundary.StateOrigin?,
+            var died: Set<String>)
         val boards = ArrayList<Step>()
         var applied = 0
+        // TBL-038 (playtest Q): the cards that died since the step added last
+        val died = LinkedHashSet<String>()
         fun add(i: Int, dealt: Boolean) {
             val model = GameModel(state.deepCopy(), tables[i])
-            boards += Step(EngineProjection.project(base, model, me, tip, attention, staging, tokenArt, pictures, move), model, dealt, origin(i, applied))
-            if (boards.size > EngineMotion.MAX_STEPS) boards.removeAt(0)
+            boards += Step(EngineProjection.project(base, model, me, tip, attention, staging, tokenArt, pictures, move), model, dealt, origin(i, applied),
+                died.toSet())
+            died.clear()
+            if (boards.size > EngineMotion.MAX_STEPS) boards.removeAt(0).let { gone -> boards[0].died = gone.died + boards[0].died }
         }
         var stepNumber = 0
         forward.forEachIndexed { i, e ->
@@ -925,6 +983,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
                         AppLog.info("engine", "Combat damage shown as its own step in ${e.id.take(8)}, before what follows it")
                     }
                     state.apply(change)
+                    died += EngineChanges.died(change)
                     applied++
                     if (change is arcanum.engine.change.Change.Step) damageStep = change.after.step == arcanum.api.TurnStep.CombatDamage
                     if (change is arcanum.engine.change.Change.Damage && damageStep && change.dealt.isNotEmpty()) { dealing = damage; damageStep = false }
@@ -937,8 +996,11 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             }
         }
         // Each step kept comes with its computed values (from the view its projection worked out)
+        stepPt.clear()
+        stepDied.clear()
         return boards.map { step ->
             table(step.play, step.model, tip).also { it.values?.origin = step.origin }.let { if (step.dealt) it.copy(damageDealt = true) else it }
+                .also { stepPt += it to EngineChanges.powerToughness(step.model); stepDied += it to step.died }
         }
     }
 

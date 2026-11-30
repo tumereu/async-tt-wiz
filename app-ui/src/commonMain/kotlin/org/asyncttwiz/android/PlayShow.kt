@@ -181,8 +181,9 @@ fun playShowFlightMillis(multiplier: Float, repeats: Int = 0): Int {
  * before (35% shorter). */
 const val PLAY_SHOW_REPEAT_FACTOR = .65
 
-/** HIS-112: the shortest a repeated play shows ([PLAY_SHOW_REPEAT_FACTOR]); never longer than the setting itself. */
-const val PLAY_SHOW_REPEAT_FLOOR_MILLIS = 150L
+/** HIS-112, HIS-138 (playtest Q, owner 2026-11-29: from 0.15 s): the shortest a repeated play shows ([PLAY_SHOW_REPEAT_FACTOR]);
+ * never longer than the setting itself. */
+const val PLAY_SHOW_REPEAT_FLOOR_MILLIS = 300L
 
 /** HIS-112: the shortest flight of a repeated play at Card move speed 1×. */
 const val PLAY_SHOW_FLIGHT_FLOOR_MILLIS = 100

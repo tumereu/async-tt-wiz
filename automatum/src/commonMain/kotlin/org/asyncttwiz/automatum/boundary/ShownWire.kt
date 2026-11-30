@@ -131,6 +131,8 @@ class TransitionWire(
     val backward: List<String> = emptyList(),
     val steps: List<TableBoardWire> = emptyList(),
     val undone: UndoneWire? = null,
+    /** The delta tags each board brings (the app's `EngineGame.Transition.stepChanges`). */
+    val stepChanges: List<List<TableChangeWire>> = emptyList(),
 )
 
 /** A change flash (the app's `TableChange`): its key, its deltas as decimal numbers, and what it links. */

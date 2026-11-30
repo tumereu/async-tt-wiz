@@ -49,8 +49,10 @@ class AfrChunk10PermissionsTapsAndRoomsScenariosTest {
         Flash
         Drag Below — When this creature enters, tap it and up to one target creature an opponent controls. They don't untap during their controllers' next untap steps.
     """.trimIndent(), "3/5")
-    private val tome = Cards.invent("Tome of Grim Shadows", "{B}{B}{B}", "Legendary Artifact — Book",
-        "At the beginning of your end step, if you lost 2 or more life this turn, create a 2/2 black Zombie creature token.")
+    private val tome = Cards.invent("Tome of Grim Shadows", "{B}{B}{B}", "Legendary Artifact — Book", """
+        At the beginning of your end step, if you lost 2 or more life this turn, create a 2/2 black Zombie creature token.
+        {T}, Exile Tome of Grim Shadows and artifacts you control named Orb of Malgrath and Claw of Malgrath: Create Malgrath, a legendary 8/8 black Zombie God creature token with indestructible and all triggered abilities of the exiled cards.
+    """.trimIndent())
     private val bleed = Cards.invent("Afr10 Bleed", "{B}", "Instant", "You lose 1 life.")
 
     private fun Scenario.castOptions(player: ScenarioPlayer) = Engine.options(state, player.id).filterIsInstance<Input.Cast>().map { it.card }

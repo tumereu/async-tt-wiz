@@ -29,6 +29,14 @@ internal object Afr {
     // afr chunk 05: a die row's "Create a 1/1 red Goblin creature token." and a later row's "Create two of those tokens."
     val CREATE_A_TOKEN = Regex("""[Cc]reate an? (.+?) token( with [^.]+)?\.""")
     val OF_THOSE_TOKENS = Regex("""\b(\w+) of those tokens""")
+    // afr fixes: Delina, Wild Mage: "15—20 | Create one of those tokens. You may roll again." (the whole earlier token; CR 706.3c)
+    val ONE_OF_THOSE_TOKENS = Regex("""Create one of those tokens\.""")
+    /** A whole "Create a … ." sentence, a quoted ability in it included. */
+    val CREATE_A_SENTENCE = Regex("""[Cc]reate an? (?:[^".]|"[^"]*")+?(?:\.|(?<="))(?= |$)""")
+    // afr fixes: The Book of Vile Darkness
+    val EXILE_SELF_AND_NAMED = Regex("""Exile (.+?) and (\w+?)s you control named (.+?) and (.+)""")
+    val AND_ALL_TRIGGERED_OF_EXILED = Regex("""(?:,? and |^)all triggered abilities of the exiled cards$""")
+    val ROLL_AGAIN = Regex("""(?:^| )(You may r|R)oll again\.$""")
     // afr chunk 02: "If an instant card or a card with flash is exiled this way, they lose 1 life." ("was exiled": Otj.IF_A_WAS_EXILED_THIS_WAY)
     val IF_EXILED_THIS_WAY = Regex("""If an? (.+?) is exiled this way, (.+)""")
     // afr chunk 02: "Return half the creatures they control to their owner's hand, rounded up."

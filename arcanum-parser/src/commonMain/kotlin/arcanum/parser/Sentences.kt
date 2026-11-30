@@ -4775,12 +4775,24 @@ internal class Sentences(
         return null
     }
 
+    private val AFR_COST_EXILED = "exiled"
+
     private fun afrCostPart(text: String): List<CostPart>? {
         // afr chunk 04: "Pay 1 life for each card in your hand" (the amount fixed as the cost is determined, CR 601.2f, 602.2b)
         Afr.PAY_LIFE_FOR_EACH.matchEntire(text)?.let { m ->
             val each = perEach(m.groupValues[2]) ?: return null
             val n = m.groupValues[1].toInt()
             return listOf(CostPart.PayLife(if (n == 1) each else Value.Times(each, n)))
+        }
+        // afr fixes: "Exile The Book of Vile Darkness and artifacts you control named Eye of Vecna and Hand of Vecna" (one of each, all exiled
+        // together as the cost is paid and kept as "the exiled cards", CR 601.2h, 602.2b)
+        Afr.EXILE_SELF_AND_NAMED.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val kind = Filters.noun(m.groupValues[2]) ?: return null
+            return listOf(CostPart.Exile(arcanum.api.CostObjects.Self, Zone.Battlefield, remember = AFR_COST_EXILED)) +
+                listOf(m.groupValues[3], m.groupValues[4]).map { name ->
+                    CostPart.Exile(arcanum.api.CostObjects.Choose(Filters.all(kind, ObjectFilter.ControlledBy(PlayerFilter.You), ObjectFilter.Named(name)), Value.Fixed(1)),
+                        Zone.Battlefield, remember = AFR_COST_EXILED)
+                }
         }
         // afr chunk 08: "reveal a Dragon card from your hand or choose a Dragon you control" is beholding, the other way round (CR 701.4a)
         Afr.REVEAL_OR_CHOOSE_BEHOLD.matchEntire(text)?.takeIf { it.groupValues[1] == it.groupValues[2] }?.let { m ->
@@ -4828,6 +4840,8 @@ internal class Sentences(
      * A row's effect is read as part of [rolls]'s ability, after its instructions (before an "Activate only …" restriction), so it names
      * that ability's targets and objects; it may add no target of its own. Null when the line or a row doesn't read so.
      */
+    private val ROLL_AGAIN = "roll again"
+
     fun dieResults(rolls: String, rows: List<String>): Ability? {
         fun result(comparison: arcanum.api.Comparison, n: String) = arcanum.api.Condition.Compare(Value.Bound(DIE_ROLL), comparison, Value.Fixed(n.toInt()))
         fun instructionsOf(a: Ability): Instructions? = when (a) {
@@ -4851,18 +4865,35 @@ internal class Sentences(
         var prefix = baseInstructions.steps
         // afr chunk 05: "10—19 | Create two of those tokens." names the token an earlier row creates
         var token: Pair<String, String>? = null
+        // afr fixes: "15—20 | Create one of those tokens." after "1—14 | Create a tapped and attacking token that's a copy of …" (the
+        // whole token, CR 111.2)
+        var createSentence: String? = null
+        // afr fixes: "You may roll again." / "Roll again." ends a row: the roll and the table repeat (CR 706.3c)
+        val again = mutableListOf<arcanum.api.Condition>()
         val branches = rows.map { row ->
             val (low, high, plus, flavored) = (Afr.DIE_RESULT.matchEntire(row) ?: return null).destructured
-            // afr chunk 03: "1 | Trapped! — You lose 3 life." (a flavor word before the row's effect, CR 207.2d)
-            val text = modeBody(flavored).let { t ->
-                val (noun, rest) = token ?: return@let t
-                Afr.OF_THOSE_TOKENS.replace(t) { "${it.groupValues[1]} $noun tokens$rest" }
-            }
-            Afr.CREATE_A_TOKEN.find(text)?.let { token = it.groupValues[1] to it.groupValues[2] }
             val condition = when {
                 high.isNotEmpty() -> arcanum.api.Condition.And(listOf(result(arcanum.api.Comparison.AtLeast, low), result(arcanum.api.Comparison.AtMost, high)))
                 plus.isNotEmpty() -> result(arcanum.api.Comparison.AtLeast, low)
                 else -> result(arcanum.api.Comparison.Equal, low)
+            }
+            val rollAgain = Afr.ROLL_AGAIN.find(flavored)
+            // afr chunk 03: "1 | Trapped! — You lose 3 life." (a flavor word before the row's effect, CR 207.2d)
+            val text = modeBody(rollAgain?.let { flavored.substring(0, it.range.first) } ?: flavored).let row@{ t ->
+                val whole = createSentence
+                val one = Afr.ONE_OF_THOSE_TOKENS.matchAt(t, 0)
+                if (whole != null && one != null) return@row whole + t.substring(one.range.last + 1)
+                val (noun, rest) = token ?: return@row t
+                Afr.OF_THOSE_TOKENS.replace(t) { "${it.groupValues[1]} $noun tokens$rest" }
+            }
+            Afr.CREATE_A_TOKEN.find(text)?.let { token = it.groupValues[1] to it.groupValues[2] }
+            Afr.CREATE_A_SENTENCE.matchAt(text, 0)?.let { createSentence = it.value }
+            val chooseAgain = rollAgain?.let { m ->
+                if (m.groupValues[1] == "R") { again += condition; null }
+                else {
+                    again += arcanum.api.Condition.And(listOf(condition, arcanum.api.Condition.Chose(ROLL_AGAIN, ROLL_AGAIN)))
+                    Step.Choose(arcanum.api.Choice.Option(listOf(ROLL_AGAIN, "stop")), bind = ROLL_AGAIN, chooser = Players.You)
+                }
             }
             val read = line(rolls.substring(0, restriction) + " " + text + rolls.substring(restriction)) ?: return null
             val instructions = instructionsOf(read) ?: return null
@@ -4878,7 +4909,14 @@ internal class Sentences(
                     else -> return null
                 }
             }
-            Step.If(condition, then = instructions.steps.drop(prefix.size))
+            Step.If(condition, then = instructions.steps.drop(prefix.size) + listOfNotNull(chooseAgain))
+        }
+        if (again.isNotEmpty()) {
+            // the roll and the table repeat while a row's result says to roll again (the same die and modifiers, CR 706.3c); the steps
+            // before the roll happen once
+            val roll = prefix.indexOfLast { ((it as? Step.Do)?.effect as? Effect.RollDie)?.bind == DIE_ROLL }.takeIf { it >= 0 } ?: return null
+            return with(base, baseInstructions.copy(steps = prefix.take(roll) +
+                Step.RepeatWhile(prefix.drop(roll) + branches, again.singleOrNull() ?: arcanum.api.Condition.Or(again))))
         }
         return with(base, baseInstructions.copy(steps = prefix + branches))
     }
@@ -10926,7 +10964,8 @@ internal class Sentences(
         }
         // inr chunk 07: a list of exceptions, each its own clause ("it's 1/1, it's a Spirit in addition to its other types, and it has flying")
         // one chunk 10: "it's 1/1 and has toxic 1" (the second clause without its "it")
-        val parts = text.split(Regex(""", and |, | and (?=it|has )"""))
+        // afr fixes: never inside a quoted ability ('it's not legendary and it has "At end of combat, exile this token."')
+        val parts = text.split(Regex("""(?:, and |, | and (?=it|has ))(?=(?:[^"]*"[^"]*")*[^"]*$)"""))
         // dmu chunk 05: "it's not legendary and it's a 2/2 black Zombie in addition to its other colors and types" (CR 707.9b)
         return parts.flatMap { part ->
             // trk chunk 09: also "it isn't legendary"
@@ -19460,11 +19499,14 @@ internal class Sentences(
         val name = m.groupValues[1]
         val colors = if (m.groupValues[4] == "colorless") emptyList() else m.groupValues[4].split(" and ").map { Tokens.color(it) ?: return null }
         val (types, subtypes) = typesAndSubtypes(m.groupValues[5]) ?: return null
-        val abilities = mshTokenAbilities(m.groupValues[6], setOf(name, "this token", "this creature")) ?: return null
+        // afr fixes: "with indestructible and all triggered abilities of the exiled cards" (the cards the cost exiled, CR 111.3, 707.2)
+        val ofExiled = Afr.AND_ALL_TRIGGERED_OF_EXILED.find(m.groupValues[6])
+        val with = ofExiled?.let { m.groupValues[6].substring(0, it.range.first) } ?: m.groupValues[6]
+        val abilities = mshTokenAbilities(with, setOf(name, "this token", "this creature")) ?: return null
         return arcanum.api.TokenSpec.Defined(arcanum.api.FaceDefinition(name = name, colorIndicator = colors, supertypes = listOf(Supertype.Legendary),
             types = types + CardType.Creature, subtypes = subtypes.map { (it as arcanum.api.SubtypeRef.Literal).subtype },
             power = arcanum.api.PrintedNumber.Fixed(m.groupValues[2].toInt()), toughness = arcanum.api.PrintedNumber.Fixed(m.groupValues[3].toInt()),
-            abilities = abilities))
+            abilities = abilities), triggeredAbilitiesOf = ofExiled?.let { Objects.Bound(AFR_COST_EXILED) })
     }
 
     /** msh: a token's "with …": keywords and quoted abilities ("flying, indestructible, and "…""). */
@@ -25041,9 +25083,11 @@ internal class Sentences(
         // "…, except it's 1/1, it's a Spirit in addition to its other types, and it has flying" (CR 707.9b)
         // vow chunk 03: "create a token that's a copy of enchanted creature, except it's a Spirit in addition to its other types." (CR 707.2, 707.9b)
         Inr.CREATE_COPY_OF_THAT.matchEntire(sentence)?.let { m ->
-            val of = if (m.groupValues[1].isNotEmpty()) Objects.AttachedTo(Objects.Self) else context.it ?: return null
-            val except = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { copyExceptions(it) ?: return null }.orEmpty()
-            return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(of, except), count = Value.Fixed(1), controller = Players.You)))
+            val of = if (m.groupValues[2].isNotEmpty()) Objects.AttachedTo(Objects.Self) else context.it ?: return null
+            val except = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { copyExceptions(it) ?: return null }.orEmpty()
+            val attacking = m.groupValues[1].isNotEmpty()
+            return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(of, except), count = Value.Fixed(1), controller = Players.You,
+                tapped = attacking, attacking = arcanum.api.AttackTarget.Chosen.takeIf { attacking })))
         }
         // inr chunk 07: "Create a black Zombie creature token with power equal to that card's power and toughness equal to that card's toughness."
         // (CR 111.4: the values are fixed as it is created)

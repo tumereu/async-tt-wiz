@@ -1348,6 +1348,10 @@ internal object Actions {
         is arcanum.api.TokenSpec.Defined -> arcanum.engine.state.CopiableValues.of(spec.face.copy(
             power = spec.power?.let { arcanum.api.PrintedNumber.Fixed(e.value(it)) } ?: spec.face.power,
             toughness = spec.toughness?.let { arcanum.api.PrintedNumber.Fixed(e.value(it)) } ?: spec.face.toughness,
+            // afr fixes: "and all triggered abilities of the exiled cards": theirs as the token is created (CR 111.3, 707.2)
+            abilities = spec.face.abilities + spec.triggeredAbilitiesOf?.let { of ->
+                e.objects(of).flatMap { id -> e.characteristics(id)?.abilities.orEmpty().map { it.ability }.filterIsInstance<arcanum.api.Ability.Triggered>() }
+            }.orEmpty(),
         ))
         is arcanum.api.TokenSpec.Predefined -> {
             val front = arcanum.api.PredefinedTokens.face(spec.name) ?: FaceDefinition("${spec.name} Token")

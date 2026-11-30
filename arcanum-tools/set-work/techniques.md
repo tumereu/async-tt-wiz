@@ -38,6 +38,15 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   (CR 608.2h). In a self-enters/leaves trigger "that creature"/"its controller" after a target is the target
   (`Context.targetInSelfZoneChange`); a self-dies trigger's "X is its power" is `EventObject(Before)` and its "you may exile
   this card" the graveyard card (`SelfAfter`, CR 400.7), so a later "When you do" can happen.
+- "that spell" in a cast-or-copy trigger is `EventObject(EventRole.Object)`. "Each opponent may X. If they don't/do, Y" runs
+  Y per opponent inside the loop, whatever Y's subject (CR 608.2c). "for each ..., <one token/draw/damage/life/mill/discard/
+  counter instruction>" is that instruction with the count as its amount (`Sentences.scaledByCount`), never a `Repeat`.
+- "you may choose two" = `Modes.optional`; distinct per-mode targets via `renameTargetSlot` + `distinctFrom`. "If X, A. B
+  instead if Y." = `If(X, If(Y, B, otherwise A))`. "N minus <value>" clamps at 0 (CR 107.1b). "Choose a X, then <mass
+  verb> all other Y" spares the chosen (`Not(Is(Bound("chosen")))`); "that player" after it is the chosen one's controller.
+- An additional cost's objects read by the spell's own cast trigger need a `KeywordExpansions.COST_NAMES` name. A token
+  that keeps the card its creating ability exiled: `Effect.Remember(on = token)`. "a permanent entering causes a triggered
+  ability to trigger" = `EventPattern.AbilityTriggers(cause = ZoneChange(to = Battlefield))`.
 - A reflexive "When you do" after an "any number" or "up to N" choice is `If(NonEmpty(bind))`: choosing nothing is no
   event (CR 603.12). "You may X. If you do, Y. If you don't, Z." is one `If(Did, then = Y, otherwise = Z)`.
 - An exile on a card that refers to cards "exiled with" it remembers them (`Sentences.remembersExile`, CR 607.2a), a
@@ -53,7 +62,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - "this card from your graveyard" in an ability whose trigger or cost puts it there (dies, put into a graveyard from
   anywhere, discard, sacrifice) works outside the graveyard (CR 113.6m) and means the new object
   (`selfAfterInGraveyard`, CR 400.7); a leaves-the-battlefield trigger stays graveyard-only.
-- In "a X card or a Y card with mana value N or less" the qualifier belongs to the last alternative only. A may-play or
+- In "a X card or a Y card with mana value N or less" the qualifier belongs to the last alternative only; in "nonland
+  permanent or card in a graveyard with mana value N or less" the zone belongs to "card" only and the "with" to both, and
+  the engine looks in each alternative's zone under such conditions too (`Evaluator.mixedZones`, CR 115.1). A may-play or
   cast-free static's affected filter never keeps `Category(Spell)`: in a hand or library it matches nothing (CR 601.2a).
   `Effect.Cast.resultingSpell` may keep it: the engine drops it while judging the card before the cast (CR 601.2a).
 - "As long as <condition>, <several statics on one line>" gives each static the condition. "<noun> with the greatest
@@ -185,7 +196,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Casting never throws for missing mana, and `Engine.options` lists unaffordable activations: test "can't pay" with
   `decision<Decision.ManaPayment>().suggestion` empty. A spell
   with no legal target throws `IllegalArgumentException`, as does casting without permission or a failed activation
-  condition. Test a target limit through `decision<Decision.Targets>().max`, not by over-supplying targets.
+  condition. A cost reduction shows in the lands tapped after the cast. Casting for a cost without X answers X = 0 by
+  itself (CR 107.3b): no `x`. Test a target limit through `decision<Decision.Targets>().max`, not by over-supplying targets.
 - Auto-answers: a cast's lone legal target, a lone sacrifice or discard choice, a scry of a one-card library and a cast
   with one possible payment ask nothing; add a second option to test the decision. An activated ability's targets and a
   trigger's "up to one" slot are asked even with one option: `Answer.Targets(decision<Decision.Targets>().options)`.

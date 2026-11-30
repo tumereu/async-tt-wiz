@@ -427,8 +427,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 // A card on the Stack is a spell (CR 112.1): also while it is being cast, before its item is (CR 601.2a), so effects
                 // that apply to spells apply to it as its costs are determined (CR 601.2b, 613.1). msh: with prospectiveCast, a card
                 // tested as the spell it would be as it is cast
+                // khm chunk 11: a spell that left the Stack is read as it last existed, like a permanent ("a spell you controlled dealt damage to it
+                // this turn", CR 608.2h)
                 ObjectCategory.Spell -> state.stackItems[id]?.kind.let { it == StackItemKind.Spell || it is StackItemKind.SpellCopy } ||
-                    state.obj(id)?.zone == Zone.Stack || ctx.prospectiveCast && prospectiveCastFrom(id) != null
+                    state.obj(id)?.zone == Zone.Stack || ctx.prospectiveCast && prospectiveCastFrom(id) != null ||
+                    (then?.zone ?: if (o == null) lki(id)?.zone else null) == Zone.Stack
                 ObjectCategory.StackAbility -> state.stackItems[id]?.kind.let { it == StackItemKind.Activated || it == StackItemKind.Triggered }
             }
             is ObjectFilter.Type -> {
@@ -525,7 +528,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                     a is TargetRef.Object && a.id in objects(to)
                 } ?: true
                 val attachmentsOk = filter.attachments?.let { f ->
-                    state.battlefield.any { other ->
+                    // khm chunk 11: one that left: what was attached to it as it last existed ("if it was enchanted or equipped", CR 603.10a)
+                    if (o == null) lki(id)?.attachments.orEmpty().any { matches(f, it) }
+                    else state.battlefield.any { other ->
                         val a = state.obj(other)?.attachedTo
                         a is TargetRef.Object && a.id == id && matches(f, other)
                     }

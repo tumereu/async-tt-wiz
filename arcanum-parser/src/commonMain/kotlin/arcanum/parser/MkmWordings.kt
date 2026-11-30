@@ -174,7 +174,8 @@ internal object Mkm {
     // mkm chunk 10: "its toughness was less than 1", "it had power 3 or greater" (a trigger's object as it last existed, CR 603.10a)
     // afr chunk 09: "it had power greater than Drizzt's power" (the trigger's object as it last existed, this object as it is now)
     val IT_HAD_PT_THAN_SELFS = Regex("""it had (power|toughness) (greater|less) than (.+)'s (power|toughness)""")
-    val ITS_PT_WAS = Regex("""(?:its (power|toughness) was (less than|greater than) (\d+)|it had (power|toughness) (\d+) or (greater|less))""")
+    // khm chunk 11: also "its power was 3 or greater" (Deathknell Berserker)
+    val ITS_PT_WAS = Regex("""(?:its (power|toughness) was (?:(less than|greater than) (\d+)|(\d+) or (greater|less))|it had (power|toughness) (\d+) or (greater|less))""")
     // mkm chunk 10: "the number of cards you've drawn this turn minus one", "two plus the total number of …"
     val VALUE_MINUS = Regex("""(.+) minus (one|two|three|\d+)""")
     val NUMBER_PLUS_VALUE = Regex("""(one|two|three|four|five|\d+) plus (.+)""")

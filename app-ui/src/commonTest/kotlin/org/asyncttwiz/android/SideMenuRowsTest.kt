@@ -42,6 +42,19 @@ class SideMenuRowsTest {
             rows(games.filter { it.attentionHolder != me.accountId }, invitations.filter { it.invitationHeld }, pods.filter { it.id == "other" }))
     }
 
+    // LOB-018, LOB-269 (owner, 2026-11-30): a game or pod with unread chat messages is a green row, ordered with the decks to
+    // build (longest waiting first), after red and blue and before the rest
+    @Test fun unreadMessagesSortWithTheGreenRows() {
+        val games = listOf(game("chatty-game", 6), game("quiet", 12), game("move", 9, holder = me.accountId))
+        val pods = listOf(pod("build", 5, PodAttention.BUILD), pod("chatty-pod", 2).copy(chatUnread = 3), pod("pick", 8, PodAttention.YOUR_PICK))
+        val all = sideMenuRows(games, emptyList(), pods, emptyList(), me.accountId, gameUnread = mapOf("chatty-game" to 1))
+        assertEquals(listOf("move", "pick", "chatty-pod", "build", "chatty-game"), all.map { it.id })
+        assertEquals(listOf(WaitingDot.Move, WaitingDot.Pick, WaitingDot.Message, WaitingDot.Build, WaitingDot.Message),
+            all.map { sideMenuDot(it, me.accountId, mapOf("chatty-game" to 1)) })
+        // Read, it is one of the rest again
+        assertEquals(listOf("move", "pick", "build", "quiet", "chatty-game"), rows(games, pods = pods.map { it.copy(chatUnread = 0) }))
+    }
+
     // LOB-018: always five rows, fewer only when there are fewer; nothing at all lists nothing
     @Test fun theListHoldsFiveRowsOrFewer() {
         val many = (1..8).map { game("g$it", it) }

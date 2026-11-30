@@ -61,4 +61,28 @@ class WaitingDotsTest {
         assertEquals("game move \"Game move\" (your move)", navigationDot(listOf(move), listOf(pick), emptyList(), me.accountId)?.why)
         assertEquals("pod pick \"Pod pick\" (Your pick · 1 pack)", navigationDot(emptyList(), listOf(pick), emptyList(), me.accountId)?.why)
     }
+
+    // LOB-267, LOB-268, LOB-163 (owner, 2026-11-30): unread chat messages in a game's or a pod's chat wait for you in green,
+    // below a move or a pick; none once read, and none from the game or pod open
+    @Test fun unreadMessagesLightGreen() {
+        val theirs = game("theirs", holder = them.accountId)
+        assertEquals(WaitingDot.Message, gameWaitingDot(theirs, me.accountId, chatUnread = 2))
+        assertNull(gameWaitingDot(theirs, me.accountId, chatUnread = 0))
+        assertEquals(WaitingDot.Move, gameWaitingDot(game("move", holder = me.accountId), me.accountId, chatUnread = 2))
+        assertEquals(WaitingDot.Message.color, WaitingDot.Build.color)
+        val chatty = pod("chatty", PodAttention.NONE).copy(chatUnread = 1)
+        assertEquals(WaitingDot.Message, podWaitingDot(chatty))
+        assertEquals(WaitingDot.Pick, podWaitingDot(pod("pick", PodAttention.YOUR_PICK).copy(chatUnread = 1)))
+
+        val unread = mapOf(theirs.id to 2)
+        assertEquals(WaitingDot.Message, navigationDot(listOf(theirs), emptyList(), emptyList(), me.accountId, gameUnread = unread)?.dot)
+        assertEquals("game theirs \"Game theirs\" (2 unread messages)",
+            navigationDot(listOf(theirs), emptyList(), emptyList(), me.accountId, gameUnread = unread)?.why)
+        assertNull(navigationDot(listOf(theirs), emptyList(), emptyList(), me.accountId, openGame = theirs.id, gameUnread = unread))
+        assertNull(navigationDot(listOf(theirs), emptyList(), emptyList(), me.accountId))
+        assertEquals(WaitingDot.Message, navigationDot(emptyList(), listOf(chatty), emptyList(), me.accountId)?.dot)
+        assertNull(navigationDot(emptyList(), listOf(chatty), emptyList(), me.accountId, openPod = chatty.id))
+        assertEquals(WaitingDot.Pick, navigationDot(listOf(theirs), listOf(pod("pick", PodAttention.YOUR_PICK)), emptyList(),
+            me.accountId, gameUnread = unread)?.dot)
+    }
 }

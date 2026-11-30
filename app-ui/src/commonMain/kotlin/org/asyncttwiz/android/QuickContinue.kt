@@ -68,36 +68,39 @@ sealed interface SideMenuRow {
 /** LOB-018: the side menu lists this many games and pods (fewer only when there are fewer). */
 const val SideMenuListSize = 5
 
-/** LOB-269: [row]'s waiting dot (LOB-267): a game's, a pod's, and blue for an invitation to a pod. */
-fun sideMenuDot(row: SideMenuRow, accountId: String): WaitingDot? = when (row) {
-    is SideMenuRow.Game -> gameWaitingDot(row.game, accountId)
+/** LOB-269: [row]'s waiting dot (LOB-267): a game's (green for its unread messages, [gameUnread] by game id), a pod's, and
+ * blue for an invitation to a pod. */
+fun sideMenuDot(row: SideMenuRow, accountId: String, gameUnread: Map<String, Int> = emptyMap()): WaitingDot? = when (row) {
+    is SideMenuRow.Game -> gameWaitingDot(row.game, accountId, gameUnread[row.game.id] ?: 0)
     is SideMenuRow.Pod -> podWaitingDot(row.pod)
     is SideMenuRow.PodInvite -> podInvitationWaitingDot
 }
 
 /** LOB-018: where [row] sorts: red, blue, green (LOB-268's dot order), then everything else, and last the game invitations
  * you can't answer yet (a challenge held for your deck, LOB-025). */
-private fun sideMenuGroup(row: SideMenuRow, accountId: String): Int = when (val dot = sideMenuDot(row, accountId)) {
-    WaitingDot.Move -> 0
-    WaitingDot.Pick -> 1
-    WaitingDot.Build -> 2
-    null -> if (row is SideMenuRow.Game && incomingInvitation(row.game, accountId)) 4 else 3
-}
+private fun sideMenuGroup(row: SideMenuRow, accountId: String, gameUnread: Map<String, Int>): Int =
+    when (sideMenuDot(row, accountId, gameUnread)) {
+        WaitingDot.Move -> 0
+        WaitingDot.Pick -> 1
+        // Owner, 2026-11-30: an unread message's green ranks with a deck to build
+        WaitingDot.Build, WaitingDot.Message -> 2
+        null -> if (row is SideMenuRow.Game && incomingInvitation(row.game, accountId)) 4 else 3
+    }
 
 /**
  * LOB-018 (owner, 2026-11-25): the side menu's one list: the [SideMenuListSize] most important of the games, the game
  * invitations to answer, the pods and the invitations to pods you are not in yet, games and pods mixed: what lights a red
  * dot, then blue, then green (each longest waiting first, as LOB-022), then the rest (most recent first), and last the
  * invitations you can't answer yet (most recent first). A pod's games are rows of their own; the game or pod open keeps
- * its place (only its dot is left out).
+ * its place (only its dot is left out). A game's unread messages ([gameUnread], by game id) and a pod's make it green.
  */
 fun sideMenuRows(games: List<GameSummary>, invitations: List<GameSummary>, pods: List<PodSummary>,
-    podInvitations: List<PodInvitation>, accountId: String): List<SideMenuRow> {
+    podInvitations: List<PodInvitation>, accountId: String, gameUnread: Map<String, Int> = emptyMap()): List<SideMenuRow> {
     val rows = (invitations.filter { incomingInvitation(it, accountId) } + games).distinctBy { it.id }.map { SideMenuRow.Game(it) } +
         orderedPods(pods, podInvitations).map { entry -> entry.pod?.let { SideMenuRow.Pod(it) } ?: SideMenuRow.PodInvite(requireNotNull(entry.invitation)) }
     return rows.sortedWith(Comparator { a, b ->
-        val groupA = sideMenuGroup(a, accountId)
-        val rank = groupA.compareTo(sideMenuGroup(b, accountId))
+        val groupA = sideMenuGroup(a, accountId, gameUnread)
+        val rank = groupA.compareTo(sideMenuGroup(b, accountId, gameUnread))
         // An unreadable time sorts as the oldest rather than failing the whole list.
         val activity = compareValues(runCatching { parseInstant(a.updatedAt) }.getOrNull(), runCatching { parseInstant(b.updatedAt) }.getOrNull())
         when {

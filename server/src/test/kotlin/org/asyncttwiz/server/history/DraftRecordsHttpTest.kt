@@ -198,8 +198,9 @@ class DraftRecordsHttpTest {
         assertEquals(listOf("Cleaned up", "Kept draft"), f.drafts(f.a).map { it.podName })
     }
 
-    // LOB-279, LOB-281, DRF-160, DRF-315 (owner, 2026-11-27): a rated Winston, Winchester, Grid, Rochester or Rotisserie draft is
-    // kept too, once Alice's own draft is done, with every take as her Picks showed it and their cards' definitions; the same
+    // LOB-279, LOB-281, DRF-160, DRF-315 (owner, 2026-11-27), DRF-333, DRF-339 (owner, 2026-11-30): a rated Winston, Winchester, Grid,
+    // Rochester or Rotisserie draft is kept too, once Alice's own draft is done, with every take as her Picks showed it, each of
+    // her own picks with what she could choose from (a Rotisserie with its whole pool) and their cards' definitions; the same
     // last 20 hold all modes
     @Test fun `a rated draft of every mode with picks is kept with its picks`() = fixture { f ->
         val modes = listOf(DraftSettings.grid().copy(grids = 2, bots = 2),
@@ -221,7 +222,28 @@ class DraftRecordsHttpTest {
             assertTrue(takes.any { it.player != f.a.account.accountId }, "${settings.mode}: the bots' takes too")
             assertTrue(record.history.picks.isEmpty(), "${settings.mode}: no draft history picks")
             assertEquals(kept.players.map { it.accountId }, record.history.seating)
-            assertEquals(takes.flatMap { it.cards.filterNotNull() }.map { it.definition }.toSet(), record.history.definitions.map { it.digest }.toSet())
+            // DRF-333: each of her own picks, of its mode, in order, with what she took
+            val own = takes.filter { it.player == f.a.account.accountId }
+            assertEquals(own.size, record.review.size, "${settings.mode}: her picks")
+            for ((take, pick) in own.zip(record.review)) {
+                val kept = when (pick) {
+                    is DraftReviewPick.Grid -> pick.picks.last().also { assertEquals(f.a.account.accountId, it.player) }.kept
+                    is DraftReviewPick.Rochester -> pick.cards.filter { it.id == pick.kept }
+                    is DraftReviewPick.Rotisserie -> listOf(pick.card)
+                    is DraftReviewPick.Winchester -> pick.piles.single { it.taken }.cards
+                    is DraftReviewPick.Winston -> pick.piles.singleOrNull { it.taken }?.cards ?: listOfNotNull(pick.drawn)
+                }
+                assertEquals(take.cards, kept, "${settings.mode}: what she took")
+                assertEquals(settings.mode, when (pick) {
+                    is DraftReviewPick.Grid -> DraftMode.GRID; is DraftReviewPick.Rochester -> DraftMode.ROCHESTER
+                    is DraftReviewPick.Rotisserie -> DraftMode.ROTISSERIE; is DraftReviewPick.Winchester -> DraftMode.WINCHESTER
+                    is DraftReviewPick.Winston -> DraftMode.WINSTON
+                })
+            }
+            // A set's Rotisserie lays out every card of the boosters it opened
+            assertTrue(if (settings.mode == DraftMode.ROTISSERIE) record.pool.size >= 15 else record.pool.isEmpty(), "${settings.mode}: the pool")
+            assertEquals((takes.flatMap { it.cards.filterNotNull() } + record.review.flatMap { it.cards } + record.pool).map { it.definition }.toSet(),
+                record.history.definitions.map { it.digest }.toSet())
         }
         assertEquals(modes.size, f.drafts(f.a).size)
         // A cube's isn't kept
@@ -243,6 +265,27 @@ class DraftRecordsHttpTest {
             val record = f.get<DraftRecord>(who, "/v1/history/drafts/${kept.id}")!!
             assertEquals(f.takes(who, pod), record.takes)
             assertEquals(10, record.takes.size, "every take of the draft")
+        }
+    }
+
+    // DRF-339, DRF-333 (owner, 2026-11-30): the Winston, Winchester, Grid, Rochester and Rotisserie drafts kept before "Your picks" can't
+    // show it, so the migration drops them; Booster, Glimpse, Custom booster and Arena drafts stay
+    @Test fun `the migration drops the kept drafts of the modes with Your picks`() {
+        FreshDatabase(migrated = false).start().use { db ->
+            org.flywaydb.core.Flyway.configure().configuration(FoundationMigrations.flyway(db.settings).configuration).target("103").load().migrate()
+            val account = UUID.randomUUID()
+            val modes = DraftMode.entries.filter { it != DraftMode.SEALED }
+            db.connection().use { connection ->
+                val sql = connection.createStatement()
+                sql.execute("INSERT INTO account(id,username,username_key,email_delivery,email_key,password_phc) VALUES " +
+                    "('$account','A','a','a@example.invalid','a@example.invalid','retained')")
+                for (mode in modes) sql.execute("INSERT INTO draft_record VALUES ('${UUID.randomUUID()}','$account','${UUID.randomUUID()}'," +
+                    "'${UUID.randomUUID()}',now(),'{\"summary\":{\"podName\":\"$mode\",\"settings\":{\"mode\":\"$mode\"}}}')")
+            }
+            FoundationMigrations.migrate(db.settings)
+            val left = db.connection().use { connection -> DSL.using(connection, SQLDialect.POSTGRES)
+                .fetch("SELECT record::json -> 'summary' ->> 'podName' FROM draft_record").map { it.get(0, String::class.java) }.toSet() }
+            assertEquals(setOf("BOOSTER", "GLIMPSE", "CUSTOM_BOOSTER", "ARENA"), left)
         }
     }
 

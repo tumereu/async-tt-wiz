@@ -46,6 +46,9 @@ fun podOpponentPicks(takes: List<Pair<String, List<DraftCopy?>>>, seating: List<
 fun podOpponentPicks(record: DraftRecord, accountId: String): List<PodOpponentPicks> =
     podOpponentPicks(record.takes.map { it.player to it.cards }, record.history.seating, record.summary.players, accountId)
 
+/** DRF-333: the Picks dialog's chip of "Your picks" (no account id looks like it). */
+private const val POD_YOUR_PICKS_CHIP = "your-picks"
+
 /** DRF-070: the Picks view's face-up cards, opponent by opponent as the chips list them; never a card back. */
 fun podPicksPrefetchCards(picks: List<PodOpponentPicks>): List<DraftCopy> = picks.flatMap { it.cards }.filterNotNull()
 
@@ -68,11 +71,12 @@ fun PodPicksHeaderButton(detail: PodDetail, accountId: String, definitions: Map<
 /** Each opponent's picks (DRF-160): a chip per opponent, then their cards newest first, unseen ones as backs. With card
  * [ratings] (DRF-315) each face-up rated card shows its rating, the citation heads the cards (DRF-317) and "By rating" in
  * the title row sorts them best first (DRF-316). A draft kept in Stats (LOB-281) reads its picks on opening: null [picks]
- * while they load, or with "Couldn't load the picks" and Retry ([retry]) when the read [failed]. */
+ * while they load, or with "Couldn't load the picks" and Retry ([retry]) when the read [failed]; its "Your picks" ([yourPicks],
+ * DRF-333) is the first chip, chosen on opening. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PodPicksDialog(picks: List<PodOpponentPicks>?, definitions: Map<String, CardDefinition>, ratings: PodHistoryRatings? = null,
-    failed: Boolean = false, retry: () -> Unit = {}, dismiss: () -> Unit) {
+    failed: Boolean = false, retry: () -> Unit = {}, yourPicks: PodYourPicks? = null, dismiss: () -> Unit) {
     if (picks == null) {
         ScreenDialog(dismiss, title = "Picks", close = "Close picks") {
             Box(Modifier.fillMaxWidth().heightIn(min = 72.dp).testTag("pod-picks-loading"), contentAlignment = Alignment.Center) {
@@ -84,21 +88,30 @@ fun PodPicksDialog(picks: List<PodOpponentPicks>?, definitions: Map<String, Card
         }
         return
     }
-    var chosen by remember { mutableStateOf(picks.firstOrNull()?.account?.accountId) }
+    // DRF-333: "Your picks" first, chosen on opening, where the dialog has it
+    var chosen by remember { mutableStateOf(if (yourPicks != null) POD_YOUR_PICKS_CHIP else picks.firstOrNull()?.account?.accountId) }
     val preview = remember { PodLimitedPreview() }
     val byRatingChoice = rememberPodByRating()
-    PodArtPrefetch(remember(picks) { podPicksPrefetchCards(picks) }, definitions, preview.tileSize)
+    PodArtPrefetch(remember(picks, yourPicks) { yourPicks?.let(::podReviewPrefetchCards).orEmpty() + podPicksPrefetchCards(picks) },
+        definitions, preview.tileSize)
     ScreenDialog(dismiss, title = "Picks", close = "Close picks",
         titleActions = if (ratings == null) null else {{ PodByRatingChip(byRatingChoice, "Picks") }}) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (yourPicks != null) FilterChip(chosen == POD_YOUR_PICKS_CHIP, {
+                chosen = POD_YOUR_PICKS_CHIP
+                AppLog.info("history", "Kept draft ${yourPicks.record.summary.id.take(8)}: Your picks shown, ${yourPicks.record.review.size} picks")
+            }, label = { Text("Your picks") }, modifier = Modifier.testTag("pod-your-picks"), leadingIcon = { Avatar(yourPicks.me, size = 20.dp) })
             picks.forEach { entry -> FilterChip(chosen == entry.account.accountId, { chosen = entry.account.accountId },
                 label = { Text("${entry.account.username} (${entry.cards.size})") },
                 leadingIcon = { Avatar(entry.account, size = 20.dp) }) }
         }
-        val shown = picks.firstOrNull { it.account.accountId == chosen }?.cards.orEmpty()
-        // DRF-316: best first by rating; card backs and unrated cards after, in their order
-        val cards = podPicksRatingOrder(shown, definitions, ratings?.takeIf { byRatingChoice.value })
-        Box(Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 480.dp), contentAlignment = Alignment.TopCenter) {
+        if (yourPicks != null && chosen == POD_YOUR_PICKS_CHIP) Box(Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 560.dp),
+            contentAlignment = Alignment.TopCenter) {
+            PodYourPicksList(yourPicks, definitions, ratings, ratings?.takeIf { byRatingChoice.value }, preview)
+        } else Box(Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 480.dp), contentAlignment = Alignment.TopCenter) {
+            val shown = picks.firstOrNull { it.account.accountId == chosen }?.cards.orEmpty()
+            // DRF-316: best first by rating; card backs and unrated cards after, in their order
+            val cards = podPicksRatingOrder(shown, definitions, ratings?.takeIf { byRatingChoice.value })
             if (cards.isEmpty()) Text("No picks yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
             else LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().testTag("pod-picks-cards"),
                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

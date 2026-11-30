@@ -15,8 +15,8 @@ import org.jooq.DSLContext
  * player's Stats, their last [org.asyncttwiz.protocol.DraftRecords.KEPT] drafts with card ratings (DRF-315) of every mode
  * with picks (owner, 2026-11-27: Winston, Winchester, Grid, Rochester and Rotisserie too). Each is written in the transaction
  * where the player's own draft becomes done (DRF-119), with what their draft history shows (only what their own packs
- * showed, DRF-211) or their Picks (DRF-160: every take as they saw it); only the takes change after, as the others draft on
- * ([updateTakes]). It has no tie to its pod, so it outlives the pod's deletion by hand or by the cleanup (LOB-182). A newer
+ * showed, DRF-211) or their Picks (DRF-160: every take as they saw it) and their own picks with what they could choose from
+ * (DRF-333); only the takes change after, as the others draft on ([updateTakes]). It has no tie to its pod, so it outlives the pod's deletion by hand or by the cleanup (LOB-182). A newer
  * one past the limit drops the player's oldest.
  */
 internal object DraftRecords {
@@ -25,15 +25,16 @@ internal object DraftRecords {
 
     /**
      * [account]'s own draft of [pod]'s draft [attempt] is done now ([at]): keeps it with their [picks] and the [seating]
-     * ([players] its identities), then drops their oldest past the limit. A draft already kept stays as it is.
+     * ([players] its identities), or the [takes] of everyone and their own picks' [review] (with a Rotisserie's [pool],
+     * DRF-333), then drops their oldest past the limit. A draft already kept stays as it is.
      */
     fun write(sql: DSLContext, account: UUID, pod: UUID, attempt: UUID, podName: String, source: PodSource, settings: DraftSettings,
         seating: List<String>, picks: List<DraftHistoryPick>, players: List<AccountIdentity>, at: OffsetDateTime,
-        takes: List<DraftRecordTake> = emptyList()) {
+        takes: List<DraftRecordTake> = emptyList(), review: List<DraftReviewPick> = emptyList(), pool: List<DraftCopy> = emptyList()) {
         val id = UUID.randomUUID()
         // Stored whole, as a read gives it, but for the cards' definitions (read with it) and the names (as they are then)
         val stored = DraftRecord(DraftRecordSummary(id.toString(), pod.toString(), podName, source, settings, at.toInstant().toString(), players),
-            PodDraftHistory(picks, seating = seating), takes)
+            PodDraftHistory(picks, seating = seating), takes, review, pool)
         val written = sql.insertInto(DRAFT_RECORD).set(DRAFT_RECORD.ID, id).set(DRAFT_RECORD.ACCOUNT_ID, account)
             .set(DRAFT_RECORD.POD_ID, pod).set(DRAFT_RECORD.DRAFT_ATTEMPT_ID, attempt).set(DRAFT_RECORD.FINISHED_AT, at)
             .set(DRAFT_RECORD.RECORD, json.encodeToString(DraftRecord.serializer(), stored))
@@ -44,7 +45,8 @@ internal object DraftRecords {
             .fetch(DRAFT_RECORD.ID)
         val dropped = sql.deleteFrom(DRAFT_RECORD).where(DRAFT_RECORD.ACCOUNT_ID.eq(account)).and(DRAFT_RECORD.ID.notIn(kept)).execute()
         log("pod $pod ('$podName', ${settings.mode.name.lowercase()}, ${source.setCode}) draft $attempt kept for $account as $id: " +
-            "${picks.size} picks, ${takes.size} takes, seating $seating" + if (dropped > 0) "; their $dropped oldest dropped past ${kept.size}" else "")
+            "${picks.size} picks, ${takes.size} takes, ${review.size} own picks for Your picks (${review.groupingBy { it::class.simpleName }.eachCount()}" +
+            "${if (pool.isEmpty()) "" else ", a pool of ${pool.size}"}), seating $seating" + if (dropped > 0) "; their $dropped oldest dropped past ${kept.size}" else "")
     }
 
     /**
@@ -72,10 +74,10 @@ internal object DraftRecords {
     /** [viewer]'s kept draft [id] with its draft history and its cards' definitions; null when they have no such draft. */
     fun read(sql: DSLContext, viewer: UUID, id: UUID): DraftRecord? {
         val stored = rows(sql, viewer, id).singleOrNull() ?: return null
-        val digests = (stored.history.picks.flatMap { it.cards + it.takenSince } + stored.takes.flatMap { it.cards.filterNotNull() })
-            .map { it.definition }.toSet()
-        return DraftRecord(summary(stored, accounts(sql, stored.history.seating)),
-            stored.history.copy(definitions = StoredDefinitions.read(sql, digests)), stored.takes)
+        val digests = (stored.history.picks.flatMap { it.cards + it.takenSince } + stored.takes.flatMap { it.cards.filterNotNull() } +
+            stored.review.flatMap { it.cards } + stored.pool).map { it.definition }.toSet()
+        return stored.copy(summary = summary(stored, accounts(sql, stored.history.seating)),
+            history = stored.history.copy(definitions = StoredDefinitions.read(sql, digests)))
     }
 
     private fun rows(sql: DSLContext, viewer: UUID, id: UUID?): List<DraftRecord> =

@@ -330,7 +330,7 @@ private fun PodHistoryPicks(rounds: List<Pair<Int, List<IndexedValue<DraftHistor
 
 /** One history card: a keep's green border and ✓, a burn's red border and 🔥, a spent Librarian's book; [gone] greys it. */
 @Composable
-private fun PodHistoryCard(copy: DraftCopy, definition: CardDefinition?, mark: PodPickMark?, spent: Boolean, gone: Boolean,
+internal fun PodHistoryCard(copy: DraftCopy, definition: CardDefinition?, mark: PodPickMark?, spent: Boolean, gone: Boolean,
     tag: String, preview: PodLimitedPreview, ratings: PodHistoryRatings? = null) {
     val shape = RoundedCornerShape(4.dp)
     val name = definition?.shownName ?: cardDataUnavailable("PodHistoryView", copy.definition)

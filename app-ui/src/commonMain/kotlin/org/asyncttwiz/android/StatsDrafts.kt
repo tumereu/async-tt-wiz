@@ -67,8 +67,8 @@ private fun StatsDraftRow(draft: DraftRecordSummary, open: () -> Unit) {
 
 /**
  * LOB-281: kept draft [draft]'s draft history, the pod's own dialog (DRF-165, Arena's DRF-289; Winston, Winchester, Grid,
- * Rochester and Rotisserie its Picks, DRF-160) on what the server kept ([record], read on opening): its seating and players,
- * and its card ratings (DRF-315: the draft was kept for having them).
+ * Rochester and Rotisserie its Picks, DRF-160, with "Your picks" first, DRF-333) on what the server kept ([record], read on
+ * opening): its seating and players, and its card ratings (DRF-315: the draft was kept for having them).
  */
 @Composable
 fun StatsDraftHistory(draft: DraftRecordSummary, record: HistoryList<DraftRecord>?, me: String, filters: PodCardFilters?,
@@ -90,11 +90,17 @@ fun StatsDraftHistory(draft: DraftRecordSummary, record: HistoryList<DraftRecord
         val value = record?.value
         val picks = remember(value, me) { value?.let { podOpponentPicks(it, me) } }
         val definitions = remember(value) { value?.history?.definitions.orEmpty().associate { it.digest to it.definition } }
+        // DRF-333 (owner, 2026-11-30): only the kept draft's dialog has "Your picks"; the pod's own Picks (DRF-160) don't
+        val yourPicks = remember(value, me) {
+            value?.let { kept -> PodYourPicks(kept, kept.summary.players.firstOrNull { it.accountId == me } ?: AccountIdentity(me, "You")) }
+        }
         LaunchedEffect(draft.id, value != null) {
             if (value != null) AppLog.info("history", "Kept draft ${draft.id.take(8)} picks (${draft.settings.mode.name.lowercase()}): " +
-                "${value.takes.size} takes, ${picks.orEmpty().joinToString { "${it.account.accountId.take(8)} ${it.cards.size} (${it.cards.count { c -> c == null }} unseen)" }}")
+                "${value.takes.size} takes, ${picks.orEmpty().joinToString { "${it.account.accountId.take(8)} ${it.cards.size} (${it.cards.count { c -> c == null }} unseen)" }}; " +
+                "Your picks: ${value.review.size}" +
+                if (value.pool.isEmpty()) "" else ", a pool of ${value.pool.size}")
         }
-        PodPicksDialog(picks, definitions, ratings, failed = record?.failed == true, retry = retry, dismiss = dismiss)
+        PodPicksDialog(picks, definitions, ratings, failed = record?.failed == true, retry = retry, yourPicks = yourPicks, dismiss = dismiss)
         return
     }
     val columns = rememberPodHistoryColumns(podHistoryPackSize(draft.settings, draft.source))

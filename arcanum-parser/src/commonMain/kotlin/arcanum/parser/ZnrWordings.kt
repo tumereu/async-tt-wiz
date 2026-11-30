@@ -23,5 +23,26 @@ internal object Znr {
     // znr chunk 02: Moraug: the body after "if it's your main phase,"
     val ADDITIONAL_COMBAT_THEN_UNTAP_AT_ITS_BEGINNING = Regex("""[Tt]here(?: is|'s) an additional combat phase after this phase\. At the beginning of that combat, untap all creatures you control\.""")
     // znr chunk 02: Omnath, Locus of Creation: "Omnath deals 4 damage to each opponent and each planeswalker you don't control."
+    // znr chunk 03: Base Camp: "cast a Cleric, Rogue, Warrior, or Wizard spell or to activate an ability of a Cleric, Rogue, Warrior, or Wizard"
+    val CAST_SPELL_OR_ACTIVATE_ABILITY_OF_SAME = Regex("""cast an? (.+?) spell or (?:to )?activate an ability of an? (.+?)(?: source)?""")
+    // znr chunk 03: Thwart the Grave: "Return target creature card and up to one target … creature card from your graveyard to the battlefield."
+    val RETURN_TARGETS_FROM_YOUR_GRAVEYARD = Regex("""Return ((?:up to one )?target .+?) from your graveyard to (your hand|the battlefield)\.""")
+    val TARGET_LIST_ITEM = Regex("""(?:, and |, | and )(?=(?:up to one )?target )""")
     val DEALS_TO_EACH_OPPONENT_AND_PLANESWALKER_YOU_DONT_CONTROL = Regex("""(.+?) deals (\d+) damage to each opponent and each planeswalker you don't control\.""")
+}
+
+/** Zendikar Rising (znr) values and conditions read in [Values] and [Conditions]. */
+internal object ZnrPhrases {
+    fun value(text: String): arcanum.api.Value? = when (text) {
+        // znr chunk 03: "the number of creatures in your party" (CR 700.8a)
+        "the number of creatures in your party" -> arcanum.api.Value.PartySize(arcanum.api.Players.You)
+        else -> null
+    }
+
+    fun condition(text: String): arcanum.api.Condition? = when (text) {
+        // znr chunk 03: "you have a full party" (four creatures in your party, CR 700.8c)
+        "you have a full party" -> arcanum.api.Condition.Compare(arcanum.api.Value.PartySize(arcanum.api.Players.You), arcanum.api.Comparison.AtLeast,
+            arcanum.api.Value.Fixed(4))
+        else -> null
+    }
 }

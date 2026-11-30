@@ -17,7 +17,7 @@ internal object Ltr {
     val EQUIP_ABILITIES_COST_LESS = Regex("""(Equip|Ninjutsu) abilities you activate( of other Equipment)? cost ((?:\{[^}]+\})+) less to activate\.""")
     val UNTIL_EOT_PREFIX = Regex("""Until end of turn, (.+)\.""")
     val ASSIGNS_DAMAGE_BY_TOUGHNESS = Regex("""(.+) assigns combat damage equal to its toughness rather than its power""")
-    val WHENEVER_IF_NO_MANA_SPENT = Regex("""(Whenever .+?), if no mana was spent to cast it, (.+)""")
+    val WHENEVER_IF_NO_MANA_SPENT = Regex("""(Whenever .+?), if no mana was spent to cast (?:it|that spell), (.+)""") // znr chunk 03: "that spell"
     val IF_SELF_IS_A_IT_BECOMES = Regex("""If (.+?) is an? ([A-Z]\w+), it becomes an? ([A-Z]\w+(?: [A-Z]\w+)*) with (.+?)\.?""")
     val BASE_PT_AND = Regex("""base power and toughness (\d+)/(\d+)(?: and (.+))?""")
     val LOSES_THE_GAME_IF_RING_OTHERWISE = Regex("""(That player) loses the game if the Ring has tempted you (\w+) or more times this game\. Otherwise, (.+)""")

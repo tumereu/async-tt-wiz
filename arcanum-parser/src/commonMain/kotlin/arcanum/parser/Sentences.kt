@@ -1048,14 +1048,20 @@ internal class Sentences(
         }
         // dft chunk 14: "Return up to one target creature card, up to one target Mount card, up to one target Vehicle card, and up to one target
         // creature card with no abilities from your graveyard to your hand." (a target for each, CR 115.3)
-        Dft.RETURN_UP_TO_ONE_EACH_TO_HAND.matchEntire(sentence)?.let { m ->
-            val items = m.groupValues[1].split(LazyRegexes.AND_LIST).map { it.removePrefix("up to one target ").ifEmpty { return null } }
-            if (items.size < 2 || m.groupValues[1].split("up to one target ").size - 1 != items.size) return null
-            val slots = items.map { item ->
-                dftSlot(item, dftInYourGraveyard(Filters.noun(item.replace(" card", "")) ?: return null), min = 0)
+        // znr chunk 03: also "Return target creature card and up to one target Cleric, Rogue, Warrior, or Wizard creature card from your graveyard to
+        // the battlefield." (a target required, one optional; the same card may be chosen for both, CR 115.3)
+        Znr.RETURN_TARGETS_FROM_YOUR_GRAVEYARD.matchEntire(sentence)?.let { m ->
+            val parts = m.groupValues[1].split(Znr.TARGET_LIST_ITEM)
+            if (parts.size < 2 || parts.any { !it.startsWith("target ") && !it.startsWith("up to one target ") }) return@let
+            val slots = parts.map { part ->
+                val item = part.removePrefix("up to one ").removePrefix("target ")
+                if (!item.contains(" card")) return@let
+                dftSlot(item, dftInYourGraveyard(Filters.noun(item.replace(" card", "")) ?: return null), min = if (part.startsWith("up to one ")) 0 else 1)
             }
+            if (slots.map { it.name }.toSet().size != slots.size) return@let
             context.targets += slots
-            return listOf(Step.Do(Effect.Move(Objects.Union(slots.map { Objects.Target(it.name) }), Destination(Zone.Hand))))
+            val to = if (m.groupValues[2] == "your hand") Zone.Hand else Zone.Battlefield
+            return listOf(Step.Do(Effect.Move(Objects.Union(slots.map { Objects.Target(it.name) }), Destination(to))))
         }
         // dft chunk 15: "Mimeoplasm becomes a copy of target creature card exiled with it, except it's 0/0 and has this ability." (CR 707.9b; the
         // cards it exiled as it entered, CR 607.2a)
@@ -2590,6 +2596,8 @@ internal class Sentences(
         // "it" is each creature the static ability affects in turn)
         if (phrase == "time it has attacked this turn")
             return Value.EventsThisTurn(EventPattern.Attack(ObjectFilter.Is(Objects.Affected)), arcanum.api.Measure.Events)
+        // znr chunk 03: "creature in your party" (CR 700.8a)
+        if (phrase == "creature in your party") return Value.PartySize(Players.You)
         // trk chunk 10: "dilemma you've faced this turn" (each time you faced one, CR 700.17)
         if (phrase == "dilemma you've faced this turn") return Value.EventsThisTurn(EventPattern.FaceDilemma(PlayerFilter.You), Measure.Events)
         // afr chunk 04: "card in your hand"
@@ -11102,6 +11110,9 @@ internal class Sentences(
         // gtc chunk 09: "Players can't gain life this turn." "Damage can't be prevented this turn." (CR 615.12)
         if (sentence == "Players can't gain life this turn.")
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantGainLife), arcanum.api.Affected.Players(Players.Each(PlayerFilter.Any)), eot)))
+        // znr chunk 03: "Your opponents can't gain life this turn." (CR 119.7)
+        if (sentence == "Your opponents can't gain life this turn.")
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantGainLife), arcanum.api.Affected.Players(Players.Each(PlayerFilter.Opponent)), eot)))
         if (sentence == "Damage can't be prevented this turn.")
             return listOf(apply(listOf(Mechanic.DamageCantBePrevented(EventPattern.Damage(ObjectFilter.Any, arcanum.api.RecipientFilter()))), null))
         // gtc chunk 10: "Put a +1/+1 counter on target creature and untap it."
@@ -11796,6 +11807,9 @@ internal class Sentences(
         if (sentence == "Destroy that creature." && context.event is EventPattern.Damage) {
             return listOf(Step.Do(Effect.Destroy(Objects.EventObject(damageThatRole(context.event as EventPattern.Damage)))))
         }
+        // znr chunk 03: "Whenever a creature you control deals combat damage to a planeswalker, destroy that planeswalker." (the one dealt damage)
+        if (sentence == "Destroy that planeswalker." && (context.event as? EventPattern.Damage)?.to?.objects?.let { it != ObjectFilter.Is(Objects.Self) } == true)
+            return listOf(Step.Do(Effect.Destroy(Objects.EventObject(EventRole.Object))))
         // dgm: "create a 2/2 white Knight creature token with vigilance, a 3/3 green Centaur creature token, and a 4/4 green Rhino
         // creature token with trample."
         Gtc.CREATE_TOKENS_LIST.matchEntire(sentence)?.let { m ->
@@ -12202,6 +12216,13 @@ internal class Sentences(
                 // khm chunk 10: "cast spells that have foretell" (a spell with that keyword, CR 702.143a)
                 ?: Khm.CAST_SPELLS_THAT_HAVE.matchEntire(m.groupValues[1])?.let { c -> Filters.noun("spells with ${c.groupValues[1]}") } ?: return null
             return ObjectFilter.Or(listOf(ObjectFilter.AbilityOf(keyword = arcanum.api.Keyword.Foretell.Kind), other))
+        }
+        // znr chunk 03: "cast a Cleric, Rogue, Warrior, or Wizard spell or to activate an ability of a Cleric, Rogue, Warrior, or Wizard" (the
+        // same kinds for both; mana abilities too, CR 106.6, 602.1)
+        Znr.CAST_SPELL_OR_ACTIVATE_ABILITY_OF_SAME.matchEntire(text)?.takeIf { it.groupValues[1] == it.groupValues[2] }?.let { m ->
+            val kind = Filters.noun(m.groupValues[1]) ?: return null
+            return ObjectFilter.Or(listOf(Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), kind),
+                ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated, source = kind)))
         }
         Mid.PAY_KEYWORD_COST_OR.matchEntire(text)?.let { m ->
             val kind = when (m.groupValues[1]) { "disturb" -> arcanum.api.Keyword.Disturb.Kind; "flashback" -> arcanum.api.Keyword.Flashback.Kind; else -> return null }
@@ -19357,7 +19378,9 @@ internal class Sentences(
         // "You may cast a noncreature spell from your hand without paying its mana cost." (CR 608.2g)
         // dmu chunk 04: "… an instant or sorcery spell with mana value 1 or 2 from your hand …"
         Tla.MAY_CAST_FROM_HAND_FREE.matchEntire(sentence)?.let { m ->
-            val noun = if (m.groupValues[2].isEmpty()) m.groupValues[1] else "${m.groupValues[1]} card${m.groupValues[2]}"
+            // znr chunk 03: "a spell with mana value 4 or less": any nonland card (lands are played, not cast, CR 305.1, 305.9)
+            val kind = m.groupValues[1].ifEmpty { "nonland" }
+            val noun = if (m.groupValues[2].isEmpty()) kind else "$kind card${m.groupValues[2]}"
             val cards = Filters.all(Filters.noun(noun) ?: return null, ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))
             return listOf(Step.Choose(arcanum.api.Choice.Objects(cards, Value.Fixed(0), Value.Fixed(1)), bind = "card", chooser = Players.You),
                 Step.Do(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, withoutPaying = true, caster = Players.You)))

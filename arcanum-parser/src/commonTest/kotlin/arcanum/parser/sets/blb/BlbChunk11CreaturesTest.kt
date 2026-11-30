@@ -500,7 +500,9 @@ class BlbChunk11CreaturesTest {
             steps(
                 Step.Do(Effect.LookAt(Objects.LibraryCards(Players.You, one(), fromTop = true), players = Players.You, bind = "seen")),
                 Step.If(Condition.ObjectMatches(Objects.Bound("seen"), land),
-                    then = listOf(Step.May(listOf(Step.Do(Effect.Move(Objects.Bound("seen"), Destination(Zone.Battlefield, tapped = true)))), player = Players.You)),
+                    // afr sweep, CR 608.2c (rulings register, Treasure Chest): "Otherwise" covers a declined land too: it goes to the hand
+                    then = listOf(Step.Pay(steps = listOf(Step.Do(Effect.Move(Objects.Bound("seen"), Destination(Zone.Battlefield, tapped = true)))), payer = Players.You, bind = "optional"),
+                        Step.If(Condition.Not(Condition.Did("optional")), then = listOf(Step.Do(Effect.Move(Objects.Bound("seen"), Destination(Zone.Hand)))))),
                     otherwise = listOf(Step.Do(Effect.Move(Objects.Bound("seen"), Destination(Zone.Hand))))),
             ),
         ),

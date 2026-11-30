@@ -615,6 +615,7 @@ internal object Triggers {
                 state.stackItems.values.any { it.source == s.id && it.origin == s.origin }
             !pending && Evaluator(ViewBoard(state, view), Context(s.controller, s.id)).holds((s.ability.trigger as Trigger.State).condition)
         }.map { s -> WaitingTrigger(s.controller, s.ability, s.origin, s.id, null, TriggerEvent()) }
-        addWaiting(recorder, found)
+        // afr sweep: no event causes a state trigger either, so "triggers an additional time" is checked as for room abilities (CR 603.2d)
+        addWaiting(recorder, found + additionalWithoutEvent(state, found))
     }
 }

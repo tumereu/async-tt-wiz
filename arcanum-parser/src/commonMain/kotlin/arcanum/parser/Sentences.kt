@@ -3120,7 +3120,9 @@ internal class Sentences(
             // (after the event, as in "for each mana spent to cast them"), not the spell of a cast trigger (CR 106.3, 603.4)
             ?.let { c ->
                 val spent = (c as? arcanum.api.Condition.Compare)?.left as? Value.ManaSpent
-                val entered = (trigger.events.singleOrNull() as? EventPattern.ZoneChange)?.takeIf { e -> e.to == Zone.Battlefield }
+                // afr sweep: in a leaves-the-battlefield or other zone-change trigger too ("When this creature dies, if mana from a Treasure was
+                // spent to cast it"): the object as it last existed, which a zone-change event names Before (CR 603.10a, 608.2h)
+                val entered = trigger.events.singleOrNull() as? EventPattern.ZoneChange
                 if (spent != null && entered != null && spent.of == Objects.EventObject(EventRole.Object)) c.copy(left = spent.copy(of = that(trigger))) else c }
         return Ability.Triggered(trigger.copy(oneOrMore = oneOrMore), instructions, interveningIf = ifCondition,
             functionsIn = zones, perTurn = perTurn, triggersOnlyIf = onlyIf, once = once, actionOncePerTurn = actionOnce)
@@ -3810,11 +3812,25 @@ internal class Sentences(
         return read(text, defined, seedTargets, event, them, that, itZone, seedIt = it)?.let { ltrBindAmassedArmy(text, it) } // ltr
             ?.let { mkmBindDiscarded(defined, it) }
             ?.let { bindLifeLost(it) } // bro sweep
+            ?.let { bindSacrificedPay(it) } // afr sweep
             // lci chunk 01: "Discover X, where X is that spell's mana value." (the object "it" names where X is used, CR 608.2h)
             ?: if (defined == null) whereX(text)?.let { IT_NUMBER.matchEntire(it.groupValues[1]) }?.let { m ->
                 read(text, null, seedTargets, event, them, that, itZone, seedIt = it, itNumber = m.groupValues[1].ifEmpty { "its" } to when (m.groupValues[2]) {
                     "mana value" -> arcanum.api.NumericProperty.ManaValue; "power" -> arcanum.api.NumericProperty.Power; else -> arcanum.api.NumericProperty.Toughness })
             } else null
+    }
+
+    /** afr sweep: "you may sacrifice another creature. When you do, …, where X is the sacrificed creature's power": X, defined for the whole
+     * ability, reads the sacrificed creature as it last existed (CR 603.12, 608.2h), so the one optional sacrifice that names nothing yet is the
+     * one named; unchanged unless exactly one such sacrifice exists and nothing else names it. */
+    private fun bindSacrificedPay(instructions: Instructions): Instructions {
+        // a step that names the sacrificed object itself (a preBind, a postBind, another player's sacrifice chosen as "sacrificed") stays as it is
+        if (!instructions.usesBound(SACRIFICED) || instructions.toString().contains("bind=$SACRIFICED", ignoreCase = true)) return instructions
+        val pays = instructions.steps.withIndex().filter { (_, s) -> s is Step.Pay && (s.cost?.parts?.singleOrNull() as? CostPart.Sacrifice)?.let { it.what is CostObjects.Choose && it.preBind == null } == true }
+        val (i, pay) = pays.singleOrNull() ?: return instructions
+        pay as Step.Pay
+        val named = pay.copy(cost = pay.cost!!.copy(parts = listOf((pay.cost!!.parts.single() as CostPart.Sacrifice).copy(preBind = SACRIFICED))))
+        return instructions.copy(steps = instructions.steps.toMutableList().also { it[i] = named })
     }
 
     private val ITS_NUMBERS: Map<String, arcanum.api.NumericProperty> = mapOf("its power" to arcanum.api.NumericProperty.Power, "its toughness" to arcanum.api.NumericProperty.Toughness,
@@ -5786,6 +5802,13 @@ internal class Sentences(
             if (optional != null)
                 return steps.dropLast(1) + iff.copy(then = iff.then + Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did(optional)), then = otherwise),
                     otherwise = otherwise)
+            // afr sweep: the same when the optional action was read as a plain "you may" ("If it's a land card, you may put it onto the battlefield
+            // tapped. Otherwise, put that card into your hand."): it becomes a choice the "Otherwise" can ask about (CR 608.2c)
+            (iff.then.lastOrNull() as? Step.May)?.let { may ->
+                val did = "optional"
+                return steps.dropLast(1) + iff.copy(then = iff.then.dropLast(1) + Step.Pay(steps = may.steps, payer = may.player, bind = did) +
+                    Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did(did)), then = otherwise), otherwise = otherwise)
+            }
             return steps.dropLast(1) + iff.copy(otherwise = otherwise)
         }
         // chunk 33: "If this creature was kicked, copy that spell twice instead." after a delayed copy trigger
@@ -6114,6 +6137,16 @@ internal class Sentences(
             if ((event as? EventPattern.ZoneChange)?.objects != ObjectFilter.Is(Objects.Self) &&
                 (event as? EventPattern.BecomesLevel)?.objects != ObjectFilter.Is(Objects.Self)) null
             else targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }
+
+        /** afr sweep: in a trigger on a noncreature object's zone change ("Whenever a land you control enters, return target creature card … to
+         * the battlefield. You gain life equal to that creature's toughness."), the object target named before, which "that creature" then
+         * means: the trigger's object isn't a creature (CR 608.2c); else null. */
+        fun targetOverNoncreatureEvent(): Objects? {
+            val filter = (event as? EventPattern.ZoneChange)?.objects ?: return null
+            val types = (if (filter is ObjectFilter.And) filter.all else listOf(filter)).filterIsInstance<ObjectFilter.Type>()
+            if (types.isEmpty() || ObjectFilter.Type(CardType.Creature) in types) return null
+            return targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }
+        }
 
         // chunk 35
         /** The trigger is this object leaving the battlefield for a graveyard ("When this creature dies"). */
@@ -12059,7 +12092,7 @@ internal class Sentences(
             if ((context.event as? EventPattern.ZoneChange)?.to != Zone.Battlefield) return@let
             // mom chunk 17: in "When this creature enters, tap target creature. Put a stun counter on that creature" the event's object is this
             // creature itself, so "that creature" is the target named before (CR 608.2c)
-            val it = context.targetInSelfZoneChange() ?: context.that ?: return@let
+            val it = context.targetInSelfZoneChange() ?: context.targetOverNoncreatureEvent() ?: context.that ?: return@let
             val kind = Counters.kind(m.groupValues[2]) ?: return null
             return listOf(Step.Do(Effect.PutCounters(it, kind, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))))
         }
@@ -13480,7 +13513,7 @@ internal class Sentences(
         }
         // rtr chunk 06: "You gain life equal to that creature's toughness." (the event's creature, as it entered)
         Rtr.GAIN_LIFE_EQUAL_TO_THAT_CREATURES.matchEntire(sentence)?.let { m ->
-            val that = context.targetInSelfZoneChange() ?: context.that ?: return null
+            val that = context.targetInSelfZoneChange() ?: context.targetOverNoncreatureEvent() ?: context.that ?: return null
             val property = if (m.groupValues[1] == "power") arcanum.api.NumericProperty.Power else arcanum.api.NumericProperty.Toughness
             return listOf(Step.Do(Effect.GainLife(Players.You, Value.Of(property, that, arcanum.api.Combine.Single))))
         }
@@ -36473,6 +36506,17 @@ private fun Instructions.withX(x: Value): Instructions {
         else -> e
     }
     return json.decodeFromJsonElement(Instructions.serializer(), replace(json.encodeToJsonElement(Instructions.serializer(), this)))
+}
+
+/** afr sweep: whether these instructions read the object or objects named [name] ([Objects.Bound]), found in the JSON form. */
+private fun Instructions.usesBound(name: String): Boolean {
+    val bound = kotlinx.serialization.json.Json.encodeToJsonElement(Objects.serializer(), Objects.Bound(name))
+    fun any(e: kotlinx.serialization.json.JsonElement): Boolean = e == bound || when (e) {
+        is kotlinx.serialization.json.JsonObject -> e.values.any { any(it) }
+        is kotlinx.serialization.json.JsonArray -> e.any { any(it) }
+        else -> false
+    }
+    return any(kotlinx.serialization.json.Json.encodeToJsonElement(Instructions.serializer(), this))
 }
 
 /** mom fixes: whether any value in these instructions is the X an object was cast with ([Value.CastX]), found by walking the JSON

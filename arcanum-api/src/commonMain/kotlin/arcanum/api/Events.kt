@@ -325,6 +325,7 @@ sealed interface KeywordActionKind {
     @Serializable @SerialName("empower-jace") data object EmpowerJace : KeywordActionKind
     @Serializable @SerialName("endure") data object Endure : KeywordActionKind
     @Serializable @SerialName("exert") data object Exert : KeywordActionKind
+    @Serializable @SerialName("unattach") data object Unattach : KeywordActionKind
     @Serializable @SerialName("explore") data object Explore : KeywordActionKind
     @Serializable @SerialName("firebend") data object Firebend : KeywordActionKind
     @Serializable @SerialName("forage") data object Forage : KeywordActionKind
@@ -370,6 +371,7 @@ val KeywordAction.kind: KeywordActionKind get() = when (this) {
     is KeywordAction.EmpowerJace -> KeywordActionKind.EmpowerJace
     is KeywordAction.Endure -> KeywordActionKind.Endure
     is KeywordAction.Exert -> KeywordActionKind.Exert
+    is KeywordAction.Unattach -> KeywordActionKind.Unattach
     is KeywordAction.Explore -> KeywordActionKind.Explore
     KeywordAction.Forage -> KeywordActionKind.Forage
     KeywordAction.Foretell -> KeywordActionKind.Foretell

@@ -767,6 +767,10 @@ sealed interface CopyException {
     /** "… and has starting loyalty X": the copy's printed loyalty (CR 707.9b, 306.5b), [loyalty] worked out as the copy is made and kept
      * fixed. */
     @Serializable @SerialName("loyalty") data class Loyalty(val loyalty: Value) : CopyException
+    // khm chunk 05
+    /** Applies [then] only if the copy, with the exceptions before this one, has the card type [type] ("if it's a creature, it ...
+     * has changeling"), judged as the copiable values are made (CR 707.9b). */
+    @Serializable @SerialName("if-type") data class IfType(val cardType: CardType, val then: List<CopyException>) : CopyException
 }
 
 /** Other ways to pay a spell's mana. */

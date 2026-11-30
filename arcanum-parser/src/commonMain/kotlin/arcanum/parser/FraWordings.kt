@@ -211,6 +211,10 @@ internal object FraPhrases {
         YOU_DISCARD_SELF.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let {
             return EventPattern.Discard(ObjectFilter.Is(Objects.Self), PlayerFilter.You)
         }
+        // khm chunk 05: "a spell or ability an opponent controls causes you to discard this card" (CR 701.9)
+        Khm.OPPONENT_CAUSES_YOU_DISCARD.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let {
+            return EventPattern.Discard(ObjectFilter.Is(Objects.Self), PlayerFilter.You, causedBy = ObjectFilter.ControlledBy(PlayerFilter.Opponent))
+        }
         // fra chunk 05: "an opponent is dealt noncombat damage" (CR 120)
         if (text == "an opponent is dealt noncombat damage")
             return EventPattern.Damage(ObjectFilter.Any, RecipientFilter(players = PlayerFilter.Opponent), combat = false, per = arcanum.api.DamageOccurrence.Recipient)

@@ -139,7 +139,11 @@ internal object Filters {
         }
         // one chunk 04: "creatures you control that are equipped" (have an Equipment attached, CR 301.5)
         THAT_ARE_EQUIPPED.matchEntire(phrase)?.let { m ->
-            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Attached(attachments = ObjectFilter.Sub(arcanum.api.Subtype("Equipment"))))
+            // khm chunk 04: also "that are enchanted" (an Aura attached) and "that are enchanted or equipped" (either, CR 303.4, 301.5)
+            val kinds = listOf("equipped" to "Equipment", "enchanted" to "Aura").filter { it.first in m.groupValues[2] }.sortedBy { m.groupValues[2].indexOf(it.first) }.map {
+                ObjectFilter.Attached(attachments = ObjectFilter.Sub(arcanum.api.Subtype(it.second)))
+            }
+            return all(noun(m.groupValues[1]) ?: return null, if (kinds.size == 1) kinds[0] else ObjectFilter.Or(kinds))
         }
         // snc chunk 05: "creature that's blocking this creature" (CR 509.1h)
         SNC_BLOCKING_THIS_CREATURE.matchEntire(phrase)?.let { m ->
@@ -737,7 +741,7 @@ internal object Filters {
     private val WITH_CHOSEN_NAME = Regex("""(.+?) with the chosen name""")
     private val OF_CHOSEN_COLOR = Regex("""(.+) of the chosen color""")
     private val OF_THAT_COLOR = Regex("""(.+) of that color""")
-    private val THAT_ARE_EQUIPPED = Regex("""(.+) that (?:are|is) equipped""")
+    private val THAT_ARE_EQUIPPED = Regex("""(.+) that (?:are|is) (equipped|enchanted|enchanted or equipped|equipped or enchanted)""")
     private val WITH_ATTACHED = Regex("""(.+?) with an? ([A-Z]\w+) attached to (?:it|them)""")
     private val SNC_BLOCKING_THIS_CREATURE = Regex("""(.+?) (?:that's )?blocking this creature""")
     private val THATS_A_OR_A = Regex("""(.+) that's an? (\w+) or (?:an? )?(\w+)""")
@@ -1608,6 +1612,18 @@ internal object Conditions {
             return Condition.ObjectMatches(Objects.Self, Filters.noun(m.groupValues[2]) ?: return@let)
         }
         Dmu.condition(text)?.let { return it } // dmu
+        // khm chunk 05: "you control three or more creatures that share a creature type"
+        Khm.CONTROL_N_SHARE_CREATURE_TYPE.matchEntire(text)?.let { m ->
+            val creatures = Filters.all(Filters.noun(m.groupValues[2].removeSuffix("s")) ?: return@let, ObjectFilter.ControlledBy(PlayerFilter.You))
+            return Condition.Compare(Value.MostSharing(Objects.Each(creatures), SharedQuality.CreatureType), Comparison.AtLeast,
+                Value.Fixed(Numbers.count(m.groupValues[1]) ?: return@let))
+        }
+        // khm chunk 05: "it targets one or more other permanents you control": the spell of a cast trigger targets one of them
+        Khm.IT_TARGETS_ONE_OR_MORE_OTHER.matchEntire(text)?.let { m ->
+            val others = Filters.all(Filters.noun(m.groupValues[1].removeSuffix("s").replace("permanents", "permanent")) ?: return@let,
+                ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), ObjectFilter.TargetedBy(Objects.EventObject(arcanum.api.EventRole.Object)))
+            return Condition.Exists(others, 1)
+        }
         // dgm: "this creature isn't a token" (CR 111.1)
         GTC_ISNT_A_TOKEN.matchEntire(text)?.takeIf { it.groupValues[1] in self || it.groupValues[1].replaceFirstChar { c -> c.lowercase() } in self }?.let {
             return Condition.Not(Condition.ObjectMatches(Objects.Self, ObjectFilter.Category(arcanum.api.ObjectCategory.Token)))

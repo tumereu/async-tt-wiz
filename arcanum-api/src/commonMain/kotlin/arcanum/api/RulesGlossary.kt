@@ -533,6 +533,7 @@ object RulesGlossary {
         Triple("time-travel", "Time travel", "For each suspended card you own and each permanent you control with a time counter on it, you may add or remove a time counter."),
         Triple("ring-tempts", "The Ring tempts you", "Choose a creature you control as your Ring-bearer. Each time the Ring tempts you, you must choose one if you can, and your Ring-bearer gains the Ring's next ability."),
         Triple("exert", "Exert", "An exerted creature won't untap during your next untap step."),
+        Triple("unattach", "Unattach", "Detach an Aura, Equipment or Fortification from what it is attached to. It stays on the battlefield, unattached."),
         Triple("behold", "Behold", "Choose a permanent of the named kind you control or reveal a card of that kind from your hand."),
         Triple("collect-evidence", "Collect evidence", "Exile cards with total mana value N or greater from your graveyard."),
         Triple("earthbend", "Earthbend", "Target land you control becomes a 0/0 creature with haste that's still a land. Put N +1/+1 counters on it. When it dies or is exiled, return it to the battlefield tapped."),

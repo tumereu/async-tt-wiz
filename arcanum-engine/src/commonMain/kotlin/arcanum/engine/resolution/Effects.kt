@@ -1935,6 +1935,8 @@ internal object Effects {
         is KeywordAction.Endure -> if (scope.value(action.count) <= 0) emptyList() else scope.objects(action.objects).distinct().mapNotNull(lastControlled(scope))
         // CR 701.43c: only what is on the battlefield can be exerted
         is KeywordAction.Exert -> onBattlefield(scope, action.objects).mapNotNull(lastControlled(scope))
+        // CR 701.3d: only what is attached is unattached
+        is KeywordAction.Unattach -> onBattlefield(scope, action.objects).filter { scope.act.state.obj(it)?.attachedTo != null }.map { scope.actor to listOf(it) }
         is KeywordAction.Goad -> onBattlefield(scope, action.objects).map { scope.actor to listOf(it) }
         is KeywordAction.Detain -> onBattlefield(scope, action.objects).map { scope.actor to listOf(it) }
         is KeywordAction.Regenerate -> onBattlefield(scope, action.objects).map { scope.actor to listOf(it) }
@@ -2088,6 +2090,8 @@ internal object Effects {
                 }
             }
             is KeywordAction.Regenerate -> regenerate(scope, onBattlefield(scope, action.objects))
+            // CR 701.3d: it stops being attached
+            is KeywordAction.Unattach -> onBattlefield(scope, action.objects).forEach { Actions.attach(act, it, null) }
             // CR 701.43: it won't untap during its controller's next untap step
             is KeywordAction.Exert -> onBattlefield(scope, action.objects).forEach { id ->
                 val controller = act.controllerOf(id) ?: return@forEach

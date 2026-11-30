@@ -119,6 +119,8 @@ internal object Costs {
                 arcanum.api.KeywordAction.Forage -> canPay(scope, payer, arcanum.engine.casting.Costs.forage)
                 // fra: something to behold (CR 701.4a)
                 is arcanum.api.KeywordAction.Behold -> Effects.beholdable(scope, payer, action.filter).size >= scope.value(action.count)
+                // khm chunk 04: CR 701.3d: only an attached object can be unattached
+                is arcanum.api.KeywordAction.Unattach -> scope.objects(action.objects).any { state.obj(it)?.zone == Zone.Battlefield && state.obj(it)?.attachedTo != null }
                 // ecl: CR 701.68b: blighting needs a creature to put the counters on
                 is arcanum.api.KeywordAction.Blight -> Effects.blightable(scope, payer).isNotEmpty()
                 // CR 701.59b: collecting evidence needs that total mana value in the graveyard

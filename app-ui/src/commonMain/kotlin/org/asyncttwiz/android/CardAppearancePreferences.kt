@@ -24,8 +24,6 @@ data class CardAppearance(
     /** TBL-247 (owner 2026-11-29; off by default since 2026-11-30): the mana cost symbols on hand, panel and picker cards (TBL-246)
      * show. */
     val manaCosts: Boolean = false,
-    /** TBL-248 (owner 2026-11-30): how large those symbols are drawn in the name row. */
-    val manaSymbolSize: ManaSymbolSize = ManaSymbolSize.Medium,
 ) {
     /** The slider size of [area] (TBL-034), as Settings shows it. */
     fun slider(area: CardArea) = cardScale(if (customizeAreas) areas[area] ?: cardSize else cardSize)
@@ -34,20 +32,6 @@ data class CardAppearance(
     /** How large battlefield cards are drawn (before zoom): the card size on top of the layout's own ([layout]). */
     val battlefield: Float get() = cardScale(cardSize) * layout.battlefield
     fun text(part: CardTextScalePart) = cardScale(if (customizeText) text[part] ?: textSize else textSize)
-}
-
-/** TBL-248 (owner 2026-11-30: "another setting controls 'pip size'"): the sizes of the mana cost symbols in a card's name row
- * (TBL-246), each [scale] times the Medium size; [key] as saved. */
-sealed class ManaSymbolSize(val key: String, val label: String, val scale: Float) {
-    data object Small : ManaSymbolSize("small", "Small", .8f)
-    data object Medium : ManaSymbolSize("medium", "Medium", 1f)
-    data object Large : ManaSymbolSize("large", "Large", 1.25f)
-
-    companion object {
-        val all: List<ManaSymbolSize> get() = listOf(Small, Medium, Large)
-        /** The size saved as [key]; Medium for none. */
-        fun of(key: String?): ManaSymbolSize = all.firstOrNull { it.key == key } ?: Medium
-    }
 }
 
 /** WEB-022: how much larger than the phone's a layout draws the cards of the battlefield and each area at the same slider
@@ -93,14 +77,7 @@ class CardAppearancePreferences(platform: AppPlatform, layout: AppLayout = AppLa
             CardTextScalePart.entries.associateWith { cardScale(store.getFloat("text/${it.name}", text)) }, defaults.layout,
             store.getBoolean(HAND_FULL_PICTURE, defaults.handFullPicture),
             store.getBoolean(BATTLEFIELD_FULL_PICTURE, defaults.battlefieldFullPicture),
-            store.getBoolean(MANA_COSTS, defaults.manaCosts),
-            ManaSymbolSize.of(store.getString(MANA_SYMBOL_SIZE, defaults.manaSymbolSize.key)))
-    }
-
-    /** TBL-248: the mana cost symbols drawn at [size]. */
-    fun manaSymbolSize(size: ManaSymbolSize) {
-        AppLog.info("settings", "Mana symbol size ${size.label} ($layoutName)")
-        store.edit().putString(MANA_SYMBOL_SIZE, size.key).apply()
+            store.getBoolean(MANA_COSTS, defaults.manaCosts))
     }
 
     /** TBL-247: the mana cost symbols (TBL-246) show, or not ([enabled]). */
@@ -137,7 +114,6 @@ class CardAppearancePreferences(platform: AppPlatform, layout: AppLayout = AppLa
         const val HAND_FULL_PICTURE = "full-picture/hand"
         const val BATTLEFIELD_FULL_PICTURE = "full-picture/battlefield"
         const val MANA_COSTS = "mana-costs"
-        const val MANA_SYMBOL_SIZE = "mana-costs/symbol-size"
     }
 }
 

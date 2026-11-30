@@ -1,1 +1,1 @@
-Settings → Table's card settings scrolled to the end after a tap on "Show mana costs" (off by default): the switch on and under it "Mana symbol size", Small, Medium (chosen, the default) or Large, shown only while the costs show (choice: radio rows as the other choices of Settings).
+Settings → Table's card settings scrolled to the end after a tap on "Show mana costs" (off by default): the switch on, the last of the card settings.

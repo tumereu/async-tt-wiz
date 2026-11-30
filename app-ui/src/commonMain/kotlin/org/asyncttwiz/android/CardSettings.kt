@@ -2,8 +2,6 @@ package org.asyncttwiz.android
 
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -48,18 +46,6 @@ fun CardSettings(preferences: CardAppearancePreferences = rememberCardAppearance
         // each layout
         FullPictureSwitch("Show mana costs", "Show the mana cost on your hand's cards and the cards of panels",
             MANA_COSTS_TAG, appearance.manaCosts) { preferences.manaCosts(it) }
-        // TBL-248 (owner 2026-11-30): their size, shown while they are (choice: as the per-area sizes show while customized)
-        if (appearance.manaCosts) Column(Modifier.fillMaxWidth().selectableGroup().testTag(MANA_SYMBOL_SIZE_TAG)) {
-            SettingsLabel("Mana symbol size", modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
-            for (size in ManaSymbolSize.all) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(manaSymbolSizeTag(size))
-                    .selectable(size == appearance.manaSymbolSize, role = Role.RadioButton) { preferences.manaSymbolSize(size) },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    RadioButton(size == appearance.manaSymbolSize, onClick = null)
-                    Text(size.label, style = MaterialTheme.typography.bodyLarge)
-                }
-            }
-        }
     }
 }
 
@@ -68,9 +54,6 @@ const val FULL_PICTURE_HAND_TAG = "full-picture-hand"
 const val FULL_PICTURE_BATTLEFIELD_TAG = "full-picture-battlefield"
 /** The test tag of the "Show mana costs" switch (TBL-247). */
 const val MANA_COSTS_TAG = "show-mana-costs"
-/** The test tag of the "Mana symbol size" choice (TBL-248), and of its row for [size]. */
-const val MANA_SYMBOL_SIZE_TAG = "mana-symbol-size"
-fun manaSymbolSizeTag(size: ManaSymbolSize) = "mana-symbol-size-${size.key}"
 
 @Composable
 private fun FullPictureSwitch(label: String, detail: String, tag: String, checked: Boolean, change: (Boolean) -> Unit) {

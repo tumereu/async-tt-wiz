@@ -30,7 +30,7 @@ fun GameRows(games: List<GameSummary>, controller: LobbyController, accountId: S
                 val ready = cardRecordsReady()
                 GameRow(game, accountId, Modifier.fillMaxWidth().testTag("quick-continue-${game.id}")
                     .gameRowActions(controller, game, enabled = ready || incoming, desktop = desktopLayout()) { if (!incoming) controller.open(game.id) },
-                    trailing = if (incoming) ({
+                    chatUnread = controller.state.chatUnread[game.id] ?: 0, trailing = if (incoming) ({
                         val state = controller.state
                         MenuInvitationActions(game.id in state.connectedGames && game.id !in state.pendingGames,
                             acceptEnabled = !game.invitationHeld && ready) { controller.respond(game, it) }
@@ -42,7 +42,7 @@ fun GameRows(games: List<GameSummary>, controller: LobbyController, accountId: S
 
 @Composable
 fun GameRow(game: GameSummary, accountId: String, modifier: Modifier,
-    trailing: (@Composable () -> Unit)? = null, dot: WaitingDot? = null, dotSlot: Boolean = false) {
+    trailing: (@Composable () -> Unit)? = null, dot: WaitingDot? = null, dotSlot: Boolean = false, chatUnread: Int = 0) {
     val move = gameRowMove(game, accountId)
     val chip: @Composable () -> Unit = {
         if (trailing != null) trailing() else {
@@ -72,10 +72,10 @@ fun GameRow(game: GameSummary, accountId: String, modifier: Modifier,
         Avatar(game.opponent(accountId))
         // LOB-269: the menu panel's rows have the dot's slot between the avatar and the name
         if (dotSlot) AfterDotSlot(dot, Arrangement.spacedBy(2.dp)) {
-            RowName(game.gameName, fontWeight = FontWeight.SemiBold)
+            RowNameWithChat(game.gameName, chatUnread, game.id, fontWeight = FontWeight.SemiBold)
             lines()
         } else Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            RowName(game.gameName, fontWeight = FontWeight.SemiBold)
+            RowNameWithChat(game.gameName, chatUnread, game.id, fontWeight = FontWeight.SemiBold)
             lines()
         }
         chip()
@@ -83,7 +83,8 @@ fun GameRow(game: GameSummary, accountId: String, modifier: Modifier,
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Avatar(game.opponent(accountId))
             if (dotSlot) WaitingDotSlot(dot)
-            RowName(game.gameName, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+            // Owner, 2026-11-30: the chat bubble of its unread messages right after the name
+            RowNameWithChat(game.gameName, chatUnread, game.id, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
             chip()
         }
         lines()
@@ -137,7 +138,7 @@ fun MenuPodRow(entry: QuickContinuePod, accountId: String?, stackWidth: Dp, resp
         else Box(Modifier.width(stackWidth)) { Avatar(requireNotNull(invite).creator) }
         // LOB-269: a pod's waiting dot, an invitation's blue (owner, 2026-11-25), in its slot before the name
         AfterDotSlot(if (pod != null) podWaitingDot(pod) else podInvitationWaitingDot) {
-            RowName(pod?.name ?: requireNotNull(invite).name, fontWeight = FontWeight.SemiBold)
+            RowNameWithChat(pod?.name ?: requireNotNull(invite).name, pod?.chatUnread ?: 0, entry.id, fontWeight = FontWeight.SemiBold)
             Text(pod?.let(::podStatus) ?: "Invitation", style = MaterialTheme.typography.bodySmall)
         }
         if (invite != null) MenuInvitationActions(responseEnabled, respond = respond)

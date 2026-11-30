@@ -759,7 +759,8 @@ fun PodGamesTab(detail: PodDetail, accountId: String, lobby: LobbyController?) {
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Avatar(opponent)
                     Column(Modifier.weight(1f)) {
-                        Text(game.gameName)
+                        // Owner, 2026-11-30: the chat bubble of its unread messages right after the name
+                        RowNameWithChat(game.gameName, lobby?.state?.chatUnread?.get(game.id) ?: 0, game.id)
                         if (game.invitationHeld || incoming) Text(gameStatus(game, accountId), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

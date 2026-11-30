@@ -1,1 +1,1 @@
-3: Cards in your hand and in choice panels can show their mana cost in their name row: turn on "Show mana costs" in Settings → Table and pick a symbol size.
+3: Cards in your hand and in choice panels can show their mana cost in their name row, the same size as the name: turn on "Show mana costs" in Settings → Table.

@@ -66,7 +66,7 @@ fun AuthenticatedShell(controller: AuthController, landscapeWindow: Boolean, cat
     val openGame = lobby?.state?.selected?.takeIf { state.destination == ShellDestination.GAMES }
     val openPod = pods?.state?.selected?.takeIf { state.destination == ShellDestination.PODS }
     val waiting = navigationDot(lobby?.state?.let { it.games + it.invitations }.orEmpty(), pods?.state?.pods.orEmpty(),
-        pods?.state?.invitations.orEmpty(), account.accountId, openGame, openPod)
+        pods?.state?.invitations.orEmpty(), account.accountId, openGame, openPod, lobby?.state?.chatUnread.orEmpty())
     LaunchedEffect(waiting?.dot) {
         AppLog.info("waiting", "Hamburger dot: ${waiting?.let { "${it.dot.tag}, from ${it.why}" } ?: "none"} (open: " +
             "${openGame?.let { "game ${it.take(8)}" } ?: openPod?.let { "pod ${it.take(8)}" } ?: state.destination.name.lowercase()})")
@@ -183,7 +183,7 @@ fun Navigation(controller: AuthController, close: Boolean, lobby: LobbyControlle
                 .heightIn(min = if (lobby != null && !lobby.state.loaded) 80.dp else 0.dp),
                 failed = lobby?.state?.error != null, retry = { lobby?.refresh() }, loading = lobby?.state?.busy == true) {
                 val rows = sideMenuRows(lobby?.state?.games.orEmpty(), lobby?.state?.invitations.orEmpty(), pods?.state?.pods.orEmpty(),
-                    pods?.state?.invitations.orEmpty(), accountId)
+                    pods?.state?.invitations.orEmpty(), accountId, lobby?.state?.chatUnread.orEmpty())
                 // One avatar column for every row, so the names line up (as a pod list's, LOB-017)
                 val stackWidth = podStackWidth(rows.mapNotNull { (it as? SideMenuRow.Pod)?.pod }, accountId)
                 Column {
@@ -288,6 +288,8 @@ private fun NavigationGameRow(controller: AuthController, lobby: LobbyController
     accountId: String, stackWidth: androidx.compose.ui.unit.Dp) {
     val incoming = incomingInvitation(game, accountId)
     val selectedGame = !incoming && controller.state.destination == ShellDestination.GAMES && lobby.state.selected == game.id
+    // Owner, 2026-11-30: its unread messages light its dot green and show its chat bubble, neither for the game you look at
+    val unread = (lobby.state.chatUnread[game.id] ?: 0).takeUnless { selectedGame } ?: 0
     // One combined handler owns tap/hold; nesting another clickable drawer item would
     // allow a recognized context hold to also open the game on release.
     NavigationRow(Modifier.testTag("navigation-game-${game.id}")
@@ -296,8 +298,8 @@ private fun NavigationGameRow(controller: AuthController, lobby: LobbyController
             if (incoming) { lobby.back(); controller.navigate(ShellDestination.GAMES) }
             else { controller.navigate(ShellDestination.GAMES); lobby.open(game.id) }
         // LOB-269: the row's waiting dot, never for the game you are looking at
-        }, selectedGame, stackWidth, gameWaitingDot(game, accountId).takeUnless { selectedGame }, pod = false, { Avatar(game.opponent(accountId)) }) {
-        RowName(game.gameName)
+        }, selectedGame, stackWidth, gameWaitingDot(game, accountId, unread).takeUnless { selectedGame }, pod = false, { Avatar(game.opponent(accountId)) }) {
+        RowNameWithChat(game.gameName, unread, game.id)
         // Its own line: beside the chevron the narrow drawer squeezed the name to one letter.
         if (incoming) Text("Invitation", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         // LOB-252: an invitation whose creator lends you decks says so
@@ -320,7 +322,8 @@ private fun NavigationPodRow(controller: AuthController, pods: PodController?, p
             AvatarStack(podNavigationAvatars(pod.members, accountId),
                 ring = if (selectedPod) MaterialTheme.colorScheme.secondaryContainer else Color.White, width = stackWidth)
         }) {
-        RowName(pod.name)
+        // Owner, 2026-11-30: the pod chat's unread messages show its chat bubble, not for the pod you look at
+        RowNameWithChat(pod.name, if (selectedPod) 0 else pod.chatUnread, pod.id)
         Text(podStatus(pod), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             minLines = 2, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
@@ -356,7 +359,7 @@ fun ShellContent(destination: ShellDestination, hamburger: Boolean, open: () -> 
     }
     // LOB-268: these screens' hamburger carries the dot of everything waiting for you (no game or pod is open here)
     val waiting = navigationDot(lobby?.state?.let { it.games + it.invitations }.orEmpty(), pods?.state?.pods.orEmpty(),
-        pods?.state?.invitations.orEmpty(), accountId)?.dot
+        pods?.state?.invitations.orEmpty(), accountId, gameUnread = lobby?.state?.chatUnread.orEmpty())?.dot
     Column(readable.fillMaxSize()) {
         if (destination == ShellDestination.MENU) {
             if (hamburger) ScreenHeader("", open, navigationDot = waiting) { WizardLogo(Modifier.padding(end = 8.dp), compact = true) }
@@ -412,12 +415,14 @@ fun ShellContent(destination: ShellDestination, hamburger: Boolean, open: () -> 
                                      if (index > 0) HorizontalDivider(color = ScreenBorder)
                                      val incoming = incomingInvitation(game, accountId)
                                      val ready = cardRecordsReady()
-                                     // LOB-269: the menu panel's rows carry their waiting dot
+                                     // LOB-269: the menu panel's rows carry their waiting dot, green and with the chat bubble
+                                     // for unread messages (owner, 2026-11-30)
+                                     val unread = lobby.state.chatUnread[game.id] ?: 0
                                      GameRow(game, accountId, Modifier.fillMaxWidth().testTag("quick-continue-${game.id}")
                                          .gameRowActions(lobby, game, enabled = ready || incoming, desktop = desktopLayout()) {
                                              navigate(ShellDestination.GAMES)
                                              if (!incoming) lobby.open(game.id)
-                                         }, dot = gameWaitingDot(game, accountId), dotSlot = true, trailing = if (incoming) ({
+                                         }, dot = gameWaitingDot(game, accountId, unread), dotSlot = true, chatUnread = unread, trailing = if (incoming) ({
                                              MenuInvitationActions(game.id in lobby.state.connectedGames && game.id !in lobby.state.pendingGames,
                                                  acceptEnabled = !game.invitationHeld && ready) {
                                                  lobby.respond(game, it)

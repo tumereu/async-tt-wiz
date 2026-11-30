@@ -195,6 +195,79 @@ class WaitingDotsScreenTest {
         shot("pod-setup", "Alex setting up Friday cube: the header's hamburger dot is blue, for his pick in Cube night.")
     }
 
+    private val chattyGame = theirMove
+    private val chattyPod = pod("p-chat", "Cube night", PodPhase.DRAFTED, PodAttention.NONE, 1).copy(chatUnread = 1)
+    private fun seedUnread() {
+        fixtures.lobby.seed(LobbyState(loaded = true, games = listOf(chattyGame, game("g-quiet", "Azure Spark", riley.accountId, 2)),
+            connectedGames = setOf("g-wait", "g-quiet"), chatUnread = mapOf(chattyGame.id to 2)))
+        pods.seed(PodState(loaded = true, pods = listOf(chattyPod)))
+        fixtures.auth.seed(AuthState(restoring = false, account = alex))
+    }
+    private fun bubbleIn(row: String, id: String, shown: Boolean) =
+        compose.onAllNodes(hasTestTag("unread-chat-$id") and hasAnyAncestor(hasTestTag(row)), useUnmergedTree = true)
+            .assertCountEquals(if (shown) 1 else 0)
+
+    // LOB-267, LOB-268, LOB-269 (owner, 2026-11-30): unread messages in Crackling Mist (Riley's move) and in Cube night wait in
+    // green: the Menu screen's hamburger dot, and the menu panels' rows with the green dot and the chat bubble after the name
+    @Test fun unreadMessagesLightTheMenuGreen() {
+        seedUnread()
+        compose.setContent { ScreenTheme { NoRipples { Surface(Modifier.fillMaxSize(), color = ScreenBackground) {
+            ShellContent(ShellDestination.MENU, true, {}, {}, null, null, null, fixtures.lobby, alex.accountId, pods = pods)
+        } } } }
+        settle()
+        compose.onNodeWithTag("navigation-dot-message", useUnmergedTree = true).assertExists()
+        compose.onAllNodes(hasTestTag("waiting-dot-message") and hasAnyAncestor(hasTestTag("quick-continue-g-wait")), useUnmergedTree = true)
+            .assertCountEquals(1)
+        dotIn("quick-continue-g-wait", null)
+        bubbleIn("quick-continue-g-wait", "g-wait", true)
+        bubbleIn("quick-continue-g-quiet", "g-quiet", false)
+        compose.onAllNodes(hasTestTag("waiting-dot-message") and hasAnyAncestor(hasTestTag("quick-pod-p-chat")), useUnmergedTree = true)
+            .assertCountEquals(1)
+        bubbleIn("quick-pod-p-chat", "p-chat", true)
+        shot("unread-menu", "The Menu screen in portrait while Riley has written 2 messages Alex hasn't read in Crackling Mist (Riley's " +
+            "move) and one in Cube night's pod chat, nothing else waiting: the hamburger's dot is green, and both rows have the green " +
+            "dot and a small chat bubble right after the name (choice: the bubble's place after the name, in the other player's colour); " +
+            "Azure Spark has neither.")
+    }
+
+    // LOB-269, LOB-018 (owner, 2026-11-30): the side menu: the rows with unread messages green with the chat bubble, ordered first
+    // as green rows; none for the game you are looking at
+    @Test fun theSideMenuShowsUnreadMessages() {
+        seedUnread()
+        compose.setContent { ScreenTheme { NoRipples { Surface(Modifier.width(280.dp).fillMaxHeight(), color = Color.White) {
+            Navigation(fixtures.auth, true, fixtures.lobby, pods)
+        } } } }
+        settle()
+        compose.onAllNodes(hasTestTag("waiting-dot-message") and hasAnyAncestor(hasTestTag("navigation-game-g-wait")), useUnmergedTree = true)
+            .assertCountEquals(1)
+        bubbleIn("navigation-game-g-wait", "g-wait", true)
+        bubbleIn("navigation-pod-p-chat", "p-chat", true)
+        bubbleIn("navigation-game-g-quiet", "g-quiet", false)
+        assertTrue(compose.onNodeWithTag("navigation-pod-p-chat").getUnclippedBoundsInRoot().bottom <=
+            compose.onNodeWithTag("navigation-game-g-quiet").getUnclippedBoundsInRoot().top, "the green rows before the rest")
+        shot("unread-side-menu", "The side menu with the same unread messages: Cube night's and Crackling Mist's rows come first, each with " +
+            "a green dot and the chat bubble after its name (Cube night's longer waiting); Azure Spark has neither.")
+        // Looking at Crackling Mist: its row has neither (its chat button shows them)
+        compose.runOnIdle {
+            fixtures.lobby.seed(fixtures.lobby.state.copy(selected = chattyGame.id))
+            fixtures.auth.seed(fixtures.auth.state.copy(destination = ShellDestination.GAMES))
+        }
+        settle()
+        compose.onAllNodes(hasTestTag("waiting-dot-message") and hasAnyAncestor(hasTestTag("navigation-game-g-wait")), useUnmergedTree = true)
+            .assertCountEquals(0)
+        bubbleIn("navigation-game-g-wait", "g-wait", false)
+    }
+
+    // LOB-269 (owner, 2026-11-30): the Games screen's rows get no dot, but a game with unread messages has the chat bubble
+    @Test fun theGamesScreenRowsShowTheChatBubble() {
+        seedUnread()
+        compose.setContent { ScreenTheme { ShellContent(ShellDestination.GAMES, true, {}, {}, null, null, null, fixtures.lobby, alex.accountId) } }
+        settle()
+        bubbleIn("quick-continue-g-wait", "g-wait", true)
+        bubbleIn("quick-continue-g-quiet", "g-quiet", false)
+        compose.onAllNodes(hasTestTag("waiting-dot-message"), useUnmergedTree = true).assertCountEquals(0)
+    }
+
     // LOB-269, LOB-024, LOB-268: the Games screen's rows keep their move chip and get no dot; its hamburger is red for the move
     @Test fun theGamesScreenRowsGetNoDots() {
         fixtures.lobby.seed(LobbyState(loaded = true, games = listOf(yourMove, theirMove), invitations = listOf(invitation),

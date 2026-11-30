@@ -3103,6 +3103,12 @@ internal class Sentences(
         // otj sweep: "Whenever another creature you control enters, if its power is 3 or greater, …": the creature that entered (mom sweep's
         // intervening-if reading of the same, CR 603.4, 608.2h, merged into this one)
         val ifCondition = interveningIf?.let { c -> conditional?.groupValues?.get(1)?.let { itsOfTheTriggerObject(arcanum.api.Condition.serializer(), c, trigger, it) } ?: c }
+            // afr chunk 14: "When this creature enters, if mana from a Treasure was spent to cast it, …": "it" is the permanent that entered
+            // (after the event, as in "for each mana spent to cast them"), not the spell of a cast trigger (CR 106.3, 603.4)
+            ?.let { c ->
+                val spent = (c as? arcanum.api.Condition.Compare)?.left as? Value.ManaSpent
+                val entered = (trigger.events.singleOrNull() as? EventPattern.ZoneChange)?.takeIf { e -> e.to == Zone.Battlefield }
+                if (spent != null && entered != null && spent.of == Objects.EventObject(EventRole.Object)) c.copy(left = spent.copy(of = that(trigger))) else c }
         return Ability.Triggered(trigger.copy(oneOrMore = oneOrMore), instructions, interveningIf = ifCondition,
             functionsIn = zones, perTurn = perTurn, triggersOnlyIf = onlyIf, once = once, actionOncePerTurn = actionOnce)
     }

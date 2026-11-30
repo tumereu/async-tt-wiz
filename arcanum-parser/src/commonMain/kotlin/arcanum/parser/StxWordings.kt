@@ -25,6 +25,8 @@ internal object Stx {
     // stx chunk 03: Multiple Choice
     val MAY_CHOOSE_A_PLAYER_THEY = Regex("""(?:If (.+?), )?[Yy]ou may choose a player\. They (.+)""")
     val X_IS = Regex("""X is (\d+)""")
+    // stx chunk 04: Pestilent Cauldron: "Each opponent mills cards equal to the amount of life you gained this turn."
+    val EACH_OPPONENT_MILLS_EQUAL_TO = Regex("""[Ee]ach opponent mills cards equal to (.+)\.""")
     // stx chunk 04: Exponential Growth: "Until end of turn, double target creature's power X times."
     val DOUBLE_POWER_N_TIMES = Regex("""(?:Until end of turn, d|D)ouble (.+?)'s power (X|\w+) times(?: until end of turn)?\.""")
     // stx chunk 04: Tanazir Quandrix: "you may have the base power and toughness of other creatures you control become equal to Tanazir Quandrix's

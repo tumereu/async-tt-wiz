@@ -31578,8 +31578,11 @@ internal class Sentences(
                 atLeast = 2, measure = arcanum.api.Measure.Events)), then = listOf(Step.Do(Effect.AdditionalStep(arcanum.api.TurnStep.End)))))
         }
         // fin chunk 09: "Each opponent mills cards equal to the number of cards in your hand."
-        if (sentence == "Each opponent mills cards equal to the number of cards in your hand.")
-            return listOf(Step.Do(Effect.Mill(Players.Each(PlayerFilter.Opponent), Value.HandSize(Players.You))))
+        // stx chunk 04: Pestilent Cauldron: also any amount ("… equal to the amount of life you gained this turn"; each opponent mills it, CR 701.17a)
+        Stx.EACH_OPPONENT_MILLS_EQUAL_TO.matchEntire(sentence)?.let { m ->
+            val amount = if (m.groupValues[1] == "the number of cards in your hand") Value.HandSize(Players.You) else context.value(m.groupValues[1]) ?: return null
+            return listOf(Step.Do(Effect.Mill(Players.Each(PlayerFilter.Opponent), amount)))
+        }
         // fin chunk 11: "Return target creature card from your graveyard to the battlefield with two additional +1/+1 counters on it." (CR 122.6)
         Fin.RETURN_TARGET_WITH_ADDITIONAL_COUNTERS.matchEntire(sentence)?.let { m ->
             val target = context.target(Filters.slotName(m.groupValues[1]), Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.InZone(Zone.Graveyard),
@@ -36285,14 +36288,13 @@ internal class Sentences(
             return listOf(Step.If(arcanum.api.Condition.ObjectMatches(target, filter), then = then ?: return@let))
         }
         // ltr chunk 06: "Each player mills cards equal to your Ring-bearer's power." (CR 701.54e)
-        // stx chunk 04: "Each opponent mills cards equal to the amount of life you gained this turn." (any amount; each opponent mills it, CR 701.17a)
         Ltr.EACH_PLAYER_MILLS_EQUAL_TO.matchEntire(sentence)?.let { m ->
-            val value = when (m.groupValues[2]) {
+            val value = when (m.groupValues[1]) {
                 // at most one Ring-bearer: the total is its power, 0 without one (CR 701.54e)
                 "your Ring-bearer's power" -> Value.Of(arcanum.api.NumericProperty.Power, Objects.Each(MechanicWordings.yourRingBearer), arcanum.api.Combine.Total)
-                else -> context.value(m.groupValues[2]) ?: return@let
+                else -> return@let
             }
-            return listOf(Step.Do(Effect.Mill(Players.Each(if (m.groupValues[1] == "player") PlayerFilter.Any else PlayerFilter.Opponent), value)))
+            return listOf(Step.Do(Effect.Mill(Players.Each(PlayerFilter.Any), value)))
         }
         // ltr chunk 06: "Each opponent loses 1 life for each creature card in that player's graveyard."
         Ltr.EACH_OPPONENT_LOSES_FOR_EACH_IN_THAT_PLAYERS.matchEntire(sentence)?.let { m ->

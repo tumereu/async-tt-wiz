@@ -72,7 +72,7 @@ internal object Ltr {
     val IF_THAT_CREATURE_IS_ITS_CONTROLLER = Regex("""If that creature is (legendary|an? .+?), (its controller .+)""")
     val IF_THE_SACRIFICED_WAS_INSTEAD = Regex("""If the sacrificed (creature|permanent) was (.+?), (.+) instead\.""")
     val RING_TEMPTS_THEN = Regex("""The Ring tempts you, then (.+)""")
-    val EACH_PLAYER_MILLS_EQUAL_TO = Regex("""[Ee]ach (player|opponent) mills cards equal to (.+)\.""") // stx chunk 04: opponent
+    val EACH_PLAYER_MILLS_EQUAL_TO = Regex("""[Ee]ach player mills cards equal to (.+)\.""")
     val EACH_OPPONENT_LOSES_FOR_EACH_IN_THAT_PLAYERS = Regex("""Each opponent loses (\w+) life for each (.+?) in that player's graveyard\.""")
     val DEFENDING_SACRIFICES_LEAST_POWER = Regex("""[Dd]efending player sacrifices an? (\w+) with the least power among (\w+) they control\.""")
     val EXILE_ALL_CAST_FROM_AMONG_ANY_MANA = Regex("""Exile all (.+?) from target player's graveyard\. You may cast spells from among those cards for as long as they remain exiled, and mana of any type can be spent to cast them\.""")

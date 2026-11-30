@@ -70,7 +70,15 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
     /** The values [copy], a copy effect being created for [you] by [self] with [names], fixes as it starts (CR 707.2b), the object
      * copied found as the effect would find it. Null: it copies nothing known. */
     fun forCopyEffect(copy: Mechanic.CopyOf, you: PlayerId, self: ObjectId?, names: arcanum.engine.state.Bindings): CopiableValues? =
-        Evaluator(PrintedBoard(state, this), Context(you = you, self = self, names = names)).objects(copy.objects).firstOrNull()?.let(::forCopyEffect)
+        Evaluator(PrintedBoard(state, this), Context(you = you, self = self, names = names)).objects(copy.objects).firstOrNull()
+            ?.let { id -> forCopyEffect(id) ?: lastKnownForCopyEffect(id) }
+
+    /** khm chunk 10: the values a copy effect fixes copying [id], an object that has left its zone ("Return target creature to its owner's
+     * hand. You may have Shapeshifters you control become copies of that creature"): as it last existed there (CR 608.2h, 707.2b). */
+    private fun lastKnownForCopyEffect(id: ObjectId): CopiableValues? {
+        val m = arcanum.engine.query.Lki.move(state, id) ?: return null
+        return copiedByEffect(m.seen?.copiable ?: plain(m.before), flipped = false)
+    }
 
     /**
      * The values of a token that's a copy of [id] (CR 707.2, 111.3), or that a copy of a permanent spell becomes (CR 707.10f, g).

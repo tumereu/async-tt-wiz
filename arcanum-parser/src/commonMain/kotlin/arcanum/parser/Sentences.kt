@@ -2568,6 +2568,8 @@ internal class Sentences(
 
     /** chunk 41: what "for each [phrase]" counts: "+1/+1 counter on this Equipment" (its counters), or matching objects. */
     private fun perEach(phrase: String, itIsSelf: Boolean = false): Value? {
+        // khm chunk 10: Search for Glory: "{S} spent to cast this spell" (each mana from a snow source spent, CR 107.4h, 601.2h)
+        if (phrase == "{S} spent to cast this spell") return Value.ManaSpent(of = Objects.Self, source = ObjectFilter.Super(Supertype.Snow))
         // dmr chunk 05: "other spell cast this turn" (by any player; not this object's own spell, CR 400.7)
         if (phrase == "other spell cast this turn" || phrase == "spell cast this turn") return Value.EventsThisTurn(EventPattern.Cast(
             if (phrase.startsWith("other ")) ObjectFilter.Not(ObjectFilter.Is(Objects.Self)) else ObjectFilter.Any, PlayerFilter.Any), arcanum.api.Measure.Events)
@@ -5177,6 +5179,14 @@ internal class Sentences(
 
     /** khm: static lines. */
     private fun khmStatic(line: String): Ability? {
+        // khm chunk 10: Dream Devourer: "Each nonland card in your hand without foretell has foretell. Its foretell cost is equal to its mana cost
+        // reduced by {2}." (each card's own mana cost less {2}, a cost reduction, CR 702.143a, 118.7; layer 6)
+        Khm.CARDS_IN_HAND_WITHOUT_HAVE_FORETELL_LESS.matchEntire(line)?.let { m ->
+            val cards = Filters.noun(m.groupValues[1]) ?: return null
+            val foretell = arcanum.api.Keyword.Foretell(Cost(listOf(CostPart.ItsManaCostLess(ManaCost.parse(m.groupValues[2]) ?: return null))))
+            return Ability.Static(listOf(Mechanic.GainAbilities(listOf(foretell))), affects = Affected.Objects(Objects.Each(Filters.all(cards,
+                ObjectFilter.Not(ObjectFilter.HasKeyword(arcanum.api.Keyword.Foretell.Kind)), ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))))
+        }
         // khm chunk 02: "Boast abilities you activate cost {1} less to activate for each Dragon you control." (the reduction counts as it is
         // activated, CR 601.2f)
         Khm.LABEL_ABILITIES_COST_LESS_FOR_EACH.matchEntire(line)?.let { m ->
@@ -5252,6 +5262,7 @@ internal class Sentences(
     /** khm: single sentences. */
     private fun khmEffect(sentence: String, context: Context): List<Step>? {
         khmEffect09(sentence, context)?.let { return it }
+        khmEffect10(sentence, context)?.let { return it }
         // khm chunk 08: "counter that spell or ability unless its controller pays {1}" in a becomes-the-target trigger (the spell or ability that
         // targeted, CR 118.12, 701.5)
         Khm.COUNTER_THAT_SPELL_OR_ABILITY_UNLESS_PAYS.matchEntire(sentence)?.takeIf { context.event is EventPattern.BecomesTarget }?.let { m ->
@@ -5374,6 +5385,59 @@ internal class Sentences(
         return null
     }
 
+    /** khm chunk 10: single-sentence effects. */
+    private fun khmEffect10(sentence: String, context: Context): List<Step>? {
+        // Tyrite Sanctum: "Target legendary creature becomes a God in addition to its other types." (for good, layer 4, CR 205.1b, 611.2a)
+        Khm.TARGET_BECOMES_SUBTYPE_IN_ADDITION.matchEntire(sentence)?.let { m ->
+            val subtype = m.groupValues[2].takeIf { it in RulesWords.subtypes } ?: return@let
+            val filter = Filters.noun(m.groupValues[1]) ?: return@let
+            val name = Filters.slotName(m.groupValues[1])
+            context.targets += TargetSlot(name, TargetKind.Objects(filter), min = Value.Fixed(1), max = Value.Fixed(1))
+            context.it = Objects.Target(name)
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(Subtype(subtype))))),
+                Affected.Objects(Objects.Target(name)), arcanum.api.Duration.Indefinitely)))
+        }
+        // The Bears of Littjara: "Any number of target Shapeshifter creatures you control have base power and toughness 4/4." (for good, layer 7b,
+        // CR 613.4b, 611.2a)
+        Khm.TARGETS_HAVE_BASE_PT.matchEntire(sentence)?.let { m ->
+            val filter = Filters.noun(m.groupValues[3]) ?: return@let
+            val (min, max) = when {
+                m.groupValues[1] == "Any number of" -> 0 to null
+                m.groupValues[2].isNotEmpty() -> 0 to (Numbers.count(m.groupValues[2]) ?: return@let)
+                else -> 1 to 1
+            }
+            val name = Filters.slotName(m.groupValues[3])
+            context.targets += TargetSlot(name, TargetKind.Objects(filter), min = Value.Fixed(min), max = max?.let { Value.Fixed(it) })
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[4].toInt()), Value.Fixed(m.groupValues[5].toInt()))),
+                Affected.Objects(Objects.Target(name)), arcanum.api.Duration.Indefinitely)))
+        }
+        // Kaya the Inexorable's emblem: "you may cast a legendary spell from your hand, from your graveyard, or from among cards you own in exile without
+        // paying its mana cost." (one card from any of those zones that would make such a spell, chosen as it resolves, CR 608.2g; a foretold card
+        // face down in exile too, its owner may look at it, CR 406.3b, 601.3f; a land can't be cast, CR 305.9)
+        Khm.MAY_CAST_FROM_ZONES_FREE.matchEntire(sentence)?.let { m ->
+            val zones = Khm.FROM_ZONES_SPLIT.split(m.groupValues[2]).map {
+                when (it) {
+                    "your hand" -> Zone.Hand
+                    "your graveyard" -> Zone.Graveyard
+                    "among cards you own in exile" -> Zone.Exile
+                    else -> return@let
+                }
+            }.takeIf { it.size >= 2 } ?: return@let
+            val spell = Filters.noun("${m.groupValues[1]} spell") ?: return@let
+            val cards = Filters.all(ObjectFilter.Or(zones.map { ObjectFilter.InZone(it) }), ObjectFilter.OwnedBy(PlayerFilter.You))
+            return listOf(Step.Do(Effect.Cast(Objects.Each(cards), PlayKind.Cast, withoutPaying = true, caster = Players.You, resultingSpell = spell, upTo = 1)))
+        }
+        // Absorb Identity: "You may have Shapeshifters you control become copies of that creature until end of turn." after an effect on a target
+        // creature (its copiable values as it last existed if it left, CR 707.2, 608.2h; the Shapeshifters are fixed as it resolves, CR 611.2c)
+        Khm.MAY_HAVE_BECOME_COPIES_OF_THAT_UNTIL_EOT.matchEntire(sentence)?.let { m ->
+            val target = context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return@let
+            val filter = Filters.noun(m.groupValues[1]) ?: return@let
+            return listOf(Step.May(listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CopyOf(target)), Affected.Objects(Objects.Each(filter)),
+                arcanum.api.Duration.EndOfTurn))), Players.You))
+        }
+        return null
+    }
+
     /** khm chunk 09: single-sentence effects. */
     private fun khmEffect09(sentence: String, context: Context): List<Step>? {
         // Koma: "Tap target permanent. Its activated abilities can't be activated this turn." (the object named before, mana abilities too,
@@ -5483,6 +5547,15 @@ internal class Sentences(
 
     /** khm: wordings of several sentences read as one. */
     private fun khmWhole(text: String, context: Context): List<Step>? {
+        // khm chunk 10: The Bears of Littjara: "Choose up to one target creature or planeswalker. <effect> to that permanent." (the effect to that
+        // target, if one was chosen, CR 115.1, 601.2c)
+        Khm.CHOOSE_UP_TO_ONE_TARGET_THEN_TO_THAT.matchEntire(text)?.let { m ->
+            val before = context.targets.size
+            val steps = attempt(context) { effect("${m.groupValues[2]} to target ${m.groupValues[1]}.", context) } ?: return@let
+            if (context.targets.size != before + 1) return@let
+            context.targets[before] = context.targets[before].copy(min = Value.Fixed(0))
+            return steps
+        }
         // khm chunk 09: Svella: "Look at the top four cards of your library. You may cast a spell from among them without paying its mana cost. Put
         // the rest on the bottom of your library in a random order." (cast as it resolves, CR 608.2g; a land isn't cast, CR 305.9; the cards not
         // cast, the one chosen but not cast too, go to the bottom)
@@ -11842,7 +11915,9 @@ internal class Sentences(
         // change it name it, CR 702.143a, 116.2h), or the other use
         Khm.FORETELL_A_CARD_OR.matchEntire(text)?.let { m ->
             val other = CAST_SPELLS.matchEntire(m.groupValues[1])?.let { c -> Filters.noun(c.groupValues[1] + c.groupValues[2])?.let {
-                Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), it) } } ?: return null
+                Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), it) } }
+                // khm chunk 10: "cast spells that have foretell" (a spell with that keyword, CR 702.143a)
+                ?: Khm.CAST_SPELLS_THAT_HAVE.matchEntire(m.groupValues[1])?.let { c -> Filters.noun("spells with ${c.groupValues[1]}") } ?: return null
             return ObjectFilter.Or(listOf(ObjectFilter.AbilityOf(keyword = arcanum.api.Keyword.Foretell.Kind), other))
         }
         Mid.PAY_KEYWORD_COST_OR.matchEntire(text)?.let { m ->
@@ -13185,7 +13260,9 @@ internal class Sentences(
         // blb chunk 10: "You gain 1 life for each token you control."
         Blb.GAIN_LIFE_FOR_EACH.matchEntire(sentence)?.let { m ->
             // dmu chunk 01: "for each time it was kicked" (CR 702.33d)
-            val per = Dmu.timesKicked(m.groupValues[2], ::isSelf) ?: Value.Count(Objects.Each(Filters.noun(m.groupValues[2]) ?: return null))
+            // khm chunk 10: and "for each {S} spent to cast this spell" (a count [perEach] reads)
+            val per = Dmu.timesKicked(m.groupValues[2], ::isSelf) ?: Filters.noun(m.groupValues[2])?.let { Value.Count(Objects.Each(it)) }
+                ?: perEach(m.groupValues[2]) ?: return null
             val n = m.groupValues[1].toInt()
             return listOf(Step.Do(Effect.GainLife(Players.You, if (n == 1) per else Value.Times(per, n))))
         }
@@ -21748,7 +21825,7 @@ internal class Sentences(
             val keywords = keywords(m.groupValues[4]) ?: return@let
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(add = listOf(CardType.Creature)), Mechanic.AllCreatureTypes,
                 Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt())), Mechanic.GainAbilities(keywords)),
-                Affected.Objects(Objects.Self), arcanum.api.Duration.Indefinitely)))
+                Affected.Objects(Objects.Self), if (m.groupValues[5].isEmpty()) arcanum.api.Duration.Indefinitely else arcanum.api.Duration.EndOfTurn)))
         }
         // fdn chunk 09: "Destroy all creatures. You gain 1 life for each creature destroyed this way." (the count is of those destroyed, CR 608.2c)
         Fdn.DESTROY_ALL_GAIN_FOR_EACH.matchEntire(text)?.let { m ->
@@ -24774,7 +24851,7 @@ internal class Sentences(
         // one chunk 10: "Players can't cast noncreature spells from graveyards or exile." (the card is tested where it is, CR 601.3)
         One.PLAYERS_CANT_CAST_FROM.matchEntire(line)?.let { m ->
             val spells = Filters.noun(m.groupValues[2]) ?: return null
-            val zones = m.groupValues[3].split(" or ").map { ObjectFilter.InZone(if (it == "exile") Zone.Exile else Zone.Graveyard) }
+            val zones = m.groupValues[3].split(" or ").map { ObjectFilter.InZone(when (it) { "exile" -> Zone.Exile; "libraries" -> Zone.Library; else -> Zone.Graveyard }) }
             val players = if (m.groupValues[1] == "Players") PlayerFilter.Any else PlayerFilter.Opponent
             return Ability.Static(listOf(Mechanic.CantCast(Filters.all(spells, zones.singleOrNull() ?: ObjectFilter.Or(zones)))),
                 affects = Affected.Players(Players.Each(players)))
@@ -25829,8 +25906,9 @@ internal class Sentences(
         // long as it stays, CR 611.2a; layer 6)
         // afr chunk 09: also after an effect on a target ("Put an enlightened counter on target Angel. It gains "You can't lose the game and your
         // opponents can't win the game.""): that target; a line of several abilities gives them all (CR 611.2a)
+        // khm chunk 10: and after "put two +1/+1 counters on it" naming this object (Ascendant Spirit, CR 611.2a)
         Mom.IT_GAINS_QUOTED.matchEntire(sentence)?.let { m ->
-            val it = context.it as? Objects.Bound ?: context.targets.lastOrNull()?.takeIf { t -> t.what is TargetKind.Objects && context.it == null }
+            val it = context.it?.takeIf { it is Objects.Bound || it == Objects.Self } ?: context.targets.lastOrNull()?.takeIf { t -> t.what is TargetKind.Objects && context.it == null }
                 ?.let { t -> Objects.Target(t.name) } ?: return@let
             val granting = Sentences(setOf("this land", "this creature", "this permanent", "this artifact"))
             // afr close: the abilities of a line read by `multi` get the quoted words, as a printed line's (a host shows wordless ones by a stand-in)
@@ -37145,7 +37223,9 @@ internal class Sentences(
         Ltr.THEY_GAIN_UNTIL_EOT.matchEntire(sentence)?.let { m ->
             val counters = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.PutCounters ?: return@let
             // dmu chunk 05: also the targets the counters were distributed among (CR 601.2d)
-            if (counters.objects !is Objects.Each && !(counters.objects is Objects.Target && counters.amount == Value.DividedShare)) return@let
+            // khm chunk 10: and "a +1/+1 counter on each of up to two target creatures you control" (the targets of a slot of several)
+            val several = (counters.objects as? Objects.Target)?.let { t -> context.targets.firstOrNull { it.name == t.slot }?.max != Value.Fixed(1) } == true
+            if (counters.objects !is Objects.Each && !(counters.objects is Objects.Target && (counters.amount == Value.DividedShare || several))) return@let
             return steps + ltrUntilEndOfTurn(counters.objects, Mechanic.GainAbilities(tdmKeywords(m.groupValues[1]) ?: return@let))
         }
         // ltr chunk 01: "If that creature is equipped, it gains first strike and vigilance until end of turn instead." (the last sentence's steps

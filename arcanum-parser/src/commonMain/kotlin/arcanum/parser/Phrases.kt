@@ -104,6 +104,7 @@ internal object Filters {
         WoePhrases.noun(phrase)?.let { return it } // woe
         IsdPhrases.noun(phrase)?.let { return it } // isd
         NeoPhrases.noun(phrase)?.let { return it } // neo
+        KhmPhrases.noun(phrase)?.let { return it } // khm
         // fdn chunk 08: "Kithkin spells and Soldier spells you cast": a spell of either kind (CR 601.2f)
         Fdn.X_SPELLS_AND_Y_SPELLS.matchEntire(phrase)?.let { m ->
             return ObjectFilter.Or(listOf(noun("${m.groupValues[1]} spells${m.groupValues[3]}") ?: return null, noun("${m.groupValues[2]} spells${m.groupValues[3]}") ?: return null))
@@ -769,7 +770,8 @@ internal object Filters {
     /** Keywords with a cost, as a filter names them ("with disguise"). */
     // mid chunk 09: also "creature with disturb" (CR 702.146a), "card with flashback" (CR 702.34a)
     private val KEYWORDS_NAMED_WITHOUT_COST: Map<String, arcanum.api.KeywordKind> = mapOf("disguise" to arcanum.api.Keyword.Disguise.Kind,
-        "disturb" to arcanum.api.Keyword.Disturb.Kind, "flashback" to arcanum.api.Keyword.Flashback.Kind)
+        "disturb" to arcanum.api.Keyword.Disturb.Kind, "flashback" to arcanum.api.Keyword.Flashback.Kind,
+        "foretell" to arcanum.api.Keyword.Foretell.Kind) // khm chunk 10: "card with foretell" (CR 702.143a)
     private val OTHER_THAN_ATTACHED = Regex("""(.+) other than (?:enchanted|equipped) creature""")
     // chunk 42
     private val QUALIFIED_PERMANENT_CARD = Regex("""(.+) permanent cards?""")

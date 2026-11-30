@@ -1,5 +1,7 @@
 package arcanum.parser
 
+import arcanum.api.ObjectFilter
+
 /** Regular expressions of Kaldheim (khm) wordings read in [Sentences]. */
 internal object Khm {
     // khm chunk 01: "Foretelling cards from your hand costs {1} less and can be done on any player's turn." (CR 702.143a, 601.2f)
@@ -67,7 +69,9 @@ internal object Khm {
     // khm chunk 08: Shackles of Treachery's granted "Whenever this creature deals damage, destroy target Equipment attached to it." (CR 301.5)
     val DESTROY_TARGET_ATTACHED_TO_IT = Regex("""[Dd]estroy target (Equipment|Aura) attached to (it|this creature)\.""")
     // khm chunk 08: Karfell Harbinger: "Spend this mana only to foretell a card from your hand or cast an instant or sorcery spell." (CR 702.143a, 106.6)
-    val FORETELL_A_CARD_OR = Regex("""foretell a card from your hand or (cast .+)""")
+    // khm chunk 10: Niko Defies Destiny: "foretell cards or cast spells that have foretell"
+    val FORETELL_A_CARD_OR = Regex("""foretell (?:a card from your hand|cards) or (cast .+)""")
+    val CAST_SPELLS_THAT_HAVE = Regex("""cast spells (?:that have|with) (\w+)""")
     // khm chunk 08: Valkmira: "If a source an opponent controls would deal damage to you or a permanent you control, prevent 1 of that damage." (CR 615)
     val SOURCE_WOULD_DEAL_TO_YOU_OR_PERMANENT_PREVENT_N = Regex("""If a source an opponent controls would deal damage to you or a permanent you control, prevent (\w+) of that damage\.""")
     // khm chunk 08: Valkmira: "counter that spell or ability unless its controller pays {1}." (the spell or ability that targeted, CR 118.12)
@@ -110,4 +114,48 @@ internal object Khm {
     // khm chunk 09: Fall of the Impostor: "Exile a creature with the greatest power among creatures target opponent controls." (you choose among
     // the tied ones, CR 608.2d)
     val EXILE_GREATEST_AMONG_TARGET_CONTROLS = Regex("""Exile an? (.+?) with the greatest (power|mana value) among (.+?) target (opponent|player) controls\.""")
+    // khm chunk 10: Tyrite Sanctum: "Target legendary creature becomes a God in addition to its other types."
+    val TARGET_BECOMES_SUBTYPE_IN_ADDITION = Regex("""[Tt]arget (.+?) becomes an? ([A-Z]\w+) in addition to its other types\.""")
+    // khm chunk 10: The Bears of Littjara: "Any number of target Shapeshifter creatures you control have base power and toughness 4/4."
+    val TARGETS_HAVE_BASE_PT = Regex("""(Any number of|Up to (\w+)|) ?[Tt]arget (.+?) (?:have|has) base power and toughness (\d+)/(\d+)\.""")
+    // khm chunk 10: The Bears of Littjara: "Choose up to one target creature or planeswalker. Each creature with power 4 or greater you control deals
+    // damage equal to its power to that permanent."
+    val CHOOSE_UP_TO_ONE_TARGET_THEN_TO_THAT = Regex("""Choose up to one target (.+?)\. (.+?) to that (?:permanent|creature|planeswalker)\.""")
+    // khm chunk 10: Absorb Identity: "You may have Shapeshifters you control become copies of that creature until end of turn."
+    val MAY_HAVE_BECOME_COPIES_OF_THAT_UNTIL_EOT = Regex("""You may have (.+?) become copies of that creature until end of turn\.""")
+    // khm chunk 10: Kaya the Inexorable's emblem: "you may cast a legendary spell from your hand, from your graveyard, or from among cards you own in
+    // exile without paying its mana cost."
+    val MAY_CAST_FROM_ZONES_FREE = Regex("""[Yy]ou may cast an? (.+?) spell from (.+?) without paying its mana cost\.""")
+    val FROM_ZONES_SPLIT = Regex(""",? or from |, from """)
+    // khm chunk 10: Dream Devourer: "Each nonland card in your hand without foretell has foretell. Its foretell cost is equal to its mana cost reduced
+    // by {2}."
+    val CARDS_IN_HAND_WITHOUT_HAVE_FORETELL_LESS = Regex("""Each (.+?) in your hand without foretell has foretell\. Its foretell cost is equal to its mana cost reduced by (\{\d+\})\.""")
+}
+
+/** Nouns of Kaldheim (khm) wordings read in [Filters.noun]. */
+internal object KhmPhrases {
+    // khm chunk 10: Narfi: "snow and Zombie creatures you control" (each creature that is snow, a Zombie, or both, CR 205.4a, 205.3m)
+    private val SNOW_AND_SUBTYPE = Regex("""snow and ([A-Z][\w-]*) ((?:creatures|permanents)\b.*)""")
+    // khm chunk 10: Crippling Fear: "creatures that aren't of the chosen type" (read as "of the chosen type", negated)
+    private val THAT_ARENT_OF_THE_CHOSEN_TYPE = Regex("""(.+?) that (?:aren't|isn't) of the chosen type""")
+
+    // khm chunk 10: Weathered Runestone: "nonland permanent cards in graveyards and libraries" (a card in either zone)
+    private val IN_GRAVEYARDS_AND_LIBRARIES = Regex("""(.+?) in graveyards and libraries""")
+
+    fun noun(phrase: String): ObjectFilter? {
+        IN_GRAVEYARDS_AND_LIBRARIES.matchEntire(phrase)?.let { m ->
+            val inGraveyards = Filters.noun("${m.groupValues[1]} in graveyards") as? ObjectFilter.And ?: return null
+            val graveyard = ObjectFilter.InZone(arcanum.api.Zone.Graveyard)
+            if (graveyard !in inGraveyards.all) return null
+            return ObjectFilter.And(inGraveyards.all.map { if (it == graveyard) ObjectFilter.Or(listOf(graveyard, ObjectFilter.InZone(arcanum.api.Zone.Library))) else it })
+        }
+        SNOW_AND_SUBTYPE.matchEntire(phrase)?.takeIf { it.groupValues[1] in RulesWords.subtypes }?.let { m ->
+            return Filters.all(Filters.noun(m.groupValues[2]) ?: return null,
+                ObjectFilter.Or(listOf(ObjectFilter.Super(arcanum.api.Supertype.Snow), ObjectFilter.Sub(arcanum.api.Subtype(m.groupValues[1])))))
+        }
+        THAT_ARENT_OF_THE_CHOSEN_TYPE.matchEntire(phrase)?.let { m ->
+            return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.Sub(arcanum.api.SubtypeRef.Remembered("type"))))
+        }
+        return null
+    }
 }

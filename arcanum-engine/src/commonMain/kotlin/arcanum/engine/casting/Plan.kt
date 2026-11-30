@@ -614,8 +614,13 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             withGrantedAsSpell().any { inst -> (inst.ability as? Ability.Static)?.mechanics.orEmpty().any(::lower) } ||
             snap.view.game.rules.any { lower(it.mechanic) } ||
             // dmu sweep: an optional additional cost not decided yet that, paid, reduces the coloured mana (the Defilers, CR 601.2b, 601.2f)
-            undecidedReductions().isNotEmpty()
+            undecidedReductions().isNotEmpty() ||
+            // stx chunk 05r: a permission's increase whose count reads what is chosen (Mavinda: unless the spell targets a creature you control)
+            permission?.first?.costChange?.let(::mayLapse) == true
     }
+
+    /** stx chunk 05r: an increase whose count isn't fixed: it may come to nothing with the choices still to make (CR 601.2c, 601.2f). */
+    private fun mayLapse(change: CostChange): Boolean = change is CostChange.More && change.times !is Value.Fixed
 
     /** The coloured mana each optional additional cost still to be decided would take off, paid ("you may pay 2 life. Those spells cost {G}
      * less", CR 601.2b, 601.2f); one decided is in [total] already. */
@@ -639,6 +644,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         }
         ownCostChange?.let { if (!add(it)) return null }
         undecidedReductions().forEach { symbols += it.symbols }
+        // stx chunk 05r: a permission's increase that may lapse with the targets ("If that spell doesn't target a creature you control, it costs
+        // {8} more"): all of it as it reads now
+        permission?.first?.costChange?.takeIf(::mayLapse)?.let { symbols += Costs.expand(it, eval).symbols }
         withGrantedAsSpell().forEach { inst -> (inst.ability as? Ability.Static)?.mechanics.orEmpty().filterIsInstance<Mechanic.CostChange>().forEach { if (!add(it.change)) return null } }
         snap.view.game.rules.forEach { applied ->
             val m = applied.mechanic as? Mechanic.CostChange ?: return@forEach
@@ -777,8 +785,13 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         snap0Abilities().any { (it.ability as? Ability.Static)?.mechanics.orEmpty().any { m -> m == Mechanic.CantSpendMana } }
 
     /** ecl: the greatest X may be ("X can't be greater than the greatest toughness among creatures you control", CR 107.3a). */
-    fun xMaximum(): Int? = snap0Abilities().flatMap { (it.ability as? Ability.Static)?.mechanics.orEmpty() }
+    fun xMaximum(): Int? = if (xOnlyZero()) 0 else snap0Abilities().flatMap { (it.ability as? Ability.Static)?.mechanics.orEmpty() }
         .filterIsInstance<Mechanic.XAtMost>().minOfOrNull { eval.value(it.max) }
+
+    /** stx chunk 03: a spell with {X} in its mana cost cast while paying neither that mana cost nor a cost that includes X (an alternative cost
+     * without X, or without paying its mana cost): the only legal choice for X is 0 (CR 107.3b). */
+    fun xOnlyZero(): Boolean = isSpell && (alternative != null || permission?.first?.withoutPaying == true) && !Costs.mentionsX(contributions) &&
+        (plain.view[itemId]?.characteristics?.manaCost ?: snap0Face()?.manaCost)?.symbols?.any { it is arcanum.api.ManaSymbol.Variable } == true
 
     /** The least X may be ("X can't be 0", CR 107.3). */
     private fun xMinimum(): Int = if (!isSpell) (ability as? Ability.Activated)?.rules?.minimumX ?: 0 // tla: an activated ability's own

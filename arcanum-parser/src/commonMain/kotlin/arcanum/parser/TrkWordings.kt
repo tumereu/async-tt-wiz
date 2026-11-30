@@ -60,7 +60,7 @@ internal object Trk {
     // trk chunk 10: the second sentence of a clone's line ("You may have this creature enter as a copy of any artifact or creature on the battlefield …")
     const val COPIED_COUNTERS_SUFFIX = " If you do, it enters with additional counters on it equal to the same number and kinds of counters the copied permanent has on it."
     // trk chunk 10: "Each Equipment token you control becomes a copy of target Equipment you control until end of turn." (CR 707.2, 611.2c)
-    val EACH_BECOMES_COPY_OF_TARGET_UNTIL_EOT = Regex("""Each (.+?) becomes a copy of target (.+?) until end of turn\.""")
+    val EACH_BECOMES_COPY_OF_TARGET_UNTIL_EOT = Regex("""Each (.+?) becomes a copy of (?:target (.+?)|it) until end of turn(, except those creatures aren't legendary)?\.""") // stx chunk 06: of it, except not legendary
     // trk chunk 11: "Each opponent loses life equal to the life that player lost this turn."
     // afr chunk 09: also "the life they lost this turn"
     val EACH_LOSES_LIFE_THAT_PLAYER_LOST_THIS_TURN = Regex("""Each (opponent|player) loses life equal to the life (?:that player|they) lost this turn\.""")

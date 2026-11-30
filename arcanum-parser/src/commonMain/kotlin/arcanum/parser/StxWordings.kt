@@ -1,5 +1,8 @@
 package arcanum.parser
 
+import arcanum.api.Condition
+import arcanum.api.Objects
+
 /** Regular expressions of Strixhaven: School of Mages (stx) wordings read in [Sentences]. */
 internal object Stx {
     // stx chunk 01: Professor Onyx: "Repeat this process six more times." (the steps before it run once more for each time)
@@ -11,4 +14,81 @@ internal object Stx {
     val QUOTED = Regex(""""([^"]+)"""")
     // stx chunk 01: "If they don't, they lose 3 life." after "Each opponent may discard a card."
     val IF_THEY_DONT_THEY = Regex("""If they don't, (they .+)""")
+    // stx chunk 02: Academic Dispute: "You may have it gain reach until end of turn."
+    val MAY_HAVE_IT_GAIN_UNTIL_EOT = Regex("""You may have (?:it|that creature) gain ([a-z ,]+?) until end of turn\.""")
+    // stx chunk 02: Retriever Phoenix: "If you would learn, you may instead return this card to the battlefield."
+    val IF_YOU_WOULD_MAY_INSTEAD = Regex("""[Ii]f you would (\w+), you may instead (.+?)\.?""")
+    // stx chunk 03: Kasmina, Enigma Sage: "Each other planeswalker you control has the loyalty abilities of Kasmina."
+    val HAS_THE_LOYALTY_ABILITIES_OF = Regex("""(.+?) ha(?:s|ve) the loyalty abilities of (.+?)\.""")
+    // stx chunk 03: Multiple Choice: "If X is 4 or more, do all of the above."
+    val IF_X_AT_LEAST_ALL_OF_THE_ABOVE = Regex("""If X is (\d+) or more, do all of the above\.""")
+    // stx chunk 03: Ingenious Mastery
+    val IF_THE_COST_WAS_PAID_OTHERWISE = Regex("""If the ((?:\{[^}]+\})+) cost was paid, (.+?)\. If that cost wasn't paid, (.+)\.""")
+    val AN_OPPONENT_CREATES_AND_THEY = Regex("""[Aa]n opponent creates (.+ tokens?) and they (scry|surveil) (\w+)\.""")
+    // stx chunk 03: Multiple Choice
+    val MAY_CHOOSE_A_PLAYER_THEY = Regex("""(?:If (.+?), )?[Yy]ou may choose a player\. They (.+)""")
+    val X_IS = Regex("""X is (\d+)""")
+    // stx chunk 04: Pestilent Cauldron: "Each opponent mills cards equal to the amount of life you gained this turn."
+    val EACH_OPPONENT_MILLS_EQUAL_TO = Regex("""[Ee]ach opponent mills cards equal to (.+)\.""")
+    // stx chunk 04: Exponential Growth: "Until end of turn, double target creature's power X times."
+    val DOUBLE_POWER_N_TIMES = Regex("""(?:Until end of turn, d|D)ouble (.+?)'s power (X|\w+) times(?: until end of turn)?\.""")
+    // stx chunk 04: Tanazir Quandrix: "you may have the base power and toughness of other creatures you control become equal to Tanazir Quandrix's
+    // power and toughness until end of turn."
+    val MAY_HAVE_BASE_PT_OF_BECOME_EQUAL = Regex("""[Yy]ou may have the base power and toughness of (.+?) become equal to (.+?)'s power and toughness until end of turn\.""")
+    // stx chunk 05: Baleful Mastery: "If the {1}{B} cost was paid, an opponent draws a card."
+    val THE_COST_WAS_PAID = Regex("""the ((?:\{[^}]+\})+) cost was paid""")
+    // stx chunk 05: Baleful Mastery: "an opponent draws a card." (one opponent you choose as it resolves)
+    val AN_OPPONENT_DOES = Regex("""[Aa]n opponent (.+)""")
+    // stx chunk 05: Mercurial Transformation: "Until end of turn, target nonland permanent loses all abilities and becomes your choice of a blue Frog
+    // creature with base power and toughness 1/1 or a blue Octopus creature with base power and toughness 4/4."
+    val UNTIL_EOT_LOSES_ALL_BECOMES_CHOICE = Regex("""Until end of turn, (target .+?) loses all abilities and becomes your choice of (an? .+? creature with base power and toughness \d+/\d+) or (an? .+? creature with base power and toughness \d+/\d+)\.""")
+    val COLOR_CREATURE_WITH_BASE = Regex("""an? (white|blue|black|red|green) ([A-Z]\w+) creature with base power and toughness (\d+)/(\d+)""")
+    // stx chunk 05: Plargg, Dean of Chaos: "Reveal cards … until you reveal …. You may cast that card without paying its mana cost. Put all revealed
+    // cards not cast this way on the bottom of your library in a random order."
+    val REVEAL_UNTIL_MAY_CAST_REST_BOTTOM = Regex("""(Reveal cards from the top of your library until you reveal .+?\.) You may cast that card without paying its mana cost\. Put all revealed cards not cast this way on the bottom of your library in a random order\.""")
+    // stx chunk 05: Oriq Loremage: "Search your library for a card, put it into your graveyard, then shuffle. If it's an instant or sorcery card, …"
+    val SEARCH_INTO_GRAVEYARD_IF_IT = Regex("""(Search your library for [^.]+?, put (?:it|that card) into your graveyard, then shuffle\.) (If it's [^.]+\.)""")
+    // stx chunk 05: Containment Breach: "If its mana value is 2 or less, …" (about the object an earlier sentence acted on)
+    val ITS_NUMBER_IS = Regex("""its (power|toughness|mana value) is (\d+) or (greater|less)""")
+    // stx chunk 05r: Torrent Sculptor: "half that card's mana value" after an exile that bound the card
+    val THAT_CARDS_NUMBER = Regex("""that card's (power|toughness|mana value)""")
+    // stx chunk 05r: Torrent Sculptor: "exile an instant or sorcery card from your graveyard." (chosen as it resolves, no target)
+    // stx chunk 05r: Mavinda, Students' Advocate
+    val IF_THAT_SPELL_DOESNT_TARGET_COSTS_MORE = Regex("""If that spell doesn't target an? (.+?), it costs ((?:\{[^}]+\})+) more to cast this way\.""")
+    // stx chunk 05r: Codie, Vociferous Codex
+    val YOU_CANT_CAST_KIND_SPELLS = Regex("""You can't cast ([a-z]+ spells)\.""")
+    val EXILE_UNTIL_LESSER_MAY_CAST_UNTIL_EOT_REST_BOTTOM = Regex("""Exile cards from the top of your library until you exile an? (.+?) with lesser mana value\. Until end of turn, you may cast that card without paying its mana cost\. Put each other card exiled this way on the bottom of your library in a random order\.""")
+    // stx chunk 05r: Codie: "Add {W}{U}{B}{R}{G}. When you next cast a spell this turn, …" (every later sentence is the delayed trigger's)
+    val THEN_WHEN_YOU_NEXT_CAST = Regex("""([^."]+\.) (When you next cast an? .+? this turn, .+)""")
+    val EXILE_A_FROM_YOUR_GRAVEYARD = Regex("""[Ee]xile an? (.+? card)( at random)? from your graveyard\.""") // stx chunk 06: at random
+    // stx chunk 06: Teachings of the Archaics
+    val OPPONENT_HAS_AT_LEAST_MORE_CARDS_IN_HAND = Regex("""an opponent has at least (\w+) more cards in hand than you""")
+    // stx chunk 06: Double Major
+    const val EXCEPT_NOT_LEGENDARY_IF_LEGENDARY = ", except it isn't legendary if the spell is legendary"
+    // stx chunk 06: Will, Scholar of Frost
+    val FOR_EACH_EXILED_CONTROLLER_CREATES = Regex("""For each (.+?) exiled this way, its controller creates (.+)\.""")
+    // stx chunk 06: Shadrix Silverquill
+    val MAY_CHOOSE_EACH_MODE_DIFFERENT_PLAYER = Regex("""(?:Whenever|When|At) (.+?), you may choose (\w+)\. Each mode must target a different player\.""")
+    // stx chunk 06: Semester's End
+    val EXILE_ANY_NUMBER_RETURN_NEXT_END_WITH_COUNTERS = Regex("""Exile any number of target (.+?)\. At the beginning of the next end step, return each of them to the battlefield under its owner's control\. Each of them enters with an additional (\S+) counter on it if it's an? (\w+) and an additional (\S+) counter on it if it's an? (\w+)\.""")
+    // stx chunk 06: Academic Probation
+    val OPPONENTS_CANT_CAST_CHOSEN_NAME_UNTIL = Regex("""(?:Your o|O)pponents can't cast spells with the chosen name until your next turn\.""")
+    // stx chunk 06: Rushed Rebirth
+    val SEARCH_LESSER_PUT_ONTO_BATTLEFIELD = Regex("""search your library for an? (.+?) with lesser mana value, put it onto the battlefield( tapped)?, then shuffle\.""")
+    // stx chunk 06: Shadrix Silverquill
+    val TARGET_PLAYER_PUTS_COUNTER_ON_EACH_THEY_CONTROL = Regex("""Target (player|opponent) puts an? (\S+) counter on each (.+?) they control\.""")
+    // stx chunk 06: Detention Vortex
+    val DESTROY_SELF = Regex("""Destroy (.+?)\.""")
+    // stx chunk 06: Academic Probation
+    val UNTIL_YOUR_NEXT_TURN_CANT_ATTACK_BLOCK_ACTIVATE = Regex("""Until your next turn, (it|target .+?) can't attack or block, and its activated abilities can't be activated\.""")
+}
+
+/** Conditions of Strixhaven: School of Mages (stx) wordings read in [Conditions]. */
+internal object StxPhrases {
+    fun condition(text: String): Condition? {
+        // stx chunk 05: Baleful Mastery: "the {1}{B} cost was paid": the keywordless alternative cost it was cast for (CR 118.9; a copy copies that
+        // choice, CR 707.10)
+        if (Stx.THE_COST_WAS_PAID.matches(text)) return Condition.Paid(times = 1, of = Objects.Self, alternative = true)
+        return null
+    }
 }

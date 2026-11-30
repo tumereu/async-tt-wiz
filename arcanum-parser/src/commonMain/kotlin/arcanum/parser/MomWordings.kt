@@ -90,7 +90,7 @@ internal object Mom {
     // mom chunk 10: Rankle and Torbran "If a source would deal damage to a player or battle this turn, it deals that much damage plus 2 instead."
     val EXILE_TOP_MAY_CAST_ONE_UNTIL_NEXT_TURN = Regex("""Exile the top (\w+) cards of your library\. Until the end of your next turn, you may cast an? (.+?) spell from among (?:those exiled cards|them|the exiled cards)\.""")
     val CHOOSE_EXILED_WITH_MAY_CAST_FREE_THIS_TURN = Regex("""Choose target (.+?) exiled with (.+?)\. You may cast that card this turn without paying its mana cost\.(?: If that spell would be put into a graveyard, (exile it|put it on the bottom of its owner's library) instead\.)?""")
-    val DEALS_TO_EACH_OF_UP_TO_TARGETS = Regex("""(.+?) deals (X|\w+) damage to each of up to (\w+) targets\.""")
+    val DEALS_TO_EACH_OF_UP_TO_TARGETS = Regex("""(.+?) deals (X|\w+ times X|\w+) damage to each of up to (\w+) targets\.""") // stx chunk 06: five times X, up to X
     val PUT_ANY_NUMBER_ON_BOTTOM_DRAW_THAT_MANY = Regex("""Put any number of cards from your hand on the bottom of your library, then draw that many cards( plus one)?\.""")
     // mom chunk 12: Surge of Salvation "Prevent all damage that black and/or red sources would deal to creatures you control this turn."
     val PREVENT_ALL_DAMAGE_SOURCES_WOULD_DEAL = Regex("""Prevent all (combat )?damage that (.+?) sources would deal to (.+?) this turn\.""")

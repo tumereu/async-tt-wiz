@@ -55,7 +55,8 @@ internal object Msh {
     val IS_EQUIPPED = Regex("""(?:it's|he's|she's|(.+) is) (equipped|enchanted)""") // dmr chunk 05: enchanted
     val YOUVE_PUT_COUNTERS_ON_THIS_TURN = Regex("""you've put one or more (\S+) counters on (.+) this turn""")
     // mid chunk 09: also "you have exactly thirteen cards in your hand", "… more than …"
-    val FEWER_THAN_CARDS_IN_HAND = Regex("""you have (fewer than|more than|exactly) (\w+) cards in (?:your )?hand""")
+    // stx chunk 05: also "you have exactly zero or seven cards in hand" (either number)
+    val FEWER_THAN_CARDS_IN_HAND = Regex("""you have (fewer than|more than|exactly) (\w+)(?: or (\w+))? cards in (?:your )?hand""")
     val CANT_BE_BLOCKED_IF = Regex("""(.+) can't be blocked if (.+)\.""")
     val AS_LONG_AS_GETS_AND_ALL_TYPES = Regex("""As long as (.+), (.+?) gets \+(\d+)/\+(\d+) and is all creature types\.""")
     val CANT_ATTACK_YOU_OR_BLOCK = Regex("""(.+) can't attack you(?: or block (.+))?\.""") // rvr chunk 04: also "Creatures can't attack you."
@@ -135,7 +136,8 @@ internal object Msh {
     // msh chunk 09: more wordings
     val EXILE_RETURN_AT_NEXT_END_STEP = Regex("""[Ee]xile (another )?target (.+?)\. Return (?:that card|it) to the battlefield under (its owner's|your) control at the beginning of the next end step\.""")
     // woe chunk 07: also "… spells you cast that have an Adventure"
-    val SPELLS_YOU_CAST_COST_LESS = Regex("""(.+ spells you cast(?: that [^.]+?)?) cost (\{\d+\}) less to cast\.""")
+    // stx chunk 05: also "Spells you cast that target a creature cost {2} less to cast."
+    val SPELLS_YOU_CAST_COST_LESS = Regex("""((?:.+ )?[Ss]pells you cast(?: that [^.]+?)?) cost (\{\d+\}) less to cast\.""")
     // woe chunk 08: also "Spells you cast this turn that are black and/or red cost {X} less to cast, where X is …"; mh3 chunk 09: "Until your
     // next turn, … spells you cast cost …"
     val SPELLS_YOU_CAST_THIS_TURN_COST_LESS = Regex("""(Until your next turn, )?((?:.+ )?[Ss]pells you cast)( this turn)?(?: that are ([a-z]+(?: and/or [a-z]+)*))? cost (\{\d+\}|\{X\}) less to cast(?:, where X is (.+?))?\.""")
@@ -195,7 +197,8 @@ internal object Msh {
     val SEARCH_LIBRARY_AND_GRAVEYARD_X_COUNTERS = Regex("""Search your library and/or graveyard for an? (.+?) with mana value X or less and put it onto the battlefield with X additional (\S+) counters on it\. If X is (\d+) or greater, it gains (.+) until end of turn\. If you search your library this way, shuffle\.""")
     val RETURN_SELF_WITH_COUNTER_MAY_ATTACH = Regex("""Return this card from your graveyard to the battlefield with an? (\S+) counter on it\. Then you may attach an? (.+?) to it\.""")
     val EXILE_ALL_EACH_PLAYER_PUTS_RETURN = Regex("""Exile all (.+?)\. Each player may put any number of (.+?) from their hand onto the battlefield\. Then put all cards exiled this way into their owners' hands\. Exile (.+)\.""")
-    val LOOK_CAST_GREATEST_POWER_REST_BOTTOM = Regex("""[Ll]ook at the top (\w+) cards of your library\. You may cast a spell from among them with mana value less than or equal to the greatest power among (.+?) without paying its mana cost\. Put the rest on the bottom of your library in a random order\.""")
+    // stx chunk 05: also "You may cast an instant or sorcery spell with mana value less than or equal to Velomachus Lorehold's power from among them …"
+    val LOOK_CAST_GREATEST_POWER_REST_BOTTOM = Regex("""[Ll]ook at the top (\w+) cards of your library\. You may cast (?:a spell|an? (.+?) spell)(?: from among them)? with mana value less than or equal to (?:the greatest power among (.+?)|(.+?)'s power)(?: from among them)? without paying its mana cost\. Put the rest on the bottom of your library in a random order\.""")
     val IF_NOT_CREATURE_BECOMES = Regex("""If (.+?) isn't a creature, it becomes an? (\d+)/(\d+) ([A-Z][A-Za-z ]+?) artifact creature with (\w+) and "(.+)" until end of turn\.""")
     val ADAPTOID = Regex("""Choose another target creature\. If that creature has (\w+) and (.+?) doesn't, put an? \1 counter on \2\. Do the same for (.+)\.""")
     val FEWER_THAN_DRAW_DIFFERENCE = Regex("""At the beginning of your end step, if you have fewer than (\w+) cards in hand, draw cards equal to the difference\.""")
@@ -268,7 +271,11 @@ internal object MshPhrases {
         // msh: "you have fewer than ten cards in hand"
         Msh.FEWER_THAN_CARDS_IN_HAND.matchEntire(text)?.let { m ->
             val comparison = when (m.groupValues[1]) { "fewer than" -> Comparison.Less; "more than" -> Comparison.Greater; else -> Comparison.Equal }
-            return Condition.Compare(Value.HandSize(Players.You), comparison, Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null))
+            fun n(word: String) = if (word == "zero") 0 else Numbers.count(word)
+            val first = Condition.Compare(Value.HandSize(Players.You), comparison, Value.Fixed(n(m.groupValues[2]) ?: return null))
+            if (m.groupValues[3].isEmpty()) return first
+            if (comparison != Comparison.Equal) return null
+            return Condition.Or(listOf(first, Condition.Compare(Value.HandSize(Players.You), comparison, Value.Fixed(n(m.groupValues[3]) ?: return null))))
         }
         return null
     }

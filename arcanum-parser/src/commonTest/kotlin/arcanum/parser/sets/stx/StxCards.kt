@@ -248,3 +248,10 @@ fun magecraft(vararg steps: Step, targets: List<TargetSlot> = emptyList(), inter
     triggered(castOrCopyInstantOrSorcery, *steps, targets = targets, interveningIf = interveningIf, abilityWord = "Magecraft")
 val pest: TokenSpec = creatureToken("Pest", listOf(Color.Black, Color.Green), 1, 1,
     listOf(triggered(diesSelf, gainLife(1))))
+
+// ---- STX chunk 03: scry
+/** "{T}: Add {A} or {B}." */
+fun addEither(a: String, b: String): Ability = activated(cost(tap), Step.Do(Effect.AddMana(arcanum.api.ManaProduction(arcanum.api.ManaKind.Choose(n(1),
+    colors = listOf(Color.of(a[0])!!, Color.of(b[0])!!).map { arcanum.api.ColorRef.Literal(it) })), Players.You)))
+/** "Whenever one or more cards leave your graveyard" (CR 603.10a: looks back in time; one trigger for cards leaving together) */
+val leaveYourGraveyard: Trigger = Trigger.On(EventPattern.ZoneChange(and(cardFilter, ObjectFilter.OwnedBy(PlayerFilter.You)), from = Zone.Graveyard), oneOrMore = true)

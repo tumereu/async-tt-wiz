@@ -73,7 +73,7 @@ class OracleParserKeywordTest {
 
     @Test
     fun keywordWrittenWithTheWrongValuesStaysUnparsed() {
-        listOf("Flying 2", "Crew", "Crew X", "Equip", "Equip legendary creature {3}",
+        listOf("Flying 2", "Crew", "Crew X", "Equip", "Equip {3} legendary creature",
             "Suspend 4", "Partner—Friends forever").forEach { text ->
             assertEquals(listOf(Ability.Unparsed(text)), abilities(text), text)
         }

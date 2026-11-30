@@ -331,6 +331,10 @@ data class Modes(
     /** "Choose up to X —", "choose up to that many —": at most this many modes, worked out as they are chosen; [max] is
      * then the most it can be. */
     val maxCount: Value? = null,
+    // stx
+    /** "You may choose two": no mode at all, or exactly [min] of them; a triggered ability with none chosen is removed from the
+     * Stack (CR 700.2b, 603.3c). */
+    val optional: Boolean = false,
 )
 
 /** One mode. [extraCost] is paid for choosing it (spree, CR 702.172). A target slot of a mode not chosen is empty: the

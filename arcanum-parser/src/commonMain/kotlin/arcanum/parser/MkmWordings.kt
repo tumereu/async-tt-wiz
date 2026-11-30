@@ -152,7 +152,7 @@ internal object Mkm {
     // mkm chunk 09: "Permanents your opponents control can't be turned face up during your turn." (CR 702.168d, 708.8)
     val CANT_BE_TURNED_FACE_UP = Regex("""(.+?) can't be turned face up( during your turn)?\.""")
     // mkm chunk 09: "If you've drawn two or more cards this turn, Galvanize deals 5 damage to that creature instead." (the damage before, another amount)
-    val IF_DEALS_DAMAGE_INSTEAD = Regex("""If (.+?), (.+?) deals (\d+) damage to that (?:creature|permanent|player) instead\.""")
+    val IF_DEALS_DAMAGE_INSTEAD = Regex("""If (.+?), (.+?) deals (\d+) damage to (?:that (?:creature|permanent|player)|each opponent) instead\.""") // stx chunk 06: each opponent
     // mkm chunk 09: "its controller may exile that many cards from the top of their library. They may play those cards until the end of their next
     // turn." in a "creature is dealt damage" trigger
     val CONTROLLER_MAY_EXILE_THAT_MANY_PLAY_UNTIL_NEXT_TURN = Regex("""Its controller may exile that many cards from the top of their library\. They may play those cards until the end of their next turn\.""")

@@ -30,7 +30,7 @@ internal object Bro {
     val THEY_MAY_DISCARD_UP_TO = Regex("""They may discard up to (\w+) cards\.""")
     val THEN_THEY_DRAW_FOR_EACH_DISCARDED = Regex("""Then they draw a card for each card discarded this way\.""")
     // bro chunk 07: Teferi, Temporal Pilgrim
-    val TARGET_CHOOSES_THEY_CONTROL_RETURNS = Regex("""Target (opponent|player) chooses an? (.+?) they control and returns it to its owner's hand\.""")
+    val TARGET_CHOOSES_THEY_CONTROL_RETURNS = Regex("""(Target opponent|Target player|That player) chooses (?:an?|up to (\w+)) (.+?) they control and returns (it|them) to (?:its|their) owner's hand\.""")
     val THEN_THEY_SHUFFLE_EACH_THEY_CONTROL = Regex("""Then they shuffle each (.+?) they control into its owner's library\.""")
     // bro chunk 07: Hurkyl, Master Wizard
     // bro chunk 08

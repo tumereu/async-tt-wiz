@@ -534,8 +534,9 @@ sealed interface GameEvent {
     /** Day became night ([night]) or night became day (CR 732.1a). */
     @Serializable @SerialName("day-night") data class DayNightChanged(val night: Boolean) : GameEvent
     /** A triggered ability of [source] triggered on an event of [cause]'s kind and was put on the Stack as [item] (CR 603.2): what
-     * "attacking causes a triggered ability of that creature to trigger" looks for. [attack]: the event was [source] attacking. */
-    @Serializable @SerialName("ability-triggered") data class AbilityTriggered(val source: ObjectId, val item: ObjectId, val attack: Boolean) : GameEvent
+     * "attacking causes a triggered ability of that creature to trigger" looks for. [attack]: the event was [source] attacking; [entering]: the
+     * event was a permanent entering ("a permanent entering causes a triggered ability to trigger"). */
+    @Serializable @SerialName("ability-triggered") data class AbilityTriggered(val source: ObjectId, val item: ObjectId, val attack: Boolean, val entering: Boolean = false) : GameEvent
     // fin
     /** Control of [id] passed from [from] to [to] (CR 613.1b), noticed with the state-based checks. */
     @Serializable @SerialName("control-changed") data class ControlChanged(val id: ObjectId, val from: PlayerId, val to: PlayerId) : GameEvent

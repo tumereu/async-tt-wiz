@@ -326,7 +326,9 @@ internal object EventMatcher {
         // tla: CR 701.65b, 701.66b, 702.189b, 701.67c
         // tla: CR 603.2: a triggered ability of a matching source triggered on that source attacking
         is EventPattern.AbilityTriggers -> ((change as? Change.Happened)?.event as? GameEvent.AbilityTriggered)
-            ?.takeIf { it.attack && pattern.cause is EventPattern.Attack && e.matches(pattern.source, it.source) }
+            // stx chunk 08: a permanent entering caused it (CR 603.2)
+            ?.takeIf { (it.attack && pattern.cause is EventPattern.Attack || it.entering && (pattern.cause as? EventPattern.ZoneChange)?.to == arcanum.api.Zone.Battlefield) &&
+                e.matches(pattern.source, it.source) }
             ?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.item)), RoleObjects(EventRole.Source, listOf(it.source))))) }.orEmpty()
         // CR 702.140d: a spell merged with a creature as a resolving mutating creature spell
         is EventPattern.Mutates -> ((change as? Change.Happened)?.event as? GameEvent.Mutated)

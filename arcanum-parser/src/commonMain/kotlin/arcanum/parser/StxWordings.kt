@@ -96,6 +96,13 @@ internal object Stx {
     val LAST_COUNTER_REMOVED_FROM = Regex("""the last (\S+) counter is removed from (.+)""")
     val MAY_CAST_IT_COSTS_LESS = Regex("""[Yy]ou may cast (it|.+?)\. It costs ((?:\{[^}]+\})+) less to cast this way\.""")
     val IT_GAINS_QUOTED = Regex("""It gains ("[^"]+"(?: and "[^"]+")*)\.?""")
+    // stx chunk 08: Lukka, "You may discard a card. If you do, draw a card. If a creature card was discarded this way, draw two cards instead."
+    val IF_DISCARDED_THIS_WAY_INSTEAD = Regex("""If an? (.+? card) was discarded this way, (.+) instead\.""")
+    val DAMAGE_THIS_DEALT_TO_THAT_PLAYER = Regex("""the amount of damage (.+?) dealt to that player""")
+    // stx chunk 08: Plumb the Forbidden
+    val MAY_SACRIFICE_WHEN_YOU_DO_COPY_FOR_EACH = Regex("""As an additional cost to cast this spell, you may sacrifice one or more (.+?)s\. When you do, copy this spell for each (.+?) sacrificed this way\.""")
+    // stx chunk 08: Strict Proctor
+    val ENTERING_CAUSES_TRIGGER_COUNTER_UNLESS = Regex("""Whenever an? (.+?) entering causes a triggered ability to trigger, counter that ability unless its controller pays ((?:\{[^}]+\})+)\.""")
     val UNTIL_YOUR_NEXT_TURN_CANT_ATTACK_BLOCK_ACTIVATE = Regex("""Until your next turn, (it|target .+?) can't attack or block, and its activated abilities can't be activated\.""")
 }
 

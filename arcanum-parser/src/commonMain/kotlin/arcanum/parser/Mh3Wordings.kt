@@ -204,8 +204,8 @@ internal object Mh3 {
     val N_OR_MORE_ATTACK = Regex("""(two|three|four|five) or more (.+?) attack""")
     /** "one or more cards are put into exile from your library and/or your graveyard" (one batch, CR 603.2c) */
     val PUT_INTO_EXILE_FROM_YOUR = Regex("""one or more (.+?) are put into exile from your (library|graveyard)(?: and/or your (library|graveyard))?""")
-    /** "you cast or copy an instant or sorcery spell" (magecraft, CR 207.2c, 707.10) */
-    val YOU_CAST_OR_COPY = Regex("""you cast or copy an? (.+? spell)""")
+    /** "you cast or copy an instant or sorcery spell" (magecraft, CR 207.2c, 707.10); "an opponent casts or copies ..." (stx) */
+    val YOU_CAST_OR_COPY = Regex("""(you cast or copy|an opponent casts or copies) an? (.+? spell)""")
     /** "When this enchantment enters and whenever you draw your third card each turn, …": two trigger conditions of one effect (CR 603.1) */
     val ENTERS_AND_WHENEVER = Regex("""When (.+?) enters and whenever (.+?), (.+)""")
     /** "Exile the top three cards of your library. You may play those cards this turn. At the beginning of the next end step, if any of those cards

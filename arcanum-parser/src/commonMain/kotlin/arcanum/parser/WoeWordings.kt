@@ -67,7 +67,8 @@ internal object Woe {
     val CHOOSE_NUMBER_DESTROY_ALL_WITH_POWER = Regex("""Choose a number between (\d+) and (\d+)\. Destroy all (.+?) with (power|toughness|mana value) (greater than or equal to|less than or equal to|equal to) the chosen number\.""")
     // woe chunk 08: "Exile target creature or planeswalker. Search its controller's graveyard, hand, and library for any number of cards with the same
     // name as that permanent and exile them. That player shuffles, then draws a card for each card exiled from their hand this way."
-    val EXILE_SEARCH_SAME_NAME_DRAW_FOR_HAND = Regex("""Exile target (.+?)\. Search its controller's graveyard, hand, and library for any number of cards with the same name as that (?:permanent|creature) and exile them\. That player shuffles, then draws a card for each card exiled from their hand this way\.""")
+    // stx chunk 08: also "Counter target instant or sorcery spell. … as that spell …" (Test of Talents)
+    val EXILE_SEARCH_SAME_NAME_DRAW_FOR_HAND = Regex("""(Exile|Counter) target (.+?)\. Search its controller's graveyard, hand, and library for any number of cards with the same name as that (?:permanent|creature|spell) and exile them\. That player shuffles, then draws a card for each card exiled from their hand this way\.""")
     // woe chunk 08: "Return target card you own in exile that has an Adventure to your hand."
     val RETURN_TARGET_IN_EXILE_TO_HAND = Regex("""[Rr]eturn target (.+? in exile.*?) to your hand\.""")
     // woe chunk 08: "Until end of turn, target creature you control has base power and toughness 4/4 and gains flying and hexproof." (layers 7b, 6)

@@ -172,7 +172,8 @@ class StatsDraftsTest : E2e() {
             val before = log.takeWhile { it != pick }.filter { it.gridId == pick.gridId }
             val after = log.dropWhile { it != pick }.drop(1).filter { it.gridId == pick.gridId }
             for (position in 0..8) {
-                val picker = (before + pick).lastOrNull { position in it.line!!.positions() }?.player
+                // Where lines cross the card went to the earlier pick
+                val picker = (before + pick).firstOrNull { position in it.line!!.positions() }?.player
                 val slot = hasTestTag("$tag-slot-$position")
                 if (picker != null) {
                     val who = if (picker == me.accountId) me.username else "Bot 1"

@@ -1090,21 +1090,29 @@ object TablePresentation {
                 b.center.y - maxOf(48f, b.height) / 2, maxOf(48f, b.width), maxOf(48f, b.height)) else null
             for ((n, c) in listOf(PlayZone.LIBRARY, PlayZone.GRAVEYARD, PlayZone.EXILE).map { container(player.accountId, it) }.withIndex()) {
                 val zone = c.zone
-                val top = byId[c.cards.firstOrNull()]
-                val hidden = zone == PlayZone.LIBRARY && !c.keepTopRevealed || top == null || !CardVisibility.isVisibleFaceUp(play.board, top, viewer)
+                // ZON-143 (problem report 22C24A, CR 401.5): a Library's top card the viewer may look at shows face up (also
+                // under a spell cast from that library, which keeps its place on top, STK-001)
+                val seen = c.seenTop?.takeIf { zone == PlayZone.LIBRARY }?.let { byId[it] }
+                val top = seen ?: byId[c.cards.firstOrNull()]
+                val hidden = zone == PlayZone.LIBRARY && !c.keepTopRevealed && seen == null || top == null ||
+                    !CardVisibility.isVisibleFaceUp(play.board, top, viewer)
                 val b = TableBounds(pileX(n), pileY, pileWidth, pileHeight)
                 val title = zone.name.lowercase()
                 // ZON-092: a card in it carries counters (time counters on a suspended card, CR 702.62a)
                 val countersInside = zone == PlayZone.EXILE && c.cards.any { id -> byId[id]?.typedCounters?.any { it.count != 0 } == true }
                 // TBL-239, TBL-245 (owner, 2026-11-29): its top card's bottom row and tint, as every small card's
                 val topValues = if (hidden) null else top?.let { computed.offBattlefield[it.id] }
+                val seenName = if (seen != null && !hidden) face(seen)?.shownName else null
                 items += TableItem(c.id, b, "${name(player.accountId)} $title, ${c.cards.size} cards${if (c.keepTopRevealed) ", keep top card revealed" else ""}" +
+                    (seenName?.let { ", top card $it" } ?: "") +
                     if (countersInside) ", cards with counters" else "", c.cards.size.toString(),
-                    top?.owner ?: player.accountId, zone, c.cards, viewport = dp.id, covered = hidden,
+                    top?.owner ?: player.accountId, zone, if (seen != null) listOf(seen.id) + (c.cards - seen.id) else c.cards,
+                    viewport = dp.id, covered = hidden,
                     footprint = b, peekOwners = listOfNotNull(top?.owner),
                     touchBounds = touch(b),
                     token = top?.token == true,
-                    keepTopRevealed = c.keepTopRevealed, countersInside = countersInside,
+                    // ZON-143: the eye of a top card shown face up
+                    keepTopRevealed = c.keepTopRevealed || seenName != null, countersInside = countersInside,
                     faceTitle = if (hidden || top == null) "" else face(top)?.shownName
                         ?: Faults.placeholder("TablePresentation", "pile's top card without its definition", "", mapOf("card" to top.id)),
                     corner = if (hidden) "" else topValues?.let { it.corner.orEmpty() } ?: top?.corner.orEmpty(),

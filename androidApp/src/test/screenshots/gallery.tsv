@@ -572,3 +572,4 @@ number	item	screenshot	catalog	decisions	sequence
 928	Stats rows: a small replay icon before the result chip of a match whose replay is kept (choice: the icon and its place)	replay/row-icon.png	HIS-264 LOB-176 LOB-129		Replays
 929	Replay on the desktop table: Close, Jump to a turn, Game log and Swap sides in the top row, no chat dock (choice: a numbered-list icon for Jump to a turn there)	replay/desktop.png	HIS-266 HIS-267 HIS-272		Replays
 930	Timeline mode in a long game: the scrubber along the strip's bottom edge and the speed chip (2×) before the gear (choice: speeds 1×, 2×, 4×; the chip's and the scrubber's look)	timeline/long-scrubber.png	HIS-270 HIS-271 HIS-010		Timeline for long games
+931	Your Library showing its top card face up with the eye while an ability lets you look at it (choice: the card face up on the pile and the eye of a revealed top card in its corner)	engine/library-top-seen.png	ZON-143 ZON-012		

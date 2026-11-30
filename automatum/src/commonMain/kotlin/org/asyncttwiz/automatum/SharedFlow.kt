@@ -311,7 +311,7 @@ class SharedFlow private constructor(
     }
 
     /** The objects whose identity [player] may be shown now (D60, I-D27): public cards and their own. */
-    fun visible(player: String): Set<ObjectId> = Host.visible(state, PlayerId(player))
+    fun visible(player: String): Set<ObjectId> = LibraryTopSight.sight(state, Host.visible(state, PlayerId(player)))
 
     /** Whether [id] is an option of the open choice that no longer exists and was face up as it last existed (an explorer that left the
      * battlefield, CR 701.44c, d): what it was stays public, so it is shown by what it was. */

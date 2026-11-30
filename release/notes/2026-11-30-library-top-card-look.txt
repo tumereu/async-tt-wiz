@@ -1,0 +1,1 @@
+2: With a card that lets you look at the top card of your library any time, your library now shows that card face up to you, also right after a draw.

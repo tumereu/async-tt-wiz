@@ -343,7 +343,8 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
             val pending = next.pending
             val listed = if (pending != null && pending !is Decision.Targets && pending !is Decision.ManaPayment) next.listedAnswers() else emptyList()
             val paid = if (ahead != null && due != null) ahead.pays(mana) else true
-            val visible = Host.visible(next.state, PlayerId(viewer))
+            // CR 401.5: a library top card changed while this spell is being cast stays out of sight until it is cast
+            val visible = org.asyncttwiz.automatum.LibraryTopSight.sight(next.state, Host.visible(next.state, PlayerId(viewer)))
             val most = mostAnnounced(next)
             val selection = if (pending is Decision.Targets || pending is Decision.ChooseObjects) next.selection(emptyList()) else null
             // STK-024: the engine objects among the payment's sources that lie on the battlefield (tapped on the table)

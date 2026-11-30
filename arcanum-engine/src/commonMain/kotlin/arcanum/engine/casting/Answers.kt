@@ -164,6 +164,8 @@ internal object Answers {
         is Question.Target -> if (q.options.isEmpty() && q.min == 0) Answer.Targets(emptyList()) else null
         // blb: the only opponent there is (CR 702.174a, two players)
         is Question.Player -> q.among.singleOrNull()?.let { Answer.Player(it) }
+        // stx chunk 03: X can only be 0 (CR 107.3b)
+        is Question.Announce -> if (q.name == "X" && q.min == 0 && plan.xOnlyZero()) Answer.Number(0) else null
         // assist: nobody to choose
         is Question.Assist -> if (q.among.isEmpty()) Answer.Option(Plan.NOBODY) else null
         else -> null

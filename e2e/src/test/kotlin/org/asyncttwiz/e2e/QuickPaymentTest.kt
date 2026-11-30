@@ -44,7 +44,9 @@ class QuickPaymentTest : E2e() {
         assertEquals(20, life(), "nothing paid by itself")
         assertTrue("Quick leaves the player's own ManaPayment" in E2ePlayer.log(), "the reason logged")
         alice.battlefieldCard("Ember Geode").performClick()
-        waitUntil("Pay enabled") { alice.showsControl("Pay") }
+        // TRN-063: the greyed Pay is a control too (a click says why); the Geode's tap is worked out where the flow runs, so
+        // Pay takes a tap once the main button shows it paid
+        waitUntil("Pay enabled") { alice.showsEnabledControl("Pay") }
         alice.tap("Pay")
         waitUntil("paid and a card drawn, on the server", along = listOf(bob)) {
             alice.state.pending == null && alice.state.stack.isEmpty() && alice.state.player(alice.me).hand.size == hand &&

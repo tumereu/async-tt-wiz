@@ -127,6 +127,8 @@ internal object Casts {
                 }
             }
             if (m.options.size - (used + illegal).size < m.min) return null
+            // stx: "you may choose two": none (the ability is then removed from the Stack, CR 700.2b) or exactly that many
+            if (m.optional && !(act.ask { Decision.May(it, controller, source, "Choose ${m.min} modes?") } as Answer.YesNo).yes) return null
             val options = m.options.mapIndexed { i, mode -> ModeOption(i, mode.text, available = i !in used && i !in illegal, pawprints = mode.pawprints) }
             // mh2: "choose one. If …, choose both instead" on a triggered ability, judged as it is put on the Stack (CR 700.2, 603.3c)
             val raised = m.maxIf?.let { ev.holds(it) } == true

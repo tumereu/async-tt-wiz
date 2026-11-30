@@ -41,7 +41,7 @@ class NeoChunk03NinjutsuTest {
             doing(Effect.Reveal(Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.EventPlayer)))))),
             Step.Choose(Choice.Objects(and(nonland, inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.EventPlayer))), n(1), n(1)),
                 bind = "chosen", chooser = Players.You),
-            move(Objects.Bound("chosen"), Zone.Exile)).toTypedArray()),
+            move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled")).toTypedArray()),
     )
 
     // CR 122.1 (a creature without a +1/+1 counter as the target), 510.2

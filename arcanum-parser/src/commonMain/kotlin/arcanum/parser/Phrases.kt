@@ -180,11 +180,25 @@ internal object Filters {
                 else noun(m.groupValues[3].removeArticle()) ?: return null
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.Shares(quality, Objects.Each(with))))
         }
+        // stx chunk 03: "an instant or sorcery card that shares a color with this planeswalker" (its colors as the ability resolves, or as it last
+        // existed, CR 105.4, 608.2h)
+        SHARING_WITH_THIS.matchEntire(phrase)?.let { m ->
+            val quality = when (m.groupValues[2]) {
+                "color" -> arcanum.api.SharedQuality.Color
+                "card type" -> arcanum.api.SharedQuality.CardType
+                else -> arcanum.api.SharedQuality.CreatureType
+            }
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Shares(quality, Objects.Self))
+        }
         // mkm chunk 08: "creatures that don't have a name" (a face-down permanent has none, CR 708.2a)
         WITHOUT_A_NAME.matchEntire(phrase)?.let { m -> return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.HasName)) }
         // dsk chunk 08: "an instant or sorcery spell that targets only a single creature you control" (CR 115.7)
         TARGETS_ONLY_A_SINGLE.matchEntire(phrase)?.let { m ->
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.SingleTarget(noun(m.groupValues[2]) ?: return null))
+        }
+        // stx chunk 05: Killian, Ink Duelist: "spells you cast that target a creature" (any of its targets, CR 115.1)
+        SPELLS_THAT_TARGET.matchEntire(phrase)?.let { m ->
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Targets(objects = Objects.Each(noun(m.groupValues[2]) ?: return null)))
         }
         // dsk chunk 07: "Insects and Spiders": either of two plural subtypes
         PLURAL_SUBTYPES_AND.matchEntire(phrase)?.let { m ->
@@ -637,11 +651,14 @@ internal object Filters {
     // trk chunk 11: also "cards named …"
     private val NAMED = Regex("""cards? named (.+?)( in each graveyard)?""")
     // dsk chunk 08
+    private val SPELLS_THAT_TARGET = Regex("""((?:.+ )?[Ss]pells you cast) that target an? (.+)""")
     private val TARGETS_ONLY_A_SINGLE = Regex("""(.+ spell) that targets only a single (.+)""")
     // dsk chunk 07
     private val PLURAL_SUBTYPES_AND = Regex("""([A-Z][a-z]+s) and ([A-Z][a-z]+s)""")
     // dsk chunk 01
     private val WITHOUT_A_NAME = Regex("""(.+) that (?:don't|doesn't) have a name""")
+    // stx chunk 03: "an instant or sorcery card that shares a color with this planeswalker"
+    private val SHARING_WITH_THIS = Regex("""(.+) that shares an? (color|card type|creature type) with this (?:creature|planeswalker|artifact|enchantment|permanent|land)""")
     private val NOT_SHARING_LAND_TYPE = Regex("""(.+) that doesn't share a (land|creature) type with (.+)""")
     // neo chunk 08: "Aura card with a different name than each Aura you control" (no name shared with any of them, CR 201.2)
     private val NOT_SAME_NAME_AS = Regex("""(.+) (?:that doesn't have the same name as|with a different name than each) (.+)""")
@@ -1548,6 +1565,7 @@ internal object Conditions {
         FraPhrases.condition(text, self)?.let { return it } // fra
         InrPhrases.condition(text, self)?.let { return it } // inr
         AfrPhrases.condition(text)?.let { return it } // afr
+        StxPhrases.condition(text)?.let { return it } // stx
         // vow chunk 06: "an Equipment named Groom's Finery is attached to a creature you control" (any such permanent, CR 201.2, 301.5)
         Vow.NAMED_IS_ATTACHED_TO.matchEntire(text)?.let { m ->
             val to = Filters.noun(m.groupValues[3]) ?: return@let
@@ -1602,6 +1620,12 @@ internal object Conditions {
         // dmr chunk 01: "a player has more life than each other player" (CR 102.1): exactly one player has the greatest life total
         if (text == "a player has more life than each other player") return Condition.Compare(
             Value.CountPlayers(Dmr.playersWithMostLife), Comparison.Equal, Value.Fixed(1))
+        // stx chunk 06: "an opponent has at least four more cards in hand than you" (that opponent's hand size at least yours plus four)
+        Stx.OPPONENT_HAS_AT_LEAST_MORE_CARDS_IN_HAND.matchEntire(text)?.let { m ->
+            val n = Numbers.count(m.groupValues[1]) ?: return null
+            return Condition.PlayerExists(PlayerFilter.And(listOf(PlayerFilter.Opponent, PlayerFilter.Where(Condition.Compare(
+                Value.HandSize(Players.Tested), Comparison.AtLeast, Value.Sum(listOf(Value.HandSize(Players.You), Value.Fixed(n))))))), atLeast = 1)
+        }
         if (text == "an opponent has more cards in hand than you")
             return Condition.PlayerExists(PlayerFilter.And(listOf(PlayerFilter.Opponent, PlayerFilter.Where(Condition.Compare(
                 Value.HandSize(Players.Tested), Comparison.Greater, Value.HandSize(Players.You))))), atLeast = 1)
@@ -1736,6 +1760,10 @@ internal object Conditions {
         // chunk 33: "it was kicked", "this creature was kicked" (CR 702.33d); dmu chunk 01: "it was kicked twice" (both of two kicker costs, CR 702.33b, d)
         WAS_KICKED.matchEntire(text)?.takeIf { it.groupValues[1] == "it" || it.groupValues[1] in self }?.let {
             return Condition.Paid(arcanum.api.Keyword.Kicker.Kind, times = if (it.groupValues[2].isEmpty()) 1 else 2, of = Objects.Self)
+        }
+        // khm chunk 01: "this spell was foretold": a foretold card before it was cast, whatever cost it was cast for (CR 702.143c)
+        WAS_FORETOLD.matchEntire(text)?.takeIf { it.groupValues[1] == "it" || it.groupValues[1] in self }?.let {
+            return Condition.ObjectMatches(Objects.Self, ObjectFilter.CastMarked(arcanum.api.ObjectMark.Foretold))
         }
         // mh3 chunk 08: "it escaped", "Phlage escaped": cast with its escape cost (CR 702.138c)
         ESCAPED.matchEntire(text)?.takeIf { it.groupValues[1] == "it" || it.groupValues[1] in self }?.let {
@@ -2021,6 +2049,7 @@ internal object Conditions {
     private val MANA_WAS_SPENT = Regex("""((?:\{[WUBRGC]\})+) (was|wasn't) spent to cast it""")
     // chunk 33
     private val WAS_KICKED = Regex("""(.+) was kicked( twice)?""")
+    private val WAS_FORETOLD = Regex("""(.+) was foretold""")
     private val ESCAPED = Regex("""(.+) escaped""")
     // lci chunk 07: "permanent types" too (CR 110.4a)
     // snc chunk 06: "mana values" too (CR 202.3)
@@ -2257,6 +2286,10 @@ internal object Values {
             return Value.CountDistinct(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))), SharedQuality.CardType)
         // dsk chunk 04: "where X is its power" (this object's; lci fixes: or what [its] names)
         if (text == "its power") return Value.Of(arcanum.api.NumericProperty.Power, its, Combine.Single)
+        // stx chunk 05r: "that card's mana value" when [its] is the card a step bound ([Sentences] passes it only then, CR 400.7)
+        Stx.THAT_CARDS_NUMBER.matchEntire(text)?.takeIf { its is Objects.Bound }?.let { m ->
+            return Value.Of(Dmr.property(m.groupValues[1]), its, Combine.Single)
+        }
         // dsk chunk 03: "the number of counters on this creature" (every kind; as it last existed once it has left, CR 608.2h)
         if (text == "the number of counters on this creature") return Value.Of(arcanum.api.NumericProperty.Counters(null), Objects.Self, Combine.Single)
         // mh3 chunk 04: "the number of counters on permanents you control": every counter of every kind on those permanents added up

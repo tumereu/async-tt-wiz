@@ -55,7 +55,8 @@ object OffZoneCards {
      * row's order of zones, each zone's cards in [candidates]' order.
      */
     fun shown(state: GameState, view: View?, player: PlayerId, candidates: List<ObjectId>): List<ObjectId> {
-        val seen by lazy { Host.visible(state, player, view ?: Engine.view(state)) }
+        // CR 401.5: a library top card changed while a spell is being cast stays out of sight until it is cast ([LibraryTopSight])
+        val seen by lazy { LibraryTopSight.sight(state, Host.visible(state, player, view ?: Engine.view(state))) }
         return candidates.distinct().filter { id ->
             val o = state.obj(id) ?: return@filter false
             o.zone != Zone.Hand && ((o.zone == Zone.Graveyard || o.zone == Zone.Exile) && !o.faceDown || id in seen)
@@ -70,7 +71,7 @@ object OffZoneCards {
     fun playableBy(state: GameState, view: View, player: String, viewer: String): List<OtherPlayable> {
         val held = permittedIds(state, view, PlayerId(player))
         if (held.isEmpty()) return emptyList()
-        val seen = Host.visible(state, PlayerId(viewer), view)
+        val seen = LibraryTopSight.sight(state, Host.visible(state, PlayerId(viewer), view))
         return held.mapNotNull { id ->
             val o = state.obj(id)?.takeIf { it.zone != Zone.Hand } ?: return@mapNotNull null
             val public = (o.zone == Zone.Graveyard || o.zone == Zone.Exile) && !o.faceDown || id in seen

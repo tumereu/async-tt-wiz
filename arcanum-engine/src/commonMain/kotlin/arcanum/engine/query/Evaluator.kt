@@ -489,6 +489,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // dmu chunk 05: a spell being paid for, its optional costs chosen so far (on its provisional item)
             is ObjectFilter.WasPaid -> facts(id).let { f -> (f?.paid.orEmpty().ifEmpty { state.stackItems[id]?.cast?.paid.orEmpty() } + listOfNotNull(f?.alternative)) }
                 .filter { it.keyword == filter.keyword }.sumOf { it.times } >= filter.times
+            // khm chunk 01: "this spell was foretold": its card had the mark as it was cast (CR 702.143c)
+            is ObjectFilter.CastMarked -> facts(id)?.marksAsCast?.contains(filter.mark) == true
             is ObjectFilter.HasStatus -> hasStatus(id, o, filter.status)
             // gtc chunk 07: the blocking relation of this combat (CR 509.1a, 509.1h)
             is ObjectFilter.Blocking -> objects(filter.objects).let { them -> state.combat?.blockers.orEmpty().any { b -> b.id == id && b.attackers.any { it in them } } }
@@ -510,7 +512,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             }
             is ObjectFilter.ManaValue -> c != null && compare(manaValue(id, c), filter.comparison, valueTesting(id, filter.value))
             is ObjectFilter.Targets -> {
-                val item = state.stackItems[id]
+                // stx chunk 05r: also the spell being cast, as its cost is determined after its targets are chosen (CR 601.2c, 601.2f)
+                val item = state.stackItems[id] ?: ctx.stackItem?.takeIf { it.id == id }
                 val targets = item?.targets?.values?.flatten().orEmpty()
                 val objectsTargeted = filter.objects?.let { objects(it).toSet() }.orEmpty()
                 val playersTargeted = filter.players?.let { players(it).toSet() }.orEmpty()
@@ -1108,7 +1111,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val facts = facts(id) ?: return@any false
             // mkm chunk 03: no keyword is the spell's own additional cost ("if evidence was collected", CR 701.59c, 607.2), never an
             // alternative cost without a keyword ("you may collect evidence 10 rather than pay the mana cost")
-            val paid = (facts.paid + listOfNotNull(facts.alternative?.takeIf { condition.keyword != null }))
+            // stx chunk 03: an alternative cost without a keyword only when the condition names it so ("If the {2}{U} cost was paid")
+            val paid = (if (condition.alternative) listOfNotNull(facts.alternative)
+                else facts.paid + listOfNotNull(facts.alternative?.takeIf { condition.keyword != null }))
                 .filter { it.keyword == condition.keyword && (condition.costIndex == null || it.costIndex == condition.costIndex) }
             paid.sumOf { it.times } >= condition.times
         }
@@ -1223,10 +1228,17 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         /** Where a filter naming no zone looks: the Stack for spells and abilities, the battlefield otherwise, and both for
          * "either" filters with one of each ("target spell or creature", CR 115.4). */
         private fun defaultZones(filter: ObjectFilter): Set<Zone> = when {
-            filter is ObjectFilter.Or && filter.any.any { it.mentionsStack() } && filter.any.any { !it.mentionsStack() && zonesIn(it).isEmpty() } ->
-                setOf(Zone.Stack, Zone.Battlefield)
+            filter.isStackOrBattlefield() -> setOf(Zone.Stack, Zone.Battlefield)
             filter.mentionsStack() -> setOf(Zone.Stack)
             else -> setOf(Zone.Battlefield)
+        }
+
+        /** An "either" filter with a spell and a permanent alternative, alone or with more conditions ("target spell or permanent with mana
+         * value 1 or greater", stx chunk 02): both zones, as the conditions don't name one. */
+        private fun ObjectFilter.isStackOrBattlefield(): Boolean = when (this) {
+            is ObjectFilter.Or -> any.any { it.mentionsStack() } && any.any { !it.mentionsStack() && zonesIn(it).isEmpty() }
+            is ObjectFilter.And -> all.any { it is ObjectFilter.Or && it.isStackOrBattlefield() } && all.none { zonesIn(it).isNotEmpty() }
+            else -> false
         }
 
         private fun ObjectFilter.mentionsStack(): Boolean = when (this) {

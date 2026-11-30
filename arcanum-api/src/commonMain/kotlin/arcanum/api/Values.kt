@@ -270,6 +270,10 @@ sealed interface Condition {
         /** Which of the keyword's costs ("kicked with its {1}{G} kicker", CR 702.33f): index into [Keyword.Kicker.costs]. */
         val costIndex: Int? = null,
         val of: Objects,
+        // stx chunk 03
+        /** The cost was [of]'s alternative cost: with [keyword] null, one without a keyword ("If the {2}{U} cost was paid" after "You may
+         * pay {2}{U} rather than pay this spell's mana cost", CR 118.9, 607.2i), never its additional cost. */
+        val alternative: Boolean = false,
     ) : Condition
     // woe
     /** [condition] held as this spell was cast, checked as its casting finished (CR 601.2i): "if you controlled a Faerie as

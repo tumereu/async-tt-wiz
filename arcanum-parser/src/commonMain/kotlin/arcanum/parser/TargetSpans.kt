@@ -196,7 +196,9 @@ internal object TargetSpans {
     private val PREVIOUS_WORD = Regex("([\\p{L}'’]+)\\s+$")
     private val NOT_NAMING = setOf("the", "that", "its", "their", "this", "those", "these", "a", "an", "new", "each", "single",
         "same", "chosen", "his", "her", "your", "can", "can't", "cannot", "could", "couldn't", "would", "may", "must",
-        "no", "which", "it", "what", "only")
+        "no", "which", "it", "what", "only",
+        // stx chunk 05r: "If that spell doesn't target a creature you control" (the verb, CR 115.1)
+        "doesn't", "don't", "didn't")
     private val ONLY_PLAYER = Regex("target (?:player|opponent)s?")
     /** A phrase so far that names a player by "target player"/"target opponent" ("any number of target players"). */
     private val PLAYER_NOUN = Regex("targets? (?:player|opponent)s?$")

@@ -115,7 +115,7 @@ internal object Gtc {
 
     val LOSES_THAT_MUCH_LIFE = Regex("""(Each opponent|Target player|You) loses? that much life\.""")
     val MAY_EXILE_RETURN_NEXT_UPKEEP = Regex("""You may exile (.+?)\. If you do, return it to the battlefield under its owner's control at the beginning of your next upkeep\.""")
-    val ONLY_OPPONENTS_MAY_ACTIVATE = Regex(""" ?Only your opponents may activate this ability\.""")
+    val ONLY_OPPONENTS_MAY_ACTIVATE = Regex(""" ?Only your opponents may activate this ability( and only as a sorcery)?\.""") // stx chunk 06: and only as a sorcery
     val ABILITY_OF_IS_ACTIVATED_NOT_MANA = Regex("""an ability of (.+) is activated, if it isn't a mana ability""")
 
     val LOOK_REVEAL_UP_TO_BOTTOM = Regex("""Look at the top (\w+) cards of your library\. You may reveal up to (\w+) (.+?) cards from among them and put the revealed cards into your hand\. Put the rest on the bottom of your library in any order\.""")

@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 183
+    const val VERSION: Int = 190
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -396,7 +396,7 @@ object OracleParser {
             // chunk 21: a triggered ability with modes ("Whenever …, choose one that hasn't been chosen this turn —", CR 700.2)
             // tmt chunk 02: "…, choose one that hasn't been chosen this turn." with a period before the modes
             if (!isSpell && (line.endsWith(" —") || line.endsWith(" hasn't been chosen this turn.") || line.endsWith(", choose both instead.") /* mh2 chunk 12 */ || line.endsWith(", choose one or more instead.") /* trk chunk 12 */ || Mh3.CHOOSE_CREATE_WITH_THOSE_CHARACTERISTICS.matches(line) /* mh3 chunk 11 */ ||
-                    Ltr.CHOOSE_ONE_AND_GETS.matches(line) /* ltr chunk 09 */) &&
+                    Ltr.CHOOSE_ONE_AND_GETS.matches(line) /* ltr chunk 09 */ || Stx.MAY_CHOOSE_EACH_MODE_DIFFERENT_PLAYER.matches(line) /* stx chunk 06 */) &&
                 i < lines.size && lines[i].startsWith("• ")) {
                 val modeLines = mutableListOf<String>()
                 while (i < lines.size && lines[i].startsWith("• ")) modeLines += REMINDER.replace(lines[i++].removePrefix("• "), "").trim()
@@ -407,7 +407,8 @@ object OracleParser {
             }
             val previous = result.lastOrNull()
             // dsk chunk 07: "If …, instead …" replaces the whole spell
-            val instead = if (previous is Ability.Spell) sentences.insteadOf(line, previous) ?: sentences.insteadAll(line, previous) else null
+            val instead = if (previous is Ability.Spell) sentences.insteadOf(line, previous) ?: sentences.insteadAll(line, previous)
+                ?: sentences.allOfTheAbove(line, previous) /* stx chunk 03 */ else null
             var parsed = if (instead == null) keywordLine(line) ?: flavorKeywordLine(line) ?: sentences.multi(line) ?: sentences.line(line)?.let(::listOf) ?: keywordThenSentence(line, sentences)
                 ?: sentences.finMulti(line) /* fin */ else null
             // msh: a legendary creature's "he"/"she"/"him"/"her" read as "it" when the line can't be read as written
@@ -955,6 +956,11 @@ object OracleParser {
             if (m.groupValues[1] !in RulesWords.subtypes) return null
             return Keyword.Equip(Cost.mana(ManaCost.parse(m.groupValues[2]) ?: return null), onto = arcanum.api.ObjectFilter.Sub(arcanum.api.Subtype(m.groupValues[1])))
         }
+        // stx chunk 04: "Equip creature token {1}", "Equip legendary creature {3}" ("Equip [quality] creature", CR 702.6c)
+        EQUIP_QUALITY_CREATURE.matchEntire(part)?.let { m ->
+            val onto = Filters.noun(m.groupValues[1]) ?: return null
+            return Keyword.Equip(Cost.mana(ManaCost.parse(m.groupValues[2]) ?: return null), onto = onto)
+        }
         // dsk chunk 06: "Plainscycling {2}", "Basic landcycling {1}" (CR 702.29e)
         TYPECYCLING.matchEntire(part)?.let { m ->
             val cost = ManaCost.parse(m.groupValues[2]) ?: return null
@@ -1054,6 +1060,7 @@ object OracleParser {
     // hob chunk 06
     private val EQUIP_PLANESWALKER = Regex("""Equip planeswalker (\{.+\})""")
     private val EQUIP_SUBTYPE = Regex("""Equip ([A-Z][a-z]+) (\{.+\})""")
+    private val EQUIP_QUALITY_CREATURE = Regex("""Equip ([a-z]+ creature|creature token) (\{.+\})""")
     private val EQUIP_EITHER = Regex("""Equip ((?:\{[^}]+\})+) or ((?:\{[^}]+\})+)""")
     // chunk 40
     private val LANDWALK = Regex("""([A-Z][a-z]+)walk""")

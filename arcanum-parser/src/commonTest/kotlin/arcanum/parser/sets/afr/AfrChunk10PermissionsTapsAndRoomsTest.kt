@@ -360,7 +360,7 @@ class AfrChunk10PermissionsTapsAndRoomsTest {
         triggered(on(EventPattern.ZoneChange(and(creature, ObjectFilter.ThisTurn(EventPattern.Damage(ObjectFilter.Is(Objects.Self), arcanum.api.RecipientFilter()),
             role = EventRole.Object)), from = Zone.Battlefield, to = Zone.Graveyard)),
             doing(Effect.CreateToken(zombie, n(1), Players.You, tapped = true)),
-            move(Objects.EventObject(EventRole.After), Zone.Exile),
+            move(Objects.EventObject(EventRole.After), Zone.Exile, postBind = "exiled"),
             abilityWord = "Life Drain"),
     )
 }

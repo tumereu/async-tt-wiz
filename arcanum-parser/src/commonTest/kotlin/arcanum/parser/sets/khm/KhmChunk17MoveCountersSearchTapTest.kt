@@ -269,4 +269,17 @@ class KhmChunk17MoveCountersSearchTapTest {
     ) parsesTo abilities(
         activated(cost(tap), untapIt(target("land")), targets = listOf(slot("land", and(snow, land)))),
     )
+
+    // CR 603.4 (intervening if), 104.2b (win the game): both conditions hold, "and have no cards in hand" shares the subject "you" (before, the
+    // second condition was dropped and the card won with cards in hand)
+    @Test
+    fun barrenVictory() = card(
+        name = "Khm17 Empty Triumph", cost = "{4}{W}{W}", type = "Enchantment",
+        text = "At the beginning of your upkeep, if you control no permanents other than this enchantment and have no cards in hand, you win the game.",
+    ) parsesTo abilities(
+        triggered(stepBegins(TurnStep.Upkeep, PlayerFilter.You), doing(Effect.WinGame(Players.You)),
+            interveningIf = Condition.And(listOf(
+                Condition.Not(Condition.Exists(and(permanentFilter, another, you), atLeast = 1)),
+                Condition.Not(Condition.Exists(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), atLeast = 1))))),
+    )
 }

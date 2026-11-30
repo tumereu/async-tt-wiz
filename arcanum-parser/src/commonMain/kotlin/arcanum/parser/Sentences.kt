@@ -2643,7 +2643,8 @@ internal class Sentences(
         rtrCondition(text)?.let { return it } // rtr
         val parts = text.split(" and ").takeIf { it.size > 1 } ?: return null
         // otj chunk 05: each part also as the rtr conditions ("… and this creature doesn't have a flying counter on it")
-        return arcanum.api.Condition.And(parts.map { Conditions.condition(it, self) ?: rtrCondition(it) ?: return null })
+        // khm chunk 17: "if you control no permanents other than this enchantment and have no cards in hand": the second part shares the subject "you"
+        return arcanum.api.Condition.And(parts.map { Conditions.condition(it, self) ?: rtrCondition(it) ?: it.takeIf { p -> p.startsWith("have ") }?.let { p -> Conditions.condition("you $p", self) } ?: return null })
     }
 
     /** chunk 45: the zone a condition on the object itself names ("this card is in your graveyard", "this card is

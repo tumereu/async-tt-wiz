@@ -149,7 +149,8 @@ data class CastFacts(
     /** snc fixes: each of [manaSources] as it produced its mana ([ManaUnit.sourceThen], CR 106.3), in the same order; null (or none):
      * read it as it is, or last existed. */
     val manaSourcesThen: List<arcanum.engine.view.Characteristics?> = emptyList(),
-    /** khm chunk 08: the colour of each of [manaSources]' mana (null: colorless), in the same order ("{S} of any of that spell's colors"). */
+    /** khm chunk 08: the colour of each of [manaSources]' mana (null: colorless), in the same order ("{S} of any of that spell's colors");
+     * empty when all the mana spent was of one kind, which [manaSpent] then tells (read it with [manaSourceColor]). */
     val manaSourceColors: List<arcanum.api.Color?> = emptyList(),
     /** The [arcanum.api.Condition.AsCast] conditions of its instructions that held as it was cast (CR 601.2i). */
     val heldAsCast: List<arcanum.api.Condition> = emptyList(),
@@ -164,9 +165,18 @@ data class CastFacts(
     /** The marks its card had as it was cast ("this spell was foretold": a foretold card before it was cast, CR 702.143c). */
     val marksAsCast: List<arcanum.api.ObjectMark> = emptyList(),
 ) {
+    /** The colour (null: colorless) of the mana the [index]th of [manaSources] made for it. */
+    fun manaSourceColor(index: Int): arcanum.api.Color? =
+        if (manaSourceColors.isEmpty()) manaSpent.singleOrNull()?.color else manaSourceColors.getOrNull(index)
+
     companion object {
         /** No facts: what an object that wasn't cast has. */
         val NONE = CastFacts()
+
+        /** [CastFacts.manaSourceColors] for mana of [colors] (null: colorless), the sourced ones [sourced]: none when all of it is
+         * one kind, so a cast that doesn't mix colours stores nothing more. */
+        internal fun sourceColors(colors: List<arcanum.api.Color?>, sourced: List<arcanum.api.Color?>): List<arcanum.api.Color?> =
+            if (colors.distinct().size <= 1) emptyList() else sourced
     }
 }
 

@@ -879,7 +879,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 // hob: only mana from sources matching (as they last existed, CR 106.3)
                 // snc fixes: each source as it produced the mana (CR 106.3)
                 value.source != null -> facts(id)?.let { f -> f.manaSources.withIndex().count { (i, s) -> matchesAsThen(value.source!!, s, f.manaSourcesThen.getOrNull(i)) &&
-                    (colors == null || f.manaSourceColors.getOrNull(i) in colors) } } ?: 0
+                    (colors == null || f.manaSourceColor(i) in colors) } } ?: 0
                 colors != null -> spent.filter { it.color in colors }.sumOf { it.amount }
                 // mh3: only colorless mana (CR 106.1b)
                 value.colorless -> spent.filter { it.color == null }.sumOf { it.amount }

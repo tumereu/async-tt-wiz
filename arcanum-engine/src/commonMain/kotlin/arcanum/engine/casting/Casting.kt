@@ -114,7 +114,9 @@ internal object Casting {
         recorder.state.objOrThrow(onStack).let { moved ->
             arcanum.engine.change.Changes.cast(recorder.state, onStack, moved.castOrNone.copy(castFrom = o.zone, fused = way.fused,
                 // dmr: "If you cast it any time a sorcery couldn't have been cast" (CR 307.1)
-                outsideSorceryTiming = !atSorceryTiming))?.let(recorder::record)
+                outsideSorceryTiming = !atSorceryTiming,
+                // khm chunk 01: "if this spell was foretold" (CR 702.143c)
+                marksAsCast = o.marks))?.let(recorder::record)
         }
         var names = Bindings.EMPTY
         if (faceDown) names = names.with(FACE_DOWN, NamedValue.Option(alternative!!.second.keyword?.id ?: "morph"))
@@ -237,7 +239,9 @@ internal object Casting {
         // alternative cost for "a spell you cast from exile" still applies as its costs are determined (CR 601.2b, f)
         arcanum.engine.change.Changes.cast(act.state, onStack, now.castOrNone.copy(castFrom = o.zone,
             // dmr: no player has priority while something resolves, so no sorcery could have been cast (CR 307.1, 608.2)
-            outsideSorceryTiming = true))?.let(act::record)
+            outsideSorceryTiming = true,
+            // khm chunk 01: "if this spell was foretold" (CR 702.143c)
+            marksAsCast = o.marks))?.let(act::record)
         // fin: "mana of any type can be spent to cast that spell" (CR 609.4b)
         val terms = arcanum.api.Mechanic.MayPlay(o.zone, PlayKind.Cast, cost = cost, withoutPaying = withoutPaying && cost == null,
             holder = arcanum.api.PlayerFilter.You, manaAsAnyColor = manaAsAnyType)

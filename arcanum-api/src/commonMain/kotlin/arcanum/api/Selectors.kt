@@ -205,6 +205,10 @@ sealed interface ObjectFilter {
     @Serializable @SerialName("was-paid") data class WasPaid(
         @Serializable(with = KeywordKindSerializer::class) val keyword: KeywordKind, val times: Int,
     ) : ObjectFilter
+    // khm chunk 01
+    /** A spell (or the permanent it became, CR 400.7d) whose card had [mark] as it was cast: "if this spell was foretold" is a spell that
+     * was a foretold card before it was cast, whatever cost it was cast for (CR 702.143c). A copy was no such card (CR 707.10). */
+    @Serializable @SerialName("cast-marked") data class CastMarked(val mark: ObjectMark) : ObjectFilter
     @Serializable @SerialName("status") data class HasStatus(val status: Status) : ObjectFilter
     /** Its controller hasn't controlled it continuously since their most recent turn began (CR 302.6). */
     @Serializable @SerialName("summoning-sick") data object SummoningSick : ObjectFilter

@@ -158,6 +158,9 @@ data class CastFacts(
     val phyrexianPaidWithLife: Int = 0,
     /** Cast at a time a sorcery couldn't have been cast (CR 307.1), or while something resolved. */
     val outsideSorceryTiming: Boolean = false,
+    // khm chunk 01
+    /** The marks its card had as it was cast ("this spell was foretold": a foretold card before it was cast, CR 702.143c). */
+    val marksAsCast: List<arcanum.api.ObjectMark> = emptyList(),
 ) {
     companion object {
         /** No facts: what an object that wasn't cast has. */

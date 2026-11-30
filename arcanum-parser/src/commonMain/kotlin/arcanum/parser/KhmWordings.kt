@@ -20,4 +20,10 @@ internal object Khm {
     val MAY_HAVE_BASE_POWER_BECOME_PLUS_GREATEST = Regex("""[Yy]ou may have (.+?)'s base power become (\d+) plus the greatest power among (.+?) until end of turn\.""")
     // khm chunk 02: "Target player searches their library for a card, then shuffles and puts that card on top." (CR 701.23, 701.24, 401.1)
     val TARGET_PLAYER_SEARCHES_TOP = Regex("""Target player searches their library for (.+?), then shuffles and puts (?:it|that card) on top\.""")
+    // khm chunk 03: "Enchanted creature gets +2/+2, has reach, and is every creature type." (layers 4, 6, 7c; CR 702.73, 613.4c)
+    val ATTACHED_GETS_HAS_EVERY_TYPE = Regex("""Enchanted creature gets ([+-]\d+)/([+-]\d+), has ([a-z ,]+?), and is every creature type\.""")
+    // khm chunk 03: "Enchanted land is snow." (a supertype added, CR 205.4a, 613.1d)
+    val ENCHANTED_IS_SUPERTYPE = Regex("""Enchanted (land|creature|permanent|artifact) is (snow|legendary)\.""")
+    // khm chunk 03: "Enchanted creature has base power 0 and has "<quoted ability>"" (layers 7b and 6, CR 613.4b, 613.1f)
+    val ENCHANTED_HAS_BASE_POWER_AND_QUOTED = Regex("""Enchanted (creature) has base (power|toughness) (\d+) and has "(.+)"""")
 }

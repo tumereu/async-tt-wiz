@@ -252,3 +252,8 @@ val ofThatType: ObjectFilter = ObjectFilter.Sub(SubtypeRef.Chosen("type"))
 /** "Boast — [cost]: [effect]" (CR 702.142a): the label adds "only if this creature attacked this turn" and "once each turn". */
 fun boast(cost: String, vararg steps: Step, targets: List<TargetSlot> = emptyList(), costParts: List<CostPart> = emptyList()) =
     Ability.Activated(Cost(listOf(mana(cost)) + costParts), Instructions(targets = targets, steps = steps.toList()), anyTime, label = AbilityLabel.Boast)
+
+// ---- khm chunk 03
+val vehicle: ObjectFilter = sub("Vehicle")
+val enchantCreatureOrVehicle: Keyword = Keyword.Enchant(TargetKind.Objects(or(creature, vehicle)))
+val exileSelfFromGraveyard: CostPart = CostPart.Exile(CostObjects.Self, from = Zone.Graveyard)

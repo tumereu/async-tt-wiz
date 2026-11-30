@@ -25189,7 +25189,19 @@ internal class Sentences(
             val filter = Filters.noun(m.groupValues[1]) ?: return null
             val it = context.it
             context.it = Objects.Bound("chosen")
-            val then = effect(tmtSentence(m.groupValues[2]), context) ?: run { context.it = it; return null }
+            // stx chunk 10: "Choose a creature or planeswalker, then destroy all other creatures and planeswalkers.": "other" is the chosen one, not
+            // this spell (CR 608.2d)
+            val allOther = Regex("""(destroy|exile) all other (.+)""").matchEntire(m.groupValues[2])
+            val then = if (allOther != null) {
+                val steps = effect(tmtSentence("${allOther.groupValues[1]} all ${allOther.groupValues[2]}"), context) ?: run { context.it = it; return null }
+                val except = ObjectFilter.Not(ObjectFilter.Is(Objects.Bound("chosen")))
+                steps.map { step ->
+                    val effect = (step as? Step.Do)?.effect
+                    val each = when (effect) { is Effect.Destroy -> effect.objects; is Effect.Move -> effect.objects; else -> null } as? Objects.Each ?: return null
+                    val others = Objects.Each(Filters.all(except, each.filter))
+                    Step.Do(when (effect) { is Effect.Destroy -> effect.copy(objects = others); is Effect.Move -> effect.copy(objects = others); else -> return null })
+                }
+            } else effect(tmtSentence(m.groupValues[2]), context) ?: run { context.it = it; return null }
             return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = Players.You)) + then
         }
         // one chunk 04: Blade of Shared Souls, "for as long as this Equipment remains attached to it, you may have that creature become a copy of

@@ -255,3 +255,4 @@ fun addEither(a: String, b: String): Ability = activated(cost(tap), Step.Do(Effe
     colors = listOf(Color.of(a[0])!!, Color.of(b[0])!!).map { arcanum.api.ColorRef.Literal(it) })), Players.You)))
 /** "Whenever one or more cards leave your graveyard" (CR 603.10a: looks back in time; one trigger for cards leaving together) */
 val leaveYourGraveyard: Trigger = Trigger.On(EventPattern.ZoneChange(and(cardFilter, ObjectFilter.OwnedBy(PlayerFilter.You)), from = Zone.Graveyard), oneOrMore = true)
+val enteredOne: Objects = Objects.EventObject(arcanum.api.EventRole.After)

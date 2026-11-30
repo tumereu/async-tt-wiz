@@ -27509,7 +27509,11 @@ internal class Sentences(
                 val reflexive = instructions(m.groupValues[2].replaceFirstChar { it.uppercase() },
                     that = sacrificePart?.let { Objects.Bound(SACRIFICED) }, it = (context.it as? Objects.EventObject)?.takeIf { context.event != null })
                     ?: return emptyList() // stops the sentence rules, as inside them
-                val payParts = if (sacrificePart == null) parts else listOf(sacrificePart.copy(preBind = SACRIFICED))
+                // khm chunk 17: "you may exile another creature card from your graveyard. When you do, … shares a creature type with the exiled
+                // card": the exile names the card the reflexive trigger reads (CR 603.12, 608.2h)
+                val exiledPart = (parts.singleOrNull() as? CostPart.Exile)?.takeIf { it.postBind == null && m.groupValues[2].contains("the exiled card") }
+                val payParts = if (exiledPart != null) listOf(exiledPart.copy(postBind = "exiled"))
+                    else if (sacrificePart == null) parts else listOf(sacrificePart.copy(preBind = SACRIFICED))
                 return listOf(Step.Pay(Cost(payParts), bind = "paid", payer = Players.You),
                     Step.If(arcanum.api.Condition.Did("paid"), then = listOf(reflexiveTrigger(reflexive, m.groupValues[2]))))
             }

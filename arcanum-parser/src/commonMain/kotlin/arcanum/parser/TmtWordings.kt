@@ -36,6 +36,8 @@ internal object Tmt {
     // tmt chunk 04: other wordings
     val GREATER_POWER = Regex("""(.+) can't be blocked by creatures with greater power\.""")
     val OTHER_THAN_SELF = Regex("""(.+) other than (.+)""")
+    /** The object after "other than": "this creature", "this planeswalker you control" (nothing else may follow, e.g. a "that shares ..." clause). */
+    val THIS_OBJECT = Regex("""this \w+( you control)?""")
     val MAY_ATTACH_TO_IT = Regex("""[Yy]ou may attach (.+) to it\.""")
     val CANT_ATTACK_UNLESS_CONTROL = Regex("""(.+) can't attack unless you control (.+)\.""")
     val SPELL_THAT_TARGETS = Regex("""spell that targets (?:an? )?(.+)""")
@@ -159,7 +161,7 @@ internal object TmtPhrases {
     /** tmt chunk 04: "spell that targets an artifact or creature you control", "Dinosaurs you control other than this creature". */
     fun noun(phrase: String): ObjectFilter? {
         // tmt chunk 02: "Dinosaurs you control other than this creature"
-        Tmt.OTHER_THAN_SELF.matchEntire(phrase)?.takeIf { it.groupValues[2].startsWith("this ") }?.let { m ->
+        Tmt.OTHER_THAN_SELF.matchEntire(phrase)?.takeIf { Tmt.THIS_OBJECT.matches(it.groupValues[2]) }?.let { m ->
             // mh3 chunk 09: "blue permanent other than this planeswalker you control" (from "if you control a blue permanent other than …"): yours
             val yours = m.groupValues[2].endsWith(" you control")
             return Filters.all(*listOfNotNull(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.Is(Objects.Self)),

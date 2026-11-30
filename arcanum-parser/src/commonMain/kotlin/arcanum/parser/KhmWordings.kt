@@ -175,7 +175,18 @@ internal object KhmPhrases {
     // creature's mana value" (the sacrificed creature as it last existed, CR 608.2h, 205.3d)
     private val SHARES_TYPE_WITH_SACRIFICED_AND_MV_PLUS = Regex("""(.+?) that shares a creature type with the sacrificed (\w+) and has mana value equal to (\d+) plus that \w+'s mana value""")
 
+    // khm chunk 17: Resplendent Marshal: "creature you control other than this creature that shares a creature type with the exiled card"
+    private val SHARES_TYPE_WITH_THE_EXILED_CARD = Regex("""(.+?) that shares an? (creature type|color|card type) with the exiled card""")
+
     fun noun(phrase: String): ObjectFilter? {
+        SHARES_TYPE_WITH_THE_EXILED_CARD.matchEntire(phrase)?.let { m ->
+            val quality = when (m.groupValues[2]) {
+                "creature type" -> arcanum.api.SharedQuality.CreatureType
+                "color" -> arcanum.api.SharedQuality.Color
+                else -> arcanum.api.SharedQuality.CardType
+            }
+            return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.Shares(quality, arcanum.api.Objects.Bound("exiled")))
+        }
         WITH_SAME_NAME_AS.matchEntire(phrase)?.let { m ->
             return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.SameNameAs(arcanum.api.Objects.Each(Filters.noun(m.groupValues[2]) ?: return null)))
         }

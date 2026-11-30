@@ -19,7 +19,7 @@ class AfrChunk15WardAndTokensScenariosTest {
         This creature doesn't untap during your untap step.
         Whenever you gain life, untap this creature.
     """, "4/5")
-    private val draught = Cards.invent("Healing Draught", "{G}", "Instant", "You gain 2 life.")
+    private val draught = Cards.invent("Soothing Tonic", "{G}", "Instant", "You gain 2 life.")
     private val eye = Cards.invent("Eye of Mordak", "{2}", "Legendary Artifact", """
         When Eye of Mordak enters, you draw a card and you lose 2 life.
         At the beginning of your upkeep, you may pay {2}. If you do, you draw a card and you lose 2 life.

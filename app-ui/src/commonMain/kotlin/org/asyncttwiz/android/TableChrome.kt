@@ -5,6 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ListAlt
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,7 +40,11 @@ fun BoxWithConstraintsScope.TableChromeHeader(game: GameSummary, play: TableBoar
         horizontalArrangement = Arrangement.spacedBy(spacing),
         verticalAlignment = Alignment.CenterVertically) {
         // LOB-268: the dot of what waits for you elsewhere
-        WithNavigationDot(LocalNavigationDot.current.takeIf { runtime.navigation != null }, inset = 8.dp) {
+        // HIS-267: a replay's Close in the menu button's place
+        val replay = runtime.replay
+        if (replay != null) ActionSquare("Close replay", "", true, Modifier.width(48.dp).testTag("replay-close"),
+            icon = { Icon(Icons.Outlined.Close, null) }, onClick = replay.close)
+        else WithNavigationDot(LocalNavigationDot.current.takeIf { runtime.navigation != null }, inset = 8.dp) {
             ActionSquare("Open navigation", "", runtime.navigation != null, Modifier.width(48.dp), icon = { TableChromeIcon("menu") }, onClick = { runtime.navigation?.invoke() })
         }
         Box(Modifier.weight(1f)) {
@@ -63,12 +72,23 @@ fun BoxWithConstraintsScope.TableChromeHeader(game: GameSummary, play: TableBoar
         }
         val buttonWidth = 48f
         val turnPlayer = if (play.board.turn.accountId == game.inviter.accountId) game.inviter else game.recipient
-        ActionSquare("Turn ${play.board.turn.number}, ${turnPlayer.username}'s turn, ${turnStepName(play.board.turn)}. Choose phase/step",
-            "", toolkit != null && !runtime.reviewing && !runtime.gameActionsBlocked,
-             Modifier.width(buttonWidth.dp).tableChangeFlash(runtime.changes, TableChangeKey("turn", TableChangeKind.STEP)),
+        // HIS-272: in timeline mode (and a replay) the step square jumps to a turn
+        val jump = runtime.jumpToTurn.takeIf { runtime.reviewing }
+        ActionSquare("Turn ${play.board.turn.number}, ${turnPlayer.username}'s turn, ${turnStepName(play.board.turn)}. " +
+            if (jump != null) JUMP_TO_TURN else "Choose phase/step",
+            "", jump != null || (toolkit != null && !runtime.reviewing && !runtime.gameActionsBlocked),
+             Modifier.width(buttonWidth.dp).tableChangeFlash(runtime.changes, TableChangeKey("turn", TableChangeKind.STEP)).testTag("step-square"),
              fill = phaseColor(play.board.turn.phase), ink = Color(0xff25333b),
             icon = { TurnStepIcon(play.board.turn) },
-            onClick = { toolkit?.phasePicker() })
+            onClick = { if (jump != null) jump() else toolkit?.phasePicker() })
+        if (replay != null) {
+            // HIS-267: the replay's Game log and Swap sides
+            ActionSquare("Game log", "", true, Modifier.width(buttonWidth.dp).testTag("replay-log"),
+                icon = { Icon(Icons.AutoMirrored.Outlined.ListAlt, null) }, onClick = replay.log)
+            ActionSquare("Swap sides", "", true, Modifier.width(buttonWidth.dp).testTag("replay-swap"),
+                icon = { Icon(Icons.Outlined.SwapVert, null) }, onClick = replay.swap)
+            return@Row
+        }
         if (runtime.reviewing) {
             ActionSquare("Return to current", "", runtime.returnCurrent != null, Modifier.width(buttonWidth.dp), icon = { TableChromeIcon("current") }, onClick = { runtime.returnCurrent?.invoke() })
         }

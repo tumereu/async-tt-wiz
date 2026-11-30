@@ -156,7 +156,10 @@ const val GAME_PROTOCOL_MINOR = 14
     val assumes: Map<String, org.asyncttwiz.protocol.game.AssumeResolves> = emptyMap(),
     /** HIS-042 (owner 2026-11-26): the line counter's line ([lines]) is a branch's (HIS-194), not an undo's: due at the head,
      * its reshuffle follows the game's "Reshuffle libraries on branch" switch, else "on undo". */
-    val lineBranch: Boolean = false)
+    val lineBranch: Boolean = false,
+    /** Replays (owner, 2026-11-29): a finished match's replay ([MatchReplay]): every board shows what at least one player
+     * could see at that point, nothing acts on the game, and older pages come from the replay's own timeline. */
+    val replay: Boolean = false)
 /**
  * HIS-111, HIS-099 (owner 2026-11-07: the timeline and the Undo dialog reach the game's first event): a page of a play's
  * main line ending at the event [through], read on demand (`GET /v1/games/{id}/timeline?through=`): the checkpoint above

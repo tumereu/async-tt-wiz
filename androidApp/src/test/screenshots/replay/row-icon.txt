@@ -1,0 +1,1 @@
+Two of Alice's matches on Stats: the first's replay is kept, so a small replay icon stands before its result chip; the second has none (choice: the icon and its place).

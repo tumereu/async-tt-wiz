@@ -36,6 +36,10 @@ interface Lobbies : Closeable {
     suspend fun drafts(token: String): DraftRecordList { throw LobbyFailure("not_configured") }
     /** LOB-281: kept draft [id] with its draft history. */
     suspend fun draft(token: String, id: String): DraftRecord { throw LobbyFailure("not_configured") }
+    /** HIS-260: finished match [matchId]'s replay, for its two players. */
+    suspend fun replay(token: String, matchId: String): MatchReplay { throw LobbyFailure("not_configured") }
+    /** HIS-260, HIS-172: the page of [matchId]'s replay ending at its event [through]. */
+    suspend fun replayPage(token: String, matchId: String, through: String): EngineHistoryPage { throw LobbyFailure("not_configured") }
 }
 
 /** Private HTTP transport, no redirect/caching or provider clients. Existing-game writes join I09b's socket. */
@@ -79,6 +83,14 @@ class LobbyApi(private val origin: String, private val client: HttpClient = Acco
     override suspend fun draft(token: String, id: String): DraftRecord {
         if (!DeckValidation.uuid(id)) throw LobbyFailure("invalid_request")
         return call(token, "/v1/history/drafts/$id")
+    }
+    override suspend fun replay(token: String, matchId: String): MatchReplay {
+        if (!DeckValidation.uuid(matchId)) throw LobbyFailure("invalid_request")
+        return call(token, "/v1/history/replays/$matchId")
+    }
+    override suspend fun replayPage(token: String, matchId: String, through: String): EngineHistoryPage {
+        if (!DeckValidation.uuid(matchId) || !DeckValidation.uuid(through)) throw LobbyFailure("invalid_request")
+        return call(token, "/v1/history/replays/$matchId/timeline?through=$through")
     }
     private fun page(route: String, after: String?): String {
         if (after != null && !DeckValidation.uuid(after)) throw LobbyFailure("invalid_request")

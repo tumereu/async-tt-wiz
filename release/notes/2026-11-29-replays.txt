@@ -1,0 +1,1 @@
+1: Watch replays of your finished matches from Stats or a game's History: the whole match from the first move, with both players' hands shown. The timeline also gets a speed button, a scrubber and a turn list for long games.

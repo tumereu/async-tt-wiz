@@ -5,6 +5,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ListAlt
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FormatListNumbered
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -318,8 +324,12 @@ fun WishPanelCards(count: Int, cardWidth: Dp, gap: Dp) {
  */
 @Composable
 fun DesktopTopRow(game: GameSummary, play: TableBoard, viewer: String, toolkit: TableToolkitController?, reviewing: Boolean,
-    navigation: (() -> Unit)?, returnCurrent: (() -> Unit)?, changes: TableChanges?, dockOpen: Boolean, toggleDock: () -> Unit,
-    chat: (() -> Unit)?, chatUnread: Int, modifier: Modifier = Modifier) {
+    navigation: (() -> Unit)?, returnCurrent: (() -> Unit)?, changes: TableChanges?, dockOpen: Boolean,
+    /** HIS-272: timeline mode's Jump to a turn; null: none. */
+    jumpToTurn: (() -> Unit)? = null,
+    /** HIS-267: a replay's own buttons (Close, Game log, Swap sides) instead of the chat's and Return to current. */
+    replay: TableReplay? = null,
+    toggleDock: () -> Unit, chat: (() -> Unit)?, chatUnread: Int, modifier: Modifier = Modifier) {
     val turnColor = if (play.board.turn.accountId == viewer) OwnTableColor else OpponentTableColor
     val attention = attentionPresentation(game, play, viewer, reviewing, toolkit?.enabled() == true)
     // WEB-020 (owner, desktop playtest 2026-11-14): drawn larger where the window has room
@@ -327,7 +337,9 @@ fun DesktopTopRow(game: GameSummary, play: TableBoard, viewer: String, toolkit: 
     Row(Modifier.fillMaxWidth().height(DesktopTable.TOP_ROW.dp).background(tableBarColor(play.board, viewer, reviewing))
         .padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // LOB-268: the dot of what waits for you elsewhere
-        WithNavigationDot(LocalNavigationDot.current.takeIf { navigation != null }, inset = 6.dp) {
+        if (replay != null) ActionSquare("Close replay", "", true, Modifier.width(48.dp).testTag("replay-close"),
+            icon = { Icon(Icons.Outlined.Close, null) }, onClick = replay.close)
+        else WithNavigationDot(LocalNavigationDot.current.takeIf { navigation != null }, inset = 6.dp) {
             ActionSquare("Open navigation", "", navigation != null, Modifier.width(48.dp), icon = { TableChromeIcon("menu") },
                 onClick = { navigation?.invoke() })
         }
@@ -347,6 +359,16 @@ fun DesktopTopRow(game: GameSummary, play: TableBoard, viewer: String, toolkit: 
                 }, onClick = { if (!reviewing) toolkit?.submit(PlayAction.PassAttention) })
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) { DesktopPhaseTrack(play, viewer, changes) }
+        // HIS-272: timeline mode's (and a replay's) Jump to a turn
+        if (reviewing && jumpToTurn != null) ActionSquare(JUMP_TO_TURN, "", true, Modifier.width(48.dp).testTag("jump-to-turn"),
+            icon = { Icon(Icons.Outlined.FormatListNumbered, null) }, onClick = jumpToTurn)
+        if (replay != null) {
+            ActionSquare("Game log", "", true, Modifier.width(48.dp).testTag("replay-log"),
+                icon = { Icon(Icons.AutoMirrored.Outlined.ListAlt, null) }, onClick = replay.log)
+            ActionSquare("Swap sides", "", true, Modifier.width(48.dp).testTag("replay-swap"),
+                icon = { Icon(Icons.Outlined.SwapVert, null) }, onClick = replay.swap)
+            return@Row
+        }
         if (reviewing) ActionSquare("Return to current", "", returnCurrent != null, Modifier.width(48.dp),
             icon = { TableChromeIcon("current") }, onClick = { returnCurrent?.invoke() })
         // WEB-017, LOB-066 (owner playtest 2026-11-15: the dock is the chat only): one chat button unfolds the chat dock, ready to

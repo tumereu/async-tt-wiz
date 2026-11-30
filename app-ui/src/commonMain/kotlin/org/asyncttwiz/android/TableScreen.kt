@@ -69,10 +69,18 @@ data class TableRuntimeHooks(val chat: (() -> Unit)? = null, val history: (() ->
     /** The version of the device's shown state the table is composed with: the table reads that state through its routes
      * (a play shown, the view's pause, who may act, assumed blocks), which no snapshot observes, so a new one composes it
      * again (the hooks stay equal while nothing else changed, web frame rate, owner 2026-11-20); null outside a game's device. */
-    val shownVersion: Long? = null) {
+    val shownVersion: Long? = null,
+    /** HIS-272: timeline mode's step square opens "Jump to a turn"; null: greyed in timeline mode, as before. */
+    val jumpToTurn: (() -> Unit)? = null,
+    /** HIS-266–HIS-268: the table is a finished match's replay (its label and its top bar's own buttons); null: a game. */
+    val replay: TableReplay? = null) {
     /** Timeline mode itself (not a branch's take-back, which only looks like it): its panel is taller (HIS-001, HIS-007). */
     val timelineOpen: Boolean get() = reviewing && timelinePlayback != TimelinePlaybackStatus.REWINDING
 }
+
+/** HIS-266, HIS-267: a replay's table: the board centre's [label], and its top bar's Close ([close]), Game log ([log]) and
+ * Swap sides ([swap]). */
+data class TableReplay(val label: String, val close: () -> Unit, val log: () -> Unit, val swap: () -> Unit)
 
 /**
  * Web frame rate (owner, 2026-11-20: the desktop table stutters when plays happen): [block] as one lambda for the

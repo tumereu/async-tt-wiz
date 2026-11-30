@@ -1,0 +1,1 @@
+Alice tapped Game log in the replay's top bar: the match's events as lines of text over the replay, where a tap on a line moves the replay to that event.

@@ -70,9 +70,11 @@ class LobbyController(private val api: Lobbies, private val credential: () -> St
     private val podDeck: LobbyPodDeck = LobbyPodDeck(scope, podApi, credential, worker, post, session)
     /** Game history: records of the account, a game and a pod (read on demand). */
     val history = HistoryController(api, credential, worker, post)
+    /** Replays of finished matches (HIS-260–HIS-268), opened from a match's details. */
+    val replays = ReplayController(api, credential, worker, post, engineWorker, namedCards)
     private val routes: LobbyActivityRoutes = LobbyActivityRoutes(scope, api, credential, accountId, worker, post, session, openGame,
         activityTarget)
-    fun clear() { queue.clear(); epoch++; contactBook.clear(); deckPicker.clear(); routes.fence(); refresher.clear(); setupCancellation.clear(); personalChat.clear(); invitations.clear(); latest.clear(); releasedHeld.clear(); acceptOnRelease = null; session?.clear(); history.clear(); state = LobbyState() }
+    fun clear() { queue.clear(); epoch++; contactBook.clear(); deckPicker.clear(); routes.fence(); refresher.clear(); setupCancellation.clear(); personalChat.clear(); invitations.clear(); latest.clear(); releasedHeld.clear(); acceptOnRelease = null; session?.clear(); history.clear(); replays.close("signed out"); state = LobbyState() }
     /** Opens the game's chat, in a pod game always on its Game tab (LOB-145, owner 2026-11-29: whatever was used last or is
      * unread; the Pod tab keeps its dot, LOB-169); [focus]: at that message (holding its bubble on the table, LOB-136);
      * [from] and [podUnread] only say in the log what opened it and what the Pod tab held. */

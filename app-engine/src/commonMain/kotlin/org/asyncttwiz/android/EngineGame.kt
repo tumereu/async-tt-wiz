@@ -288,6 +288,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
      * game loading again from its stream (HIS-006: a live table stays live, [GameSession]). */
     fun load(snapshot: EngineSnapshot, base: PlayState = this.base, live: Boolean = false) {
         this.base = base
+        replay = snapshot.replay
         remote?.let { r ->
             if (opened) r.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.Load(it, snapshot, base, live) }
             else { opened = true; r.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.Open(it, me, base, snapshot, showPlays) } }
@@ -619,7 +620,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
                 .also { built = Built(model, last.changes, last.table, last.staging, last.tokenArt, last.base, it) }
         }
         boardsBuilt++
-        val play = table(EngineProjection.project(base, model, me, nodeId, attention, staging, tokenArt, pictures, move), model, nodeId)
+        val sight = sightAt(model, nodeId)
+        val play = table(EngineProjection.project(base, model, boardViewer, nodeId, attention, staging, tokenArt, pictures, move, sight), model, nodeId,
+            boardViewer, sight)
         built = Built(model, model.changes, model.table, staging, tokenArt, base, play)
         return play
     }
@@ -629,8 +632,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
      * with a snapshot of the model's engine and table state beside it and its computed values (and later plays) from
      * the model's view and visible set. Engine thread.
      */
-    private fun table(projected: EngineProjection.Board, model: GameModel, nodeId: String, viewer: String = me): TableBoard {
-        val visible = runCatching { model.visible(PlayerId(viewer)) }.getOrDefault(emptySet())
+    private fun table(projected: EngineProjection.Board, model: GameModel, nodeId: String, viewer: String = me,
+        sight: org.asyncttwiz.automatum.ReplaySight? = null): TableBoard {
+        val visible = sight?.visible ?: runCatching { model.visible(PlayerId(viewer)) }.getOrDefault(emptySet())
         val engine = org.asyncttwiz.protocol.game.EngineView(model.engine, model.table, PlayerId(viewer), visible)
         val values = EngineBoardValues.make(projected, gameId, engine.state, viewer, runCatching { model.view() }.getOrNull(), visible, worker,
             engine.table, lines)
@@ -1032,7 +1036,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             else -> (runCatching { device.reach(id) }.getOrNull() as? GameDevice.Reach.State)?.model
         } ?: return null
         if (model.stale) return null
-        return table(EngineProjection.project(base, model, me, id, null, null, tokenArt, pictures), model, id)
+        val sight = sightAt(model, id)
+        return table(EngineProjection.project(base, model, boardViewer, id, null, null, tokenArt, pictures, sight = sight), model, id, boardViewer, sight)
     }
 
     // ---- Older history (HIS-111, HIS-099, owner 2026-11-07: the timeline and Undo reach the game's first event)
@@ -2596,6 +2601,34 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     }
 
     // Last, once every property above is set
+    /** Replays (owner, 2026-11-29): this game is a finished match's replay ([EngineSnapshot.replay]): every board shows what at
+     * least one player could see at its point ([ReplaySight]), [me] being only whose seat is at the bottom. */
+    @Volatile var replay: Boolean = snapshot.replay
+        private set
+
+    /** Replays (HIS-267, Swap sides): whose seat is at the bottom of the replay's boards; [me] until swapped. */
+    @Volatile var seat: String = me
+        private set
+
+    /** Replays (HIS-267): puts [account]'s seat at the bottom of the boards, the board published anew (any thread). */
+    fun seat(account: String) {
+        if (account == seat) return
+        seat = account
+        AppLog.info("replay", "Replay ${gameId.take(8)}: ${account.take(8)}'s seat at the bottom")
+        remote?.let { r -> r.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.Seat(it, account) }; return }
+        worker.run { if (!this::device.isInitialized) return@run; built = null; publish() }
+    }
+
+    /** Whose seat a board is drawn from: a replay's [seat], else [me]. */
+    private val boardViewer: String get() = if (replay) seat else me
+
+    /** A replay's sight of [model], the state at the line's event [nodeId] (engine thread); null for a game in play. */
+    private fun sightAt(model: GameModel, nodeId: String): org.asyncttwiz.automatum.ReplaySight? {
+        if (!replay) return null
+        val event = device.session.events.lastOrNull { it.id == nodeId } ?: device.olderEvents.lastOrNull { it.id == nodeId }
+        return org.asyncttwiz.automatum.ReplaySight.of(model, event)
+    }
+
     init { load(snapshot, base) }
 
     private companion object {

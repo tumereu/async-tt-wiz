@@ -194,7 +194,8 @@ data class Paying(val uses: List<ManaUse>, val answers: List<Answer> = emptyList
 /** A triggered ability that triggered and waits to be put on the Stack (CR 603.3), with its controller (CR 109.4b),
  * a copy of the ability (D23), its source's last known information and the event it triggered on; a delayed trigger's
  * [snapshots] of the objects it refers to (D21). [oneShot]: not a triggered ability but the second one-shot effect of an
- * "until" (CR 610.3), done right after the event without the Stack. */
+ * "until" (CR 610.3), done right after the event without the Stack. [enteringCaused]: a permanent entering caused it to trigger (CR 603.2:
+ * "a permanent entering causes a triggered ability to trigger"). */
 @Serializable
 data class WaitingTrigger(
     val controller: PlayerId,
@@ -207,6 +208,7 @@ data class WaitingTrigger(
     val names: Bindings = Bindings.EMPTY,
     val snapshots: List<ObjectSnapshot> = emptyList(),
     val oneShot: Boolean = false,
+    val enteringCaused: Boolean = false,
 )
 
 /** A turn-based action waiting for a choice (CR 703). */

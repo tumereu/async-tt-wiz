@@ -33,7 +33,7 @@ internal object Mom {
     // mom chunk 01: Zilortha, Apex of Ikoria
     val MAY_ASSIGN_AS_THOUGH_UNBLOCKED = Regex("""(?:For each (.+?), you may have that creature|You may have (.+?)) assign its combat damage as though it weren't blocked\.""")
     // mom chunk 01: Ayara, Furnace Queen
-    val RETURN_UP_TO_ONE_HASTE_EXILE_AT_END = Regex("""Return up to one target (.+?) from your graveyard to the battlefield\. It gains haste\. Exile it at the beginning of the next end step\.""")
+    val RETURN_UP_TO_ONE_HASTE_EXILE_AT_END = Regex("""Return (up to one )?target (.+?) from your graveyard to the battlefield\. It gains haste\. Exile it at the beginning of (the next end step|your next upkeep)\.""") // stx: Lukka
     // mom chunk 01: Teferi Akosa of Zhalfir
     val SHUFFLE_TARGET_INTO_LIBRARY = Regex("""[Ss]huffle target (.+) into its owner's library\.""")
     // mom chunk 01: Etali, Primal Conqueror

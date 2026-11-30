@@ -65,7 +65,9 @@ internal object Dmu {
     val MAY_PAY_IF_YOU_DO_WHEN_NEXT = Regex("""You may pay ((?:\{[^}]+\})+)\. If you do, (when you next cast .+)""")
     val MAY_PAY_X_IF_YOU_DO_X_AT_MOST = Regex("""You may pay \{X\}\. If you do, (.+?\.) X can't be greater than (.+)\.""")
     val BECOMES_CREATURE_BASE_PT_MANA_VALUE = Regex("""Target (.+?) becomes a creature in addition to its other types and has base power and base toughness each equal to its mana value\.""")
-    val SEARCH_DIFFERENT_OPPONENT_CHOOSES_SHUFFLE = Regex("""Search your library for up to (\w+) (.+?) cards with different (powers|names) and reveal them\. An opponent chooses (\w+) of those cards\. Shuffle the chosen cards into your library and put the rest into your hand\.""")
+    // stx chunk 08: Ecological Appreciation, "Search your library and graveyard for up to four creature cards with different names that each have mana
+    // value X or less and reveal them. … put the rest onto the battlefield. Exile Ecological Appreciation."
+    val SEARCH_DIFFERENT_OPPONENT_CHOOSES_SHUFFLE = Regex("""Search your library( and graveyard)? for up to (\w+) (.+?) cards with different (powers|names)(?: that each have (.+?))? and reveal them\. An opponent chooses (\w+) of those cards\. Shuffle the chosen cards into your library and put the rest (into your hand|onto the battlefield)\.( Exile .+\.)?""")
     val MAY_COPY_THAT_SPELL_COPY_TARGETS = Regex("""You may copy that spell\. The copy targets (.+)\.""")
     val PLAYERS_CANT_PAY_LIFE_TO_CAST_OR_ACTIVATE = Regex("""Players can't pay life to cast spells or (?:to )?activate abilities( that aren't mana abilities)?\.""")
     val CREATE_COPY_OF_THAT_TARGET = Regex("""[Cc]reate a token that's a copy of that (.+?)(?:, except (.+))?\.""")

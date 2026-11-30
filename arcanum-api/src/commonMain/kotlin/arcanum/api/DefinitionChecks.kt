@@ -283,7 +283,8 @@ object DefinitionChecks {
     /** The names the costs of keyword expansions make, by the keyword's JSON type name. */
     private val keywordCostNames = mapOf("web-slinging" to KeywordExpansions.WEB_SLINGING_RETURNED, "sneak" to KeywordExpansions.SNEAK_RETURNED,
         "casualty-x" to KeywordExpansions.CASUALTY_SACRIFICED)
-        .also { check(it.values.toSet() == KeywordExpansions.COST_NAMES) }
+        // stx chunk 08: and the one a card's own additional cost makes (named by that cost, visible as any cost name below)
+        .also { check(it.values.toSet() + KeywordExpansions.ADDITIONAL_COST_SACRIFICED == KeywordExpansions.COST_NAMES) }
 
     private fun checkCounts(what: String, min: Int, max: Int, found: MutableList<String>) {
         if (min > max) found += "$what: minimum $min is more than maximum $max"

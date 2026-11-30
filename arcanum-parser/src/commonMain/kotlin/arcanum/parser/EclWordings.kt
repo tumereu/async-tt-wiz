@@ -97,7 +97,8 @@ internal object Ecl {
     // ecl chunk 07
     val AS_ENTERS_CHOOSE_TYPE_AMONG = Regex("""As (.+?) enters, choose ((?:[A-Z]\w+, )+or [A-Z]\w+)\.""")
     // isd chunk 01: also "Choose a permanent type." / "Choose a card type." (CR 205.2a, 110.4a)
-    val CHOOSE_A_CREATURE_TYPE_THEN = Regex("""Choose a (creature|permanent|card) type\. (.+)""")
+    // khm chunk 07: also "choose a card type, then reveal the top two cards …" (the rest of the same sentence)
+    val CHOOSE_A_CREATURE_TYPE_THEN = Regex("""[Cc]hoose a (creature|permanent|card) type(?:\. |, then )(.+)""")
     val ADD_N_ANY_ONE_COLOR_SPEND_ONLY = Regex("""[Aa]dd (\w+) mana of any one color\. Spend this mana only to (.+)\.""")
     val IT_DEALS_INSTEAD_IF =Regex("""(It|.+?) deals (\d+) damage to that creature instead if (.+)\.""") // otj chunk 11: its name
     val GET_X_X_WHERE = Regex("""(.+?) get \+X/\+X, where X is (.+)\.""")

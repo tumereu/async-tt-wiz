@@ -173,7 +173,8 @@ internal object Ltr {
     val YOU_LOSE_LIFE_FOR_EACH = Regex("""[Yy]ou lose (\d+) life for each (.+)\.""")
     val CREATE_IF_THAT_CREATURE_INSTEAD_ATTACKING = Regex("""(Create .+?)\. If that creature is (\w+), instead create (\w+) of those tokens that are tapped and attacking\.""")
     val BLOCKS_OR_BECOMES_BLOCKED_THAT_CREATURE_LOSES = Regex("""Whenever (.+?) blocks or becomes blocked by an? (.+?), that creature loses all abilities until end of turn\.""")
-    val MAY_CAST_FROM_HAND_WITH_MANA_VALUE_AT_MOST = Regex("""[Yy]ou may cast an? (.+?) spell from your hand with mana value less than or equal to (.+?) without paying its mana cost\.""")
+    // khm chunk 07: also "with mana value equal to …"
+    val MAY_CAST_FROM_HAND_WITH_MANA_VALUE_AT_MOST = Regex("""[Yy]ou may cast an? (.+?) spell from your hand with mana value (less than or equal to|equal to) (.+?) without paying its mana cost\.""")
     val OWNER_SHUFFLES_IT = Regex("""[Ii]ts owner shuffles it into their library\.""")
     val OPPONENT_MAY_HAVE_YOU_DRAW_ELSE_MILL = Regex("""(.+?\.) Then target opponent may have you draw a card\. If that player doesn't, you mill X cards, where X is the number of (\S+) counters on (.+?), and that player loses life equal to the total mana value of those cards\.""")
     val WOULD_WHILE_YOU_HAVE = Regex("""If you would (.+?) while (you have .+?|your library has no cards in it), (.+)\.""")

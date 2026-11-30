@@ -108,7 +108,8 @@ internal object Tdm {
     // stx chunk 05: Culling Ritual: "Destroy each nonland permanent with mana value 2 or less. Add {B} or {G} for each permanent destroyed this way."
     val DESTROY_ALL_DRAW_FOR_EACH = Regex("""Destroy (?:all|each) (.+?)\. (?:Draw a card|Add \{([WUBRG])\} or \{([WUBRG])\}) for each permanent destroyed this way\.""")
     // tdm chunk 09: "it deals 3 damage to each creature and each planeswalker"
-    val DEALS_DAMAGE_TO_EACH_AND_EACH = Regex("""(.+?) deals (X|\d+) damage to each (\w+) and each (\w+)\.""")
+    // khm chunk 07: also "each non-Giant creature and each planeswalker"
+    val DEALS_DAMAGE_TO_EACH_AND_EACH = Regex("""(.+?) deals (X|\d+) damage to each ((?:non-?)?[\w-]+(?: \w+)?) and each (\w+)\.""")
     // tdm chunk 09: "Double the power and toughness of target creature you control until end of turn. Then it fights up to one target creature an
     // opponent controls."
     val DOUBLE_PT_THEN_FIGHTS = Regex("""Double the power and toughness of target (.+?) until end of turn\. Then it fights up to one target (.+)\.""")
@@ -272,7 +273,12 @@ internal object TdmPhrases {
             return Filters.all(ObjectFilter.Super(arcanum.api.Supertype.Basic), ObjectFilter.Or(types.map { ObjectFilter.Sub(arcanum.api.SubtypeRef.Literal(arcanum.api.Subtype(it))) }))
         }
         // tdm chunk 04: "card named Stormbrood Orb or Rockhewn Dragon" (either name, CR 201.2)
-        NAMED_OR_NAMED.matchEntire(phrase)?.let { m -> return ObjectFilter.Or(listOf(ObjectFilter.Named(m.groupValues[1]), ObjectFilter.Named(m.groupValues[2]))) }
+        // khm chunk 07: "card named Halvar, God of Battle or an Equipment card": a name or a kind of card (a card name never starts in lower case)
+        NAMED_OR_NAMED.matchEntire(phrase)?.let { m ->
+            val second = if (m.groupValues[2].first().isLowerCase()) Filters.noun(m.groupValues[2].replace(Regex("^an? "), "")) ?: return null
+                else ObjectFilter.Named(m.groupValues[2])
+            return ObjectFilter.Or(listOf(ObjectFilter.Named(m.groupValues[1]), second))
+        }
         // tdm chunk 13: "creature you control or a creature spell you control" (a permanent or a spell, CR 110.1, 112.1)
         OR_A_SPELL_YOU_CONTROL.matchEntire(phrase)?.let { m ->
             val first = Filters.noun(m.groupValues[1]) ?: return null

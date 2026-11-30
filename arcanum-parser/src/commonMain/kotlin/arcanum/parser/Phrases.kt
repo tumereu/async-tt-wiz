@@ -632,6 +632,8 @@ internal object Filters {
             "double-faced" -> return ObjectFilter.DoubleFaced
             // mkm chunk 04: "suspected creatures" (CR 701.60a)
             "suspected" -> return ObjectFilter.HasStatus(arcanum.api.Status.Marked(arcanum.api.ObjectMark.Suspected))
+            // khm chunk 07: "each foretold card you own in exile" (exiled face down by foretell, CR 702.143a)
+            "foretold" -> return ObjectFilter.HasStatus(arcanum.api.Status.Marked(arcanum.api.ObjectMark.Foretold))
         }
         COLORS[word]?.let { return ObjectFilter.OfColor(it) }
         // otj chunk 02: "outlaw": an Assassin, Mercenary, Pirate, Rogue and/or Warlock (CR 700.12)
@@ -889,8 +891,9 @@ internal object Events {
         // target of an Aura spell" (one ability, two events, CR 603.2): the second event of the same object or of its own subject
         Vow.ENTERS_OR.matchEntire(text)?.let { m ->
             val subject = subject(m.groupValues[1], self) ?: return null
-            val second = event("${m.groupValues[1]} ${m.groupValues[2]}", self) ?: event(m.groupValues[2], self) ?: return null
-            return listOf(EventPattern.ZoneChange(subject, to = Zone.Battlefield), second)
+            val second = event("${m.groupValues[1]} ${m.groupValues[3]}", self) ?: event(m.groupValues[3], self) ?: return null
+            val first = if (m.groupValues[2] == "attacks") EventPattern.Attack(subject) else EventPattern.ZoneChange(subject, to = Zone.Battlefield)
+            return listOf(first, second)
         }
         // mid chunk 08: "a creature dies or a creature card is put into a graveyard from a library" (one ability, two events of their own
         // subjects, CR 603.2, 700.4)

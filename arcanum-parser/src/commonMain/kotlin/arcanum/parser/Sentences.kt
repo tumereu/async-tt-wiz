@@ -2655,7 +2655,8 @@ internal class Sentences(
         rtrCondition(text)?.let { return it } // rtr
         val parts = text.split(" and ").takeIf { it.size > 1 } ?: return null
         // otj chunk 05: each part also as the rtr conditions ("… and this creature doesn't have a flying counter on it")
-        return arcanum.api.Condition.And(parts.map { Conditions.condition(it, self) ?: rtrCondition(it) ?: return null })
+        // khm chunk 17: "if you control no permanents other than this enchantment and have no cards in hand": the second part shares the subject "you"
+        return arcanum.api.Condition.And(parts.map { Conditions.condition(it, self) ?: rtrCondition(it) ?: it.takeIf { p -> p.startsWith("have ") }?.let { p -> Conditions.condition("you $p", self) } ?: return null })
     }
 
     /** chunk 45: the zone a condition on the object itself names ("this card is in your graveyard", "this card is
@@ -27562,7 +27563,11 @@ internal class Sentences(
                 val reflexive = instructions(m.groupValues[2].replaceFirstChar { it.uppercase() },
                     that = sacrificePart?.let { Objects.Bound(SACRIFICED) }, it = (context.it as? Objects.EventObject)?.takeIf { context.event != null })
                     ?: return emptyList() // stops the sentence rules, as inside them
-                val payParts = if (sacrificePart == null) parts else listOf(sacrificePart.copy(preBind = SACRIFICED))
+                // khm chunk 17: "you may exile another creature card from your graveyard. When you do, … shares a creature type with the exiled
+                // card": the exile names the card the reflexive trigger reads (CR 603.12, 608.2h)
+                val exiledPart = (parts.singleOrNull() as? CostPart.Exile)?.takeIf { it.postBind == null && m.groupValues[2].contains("the exiled card") }
+                val payParts = if (exiledPart != null) listOf(exiledPart.copy(postBind = "exiled"))
+                    else if (sacrificePart == null) parts else listOf(sacrificePart.copy(preBind = SACRIFICED))
                 return listOf(Step.Pay(Cost(payParts), bind = "paid", payer = Players.You),
                     Step.If(arcanum.api.Condition.Did("paid"), then = listOf(reflexiveTrigger(reflexive, m.groupValues[2]))))
             }

@@ -81,7 +81,11 @@ internal object Restrictions {
         is Mechanic.CanBlockAdditional -> "Can block ${mechanic.count} more ${if (mechanic.count == 1) "creature" else "creatures"}"
         Mechanic.CanBlockAnyNumber -> "Can block any number of creatures"
         // CR 508.1d, 509.1c: requirements
-        is Mechanic.MustAttack -> if (mechanic.target == null) "Attacks each combat if able" else "Attacks a certain player or permanent each combat if able"
+        is Mechanic.MustAttack -> when {
+            mechanic.playerOtherThan != null -> "Attacks a player other than a certain player if able"
+            mechanic.target == null -> "Attacks each combat if able"
+            else -> "Attacks a certain player or permanent each combat if able"
+        }
         is Mechanic.MustBlock -> "Blocks each combat if able"
         Mechanic.MustBeBlocked -> "Must be blocked if able"
         // CR 510.1: combat damage

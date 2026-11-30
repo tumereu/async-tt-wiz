@@ -76,7 +76,8 @@ internal object Casting {
         if (permitted != null && mayPlay != null && mayPlay.spellGets.isNotEmpty()) {
             val next = (input.card as ObjectId.Card).next()
             recorder.record(Changes.effect(recorder.state) { t ->
-                EffectObject(EffectId("permission:${input.card}"), mayPlay.spellGets, affects = null, locked = listOf(next), source = null,
+                // khm chunk 11: the card as it moves too, so a replacement of its entering applies ("If you do, it enters tapped", CR 614.1c)
+                EffectObject(EffectId("permission:${input.card}"), mayPlay.spellGets, affects = null, locked = listOf(input.card, next), source = null,
                     controller = input.player, timestamp = t, createdTurn = s.turn.number, duration = arcanum.api.Duration.Indefinitely,
                     names = Bindings(mapOf(arcanum.engine.resolution.Effects.FOLLOWS_SPELL to NamedValue.Objects(listOf(next)))))
             })

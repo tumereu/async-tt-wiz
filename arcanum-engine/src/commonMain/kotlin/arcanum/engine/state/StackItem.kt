@@ -144,6 +144,9 @@ data class ObjectSnapshot(
     /** Its copiable values (CR 707.2) when they weren't those of its card alone ([arcanum.engine.view.Copiable.plain]): a copy effect,
      * a prototype or a merge made them; for "a token that's a copy of it" once it has left (CR 608.2h). */
     val copiable: CopiableValues? = null,
+    // khm
+    /** The objects attached to it ("if it was enchanted or equipped", CR 603.10a, 608.2h); empty: none, and not stored. */
+    val attachments: List<ObjectId> = emptyList(),
 )
 
 /** The statuses of [o] an [ObjectSnapshot] keeps: all but those of copying and merging, which its characteristics show. */

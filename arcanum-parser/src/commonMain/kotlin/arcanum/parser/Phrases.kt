@@ -989,7 +989,8 @@ internal object Events {
         IS_DEALT_DAMAGE.matchEntire(text)?.let { m ->
             if (m.groupValues[1] == "enchanted player")
                 return EventPattern.Damage(ObjectFilter.Any, arcanum.api.RecipientFilter(players = PlayerFilter.Is(Players.AttachedTo(Objects.Self))), per = arcanum.api.DamageOccurrence.Recipient)
-            return EventPattern.Damage(ObjectFilter.Any, arcanum.api.RecipientFilter(objects = subject(m.groupValues[1], self) ?: return null), per = arcanum.api.DamageOccurrence.Recipient)
+            return EventPattern.Damage(ObjectFilter.Any, arcanum.api.RecipientFilter(objects = subject(m.groupValues[1], self) ?: return null),
+                excess = m.groupValues[2].isNotEmpty(), per = arcanum.api.DamageOccurrence.Recipient)
         }
         // dsk chunk 08: "you cast an instant or sorcery spell that targets only a single creature you control", "you gain life",
         // "you lose life"
@@ -1433,7 +1434,7 @@ internal object Events {
     // mid chunk 08: also "a creature card is put into a graveyard from a library" (anyone's)
     private val PUT_INTO_YOUR_GRAVEYARD_FROM_LIBRARY = Regex("""(.+) (?:is|are) put into (your|an opponent's|a) graveyard from (?:your|their|a) library""")
     // dsk chunk 10
-    private val IS_DEALT_DAMAGE = Regex("""(.+) is dealt damage""")
+    private val IS_DEALT_DAMAGE = Regex("""(.+) is dealt (excess )?damage""") // khm chunk 11: Aegar, "is dealt excess damage" (CR 120.4a)
     private val A_SOURCE_DEALS_DAMAGE_TO = Regex("""a source deals damage to (.+)""")
     // dsk chunk 08
     private val YOU_CAST_SPELL_THAT = Regex("""you cast an? ((?:.+ )?spell that(?: |'s ).+)""") // mom chunk 01: also "a spell that's exactly two colors"; woe chunk 10: "spell that's white, blue, black, or red"

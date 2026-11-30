@@ -244,3 +244,6 @@ val equippedCreature: Objects = Objects.AttachedTo(Objects.Self)
 fun kicker(vararg costs: String): Keyword = Keyword.Kicker(costs.map { manaCost(it) })
 /** "if this spell was kicked" / "if it was kicked" (CR 702.33d). */
 val kicked: Condition = Condition.Paid(Keyword.Kicker.Kind, times = 1, of = Objects.Self)
+
+// ---- Mana (chunk 02)
+fun add(kind: arcanum.api.ManaKind): Step = Step.Do(Effect.AddMana(arcanum.api.ManaProduction(kind), Players.You))

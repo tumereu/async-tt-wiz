@@ -20,4 +20,8 @@ internal object Znr {
     val IS_ALSO_SUBTYPES = Regex("""(.+?) is also an? ([A-Z][A-Za-z, ]+)\.""")
     // znr chunk 01: Tajuru Paragon: "You may put a card that shares a creature type with it from among them into your hand." (it: this creature)
     val SHARES_WITH_IT = Regex("""(.+ that shares an? (?:color|card type|creature type) with) it( .+)""")
+    // znr chunk 02: Moraug: the body after "if it's your main phase,"
+    val ADDITIONAL_COMBAT_THEN_UNTAP_AT_ITS_BEGINNING = Regex("""[Tt]here(?: is|'s) an additional combat phase after this phase\. At the beginning of that combat, untap all creatures you control\.""")
+    // znr chunk 02: Omnath, Locus of Creation: "Omnath deals 4 damage to each opponent and each planeswalker you don't control."
+    val DEALS_TO_EACH_OPPONENT_AND_PLANESWALKER_YOU_DONT_CONTROL = Regex("""(.+?) deals (\d+) damage to each opponent and each planeswalker you don't control\.""")
 }

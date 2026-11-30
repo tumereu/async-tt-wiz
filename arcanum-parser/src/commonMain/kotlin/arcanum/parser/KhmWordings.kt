@@ -14,4 +14,10 @@ internal object Khm {
     // khm chunk 01: "Choose target nonlegendary creature. The next time one or more creatures or planeswalkers enter this turn, they enter as copies of
     // the chosen creature." (CR 614.1c, 616.1, 707.2)
     val CHOOSE_TARGET_NEXT_ENTER_AS_COPIES = Regex("""Choose target (.+?)\. The next time one or more (.+?) enter this turn, they enter as copies of the chosen (\w+)\.""")
+    // khm chunk 02: "Boast abilities you activate cost {1} less to activate for each Dragon you control." (CR 702.142, 601.2f, 602.2b)
+    val LABEL_ABILITIES_COST_LESS_FOR_EACH = Regex("""(\w+) abilities you activate cost (\{\d+\}) less to activate for each (.+?)\.""")
+    // khm chunk 02: "You may have Arni's base power become 1 plus the greatest power among other creatures you control until end of turn." (CR 613.4b)
+    val MAY_HAVE_BASE_POWER_BECOME_PLUS_GREATEST = Regex("""[Yy]ou may have (.+?)'s base power become (\d+) plus the greatest power among (.+?) until end of turn\.""")
+    // khm chunk 02: "Target player searches their library for a card, then shuffles and puts that card on top." (CR 701.23, 701.24, 401.1)
+    val TARGET_PLAYER_SEARCHES_TOP = Regex("""Target player searches their library for (.+?), then shuffles and puts (?:it|that card) on top\.""")
 }

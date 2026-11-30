@@ -247,3 +247,8 @@ val foretold: Condition = Condition.ObjectMatches(Objects.Self, ObjectFilter.Cas
 val foretelling: ObjectFilter = ObjectFilter.AbilityOf(keyword = Keyword.Foretell.Kind)
 val chooseCreatureType: Step = Step.Choose(arcanum.api.Choice.CreatureType, bind = "type", chooser = Players.You)
 val ofThatType: ObjectFilter = ObjectFilter.Sub(SubtypeRef.Chosen("type"))
+
+// ---- Boast
+/** "Boast — [cost]: [effect]" (CR 702.142a): the label adds "only if this creature attacked this turn" and "once each turn". */
+fun boast(cost: String, vararg steps: Step, targets: List<TargetSlot> = emptyList(), costParts: List<CostPart> = emptyList()) =
+    Ability.Activated(Cost(listOf(mana(cost)) + costParts), Instructions(targets = targets, steps = steps.toList()), anyTime, label = AbilityLabel.Boast)

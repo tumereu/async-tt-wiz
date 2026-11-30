@@ -73,7 +73,7 @@ object EngineProjection {
         val table = model.table
         val me = PlayerId(viewer)
         // The model's view and visible set (worked out once per state)
-        val visible = sight?.visible ?: model.visible(me)
+        val visible = LibraryTopSight.sight(state, sight?.visible ?: model.visible(me))
         val view = runCatching { model.view() }.getOrNull()
         val board0 = base.board
         val definitions = base.definitions.associateBy { it.digest }.toMutableMap()

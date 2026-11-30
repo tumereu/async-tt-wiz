@@ -634,8 +634,10 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
      */
     private fun table(projected: EngineProjection.Board, model: GameModel, nodeId: String, viewer: String = me,
         sight: org.asyncttwiz.automatum.ReplaySight? = null): TableBoard {
-        val visible = sight?.visible ?: runCatching { model.visible(PlayerId(viewer)) }.getOrDefault(emptySet())
-        logLibraryTops(model, viewer, nodeId, visible, sight != null)
+        val seen = sight?.visible ?: runCatching { model.visible(PlayerId(viewer)) }.getOrDefault(emptySet())
+        logLibraryTops(model, viewer, nodeId, seen, sight != null)
+        // CR 401.5: what [LibraryTopSight] withholds while a spell is being cast stays out of sight
+        val visible = org.asyncttwiz.automatum.LibraryTopSight.sight(model.engine, seen)
         val engine = org.asyncttwiz.protocol.game.EngineView(model.engine, model.table, PlayerId(viewer), visible)
         val values = EngineBoardValues.make(projected, gameId, engine.state, viewer, runCatching { model.view() }.getOrNull(), visible, worker,
             engine.table, lines)

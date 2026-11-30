@@ -5722,6 +5722,12 @@ internal class Sentences(
                 else -> null
             }
             val otherwise = try { effect(m.groupValues[1].replaceFirstChar { it.uppercase() }, context) } finally { context.thatMuch = outer } ?: return null
+            // afr fixes: "If it's an artifact card, you may put it onto the battlefield. Otherwise, put that card into your hand." In the
+            // rules of English "Otherwise" is every case the optional action didn't happen, the declined one too (CR 608.2c)
+            val optional = (iff.then.lastOrNull() as? Step.Pay)?.takeIf { !it.mandatory && it.cost == null }?.bind
+            if (optional != null)
+                return steps.dropLast(1) + iff.copy(then = iff.then + Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did(optional)), then = otherwise),
+                    otherwise = otherwise)
             return steps.dropLast(1) + iff.copy(otherwise = otherwise)
         }
         // chunk 33: "If this creature was kicked, copy that spell twice instead." after a delayed copy trigger
@@ -34614,12 +34620,13 @@ internal class Sentences(
         Mh2.THOSE_DONT_UNTAP_DURING_NEXT.matchEntire(sentence)?.let { m ->
             val tapped = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Tap)?.objects ?: return@let
             // afr chunk 10: objects tapped together ("tap it and up to one target creature"): each through its own controller's next untap step
-            val each = (tapped as? Objects.Union)?.parts ?: listOf(tapped)
-            // "their controllers' next untap steps" of a group that may have several controllers ("tap all nonblue creatures", "up to two target
-            // creatures") would need one duration per object: left unread
-            if (sentence.contains("controllers'") && each.any { it !is Objects.Target && it != Objects.Self }) return@let
-            if (sentence.contains("controllers'") && each.size == 1) return@let
-            return steps + each.map { Step.Do(Effect.ApplyMechanics(listOf(Mechanic.DoesntUntap), Affected.Objects(it),
+            // afr fixes: also a group that may have several controllers ("up to two target creatures"; the engine gives each object its own
+            // controller's step, CR 611.2, 502.3); "tap all nonblue creatures. Those creatures …" are the creatures told to tap (CR 608.2c)
+            val group = tapped !is Objects.Union && tapped !is Objects.Target && tapped != Objects.Self && tapped !is Objects.Bound
+            val those = if (group) Objects.Bound("tapped") else tapped
+            val each = (those as? Objects.Union)?.parts ?: listOf(those)
+            val before = if (group) steps.dropLast(1) + Step.Bind(tapped, "tapped") + Step.Do(Effect.Tap(those)) else steps
+            return before + each.map { Step.Do(Effect.ApplyMechanics(listOf(Mechanic.DoesntUntap), Affected.Objects(it),
                 arcanum.api.Duration.ThroughNextStep(arcanum.api.TurnStep.Untap, Players.ControllerOf(it)))) }
         }
         // mh2 chunk 01: "If it's an artifact creature, it gets +2/+2 until end of turn." after an effect on a target: whether the target is one

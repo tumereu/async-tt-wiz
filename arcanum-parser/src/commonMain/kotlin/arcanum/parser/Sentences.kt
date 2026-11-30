@@ -5160,10 +5160,61 @@ internal class Sentences(
     }
 
     /** khm: static lines. */
-    private fun khmStatic(@Suppress("UNUSED_PARAMETER") line: String): Ability? = null
+    private fun khmStatic(line: String): Ability? {
+        // khm chunk 02: "Boast abilities you activate cost {1} less to activate for each Dragon you control." (the reduction counts as it is
+        // activated, CR 601.2f)
+        Khm.LABEL_ABILITIES_COST_LESS_FOR_EACH.matchEntire(line)?.let { m ->
+            val label = LABELS[m.groupValues[1].lowercase()] ?: return null
+            val counted = Filters.noun(m.groupValues[3]) ?: return null
+            return Ability.Static(listOf(Mechanic.CostChange(Filters.all(ObjectFilter.AbilityOf(label = label), ObjectFilter.ControlledBy(PlayerFilter.You)),
+                arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[2]) ?: return null, Value.Count(Objects.Each(counted))))), affects = Affected.Objects(Objects.Self))
+        }
+        val attached = Affected.Objects(Objects.AttachedTo(of = Objects.Self))
+        // khm chunk 03: "Enchanted creature gets +2/+2, has reach, and is every creature type."
+        Khm.ATTACHED_GETS_HAS_EVERY_TYPE.matchEntire(line)?.let { m ->
+            val granted = keywords(m.groupValues[3]) ?: return null
+            return Ability.Static(listOf(Mechanic.ModifyPowerToughness(Value.Fixed(m.groupValues[1].toInt()), Value.Fixed(m.groupValues[2].toInt())),
+                Mechanic.GainAbilities(granted), Mechanic.AllCreatureTypes), affects = attached)
+        }
+        // khm chunk 03: "Enchanted land is snow."
+        Khm.ENCHANTED_IS_SUPERTYPE.matchEntire(line)?.let { m ->
+            val supertype = if (m.groupValues[2] == "snow") arcanum.api.Supertype.Snow else arcanum.api.Supertype.Legendary
+            return Ability.Static(listOf(Mechanic.SetTypes(addSupertypes = listOf(supertype))), affects = attached)
+        }
+        // khm chunk 03: "Enchanted creature has base power 0 and has "<ability>"": in the quote "this creature" is the enchanted creature
+        Khm.ENCHANTED_HAS_BASE_POWER_AND_QUOTED.matchEntire(line)?.let { m ->
+            val granted = Sentences(setOf("this ${m.groupValues[1]}", "this permanent")).also { it.granterName = this.self.firstOrNull { n -> n.first().isUpperCase() } }
+                .line(m.groupValues[4]) ?: return null
+            val n = Value.Fixed(m.groupValues[3].toInt())
+            val base = if (m.groupValues[2] == "power") Mechanic.SetPowerToughness(n, null) else Mechanic.SetPowerToughness(null, n)
+            return Ability.Static(listOf(base, Mechanic.GainAbilities(listOf(granted))), affects = attached)
+        }
+        return null
+    }
 
     /** khm: single sentences. */
     private fun khmEffect(sentence: String, context: Context): List<Step>? {
+        // khm chunk 02: "You may have Arni's base power become 1 plus the greatest power among other creatures you control until end of turn."
+        // (layer 7b, the number found as it resolves, CR 613.4b, 608.2h; toughness unchanged)
+        Khm.MAY_HAVE_BASE_POWER_BECOME_PLUS_GREATEST.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val among = m.groupValues[3]
+            val filter = if (among.startsWith("other ")) Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), Filters.noun(among.removePrefix("other ")) ?: return null)
+                else Filters.noun(among) ?: return null
+            val power = Value.Sum(listOf(Value.Fixed(m.groupValues[2].toInt()),
+                Value.Of(arcanum.api.NumericProperty.Power, Objects.Each(filter), arcanum.api.Combine.Greatest)))
+            return listOf(Step.May(listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetPowerToughness(power, null)),
+                Affected.Objects(Objects.Self), arcanum.api.Duration.EndOfTurn))), player = Players.You))
+        }
+        // khm chunk 02: "Target player searches their library for a card, then shuffles and puts that card on top." (that player searches,
+        // shuffles and the found card goes on top of their library, CR 701.23, 701.24)
+        Khm.TARGET_PLAYER_SEARCHES_TOP.matchEntire(sentence)?.let { m ->
+            val filter = Filters.noun(m.groupValues[1].removeArticle().removeSuffix(" card").ifEmpty { "card" }) ?: return null
+            val who = context.targetPlayer()
+            return listOf(
+                Step.Do(Effect.Search(who, filter, bind = "found", max = Value.Fixed(1), zones = listOf(Zone.Library), searcher = who)),
+                Step.Do(Effect.Shuffle(who, except = Objects.Bound("found"))),
+                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Library, libraryPosition = 0))))
+        }
         // khm chunk 01: "you may exile any number of non-Angel creatures you control until this creature leaves the battlefield." (chosen as it
         // resolves, none allowed, not targeted; they return when it leaves, CR 610.3)
         Khm.MAY_EXILE_ANY_NUMBER_UNTIL_LEAVES.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
@@ -6523,7 +6574,9 @@ internal class Sentences(
 
         /** What "its" names in a number ("you gain life equal to its power"): the moved target of [lastKnown], else this object (in a
          * trigger about another object, [itsOfTheTriggerObject] puts the trigger's object in its place, CR 603.10a). */
-        fun its(): Objects = lastKnown?.takeIf { it.first == this.it }?.second ?: Objects.Self
+        fun its(): Objects = lastKnown?.takeIf { it.first == this.it }?.second
+            // khm chunk 03: after "tap enchanted creature" "it" is the enchanted creature, so "its power" is its (CR 608.2c)
+            ?: this.it?.takeIf { it == Objects.AttachedTo(Objects.Self) } ?: Objects.Self
 
         /** afr chunk 09: "the difference" of the intervening if's comparison ([Sentences.conditionDifference]). */
         var difference: Value? = null
@@ -7588,7 +7641,11 @@ internal class Sentences(
             return listOf(Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(event), then, duration = arcanum.api.Duration.EndOfTurn)))
         }
         // dsk chunk 05: "Tap enchanted creature."
-        if (sentence == "Tap enchanted creature." || sentence == "Tap equipped creature.") return listOf(Step.Do(Effect.Tap(Objects.AttachedTo(Objects.Self))))
+        // khm chunk 03: "it" is then that creature ("It deals damage to you equal to its power", CR 608.2c)
+        if (sentence == "Tap enchanted creature." || sentence == "Tap equipped creature.") {
+            context.it = Objects.AttachedTo(Objects.Self)
+            return listOf(Step.Do(Effect.Tap(Objects.AttachedTo(Objects.Self))))
+        }
         // dsk chunk 05: "Shuffle enchanted creature into its owner's library."
         if (sentence == "Shuffle enchanted creature into its owner's library.") {
             val enchanted = Objects.AttachedTo(Objects.Self)
@@ -11267,6 +11324,8 @@ internal class Sentences(
     private fun gtcSource(text: String, context: Context): Objects? = when {
         // mom chunk 02: "Whenever a Dragon you control attacks, it deals 2 damage to any target.": the attacking creature
         (text == "It" || text == "it") && otherEventObject(context) != null -> otherEventObject(context)
+        // khm chunk 03: "It deals damage to you equal to its power" after "tap enchanted creature": the enchanted creature (CR 608.2c, 120.3)
+        (text == "It" || text == "it") && context.it == Objects.AttachedTo(Objects.Self) -> context.it
         isSelf(text) || text == "It" || text == "it" -> Objects.Self
         // afr chunk 08: "that spell deals damage ..." in a cast trigger: the spell cast (a spell can deal damage, CR 120.1, 603.2)
         (text == "that spell" || text == "That spell") && context.event is EventPattern.Cast -> Objects.EventObject(EventRole.Object)

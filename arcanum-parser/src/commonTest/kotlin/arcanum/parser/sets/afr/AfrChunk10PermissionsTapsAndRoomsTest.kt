@@ -49,17 +49,27 @@ class AfrChunk10PermissionsTapsAndRoomsTest {
     private val creatureDiedThisTurn = Condition.HappenedThisTurn(dies, atLeast = 1, measure = Measure.Events)
     private val classReminder = "(Gain the next level as a sorcery to add its ability.)"
 
-    // CR 603.4 (an intervening if), 119.3 (life lost counted as an amount); the Book's second ability (a token with the triggered abilities of
-    // the exiled cards) isn't read yet
+    // CR 603.4 (an intervening if), 119.3 (life lost counted as an amount); afr fixes: CR 601.2h, 602.2b (the cost exiles this and one
+    // artifact of each name together), 111.3, 707.2 (the named legendary token also has the exiled cards' triggered abilities)
     @Test
     fun tomeOfGrimShadows() = card(
         name = "Tome of Grim Shadows",
         cost = "{B}{B}{B}",
         type = "Legendary Artifact — Book",
-        text = "At the beginning of your end step, if you lost 2 or more life this turn, create a 2/2 black Zombie creature token.",
+        text = """
+            At the beginning of your end step, if you lost 2 or more life this turn, create a 2/2 black Zombie creature token.
+            {T}, Exile Tome of Grim Shadows and artifacts you control named Orb of Malgrath and Claw of Malgrath: Create Malgrath, a legendary 8/8 black Zombie God creature token with indestructible and all triggered abilities of the exiled cards.
+        """,
     ) parsesTo abilities(
         triggered(endStep, create(zombie),
             interveningIf = Condition.HappenedThisTurn(EventPattern.LoseLife(PlayerFilter.You), atLeast = 2, measure = Measure.Amount)),
+        activated(cost(tap, arcanum.api.CostPart.Exile(arcanum.api.CostObjects.Self, Zone.Battlefield, remember = "exiled"),
+            *listOf("Orb of Malgrath", "Claw of Malgrath").map { name ->
+                arcanum.api.CostPart.Exile(arcanum.api.CostObjects.Choose(and(artifact, you, ObjectFilter.Named(name)), n(1)), Zone.Battlefield,
+                    remember = "exiled")
+            }.toTypedArray()),
+            create(arcanum.api.TokenSpec.Defined(creatureToken("Zombie God", listOf(Color.Black), 8, 8, listOf(Keyword.Indestructible),
+                name = "Malgrath").face.copy(supertypes = listOf(arcanum.api.Supertype.Legendary)), triggeredAbilitiesOf = Objects.Bound("exiled")))),
     )
 
     // CR 502.3 (choosing not to untap), 611.2b (for as long as it remains tapped), 205.1b (an artifact creature keeps its types), 115.3

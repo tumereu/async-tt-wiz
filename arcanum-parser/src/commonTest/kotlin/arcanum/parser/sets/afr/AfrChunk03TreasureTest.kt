@@ -161,8 +161,8 @@ class AfrChunk03TreasureTest {
             targets = listOf(slot("creature", creature))),
     )
 
-    // CR 706.3a; CR 207.2d (Trapped! is a flavor word); CR 701.23a; "Otherwise" is the If's other branch: a card that isn't an artifact card
-    // goes to the hand (rulings register, afr chunk 03)
+    // CR 706.3a; CR 207.2d (Trapped! is a flavor word); CR 701.23a; CR 608.2c: "Otherwise" after "you may put it onto the battlefield" is
+    // every card not put there: one that isn't an artifact card, and a declined artifact card (rulings register, afr fixes)
     @Test
     fun gildedStrongbox() = card(
         name = "Gilded Strongbox",
@@ -183,6 +183,7 @@ class AfrChunk03TreasureTest {
             result(20, search(cardFilter),
                 ifThen(Condition.ObjectMatches(found, artifact),
                     Step.Pay(cost = null, steps = listOf(move(found, Zone.Battlefield)), payer = Players.You, mandatory = false, bind = "put"),
+                    Step.If(Condition.Not(Condition.Did("put")), then = listOf(move(found, Zone.Hand))),
                     otherwise = listOf(move(found, Zone.Hand))),
                 shuffle)),
     )

@@ -830,13 +830,15 @@ internal object Mana {
     /** Which mana may be spent as though it were mana of any colour (CR 609.4b): none, all of it ("mana of any type can be spent
      * to cast it"), or only colorless mana (mh3: "you may spend colorless mana as though it were mana of any color"). */
     sealed interface AsAnyColor {
-        /** Whether mana of [color] (null: colorless) may be spent as though it were any colour. */
-        fun covers(color: Color?): Boolean
-        data object None : AsAnyColor { override fun covers(color: Color?) = false }
-        data object All : AsAnyColor { override fun covers(color: Color?) = true }
-        data object Colorless : AsAnyColor { override fun covers(color: Color?) = color == null }
+        /** Whether mana of [color] (null: colorless), from a snow source if [snow], may be spent as though it were any colour. */
+        fun covers(color: Color?, snow: Boolean): Boolean
+        data object None : AsAnyColor { override fun covers(color: Color?, snow: Boolean) = false }
+        data object All : AsAnyColor { override fun covers(color: Color?, snow: Boolean) = true }
+        data object Colorless : AsAnyColor { override fun covers(color: Color?, snow: Boolean) = color == null }
+        /** khm chunk 08: only mana from snow sources ("you may spend mana from snow sources as though it were mana of any color", CR 609.4b). */
+        data object Snow : AsAnyColor { override fun covers(color: Color?, snow: Boolean) = snow }
         /** "Mana of any type can be spent": as though it were mana of any colour or colorless (CR 106.1b, 609.4b), so it pays {C} too. */
-        data object AnyType : AsAnyColor { override fun covers(color: Color?) = true }
+        data object AnyType : AsAnyColor { override fun covers(color: Color?, snow: Boolean) = true }
     }
 
     /** Payers from mana in [player]'s pool that may be spent on [paysFor] (CR 106.6); [anyColor]: spent as though it were
@@ -1053,7 +1055,7 @@ internal object Mana {
 
     private fun colorsOf(unit: ManaUnit, any: AsAnyColor, anyType: Boolean = false): Set<Color?> = when {
         anyType -> (Color.all + listOf<Color?>(null)).toSet()
-        any.covers(unit.color) -> (Color.all + unit.color).toSet()
+        any.covers(unit.color, unit.snow) -> (Color.all + unit.color).toSet()
         else -> setOf(unit.color)
     }
 
@@ -1119,9 +1121,9 @@ internal object Mana {
 
         private fun allPayersOf(s: Source): List<Payer> {
             val made = (s.yields.flatMap { it.colors } + s.bonus.flatMap { it.colors }).toSet()
-            val colors = made + (if (made.any { any.covers(it) } || anyType) Color.all else emptyList()) +
-                (if (anyType) listOf<Color?>(null) else emptyList())
             val snow = s.yields.any { it.snow }
+            val colors = made + (if (made.any { any.covers(it, snow) } || anyType) Color.all else emptyList()) +
+                (if (anyType) listOf<Color?>(null) else emptyList())
             val n = (s.yields + s.bonus).sumOf { y -> units(y, y.colors.firstOrNull(), s.id).count { allowed(snap, player, it, paysFor, xCost) } }.toLong() * minOf(s.limit.toLong(), 8L)
             return List(minOf(n, MAX_UNITS.toLong()).toInt()) { Payer(colors, snow, ManaUse.Life(-1)) }
         }

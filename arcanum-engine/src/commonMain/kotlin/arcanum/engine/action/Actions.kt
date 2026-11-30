@@ -311,7 +311,7 @@ internal object Actions {
                 // otj: a resolving spell exiled instead "becomes plotted" there (CR 702.170c): wherever the mark can live
                 is Modification.EntersMarked -> if (move.to in arcanum.api.MarkRules.of(mod.mark).zones) move.copy(marks = move.marks + mod.mark) else move
                 // Amounts, recipients and extra tokens don't apply to a zone change.
-                is Modification.MultiplyAmount, is Modification.AddAmount, is Modification.ChangeRecipient,
+                is Modification.MultiplyAmount, is Modification.DivideAmount, is Modification.AddAmount, is Modification.ChangeRecipient,
                 is Modification.AlsoCreate, is Modification.CreateInstead, is Modification.CreateInsteadChosen, Modification.HealsOtherDamage,
                 is Modification.RaiseAmountTo, is Modification.ProducesInstead -> move
                 // fin: "Lands you control enter untapped" (CR 614.1d), in the chosen order with "enters tapped" (CR 616.1e)
@@ -517,8 +517,25 @@ internal object Actions {
      * enter face up. */
     private fun enteringFace(act: Act, o: GameObject, m: PlannedMove): arcanum.api.FaceDefinition? {
         if (m.to != Zone.Battlefield || m.faceDown) return null
-        return m.copyOf?.let { (of, _) -> arcanum.engine.view.Copiable(act.state).faces(of)?.firstOrNull()?.face }
-            ?: o.definition.faces.getOrNull(if (m.transformed && (o.definition.layout == Layout.Transform || o.definition.layout is Layout.Meld)) 1 else o.face)
+        return (m.copyOf?.let { (of, _) -> arcanum.engine.view.Copiable(act.state).faces(of)?.firstOrNull()?.face }
+            ?: o.definition.faces.getOrNull(if (m.transformed && (o.definition.layout == Layout.Transform || o.definition.layout is Layout.Meld)) 1 else o.face))
+            ?.let { withEntersAs(it, m.entersAs) }
+    }
+
+    /** khm chunk 08: [face] with the types and abilities the effect putting it onto the battlefield gives it as it enters ("return it to the
+     * battlefield. It's an Aura enchantment with enchant Forest you control and …"), so an Aura it becomes is attached as it enters (CR 303.4f,
+     * 614.12). */
+    private fun withEntersAs(face: arcanum.api.FaceDefinition, entersAs: List<Mechanic>): arcanum.api.FaceDefinition = entersAs.fold(face) { f, m ->
+        when (m) {
+            is Mechanic.SetTypes -> {
+                val added = m.addSubtypes.filterIsInstance<arcanum.api.SubtypeRef.Literal>().map { it.subtype }
+                val removed = m.removeSubtypes.filterIsInstance<arcanum.api.SubtypeRef.Literal>().map { it.subtype }
+                f.copy(types = ((if (m.replaceTypes) m.add else f.types + m.add) - m.remove.toSet()).distinct(),
+                    subtypes = ((if (m.replaceSubtypes || m.replaceTypes) added else f.subtypes + added) - removed.toSet()).distinct())
+            }
+            is Mechanic.GainAbilities -> f.copy(abilities = f.abilities + m.abilities)
+            else -> f
+        }
     }
 
     /** [m] entering as a copy of [of] by [mod], with the counters it enters with as a copy and tapped if it enters tapped as a copy (CR 614.1c, 707.9b). */
@@ -792,6 +809,8 @@ internal object Actions {
             damage = when (mod) {
                 Modification.Skip -> return null
                 is Modification.MultiplyAmount -> damage.copy(amount = damage.amount * mod.factor)
+                // khm chunk 08: "half that damage, rounded down/up" (CR 107.1a)
+                is Modification.DivideAmount -> damage.copy(amount = divide(damage.amount, mod))
                 is Modification.AddAmount -> damage.copy(amount = damage.amount + e.value(mod.amount))
                 // lci: "an amount … less than Ojer's power … deals damage equal to Ojer's power instead" (CR 614.1a)
                 is Modification.RaiseAmountTo -> damage.copy(amount = maxOf(damage.amount, e.value(mod.amount)))
@@ -1001,6 +1020,9 @@ internal object Actions {
     fun payLife(act: Act, cause: Cause?, player: PlayerId, amount: Int): Int =
         loseLife(act, cause, player, amount, listOf(Meaning.LifePaid, Meaning.LifeLost))
 
+    /** khm chunk 08: [n] divided as [mod] says, rounded down or up (CR 107.1a). */
+    private fun divide(n: Int, mod: Modification.DivideAmount): Int = if (mod.roundUp) (n + mod.divisor - 1) / mod.divisor else n / mod.divisor
+
     /** One replacement's change to an amount (doubling, "plus one", skipping: null). */
     fun modifyAmount(act: Act, n: Int, r: Replacement): Int? {
         var amount = n
@@ -1009,6 +1031,8 @@ internal object Actions {
             amount = when (mod) {
                 Modification.Skip -> return null
                 is Modification.MultiplyAmount -> amount * mod.factor
+                // khm chunk 08: "half that many …, rounded down" (CR 107.1a)
+                is Modification.DivideAmount -> divide(amount, mod)
                 is Modification.AddAmount -> amount + e.value(mod.amount)
                 else -> amount
             }
@@ -1402,7 +1426,7 @@ internal object Actions {
         Replacements.candidates(act, cause).forEach { r ->
             val pattern = r.mechanic.event as? arcanum.api.EventPattern.Draw ?: return@forEach
             if (r.mechanic.modify.isEmpty() || r.mechanic.instead != null ||
-                r.mechanic.modify.any { it !is Modification.AddAmount && it !is Modification.MultiplyAmount }) return@forEach
+                r.mechanic.modify.any { it !is Modification.AddAmount && it !is Modification.MultiplyAmount && it !is Modification.DivideAmount }) return@forEach
             val e = Evaluator(act.board(), Context(you = r.controller, self = r.source, names = r.names))
             if (!e.matches(pattern.players, player)) return@forEach
             n = modifyAmount(act, n, r) ?: n

@@ -62,6 +62,9 @@ sealed interface Value {
         // mh3
         /** Only colorless mana ("if {C} was spent to cast it"; colorless is a type of mana, not a colour, CR 106.1b). */
         val colorless: Boolean = false,
+        // khm chunk 08
+        /** Only mana of a colour [colorsOf] has ("if {S} of any of that spell's colors was spent to cast it", CR 105.2, 106.3). */
+        val colorsOf: Objects? = null,
     ) : Value
     /** How many times [keyword]'s optional cost was paid for [of] ("for each time it was kicked", CR 702.33d–f). */
     @Serializable @SerialName("times-paid") data class TimesPaid(

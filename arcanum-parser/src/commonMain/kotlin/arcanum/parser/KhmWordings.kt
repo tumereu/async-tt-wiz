@@ -59,4 +59,25 @@ internal object Khm {
     val DEALS_DAMAGE_TO_TARGET_FOR_EACH = Regex("""(.+?) deals (\d+) damage to target (.+?) for each (.+)\.""")
     val CAST_THIS_WAY_EXILE_INSTEAD = Regex("""(.+?\.) If you cast (?:this card|it) this way and it would be put into your graveyard, exile it instead\.""")
     val CHOOSE_CARDS_IN_EACH_GRAVEYARD_OWNERS_SHUFFLE = Regex("""Choose (\w+) cards in each graveyard\. Their owners shuffle those cards into their libraries\.""")
+    // khm chunk 08
+    val MAY_CAST_FROM_EXILE_OPPONENTS_OWN_WITH_COUNTERS_SNOW = Regex("""You may cast spells from among cards in exile your opponents own with (\S+) counters on them, and you may spend mana from snow sources as though it were mana of any color to cast those spells\.""")
+    // khm chunk 08: Ascent of the Worthy: "Until your next turn, all damage that would be dealt to creatures you control is dealt to that creature instead."
+    // (reread as "… instead until your next turn."; a redirection, CR 614.1a, 614.9)
+    val ALL_DAMAGE_DEALT_TO_IS_DEALT_TO_INSTEAD = Regex("""All damage that would be dealt to (.+?) is dealt to (.+?) instead (until your next turn|this turn)\.""")
+    // khm chunk 08: Shackles of Treachery's granted "Whenever this creature deals damage, destroy target Equipment attached to it." (CR 301.5)
+    val DESTROY_TARGET_ATTACHED_TO_IT = Regex("""[Dd]estroy target (Equipment|Aura) attached to (it|this creature)\.""")
+    // khm chunk 08: Karfell Harbinger: "Spend this mana only to foretell a card from your hand or cast an instant or sorcery spell." (CR 702.143a, 106.6)
+    val FORETELL_A_CARD_OR = Regex("""foretell a card from your hand or (cast .+)""")
+    // khm chunk 08: Valkmira: "If a source an opponent controls would deal damage to you or a permanent you control, prevent 1 of that damage." (CR 615)
+    val SOURCE_WOULD_DEAL_TO_YOU_OR_PERMANENT_PREVENT_N = Regex("""If a source an opponent controls would deal damage to you or a permanent you control, prevent (\w+) of that damage\.""")
+    // khm chunk 08: Valkmira: "counter that spell or ability unless its controller pays {1}." (the spell or ability that targeted, CR 118.12)
+    val COUNTER_THAT_SPELL_OR_ABILITY_UNLESS_PAYS = Regex("""[Cc]ounter that spell or ability unless its controller pays ((?:\{[^}]+\})+)\.""")
+    // khm chunk 08: Old-Growth Troll: "It's an Aura enchantment with enchant Forest you control and "Enchanted Forest has '{T}: Add {G}{G}' and '…'"" after
+    // returning it to the battlefield (CR 303.4f, 205.1a, 613.1d)
+    val ITS_AN_AURA_WITH_ENCHANT_AND_QUOTED = Regex("""[Ii]t's an Aura enchantment with (enchant .+?) and "(.+)"\.?""")
+    val SINGLE_QUOTED = Regex("""'([^']+?)\.?'""")
+    // khm chunk 08: Old-Growth Troll's "Enchanted Forest has "{T}: Add {G}{G}." and "…"" (two quoted abilities)
+    val ENCHANTED_HAS_TWO_QUOTED = Regex("""Enchanted (land|Forest|Island|Swamp|Mountain|Plains) has "([^"]+)" and "([^"]+)"""")
+    // khm chunk 08: The World Tree: "As long as you control six or more lands, lands you control have "{T}: Add one mana of any color."" (CR 611.3a)
+    val AS_LONG_AS_LANDS_HAVE_QUOTED = Regex("""As long as (.+?), (lands you control) have "(.+)"""")
 }

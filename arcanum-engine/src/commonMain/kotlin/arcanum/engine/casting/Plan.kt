@@ -772,6 +772,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             // snc fixes: "as though it were mana of any color": coloured mana still can't pay {C} (CR 106.1b, 609.4b)
             p?.manaAsAnyColorOnly == true -> Mana.AsAnyColor.All
             p?.colorlessAsAnyColor == true -> Mana.AsAnyColor.Colorless
+            // khm chunk 08: only mana from snow sources (CR 609.4b)
+            p?.snowAsAnyColor == true -> Mana.AsAnyColor.Snow
             else -> Mana.AsAnyColor.None
         }
     }

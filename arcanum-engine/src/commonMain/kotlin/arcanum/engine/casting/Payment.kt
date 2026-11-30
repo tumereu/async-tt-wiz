@@ -655,6 +655,7 @@ internal object Payment {
             manaSpent = spentByKind(spent),
             manaSources = spent.mapNotNull { it.source },
             manaSourcesThen = spent.filter { it.source != null }.map { it.sourceThen },
+            manaSourceColors = spent.filter { it.source != null }.map { it.color },
             paid = paidCosts(plan),
             alternative = alternativePaid(plan),
             modesChosen = (o.castOrNone.modesChosen + plan.choices.modes).distinct(),
@@ -807,7 +808,7 @@ internal object Payment {
         }
         // snc: the mana spent to activate it, for "If mana from a Treasure was spent to activate this ability" (CR 602.2b, 106.3)
         val manaFacts = if (spent.isEmpty()) null else CastFacts(manaSpent = spentByKind(spent), manaSources = spent.mapNotNull { it.source },
-            manaSourcesThen = spent.filter { it.source != null }.map { it.sourceThen })
+            manaSourcesThen = spent.filter { it.source != null }.map { it.sourceThen }, manaSourceColors = spent.filter { it.source != null }.map { it.color })
         val item = plan.item.copy(names = plan.item.names.with(names), snapshots = plan.item.snapshots + snapshots,
             divided = plan.item.divided + plan.wholeShares(), timestamp = s.nextTimestamp(), cast = manaFacts)
         recorder.record(Change.StackItemAdded(item, s.stack.size, listOf(Meaning.Activated)))

@@ -149,6 +149,8 @@ data class CastFacts(
     /** snc fixes: each of [manaSources] as it produced its mana ([ManaUnit.sourceThen], CR 106.3), in the same order; null (or none):
      * read it as it is, or last existed. */
     val manaSourcesThen: List<arcanum.engine.view.Characteristics?> = emptyList(),
+    /** khm chunk 08: the colour of each of [manaSources]' mana (null: colorless), in the same order ("{S} of any of that spell's colors"). */
+    val manaSourceColors: List<arcanum.api.Color?> = emptyList(),
     /** The [arcanum.api.Condition.AsCast] conditions of its instructions that held as it was cast (CR 601.2i). */
     val heldAsCast: List<arcanum.api.Condition> = emptyList(),
     // neo

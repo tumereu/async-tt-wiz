@@ -241,7 +241,7 @@ internal object Replacements {
 
     /** Only changes the amount: doubling, "that much plus one". */
     private fun onlyAmount(r: Replacement): Boolean = r.prevention == null && r.mechanic.instead == null && r.mechanic.whenApplied == null &&
-        !r.mechanic.optional && r.mechanic.modify.isNotEmpty() && r.mechanic.modify.all { it is Modification.MultiplyAmount || it is Modification.AddAmount }
+        !r.mechanic.optional && r.mechanic.modify.isNotEmpty() && r.mechanic.modify.all { it is Modification.MultiplyAmount || it is Modification.DivideAmount || it is Modification.AddAmount }
 
     private fun commutes(r: Replacement): Boolean = r.prevention == null && r.mechanic.instead == null && r.mechanic.modify.all {
         it is Modification.EntersTapped || it is Modification.EntersWithCounters || it is Modification.EntersWithAbilities ||

@@ -63,7 +63,8 @@ internal object Fra {
     val ENTERING_DOESNT_TRIGGER = Regex("""(.+?) entering(?: the battlefield)? don't cause abilities(?: of (.+?))? to trigger\.""")
     val SPELLS_HAVE_KEYWORD = Regex("""(.+? spells you control) have ([a-z ]+)\.""")
     // afr chunk 08: also "Spells your opponents cast during your turn cost {1} more to cast."
-    val SPELLS_OPPONENTS_CAST_COST_MORE = Regex("""(.+? spells|Spells) your opponents cast( during your turn)? cost (\{\d+\}) more to cast\.""")
+    // khm chunk 08: also "Noncreature spells your opponents cast with mana value 4 or greater cost {2} more to cast." (the "with" after "cast")
+    val SPELLS_OPPONENTS_CAST_COST_MORE = Regex("""(.+? spells|Spells) your opponents cast( during your turn)? cost (\{\d+\}) more to cast\.|(.+? spells|Spells) your opponents cast (with .+?) cost (\{\d+\}) more to cast\.""")
     val COSTS_X_LESS_WHERE = Regex("""(.+?) costs \{X\} less to cast, where X is (.+)\.""")
     val COSTS_LESS_IF = Regex("""(.+?) costs ((?:\{[^}]+\})+) less to cast if (.+?)\.""") // snc chunk 07: the condition without "if"
     val GETS_FOR_EVERY = Regex("""(.+?) gets \+(\d+)/\+(\d+) for every (\w+) (cards in your graveyard)\.""")

@@ -936,7 +936,10 @@ internal object Events {
         }
         // dsk chunk 12: "this creature becomes the target of a spell or ability an opponent controls"
         BECOMES_TARGET_OF_OPPONENTS.matchEntire(text)?.let { m ->
-            return EventPattern.BecomesTarget(subject(m.groupValues[1], self) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Opponent))
+            // khm chunk 08: "you or another permanent you control becomes the target of …" (you too, CR 115.10)
+            val you = m.groupValues[1].startsWith("you or ")
+            return EventPattern.BecomesTarget(subject(m.groupValues[1].removePrefix("you or "), self) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Opponent),
+                players = PlayerFilter.You.takeIf { you })
         }
         // dsk chunk 12: "one or more land cards are put into your graveyard from your library" (a batch)
         // rvr chunk 05: "this card is put into your graveyard from your library" (Narcomoeba)

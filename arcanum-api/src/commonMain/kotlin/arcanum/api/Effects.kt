@@ -523,8 +523,12 @@ sealed interface TokenSpec {
     /** A token described by its characteristics ("a 1/1 white Soldier creature token with flying"). Its name, when the
      * text gives none, is its subtypes plus "Token" ("Soldier Token", CR 111.4); its colour is written as a colour
      * indicator. [power]/[toughness] set computed values ("an X/X Ooze token"), fixed when created and part of its
-     * copiable values (CR 707.2). */
-    @Serializable @SerialName("defined") data class Defined(val face: FaceDefinition, val power: Value? = null, val toughness: Value? = null) : TokenSpec
+     * copiable values (CR 707.2). [triggeredAbilitiesOf] (afr fixes): the token also has every triggered ability of these objects as
+     * they are when it is created ("with indestructible and all triggered abilities of the exiled cards"), part of its copiable values
+     * (CR 111.3, 707.2). */
+    @Serializable @SerialName("defined") data class Defined(
+        val face: FaceDefinition, val power: Value? = null, val toughness: Value? = null, val triggeredAbilitiesOf: Objects? = null,
+    ) : TokenSpec
     /** A predefined token (CR 111.10) by name; [PredefinedTokens] holds the definitions it knows. */
     @Serializable @SerialName("predefined") data class Predefined(val name: String) : TokenSpec
     /** A token that's a copy of [objects] (CR 707), with the exceptions [except] (CR 707.9b). */

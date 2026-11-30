@@ -1486,6 +1486,20 @@ internal object Effects {
     ) {
         val act = scope.act
         val e = scope.eval()
+        // afr fixes: "Those creatures don't untap during their controllers' next untap steps": each object's effect lasts through its own
+        // controller's next untap step, so a group with several controllers gets one effect per object (CR 611.2, 502.3)
+        val perController = ((duration as? Duration.ThroughNextStep)?.whose as? arcanum.api.Players.ControllerOf)?.objects
+        if (perController != null && locked == null && affects is Affected.Objects && affects.objects == perController) {
+            val ids = e.objects(perController)
+            if (ids.size > 1) {
+                val one = Objects.Bound(EACH_OBJECT)
+                ids.forEach { id ->
+                    applyMechanics(scope, mechanics, Affected.Objects(one), Duration.ThroughNextStep(duration.step, arcanum.api.Players.ControllerOf(one)),
+                        uses, amountLeft = amountLeft, extra = extra + (EACH_OBJECT to NamedValue.Objects(listOf(id))), perEvent = perEvent)
+                }
+                return
+            }
+        }
         var names = extra.entries.fold(scope.names) { n, (k, v) -> n.with(k, v) }
         // fin: "that player" of the trigger's event, for an effect that lasts after the trigger has resolved
         scope.event?.players?.takeIf { it.isNotEmpty() }?.let { names = names.with(arcanum.engine.query.Evaluator.EVENT_PLAYERS, NamedValue.Players(it)) }
@@ -1533,6 +1547,7 @@ internal object Effects {
     }
 
     private const val LOCKED = "\$affected"
+    private const val EACH_OBJECT = "\$each-object"
     private const val COPY_OF = "\$copy-of"
     private const val NEW_CONTROLLER = "\$new-controller"
 

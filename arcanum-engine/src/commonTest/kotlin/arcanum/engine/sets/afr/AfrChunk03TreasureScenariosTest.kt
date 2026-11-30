@@ -200,13 +200,14 @@ class AfrChunk03TreasureScenariosTest {
         expect { alice.hand has "Plains"; alice.library has idol }
     }
 
-    // "Otherwise" is only for a card that isn't an artifact card: an artifact card not put onto the battlefield stays in the library
+    // CR 608.2c: "Otherwise" follows "you may put it onto the battlefield" in the rules of English: an artifact card not put onto
+    // the battlefield goes to the hand too (rulings register, afr fixes)
     @Test
-    fun strongboxLeavesADeclinedArtifactInTheLibrary() = strongboxRolls20 {
+    fun strongboxPutsADeclinedArtifactIntoTheHand() = strongboxRolls20 {
         alice.chooses(idol)
         answer(Answer.YesNo(false))
         resolveAll()
-        expect { alice.library has idol; alice.hand lacks idol }
+        expect { alice.hand has idol; alice.library lacks idol }
     }
 
     // CR 608.2h, 602.2b: the artifact sacrificed to activate the ability deals the damage, as it last existed; 10—20 also makes a Treasure

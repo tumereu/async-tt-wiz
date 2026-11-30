@@ -1287,6 +1287,8 @@ internal object Events {
         when (text) {
             "the beginning of the end step" -> return EventPattern.StepBegins(arcanum.api.TurnStep.End, PlayerFilter.Any)
             "the beginning of each combat" -> return EventPattern.StepBegins(arcanum.api.TurnStep.BeginningOfCombat, PlayerFilter.Any)
+            // afr fixes: 'it has "At end of combat, exile this token."': as every end of combat step begins (CR 511.2)
+            "end of combat" -> return EventPattern.StepBegins(arcanum.api.TurnStep.EndOfCombat, PlayerFilter.Any)
             // gtc chunk 11: the upkeep of the player who controls the enchanted creature
             "the beginning of the upkeep of enchanted creature's controller" ->
                 return EventPattern.StepBegins(arcanum.api.TurnStep.Upkeep, PlayerFilter.Is(Players.ControllerOf(Objects.AttachedTo(Objects.Self))))

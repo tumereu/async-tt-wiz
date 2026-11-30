@@ -123,9 +123,12 @@ class DraftGalleryScreenshotTest {
             pod("p6", "Glimpse league", PodPhase.DRAFTED, PodAttention.NONE, 0, DraftMode.BOOSTER)),
             invitations = listOf(PodInvitation("p7", "Winchester rematch", bob, "2026-11-07T00:00:00Z"))))
         compose.onNodeWithText("Your pick · 2 packs").assertIsDisplayed()
+        // DRF-012, LOB-269 (owner, 2026-11-30): the same chat bubble as every other game and pod row, only on the Grid pod's
+        compose.onNodeWithTag("unread-chat-p4", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("unread-chat-p1", useUnmergedTree = true).assertDoesNotExist()
         shot("pods-list", "The Pods screen lists Alice's pods in the shared order: two waiting for her pick (\"Your pick · 2 packs\" " +
             "in Booster, just \"Your pick\" in Rotisserie) highlighted, a Sealed pod to build, Bob's invitation, then the rest; the Grid " +
-            "pod's status has a dot for unread chat messages.")
+            "pod's name has the chat bubble for unread chat messages (owner, 2026-11-30).")
     }
 
     // DRF-281, DRF-282, DRF-283, DRF-284, DRF-285, DRF-287 (a tall screen shows the whole form; Initial rares, owner 2026-11-21)

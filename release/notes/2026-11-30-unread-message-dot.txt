@@ -1,1 +1,1 @@
-2: A new chat message in a game or pod lights the green dot on the menu button and on its row in the menus, and the row shows a small chat bubble until you read it.
+2: A new chat message in a game or pod lights the green dot on the menu button and on its row in the menus, and its row in every list shows the same small chat bubble until you read it.

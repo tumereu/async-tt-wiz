@@ -13,7 +13,8 @@ internal object Stx {
     val CHOOSE_TARGET_UNTIL_EOT_IT_GAINS_QUOTED = Regex("""Choose target (.+?)\. Until end of turn, it gains ("[^"]+"(?: and "[^"]+")*)\.?""")
     val QUOTED = Regex(""""([^"]+)"""")
     // stx chunk 01: "If they don't, they lose 3 life." after "Each opponent may discard a card."
-    val IF_THEY_DONT_THEY = Regex("""If they don't, (they .+)""")
+    // stx sweep: any consequence, and "If they do" ("If they don't, you draw a card": once for each opponent who didn't)
+    val IF_THEY_DONT_THEY = Regex("""If they (don't|do), (.+)""")
     // stx chunk 02: Academic Dispute: "You may have it gain reach until end of turn."
     val MAY_HAVE_IT_GAIN_UNTIL_EOT = Regex("""You may have (?:it|that creature) gain ([a-z ,]+?) until end of turn\.""")
     // stx chunk 02: Retriever Phoenix: "If you would learn, you may instead return this card to the battlefield."

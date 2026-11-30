@@ -337,6 +337,7 @@ internal object Filters {
         // chunk 31: "card from a graveyard"
         // snc chunk 14: "spell, nonland permanent, or card in a graveyard": the zone belongs to the last alternative only when the
         // alternatives before it are complete nouns of their own (a spell and a permanent are never in a graveyard, CR 110.1, 405.1)
+        // stx close: "nonland permanent or card in a graveyard with mana value 2 or less" too (the "with" applies to both, CR 109.2)
         FROM_A_GRAVEYARD_LAST_ALTERNATIVE.matchEntire(phrase)?.let { m ->
             val earlier = m.groupValues[1].split(", ").map { noun(it) ?: return null }
             val last = noun(m.groupValues[2]) ?: return null
@@ -714,7 +715,8 @@ internal object Filters {
     // chunk 31
     private val IN_YOUR_GRAVEYARD = Regex("""(.+) (?:in|from) your graveyard""") // otj chunk 04: "from"
     private val IN_GRAVEYARDS = Regex("""(.+) in graveyards""")
-    private val FROM_A_GRAVEYARD_LAST_ALTERNATIVE = Regex("""(.+(?: spell| permanent| ability)), (?:or )?((?:\w+ )?card) (?:from|in) a graveyard""")
+    // stx close: also two alternatives without a comma ("nonland permanent or card in a graveyard")
+    private val FROM_A_GRAVEYARD_LAST_ALTERNATIVE = Regex("""(.+(?: spell| permanent| ability))(?:, (?:or )?| or )((?:\w+ )?card) (?:from|in) a graveyard""")
     private val FROM_A_GRAVEYARD = Regex("""(.+) (?:from|in) a graveyard""") // mkm chunk 09: "nonland card in a graveyard"
     // chunk 32
     // dmu chunk 06

@@ -1228,11 +1228,15 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         }
 
         /** For an "or" filter whose alternatives name zones only in part ("spell, nonland permanent, or card in a graveyard"), each
-         * alternative looks where it names, or where it would alone; null for any other filter. */
-        fun mixedZones(filter: ObjectFilter): Set<Zone>? =
-            if (filter is ObjectFilter.Or && filter.any.any { zonesIn(it).isEmpty() } && filter.any.any { zonesIn(it).isNotEmpty() })
+         * alternative looks where it names, or where it would alone; also for such an "or" under conditions naming no zone ("nonland
+         * permanent or card in a graveyard with mana value 2 or less", stx close: CR 115.1, 109.2); null for any other filter. */
+        fun mixedZones(filter: ObjectFilter): Set<Zone>? = when {
+            filter is ObjectFilter.Or && filter.any.any { zonesIn(it).isEmpty() } && filter.any.any { zonesIn(it).isNotEmpty() } ->
                 filter.any.flatMap { zonesIn(it).ifEmpty { defaultZones(it) } }.toSet()
-            else null
+            filter is ObjectFilter.And -> filter.all.singleOrNull { zonesIn(it).isNotEmpty() }
+                ?.let { (it as? ObjectFilter.Or)?.let(::mixedZones) }
+            else -> null
+        }
 
         private val GAME_ZONES = setOf<Zone>(Zone.Battlefield, Zone.Hand, Zone.Library, Zone.Graveyard, Zone.Exile, Zone.Stack, Zone.Command)
 

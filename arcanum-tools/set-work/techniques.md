@@ -16,8 +16,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   without a bind, `Sentences.followTargetsToBattlefield` points later steps at the new permanent (CR 400.7j): such a rule
   needs no own `postBind`. After a sentence puts one chosen or found card onto the battlefield, "it" is that permanent
   (`Sentences.nameTargetPutOntoBattlefield`), never the card it was.
-- "that many" binds the nearest amount an earlier part of the same ability defines (`context.thatMuch`, e.g. "sacrifice
-  any number of ..., then draw that many") before the trigger event's amount.
+- "that many"/"that much" binds the nearest amount an earlier part of the same ability defines (`context.thatMuch`, e.g.
+  "sacrifice any number of ..., then draw that many") before the trigger event's amount: new rules read it through
+  `Context.thatMany()`, never `Value.EventAmount`. "pay {2}{R} any number of times" = `CostPart.Mana(timesChosenAs = ...)`.
 - "If you do" after a step that can fail (a mandatory exile, move or sacrifice): bind the moved objects (`postBind`) and
   check `Condition.NonEmpty`. A mandatory `Step.Pay` counts as paid even when nothing moved, so `Did` is wrong there.
 - "You may pay/sacrifice/discard ... If you do" = `Step.Pay(mandatory = false, ...)` + `Step.If(Did)`; audits calling it
@@ -39,8 +40,11 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   this card" the graveyard card (`SelfAfter`, CR 400.7), so a later "When you do" can happen.
 - A reflexive "When you do" after an "any number" or "up to N" choice is `If(NonEmpty(bind))`: choosing nothing is no
   event (CR 603.12). "You may X. If you do, Y. If you don't, Z." is one `If(Did, then = Y, otherwise = Z)`.
-- An exile on a card that refers to cards "exiled with" it remembers them (`Sentences.remembersExile`, CR 607.2a); "target
-  card exiled with <self>" needs `InZone(Exile)` or the engine looks only on the battlefield.
+- An exile on a card that refers to cards "exiled with" it remembers them (`Sentences.remembersExile`, CR 607.2a), a
+  replacement's exiles too (`ChangeDestination.remember`); on a transforming card every exile on either face links to
+  "exiled with" on the other (one object, CR 607.1b). "target card exiled with <self>" needs `InZone(Exile)` or the engine
+  looks only on the battlefield. A number kept for later ("the chosen number", noted as it enters) is `Effect.Note(key,
+  value)` read by `Value.Remembered(key)`.
 - "that creature"/"it" in a damage trigger goes through `Sentences.damageThatRole` (the damaged one when this object dealt
   it); in a block trigger it is `EventRole.OtherCombatant`. "Blocks a Y" triggers are `perAttacker`, "becomes blocked by a
   Y" `perBlocker` (CR 509.3b-c). "That player" of a permanent entering is its controller, of a card put into a graveyard
@@ -154,7 +158,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   Union, players)`. "If a <kind> card was milled this way" = any milled card of that kind, wherever it went (CR 701.17c).
 - "Choose a number between A and B." binds `thatMuch = Bound("number")`; "During that turn, X." after an extra turn =
   mark the turn (`markExtraTurn`) + `Duration.DuringTurn(mark)`, not a delayed upkeep trigger. "it's night/day" are
-  `Condition.IsNight/IsDay`; daybound/nightbound are plain keywords (the engine runs day/night).
+  `Condition.IsNight/IsDay`; daybound/nightbound are plain keywords (the engine runs day/night). "If your life total would
+  be reduced to N or less" is `EventPattern.LifeTotalReduced`, judged once per event however many sources deal damage.
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`) comes before the first move; afterwards only
@@ -225,6 +230,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   amount caps its slot's targets at the amount (CR 601.2d); zero targets for "up to" stays legal (CR 115.6). Test them on a
   trigger too. A mark is read with `state.obj(card(x))?.marks?.contains(ObjectMark.Suspected)`.
 - A step that runs without priority (untap-step choices, end-step triggers): loop `resolve()` while `pending == null`.
+- Day/night turns with `change(Change.GameStatusChanged(GameStatus.DayNight(night = true), GameStatus.DayNight(night =
+  false)))` + `settle()`; it stays day into the next turn when the active player casts a spell (CR 732.2a). A refused X
+  answer leaves `Decision.Announce` open (check `.min`); "pay ... any number of times" is `Answer.Number(n)`, then pay.
 - Battles: with 3 players a Siege asks `ChoosePlayer` (its protector) on cast or at the first `passPriority()`; `settle()`
   leaves no priority holder, so in combat scenarios skip it. "One or more ... deal combat damage to a player or battle"
   batches, and counts "first time each turn", per player or per battle (`Triggers.batchKey`, CR 603.2c, 310.6).
@@ -278,7 +286,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - A restricted-mana "can't pay" test: `perform(Input.Cast(...))`, then `decision<Decision.ManaPayment>()` has no `ManaUse.Pool`.
 - One cycle of near-identical cards (e.g. lands that enter tapped unless a condition holds): one private helper in the
   chunk's test file, one test per card.
-- In one Gradle call, `--tests` applies to the task just before it; `bin/set-tests.sh` handles this.
+- In one Gradle call, `--tests` applies to the task just before it; `bin/set-tests.sh` handles this. A failing
+  `parsesTo`'s full expected and actual are in `arcanum-parser/build/test-results/jvmTest/TEST-*.xml`: diff them by tokens.
 - Sibling misreads: `<plan>/parser-base.snapshot` holds every card's model JSON (fifth tab column); a `python3 -I`
   scan of it finds every card with the same wrong shape in seconds, e.g. a `{"type":"bound","name":N}` with no binder
   (`bind`, `*Bind`, `announced`) in the same card. Without Gradle, dump one card's model through jshell on

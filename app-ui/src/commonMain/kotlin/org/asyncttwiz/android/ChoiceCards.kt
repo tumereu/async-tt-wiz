@@ -123,7 +123,10 @@ fun ChoiceCardFace(card: ChoiceCardData, modifier: Modifier = Modifier, selected
     val owner = if (card.own) OwnTableColor else OpponentTableColor
     val values = card.values?.takeIf { card.shown && card.ability == null }
     // TBL-246, TBL-247: its mana cost as symbols, while the layout's Settings show them
-    val manaCost = values?.manaCost?.takeIf { rememberCardAppearance().manaCosts }
+    val appearance = rememberCardAppearance()
+    val manaCost = values?.manaCost?.takeIf { appearance.manaCosts }
+    // TBL-246 variant (c), the owner's prototype (2026-11-30): the symbols at the name row's right end instead
+    val inTitle = appearance.manaCostsInTitle
     val desktop = desktopLayout()
     // A tapped card lies sideways, taking its sideways room
     Box(modifier.size(if (card.tapped) height else width, if (card.tapped) width else height)
@@ -144,7 +147,17 @@ fun ChoiceCardFace(card: ChoiceCardData, modifier: Modifier = Modifier, selected
             // TBL-239 (owner, 2026-11-29): the battlefield's bottom row, its type icons and its P/T, where it has values
             val bottomRow = values != null && (values.cardTypes.isNotEmpty() || values.corner.isNotEmpty())
             if (card.shown) Column(Modifier.fillMaxSize().padding(horizontal = width * .07f, vertical = height * .04f)) {
-                Text(card.name, fontSize = name, lineHeight = name * 1.15f, fontWeight = FontWeight.Bold, maxLines = 1,
+                if (manaCost != null && inTitle) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    // The name shortened before the symbols, which take no more than about half the row (choice)
+                    val pip = width.value * MANA_TITLE_PIP_SHARE
+                    val pips = manaPipsWidth(manaCost, room = width.value * .86f * MANA_TITLE_ROOM_SHARE, pip = pip)
+                    Text(card.name, Modifier.weight(1f), fontSize = name, lineHeight = name * 1.15f, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, color = MenuInk)
+                    Canvas(Modifier.padding(start = (pip * .15f).dp).size(pips.dp, pip.dp).clearAndSetSemantics {}) {
+                        drawManaPips(manaCost, right = size.width, top = 0f, room = size.width, pip = size.height)
+                    }
+                }
+                else Text(card.name, fontSize = name, lineHeight = name * 1.15f, fontWeight = FontWeight.Bold, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, color = MenuInk)
                 Box(Modifier.fillMaxWidth().weight(1f).padding(top = height * .04f, bottom = height * if (bottomRow) .02f else .04f)) {
                     // As on the battlefield: the type glyph while there is no art
@@ -154,7 +167,7 @@ fun ChoiceCardFace(card: ChoiceCardData, modifier: Modifier = Modifier, selected
                         }
                     })
                     // TBL-246: the mana cost over the art's top-right corner
-                    if (manaCost != null) Canvas(Modifier.matchParentSize().clearAndSetSemantics {}) {
+                    if (manaCost != null && !inTitle) Canvas(Modifier.matchParentSize().clearAndSetSemantics {}) {
                         val unit = width.toPx() / 28f
                         drawManaPips(manaCost, right = size.width - .6f * unit, top = .6f * unit, room = size.width - 1.2f * unit,
                             pip = MANA_PIP_SIZE * unit)
@@ -202,7 +215,7 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawManaPips(cost: String, 
     val tokens = manaCostTokens(cost)
     if (tokens.isEmpty() || room <= 0f) return
     val gap = pip * .08f
-    val each = minOf(pip, (room + gap) / tokens.size - gap)
+    val each = manaPipSize(tokens.size, room, pip)
     var at = right - tokens.size * (each + gap) + gap
     for (token in tokens) {
         val center = Offset(at + each / 2, top + each / 2)
@@ -211,6 +224,23 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawManaPips(cost: String, 
         at += each + gap
     }
 }
+
+/** TBL-246: how wide [drawManaPips] draws mana cost [cost] in [room] with symbols [pip] across (0 without symbols). */
+fun manaPipsWidth(cost: String, room: Float, pip: Float): Float {
+    val count = manaCostTokens(cost).size
+    if (count == 0 || room <= 0f) return 0f
+    return count * (manaPipSize(count, room, pip) + pip * .08f) - pip * .08f
+}
+
+/** TBL-246: one symbol's size when [count] of them, [pip] across at most, share [room]. */
+internal fun manaPipSize(count: Int, room: Float, pip: Float): Float = minOf(pip, (room + pip * .08f) / count - pip * .08f)
+
+/** TBL-246 variant (c) (owner prototype, 2026-11-30): a name row's mana cost symbol is this share of its card's width across, a
+ * little under the name's text height. */
+const val MANA_TITLE_PIP_SHARE = .22f
+
+/** TBL-246 variant (c): the most of the name row the symbols take (choice: about half), the name shortened before them. */
+const val MANA_TITLE_ROOM_SHARE = .55f
 
 /**
  * Holding a choice's card inspects it (I-D48), as on the table: the large card shows while held. Only cards the viewer

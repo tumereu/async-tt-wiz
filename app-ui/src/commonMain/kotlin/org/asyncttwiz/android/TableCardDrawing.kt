@@ -56,6 +56,15 @@ class TableCardPainter(val density: Float, scene: TableScene, val cache: TableDr
     val noteScale = scene.appearance.text(CardTextScalePart.VALUES)
     val valueScale = scene.appearance.text(CardTextScalePart.VALUES)
     val titleBand = cardTitleBand(titleScale)
+    /** TBL-246 variant (c), the owner's prototype: mana costs in the name row rather than over the art. */
+    val manaCostsInTitle = scene.appearance.manaCostsInTitle
+    /** [value] as it fits [width] (card-local dp) at the paint's text size: whole, or shortened with an ellipsis. */
+    fun ellipsized(value: String, width: Float): String {
+        if (cache.measure(value) / density <= width) return value
+        var keep = value.length - 1
+        while (keep > 0 && cache.measure(value.take(keep).trimEnd() + "…") / density > width) keep--
+        return if (keep <= 0) "" else value.take(keep).trimEnd() + "…"
+    }
     val artBottom = 40f - maxOf(10f, 7f * valueScale + 3f)
     fun DrawScope.text(value: String, x: Float, y: Float, max: Int = 16) {
         drawNativeText(value.take(max), x * density, y * density, paint)
@@ -361,7 +370,20 @@ class TableCardPainter(val density: Float, scene: TableScene, val cache: TableDr
         val titleInset = if (i.token) cardWidth * .22f else 2 * ez
         val textColor = paint.color
         if (i.enteredThisTurn) paint.color = i.titleColor
-        fittedText(title, x + titleInset, y + (1 + 7 * titleScale) * tz, cardWidth - 2 * titleInset)
+        // TBL-246 variant (c), the owner's prototype (2026-11-30): the mana cost at the name row's right end (before a hand row
+        // card's zone badge, ZON-079), the name shortened with an ellipsis before it
+        val titleCost = i.manaCost?.takeIf { manaCostsInTitle }
+        if (titleCost != null) {
+            val right = minOf(cardWidth - titleInset, cardWidth - (if (i.handZone != null) 2 * zoneBadgeRadius(cardWidth) - 1f else 0f))
+            val pip = minOf(MANA_TITLE_PIP_SHARE * 28f * titleScale, titleBand - 2f) * tz
+            val room = (right - titleInset) * MANA_TITLE_ROOM_SHARE
+            val pips = manaPipsWidth(titleCost, room, pip)
+            val each = manaPipSize(manaCostTokens(titleCost).size, room, pip)
+            manaPips(titleCost, right, top = titleBand * tz / 2 - each / 2, room = room, size = pip)
+            val nameRoom = (right - pips - .8f * tz - titleInset).coerceAtLeast(0f)
+            fittedText(ellipsized(title, nameRoom), x + titleInset, y + (1 + 7 * titleScale) * tz, nameRoom)
+        }
+        else fittedText(title, x + titleInset, y + (1 + 7 * titleScale) * tz, cardWidth - 2 * titleInset)
         paint.color = textColor
         paint.isFakeBoldText = false
         // The art between the name row and the P/T row (each [tz] tall in card units), inside the frame ([ez])
@@ -394,7 +416,7 @@ class TableCardPainter(val density: Float, scene: TableScene, val cache: TableDr
         damageBadge()
         cardAnnotations(i, x, y, z)
         // TBL-246: its mana cost over the art's top-right corner, under a hand row card's zone badge (ZON-079)
-        i.manaCost?.let { cost ->
+        i.manaCost?.takeIf { !manaCostsInTitle }?.let { cost ->
             val badge = if (i.handZone != null) 2 * zoneBadgeRadius(cardWidth) - 2f else 0f
             manaPips(cost, right = cardWidth - 2 * ez - .6f * tz, top = maxOf(artTop + .6f * tz, badge + .5f * tz),
                 room = cardWidth - 4 * ez - 1.2f * tz, size = MANA_PIP_SIZE * valueScale * tz)

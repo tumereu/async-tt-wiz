@@ -38,21 +38,19 @@ class ResolutionBeatTest {
             "a card drawn")
     }
 
-    // TBL-150, TBL-038 (owner, 2026-11-29): the beat is about 0.35 s at Card move speed 1×, scaled by it; a repeat's is shorter, down
-    // to 0.3 s (never longer than the first)
-    @Test fun theBeatIsAboutAThirdOfASecondScaledByCardMoveSpeed() {
-        assertEquals(350L, StackSchedule.beatMillis(1f))
-        assertEquals(175L, StackSchedule.beatMillis(2f))
-        assertEquals(1_400L, StackSchedule.beatMillis(.25f))
-        assertEquals(listOf(350L, 300L, 300L), (0..2).map { StackSchedule.beatMillis(1f, it) })
-        assertEquals(listOf(117L, 100L), (0..1).map { StackSchedule.beatMillis(3f, it) })
+    // TBL-150, TBL-038 (owner, 2026-11-30): the beat is about 0.15 s at Card move speed 1×, scaled by it, a repeat's as long
+    @Test fun theBeatIsAboutASixthOfASecondScaledByCardMoveSpeed() {
+        assertEquals(150L, StackSchedule.beatMillis(1f))
+        assertEquals(75L, StackSchedule.beatMillis(2f))
+        assertEquals(600L, StackSchedule.beatMillis(.25f))
+        assertEquals(50L, StackSchedule.beatMillis(3f))
     }
 
     // TBL-150, HIS-023: timeline mode's Auto keeps the beat after an event that resolved something you can see, none after others
     @Test fun timelineAutoKeepsTheBeatAfterAResolution() {
         val gained = tableBoard(base.copy(root = base.root.copy(id = "gained"), board = base.board.copy(
             players = base.board.players.map { if (it.accountId == "a") it.copy(life = "21") else it })))
-        assertEquals(350L, reviewBeatMillis(before, gained, 1f))
+        assertEquals(150L, reviewBeatMillis(before, gained, 1f))
         assertEquals(0L, reviewBeatMillis(before, tableBoard(base.copy(root = base.root.copy(id = "nothing"))), 1f), "nothing seen changed")
         assertEquals(0L, reviewBeatMillis(tableBoard(base), gained, 1f), "no entry left the Stack")
         assertEquals(0L, reviewBeatMillis(null, gained, 1f), "the first board looked at")

@@ -312,7 +312,10 @@ class CardFacesScreenshotTest {
     }
 
     // TBL-239, TBL-245, TBL-246: a graveyard list's cards show their tints, mana costs, type icons and printed P/T or loyalty
-    @Test fun aGraveyardListShowsTypesAndPowerAndToughness() {
+    @Test fun aGraveyardListShowsTypesAndPowerAndToughness() = graveyardList("$SCREENSHOTS/zones/graveyard-types-pt.png",
+        "Alice's graveyard list opened by a double tap on her graveyard: each card tinted in its colours with its mana cost symbols, its type icons and in its corner a creature's printed P/T or the planeswalker's printed loyalty 3.")
+
+    private fun graveyardList(shot: String, caption: String) {
         val toolkit = TableToolkitController(a, { engineTableBoard(graveBoard, a) }, { true }, { _, _ -> true })
         render(graveBoard, toolkit = toolkit)
         compose.onNodeWithContentDescription("Alice graveyard, 7 cards").performTouchInput { doubleClick() }
@@ -325,13 +328,15 @@ class CardFacesScreenshotTest {
         assertEquals("2/2", stalkerRow.corner)
         assertEquals("{1}{G}", stalkerRow.manaCost)
         assertEquals("3", scene.items.single { it.label == "Graveyard panel: Ash Oracle" }.corner, "its printed loyalty")
-        captureShot("$SCREENSHOTS/zones/graveyard-types-pt.png",
-            "Alice's graveyard list opened by a double tap on her graveyard: each card tinted in its colours with its mana cost symbols, its type icons and in its corner a creature's printed P/T or the planeswalker's printed loyalty 3.")
+        captureShot(shot, caption)
     }
 
     // TBL-239, TBL-245, TBL-246: the cards of a discard panel (Alice's discard to hand size, played on the simulated server) show
     // their tints, mana costs, type icons and P/T
-    @Test fun aDiscardPanelShowsTypesAndPowerAndToughness() {
+    @Test fun aDiscardPanelShowsTypesAndPowerAndToughness() = discardPanel("$SCREENSHOTS/panels/discard-types-pt.png",
+        "Alice's discard to hand size: each card of the Hand area tinted red (her Mountains as red lands), with its mana cost symbol over its art, its type icon and an Ember Cub's P/T 2/1 on its bottom row.")
+
+    private fun discardPanel(shot: String, caption: String) {
         val kit = EngineTableKit()
         try {
             kit.toAliceDiscard()
@@ -355,11 +360,78 @@ class CardFacesScreenshotTest {
                 SemanticsMatcher.expectValue(ChoiceCardValues, "Creature, 2/1")).onFirst().assertExists()
             compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Storm Spark") and inHand and
                 SemanticsMatcher.expectValue(ChoiceCardValues, "Instant") and SemanticsMatcher.expectValue(CardManaCost, "{R}")).onFirst().assertExists()
-            captureShot("$SCREENSHOTS/panels/discard-types-pt.png",
-                "Alice's discard to hand size: each card of the Hand area tinted red (her Mountains as red lands), with its mana cost symbol over its art, its type icon and an Ember Cub's P/T 2/1 on its bottom row.")
+            captureShot(shot, caption)
         } finally {
             AutomatumBoards.reset()
         }
+    }
+
+    /** TBL-246 variant (c), the owner's prototype (2026-11-30): the [layout]'s Hand card size 1.3× and the mana costs in the name
+     * row while [block] runs. */
+    private fun withVariantC(layout: AppLayout = AppLayout.Phone, block: () -> Unit) {
+        val preferences = CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current, layout)
+        preferences.customizeAreas(true)
+        preferences.setSize(1.3f, CardArea.HAND)
+        preferences.manaCostsInTitle(true)
+        try { block() } finally { preferences.manaCostsInTitle(false); preferences.customizeAreas(false) }
+    }
+
+    // TBL-246 variant (c) (owner gallery review 2026-11-30: "mana cost on title bar, taking space from the name"): the setting is
+    // read, off by default, and leaves which cards show a mana cost as it was
+    @Test fun variantCIsOffByDefaultAndKeepsWhichCardsShowCosts() {
+        val preferences = CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current)
+        assertEquals(false, preferences.read().manaCostsInTitle)
+        withVariantC {
+            assertTrue(preferences.read().manaCostsInTitle)
+            val items = handRow(handBoard, preferences.read())
+            assertEquals("{2}{W}{U}{B}", items.named("Triumvirate Sage").manaCost)
+            assertNull(items.named("Tidegrove Ford").manaCost, "a land has no mana cost")
+            assertTrue(handRow(handBoard, preferences.read().copy(manaCosts = false)).all { it.manaCost == null },
+                "\"Show mana costs\" off still hides them (TBL-247)")
+        }
+        assertEquals(false, preferences.read().manaCostsInTitle)
+        // The symbols' row: as wide as its symbols, shrinking them where the room is short
+        assertEquals(5f * 2 + .4f, manaPipsWidth("{1}{G}", room = 100f, pip = 5f), .001f)
+        assertEquals(10f, manaPipsWidth("{2}{W}{U}{B}", room = 10f, pip = 5f), .001f)
+        assertEquals(0f, manaPipsWidth("", room = 10f, pip = 5f))
+    }
+
+    // TBL-246 variant (c): the owner's prototype in portrait, landscape and on the desktop table (beside (a) and (b))
+    @Test fun handFacesVariantCPortrait() = withVariantC {
+        render(handBoard)
+        compose.onNode(SemanticsMatcher.expectValue(CardManaCost, "{2}{W}{U}{B}")).assertExists()
+        captureShot("$SCREENSHOTS/hand-faces/portrait-c.png",
+            "(c) The same hand with the Hand card size at 1.3× and each card's mana cost as symbols at the right end of its name row, the name shortened with an ellipsis before them, nothing over the art; the same faint tints (choice: the symbols a little under the name's height, taking at most about half the row).")
+    }
+
+    @Test @Config(qualifiers = "w892dp-h412dp-land-mdpi") fun handFacesVariantCLandscape() = withVariantC {
+        render(handBoard, landscape = true)
+        captureShot("$SCREENSHOTS/hand-faces/landscape-c.png",
+            "(c) The same hand in landscape with the Hand card size at 1.3× and the mana cost symbols at the right end of each name row, where the fan's next card covers them on all but the last card (choice: the symbols a little under the name's height, taking at most about half the row).")
+    }
+
+    @Test @Config(qualifiers = "w1440dp-h900dp-land-mdpi") fun handFacesVariantCOnTheDesktopTable() = withVariantC(AppLayout.Desktop) {
+        CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current, AppLayout.Desktop).fullPicture(hand = true, enabled = false)
+        render(handBoard, desktop = true)
+        captureShot("$SCREENSHOTS/hand-faces/desktop-c.png",
+            "(c) The same desktop hand (\"Hand cards: full picture\" off) with the Hand card size at 1.3× and the mana cost symbols at the right end of each name row, sized with the name, where the fan's next card covers them until a card rises (choice: the symbols a little under the name's height, taking at most about half the row).")
+    }
+
+    // TBL-246 variant (c) on the other small cards: the battlefield (no mana costs there, as in (a)), a graveyard list, a discard panel
+    @Test fun battlefieldVariantC() = withVariantC {
+        render(tintBoard)
+        captureShot("$SCREENSHOTS/battlefield/tints-c.png",
+            "(c) The battlefields of every tint with variant (c) on: battlefield cards unchanged, their faint tints and no mana cost (as in (a), TBL-246), the hand's cards 1.3× (question for the owner: should battlefield cards also show their mana cost in the name row).")
+    }
+
+    @Test fun aGraveyardListVariantC() = withVariantC {
+        graveyardList("$SCREENSHOTS/zones/graveyard-c.png",
+            "(c) Alice's graveyard list opened by a double tap on her graveyard: each card tinted, its mana cost symbols at the right end of its name row, the name shortened before them, its type icons and P/T or loyalty on its bottom row, nothing over the art.")
+    }
+
+    @Test fun aDiscardPanelVariantC() = withVariantC {
+        discardPanel("$SCREENSHOTS/panels/discard-c.png",
+            "(c) Alice's discard to hand size: each card of the Hand area tinted, its mana cost symbol at the right end of its name row, the name shortened before it, its type icon and P/T on its bottom row, nothing over the art.")
     }
 
     // TBL-247: the switch in Settings → Table

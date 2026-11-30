@@ -1,0 +1,1 @@
+(c) Alice's graveyard list opened by a double tap on her graveyard: each card tinted, its mana cost symbols at the right end of its name row, the name shortened before them, its type icons and P/T or loyalty on its bottom row, nothing over the art.

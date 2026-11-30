@@ -23,6 +23,10 @@ data class CardAppearance(
     val battlefieldFullPicture: Boolean = false,
     /** TBL-247 (owner 2026-11-29): the mana cost symbols on hand, panel and picker cards (TBL-246) show. */
     val manaCosts: Boolean = true,
+    /** TBL-246 variant (c), a prototype for the owner's pick (owner gallery review 2026-11-30: "mana cost on title bar, taking space
+     * from the name"): the mana cost symbols at the right end of the card's name row, the name shortened before them, rather
+     * than over the art. Off by default; no Settings switch until the owner picks ([CardAppearancePreferences.manaCostsInTitle]). */
+    val manaCostsInTitle: Boolean = false,
 ) {
     /** The slider size of [area] (TBL-034), as Settings shows it. */
     fun slider(area: CardArea) = cardScale(if (customizeAreas) areas[area] ?: cardSize else cardSize)
@@ -76,7 +80,13 @@ class CardAppearancePreferences(platform: AppPlatform, layout: AppLayout = AppLa
             CardTextScalePart.entries.associateWith { cardScale(store.getFloat("text/${it.name}", text)) }, defaults.layout,
             store.getBoolean(HAND_FULL_PICTURE, defaults.handFullPicture),
             store.getBoolean(BATTLEFIELD_FULL_PICTURE, defaults.battlefieldFullPicture),
-            store.getBoolean(MANA_COSTS, defaults.manaCosts))
+            store.getBoolean(MANA_COSTS, defaults.manaCosts), store.getBoolean(MANA_COSTS_IN_TITLE, defaults.manaCostsInTitle))
+    }
+
+    /** TBL-246 variant (c), the owner's prototype: the mana cost symbols in the name row ([enabled]) or over the art. */
+    fun manaCostsInTitle(enabled: Boolean) {
+        AppLog.info("settings", "Mana costs ${if (enabled) "in the name row" else "over the art"} ($layoutName)")
+        store.edit().putBoolean(MANA_COSTS_IN_TITLE, enabled).apply()
     }
 
     /** TBL-247: the mana cost symbols (TBL-246) show, or not ([enabled]). */
@@ -113,6 +123,7 @@ class CardAppearancePreferences(platform: AppPlatform, layout: AppLayout = AppLa
         const val HAND_FULL_PICTURE = "full-picture/hand"
         const val BATTLEFIELD_FULL_PICTURE = "full-picture/battlefield"
         const val MANA_COSTS = "mana-costs"
+        const val MANA_COSTS_IN_TITLE = "mana-costs/in-title"
     }
 }
 

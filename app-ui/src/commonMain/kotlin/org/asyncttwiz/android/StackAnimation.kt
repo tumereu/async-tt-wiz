@@ -56,10 +56,9 @@ object StackSchedule {
      * owner 2026-11-29: from 0.15 s). */
     const val RESOLUTION_FLOOR_SHARE = 300.0 / MAX_CARD_MOVE_DURATION_MILLIS
     /** Step 5 (TBL-150, playtest Q, owner 2026-11-29: "being able to see all resolve one by one with the beat"): after a
-     * resolution that changed something you can see, the table rests this long before what comes next. */
-    const val BEAT_MILLIS = 350L
-    /** Step 5: a repeat's beat is no shorter than this. */
-    const val BEAT_FLOOR_MILLIS = 300L
+     * resolution that changed something you can see, the table rests this long before what comes next, a repeat of the same
+     * ability as long (owner gallery review 2026-11-30: "the 0.3s beat feels too slow. 0.15s feels right", for every beat). */
+    const val BEAT_MILLIS = 150L
     /** Step 5: the arrows fade out over this long as the effect reaches their targets. */
     const val ARROW_FADE_MILLIS = 300L
 
@@ -94,9 +93,9 @@ object StackSchedule {
     fun targetingMillis(targets: Int, multiplier: Float, repeats: Int = 0): Long = if (targets <= 0) 0L else
         arrowGrowMillis(multiplier, repeats) + (targets - 1) * arrowStaggerMillis(multiplier, repeats) + arrowReadMillis(multiplier, repeats)
 
-    /** Step 5 (TBL-150): the beat after a resolution that changed something you can see, at Card move speed [multiplier], shorter
-     * for a repeat of the same ability in its chain (down to [BEAT_FLOOR_MILLIS]). */
-    fun beatMillis(multiplier: Float, repeats: Int = 0): Long = scaled(BEAT_MILLIS, BEAT_FLOOR_MILLIS, multiplier, repeats)
+    /** Step 5 (TBL-150): the beat after a resolution that changed something you can see, at Card move speed [multiplier], the
+     * same for a repeat of the same ability in its chain (owner 2026-11-30). */
+    fun beatMillis(multiplier: Float): Long = scaled(BEAT_MILLIS, BEAT_MILLIS, multiplier, 0)
 
     /** Step 5: the share of its effect's animation time a resolution takes (1 the first time, shorter for a repeat). */
     fun resolutionShare(repeats: Int): Double = if (repeats <= 0) 1.0 else maxOf(RESOLUTION_FLOOR_SHARE, playShowRepeatFactor(repeats))
@@ -251,7 +250,7 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
     val beatOwed: Boolean get() = beat?.done == false
 
     /** TBL-150: the beat after the resolution of [entries] on the board at [node], the [repeats]th repeat of its ability in its
-     * chain (shorter, StackSchedule.beatMillis). */
+     * chain (logged; its beat as long as the first's, StackSchedule.beatMillis). */
     class Beat(val entries: List<String>, val node: String, val repeats: Int, internal val serial: Long? = null) {
         internal var started = false
         internal var skipped = false
@@ -400,7 +399,7 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
         if (b.done) return
         if (b.started) { snapshotFlow { b.done }.first { it }; return }
         b.started = true
-        b.total = StackSchedule.beatMillis(multiplier, b.repeats)
+        b.total = StackSchedule.beatMillis(multiplier)
         StackAnimationProbe.beat?.invoke(viewer, b.entries, b.total)
         val start = withFrameMillis { it }
         var last = start

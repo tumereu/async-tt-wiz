@@ -641,8 +641,6 @@ internal object Filters {
             "suspected" -> return ObjectFilter.HasStatus(arcanum.api.Status.Marked(arcanum.api.ObjectMark.Suspected))
             // khm chunk 07: "each foretold card you own in exile" (exiled face down by foretell, CR 702.143a)
             "foretold" -> return ObjectFilter.HasStatus(arcanum.api.Status.Marked(arcanum.api.ObjectMark.Foretold))
-            // znr chunk 01: "a kicked spell" (its kicker cost was paid, CR 702.33d)
-            "kicked" -> return ObjectFilter.WasPaid(arcanum.api.Keyword.Kicker.Kind, times = 1)
         }
         COLORS[word]?.let { return ObjectFilter.OfColor(it) }
         // otj chunk 02: "outlaw": an Assassin, Mercenary, Pirate, Rogue and/or Warlock (CR 700.12)
@@ -1097,6 +1095,8 @@ internal object Events {
             return EventPattern.Cast(spell = Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), Filters.spellKind(m.groupValues[1]) ?: return null), by = PlayerFilter.You)
         }
         YOU_CAST.matchEntire(text)?.let { m ->
+            // znr chunk 01: "you cast a kicked spell" (its kicker cost was paid, CR 702.33d)
+            if (m.groupValues[1] == "kicked") return EventPattern.Cast(spell = ObjectFilter.WasPaid(arcanum.api.Keyword.Kicker.Kind, times = 1), by = PlayerFilter.You)
             val kind = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { Filters.spellKind(it) ?: return null } ?: ObjectFilter.Any
             return EventPattern.Cast(spell = kind, by = PlayerFilter.You)
         }

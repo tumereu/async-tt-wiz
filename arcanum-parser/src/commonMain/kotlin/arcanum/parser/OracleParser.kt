@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 182
+    const val VERSION: Int = 184
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -956,6 +956,11 @@ object OracleParser {
             if (m.groupValues[1] !in RulesWords.subtypes) return null
             return Keyword.Equip(Cost.mana(ManaCost.parse(m.groupValues[2]) ?: return null), onto = arcanum.api.ObjectFilter.Sub(arcanum.api.Subtype(m.groupValues[1])))
         }
+        // stx chunk 04: "Equip creature token {1}", "Equip legendary creature {3}" ("Equip [quality] creature", CR 702.6c)
+        EQUIP_QUALITY_CREATURE.matchEntire(part)?.let { m ->
+            val onto = Filters.noun(m.groupValues[1]) ?: return null
+            return Keyword.Equip(Cost.mana(ManaCost.parse(m.groupValues[2]) ?: return null), onto = onto)
+        }
         // dsk chunk 06: "Plainscycling {2}", "Basic landcycling {1}" (CR 702.29e)
         TYPECYCLING.matchEntire(part)?.let { m ->
             val cost = ManaCost.parse(m.groupValues[2]) ?: return null
@@ -1055,6 +1060,7 @@ object OracleParser {
     // hob chunk 06
     private val EQUIP_PLANESWALKER = Regex("""Equip planeswalker (\{.+\})""")
     private val EQUIP_SUBTYPE = Regex("""Equip ([A-Z][a-z]+) (\{.+\})""")
+    private val EQUIP_QUALITY_CREATURE = Regex("""Equip ([a-z]+ creature|creature token) (\{.+\})""")
     private val EQUIP_EITHER = Regex("""Equip ((?:\{[^}]+\})+) or ((?:\{[^}]+\})+)""")
     // chunk 40
     private val LANDWALK = Regex("""([A-Z][a-z]+)walk""")

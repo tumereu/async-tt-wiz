@@ -26,6 +26,7 @@ internal object EoePhrases {
     // eoe chunk 07: "you've cast two or more spells this turn", "you've cast another spell this turn" (not the spell being cast)
     // mom chunk 02: "you've cast three or more instant and/or sorcery spells this turn" (each such spell counts once, CR 601.2i)
     // rvr chunk 04: also of a kind, "you've cast three or more instant and sorcery spells this turn" (each spell either one)
+    private val CAST_ANOTHER_KIND = Regex("""you've cast another (.+?) spell this turn""")
     private val CAST_N_OR_MORE = Regex("""you've cast (\w+) or more (?:(.+?) )?spells this turn""")
     // eoe chunk 07: "you've gained 3 or more life this turn"; sos chunk 05 "you gained 2 or more ...", afr chunk 10 "you lost 2 or more ..."
     private val GAINED_N_OR_MORE = Regex("""you(?:'ve)? (gained|lost) (\d+) or more life this turn""")
@@ -41,6 +42,12 @@ internal object EoePhrases {
         }
         if (text == "you've cast another spell this turn")
             return Condition.HappenedThisTurn(EventPattern.Cast(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), PlayerFilter.You), atLeast = 1, measure = Measure.Events)
+        // stx chunk 04: "you've cast another instant or sorcery spell this turn" (a spell of that kind other than this one, CR 601.2f)
+        CAST_ANOTHER_KIND.matchEntire(text)?.let { m ->
+            val spells = Filters.noun(m.groupValues[1] + " spell") ?: return null
+            return Condition.HappenedThisTurn(EventPattern.Cast(Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), spells), PlayerFilter.You),
+                atLeast = 1, measure = Measure.Events)
+        }
         GAINED_N_OR_MORE.matchEntire(text)?.let { m ->
             // counted by the life gained or lost (CR 119.9, 119.3)
             val event = if (m.groupValues[1] == "gained") EventPattern.GainLife(PlayerFilter.You) else EventPattern.LoseLife(PlayerFilter.You)

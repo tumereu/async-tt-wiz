@@ -211,7 +211,8 @@ internal object Casting {
      * mana to pay with; CR 101.2, 601.2c, 601.2h, 118.3): then nothing about it happened and the card stays where it is.
      */
     fun castByEffect(act: arcanum.engine.action.Act, player: arcanum.engine.state.PlayerId, card: ObjectId,
-                     withoutPaying: Boolean, cost: arcanum.api.Cost?, transformed: Boolean = false, manaAsAnyType: Boolean = false): ObjectId? {
+                     withoutPaying: Boolean, cost: arcanum.api.Cost?, transformed: Boolean = false, manaAsAnyType: Boolean = false,
+                     costChange: arcanum.api.CostChange? = null): ObjectId? {
         val o = act.state.obj(card) ?: return null
         val snap = Snapshot(act.state)
         // CR 712.8a: cast transformed, a transforming double-faced card is its back face (a Siege, CR 310.12b)
@@ -244,7 +245,9 @@ internal object Casting {
             marksAsCast = o.marks))?.let(act::record)
         // fin: "mana of any type can be spent to cast that spell" (CR 609.4b)
         val terms = arcanum.api.Mechanic.MayPlay(o.zone, PlayKind.Cast, cost = cost, withoutPaying = withoutPaying && cost == null,
-            holder = arcanum.api.PlayerFilter.You, manaAsAnyColor = manaAsAnyType)
+            holder = arcanum.api.PlayerFilter.You, manaAsAnyColor = manaAsAnyType,
+            // stx: "It costs {4} less to cast this way" (CR 601.2f)
+            costChange = costChange)
         var asked = false
         var c = Continuation.Announcing(player, Announced.Spell(onStack, CastWay(face, alternative = alternative), terms, byEffect = true), AnnounceStage.Modes,
             Choices(from = o.zone))

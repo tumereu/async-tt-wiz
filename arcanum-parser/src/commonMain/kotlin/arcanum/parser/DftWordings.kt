@@ -199,5 +199,6 @@ internal object DftPhrases {
     private val WITH_NO_ABILITIES = Regex("""(.+) with no abilities""")
     private val PERMANENTS_YOU_CONTROL_THAT_ARE = Regex("""the number of permanents you control that are (.+)""")
     private val N_PLUS = Regex("""(\d+) plus (.+)""")
-    private val ENTERED_UNDER_YOUR_CONTROL_THIS_TURN = Regex("""the number of (.+) that entered the battlefield under your control this turn""")
+    // stx chunk 07: also "the number of lands you had enter the battlefield under your control this turn"
+    private val ENTERED_UNDER_YOUR_CONTROL_THIS_TURN = Regex("""the number of (.+?) (?:that entered|you had enter) the battlefield under your control this turn""")
 }

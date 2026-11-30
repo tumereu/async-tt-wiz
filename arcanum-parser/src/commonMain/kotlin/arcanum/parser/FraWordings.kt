@@ -123,7 +123,8 @@ internal object Fra {
     val PROLIFERATE_TIMES = Regex("""[Pp]roliferate (?:(\w+) times|(twice))\.""") // one chunk 01: Ezuri, "proliferate twice"
     val REMOVE_UP_TO_COUNTERS = Regex("""Remove up to (\w+) counters from (another )?target (.+)\.""")
     val EXILE_UP_TO_ONE_THEN_RETURN = Regex("""Exile up to one (other )?target (.+?), then return that card to the battlefield under its owner's control\.""")
-    val PER_OPPONENT = Regex("""(destroy|tap|exile|return|put \w+ \S+ counters? on) (up to one )?target (.+?) that player controls( to its owner's hand)?\.""")
+    // stx chunk 07: also "gain control of", and a "with …" qualifier after "that player controls" (Tempted by the Oriq)
+    val PER_OPPONENT = Regex("""(destroy|tap|exile|return|gain control of|put \w+ \S+ counters? on) (up to one )?target (.+?) that player controls( with [^.]+?)?( to its owner's hand)?\.""")
     val BEHOLD = Regex("""[Bb]ehold an? (.+)""")
     val EXILE_FROM_HAND_TARGET_GAINS_UNTIL_CAST = Regex("""(.+?, Exile this card from your hand): Target (.+?) gains "(.+)" until this card is cast from exile\. You may cast this card for as long as it remains exiled\.""")
     val DIES_IF_NOT_TOKEN_COPY = Regex("""When (.+?) dies, if it isn't a token, create a token that's a copy of it\.""")
@@ -154,7 +155,8 @@ internal object FraPhrases {
     // fra chunk 02: "creature or planeswalker that's green or blue"
     private val THATS_COLOR_OR_COLOR = Regex("""(.+?) that's (white|blue|black|red|green) or (white|blue|black|red|green)""")
     // fra chunk 03: "creature that entered this turn", "creature that attacked this turn"
-    private val THAT_ENTERED_THIS_TURN = Regex("""(.+?) that entered this turn""")
+    // stx chunk 07: also "creature that entered the battlefield under your control this turn" (under your control as it entered)
+    private val THAT_ENTERED_THIS_TURN = Regex("""(.+?) that entered (?:the battlefield (under your control) )?this turn""")
     private val THAT_ATTACKED_THIS_TURN = Regex("""(.+?) that attacked this turn""")
 
     private val WITH_MV_AT_MOST_VALUE = Regex("""(.+?) with mana value less than or equal to (the .+)""")
@@ -172,7 +174,8 @@ internal object FraPhrases {
             return Filters.all(base, ObjectFilter.Or(listOf(color(m.groupValues[2])!!, color(m.groupValues[3])!!)))
         }
         THAT_ENTERED_THIS_TURN.matchEntire(phrase)?.let { m ->
-            return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ThisTurn(EventPattern.ZoneChange(ObjectFilter.Any, to = Zone.Battlefield)))
+            val entered = if (m.groupValues[2].isEmpty()) ObjectFilter.Any else ObjectFilter.ControlledBy(arcanum.api.PlayerFilter.You)
+            return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ThisTurn(EventPattern.ZoneChange(entered, to = Zone.Battlefield)))
         }
         THAT_ATTACKED_THIS_TURN.matchEntire(phrase)?.let { m ->
             return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ThisTurn(EventPattern.Attack(ObjectFilter.Any)))

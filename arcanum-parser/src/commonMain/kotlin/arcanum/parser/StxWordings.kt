@@ -80,6 +80,22 @@ internal object Stx {
     // stx chunk 06: Detention Vortex
     val DESTROY_SELF = Regex("""Destroy (.+?)\.""")
     // stx chunk 06: Academic Probation
+    // stx chunk 07: Flunk, "where X is 7 minus the number of cards in that creature's controller's hand"
+    val NUMBER_MINUS_VALUE = Regex("""(\w+) minus (.+)""")
+    // stx chunk 07: Lisette, "put a +1/+1 counter on each creature you control and those creatures gain trample until end of turn"
+    val AND_THOSE_CREATURES_GAIN = Regex("""(.+?) and those creatures gain (.+) until end of turn\.""")
+    // stx chunk 07: Search for Blex
+    val LOSE_LIFE_FOR_EACH_PUT_INTO_HAND = Regex("""You lose (\w+) life for each card you put into your hand this way\.""")
+    // stx chunk 07: Imbraham, "Then you may put a card you own in exile with a study counter on it into your hand."
+    val MAY_PUT_YOU_OWN_IN_EXILE_INTO_HAND = Regex("""(?:Then y|Y)ou may put an? (.+? you own in exile(?: with .+?)?) into your hand\.""")
+    // stx chunk 07: Explore the Vastlands
+    val EACH_PLAYER_LOOKS_MAY_REVEAL_AND_OR = Regex("""Each player looks at the top (\w+) cards of their library and may reveal (an? .+?) and/or (an? .+?) from among them\. Each player puts the cards they revealed this way into their hand and the rest on the bottom of their library in a random order\.(?: (.+))?""")
+    // stx chunk 07: Verdant Mastery
+    val SEARCH_REVEAL_GIVE_OPPONENT_IF_KEEP_REST_HAND = Regex("""Search your library for up to (\w+) (.+?) and reveal them\. Put (\w+) of them onto the battlefield tapped under an opponent's control if (.+?)\. Put (\w+) of them onto the battlefield tapped under your control and the rest into your hand\. Then shuffle\.""")
+    // stx chunk 07: Uvilda
+    val LAST_COUNTER_REMOVED_FROM = Regex("""the last (\S+) counter is removed from (.+)""")
+    val MAY_CAST_IT_COSTS_LESS = Regex("""[Yy]ou may cast (it|.+?)\. It costs ((?:\{[^}]+\})+) less to cast this way\.""")
+    val IT_GAINS_QUOTED = Regex("""It gains ("[^"]+"(?: and "[^"]+")*)\.?""")
     val UNTIL_YOUR_NEXT_TURN_CANT_ATTACK_BLOCK_ACTIVATE = Regex("""Until your next turn, (it|target .+?) can't attack or block, and its activated abilities can't be activated\.""")
 }
 
@@ -89,6 +105,8 @@ internal object StxPhrases {
         // stx chunk 05: Baleful Mastery: "the {1}{B} cost was paid": the keywordless alternative cost it was cast for (CR 118.9; a copy copies that
         // choice, CR 707.10)
         if (Stx.THE_COST_WAS_PAID.matches(text)) return Condition.Paid(times = 1, of = Objects.Self, alternative = true)
+        // stx chunk 07: Uvilda's granted "When the last refine counter is removed from this card, if it's exiled, …" (this card, CR 603.4)
+        if (text == "it's exiled") return Condition.ObjectMatches(Objects.Self, arcanum.api.ObjectFilter.InZone(arcanum.api.Zone.Exile))
         return null
     }
 }

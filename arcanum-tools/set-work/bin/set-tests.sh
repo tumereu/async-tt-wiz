@@ -24,7 +24,7 @@ if [ $full = 1 ]; then
   [ -f "$plan/parser-base.snapshot" ] || { echo "No $plan/parser-base.snapshot: take it first with $T/base-snapshot.sh $CODE" >&2; exit 2; }
   rm -rf "$out"; mkdir -p "$out"
 fi
-rm -rf arcanum-parser/build/test-results/jvmTest arcanum-engine/build/test-results/jvmTest arcanum-tools/build/test-results/test/TEST-arcanum.tools.InventedNamesTest.xml
+rm -rf arcanum-api/build/test-results/jvmTest arcanum-parser/build/test-results/jvmTest arcanum-engine/build/test-results/jvmTest arcanum-tools/build/test-results/test/TEST-arcanum.tools.InventedNamesTest.xml
 # a --tests filter that matches nothing fails Gradle, so a set's filter is added only once its test folder exists
 pt=(); et=()
 [ -d "arcanum-parser/src/commonTest/kotlin/arcanum/parser/sets/$code" ] && pt=(--tests "arcanum.parser.sets.$code.*")
@@ -32,8 +32,9 @@ pt=(); et=()
 if [ $full = 1 ]; then
   cp "$plan/parser-base.snapshot" "$out/base.snapshot"
   # automatum switches exhaustively on engine types, Wasm rejects some code the JVM takes, and invented names are global:
-  # each has broken master after a set merged, so every full run checks them
-  tasks=("${skip[@]}" :arcanum-parser:jvmTest :arcanum-engine:jvmTest "${extra[@]}"
+  # each has broken master after a set merged, so every full run checks them; so has arcanum-api's own suite (a new
+  # keyword action without its RulesGlossaryTest entry)
+  tasks=("${skip[@]}" :arcanum-api:jvmTest :arcanum-parser:jvmTest :arcanum-engine:jvmTest "${extra[@]}"
     :automatum:compileKotlinJvm :arcanum-parser:compileKotlinWasmJs :arcanum-engine:compileKotlinWasmJs
     :arcanum-tools:test --tests arcanum.tools.InventedNamesTest
     :arcanum-tools:parserDiff --args="compare $out/base.snapshot" -PparserOutputs="$out" --continue)
@@ -54,7 +55,7 @@ python3 -I - "$CODE" "$out" "$full" <<'EOF'
 import glob,sys,re,os,gzip,json,time
 import xml.etree.ElementTree as ET
 code,out,full=sys.argv[1],sys.argv[2],sys.argv[3]=='1'
-for mod in ('arcanum-parser','arcanum-engine'):
+for mod in (('arcanum-api',) if full else ())+('arcanum-parser','arcanum-engine'):
     n=f=0;fails=[]
     for x in glob.glob(f'{mod}/build/test-results/jvmTest/*.xml'):
         r=ET.parse(x).getroot()

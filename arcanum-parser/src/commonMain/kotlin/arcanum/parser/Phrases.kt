@@ -316,6 +316,11 @@ internal object Filters {
         WITH_A_MANA_ABILITY.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
             return and(noun(m.groupValues[1]) ?: return null, ObjectFilter.HasAbilityKind(arcanum.api.AbilityKind.Mana))
         }
+        // znr chunk 01: "card with a kicker ability" (a keyword ability, CR 702.33a)
+        WITH_A_KEYWORD_ABILITY.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
+            val kind = KEYWORDS_NAMED_WITHOUT_COST[m.groupValues[2]] ?: OracleParser.keyword(m.groupValues[2])?.kind ?: return@let
+            return and(noun(m.groupValues[1]) ?: return null, ObjectFilter.HasKeyword(kind))
+        }
         WITH_KEYWORD_OR_KEYWORD.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
             fun kind(word: String) = OracleParser.keyword(word)?.kind ?: KEYWORDS_NAMED_WITHOUT_COST[word]
             val first = kind(m.groupValues[2]) ?: return@let
@@ -773,7 +778,8 @@ internal object Filters {
     // mid chunk 09: also "creature with disturb" (CR 702.146a), "card with flashback" (CR 702.34a)
     private val KEYWORDS_NAMED_WITHOUT_COST: Map<String, arcanum.api.KeywordKind> = mapOf("disguise" to arcanum.api.Keyword.Disguise.Kind,
         "disturb" to arcanum.api.Keyword.Disturb.Kind, "flashback" to arcanum.api.Keyword.Flashback.Kind,
-        "foretell" to arcanum.api.Keyword.Foretell.Kind) // khm chunk 10: "card with foretell" (CR 702.143a)
+        "foretell" to arcanum.api.Keyword.Foretell.Kind, // khm chunk 10: "card with foretell" (CR 702.143a)
+        "kicker" to arcanum.api.Keyword.Kicker.Kind) // znr chunk 01: "card with a kicker ability" (CR 702.33a)
     private val OTHER_THAN_ATTACHED = Regex("""(.+) other than (?:enchanted|equipped) creature""")
     // chunk 42
     private val QUALIFIED_PERMANENT_CARD = Regex("""(.+) permanent cards?""")
@@ -789,6 +795,7 @@ internal object Filters {
     private val WITH_KEYWORD = Regex("""(.+) with (\w+)""")
     // mid chunk 10
     private val WITH_A_MANA_ABILITY = Regex("""(.+) with an? mana ability""")
+    private val WITH_A_KEYWORD_ABILITY = Regex("""(.+) with an? ([a-z]+) ability""")
     private val WITH_KEYWORD_OR_KEYWORD = Regex("""(.+) with (\w+) or (\w+)""")
     /** Keywords named by a bare word in "with <keyword>" though written with a number ("toxic 1"). */
     val AMOUNT_KEYWORD_KINDS: List<arcanum.api.KeywordKind> = listOf(arcanum.api.Keyword.Toxic.Kind)
@@ -1088,6 +1095,8 @@ internal object Events {
             return EventPattern.Cast(spell = Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), Filters.spellKind(m.groupValues[1]) ?: return null), by = PlayerFilter.You)
         }
         YOU_CAST.matchEntire(text)?.let { m ->
+            // znr chunk 01: "you cast a kicked spell" (its kicker cost was paid, CR 702.33d)
+            if (m.groupValues[1] == "kicked") return EventPattern.Cast(spell = ObjectFilter.WasPaid(arcanum.api.Keyword.Kicker.Kind, times = 1), by = PlayerFilter.You)
             val kind = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { Filters.spellKind(it) ?: return null } ?: ObjectFilter.Any
             return EventPattern.Cast(spell = kind, by = PlayerFilter.You)
         }

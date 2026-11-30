@@ -1610,9 +1610,11 @@ internal class Sentences(
         val condition = Conditions.condition(m.groupValues[3].removeSuffix(" as you cast this spell"), self) ?: return null
         val options = modeLines.map { arcanum.api.Mode(instructions(modeBody(it)) ?: return null, text = it) }
         if (options.isEmpty()) return null
-        val maxIf = when (m.groupValues[5]) { "one or more" -> options.size; "both" -> 2; else -> Numbers.count(m.groupValues[5]) ?: return null }
+        // znr chunk 01: "choose any number instead" (any of the modes, at least one: the spell is still modal, CR 700.2)
+        val anyOf = m.groupValues[5] == "one or more" || m.groupValues[5] == "any number"
+        val maxIf = if (anyOf) options.size else if (m.groupValues[5] == "both") 2 else Numbers.count(m.groupValues[5]) ?: return null
         return Ability.Spell(Instructions(modes = arcanum.api.Modes(options, min = n, max = n, maxIf = condition, maxIfCount = maxIf,
-            upToMaxIf = m.groupValues[5] == "one or more" || m.groupValues[4].isNotEmpty(), chooser = Players.You)),
+            upToMaxIf = anyOf || m.groupValues[4].isNotEmpty(), chooser = Players.You)),
             abilityWord = m.groupValues[1].ifEmpty { null })
     }
 
@@ -1695,6 +1697,7 @@ internal class Sentences(
         neoStatic(line)?.let { return it } // neo
         afrStatic(line)?.let { return it } // afr
         stxStatic(line)?.let { return it } // stx
+        znrStatic(line)?.let { return it } // znr
         // dsk chunk 02: "You have no maximum hand size[ and don't lose the game for having 0 or less life]." (CR 402.2, 704.5a)
         NO_MAXIMUM_HAND_SIZE.matchEntire(line)?.let { m ->
             val noMax = line.startsWith("You have")
@@ -3184,6 +3187,8 @@ internal class Sentences(
         // inr chunk 09: eminence "if Edgar is in the command zone or on the battlefield": each of the zones (CR 113.6b)
         val zones = zone?.let { listOf(it) } ?: (about?.takeIf { it.objects == Objects.Self }?.filter as? ObjectFilter.Or)?.any
             ?.map { (it as? ObjectFilter.InZone)?.zone ?: return@map null }?.takeIf { z -> z.all { it != null } }?.filterNotNull()
+            // znr chunk 01: "if this card is in your graveyard and it's your turn": the zone one part of the condition names (CR 113.6b)
+            ?: (interveningIf as? arcanum.api.Condition.And)?.let { zoneOf(it) }
         // otj sweep: "Whenever another creature you control enters, if its power is 3 or greater, …": the creature that entered (mom sweep's
         // intervening-if reading of the same, CR 603.4, 608.2h, merged into this one)
         val ifCondition = interveningIf?.let { c -> conditional?.groupValues?.get(1)?.let { itsOfTheTriggerObject(arcanum.api.Condition.serializer(), c, trigger, it) } ?: c }
@@ -3302,7 +3307,8 @@ internal class Sentences(
         // vow chunk 07: "… are put on one or more Humans you control" (one trigger for the batch, CR 603.2c)
         Fdn.COUNTERS_ARE_PUT_ON.matchEntire(text)?.let { m ->
             val on = m.groupValues[2].removePrefix("one or more ")
-            val objects = if (isSelf(on)) ObjectFilter.Is(Objects.Self) else Filters.noun(on)
+            // znr chunk 01: also "on a creature you control" (once for each creature, CR 122.6)
+            val objects = if (isSelf(on)) ObjectFilter.Is(Objects.Self) else Filters.noun(on) ?: Filters.noun(on.removeArticle())
             val kind = Counters.kind(m.groupValues[1])
             if (objects != null && kind != null) return arcanum.api.Trigger.On(EventPattern.CountersPut(objects, kind), oneOrMore = true) to null
         }
@@ -4573,7 +4579,102 @@ internal class Sentences(
         }
         attempt(context) { afrEffect(sentence, context) }?.let { return it } // afr
         attempt(context) { stxEffect(sentence, context) }?.let { return it } // stx
+        attempt(context) { znrEffect(sentence, context) }?.let { return it } // znr
         return null
+    }
+
+    // ---- znr: Zendikar Rising wordings (the set's parser tests, sets/znr/ZnrChunk*Test.kt); regexes in [Znr]
+
+    /** znr: single sentences. */
+    private fun znrEffect(sentence: String, context: Context): List<Step>? {
+        // znr chunk 01: "Target player creates an X/X blue Illusion creature token, where X is the number of cards in their hand." (that player's
+        // hand as it resolves, CR 107.3c, 111.1)
+        Znr.TARGET_PLAYER_CREATES_X_TOKEN_HAND.matchEntire(sentence)?.let { m ->
+            val (count, token) = Tokens.spec(m.groupValues[2]) ?: return null
+            val player = if (m.groupValues[1] == "opponent") context.targetOpponent() else context.targetPlayer()
+            return Instructions(steps = listOf(Step.Do(Effect.CreateToken(token, Value.Fixed(count), player)))).withX(Value.HandSize(player)).steps
+        }
+        // znr chunk 01: "Remove a number of loyalty counters equal to that card's mana value from Jace." (as many as it has, CR 122.8)
+        Znr.REMOVE_NUMBER_OF_COUNTERS_EQUAL.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[3]) }?.let { m ->
+            val kind = Counters.kind(m.groupValues[1]) ?: return null
+            val amount = context.value(m.groupValues[2]) ?: return null
+            return listOf(Step.Do(Effect.RemoveCounters(Objects.Self, kind, amount)))
+        }
+        // znr chunk 01: "you may cast it from your graveyard this turn." in a trigger that works from the graveyard: "it" is this card (the
+        // object another event names, a land that entered, isn't in your graveyard), a permission until end of turn (CR 601.2a, 611.2a)
+        Znr.MAY_CAST_IT_FROM_GRAVEYARD_THIS_TURN.matchEntire(sentence)?.let { m ->
+            val it = context.it
+            val otherEntered = it is Objects.EventObject && (context.event as? EventPattern.ZoneChange)
+                ?.let { e -> e.to == Zone.Battlefield && e.objects != ObjectFilter.Is(Objects.Self) } == true
+            val card = if (m.groupValues[1] == "this card" || it == null || otherEntered) Objects.Self else it
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, holder = PlayerFilter.You)),
+                Affected.Objects(card), arcanum.api.Duration.EndOfTurn)))
+        }
+        // znr chunk 01: "You may put a card that shares a creature type with it from among them into your hand." in this permanent's own enters
+        // trigger: "it" is this permanent (its creature types as the ability resolves, or as it last existed, CR 608.2h)
+        Znr.SHARES_WITH_IT.matchEntire(sentence)?.let { m ->
+            val event = context.event as? EventPattern.ZoneChange ?: return@let
+            if (event.objects != ObjectFilter.Is(Objects.Self) || event.to != Zone.Battlefield) return@let
+            if (context.it != Objects.Self && context.it != Objects.EventObject(EventRole.After)) return@let
+            return effect(m.groupValues[1] + " this permanent" + m.groupValues[2], context)
+        }
+        return null
+    }
+
+    /** znr: a sentence that changes the steps before it. */
+    private fun znrModify(sentence: String, steps: List<Step>, @Suppress("UNUSED_PARAMETER") context: Context): List<Step>? {
+        // znr chunk 01: "If this spell was kicked, search your library for two basic land cards instead of one." after "Search your library for a
+        // basic land card, reveal it, put it into your hand, then shuffle.": the same search for up to that many (CR 701.23d), the rest as written
+        Znr.IF_SEARCH_FOR_N_INSTEAD_OF_ONE.matchEntire(sentence)?.let { m ->
+            val condition = Conditions.condition(m.groupValues[1], self) ?: return null
+            val n = Numbers.count(m.groupValues[2]) ?: return null
+            val index = steps.indexOfLast { (it as? Step.Do)?.effect is Effect.Search }.takeIf { it >= 0 } ?: return null
+            val search = (steps[index] as Step.Do).effect as Effect.Search
+            if (search.max != Value.Fixed(1) || Filters.noun(m.groupValues[3].removeSuffix("s")) != search.filter) return null
+            val end = steps.indexOfLast { (it as? Step.Do)?.effect is Effect.Shuffle }.takeIf { it > index } ?: steps.size
+            val block = steps.subList(index, end).toList()
+            val more = listOf(Step.Do(search.copy(max = Value.Fixed(n)))) + block.drop(1)
+            return steps.take(index) + Step.If(condition, then = more, otherwise = block) + steps.drop(end)
+        }
+        return null
+    }
+
+    /** znr: whole static lines. */
+    private fun znrStatic(line: String): Ability? {
+        // znr chunk 01: "Tajuru Paragon is also a Cleric, Rogue, Warrior, and Wizard." (a characteristic-defining ability: its subtypes in every
+        // zone, CR 604.3, 205.3)
+        Znr.IS_ALSO_SUBTYPES.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val subtypes = m.groupValues[2].split(Regex(", and |, | and ")).map { word ->
+                word.removePrefix("a ").removePrefix("an ").takeIf { it in RulesWords.subtypes } ?: return@let
+            }
+            return Ability.Static(listOf(Mechanic.SetTypes(addSubtypes = subtypes.map { arcanum.api.SubtypeRef.Literal(Subtype(it)) })),
+                affects = Affected.Objects(Objects.Self), characteristicDefining = true)
+        }
+        // znr chunk 01: "If this creature was kicked, it enters with a +1/+1 counter on it for each nonbasic land your opponents control." (counted
+        // as it enters, CR 614.1c, 702.33d)
+        Znr.IF_IT_ENTERS_WITH_COUNTER_FOR_EACH.matchEntire(line)?.let { m ->
+            val condition = Conditions.condition(m.groupValues[1], self) ?: return@let
+            val kind = Counters.kind(m.groupValues[2]) ?: return@let
+            val each = Filters.noun(m.groupValues[3]) ?: return@let
+            return Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
+                modify = listOf(Modification.EntersWithCounters(kind, Value.Count(Objects.Each(each)))))), affects = Affected.Objects(Objects.Self),
+                condition = condition)
+        }
+        // znr chunk 01: "Scourge of the Skyclaves's power and toughness are each equal to 20 minus the highest life total among players." (CR 604.3;
+        // power and toughness may be below 0, CR 107.1b)
+        Znr.PT_EACH_EQUAL_TO_N_MINUS.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val minus = znrValue(m.groupValues[3]) ?: return@let
+            val value = Value.Difference(Value.Fixed(m.groupValues[2].toInt()), minus)
+            return Ability.Static(listOf(Mechanic.SetPowerToughness(value, value)), affects = Affected.Objects(Objects.Self), characteristicDefining = true)
+        }
+        return null
+    }
+
+    /** znr: numbers. */
+    private fun znrValue(text: String): Value? = when (text) {
+        // znr chunk 01: "the highest life total among players" (CR 119.1)
+        "the highest life total among players" -> Value.GreatestFor(Players.Each(PlayerFilter.Any), Value.LifeOf(Players.Tested))
+        else -> null
     }
 
     // ---- stx: Strixhaven: School of Mages wordings (their regular expressions in [Stx])
@@ -6512,6 +6613,7 @@ internal class Sentences(
         broModify(sentence, steps)?.let { return it } // bro
         vowModify(sentence, steps, context)?.let { return it } // vow
         midModify(sentence, steps, context)?.let { return it } // mid
+        znrModify(sentence, steps, context)?.let { return it } // znr
         // gtc chunk 06: "He's still a planeswalker." / "It's still a land." after it became a creature in addition to its types:
         // a reminder (CR 205.1b), nothing changes
         // gtc chunk 11: 'Create a 1/1 white and black Cleric creature token. It has "[ability]."' (CR 111.4: part of the token)
@@ -12169,6 +12271,8 @@ internal class Sentences(
         return parts.flatMap { part ->
             // trk chunk 09: also "it isn't legendary"
             if (part == "it's not legendary" || part == "it isn't legendary") return@flatMap listOf(arcanum.api.CopyException.Types(removeSupertypes = listOf(Supertype.Legendary)))
+            // znr chunk 01: "its starting loyalty is 1" (CR 707.9b, 306.5b)
+            Znr.STARTING_LOYALTY_IS.matchEntire(part)?.let { return@flatMap listOf(arcanum.api.CopyException.Loyalty(Value.Fixed(it.groupValues[1].toInt()))) }
             // mid chunk 08: "it's a legendary blue and black Zombie in addition to its other colors and types" (all added, CR 707.9b)
             Mid.COPY_EXCEPT_LEGENDARY_COLORS_SUBTYPE_IN_ADDITION.matchEntire(part)?.let { m ->
                 val colors = m.groupValues[2].split(" and ").map { ColorRef.Literal(Tokens.color(it) ?: return null) }
@@ -13282,7 +13386,9 @@ internal class Sentences(
         Blb.CREATE_COPY_OF.matchEntire(sentence)?.let { m ->
             val of = if (isSelf(m.groupValues[2])) Objects.Self else if (m.groupValues[2] == "it") context.it ?: return@let else return@let
             val count = if (m.groupValues[1] == "a token that's a copy") 1 else Numbers.count(m.groupValues[1].substringBefore(' ')) ?: return@let
-            return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(of), count = Value.Fixed(count), controller = Players.You)))
+            val except = if (m.groupValues[3].isEmpty()) emptyList() else copyExceptions(m.groupValues[3]) ?: return@let
+            return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(of, except), count = Value.Fixed(count), controller = Players.You,
+                tapped = " tapped " in m.groupValues[1])))
         }
         // blb chunk 11: "Return this creature to its owner's hand."; dmr chunk 02: "Return enchanted creature to its owner's hand."
         Blb.RETURN_TO_OWNERS_HAND.matchEntire(sentence)?.let { m ->
@@ -16655,7 +16761,8 @@ internal class Sentences(
         val UNTIL_EOT_TARGET_GAINS_AND_GETS_X = Regex("""Until end of turn, target (.+?) gains ([a-z ,]+) and gets ([+-]\w+)/([+-]\w+)\.""")
         val COUNTERS_ON_THAT_CREATURE = Regex("""Put (a|an|one|two|three) (\S+) counters? on that creature\.""")
         val PUT_IT_ONTO_BATTLEFIELD = Regex("""Put it onto the battlefield( tapped)?\.""")
-        val CREATE_COPY_OF = Regex("""[Cc]reate (a token that's a copy|\w+ tokens that are copies) of (.+)\.""")
+        // znr chunk 01: also "two tapped tokens that are copies of this artifact" and ", except …" (CR 707.9b)
+        val CREATE_COPY_OF = Regex("""[Cc]reate (a token that's a copy|\w+ (?:tapped )?tokens that are copies) of (.+?)(?:, except (.+))?\.""")
         val RETURN_TO_OWNERS_HAND = Regex("""Return (.+) to its owner's hand\.""")
         val RETURN_UP_TO_ONE_LESSER = Regex("""Return up to one target (.+) with lesser mana value to its owner's hand\.""")
         val YOU_PUT_COUNTERS_ON = Regex("""you put one or more (\S+) counters on (.+)""")
@@ -17048,7 +17155,7 @@ internal class Sentences(
         val DEALS_X_TO_EACH_OF_UP_TO_X = Regex("""(.+?) deals X damage to each of up to X target (.+)\.""")
         val IF_INSTEAD_ALL = Regex("""(?:([A-Z][A-Za-z0-9 ]+) — )?If (.+?), instead (.+)""")
         // ltr chunk 11: also "If you control a Wizard as you cast this spell, you may choose two instead."
-        val CHOOSE_MAX_IF = Regex("""(?:([A-Z][A-Za-z0-9 ]+) — )?Choose (one|two)\. If (.+), (you may )?choose (one or more|both|\w+) instead\.""")
+        val CHOOSE_MAX_IF = Regex("""(?:([A-Z][A-Za-z0-9 ]+) — )?Choose (one|two)\. If (.+), (you may )?choose (one or more|any number|both|\w+) instead\.""")
         // dsk chunk 06
         val MAY_LOOK_AT_ANY_TIME = Regex("""You may look at (.+) any time\.""")
         val MANIFEST_DREAD_TIMES = Regex("""Manifest dread (X|\w+) times, then put (X|\w+) (\S+) counters on each of those creatures\.""")
@@ -35482,8 +35589,9 @@ internal class Sentences(
         }
         // tdm chunk 14: "each opponent loses half their life, rounded up" (CR 107.1a)
         Tdm.EACH_OPPONENT_LOSES_HALF.matchEntire(sentence)?.let { m ->
-            return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Opponent)), "opponent", listOf(Step.Do(Effect.LoseLife(Players.Bound("opponent"),
-                Value.Half(Value.LifeOf(Players.Bound("opponent")), roundUp = m.groupValues[1] == "up")))), together = true))
+            val who = m.groupValues[1]
+            return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(if (who == "player") PlayerFilter.Any else PlayerFilter.Opponent)), who,
+                listOf(Step.Do(Effect.LoseLife(Players.Bound(who), Value.Half(Value.LifeOf(Players.Bound(who)), roundUp = m.groupValues[2] == "up")))), together = true))
         }
         // tdm chunk 13: "Copy this spell." (CR 707.10)
         Tdm.COPY_THIS_SPELL.matchEntire(sentence)?.let {

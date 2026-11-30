@@ -1,0 +1,23 @@
+package arcanum.parser
+
+/** Regular expressions of Zendikar Rising (znr) wordings read in [Sentences]. */
+internal object Znr {
+    // znr chunk 01: Inscription of Insight: "Target player creates an X/X blue Illusion creature token, where X is the number of cards in their hand."
+    val TARGET_PLAYER_CREATES_X_TOKEN_HAND = Regex("""Target (player|opponent) creates (an X/X .+? tokens?), where X is the number of cards in their hand\.""")
+    // znr chunk 01: Jace, Mirror Mage: a copy exception "its starting loyalty is 1" (CR 707.9b, 306.5b)
+    val STARTING_LOYALTY_IS = Regex("""its starting loyalty is (\d+)""")
+    // znr chunk 01: Jace, Mirror Mage: "Remove a number of loyalty counters equal to that card's mana value from Jace."
+    val REMOVE_NUMBER_OF_COUNTERS_EQUAL = Regex("""Remove a number of (\S+) counters equal to (.+?) from (.+)\.""")
+    // znr chunk 01: Myriad Construct: "If this creature was kicked, it enters with a +1/+1 counter on it for each nonbasic land your opponents control."
+    val IF_IT_ENTERS_WITH_COUNTER_FOR_EACH = Regex("""If (.+?), it enters with an? (\S+) counter on it for each (.+)\.""")
+    // znr chunk 01: Reclaim the Wastes: "If this spell was kicked, search your library for two basic land cards instead of one."
+    val IF_SEARCH_FOR_N_INSTEAD_OF_ONE = Regex("""If (.+?), search your library for (\w+) (.+?) instead of one\.""")
+    // znr chunk 01: Scourge of the Skyclaves: "… power and toughness are each equal to 20 minus the highest life total among players."
+    val PT_EACH_EQUAL_TO_N_MINUS = Regex("""(.+)'s power and toughness are each equal to (\d+) minus (.+)\.""")
+    // znr chunk 01: Skyclave Shade: "you may cast it from your graveyard this turn." (the card the trigger works from)
+    val MAY_CAST_IT_FROM_GRAVEYARD_THIS_TURN = Regex("""[Yy]ou may cast (it|this card) from your graveyard this turn\.""")
+    // znr chunk 01: Tajuru Paragon: "Tajuru Paragon is also a Cleric, Rogue, Warrior, and Wizard."
+    val IS_ALSO_SUBTYPES = Regex("""(.+?) is also an? ([A-Z][A-Za-z, ]+)\.""")
+    // znr chunk 01: Tajuru Paragon: "You may put a card that shares a creature type with it from among them into your hand." (it: this creature)
+    val SHARES_WITH_IT = Regex("""(.+ that shares an? (?:color|card type|creature type) with) it( .+)""")
+}

@@ -11318,8 +11318,7 @@ internal class Sentences(
         text == "It" || text == "it" -> context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: context.it
             ?: Objects.Self
         // stx chunk 07: Emergent Sequence "That land becomes …" after a search put it onto the battlefield (the permanent it became, CR 400.7)
-        text == "That land" || text == "that land" -> context.it?.takeIf { it is Objects.Bound }
-            ?: context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: context.it
+        (text == "That land" || text == "that land") && context.it is Objects.Bound -> context.it
         // isd chunk 07: also "that creature" as a recipient ("deals 1 damage to that creature")
         // snc chunk 09: also "the chosen creature" after "choose target creature … and tap it"
         text == "That creature" || text == "that creature" || text == "The chosen creature" || text == "the chosen creature" ->

@@ -186,10 +186,12 @@ import kotlinx.serialization.SerialName
  * GET /v1/history/drafts/{id}: one kept draft (LOB-279): its draft history as the pod's own read gave it (Booster, Glimpse,
  * Custom booster and Arena: [PodDraftHistory.picks]; the others: no picks, only the seating), and for Winston, Winchester,
  * Grid, Rochester and Rotisserie every take as its Picks showed it ([takes], oldest first: to the draft's end while the pod
- * was there). [PodDraftHistory.definitions] has the cards of both.
+ * was there) and each of the drafter's own picks with what they could choose from then ([review], in order, DRF-333;
+ * Rotisserie: with its whole face-up [pool]). [PodDraftHistory.definitions] has the cards of all of them.
  */
 @Serializable data class DraftRecord(val summary: DraftRecordSummary, val history: PodDraftHistory,
-    val takes: List<DraftRecordTake> = emptyList())
+    val takes: List<DraftRecordTake> = emptyList(), val review: List<DraftReviewPick> = emptyList(),
+    val pool: List<DraftCopy> = emptyList())
 /** LOB-279: the drafts kept per player. */
 object DraftRecords { const val KEPT = 20 }
 /** PUT /v1/pods/{id}/rotisserie/queue: the caller's whole Rotisserie pick queue, in order (DRF-164); empty empties it. */

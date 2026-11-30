@@ -488,7 +488,8 @@ val PodGridFramePadding = 6.dp
  * Arrows only when [rules] is given (the grid you are picking from now; they fade in and out, DRF-326); every board keeps
  * their room (DRF-325), so all grids' cards are the same size and a grid becoming your pick only gains its arrows. [tag]
  * prefixes the test tags; [fades] holds each pick's band opacity. The selected line has a wide band in [selectionColor]
- * behind it (DRF-083).
+ * behind it (DRF-083). "Your picks" (DRF-334) shows a board without the arrows' room ([arrows] false) and with each rated
+ * card's [ratings] chip (DRF-315).
  */
 @Composable
 private fun PodGridBoard(board: GridPublicBoard, stage: GridBoardStage, latest: Boolean, tag: String, rules: PodGridRules?,
@@ -496,7 +497,7 @@ private fun PodGridBoard(board: GridPublicBoard, stage: GridBoardStage, latest: 
     onSelect: (GridLine) -> Unit, definitions: Map<String, CardDefinition>, members: List<AccountIdentity>,
     colors: Map<String, Color>, inspect: (DraftCopy, Boolean) -> Unit, inspectScroll: (Float) -> Unit = {},
     fades: Map<GridPublicPickLog, Animatable<Float, AnimationVector1D>>, millis: Int, selectionColor: Color,
-    modifier: Modifier = Modifier) {
+    modifier: Modifier = Modifier, arrows: Boolean = true, ratings: PodHistoryRatings? = null) {
     val cells = podGridCells(board, stage.slots, latest)
     // DRF-083 (owner, 2026-11-29: "your current active selection is quite dim"): the selected line's band, fading in, and from
     // one line to another fading over (DRF-326)
@@ -523,14 +524,16 @@ private fun PodGridBoard(board: GridPublicBoard, stage: GridBoardStage, latest: 
             if (opacity > 0f) drawPodGridSelection(line, selectionColor, opacity)
         }
     }) {
-        Row(Modifier.fillMaxWidth().height(PodGridArrowRow)) {
+        if (arrows) Row(Modifier.fillMaxWidth().height(PodGridArrowRow)) {
             Spacer(Modifier.width(PodGridArrowColumn))
             repeat(3) { column -> arrow(GridLine(GridLineType.COLUMN, column), Modifier.weight(1f)) }
         }
         repeat(3) { row ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                arrow(GridLine(GridLineType.ROW, row), Modifier.width(PodGridArrowColumn - 4.dp))
-                Spacer(Modifier.width(4.dp))
+                if (arrows) {
+                    arrow(GridLine(GridLineType.ROW, row), Modifier.width(PodGridArrowColumn - 4.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
                 repeat(3) { column ->
                     val position = row * 3 + column
                     val bands = podGridBands(stage.picks, position).mapNotNull { pick ->
@@ -539,12 +542,31 @@ private fun PodGridBoard(board: GridPublicBoard, stage: GridBoardStage, latest: 
                     Box(Modifier.weight(1f).drawBehind { drawPodGridBands(bands, row, column) }.padding(PodGridBandWidth)) {
                         PodGridSlot(board, cells[position], position, tag, latest, rules, selected, definitions, members,
                             colors, inspect, inspectScroll, stage.picks.firstOrNull { pick -> cells[position].copy in pick.kept }
-                                ?.let { fades[it] }, millis)
+                                ?.let { fades[it] }, millis, ratings)
                     }
                 }
             }
         }
     }
+}
+
+/**
+ * DRF-334 (owner, 2026-11-30): one grid of "Your picks" as it was when you picked ([pick]): its cards in place, the lines taken
+ * before you with their pickers' bands and avatars (DRF-085), your line with your band, each rated card's [ratings] chip; no
+ * arrows and no line totals. Holding a card inspects it ([inspect]); [tag] prefixes the test tags.
+ */
+@Composable
+fun PodGridReviewBoard(pick: DraftReviewPick.Grid, definitions: Map<String, CardDefinition>, members: List<AccountIdentity>,
+    colors: Map<String, Color>, ratings: PodHistoryRatings?, tag: String, inspect: (DraftCopy, Boolean) -> Unit,
+    inspectScroll: (Float) -> Unit, modifier: Modifier = Modifier) {
+    val board = remember(pick) {
+        GridPublicBoard("review-${pick.number}", pick.number, pick.slots.map { slot -> slot.copy.takeIf { slot.pickedBy == null } },
+            null, 0, false, pick.slots)
+    }
+    PodGridBoard(board, GridBoardStage(pick.slots, pick.picks), latest = true, tag = tag, rules = null, selected = null,
+        enabled = false, onSelect = {}, definitions = definitions, members = members, colors = colors, inspect = inspect,
+        inspectScroll = inspectScroll, fades = emptyMap(), millis = 1, selectionColor = OwnTableColor, modifier = modifier,
+        arrows = false, ratings = ratings)
 }
 
 /** A grid's six lines: its rows, then its columns. */
@@ -594,7 +616,7 @@ private fun DrawScope.drawPodGridBands(bands: List<PodGridBand>, row: Int, colum
 private fun PodGridSlot(board: GridPublicBoard, cell: PodGridCell, position: Int, tag: String, latest: Boolean,
     rules: PodGridRules?, selected: GridLine?, definitions: Map<String, CardDefinition>, members: List<AccountIdentity>,
     colors: Map<String, Color>, inspect: (DraftCopy, Boolean) -> Unit, inspectScroll: (Float) -> Unit,
-    pickFade: Animatable<Float, AnimationVector1D>?, millis: Int) {
+    pickFade: Animatable<Float, AnimationVector1D>?, millis: Int, ratings: PodHistoryRatings? = null) {
     val copy = cell.copy
     val live = latest && board.positions.getOrNull(position) != null
     val highlighted = rules?.highlighted(position, selected) == true
@@ -602,6 +624,7 @@ private fun PodGridSlot(board: GridPublicBoard, cell: PodGridCell, position: Int
     val picker = cell.pickedBy?.let { colors[it] ?: OpponentTableColor }
     val name = copy?.let { definitions[it.definition]?.name ?: cardDataUnavailable("PodGridView", it.definition) }
     val pickerName = cell.pickedBy?.let { id -> members.find { it.accountId == id }?.username ?: "another player" }
+    val rating = copy?.let { ratings?.rating(definitions[it.definition]) }
     // DRF-326: a card dims (taken, discarded, or beside a selected line) and brightens again over the screen's move time
     val artAlpha by animateFloatAsState(podGridArtAlpha(cell, live, highlighted, selecting, picking = rules != null), tween(millis),
         label = "grid card")
@@ -612,7 +635,8 @@ private fun PodGridSlot(board: GridPublicBoard, cell: PodGridCell, position: Int
     Box(Modifier.fillMaxWidth().aspectRatio(1f / 1.4f)
         .testTag("$tag-slot-$position").semantics {
             contentDescription = name?.let { listOfNotNull(it, pickerName?.let { "picked by $it" },
-                "discarded".takeIf { cell.discarded }, "new".takeIf { cell.refill }).joinToString(", ") } ?: "Empty slot"
+                "discarded".takeIf { cell.discarded }, "new".takeIf { cell.refill }, rating?.let { "rated ${podRatingText(it)}" })
+                .joinToString(", ") } ?: "Empty slot"
             stateDescription = if (highlighted) "Highlighted" else "Unselected"
         }
         .clip(shape).background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .6f))) {
@@ -637,6 +661,9 @@ private fun PodGridSlot(board: GridPublicBoard, cell: PodGridCell, position: Int
             if (cell.pickedBy != null) Box(Modifier.matchParentSize().graphicsLayer { alpha = pickFade?.value ?: 1f }) {
                 PodPickerBadge(members.find { it.accountId == cell.pickedBy }, picker ?: OpponentTableColor, "$tag-picker-$position")
             }
+            // DRF-334, DRF-315: "Your picks" shows each rated card's win rate on its bottom edge
+            if (rating != null && ratings != null) PodRatingChip(rating, ratings.step(rating), "$tag-slot-$position-rating",
+                Modifier.align(Alignment.BottomCenter))
         }
     }
 }

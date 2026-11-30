@@ -180,10 +180,14 @@ class StatsDraftsScreenshotTest {
             DraftRecordTake(riley.accountId, copies(0)), DraftRecordTake(alex.accountId, copies(3)), DraftRecordTake(PodBots.id(1), copies(6)),
             DraftRecordTake(PodBots.id(1), copies(8)), DraftRecordTake(alex.accountId, copies(10)), DraftRecordTake(riley.accountId, copies(4)),
             DraftRecordTake(riley.accountId, copies(12)), DraftRecordTake(alex.accountId, copies(9)), DraftRecordTake(PodBots.id(1), copies(1)),
-            DraftRecordTake(PodBots.id(1), copies(11)), DraftRecordTake(alex.accountId, copies(5)), DraftRecordTake(riley.accountId, copies(7))))
+            DraftRecordTake(PodBots.id(1), copies(11)), DraftRecordTake(alex.accountId, copies(5)), DraftRecordTake(riley.accountId, copies(7))),
+        // DRF-338: alex's picks 2, 5, 8 and 11, and the whole pool
+        review = listOf(1, 4, 7, 10).map { before -> DraftReviewPick.Rotisserie(before + 1, copies(listOf(3, 10, 9, 5)[before / 3]).single(), before) },
+        pool = copies(*IntArray(14) { it }))
 
     // LOB-281, DRF-160, DRF-315, DRF-316, DRF-317 (owner, 2026-11-27): a kept Rotisserie draft opens in its Picks: a chip per
-    // opponent and their picks newest first with each rated card's win rate, the citation, and By rating in the title row
+    // opponent and their picks newest first with each rated card's win rate, the citation, and By rating in the title row (after
+    // "Your picks", DRF-333, owner, 2026-11-30)
     @Test fun aKeptRotisserieDraftOpensItsPicks() {
         history.stats = HistoryList(records)
         history.drafts = HistoryList(listOf(rotisserie) + drafts)
@@ -197,12 +201,15 @@ class StatsDraftsScreenshotTest {
         compose.onNodeWithTag("pod-history-dialog").assertDoesNotExist()
         compose.onNodeWithText("riley (4)").assertIsDisplayed()
         compose.onNodeWithText("Bot 1 (4)").assertIsDisplayed()
+        compose.onNodeWithTag("pod-your-picks").assertIsSelected()
+        compose.onNodeWithText("riley (4)").performClick()
+        compose.waitForIdle()
         compose.onNodeWithTag("pod-ratings-citation", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("pod-picks-c7-rating", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("pod-picks-c12-rating", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("pod-history-by-rating").assertIsDisplayed()
         captureShot("$SCREENSHOTS/stats/draft-picks.png", "Tapping Rotisserie night in Stats' Drafts tab opens its Picks, the pod's " +
-            "own dialog: riley's chip chosen, riley's four picks newest first with each rated card's win rate chip (Brass Courier has none), " +
+            "own dialog with Your picks first; after tapping riley's chip, riley's four picks newest first with each rated card's win rate chip (Brass Courier has none), " +
             "the citation above them and By rating in the title row.")
         compose.onNodeWithText("Bot 1 (4)").performClick()
         compose.waitForIdle()
@@ -211,6 +218,115 @@ class StatsDraftsScreenshotTest {
         compose.waitForIdle()
         compose.onNodeWithText("Picks").assertDoesNotExist()
         compose.onNodeWithTag("stats-draft-d5").assertIsDisplayed()
+    }
+
+    /** One of the kept drafts below opened into its "Your picks" (DRF-333). */
+    private fun openYourPicks(record: DraftRecord) {
+        history.stats = HistoryList(records)
+        history.drafts = HistoryList(listOf(record.summary) + drafts)
+        history.draftRecords = mapOf(record.summary.id to HistoryList(record))
+        history.choice = StatsChoice(tab = StatsTab.Drafts)
+        show()
+        compose.onNodeWithTag("stats-draft-${record.summary.id}").performClick()
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        compose.onNodeWithTag("pod-your-picks").assertIsSelected()
+        compose.onNodeWithTag("pod-ratings-citation", useUnmergedTree = true).assertExists()
+    }
+    private fun kept(id: String, name: String, settings: DraftSettings, review: List<DraftReviewPick>, takes: List<DraftRecordTake>,
+        players: List<AccountIdentity> = listOf(alex, riley), pool: List<DraftCopy> = emptyList()) = DraftRecord(
+        DraftRecordSummary(id, "pod-$id", name, testSet, settings, "2026-11-30T19:00:00Z", players),
+        PodDraftHistory(emptyList(), definitions, seating = players.map { it.accountId }), takes, review, pool)
+    /** A copy of card [n] as its own copy [copy]. */
+    private fun card(n: Int, copy: String) = DraftCopy("$copy-$n", "def-$n")
+
+    // DRF-333, DRF-334 (owner, 2026-11-30): a kept Grid opens on "Your picks": each grid as it was when alex picked, riley's earlier
+    // column with riley's band and avatar, alex's row with alex's, every card's rating chip, no arrows or line totals
+    @Test fun aKeptGridShowsEachGridAsItWasAtYourPick() {
+        val grid2 = listOf(9, 10, 11, 12, 13, 0, 1, 2, 3).map { card(it, "g2") }
+        val grid1 = (0..8).map { card(it, "g1") }
+        val rileyColumn = GridPublicPickLog(riley.accountId, "grid-2", GridLine(GridLineType.COLUMN, 0), listOf(grid2[0], grid2[3], grid2[6]), emptyList())
+        val alexRow = GridPublicPickLog(alex.accountId, "grid-2", GridLine(GridLineType.ROW, 0), listOf(grid2[1], grid2[2]), emptyList())
+        val alexFirst = GridPublicPickLog(alex.accountId, "grid-1", GridLine(GridLineType.ROW, 1), grid1.slice(3..5), emptyList())
+        val record = kept("d6", "Grid club", DraftSettings.grid().copy(grids = 6), listOf(
+            DraftReviewPick.Grid(2, grid2.mapIndexed { position, copy ->
+                GridPublicSlot(copy, when (position) { 0, 3, 6 -> riley.accountId; 1, 2 -> alex.accountId; else -> null })
+            }, listOf(rileyColumn, alexRow)),
+            DraftReviewPick.Grid(1, grid1.mapIndexed { position, copy -> GridPublicSlot(copy, alex.accountId.takeIf { position in 3..5 }) },
+                listOf(alexFirst))),
+            listOf(rileyColumn, alexRow, alexFirst).map { DraftRecordTake(it.player, it.kept) })
+        openYourPicks(record)
+        compose.onNodeWithTag("pod-your-picks-header-0").assertTextEquals("Grid 2/6 · Your pick")
+        compose.onNodeWithTag("pod-your-picks-0-grid-slot-0", useUnmergedTree = true)
+            .assert(hasContentDescription("picked by riley", substring = true))
+        compose.onNodeWithTag("pod-your-picks-0-grid-slot-1", useUnmergedTree = true)
+            .assert(hasContentDescription("picked by alex", substring = true))
+        compose.onNodeWithTag("pod-your-picks-0-grid-slot-5", useUnmergedTree = true)
+            .assert(hasContentDescription("rated ", substring = true))
+        captureShot("$SCREENSHOTS/stats/your-picks-grid.png", "Tapping Grid club in Stats' Drafts tab opens its Picks on Your picks " +
+            "(choice: a Your picks chip with alex's avatar first in the chip row, chosen on opening): Grid 2 as it was when alex picked, " +
+            "riley's earlier column with riley's band and avatar, alex's row with alex's, each rated card's win rate chip; no arrows " +
+            "or line totals.")
+    }
+
+    // DRF-333, DRF-335: a kept Rochester opens on "Your picks": each pick's pack as it was at alex's turn, the card taken marked
+    @Test fun aKeptRochesterShowsThePackAtYourTurn() {
+        val record = kept("d7", "Rochester club", DraftSettings.rochester(), listOf(
+            DraftReviewPick.Rochester(1, 1, copies(0, 2, 3, 5, 7, 9, 11, 13), "c3"),
+            DraftReviewPick.Rochester(2, 2, copies(1, 4, 6, 8, 12), "c8")),
+            listOf(DraftRecordTake(alex.accountId, copies(3)), DraftRecordTake(riley.accountId, copies(10)), DraftRecordTake(alex.accountId, copies(8))))
+        openYourPicks(record)
+        compose.onNodeWithTag("pod-your-picks-header-0").assertTextEquals("Pack 1 · Pick 1")
+        compose.onNodeWithTag("pod-your-picks-header-1").assertTextEquals("Pack 2 · Pick 2")
+        compose.onNodeWithTag("pod-your-picks-0-c3", useUnmergedTree = true).assert(hasContentDescription("kept", substring = true))
+        captureShot("$SCREENSHOTS/stats/your-picks-rochester.png", "A kept Rochester draft opened from Stats on Your picks: each " +
+            "pick's pack as it was at alex's turn, sorted like Build columns, the card alex took green with ✓, each rated card's chip.")
+    }
+
+    // DRF-333, DRF-336: a kept Winchester opens on "Your picks": every pile at alex's pick, the one taken marked
+    @Test fun aKeptWinchesterShowsEveryPileAtYourPick() {
+        val record = kept("d8", "Winchester club", DraftSettings.winchester(), listOf(
+            DraftReviewPick.Winchester(1, 0, listOf(DraftReviewPile(0, copies(0)), DraftReviewPile(1, copies(1, 2)),
+                DraftReviewPile(2, copies(3)), DraftReviewPile(3, copies(4, 5, 6), taken = true))),
+            DraftReviewPick.Winchester(2, 0, listOf(DraftReviewPile(0, copies(0, 7)), DraftReviewPile(1, copies(1, 2, 8), taken = true),
+                DraftReviewPile(2, copies(3, 9)), DraftReviewPile(3, copies(10))))),
+            listOf(DraftRecordTake(alex.accountId, copies(4, 5, 6)), DraftRecordTake(riley.accountId, copies(11, 12)),
+                DraftRecordTake(alex.accountId, copies(1, 2, 8))))
+        openYourPicks(record)
+        compose.onNodeWithTag("pod-your-picks-header-0").assertTextEquals("Pick 1")
+        compose.onNodeWithTag("pod-your-picks-0-pile-3", useUnmergedTree = true).assertTextEquals("Pile 4 · 3 cards · taken")
+        captureShot("$SCREENSHOTS/stats/your-picks-winchester.png", "A kept Winchester draft opened from Stats on Your picks: " +
+            "every face-up pile at alex's pick, each under its name and card count, the pile alex took marked \"taken\" with its " +
+            "cards green with ✓.")
+    }
+
+    // DRF-333, DRF-337: a kept Winston opens on "Your picks": the piles alex looked at in each turn, passed or taken, or the card
+    // drawn from the stack after passing them all
+    @Test fun aKeptWinstonShowsThePilesYouLookedAt() {
+        val record = kept("d9", "Winston club", DraftSettings.winston(), listOf(
+            DraftReviewPick.Winston(1, 0, listOf(DraftReviewPile(0, copies(0, 1)), DraftReviewPile(1, copies(2)),
+                DraftReviewPile(2, copies(3, 4), taken = true))),
+            DraftReviewPick.Winston(2, 0, listOf(DraftReviewPile(0, copies(0, 1, 5)), DraftReviewPile(1, copies(2, 6)),
+                DraftReviewPile(2, copies(7))), drawn = copies(13).single())),
+            listOf(DraftRecordTake(alex.accountId, copies(3, 4)), DraftRecordTake(riley.accountId, listOf(null, null)),
+                DraftRecordTake(alex.accountId, copies(13))))
+        openYourPicks(record)
+        compose.onNodeWithTag("pod-your-picks-0-pile-0", useUnmergedTree = true).assertTextEquals("Pile 1 · passed")
+        compose.onNodeWithTag("pod-your-picks-0-pile-2", useUnmergedTree = true).assertTextEquals("Pile 3 · taken")
+        captureShot("$SCREENSHOTS/stats/your-picks-winston.png", "A kept Winston draft opened from Stats on Your picks: the piles " +
+            "alex looked at in each turn, in order, \"Pile 1 · passed\" and \"Pile 3 · taken\" with the taken pile's cards green " +
+            "with ✓, and below a turn where alex passed every pile and took the top of the stack.")
+    }
+
+    // DRF-333, DRF-338: a kept Rotisserie opens on "Your picks": each pick with its rank among the cards free then and the best
+    // rated of them, alex's pick marked among them
+    @Test fun aKeptRotisserieShowsTheBestCardsFreeAtYourPick() {
+        openYourPicks(rotisserieRecord)
+        compose.onNodeWithTag("pod-your-picks-header-0").assertTextContains("Pick 2 · ", substring = true)
+        compose.onNodeWithTag("pod-your-picks-0-c3", useUnmergedTree = true).assert(hasContentDescription("kept", substring = true))
+        captureShot("$SCREENSHOTS/stats/your-picks-rotisserie.png", "A kept Rotisserie draft opened from Stats on Your picks: each " +
+            "of alex's picks with its rank among the cards still free then (\"Pick 2 · Best available\", \"Pick 5 · 8th best available\"), the best rated of " +
+            "those cards best first with their chips, alex's pick green with ✓ among them (choice: \"Best available\" for the top card).")
     }
 
     // LOB-281: a kept Picks draft shows "Loading…" until it comes, and a failure offers Retry

@@ -33,11 +33,17 @@ val DraftMode.players: IntRange get() = when (this) {
 /**
  * One take: a card (Rochester, Rotisserie, the top of Winston's stack) or a whole pile (Winston, Winchester).
  * Rotisserie (DRF-239): [queued] when it was taken for [player] from their pick queue, [queueEnded] when that was the
- * queue's last card, and [cleared] the members whose pick queue this take cleared (DRF-218).
+ * queue's last card, and [cleared] the members whose pick queue this take cleared (DRF-218). Winston and Winchester: the
+ * [table] it was taken at and, for the drafter's "Your picks" (DRF-333), the [piles] they chose from: Winchester every pile
+ * as it was at the take, Winston each pile they looked at in this turn, in order, as they saw it (the taken pile last; all
+ * passed for a take from the stack).
  */
 @Serializable data class LimitedTake(val player: String, val cards: List<String>, val packId: String? = null,
     val pile: Int? = null, val fromStack: Boolean = false, val queued: Boolean = false, val queueEnded: Boolean = false,
-    val cleared: List<String> = emptyList())
+    val cleared: List<String> = emptyList(), val table: Int = 0, val piles: List<LimitedPile> = emptyList())
+
+/** One pile as a player saw it (DRF-333): its zero-based number and its cards, bottom first. */
+@Serializable data class LimitedPile(val pile: Int, val cards: List<String>)
 
 /**
  * Server-only snapshot of the limited engines. Never send it to a member; use [LimitedEngine.view].
@@ -69,9 +75,12 @@ val DraftMode.players: IntRange get() = when (this) {
     val turn: Int = 0,
     /** Winston: the pile the current player is looking at. */
     val pile: Int = 0,
+    /** Winston: the piles the current player looked at and passed in this turn, as they saw them (DRF-333). */
+    val looked: List<LimitedPile> = emptyList(),
     /** Winston: every card each member has seen in a pile; it stays face up for them. */
     val seen: Map<String, List<String>> = emptyMap(),
-    /** Winston and Winchester tables after the first (DRF-156, DRF-158); the first table is [stack], [piles], [turn] and [pile]. */
+    /** Winston and Winchester tables after the first (DRF-156, DRF-158); the first table is [stack], [piles], [turn], [pile]
+     * and [looked]. */
     val tables: List<LimitedTable> = emptyList(),
     /**
      * Rotisserie: each member's private pick queue (DRF-164), untaken board cards in order; its first card is taken for
@@ -84,9 +93,10 @@ val DraftMode.players: IntRange get() = when (this) {
 
 /**
  * One Winston or Winchester table: its own face-down stack (top card last), piles (each bottom first), completed turns
- * and (Winston) the pile its current player is looking at.
+ * and (Winston) the pile its current player is looking at and the piles they [looked] at and passed in this turn (DRF-333).
  */
-@Serializable data class LimitedTable(val stack: List<String>, val piles: List<List<String>>, val turn: Int = 0, val pile: Int = 0)
+@Serializable data class LimitedTable(val stack: List<String>, val piles: List<List<String>>, val turn: Int = 0, val pile: Int = 0,
+    val looked: List<LimitedPile> = emptyList())
 
 @Serializable enum class LimitedAction { TAKE_CARD, TAKE_PILE, PASS_PILE }
 /**
@@ -308,9 +318,9 @@ object LimitedEngine {
     private val DraftMode.piled: Boolean get() = this == DraftMode.WINSTON || this == DraftMode.WINCHESTER
     /** Pile engines: every table, the first from the state's own stack, piles, turn and pile. */
     private fun tables(state: LimitedDraftState): List<LimitedTable> =
-        listOf(LimitedTable(state.stack, state.piles, state.turn, state.pile)) + state.tables
+        listOf(LimitedTable(state.stack, state.piles, state.turn, state.pile, state.looked)) + state.tables
     private fun withTables(state: LimitedDraftState, tables: List<LimitedTable>): LimitedDraftState = tables.first().let { first ->
-        state.copy(stack = first.stack, piles = first.piles, turn = first.turn, pile = first.pile, tables = tables.drop(1))
+        state.copy(stack = first.stack, piles = first.piles, turn = first.turn, pile = first.pile, looked = first.looked, tables = tables.drop(1))
     }
     private fun withTable(state: LimitedDraftState, index: Int, table: LimitedTable): LimitedDraftState =
         withTables(state, tables(state).toMutableList().also { it[index] = table })
@@ -410,20 +420,23 @@ object LimitedEngine {
                     // The taken pile is replaced with one card from the stack.
                     piles[table.pile].clear(); stack.removeLastOrNull()?.let(piles[table.pile]::add)
                     return LimitedResult(endWinston(take(at(table.copy(piles = piles, stack = stack)),
-                        LimitedTake(move.player, cards, pile = table.pile)), move.table))
+                        LimitedTake(move.player, cards, pile = table.pile, table = move.table,
+                            piles = table.looked + LimitedPile(table.pile, cards))), move.table))
                 }
                 // Draftmancer: with an empty stack you must take unless a later pile still has cards.
                 val later = (table.pile + 1..piles.lastIndex).firstOrNull { piles[it].isNotEmpty() }
                 if (stack.isEmpty() && later == null) return reject(LimitedRejection.CANNOT_PASS)
+                // DRF-333: the pile as they saw it, before it gets its card
+                val looked = table.looked + LimitedPile(table.pile, piles[table.pile].toList())
                 // The passed pile gets one more card, unless it is the last pile and that card is the stack's last.
                 if (stack.size > 1 || !last && stack.isNotEmpty()) piles[table.pile].add(stack.removeAt(stack.lastIndex))
                 if (later == null) {
                     // Passed every pile: take the top card of the stack.
                     val card = stack.removeAt(stack.lastIndex)
                     return LimitedResult(endWinston(take(at(table.copy(piles = piles, stack = stack)),
-                        LimitedTake(move.player, listOf(card), fromStack = true)), move.table))
+                        LimitedTake(move.player, listOf(card), fromStack = true, table = move.table, piles = looked)), move.table))
                 }
-                return LimitedResult(settle(look(at(table.copy(piles = piles, stack = stack, pile = later)), move.table)))
+                return LimitedResult(settle(look(at(table.copy(piles = piles, stack = stack, pile = later, looked = looked)), move.table)))
             }
             DraftMode.WINCHESTER -> {
                 if (move.action != LimitedAction.TAKE_PILE) return reject(LimitedRejection.WRONG_ACTION)
@@ -436,7 +449,9 @@ object LimitedEngine {
                 if (cards.isEmpty()) return reject(LimitedRejection.EMPTY_PILE)
                 val piles = table.piles.toMutableList().also { it[index] = emptyList() }
                 val next = withTable(state, move.table, dealOne(table.copy(piles = piles, turn = table.turn + 1)))
-                return LimitedResult(settle(take(next, LimitedTake(move.player, cards, pile = index))))
+                // DRF-333: every pile as it was at the take
+                return LimitedResult(settle(take(next, LimitedTake(move.player, cards, pile = index, table = move.table,
+                    piles = table.piles.mapIndexed { pile, pileCards -> LimitedPile(pile, pileCards) }))))
             }
             else -> return reject(LimitedRejection.WRONG_ACTION)
         }
@@ -480,7 +495,7 @@ object LimitedEngine {
     /** Winston: the [index]-th table's turn ends; its next player starts at the first pile that has cards. */
     private fun endWinston(state: LimitedDraftState, index: Int): LimitedDraftState {
         val table = tables(state)[index]
-        val next = table.copy(turn = table.turn + 1, pile = table.piles.indexOfFirst { it.isNotEmpty() }.coerceAtLeast(0))
+        val next = table.copy(turn = table.turn + 1, pile = table.piles.indexOfFirst { it.isNotEmpty() }.coerceAtLeast(0), looked = emptyList())
         return settle(look(withTable(state, index, next), index))
     }
 

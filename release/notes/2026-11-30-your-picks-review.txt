@@ -1,0 +1,1 @@
+2: Stats: your Grid, Rochester, Rotisserie, Winston and Winchester drafts now show "Your picks": each pick with what you could choose from then (the whole grid, the pack, the piles or the best cards left) and their ratings. Such drafts kept before this update are gone from Stats.

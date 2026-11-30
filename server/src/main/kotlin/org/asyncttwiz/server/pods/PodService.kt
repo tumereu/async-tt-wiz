@@ -1353,9 +1353,11 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
             val before = if (previous == null) PodDraftWait.Picks else GridEngine.waitFor(previous, player)
             val after = GridEngine.waitFor(next, player)
             ownDraftDone(sql, row, member, before, after)
-            // LOB-279, DRF-160: kept with its Picks once their own draft is done, then the others' later takes
+            // LOB-279, DRF-160: kept with its Picks once their own draft is done, then the others' later takes; DRF-333: with
+            // each grid as it was at their picks
             if (after == null && (before != null || next.log.size != previous?.log?.size)) keepTakes(sql, row, next.seating, owner,
-                before != null) { GridEngine.publicView(next, player).log.filter { it.line != null }.map { DraftRecordTake(it.player, it.kept) } }
+                before != null, { GridEngine.publicView(next, player).log.filter { it.line != null }.map { DraftRecordTake(it.player, it.kept) } },
+                { DraftReview.grid(next, player) to emptyList() })
         }
         if (next.finished && previous?.finished != true) { clearDraftHints(sql, row.id, finished = true); clearMarks(sql, row.id) }
         save(sql, row)
@@ -1383,8 +1385,10 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
             ownDraftDone(sql, row, member, before, after)
             // LOB-279, DRF-160: kept with its Picks once their own draft is done, then the others' later takes (Sealed has no picks)
             if (next.settings.mode != DraftMode.SEALED && after == null && (before != null || next.log.size != previous?.log?.size))
-                keepTakes(sql, row, next.seating, owner, before != null) {
-                    LimitedEngine.view(next, player).picks.map { DraftRecordTake(it.player, it.cards) } }
+                keepTakes(sql, row, next.seating, owner, before != null,
+                    { LimitedEngine.view(next, player).picks.map { DraftRecordTake(it.player, it.cards) } },
+                    // DRF-333: their own picks with what they could choose from
+                    { DraftReview.limited(next, player) to DraftReview.pool(next) })
         }
         if (next.finished && previous?.finished != true) { clearDraftHints(sql, row.id, finished = true); clearMarks(sql, row.id) }
         save(sql, row)
@@ -1406,7 +1410,7 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
      * its card catalog has ratings for) is kept for their Stats with what their draft history shows, beyond the pod's life.
      */
     private fun keepDraft(sql: DSLContext, row: PodRecord, seating: List<String>, owner: UUID, picks: List<DraftHistoryPick>,
-        takes: List<DraftRecordTake> = emptyList()) {
+        takes: List<DraftRecordTake> = emptyList(), review: () -> Pair<List<DraftReviewPick>, List<DraftCopy>> = { emptyList<DraftReviewPick>() to emptyList() }) {
         val source = sourceView(row)
         if (!source.botRatings) {
             log("pod ${row.id}: $owner's own draft is done; not kept for Stats: " +
@@ -1416,17 +1420,20 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
         val attempt = checkNotNull(row.draftAttemptId) { "pod ${row.id} has no draft attempt" }
         val people = identities(sql, seating.filterNot(PodBots::isBot).map(UUID::fromString))
         val players = seating.map { id -> PodBots.identity(id) ?: people.getValue(UUID.fromString(id)) }
+        val (own, pool) = review()
         org.asyncttwiz.server.history.DraftRecords.write(sql, owner, row.id, attempt, row.name, source, settings(row), seating,
-            picks, players, java.time.OffsetDateTime.now(), takes)
+            picks, players, java.time.OffsetDateTime.now(), takes, own, pool)
     }
 
     /**
      * LOB-279, DRF-160 (owner, 2026-11-27): a Winston, Winchester, Grid, Rochester or Rotisserie draft with card ratings is
      * kept like the others, with every take as [owner]'s Picks show it ([takes]): when their own draft is done ([done]), and
-     * after it as the others take more (their kept draft's Picks show the whole draft, as the pod's do).
+     * after it as the others take more (their kept draft's Picks show the whole draft, as the pod's do). DRF-333 (owner,
+     * 2026-11-30): kept with their own picks' [review] and a Rotisserie's pool, for its "Your picks".
      */
-    private fun keepTakes(sql: DSLContext, row: PodRecord, seating: List<String>, owner: UUID, done: Boolean, takes: () -> List<DraftRecordTake>) {
-        if (done) keepDraft(sql, row, seating, owner, emptyList(), takes())
+    private fun keepTakes(sql: DSLContext, row: PodRecord, seating: List<String>, owner: UUID, done: Boolean, takes: () -> List<DraftRecordTake>,
+        review: () -> Pair<List<DraftReviewPick>, List<DraftCopy>>) {
+        if (done) keepDraft(sql, row, seating, owner, emptyList(), takes(), review)
         else org.asyncttwiz.server.history.DraftRecords.updateTakes(sql, owner, checkNotNull(row.draftAttemptId) { "pod ${row.id} has no draft attempt" }, takes())
     }
 

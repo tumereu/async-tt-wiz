@@ -692,7 +692,7 @@ fun EngineReviewPanel(routes: EngineTableRoutes, events: List<HistoryTimelineEve
             val gear = if (landscape) 36.dp else 40.dp
             HistoryTimeline(events, cursor, viewer, { routes.reviewPlaying = false }, { routes.review = it }, Modifier.fillMaxWidth(),
                 loadingStart = engine != null && engine.historyLoading && engine.observedShown?.olderComplete == false,
-                endInset = gear + 40.dp)
+                endInset = gear + 40.dp, scrubber = true)
             // HIS-270: the playback speed chip before the gear
             Row(Modifier.align(Alignment.CenterEnd).background(TimelineBarColor), verticalAlignment = Alignment.CenterVertically) {
                 TimelineSpeedChip(Modifier.padding(start = 2.dp, end = 2.dp))

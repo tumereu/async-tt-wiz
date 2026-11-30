@@ -166,6 +166,8 @@ fun HistoryTimeline(events: List<HistoryTimelineEvent>, selectedId: String, view
     loadingStart: Boolean = false,
     /** HIS-271: the room the strip's end controls take over it, which the scrubber's track leaves free. */
     endInset: androidx.compose.ui.unit.Dp = 0.dp,
+    /** HIS-271: timeline mode's strip (not the Undo dialog's) has the scrubber when long. */
+    scrubber: Boolean = false,
     eventIcon: @Composable (HistoryIcon) -> Unit = { HistoryEventIcon(it) }) {
     val positions = remember(IdentityKey(events)) { events.withIndex().associate { it.value.id to it.index } }
     val selected = positions[selectedId] ?: -1
@@ -231,7 +233,7 @@ fun HistoryTimeline(events: List<HistoryTimelineEvent>, selectedId: String, view
             }
         }
         // HIS-271 (owner, 2026-11-29): a long timeline has a scrubber along the strip's bottom edge
-        if (events.size * pitch > width) TimelineScrubber(events, selected, endInset, pause, select)
+        if (scrubber && events.size * pitch > width) TimelineScrubber(events, selected, endInset, pause, select)
         // HIS-005: the older events loading, in the place of the next older one (only when it is in view)
         val loadingX = HistoryTimelineLayout.x(-1, windowCenter, width, pitch)
         if (loadingStart && loadingX >= -12f) CircularProgressIndicator(Modifier.align(Alignment.CenterStart).offset((loadingX - 7f).dp)

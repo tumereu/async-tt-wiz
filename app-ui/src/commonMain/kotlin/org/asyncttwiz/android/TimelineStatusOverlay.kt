@@ -43,12 +43,12 @@ fun TimelinePlaybackStatus.label() = when (this) {
 /** The board centre while in timeline mode ([replay]: a replay's label instead, HIS-266). Purely visual: no pointer handlers. */
 @Composable
 fun TimelineCentreText(status: TimelinePlaybackStatus, replay: String? = null) {
-    Column(Modifier.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(if (replay != null) Modifier.padding(horizontal = 16.dp) else Modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CompositionLocalProvider(LocalContentColor provides TimelineFaintInk) {
                 if (replay != null) Icon(Icons.Outlined.Replay, null, Modifier.size(24.dp)) else TableChromeIcon("history")
                 Text(replay ?: "Timeline mode", style = MaterialTheme.typography.titleMedium, color = LocalContentColor.current,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    textAlign = if (replay != null) androidx.compose.ui.text.style.TextAlign.Center else null)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {

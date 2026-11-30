@@ -565,5 +565,5 @@ number	item	screenshot	catalog	decisions	sequence
 926	Replay: couldn't be read, with Retry and Close (choice: the words and buttons)	replay/failed.png	HIS-265		Replays
 927	A match's details: Watch replay beside Close while its replay is kept (choice: its place by Close)	replay/details-watch.png	HIS-264 LOB-131		Replays
 928	Stats rows: a small replay icon before the result chip of a match whose replay is kept (choice: the icon and its place)	replay/row-icon.png	HIS-264 LOB-176 LOB-129		Replays
-929	Timeline mode in a long game: the scrubber along the strip's bottom edge and the speed chip (2×) before the gear (choice: speeds 1×, 2×, 4×; the chip's and the scrubber's look)	timeline/long-scrubber.png	HIS-270 HIS-271 HIS-010		Timeline for long games
-930	Replay on the desktop table: Close, Jump to a turn, Game log and Swap sides in the top row, no chat dock (choice: a numbered-list icon for Jump to a turn there)	replay/desktop.png	HIS-266 HIS-267 HIS-272		Replays
+929	Replay on the desktop table: Close, Jump to a turn, Game log and Swap sides in the top row, no chat dock (choice: a numbered-list icon for Jump to a turn there)	replay/desktop.png	HIS-266 HIS-267 HIS-272		Replays
+930	Timeline mode in a long game: the scrubber along the strip's bottom edge and the speed chip (2×) before the gear (choice: speeds 1×, 2×, 4×; the chip's and the scrubber's look)	timeline/long-scrubber.png	HIS-270 HIS-271 HIS-010		Timeline for long games

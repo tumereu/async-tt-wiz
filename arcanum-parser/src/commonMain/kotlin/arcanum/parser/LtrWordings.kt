@@ -144,7 +144,7 @@ internal object Ltr {
     // ltr chunk 12
     val EACH_PLAYER_SACRIFICES_IF_YOU_DID_RETURN = Regex("""Each player sacrifices an? (.+?) of their choice\. If you sacrificed an? (\w+) this way, you may return another (.+?) from your graveyard to (the battlefield|your hand)\.""")
     val TARGET_PLAYER_MILLS_THEN_AMASS_X = Regex("""Target player mills (\w+) cards\. Then amass (\w+) X(?:, where X is the number of (.+?) cards in that player's graveyard)?\.""")
-    val DEALS_X_EXCESS_TO_CONTROLLER = Regex("""(.+?) deals X damage to (target .+?)(?:, where X is (.+?))?\. Excess damage is dealt to that creature's controller instead\.""")
+    val DEALS_X_EXCESS_TO_CONTROLLER = Regex("""(.+?) deals (X|\d+) damage to (target .+?)(?:, where X is (.+?))?\. Excess damage is dealt to that creature's controller instead\.""") // stx chunk 06: a fixed amount
     val GAINS_PROTECTION_FROM_CHOSEN_CARD_TYPE = Regex("""(.+?) gains protection from the card type of your choice until end of turn\.""")
     val BECOMES_TARGET_OF_A_SPELL_PHASES_OUT = Regex("""(.+?) becomes the target of a spell, it phases out\.""")
     val PHASES_IN = Regex("""(.+?) phases in""")

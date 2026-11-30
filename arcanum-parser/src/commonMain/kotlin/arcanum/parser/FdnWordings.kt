@@ -70,7 +70,7 @@ internal object Fdn {
     val FLASH_IF_PAY_MORE = Regex("""You may cast this spell as though it had flash if you pay ((?:\{[^}]+\})+) more to cast it\.""")
     val SELF_BECOMES_SUBTYPES = Regex("""(.+?) becomes an? ((?:[A-Z]\w+ ?)+)\.""")
     val DEALS_DAMAGE_CREATE_EXCESS = Regex("""([^.]+ deals (?:X|\d+) damage to target [^.]+\.) Create a number of (.+? tokens?) equal to the amount of excess damage dealt to that creature this way\.""")
-    val COPY_FOR_EACH_SPELL_CAST_BEFORE = Regex("""[Cc]opy it for each other (.+?) spell you've cast before it this turn\. You may choose new targets for the copies\.""")
+    val COPY_FOR_EACH_SPELL_CAST_BEFORE = Regex("""[Cc]opy it for each other (.+?) spell you've cast (before it )?this turn\. You may choose new targets for the copies\.""") // stx chunk 06: without "before it"
     // afr chunk 08: also "it had two or more +1/+1 counters on it"
     val IT_HAD_A_COUNTER = Regex("""it had (?:an?|(\w+) or more) (\S+) counters? on it""")
     val RETURN_IT_WITH_ONE_FEWER_AT_NEXT_END_STEP = Regex("""[Rr]eturn it to the battlefield with one fewer (\S+) counter on it at the beginning of the next end step\.""")

@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 187
+    const val VERSION: Int = 189
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -396,7 +396,7 @@ object OracleParser {
             // chunk 21: a triggered ability with modes ("Whenever …, choose one that hasn't been chosen this turn —", CR 700.2)
             // tmt chunk 02: "…, choose one that hasn't been chosen this turn." with a period before the modes
             if (!isSpell && (line.endsWith(" —") || line.endsWith(" hasn't been chosen this turn.") || line.endsWith(", choose both instead.") /* mh2 chunk 12 */ || line.endsWith(", choose one or more instead.") /* trk chunk 12 */ || Mh3.CHOOSE_CREATE_WITH_THOSE_CHARACTERISTICS.matches(line) /* mh3 chunk 11 */ ||
-                    Ltr.CHOOSE_ONE_AND_GETS.matches(line) /* ltr chunk 09 */) &&
+                    Ltr.CHOOSE_ONE_AND_GETS.matches(line) /* ltr chunk 09 */ || Stx.MAY_CHOOSE_EACH_MODE_DIFFERENT_PLAYER.matches(line) /* stx chunk 06 */) &&
                 i < lines.size && lines[i].startsWith("• ")) {
                 val modeLines = mutableListOf<String>()
                 while (i < lines.size && lines[i].startsWith("• ")) modeLines += REMINDER.replace(lines[i++].removePrefix("• "), "").trim()

@@ -60,7 +60,27 @@ internal object Stx {
     val EXILE_UNTIL_LESSER_MAY_CAST_UNTIL_EOT_REST_BOTTOM = Regex("""Exile cards from the top of your library until you exile an? (.+?) with lesser mana value\. Until end of turn, you may cast that card without paying its mana cost\. Put each other card exiled this way on the bottom of your library in a random order\.""")
     // stx chunk 05r: Codie: "Add {W}{U}{B}{R}{G}. When you next cast a spell this turn, …" (every later sentence is the delayed trigger's)
     val THEN_WHEN_YOU_NEXT_CAST = Regex("""([^."]+\.) (When you next cast an? .+? this turn, .+)""")
-    val EXILE_A_FROM_YOUR_GRAVEYARD = Regex("""[Ee]xile an? (.+? card from your graveyard)\.""")
+    val EXILE_A_FROM_YOUR_GRAVEYARD = Regex("""[Ee]xile an? (.+? card)( at random)? from your graveyard\.""") // stx chunk 06: at random
+    // stx chunk 06: Teachings of the Archaics
+    val OPPONENT_HAS_AT_LEAST_MORE_CARDS_IN_HAND = Regex("""an opponent has at least (\w+) more cards in hand than you""")
+    // stx chunk 06: Double Major
+    const val EXCEPT_NOT_LEGENDARY_IF_LEGENDARY = ", except it isn't legendary if the spell is legendary"
+    // stx chunk 06: Will, Scholar of Frost
+    val FOR_EACH_EXILED_CONTROLLER_CREATES = Regex("""For each (.+?) exiled this way, its controller creates (.+)\.""")
+    // stx chunk 06: Shadrix Silverquill
+    val MAY_CHOOSE_EACH_MODE_DIFFERENT_PLAYER = Regex("""(?:Whenever|When|At) (.+?), you may choose (\w+)\. Each mode must target a different player\.""")
+    // stx chunk 06: Semester's End
+    val EXILE_ANY_NUMBER_RETURN_NEXT_END_WITH_COUNTERS = Regex("""Exile any number of target (.+?)\. At the beginning of the next end step, return each of them to the battlefield under its owner's control\. Each of them enters with an additional (\S+) counter on it if it's an? (\w+) and an additional (\S+) counter on it if it's an? (\w+)\.""")
+    // stx chunk 06: Academic Probation
+    val OPPONENTS_CANT_CAST_CHOSEN_NAME_UNTIL = Regex("""(?:Your o|O)pponents can't cast spells with the chosen name until your next turn\.""")
+    // stx chunk 06: Rushed Rebirth
+    val SEARCH_LESSER_PUT_ONTO_BATTLEFIELD = Regex("""search your library for an? (.+?) with lesser mana value, put it onto the battlefield( tapped)?, then shuffle\.""")
+    // stx chunk 06: Shadrix Silverquill
+    val TARGET_PLAYER_PUTS_COUNTER_ON_EACH_THEY_CONTROL = Regex("""Target (player|opponent) puts an? (\S+) counter on each (.+?) they control\.""")
+    // stx chunk 06: Detention Vortex
+    val DESTROY_SELF = Regex("""Destroy (.+?)\.""")
+    // stx chunk 06: Academic Probation
+    val UNTIL_YOUR_NEXT_TURN_CANT_ATTACK_BLOCK_ACTIVATE = Regex("""Until your next turn, (it|target .+?) can't attack or block, and its activated abilities can't be activated\.""")
 }
 
 /** Conditions of Strixhaven: School of Mages (stx) wordings read in [Conditions]. */

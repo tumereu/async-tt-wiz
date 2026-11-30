@@ -1620,6 +1620,12 @@ internal object Conditions {
         // dmr chunk 01: "a player has more life than each other player" (CR 102.1): exactly one player has the greatest life total
         if (text == "a player has more life than each other player") return Condition.Compare(
             Value.CountPlayers(Dmr.playersWithMostLife), Comparison.Equal, Value.Fixed(1))
+        // stx chunk 06: "an opponent has at least four more cards in hand than you" (that opponent's hand size at least yours plus four)
+        Stx.OPPONENT_HAS_AT_LEAST_MORE_CARDS_IN_HAND.matchEntire(text)?.let { m ->
+            val n = Numbers.count(m.groupValues[1]) ?: return null
+            return Condition.PlayerExists(PlayerFilter.And(listOf(PlayerFilter.Opponent, PlayerFilter.Where(Condition.Compare(
+                Value.HandSize(Players.Tested), Comparison.AtLeast, Value.Sum(listOf(Value.HandSize(Players.You), Value.Fixed(n))))))), atLeast = 1)
+        }
         if (text == "an opponent has more cards in hand than you")
             return Condition.PlayerExists(PlayerFilter.And(listOf(PlayerFilter.Opponent, PlayerFilter.Where(Condition.Compare(
                 Value.HandSize(Players.Tested), Comparison.Greater, Value.HandSize(Players.You))))), atLeast = 1)

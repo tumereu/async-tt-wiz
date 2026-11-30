@@ -151,7 +151,7 @@ internal object Fin {
     val IF_THAT_CARD_ENTERS_TAPPED_ATTACKING = Regex("""If that card is an? (.+?), it enters tapped and attacking\.""")
     // fin chunk 02
     val TARGETS_OWNER_SHUFFLES = Regex("""Target (.+?)'s owner shuffles it into their library\.""")
-    val REMOVE_COUNTER_FROM_TARGET = Regex("""Remove (a|an|one|two|three) (\S+) counters? from (?:target (.+)|(it))\.""") // mom: from it
+    val REMOVE_COUNTER_FROM_TARGET = Regex("""Remove (a|an|one|two|three|X|twice X) (\S+) counters? from (?:target (.+)|(it))\.""") // mom: from it; stx chunk 06: X, twice X
     val TRIPLE_TARGET_PT = Regex("""Triple target (.+?)'s power and toughness until end of turn\.""")
     val UP_TO_FROM_SINGLE_GRAVEYARD = Regex("""(Exile|Put) (up to )?(\w+) target (.+?) from a single graveyard( onto the battlefield under your control)?\.""") // stx chunk 04: exactly N
     val GAINS_QUOTE_AND_BASE_PT = Regex("""Until end of turn, target (.+?) gains "(.+?)" and has base power and toughness (\d+)/(\d+)\.""")

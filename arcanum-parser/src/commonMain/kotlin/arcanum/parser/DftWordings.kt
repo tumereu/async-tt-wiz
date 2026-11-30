@@ -33,7 +33,7 @@ internal object Dft {
     val MAY_SEARCH_REVEAL_PUT_IF_MV_OTHERWISE = Regex("""You may search your library for an? (.+?) card and reveal it\. Put it onto the battlefield if its mana value is (\d+) or less\. Otherwise, put it into your hand\. If you search your library this way, shuffle\.""")
     val ARE_THE_CHOSEN_TYPE_IN_ADDITION = Regex("""(.+) are the chosen creature type in addition to their other types\.""")
     // dft chunk 03
-    val CHOOSE_UP_TO_ONE_TARGET_THEN = Regex("""Choose up to one target (.+?)\. (.+)""")
+    val CHOOSE_UP_TO_ONE_TARGET_THEN = Regex("""Choose (?:up to one )?target (.+?)\. (.+)""") // stx chunk 06: or exactly one
     val UNTIL_EOT_SADDLED_IF_MOUNT_CREATURE_IF_VEHICLE = Regex("""Until end of turn, that permanent becomes saddled if it's a Mount and becomes an artifact creature if it's a Vehicle\.""")
     val RETURN_TARGET_IF_IT_BECOMES = Regex("""Return target (.+?) card from your graveyard to the battlefield\. If it's an? (\w+), it becomes an artifact creature\.""")
     val CREATE_VEHICLE_TOKEN = Regex("""[Cc]reate an? (\d+)/(\d+) colorless Vehicle artifact token with crew (\d+)\.""")

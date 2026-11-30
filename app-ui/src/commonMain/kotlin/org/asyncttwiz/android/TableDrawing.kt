@@ -341,6 +341,14 @@ fun DrawScope.drawTable(scene: TableScene, viewer: String, turnPlayer: String, p
                               size(cardWidth + 2 * spread, cardHeight + 2 * spread), CornerRadius((2 + spread) * density))
                       }
                       scale(i.flipScale, 1f, xy(b.center.x, b.center.y)) { cardFace(i, x, y, color, i.value) }
+                      // TBL-038 (playtest Q): a card that died: a red wash and edge over it, rising over the first part of its
+                      // death's marker, kept while it flies to the graveyard
+                      if (i.dying > 0f) {
+                          val mark = (i.dying / DEATH_MARK_RISE).coerceAtMost(1f)
+                          drawRoundRect(DeathMarkRed.copy(alpha = .5f * mark), xy(x, y), size(cardWidth, cardHeight), CornerRadius(2 * density))
+                          drawRoundRect(DeathMarkRed.copy(alpha = mark), xy(x - 1f, y - 1f), size(cardWidth + 2f, cardHeight + 2f),
+                              CornerRadius(3 * density), style = Stroke(2f * density))
+                      }
                       // ZON-079: a hand row card from another zone carries its zone's badge (the first, the divider before it)
                       handZoneBadge(i, x, y, cardWidth, cardHeight)
                       // CMB-047 (owner playtest 2026-11-07): a stack's staged member, at its right end: a wash and an edge in

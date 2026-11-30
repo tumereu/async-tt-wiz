@@ -1,0 +1,1 @@
+Before (playtest Q): Alice casts an Ash Pup with three Kindle Chaplains out (the test raised it with a tap; the clip starts 0.3 s before the tap that casts it), each Chaplain gaining her 1 life as it enters, the test tapping OK on the triggers' order 1 s after it is asked: the three triggers show one after another, each repeat shorter, and resolve one by one.

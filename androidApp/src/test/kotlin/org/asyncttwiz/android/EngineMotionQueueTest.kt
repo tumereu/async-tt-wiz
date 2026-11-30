@@ -184,4 +184,46 @@ class EngineMotionQueueTest {
         queue.settled()
         assertEquals(changed, queue.board(3, event, changed), "the card changes")
     }
+    // HIS-031 (playtest Q, owner 2026-11-29: every change is seen): the delta tags of each board come out as the table draws that
+    // board, each once, so a tag adding up pops with each change; a newer board ending the steps gives the rest out with its first
+    @Test fun eachBoardsDeltaTagsComeOutAsTheTableDrawsIt() {
+        val game = EngineGame(f.game.id, f.a, f.base, f.snapshot(), worker = EngineWorker.Direct)
+        val live = game.shown!!.board
+        fun gain(n: Int) = listOf(TableChange(TableChangeKey("alice", TableChangeKind.LIFE), listOf(org.asyncttwiz.appui.BigInteger(n.toString()))))
+        val first = live.copy(nodeId = "first"); val second = live.copy(nodeId = "second")
+        val queue = EngineMotionQueue()
+        queue.board(1, null, live)
+        assertEquals(emptyList(), queue.takeChanges())
+        val chain = EngineGame.Transition(1, "c1", jump = false, changes = gain(3), shuffled = emptySet(), forward = emptyList(),
+            backward = emptyList(), steps = listOf(first, second), stepChanges = listOf(gain(1), gain(1), gain(1)))
+        assertEquals(first, queue.board(2, chain, live))
+        assertEquals(gain(1), queue.takeChanges(), "the first step's gain as it is drawn")
+        assertEquals(emptyList(), queue.takeChanges(), "each once")
+        queue.settled()
+        assertEquals(second, queue.board(2, chain, live))
+        assertEquals(gain(1), queue.takeChanges(), "the second step's")
+        // A newer board ends the steps before the board itself was drawn: its gain comes with the newer board's first
+        val next = EngineGame.Transition(2, "c2", jump = false, changes = gain(2), shuffled = emptySet(), forward = emptyList(),
+            backward = emptyList(), steps = emptyList(), stepChanges = listOf(gain(2)))
+        assertEquals(live, queue.board(3, next, live))
+        assertEquals(gain(1) + gain(2), queue.takeChanges())
+    }
+
+    // HIS-031 (playtest Q review 2): a jump (a load, a reload, a lost race) shows no tags: the tags a newer board left unshown aren't
+    // carried into it
+    @Test fun aJumpDropsTheTagsLeftUnshown() {
+        val game = EngineGame(f.game.id, f.a, f.base, f.snapshot(), worker = EngineWorker.Direct)
+        val live = game.shown!!.board
+        val gain = listOf(TableChange(TableChangeKey("alice", TableChangeKind.LIFE), listOf(org.asyncttwiz.appui.BigInteger("2"))))
+        val queue = EngineMotionQueue()
+        queue.board(1, null, live)
+        val chain = EngineGame.Transition(1, "c1", jump = false, changes = gain, shuffled = emptySet(), forward = emptyList(),
+            backward = emptyList(), steps = listOf(live.copy(nodeId = "step")), stepChanges = listOf(emptyList(), gain))
+        queue.board(2, chain, live)
+        assertEquals(emptyList(), queue.takeChanges(), "the step brings no tag; the board's +2 not drawn yet")
+        val jump = EngineGame.Transition(2, "c2", jump = true, changes = emptyList(), shuffled = emptySet(), forward = emptyList(),
+            backward = emptyList())
+        assertEquals(live, queue.board(3, jump, live))
+        assertEquals(emptyList(), queue.takeChanges(), "nothing on a jump")
+    }
 }

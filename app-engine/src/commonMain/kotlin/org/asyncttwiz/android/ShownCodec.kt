@@ -106,9 +106,11 @@ class ShownEncoder(val gameId: String, private val codec: EngineJson) {
         return org.asyncttwiz.automatum.boundary.RestWire(status, loose(rest.board))
     }
 
+    private fun wire(c: TableChange) = TableChangeWire(c.key.target, c.key.kind.name, c.key.color, c.key.line, c.delta.map { it.toString() },
+        c.owner, c.link, c.projectionLink)
+
     private fun transition(t: EngineGame.Transition): TransitionWire = TransitionWire(t.serial, false, t.cursor, t.jump,
-        t.changes.map { c -> TableChangeWire(c.key.target, c.key.kind.name, c.key.color, c.key.line, c.delta.map { it.toString() }, c.owner,
-            c.link, c.projectionLink) },
+        t.changes.map(::wire),
         t.shuffled.toList(), t.forward.map(events::ref), t.backward.map(events::ref), t.steps.map { board(it, main = false) },
         t.undone?.let { u ->
             val state = u.state
@@ -116,7 +118,7 @@ class ShownEncoder(val gameId: String, private val codec: EngineJson) {
             UndoneWire(u.by, u.event?.let(events::ref), number,
                 if (state != null && number == null) codec.encodeModelElement(GameModel(state, TableState())) else null, u.branch,
                 u.libraries.toList(), u.requested)
-        })
+        }, t.stepChanges.map { it.map(::wire) })
 
     /** [b] as the page gets it: the very board or its engine state when the page holds them, else whole. [main]: the
      * message's own board (its state moves the page's mirror). */
@@ -251,15 +253,17 @@ class ShownDecoder(private val gameId: String, private val codec: EngineJson, pr
         return Decoded(shown, notes)
     }
 
+    private fun change(c: TableChangeWire) = TableChange(TableChangeKey(c.target, TableChangeKind.valueOf(c.kind), c.color, c.line),
+        c.delta.map { org.asyncttwiz.appui.BigInteger(it) }, c.owner, c.link, c.projectionLink)
+
     private fun transition(t: TransitionWire): EngineGame.Transition = EngineGame.Transition(t.serial, t.cursor, t.jump,
-        t.changes.map { c -> TableChange(TableChangeKey(c.target, TableChangeKind.valueOf(c.kind), c.color, c.line),
-            c.delta.map { org.asyncttwiz.appui.BigInteger(it) }, c.owner, c.link, c.projectionLink) },
+        t.changes.map(::change),
         t.shuffled.toSet(), t.forward.map(events::get), t.backward.map(events::get), t.steps.map(::board),
         t.undone?.let { u ->
             val state = u.board?.let { n -> checkNotNull(boards[n]?.engine?.state) { "The page lacks board $n" } }
                 ?: u.state?.let { codec.decodeModelElement(it).engine }
             EngineGame.Undone(u.by, u.event?.let(events::get), state, u.branch, u.libraries.toSet(), u.requested)
-        })
+        }, t.stepChanges.map { it.map(::change) })
 
     private fun board(w: TableBoardWire): TableBoard {
         val number = w.number

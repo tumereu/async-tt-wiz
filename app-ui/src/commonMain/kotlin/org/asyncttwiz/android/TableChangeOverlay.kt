@@ -109,6 +109,7 @@ private fun TableElementChange(active: ActiveTableChange, progress: State<Float>
     appearance: CardAppearance, item: (String) -> TableItem?, tagsOnly: Boolean) {
         val key = active.change.key
         if (key.kind == TableChangeKind.FACE) return // Existing scene flip owns the transform.
+        if (key.kind == TableChangeKind.DIES) return // TBL-038: the scene draws the death's marker on the card itself.
         val paint = remember { NativeTextPaint().apply { isFakeBoldText = true } }
         Canvas(Modifier.fillMaxSize()) {
             val t = progress.value
@@ -179,14 +180,17 @@ private fun TableElementChange(active: ActiveTableChange, progress: State<Float>
                       minOf(anchor.y, b.bottom - height - 4f) else anchor.y
                   val y = (tagY - height / 2)
                      .coerceIn(48f, (size.height / density - height - 2f).coerceAtLeast(48f))
-                 val tag = TableBounds(x, y, width, height)
+                 // HIS-031 (playtest Q): the tag pops each time its value changes ("+1", then "+2"), growing about its centre
+                 val pop = TableChanges.tagScale(t)
+                 val tag = TableBounds(x + width * (1f - pop) / 2, y + height * (1f - pop) / 2, width * pop, height * pop)
                  val fill = TableChangeTagFill
                  val alpha = tableChangeTagAlpha(t)
                  drawRoundRect(fill.copy(alpha = alpha), point(TablePoint(tag.x, tag.y)),
-                     Size(tag.width * density, tag.height * density), CornerRadius(height * density / 2))
+                     Size(tag.width * density, tag.height * density), CornerRadius(tag.height * density / 2))
+                 paint.textSize *= pop
                  paint.color = tableChangeTagInk(fill).toArgb(); paint.alpha = (alpha * 255).toInt()
-                 drawNativeText(active.tag, (x + 5f) * density,
-                    (y + height / 2) * density - (paint.fontMetrics().top + paint.fontMetrics().bottom) / 2, paint)
+                 drawNativeText(active.tag, (tag.x + 5f * pop) * density,
+                    (tag.y + tag.height / 2) * density - (paint.fontMetrics().top + paint.fontMetrics().bottom) / 2, paint)
             }
         }
 }

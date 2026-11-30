@@ -57,19 +57,20 @@ class StackScheduleTest {
     }
 
     // HIS-112, HIS-138, STK-058, STK-128, TBL-125, TBL-150 (spec: chains): a repeat of the same ability in one chain holds, targets and resolves 35%
-    // shorter each time, down to 0.15 s for the hold, 0.1 s for an arrow's growth and 0.15 s for the read
+    // shorter each time, down to 0.3 s for the hold, 0.1 s for an arrow's growth, 0.3 s for the read and 0.3 s of a 0.35 s effect
+    // (playtest Q, owner 2026-11-29: the repeat floor rose from 0.15 s to 0.3 s)
     @Test fun repeatsShortenTheHoldTheArrowsAndTheResolutionDownToTheirFloors() {
-        assertEquals(listOf(1_200L, 780L, 507L), (0..2).map { StackSchedule.holdMillis(1_200, it) })
+        assertEquals(listOf(1_200L, 780L, 507L, 330L, 300L), (0..4).map { StackSchedule.holdMillis(1_200, it) })
         assertEquals(listOf(250L, 163L, 106L, 100L, 100L), (0..4).map { StackSchedule.arrowGrowMillis(1f, it) })
-        assertEquals(listOf(400L, 260L, 169L, 150L, 150L), (0..4).map { StackSchedule.arrowReadMillis(1f, it) })
-        assertEquals(listOf(650L, 423L, 275L, 250L), (0..3).map { StackSchedule.targetingMillis(1, 1f, it) })
+        assertEquals(listOf(400L, 300L, 300L, 300L, 300L), (0..4).map { StackSchedule.arrowReadMillis(1f, it) })
+        assertEquals(listOf(650L, 463L, 406L, 400L), (0..3).map { StackSchedule.targetingMillis(1, 1f, it) })
         assertEquals(1.0, StackSchedule.resolutionShare(0))
-        assertEquals(.65, StackSchedule.resolutionShare(1), .0001)
-        assertEquals(150.0 / 350.0, StackSchedule.resolutionShare(10), .0001, "a repeat's effect plays in no less than 0.15 s of 0.35 s")
+        assertEquals(300.0 / 350.0, StackSchedule.resolutionShare(1), .0001, "a repeat's effect plays in no less than 0.3 s of 0.35 s")
+        assertEquals(300.0 / 350.0, StackSchedule.resolutionShare(10), .0001)
         // At 2× the floors halve too
         assertEquals(listOf(125L, 81L, 53L, 50L), (0..3).map { StackSchedule.arrowGrowMillis(2f, it) })
-        // A board wipe's 30 triggers with a target each: well under 15 s for their arrows in all
-        assertTrue((0 until 30).sumOf { StackSchedule.targetingMillis(1, 1f, it) } < 8_500)
+        // A board wipe's 30 triggers with a target each: under 12.5 s for their arrows in all
+        assertTrue((0 until 30).sumOf { StackSchedule.targetingMillis(1, 1f, it) } < 12_500)
     }
 
     // HIS-112, HIS-132, HIS-142: the plays not landed yet are taken off the board; the ones this table ended show (Stack animation step 1)

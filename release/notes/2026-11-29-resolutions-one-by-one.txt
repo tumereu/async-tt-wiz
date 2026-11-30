@@ -1,0 +1,1 @@
+2: Triggers and spells now resolve one at a time you can follow: a short pause after each one that changes something, life and counter changes pop with every gain, and dying creatures flash red before they go to the graveyard.

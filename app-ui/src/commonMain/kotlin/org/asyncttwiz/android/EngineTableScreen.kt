@@ -22,6 +22,8 @@ import arcanum.engine.setup.GameResult
 import arcanum.engine.state.PlayerId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import org.asyncttwiz.protocol.*
 import org.asyncttwiz.protocol.game.GameDevice
@@ -153,7 +155,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
             stackAnimation.end("skipped by $why")
             if (steps) AppLog.info("game", "Table skipped to the live board ${live.nodeId.take(8)} ($why)")
         }
-        routes.showReady = { !stackAnimation.busy && motion.reachedEntries() }
+        routes.showReady = { !stackAnimation.busy && !stackAnimation.beatOwed && motion.reachedEntries() }
         // HIS-112, STK-058, TBL-125 (owner playtest 2026-11-15: "'You may pay' was asked before the trigger had animated to
         // its place on the Stack"): a choice asked while something resolves waits for the plays shown to land, the top
         // entry's arrows and the board's steps up to it
@@ -185,6 +187,8 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
         // take-back): nothing flashes for what was passed
         if (heldFlashes.keys.retainAll(heldCards)) AppLog.info("game", "Special action flashes dropped: their plays ended without landing")
         stackAnimation.prune(shown.moments)
+        // TBL-150 (playtest Q review): a newer board ends the beat after an older one's resolution at once
+        if (reviewPlay == null) stackAnimation.boardChanged(shown.transition?.serial)
         if (reviewPlay == null) stackAnimation.drawn(play, instant = shown.transition?.let { it.jump || it.undone != null } ?: true,
             unhidden = unhidden, hidden = hidden)
     }
@@ -202,6 +206,14 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
         if (stackAnimation.pending == entry) {
             AppLog.info("game", "Stack entry ${entry.take(24)} step 4 begins without its board settling")
             stackAnimation.settled(play, moveMultiplier, routes.viewPause, gameWaits)
+        }
+    } }
+    // TBL-150 (playtest Q): a resolution's beat whose board never settles in time (nothing moved on it) still plays
+    stackAnimation.beat?.takeIf { !it.done }?.let { b -> LaunchedEffect(b) {
+        delay(((2 * MAX_CARD_MOVE_DURATION_MILLIS + DEATH_MARK_MILLIS) / cardMoveMultiplier(moveMultiplier)).toLong() + 100)
+        if (!b.done) {
+            AppLog.info("game", "Resolution beat after ${b.entries.joinToString { it.take(24) }} begins without its board settling")
+            stackAnimation.beatThrough(b, moveMultiplier, routes.viewPause)
         }
     } }
     // HIS-113: a combat holds the view on the damage (owner 2026-11-25: not on the attackers) for the plays' time, once the table
@@ -252,12 +264,14 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                 // TRN-074: a take-back ends the banner showing
                 if (t.undone != null) routes.banners.drop()
                 // HIS-112, HIS-031 (owner, 2026-11-20): a special action's card flashes once its play lands in it, not before
-                val kept = if (t.jump) emptyList() else t.changes.filter { it.key.target in heldCards }
+                val kept = heldFlashesOf(t, heldCards)
                 for ((card, held) in kept.groupBy { it.key.target }) {
                     heldFlashes[card] = heldFlashes[card].orEmpty() + held
                     AppLog.info("game", "Flashes of ${card.take(24)} (${held.joinToString { it.key.kind.name }}) kept until its special action's play lands")
                 }
-                changes.applyEngine(t.cursor, t.jump, t.changes - kept.toSet(), t.shuffled)
+                // HIS-031 (playtest Q): the tags that add up show board by board as the table draws each ([stepped] below)
+                changes.applyEngine(t.cursor, t.jump, (t.changes - kept.toSet()).filterNot {
+                    t.stepChanges.isNotEmpty() && it.key.kind in EngineChanges.STEPPED }, t.shuffled)
                 // HIS-076 (owner playtest 2026-11-04 #5): live, the newest event just shown, yours too (your own action's
                 // text fades at the top like the other player's); quiet on open and return. HIS-168, HIS-236 (owner,
                 // 2026-11-22 and 2026-11-23): an undo, yours or the other player's, shows no text at the top
@@ -282,6 +296,18 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                 if (applied.drawn) routes.banners.post(change, shown.show)
             }
             applied.drawn = true
+            // HIS-031 (playtest Q, owner 2026-11-29: every change is seen): the delta tags of each board the table now draws, so
+            // a tag adding up pops with each change ("+1", "+2", "+3")
+            val stepped = motion.takeChanges()
+            if (stepped.isNotEmpty()) {
+                val held = stepped.filter { it.key.target in heldCards }
+                for ((card, list) in held.groupBy { it.key.target }) heldFlashes[card] = heldFlashes[card].orEmpty() + list
+                changes.add(stepped - held.toSet())
+                AppLog.info("game", "Delta tags shown with ${motion.key()}: " + stepped.joinToString {
+                    "${it.key.kind.name} ${it.key.target.take(8)} ${it.delta.joinToString("/")}" + (if (it in held) " (kept for its special action)" else "") +
+                        (changes.active[it.key]?.tag?.takeIf { t -> t.isNotEmpty() }?.let { t -> " now $t" } ?: "") })
+                EngineTableProbe.tagged?.invoke(accountId, stepped.mapNotNull { c -> changes.active[c.key] })
+            }
         }
         if (rewindingBranch) EngineTableProbe.rewinding?.invoke(accountId)
     }
@@ -494,8 +520,11 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                     logOpen = true
                 }
                 val leaveTimeline = { routes.leaveReview() }
+                // TBL-150 (playtest Q): Auto keeps a beat after an event that resolved something you can see
+                val reviewBeat = remember(game.id) { ReviewBeat() }
+                SideEffect { reviewBeat.see(reviewPlay, moveMultiplier) }
                 val reviewPanel: @Composable (@Composable () -> Unit) -> Unit = { _ ->
-                    EngineReviewPanel(routes, timeline, accountId, landscape, playbackPause) { playbackSettingsOpen = true }
+                    EngineReviewPanel(routes, timeline, accountId, landscape, playbackPause, reviewBeat) { playbackSettingsOpen = true }
                 }
                 val rewindPanel: @Composable (@Composable () -> Unit) -> Unit = { _ -> EngineRewindPanel(landscape) }
                 val watch = { watchTappedAt = shown.version; engine.startPlayback(); controller.engineSent() }
@@ -648,16 +677,28 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
  */
 @Composable
 fun EngineReviewPanel(routes: EngineTableRoutes, events: List<HistoryTimelineEvent>, viewer: String, landscape: Boolean,
-    pauseMillis: Long, onSettings: () -> Unit = {}) {
+    pauseMillis: Long, beat: ReviewBeat? = null, onSettings: () -> Unit = {}) {
     val cursor = routes.review ?: return
     val at = events.indexOfFirst { it.id == cursor }.takeIf { it >= 0 } ?: return
     val engine = routes.engine
     // HIS-005 (owner 2026-11-07): coming near the oldest event held asks for older history, back to the game's first event;
     // also after each board published, as a page may bring only events the strip doesn't show (the next one is asked then)
     LaunchedEffect(at, events.size, engine?.shownVersion) { if (at < OLDER_HISTORY_MARGIN) engine?.loadOlder() }
+    // HIS-023: whether Auto has stepped since it turned on (no beat before its first step)
+    val autoStepped = remember { booleanArrayOf(false) }
     LaunchedEffect(routes.reviewPlaying, cursor) {
-        if (!routes.reviewPlaying) return@LaunchedEffect
-        delay(pauseMillis.coerceIn(100L, 10_000L))
+        if (!routes.reviewPlaying) { autoStepped[0] = false; return@LaunchedEffect }
+        val pause = pauseMillis.coerceIn(100L, 10_000L)
+        val first = !autoStepped[0]
+        // TBL-150 (playtest Q review): after an event that resolved something you can see, the beat too, by the board actually shown
+        // (in the browser the cursor's board comes later); the pause counts from the step either way
+        val started = uptimeMillis()
+        val wait = if (beat == null) pause else withTimeoutOrNull(pause) {
+            snapshotFlow { reviewAutoDelay(cursor, beat.shown, pause, first) }.filterNotNull().first()
+        } ?: pause
+        if (wait > pause) AppLog.info("timeline", "Auto at ${cursor.take(8)}: a beat of ${wait - pause} ms after its resolution, then the pause")
+        delay((wait - (uptimeMillis() - started)).coerceAtLeast(0L))
+        autoStepped[0] = true
         if (at >= events.lastIndex) routes.leaveReview() else routes.review = events[at + 1].id
     }
     val position = HistoryPosition(cursor, HistoryMode.PLAYBACK, routes.reviewPlaying, cursor)
@@ -741,6 +782,35 @@ object EngineTableProbe {
     @Volatile var rewinding: ((me: String) -> Unit)? = null
     /** HIS-112, HIS-031: the flashes a special action's card starts as its play lands in it. */
     @Volatile var flashed: ((me: String, changes: List<TableChange>) -> Unit)? = null
+    /** HIS-031 (playtest Q): the delta tags as they are once a board the table draws brought their change (each popping). */
+    @Volatile var tagged: ((me: String, tags: List<ActiveTableChange>) -> Unit)? = null
+}
+
+/** HIS-112, HIS-031: the flashes of transition [t] kept until the special action shown of their card in [held] lands in it; the tags
+ * that come board by board ([EngineGame.Transition.stepChanges]) are kept as their boards bring them, never also from [t]'s sums
+ * (playtest Q review: a morph turned face up showed +4/+6 for +2/+3). */
+internal fun heldFlashesOf(t: EngineGame.Transition, held: Set<String>): List<TableChange> =
+    if (t.jump) emptyList() else t.changes.filter { it.key.target in held &&
+        !(t.stepChanges.isNotEmpty() && it.key.kind in EngineChanges.STEPPED) }
+
+/** TBL-150 (playtest Q): timeline mode's board shown and the one before, for the beat Auto keeps after a resolution
+ * ([reviewBeatMillis]). */
+class ReviewBeat {
+    private var before: TableBoard? = null
+    private var now: TableBoard? = null
+
+    /** The node of the board shown and the beat after it (state: Auto waits for the cursor's board, [reviewAutoDelay]). */
+    var shown by mutableStateOf<Pair<String, Long>?>(null)
+        private set
+
+    /** Timeline mode shows [board] (null outside it) at Card move speed [multiplier]. */
+    fun see(board: TableBoard?, multiplier: Float) {
+        if (board == null) { before = null; now = null; shown = null; return }
+        if (board.nodeId == now?.nodeId) return
+        before = now
+        now = board
+        shown = board.nodeId to reviewBeatMillis(before, board, multiplier)
+    }
 }
 
 /** The ending tools on engine state (TRN-046, TRN-064): suggestions are table changes, conceding an engine input. */

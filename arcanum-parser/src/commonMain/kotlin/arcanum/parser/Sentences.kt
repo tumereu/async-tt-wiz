@@ -12449,7 +12449,8 @@ internal class Sentences(
             return arcanum.api.Condition.ObjectMatches(target, ObjectFilter.Attached(attachments = ObjectFilter.Sub(Subtype(if (m.groupValues[1] == "equipped") "Equipment" else "Aura"))))
         }
         // blb chunk 02: "that creature isn't legendary", "that creature is a Bird, Frog, Otter, or Rat"
-        Blb.IT_IS.matchEntire(text)?.let { m ->
+        // znr chunk 03: not "it was kicked", read as Condition.Paid of this object (CR 702.33d) by Conditions
+        Blb.IT_IS.matchEntire(text)?.takeIf { it.groupValues[2] != "kicked" }?.let { m ->
             val it = named()?.let { o -> if (m.groupValues[1].startsWith("was")) lastKnown(o, context) else o } ?: return null
             // "it's attacking a battle" is read below (Mom.ITS_ATTACKING_A)
             val filter = Filters.noun(m.groupValues[2]) ?: if (m.groupValues[1].isEmpty()) return@let else return null

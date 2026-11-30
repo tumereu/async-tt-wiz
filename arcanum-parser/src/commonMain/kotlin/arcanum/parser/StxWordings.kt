@@ -11,4 +11,8 @@ internal object Stx {
     val QUOTED = Regex(""""([^"]+)"""")
     // stx chunk 01: "If they don't, they lose 3 life." after "Each opponent may discard a card."
     val IF_THEY_DONT_THEY = Regex("""If they don't, (they .+)""")
+    // stx chunk 02: Academic Dispute: "You may have it gain reach until end of turn."
+    val MAY_HAVE_IT_GAIN_UNTIL_EOT = Regex("""You may have (?:it|that creature) gain ([a-z ,]+?) until end of turn\.""")
+    // stx chunk 02: Retriever Phoenix: "If you would learn, you may instead return this card to the battlefield."
+    val IF_YOU_WOULD_MAY_INSTEAD = Regex("""[Ii]f you would (\w+), you may instead (.+?)\.?""")
 }

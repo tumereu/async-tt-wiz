@@ -23,6 +23,7 @@ internal object ActionWordings {
         Verb("collect evidence", "collects evidence", KeywordActionKind.CollectEvidence), // CR 701.59a
         Verb("discover", "discovers", KeywordActionKind.Discover), // CR 701.57b
         Verb("forage", "forages", KeywordActionKind.Forage), // CR 701.61a
+        Verb("learn", "learns", KeywordActionKind.Learn), // CR 701.48a
         Verb("give a gift", "gives a gift", KeywordActionKind.GiveGift), // CR 702.174c
         Verb("investigate", "investigates", KeywordActionKind.Investigate), // CR 701.16a
         Verb("proliferate", "proliferates", KeywordActionKind.Proliferate), // CR 701.34a

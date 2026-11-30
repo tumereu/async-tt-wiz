@@ -1666,6 +1666,7 @@ internal class Sentences(
         midStatic(line)?.let { return it } // mid
         neoStatic(line)?.let { return it } // neo
         afrStatic(line)?.let { return it } // afr
+        stxStatic(line)?.let { return it } // stx
         // dsk chunk 02: "You have no maximum hand size[ and don't lose the game for having 0 or less life]." (CR 402.2, 704.5a)
         NO_MAXIMUM_HAND_SIZE.matchEntire(line)?.let { m ->
             val noMax = line.startsWith("You have")
@@ -4625,6 +4626,12 @@ internal class Sentences(
             val mechanic = if (m.groupValues[2] == "power") Mechanic.SetPowerToughness(value, null) else Mechanic.SetPowerToughness(null, value)
             return listOf(eoeUntilEndOfTurn(target, mechanic))
         }
+        // stx chunk 02: "You may have it gain reach until end of turn." (it is the target of the sentence before; the choice is made as it resolves, CR 608.2d)
+        Stx.MAY_HAVE_IT_GAIN_UNTIL_EOT.matchEntire(sentence)?.let { m ->
+            val subject = context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return null
+            val keywords = m.groupValues[1].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it.trim()) ?: return null }
+            return listOf(Step.May(listOf(eoeUntilEndOfTurn(subject, Mechanic.GainAbilities(keywords))), Players.You))
+        }
         // afr chunk 02: "Roll a d20." and "choose target creature an opponent controls, then roll a d20." (the result, CR 706.2, named "roll" for the
         // results table, CR 706.3a)
         Afr.ROLL_A_DIE.matchEntire(sentence)?.let { m ->
@@ -4927,6 +4934,19 @@ internal class Sentences(
             val condition = instead.condition ?: return@let
             if (first.condition != null) return@let
             return listOf(first.copy(condition = arcanum.api.Condition.Not(condition)), instead)
+        }
+        return null
+    }
+
+    /** stx: static abilities. */
+    private fun stxStatic(line: String): Ability? {
+        // stx chunk 02: "If you would learn, you may instead return this card to the battlefield." (CR 614.1a, 614.6: learning doesn't happen;
+        // the card is returned instead; under "As long as this card is in your graveyard" it works from there, CR 113.6)
+        Stx.IF_YOU_WOULD_MAY_INSTEAD.matchEntire(line)?.let { m ->
+            val kind = ActionWordings.playerAction(m.groupValues[1]) ?: return@let
+            val instead = instructions(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".") ?: return@let
+            return Ability.Static(listOf(Mechanic.Replacement(EventPattern.KeywordActionDone(kind, PlayerFilter.You), instead = instead, optional = true)),
+                affects = Affected.Objects(Objects.Self))
         }
         return null
     }

@@ -1223,10 +1223,17 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         /** Where a filter naming no zone looks: the Stack for spells and abilities, the battlefield otherwise, and both for
          * "either" filters with one of each ("target spell or creature", CR 115.4). */
         private fun defaultZones(filter: ObjectFilter): Set<Zone> = when {
-            filter is ObjectFilter.Or && filter.any.any { it.mentionsStack() } && filter.any.any { !it.mentionsStack() && zonesIn(it).isEmpty() } ->
-                setOf(Zone.Stack, Zone.Battlefield)
+            filter.isStackOrBattlefield() -> setOf(Zone.Stack, Zone.Battlefield)
             filter.mentionsStack() -> setOf(Zone.Stack)
             else -> setOf(Zone.Battlefield)
+        }
+
+        /** An "either" filter with a spell and a permanent alternative, alone or with more conditions ("target spell or permanent with mana
+         * value 1 or greater", stx chunk 02): both zones, as the conditions don't name one. */
+        private fun ObjectFilter.isStackOrBattlefield(): Boolean = when (this) {
+            is ObjectFilter.Or -> any.any { it.mentionsStack() } && any.any { !it.mentionsStack() && zonesIn(it).isEmpty() }
+            is ObjectFilter.And -> all.any { it is ObjectFilter.Or && it.isStackOrBattlefield() } && all.none { zonesIn(it).isNotEmpty() }
+            else -> false
         }
 
         private fun ObjectFilter.mentionsStack(): Boolean = when (this) {

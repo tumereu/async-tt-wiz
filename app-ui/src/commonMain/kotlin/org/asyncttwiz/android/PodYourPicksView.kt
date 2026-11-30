@@ -15,9 +15,10 @@ import org.asyncttwiz.protocol.*
 
 /**
  * DRF-333 (owner, 2026-11-30): "Your picks" of a Winston, Winchester, Grid, Rochester or Rotisserie draft kept in Stats
- * (LOB-281): the kept draft's [record] and its drafter [me], whose own picks it lists with what they could choose from.
+ * (LOB-281): the kept draft's [record] and its drafter [me], whose own picks it lists with what they could choose from, and
+ * its set's card [ratings] (it shows once they're read, owner, 2026-11-30).
  */
-class PodYourPicks(val record: DraftRecord, val me: AccountIdentity)
+class PodYourPicks(val record: DraftRecord, val me: AccountIdentity, val ratings: PodHistoryRatings)
 
 /** How many of the best-rated cards still free a Rotisserie pick of "Your picks" shows (DRF-338). */
 const val POD_REVIEW_ROTISSERIE_BEST = 15
@@ -54,12 +55,10 @@ data class PodReviewRotisserie(val best: List<DraftCopy>, val rank: Int?, val pi
 
 /**
  * DRF-338: what Rotisserie [pick] of [record] shows with card [ratings]: the [POD_REVIEW_ROTISSERIE_BEST] best-rated cards free
- * at that pick (the kept pool without the cards of the picks made before it) and the pick's rank among the free cards; null
- * without ratings (only the pick shows).
+ * at that pick (the kept pool without the cards of the picks made before it) and the pick's rank among the free cards.
  */
 fun podReviewRotisserie(pick: DraftReviewPick.Rotisserie, record: DraftRecord, definitions: Map<String, CardDefinition>,
-    ratings: PodHistoryRatings?): PodReviewRotisserie? {
-    if (ratings == null) return null
+    ratings: PodHistoryRatings): PodReviewRotisserie {
     val gone = record.takes.take(pick.before).flatMap { take -> take.cards.mapNotNull { it?.id } }.toSet()
     val free = record.pool.filter { it.id !in gone }
     fun rating(copy: DraftCopy) = ratings.rating(definitions[copy.definition])
@@ -77,23 +76,24 @@ fun podReviewPrefetchCards(review: PodYourPicks): List<DraftCopy> = review.recor
 
 /**
  * DRF-333: "Your picks": each of your picks in order under its header (a divider between them) with what you could choose from
- * then, your pick marked as kept (green border and ✓); with card [ratings] each rated card's chip, the citation first
+ * then, your pick marked as kept (green border and ✓); each rated card's chip with the card ratings, the citation first
  * (DRF-317) and with [byRating] each pack's and pile's cards best first (DRF-316). Holding a card inspects it ([preview]).
  */
 @Composable
-fun PodYourPicksList(review: PodYourPicks, definitions: Map<String, CardDefinition>, ratings: PodHistoryRatings?,
-    byRating: PodHistoryRatings?, preview: PodLimitedPreview, modifier: Modifier = Modifier) {
+fun PodYourPicksList(review: PodYourPicks, definitions: Map<String, CardDefinition>, byRating: PodHistoryRatings?,
+    preview: PodLimitedPreview, modifier: Modifier = Modifier) {
+    val ratings = review.ratings
     val record = review.record
     val settings = record.summary.settings
     val members = record.summary.players
     val colors = remember(record) { podGridColors(record.history.seating, review.me.accountId) }
     val rotisserie = remember(record, definitions, ratings) {
-        record.review.associateWith { pick -> (pick as? DraftReviewPick.Rotisserie)?.let { podReviewRotisserie(it, record, definitions, ratings) } }
+        record.review.filterIsInstance<DraftReviewPick.Rotisserie>().associateWith { podReviewRotisserie(it, record, definitions, ratings) }
     }
     LazyVerticalGrid(GridCells.Fixed(4), modifier.fillMaxWidth().testTag("pod-your-picks-cards"),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // DRF-317 (owner, 2026-11-25): 17Lands asks for a citation in sight wherever its numbers show
-        if (ratings != null) item(span = { GridItemSpan(maxLineSpan) }, key = "ratings-citation") { PodRatingsCitation() }
+        item(span = { GridItemSpan(maxLineSpan) }, key = "ratings-citation") { PodRatingsCitation() }
         if (record.review.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "none") {
             Text("No picks yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -137,11 +137,11 @@ fun PodYourPicksList(review: PodYourPicks, definitions: Map<String, CardDefiniti
                     }
                 }
                 is DraftReviewPick.Rotisserie -> {
-                    val shown = rotisserie[pick]
+                    val shown = rotisserie.getValue(pick)
                     // DRF-338: the best-rated cards free then, best first, your pick among them or after them
-                    if (shown != null) cards(shown.best, { it.id == pick.card.id }, "$tag-best", sort = false)
-                    if (shown == null || !shown.pickShown) {
-                        if (shown != null) label("Your pick", "$tag-pick")
+                    cards(shown.best, { it.id == pick.card.id }, "$tag-best", sort = false)
+                    if (!shown.pickShown) {
+                        label("Your pick", "$tag-pick")
                         cards(listOf(pick.card), { true }, "$tag-pick")
                     }
                 }

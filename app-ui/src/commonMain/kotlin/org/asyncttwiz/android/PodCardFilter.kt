@@ -165,10 +165,18 @@ class PodCardFilters(private val read: ((Collection<String>) -> Map<String, List
         private set
     private val ratingsAsked = HashSet<String>()
 
-    /** DRF-312: reads set [code]'s card ratings from card records once (the draft bot's debug view, DRF-292). */
+    /** Whether card ratings are read here at all (from card records); without, [loadRatings] reads nothing. */
+    val readsRatings: Boolean get() = readRatings != null && !closed
+
+    /** DRF-312: reads set [code]'s card ratings from card records once (the draft bot's debug view, DRF-292). A set that had
+     * none is asked again, and has no entry in [ratings] again until the answer (being read, LOB-281). */
     fun loadRatings(code: String) {
         val reader = readRatings?.takeIf { !closed } ?: return
         if (!ratingsAsked.add(code)) return
+        if (code in ratings) {
+            AppLog.info("draft-bot", "Card ratings of $code asked again: none before")
+            ratings = ratings - code
+        }
         worker.execute {
             val table = runCatching { reader(code) }
                 .onFailure { AppLog.warn("draft-bot", "Card ratings of $code could not be read", it) }.getOrDefault(emptyMap())

@@ -227,4 +227,26 @@ class ServerMessageOrderTest {
         s.session.engineTick(lobby.id)
         assertFalse(game.awayPaused, "back, with everything")
     } }
+
+    /** Bob undoes his keep: the game back at the start (revision 4, after [kept]). */
+    private val undone = GameRevision(lobby.id, "3", "4", DeviceRandom.uuid(), f.b, GameScope(lobby.id, playId = f.base.id),
+        active("4"), engine = EngineUpdate(target = f.start.id, localHeads = mapOf(f.a to f.start.id, f.b to f.start.id), rewoundBy = f.b))
+
+    // HIS-035, HIS-205, HIS-108 (gate e2e RewindOnReturnTest.anUndoWhileWatchingPlaysAtOnce, 2026-11-30): back in the app, the
+    // message that completes what the server had (here the ping's answer) makes the table live at once, not at its next tick:
+    // the other player's undo of what the player saw, coming right after it, plays at once instead of waiting for a tap
+    @Test fun backWithEverythingTheNextUndoPlaysAtOnce() { val (s, game) = opened(); s.use {
+        s.wire.message(kept)
+        while (device(game).status is GameDevice.Status.Playing) game.step()
+        assertEquals(keep.id, device(game).session.localHead, "Bob's keep shown")
+        s.session.background()
+        s.session.foreground()
+        val ping = s.wire.frames.filterIsInstance<GamePing>().last()
+        s.wire.message(GamePong(ping.correlationId))
+        assertTrue(s.session.caughtUp(lobby.id))
+        assertFalse(game.awayPaused, "back at once, with everything: no tick waited for")
+        s.wire.message(undone)
+        assertEquals(null, game.shown?.takeBack, "the undo isn't held for a tap")
+        assertEquals(f.start.id, device(game).session.tip, "the undo played")
+    } }
 }

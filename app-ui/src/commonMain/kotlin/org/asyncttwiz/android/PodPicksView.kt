@@ -70,18 +70,19 @@ fun PodPicksHeaderButton(detail: PodDetail, accountId: String, definitions: Map<
 
 /** Each opponent's picks (DRF-160): a chip per opponent, then their cards newest first, unseen ones as backs. With card
  * [ratings] (DRF-315) each face-up rated card shows its rating, the citation heads the cards (DRF-317) and "By rating" in
- * the title row sorts them best first (DRF-316). A draft kept in Stats (LOB-281) reads its picks on opening: null [picks]
- * while they load, or with "Couldn't load the picks" and Retry ([retry]) when the read [failed]; its "Your picks" ([yourPicks],
- * DRF-333) is the first chip, chosen on opening. */
+ * the title row sorts them best first (DRF-316). A draft kept in Stats (LOB-281) reads its picks and card ratings on
+ * opening: null [picks] while they load, or with [failure] ("Couldn't load the picks", or its card ratings) and Retry
+ * ([retry]) when a read [failed]; its "Your picks" ([yourPicks], DRF-333) is the first chip, chosen on opening. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PodPicksDialog(picks: List<PodOpponentPicks>?, definitions: Map<String, CardDefinition>, ratings: PodHistoryRatings? = null,
-    failed: Boolean = false, retry: () -> Unit = {}, yourPicks: PodYourPicks? = null, dismiss: () -> Unit) {
+    failed: Boolean = false, retry: () -> Unit = {}, yourPicks: PodYourPicks? = null, failure: String = "Couldn't load the picks",
+    dismiss: () -> Unit) {
     if (picks == null) {
         ScreenDialog(dismiss, title = "Picks", close = "Close picks") {
             Box(Modifier.fillMaxWidth().heightIn(min = 72.dp).testTag("pod-picks-loading"), contentAlignment = Alignment.Center) {
                 if (failed) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Couldn't load the picks", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(failure, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     TextButton(retry, Modifier.testTag("pod-picks-retry")) { ButtonLabel("refresh", "Retry") }
                 } else Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -107,7 +108,7 @@ fun PodPicksDialog(picks: List<PodOpponentPicks>?, definitions: Map<String, Card
         }
         if (yourPicks != null && chosen == POD_YOUR_PICKS_CHIP) Box(Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 560.dp),
             contentAlignment = Alignment.TopCenter) {
-            PodYourPicksList(yourPicks, definitions, ratings, ratings?.takeIf { byRatingChoice.value }, preview)
+            PodYourPicksList(yourPicks, definitions, yourPicks.ratings.takeIf { byRatingChoice.value }, preview)
         } else Box(Modifier.fillMaxWidth().heightIn(min = 72.dp, max = 480.dp), contentAlignment = Alignment.TopCenter) {
             val shown = picks.firstOrNull { it.account.accountId == chosen }?.cards.orEmpty()
             // DRF-316: best first by rating; card backs and unrated cards after, in their order

@@ -109,11 +109,15 @@ class StatsDraftsTest : E2e() {
         waitUntil("the deleted Rotisserie in Drafts") { alice.showsText(name) }
         val kept = alice.lobby.history.drafts.value!!.single { it.podName == name }
         alice.tagged("stats-draft-${kept.id}").performClick()
+        // LOB-281 (owner, 2026-11-30): "Loading…" until the ratings are read too, never the picks without them
+        var picksWithoutRatings = false
         waitUntil("its Picks with the ratings") {
+            if (alice.shows(hasTestTag("pod-your-picks")) && !alice.shows(hasTestTag("pod-ratings-citation"))) picksWithoutRatings = true
             alice.lobby.history.draftRecords[kept.id]?.value != null && alice.showsText("Picks") && alice.showsText("Bot 1 (5)") &&
                 alice.shows(hasTestTag("pod-ratings-citation")) && alice.shows(hasTestTag("pod-history-by-rating")) &&
                 alice.shows(hasTestTag("pod-your-picks") and isSelected())
         }
+        assertTrue(!picksWithoutRatings, "the picks showed before their card ratings")
         // DRF-333, DRF-338: "Your picks" first: her first pick and the best cards free then
         waitUntil("her first pick") { alice.shows(hasTestTag("pod-your-picks-header-0")) }
         alice.node(hasText("Bot 1 (5)")).performClick()

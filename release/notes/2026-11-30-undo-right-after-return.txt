@@ -1,0 +1,1 @@
+3: Right after you come back to the app and catch up, the other player's undo now plays at once instead of sometimes waiting for a tap.

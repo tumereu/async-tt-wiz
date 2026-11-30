@@ -914,6 +914,19 @@ internal class Sentences(
             val sacrifice = costPart("Sacrifice an " + m.groupValues[4]) ?: costPart("Sacrifice a " + m.groupValues[4]) ?: return null
             return listOf(Step.Pay(Cost(sacrifice), payer = Players.You, bind = "paid"), Step.If(arcanum.api.Condition.Did("paid"), then = back))
         }
+        // stx chunk 01: Elemental Expressionist: "Choose target creature you control. Until end of turn, it gains "…" and "…"." (CR 611.2a, 113.12)
+        Stx.CHOOSE_TARGET_UNTIL_EOT_IT_GAINS_QUOTED.matchEntire(text)?.let { m ->
+            val name = Filters.slotName(m.groupValues[1])
+            val filter = Filters.noun(m.groupValues[1]) ?: return null
+            val quoted = mutableListOf<Ability>()
+            for (q in Stx.QUOTED.findAll(m.groupValues[2])) {
+                val line = Sentences(setOf("this creature", "This creature")).line(q.groupValues[1].let { if (it.endsWith(".")) it else "$it." }) ?: return null
+                if (line is Ability.Unparsed) return null
+                quoted += line
+            }
+            context.targets += TargetSlot(name, TargetKind.Objects(filter), min = Value.Fixed(1), max = Value.Fixed(1))
+            return listOf(eoeUntilEndOfTurn(Objects.Target(name), Mechanic.GainAbilities(quoted)))
+        }
         // dft chunk 03: "Choose up to one target Vehicle you control. Until end of turn, it becomes …" (the rest about that target)
         Dft.CHOOSE_UP_TO_ONE_TARGET_THEN.matchEntire(text)?.takeIf {
             it.groupValues[2].startsWith("Until end of turn, it ") || Dft.UNTIL_EOT_SADDLED_IF_MOUNT_CREATURE_IF_VEHICLE.matches(it.groupValues[2]) ||
@@ -4604,6 +4617,13 @@ internal class Sentences(
                 Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[3].toInt()), Value.Fixed(m.groupValues[4].toInt()))) +
                 (if (keywords.isEmpty()) emptyList() else listOf(Mechanic.GainAbilities(keywords)))
             return listOf(eoeUntilEndOfTurn(target, *mechanics.toTypedArray()))
+        }
+        // stx chunk 01: "target creature you control has base power 2 until end of turn." (layer 7b, CR 613.4b)
+        Stx.TARGET_HAS_BASE_POWER_OR_TOUGHNESS_UNTIL_EOT.matchEntire(sentence)?.let { m ->
+            val target = eoeTarget(m.groupValues[1], context) ?: return null
+            val value = Value.Fixed(m.groupValues[3].toInt())
+            val mechanic = if (m.groupValues[2] == "power") Mechanic.SetPowerToughness(value, null) else Mechanic.SetPowerToughness(null, value)
+            return listOf(eoeUntilEndOfTurn(target, mechanic))
         }
         // afr chunk 02: "Roll a d20." and "choose target creature an opponent controls, then roll a d20." (the result, CR 706.2, named "roll" for the
         // results table, CR 706.3a)
@@ -15858,7 +15878,7 @@ internal class Sentences(
         val PUT_INTO_LIBRARY_FROM_TOP = Regex("""Put target (.+) into its owner's library (second|third|fourth) from the top\.""")
         val FROM_TOP = mapOf("second" to 1, "third" to 2, "fourth" to 3)
         val ITS_CONTROLLER_GAINS_N = Regex("""Its controller gains (\d+) life\.""")
-        val EACH_OPPONENT_SACRIFICES_GREATEST = Regex("""Each opponent sacrifices an? (.+?) with the greatest (mana value|power) among (.+) they control\.""")
+        val EACH_OPPONENT_SACRIFICES_GREATEST = Regex("""Each opponent sacrifices an? (.+?) with the greatest (mana value|power) among (.+?) (?:they control|that player controls)\.""") // stx chunk 01: "that player controls"
         val DESTROY_UP_TO = Regex("""Destroy up to (\w+) (other )?target (.+)\.""") // snc chunk 08: "other"
         val CREATE_TOKENS_WITH_QUOTED = Regex("""Create (twice X|a|an|one|two|three|four|five) (\d+/\d+ .+? creature) tokens? with "(.+)"\.""")
         // chunk 14
@@ -22959,6 +22979,23 @@ internal class Sentences(
             val then = effect(m.groupValues[1].replaceFirstChar { it.uppercase() }, context) ?: return null
             return steps + Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.NonEmpty(choose.bind)), then = then)
         }
+        // stx chunk 01: Professor Onyx: "Each opponent may discard a card. If they don't, they lose 3 life.": each opponent who didn't loses it, so the
+        // consequence runs inside the loop for that opponent (CR 101.4, 608.2c; not once for "the" player of the whole step)
+        Stx.IF_THEY_DONT_THEY.matchEntire(sentence)?.let { m ->
+            val each = steps.lastOrNull() as? Step.ForEach ?: return@let
+            val pay = each.steps.singleOrNull() as? Step.Pay ?: return@let
+            if ((each.each as? arcanum.api.Each.Players) == null || pay.payer != Players.Bound(each.bind) || pay.bind != "paid") return@let
+            val lastPlayer = context.lastPlayer
+            context.lastPlayer = Players.Bound(each.bind)
+            val then = try { effect(m.groupValues[1].replaceFirstChar { it.uppercase() }, context) } finally { context.lastPlayer = lastPlayer } ?: return null
+            return steps.dropLast(1) + each.copy(steps = each.steps + Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did("paid")), then = then))
+        }
+        // stx chunk 01: "Repeat this process six more times.": the steps before it, done once more for each of the times (CR 608.2c)
+        Stx.REPEAT_PROCESS_MORE_TIMES.matchEntire(sentence)?.let { m ->
+            val more = Numbers.count(m.groupValues[1]) ?: return null
+            if (steps.isEmpty()) return null
+            return listOf(Step.Repeat(Value.Fixed(more + 1), steps.toList()))
+        }
         // otj chunk 03: "Repeat this process once.": the steps before it, done twice
         if (sentence == "Repeat this process once." && steps.isNotEmpty()) return listOf(Step.Repeat(Value.Fixed(2), steps.toList()))
         // otj chunk 03: "put a +1/+1 counter on each other creature you control. You gain 1 life for each of those creatures." (the creatures
@@ -24433,7 +24470,9 @@ internal class Sentences(
         // one chunk 01 (from tmt chunk 07): "If that permanent's mana value was 3 or less, proliferate.", "If that permanent had mana value 3 or
         // less, …", "If its mana value was 4 or less, …" after destroying, countering or bouncing a target (as it last existed, CR 608.2h)
         One.IF_MANA_VALUE_WAS.matchEntire(sentence)?.let { m ->
-            val target = context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return null
+            // stx chunk 01: "If that spell has mana value 5 or greater, …" in a cast or copy trigger: the spell cast or copied (CR 603.2, 707.10)
+            val target = if (sentence.startsWith("If that spell has ") && (context.event is EventPattern.Cast || context.event is EventPattern.Copy)) Objects.EventObject(EventRole.Object)
+                else context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return null
             val comparison = if (m.groupValues[2] == "less") arcanum.api.Comparison.AtMost else arcanum.api.Comparison.AtLeast
             val then = effect(tmtSentence(m.groupValues[3]), context) ?: return null
             return steps + Step.If(arcanum.api.Condition.ObjectMatches(target, ObjectFilter.ManaValue(comparison, Value.Fixed(m.groupValues[1].toInt()))), then = then)

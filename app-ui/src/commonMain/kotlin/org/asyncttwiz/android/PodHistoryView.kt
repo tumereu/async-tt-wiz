@@ -163,7 +163,9 @@ fun PodHistoryDialog(pod: String, history: PodDraftHistory?, failed: Boolean, de
     /** DRF-289: an Arena pod's settings and source kind: its picks in one list, no seating ring or returning chip. */
     arena: Pair<DraftSettings, PodSourceKind>? = null,
     /** DRF-315: the card ratings to show, null for none (before your own draft is done, or a pod without them). */
-    ratings: PodHistoryRatings? = null, dismiss: () -> Unit) {
+    ratings: PodHistoryRatings? = null,
+    /** What couldn't be read while [failed] (a draft kept in Stats also says when its card ratings couldn't be, LOB-281). */
+    failure: String = "Couldn't load the draft history", dismiss: () -> Unit) {
     val known = remember(definitions, history) { definitions + history?.definitions.orEmpty().associate { it.digest to it.definition } }
     val preview = remember { PodLimitedPreview() }
     val platform = AppPlatform.current
@@ -246,7 +248,7 @@ fun PodHistoryDialog(pod: String, history: PodDraftHistory?, failed: Boolean, de
                     when {
                         history == null && failed -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Couldn't load the draft history", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(failure, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             TextButton(retry, Modifier.testTag("pod-history-retry")) { ButtonLabel("refresh", "Retry") }
                         }
                         history == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

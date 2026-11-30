@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 179
+    const val VERSION: Int = 181
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -459,7 +459,59 @@ object OracleParser {
         // (linked abilities, CR 607.2a)
         val linked = (if (sentences.exiledCard == arcanum.api.Objects.Remembered(EXILED_WITH)) result.map(::rememberUntilLeaves) else result)
             .let { abilities -> if (linkedExile && abilities.any { it.toString().contains("Remembered(key=$EXILED_WITH)") }) abilities.map(::rememberLinkedExiles) else abilities }
-        return dftCostTargetYouControl(dftSacrificedCost(finCostTargets(linked))).mapIndexed { index, ability -> stillA(ability.withText(raws[index]), raws[index]) }
+        return dftCostTargetYouControl(dftSacrificedCost(finCostTargets(linked))).mapIndexed { index, ability -> stillA(otherThanTheSubject(ability.withText(raws[index])), raws[index]) }
+    }
+
+    /** afr sweep: "target creature gets +1/+1 for each other creature you control", "Enchanted creature gets +1/+1 for each other creature you
+     * control": "other" is other than the subject of the sentence (the target, the enchanted or equipped creature), not this object (CR 109.5:
+     * the text names no other object; generalises afr chunk 08's reading to every wording). Through the JSON form: in a P/T change applied to
+     * a target, a count's "not this object" becomes "not that target"; applied to the creature this object is attached to, only when the count
+     * is of creatures (this Aura or Equipment isn't one, so "other" can only set the enchanted creature apart). */
+    private fun otherThanTheSubject(ability: Ability): Ability {
+        val json = kotlinx.serialization.json.Json
+        fun enc(o: arcanum.api.Objects) = json.encodeToJsonElement(arcanum.api.Objects.serializer(), o)
+        val notSelf = json.encodeToJsonElement(arcanum.api.ObjectFilter.serializer(), arcanum.api.ObjectFilter.Not(arcanum.api.ObjectFilter.Is(arcanum.api.Objects.Self)))
+        val creature = json.encodeToJsonElement(arcanum.api.ObjectFilter.serializer(), arcanum.api.ObjectFilter.Type(arcanum.api.CardType.Creature))
+        val attached = json.encodeToJsonElement(arcanum.api.Affected.serializer(), arcanum.api.Affected.Objects(arcanum.api.Objects.AttachedTo(arcanum.api.Objects.Self)))
+        val targetAffected = json.encodeToJsonElement(arcanum.api.Affected.serializer(), arcanum.api.Affected.Objects(arcanum.api.Objects.Target("x")))
+        val ptType = arcanum.api.Mechanic.ModifyPowerToughness.serializer().descriptor.serialName
+        fun type(e: kotlinx.serialization.json.JsonElement) = ((e as? kotlinx.serialization.json.JsonObject)?.get("type") as? kotlinx.serialization.json.JsonPrimitive)?.content
+        // the subject a P/T change's "other" sets apart, or null
+        fun subject(affects: kotlinx.serialization.json.JsonElement?): Pair<kotlinx.serialization.json.JsonElement, Boolean>? = when {
+            affects == attached -> enc(arcanum.api.Objects.AttachedTo(arcanum.api.Objects.Self)) to true
+            affects is kotlinx.serialization.json.JsonObject && type(affects) == type(targetAffected) &&
+                type(affects["objects"] ?: return null) == type((targetAffected as kotlinx.serialization.json.JsonObject)["objects"]!!) -> affects["objects"]!! to false
+            else -> null
+        }
+        fun swap(e: kotlinx.serialization.json.JsonElement, not: kotlinx.serialization.json.JsonElement, creaturesOnly: Boolean): kotlinx.serialization.json.JsonElement = when (e) {
+            is kotlinx.serialization.json.JsonObject -> {
+                val all = e["all"] as? kotlinx.serialization.json.JsonArray
+                if (all != null && notSelf in all && (!creaturesOnly || creature in all))
+                    kotlinx.serialization.json.JsonObject(e + ("all" to kotlinx.serialization.json.JsonArray(all.map { if (it == notSelf) not else it })))
+                else kotlinx.serialization.json.JsonObject(e.mapValues { swap(it.value, not, creaturesOnly) })
+            }
+            is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { swap(it, not, creaturesOnly) })
+            else -> e
+        }
+        var changed = false
+        fun walk(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when (e) {
+            is kotlinx.serialization.json.JsonObject -> {
+                val subject = e["mechanics"]?.let { subject(e["affects"]) }
+                if (subject == null) kotlinx.serialization.json.JsonObject(e.mapValues { walk(it.value) })
+                else {
+                    val not = json.encodeToJsonElement(arcanum.api.ObjectFilter.serializer(), arcanum.api.ObjectFilter.Not(arcanum.api.ObjectFilter.Is(
+                        json.decodeFromJsonElement(arcanum.api.Objects.serializer(), subject.first))))
+                    val mechanics = (e["mechanics"] as kotlinx.serialization.json.JsonArray).map { m ->
+                        if (type(m) != ptType) m else swap(m, not, subject.second).also { if (it != m) changed = true }
+                    }
+                    kotlinx.serialization.json.JsonObject(e + ("mechanics" to kotlinx.serialization.json.JsonArray(mechanics)))
+                }
+            }
+            is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { walk(it) })
+            else -> e
+        }
+        val walked = walk(json.encodeToJsonElement(Ability.serializer(), ability))
+        return if (changed) json.decodeFromJsonElement(Ability.serializer(), walked) else ability
     }
 
     /** woe fixes, rvr fixes: an object that becomes something but "is still a [type]" ("It's still a land.", "that's still a planeswalker";

@@ -100,7 +100,8 @@ internal object Tmt {
     val MAY_CAST_EXILED_WITH_FREE = Regex("""[Yy]ou may cast a card exiled with (.+) without paying its mana cost\.""")
     val MAY_PLAY_LANDS_AND_CAST_FROM_TOP = Regex("""You may play lands and cast (.+?) spells from the top of your library\. If you cast a creature spell this way, that creature enters with an additional \+1/\+1 counter on it\.""")
     val YOU_PUT_A_COUNTER_ON = Regex("""you put a counter on (.+)""")
-    val FROM_OUTSIDE_THE_GAME = Regex("""[Yy]ou may put a card you own from outside the game into your hand\.""")
+    // khm chunk 09: also The Raven's Warning, "… on top of your library."
+    val FROM_OUTSIDE_THE_GAME = Regex("""[Yy]ou may put a card you own from outside the game (into your hand|on top of your library)\.""")
     val FIRST_COMBAT_PHASE = Regex("""it's the first combat phase of the turn""")
     val UNTAP_ONE_OR_TWO_ADDITIONAL_COMBAT = Regex("""[Uu]ntap one or two target (.+?)\. After this phase, there is an additional combat phase\.""")
     val REVEAL_UNTIL_TAPPED_ATTACKING = Regex("""[Rr]eveal cards from the top of your library until you reveal an? (.+?) card\. Put that card onto the battlefield tapped and attacking and the rest on the bottom of your library in a random order\.""")

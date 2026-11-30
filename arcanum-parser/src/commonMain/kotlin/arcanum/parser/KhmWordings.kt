@@ -80,4 +80,34 @@ internal object Khm {
     val ENCHANTED_HAS_TWO_QUOTED = Regex("""Enchanted (land|Forest|Island|Swamp|Mountain|Plains) has "([^"]+)" and "([^"]+)"""")
     // khm chunk 08: The World Tree: "As long as you control six or more lands, lands you control have "{T}: Add one mana of any color."" (CR 611.3a)
     val AS_LONG_AS_LANDS_HAVE_QUOTED = Regex("""As long as (.+?), (lands you control) have "(.+)"""")
+    // khm chunk 09: Koma: "Its activated abilities can't be activated this turn." (the object named before; mana abilities too, CR 602.5, 611.2a)
+    val ITS_ACTIVATED_ABILITIES_CANT_BE_ACTIVATED = Regex("""(?:Its|Their) activated abilities can't be activated (this turn|until your next turn)\.""")
+    // khm chunk 09: Open the Omenpaths: "Add two mana of any one color and two mana of any other color." (CR 105.1, 106.1)
+    val ADD_MANA_ONE_COLOR_AND_ANOTHER = Regex("""Add (\w+) mana of any one color and (\w+) mana of any other color\.(?: Spend this mana only to (.+)\.)?""")
+    // khm chunk 09: Skemfar Shadowsage, Basalt Ravager: "the greatest number of creatures you control that have a creature type in common" (CR 205.3m)
+    val GREATEST_NUMBER_THAT_HAVE_TYPE_IN_COMMON = Regex("""the greatest number of (.+?) that have a creature type in common""")
+    // khm chunk 09: Waking the Trolls: "If they control fewer lands than you, <effect>." after "Choose target opponent." ("the difference": yours less
+    // theirs)
+    val IF_THEY_CONTROL_FEWER_THAN_YOU = Regex("""If (?:they control|that player controls) fewer (.+?) than you, (.+)\.""")
+    // khm chunk 09: Battle for Bretagard: "Choose any number of artifact tokens and/or creature tokens you control with different names." (CR 201.2)
+    val CHOOSE_ANY_NUMBER_WITH_DIFFERENT_NAMES = Regex("""Choose any number of (.+?) with different names\.""")
+    // khm chunk 09: Blessing of Frost: "Distribute X +1/+1 counters among any number of creatures you control" (no targets, CR 608.2d)
+    val DISTRIBUTE_AMONG_ANY_NUMBER_CHOSEN = Regex("""[Dd]istribute (X|\w+) (\S+) counters among any number of (?!target )(.+?)\.""")
+    // khm chunk 09: Sarulf: "you may remove all of them. If you do, <effect>." after "if Sarulf has one or more +1/+1 counters on it" (CR 603.4)
+    val MAY_REMOVE_ALL_OF_THEM_IF_YOU_DO = Regex("""[Yy]ou may remove all of them\. If you do, (.+)\.""")
+    // khm chunk 09: Sarulf: "with mana value less than or equal to the number of counters removed this way"
+    val WITH_MANA_VALUE_AT_MOST_REMOVED = Regex("""(.+?) with mana value less than or equal to the number of counters removed this way""")
+    // khm chunk 09: Littjara Mirrorlake: "Create a token that's a copy of target creature you control, except it enters with an additional +1/+1
+    // counter on it." (counters it enters with, CR 707.9b, 614.1c)
+    val COPY_OF_TARGET_EXCEPT_ENTERS_WITH_ADDITIONAL = Regex("""Create a token that's a copy of target (.+?), except it enters with (an|a|\w+) additional (\S+) counters? on it\.""")
+    // khm chunk 09: Svella: "Look at the top four cards of your library. You may cast a spell from among them without paying its mana cost. Put the
+    // rest on the bottom of your library in a random order." (CR 601.2, 608.2g)
+    val LOOK_MAY_CAST_ONE_FREE_REST_BOTTOM = Regex("""[Ll]ook at the top (\w+) cards of your library\. You may cast (a spell|an? .+? spell) from among them without paying its mana cost\. Put the rest on the bottom of your library in a random order\.""")
+    // khm chunk 09: Cinderheart Giant: "it deals 7 damage to a creature an opponent controls chosen at random." (no target, CR 608.2d)
+    val DEALS_DAMAGE_TO_ONE_AT_RANDOM = Regex("""(.+?) deals (\d+) damage to an? (?!target )(.+?) chosen at random\.""")
+    // khm chunk 09: The Raven's Warning: "look at that player's hand" in a combat damage trigger (the player dealt damage)
+    val LOOK_AT_THAT_PLAYERS_HAND = Regex("""[Ll]ook at that player's hand\.?""")
+    // khm chunk 09: Fall of the Impostor: "Exile a creature with the greatest power among creatures target opponent controls." (you choose among
+    // the tied ones, CR 608.2d)
+    val EXILE_GREATEST_AMONG_TARGET_CONTROLS = Regex("""Exile an? (.+?) with the greatest (power|mana value) among (.+?) target (opponent|player) controls\.""")
 }

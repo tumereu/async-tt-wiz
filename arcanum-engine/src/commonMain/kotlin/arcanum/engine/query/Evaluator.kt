@@ -764,6 +764,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is ColorRef.Chosen -> (ctx.names[ref.name] as? NamedValue.Colors)?.colors.orEmpty()
         is ColorRef.Remembered -> (selfMemory(ref.key) as? NamedValue.Colors)?.colors.orEmpty()
         is ColorRef.Of -> objects(ref.objects).flatMap { characteristics(it)?.colors.orEmpty() }.distinct()
+        // khm chunk 09: "any other color" (CR 105.1)
+        is ColorRef.Other -> colors(ref.of).let { not -> Color.all.filter { it !in not } }
     }
 
     fun subtypes(ref: SubtypeRef): List<Subtype> = when (ref) {

@@ -611,9 +611,9 @@ internal class Sentences(
             val kinds = if (m.groupValues[2].isEmpty()) listOf(arcanum.api.Keyword.Crew.Kind) else listOf(arcanum.api.Keyword.Saddle.Kind, arcanum.api.Keyword.Crew.Kind)
             return Ability.Static(kinds.map { Mechanic.PowerGreaterFor(it, n) }, affects = Affected.Objects(Objects.Self))
         }
-        Dft.SADDLES_AND_CREWS_USING_TOUGHNESS.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let {
-            return Ability.Static(listOf(Mechanic.UsesToughnessFor(arcanum.api.Keyword.Saddle.Kind), Mechanic.UsesToughnessFor(arcanum.api.Keyword.Crew.Kind)),
-                affects = Affected.Objects(Objects.Self))
+        Dft.SADDLES_AND_CREWS_USING_TOUGHNESS.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val kinds = if (m.groupValues[2].isEmpty()) listOf(arcanum.api.Keyword.Crew.Kind) else listOf(arcanum.api.Keyword.Saddle.Kind, arcanum.api.Keyword.Crew.Kind)
+            return Ability.Static(kinds.map { Mechanic.UsesToughnessFor(it) }, affects = Affected.Objects(Objects.Self))
         }
         // dft chunk 02: "Vehicle creatures you control are the chosen creature type in addition to their other types." (the type chosen as it
         // entered, CR 607.2d; layer 4)
@@ -1822,7 +1822,11 @@ internal class Sentences(
         // permanent spells you control and nonland permanent cards you own that aren't on the battlefield." (layer 4, CR 205.1b)
         One.ARE_TYPE_SAME_IS_TRUE_FOR_SPELLS_AND_CARDS.matchEntire(line)?.let { m ->
             val yours = ObjectFilter.ControlledBy(PlayerFilter.You)
-            val mechanic = if (m.groupValues[2] == "the chosen type") Mechanic.SetTypes(addSubtypes = listOf(arcanum.api.SubtypeRef.Remembered(CHOSEN_TYPE)))
+            // khm chunk 09: Maskwood Nexus, "Creatures you control are every creature type." (layer 4, CR 205.3m, 613.1d)
+            // (other types without "in addition to their other types" would replace types, CR 205.1a: not this rule)
+            if ((m.groupValues[2] == "every creature type") == m.value.contains(" in addition to their other types.")) return null
+            val mechanic = if (m.groupValues[2] == "every creature type") Mechanic.AllCreatureTypes
+                else if (m.groupValues[2] == "the chosen type") Mechanic.SetTypes(addSubtypes = listOf(arcanum.api.SubtypeRef.Remembered(CHOSEN_TYPE)))
                 else Mechanic.SetTypes(add = listOf(Filters.CARD_TYPES[m.groupValues[2].removeSuffix("s")] ?: return null))
             // "permanent spells", "nonland permanent cards": of a permanent type (read as cards, "card" itself left out)
             val card = ObjectFilter.Category(arcanum.api.ObjectCategory.Card)
@@ -4009,6 +4013,9 @@ internal class Sentences(
             ?: mh3WhereX(text, event) // mh3
             ?: Dmu.timesKicked(text, ::isSelf) // dmu
             ?: stxValue(text, event)
+            // khm chunk 09: "the greatest number of creatures you control that have a creature type in common" (CR 205.3m)
+            ?: Khm.GREATEST_NUMBER_THAT_HAVE_TYPE_IN_COMMON.matchEntire(text)?.let { m ->
+                Filters.noun(m.groupValues[1])?.let { Value.MostSharing(Objects.Each(it), arcanum.api.SharedQuality.CreatureType) } }
 
     /** stx chunk 07: "seven minus <a number>" (a negative result is 0, CR 107.1b) and "the number of cards in that creature's controller's
      * hand" (the target creature's controller; an ability with no such slot fails [arcanum.api.DefinitionChecks]). */
@@ -5244,6 +5251,7 @@ internal class Sentences(
 
     /** khm: single sentences. */
     private fun khmEffect(sentence: String, context: Context): List<Step>? {
+        khmEffect09(sentence, context)?.let { return it }
         // khm chunk 08: "counter that spell or ability unless its controller pays {1}" in a becomes-the-target trigger (the spell or ability that
         // targeted, CR 118.12, 701.5)
         Khm.COUNTER_THAT_SPELL_OR_ABILITY_UNLESS_PAYS.matchEntire(sentence)?.takeIf { context.event is EventPattern.BecomesTarget }?.let { m ->
@@ -5366,8 +5374,128 @@ internal class Sentences(
         return null
     }
 
+    /** khm chunk 09: single-sentence effects. */
+    private fun khmEffect09(sentence: String, context: Context): List<Step>? {
+        // Koma: "Tap target permanent. Its activated abilities can't be activated this turn." (the object named before, mana abilities too,
+        // CR 602.5, 611.2a)
+        Khm.ITS_ACTIVATED_ABILITIES_CANT_BE_ACTIVATED.matchEntire(sentence)?.let { m ->
+            val objects = context.it ?: return@let
+            val duration = if (m.groupValues[1] == "this turn") arcanum.api.Duration.EndOfTurn else arcanum.api.Duration.UntilYourNextTurn
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantBeActivated(manaAbilities = true)), Affected.Objects(objects), duration)))
+        }
+        // Open the Omenpaths: "Add two mana of any one color and two mana of any other color. [Spend this mana only to …]" (one colour chosen, then
+        // another, CR 105.1, 106.1; the restriction on all of it, CR 106.6)
+        Khm.ADD_MANA_ONE_COLOR_AND_ANOTHER.matchEntire(sentence)?.let { m ->
+            val first = Numbers.count(m.groupValues[1]) ?: return@let
+            val second = Numbers.count(m.groupValues[2]) ?: return@let
+            // "cast creature or enchantment spells" as ADD_MANA_RESTRICTED reads it, else the other uses
+            val restriction = if (m.groupValues[3].isEmpty()) null else CAST_SPELLS.matchEntire(m.groupValues[3])?.let { c ->
+                Filters.noun(c.groupValues[1] + c.groupValues[2])?.let { Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), it) } }
+                ?: spendOnlyTo(m.groupValues[3]) ?: return@let
+            val words = listOfNotNull(m.groupValues[3].takeIf { it.isNotEmpty() }?.let { "Spend this mana only to $it." })
+            fun add(n: Int, color: ColorRef) = Step.Do(Effect.AddMana(ManaProduction(ManaKind.Choose(Value.Fixed(n), listOf(color)), restriction = restriction,
+                words = words), players = Players.You))
+            return listOf(Step.Choose(arcanum.api.Choice.Color(), bind = "color", chooser = Players.You),
+                add(first, ColorRef.Chosen("color")), add(second, ColorRef.Other(ColorRef.Chosen("color"))))
+        }
+        // Waking the Trolls: "If they control fewer lands than you, create … equal to the difference." (the player chosen before; the difference is
+        // yours less theirs, as it resolves, CR 608.2h)
+        Khm.IF_THEY_CONTROL_FEWER_THAN_YOU.matchEntire(sentence)?.let { m ->
+            val player = context.lastPlayer ?: return@let
+            val noun = Filters.noun(m.groupValues[1]) ?: Filters.noun(m.groupValues[1].removeSuffix("s")) ?: return@let
+            val theirs = Value.Count(Objects.Each(Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))))
+            val yours = Value.Count(Objects.Each(Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.You))))
+            val saved = context.difference
+            context.difference = Value.Difference(yours, theirs)
+            val then = try { effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) } finally { context.difference = saved } ?: return@let
+            return listOf(Step.If(arcanum.api.Condition.Compare(theirs, arcanum.api.Comparison.Less, yours), then = then))
+        }
+        // Battle for Bretagard: "Choose any number of artifact tokens and/or creature tokens you control with different names." (not targeted; "them"
+        // afterwards: the chosen ones, CR 201.2)
+        Khm.CHOOSE_ANY_NUMBER_WITH_DIFFERENT_NAMES.matchEntire(sentence)?.let { m ->
+            val noun = m.groupValues[1]
+            val filter = Filters.noun(noun) ?: Filters.noun(noun.replace(" and/or ", " or ").replace("tokens", "token")) ?: return@let
+            context.that = Objects.Bound("chosen")
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(0), null, distinct = arcanum.api.SharedQuality.Name), bind = "chosen",
+                chooser = Players.You))
+        }
+        // Blessing of Frost: "Distribute X +1/+1 counters among any number of creatures you control" (chosen as it resolves, each getting at least one,
+        // so one or more when there are counters to put, CR 608.2d)
+        Khm.DISTRIBUTE_AMONG_ANY_NUMBER_CHOSEN.matchEntire(sentence)?.let { m ->
+            val n = if (m.groupValues[1] == "X") context.definedX ?: return@let else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return@let)
+            val kind = Counters.kind(m.groupValues[2]) ?: return@let
+            val noun = m.groupValues[3]
+            val filter = Filters.all(Filters.noun(noun) ?: Filters.noun(noun.replaceFirst(Regex("""^(\w+?)s\b"""), "$1")) ?: return@let,
+                ObjectFilter.InZone(Zone.Battlefield))
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Min(listOf(Value.Fixed(1), n)), n), bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.PutCounters(Objects.Bound("chosen"), kind, n, distributed = true)))
+        }
+        // Sarulf: "you may remove all of them. If you do, exile each other nonland permanent with mana value less than or equal to the number of
+        // counters removed this way." ("them": the counters the intervening if names; the number actually removed, CR 603.4, 608.2c)
+        Khm.MAY_REMOVE_ALL_OF_THEM_IF_YOU_DO.matchEntire(sentence)?.let { m ->
+            val about = tmtLastIf as? arcanum.api.Condition.ObjectMatches ?: return@let
+            val kind = (about.filter as? ObjectFilter.HasCounter)?.kind ?: return@let
+            val removed = Value.Bound("removed")
+            val rest = m.groupValues[1]
+            val exiled = Khm.WITH_MANA_VALUE_AT_MOST_REMOVED.matchEntire(rest.removePrefix("exile each "))?.takeIf { rest.startsWith("exile each ") } ?: return@let
+            val filter = Filters.all(Filters.noun(exiled.groupValues[1]) ?: return@let, ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost, removed))
+            return listOf(Step.May(listOf(
+                Step.Do(Effect.RemoveCounters(about.objects, kind, Value.Of(arcanum.api.NumericProperty.Counters(kind), about.objects, arcanum.api.Combine.Single),
+                    bind = "removed")),
+                Step.Do(Effect.Move(Objects.Each(filter), Destination(Zone.Exile)))), player = Players.You))
+        }
+        // Littjara Mirrorlake: "Create a token that's a copy of target creature you control, except it enters with an additional +1/+1 counter on it."
+        // (not a copiable value: counters it enters with, CR 707.9b, 614.1c, 122.6)
+        Khm.COPY_OF_TARGET_EXCEPT_ENTERS_WITH_ADDITIONAL.matchEntire(sentence)?.let { m ->
+            val target = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return@let)
+            val n = if (m.groupValues[2] == "a" || m.groupValues[2] == "an") 1 else Numbers.count(m.groupValues[2]) ?: return@let
+            val kind = Counters.kind(m.groupValues[3]) ?: return@let
+            return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.CopyOf(target), Value.Fixed(1), Players.You,
+                counters = listOf(arcanum.api.CountersToPut(kind, Value.Fixed(n))))))
+        }
+        // Cinderheart Giant: "it deals 7 damage to a creature an opponent controls chosen at random." (no target: chosen at random as it resolves,
+        // none when there is none, CR 608.2d, 609.3)
+        Khm.DEALS_DAMAGE_TO_ONE_AT_RANDOM.matchEntire(sentence)?.let { m ->
+            val source = gtcSource(m.groupValues[1], context) ?: return@let
+            val among = Filters.all(Filters.noun(m.groupValues[3]) ?: return@let, ObjectFilter.InZone(Zone.Battlefield))
+            return listOf(Step.Bind(Objects.Random(Objects.Each(among), Value.Fixed(1)), "chosen"),
+                Step.Do(Effect.DealDamage(Recipients(objects = Objects.Bound("chosen")), Value.Fixed(m.groupValues[2].toInt()), source = source)))
+        }
+        // The Raven's Warning: "look at that player's hand" in a combat damage trigger (the player dealt the damage)
+        if (context.event is EventPattern.Damage && Khm.LOOK_AT_THAT_PLAYERS_HAND.matches(sentence))
+            return listOf(Step.Do(Effect.LookAt(Objects.Each(handOf(Players.EventPlayer)), Players.You)))
+        // Fall of the Impostor: "Exile a creature with the greatest power among creatures target opponent controls." (you choose among the tied ones,
+        // CR 608.2d)
+        Khm.EXILE_GREATEST_AMONG_TARGET_CONTROLS.matchEntire(sentence)?.let { m ->
+            val player = playersIn("target " + m.groupValues[4], context) ?: return@let
+            val theirs = ObjectFilter.ControlledBy(PlayerFilter.Is(player))
+            val among = Filters.all(Filters.noun(m.groupValues[3]) ?: Filters.noun(m.groupValues[3].removeSuffix("s")) ?: return@let, theirs)
+            val power = m.groupValues[2] == "power"
+            val greatest = Value.Of(if (power) arcanum.api.NumericProperty.Power else arcanum.api.NumericProperty.ManaValue, Objects.Each(among),
+                arcanum.api.Combine.Greatest)
+            val test = if (power) ObjectFilter.Power(arcanum.api.Comparison.Equal, greatest) else ObjectFilter.ManaValue(arcanum.api.Comparison.Equal, greatest)
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.all(Filters.noun(m.groupValues[1]) ?: return@let, theirs, test), Value.Fixed(1),
+                Value.Fixed(1)), bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile))))
+        }
+        return null
+    }
+
     /** khm: wordings of several sentences read as one. */
     private fun khmWhole(text: String, context: Context): List<Step>? {
+        // khm chunk 09: Svella: "Look at the top four cards of your library. You may cast a spell from among them without paying its mana cost. Put
+        // the rest on the bottom of your library in a random order." (cast as it resolves, CR 608.2g; a land isn't cast, CR 305.9; the cards not
+        // cast, the one chosen but not cast too, go to the bottom)
+        Khm.LOOK_MAY_CAST_ONE_FREE_REST_BOTTOM.matchEntire(text)?.let { m ->
+            val n = Numbers.count(m.groupValues[1]) ?: return@let
+            val spell = if (m.groupValues[2] == "a spell") ObjectFilter.Not(ObjectFilter.Type(CardType.Land))
+                else Filters.noun(m.groupValues[2].removeArticle().removeSuffix(" spell") + " card") ?: return@let
+            val looked = Objects.Bound("looked")
+            return listOf(Step.Do(Effect.LookAt(Objects.LibraryCards(Players.You, Value.Fixed(n), fromTop = true), Players.You, bind = "looked")),
+                Step.Choose(arcanum.api.Choice.Objects(spell, Value.Fixed(0), Value.Fixed(1), from = looked), bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.Cast(Objects.Bound("chosen"), PlayKind.Cast, withoutPaying = true, caster = Players.You)),
+                Step.Do(Effect.Move(Objects.Where(looked, ObjectFilter.InZone(Zone.Library)), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))))
+        }
         // khm chunk 06: The Three Seasons: "Choose three cards in each graveyard. Their owners shuffle those cards into their libraries." (no targets;
         // you choose in each graveyard, as many as it has up to three, CR 609.3; each card into its owner's library, which that player shuffles,
         // CR 400.3, 701.24a)
@@ -15524,14 +15652,17 @@ internal class Sentences(
         Fra.CREATE_NAMED_NONCREATURE_TOKEN.matchEntire(sentence)?.takeUnless { "creature" in it.groupValues[4] }
             ?.takeIf { it.groupValues[5].isNotEmpty() || it.groupValues[3].isNotEmpty() }?.let { m ->
             val colors = if (m.groupValues[2] == "colorless") emptyList() else m.groupValues[2].split(" and ").map { Tokens.color(it) ?: return null }
-            val types = m.groupValues[4].split(' ').map { Filters.CARD_TYPES[it] ?: return null }
+            // khm chunk 09: Svella "a colorless snow artifact token" (a supertype before the card type, CR 205.4a)
+            val words = m.groupValues[4].split(' ')
+            val supertypes = words.takeWhile { it == "snow" || it == "legendary" }.map { if (it == "snow") Supertype.Snow else Supertype.Legendary }
+            val types = words.drop(supertypes.size).ifEmpty { return null }.map { Filters.CARD_TYPES[it] ?: return null }
             val subtypes = m.groupValues[3].trim().split(' ').filter { it.isNotEmpty() }.map { arcanum.api.Subtype(it) }
             val abilities = m.groupValues[6].split("\" and \"").map { quoted ->
                 Sentences(setOf("this token", "This token")).line(if (quoted.endsWith(".")) quoted else "$quoted.") ?: return null
             }
             val name = m.groupValues[5].ifEmpty { m.groupValues[3].trim() + " Token" }
             return listOf(Step.Do(Effect.CreateToken(arcanum.api.TokenSpec.Defined(arcanum.api.FaceDefinition(name, colorIndicator = colors, types = types,
-                subtypes = subtypes, abilities = abilities)), Value.Fixed(1), controller = Players.You, tapped = m.groupValues[1].isNotEmpty())))
+                supertypes = supertypes, subtypes = subtypes, abilities = abilities)), Value.Fixed(1), controller = Players.You, tapped = m.groupValues[1].isNotEmpty())))
         }
         // fra chunk 09: "Create Mowu, a legendary 3/3 green Dog creature token." (CR 111.4)
         // otj chunk 06: 'Create Beau, a legendary blue Ox creature token with "Beau's power and toughness are …"': the token as
@@ -16667,7 +16798,8 @@ internal class Sentences(
         val MAXIMUM_HAND_SIZE_MINUS_CARD_TYPES = Regex("""Each opponent's maximum hand size is equal to (\w+) minus the number of those card types\.""")
         val WOULD_DEAL_DOUBLE = Regex("""If a source you control would deal (noncombat |combat )?damage to (a permanent or player|an opponent or a permanent an opponent controls)(?: while (.+?))?, it deals (double|triple) that damage(?: to that player or permanent)? instead\.""")
         val ACTIVATE_ONLY_IF_AND_AS_SORCERY = Regex("""Activate only (?:if (.+?) and only as a sorcery|as a sorcery and only if (.+?))\.""")
-        val CREATE_A_NUMBER_EQUAL_TO = Regex("""[Cc]reate a number of (tapped )?(.+? tokens?(?: with .+?)?) equal to (the number of .+|its power|its toughness)\.""")
+        // khm chunk 09: also "the difference" an earlier condition defines ([Context.difference])
+        val CREATE_A_NUMBER_EQUAL_TO = Regex("""[Cc]reate a number of (tapped )?(.+? tokens?(?: with .+?)?) equal to (the number of .+|its power|its toughness|the difference)\.""")
         val ITS_PROPERTY = Regex("""its (power|toughness)""")
         val DEALS_THAT_AMOUNT_TO_TARGET = Regex("""(.+?) deals that (?:amount of|much) damage to target (.+)\.""")
         val IF_ITS_A_YOU_MAY_PUT_ONTO_BATTLEFIELD = Regex("""If it's an? (.+?), you may put it onto the battlefield\.""")
@@ -20304,10 +20436,11 @@ internal class Sentences(
                 Step.Do(Effect.Cast(Objects.Bound("toCast"), PlayKind.Cast, withoutPaying = true, caster = Players.You)))
         }
         // tmt chunk 07: "You may put a card you own from outside the game into your hand." (CR 400.11a)
-        if (Tmt.FROM_OUTSIDE_THE_GAME.matches(sentence)) {
+        Tmt.FROM_OUTSIDE_THE_GAME.matchEntire(sentence)?.let { m ->
+            val to = if (m.groupValues[1] == "into your hand") Destination(Zone.Hand) else Destination(Zone.Library, libraryPosition = 0)
             return listOf(Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(0), Value.Fixed(1),
                 from = Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Outside), ObjectFilter.OwnedBy(PlayerFilter.You)))), bind = "chosen", chooser = Players.You),
-                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))))
+                Step.Do(Effect.Move(Objects.Bound("chosen"), to)))
         }
         // tmt chunk 08: "Target player gains 3 life and draws a card."
         Tmt.TARGET_PLAYER_GAINS_AND_DRAWS.matchEntire(sentence)?.let { m ->

@@ -32,6 +32,16 @@ class AfrFixesScenariosTest {
     """.trimIndent())
     private val orb = Cards.invent("Orb of Malgrath", "{6}", "Legendary Artifact", "At the beginning of your upkeep, you gain 2 life.")
     private val claw = Cards.invent("Claw of Malgrath", "{6}", "Legendary Artifact — Equipment", "Equip {3}")
+    private val unicorn = Cards.invent("Gleaming Unicorn", "{2}{W}", "Creature — Unicorn",
+        "Whenever you gain life, put a +1/+1 counter on this creature.", "3/2")
+    private val paladin = Cards.invent("Dauntless Paladin", "{1}{W}", "Creature — Dwarf Knight", "Lifelink", "2/2")
+    private val drake = Cards.invent("Elder Gilded Drake", "{3}{R}{W}", "Creature — Dragon", "Flying, lifelink, haste", "4/3")
+    private val lunge = Cards.invent("Twinned Lunge", "{1}{G}", "Sorcery",
+        "One or two target creatures you control each deal damage equal to their power to target creature an opponent controls.")
+    private val blessing = Cards.invent("Overflowing Blessing", "{1}{W}", "Enchantment",
+        "If you would gain life, you gain that much life plus 1 instead.")
+    private val aurochs = Cards.invent("Lifelinked Aurochs", "{3}{G}", "Creature — Aurochs", "Lifelink", "4/4")
+    private val ogre = Cards.invent("AfrFix Plain Ogre", "{4}{R}", "Creature — Ogre", "", "8/8")
 
     // CR 611.2, 502.3: each target stays tapped through its own controller's next untap step: Bob's creature in his turn (2), Carol's in
     // hers (3), not only until the first of those steps
@@ -145,5 +155,73 @@ class AfrFixesScenariosTest {
     fun tomeNeedsBothNamedArtifacts() = scenario {
         alice.battlefield(tome, orb)
         assertFailsWith<IllegalArgumentException> { alice.activates(tome) }
+    }
+
+    private val p1p1 = arcanum.api.CounterKind.PowerToughness(1, 1)
+
+    // CR 120.3f, 702.15b, 119.9, 119.10: two lifelink attackers' combat damage is two life-gain events, one per source: the Unicorn's
+    // "whenever you gain life" triggers twice
+    @Test
+    fun twoLifelinkAttackersAreTwoLifeGainEvents() = scenario {
+        alice.battlefield(unicorn, paladin, drake)
+        advanceTo(TurnStep.DeclareAttackers)
+        alice.attacks(paladin, drake)
+        advanceTo(TurnStep.EndOfCombat)
+        resolveAll()
+        expect { alice.life shouldBe 26; bob.life shouldBe 14; unicorn.counters(p1p1) shouldBe 2 }
+    }
+
+    // CR 702.15b, 119.10: one lifelink source dealing damage to several recipients at once is one life-gain event: the Aurochs blocked by
+    // two creatures gains its life once
+    @Test
+    fun oneLifelinkSourceDamagingTwoBlockersIsOneLifeGainEvent() = scenario {
+        alice.battlefield(unicorn, aurochs)
+        bob.battlefield(bear, cub)
+        advanceTo(TurnStep.DeclareAttackers)
+        alice.attacks(aurochs)
+        advanceTo(TurnStep.DeclareBlockers)
+        bob.blocks(bear to aurochs, cub to aurochs)
+        var guard = 10
+        while (pending !is Decision.Divide && guard-- > 0) allPass()
+        divideAsSuggested()
+        advanceTo(TurnStep.EndOfCombat)
+        resolveAll()
+        expect { alice.life shouldBe 24; unicorn.counters(p1p1) shouldBe 1; bob.graveyard has bear; bob.graveyard has cub }
+    }
+
+    // CR 120.3f, 119.10, 614.1a: each lifelink source's gain is replaced on its own: "plus 1" applies to each of the two events
+    @Test
+    fun eachLifelinkSourcesGainIsReplacedOnItsOwn() = scenario {
+        alice.battlefield(blessing, unicorn, paladin, drake)
+        advanceTo(TurnStep.DeclareAttackers)
+        alice.attacks(paladin, drake)
+        advanceTo(TurnStep.EndOfCombat)
+        resolveAll()
+        expect { alice.life shouldBe 28; unicorn.counters(p1p1) shouldBe 2 }
+    }
+
+    // CR 120.3f, 119.10: non-combat damage two lifelink sources deal at once is two life-gain events too
+    @Test
+    fun twoLifelinkSourcesDealingSpellDamageAreTwoLifeGainEvents() = scenario {
+        alice.battlefield(unicorn, paladin, drake, "Forest", "Forest")
+        alice.hand(lunge)
+        bob.battlefield(ogre)
+        alice.casts(lunge, targets = listOf(paladin, drake, ogre))
+        resolveAll()
+        expect { alice.life shouldBe 26; unicorn.counters(p1p1) shouldBe 2 }
+    }
+
+    // CR 702.15b, 119.10, 506.2: with three players, attacking two opponents with one lifelink creature each still gives two events, and
+    // each opponent loses only their attacker's damage
+    @Test
+    fun lifelinkAttackersAtTwoOpponentsAreTwoLifeGainEvents() = scenario(players = 3) {
+        alice.battlefield(unicorn, paladin, drake)
+        advanceTo(TurnStep.DeclareAttackers)
+        perform(arcanum.engine.input.Input.DeclareAttackers(alice.id, listOf(
+            arcanum.engine.input.Attack(card(paladin), arcanum.engine.state.TargetRef.Player(bob.id)),
+            arcanum.engine.input.Attack(card(drake), arcanum.engine.state.TargetRef.Player(carol.id)))))
+        advanceTo(TurnStep.EndOfCombat)
+        resolveAll()
+        expect { alice.life shouldBe 26; bob.life shouldBe 18; carol.life shouldBe 16; unicorn.counters(p1p1) shouldBe 2 }
     }
 }

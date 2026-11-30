@@ -388,6 +388,9 @@ sealed interface Effect {
          * become a spell matching [resultingSpell]; a card exiled face down is judged as the spell it would be, and is among them only
          * if [caster] may look at it (CR 406.3b). Null: each of [objects] is cast. */
         val upTo: Int? = null,
+        // stx
+        /** "It costs {4} less to cast this way": a change to the total cost of the spell cast by this effect (CR 601.2f). */
+        val costChange: CostChange? = null,
     ) : Effect
     /** "When you do, …" (CR 603.12): a reflexive triggered ability, put on the Stack as its own item, targets chosen
      * then. Placed inside a [Step.If] on what was done. It triggers once per time the action is taken, but only once

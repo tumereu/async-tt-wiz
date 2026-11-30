@@ -83,24 +83,50 @@ class CardSettingsUiTest {
         context.getSharedPreferences("card-sizes-desktop", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
-    // TBL-247 (owner 2026-11-29): "Show mana costs", on by default in both layouts and kept for each layout
+    // TBL-247 (owner 2026-11-29; off by default since 2026-11-30): "Show mana costs", off by default in both layouts and kept for
+    // each layout
     @Test fun showManaCostsIsKeptForEachLayout() {
         context.getSharedPreferences("card-sizes-desktop", Context.MODE_PRIVATE).edit().clear().commit()
         val phone = CardAppearancePreferences(AppPlatform.current)
         val desktop = CardAppearancePreferences(AppPlatform.current, AppLayout.Desktop)
-        assertTrue(phone.read().manaCosts)
-        assertTrue(desktop.read().manaCosts)
+        assertFalse(phone.read().manaCosts)
+        assertFalse(desktop.read().manaCosts)
         compose.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { CardSettings(phone) } } }
         compose.onNodeWithText("Show mana costs").assertExists()
-        compose.onNodeWithTag(MANA_COSTS_TAG).performScrollTo().assertIsOn().performClick()
-        compose.onNodeWithTag(MANA_COSTS_TAG).assertIsOff()
+        compose.onNodeWithTag(MANA_COSTS_TAG).performScrollTo().assertIsOff().performClick()
+        compose.onNodeWithTag(MANA_COSTS_TAG).assertIsOn()
         compose.runOnIdle {
-            assertFalse(phone.read().manaCosts)
-            assertFalse(CardAppearancePreferences(AppPlatform.current).read().manaCosts, "saved on the device")
-            assertTrue(desktop.read().manaCosts, "the desktop layout's own")
+            assertTrue(phone.read().manaCosts)
+            assertTrue(CardAppearancePreferences(AppPlatform.current).read().manaCosts, "saved on the device")
+            assertFalse(desktop.read().manaCosts, "the desktop layout's own")
         }
         compose.onNodeWithTag(MANA_COSTS_TAG).performClick()
-        compose.runOnIdle { assertTrue(phone.read().manaCosts) }
+        compose.runOnIdle { assertFalse(phone.read().manaCosts) }
+        context.getSharedPreferences("card-sizes-desktop", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    // TBL-248 (owner 2026-11-30): "Mana symbol size" shows while "Show mana costs" is on: Small, Medium (the default) or Large, kept
+    // for each layout
+    @Test fun manaSymbolSizeIsChosenWhileTheCostsShow() {
+        context.getSharedPreferences("card-sizes-desktop", Context.MODE_PRIVATE).edit().clear().commit()
+        val phone = CardAppearancePreferences(AppPlatform.current)
+        val desktop = CardAppearancePreferences(AppPlatform.current, AppLayout.Desktop)
+        assertEquals(ManaSymbolSize.Medium, phone.read().manaSymbolSize)
+        compose.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { CardSettings(phone) } } }
+        compose.onNodeWithTag(MANA_SYMBOL_SIZE_TAG).assertDoesNotExist()
+        compose.onNodeWithTag(MANA_COSTS_TAG).performScrollTo().performClick()
+        compose.onNodeWithText("Mana symbol size").assertExists()
+        compose.onNodeWithTag(manaSymbolSizeTag(ManaSymbolSize.Medium)).performScrollTo().assertIsSelected()
+        compose.onNodeWithTag(manaSymbolSizeTag(ManaSymbolSize.Small)).performClick()
+        compose.runOnIdle {
+            assertEquals(ManaSymbolSize.Small, phone.read().manaSymbolSize)
+            assertEquals(ManaSymbolSize.Medium, desktop.read().manaSymbolSize, "the desktop layout's own")
+        }
+        compose.onNodeWithTag(manaSymbolSizeTag(ManaSymbolSize.Large)).performClick()
+        compose.runOnIdle { assertEquals(ManaSymbolSize.Large, CardAppearancePreferences(AppPlatform.current).read().manaSymbolSize, "saved") }
+        compose.onNodeWithTag(MANA_COSTS_TAG).performClick()
+        compose.onNodeWithTag(MANA_SYMBOL_SIZE_TAG).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(ManaSymbolSize.Large, phone.read().manaSymbolSize, "kept while the costs are off") }
         context.getSharedPreferences("card-sizes-desktop", Context.MODE_PRIVATE).edit().clear().commit()
     }
 

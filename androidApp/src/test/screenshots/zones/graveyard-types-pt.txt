@@ -1,1 +1,1 @@
-Alice's graveyard list opened by a double tap on her graveyard: each card tinted in its colours with its mana cost symbols, its type icons and in its corner a creature's printed P/T or the planeswalker's printed loyalty 3.
+Alice's graveyard list opened by a double tap on her graveyard, "Show mana costs" on: each card tinted in its colours with its mana cost symbols at the right end of its name row (the name clipped at them), its type icons and in its corner a creature's printed P/T or the planeswalker's printed loyalty 3.

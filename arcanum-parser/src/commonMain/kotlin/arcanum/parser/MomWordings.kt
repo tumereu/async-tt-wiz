@@ -59,7 +59,7 @@ internal object Mom {
     // mom chunk 05: Hoarding Broodlord
     // mom chunk 07: Halo-Charged Skaab "you may put an instant, sorcery, or battle card from your graveyard on top of your library", Unseal the
     // Necropolis "you return up to two creature cards from your graveyard to your hand" (no target: chosen as it resolves)
-    val CHOOSE_FROM_YOUR_GRAVEYARD_MOVE = Regex("""(?:You (may )?)?(?:[Rr]eturn|[Pp]ut) (an?|up to \w+) (.+?) from your graveyard (to your hand|on top of your library|to the battlefield(?: tapped)?)\.""")
+    val CHOOSE_FROM_YOUR_GRAVEYARD_MOVE = Regex("""(?:You (may )?)?(?:[Rr]eturn|[Pp]ut) (an?|up to \w+) (.+?) from your graveyard (to your hand|on top of your library|on the bottom of your library|to the battlefield(?: tapped)?)\.""") // stx chunk 07: bottom
     // mom chunk 07: Nezumi Freewheeler's back "put target permanent card with mana value 2 or less from a graveyard onto the battlefield under your control"
     val PUT_TARGET_FROM_A_GRAVEYARD_UNDER_YOUR_CONTROL = Regex("""[Pp]ut target (.+?) from a graveyard onto the battlefield( tapped)? under your control\.""")
     // mom chunk 07: Realmbreaker "Target opponent mills three cards. Put a land card from their graveyard onto the battlefield tapped under your control."

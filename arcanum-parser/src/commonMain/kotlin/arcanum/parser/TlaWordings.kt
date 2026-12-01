@@ -110,7 +110,7 @@ internal object Tla {
     val PUT_COUNTER_ON_SELF_AND_DRAW = Regex("""[Pp]ut a \+1/\+1 counter on (.+) and draw a card\.""")
     val QUEST_COUNTER_THEN_IF = Regex("""[Pp]ut a quest counter on (.+?)\. Then if it has (\w+) or more quest counters on it, (.+)""")
     val OWNER_SHUFFLES_ENCHANTED = Regex("""Enchanted creature's owner shuffles it into their library\.""")
-    val MAY_CAST_FROM_HAND_FREE = Regex("""You may cast an? (.+?) spell( with mana value [^.]+?)? from your hand without paying its mana cost\.""") // dmu chunk 04: with mana value
+    val MAY_CAST_FROM_HAND_FREE = Regex("""You may cast an? (?:(.+?) )?spell( with mana value [^.]+?)? from your hand without paying its mana cost\.""") // dmu chunk 04: with mana value
 
     // tla chunk 03: black, red and green wordings
     val SACRIFICE_SELF_IF_YOU_DO = Regex("""Sacrifice (.+?)\. If you do, (.+)""")

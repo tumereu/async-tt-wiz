@@ -641,6 +641,8 @@ internal object Filters {
             "suspected" -> return ObjectFilter.HasStatus(arcanum.api.Status.Marked(arcanum.api.ObjectMark.Suspected))
             // khm chunk 07: "each foretold card you own in exile" (exiled face down by foretell, CR 702.143a)
             "foretold" -> return ObjectFilter.HasStatus(arcanum.api.Status.Marked(arcanum.api.ObjectMark.Foretold))
+            // znr chunk 03: "kicked spells", "the first kicked spell" (its kicker cost was paid, CR 702.33d)
+            "kicked" -> return ObjectFilter.WasPaid(arcanum.api.Keyword.Kicker.Kind, times = 1)
         }
         COLORS[word]?.let { return ObjectFilter.OfColor(it) }
         // otj chunk 02: "outlaw": an Assassin, Mercenary, Pirate, Rogue and/or Warlock (CR 700.12)
@@ -1580,6 +1582,7 @@ internal object Conditions {
         LtrPhrases.condition(text)?.let { return it } // ltr
         Mh2Phrases.condition(text, self)?.let { return it } // mh2
         DftPhrases.condition(text)?.let { return it } // dft
+        ZnrPhrases.condition(text)?.let { return it } // znr
         TdmPhrases.condition(text)?.let { return it } // tdm
         EoePhrases.condition(text, self)?.let { return it } // eoe
         FinPhrases.condition(text, self)?.let { return it } // fin
@@ -2261,6 +2264,7 @@ internal object Values {
     fun value(text: String, exiled: Objects? = null, its: Objects = Objects.Self): Value? {
         Mh2Phrases.value(text, exiled)?.let { return it } // mh2
         DftPhrases.value(text)?.let { return it } // dft
+        ZnrPhrases.value(text)?.let { return it } // znr
         TdmPhrases.value(text)?.let { return it } // tdm
         EoePhrases.value(text)?.let { return it } // eoe
         FinPhrases.value(text)?.let { return it } // fin

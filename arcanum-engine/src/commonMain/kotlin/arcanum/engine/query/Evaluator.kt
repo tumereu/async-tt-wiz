@@ -860,6 +860,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.DeclaredAttackersPower -> if (state.turn.active !in players(value.players)) 0 else declaredAttackersPower()
         // dft: a player's speed, 0 without speed (CR 702.179f)
         is Value.Speed -> players(value.players).sumOf { arcanum.engine.turn.Speed.of(state, it) }
+        // znr: creatures in a player's party (CR 700.8)
+        is Value.PartySize -> players(value.players).sumOf { partySize(it) }
         // dft: the X of the cycling that triggered this ability (CR 107.3a, 702.29c)
         Value.EventX -> ctx.event?.x ?: 0
         // mh2: coin flips won and lost (CR 705.2)
@@ -1051,6 +1053,29 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     }
 
     /** tla: the most of [ids] that share one value of [quality]. */
+    /** znr: the number of creatures in [player]'s party: the most of Cleric, Rogue, Warrior and Wizard that distinct creatures they control can
+     * fill, each creature filling one role (CR 700.8a-b: counted the way that gives the highest result; a changeling can fill any). */
+    private fun partySize(player: PlayerId): Int {
+        val roles = PARTY_ROLES
+        val fits = state.battlefield.filter { state.obj(it)?.phasedOut != true && controllerOf(it) == player }.mapNotNull { id ->
+            val c = characteristics(id)?.takeIf { it.isType(CardType.Creature) } ?: return@mapNotNull null
+            roles.indices.filter { c.hasSubtype(roles[it]) }.takeIf { it.isNotEmpty() }
+        }
+        // a matching of creatures to roles (augmenting paths; at most four roles)
+        val holder = IntArray(roles.size) { -1 }
+        fun place(creature: Int, seen: BooleanArray): Boolean {
+            for (role in fits[creature]) {
+                if (seen[role]) continue
+                seen[role] = true
+                if (holder[role] < 0 || place(holder[role], seen)) { holder[role] = creature; return true }
+            }
+            return false
+        }
+        var size = 0
+        for (creature in fits.indices) { if (size == roles.size) break; if (place(creature, BooleanArray(roles.size))) size++ }
+        return size
+    }
+
     private fun mostSharing(quality: SharedQuality, ids: List<ObjectId>): Int {
         val cs = ids.mapNotNull { characteristics(it) }
         if (quality == SharedQuality.CreatureType) {
@@ -1394,3 +1419,6 @@ internal object History {
 /** Counter kinds that modify power and toughness (CR 122.1a, 613.4c). */
 internal val CounterKind.powerToughness: Pair<Int, Int>?
     get() = (this as? CounterKind.PowerToughness)?.let { it.power to it.toughness }
+
+/** znr: the creature types a party has one of each (CR 700.8). */
+private val PARTY_ROLES = listOf("Cleric", "Rogue", "Warrior", "Wizard").map { arcanum.api.Subtype(it) }

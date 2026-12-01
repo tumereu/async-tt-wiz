@@ -158,6 +158,11 @@ sealed interface Value {
      * instances of the word "target" counted once for each ("Spells you cast cost {1} less to cast for each target": read as the cost is
      * determined, after the targets are chosen, CR 601.2c, 601.2f); 0 when it isn't on the Stack. */
     @Serializable @SerialName("targets-of") data class TargetsOf(val of: Objects) : Value
+    // znr
+    /** The number of creatures in the party of [players] (one player; several: the sum): up to one each of Cleric, Rogue, Warrior and Wizard
+     * creatures that player controls, a creature of several of those types counted for only one, the way that gives the highest number, 0 to 4
+     * (CR 700.8, 700.8a-b). "If you have a full party" is this being 4 (CR 700.8c). */
+    @Serializable @SerialName("party-size") data class PartySize(val players: Players) : Value
 }
 
 /**

@@ -50,11 +50,19 @@ data class CardPlay(
         @Serializable @SerialName("prepared") data object Prepared : Kind
     }
 
+    /** A declaration nobody holds priority during (CR 508.1, 509.1). */
+    @Serializable
+    sealed interface Declaring {
+        @Serializable @SerialName("attackers") data object Attackers : Declaring
+        @Serializable @SerialName("blockers") data object Blockers : Declaring
+    }
+
     /** Why the engine doesn't allow it now. */
     @Serializable
     sealed interface Refusal {
-        /** Another player holds priority ([holder]; null: nobody does, as while attackers are awaited). */
-        @Serializable @SerialName("priority") data class Priority(val holder: String?) : Refusal
+        /** Another player holds priority ([holder]; null: nobody does, as while attackers are awaited: then [declaring] says which
+         * declaration is under way, when one is, CMB-047). */
+        @Serializable @SerialName("priority") data class Priority(val holder: String?, val declaring: Declaring? = null) : Refusal
         /** Only as a sorcery: in its controller's main phase with an empty Stack (CR 307.1, 602.5d). */
         @Serializable @SerialName("timing") data object Timing : Refusal
         /** A loyalty ability: once each turn, as a sorcery (CR 606.3). */
@@ -255,13 +263,22 @@ class CardPlays private constructor(
                 // Which card and where the ability came from (owner fault 2PTQG5: a token's ability without text)
                 mapOf("card" to "$name ($card)", "origin" to instance.origin.toString(), "printed faces" to definition?.faces?.joinToString(" // ") { it.name }.orEmpty()))
 
+        /** CMB-047 (owner, 2026-12-01): the declaration under way while nobody holds priority (CR 508.1, 509.1), or null. */
+        private fun declaring(state: GameState): CardPlay.Declaring? = when {
+            state.priority.holder != null -> null
+            state.turn.step == arcanum.api.TurnStep.DeclareAttackers && state.combat == null -> CardPlay.Declaring.Attackers
+            state.turn.step == arcanum.api.TurnStep.DeclareBlockers && state.combat?.let { !it.blocksDecided && it.attackers.isNotEmpty() } == true ->
+                CardPlay.Declaring.Blockers
+            else -> null
+        }
+
         /** Why the engine refuses [input] now: the refusal [Engine.perform] gives before anything is done, asked without
          * performing it ([CastScreen.refusal], on [view], [state]'s view); one it may still begin
          * (refused later, if at all: a target or a cost it can't have) is [CardPlay.Refusal.Other]. */
         private fun refusal(state: GameState, view: View, input: Input, ability: Ability? = null): CardPlay.Refusal {
             val player = when (input) { is Input.Activate -> input.player; is Input.Cast -> input.player; is Input.PlayLand -> input.player; else -> null }
             // Every cast, land play, activation and special action needs priority (CR 117.1, 116.2)
-            if (state.priority.holder != player) return CardPlay.Refusal.Priority(state.priority.holder?.value)
+            if (state.priority.holder != player) return CardPlay.Refusal.Priority(state.priority.holder?.value, declaring(state))
             // LOB-090, TBL-123 (prod faults 8M35M6, WCT9GA, HMZSXN: a catch-all for an ability with all its mana sources tapped):
             // an activation the engine would begin says what then stops it, asked on a copy (casts keep their own words)
             val message = CastScreen.refusal(state, input, view)

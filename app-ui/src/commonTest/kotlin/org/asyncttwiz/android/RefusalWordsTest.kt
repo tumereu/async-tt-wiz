@@ -30,6 +30,21 @@ class RefusalWordsTest {
         assertEquals(1, reported { refusalReason(" ", "control") }.size, "a blank reason is none")
     }
 
+    // CMB-047 (owner, 2026-12-01): an ability greyed while attackers or blockers are declared says which declaration is under way;
+    // with no declaration and nobody holding priority it says so
+    @Test fun aDeclarationIsSaid() {
+        val ability = org.asyncttwiz.automatum.CardPlay.Kind.Ability
+        fun said(declaring: org.asyncttwiz.automatum.CardPlay.Declaring?) =
+            engineRefusal(org.asyncttwiz.automatum.CardPlay.Refusal.Priority(null, declaring), ability, "Grovewatch Druid", emptyMap())
+        assertEquals(emptyList(), reported {
+            assertEquals("Not while attackers are being declared.", said(org.asyncttwiz.automatum.CardPlay.Declaring.Attackers))
+            assertEquals("Not while blockers are being declared.", said(org.asyncttwiz.automatum.CardPlay.Declaring.Blockers))
+            assertEquals("Nobody holds priority now.", said(null))
+        })
+        assertEquals("Bob holds priority now.", engineRefusal(org.asyncttwiz.automatum.CardPlay.Refusal.Priority("b"), ability,
+            "Grovewatch Druid", mapOf("b" to "Bob")))
+    }
+
     // TBL-123, LOB-090 (prod faults 2VLVQG, 8M35M6, T3CN7C and more, 2026-11-26): an ability's specific reasons are said in the
     // menu and on a chip, reporting nothing; only the catch-all is reported
     @Test fun anAbilitysSpecificReasonsAreSaidWithoutAReport() {

@@ -70,7 +70,8 @@ class EngineTimeline {
         val published = game.observedShown ?: return emptyList()
         val all = ArrayList<GameEvent>(published.older.size + published.line.size)
         all += published.older; all += published.line
-        val sight = EngineEventText.Sight(published.engine, game.me)
+        // HIS-263 (owner, 2026-12-01): a replay's log names the other player's draws too
+        val sight = EngineEventText.Sight(published.engine, game.me, replay = game.replay)
         // HIS-246: what was made now, logged once per log worked out (the newest few in full, so opening a long game's log
         // doesn't push the rest of the app log out)
         val fresh = ArrayList<String>()

@@ -117,6 +117,17 @@ class EngineConsequencesTest {
         assertEquals(emptyList(), texts(turnDraw, "bob"))
     }
 
+    // HIS-263, HIS-249 (owner, 2026-12-01): a replay shows anything either player could see: its log names the other player's draws
+    @Test fun aReplayNamesTheOtherPlayersDraws() {
+        val a = obj("Mountain", bob, Zone.Library)
+        val b = obj("Ember Herald", bob, Zone.Library)
+        val e = event(Change.ZoneChange(listOf(moved(a, Zone.Hand, Meaning.Drew), moved(b, Zone.Hand, Meaning.Drew)), spark))
+        val replay = EngineEventText.Sight(state, "alice", replay = true)
+        assertEquals(listOf("Bob drew Mountain and Ember Herald"), EngineConsequences.of(e, state, "alice", names, replay).map { it.text })
+        assertEquals(listOf("Bob drew 2 cards"), EngineConsequences.of(e, state, "alice", names, EngineEventText.Sight(state, "alice")).map { it.text },
+            "in a game the other player's draws stay a count")
+    }
+
     // HIS-246, HIS-249, HIS-250: discarded and milled cards are public in the graveyard and named to everyone, past three "and N more"; a
     // cycled card's discard is the cycling line's own (HIS-121), no line of its own
     @Test fun discardsAndMills() {

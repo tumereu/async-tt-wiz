@@ -382,8 +382,8 @@ fun ShellContent(destination: ShellDestination, hamburger: Boolean, open: () -> 
                 // The account's server: the lobby's (the same as the build's in the app)
                 accountSettings = rememberAccountSettingsSource(accountId, auth, lobby?.accountOrigin ?: org.asyncttwiz.appui.AppBuild.ACCOUNT_ORIGIN))
             else if (destination == ShellDestination.STATS && lobby != null) StatsContent(lobby.history, accountId, pods?.filters,
-                { record -> lobby.replays.open(record, accountId, "Stats") },
-                decks?.let { library -> { id: String -> navigate(ShellDestination.DECKS); library.open(id) } })
+                { record -> lobby.replays.open(record, accountId, "Stats") }, replaying = lobby.replays.view != null,
+                openDeck = decks?.let { library -> { id: String -> navigate(ShellDestination.DECKS); library.open(id) } })
             else InitialLoadArea(destination != ShellDestination.MENU || lobby == null || lobby.state.loaded,
                 failed = lobby?.state?.error != null, retry = { lobby?.refresh() }, loading = lobby?.state?.busy == true) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(16.dp),

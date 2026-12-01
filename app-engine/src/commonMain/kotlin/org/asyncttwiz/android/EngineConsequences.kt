@@ -559,8 +559,8 @@ object EngineConsequences {
                 else Named("${whose(controller).text} face-down creature", null)
         }
 
-        /** A card drawn: named for its owner, a count for anyone else (HIS-062). */
-        fun drawn(m: Move): Named? = if (m.after.owner.value != viewer) null
+        /** A card drawn: named for its owner, a count for anyone else (HIS-062); named to everyone in a replay (HIS-263). */
+        fun drawn(m: Move): Named? = if (m.after.owner.value != viewer && sight?.replay != true) null
             else Named(objectName(m.after) ?: objectName(m.before) ?: missing("drawn card without a name", "a card", m.after.id), m.after.owner.value)
 
         /** A card exiled to pay a cost: named for everyone unless it went face down, then "a card" (HIS-062). */

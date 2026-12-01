@@ -540,7 +540,10 @@ object EngineEventText {
      * sight): web frame rate (owner, 2026-11-20: the desktop table stutters when plays happen), each card a text named
      * worked the whole layers out again, on the page's thread, for every new event of the timeline.
      */
-    class Sight(val state: GameState, val viewer: String) {
+    class Sight(val state: GameState, val viewer: String,
+        /** HIS-263 (owner, 2026-12-01): the texts are a replay's, which shows anything either player could see: the other
+         * player's draws are named too ([EngineConsequences]). */
+        val replay: Boolean = false) {
         val ids: Set<ObjectId> by lazy { Host.visible(state, PlayerId(viewer)) }
     }
 

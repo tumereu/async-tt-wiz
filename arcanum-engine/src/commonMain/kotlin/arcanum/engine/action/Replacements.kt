@@ -71,7 +71,9 @@ internal sealed interface Prevention {
  * replacements whose pattern matches it ([EventMatcher], tested on the objects as they are before the event, CR
  * 614.12) apply one at a time: the event's own replacements first, then those that decide who controls an entering
  * permanent, then copy effects, then entering transformed (CR 616.1a–d); when two or more others remain and their order
- * matters, the affected player chooses (CR 616.1e), and the rest are checked again after each (CR 616.1f, D36).
+ * matters, the affected player chooses (CR 616.1e) among the different ones (identical effects, two copies of one card
+ * under one controller, are one option and never asked among themselves), and the rest are checked again after each
+ * (CR 616.1f, D36).
  */
 internal object Replacements {
     /** Every replacement effect in force now, the resolving [cause]'s own first. */
@@ -234,10 +236,54 @@ internal object Replacements {
             if (all != null && matching.all { (r, _) -> r.prevention != null || onlyAmount(r) }) return all
             if (preventions.size == matching.size) return preventions.sortedBy { if (it.first.prevention is Prevention.Shield) 1 else 0 }.first()
         }
-        val options = matching.mapIndexed { i, (r, _) -> ReplacementOption(i, r.source, describe(r)) }
+        // CR 616.1 (owner, 2026-12-01): identical effects (two copies of one card under one controller) give the same result in
+        // any order, so they aren't asked about: the first of them stands for them all, and the player is asked only among the
+        // different ones (the rest are checked again after each, CR 616.1f)
+        val distinct = matching.fold(emptyList<Pair<Replacement, TriggerEvent>>()) { kept, m -> if (kept.any { identical(act, it, m) }) kept else kept + m }
+        if (distinct.size < matching.size) {
+            val groups = distinct.joinToString("; ") { d -> "${matching.count { identical(act, d, it) }}× ${named(act, d.first)}" }
+            act.recorder.notes += if (distinct.size == 1) "Identical replacement effects applied without asking for $affected (CR 616.1): $groups"
+                else "Identical replacement effects asked once for $affected (CR 616.1): ${distinct.size} different of ${matching.size}: $groups"
+            if (distinct.size == 1) return matching.first()
+        }
+        val options = distinct.map { d -> ReplacementOption(matching.indexOfFirst { it === d }, d.first.source, describe(d.first)) }
         val chosen = (act.ask { Decision.ChooseReplacement(it, affected, about, options) } as Answer.Replacement).index
         return matching.getOrNull(chosen) ?: throw IllegalArgumentException("No replacement $chosen")
     }
+
+    /**
+     * CR 616.1: [a] and [b] give the same result in either order: the same effect (its mechanic, printed text, names and
+     * prevention) applying to the same instance of the event, under the same controller, from sources alike in everything
+     * an effect may read (same-named, with the same characteristics, counters, damage, attachment and memory; for an
+     * effect object, the same uses and amount left). Anything else may differ, so it is asked.
+     */
+    private fun identical(act: Act, a: Pair<Replacement, TriggerEvent>, b: Pair<Replacement, TriggerEvent>): Boolean {
+        val (ra, ia) = a
+        val (rb, ib) = b
+        if (ra.own || rb.own || ra.controller != rb.controller || ra.mechanic != rb.mechanic || ra.text != rb.text ||
+            ra.names != rb.names || ra.prevention != rb.prevention || ia != ib) return false
+        if ((ra.effect == null) != (rb.effect == null) || (ra.source == null) != (rb.source == null)) return false
+        if (ra.effect != null) {
+            val ea = act.state.effects[ra.effect] ?: return false
+            val eb = act.state.effects[rb.effect!!] ?: return false
+            if (ea.copy(id = eb.id, source = eb.source, timestamp = eb.timestamp) != eb) return false
+        }
+        if (ra.source == null || ra.source == rb.source) return true
+        val view = act.view()
+        val ca = view[ra.source]?.characteristics ?: return false
+        val cb = view[rb.source!!]?.characteristics ?: return false
+        if (ca.name == null || alike(ca) != alike(cb)) return false
+        val oa = act.state.obj(ra.source)
+        val ob = act.state.obj(rb.source)
+        return oa?.counters == ob?.counters && oa?.damage == ob?.damage && oa?.attachedTo == ob?.attachedTo && oa?.linked == ob?.linked
+    }
+
+    /** [c] without its abilities' timestamps, which tell copies of one card apart but nothing an effect reads. */
+    private fun alike(c: Characteristics) = c.copy(abilities = c.abilities.map { it.copy(timestamp = null) })
+
+    /** [r] for a log: its words and its source's name. */
+    private fun named(act: Act, r: Replacement): String =
+        "\"${describe(r)}\"" + (r.source?.let { s -> " from ${act.view()[s]?.characteristics?.name ?: s}" } ?: "") + " (${r.controller})"
 
     /** Only changes the amount: doubling, "that much plus one". */
     private fun onlyAmount(r: Replacement): Boolean = r.prevention == null && r.mechanic.instead == null && r.mechanic.whenApplied == null &&

@@ -221,6 +221,9 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
     /** The rounds of state-based actions and triggers made in this call so far ([arcanum.engine.turn.Loops.capped]). */
     var rounds = 0
 
+    /** What the engine decided by itself in this call that a host may want in its log ([arcanum.engine.Outcome.notes]). */
+    val notes = mutableListOf<String>()
+
     init {
         // The recorder's state is its own (D56): its view is kept until a change can make it differ. [view], when given,
         // is the view of [state] as it is.

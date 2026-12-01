@@ -409,6 +409,20 @@ class HistorySceneAnimation(initial: TableScene) {
         }.mapTo(HashSet()) { it.item.animationId }
         if (dyingIds.isNotEmpty()) AppLog.info("game", "Death marker at ${shuffleCursor?.take(8)}: " +
             "${dyingIds.joinToString { it.removePrefix("card/").take(8) }} for ${deathMarkDuration()} ms before flying to the graveyard")
+        // TBL-125 (owner, 2026-12-01: a sacrifice paid as a cost showed no marker on its player's table): a death told that shows no
+        // marker says where its card was at the move's start and end
+        // TBL-125: every battlefield card that leaves it in this move, with whether it was told as a death (the log of a missing marker)
+        val leaving = start.values.filter { it.item.kind == TableItemKind.CARD && !it.item.projection && it.item.viewport != "combat" &&
+            it.item.zone == PlayZone.BATTLEFIELD && end[it.item.animationId].let { e -> e == null || e.item.zone != PlayZone.BATTLEFIELD } }
+        if (leaving.isNotEmpty() && !takenBack) AppLog.info("game", "Leaving the battlefield at ${shuffleCursor?.take(8)}: " + leaving.joinToString {
+            "${it.item.cardId?.take(8)} (${if (it.item.cardId in dying) "died, marked" else "no death told"})" })
+        val marked = dyingIds.mapNotNullTo(HashSet()) { start[it]?.item?.cardId }
+        val unmarked = dying.filter { it !in marked }
+        fun at(items: Map<String, HistoryAnimatedItem>, id: String) = items.values.filter { it.item.cardId == id }
+            .joinToString("+") { "${it.item.zone}${if (it.item.projection) " projection" else ""}${if (it.item.viewport == "combat") " combat" else ""}" }
+            .ifEmpty { "nowhere drawn" }
+        if (unmarked.isNotEmpty() && !takenBack) AppLog.info("game", "Death without a marker at ${shuffleCursor?.take(8)}: " + unmarked.joinToString { id ->
+            "${id.take(8)} (from ${at(start, id)} to ${at(end, id)})" })
         // Rotation changes its endpoint AABB/anchor too; that alone is not a move. Any other
         // transition (including a move alongside a tap) keeps the longer scene duration.
         rotatingCardIds = end.values.mapNotNull { b ->

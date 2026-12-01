@@ -1,0 +1,1 @@
+3: The game log now says when a spell was cast for another cost, such as evoked, with flashback or without paying its mana cost.

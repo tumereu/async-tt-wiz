@@ -344,9 +344,10 @@ class ComputedBoard private constructor(
      * TBL-241, TBL-242 (owner, 2026-11-29): the cards the rules link to each of [cardIds], wherever it is, as Inspect shows them
      * (the engine's [arcanum.engine.view.ObjectView.links]), one [CardLink] per section, the linked cards by ATW card id. On the
      * card that holds them: "Exiled with it" (cards exiled until it leaves the battlefield, CR 610.3, and every card in exile its
-     * linked abilities remember, CR 607.2a: "exiled with", imprint, hideaway, craft), "Haunted by" (CR 702.55b), "Paired with"
-     * (CR 702.95b). On a linked card, what holds it, named as [viewer] may see it: "Exiled by Banisher Cub until it leaves the
-     * battlefield", "Exiled with Ember Lens", "Haunting Ember Cub". A chosen object stays a chosen value ([states]); what phases
+     * linked abilities remember, CR 607.2a: "exiled with", imprint, hideaway), "Crafted from" (the cards used to craft it, CR
+     * 702.167c), "Haunted by" (CR 702.55b), "Paired with" (CR 702.95b). On a linked card, what holds it, named as [viewer] may see
+     * it: "Exiled by Banisher Cub until it leaves the battlefield", "Exiled with Ember Lens", "Used to craft Ember Lens",
+     * "Haunting Ember Cub". A chosen object stays a chosen value ([states]); what phases
      * out until a permanent leaves isn't shown.
      */
     fun links(cardIds: List<String>, viewer: String): Map<String, List<CardLink>> {
@@ -362,16 +363,23 @@ class ComputedBoard private constructor(
             val id = state.objects.keys.firstOrNull { (it as? ObjectId.Card)?.card == engine } ?: return@mapNotNull null
             val links = view[id]?.links.orEmpty()
             fun of(kind: (arcanum.engine.view.LinkKind) -> Boolean) = links.filter { kind(it.kind) }.flatMap { it.objects }.distinct()
+            // TBL-241, TBL-242 (owner, 2026-12-01): the cards used to craft it are its own section, "Crafted from" (CR 702.167c)
+            val craft = arcanum.api.Keyword.Craft.Kind.id
+            val craftedFrom = of { it is arcanum.engine.view.LinkKind.Remembers && it.key == craft }.filter(::inExile)
             val exiledWith = of { it is arcanum.engine.view.LinkKind.Holds && !it.phasedOut ||
-                it is arcanum.engine.view.LinkKind.Remembers && shown(it.key) }.filter(::inExile)
+                it is arcanum.engine.view.LinkKind.Remembers && shown(it.key) && it.key != craft }.filter(::inExile) - craftedFrom.toSet()
             val heldBy = of { it is arcanum.engine.view.LinkKind.HeldBy && !it.phasedOut }
-            val keptBy = if (!inExile(id)) emptyList() else of { it is arcanum.engine.view.LinkKind.RememberedBy && shown(it.key) } - heldBy.toSet()
+            val craftedInto = if (!inExile(id)) emptyList() else of { it is arcanum.engine.view.LinkKind.RememberedBy && it.key == craft }
+            val keptBy = if (!inExile(id)) emptyList() else of { it is arcanum.engine.view.LinkKind.RememberedBy && shown(it.key) && it.key != craft } -
+                heldBy.toSet() - craftedInto.toSet()
             val sections = buildList {
                 add(CardLink("Exiled with it", exiledWith.mapNotNull(::atw)))
+                add(CardLink("Crafted from", craftedFrom.mapNotNull(::atw)))
                 add(CardLink("Haunted by", of { it == arcanum.engine.view.LinkKind.HauntedBy }.mapNotNull(::atw)))
                 add(CardLink("Paired with", of { it == arcanum.engine.view.LinkKind.PairedWith }.mapNotNull(::atw)))
                 heldBy.forEach { add(CardLink("Exiled by ${name(it)} until it leaves the battlefield", listOfNotNull(atw(it)))) }
                 keptBy.forEach { add(CardLink("Exiled with ${name(it)}", listOfNotNull(atw(it)))) }
+                craftedInto.forEach { add(CardLink("Used to craft ${name(it)}", listOfNotNull(atw(it)))) }
                 of { it == arcanum.engine.view.LinkKind.Haunts }.forEach { add(CardLink("Haunting ${name(it)}", listOfNotNull(atw(it)))) }
             }.filter { it.cardIds.isNotEmpty() }
             sections.takeIf { it.isNotEmpty() }?.let { card to it }

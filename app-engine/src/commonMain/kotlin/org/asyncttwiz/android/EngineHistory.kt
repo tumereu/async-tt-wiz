@@ -540,7 +540,10 @@ object EngineEventText {
      * sight): web frame rate (owner, 2026-11-20: the desktop table stutters when plays happen), each card a text named
      * worked the whole layers out again, on the page's thread, for every new event of the timeline.
      */
-    class Sight(val state: GameState, val viewer: String) {
+    class Sight(val state: GameState, val viewer: String,
+        /** HIS-263 (owner, 2026-12-01): the texts are a replay's, which shows anything either player could see: the other
+         * player's draws are named too ([EngineConsequences]). */
+        val replay: Boolean = false) {
         val ids: Set<ObjectId> by lazy { Host.visible(state, PlayerId(viewer)) }
     }
 
@@ -688,6 +691,18 @@ object EngineChanges {
 
     /** TBL-038 (playtest Q): the cards [events] put into a graveyard from the battlefield ([died]). */
     fun died(events: List<GameEvent>): Set<String> = events.flatMapTo(LinkedHashSet()) { e -> e.engine?.changes.orEmpty().flatMap(::died) }
+
+    /** TBL-125 (owner, 2026-12-01): the cards on the battlefield of [before] that are in a graveyard on [after] (they died on
+     * the way: a sacrifice paid as a cost of the player's own action, its early board [EngineGame.preview] made before its event). */
+    fun died(before: org.asyncttwiz.protocol.BoardState, after: org.asyncttwiz.protocol.BoardState): Set<String> {
+        fun zones(board: org.asyncttwiz.protocol.BoardState): Map<String, org.asyncttwiz.protocol.PlayZone?> {
+            val zone = board.containers.associate { it.id to it.zone }
+            return board.cards.associate { it.id to zone[it.containerId] }
+        }
+        val now = zones(after)
+        return zones(before).filter { (id, zone) -> zone == org.asyncttwiz.protocol.PlayZone.BATTLEFIELD &&
+            now[id] == org.asyncttwiz.protocol.PlayZone.GRAVEYARD }.keys
+    }
 
     /** P/T of the battlefield's creatures by card id, as the table shows them: from [model]'s view (worked out once per
      * state). */

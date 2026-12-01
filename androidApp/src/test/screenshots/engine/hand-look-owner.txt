@@ -1,0 +1,1 @@
+Alice's Ember Glance looked at Bob's hand: his table opens a panel above his hand, "Alice looks at your hand", showing the cards she saw (choice: his own cards in it, as a reveal panel shows them), and OK on his main button.

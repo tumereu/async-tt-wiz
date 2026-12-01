@@ -195,8 +195,9 @@ fun WaitingLobby(controller: LobbyController, accountId: String, hamburger: (() 
             LaunchedEffect(gameId) { controller.history.loadGame(gameId) }
             var details by remember(gameId) { mutableStateOf<MatchRecord?>(null) }
             GameHistoryList(controller.history.games[gameId], accountId, { details = it }, Modifier.weight(1f).fillMaxWidth())
-            // HIS-264: Watch replay from the game's History tab
-            details?.let { record -> MatchDetailsDialog(record, accountId, null, { controller.replays.open(record, accountId, "the game's History tab") }) { details = null } }
+            // HIS-264: Watch replay from the game's History tab; HIS-265 (owner, 2026-12-01): the details wait under the replay and
+            // show again once it closes
+            details?.takeUnless { controller.replays.view != null }?.let { record -> MatchDetailsDialog(record, accountId, null, { controller.replays.open(record, accountId, "the game's History tab") }) { details = null } }
         } else
         InitialLoadArea(state.detail != null, Modifier.weight(1f).fillMaxWidth(), state.error != null, controller::refresh, loading = state.busy) {
         // TRN-065, LOB-046 (owner, 2026-11-09): while an OK on the last result is owed the lobby takes no touch (the dialog

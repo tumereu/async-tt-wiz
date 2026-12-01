@@ -120,13 +120,14 @@ fun MatchRow(record: MatchRecord, me: String, open: () -> Unit) {
 
 /** A record's details (§3.3): everything it holds, including mulligans, final life, duration, play/draw, the reason, and
  * Open deck for the viewer's own deck while it is saved ([openDeck]); HIS-264: Watch replay while its replay is kept
- * ([watchReplay]: the details close and the replay opens). */
+ * ([watchReplay]: the replay opens; HIS-265, owner 2026-12-01: the caller hides the details while it is open and shows them
+ * again once it closes). */
 @Composable
 fun MatchDetailsDialog(record: MatchRecord, me: String, openDeck: ((String) -> Unit)?, watchReplay: (() -> Unit)? = null, dismiss: () -> Unit) {
     AlertDialog(onDismissRequest = dismiss, modifier = Modifier.testTag("match-details"),
         confirmButton = { TextButton(dismiss) { Text("Close") } },
         dismissButton = if (record.replay && watchReplay != null) ({
-            FilledTonalButton({ dismiss(); watchReplay() }, Modifier.testTag("watch-replay")) {
+            FilledTonalButton(watchReplay, Modifier.testTag("watch-replay")) {
                 Icon(Icons.Outlined.PlayCircle, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Watch replay")

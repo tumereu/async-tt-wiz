@@ -1,0 +1,1 @@
+2: Your hand is now dimmed only while a panel of yours is open; otherwise it stays bright, and when you can't act a tap on it simply does nothing.

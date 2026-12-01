@@ -693,9 +693,18 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val passFollows = last.status == GameDevice.Status.YourMove && device.ownPassFollows()
         if (passFollows) AppLog.info("game", "Own action's early board: the main button holds no press, the player's own pass follows by itself " +
             "(${device.settings.mode::class.simpleName}, stack ${engine.stack.size})")
+        // TBL-125 (owner, 2026-12-01: your own sacrifice as a cost showed no death marker): what the action itself put into a
+        // graveyard from the battlefield (a cost paid) shows its death's marker on this board, as on the other player's table
+        val died = EngineChanges.died(last.board.board, play.board)
+        val transition = if (died.isEmpty()) last.transition else Transition(++transitions, play.nodeId, false,
+            died.map { org.asyncttwiz.android.TableChange(org.asyncttwiz.android.TableChangeKey(it, TableChangeKind.DIES)) }, emptySet(),
+            emptyList(), emptyList()).also {
+            lastTransition = it
+            AppLog.info("game", "Own action's early board: death's marker for ${died.joinToString { id -> id.take(8) }} (transition ${it.serial})")
+        }
         // Its computed values come with it; its plays right after it, before what follows the action ([playsOf])
         val shown = Shown(++published, play, last.status, last.locked, last.settings, last.opponent, last.behind, last.tip,
-            last.localHead, last.drafting, last.request, last.indicator, last.undoTarget, last.line, last.held, last.transition,
+            last.localHead, last.drafting, last.request, last.indicator, last.undoTarget, last.line, last.held, transition,
             last.needsReload, last.pausing, last.takingBack, last.reveal, last.older, last.olderComplete, last.show,
             last.showDone, last.takeBack, last.branchStop, last.turnChange, last.combatHold, ownActionShown = true, opponentAt = last.opponentAt, moments = last.moments,
             ownStepHeld = last.ownStepHeld || passFollows, ownStepComes = last.ownStepComes || passFollows, coming = comingShows(last.moments),

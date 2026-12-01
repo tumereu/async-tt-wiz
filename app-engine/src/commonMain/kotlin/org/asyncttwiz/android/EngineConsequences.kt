@@ -156,6 +156,9 @@ object EngineConsequences {
                         }
                     })
             }
+            // CR 601.2b, 118.9 (owner, 2026-12-01): the alternative cost it was cast for ("evoked", "with flashback", "without paying
+            // its mana cost")
+            facts?.let(::alternativeWords)?.let { lines += Line(listOf(it to null)) }
             // CR 601.2b, 702.33d: the optional costs paid, by keyword (multikicker is a kicker, CR 702.33c)
             for (paid in facts?.paid.orEmpty()) {
                 val keyword = paid.keyword ?: continue
@@ -183,6 +186,25 @@ object EngineConsequences {
         }
         return lines
     }
+
+    /**
+     * HIS-253 (owner, 2026-12-01: name the alternative costs after " · " as the optional costs): the alternative cost a spell was
+     * cast for ([facts], CR 118.9) as its line says it: "without paying its mana cost" (a permission or effect saying so), a
+     * keyword's own word where it has one ("evoked", "dashed", "face down" for morph and disguise), else "with <keyword>" ("with
+     * flashback", "with madness"), and "for an alternative cost" for one without a keyword. Null when it was cast for its mana cost.
+     */
+    fun alternativeWords(facts: arcanum.engine.state.CastFacts): String? {
+        if (facts.withoutPayingManaCost) return "without paying its mana cost"
+        val alternative = facts.alternative ?: return null
+        val name = alternative.keyword?.text?.lowercase() ?: return "for an alternative cost"
+        return ALTERNATIVE_WORDS[name] ?: "with $name"
+    }
+
+    /** HIS-253: the alternative cost keywords whose cast has a word of its own ([alternativeWords]). */
+    private val ALTERNATIVE_WORDS = mapOf("evoke" to "evoked", "overload" to "overloaded", "bestow" to "bestowed", "dash" to "dashed",
+        "blitz" to "blitzed", "escape" to "escaped", "prowl" to "prowled", "surge" to "surged", "emerge" to "emerged", "cleave" to "cleaved",
+        "warp" to "warped", "disturb" to "disturbed", "foretell" to "foretold", "morph" to "face down",
+        "megamorph" to "face down", "disguise" to "face down")
 
     /** What [Acting]'s costs did as its line says it (HIS-253): the life paid, and each object its costs moved or tapped with
      * the verb its line uses ("sacrificed", "discarded", "returned", "exiled": a [Move]; "tapped": a [Change.Status]). */
@@ -537,8 +559,8 @@ object EngineConsequences {
                 else Named("${whose(controller).text} face-down creature", null)
         }
 
-        /** A card drawn: named for its owner, a count for anyone else (HIS-062). */
-        fun drawn(m: Move): Named? = if (m.after.owner.value != viewer) null
+        /** A card drawn: named for its owner, a count for anyone else (HIS-062); named to everyone in a replay (HIS-263). */
+        fun drawn(m: Move): Named? = if (m.after.owner.value != viewer && sight?.replay != true) null
             else Named(objectName(m.after) ?: objectName(m.before) ?: missing("drawn card without a name", "a card", m.after.id), m.after.owner.value)
 
         /** A card exiled to pay a cost: named for everyone unless it went face down, then "a card" (HIS-062). */

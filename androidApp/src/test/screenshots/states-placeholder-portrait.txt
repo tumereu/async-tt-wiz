@@ -1,1 +1,1 @@
-Portrait table placeholder showing Loading table… with a spinner.
+Portrait table placeholder showing only the loading spinner (owner, 2026-12-01: a spinner, not "Loading table…").

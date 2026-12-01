@@ -84,7 +84,7 @@ fun PodPicksDialog(picks: List<PodOpponentPicks>?, definitions: Map<String, Card
                 if (failed) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(failure, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     TextButton(retry, Modifier.testTag("pod-picks-retry")) { ButtonLabel("refresh", "Retry") }
-                } else Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else LoadingSpinner()
             }
         }
         return

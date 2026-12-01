@@ -802,7 +802,13 @@ class GameDevice(
         val exiled: LibraryExile? = null,
         /** STK-181 (owner 2026-11-25): the spell or ability that made it, as it was on the Stack, for its text under the title;
          * null when none did (a cost) or it isn't known. */
-        val item: arcanum.engine.state.StackItem? = null)
+        val item: arcanum.engine.state.StackItem? = null,
+        /** ZON-127 (owner, 2026-12-01): not a reveal but [by] looking at [cards] in [HandLook.owner]'s hand ("Look at target
+         * player's hand."): shown to the looker and the hand's owner only; null otherwise. */
+        val looked: HandLook? = null)
+
+    /** ZON-127 (owner, 2026-12-01): [Reveal.by] looked at cards in [owner]'s hand, privately ([Reveal.looked]). */
+    @kotlinx.serialization.Serializable data class HandLook(val owner: PlayerId)
 
     /**
      * HIS-233 (owner 2026-11-19, N18, problem report MDLPM7): cards exiled face up from [owner]'s library ("exile the top N",
@@ -954,7 +960,18 @@ class GameDevice(
         }
         for (e in fresh.asReversed()) {
             revealsSeen += e.id
-            for (r in revealsIn(e) { id -> stackItemOf(id, e, line) }) if (r.left != null) {
+            val hands = { id: ObjectId -> model.engine.objects[id]?.takeIf { it.zone == arcanum.api.Zone.Hand }?.owner }
+            for (r in revealsIn(e, { id -> stackItemOf(id, e, line) }, hands)) if (r.looked != null) {
+                // ZON-127 (owner, 2026-12-01): a look at a hand shows to the looker (unless a choice of theirs shows those cards)
+                // and the hand's owner only
+                val what = "${r.by.value.take(8)} looked at ${r.looked.owner.value.take(8)}'s hand ${r.cards.map { it.value }} by ${r.sourceName ?: r.source?.value?.take(8)} in ${e.id}"
+                val seenIn = if (r.by == me) ownRevealSeen(line, e, r) else null
+                when {
+                    r.by != me && r.looked.owner != me -> remember("look at another player's hand, not this player's: $what")
+                    seenIn != null -> remember("own look shows nothing new, no panel: $what, $seenIn")
+                    else -> { revealsOpen += r; remember("hand look open: $what") }
+                }
+            } else if (r.left != null) {
                 // HIS-114: the other player's move out of a public pile into a zone hidden from this player
                 val what = "${r.by.value.take(8)} moved ${r.cards.map { it.value }} from ${r.left.owner.value.take(8)}'s ${r.left.from} to ${r.left.to} by ${r.sourceName} in ${e.id}"
                 if (r.by == me) remember("own pile move, nothing shown: $what")
@@ -3407,11 +3424,13 @@ class GameDevice(
          * the card cast or the ability's source of the step's input (a cost). HIS-114: with them, in the same order, the
          * cards that left a public pile for a hidden zone ([leftPiles]), whoever moved them (the caller tells them apart).
          */
-        fun revealsIn(event: GameEvent, items: (ObjectId) -> arcanum.engine.state.StackItem? = { stackItemIn(event, it) }): List<Reveal> {
+        fun revealsIn(event: GameEvent, items: (ObjectId) -> arcanum.engine.state.StackItem? = { stackItemIn(event, it) },
+            /** ZON-127: whose hand the card is in (now), null when it is in none, for the looks at a hand ([handLooks]). */
+            handOwner: (ObjectId) -> PlayerId? = { null }): List<Reveal> {
             val all = event.engine?.steps.orEmpty().flatMap { step ->
                 step.changes.flatMap { change ->
                     if (change is arcanum.engine.change.Change.ZoneChange) leftPiles(event, step, change, items) + libraryExiles(event, step, change, items)
-                    else listOfNotNull(revealOf(event, step, change, items))
+                    else listOfNotNull(revealOf(event, step, change, items) ?: handLook(event, step, change, handOwner))
                 }
             }
             // HIS-233: a card the event also revealed ("reveal cards until …, exile them") shows once, in its reveal
@@ -3451,6 +3470,25 @@ class GameDevice(
                     Reveal(event.id, key.first, moves.map { it.before.card }.distinct(), sourceOf(step, change.by), change.by?.name, exiled = LibraryExile(key.second),
                         item = change.by?.item?.let(items))
                 }
+        }
+
+        /**
+         * ZON-127 (owner, 2026-12-01: "Look at target player's hand" opened no panel): the look [change] of [step] in [event] is at
+         * cards in another player's hand, or null: a private [arcanum.engine.change.Change.Shown] to the looker of cards that were in
+         * a hand not theirs (in it still, [handOwner], or moved out of it by the event). What made it is the spell or ability that
+         * resolved in that step.
+         */
+        private fun handLook(event: GameEvent, step: EngineStep, change: arcanum.engine.change.Change, handOwner: (ObjectId) -> PlayerId?): Reveal? {
+            val shown = change as? arcanum.engine.change.Change.Shown ?: return null
+            val looker = shown.to ?: return null
+            val moved = event.engine?.changes.orEmpty().filterIsInstance<arcanum.engine.change.Change.ZoneChange>().flatMap { it.moves }
+                .filter { it.from == arcanum.api.Zone.Hand }.associate { it.before.id to it.before.owner }
+            val byOwner = shown.ids.mapNotNull { id -> (moved[id] ?: handOwner(id))?.takeIf { it != looker }?.let { it to id } }
+            val owner = byOwner.map { it.first }.distinct().singleOrNull() ?: return null
+            val cards = byOwner.mapNotNull { (it.second as? ObjectId.Card)?.card }.distinct()
+            if (cards.isEmpty()) return null
+            val item = step.changes.filterIsInstance<arcanum.engine.change.Change.StackItemRemoved>().lastOrNull()?.item
+            return Reveal(event.id, looker, cards, (item?.source as? ObjectId.Card)?.card, null, item = item, looked = HandLook(owner))
         }
 
         /** HIS-110: the reveal [change] of [step] in [event] is, or null. */

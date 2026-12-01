@@ -584,3 +584,5 @@ number	item	screenshot	catalog	decisions	sequence
 955	Game log: casts for an alternative cost name it after " · ": evoked, with flashback, without paying its mana cost (choice: the words per kind, listed in the caption)	history/game-log-alternative-costs.png	HIS-253		
 956	Inspect: a crafted card shows the cards used to craft it in their own panel, "Crafted from"	inspect/linked-crafted-from.png	TBL-241		Crafted from
 957	Inspect: a card used to craft another says "Used to craft Seer of Morrows" with that card (choice: the words)	inspect/linked-used-to-craft.png	TBL-242		Crafted from
+958	Look at a hand: the looker's panel, "You look at Bob's hand", with his cards and OK	engine/hand-look-looker.png	ZON-127		Look at a hand
+959	Look at a hand: the hand's owner's panel, "Alice looks at your hand", with the cards she saw (choice: his own cards shown in it)	engine/hand-look-owner.png	ZON-127		Look at a hand

@@ -1,0 +1,1 @@
+3: When a spell lets you look at another player's hand, a panel now shows you the cards, and that player is told you looked.

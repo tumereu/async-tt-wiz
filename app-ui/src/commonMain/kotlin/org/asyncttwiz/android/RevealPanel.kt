@@ -49,6 +49,14 @@ fun libraryExileTitle(name: String, cards: List<String>, whose: String): String 
     "$name exiled ${cards.singleOrNull() ?: "${cards.size} cards"} from $whose library"
 
 /**
+ * ZON-127 (owner, 2026-12-01): the panel's title for a look at a hand ([GameDevice.Reveal.looked]) by [name] ("You" for the
+ * viewer): "You look at Bob's hand" for the looker, "Alice looks at your hand" for the hand's owner ([yours]); [ownerName]:
+ * the hand owner's name.
+ */
+fun lookTitle(name: String, ownerName: String, yours: Boolean): String =
+    if (yours) "$name looks at your hand" else "$name look${if (name == "You") "" else "s"} at $ownerName's hand"
+
+/**
  * HIS-252, STK-181 (owner 2026-11-25): the whole text of what made [reveal], shown under the reveal panel's title as a choice shows its
  * source's: an ability's whole text (a keyword's trigger as its keyword's printed line; public, also when its source can't be
  * seen), a spell's whole printed text, and without a Stack item (a cost) the lines of the source's printed text that say what
@@ -74,6 +82,7 @@ fun revealWords(reveal: GameDevice.Reveal): Regex {
         left != null -> AskedPart.leaving(if (left.from == arcanum.api.Zone.Exile) "exiled?" else "graveyards?",
             if (left.to == arcanum.api.Zone.Hand) "hands?" else "library|libraries")
         reveal.exiled != null -> AskedPart.EXILE
+        reveal.looked != null -> LOOK_WORDS
         else -> AskedPart.REVEAL
     }
 }
@@ -82,8 +91,12 @@ fun revealWords(reveal: GameDevice.Reveal): Regex {
 private fun revealWhat(reveal: GameDevice.Reveal): String = when {
     reveal.left != null -> "where the cards came from and went"
     reveal.exiled != null -> "\"exile\""
+    reveal.looked != null -> "\"look at\""
     else -> "\"reveal\""
 }
+
+/** ZON-127: the words of a look at a hand ("Look at target player's hand."). */
+private val LOOK_WORDS = Regex("\\blooks? at\\b", RegexOption.IGNORE_CASE)
 
 /**
  * HIS-110 (owner 2026-11-09): a reveal, the other player's or your own ([name] "You"), docked above the hand like every
@@ -118,6 +131,7 @@ fun RevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Reveal, nam
             }
             libraryExileTitle(name, cards.map { it.name }, whose)
         }
+        ?: reveal.looked?.let { look -> lookTitle(name, ownerName, look.owner.value == viewer) }
         ?: ("$name revealed" + (sourceName?.let { " · $it" } ?: ""))
     // HIS-252, STK-230 (owner 2026-11-25): the source's whole text under the title, the sentence that did it highlighted when exactly one
     // sentence of it says so
@@ -127,7 +141,8 @@ fun RevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Reveal, nam
     LaunchedEffect(reveal) {
         AppLog.info("game", "Reveal panel in ${reveal.event}: \"$title\" (by ${reveal.by.value.take(8)}, viewer ${viewer.take(8)}" +
             (reveal.left?.let { ", pile owner ${it.owner.value.take(8)}" } ?: "") +
-            (reveal.exiled?.let { ", exiled from ${it.owner.value.take(8)}'s library" } ?: "") + ")" +
+            (reveal.exiled?.let { ", exiled from ${it.owner.value.take(8)}'s library" } ?: "") +
+            (reveal.looked?.let { ", a look at ${it.owner.value.take(8)}'s hand" } ?: "") + ")" +
             ", made by ${reveal.item?.let { "Stack item ${it.id} (${it.kind::class.simpleName})" } ?: "no Stack item"}" +
             ", text ${text?.let { "\"${it.take(160)}\"" } ?: "none"}, " +
             (if (asked != null && text != null) "highlighted \"${asked.of(text).take(120)}\" (${asked.why})"

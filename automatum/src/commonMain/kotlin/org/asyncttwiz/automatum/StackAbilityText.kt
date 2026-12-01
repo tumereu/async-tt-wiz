@@ -160,6 +160,8 @@ object StackAbilityText {
     /** Target phrases replaced by markers while a text is shortened, then read back as [TargetedText.Part]s. */
     private class Marks(private val item: StackItem) {
         private val groups = mutableListOf<List<String>>()
+        /** Each marker's phrase as printed ("target player", "any target"). */
+        private val phrases = mutableListOf<String>()
 
         /** [text] with each of [spans] (by slot key) whose slot has targets chosen as a marker; spans of one phrase share it. */
         fun mark(text: String, spans: List<Pair<arcanum.api.TextSpan, String>>): String {
@@ -171,6 +173,7 @@ object StackAbilityText {
                 if (span.start < at) continue
                 out.appendRange(text, at, span.start).append(MARK_OPEN).append(groups.size).append(MARK_CLOSE)
                 groups += keys
+                phrases += text.substring(span.start, span.end)
                 at = span.end
             }
             return out.appendRange(text, at, text.length).toString()
@@ -184,7 +187,7 @@ object StackAbilityText {
             for (m in MARKER.findAll(marked)) {
                 if (m.range.first > at) parts += TargetedText.Part.Plain(marked.substring(at, m.range.first))
                 val keys = groups[m.groupValues[1].toInt()]
-                parts += TargetedText.Part.Targets(keys)
+                parts += TargetedText.Part.Targets(keys, phrases[m.groupValues[1].toInt()])
                 placed += keys
                 at = m.range.last + 1
             }
@@ -321,8 +324,9 @@ data class TargetedText(val parts: List<Part>, val unplaced: List<String>) {
     sealed interface Part {
         /** Text as printed (shortened, X filled in). */
         data class Plain(val text: String) : Part
-        /** The targets chosen for the slots [keys] (keys of the Stack item's targets), named together in this place. */
-        data class Targets(val keys: List<String>) : Part
+        /** The targets chosen for the slots [keys] (keys of the Stack item's targets), named together in this place, where the
+         * text printed [phrase] ("target player", "any target"). */
+        data class Targets(val keys: List<String>, val phrase: String = "") : Part
     }
 
     /** The text with each [Part.Targets] as [names] gives it. */

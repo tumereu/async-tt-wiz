@@ -145,7 +145,7 @@ object EngineConsequences {
         val lines = ArrayList<Line>()
         val shown = acting.spell == null || EngineEventText.visibleName(acting.spell, state, viewer, sight) != null
         if (item != null && shown) {
-            // STK-050, STK-220: each chosen mode as the Stack list says it, the other player's "you" by their name
+            // STK-050, STK-220: each chosen mode as the Stack list says it, the other player's "you" with their name in brackets
             for (mode in org.asyncttwiz.automatum.StackAbilityText.modes(item)) {
                 val text = mode.trim().removeSuffix(".")
                 lines += if (item.controller.value == viewer) Line(listOf(text to null))

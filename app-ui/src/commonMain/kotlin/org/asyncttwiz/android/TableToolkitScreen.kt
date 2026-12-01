@@ -167,7 +167,13 @@ fun engineRefusal(refusal: org.asyncttwiz.automatum.CardPlay.Refusal, kind: org.
 private fun refusalWords(refusal: org.asyncttwiz.automatum.CardPlay.Refusal, kind: org.asyncttwiz.automatum.CardPlay.Kind,
     name: String, names: Map<String, String>, cardId: String?, text: String?): String = when (refusal) {
     is org.asyncttwiz.automatum.CardPlay.Refusal.Priority ->
-        refusal.holder?.let { "${org.asyncttwiz.automatum.PlayerNames.of(names, it, "The other player", "engineRefusal")} holds priority now." } ?: "Nobody holds priority now."
+        refusal.holder?.let { "${org.asyncttwiz.automatum.PlayerNames.of(names, it, "The other player", "engineRefusal")} holds priority now." }
+            // CMB-047 (owner, 2026-12-01): during a declaration, which one
+            ?: when (refusal.declaring) {
+                org.asyncttwiz.automatum.CardPlay.Declaring.Attackers -> "Not while attackers are being declared."
+                org.asyncttwiz.automatum.CardPlay.Declaring.Blockers -> "Not while blockers are being declared."
+                null -> "Nobody holds priority now."
+            }
     org.asyncttwiz.automatum.CardPlay.Refusal.Timing -> "Only in your main phase while the Stack is empty."
     org.asyncttwiz.automatum.CardPlay.Refusal.Loyalty -> "A loyalty ability: once each turn, in your main phase while the Stack is empty."
     // Each limit in its own period (owner, 2026-11-29: a once-per-game special action said "this turn")

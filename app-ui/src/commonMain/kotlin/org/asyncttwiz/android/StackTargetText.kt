@@ -34,37 +34,50 @@ fun List<StackTextPiece>.tintedOnDark(viewer: String): List<Pair<String, Color?>
 object StackTargetText {
     /**
      * [text] of [item] as pieces for [viewer]: each target phrase as the names of the targets chosen for it ("Ember Cub",
-     * "Bob", "Ember Cub and Ash Pup"), as far as [viewer] may see them ([StackAbilities.targetName]: [you] for themselves,
-     * [hidden] for a card they can't see, HIS-062).
+     * "Ember Cub and Ash Pup"), as far as [viewer] may see them ([StackAbilities.targetName]: [hidden] for a card they can't
+     * see, HIS-062); a phrase whose targets are all players keeps its words with their names in brackets ([players]).
      */
     fun pieces(play: TableBoard, item: MtgStackItem, text: TargetedText, viewer: String, names: Map<String, String>,
         you: String = "you", hidden: String = "a card"): List<StackTextPiece> {
-        var before = ""
+        var named = false
         return text.parts.flatMap { part ->
-            when (part) {
-                // STK-220: the other player's own "you" and "your" as their name
-                is TargetedText.Part.Plain -> controllerWords(item, part.text, viewer, names, before).also { before += part.text }
-                is TargetedText.Part.Targets -> {
-                    // A phrase that is its clause's subject ("Target player draws two cards") names the viewer by their
-                    // own name, so the verb still agrees; elsewhere ("… deals 3 damage to you") they read as [you].
-                    val subject = before.isBlank() || before.trimEnd().let { it.endsWith('.') || it.endsWith(':') || it.endsWith('\n') }
-                    val self = if (subject) names[viewer] ?: you else you
-                    named(play, part.keys.flatMap { item.targets[it].orEmpty() }.distinct(), viewer, names, self, hidden)
-                        .also { pieces -> before += pieces.plain() }
-                }
+        when (part) {
+            // STK-220: the other player's own "you" and "your" with their name in brackets after the first of them
+            is TargetedText.Part.Plain -> (if (named) listOf(StackTextPiece(part.text)) else controllerWords(item, part.text, viewer, names))
+                .also { named = named || ControllerWords.names(part.text) }
+            is TargetedText.Part.Targets -> {
+                val refs = part.keys.flatMap { item.targets[it].orEmpty() }.distinct()
+                players(part.phrase, refs, names) ?: named(play, refs, viewer, names, you, hidden)
             }
+        }
         }
     }
 
     /**
-     * STK-220, STK-221 (owner 2026-11-19): [text] of [item] (after [before] in its line) as [viewer] reads it: the other
-     * player's own "you", "your" and "yours" as their name ([ControllerWords]), coloured as a named player is; [viewer]'s
-     * own entries as printed. Each new rewrite is logged (problem-report logging rule).
+     * STK-131, STK-143 (owner 2026-12-01: a card's player words stay as printed): [phrase] ("target player", "any target") with
+     * the players chosen for it named in brackets after it, each in their own colour, the same for every viewer: "Target player
+     * (Bob)", "any target (Alice)"; null when [refs] aren't all players or the phrase isn't known (named in its place then).
      */
-    fun controllerWords(item: MtgStackItem, text: String, viewer: String, names: Map<String, String>, before: String = ""): List<StackTextPiece> {
-        if (item.controller == viewer || !YOU.containsMatchIn(text)) return listOf(StackTextPiece(text))
-        val name = PlayerNames.of(names, item.controller, "the other player", "StackTargetText")
-        val pieces = ControllerWords.parts(text, name, before).map { part ->
+    fun players(phrase: String, refs: List<MtgRef>, names: Map<String, String>): List<StackTextPiece>? {
+        if (phrase.isBlank() || refs.isEmpty() || refs.any { it !is MtgRef.Player }) return null
+        return listOf(StackTextPiece("$phrase (")) + refs.flatMapIndexed { index, ref ->
+            val id = (ref as MtgRef.Player).accountId
+            listOfNotNull(StackTextPiece(", ").takeIf { index > 0 }, StackTextPiece(playerName(names, id), id))
+        } + StackTextPiece(")")
+    }
+
+    /** [id]'s name, or [standIn] (reported as a stand-in). */
+    private fun playerName(names: Map<String, String>, id: String, standIn: String = "a player") = PlayerNames.of(names, id, standIn, "StackTargetText")
+
+    /**
+     * STK-220 (owner 2026-12-01): [text] of [item] as [viewer] reads it: the other player's own "you", "your" and "yours" as
+     * printed with their name in brackets after the first of them ([ControllerWords]), the name coloured as a named player is;
+     * [viewer]'s own entries as printed. Each new rewrite is logged (problem-report logging rule).
+     */
+    fun controllerWords(item: MtgStackItem, text: String, viewer: String, names: Map<String, String>): List<StackTextPiece> {
+        if (item.controller == viewer || !ControllerWords.names(text)) return listOf(StackTextPiece(text))
+        val name = playerName(names, item.controller, "the other player")
+        val pieces = ControllerWords.parts(text, name).map { part ->
             when (part) {
                 is ControllerWords.Part.Plain -> StackTextPiece(part.text)
                 is ControllerWords.Part.Name -> StackTextPiece(part.text, item.controller)
@@ -74,7 +87,6 @@ object StackTargetText {
         return pieces
     }
 
-    private val YOU = Regex("""\b[Yy]ou""")
     /** The rewrites logged lately, so a line built again for every board says it once. */
     private val recent = ArrayDeque<String>()
 
@@ -113,21 +125,19 @@ object StackTargetText {
      */
     fun pickPieces(play: TableBoard, text: org.asyncttwiz.automatum.PickText, ref: (arcanum.engine.state.TargetRef) -> MtgRef,
         viewer: String, names: Map<String, String>, you: String = "you", hidden: String = "a card"): List<PickPiece> {
-        var before = ""
         return text.parts.flatMap { part ->
             when (part) {
                 is org.asyncttwiz.automatum.PickText.Part.Plain -> listOf(PickPiece(part.text))
                 is org.asyncttwiz.automatum.PickText.Part.Now -> listOf(PickPiece(part.text, now = true))
                 is org.asyncttwiz.automatum.PickText.Part.Chosen -> if (part.chosen.isEmpty()) listOf(PickPiece(part.none)) else {
-                    // A phrase that is its clause's subject ("Target player draws two cards") names the viewer by name
-                    val subject = before.isBlank() || before.trimEnd().let { it.endsWith('.') || it.endsWith(':') || it.endsWith('\n') }
-                    named(play, part.chosen.map(ref).distinct(), viewer, names, if (subject) names[viewer] ?: you else you, hidden)
-                        .map { PickPiece(it.text, it.controller) }
+                    val refs = part.chosen.map(ref).distinct()
+                    // A phrase of players keeps its words, their names in brackets ("Target player (Bob)")
+                    (players(part.phrase, refs, names) ?: named(play, refs, viewer, names, you, hidden)).map { PickPiece(it.text, it.controller) }
                 }
                 is org.asyncttwiz.automatum.PickText.Part.After ->
                     listOf(PickPiece(" (")) + named(play, part.chosen.map(ref).distinct(), viewer, names, you, hidden)
                         .map { PickPiece(it.text, it.controller) } + PickPiece(")")
-            }.also { pieces -> before += pieces.joinToString("") { it.text } }
+            }
         }
     }
 

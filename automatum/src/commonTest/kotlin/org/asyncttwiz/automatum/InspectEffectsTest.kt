@@ -89,15 +89,15 @@ class InspectEffectsTest {
         assertEquals(setOf(herald), ComputedBoard.restored(wire, table.state()).withEffects, "marked from the values received")
     }
 
-    // TBL-134, CR 508.1d (owner, 2026-12-01): "attack a player other than you if able" names that player: "you" in that player's
-    // own view, the player's name in the other's; never a stand-in
+    // TBL-134, CR 508.1d (owner, 2026-12-01): "attack a player other than you if able" keeps its "you" and names the player it
+    // resolves to in brackets, the same for both viewers; never a stand-in
     @Test fun attackingAPlayerOtherThanNamesThePlayer() {
         // A requirement isn't a layer mechanic: what it affects is worked out from its words each time (CR 611.2c)
         val board = board(Mechanic.MustAttack(playerOtherThan = Players.You), mapOf("affected" to NamedValue.Objects(listOf(table.obj(herald)))))
         val names = mapOf(table.alice to "Alice", table.bob to "Bob")
         fun line(viewer: String) = board.restrictions(listOf(herald), viewer, names).getValue(herald).single()
-        assertEquals("Attacks a player other than you if able until end of turn", line(table.alice).text)
-        assertEquals("Attacks a player other than Alice if able until end of turn", line(table.bob).text)
+        assertEquals("Attacks a player other than you (Alice) if able until end of turn", line(table.alice).text)
+        assertEquals("Attacks a player other than you (Alice) if able until end of turn", line(table.bob).text)
         assertEquals("Ember Herald", line(table.bob).source)
     }
 

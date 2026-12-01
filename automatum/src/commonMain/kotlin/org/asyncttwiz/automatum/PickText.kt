@@ -32,8 +32,9 @@ data class PickText(val parts: List<Part>, val roles: List<Pair<TargetRef, Strin
         data class Plain(val text: String) : Part
         /** The phrase of the choice open now. */
         data class Now(val text: String) : Part
-        /** A phrase whose choice is made: what was chosen in its place; [none] the words for nothing chosen ("no creature"). */
-        data class Chosen(val chosen: List<TargetRef>, val none: String) : Part
+        /** A phrase whose choice is made: what was chosen in its place; [none] the words for nothing chosen ("no creature");
+         * [phrase] the phrase as printed ("target player"). */
+        data class Chosen(val chosen: List<TargetRef>, val none: String, val phrase: String = "") : Part
         /** What was chosen for a choice without a phrase, named in brackets after the words before it. */
         data class After(val chosen: List<TargetRef>) : Part
     }
@@ -182,7 +183,7 @@ data class PickText(val parts: List<Part>, val roles: List<Pair<TargetRef, Strin
                 val phrase = text.substring(span.start, span.end)
                 when {
                     at == openCost -> marks += Mark(span, Part.Now(phrase))
-                    at in costs -> marks += Mark(span, Part.Chosen(costs[at].orEmpty().map { TargetRef.Object(it) }, none(phrase)))
+                    at in costs -> marks += Mark(span, Part.Chosen(costs[at].orEmpty().map { TargetRef.Object(it) }, none(phrase), phrase))
                 }
             }
             for ((span, key) in slots.groupBy({ it.second }, { it.first })) {
@@ -190,7 +191,7 @@ data class PickText(val parts: List<Part>, val roles: List<Pair<TargetRef, Strin
                 val phrase = text.substring(span.start, span.end)
                 when {
                     openSlot in key -> marks += Mark(span, Part.Now(phrase))
-                    key.any { it in targets } -> marks += Mark(span, Part.Chosen(key.flatMap { targets[it].orEmpty() }.distinct(), none(phrase)))
+                    key.any { it in targets } -> marks += Mark(span, Part.Chosen(key.flatMap { targets[it].orEmpty() }.distinct(), none(phrase), phrase))
                 }
             }
             // A slot without a phrase (a keyword's target): its names follow the keyword's name and amount ("Equip", "Support 2"),

@@ -289,7 +289,7 @@ still draft, and the pod's members challenge each other to games with their pod 
 
 - **DRF-160** Winston, Winchester, Grid, Rochester and Rotisserie have the History icon in the pod's header where Booster's is (DRF-165), on every tab; it opens a dialog with a chip per opponent (avatar, name and card count) and that opponent's picks, in order, newest first (best first with "By rating", DRF-316). (r60)
 - **DRF-227** In the Picks dialog a card shows face up if you have seen it (always in Winchester and Grid; in Winston only cards you had seen in a pile), otherwise as a card back; holding a card inspects it, over the dialog. (r60)
-- **DRF-228** The History icon sits in the same place of the pod's header in every draft mode: Booster and Glimpse open their draft history (DRF-165), the others the picks (DRF-160); Arena opens its own picks (DRF-289); Sealed has none. Rochester and Rotisserie also show picks on the board itself. (r60)
+- **DRF-228** The History icon sits in the same place of the pod's header in every draft mode: Booster, Custom booster and Glimpse open their draft history (DRF-165), the others the picks (DRF-160); Arena opens its own picks (DRF-289); Sealed has none. Rochester and Rotisserie also show picks on the board itself. (r60)
 
 ## Card ratings in the draft history
 

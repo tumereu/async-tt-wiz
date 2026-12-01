@@ -3,7 +3,7 @@
 # <log folder>. The coordinator runs it whenever the machine is idle, not only before a release; a release needs it green.
 #   scripts/full-verify.sh <log folder> [<commit, default master>] [--long]
 #     --long  adds the engine's four long random-game classes on Kotlin/Wasm (-Parcanum.wasmLongGames=true, about 8
-#             minutes more; before each release, ask the owner whether to include them)
+#             minutes more); a release branch (release/<version>) always runs them (owner, 2026-12-01)
 # Logs: suites.log and e2e.log (each ends with its exit code), and summary.txt. The worktree is detached at the commit
 # and kept between runs ($ATW_VERIFY_WORKTREE, default ~/projects/atw-wt/full-verify-<repository folder>). Builds go
 # through the machine-wide heavy-build slots ($ATW_GRADLE_SLOT, default arcanum-tools/set-work/bin/gradle-slot.sh).
@@ -22,6 +22,7 @@ for a in "$@"; do
     esac
 done
 [ -n "$logs" ] || usage
+case $ref in release/*|origin/release/*) long=(-Parcanum.wasmLongGames=true) ;; esac
 mkdir -p "$logs" && logs=$(cd "$logs" && pwd) || exit 2
 commit=$(git rev-parse -q --verify "$ref^{commit}") || { echo "full-verify: no commit '$ref'" >&2; exit 2; }
 common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2

@@ -104,6 +104,23 @@ class RestrictionsTest {
         assertNull(restriction.madeBy)
     }
 
+    // CR 508.1d (owner, 2026-12-01: the player is named, never "a certain player"): khm's "attack a player other than you if able"
+    // names the effect's controller; a host puts its own words in for that player ("you" in that player's view, else a name)
+    @Test
+    fun attackingAPlayerOtherThanYouNamesThatPlayer() = scenario(players = 3) {
+        bob.battlefield(cub)
+        effect(alice, Mechanic.MustAttack(playerOtherThan = arcanum.api.Players.You), on = listOf(cub), duration = Duration.UntilYourNextTurn)
+        val restriction = Inspect.restrictions(state, view(), card(cub)).single()
+        assertEquals(listOf(alice.id), restriction.players)
+        assertEquals("Attacks a player other than ${alice.id.value} if able", restriction.text)
+        val names = mapOf(alice.id to "Alice", bob.id to "Bob", carol.id to "Carol")
+        assertEquals("Attacks a player other than you if able", restriction.named { if (it == alice.id) "you" else names.getValue(it) })
+        assertEquals("Attacks a player other than Alice if able", restriction.named { if (it == bob.id) "you" else names.getValue(it) })
+        assertEquals("Attacks a player other than Alice if able", restriction.named { if (it == carol.id) "you" else names.getValue(it) })
+        assertEquals("Attacks a player other than Alice and Bob if able",
+            Restrictions.text(Mechanic.MustAttack(playerOtherThan = arcanum.api.Players.You), listOf("Alice", "Bob")))
+    }
+
     // CR 508.1d, 509.1c, 502.3, 101.2: the words of what an effect can say, a filter in plain words
     @Test
     fun theWordsOfRestrictionsAndRequirements() {

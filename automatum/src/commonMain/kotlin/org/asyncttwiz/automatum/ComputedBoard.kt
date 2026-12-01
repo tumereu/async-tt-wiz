@@ -397,7 +397,13 @@ class ComputedBoard private constructor(
                 if (unseenOnly && shownOnBoard(state, id, restriction.madeBy, restriction.duration, null)) return@mapNotNull null
                 val made = restriction.effect?.let { state.effects[it] }
                 val lasts = restriction.duration?.let { durations.of(it, made, id) }
-                EffectChange(restriction.text + (lasts?.let { " $it" } ?: ""), visibleName(state, view, restriction.madeBy))
+                // A player its words name: "you" for the viewer, another player by name ("Attacks a player other than Alice if able")
+                val text = restriction.named { p -> when {
+                    p.value == viewer -> "you"
+                    shown -> PlayerNames.of(names, p.value, "the opponent", "ComputedBoard")
+                    else -> names[p.value] ?: "the opponent"
+                } }
+                EffectChange(text + (lasts?.let { " $it" } ?: ""), visibleName(state, view, restriction.madeBy))
             }
             changes.takeIf { it.isNotEmpty() }?.let { card to it }
         }.toMap()

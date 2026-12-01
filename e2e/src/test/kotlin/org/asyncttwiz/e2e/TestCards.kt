@@ -406,6 +406,9 @@ object TestCards {
     val leech = card("Ember Leech", "Creature — Elemental Leech", "{0}", "Lifelink\nHaste", "2", "2")
     /** TBL-124, TBL-157 (owner, 2026-11-12): a dual land with only reminder text: its two mana abilities come from its land types (CR 305.6). */
     val ridge = card("Ember Ridge", "Land — Mountain Forest", rulesText = "({T}: Add {R} or {G}.)")
+    /** TBL-134 (owner, 2026-12-01): a free sorcery whose requirement names its caster ("Attacks a player other than Alice if able"). */
+    val warcry = card("Ember Warcry", "Sorcery", "{0}",
+        "Until your next turn, creatures your opponents control attack each combat if able and attack a player other than you if able.")
     /** TBL-104, TBL-183 (owner, 2026-11-12: Scheming Fence): a free creature that has the activated abilities of a permanent chosen as it
      * enters. */
     val schemer = card("Scheming Warden", "Creature — Human Rogue", "{0}", "As this creature enters, you may choose a nonland permanent.\n" +

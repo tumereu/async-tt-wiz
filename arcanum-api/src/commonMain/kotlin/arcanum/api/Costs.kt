@@ -112,9 +112,11 @@ sealed interface CostPart {
     @Serializable @SerialName("pay-life") data class PayLife(val amount: Value) : CostPart
     @Serializable @SerialName("pay-energy") data class PayEnergy(val amount: Value) : CostPart
     /** Remove [amount] counters of [kind] from each of [from]'s objects, or ([distributed]) [amount] in total from among
-     * them as the payer chooses ("Remove one or more +1/+1 counters from among creatures you control", gtc chunk 04). */
+     * them as the payer chooses ("Remove one or more +1/+1 counters from among creatures you control", gtc chunk 04).
+     * [bind] names the number of counters removed, read as [Value.Bound] by the ability ("Remove all charge counters from this
+     * artifact: It deals that much damage …", znr chunk 05; the cost is paid as it is activated, CR 601.2h, 602.2b). */
     @Serializable @SerialName("remove-counters") data class RemoveCounters(
-        val kind: CounterKind?, val amount: Value, val from: CostObjects, val distributed: Boolean = false,
+        val kind: CounterKind?, val amount: Value, val from: CostObjects, val distributed: Boolean = false, val bind: String? = null,
     ) : CostPart
     @Serializable @SerialName("put-counters") data class PutCounters(val kind: CounterKind, val amount: Value, val on: CostObjects) : CostPart
     /** A loyalty ability's cost: put or remove loyalty counters (CR 606); [amount] may be negative or announced (−X). */

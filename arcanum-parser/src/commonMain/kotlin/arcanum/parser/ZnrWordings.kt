@@ -28,6 +28,38 @@ internal object Znr {
     // znr chunk 03: Thwart the Grave: "Return target creature card and up to one target … creature card from your graveyard to the battlefield."
     val RETURN_TARGETS_FROM_YOUR_GRAVEYARD = Regex("""Return ((?:up to one )?target .+?) from your graveyard to (your hand|the battlefield)\.""")
     val TARGET_LIST_ITEM = Regex("""(?:, and |, | and )(?=(?:up to one )?target )""")
+    // znr chunk 04: Relic Axe: "Equipped creature gets +1/+1. If it's a Warrior, it gets +2/+1 instead."
+    val GETS_IF_ITS_A_IT_GETS_INSTEAD = Regex("""(.+?) (gets [^.]+)\. If it's an? ([^,.]+), it (gets [^.]+) instead\.""")
+    // znr chunk 04: Lithoform Blight: 'Enchanted land loses all land types and abilities and has "{T}: Add {C}" and "{T}, Pay 1 life: Add one mana of any color."'
+    val ATTACHED_LOSES_LAND_TYPES_AND_ABILITIES_HAS = Regex("""(Enchanted|Equipped) (land|permanent) loses all land types and abilities and has ("[^"]+"(?:,? (?:and )?"[^"]+")*)\.?""")
+    val QUOTED = Regex(""""([^"]+)"""")
+    // znr chunk 04: Anticognition: "Counter target creature or planeswalker spell unless its controller pays {2}. If an opponent has eight or more
+    // cards in their graveyard, instead counter that spell, then scry 2."
+    val COUNTER_UNLESS_PAYS_IF_INSTEAD_COUNTER_THEN = Regex("""Counter target (.+?) unless its controller pays (\{[^}]+\})\. If (.+?), instead counter that spell, then (.+)\.""")
+    // znr chunk 04: Inscription of Abundance: "Target player gains X life, where X is the greatest power among creatures they control."
+    val TARGET_PLAYER_GAINS_X_GREATEST_AMONG_THEY_CONTROL = Regex("""Target (player|opponent) gains X life, where X is the greatest (power|toughness) among (.+?) they control\.""")
+    // znr chunk 05: Lullmage's Domination: "a creature whose controller has eight or more cards in their graveyard"
+    val WHOSE_CONTROLLER_HAS_CARDS_IN_GRAVEYARD = Regex("""(.+?) whose controller has (\w+) or more cards in their graveyard""")
+    // znr chunk 05: Oblivion's Hunger: "Draw a card if that creature has a +1/+1 counter on it."
+    val IT_HAS_COUNTER_ON_IT = Regex("""(?:that creature|it) has an? (?:(\S+) )?counter on it""")
+    // znr chunk 05: Nimble Trapfinder: 'creatures you control gain "Whenever this creature deals combat damage to a player, draw a card" until end of turn.'
+    val GAIN_QUOTED_UNTIL_EOT = Regex("""(.+?) gain "([^"]+)" until end of turn\.""")
+    // znr chunk 05: Relic Amulet: "Remove all charge counters from this artifact" (a cost)
+    val REMOVE_ALL_COUNTERS_FROM = Regex("""Remove all (\S+) counters from (.+)""")
+    // znr chunk 05: Nahiri, Heir of the Ancients: "You may attach an Equipment you control to it." after creating a token
+    val MAY_ATTACH_YOU_CONTROL_TO_IT = Regex("""You may attach an? (.+?) you control to it\.""")
+    // znr chunk 05: Malakir Rebirth: 'Until end of turn, that creature gains "When this creature dies, …"'
+    val UNTIL_EOT_THAT_CREATURE_GAINS_QUOTED = Regex("""Until end of turn, (?:that creature|it) gains ("[^"]+"(?: and "[^"]+")*)\.?""")
+    // znr chunk 05: Zareth San: "Put this card from your hand onto the battlefield tapped and attacking."
+    val PUT_THIS_CARD_FROM_YOUR_HAND = Regex("""Put this card from your hand onto the battlefield( tapped)?( and attacking)?\.""")
+    // znr chunk 05: Zareth San: "put target permanent card from that player's graveyard onto the battlefield under your control."
+    val PUT_TARGET_FROM_THAT_PLAYERS_GRAVEYARD = Regex("""[Pp]ut (up to one )?target (.+?) from that player's graveyard onto the battlefield under your control\.""")
+    // znr chunk 05: Drana, the Last Bloodchief: "defending player chooses a nonlegendary creature card in your graveyard." and "The creature is a Vampire
+    // in addition to its other types."
+    val DEFENDING_PLAYER_CHOOSES_IN_YOUR_GRAVEYARD = Regex("""[Dd]efending player chooses an? (.+?) in your graveyard\.""")
+    val THE_CREATURE_IS_SUBTYPE_IN_ADDITION = Regex("""The creature is an? ([A-Z]\w+) in addition to its other types\.""")
+    // znr chunk 05: Kargan Intimidator: "Target creature becomes a Coward until end of turn."
+    val TARGET_BECOMES_SUBTYPE_UNTIL_EOT = Regex("""[Tt]arget (.+?) becomes an? ([A-Z]\w+) until end of turn\.""")
     val DEALS_TO_EACH_OPPONENT_AND_PLANESWALKER_YOU_DONT_CONTROL = Regex("""(.+?) deals (\d+) damage to each opponent and each planeswalker you don't control\.""")
 }
 

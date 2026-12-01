@@ -482,6 +482,12 @@ internal object Payment {
             }
             is CostPart.RemoveCounters -> {
                 val n = eval.value(part.amount)
+                // znr chunk 05: the number removed, for "that much" (CR 601.2h); the counters of no one kind are counted as the payer picked them
+                part.bind?.let { b ->
+                    val removed = if (part.kind == null) (plan.counterProgress(kp.key, part) as? CounterCosts.Progress.Done)?.removals?.sumOf { it.third } ?: 0
+                        else if (part.distributed) n else n * objects(part.from).size
+                    bound[b] = NamedValue.Number(removed)
+                }
                 // mh3 sweep: of no one kind, the counters the payer picked, of any kinds (CR 118.3)
                 if (part.kind == null) {
                     val done = plan.counterProgress(kp.key, part) as? CounterCosts.Progress.Done ?: refuse("Choose the counters to remove")
@@ -817,6 +823,13 @@ internal object Payment {
             recorder.state.obj(plan.sourceId)?.let { o ->
                 arcanum.engine.change.Changes.cast(recorder.state, o.id, o.castOrNone.copy(modesChosen = (o.castOrNone.modesChosen + plan.choices.modes).distinct()))
                     ?.let { recorder.record(it) }
+            }
+        // znr chunk 05: "{1}: Choose one that hasn't been chosen this turn —": the modes this object chose this turn (CR 700.2)
+        if ((plan.ability as? Ability.Activated)?.instructions?.modes?.onlyUnchosenThisTurn == true && plan.choices.modes.isNotEmpty())
+            recorder.state.obj(plan.sourceId)?.let { o ->
+                val turn = recorder.state.turn.number
+                recorder.record(arcanum.engine.change.Changes.uses(recorder.state, o.id, o.uses.copy(modeTurns = o.uses.modeTurns.filter { it.turn == turn } +
+                    plan.choices.modes.distinct().map { arcanum.engine.state.TurnCount(it.toString(), turn, 1) })))
             }
         // otj chunk 06: the ability is on the Stack with its targets when it becomes activated (CR 602.2b, 601.2i), so "an ability that
         // targets a creature or player" reads them

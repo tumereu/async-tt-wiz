@@ -65,10 +65,12 @@ internal object EoePhrases {
                 atLeast = (Numbers.count(m.groupValues[1]) ?: return null) + 1))
         }
         // eoe chunk 09: "a player controls no creatures" (CR 102.3)
+        // znr chunk 05: "an opponent controls no basic lands" (one opponent alone, CR 102.3)
         Eoe.A_PLAYER_CONTROLS_NO.matchEntire(text)?.let { m ->
-            val noun = Filters.noun(m.groupValues[1]) ?: return null
-            return Condition.PlayerExists(PlayerFilter.Where(Condition.Not(Condition.Exists(Filters.all(noun,
-                ObjectFilter.ControlledBy(PlayerFilter.Is(arcanum.api.Players.Tested))), atLeast = 1))), atLeast = 1)
+            val noun = Filters.noun(m.groupValues[2]) ?: return null
+            val none = PlayerFilter.Where(Condition.Not(Condition.Exists(Filters.all(noun,
+                ObjectFilter.ControlledBy(PlayerFilter.Is(arcanum.api.Players.Tested))), atLeast = 1)))
+            return Condition.PlayerExists(if (m.groupValues[1] == "a player") none else PlayerFilter.And(listOf(PlayerFilter.Opponent, none)), atLeast = 1)
         }
         return null
     }
@@ -214,7 +216,8 @@ internal object Eoe {
     val SACRIFICE_SELF_PUT_EXILED_WITH_COUNTERS = Regex("""[Ss]acrifice (.+?), then put an? (.+?) exiled with it onto the battlefield under your control with (\w+) additional \+1/\+1 counters on it\.""")
     val RETURN_IT_IS_SUBTYPE_NO_ABILITIES = Regex("""Return target (.+?) from your graveyard to the battlefield\. It's an? ([A-Z]\w+) in addition to its other types and has no abilities\.""")
     val DESTROY_LOSE_X_IF_X_RETURN = Regex("""Destroy all (.+?) with toughness X or less\. You lose X life\. If X is (\d+) or more, return an? (.+?) put into a graveyard this way to the battlefield under your control\.""")
-    val A_PLAYER_CONTROLS_NO = Regex("""a player controls no (.+)""")
+    // znr chunk 05: also "an opponent controls no basic lands"
+    val A_PLAYER_CONTROLS_NO = Regex("""(a player|an opponent) controls no (.+)""")
     val UNTIL_EOT_GAINS_QUOTED_THEN = Regex("""(Until end of turn, target .+? gains ".+?") (That creature's controller may .+)""")
 
     val IF_IT_HAS_COUNTER = Regex("""If it has an? (?:(\S+) )?counter on it, (.+)""")

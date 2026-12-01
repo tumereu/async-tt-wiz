@@ -1,1 +1,1 @@
-3: A creature that must attack a player other than someone now says who: "Attacks a player other than Alice if able", or "other than you" when it is you.
+3: Card text in the Stack, the band and Inspect keeps its own words for players, with the player's name in brackets after them: "You (Bob) gain 2 life", "Attacks a player other than you (Alice) if able", "Target player (Bob) draws two cards".

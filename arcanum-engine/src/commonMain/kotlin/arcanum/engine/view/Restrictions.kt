@@ -26,8 +26,9 @@ import kotlinx.serialization.Serializable
  * with its own text), as [arcanum.engine.Inspect.restrictions] lists it: [text] in plain words without a full stop ("Can't
  * block", "Can't be blocked by creatures with flying"), [mechanic] what it is, [madeBy] the object that made it (null: the
  * rules themselves, a suspected creature's "can't block"), and for an effect object its [effect] and [duration]; a static
- * ability has neither: it applies while it functions (CR 611.3a). [players] are the players its words name ("Attacks a
- * player other than p1 if able"): [text] names them by their [PlayerId]; [named] with a host's own words for them.
+ * ability has neither: it applies while it functions (CR 611.3a). [players] are the players its card's player words
+ * resolve to (Kardur's "other than you"): [text] keeps the card's words ("Attacks a player other than you if able");
+ * [named] adds a host's names for the players in brackets after them ("… other than you (Alice) if able").
  */
 @Serializable
 data class AppliedRestriction(
@@ -39,7 +40,8 @@ data class AppliedRestriction(
     val timestamp: Long,
     val players: List<PlayerId> = emptyList(),
 ) {
-    /** [text] with [name]'s words for each of [players] ("you" for the one reading it, a player's name for another). */
+    /** [text] with [name]'s name for each of [players] in brackets after the card's words ("other than you (Alice)"); as
+     * [text] when no player is resolved (one who left the game). */
     fun named(name: (PlayerId) -> String): String = Restrictions.text(mechanic, players.map(name)) ?: text
 }
 
@@ -63,7 +65,7 @@ internal object Restrictions {
                 else -> applied.source
             }
             val players = named(state, view, id, applied)
-            val text = text(applied.mechanic, players.map { it.value }) ?: return@mapNotNull null
+            val text = text(applied.mechanic) ?: return@mapNotNull null
             AppliedRestriction(text, applied.mechanic, madeBy, effectId, effect?.duration, applied.timestamp, players)
         }.distinctBy { Triple(it.text, it.madeBy, it.effect) }
     }
@@ -76,8 +78,8 @@ internal object Restrictions {
         return Evaluator(ViewBoard(state, view), ctx).players(excluded)
     }
 
-    /** [mechanic] in plain words, [players] the words for the players it names ([named]); null for what isn't a restriction, a
-     * requirement or a change of how it fights or untaps. */
+    /** [mechanic] in plain words, with [players] (the names of the players its player words resolve to, [named]) in brackets
+     * after those words; null for what isn't a restriction, a requirement or a change of how it fights or untaps. */
     fun text(mechanic: Mechanic, players: List<String> = emptyList()): String? = when (mechanic) {
         // CR 508.1c, 509.1b: restrictions on attacking and blocking
         is Mechanic.CantAttack -> when {
@@ -102,8 +104,7 @@ internal object Restrictions {
         Mechanic.CanBlockAnyNumber -> "Can block any number of creatures"
         // CR 508.1d, 509.1c: requirements
         is Mechanic.MustAttack -> when {
-            mechanic.playerOtherThan != null && players.isEmpty() -> "Attacks a player if able"
-            mechanic.playerOtherThan != null -> "Attacks a player other than ${list(players)} if able"
+            mechanic.playerOtherThan != null -> "Attacks a player other than ${playerWords(mechanic.playerOtherThan!!)}${bracket(players)} if able"
             mechanic.target == null -> "Attacks each combat if able"
             else -> "Attacks a certain player or permanent each combat if able"
         }
@@ -132,8 +133,25 @@ internal object Restrictions {
         else -> null
     }
 
-    /** "Alice", "Alice and Bob", "Alice, Bob and Carol". */
-    private fun list(words: List<String>) = if (words.size < 2) words.joinToString() else words.dropLast(1).joinToString(", ") + " and " + words.last()
+    /** " (Alice)", " (Alice, Carol)"; nothing for no one. */
+    private fun bracket(names: List<String>) = if (names.isEmpty()) "" else names.joinToString(", ", " (", ")")
+
+    /** The card's words for [players] (owner, 2026-12-01: kept as printed, the resolved players only added after them). */
+    private fun playerWords(players: arcanum.api.Players): String = when (players) {
+        arcanum.api.Players.You -> "you"
+        is arcanum.api.Players.Target -> "target player"
+        is arcanum.api.Players.ControllerOf -> "its controller"
+        is arcanum.api.Players.OwnerOf -> "its owner"
+        arcanum.api.Players.Active -> "the active player"
+        is arcanum.api.Players.DefendingPlayerOf -> "defending player"
+        is arcanum.api.Players.AttachedTo -> "enchanted player"
+        is arcanum.api.Players.ChosenAsCost -> "the chosen player"
+        is arcanum.api.Players.Each -> when (players.filter) {
+            arcanum.api.PlayerFilter.Opponent -> "your opponents"
+            else -> "those players"
+        }
+        else -> "that player"
+    }
 
     private fun counter(kind: CounterKind) = when (kind) {
         is CounterKind.PowerToughness -> "a ${signed(kind.power)}/${signed(kind.toughness)} counter"

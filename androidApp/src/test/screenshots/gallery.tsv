@@ -302,7 +302,7 @@ number	item	screenshot	catalog	decisions	sequence
 321	Desktop: Build filtered by its popup (Creature and "human"), only the matching cards in the columns	desktop/build-filter.png	WEB-120 DRF-251 DRF-254		Draft filter
 325	Draft: Custom booster setup with its list of passes	draft/setup-custom-booster.png	DRF-262 DRF-020		Custom booster
 326	Draft: Custom booster pick screen naming the pack's pass in its first line	draft/custom-booster-pick.png	DRF-263 DRF-260		Custom booster
-330	The other player's spell on the Stack, its "you" as their name: "Bob gains 2 life" under the band's main line	stack/opponent-you-named.png	STK-220 STK-057 STK-131	
+330	The other player's spell on the Stack, its "you" kept with their name in brackets: "you (Bob) gain 2 life" under the band's main line	stack/opponent-you-named.png	STK-220 STK-057 STK-131	
 340	Desktop chat bubbles twice the size, shown with the chat dock open	desktop/chat-bubbles.png	WEB-137 WEB-138
 341	Attackers declared from a stack lie together in one pile beside the rest	battlefield/attackers-pile.png	TBL-230 CMB-070
 342	Holding the other player's face-down creature lists its counters and effects	states/face-down-inspect.png	TBL-231
@@ -576,3 +576,4 @@ number	item	screenshot	catalog	decisions	sequence
 938	Stats: a kept Rotisserie on Your picks: each pick ranked among the cards free then and the best rated of them, your pick marked (choice: "Best available" for the top one, your pick after them under "Your pick" when not among them)	stats/your-picks-rotisserie.png	DRF-333 DRF-338		Your picks
 939	Stats: a kept draft opened while its card ratings are still being read on the phone shows only Loading…, no picks until the ratings are there too	stats/draft-loading-ratings.png	LOB-281		Draft review loading
 940	Stats: a kept draft opened on a phone without card ratings yet says it couldn't load them, with Retry (choice: the words "Couldn't load the card ratings")	stats/draft-ratings-failed.png	LOB-281		Draft review loading
+980	Inspect: a requirement from the other player's effect keeps the card's "you" with the player's name in brackets: "Attacks a player other than you (Bob) if able"	states/requirement-player-words.png	TBL-134		

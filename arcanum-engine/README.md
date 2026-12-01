@@ -160,7 +160,8 @@ seeded random games of cube cards, failing on any open player decision without a
   `Inspect.explain(state, ids)` explains several objects from one run of the layers;
   `AppliedRestriction` (`Inspect.restrictions`): a rule a continuous effect puts on an object beyond its characteristics
   (CR 113.12), with plain words, the object that made it and its duration, read from `ObjectView.mechanics`; the object's
-  own printed text and what a keyword means aren't listed (the host lists the keyword);
+  own printed text and what a keyword means aren't listed (the host lists the keyword); the players its card's player words
+  resolve to are `players`, and `named` puts a host's names for them in brackets after those words ("other than you (Alice)");
   the layer system (`Layers`, `Copiable`; `ObjectView.copiable` is an object's whole copiable values, `CopiableValues`, CR 707.2:
   layout and all faces, what a Room's doors and a prepare spell work by on a copy too, CR 709.5b, 723.2b, and what a token copy holds
   in its definition, CR 707.8a; designations and status stay on the object, and what can transform or meld goes by its own

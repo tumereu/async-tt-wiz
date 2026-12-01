@@ -69,7 +69,7 @@ class CastLogTextTest {
         assertEquals(listOf("Paid with Mountain and Forest"), f.under(toll, f.bob))
     }
 
-    // HIS-253, STK-050, STK-220: the chosen mode as the Stack list words it, the other player's "you" by their name
+    // HIS-253, STK-050, STK-220: the chosen mode as the Stack list words it, the other player's "you" with their name in brackets
     @Test fun theChosenModeAsTheStackListWordsIt() {
         val f = CastLogFixture()
         val damage = f.cast(f.charm, TargetRef.Object(f.cub), sources = listOf(f.treasure)) { d -> if (d is Decision.Modes) Answer.Modes(listOf(0)) else null }
@@ -79,7 +79,7 @@ class CastLogTextTest {
         val g = CastLogFixture()
         val life = g.cast(g.charm, sources = listOf(g.mountain)) { d -> if (d is Decision.Modes) Answer.Modes(listOf(1)) else null }
         assertEquals("You cast Ember Charm · You gain 3 life", g.text(life))
-        assertEquals("Alice cast Ember Charm · Alice gains 3 life", g.text(life, g.bob))
+        assertEquals("Alice cast Ember Charm · You (Alice) gain 3 life", g.text(life, g.bob))
     }
 
     // ZON-108, HIS-253, HIS-254 (owner 2026-11-29): the Defiler's granted cost paid reads "paid 2 life"; it cost the Kit its {R}, so nothing paid mana;

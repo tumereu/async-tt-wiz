@@ -62,8 +62,8 @@ class InspectEffectsTest : E2e() {
         waitUntil("Bob's table marks them too", along = listOf(alice)) { marked(bob, "Scheming Warden") && marked(bob, "Ember Cairn") }
     }
 
-    // TBL-134, CR 508.1d (owner, 2026-12-01: "a certain player" was a stand-in): Alice's Ember Warcry makes Bob's Ember Cub attack
-    // a player other than her: holding the Cub, Alice reads "other than you", Bob reads "other than Alice"
+    // TBL-134, CR 508.1d (owner, 2026-12-01: "a certain player" was a stand-in; the card's words kept, the player in brackets): Alice's
+    // Ember Warcry makes Bob's Ember Cub attack a player other than her: holding the Cub, both read "other than you (Alice)"
     @Test fun aRequirementNamesThePlayer() {
         startGame(TestDeck("Warcries", listOf(TestCards.mountain to 20, TestCards.warcry to 20)),
             TestDeck("Cubs", listOf(TestCards.mountain to 20, TestCards.cub to 20)), bobStarts = true,
@@ -85,13 +85,13 @@ class InspectEffectsTest : E2e() {
         }
         run(skip = java.time.Duration.ofMillis(500))
         holding(alice.battlefieldCard("Ember Cub", owner = bob)) {
-            assertTrue(lines().any { it.startsWith("Attacks a player other than you if able") }, "${lines()}")
+            assertTrue(lines().any { it.startsWith("Attacks a player other than you (${alice.name}) if able") }, "${lines()}")
             assertFalse(lines().any { "certain" in it }, "${lines()}")
         }
         waitUntil("Bob's table has the effect", along = listOf(alice)) { bob.state.effects.isNotEmpty() }
         run(skip = java.time.Duration.ofMillis(500))
         holding(bob.battlefieldCard("Ember Cub")) {
-            assertTrue(lines(bob).any { it.startsWith("Attacks a player other than ${alice.name} if able") }, "${lines(bob)}")
+            assertTrue(lines(bob).any { it.startsWith("Attacks a player other than you (${alice.name}) if able") }, "${lines(bob)}")
         }
     }
 }

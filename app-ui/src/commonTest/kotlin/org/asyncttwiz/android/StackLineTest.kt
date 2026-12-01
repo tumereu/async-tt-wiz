@@ -146,16 +146,17 @@ class StackLineTest {
     }
 
     // STK-057, STK-131, STK-130 (owner 2026-11-07: "Lightning Bolt deals 3 damage to Llanowar Elves"): each target is named where the effect
-    // names it, players by name ("you" for the viewer), X filled in; the name carries its controller, which colours it
+    // names it, a player after the phrase in brackets (owner 2026-12-01), X filled in; the name carries its controller, which colours it
     @Test fun targetsAndXShowInTheEffect() {
         val sentinel = f.source(f.a, "1/3")
         val play = board(spark, PlayZone.HAND, spell(spark, listOf(MtgRef.Card(sentinel.id, 0))))
         assertEquals("Bob cast Storm Spark · deals 3 damage to ${name(sentinel)}", StackLine.text(play, f.a, names))
         assertEquals(StackTextPiece(name(sentinel), f.a), StackLine.pieces(play, f.a, names)!!.last())
-        assertEquals("Bob cast Ember Burst · deals 4 damage to you",
+        assertEquals("Bob cast Ember Burst · deals 4 damage to any target (Alice)",
             StackLine.text(board(burst, PlayZone.HAND, spell(burst, listOf(MtgRef.Player(f.a)), x = 4)), f.a, names))
         // A player target is in their own colour
-        assertEquals(StackTextPiece("Bob", f.b), StackLine.pieces(board(spark, PlayZone.HAND, spell(spark, listOf(MtgRef.Player(f.b)))), f.a, names)!!.last())
+        assertEquals(listOf(StackTextPiece("any target ("), StackTextPiece("Bob", f.b), StackTextPiece(")")),
+            StackLine.pieces(board(spark, PlayZone.HAND, spell(spark, listOf(MtgRef.Player(f.b)))), f.a, names)!!.takeLast(3))
     }
 
     // STK-057, STK-129 (owner, 2026-11-09): the band shows who cast what as its main line and what it does small under it; X and the
@@ -180,12 +181,12 @@ class StackLineTest {
             arcanum.api.TurnStep.PrecombatMain, PlayerId(f.a)), f.a, "Bob"))
     }
 
-    // STK-057, STK-131: a target phrase that is its sentence's subject names the viewer by name, so the verb agrees ("Alice draws",
-    // never "you draws"); as an object the viewer stays "you"
-    @Test fun theViewerAsASubjectIsNamed() {
-        assertEquals("Bob cast Borrowed Insight · Alice draws 2 cards",
+    // STK-057, STK-131 (owner 2026-12-01): a player target's phrase keeps its words, the player's name in brackets after it, the
+    // same whoever reads it
+    @Test fun aPlayerTargetsPhraseKeepsItsWords() {
+        assertEquals("Bob cast Borrowed Insight · Target player (Alice) draws 2 cards",
             StackLine.text(board(insight, PlayZone.HAND, spell(insight, listOf(MtgRef.Player(f.a)))), f.a, names))
-        assertEquals("Bob cast Borrowed Insight · Bob draws 2 cards",
+        assertEquals("Bob cast Borrowed Insight · Target player (Bob) draws 2 cards",
             StackLine.text(board(insight, PlayZone.HAND, spell(insight, listOf(MtgRef.Player(f.b)))), f.a, names))
     }
 
@@ -255,49 +256,49 @@ class StackLineTest {
         // STK-018, STK-133, STK-050, STK-124 (owner 2026-11-07): the entry's text names its targets and fills in X; its details then list only
         // the targets the text doesn't name
         val text = requireNotNull(StackAbilities.text(play, entry, f.a, names))
-        assertEquals("Ember Burst deals 4 damage to you.", text.pieces.plain())
+        assertEquals("Ember Burst deals 4 damage to any target (Alice).", text.pieces.plain())
         assertEquals(listOf("X = 4"), StackAbilities.details(play, entry, f.a, names, text))
     }
 
     // STK-057, STK-130, STK-133, STK-018, STK-220: the other player's modal spell says its chosen mode in the line, and the Stack list
-    // shows it, its "you" as their name
+    // shows it, its "you" with their name in brackets
     @Test fun theChosenModeShowsInTheLineAndTheStackList() {
         val play = board(charm, PlayZone.HAND, spell(charm, modes = listOf(1)))
-        assertEquals("Bob cast Cinder Charm · Bob gains 2 life", StackLine.text(play, f.a, names))
+        assertEquals("Bob cast Cinder Charm · you (Bob) gain 2 life", StackLine.text(play, f.a, names))
         val entry = CombatStackRules.stack(play.board).cards.first()
-        assertEquals(listOf("Mode: Bob gains 2 life."), StackAbilities.details(play, entry, f.a, names))
+        assertEquals(listOf("Mode: You (Bob) gain 2 life."), StackAbilities.details(play, entry, f.a, names))
     }
 
-    // STK-220, STK-131, STK-123, STK-133: the other player's own "you" reads as their name with the verb agreeing, in their colour, in
-    // the line, the Stack list's and Inspect's text; their own table keeps "you"
-    @Test fun theOtherPlayersYouIsTheirName() {
+    // STK-220, STK-131, STK-123, STK-133 (owner 2026-12-01): the other player's own "you" stays with their name in brackets after the
+    // first of them, in their colour, in the line, the Stack list's and Inspect's text; their own table keeps the card's words
+    @Test fun theControllersYouKeepsItsWordsWithTheirName() {
         val play = board(charm, PlayZone.HAND, spell(charm, modes = listOf(1)))
         val entry = CombatStackRules.stack(play.board).cards.first()
         val (_, detail) = StackLine.split(StackLine.pieces(play, f.a, names)!!)
-        assertEquals(listOf(StackTextPiece("Bob", f.b), StackTextPiece(" gains 2 life")), detail)
+        assertEquals(listOf(StackTextPiece("you ("), StackTextPiece("Bob", f.b), StackTextPiece(") gain 2 life")), detail)
         // The rewrite is in the app log, for problem reports
-        assertTrue("\"you gain 2 life\" -> \"Bob gains 2 life\"" in AppLog.text())
-        assertTrue(StackAbilities.text(play, entry, f.a, names)!!.pieces.plain().endsWith("• Bob gains 2 life."))
+        assertTrue("\"you gain 2 life\" -> \"you (Bob) gain 2 life\"" in AppLog.text())
+        assertTrue(StackAbilities.text(play, entry, f.a, names)!!.pieces.plain().endsWith("• You (Bob) gain 2 life."))
         assertEquals("You cast Cinder Charm · you gain 2 life", StackLine.entryPieces(play, entry, f.b, names)!!.plain())
         assertEquals(listOf("Mode: You gain 2 life."), StackAbilities.details(play, entry, f.b, names))
         assertTrue(StackAbilities.text(play, entry, f.b, names)!!.pieces.plain().endsWith("• You gain 2 life."))
         // A third player's spell names them, never assuming two seats
         val carol = names + ("carol" to "Carol")
         val hers = board(whisper, PlayZone.HAND, spell(whisper, controller = "carol"))
-        assertEquals("Carol cast Night Murmur · Carol draws 2 cards and Carol loses 2 life", StackLine.text(hers, f.a, carol))
-        assertEquals("Carol cast Night Murmur · Carol draws 2 cards and Carol loses 2 life",
+        assertEquals("Carol cast Night Murmur · you (Carol) draw 2 cards and you lose 2 life", StackLine.text(hers, f.a, carol))
+        assertEquals("Carol cast Night Murmur · you (Carol) draw 2 cards and you lose 2 life",
             StackLine.text(board(whisper, PlayZone.HAND, spell(whisper, controller = "carol"), holder = f.b), f.b, carol))
     }
 
-    // LOB-090: the other player's missing name reads "The other player" in the Stack line and their "you" as "the other player", both
-    // reported as stand-ins
+    // LOB-090: the other player's missing name reads "The other player" in the Stack line and after their "you" as "(the other player)",
+    // both reported as stand-ins
     @Test fun aMissingCasterNameIsReported() {
         val faults = mutableListOf<org.asyncttwiz.protocol.Fault>()
         val sink = Faults.sink
         Faults.sink = { faults += it }
         try {
             val play = board(charm, PlayZone.HAND, spell(charm, modes = listOf(1)))
-            assertEquals("The other player cast Cinder Charm · the other player gains 2 life", StackLine.text(play, f.a, mapOf(f.a to "Alice")))
+            assertEquals("The other player cast Cinder Charm · you (the other player) gain 2 life", StackLine.text(play, f.a, mapOf(f.a to "Alice")))
         } finally { Faults.sink = sink }
         assertEquals(setOf("StackLine: player without a name", "StackTargetText: player without a name"), faults.map { it.key }.toSet())
         assertTrue(faults.all { it.details["player"] == f.b })

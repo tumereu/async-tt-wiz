@@ -236,6 +236,29 @@ class CardStatesTest {
         assertEquals(emptyList(), scene(board).items.first { it.sourceId == sentinel.id && it.zone == PlayZone.BATTLEFIELD }.automatumMarks)
     }
 
+    // TBL-134, CR 508.1d (owner, 2026-12-01: the card's words kept, the player they mean in brackets): Bob's "attack a player other than
+    // you if able" on Alice's Sentinel reads "other than you (Bob)", the same for both players
+    @Test fun aRequirementKeepsTheCardsPlayerWords() {
+        val effect: GameState.() -> Unit = {
+            setup.effects[EffectId("E1")] = EffectObject(EffectId("E1"), listOf(Mechanic.MustAttack(playerOtherThan = arcanum.api.Players.You)),
+                // A requirement isn't a layer mechanic: what it affects is worked out from its words each time (CR 611.2c)
+                affects = arcanum.api.Affected.Objects(arcanum.api.Objects.Bound("affected")), locked = listOf(id(sentinel)), source = id(blocker),
+                controller = PlayerId(f.b), timestamp = 900, createdTurn = 1, duration = Duration.EndOfTurn,
+                names = arcanum.engine.state.Bindings(mapOf("affected" to arcanum.engine.state.NamedValue.Objects(listOf(id(sentinel))))))
+        }
+        val board = board(edit = effect)
+        fun line(board: TableBoard, viewer: String) =
+            changes(board, sentinel, viewer).let { all -> assertNotNull(all.singleOrNull { it.text.startsWith("Attacks") }, "$all") }.text
+        assertEquals("Attacks a player other than you (Bob) if able until end of turn", line(board, f.a))
+        assertEquals(line(board, f.a), line(board(viewer = f.b, edit = effect), f.b), "the same on Bob's table")
+        val groups = gameInspectGroups(board, f.a, ManualInspection(f.game.id, f.initial.id, sentinel.id, listOf(sentinel.faceId)), sentinel, names)
+        compose.setContent { MaterialTheme { NoRipples { InspectContent(groups, ScrollState(0)) } } }
+        compose.waitForIdle()
+        captureShot("$SCREENSHOTS/states/requirement-player-words.png",
+            "Holding your Meadow Sentinel, which Bob's effect makes attack a player other than him: the panel's line keeps the card's words, " +
+                "\"Attacks a player other than you (Bob) if able until end of turn\", Bob named in brackets after its \"you\".")
+    }
+
     // TBL-134, TBL-198: a Ring-bearer's rule from the Ring is its own line, not a line of its own again
     @Test fun theRingsRestrictionIsNotListedTwice() {
         val board = board {

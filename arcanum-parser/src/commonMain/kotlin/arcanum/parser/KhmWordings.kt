@@ -156,6 +156,10 @@ internal object Khm {
     val FROM_ZONES_SPLIT = Regex(""",? or from |, from """)
     // khm chunk 10: Dream Devourer: "Each nonland card in your hand without foretell has foretell. Its foretell cost is equal to its mana cost reduced
     // by {2}."
+    // khm fixes: Tibalt's Trickery: "Counter target spell. Choose 1, 2, or 3 at random. Its controller mills that many cards, then exiles cards from the
+    // top of their library until they exile a nonland card with a different name than that spell. They may cast that card without paying its mana
+    // cost. Then they put the exiled cards on the bottom of their library in a random order."
+    val COUNTER_RANDOM_MILL_EXILE_UNTIL_MAY_CAST_REST_BOTTOM = Regex("""(Counter target spell\.) Choose ((?:\d+, )+)or (\d+) at random\. Its controller mills that many cards, then exiles cards from the top of their library until they exile (an? .+?) with a different name than that spell\. They may cast that card without paying its mana cost\. Then they put the exiled cards on the bottom of their library in a random order\.""")
     val CARDS_IN_HAND_WITHOUT_HAVE_FORETELL_LESS = Regex("""Each (.+?) in your hand without foretell has foretell\. Its foretell cost is equal to its mana cost reduced by (\{\d+\})\.""")
 }
 

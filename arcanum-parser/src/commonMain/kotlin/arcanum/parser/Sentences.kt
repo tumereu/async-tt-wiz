@@ -5759,6 +5759,26 @@ internal class Sentences(
 
     /** khm: wordings of several sentences read as one. */
     private fun khmWhole(text: String, context: Context): List<Step>? {
+        // khm fixes: Tibalt's Trickery: a number chosen at random (not a die roll, CR 706); the countered spell's controller ("its controller", as
+        // it last existed, CR 608.2h) mills, exiles until a nonland card not named as the spell, may cast it as this resolves (CR 608.2g), and
+        // puts the exiled cards not cast on the bottom in a random order
+        Khm.COUNTER_RANDOM_MILL_EXILE_UNTIL_MAY_CAST_REST_BOTTOM.matchEntire(text)?.let { m ->
+            val numbers = (m.groupValues[2].split(", ").filter { it.isNotEmpty() } + m.groupValues[3]).map { it.toInt() }
+            if (numbers != (numbers.first()..numbers.last()).toList()) return@let
+            val first = attempt(context) { effect(m.groupValues[1], context) } ?: return@let
+            val slot = context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.name ?: return@let
+            val spell = Objects.Target(slot)
+            val they = Players.ControllerOf(spell)
+            val filter = Filters.all(Filters.noun(m.groupValues[4].removeArticle()) ?: return@let, ObjectFilter.Not(ObjectFilter.SameNameAs(spell)))
+            val found = Objects.Bound("found")
+            return first + listOf(
+                Step.Choose(arcanum.api.Choice.Number(Value.Fixed(numbers.first()), Value.Fixed(numbers.last())), bind = "random", chooser = Players.You, atRandom = true),
+                Step.Do(Effect.Mill(they, Value.Bound("random"))),
+                Step.Do(Effect.RevealUntil(filter, library = they, count = Value.Fixed(1), reveal = false, into = Zone.Exile, foundBind = "found", restBind = "rest")),
+                Step.May(listOf(Step.Do(Effect.Cast(found, PlayKind.Cast, withoutPaying = true, caster = they))), they),
+                Step.Do(Effect.Move(Objects.Where(Objects.Union(listOf(found, Objects.Bound("rest"))), ObjectFilter.InZone(Zone.Exile)),
+                    Destination(Zone.Library, libraryPosition = -1, randomOrder = true))))
+        }
         // khm chunk 11: Burning-Rune Demon: "you may search your library for exactly two cards not named <name> that have different names. If you do,
         // reveal those cards. An opponent chooses one of them. Put the chosen card into your hand and the other into your graveyard, then shuffle."
         // (a search for cards of a stated quality may find fewer, CR 701.23b; one found card is the one the opponent chooses; with several opponents

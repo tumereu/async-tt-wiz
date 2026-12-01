@@ -82,4 +82,44 @@ class KhmFixesScenariosTest {
             ogre.controller shouldBe bob.id
         }
     }
+
+    private val trickery = Cards.invent("Khmfx Trickster's Ruse", "{1}{R}", "Instant",
+        "Counter target spell. Choose 1, 2, or 3 at random. Its controller mills that many cards, then exiles cards from the top of their library until they exile a nonland card with a different name than that spell. They may cast that card without paying its mana cost. Then they put the exiled cards on the bottom of their library in a random order.")
+    private val diceLover = Cards.invent("Khmfx Dice Charm", "{1}", "Artifact", "Whenever you roll one or more dice, you gain 1 life.")
+    private val millA = Cards.invent("Khmfx Mill Fodder", "{U}", "Sorcery", "Draw a card.")
+    private val millB = Cards.invent("Khmfx Mill Chaff", "{U}", "Sorcery", "Draw a card.")
+    private val bottom = Cards.invent("Khmfx Deep Card", "{U}", "Sorcery", "Draw a card.")
+
+    // CR 701.6a, 701.17a, 608.2g, 608.2h: the number is chosen at random (here 2), not rolled (CR 706: "whenever you roll" doesn't see it); the
+    // countered spell's controller mills that many, exiles past a land and a card with the spell's name to a nonland card, casts it free, and
+    // the other exiled cards go to the bottom of their library; the third player is untouched
+    @Test
+    fun trickeryMillsARandomNumberAndCastsTheFirstDifferentNonlandCard() = scenario(players = 3) {
+        turn(number = 2, active = bob, priority = bob)
+        alice.battlefield("Mountain", "Mountain", diceLover)
+        bob.battlefield("Forest", "Forest", "Forest")
+        bob.hand(ogre)
+        bob.library(millA, millB, "Forest", ogre, elf, bottom)
+        carol.library(millA)
+        alice.hand(trickery)
+        bob.casts(ogre)
+        bob.passes()
+        carol.passes()
+        random(Answer.DieRolls(listOf(2)))
+        alice.casts(trickery, target = ogre)
+        allPass()
+        if (pending is Decision.May) answer(Answer.YesNo(true))
+        resolveAll()
+        expect {
+            bob.graveyard has millA
+            bob.graveyard has millB
+            bob.graveyard has ogre
+            bob.battlefield has elf
+            elf.controller shouldBe bob.id
+            bob.library.size shouldBe 3
+            bob.library.names.first() shouldBe bottom
+            carol.library has millA
+            alice.life shouldBe 20
+        }
+    }
 }

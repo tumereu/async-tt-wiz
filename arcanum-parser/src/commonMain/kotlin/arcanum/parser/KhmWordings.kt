@@ -160,6 +160,15 @@ internal object Khm {
     // top of their library until they exile a nonland card with a different name than that spell. They may cast that card without paying its mana
     // cost. Then they put the exiled cards on the bottom of their library in a random order."
     val COUNTER_RANDOM_MILL_EXILE_UNTIL_MAY_CAST_REST_BOTTOM = Regex("""(Counter target spell\.) Choose ((?:\d+, )+)or (\d+) at random\. Its controller mills that many cards, then exiles cards from the top of their library until they exile (an? .+?) with a different name than that spell\. They may cast that card without paying its mana cost\. Then they put the exiled cards on the bottom of their library in a random order\.""")
+    // khm fixes: Cosima, God of the Voyage: "you may exile Cosima. If you do, it gains "<ability>"" (the exiled card gains it for as long as it is
+    // that object, CR 400.7, 611.2c)
+    val MAY_EXILE_SELF_IT_GAINS_QUOTED = Regex("""You may exile (.+?)\. If you do, it gains "(.+)"""")
+    // khm fixes: Cosima's gained ability: "you may put a voyage counter on it. If you don't, return Cosima to the battlefield with X +1/+1 counters
+    // on it and draw X cards, where X is the number of voyage counters on it."
+    val MAY_COUNTER_ON_IT_ELSE_RETURN_WITH_X_DRAW_X = Regex("""You may put an? (\w+) counter on it\. If you don't, return (.+?) to the battlefield with X \+1/\+1 counters on it and draw X cards(?:, where X is the number of \1 counters on it)?\.""")
+    // khm fixes: The Omenkeel: "that player exiles that many cards from the top of their library. You may play lands from among those cards for as
+    // long as they remain exiled."
+    val THAT_PLAYER_EXILES_THAT_MANY_MAY_PLAY_LANDS = Regex("""(That player) exiles that many cards from the top of their library\. You may play lands from among those cards for as long as they remain exiled\.""")
     val CARDS_IN_HAND_WITHOUT_HAVE_FORETELL_LESS = Regex("""Each (.+?) in your hand without foretell has foretell\. Its foretell cost is equal to its mana cost reduced by (\{\d+\})\.""")
 }
 

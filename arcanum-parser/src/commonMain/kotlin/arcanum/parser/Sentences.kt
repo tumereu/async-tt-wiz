@@ -5759,6 +5759,33 @@ internal class Sentences(
 
     /** khm: wordings of several sentences read as one. */
     private fun khmWhole(text: String, context: Context): List<Step>? {
+        // khm fixes: The Omenkeel: the damaged player's top cards, as many as the damage ("that many", read as in "that player mills that many
+        // cards"); you may play the lands among them while each stays exiled (a card that leaves is a new object, CR 400.7)
+        Khm.THAT_PLAYER_EXILES_THAT_MANY_MAY_PLAY_LANDS.matchEntire(text)?.let { m ->
+            val mill = (attempt(context) { effect("${m.groupValues[1]} mills that many cards.", context) }?.singleOrNull() as? Step.Do)?.effect as? Effect.Mill ?: return@let
+            val exiled = Objects.Bound("exiled")
+            return listOf(Step.Do(Effect.Move(Objects.LibraryCards(mill.players, mill.count, fromTop = true), Destination(Zone.Exile), postBind = "exiled")),
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
+                    Affected.Objects(Objects.Where(exiled, ObjectFilter.Type(CardType.Land))), arcanum.api.Duration.Indefinitely)))
+        }
+        // khm fixes: Cosima: the exiled card gains the quoted ability; "Cosima" in it is that card (CR 201.5)
+        Khm.MAY_EXILE_SELF_IT_GAINS_QUOTED.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val granted = Sentences(self).line(m.groupValues[2]) ?: return@let
+            if (granted is Ability.Unparsed) return@let
+            return listOf(Step.Pay(Cost(listOf(CostPart.Exile(CostObjects.Self, from = Zone.Battlefield, postBind = "exiled"))), payer = Players.You, bind = "paid"),
+                Step.If(arcanum.api.Condition.Did("paid"), then = listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(granted))),
+                    Affected.Objects(Objects.Bound("exiled")), arcanum.api.Duration.Indefinitely)))))
+        }
+        // khm fixes: Cosima's gained ability: "it" is Cosima, the card the ability is on (the return names it); X is the number of those counters
+        // on it as the ability resolves, read as it last existed in exile for the draw (CR 608.2h)
+        Khm.MAY_COUNTER_ON_IT_ELSE_RETURN_WITH_X_DRAW_X.matchEntire(text)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            val kind = Counters.kind(m.groupValues[1]) ?: return@let
+            val x = Value.Of(arcanum.api.NumericProperty.Counters(kind), Objects.Self, arcanum.api.Combine.Single)
+            return listOf(Step.Pay(Cost(listOf(CostPart.PutCounters(kind, Value.Fixed(1), CostObjects.Self))), payer = Players.You, bind = "paid"),
+                Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did("paid")), then = listOf(
+                    Step.Do(Effect.Move(Objects.Self, Destination(Zone.Battlefield, counters = listOf(arcanum.api.CountersToPut(arcanum.api.CounterKind.PowerToughness(1, 1), x))))),
+                    Step.Do(Effect.Draw(Players.You, x)))))
+        }
         // khm fixes: Tibalt's Trickery: a number chosen at random (not a die roll, CR 706); the countered spell's controller ("its controller", as
         // it last existed, CR 608.2h) mills, exiles until a nonland card not named as the spell, may cast it as this resolves (CR 608.2g), and
         // puts the exiled cards not cast on the bottom in a random order

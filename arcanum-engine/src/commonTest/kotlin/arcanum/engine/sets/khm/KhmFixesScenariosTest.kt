@@ -1,7 +1,9 @@
 package arcanum.engine.sets.khm
 
+import arcanum.api.TurnStep
 import arcanum.api.Zone
 import arcanum.engine.cards.Cards
+import arcanum.engine.cards.face
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.scenario.scenario
@@ -121,5 +123,80 @@ class KhmFixesScenariosTest {
             carol.library has millA
             alice.life shouldBe 20
         }
+    }
+
+    private val cosima = Cards.inventFaces("ModalDoubleFaced",
+        face("Khmfx Voyager, God of Tides", "{2}{U}", "Legendary Creature — God", """
+            At the beginning of your upkeep, you may exile Khmfx Voyager. If you do, it gains "Whenever a land you control enters, if Khmfx Voyager is exiled, you may put a voyage counter on it. If you don't, return Khmfx Voyager to the battlefield with X +1/+1 counters on it and draw X cards, where X is the number of voyage counters on it."
+        """, "2/4", null, null),
+        face("Khmfx Omen Keel", "{1}{U}", "Legendary Artifact — Vehicle", """
+            Whenever a Vehicle you control deals combat damage to a player, that player exiles that many cards from the top of their library. You may play lands from among those cards for as long as they remain exiled.
+            Crew 1
+        """, "3/3", null, null),
+    )
+    private val landCall = Cards.invent("Khmfx Land Call", "{G}", "Sorcery", "You may put a land card from your hand onto the battlefield.")
+    private val drawn = Cards.invent("Khmfx Drawn Card", "{U}", "Sorcery", "Draw a card.")
+
+    // CR 113.6k, 603.4, 400.7: the exiled card has the gained ability and it triggers from exile; a counter the first time, then declined: it
+    // returns with X +1/+1 counters and its owner draws X, X counted on it in exile (CR 608.2h); the counter goes on the card in exile (CR 122.1)
+    @Test
+    fun voyagerSailsAndReturnsWithItsVoyageCounters() = scenario(players = 3) {
+        alice.battlefield(cosima, "Forest")
+        alice.hand("Island", "Plains", landCall)
+        alice.library(drawn, drawn, drawn)
+        beginStep(TurnStep.Upkeep)
+        resolveAll()
+        answer(Answer.YesNo(true))
+        resolveAll()
+        expect { alice.exile has cosima }
+        advanceTo(TurnStep.PrecombatMain)
+        val library = state.player(alice.id).library.size
+        alice.plays("Island")
+        resolveAll()
+        answer(Answer.YesNo(true))
+        resolveAll()
+        expect { alice.exile has cosima }
+        alice.casts(landCall)
+        resolveAll()
+        if (pending is Decision.ChooseObjects) alice.chooses("Plains")
+        resolveAll()
+        answer(Answer.YesNo(false))
+        resolveAll()
+        expect {
+            alice.battlefield has cosima
+            cosima.power shouldBe 3
+            cosima.toughness shouldBe 5
+        }
+        kotlin.test.assertEquals(library - 1, state.player(alice.id).library.size)
+    }
+
+    private val omenShip = Cards.invent("Khmfx Omen Ship", "{1}{U}", "Legendary Artifact — Vehicle", """
+        Whenever a Vehicle you control deals combat damage to a player, that player exiles that many cards from the top of their library. You may play lands from among those cards for as long as they remain exiled.
+        Crew 1
+    """, "3/3")
+    private val raft = Cards.invent("Khmfx Raider Raft", "{2}", "Artifact Creature — Vehicle", "", "2/2")
+    private val sorcery = Cards.invent("Khmfx Plain Sorcery", "{U}", "Sorcery", "Draw a card.")
+
+    // CR 510.2, 120.3, 305.1: a Vehicle you control deals 2 combat damage to bob: bob exiles his top two cards; you may play the land among them
+    // (your land drop), not the sorcery; carol's library is untouched
+    @Test
+    fun omenShipExilesThatManyAndLetsYouPlayTheLands() = scenario(players = 3) {
+        alice.battlefield(raft)
+        alice.battlefield(omenShip)
+        bob.library("Swamp", sorcery, "Island")
+        carol.library("Mountain")
+        advanceTo(TurnStep.DeclareAttackers)
+        alice.attacks(raft, defender = "bob")
+        playOut()
+        advanceTo(TurnStep.PostcombatMain)
+        expect {
+            bob.exile has "Swamp"
+            bob.exile has sorcery
+            bob.library.size shouldBe 1
+            carol.library.size shouldBe 1
+        }
+        alice.plays("Swamp")
+        expect { alice.battlefield has "Swamp" }
+        kotlin.test.assertFails { alice.casts(sorcery) }
     }
 }

@@ -458,13 +458,13 @@ internal object Filters {
                 return all(ObjectFilter.Or((listOf(first[1]) + list.drop(1)).map { word(it) ?: return null }), word(first[0]) ?: return null)
         }
         // inr chunk 07: "Angel or Human creature card": the creature types are the alternatives, the rest describes both (CR 205.3m)
-        // khm fixes: also supertypes and colours among them (a list of colours alone is read elsewhere): "snow or Zombie creatures" are
-        // creatures that are snow or Zombies, not snow permanents or Zombie creatures (CR 205.4a)
+        // khm fixes: also a supertype or colour before the creature type next to the noun: "snow or Zombie creatures" are creatures that are
+        // snow or Zombies, not snow permanents or Zombie creatures (CR 205.4a); "a Bird, Chocobo, or basic land card" lists nouns (unchanged)
         if (phrase.contains(" or ")) {
             val list = phrase.split(LazyRegexes.OR_LIST).filter { it.isNotEmpty() }
             val last = list.last().split(' ')
             val alternatives = list.dropLast(1).map { it.removeArticle() } + last.first()
-            if (list.size > 1 && last.size > 1 && singular(last[1]) in CARD_TYPES && alternatives.any { it !in COLORS } &&
+            if (list.size > 1 && last.size > 1 && singular(last[1]) in CARD_TYPES && alternatives.last().let { it in RulesWords.subtypes && it[0].isUpperCase() } &&
                 alternatives.all { (it in RulesWords.subtypes && it[0].isUpperCase()) || it in SUPERTYPES || it in COLORS })
                 return all(ObjectFilter.Or(alternatives.map { if (it[0].isUpperCase()) ObjectFilter.Sub(Subtype(it)) else word(it) ?: return null }),
                     noun(last.drop(1).joinToString(" ")) ?: return null)

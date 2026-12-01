@@ -113,8 +113,8 @@ class OneChunk09EffectsTest {
             {3}: This artifact becomes a 9/9 Phyrexian Construct artifact creature, loses all abilities, and gains indestructible and toxic 9. Activate only if there are nine or more lands with different names among the basic, Sphere, and Locus lands you control.
         """,
     ) parsesTo abilities(
-        // "basic" and "Sphere" are only ever lands (CR 205.4c, 205.3i), so naming "land" once at the end of the list is enough
-        activated(cost(mana("{3}"), tap), search(or(ObjectFilter.Super(Supertype.Basic), sub("Sphere"), and(sub("Locus"), land)), reveal = true),
+        // CR 205.4a, 205.3i: "a basic, Sphere, or Locus land card": a land card that is basic, a Sphere or a Locus (the list describes the one noun)
+        activated(cost(mana("{3}"), tap), search(and(or(ObjectFilter.Super(Supertype.Basic), sub("Sphere"), sub("Locus")), land), reveal = true),
             move(Objects.Bound("found"), Zone.Hand), shuffle),
         activated(manaCost("{3}"), doing(Effect.ApplyMechanics(listOf(
             Mechanic.SetTypes(add = listOf(CardType.Artifact, CardType.Creature), addSubtypes = listOf(SubtypeRef.Literal(Subtype("Phyrexian")), SubtypeRef.Literal(Subtype("Construct")))),

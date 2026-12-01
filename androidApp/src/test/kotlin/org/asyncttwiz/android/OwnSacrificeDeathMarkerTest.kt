@@ -13,8 +13,8 @@ import kotlin.test.assertTrue
 /**
  * TBL-125, TBL-150 (owner, 2026-12-01: playtest Q): a permanent the player sacrifices as a cost of their own action showed its
  * death's marker on the other player's table but not on their own: their action's board is shown at once (SYS-025), before its
- * event, and carried no death. That board now carries it (the death the table's step draws its marker from); the e2e run shows the
- * table still drops it on the player's own action (logged as "Death without a marker"), reported for a follow-up.
+ * event, and carried no death. That board now carries it (the death the table's step draws its marker from); the table draws the
+ * marker on it since the ability's entry no longer takes its sacrificed source off the table (app-ui's CostDeathMarkerTest).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])

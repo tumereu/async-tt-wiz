@@ -43,6 +43,9 @@ Design: `docs/specs/arcanum-automatum.md` §6.
   creature becomes monstrous") are one rule over three small tables of verbs and one of marks (`ActionWordings.kt`), by plain words: a new verb or mark is one line.
 - `OracleParser.VERSION`: the parser's output version. Hosts that store parsed definitions keep them per version
   and parse again when it changes. **Bump it in every change that changes the parser's output for any card.**
+- The browser parses on Kotlin/Wasm, Android on the JVM: every supported card must parse the same on both
+  (`:arcanum-tools:parseParity` runs `ParseParityTest` on both and compares). Kotlin/Wasm's Regex can keep an optional
+  group's capture from an attempt it backtracked out of: read such a part off the sentence rather than the group.
 - Subtypes and ability words are accepted only from the lists in the pinned
   Comprehensive Rules (`RulesWords.kt`, CR 205.3 and 207.2c; the subtypes are public as `OracleParser.subtypes`, for
   hosts offering "choose a creature type"). Exhaust, Boast, Max speed,

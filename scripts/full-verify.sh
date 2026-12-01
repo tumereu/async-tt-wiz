@@ -2,13 +2,13 @@
 # Every suite AGENTS.md lists, then the full e2e run, on a commit (default master) in a verify worktree, with the logs in
 # <log folder>. The coordinator runs it whenever the machine is idle, not only before a release; a release needs it green.
 #   scripts/full-verify.sh <log folder> [<commit, default master>] [--long]
-#     --long  adds the engine's four long random-game classes on Kotlin/Wasm (-Parcanum.wasmLongGames=true, about 8
+#     --long  adds the engine's three long random-game classes on Kotlin/Wasm (-Parcanum.wasmLongGames=true, about 8
 #             minutes more); a release branch (release/<version>) always runs them (owner, 2026-12-01)
 # Logs: suites.log and e2e.log (each ends with its exit code), and summary.txt. The worktree is detached at the commit
 # and kept between runs ($ATW_VERIFY_WORKTREE, default ~/projects/atw-wt/full-verify-<repository folder>). Builds go
 # through the machine-wide heavy-build slots ($ATW_GRADLE_SLOT, default arcanum-tools/set-work/bin/gradle-slot.sh).
-# :arcanum-tools:setSupport reads the pinned MTGJSON file (scripts/catalog-pin.sh verify). The e2e run starts even when
-# the suites failed. A run that ran out of memory, was killed or hit a stale Kotlin cache runs once more by itself (the
+# :arcanum-tools:setSupport and :arcanum-tools:parseParity read the pinned MTGJSON file (scripts/catalog-pin.sh verify).
+# The e2e run starts even when the suites failed. A run that ran out of memory, was killed or hit a stale Kotlin cache runs once more by itself (the
 # summary says so); failing tests don't.
 # Exit 0 all green; 1 something failed (see summary.txt); 2 usage or setup.
 set -u
@@ -79,7 +79,7 @@ echo "full-verify of $(git log -1 --format='%h %s' "$commit") in $wt, started $(
 t0=$SECONDS
 run "$logs/suites.log" :protocol:jvmTest :core:jvmTest :client-storage:test :server:test :androidApp:testDebugUnitTest \
     :androidApp:assembleDebug :webApp:webDist :arcanum-api:jvmTest :arcanum-parser:jvmTest :arcanum-engine:jvmTest \
-    :arcanum-tools:test :automatum:jvmTest :catalog:jvmTest :arcanum-tools:setSupport :androidApp:compileDebugAndroidTestKotlin \
+    :arcanum-tools:test :automatum:jvmTest :catalog:jvmTest :arcanum-tools:setSupport :arcanum-tools:parseParity :androidApp:compileDebugAndroidTestKotlin \
     :core:wasmJsNodeTest :protocol:wasmJsNodeTest :automatum:wasmJsNodeTest :arcanum-api:wasmJsNodeTest \
     :arcanum-parser:wasmJsNodeTest :arcanum-engine:wasmJsNodeTest :app-engine:test :app-engine:wasmJsNodeTest :app-ui:test \
     :app-ui:wasmJsBrowserTest verifyModuleBoundaries "${long[@]}"

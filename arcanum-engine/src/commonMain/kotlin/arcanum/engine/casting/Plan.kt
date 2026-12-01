@@ -123,6 +123,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     val sourceId: ObjectId = (c.what as? Announced.Ability)?.source ?: itemId
     val ability: Ability? = (c.what as? Announced.Ability)?.ability
     val origin: AbilityOrigin? = (c.what as? Announced.Ability)?.origin
+    /** The source when the ability's cost taps it with {T}: a "tap an untapped creature" part of that cost can't choose it (CR 602.2b). */
+    val tappedByCost: ObjectId? = sourceId.takeIf { (ability as? Ability.Activated)?.cost?.parts?.contains(CostPart.TapSelf) == true }
     val isManaAbility = ability != null && Legality.isManaAbility(ability)
     // dmu fixes
     /** Whether life can't pay toward this cast's or activation's cost (CR 119.4, 601.2h, 602.2b; [Mana.lifeBarred]). */
@@ -876,7 +878,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             // mh3 sweep: which counters a "remove N counters" cost of no one kind takes, once its objects are known (CR 118.3)
             if (part is CostPart.RemoveCounters && part.kind == null)
                 (counterProgress(kp.key, part) as? CounterCosts.Progress.Ask)?.let { return Question.CounterPick(kp.key, it.labels) }
-            val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval)?.let { notUsedByOthers(kp, it) } ?: return@forEach
+            val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) } ?: return@forEach
             if (choices.names[OBJECTS + kp.key] == null) return Question.Objects(kp.key, choice)
         }
         if (isManaAbility) manaChoiceQuestion()?.let { return it }
@@ -957,7 +959,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             val unannounced = instructions.announced.any { it !in choices.announced } &&
                 kotlinx.serialization.json.Json.encodeToString(CostPart.serializer(), part).contains("\"announced\"")
             if (choices.names[OBJECTS + kp.key] == null && !unannounced) {
-                Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval)?.let { notUsedByOthers(kp, it) }?.let { choice ->
+                Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) }?.let { choice ->
                     if (choice.options.size < choice.min) {
                         return "Not enough to ${choice.text.lowercase()}: ${choice.options.size} of ${choice.min}"
                     }
@@ -1007,7 +1009,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         return open.groupBy { distinctGroup(it.part) }.values.all { parts ->
             if (parts.size < 2) return@all true
             val places = parts.flatMap { kp ->
-                val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, kp.part, eval)?.let { notUsedByOthers(kp, it) }
+                val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, kp.part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) }
                     ?: return@flatMap emptyList()
                 List(choice.min) { choice.options }
             }

@@ -184,7 +184,7 @@ internal object Answers {
             // mkm fix: "Reveal the creature type you chose": only a choice the source keeps (CR 118.3)
             is CostPart.RevealChoice -> plan.snap.state.obj(plan.sourceId)?.linked?.get(part.key) != null
             is CostPart.RemoveCounters -> when (val from = part.from) {
-                is arcanum.api.CostObjects.Choose -> Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval)
+                is arcanum.api.CostObjects.Choose -> Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval, plan.tappedByCost)
                     .let { choice -> choice == null || choice.options.size >= choice.min }
                 arcanum.api.CostObjects.Self -> enoughCounters(plan, part, listOf(plan.sourceId))
                 is arcanum.api.CostObjects.These -> enoughCounters(plan, part, plan.eval.objects(from.objects))
@@ -193,11 +193,11 @@ internal object Answers {
             is CostPart.Sacrifice -> when (val what = part.what) {
                 arcanum.api.CostObjects.Self -> sacrificable(plan, listOf(plan.sourceId))
                 is arcanum.api.CostObjects.These -> sacrificable(plan, plan.eval.objects(what.objects))
-                is arcanum.api.CostObjects.Choose -> Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval)
+                is arcanum.api.CostObjects.Choose -> Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval, plan.tappedByCost)
                     .let { choice -> choice == null || choice.options.size >= choice.min }
             }
             else -> {
-                val choice = Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval)
+                val choice = Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval, plan.tappedByCost)
                 choice == null || choice.options.size >= choice.min
             }
         }

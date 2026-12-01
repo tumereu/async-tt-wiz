@@ -64,14 +64,15 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
     /** An object's whole copiable values (CR 707.2). Null: unknown. */
     fun values(id: ObjectId): CopiableValues? = worked(id, emptySet())?.values
 
-    /** The values a copy effect fixes as it starts, copying [id] (CR 707.2b). Null: unknown. */
-    fun forCopyEffect(id: ObjectId): CopiableValues? = values(id)?.let { copiedByEffect(it, flipped = false) }
+    /** The values a copy effect fixes as it starts, copying [id] (CR 707.2b); of an object that has left its zone, as it last existed
+     * there (CR 608.2h). Null: unknown. */
+    fun forCopyEffect(id: ObjectId): CopiableValues? = values(id)?.let { copiedByEffect(it, flipped = false) } ?: lastKnownForCopyEffect(id)
 
     /** The values [copy], a copy effect being created for [you] by [self] with [names], fixes as it starts (CR 707.2b), the object
      * copied found as the effect would find it. Null: it copies nothing known. */
     fun forCopyEffect(copy: Mechanic.CopyOf, you: PlayerId, self: ObjectId?, names: arcanum.engine.state.Bindings): CopiableValues? =
         Evaluator(PrintedBoard(state, this), Context(you = you, self = self, names = names)).objects(copy.objects).firstOrNull()
-            ?.let { id -> forCopyEffect(id) ?: lastKnownForCopyEffect(id) }
+            ?.let { id -> forCopyEffect(id) }
 
     /** khm chunk 10: the values a copy effect fixes copying [id], an object that has left its zone ("Return target creature to its owner's
      * hand. You may have Shapeshifters you control become copies of that creature"): as it last existed there (CR 608.2h, 707.2b). */

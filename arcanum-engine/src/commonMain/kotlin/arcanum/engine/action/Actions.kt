@@ -293,7 +293,10 @@ internal object Actions {
                 // gtc chunk 12: "enters … as a Mutant in addition to its other types" (CR 614.12)
                 is Modification.EntersAs -> if (move.to == Zone.Battlefield) move.copy(entersAs = move.entersAs + mod.mechanics) else move
                 is Modification.EntersAsCopy -> {
-                    val options = e.each(mod.of).filter { it != move.id }
+                    // khm fixes: "they enter as copies of the chosen creature" after it has left: as it last existed (CR 608.2h, 707.2)
+                    val gone = (mod.of as? arcanum.api.ObjectFilter.Is)?.let { e.objects(it.objects) }.orEmpty()
+                        .filter { act.state.obj(it) == null && arcanum.engine.query.Lki.move(act.state, it) != null }
+                    val options = (e.each(mod.of) + gone).distinct().filter { it != move.id }
                     val chooser = r.controller
                     val chosen = act.chooseObjects(chooser, move.id, options, if (mod.optional) 0 else 1, 1, "Enter as a copy of")
                     chosen.firstOrNull()?.let { of ->
@@ -517,7 +520,9 @@ internal object Actions {
      * enter face up. */
     private fun enteringFace(act: Act, o: GameObject, m: PlannedMove): arcanum.api.FaceDefinition? {
         if (m.to != Zone.Battlefield || m.faceDown) return null
-        return (m.copyOf?.let { (of, _) -> arcanum.engine.view.Copiable(act.state).faces(of)?.firstOrNull()?.face }
+        return (m.copyOf?.let { (of, _) -> arcanum.engine.view.Copiable(act.state).let { c -> c.faces(of)?.firstOrNull()?.face
+            // khm fixes: an object that has left, as it last existed (CR 608.2h)
+            ?: c.forCopyEffect(of)?.faceUp?.let { v -> v.faces.getOrNull(v.up) } } }
             ?: o.definition.faces.getOrNull(if (m.transformed && (o.definition.layout == Layout.Transform || o.definition.layout is Layout.Meld)) 1 else o.face))
             ?.let { withEntersAs(it, m.entersAs) }
     }

@@ -278,7 +278,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     private fun could(filter: ObjectFilter, id: ObjectId, result: Boolean): Boolean = when (filter) {
         is ObjectFilter.And -> if (result) filter.all.all { could(it, id, true) } else filter.all.any { could(it, id, false) }
         is ObjectFilter.Or -> if (result) filter.any.any { could(it, id, true) } else filter.any.all { could(it, id, false) }
-        is ObjectFilter.Not -> could(filter.filter, id, !result)
+        is ObjectFilter.Not -> if (filter.filter == IS_SELF) matches(filter, id) == result else could(filter.filter, id, !result)
         ObjectFilter.Any, is ObjectFilter.Is, is ObjectFilter.Category, is ObjectFilter.ControlledBy, is ObjectFilter.OwnedBy,
         is ObjectFilter.InZone, is ObjectFilter.AbilityOf, is ObjectFilter.WasCast, is ObjectFilter.WasPaid,
         is ObjectFilter.HasStatus, ObjectFilter.SummoningSick, ObjectFilter.Paired, is ObjectFilter.HasCounter, is ObjectFilter.Targets,
@@ -415,7 +415,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             ObjectFilter.Any -> true
             is ObjectFilter.And -> filter.all.all { matches(it, id) }
             is ObjectFilter.Or -> filter.any.any { matches(it, id) }
-            is ObjectFilter.Not -> !matches(filter.filter, id)
+            // "another" is neither the source nor the new object it became (CR 400.7, 603.10a): a dies trigger's "another creature card
+            // from your graveyard" never offers this card
+            is ObjectFilter.Not -> !matches(filter.filter, id) && !(filter.filter == IS_SELF && id in objects(Objects.SelfAfter))
             is ObjectFilter.Is -> id in objects(filter.objects)
             is ObjectFilter.Category -> when (filter.category) {
                 // dsk gaps: a copy of a card isn't a card (CR 109.1)
@@ -1202,6 +1204,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     companion object {
         /** Names flows bind for references the evaluator can't work out alone. */
         const val SELF_AFTER = "\$self-after"
+        private val IS_SELF: ObjectFilter = ObjectFilter.Is(Objects.Self)
         /** fin: the players of the event of the triggered ability that created an effect ([Players.EventPlayer] in it). */
         const val EVENT_PLAYERS = "\$event-players"
         /** inr: the objects of one role of the event of the triggered ability that created an effect ([Objects.EventObject] in it). */

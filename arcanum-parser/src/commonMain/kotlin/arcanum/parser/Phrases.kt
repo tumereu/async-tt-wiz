@@ -458,11 +458,15 @@ internal object Filters {
                 return all(ObjectFilter.Or((listOf(first[1]) + list.drop(1)).map { word(it) ?: return null }), word(first[0]) ?: return null)
         }
         // inr chunk 07: "Angel or Human creature card": the creature types are the alternatives, the rest describes both (CR 205.3m)
+        // khm fixes: also supertypes and colours among them (a list of colours alone is read elsewhere): "snow or Zombie creatures" are
+        // creatures that are snow or Zombies, not snow permanents or Zombie creatures (CR 205.4a)
         if (phrase.contains(" or ")) {
             val list = phrase.split(LazyRegexes.OR_LIST).filter { it.isNotEmpty() }
             val last = list.last().split(' ')
-            if (list.size > 1 && last.size > 1 && singular(last[1]) in CARD_TYPES && (list.dropLast(1).map { it.removeArticle() } + last.first()).all { it in RulesWords.subtypes && it[0].isUpperCase() })
-                return all(ObjectFilter.Or((list.dropLast(1).map { it.removeArticle() } + last.first()).map { ObjectFilter.Sub(Subtype(it)) }),
+            val alternatives = list.dropLast(1).map { it.removeArticle() } + last.first()
+            if (list.size > 1 && last.size > 1 && singular(last[1]) in CARD_TYPES && alternatives.any { it !in COLORS } &&
+                alternatives.all { (it in RulesWords.subtypes && it[0].isUpperCase()) || it in SUPERTYPES || it in COLORS })
+                return all(ObjectFilter.Or(alternatives.map { if (it[0].isUpperCase()) ObjectFilter.Sub(Subtype(it)) else word(it) ?: return null }),
                     noun(last.drop(1).joinToString(" ")) ?: return null)
         }
         // "artifact, enchantment, or nonbasic land": alternatives. "nonartifact, nonland card": all of them.

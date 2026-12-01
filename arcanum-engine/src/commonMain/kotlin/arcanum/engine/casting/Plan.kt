@@ -1118,6 +1118,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     fun decision(q: Question, id: DecisionId): Decision = when (q) {
         is Question.Modes -> {
             val chosenBefore = snap.state.obj(sourceId)?.castOrNone?.modesChosen.orEmpty()
+            // znr chunk 05: "{1}: Choose one that hasn't been chosen this turn —": the modes this object chose this turn (CR 700.2)
+            val chosenThisTurn = if (!q.modes.onlyUnchosenThisTurn) emptySet() else snap.state.obj(sourceId)?.uses?.modeTurns.orEmpty()
+                .filter { it.turn == snap.state.turn.number }.mapNotNull { it.key.toIntOrNull() }.toSet()
             val raised = q.modes.maxIf != null && holdsAsCast(q.modes.maxIf!!)
             val printed = if (raised) q.modes.maxIfCount ?: q.modes.max else q.modes.max
             // msh: "choose up to X"
@@ -1129,7 +1132,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             // dsk backfill: "choose one or more instead" keeps the minimum (CR 700.2d)
             val min = if (raised && q.modes.min == q.modes.max && !q.modes.upToMaxIf) max else q.modes.min
             Decision.Modes(id, modesChooser(), sourceId, q.modes.options.mapIndexed { i, m ->
-                ModeOption(i, m.text, available = !(q.modes.onlyUnchosen && i in chosenBefore) && !modeWithoutTargets(m), pawprints = m.pawprints)
+                ModeOption(i, m.text, available = !(q.modes.onlyUnchosen && i in chosenBefore) && i !in chosenThisTurn && !modeWithoutTargets(m), pawprints = m.pawprints)
             }, min, max, q.modes.repeatable, pawprintLimit = q.modes.pawprintLimit)
         }
         is Question.OptionalCost -> if (q.mechanic.repeatable) Decision.ChooseNumber(id, player, sourceId, 0, null)

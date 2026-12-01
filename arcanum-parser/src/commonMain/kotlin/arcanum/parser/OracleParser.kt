@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 219
+    const val VERSION: Int = 220
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -1028,7 +1028,8 @@ object OracleParser {
     private val COST_MODE = Regex("""\+ ((?:\{[^}]+\})+) — (.+)""")
     private val PARTNER_WITH = Regex("""Partner with (.+)""")
     // woe chunk 08: "Choose one that hasn't been chosen —" (for this object)
-    private val CHOOSE = Regex("""Choose (one|two|three|four)( or more| or both)?(?: that hasn't been chosen)?(?: —|\. You may choose the same mode more than once\.)""")
+    // znr chunk 05: "{1}: Choose one that hasn't been chosen this turn —"
+    private val CHOOSE = Regex("""Choose (one|two|three|four)( or more| or both)?(?: that hasn't been chosen(?: this turn)?)?(?: —|\. You may choose the same mode more than once\.)""")
     private val FLASHBACK_COST = Regex("""Flashback—(.+?)\.?""")
     private val SPLICE = Regex("""Splice onto (\w+) (\{.+\})""")
     /** trk chunk 11: a reminder text broken over two lines ("(As this Saga enters and after your draw" / "step, add a lore counter. …)") is one

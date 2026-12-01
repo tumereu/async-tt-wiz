@@ -9404,7 +9404,10 @@ internal class Sentences(
         ADD_MANA_RESTRICTED.matchEntire(sentence)?.let { m ->
             val kind = mana(m.groupValues[1]) ?: return null
             // lci chunk 09: "a creature spell of the chosen type" (the creature type chosen as this permanent entered)
-            val spells = Filters.noun(m.groupValues[2] + m.groupValues[3]) ?: return null
+            // read off the sentence's end, not group 3: Kotlin/Wasm's Regex keeps that optional group's capture from an attempt
+            // it backtracked out of ("a creature spell of the chosen type or a legendary creature spell.")
+            val chosenType = if (sentence.endsWith(" of the chosen type.")) " of the chosen type" else ""
+            val spells = Filters.noun(m.groupValues[2] + chosenType) ?: return null
             return listOf(Step.Do(Effect.AddMana(ManaProduction(kind, restriction = Filters.all(
                 ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), spells)), players = Players.You)))
         }

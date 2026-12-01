@@ -42,10 +42,11 @@ fun TableUnavailable(title: String, landscape: Boolean, modifier: Modifier = Mod
         Surface(Modifier.align(Alignment.Center).padding(16.dp).widthIn(max = 368.dp),
             shape = MaterialTheme.shapes.medium, color = Color.White, shadowElevation = 4.dp) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (loading) "Loading table…" else "Table unavailable", fontWeight = FontWeight.Bold)
+                // SYS-017, SYS-211 (owner, 2026-12-01): loading, the spinner instead of "Loading table…"
+                if (loading) LoadingSpinner(Modifier.align(Alignment.CenterHorizontally), color = OwnTableColor)
+                else Text("Table unavailable", fontWeight = FontWeight.Bold)
                 message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                if (loading) CircularProgressIndicator(Modifier.size(24.dp), color = OwnTableColor)
-                else Button(retry, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraSmall,
+                if (!loading) Button(retry, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraSmall,
                     colors = ButtonDefaults.buttonColors(containerColor = OwnTableColor)) {
                     TableChromeIcon("current"); Spacer(Modifier.width(8.dp)); Text("Reconnect")
                 }

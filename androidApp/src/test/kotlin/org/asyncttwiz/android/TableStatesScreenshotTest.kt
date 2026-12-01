@@ -204,7 +204,7 @@ class TableStatesScreenshotTest {
             "counters" -> "with counters on the battlefield: Bob's Ash Oracle planeswalker shows its 4 loyalty in its corner, his creature a near-black -1/-1 bubble and a plain white 3 bubble for 3 oil counters, Alice's creature a green 2 (+1/+1), a sky-blue 1 (shield) and a yellow 1 (stun) on its art"
             "counters-close" -> "with counters on the battlefield, zoomed in on Alice's creature: a green 2 for its +1/+1 counters, a sky-blue 1 (shield) and a yellow 1 (stun) on its art, its corner 3/5; beside it Bob's creature's near-black -1/-1 bubble and a plain white 3 for 3 oil counters"
             "exile-counters-pile" -> "with a suspended card (3 time counters) in your exile: the exile pile carries a small violet counter marker at its top-right corner"
-            "placeholder" -> "placeholder showing Loading table… with a spinner"
+            "placeholder" -> "placeholder showing only the loading spinner (owner, 2026-12-01: a spinner, not \"Loading table…\")"
             "unavailable" -> "placeholder showing Table unavailable with a Reconnect button"
             else -> error("No caption for $kind")
         }

@@ -1,0 +1,1 @@
+3: Screens and lists that are loading now show a moving spinner instead of a still "Loading…" text.

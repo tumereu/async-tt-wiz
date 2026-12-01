@@ -251,9 +251,7 @@ fun PodHistoryDialog(pod: String, history: PodDraftHistory?, failed: Boolean, de
                             Text(failure, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             TextButton(retry, Modifier.testTag("pod-history-retry")) { ButtonLabel("refresh", "Retry") }
                         }
-                        history == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        history == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingSpinner() }
                         history.picks.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text("No picks yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }

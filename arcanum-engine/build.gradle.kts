@@ -34,8 +34,8 @@ kotlin {
         browser { testTask { enabled = false } }
         nodejs {
             // The four long random-game stress classes take ~8 of the engine's ~11 minutes on Node, so wasmJsNodeTest
-            // skips them unless -Parcanum.wasmLongGames=true; the JVM always runs them. Whether to include them is
-            // asked at each release (AGENTS.md).
+            // skips them unless -Parcanum.wasmLongGames=true; the JVM always runs them. A release's final check
+            // always includes them (AGENTS.md).
             if (providers.gradleProperty("arcanum.wasmLongGames").orNull != "true") {
                 testTask {
                     listOf("NightReview4LongGamesTest", "Review3HostTest", "Review2LongGamesTest", "Review3CubeDecksTest")

@@ -1,0 +1,1 @@
+3: White cards are now tinted white instead of a yellowish shade that looked like gold.

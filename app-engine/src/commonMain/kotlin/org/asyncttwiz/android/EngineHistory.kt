@@ -692,6 +692,18 @@ object EngineChanges {
     /** P/T of the battlefield's creatures by card id, as the table shows them: from [model]'s view (worked out once per
      * state). */
     fun powerToughness(model: org.asyncttwiz.protocol.game.GameModel): Map<String, Pair<Int, Int>> {
+    /** TBL-125 (owner, 2026-12-01): the cards on the battlefield of [before] that are in a graveyard on [after] (they died on
+     * the way: a sacrifice paid as a cost of the player's own action, its early board [EngineGame.preview] made before its event). */
+    fun died(before: org.asyncttwiz.protocol.BoardState, after: org.asyncttwiz.protocol.BoardState): Set<String> {
+        fun zones(board: org.asyncttwiz.protocol.BoardState): Map<String, org.asyncttwiz.protocol.PlayZone?> {
+            val zone = board.containers.associate { it.id to it.zone }
+            return board.cards.associate { it.id to zone[it.containerId] }
+        }
+        val now = zones(after)
+        return zones(before).filter { (id, zone) -> zone == org.asyncttwiz.protocol.PlayZone.BATTLEFIELD &&
+            now[id] == org.asyncttwiz.protocol.PlayZone.GRAVEYARD }.keys
+    }
+
         val state = model.engine
         val view = runCatching { model.view() }.getOrNull() ?: return emptyMap()
         return state.battlefield.mapNotNull { id ->

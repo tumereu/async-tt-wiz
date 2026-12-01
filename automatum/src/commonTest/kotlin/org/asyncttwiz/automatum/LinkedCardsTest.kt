@@ -69,6 +69,16 @@ class LinkedCardsTest {
         ), links(state, banisher, lens, ogre, lensed, cub))
     }
 
+    // TBL-241, TBL-242, CR 702.167c (owner, 2026-12-01): the card the Lens was crafted from (remembered under craft's key) is in its own
+    // section, "Crafted from"; on that card, "Used to craft Ember Lens"
+    @Test fun theCardsUsedToCraftIt() {
+        table.update(lens) { it.copy(linked = Bindings.EMPTY.with(arcanum.api.Keyword.Craft.Kind.id, NamedValue.Objects(listOf(table.obj(lensed))))) }
+        assertEquals(mapOf(
+            lens to listOf("Crafted from" to listOf(lensed)),
+            lensed to listOf("Used to craft Ember Lens" to listOf(lens)),
+        ), links(table.state(), lens, lensed))
+    }
+
     // TBL-241, TBL-242: a chosen permanent stays a chosen value (TBL-133), never a link; a card remembered once but gone since links
     // nothing (CR 400.7)
     @Test fun aChosenPermanentIsNoLink() {

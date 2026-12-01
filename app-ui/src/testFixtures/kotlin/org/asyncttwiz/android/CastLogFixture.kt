@@ -37,20 +37,25 @@ import org.asyncttwiz.protocol.game.GameEvent
  * Ember Defiler's granted cost (red permanent spells may cost 2 life and {R} less, the Defilers' wording); Bob has an Ember Cub.
  * Alice's Ash Pup may have a dies trigger ([pupDies]).
  */
-class CastLogFixture(defiler: Boolean = false, aliceLife: Int = 20, pupDies: Boolean = false) {
+class CastLogFixture(defiler: Boolean = false, aliceLife: Int = 20, pupDies: Boolean = false, freeCasts: Boolean = false) {
     val alice = PlayerId("alice")
     val bob = PlayerId("bob")
     val names = mapOf("alice" to "Alice", "bob" to "Bob")
     private val objects = LinkedHashMap<ObjectId, GameObject>()
     private val battlefield = mutableListOf<ObjectId>()
     private val hands = mutableMapOf<PlayerId, MutableList<ObjectId>>()
+    private val graveyards = mutableMapOf<PlayerId, MutableList<ObjectId>>()
     private var time = 0L
 
     private fun add(owner: PlayerId, zone: Zone, definition: CardDefinition, token: Boolean = false): ObjectId.Card {
         val id = ObjectId.Card(CardId("${owner.value}.${objects.size}"), 0)
         objects[id] = GameObject(id, owner, if (zone == Zone.Battlefield) owner else null, zone, definition, token = token, timestamp = ++time,
             controlSince = if (zone == Zone.Battlefield) arcanum.engine.state.ControlSince(owner, 1) else null)
-        if (zone == Zone.Battlefield) battlefield += id else hands.getOrPut(owner) { mutableListOf() } += id
+        when (zone) {
+            Zone.Battlefield -> battlefield += id
+            Zone.Graveyard -> graveyards.getOrPut(owner) { mutableListOf() } += id
+            else -> hands.getOrPut(owner) { mutableListOf() } += id
+        }
         return id
     }
 
@@ -72,10 +77,17 @@ class CastLogFixture(defiler: Boolean = false, aliceLife: Int = 20, pupDies: Boo
     val defilerId = if (defiler) add(alice, Zone.Battlefield, card("Vahor's Ember Defiler", "{2}{R}", "Legendary Creature — Elemental",
         "As an additional cost to cast red permanent spells, you may pay 2 life. Those spells cost {R} less to cast if you paid life this way. " +
             "This effect reduces only the amount of red mana you pay.", "3", "3")) else null
+    /** HIS-253 (owner, 2026-12-01): a creature with evoke, a sorcery with flashback in Alice's graveyard and, with [freeCasts], a
+     * permanent letting her cast spells from her hand without paying their mana costs. */
+    val wisp = add(alice, Zone.Hand, card("Ember Wisp", "{3}{R}", "Creature — Elemental", "Evoke {R}", "2", "2"))
+    val reprise = add(alice, Zone.Graveyard, card("Ember Reprise", "{3}{R}", "Sorcery", "Draw a card.\nFlashback {R}"))
+    val mind = if (freeCasts) add(alice, Zone.Battlefield, card("Ember Mind", "{7}{U}", "Enchantment",
+        "You may cast spells from your hand without paying their mana costs.")) else null
 
     /** The board as it now is. */
     val state: GameState = GameState.of(
-        players = listOf(PlayerState(alice, aliceLife, hand = hands[alice].orEmpty(), library = List(5) { lib(it) }), PlayerState(bob, 20)),
+        players = listOf(PlayerState(alice, aliceLife, hand = hands[alice].orEmpty(), library = List(5) { lib(it) },
+            graveyard = graveyards[alice].orEmpty()), PlayerState(bob, 20)),
         objects = objects + libraryCards, battlefield = battlefield,
         turn = TurnState(3, alice, TurnStep.PrecombatMain), priority = PriorityState(alice))
 
@@ -95,6 +107,12 @@ class CastLogFixture(defiler: Boolean = false, aliceLife: Int = 20, pupDies: Boo
      */
     fun cast(card: ObjectId, target: TargetRef? = null, sources: List<ObjectId>? = null, choose: (Decision) -> Answer? = { null }): GameEvent =
         record(Input.Cast(alice, card), target, sources, choose)
+
+    /** Alice casts [card] the first way the engine offers her now that [way] accepts (evoke, flashback, a permission), each question
+     * answered as [cast] does. */
+    fun castWay(card: ObjectId, sources: List<ObjectId>? = null, way: (Input.Cast) -> Boolean): GameEvent =
+        record(Engine.options(state, alice, EnginePreferences.of(state)).filterIsInstance<Input.Cast>().first { it.card == card && way(it) },
+            null, sources) { null }
 
     /** Alice activates [source]'s first ability the engine offers her now (a land's mana ability: its mana floats). */
     fun activate(source: ObjectId): GameEvent {

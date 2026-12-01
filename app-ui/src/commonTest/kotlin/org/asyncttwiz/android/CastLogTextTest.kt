@@ -90,4 +90,33 @@ class CastLogTextTest {
         assertEquals("You cast Ember Kit · paid 2 life", f.text(kit))
         assertEquals(emptyList(), f.under(kit))
     }
+
+    // HIS-253 (owner, 2026-12-01: alternative costs named after " · " as the optional costs): an evoked creature, a sorcery cast
+    // with its flashback from the graveyard and a spell cast without paying its mana cost
+    @Test fun theAlternativeCostItWasCastFor() {
+        val f = CastLogFixture()
+        val wisp = f.castWay(f.wisp, sources = listOf(f.mountain)) { it.way.alternative != null }
+        assertEquals("You cast Ember Wisp · evoked", f.text(wisp))
+        assertEquals("Alice cast Ember Wisp · evoked", f.text(wisp, f.bob))
+        val h = CastLogFixture()
+        val reprise = h.castWay(h.reprise, sources = listOf(h.mountain)) { it.way.permission != null }
+        assertEquals("You cast Ember Reprise · with flashback", h.text(reprise))
+        val g = CastLogFixture(freeCasts = true)
+        val free = g.castWay(g.spare) { it.way.permission != null }
+        assertEquals("You cast Ember Spare · without paying its mana cost", g.text(free))
+        assertEquals(emptyList(), g.under(free), "nothing paid its mana")
+    }
+
+    // HIS-253: the words of each kind of alternative cost
+    @Test fun theWordsOfEachAlternativeCost() {
+        fun words(keyword: arcanum.api.KeywordKind?, free: Boolean = false) = EngineConsequences.alternativeWords(arcanum.engine.state.CastFacts(
+            alternative = arcanum.engine.state.PaidCost(keyword, 1), withoutPayingManaCost = free))
+        assertEquals("evoked", words(arcanum.api.Keyword.Evoke.Kind))
+        assertEquals("overloaded", words(arcanum.api.Keyword.Overload.Kind))
+        assertEquals("face down", words(arcanum.api.Keyword.Morph.Kind))
+        assertEquals("with flashback", words(arcanum.api.Keyword.Flashback.Kind))
+        assertEquals("for an alternative cost", words(null))
+        assertEquals("without paying its mana cost", words(null, free = true))
+        assertEquals(null, EngineConsequences.alternativeWords(arcanum.engine.state.CastFacts()))
+    }
 }

@@ -618,25 +618,17 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
             // are dimmed (as the Stack list's, STK-048)
             val dimmed = if (toolkit?.let { it.cast.targeting || it.flows.targeting } != true) emptySet() else scene.battlefieldGroups
                 .firstOrNull { it.key == scene.expandedGroup }?.members.orEmpty().filterNotTo(HashSet()) { it in castGlow }
-            // ZON-095 (owner notes 2026-11-14): while a cast, a choice or another panel is open the viewer's hand is dimmed
+            // ZON-095 (owner, 2026-12-01): while a panel of the viewer's is open their hand is dimmed, unless it is what is picked
             val handDim = toolkit != null && !runtime.reviewing && toolkit.handDimmed(play)
-            // TBL-128 (owner, report 8KK2M6): and while nobody holds priority; logged when it starts and ends
-            val noPriorityDim = handDim && toolkit?.nobodyHoldsPriority(play) == true
-            val noPriorityDimLogged = remember { booleanArrayOf(false) }
-            LaunchedEffect(noPriorityDim) {
-                if (noPriorityDim == noPriorityDimLogged[0]) return@LaunchedEffect
-                noPriorityDimLogged[0] = noPriorityDim
-                AppLog.info("table", "Hand row of ${accountId.take(8)} " + if (noPriorityDim) "dimmed: nobody holds priority " +
-                    "(taps do nothing, holding inspects)" else "lit again: a player holds priority")
-            }
-            // ZON-095, TRN-125 (owner, 2026-11-29): and under the Keep / Bottom screen after a mulligan; logged when it starts and ends
-            val keepBottomDim = handDim && toolkit?.keepBottomOpen(play) == true
-            val keepBottomDimLogged = remember { booleanArrayOf(false) }
-            LaunchedEffect(keepBottomDim) {
-                if (keepBottomDim == keepBottomDimLogged[0]) return@LaunchedEffect
-                keepBottomDimLogged[0] = keepBottomDim
-                AppLog.info("table", "Hand row of ${accountId.take(8)} " + if (keepBottomDim) "dimmed under the Keep / Bottom screen " +
-                    "(taps do nothing, holding inspects)" else "lit again: the Keep / Bottom screen closed")
+            // ZON-095, ZON-137: why the hand row is dimmed, or lit but inert, logged when it changes (in a few words, so a choice's
+            // details changing logs nothing)
+            val handWhy = if (toolkit == null || runtime.reviewing) null else toolkit.handInertWhy(play)?.substringBefore(" (")
+            val handWhyLogged = remember { arrayOf<String?>(null) }
+            LaunchedEffect(handWhy) {
+                if (handWhy == handWhyLogged[0]) return@LaunchedEffect
+                handWhyLogged[0] = handWhy
+                AppLog.info("table", "Hand row of ${accountId.take(8)} " + (handWhy?.let { "$it (taps do nothing, holding inspects)" }
+                    ?: "takes taps again"))
             }
             // TBL-117 (owner playtest 2026-11-06): the glow of the card a finger is down on grows a little and brightens
             val pressedId by remember(coordinator) { derivedStateOf { preview.pressedId } }

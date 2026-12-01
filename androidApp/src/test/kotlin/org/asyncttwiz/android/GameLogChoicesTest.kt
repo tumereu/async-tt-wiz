@@ -56,6 +56,25 @@ class GameLogChoicesTest {
             "Alice's game log after she cast Ember Blaze with X = 1, kicked, sacrificing her Ash Pup, at Bob's Ember Cub, and then tapped her other Forest on its own: the cast's line says \"(X = 1)\" after the name and \"· kicked · sacrificed Ash Pup\" after the target, under it \"Paid with Mountain, Forest and a Treasure\" (choice: the token by its kind, \"a Treasure\"), but no \"Treasure Token died\" or \"Ash Pup died\" (the lines say they were spent), then \"You tapped Forest for {G}\" with the green mana symbol.")
     }
 
+    // HIS-253 (owner, 2026-12-01: alternative costs named after " · "): Alice's evoked Ember Wisp and, on another board, her Ember Reprise
+    // cast with flashback and her Ember Spare cast without paying its mana cost, in one game log
+    @Test fun theLogNamesTheAlternativeCosts() {
+        val f = CastLogFixture()
+        f.castWay(f.wisp, sources = listOf(f.mountain)) { it.way.alternative != null }
+        val g = CastLogFixture()
+        g.castWay(g.reprise, sources = listOf(g.mountain)) { it.way.permission != null }
+        val h = CastLogFixture(freeCasts = true)
+        h.castWay(h.spare) { it.way.permission != null }
+        // Three boards' logs in one panel: each line's event given an id of its own
+        val lines = (f.log() + g.log() + h.log()).mapIndexed { i, line -> line.copy(event = line.event.copy(id = "e$i")) }
+        assertEquals(listOf("You cast Ember Wisp · evoked", "You cast Ember Reprise · with flashback",
+            "You cast Ember Spare · without paying its mana cost"), lines.map { it.pieces.plain() })
+        compose.setContent { MaterialTheme { NoRipples { GameLogPanel(lines, "alice", {}, {}) } } }
+        compose.waitForIdle()
+        captureShot("$SCREENSHOTS/history/game-log-alternative-costs.png",
+            "Alice's game log with three casts for an alternative cost: \"You cast Ember Wisp · evoked\", \"You cast Ember Reprise · with flashback\" and \"You cast Ember Spare · without paying its mana cost\" (choice: a keyword's own word where it has one, \"evoked\", \"overloaded\", \"bestowed\", \"dashed\", \"blitzed\", \"escaped\", \"prowled\", \"surged\", \"emerged\", \"cleaved\", \"warped\", \"disturbed\", \"foretold\", \"face down\" for morph and disguise; else \"with <keyword>\", as \"with flashback\" or \"with madness\"; \"for an alternative cost\" for one without a keyword).")
+    }
+
     // HIS-253, HIS-075 (owner 2026-11-29: if it gets too long for the chip, ask): the cast's whole text in the event chip, two lines
     @Test fun theChipWithTheLongText() {
         val f = played()

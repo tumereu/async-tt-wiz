@@ -157,13 +157,14 @@ class TableChromeUiTest {
     @Test @Config(qualifiers = "w892dp-h412dp-land-mdpi")
     fun landscapeMaxLengthOpponentNameDoesNotCoverHandOrStep() = maxLengthOpponentNameDoesNotCoverControls(true)
 
-    // SYS-017
+    // SYS-017, SYS-211 (owner, 2026-12-01): loading shows the spinner alone, no "Loading table…"
     @Test fun loadingHasSpinnerAndOnlyFailureOffersReconnect() {
         var state by mutableStateOf(LobbyState())
         compose.setContent { MaterialTheme {
             TableUnavailable("Table", false, loading = tableIsLoading(state.tableView(), "game", null), retry = {})
         } }
-        compose.onNodeWithText("Loading table…").assertIsDisplayed()
+        compose.onNodeWithText("Loading table…").assertDoesNotExist()
+        compose.onNodeWithTag(LOADING_SPINNER_TAG).assertIsDisplayed()
         compose.onNode(hasProgressBarRangeInfo(androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate)).assertIsDisplayed()
         compose.onNodeWithText("Reconnect").assertDoesNotExist()
         compose.runOnIdle { state = state.copy(connectionMessage = "Connection failed") }

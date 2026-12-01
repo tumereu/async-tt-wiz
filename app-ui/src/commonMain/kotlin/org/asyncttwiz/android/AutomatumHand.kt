@@ -65,8 +65,8 @@ class HandController(
     private val shake: (String, String?) -> Unit,
     /** Whether [cardId] is known to have no cast or play Automatum allows now (null: not worked out yet). */
     private val unplayable: (TableBoard, String) -> Boolean?,
-    /** TBL-118: why [cardId] can't be used now, in the card menu's words. */
-    private val refusal: (TableBoard, String) -> String = { _, _ -> REFUSAL_STAND_IN },
+    /** TBL-118: why [cardId] can't be used now, in the card menu's words; null when it shakes not at all (ZON-137). */
+    private val refusal: (TableBoard, String) -> String? = { _, _ -> REFUSAL_STAND_IN },
     /** The game played, whose device in the browser's engine worker works the chips out there. */
     private val game: () -> EngineGame? = { null },
 ) {
@@ -103,7 +103,7 @@ class HandController(
         // ZON-079: a tap on a hand row card from another zone, logged with what Automatum knows of it
         offZone(play, cardId)?.let { zone -> AppLog.info("automatum", "Hand row tap on $cardId from $zone: " +
             if (unusable == true) "nothing usable now, shakes" else "raised (usable now: ${unusable?.not() ?: "not known yet"})") }
-        if (unusable == true) { lower(); shake(cardId, refusal(play, cardId)); return true }
+        if (unusable == true) { lower(); refusal(play, cardId)?.let { shake(cardId, it) }; return true }
         raise(play, cardId)
         return true
     }
@@ -170,7 +170,7 @@ class HandController(
         val known = chips?.takeIf { it.cardId == card }
         val play = current()
         if (known?.affordable == false) { shake(card, CANT_PAY); return false }
-        if (known == null && play != null && unplayable(play, card) == true) { shake(card, refusal(play, card)); return false }
+        if (known == null && play != null && unplayable(play, card) == true) { refusal(play, card)?.let { shake(card, it) }; return false }
         if (known != null && !known.choice) {
             val chip = known.chips.first()
             lower()
@@ -242,7 +242,9 @@ class HandController(
                     .ifEmpty { "${r.count} ways, one Cast… chip" } } ?: "none")) }
             if (tapped && (result == null || !result.affordable)) {
                 lower()
-                shake(card, if (result != null) CANT_PAY else current()?.let { refusal(it, card) })
+                val now = current()
+                if (result != null) shake(card, CANT_PAY) else if (now == null) shake(card, null)
+                else refusal(now, card)?.let { shake(card, it) }
                 return@done
             }
             chips = result

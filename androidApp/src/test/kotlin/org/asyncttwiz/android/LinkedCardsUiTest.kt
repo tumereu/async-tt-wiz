@@ -97,6 +97,29 @@ class LinkedCardsUiTest {
             "a dark panel says \"Exiled by Banisher Cub until it leaves the battlefield\" with Alice's Cub as a small card in her colour.")
     }
 
+    // TBL-241 (owner, 2026-12-01): a crafted card's Inspect shows the cards used to craft it in their own panel, "Crafted from"
+    @Test fun theCraftedCardShowsWhatItWasCraftedFrom() {
+        show(listOf(InspectGroup("seer", faces(seer, own = true), links = listOf(InspectLink("Crafted from", listOf(small("pup", "a")))))),
+            InspectSwipe())
+        section("Crafted from").assertExists()
+        compose.onNodeWithContentDescription("Card inspection content").performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        captureShot("$SCREENSHOTS/inspect/linked-crafted-from.png", "Alice holds her Seer of Morrows, crafted with Bob's Ash Pup, scrolled " +
+            "down: under its picture a dark panel titled \"Crafted from\" with the Pup as a small card in Bob's colour.")
+    }
+
+    // TBL-242 (owner, 2026-12-01): a card used to craft another says so in its Inspect, with the crafted card as a small card
+    @Test fun theMaterialNamesWhatItCrafted() {
+        val title = "Used to craft Seer of Morrows"
+        show(listOf(InspectGroup("pup", faces(pup, own = true), links = listOf(InspectLink(title, listOf(small("seer", "b")))))), InspectSwipe())
+        section(title).assertExists()
+        compose.onNodeWithContentDescription("Card inspection content").performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        captureShot("$SCREENSHOTS/inspect/linked-used-to-craft.png", "Bob holds his Ash Pup in exile, used to craft Alice's Seer of " +
+            "Morrows, scrolled down: under its picture a dark panel says \"Used to craft Seer of Morrows\" with the Seer as a small card " +
+            "in her colour (choice: the words \"Used to craft Seer of Morrows\").")
+    }
+
     // TBL-241, TBL-131: pinned, the linked cards stay under the shrunk card, where a hold reaches them, the changes beside it
     @Test fun pinnedTheLinkedCardsStayUnderTheCard() {
         val swipe = InspectSwipe()

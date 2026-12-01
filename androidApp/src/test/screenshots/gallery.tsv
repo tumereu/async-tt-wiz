@@ -582,3 +582,5 @@ number	item	screenshot	catalog	decisions	sequence
 953	Hand dimming: the Keep / Bottom screen after a second mulligan dims the hand row under it	hand/dimmed-under-keep-bottom.png	ZON-095 TRN-125		Hand dimming
 954	Hand dimming: the game over: Alice's hand under the result stays lit, a tap on it doing nothing	hand/lit-game-over.png	ZON-137		Hand dimming
 955	Game log: casts for an alternative cost name it after " · ": evoked, with flashback, without paying its mana cost (choice: the words per kind, listed in the caption)	history/game-log-alternative-costs.png	HIS-253		
+956	Inspect: a crafted card shows the cards used to craft it in their own panel, "Crafted from"	inspect/linked-crafted-from.png	TBL-241		Crafted from
+957	Inspect: a card used to craft another says "Used to craft Seer of Morrows" with that card (choice: the words)	inspect/linked-used-to-craft.png	TBL-242		Crafted from

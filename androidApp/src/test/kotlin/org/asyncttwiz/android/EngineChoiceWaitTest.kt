@@ -72,10 +72,11 @@ class EngineChoiceWaitTest {
 
     private fun redraw() { version++; compose.waitForIdle() }
 
-    // HIS-075, HIS-166, HIS-167, TRN-066, TRN-151, TBL-118, LOB-081 (owner, 2026-11-05, 2026-11-09): Alice kept while Bob (online) is still deciding on a
+    // HIS-075, HIS-166, HIS-167, TRN-066, TRN-151, TBL-118, LOB-081, ZON-137 (owner, 2026-11-05, 2026-11-09): Alice kept while Bob (online) is still deciding on a
     // mulligan: her event text says so in the wait's words, with Event text off too, and fades after a chip's time while the
-    // wait band under his hand goes on saying it; her double-tap, drag and tap of a hand card are refused: the card shakes
-    // and the event text flashes again, without a message; once Bob keeps, the event text is the events' again
+    // wait band under his hand goes on saying it; her double-tap, drag and tap of a hand card do nothing (ZON-137), a tap
+    // refused elsewhere shakes and the event text flashes again, without a message; once Bob keeps, the event text is the
+    // events' again
     @Test fun theOtherPlayersMulliganShowsInTheEventTextAndRefusalsFlashIt() {
         val toolkit = kit.toolkit
         // Bob is seen online before Alice keeps
@@ -92,23 +93,25 @@ class EngineChoiceWaitTest {
         compose.onNodeWithTag("wait-band").assertExists()
         compose.onNodeWithText("Bob is deciding on a mulligan").assertExists()
 
+        // ZON-137 (owner, 2026-12-01): nobody holds priority and no panel of hers is open: her hand row is lit but its double
+        // tap, drag and tap do nothing (no shake, no flash)
         val card = kit.atw(kit.hand("Mountain").first())
+        val before = toolkit.choiceFlashes
         kit.gestures().let { (gestures, _) -> kit.doubleTap(gestures, kit.item(card, PlayZone.HAND).bounds.center) }
-        assertEquals(card, toolkit.shaking?.id, "the double-tapped card shakes")
-        var flashes = toolkit.choiceFlashes
-        assertTrue(flashes > 0, "the event text flashes")
-        redraw()
-        compose.onNodeWithTag("event-text").assertContentDescriptionEquals("Bob is deciding on a mulligan")
         kit.gestures().let { (gestures, _) ->
             kit.drag(gestures, kit.item(card, PlayZone.HAND).bounds.center, kit.scene().fields.last().bounds.center)
         }
-        assertTrue(toolkit.choiceFlashes > flashes, "a drag onto the Battlefield too")
-        flashes = toolkit.choiceFlashes
         kit.tap(kit.item(card, PlayZone.HAND))
         assertNull(toolkit.hand.raised, "a tap raises nothing")
-        assertTrue(toolkit.choiceFlashes > flashes, "a tap too")
+        assertNull(toolkit.shaking, "nothing shakes")
+        assertEquals(before, toolkit.choiceFlashes, "nothing flashes")
+        // HIS-167, TBL-118: a tap refused elsewhere (Bob's library, nothing to offer) shakes, and the event text flashes again
+        kit.tap(kit.pile(PlayZone.LIBRARY, owner = f.b))
+        var flashes = toolkit.choiceFlashes
+        assertTrue(flashes > before, "the event text flashes: ${toolkit.shaking}")
+        redraw()
+        compose.onNodeWithTag("event-text").assertContentDescriptionEquals("Bob is deciding on a mulligan")
         assertNull(toolkit.error, "no message")
-        assertEquals(card, toolkit.shaking?.id)
         kit.settle(bobActs = false)
         assertTrue(card in kit.hand("Mountain").map(kit::atw), "nothing was played")
 
@@ -126,15 +129,15 @@ class EngineChoiceWaitTest {
     }
 
     // HIS-075, HIS-166, STK-032, TRN-066, TRN-151, ZON-137: Alice discards to hand size (an Automatum choice of hers): Bob's event text says
-    // "Alice is choosing" while the band under her hand stays, and nobody holding priority, his hand row is dimmed; her own table
-    // says nothing of it
+    // "Alice is choosing" while the band under her hand stays, and nobody holding priority with no panel of his open, his hand row
+    // stays lit (owner, 2026-12-01); her own table says nothing of it
     @Test fun theOtherPlayersChoiceShowsInTheEventText() {
         kit.toAliceDiscard()
         kit.settle()
         render(f.b, eventTextOn = true)
         compose.onNodeWithTag("event-text").assertContentDescriptionEquals("Alice is choosing")
         compose.onRoot().captureShot("$SCREENSHOTS/engine/event-text-choosing.png",
-            "Alice discards to hand size in her cleanup step: on Bob's table the event text over the top row says Alice is choosing for a moment; the dark band under her hand says the same and stays while she chooses, and Bob's own hand row is dimmed, as nobody holds priority.")
+            "Alice discards to hand size in her cleanup step: on Bob's table the event text over the top row says Alice is choosing for a moment; the dark band under her hand says the same and stays while she chooses, and Bob's own hand row stays lit, as no panel of his is open (nobody holds priority, so a tap on it does nothing).")
         assertNull(kit.routes.choosingText(kit.alice.play()), "Alice's own table doesn't say she is choosing")
     }
 }

@@ -435,24 +435,25 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
     /**
      * TBL-118 (owner 2026-11-19): why [cardId], a card of the viewer's hand row, can't be used now: the engine's reason for
      * casting or playing it in the card menu's words (TBL-123), else for its first ability's; none known is a reported fault.
+     * Null when it shakes not at all: ZON-137 (owner, 2026-12-01: "Nobody holds priority now." confuses) a refusal because
+     * nobody holds priority means the row should have been inert ([handInert]): a gap logged as an error and reported.
      */
-    fun handRefusal(play: TableBoard, cardId: String): String {
+    fun handRefusal(play: TableBoard, cardId: String): String? {
         val plays = AutomatumBoards.cachedCardPlays(play, viewer)?.of(cardId).orEmpty()
         val first = plays.firstOrNull { it.refusal != null && (it.kind == org.asyncttwiz.automatum.CardPlay.Kind.Cast ||
             it.kind == org.asyncttwiz.automatum.CardPlay.Kind.Play) } ?: plays.firstOrNull { it.refusal != null }
         val name = CastController.cardName(play, cardId)
         val refusal = first?.refusal
-        // ZON-095, ZON-137 (owner, 2026-11-29: "if you can't interact with hand cards, they are grayed out"): a hand card refused
-        // because nobody holds priority means the row should have been dimmed and inert; only the opening's Keep / Mulligan
-        // decision keeps it lit (TRN-062). Any other such refusal is a gap in [handDimmed]: logged as an error and reported.
-        if (refusal is org.asyncttwiz.automatum.CardPlay.Refusal.Priority && refusal.holder == null &&
-            !(AutomatumDrags.opening(play.board, viewer) && !keepBottomOpen(play))) {
+        if (refusal is org.asyncttwiz.automatum.CardPlay.Refusal.Priority && refusal.holder == null) {
             val state = play.engine?.state
-            org.asyncttwiz.protocol.Faults.report("HandRefusal", "hand card refused as nobody holds priority while the hand row is lit",
-                mapOf("card" to "$name ($cardId)", "dimmed" to handDimmed(play).toString(), "turn" to "${state?.turn?.number}",
-                    "step" to "${state?.turn?.step}", "pending" to "${state?.pending?.decision?.let { "${it.kind} of ${it.player.value.take(8)}" }}",
+            org.asyncttwiz.protocol.Faults.report("HandRefusal", "hand card refused as nobody holds priority while the hand row takes taps",
+                mapOf("card" to "$name ($cardId)", "inert" to "${handInertWhy(play)}", "turn" to "${state?.turn?.number}",
+                    "step" to "${state?.turn?.step}", "holder" to "${state?.priority?.holder?.value?.take(8)}",
+                    "pending" to "${state?.pending?.decision?.let { "${it.kind} of ${it.player.value.take(8)}" }}",
                     "opening" to AutomatumDrags.opening(play.board, viewer).toString(), "panel" to "cast ${cast.open}, choice " +
                     "${flows.answering?.kind}, panel $panel", "declaring" to "${declaring(play)?.chip}"))
+            AppLog.info("table", "Hand card $name ($cardId) refused as nobody holds priority: nothing shown (a gap, reported)")
+            return null
         }
         return refusal?.let { engineRefusal(it, first.kind, name, playerNames, cardId, first.text) }
             ?: refusalReason(null, "hand card $name ($cardId): ${plays.size} plays, none refused")
@@ -477,31 +478,61 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
     fun revealing(): Boolean = engine?.revealing() == true
 
     /**
-     * ZON-095 (owner notes 2026-11-14): while a cast (its target bar too), a choice of the viewer's or another panel (a reveal, a
-     * Library, the deck view, the Stack's list, the table menu) is open, the viewer's hand row is dimmed and takes no taps, unless
-     * the open choice is about a card in their hand (a discard, a cost discarding or exiling one). On [play], the board acted on.
-     * TRN-062 (owner playtest 2026-11-20): never during the viewer's Keep / Mulligan decision: it is the opening itself, and
-     * the hand they decide on shows at full strength. The Keep / Bottom screen after a mulligan (STK-043, TRN-125; owner,
-     * 2026-11-29) is a panel like any other: the hand row is dimmed under it and takes no taps ([keepBottomOpen]).
-     * TBL-128 (owner, report 8KK2M6, 2026-11-23): and whenever nobody holds priority ([nobodyHoldsPriority]), whatever the
-     * choice is about.
+     * ZON-095 (owner, 2026-12-01: "dim hand when a cast/choice panel is shown and hand not a valid selection target"): while a
+     * panel of the viewer's is open (a cast, its target bar too, their Automatum choice, a reveal, a Library, the deck view, the
+     * Stack's list, the table menu, the Keep / Bottom screen after a mulligan, [keepBottomOpen]) the viewer's hand row is
+     * dimmed and takes no taps, unless the open choice is about a card in their hand while they hold priority (a cost
+     * discarding or exiling one). On [play], the board acted on. Never for the opening's Keep / Mulligan decision (TRN-062):
+     * the hand decided on shows at full strength (inert, [handInert]).
      */
-    fun handDimmed(play: TableBoard): Boolean {
-        if (nobodyHoldsPriority(play) || keepBottomOpen(play)) return true
+    fun handDimmed(play: TableBoard): Boolean = dimmedPanel(play) != null
+
+    /** ZON-095: the viewer's panel the hand row is dimmed under on [play] ([handDimmed]), in a few words; null when lit. */
+    private fun dimmedPanel(play: TableBoard): String? {
+        if (keepBottomOpen(play)) return "the Keep / Bottom screen"
         val answering = flows.answering?.takeUnless { AutomatumDrags.opening(play.board, viewer) }
-        val open = cast.open || answering != null || revealing() || panel != null
-        if (!open) return false
+        val open = when {
+            cast.open -> if (cast.targeting) "the cast's target bar" else "the cast panel"
+            answering != null -> "their Automatum choice"
+            revealing() -> "the reveal panel"
+            panel != null -> "the $panel panel"
+            else -> return null
+        }
+        if (nobodyHoldsPriority(play)) return open
         val hand = play.board.containers.filter { it.zone == PlayZone.HAND && it.accountId == viewer }.flatMapTo(HashSet()) { it.cards }
         val asked = listOfNotNull(cast.flow?.pending, answering)
-        return asked.none { decision -> decisionObjects(decision).any { it in hand } }
+        return open.takeIf { asked.none { decision -> decisionObjects(decision).any { it in hand } } }
     }
 
     /**
-     * TBL-128 (owner, problem report 8KK2M6, 2026-11-23): nobody holds priority on [play]'s board (a choice while something
-     * resolves, the viewer's or the other player's, the other player declaring, the game over): nothing of the viewer's hand
-     * row can be used, so it is dimmed and a tap does nothing (no shake). Not in the opening (TRN-062: the hand decided on shows
-     * at full strength) nor while the viewer declares, whose hand row shakes saying why (CMB-096), nor on a board between two
-     * points (a step of a play's motion, the untap step before the first turn begins), whose hand row would flicker.
+     * ZON-137 (owner, 2026-12-01: "Otherwise keep hand bright but uninteractable to reduce flickering and improve
+     * readability"): why a tap, double tap or drag on the viewer's hand row does nothing on [play] (no shake, no bubble;
+     * holding still inspects), in a few words; null when it takes them. Dimmed under a panel of theirs ([handDimmed]), or lit
+     * while nobody holds priority (the other player declaring or choosing while something resolves, the game over, the
+     * opening's Keep / Mulligan decision). Not while the viewer declares (their row shakes, CMB-096); while the other player
+     * holds priority a tap shakes, saying so (TBL-212).
+     */
+    fun handInertWhy(play: TableBoard): String? {
+        dimmedPanel(play)?.let { return "dimmed under $it" }
+        val state = play.engine?.state ?: return null
+        if (state.priority.holder != null || declaring(play) != null) return null
+        return "lit, " + when {
+            AutomatumDrags.opening(play.board, viewer) -> "the Keep / Mulligan decision"
+            state.turn.number == 0 -> "the game not begun"
+            arcanum.engine.Engine.result(state) != null -> "the game over"
+            state.pending != null -> "nobody holds priority (choice ${state.pending?.decision?.let { "${it.kind} of ${it.player.value.take(8)}" }})"
+            else -> "nobody holds priority"
+        }
+    }
+
+    /** ZON-137: a tap, double tap or drag on the viewer's hand row does nothing on [play] ([handInertWhy]). */
+    fun handInert(play: TableBoard): Boolean = handInertWhy(play) != null
+
+    /**
+     * ZON-095 (owner, report 8KK2M6, 2026-11-23): nobody holds priority on [play]'s board (a choice while something resolves,
+     * the viewer's or the other player's, the other player declaring, the game over): a choice of the viewer's about their hand
+     * cards dims the row then too ([handDimmed]). Not in the opening nor while the viewer declares, nor on a board between two
+     * points (a step of a play's motion, the untap step before the first turn begins).
      */
     fun nobodyHoldsPriority(play: TableBoard): Boolean {
         val state = play.engine?.state ?: return false
@@ -514,13 +545,6 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
     /** ZON-095, TRN-125 (owner, 2026-11-29): the viewer's Keep / Bottom screen is open on [play] (the cards a mulligan puts
      * on the bottom, [OpeningKeepHost]): their hand row is dimmed and inert under it, as under any panel. */
     fun keepBottomOpen(play: TableBoard): Boolean = AutomatumDrags.opening(play.board, viewer) && AutomatumOpening.bottomOwed(play) > 0
-
-    /** Why the viewer's hand row is dimmed on [play] ([handDimmed]), for the log. */
-    private fun dimmedWhy(play: TableBoard): String = if (keepBottomOpen(play)) "the Keep / Bottom screen is open " +
-        "(${AutomatumOpening.bottomOwed(play)} owed)"
-        else if (nobodyHoldsPriority(play)) "nobody holds priority (choice " +
-        "${play.engine?.state?.pending?.decision?.let { "${it.kind} of ${it.player.value.take(8)}" }}, over ${play.engine?.state?.let { arcanum.engine.Engine.result(it) } != null})"
-        else "a panel is open (cast ${cast.open}, choice ${flows.answering?.kind}, panel $panel)"
 
     /** CMB-095, CMB-096 (owner 2026-11-22, F2 follow-up): what the viewer declares now on [play] (their hand row dimmed and
      * refusing taps), as the table shows it: not while they may not act. */
@@ -857,10 +881,10 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         // ZON-079 (I-D50): a hand has no menu: a tap raises the card (or casts the raised one); a tap on anything else
         // lowers it
         if (item.zone == PlayZone.HAND && item.kind == TableItemKind.CARD) {
-            // ZON-095 (owner notes 2026-11-14): the viewer's dimmed hand takes no taps while a panel is open; TBL-128 (report
-            // 8KK2M6): nor while nobody holds priority
-            if (item.owner == viewer && handDimmed(play)) {
-                AppLog.info("table", "Tap on hand card ${item.cardId} while ${dimmedWhy(play)}: the hand is dimmed, nothing done")
+            // ZON-095, ZON-137 (owner, 2026-12-01): the viewer's hand row takes no taps while dimmed under a panel of theirs, nor
+            // lit while nobody holds priority: nothing raised, no shake
+            if (item.owner == viewer) handInertWhy(play)?.let { why ->
+                AppLog.info("table", "Tap on hand card ${item.cardId}: the hand row is $why, nothing done")
                 return
             }
             // CMB-096 (owner 2026-11-22, F2 follow-up): while the viewer declares, their dimmed hand row's cards only shake
@@ -986,11 +1010,12 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         if (placed != null && intent is TableIntent.Move && intent.drag && intent.destination is TableDestination.Combat)
             return assumeDrag(placed, intent).also { if (!it && target != null) shake(target, CANT_BLOCK_THERE) }
         if (target == null) return handleIntent(intent)
-        // ZON-095, ZON-137 (report 8KK2M6): a card of the viewer's dimmed hand row takes no double taps or drags: nothing done,
-        // no shake (also while the other player chooses, when nobody holds priority)
+        // ZON-095, ZON-137 (owner, 2026-12-01): a card of the viewer's inert hand row (dimmed under a panel of theirs, or lit
+        // while nobody holds priority) takes no double taps or drags: nothing done, no shake
         val play = current()
-        if (play != null && intent is TableIntent.Move && CastController.inHandRow(play, target, viewer) == true && handDimmed(play)) {
-            AppLog.info("table", "Double tap or drag of hand card $target while ${dimmedWhy(play)}: the hand is dimmed, nothing done")
+        val inert = play?.takeIf { intent is TableIntent.Move && CastController.inHandRow(it, target, viewer) == true }?.let(::handInertWhy)
+        if (inert != null) {
+            AppLog.info("table", "Double tap or drag of hand card $target: the hand row is $inert, nothing done")
             return false
         }
         // TBL-118, HIS-075: while the other player's choice is open a double-tap or drag of a card is refused: it shakes
@@ -1027,10 +1052,11 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         val play = current()?.takeIf { enabled() }
         // ZON-004, ZON-077 (owner 2026-11-07): as a tap on the raised card: cast at once without any choice, else the
         // cast panel
-        // ZON-095 (owner notes 2026-11-14): the viewer's dimmed hand takes no double taps or drags while a panel is open;
-        // TBL-128 (report 8KK2M6): nor while nobody holds priority
-        if (play != null && handDimmed(play) && CastController.inHandRow(play, cardId, viewer) == true) {
-            AppLog.info("table", "Double tap or drag of hand card $cardId while ${dimmedWhy(play)}: the hand is dimmed, nothing done")
+        // ZON-095, ZON-137 (owner, 2026-12-01): nor while the viewer's hand row is inert (dimmed under a panel, or lit while
+        // nobody holds priority)
+        val inert = play?.takeIf { CastController.inHandRow(it, cardId, viewer) == true }?.let(::handInertWhy)
+        if (inert != null) {
+            AppLog.info("table", "Double tap or drag of hand card $cardId: the hand row is $inert, nothing done")
             return false
         }
         // CMB-096 (owner 2026-11-22, F2 follow-up): nor while the viewer declares: it shakes, nothing is cast
@@ -1043,7 +1069,7 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         }
         val known = hand.known(cardId)
         hand.lower()
-        if (play != null && !cast.open && unplayable(play, cardId)) { shake(cardId, handRefusal(play, cardId)); return false }
+        if (play != null && !cast.open && unplayable(play, cardId)) { handRefusal(play, cardId)?.let { shake(cardId, it) }; return false }
         return cast.startFromHand(cardId, known)
     }
 

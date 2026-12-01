@@ -106,6 +106,17 @@ internal class Sentences(
             if (first.condition != null || second.condition != null) return@let
             return listOf(first.copy(condition = condition), second.copy(condition = arcanum.api.Condition.Not(condition)))
         }
+        // znr chunk 04: "Equipped creature gets +1/+1. If it's a Warrior, it gets +2/+1 instead." (two statics: the second while the subject is of
+        // that kind, the first while it isn't, CR 611.3a)
+        Znr.GETS_IF_ITS_A_IT_GETS_INSTEAD.matchEntire(line)?.let { m ->
+            val subject = m.groupValues[1]
+            val objects = attachedSubject(subject) ?: Objects.Self.takeIf { isSelf(subject) } ?: return@let
+            val condition = arcanum.api.Condition.ObjectMatches(objects, Filters.noun(m.groupValues[3]) ?: return@let)
+            val first = line("$subject ${m.groupValues[2]}.") as? Ability.Static ?: return@let
+            val instead = line("$subject ${m.groupValues[4]}.") as? Ability.Static ?: return@let
+            if (first.condition != null || instead.condition != null) return@let
+            return listOf(first.copy(condition = arcanum.api.Condition.Not(condition)), instead.copy(condition = condition))
+        }
         // inr chunk 09: "Grimgrin enters tapped and doesn't untap during your untap step." (two static abilities, CR 614.1c, 502.3)
         Inr.ENTERS_TAPPED_AND_DOESNT_UNTAP.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             val tapped = line("${m.groupValues[1]} enters tapped.")?.takeIf { it !is Ability.Unparsed } ?: return@let
@@ -4615,6 +4626,15 @@ internal class Sentences(
             val player = if (m.groupValues[1] == "opponent") context.targetOpponent() else context.targetPlayer()
             return Instructions(steps = listOf(Step.Do(Effect.CreateToken(token, Value.Fixed(count), player)))).withX(Value.HandSize(player)).steps
         }
+        // znr chunk 04: "Target player gains X life, where X is the greatest power among creatures they control." ("they": that player; the
+        // creatures as it resolves, CR 107.3c, 608.2h)
+        Znr.TARGET_PLAYER_GAINS_X_GREATEST_AMONG_THEY_CONTROL.matchEntire(sentence)?.let { m ->
+            val noun = Filters.noun(m.groupValues[3]) ?: return null
+            val property = if (m.groupValues[2] == "power") arcanum.api.NumericProperty.Power else arcanum.api.NumericProperty.Toughness
+            val player = if (m.groupValues[1] == "opponent") context.targetOpponent() else context.targetPlayer()
+            val theirs = Objects.Each(Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(player))))
+            return listOf(Step.Do(Effect.GainLife(player, Value.Of(property, theirs, arcanum.api.Combine.Greatest))))
+        }
         // znr chunk 01: "Remove a number of loyalty counters equal to that card's mana value from Jace." (as many as it has, CR 122.8)
         Znr.REMOVE_NUMBER_OF_COUNTERS_EQUAL.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[3]) }?.let { m ->
             val kind = Counters.kind(m.groupValues[1]) ?: return null
@@ -4646,6 +4666,17 @@ internal class Sentences(
     private fun znrWhole(text: String, context: Context): List<Step>? {
         // znr chunk 02: Moraug: "there's an additional combat phase after this phase. At the beginning of that combat, untap all creatures you control."
         // (CR 500.8; the added phase is the next combat, so the delayed trigger of the next beginning of combat is that one's, CR 603.7)
+        // znr chunk 04: Anticognition: "Counter target creature or planeswalker spell unless its controller pays {2}. If an opponent has eight or more
+        // cards in their graveyard, instead counter that spell, then scry 2." (the condition as it resolves; if it holds, no payment is offered,
+        // CR 608.2c, 118.12a)
+        Znr.COUNTER_UNLESS_PAYS_IF_INSTEAD_COUNTER_THEN.matchEntire(text)?.let { m ->
+            val condition = Conditions.condition(m.groupValues[3], self) ?: return null
+            val cost = ManaCost.parse(m.groupValues[2]) ?: return null
+            val then = effect(m.groupValues[4].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
+            val spell = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
+            return listOf(Step.If(condition, then = listOf(Step.Do(Effect.Counter(spell))) + then,
+                otherwise = unlessPays(Players.ControllerOf(spell), Cost.mana(cost), listOf(Step.Do(Effect.Counter(spell))))))
+        }
         Znr.ADDITIONAL_COMBAT_THEN_UNTAP_AT_ITS_BEGINNING.matchEntire(text)?.let {
             val yours = ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.You)))
             return listOf(Step.Do(Effect.ExtraCombat()),
@@ -4683,6 +4714,17 @@ internal class Sentences(
             }
             return Ability.Static(listOf(Mechanic.SetTypes(addSubtypes = subtypes.map { arcanum.api.SubtypeRef.Literal(Subtype(it)) })),
                 affects = Affected.Objects(Objects.Self), characteristicDefining = true)
+        }
+        // znr chunk 04: 'Enchanted land loses all land types and abilities and has "{T}: Add {C}" and "{T}, Pay 1 life: Add one mana of any color."'
+        // (layer 4: no land type, so no intrinsic mana ability, CR 305.6; layer 6: the granted abilities are kept, added after the loss, CR 613.1d, f)
+        Znr.ATTACHED_LOSES_LAND_TYPES_AND_ABILITIES_HAS.matchEntire(line)?.let { m ->
+            val granter = Sentences(setOf("this ${m.groupValues[2]}", "this permanent")).also { it.granterName = self.firstOrNull { n -> n.first().isUpperCase() } }
+            val granted = Znr.QUOTED.findAll(m.groupValues[3]).toList().map { q ->
+                val text = q.groupValues[1].let { if (it.endsWith(".")) it else "$it." }
+                granter.line(text)?.takeIf { it !is Ability.Unparsed } ?: return@let
+            }
+            return Ability.Static(listOf(Mechanic.LoseAllLandTypes, Mechanic.LoseAbilities(), Mechanic.GainAbilities(granted)),
+                affects = Affected.Objects(Objects.AttachedTo(Objects.Self)))
         }
         // znr chunk 01: "If this creature was kicked, it enters with a +1/+1 counter on it for each nonbasic land your opponents control." (counted
         // as it enters, CR 614.1c, 702.33d)

@@ -177,7 +177,8 @@ seeded random games of cube cards, failing on any open player decision without a
   `visible` and `revealed` overloads (a search then starts from it; `passCheck`'s search and its check of hidden cards
   share one view either way); and
   `Outcome.view` hands back the working copy's view of the state after the changes when it was kept to the end (not
-  serialised, not part of equality), so a host applying the changes needn't work it out again.
+  serialised, not part of equality), so a host applying the changes needn't work it out again. `Outcome.notes` (likewise
+  not serialised) says in plain words what the call decided by itself that a player might have been asked, for a host's log.
   `view/KeptViewsTest` checks each of these against `Engine.view` worked out afresh. `CastScreen.refusal` gives the
   reason `perform` refuses a land play, cast or activation before doing anything (the same text from the same checks,
   `Casting.refusal`) without copying the state, so a host greys out what it can't offer without trying each one
@@ -375,7 +376,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   118.3). Replacement effects
   (CR 614, 616): own replacements first, control, copy, transformed, then the affected player's
   order when it matters, prevention effects among them (CR 616.1: not asked when one prevents all
-  and the others only change the amount, or when only prevention is left: shields last); each once per event; "instead", modifications, optional ones, linked
+  and the others only change the amount, or when only prevention is left: shields last; identical effects, two copies of
+  one card under one controller, are one option and never asked among themselves, `Outcome.notes` saying so); each once per event; "instead", modifications, optional ones, linked
   "when applied" triggers, one-use shields and regeneration (D26). Resolution (CR 608): target
   re-check and fizzling (the card leaving through `Events.run`, so a replacement's order waits), partial
   legality, every `Step` and every `Effect` (keyword actions

@@ -139,9 +139,8 @@ class AfrChunk03TreasureScenariosTest {
         alice.hand(hoard)
         alice.casts(hoard)
         resolveAll()
-        // CR 616.1: the affected player chooses the order; the other one still applies
-        answer(Answer.Replacement(decision<Decision.ChooseReplacement>().options.first().index))
-        resolveAll()
+        // CR 616.1 (owner, 2026-12-01): two copies under one controller are identical, so nobody is asked their order
+        assertEquals(null, pending, "no question")
         assertEquals(4, tokens("Treasure Token").size)
     }
 

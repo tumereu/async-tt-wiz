@@ -21,8 +21,8 @@ class InspectEffectsTest : E2e() {
     private val changes = hasAnyAncestor(hasContentDescription("Card changes"))
     private val bar = hasContentDescription("Choose on the table")
 
-    /** The change lines Inspect shows now, top to bottom. */
-    private fun lines(): List<String> = alice.nodes(hasText("", substring = true) and changes).fetchSemanticsNodes()
+    /** The change lines Inspect shows [player] now, top to bottom. */
+    private fun lines(player: E2ePlayer = alice): List<String> = player.nodes(hasText("", substring = true) and changes).fetchSemanticsNodes()
         .sortedBy { it.positionInRoot.y }.flatMap { node ->
             if (SemanticsProperties.Text in node.config) node.config[SemanticsProperties.Text].map { it.text } else emptyList() }
 
@@ -60,5 +60,38 @@ class InspectEffectsTest : E2e() {
         // The effects marker on both, read aloud as "changed by effects"
         assertTrue(marked(alice, "Scheming Warden") && marked(alice, "Ember Cairn"), alice.screen())
         waitUntil("Bob's table marks them too", along = listOf(alice)) { marked(bob, "Scheming Warden") && marked(bob, "Ember Cairn") }
+    }
+
+    // TBL-134, CR 508.1d (owner, 2026-12-01: "a certain player" was a stand-in): Alice's Ember Warcry makes Bob's Ember Cub attack
+    // a player other than her: holding the Cub, Alice reads "other than you", Bob reads "other than Alice"
+    @Test fun aRequirementNamesThePlayer() {
+        startGame(TestDeck("Warcries", listOf(TestCards.mountain to 20, TestCards.warcry to 20)),
+            TestDeck("Cubs", listOf(TestCards.mountain to 20, TestCards.cub to 20)), bobStarts = true,
+            deal = { a, b -> "Ember Warcry" in hand(a) && "Mountain" in hand(b) && "Ember Cub" in hand(b) })
+        bothOpen()
+        alice.tap("Keep")
+        bob.tap("Keep")
+        waitUntil("Bob's first Main 1", along = listOf(alice)) { bob.inOwnMain() && bob.state.turn.number == 1 }
+        bob.playFromHand("Mountain", this)
+        waitUntil("Bob's Mountain on the battlefield", along = listOf(alice)) { bob.field("Mountain").isNotEmpty() && bob.inOwnMain() }
+        bob.playFromHand("Ember Cub", this)
+        waitUntil("Bob's Cub on the battlefield", along = listOf(alice)) { bob.field("Ember Cub").isNotEmpty() && bob.inOwnMain() }
+        bob.hold("To combat")
+        waitUntil("Alice's Main 1", along = listOf(bob)) { alice.inOwnMain() && alice.field("Ember Cub", bob.me).size == 1 }
+        alice.playFromHand("Ember Warcry", this)
+        waitUntil("the Warcry resolved: ${alice.screen()}", along = listOf(bob)) {
+            if (alice.stepArrow() == "Resolve") alice.once { alice.tap("Resolve") }
+            alice.state.stack.isEmpty() && alice.state.effects.isNotEmpty() && alice.inOwnMain()
+        }
+        run(skip = java.time.Duration.ofMillis(500))
+        holding(alice.battlefieldCard("Ember Cub", owner = bob)) {
+            assertTrue(lines().any { it.startsWith("Attacks a player other than you if able") }, "${lines()}")
+            assertFalse(lines().any { "certain" in it }, "${lines()}")
+        }
+        waitUntil("Bob's table has the effect", along = listOf(alice)) { bob.state.effects.isNotEmpty() }
+        run(skip = java.time.Duration.ofMillis(500))
+        holding(bob.battlefieldCard("Ember Cub")) {
+            assertTrue(lines(bob).any { it.startsWith("Attacks a player other than ${alice.name} if able") }, "${lines(bob)}")
+        }
     }
 }

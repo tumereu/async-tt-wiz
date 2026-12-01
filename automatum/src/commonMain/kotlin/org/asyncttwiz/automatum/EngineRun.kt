@@ -111,6 +111,8 @@ class EngineRun(
     private fun run(input: Input) {
         val outcome = performed(input)
         outcome.changes.forEach { working.apply(it); changes += it }
+        // What the engine decided without asking a player (identical replacement effects, CR 616.1), for a report
+        outcome.notes.forEach { AutomatumLog.flow(gameId, "engine", "decided", it) }
     }
 
     private fun random(decision: Decision.Random): Answer = when (val what = decision.what) {

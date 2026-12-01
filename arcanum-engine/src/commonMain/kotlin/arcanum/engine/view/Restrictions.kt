@@ -14,7 +14,11 @@ import arcanum.api.SubtypeRef
 import arcanum.api.Value
 import arcanum.engine.state.EffectId
 import arcanum.engine.state.GameState
+import arcanum.engine.query.Context
+import arcanum.engine.query.Evaluator
+import arcanum.engine.query.ViewBoard
 import arcanum.engine.state.ObjectId
+import arcanum.engine.state.PlayerId
 import kotlinx.serialization.Serializable
 
 /**
@@ -22,7 +26,8 @@ import kotlinx.serialization.Serializable
  * with its own text), as [arcanum.engine.Inspect.restrictions] lists it: [text] in plain words without a full stop ("Can't
  * block", "Can't be blocked by creatures with flying"), [mechanic] what it is, [madeBy] the object that made it (null: the
  * rules themselves, a suspected creature's "can't block"), and for an effect object its [effect] and [duration]; a static
- * ability has neither: it applies while it functions (CR 611.3a).
+ * ability has neither: it applies while it functions (CR 611.3a). [players] are the players its words name ("Attacks a
+ * player other than p1 if able"): [text] names them by their [PlayerId]; [named] with a host's own words for them.
  */
 @Serializable
 data class AppliedRestriction(
@@ -32,7 +37,11 @@ data class AppliedRestriction(
     val effect: EffectId?,
     val duration: Duration?,
     val timestamp: Long,
-)
+    val players: List<PlayerId> = emptyList(),
+) {
+    /** [text] with [name]'s words for each of [players] ("you" for the one reading it, a player's name for another). */
+    fun named(name: (PlayerId) -> String): String = Restrictions.text(mechanic, players.map(name)) ?: text
+}
 
 /** [arcanum.engine.Inspect.restrictions]: read from a [View]'s [ObjectView.mechanics], with the words for each kind. */
 internal object Restrictions {
@@ -43,7 +52,7 @@ internal object Restrictions {
             val origin = applied.origin
             if (origin is AbilityOrigin.Expansion) return@mapNotNull null
             if (applied.effect == null && applied.source == id && origin is AbilityOrigin.Printed) return@mapNotNull null
-            val text = text(applied.mechanic) ?: return@mapNotNull null
+            if (text(applied.mechanic) == null) return@mapNotNull null
             val effectId = applied.effect ?: (origin as? AbilityOrigin.FromEffect)?.effect
             val effect = effectId?.let { state.effects[it] }
             val madeBy = when {
@@ -53,12 +62,23 @@ internal object Restrictions {
                 origin == null -> null // the rules themselves
                 else -> applied.source
             }
-            AppliedRestriction(text, applied.mechanic, madeBy, effectId, effect?.duration, applied.timestamp)
+            val players = named(state, view, id, applied)
+            val text = text(applied.mechanic, players.map { it.value }) ?: return@mapNotNull null
+            AppliedRestriction(text, applied.mechanic, madeBy, effectId, effect?.duration, applied.timestamp, players)
         }.distinctBy { Triple(it.text, it.madeBy, it.effect) }
     }
 
-    /** [mechanic] in plain words; null for what isn't a restriction, a requirement or a change of how it fights or untaps. */
-    fun text(mechanic: Mechanic): String? = when (mechanic) {
+    /** The players [applied]'s words name on [id]: those "a player other than …" leaves out (khm: Kardur's "other than you",
+     * "you" being the effect's controller), as the combat rules work them out (CR 508.1d). */
+    private fun named(state: GameState, view: View, id: ObjectId, applied: AppliedMechanic): List<PlayerId> {
+        val excluded = (applied.mechanic as? Mechanic.MustAttack)?.playerOtherThan ?: return emptyList()
+        val ctx = Context(you = applied.controller, self = applied.source ?: id, names = applied.names, affected = id)
+        return Evaluator(ViewBoard(state, view), ctx).players(excluded)
+    }
+
+    /** [mechanic] in plain words, [players] the words for the players it names ([named]); null for what isn't a restriction, a
+     * requirement or a change of how it fights or untaps. */
+    fun text(mechanic: Mechanic, players: List<String> = emptyList()): String? = when (mechanic) {
         // CR 508.1c, 509.1b: restrictions on attacking and blocking
         is Mechanic.CantAttack -> when {
             mechanic.fromDefender -> null
@@ -82,7 +102,8 @@ internal object Restrictions {
         Mechanic.CanBlockAnyNumber -> "Can block any number of creatures"
         // CR 508.1d, 509.1c: requirements
         is Mechanic.MustAttack -> when {
-            mechanic.playerOtherThan != null -> "Attacks a player other than a certain player if able"
+            mechanic.playerOtherThan != null && players.isEmpty() -> "Attacks a player if able"
+            mechanic.playerOtherThan != null -> "Attacks a player other than ${list(players)} if able"
             mechanic.target == null -> "Attacks each combat if able"
             else -> "Attacks a certain player or permanent each combat if able"
         }
@@ -110,6 +131,9 @@ internal object Restrictions {
         is Mechanic.CantBeTargeted -> "Can't be targeted by some spells or abilities"
         else -> null
     }
+
+    /** "Alice", "Alice and Bob", "Alice, Bob and Carol". */
+    private fun list(words: List<String>) = if (words.size < 2) words.joinToString() else words.dropLast(1).joinToString(", ") + " and " + words.last()
 
     private fun counter(kind: CounterKind) = when (kind) {
         is CounterKind.PowerToughness -> "a ${signed(kind.power)}/${signed(kind.toughness)} counter"

@@ -88,6 +88,15 @@ data class Outcome(val changes: List<Change>, val pending: Pending?) {
     @kotlinx.serialization.Transient
     var view: View? = null
         internal set
+
+    /**
+     * What the engine decided by itself in the call that a player might otherwise have been asked, in plain words for a
+     * host's log (identical replacement effects applied without asking, CR 616.1), each once. Not part of equality, not
+     * serialised, and dropped by [copy].
+     */
+    @kotlinx.serialization.Transient
+    var notes: List<String> = emptyList()
+        internal set
 }
 
 /**

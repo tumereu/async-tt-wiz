@@ -33,12 +33,12 @@ kotlin {
     wasmJs {
         browser { testTask { enabled = false } }
         nodejs {
-            // The four long random-game stress classes take ~8 of the engine's ~11 minutes on Node, so wasmJsNodeTest
+            // The three long random-game stress classes take ~8 of the engine's ~11 minutes on Node, so wasmJsNodeTest
             // skips them unless -Parcanum.wasmLongGames=true; the JVM always runs them. A release's final check
             // always includes them (AGENTS.md).
             if (providers.gradleProperty("arcanum.wasmLongGames").orNull != "true") {
                 testTask {
-                    listOf("NightReview4LongGamesTest", "Review3HostTest", "Review2LongGamesTest", "Review3CubeDecksTest")
+                    listOf("NightReview4LongGamesTest", "Review2LongGamesTest", "Review3CubeDecksTest")
                         .forEach { filter.excludeTestsMatching("arcanum.engine.review.$it") }
                 }
             }
@@ -68,7 +68,7 @@ tasks.named<Test>("jvmTest") {
     maxParallelForks = 3
     if (providers.gradleProperty("arcanum.skipLongTests").orNull == "true") {
         listOf(
-            "review.NightReview4LongGamesTest", "review.Review3HostTest", "review.Review2LongGamesTest",
+            "review.NightReview4LongGamesTest", "review.Review2LongGamesTest",
             "review.Review3CubeDecksTest", "OptionsFuzzTest", "NoFalseDenialFuzzTest",
         ).forEach { filter.excludeTestsMatching("arcanum.engine.$it") }
     }

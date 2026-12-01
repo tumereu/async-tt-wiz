@@ -6,8 +6,8 @@
 # time (the merge lock ~/projects/atw-cache/locks/master-merge.lock), so sets merging in parallel take turns.
 #   merge-to-master.sh <code>           the close step: before the gate, the automatum check below on the branch (automatum
 #                                       tests, parser/engine Wasm compile and tests, about 10 minutes); in the gate on the
-#                                       merge, the parser and engine suites with the long classes, setSupport, the tools
-#                                       tests and the automatum check again
+#                                       merge, the parser and engine suites with the long classes, setSupport, parseParity,
+#                                       the tools tests and the automatum check again
 #   merge-to-master.sh <code> --chunk   an accepted green chunk mid-set (set-tests.sh --full ran the automatum and Wasm
 #                                       compiles already): the gate's light mode (owner, 2026-11-23: no app checks per
 #                                       chunk), only the API, parser, engine and automatum suites, the parser and engine
@@ -38,7 +38,7 @@ if [ $mode = full ]; then
     echo "automatum tests (architecture checks included) or the parser/engine Wasm compile or tests failed: a new engine type or sealed member automatum must handle, a check over shared code, or a Wasm-only failure (types, JVM-only calls, invented test cards defined twice differently)? Fix it on this branch" >&2
     exit 5
   fi
-  extras=(--extra ":arcanum-parser:jvmTest :arcanum-engine:jvmTest :arcanum-tools:setSupport :arcanum-tools:test --continue"
+  extras=(--extra ":arcanum-parser:jvmTest :arcanum-engine:jvmTest :arcanum-tools:setSupport :arcanum-tools:parseParity :arcanum-tools:test --continue"
           --extra "$automatum")
 else
   extras=(--light --extra "-Parcanum.skipLongTests=true :arcanum-api:jvmTest :arcanum-parser:jvmTest :arcanum-engine:jvmTest :automatum:jvmTest :arcanum-parser:compileKotlinWasmJs :arcanum-engine:compileKotlinWasmJs :arcanum-parser:compileTestKotlinWasmJs :arcanum-engine:compileTestKotlinWasmJs --continue"

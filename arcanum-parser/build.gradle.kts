@@ -6,11 +6,28 @@ plugins {
     alias(libs.plugins.android.kmp.library)
 }
 
+// The parity of the JVM's and Kotlin/Wasm's parse of the supported cards (:arcanum-tools:parseParity, which writes the inputs
+// first and compares the results): ParseParityTest alone, on each platform (jvmParityTest, wasmJsNodeParityTest), with the
+// folder in ARCANUM_PARSE_PARITY; in the ordinary test runs it has no folder and does nothing.
+val parseParityFolder = rootProject.layout.buildDirectory.dir("arcanum/parse-parity")
+fun AbstractTestTask.parseParity() {
+    filter.includeTestsMatching("arcanum.parser.ParseParityTest")
+    val platform = if (this is Test) "jvm" else "wasm"
+    when (this) {
+        is Test -> environment("ARCANUM_PARSE_PARITY", parseParityFolder.get().asFile.path)
+        is org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest -> environment["ARCANUM_PARSE_PARITY"] = parseParityFolder.get().asFile.path
+    }
+    inputs.files(parseParityFolder.map { it.file("inputs.jsonl") }).withPropertyName("parityInputs").withPathSensitivity(PathSensitivity.NONE)
+    outputs.file(parseParityFolder.map { it.file("$platform.tsv") })
+    mustRunAfter(":arcanum-tools:parseParityInputs")
+}
+
 kotlin {
     jvmToolchain(21)
     jvm {
         compilerOptions.jvmTarget.set(JvmTarget.JVM_21)
         testRuns["test"].executionTask.configure { useJUnitPlatform() }
+        testRuns.create("parity") { executionTask.configure { useJUnitPlatform(); parseParity() } }
     }
     android {
         namespace = "arcanum.parser"
@@ -23,6 +40,7 @@ kotlin {
     wasmJs {
         browser { testTask { enabled = false } }
         nodejs()
+        testRuns.create("parity")
     }
     sourceSets {
         commonMain.dependencies { api(project(":arcanum-api")) }
@@ -34,6 +52,13 @@ kotlin {
             runtimeOnly(libs.junit.jupiter)
             runtimeOnly(libs.junit.launcher)
         }
+    }
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.targets.js.testing.KotlinJsTest>().configureEach {
+    when (name) {
+        "wasmJsNodeParityTest" -> parseParity()
+        "wasmJsBrowserParityTest" -> enabled = false
     }
 }
 

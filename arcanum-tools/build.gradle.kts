@@ -165,3 +165,28 @@ tasks.register<JavaExec>("crDelta") {
     mainClass.set("arcanum.tools.CrDeltaKt")
     systemProperty("arcanum.repoRoot", rootProject.projectDir.path)
 }
+
+// The parity of the JVM's and Kotlin/Wasm's parse of every supported card (the browser parses on Kotlin/Wasm, Android on the
+// JVM), from the pinned MTGJSON file: parseParityInputs writes the cards to build/arcanum/parse-parity (the root build folder),
+// arcanum-parser's ParseParityTest parses them on both platforms (jvmParityTest, wasmJsNodeParityTest), and parseParity
+// fails listing every card whose parse differs. -PalsoSets=CODE also checks a set not yet supported (set work's fix step).
+// About 3 minutes from a built tree: the inputs ~20 s, parsing ~40 s on the JVM and ~70 s on Node.
+val parseParityFolder = rootProject.layout.buildDirectory.dir("arcanum/parse-parity")
+val parseParityInputs = tasks.register<JavaExec>("parseParityInputs") {
+    description = "Writes every card of the supported sets and cards for :arcanum-tools:parseParity."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("arcanum.tools.ParseParityKt")
+    maxHeapSize = "2g"
+    parserToolPaths()
+    val also = providers.gradleProperty("alsoSets").orElse("")
+    argumentProviders += CommandLineArgumentProvider { listOf("inputs", parseParityFolder.get().asFile.path, also.get()) }
+    outputs.upToDateWhen { false } // the pinned file is outside the build; writing the inputs takes seconds
+}
+tasks.register<JavaExec>("parseParity") {
+    group = "arcanum"
+    description = "Fails listing every supported card that parses differently on Kotlin/Wasm (Node) than on the JVM."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("arcanum.tools.ParseParityKt")
+    dependsOn(parseParityInputs, ":arcanum-parser:jvmParityTest", ":arcanum-parser:wasmJsNodeParityTest")
+    argumentProviders += CommandLineArgumentProvider { listOf("compare", parseParityFolder.get().asFile.path) }
+}

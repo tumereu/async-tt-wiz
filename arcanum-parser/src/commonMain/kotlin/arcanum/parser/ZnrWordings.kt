@@ -28,6 +28,16 @@ internal object Znr {
     // znr chunk 03: Thwart the Grave: "Return target creature card and up to one target … creature card from your graveyard to the battlefield."
     val RETURN_TARGETS_FROM_YOUR_GRAVEYARD = Regex("""Return ((?:up to one )?target .+?) from your graveyard to (your hand|the battlefield)\.""")
     val TARGET_LIST_ITEM = Regex("""(?:, and |, | and )(?=(?:up to one )?target )""")
+    // znr chunk 04: Relic Axe: "Equipped creature gets +1/+1. If it's a Warrior, it gets +2/+1 instead."
+    val GETS_IF_ITS_A_IT_GETS_INSTEAD = Regex("""(.+?) (gets [^.]+)\. If it's an? ([^,.]+), it (gets [^.]+) instead\.""")
+    // znr chunk 04: Lithoform Blight: 'Enchanted land loses all land types and abilities and has "{T}: Add {C}" and "{T}, Pay 1 life: Add one mana of any color."'
+    val ATTACHED_LOSES_LAND_TYPES_AND_ABILITIES_HAS = Regex("""(Enchanted|Equipped) (land|permanent) loses all land types and abilities and has ("[^"]+"(?:,? (?:and )?"[^"]+")*)\.?""")
+    val QUOTED = Regex(""""([^"]+)"""")
+    // znr chunk 04: Anticognition: "Counter target creature or planeswalker spell unless its controller pays {2}. If an opponent has eight or more
+    // cards in their graveyard, instead counter that spell, then scry 2."
+    val COUNTER_UNLESS_PAYS_IF_INSTEAD_COUNTER_THEN = Regex("""Counter target (.+?) unless its controller pays (\{[^}]+\})\. If (.+?), instead counter that spell, then (.+)\.""")
+    // znr chunk 04: Inscription of Abundance: "Target player gains X life, where X is the greatest power among creatures they control."
+    val TARGET_PLAYER_GAINS_X_GREATEST_AMONG_THEY_CONTROL = Regex("""Target (player|opponent) gains X life, where X is the greatest (power|toughness) among (.+?) they control\.""")
     val DEALS_TO_EACH_OPPONENT_AND_PLANESWALKER_YOU_DONT_CONTROL = Regex("""(.+?) deals (\d+) damage to each opponent and each planeswalker you don't control\.""")
 }
 

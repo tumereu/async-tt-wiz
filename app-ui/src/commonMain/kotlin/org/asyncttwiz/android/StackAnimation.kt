@@ -200,6 +200,10 @@ object StackAnimationProbe {
     @kotlin.concurrent.Volatile var landed: ((me: String, entry: String) -> Unit)? = null
     /** TBL-150 (playtest Q): each beat after a resolution as it starts on [me]'s table: the entries that resolved and its length. */
     @kotlin.concurrent.Volatile var beat: ((me: String, entries: List<String>, millis: Long) -> Unit)? = null
+    /** Problem report MGUUWV (tests): true for a settle of [me]'s table on the board at [node] that would start its top entry's arrows
+     * (step 4 pending) and is to be dropped, as if that board never settled (nothing moved on it): the arrows then start by the
+     * fallback (StackAnimationFallbacks). */
+    @kotlin.concurrent.Volatile var holdSettle: ((me: String, node: String) -> Boolean)? = null
 }
 
 /**
@@ -254,6 +258,9 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
     class Beat(val entries: List<String>, val node: String, val repeats: Int, internal val serial: Long? = null) {
         internal var started = false
         internal var skipped = false
+        /** How long it has rested (time paused by a finger not counted): what the watchdog sees moving (TBL-248). */
+        var elapsed = 0L
+            internal set
         /** Its length, set as it starts. */
         var total = 0L
             internal set
@@ -401,18 +408,31 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
         b.started = true
         b.total = StackSchedule.beatMillis(multiplier)
         StackAnimationProbe.beat?.invoke(viewer, b.entries, b.total)
-        val start = withFrameMillis { it }
-        var last = start
+        var start = -1L
+        var last = -1L
         var paused = 0L
-        var elapsed = 0L
+        var finished = false
+        var cancelled: String? = null
+        // Problem report MGUUWV: done however it ends, its first frame's wait included (cancelled there, it was owed for good)
         DebugJank.animation("resolution beat", true)
         try {
-            while (elapsed < b.total && !b.skipped) {
+            start = withFrameMillis { it }
+            last = start
+            while (b.elapsed < b.total && !b.skipped) {
                 val now = withFrameMillis { it }
-                if (pause?.paused == true) paused += now - last else elapsed += now - last
+                if (pause?.paused == true) paused += now - last else b.elapsed += now - last
                 last = now
             }
-        } finally { b.done = true; DebugJank.animation("resolution beat", false) }
+            finished = true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            cancelled = e.message ?: e::class.simpleName
+            throw e
+        } finally {
+            b.done = true
+            DebugJank.animation("resolution beat", false)
+            if (!finished) AppLog.info("game", "Resolution beat after ${b.entries.joinToString { it.take(24) }} at ${b.node.take(8)} cancelled " +
+                "(${cancelled ?: "failed"}) " + if (start < 0) "before its first frame" else "after ${last - start} ms")
+        }
         AppLog.info("game", "Resolution beat after ${b.entries.joinToString { it.take(24) }} at ${b.node.take(8)}: ${last - start} ms of " +
             "${b.total} ms (repeat ${b.repeats})" + (if (paused > 0) ", paused $paused ms by a finger or Alt" else "") +
             if (b.skipped) ", ended early" else "")
@@ -433,7 +453,8 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
     private fun endBeat(why: String) {
         val b = beat?.takeIf { !it.done } ?: return
         b.skipped = true
-        if (!b.started) b.done = true
+        // Problem report MGUUWV: ended whether its loop still runs or not (nothing waits on a loop that may be gone)
+        b.done = true
         AppLog.info("game", "Resolution beat after ${b.entries.joinToString { it.take(24) }} at ${b.node.take(8)} ended at once ($why)" +
             if (b.started) "" else " before it began")
     }
@@ -473,22 +494,38 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
         // Taken before the first suspension: a second settle meanwhile waits for this step instead of starting its own
         val step = Targeting(entry, targets, multiplier)
         targeting = step
-        val start = withFrameMillis { it }
-        val (repeats, gap) = targetPace.begin(key, start)
-        step.repeats = repeats
-        StackAnimationProbe.targeting?.invoke(viewer, entry, targets, step.total)
-        var last = start
+        var start = -1L
+        var last = -1L
         var paused = 0L
-        // Done however it ends (the table closing cancels it): nothing waits on it then
+        var repeats = 0
+        var gap: Long? = null
+        var finished = false
+        var cancelled: String? = null
+        // Done however it ends (the table closing cancels it), its first frame's wait included (problem report MGUUWV: cancelled
+        // there, the step stayed busy for good and the table held its board): nothing waits on it then
         // WEB-067: the frame times name the arrows among what animates while they grow
         DebugJank.animation("arrows", true)
         try {
+            start = withFrameMillis { it }
+            targetPace.begin(key, start).let { (r, g) -> repeats = r; gap = g }
+            step.repeats = repeats
+            StackAnimationProbe.targeting?.invoke(viewer, entry, targets, step.total)
+            last = start
             while (step.elapsed < step.total && !step.skipped) {
                 val now = withFrameMillis { it }
                 if (pause?.paused == true) paused += now - last else step.elapsed += now - last
                 last = now
             }
-        } finally { step.done = true; DebugJank.animation("arrows", false) }
+            finished = true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            cancelled = e.message ?: e::class.simpleName
+            throw e
+        } finally {
+            step.done = true
+            DebugJank.animation("arrows", false)
+            if (!finished) AppLog.info("game", "Stack entry ${entry.take(24)} step 4 cancelled (${cancelled ?: "failed"}) " +
+                if (start < 0) "before its first frame" else "after ${last - start} ms")
+        }
         targetPace.landed(last)
         if (lastTop == entry) arrowed = entry
         val waitFor = why()
@@ -506,7 +543,8 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
      * unless the board's steps moved on meanwhile ([key]).
      */
     fun settleHook(scope: kotlinx.coroutines.CoroutineScope, play: TableBoard, multiplier: Float, pause: ViewPause?,
-        why: () -> String, key: () -> Any?, next: () -> Unit): (String) -> Unit = { node ->
+        why: () -> String, key: () -> Any?, next: () -> Unit): (String) -> Unit = hook@{ node ->
+        if (pending != null && StackAnimationProbe.holdSettle?.invoke(viewer, node) == true) return@hook
         settledNode = node
         if (holdsSettle) {
             val at = key()
@@ -524,7 +562,8 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
      * it is ([drawn] with instant). */
     fun end(why: String) {
         val running = targeting?.takeIf { !it.done }
-        if (running != null) running.skipped = true
+        // Problem report MGUUWV: the step ends now, whether its loop still runs or not (a skip settles every animation)
+        if (running != null) { running.skipped = true; running.done = true }
         if (running != null || pending != null) AppLog.info("game", "Stack animation ended at once ($why): " +
             (running?.let { "step 4 of ${it.entry.take(24)}" } ?: "step 4 of ${pending?.take(24)} before it began"))
         pending = null
@@ -533,6 +572,19 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
         // The next board drawn is taken as it is
         previous = null
         previousUnhidden = null
+    }
+
+    /**
+     * Problem report MGUUWV: every step of the Stack animation ends now whatever state it is in (the main button's skip found
+     * one still busy after [end]): the arrows, the step pending and the beat; [why] for the log.
+     */
+    fun forceEnd(why: String) {
+        targeting?.let { it.skipped = true; it.done = true }
+        pending = null
+        beat?.let { it.skipped = true; it.done = true }
+        previous = null
+        previousUnhidden = null
+        AppLog.info("game", "Stack animation forced to end ($why)")
     }
 
     /** HIS-112: the play shown [show] ended on this table (landed, or skipped by a double tap): its entry shows from now on. */

@@ -607,11 +607,21 @@ object TestCards {
         layout = "double_faced_token", token = true, scryfallId = UUID.nameUUIDFromBytes("e2e/art/Incubator".encodeToByteArray()).toString())
 
     /** SYS-072 (problem reports U93P7L, YVXYVD): a free artifact making {C}{C}, to transform an Incubator at once. */
-    val coffer = card("Ember Coffer", "Artifact", "{0}", "{T}: Add {C}{C}.")
+    val strongbox = card("Ember Strongbox", "Artifact", "{0}", "{T}: Add {C}{C}.")
 
     /** CMB-102 (problem report EZZ6PF): a free hasty first striker whose combat damage to a player offers a draw. */
     val duelist = card("Ember Duelist", "Creature — Human Warrior", "{0}",
         "Haste\nFirst strike\nWhenever this creature deals combat damage to a player, you may draw a card.", "1", "1")
+    /** STK-040 (CR 700.2d, 608.2c): a free sorcery whose two modes' order matters: the life mode counts the hand before the draw. */
+    val twinning = card("Ember Twinning", "Sorcery", "{0}", "Choose two —\n• You gain life equal to the number of cards in your hand.\n" +
+        "• Draw two cards.")
+
+    /** TBL-123 (problem report S9FE4U, Reckoner Bankbuster): a free artifact whose draw ability removes a charge counter it never gets. */
+    val coffer = card("Ember Coffer", "Artifact", "{0}", "{T}: You gain 1 life.\n{2}, {T}, Remove a charge counter from this artifact: Draw a card.")
+
+    /** CR 115.3 (worded like Cybernetica Datasmith): a free artifact whose ability targets a player, then another target player. */
+    val datalink = card("Ember Datalink", "Artifact", "{0}", "{T}: Target player draws a card. Another target player creates a 4/4 " +
+        "colorless Robot artifact creature token with \"This token can't block.\"")
 
     /** Every test card, by name (the catalog's collector numbers follow this order). */
     val all: List<TestCard> by lazy {

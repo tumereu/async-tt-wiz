@@ -1,0 +1,1 @@
+2: Spells and abilities with several chosen modes now do them in the order printed on the card, and a triggered ability's two modes no longer share one target.

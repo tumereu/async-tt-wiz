@@ -18,7 +18,7 @@ internal data class SlotOf(val key: String, val slot: TargetSlot, val modePositi
  * must differ from, and not protected from it (hexproof, shroud, protection; CR 702.11, 702.18, 702.16).
  */
 internal object Targets {
-    /** The slots of [instructions] with [modes] chosen: its own first, then each chosen mode's, in the order chosen. */
+    /** The slots of [instructions] with [modes] chosen: its own first, then each chosen mode's, in printed order (CR 700.2d, 608.2c). */
     fun slots(instructions: Instructions, modes: List<Int>): List<SlotOf> {
         val own = instructions.targets.map { SlotOf(it.name, it, null) }
         val options = instructions.modes?.options.orEmpty()

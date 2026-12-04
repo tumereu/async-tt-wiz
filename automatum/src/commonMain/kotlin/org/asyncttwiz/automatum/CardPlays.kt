@@ -285,7 +285,22 @@ class CardPlays private constructor(
                 ?: (if (input is Input.Activate) CastScreen.leftOut(state, input, view, EnginePreferences.of(state)) else null)
                 ?: return CardPlay.Refusal.Other()
             val loyalty = (ability as? Ability.Activated)?.cost?.parts?.any { it is CostPart.Loyalty } == true
-            return if (input is Input.Activate) activation(message, loyalty) else legacy(message, loyalty)
+            return if (input is Input.Activate) activation(message, loyalty).also { logged(state, input, message, it) } else legacy(message, loyalty)
+        }
+
+        @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+        private val loggedRefusals = kotlin.concurrent.atomics.AtomicReference<Set<String>>(emptySet())
+
+        /** Problem-report rule (S9FE4U): which engine message became an activation's refusal, once per source, ability and message
+         * (the last 500 kept; the menus are worked out often), so a report about a reason shows the engine's own words behind it. */
+        @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+        private fun logged(state: GameState, input: Input.Activate, message: String, refusal: CardPlay.Refusal) {
+            val key = "${input.source}|${input.ability}|$message"
+            val seen = loggedRefusals.load()
+            if (key in seen) return
+            loggedRefusals.store((seen + key).toList().takeLast(500).toSet())
+            val card = state.obj(input.source)?.definition?.faces?.joinToString(" // ") { it.name } ?: input.source.toString()
+            AutomatumLog.refusal("", "activation", "$card (${input.source}) ${input.ability}: engine \"${message.take(200)}\" -> $refusal")
         }
 
         /**
@@ -316,7 +331,12 @@ class CardPlays private constructor(
             message.startsWith("Not enough to ") -> CardPlay.Refusal.CostObjects(message.removePrefix("Not enough to ").substringBefore(":").trim().lowercase())
             "its cost can't be paid" in message || "an unpayable cost" in message || (message.startsWith("None of ") && message.endsWith(" can be paid")) ||
                 (message.startsWith("Not ") && " different " in message && " among them" in message) ||
-                (message.startsWith("Their total ") && " can't reach " in message) -> CardPlay.Refusal.Cost
+                (message.startsWith("Their total ") && " can't reach " in message) ||
+                // Problem report S9FE4U (Reckoner Bankbuster without charge counters, CR 602.2b): a cost part with nothing to pay it
+                message.startsWith("Can't pay ") || message.startsWith("No choice adds up to a total ") ||
+                // the same with no mana to pay first: the payment itself finds the counters missing
+                message.startsWith("Not enough counters on ") ||
+                message.startsWith("No object can pay two parts of the cost") -> CardPlay.Refusal.Cost
             else -> legacy(message, loyalty)
         }
 

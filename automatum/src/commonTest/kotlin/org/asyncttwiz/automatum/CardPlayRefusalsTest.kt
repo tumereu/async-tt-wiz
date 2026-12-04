@@ -26,6 +26,8 @@ class CardPlayRefusalsTest {
         "Create two tapped 2/2 black Horror creature tokens.\nFlashback {4}{B}{B}")
     private val sage = Cards.invent("Plays Sage", "{2}{U}{B}", "Legendary Planeswalker — Dellian",
         "[+1]: You gain 1 life.\n[−3]: Destroy target creature.", loyalty = "3")
+    private val coffer = Cards.invent("Plays Coffer", "{2}", "Artifact", "{T}, Remove a charge counter from this artifact: Draw a card.")
+    private val buster = Cards.invent("Plays Buster", "{2}", "Artifact", "{2}, {T}, Remove a charge counter from this artifact: Draw a card.")
 
     // TBL-123 (CR 107.5): a tapped creature's {T}: Add {G} says it is tapped
     @Test fun aTappedPermanentIsTapped() {
@@ -101,6 +103,11 @@ class CardPlayRefusalsTest {
         assertEquals(CardPlay.Refusal.Cost, CardPlays.activation("None of Sacrifice or Discard can be paid", false))
         assertEquals(CardPlay.Refusal.Cost, CardPlays.activation("Not 4 different card types among them", false))
         assertEquals(CardPlay.Refusal.Cost, CardPlays.activation("Their total power can't reach 6", false))
+        // TBL-123, CR 602.2b (problem report S9FE4U: Reckoner Bankbuster without charge counters said the catch-all)
+        assertEquals(CardPlay.Refusal.Cost, CardPlays.activation("Can't pay Remove counters from", false))
+        assertEquals(CardPlay.Refusal.Cost, CardPlays.activation("No choice adds up to a total mana value of exactly 5", false))
+        assertEquals(CardPlay.Refusal.Cost, CardPlays.activation("No object can pay two parts of the cost (CR 601.2h)", false))
+        assertEquals(CardPlay.Refusal.Cost, CardPlays.activation("Not enough counters on alice.0#0", false))
         // CR 601.2h, 602.2b
         assertEquals(CardPlay.Refusal.CostObjects("discard"), CardPlays.activation("Not enough to discard: 1 of 2", false))
         // CR 700.2
@@ -116,6 +123,20 @@ class CardPlayRefusalsTest {
         assertEquals(CardPlay.Refusal.Other(vague), CardPlays.activation(vague, false))
         val noWay = arcanum.engine.CastScreen.NO_WAY
         assertEquals(CardPlay.Refusal.Other(noWay), CardPlays.activation(noWay, false))
+    }
+
+    // TBL-123, CR 602.2b (problem report S9FE4U, Reckoner Bankbuster): an artifact whose ability removes a charge counter it doesn't have says
+    // its cost can't be paid, not the catch-all
+    @Test fun anAbilityRemovingACounterItDoesntHaveCantBePaid() {
+        val (card) = table.put(alice, Zone.Battlefield, coffer)
+        assertEquals(CardPlay.Refusal.Cost, table.plays().of(card).single().refusal)
+    }
+
+    // TBL-123, CR 602.2b (problem report S9FE4U): the same with mana to pay first, as Reckoner Bankbuster's "{2}, {T}, Remove a charge counter"
+    @Test fun anAbilityWithManaRemovingACounterItDoesntHaveCantBePaid() {
+        val (card) = table.put(alice, Zone.Battlefield, buster)
+        table.put(alice, Zone.Battlefield, "Mountain", "Mountain")
+        assertEquals(CardPlay.Refusal.Cost, table.plays().of(card).single().refusal)
     }
 
     // ZON-107, TBL-118: a flashback card in the graveyard that can't be cast now has its greyed Cast, with the engine's

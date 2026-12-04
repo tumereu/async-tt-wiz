@@ -75,7 +75,7 @@ internal object Resolution {
     fun resumeEvent(recorder: Recorder, continuation: Continuation.Event, answer: Answer): Progress =
         Events.resume(recorder, continuation, answer)
 
-    /** The steps of [item]: the chosen modes' steps in order, then the common ones (CR 700.2). */
+    /** The steps of [item]: the chosen modes' steps in printed order (CR 700.2d, 608.2c), then the common ones (CR 700.2). */
     fun stepsOf(item: StackItem): List<Step> {
         val instructions = Replacements.instructionsOf(item.ability) ?: return emptyList()
         return item.modes.flatMap { instructions.modes?.options?.getOrNull(it)?.instructions?.steps.orEmpty() } + instructions.steps

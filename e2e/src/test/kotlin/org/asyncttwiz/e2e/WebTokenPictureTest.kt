@@ -67,16 +67,16 @@ class WebTokenPictureTest : E2e() {
     }
 
     // SYS-072, LOB-283 (problem reports U93P7L, YVXYVD: Incubator tokens and their Phyrexian side drawn plain, no fault): Alice casts
-    // Ember Coffer and Ember Incubation on her phone, which incubates; in her browser the Incubator token is drawn with the test cards'
+    // Ember Strongbox and Ember Incubation on her phone, which incubates; in her browser the Incubator token is drawn with the test cards'
     // Incubator picture (its front, magenta); she transforms it on her phone with the Coffer's mana, and the browser draws its
     // Phyrexian side with that printing's back (green); the page reports no faults
     @Test fun aDoubleFacedTokensPicturesLoadOnTheWebTable() {
-        startGame(TestDeck("Broods", listOf(TestCards.coffer to 20, TestCards.incubation to 20)),
-            deal = { a, _ -> "Ember Coffer" in hand(a) && "Ember Incubation" in hand(a) })
+        startGame(TestDeck("Broods", listOf(TestCards.strongbox to 20, TestCards.incubation to 20)),
+            deal = { a, _ -> "Ember Strongbox" in hand(a) && "Ember Incubation" in hand(a) })
         bothOpen()
         bothKeep(bobAway = false)
-        alice.playFromHand("Ember Coffer", this)
-        waitUntil("the Coffer on the battlefield", along = listOf(bob)) { alice.field("Ember Coffer").isNotEmpty() && alice.inOwnMain() }
+        alice.playFromHand("Ember Strongbox", this)
+        waitUntil("the Strongbox on the battlefield", along = listOf(bob)) { alice.field("Ember Strongbox").isNotEmpty() && alice.inOwnMain() }
         alice.playFromHand("Ember Incubation", this)
         fun token() = alice.state.battlefield.mapNotNull { alice.state.obj(it) }.firstOrNull { it.token }
         waitUntil("the Incubator token on Alice's battlefield", along = listOf(bob)) {

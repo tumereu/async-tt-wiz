@@ -1872,16 +1872,25 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     /**
      * HIS-110: the player dismissed the open reveal panel [reveal] (its OK tapped at [pressedAt], [nanoTime]): the next one
      * opens, or the held events play on. The table has closed the panel already (owner, 2026-11-12: OK dismissed late);
-     * how long the engine thread took to get to it and to publish after it reaches the report.
+     * how long the engine thread took to get to it and to publish after it reaches the report. [again] (problem report E9UCDK):
+     * the table sends it a second time, having seen the panel it closed still open on a board: when it still was open here
+     * after the first dismissal, that is a fault (else the first one simply hadn't arrived yet).
      */
-    fun dismissReveal(reveal: GameDevice.Reveal, pressedAt: Long) = remote?.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.DismissReveal(it, reveal, pressedAt) } ?: worker.run {
+    fun dismissReveal(reveal: GameDevice.Reveal, pressedAt: Long, again: Boolean = false) =
+        remote?.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.DismissReveal(it, reveal, pressedAt, again) } ?: worker.run {
         val start = clock()
-        val done = device.dismissReveal(reveal.event)
+        val done = device.dismissReveal(reveal.event, reveal.index)
         val dismissed = clock()
         if (done) { publish() }
         val published = clock()
         if (done) afterBoard()
-        AppLog.info("game", "Reveal ${if (done) "dismissed" else "already gone"} in ${reveal.event.take(8)}: the engine thread " +
+        if (again && done) {
+            AppLog.error("game", "Reveal held but its panel closed: ${reveal.key} was still open on the device after the table's OK; dismissed again")
+            org.asyncttwiz.protocol.Faults.report("EngineTable", "reveal held but its panel closed",
+                mapOf("reveal" to reveal.key, "open" to device.openReveals.joinToString { it.key }))
+        }
+        AppLog.info("game", "Reveal ${if (done) "dismissed" else "already gone"}${if (again) " (sent again by the table)" else ""} in " +
+            "${reveal.event.take(8)}, panel ${reveal.index + 1} of the event: the engine thread " +
             "got to it ${(start - pressedAt) / 1_000_000} ms after OK, device ${(dismissed - start) / 1_000_000} ms, board " +
             "${(published - dismissed) / 1_000_000} ms, own steps and board after it ${(clock() - published) / 1_000_000} ms; " +
             "${device.openReveals.size} reveals still open")

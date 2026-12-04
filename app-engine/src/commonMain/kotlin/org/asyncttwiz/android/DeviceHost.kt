@@ -185,7 +185,7 @@ class DeviceHost(private val post: (String) -> Unit, private val now: () -> Long
                 is DeviceRequest.Stage -> game.stage(r.board)
                 is DeviceRequest.Unstage -> game.unstage()
                 is DeviceRequest.StartPlayback -> game.startPlayback()
-                is DeviceRequest.DismissReveal -> game.dismissReveal(r.reveal, r.pressedAt)
+                is DeviceRequest.DismissReveal -> game.dismissReveal(r.reveal, r.pressedAt, r.again)
                 is DeviceRequest.ShowPlays -> game.showPlays(r.on)
                 is DeviceRequest.DismissShow -> game.dismissShow(r.show)
                 is DeviceRequest.DismissCombatHold -> game.dismissCombatHold(r.hold, r.why)

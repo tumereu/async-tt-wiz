@@ -218,9 +218,9 @@ class CardStatesTest {
             org.asyncttwiz.protocol.game.EnginePart(0, listOf(org.asyncttwiz.protocol.game.EngineStep(activate, changes.toList()))))
         val revealing = event(arcanum.engine.change.Change.Memory(kept.id, marker, kept.linked[marker], null),
             arcanum.engine.change.Change.ZoneChange(listOf(arcanum.engine.change.Move(revealedKept, gone, 0, 0))))
-        assertEquals("Alice activated Meadow Sentinel's ability · Alice revealed: Goblin", EngineEventText.of(revealing, state, f.b, names))
-        assertEquals("You activated Meadow Sentinel's ability · You revealed: Goblin", EngineEventText.of(revealing, state, f.a, names))
-        assertEquals("Alice activated Meadow Sentinel's ability", EngineEventText.of(event(), state, f.b, names))
+        assertEquals("Alice activated Meadow Sentinel's ability · Alice revealed: Goblin", EngineEventText.of(revealing, state, f.b, names, Departed.NONE))
+        assertEquals("You activated Meadow Sentinel's ability · You revealed: Goblin", EngineEventText.of(revealing, state, f.a, names, Departed.NONE))
+        assertEquals("Alice activated Meadow Sentinel's ability", EngineEventText.of(event(), state, f.b, names, Departed.NONE))
     }
 
     // TBL-134: what an effect tells a creature it can't do is a line in Inspect with its source, like a change line; not on the chip

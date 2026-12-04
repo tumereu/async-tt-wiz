@@ -45,8 +45,8 @@ object EngineConsequences {
      * HIS-246: the indented lines under [event]'s line for [viewer], named as [state] lets them see, from the [part] of its
      * changes asked for.
      */
-    fun of(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, sight: EngineEventText.Sight? = null,
-        part: Part = Part.All): List<Line> {
+    fun of(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed,
+        sight: EngineEventText.Sight? = null, part: Part = Part.All): List<Line> {
         val all = event.engine?.changes.orEmpty()
         val start = if (part == Part.BeforeCombatDamage || part == Part.CombatDamage) combatDamageStart(all) else null
         val triggersOnly = part == Part.Triggers
@@ -56,7 +56,7 @@ object EngineConsequences {
             else -> all.subList(start, all.size)
         })
         if (changes.isEmpty()) return emptyList()
-        val reader = Reader(changes, state, viewer, names, sight)
+        val reader = Reader(changes, state, viewer, names, sight, departed, event.id)
         // HIS-246 (owner 2026-11-29): a cast's or an activation's line says first what paid its mana
         val paidIds = if (part == Part.All || part == Part.BeforeCombatDamage) paidSources(event, changes, reader) else emptyList()
         val paid = paidWith(event, paidIds, reader)
@@ -136,10 +136,11 @@ object EngineConsequences {
      * their players' colours (HIS-240), never what [viewer] couldn't see (HIS-062: "a card"); of a spell hidden from [viewer]
      * only what its costs did in the open. Empty for any other event.
      */
-    fun choices(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, sight: EngineEventText.Sight? = null): List<Line> {
+    fun choices(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed,
+        sight: EngineEventText.Sight? = null): List<Line> {
         val acting = acting(event) ?: return emptyList()
         val changes = effective(event.engine?.changes.orEmpty())
-        val reader = Reader(changes, state, viewer, names, sight)
+        val reader = Reader(changes, state, viewer, names, sight, departed, event.id)
         val item = acting.item
         val facts = castFacts(item, changes, state)
         val lines = ArrayList<Line>()
@@ -510,7 +511,10 @@ object EngineConsequences {
 
     /** Names what an event's changes are about as [viewer] may see them. */
     private class Reader(val changes: List<Change>, val state: GameState?, val viewer: String, val names: Map<String, String>,
-        val sight: EngineEventText.Sight?) {
+        val sight: EngineEventText.Sight?,
+        /** HIS-254, HIS-062 (problem report 2R59LS): the objects that left in the loaded events, for one older than the engine's
+         * last known information; [event] the event read. */
+        val departed: Departed, val event: String) {
         val seen: Set<ObjectId> by lazy {
             val s = state ?: return@lazy emptySet()
             sight?.takeIf { it.state === s && it.viewer == viewer }?.ids ?: arcanum.engine.Host.visible(s, PlayerId(viewer))
@@ -569,8 +573,8 @@ object EngineConsequences {
             return Named(name ?: "a card", m.before.ctl.value.takeIf { name != null })
         }
 
-        /** [id]'s object: as it is now, as it left in these changes, else null. */
-        fun objectOf(id: ObjectId): GameObject? = state?.objects?.get(id) ?: movedFrom(id)
+        /** [id]'s object: as it is now, as it left in these changes, as it left in a later loaded event, else null. */
+        fun objectOf(id: ObjectId): GameObject? = state?.objects?.get(id) ?: movedFrom(id) ?: departed[id]?.obj
 
         /** A card discarded or milled: public where it went (a graveyard), so named for everyone. */
         fun public(m: Move): Named {
@@ -586,7 +590,7 @@ object EngineConsequences {
         }
 
         private fun hiddenObject(id: ObjectId): Named {
-            val o = state?.objects?.get(id) ?: movedFrom(id)
+            val o = state?.objects?.get(id) ?: movedFrom(id) ?: departed[id]?.obj
             return if (o != null && o.zone == Zone.Battlefield) Named("${whose(o.ctl).text} face-down creature", null) else Named("a card", null)
         }
 
@@ -594,11 +598,12 @@ object EngineConsequences {
             .flatMap { it.moves }.firstOrNull { it.before.id == id }?.before
 
         private fun controllerOf(id: ObjectId): PlayerId? = state?.objects?.get(id)?.controller ?: movedFrom(id)?.controller
-            ?: state?.let { arcanum.engine.Inspect.lastKnown(it, id) }?.let { it.controller ?: it.owner }
+            ?: state?.let { arcanum.engine.Inspect.lastKnown(it, id) }?.let { it.controller ?: it.owner } ?: departed[id]?.obj?.ctl
 
         /**
-         * [id] by name as the viewer may see it: as it is now when it's still there, else as it was when it left in this event
-         * or by its last known information, only where that was public (HIS-062); null when hidden.
+         * [id] by name as the viewer may see it: as it is now when it's still there, else as it was when it left in this event,
+         * by its last known information or as it left in a later loaded event ([departed]), only where that was public
+         * (HIS-062); null when hidden.
          */
         fun name(id: ObjectId): String? {
             val s = state
@@ -614,13 +619,20 @@ object EngineConsequences {
                 if (o.zone == Zone.Hand && o.owner.value == viewer) return objectName(o)
                 return null
             }
-            val known = s?.let { arcanum.engine.Inspect.lastKnown(it, id) } ?: return null
+            val known = s?.let { arcanum.engine.Inspect.lastKnown(it, id) } ?: return departedName(id)
             val n = known.characteristics?.name?.takeIf { it.isNotEmpty() } ?: return null
             return when (known.zone) {
                 Zone.Hand -> n.takeIf { known.owner.value == viewer }
                 Zone.Library -> null
                 else -> n
             }
+        }
+
+        /** [id] as it left in a later loaded event, where it was then, named only where the viewer could see it (HIS-062). */
+        private fun departedName(id: ObjectId): String? {
+            val gone = departed[id] ?: return null
+            EngineEventText.noteDeparted(event, id, gone)
+            return gone.name?.takeIf { EngineEventText.departedVisible(gone.obj, viewer) }
         }
     }
 }

@@ -118,7 +118,7 @@ class StackAbilityTest : E2e() {
 
         // The events where they resolved: the spell as the card, then the trigger as the Herald's ability
         val resolutions = cast.line.filter { e -> e.engine?.changes.orEmpty().any { it is Change.StackItemRemoved } }
-            .map { EngineEventText.of(it, bob.shown.engine, bob.id, names()) }
+            .map { EngineEventText.of(it, bob.shown.engine, bob.id, names(), org.asyncttwiz.android.Departed.NONE) }
         assertEquals(listOf("Ember Herald resolved", "Ember Herald's ability resolved"), resolutions.take(2), "$resolutions")
     }
 

@@ -47,23 +47,23 @@ class GameLogTextTest {
     // HIS-240, HIS-091: Bob's name and his card in his colour for Alice; "You" and the same card in his for himself
     @Test fun theActorAndTheCardAreTheirPlayers() {
         val cast = event("bob", Input.Cast(bob, spark))
-        val forAlice = EngineEventText.of(cast, state, "alice", names)
+        val forAlice = EngineEventText.of(cast, state, "alice", names, Departed.NONE)
         assertEquals(listOf("Bob" to "bob", " cast " to null, "Storm Spark" to "bob"),
-            EngineEventText.pieces(forAlice, EngineEventText.marks(cast, state, "alice", names)))
-        val forBob = EngineEventText.of(cast, state, "bob", names)
+            EngineEventText.pieces(forAlice, EngineEventText.marks(cast, state, "alice", names, Departed.NONE)))
+        val forBob = EngineEventText.of(cast, state, "bob", names, Departed.NONE)
         assertEquals(listOf("You" to "bob", " cast " to null, "Storm Spark" to "bob"),
-            EngineEventText.pieces(forBob, EngineEventText.marks(cast, state, "bob", names)))
+            EngineEventText.pieces(forBob, EngineEventText.marks(cast, state, "bob", names, Departed.NONE)))
         val land = event("alice", Input.PlayLand(alice, mountain))
         assertEquals(listOf("Alice" to "alice", " played " to null, "Mountain" to "alice"),
-            EngineEventText.pieces(EngineEventText.of(land, state, "bob", names), EngineEventText.marks(land, state, "bob", names)))
+            EngineEventText.pieces(EngineEventText.of(land, state, "bob", names, Departed.NONE), EngineEventText.marks(land, state, "bob", names, Departed.NONE)))
     }
 
     // HIS-062: a card the viewer can't see gives no name to colour ("a card" stays plain)
     @Test fun aHiddenCardIsNoName() {
         val cast = event("bob", Input.Cast(bob, secret))
-        val marks = EngineEventText.marks(cast, state, "alice", names)
+        val marks = EngineEventText.marks(cast, state, "alice", names, Departed.NONE)
         assertEquals(emptyList(), marks.filter { it.text == "Ember Herald" })
-        assertEquals(listOf("Bob" to "bob", " cast a card" to null), EngineEventText.pieces(EngineEventText.of(cast, state, "alice", names), marks))
+        assertEquals(listOf("Bob" to "bob", " cast a card" to null), EngineEventText.pieces(EngineEventText.of(cast, state, "alice", names, Departed.NONE), marks))
     }
 
     // HIS-240: a name is found only as a whole word, the longest first, and the pieces' words are the text

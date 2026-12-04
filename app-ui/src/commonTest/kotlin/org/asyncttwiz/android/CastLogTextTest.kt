@@ -1,6 +1,9 @@
+@file:OptIn(arcanum.engine.state.ArcanumTestSetup::class)
+
 package org.asyncttwiz.android
 
 import arcanum.engine.decision.Answer
+import arcanum.engine.state.of
 import arcanum.engine.decision.Decision
 import arcanum.engine.state.TargetRef
 import kotlin.test.Test
@@ -30,6 +33,31 @@ class CastLogTextTest {
         assertEquals(listOf("Paid with Mountain, Forest and a Treasure"), f.under(blaze, f.bob))
     }
 
+    // HIS-254, HIS-062 (problem report 2R59LS: "Paid with a source, Plains and Mountain"): a Forest that paid and was bounced turns
+    // later, after the engine forgot its last known information, is named as it left in the loaded event that bounced it
+    @Test fun aSourceThatMovedLongAgoIsStillNamed() {
+        val f = CastLogFixture()
+        val blaze = f.blaze()
+        val forest = f.state.objects.getValue(f.forest)
+        val bounce = org.asyncttwiz.protocol.game.GameEvent("bounce", "p", "bob", org.asyncttwiz.protocol.game.EnginePart(0, listOf(
+            org.asyncttwiz.protocol.game.EngineStep(null, listOf(arcanum.engine.change.Change.ZoneChange(listOf(arcanum.engine.change.Move(
+                forest, forest.copy(id = arcanum.engine.state.ObjectId.Card(f.forest.card, 1), zone = arcanum.api.Zone.Hand, tapped = false),
+                f.state.battlefield.indexOf(f.forest), f.state.player(f.alice).hand.size))))))))
+        f.state.apply(bounce.engine!!.changes.single())
+        // Turns later: the same board without the engine's record of the move
+        val s = f.state
+        val later = arcanum.engine.state.GameState.of(players = s.players, objects = s.objects, battlefield = s.battlefield, stack = s.stack,
+            exile = s.exile, stackItems = s.stackItems, turn = s.turn)
+        val faults = mutableListOf<org.asyncttwiz.protocol.Fault>()
+        val sink = org.asyncttwiz.protocol.Faults.sink
+        org.asyncttwiz.protocol.Faults.sink = { faults += it }
+        try {
+            assertEquals(listOf("Paid with Mountain, Forest and a Treasure"),
+                EngineConsequences.of(blaze, later, "alice", f.names, Departed.of(f.events + bounce)).map { it.text }.take(1))
+            assertEquals(emptyList(), faults.map { it.key })
+        } finally { org.asyncttwiz.protocol.Faults.sink = sink }
+    }
+
     // HIS-246 (owner 2026-11-29): what the costs didn't say stays: the sacrificed Pup's dies trigger, though not "Ash Pup died"
     @Test fun aSacrificedCreaturesTriggerStaysUnderTheLine() {
         val f = CastLogFixture(pupDies = true)
@@ -42,10 +70,10 @@ class CastLogTextTest {
     @Test fun theChoicesAndSourcesAreInTheirPlayersColours() {
         val f = CastLogFixture()
         val blaze = f.blaze()
-        val pieces = EngineEventText.pieces(f.text(blaze, f.bob), EngineEventText.marks(blaze, f.state, "bob", f.names))
+        val pieces = EngineEventText.pieces(f.text(blaze, f.bob), EngineEventText.marks(blaze, f.state, "bob", f.names, Departed.NONE))
         assertTrue(("Ash Pup" to "alice") in pieces, "$pieces")
         assertTrue(("your Ember Cub" to "bob") in pieces, "$pieces")
-        val paid = EngineConsequences.of(blaze, f.state, "bob", f.names).first().pieces
+        val paid = EngineConsequences.of(blaze, f.state, "bob", f.names, Departed.NONE).first().pieces
         assertEquals(listOf("Paid with " to null, "Mountain" to "alice", ", " to null, "Forest" to "alice", " and a " to null, "Treasure" to "alice"), paid)
     }
 

@@ -366,6 +366,20 @@ internal class Sentences(
         return named.all { Counters.kind(it)?.let { kind -> kind in removed } == true }
     }
 
+    /**
+     * An ability that acts only during a draft (CR 905.2: "Some cards have abilities that function during the draft"): "Draft
+     * [this card] face up." (CR 905.2c), "As you draft a card, …" with its "If you do, …" (Cogwork Librarian). It does nothing in a
+     * game: an ability that works in no zone.
+     */
+    private fun draftLine(line: String): Ability? {
+        val draft = DRAFT_FACE_UP.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) } ?: AS_YOU_DRAFT.matchEntire(line)?.takeIf {
+            // The card put back is read off the line, not the optional group (Kotlin/Wasm may keep a group's capture it backtracked out of)
+            val put = line.substringAfter(" If you do, put ", "").substringBefore(" into that booster pack.")
+            put.isEmpty() || isSelf(put)
+        }
+        return draft?.let { Ability.Static(emptyList(), affects = Affected.Objects(Objects.Self), functionsIn = emptyList()) }
+    }
+
     private fun lineAbility(line: String): Ability? {
         mkmLine(line)?.let { return it } // mkm
         ltrLine(line)?.let { return it } // ltr
@@ -375,6 +389,7 @@ internal class Sentences(
         finLine(line)?.let { return it } // fin
         MechanicWordings.static(line, ::isSelf, OracleParser::keyword) { Sentences(setOf("this creature")).line(it) }?.let { return it }
         mechanicLine(line)?.let { return it }
+        draftLine(line)?.let { return it }
         // CR 702.55c: "the creature it haunts" triggers in exile
         if (line.contains(" haunts dies")) return MechanicWordings.haunting(triggered(line))
         tdmLine(line)?.let { return it } // tdm
@@ -17216,6 +17231,9 @@ internal class Sentences(
         val IF_ENTERS_TAPPED = Regex("""If (.+?), (.+) enters tapped\.""")
         val WITHOUT_SAME_NAME = Regex("""(.+) that don't have the same name as (.+)""")
         val ENTERS_TAPPED_AS_IT_ENTERS = Regex("""(.+) enters tapped\. As it enters, (.+)""")
+        // CR 905.2, 905.2c: abilities that act only during a draft
+        val DRAFT_FACE_UP = Regex("""Draft (.+) face up\.""")
+        val AS_YOU_DRAFT = Regex("""As you draft a card, [^.]+\.(?: If you do, put .+ into that booster pack\.)?""")
         val SACRIFICE_OTHER_THAN_THAT_OR_SELF = Regex("""Sacrifice an? (.+) other than that creature or (.+)""")
         val HAVE_IT_GET = Regex("""Have it get ([+-]\d+)/([+-]\d+) until end of turn\.""")
         val PUT_TARGET_ON_BOTTOM = Regex("""[Pp]ut (up to one )?(other )?target (.+) on the bottom of its owner's library\.""")

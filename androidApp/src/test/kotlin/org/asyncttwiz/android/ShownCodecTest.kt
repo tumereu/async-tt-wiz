@@ -71,8 +71,13 @@ class ShownCodecTest {
         assertEquals(a.version, b.version)
         assertEquals(a.status, b.status, "$at: status")
         assertEquals(listOf(a.locked, a.behind, a.drafting, a.needsReload, a.pausing, a.takingBack, a.olderComplete, a.branchStop,
-            a.ownActionShown, a.ownStepHeld), listOf(b.locked, b.behind, b.drafting, b.needsReload, b.pausing, b.takingBack,
-            b.olderComplete, b.branchStop, b.ownActionShown, b.ownStepHeld), "$at: flags")
+            a.ownActionShown, a.ownStepHeld, a.landingUnknown), listOf(b.locked, b.behind, b.drafting, b.needsReload, b.pausing, b.takingBack,
+            b.olderComplete, b.branchStop, b.ownActionShown, b.ownStepHeld, b.landingUnknown), "$at: flags")
+        // TRN-119, TRN-164: the rest point and the landing of the device's own steps cross with their status and board
+        assertEquals(listOf(a.rest?.status, a.rest?.revealOnWay, a.landing?.status, a.landing?.revealOnWay),
+            listOf(b.rest?.status, b.rest?.revealOnWay, b.landing?.status, b.landing?.revealOnWay), "$at: rest point and landing")
+        assertEquals(a.landing?.board?.nodeId, b.landing?.board?.nodeId, "$at: the landing's board")
+        assertTrue(a.landing?.board?.engine?.state == b.landing?.board?.engine?.state, "$at: the landing's engine state")
         assertEquals(listOf(a.settings, a.opponent, a.tip, a.localHead, a.request, a.indicator, a.undoTarget, a.reveal, a.show,
             a.showDone, a.combatHold, a.opponentAt, a.moments), listOf(b.settings, b.opponent, b.tip, b.localHead, b.request, b.indicator,
             b.undoTarget, b.reveal, b.show, b.showDone, b.combatHold, b.opponentAt, b.moments), "$at: the panels' values")

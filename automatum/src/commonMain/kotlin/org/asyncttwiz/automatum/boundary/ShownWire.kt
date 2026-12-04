@@ -72,6 +72,10 @@ class ShownWire(
     val requestHeld: Boolean = false,
     /** TRN-075: the device makes the player's next step itself (the app's `EngineGame.Shown.ownStepComes`). */
     val ownStepComes: Boolean = false,
+    /** TRN-119: where the device's own steps land (the app's `EngineGame.Shown.landing`). */
+    val landing: RestWire? = null,
+    /** TRN-119: where they land can't be foreseen (the app's `EngineGame.Shown.landingUnknown`). */
+    val landingUnknown: Boolean = false,
 ) {
     companion object {
         fun encode(wire: ShownWire): String = EngineMessages.json.encodeToString(serializer(), wire)
@@ -84,7 +88,9 @@ class ShownWire(
  * its board, whole ([board]) when it is new, else null: the one sent last ([events]: those [status] refers to).
  */
 @Serializable
-class RestWire(val status: StatusWire, val board: LooseBoard? = null, val events: Map<String, JsonElement> = emptyMap())
+class RestWire(val status: StatusWire, val board: LooseBoard? = null, val events: Map<String, JsonElement> = emptyMap(),
+    /** DE-2: a reveal panel opens on the way there. */
+    val revealOnWay: Boolean = false)
 
 /**
  * A board the table draws ([number]: its values' number on the boundary, null for a board without engine state). [reuse]:

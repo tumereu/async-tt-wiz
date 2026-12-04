@@ -599,3 +599,7 @@ number	item	screenshot	catalog	decisions	sequence
 990	Pod info: the first row of a started pod's ⋮ menu, a read-only dialog with the creator, members, each pack's set in pack order and the setup form (choice: the read-only form as members see it in setup; runs of one set joined, "Packs 2–3")	draft/pod-info.png	DRF-341 DRF-076		Pod info
 991	Pod info on the desktop layout, from the ⋮ at the end of the header's tabs, a cube pod	desktop/pod-info.png	DRF-341 WEB-062		Pod info
 992	Mana costs at Title 1.5×, at 4× density: the symbols centred on the middle of the name's capitals (fixed 2026-12-04; 0.75× shows in 866 once the new defaults are in)	hand-faces/title-1.5.png	TBL-246		
+993	Main button during her own trigger shown: where her own passes land is a step press, already shown ("To combat")	engine/landing-step-press.png	TRN-119 TRN-163 TRN-165		landing
+994	Main button during her own trigger shown: where her own passes land is the other player's wait, its Assume already shown	engine/landing-assume.png	TRN-119 TRN-070		landing
+995	Main button during the other player's spell shown: nothing of hers waits where it lands, the quiet status, nothing skipped	engine/landing-quiet.png	TRN-119 TRN-004 HIS-148		landing
+996	Main button Skip where the phone can't tell where its own passes land: a fast-forward icon over "Skip" in the main button's own colours	engine/landing-skip.png	TRN-119 TRN-165		landing

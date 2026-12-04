@@ -153,23 +153,36 @@ fun QuickActionStrip(play: TableBoard, context: QuickContext, controller: TableA
             val real = engine?.real(play)
             val board = real?.board ?: play
             val realStatus = real?.status
-            // TRN-063, STK-029, TRN-119 (owner playtest 2026-11-12): no press the device is about to make itself: while a play shown
-            // or a combat's hold keeps it from its own pass, the button holds nothing (no "Resolve" flashing before it passes)
+            // TRN-063, STK-029, TRN-119 (owner playtest 2026-11-12; owner 2026-12-04): no press the device is about to make itself:
+            // while it is about to step on by itself the button reads where those steps land ([EngineTableRoutes.real]); only
+            // when no landing was published for them it holds nothing
             val ownStepHeld = real?.rest != true && engine?.ownStepHeld() == true
-            val arrow = panelMain == null && (toggles || QuickActions.visible(board, context.viewer) && !QuickActions.mulliganOnly(board, context.viewer)) &&
+            val arrowAt = panelMain == null && (toggles || QuickActions.visible(board, context.viewer) && !QuickActions.mulliganOnly(board, context.viewer)) &&
                 (engine?.arrowShown(realStatus) ?: stepArrowShown(play, context.viewer)) && !ownStepHeld
             // TRN-066, TRN-070: while the other player must act, its place holds the wait's Assume (or Cancel)
-            val wait = if (arrow || panelMain != null) null else engine?.waitAction(realStatus, board.engine?.state)?.let { w ->
+            val waitAt = if (arrowAt || panelMain != null) null else engine?.waitAction(realStatus, board.engine?.state)?.let { w ->
                 if (context.revealOpen) EngineTableRoutes.WaitAction(w.label, w.icon, w.tooltip, REVEAL_BUSY, assumption = w.assumption, run = w.run) else w }
-            // TRN-004 (owner playtest 2026-11-12): waiting on the other player with nothing on the button, its place says so quietly
-            val quiet = if (arrow || panelMain != null || wait != null) null else engine?.quietWait(realStatus)
             // HIS-110: the reveal panel's own OK is the main button while it is open (other panels wait behind it)
             val main = panelMain
             val control = engine?.control() == true
             val step = AutomatumStep.of(board, control)
+            // TRN-165, TBL-152 (C, owner 2026-12-04; problem report U93P7L): a choice of the player's that waits only for what
+            // leads to it to play: the button isn't greyed, its press skips and the choice opens
+            val choiceHold = if (arrowAt && step == AutomatumStep.Waiting && real?.rest != true) engine?.choiceHeld() else null
+            val choiceAhead = choiceHold != null && engine?.skipNeeded() == true
+            // TRN-119, TRN-166 (owner 2026-12-04, R1): reading a point ahead, the button shows its press itself only for Resolve,
+            // Assume or a step press; anything else waiting there (a choice, a declaration, a reveal on the way) or a landing
+            // that can't be foreseen shows Skip
+            val skipWhy = mainSkipReason(panelMain != null, choiceHold.takeIf { choiceAhead }, real?.rest == true, real?.unknown == true,
+                real?.revealOnWay == true, arrowAt, step, board.flowOpen, arrowAt || waitAt != null || engine?.quietWait(realStatus) != null)
+            val skip = skipWhy != null
+            val arrow = arrowAt && !skip
+            val wait = waitAt.takeIf { !skip }
+            // TRN-004 (owner playtest 2026-11-12): waiting on the other player with nothing on the button, its place says so quietly
+            val quiet = if (arrow || panelMain != null || wait != null || skip) null else engine?.quietWait(realStatus)
             val says = step.words(board)
-            val record = bottomBarRecord(main?.label ?: if (arrow) says else wait?.label, if (toggles) null else actions.map { it.name },
-                quiet)
+            val record = bottomBarRecord(main?.label ?: if (arrow) says else if (skip) SKIP_LABEL else wait?.label,
+                if (toggles) null else actions.map { it.name }, quiet)
             RecordShown(record)
             // TRN-063, STK-029, TRN-004, TRN-163: each change of what the main button says reaches the app log, with what decided it
             LaunchedEffect(record) {
@@ -177,12 +190,19 @@ fun QuickActionStrip(play: TableBoard, context: QuickContext, controller: TableA
                 val drawn = play.engine?.state
                 val at = board.engine?.state
                 AppLog.info("game", "Main button (seat ${context.viewer?.take(8)}): ${record.removePrefix(BOTTOM_BAR)} (panel ${panelMain?.label ?: "none"}, " +
-                    "status ${realStatus?.let { it::class.simpleName } ?: "?"}${if (real?.rest == true) " at the rest point ahead" else ""}, " +
+                    "status ${realStatus?.let { it::class.simpleName } ?: "?"}${if (real?.landing == true) " where the phone's own steps land" else
+                        if (real?.unknown == true) ", the phone's own steps' landing unknown" else if (real?.rest == true) " at the rest point ahead" else ""}" +
+                    "${if (real?.revealOnWay == true) ", a reveal on the way" else ""}${skipWhy?.let { ", Skip: $it" } ?: ""}, " +
                     "own step held $ownStepHeld, show ${shown?.show?.kind?.let { it::class.simpleName } ?: "none"}, own action shown ${shown?.ownActionShown}, " +
                     "from ${board.nodeId.take(8)}${if (at != null) " at turn ${at.turn.number} ${at.turn.step}" else ""}" +
                     // Problem report B7UZB5: the step the table still draws when it is behind what the button says
                     (if (drawn != null && at != null && drawn !== at) ", the table drawing ${play.nodeId.take(8)} at turn ${drawn.turn.number} ${drawn.turn.step}" else "") +
                     ", stack ${at?.stack?.size ?: 0})")
+            }
+            // TRN-165 (C): a choice held behind animations with nothing left to skip should not happen: the greyed button stays
+            val stuckChoice = choiceHold.takeIf { !choiceAhead }
+            LaunchedEffect(stuckChoice) {
+                if (stuckChoice != null) AppLog.warn("game", "Main button greyed: the player's choice is held ($stuckChoice) with nothing left to skip")
             }
             // TRN-063 (owner, 2026-11-06): a main button action is the player's own action, whose result the working sign
             // waits for; one not taken drops it
@@ -225,11 +245,23 @@ fun QuickActionStrip(play: TableBoard, context: QuickContext, controller: TableA
                 if (version < p.version) return@LaunchedEffect
                 engine?.pendingPress = null
                 val now = currentTarget
+                // TRN-119, R1: Skip presses nothing where it stops
+                if (p.label == SKIP_LABEL) {
+                    AppLog.info("game", "Main button Skip ${if (p.hold) "held" else "tapped"}: stopped where the player acts next, nothing pressed; the button now " +
+                        (now?.let { "says \"${it.label}\"${if (!it.enabled) ", greyed" else ""}" } ?: "holds no press") + " (board v$version)")
+                    return@LaunchedEffect
+                }
                 if (now != null && madeAfterSkip(p.label, now)) {
                     AppLog.info("game", "Main button ${if (p.hold) "hold" else "tap"} \"${p.label}\" made after its skip (board v$version)")
                     if (p.hold) (now.hold ?: now.tap)() else now.tap()
-                } else AppLog.info("game", "Main button ${if (p.hold) "hold" else "tap"} \"${p.label}\" not made after its skip: the button now " +
-                    (now?.let { "says \"${it.label}\"${if (!it.enabled) ", greyed" else ""}" } ?: "holds nothing") + " (board v$version)")
+                } else {
+                    val line = "Main button ${if (p.hold) "hold" else "tap"} \"${p.label}\" not made after its skip: the button now " +
+                        (now?.let { "says \"${it.label}\"${if (!it.enabled) ", greyed" else ""}" } ?: "holds nothing") + " (board v$version)"
+                    // TRN-119: a press shown where the phone's own steps were foreseen to land and not made there: a wrong guess, or
+                    // the other player's move arrived meanwhile
+                    if (p.landing) AppLog.warn("game", "$line; it was pressed where the phone's own steps were foreseen to land")
+                    else AppLog.info("game", line)
+                }
             }
             DisposableEffect(engine) { onDispose { engine?.pendingPress = null } }
             val working = rememberSlowActionSign { engine?.ownActionPending(play) == true } && (arrow || wait != null)
@@ -237,6 +269,12 @@ fun QuickActionStrip(play: TableBoard, context: QuickContext, controller: TableA
                 if (main != null) MainActionArrow(MainAction(main.label, main.icon, main.refusal, main.tooltip, main.swords) {
                     pressed(main.label); own { main.run(); true } }, controller.enabled(scope) || panelMain != null, Modifier.fillMaxWidth(), ::taken)
                 // TRN-164, TRN-165: while playback is behind its rest point, a press skips there first (made there when it may act)
+                // TRN-119, TRN-165 (owner 2026-12-04, R1): Skip: everything in the way is skipped, stopping where the player acts next
+                else if (skip) MainSkipButton(Modifier.fillMaxWidth(), onHold = {
+                    AppLog.info("game", "Main button Skip held: $skipWhy"); press(SKIP_LABEL, true) {}
+                }) {
+                    if (taken(SKIP_LABEL)) { AppLog.info("game", "Main button Skip tapped: $skipWhy"); press(SKIP_LABEL, false) {} }
+                }
                 else if (arrow) AutomatumStepArrow(board, controller.enabled(scope) || real?.rest == true, Modifier.fillMaxWidth(),
                     onHold = { press(says, true, endTurn) },
                     onResolveHold = resolveChain?.let { chain -> { press(says, true, chain) } },
@@ -268,6 +306,24 @@ fun QuickActionStrip(play: TableBoard, context: QuickContext, controller: TableA
             mainButton(Modifier.width(MainButtonWidth))
         }
     }
+}
+
+/**
+ * TRN-119, TRN-164, TRN-165 (owner 2026-12-04, R1): why the main button shows Skip instead of what it would hold, or null. Not
+ * while a panel's go-on is on it ([panelOpen]). Skip: a choice of the player's waits only for what leads to it to play
+ * ([choiceAhead]: the hold's reason, C); where the phone's own steps land can't be foreseen ([unknown]); or, reading a point
+ * ahead of the shown one ([ahead]: a rest point, a landing), a reveal opens on the way there ([revealOnWay]; [holds]: the button
+ * holds anything there, a press, an Assume or the quiet status), or the step arrow ([arrow]) there is no press it shows itself
+ * ([AutomatumStep.pressedAhead]: a choice there when [flowOpen], else a declaration).
+ */
+fun mainSkipReason(panelOpen: Boolean, choiceAhead: String?, ahead: Boolean, unknown: Boolean, revealOnWay: Boolean, arrow: Boolean,
+    step: AutomatumStep, flowOpen: Boolean, holds: Boolean): String? = when {
+    panelOpen -> null
+    choiceAhead != null -> "a choice of the player's waits for what leads to it ($choiceAhead)"
+    unknown -> "where the phone's own steps land can't be foreseen"
+    ahead && revealOnWay && holds -> "a reveal on the way"
+    ahead && arrow && !step.pressedAhead -> "${step.label} waits ahead (${if (flowOpen) "a choice" else "a declaration"})"
+    else -> null
 }
 
 /** TRN-165: what the main button does as it holds it now: its words ([label]), whether a press acts ([enabled]), its tap and its

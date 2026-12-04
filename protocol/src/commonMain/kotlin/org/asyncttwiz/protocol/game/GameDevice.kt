@@ -805,7 +805,13 @@ class GameDevice(
         val item: arcanum.engine.state.StackItem? = null,
         /** ZON-127 (owner, 2026-12-01): not a reveal but [by] looking at [cards] in [HandLook.owner]'s hand ("Look at target
          * player's hand."): shown to the looker and the hand's owner only; null otherwise. */
-        val looked: HandLook? = null)
+        val looked: HandLook? = null,
+        /** HIS-110, HIS-233 (problem report E9UCDK, 2026-12-03): the reveal's place among the panels of its [event] that open,
+         * from 0 in the order they open: one event can hold several (Etali: one panel per library). */
+        val index: Int = 0) {
+        /** HIS-110 (E9UCDK): what tells this panel apart from every other: its [event] and [index] in it. */
+        val key: String get() = "$event#$index"
+    }
 
     /** ZON-127 (owner, 2026-12-01): [Reveal.by] looked at cards in [owner]'s hand, privately ([Reveal.looked]). */
     @kotlinx.serialization.Serializable data class HandLook(val owner: PlayerId)
@@ -830,15 +836,22 @@ class GameDevice(
     /** HIS-110: every reveal not dismissed yet, oldest first (one panel each, in order). */
     val openReveals: List<Reveal> get() { syncReveals(); return revealsOpen.toList() }
 
-    /** HIS-110: the player dismissed the open reveal panel (the one of [event] when given, else the oldest; when the other
-     * player's same event took the place of the player's own meanwhile, SYS-077, that one): the next one opens, or playback
-     * goes on. True when it was open. */
-    fun dismissReveal(event: String? = null): Boolean {
+    /** HIS-110: the player dismissed the open reveal panel (the one of [event] when given, the [index]th of its panels
+     * ([Reveal.index], problem report E9UCDK: an event can hold several), else the oldest; when the other player's same event
+     * took the place of the player's own meanwhile, SYS-077, that one): the next one opens, or playback goes on. True when it
+     * was open. */
+    fun dismissReveal(event: String? = null, index: Int = 0): Boolean {
         syncReveals()
         val ids = listOfNotNull(event, event?.let(::adoptedAs))
-        val index = if (event == null) 0.takeIf { revealsOpen.isNotEmpty() } else revealsOpen.indexOfFirst { it.event in ids }.takeIf { it >= 0 }
-        if (index == null) { remember("reveal dismissal in ${event ?: "the oldest"}: none open (${revealsOpen.size})"); return false }
-        remember("reveal dismissed in ${revealsOpen.removeAt(index).event}")
+        val at = if (event == null) 0.takeIf { revealsOpen.isNotEmpty() }
+            else revealsOpen.indexOfFirst { it.event in ids && it.index == index }.takeIf { it >= 0 }
+        if (at == null) {
+            remember("reveal dismissal in ${event ?: "the oldest"} (panel ${index + 1} of the event): none open, open ${revealsOpen.map { it.key }}")
+            return false
+        }
+        val gone = revealsOpen.removeAt(at)
+        remember("reveal dismissed in ${gone.event}, panel ${gone.index + 1} of the event; " +
+            "${revealsOpen.count { it.event == gone.event }} more of it open, ${revealsOpen.size} open in all")
         return true
     }
 
@@ -960,6 +973,9 @@ class GameDevice(
         }
         for (e in fresh.asReversed()) {
             revealsSeen += e.id
+            // HIS-110, HIS-233 (problem report E9UCDK): each panel of the event has its own place in it, so one OK closes one
+            var opened = 0
+            fun openPanel(r: Reveal) { revealsOpen += r.copy(index = opened++) }
             val hands = { id: ObjectId -> model.engine.objects[id]?.takeIf { it.zone == arcanum.api.Zone.Hand }?.owner }
             for (r in revealsIn(e, { id -> stackItemOf(id, e, line) }, hands)) if (r.looked != null) {
                 // ZON-127 (owner, 2026-12-01): a look at a hand shows to the looker (unless a choice of theirs shows those cards)
@@ -969,19 +985,19 @@ class GameDevice(
                 when {
                     r.by != me && r.looked.owner != me -> remember("look at another player's hand, not this player's: $what")
                     seenIn != null -> remember("own look shows nothing new, no panel: $what, $seenIn")
-                    else -> { revealsOpen += r; remember("hand look open: $what") }
+                    else -> { openPanel(r); remember("hand look open: $what") }
                 }
             } else if (r.left != null) {
                 // HIS-114: the other player's move out of a public pile into a zone hidden from this player
                 val what = "${r.by.value.take(8)} moved ${r.cards.map { it.value }} from ${r.left.owner.value.take(8)}'s ${r.left.from} to ${r.left.to} by ${r.sourceName} in ${e.id}"
                 if (r.by == me) remember("own pile move, nothing shown: $what")
                 else if (r.left.to == arcanum.api.Zone.Hand && r.left.owner == me) remember("pile move into this player's own hand, nothing shown: $what")
-                else { revealsOpen += r; remember("pile move open (left a public pile for a hidden zone): $what") }
+                else { openPanel(r); remember("pile move open (left a public pile for a hidden zone): $what") }
             } else {
                 val seenIn = if (r.by != me) null else ownRevealSeen(line, e, r)
                 if (seenIn == null) {
-                    revealsOpen += r
-                    remember("reveal open: ${r.by.value.take(8)} ${if (r.exiled != null) "exiled from ${r.exiled.owner.value.take(8)}'s library" else "revealed"} " +
+                    openPanel(r)
+                    remember("reveal open (panel $opened of the event): ${r.by.value.take(8)} ${if (r.exiled != null) "exiled from ${r.exiled.owner.value.take(8)}'s library" else "revealed"} " +
                         "${r.cards.map { it.value }} by ${r.sourceName} in ${e.id}")
                 } else remember("own ${if (r.exiled != null) "library exile" else "reveal"} in ${e.id} shows nothing new, no panel: ${r.cards.map { it.value }} by " +
                     "${r.sourceName}, $seenIn")

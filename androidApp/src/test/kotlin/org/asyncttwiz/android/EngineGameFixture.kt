@@ -125,6 +125,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val RECALL = "Hedge Recall"
         /** A free sorcery exiling the top two cards of its controller's library face up (HIS-233: shown as a reveal). */
         const val DELVE = "Hedge Delve"
+        /** HIS-110, HIS-233 (problem report E9UCDK): a free sorcery exiling from every library, Etali's way: two reveal panels in one event. */
+        const val SWEEP = "Rift Sweep"
         /** STK-211: a free artifact whose mana ability's cost exiles a card of its controller's choosing from their graveyard. */
         const val URN = "Ash Urn"
         /** CMB-044, CMB-074: a free enchantment whose cost to attack its controller has an X the board defines (their enchantments). */
@@ -276,6 +278,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("stone", Choices.STONE, "Artifact", "{T}: Add {C}."),
         free("recall", Choices.RECALL, "Sorcery", "Return target card from your graveyard to your hand."),
         free("delve", Choices.DELVE, "Sorcery", "Exile the top two cards of your library. Until the end of your next turn, you may play those cards."),
+        free("sweep", Choices.SWEEP, "Sorcery", "Each player exiles cards from the top of their library until they exile a nonland card. You may " +
+            "cast any number of spells from among the nonland cards exiled this way without paying their mana costs."),
         free("unveiling", Choices.UNVEILING, "Sorcery", "Reveal the top four cards of your library. You may put a creature card from among them " +
             "into your hand. Put the rest on the bottom of your library in a random order."),
         free("glimpse", Choices.GLIMPSE, "Sorcery", "Look at the top four cards of your library. You may reveal a creature card from among them " +

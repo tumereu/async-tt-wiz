@@ -5654,6 +5654,35 @@
      "toughness": "1"
     },
     {
+     "uuid": "e8e3abb8-2886-3499-a88e-93f49eee9ba6",
+     "name": "Rift Sovereign",
+     "setCode": "E2E",
+     "number": "172",
+     "language": "English",
+     "layout": "normal",
+     "type": "Creature — Elemental",
+     "colors": [],
+     "colorIdentity": [],
+     "rarity": "common",
+     "availability": [
+      "paper"
+     ],
+     "legalities": {
+      "commander": "Legal",
+      "legacy": "Legal",
+      "modern": "Legal",
+      "vintage": "Legal",
+      "pauper": "Not Legal"
+     },
+     "identifiers": {
+      "scryfallOracleId": "596e3abb-ef38-3d6d-86f4-18ed93591caa"
+     },
+     "manaCost": "{0}",
+     "text": "When this creature enters, each player exiles cards from the top of their library until they exile a nonland card. You may cast any number of spells from among the nonland cards exiled this way without paying their mana costs.",
+     "power": "1",
+     "toughness": "1"
+    },
+    {
      "uuid": "36ab90c8-273b-3bba-81fb-cc1ff7484eed",
      "name": "Scheming Warden",
      "setCode": "E2E",

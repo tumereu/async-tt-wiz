@@ -26631,14 +26631,16 @@ internal class Sentences(
                     Instructions(steps = listOf(Step.Do(Effect.Move(returned, Destination(Zone.Exile))))))))
         }
         // mom chunk 01: Etali, Primal Conqueror: each library in turn (CR 101.4); you cast the spells in the order you choose, while the ability
-        // resolves (CR 608.2g)
+        // resolves (CR 608.2g). The choice is among every card exiled this way, only the found ones choosable (STK-225, HIS-155: the chooser
+        // sees them all there, the lands exiled before each found card too, as Etali's "exile the top card of each library" does)
         Mom.EACH_PLAYER_EXILES_UNTIL_CAST_ANY.matchEntire(text)?.let { m ->
             val filter = Filters.noun(m.groupValues[1]) ?: return null
             val found = Objects.Bound(FOUND)
             return listOf(
                 Step.Do(Effect.RevealUntil(filter, library = Players.Each(PlayerFilter.Any), count = Value.Fixed(1), reveal = false, into = Zone.Exile,
                     foundBind = FOUND, restBind = REST)),
-                Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(0), Value.Count(found), from = found), bind = "chosen", chooser = Players.You),
+                Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(0), Value.Count(found), from = Objects.Union(listOf(found, Objects.Bound(REST)))),
+                    bind = "chosen", chooser = Players.You),
                 Step.ForEach(arcanum.api.Each.Objects(Objects.Bound("chosen")), bind = "card", steps = listOf(
                     Step.Do(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, withoutPaying = true, caster = Players.You)))))
         }

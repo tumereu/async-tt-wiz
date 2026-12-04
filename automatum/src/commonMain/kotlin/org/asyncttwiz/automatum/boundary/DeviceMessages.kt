@@ -100,7 +100,7 @@ sealed interface DeviceRequest {
     // ---- Playback and the view's holds
     @Serializable @SerialName("start-playback") data class StartPlayback(override val id: Long) : DeviceRequest
     @Serializable @SerialName("dismiss-reveal") data class DismissReveal(override val id: Long, val reveal: GameDevice.Reveal,
-        val pressedAt: Long) : DeviceRequest
+        val pressedAt: Long, val again: Boolean = false) : DeviceRequest
     @Serializable @SerialName("show-plays") data class ShowPlays(override val id: Long, val on: Boolean) : DeviceRequest
     @Serializable @SerialName("dismiss-show") data class DismissShow(override val id: Long, val show: GameDevice.PlayShow) : DeviceRequest
     @Serializable @SerialName("dismiss-combat-hold") data class DismissCombatHold(override val id: Long, val hold: GameDevice.CombatHold,

@@ -328,20 +328,51 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
     /**
      * HIS-110 (owner, 2026-11-12: OK dismissed late): the reveals this table's OK dismissed whose dismissal the engine thread
      * hasn't published yet. OK closes the panel at once, on this phone, whatever the engine thread is busy with; the device
-     * catches up ([EngineGame.dismissReveal]). By event: what was dismissed never opens again (HIS-110), so they are kept.
+     * catches up ([EngineGame.dismissReveal]). By reveal ([GameDevice.Reveal.key], problem report E9UCDK: one event can open
+     * several panels, each closed by its own OK): what was dismissed never opens again (HIS-110), so they are kept.
      */
     private val dismissedReveals = mutableStateListOf<String>()
 
+    /** How far back the shown line is looked at for the events of dismissed reveals (a taken-back event is near its end). */
+    private val LINE_LOOKED_AT = 2_000
+
+    /** E9UCDK: the dismissed reveals this table has sent again ([checkHiddenReveal]), once each. */
+    private val revealsSentAgain = HashSet<String>()
+
     /** HIS-110: the reveal whose panel is open on this table: the shown one, unless its OK was tapped already. */
-    fun openReveal(): GameDevice.Reveal? = game()?.observedShown?.reveal?.takeIf { it.event !in dismissedReveals }
+    fun openReveal(): GameDevice.Reveal? = game()?.observedShown?.reveal?.takeIf { it.key !in dismissedReveals }
 
     /** HIS-110: the player tapped the reveal panel's OK on [reveal]: it closes now; the engine thread dismisses it after. */
     fun dismissReveal(reveal: GameDevice.Reveal) {
         val current = game() ?: return
-        if (reveal.event in dismissedReveals) return
-        dismissedReveals += reveal.event
+        if (reveal.key in dismissedReveals) return
+        dismissedReveals += reveal.key
         current.dismissReveal(reveal, org.asyncttwiz.appui.nanoTime())
         sent()
+    }
+
+    /**
+     * HIS-110 (problem report E9UCDK: the game stuck behind a panel the table had hidden): when the board published ([where])
+     * still holds a reveal whose panel this table closed, its dismissal is sent again, once: the engine thread reports a fault
+     * when the device really still held it after the first, and passes over it when the first simply hadn't arrived yet.
+     */
+    fun checkHiddenReveal(where: String) {
+        val g = game() ?: return
+        val shown = g.observedShown ?: return
+        // HIS-110 (review of E9UCDK): a reveal taken back (its event off the shown line: an undo, a branch, a refusal) is forgotten
+        // here as the device forgets it, so should its event come back it opens again
+        val gone = if (dismissedReveals.isEmpty()) emptyList()
+            else forgottenReveals(dismissedReveals, shown.line.takeLast(LINE_LOOKED_AT).mapTo(HashSet()) { it.id }, shown.reveal?.key)
+        if (gone.isNotEmpty()) {
+            dismissedReveals.removeAll(gone)
+            revealsSentAgain.removeAll(gone.toSet())
+            AppLog.info("game", "Reveals dismissed here forgotten, taken back ($where): $gone")
+        }
+        val held = shown.reveal ?: return
+        if (held.key !in dismissedReveals || !revealsSentAgain.add(held.key)) return
+        AppLog.info("game", "Reveal ${held.key} still held on the board published ($where) though its panel closed here: its " +
+            "dismissal is sent again")
+        g.dismissReveal(held, org.asyncttwiz.appui.nanoTime(), again = true)
     }
 
     override fun showing(): Boolean = game()?.observedShown?.show != null
@@ -557,7 +588,7 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
         skipView("the main button's \"$label\"")
         if (!device) return false
         pendingPress = null
-        g.skipToRest(label) { version -> pendingPress = PendingPress(label, hold, version); pump() }
+        g.skipToRest(label) { version -> checkHiddenReveal("after the skip"); pendingPress = PendingPress(label, hold, version); pump() }
         return true
     }
 
@@ -590,6 +621,14 @@ val AssumeIcon = Icons.Outlined.FastForward
 
 /** TRN-063 (owner, 2026-11-10): whether the main button draws [action] in the Assume violet: an Assume that can act now (a
  * greyed one stays greyed; Cancel is the viewer's own action, drawn as the others). */
+/**
+ * HIS-110 (review of E9UCDK): of the reveal keys a table's OK dismissed ([GameDevice.Reveal.key], "event#index"), those to forget:
+ * their event is no longer on the shown line [onLine] (taken back), and the device doesn't hold that reveal now ([held]: a game
+ * loaded at its event keeps it off the line).
+ */
+internal fun forgottenReveals(dismissed: List<String>, onLine: Set<String>, held: String?): List<String> =
+    dismissed.filter { key -> key != held && key.substringBeforeLast('#') !in onLine }
+
 fun assumeLook(action: EngineTableRoutes.WaitAction): Boolean = action.assumption && action.refusal == null
 
 /**
@@ -916,12 +955,14 @@ fun EngineAsyncHost(toolkit: TableToolkitController, routes: EngineTableRoutes, 
     // HIS-110: a reveal, the other player's or your own, stops the view until dismissed, before anything else docked above the hand
     // (owner, 2026-11-12) OK closes it at once on this phone, before the engine thread has published the dismissal
     val reveal = routes.openReveal().takeIf { !reviewing }
+    // HIS-110 (problem report E9UCDK): a panel closed here never leaves the device holding playback behind it
+    LaunchedEffect(shown) { routes.checkHiddenReveal("board ${shown.version}") }
     if (reveal != null) AboveHand(handRow(scene, routes.viewer), PromptPlace.Choice) {
         // HIS-110: named by who revealed (Bob, when Alice's spell makes him reveal his hand), as the card's text has it
         RevealPanel(play, routes.viewer, reveal, if (reveal.by.value == routes.viewer) "You" else names[reveal.by.value] ?: opponent,
             (reveal.left?.owner ?: reveal.exiled?.owner ?: reveal.looked?.owner)?.let { names[it.value] } ?: opponent) {
-            AppLog.info("game", "Reveal OK pressed: ${reveal.by.value.take(8)} revealed ${reveal.cards.map { it.value }} in ${reveal.event}; " +
-                "the panel closes at once")
+            AppLog.info("game", "Reveal OK pressed: ${reveal.by.value.take(8)} revealed ${reveal.cards.map { it.value }} in ${reveal.event}, " +
+                "panel ${reveal.index + 1} of the event; the panel closes at once")
             routes.dismissReveal(reveal)
         }
     }

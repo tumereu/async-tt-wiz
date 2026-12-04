@@ -24,6 +24,8 @@ class ChoiceAmongOthersTest {
         "Exile the top three cards of your library. Choose one of them. You may play that card this turn.")
     private val mill = Cards.invent("Ember Sifting", "{0}", "Sorcery",
         "Mill four cards. You may put a creature card from among them into your hand.")
+    private val sweep = Cards.invent("Rift Sweep", "{0}", "Sorcery", "Each player exiles cards from the top of their library until they " +
+        "exile a nonland card. You may cast any number of spells from among the nonland cards exiled this way without paying their mana costs.")
     private val discard = Cards.invent("Ember Purge", "{0}", "Sorcery", "Discard a card.")
     private val bear = Cards.invent("Gray Wolf", "{1}{G}", "Creature — Wolf", "", "2/2")
     private val knight = Cards.invent("Pale Knight", "{1}{W}", "Creature — Human Knight", "", "2/2")
@@ -96,5 +98,22 @@ class ChoiceAmongOthersTest {
         val (_, options, others) = choice()
         assertEquals(setOf(bear, "Forest"), options.toSet())
         assertTrue(others.isEmpty(), "no group chosen from: $others")
+    }
+
+    // CR 101.4, 406.3 (an Etali-like "each player exiles … until they exile a nonland card. You may cast … from among the nonland cards
+    // exiled this way"): the choice is among every card exiled this way, so the lands exiled before each nonland card are its other cards
+    @Test
+    fun anExileUntilANonlandCardListsTheLandsExiledBeforeIt() = scenario {
+        alice.library("Forest", "Swamp", bear, "Island")
+        bob.library("Plains", knight, "Mountain")
+        alice.hand(sweep)
+        alice.casts(sweep)
+        resolveAll()
+        val (_, options, others) = choice()
+        assertEquals(setOf(bear, knight), options.toSet())
+        assertEquals(setOf("Forest", "Swamp", "Plains"), others.toSet())
+        alice.chooses(knight)
+        resolveAll()
+        expect { knight.controller shouldBe alice.id }
     }
 }

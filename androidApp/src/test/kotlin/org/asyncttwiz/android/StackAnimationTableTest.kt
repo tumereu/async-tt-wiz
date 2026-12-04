@@ -43,6 +43,7 @@ class StackAnimationTableTest {
         AutomatumBoards.reset()
         StackAnimationProbe.targeting = null
         StackAnimationProbe.resolving = null
+        StackAnimationProbe.holdSettle = null
         context.getSharedPreferences("history-playback", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
@@ -82,12 +83,12 @@ class StackAnimationTableTest {
     /** Bumped when Alice's table should draw her board published since. */
     private var version by androidx.compose.runtime.mutableIntStateOf(0)
 
-    private fun render(kit: EngineTableKit) {
+    private fun render(kit: EngineTableKit, fallbacks: Boolean = false) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             MaterialTheme { NoRipples {
                 CompositionLocalProvider(LocalEngineRoutes provides kit.routes) {
-                    Box(Modifier.fillMaxSize()) { StackAnimatedTable(kit, Modifier.fillMaxSize(), version = version) }
+                    Box(Modifier.fillMaxSize()) { StackAnimatedTable(kit, Modifier.fillMaxSize(), version = version, fallbacks = fallbacks) }
                 }
             } }
         }
@@ -149,6 +150,30 @@ class StackAnimationTableTest {
         }
         compose.onNodeWithTag("stack-target-arrows").assertExists()
         assertEquals(kit.me, kit.state().priority.holder, "she holds priority over the Spark")
+    }
+
+    // TBL-204 (problem report MGUUWV: the table held turn 7 for 46 minutes): the Spark's board never settles on Alice's table (her settles
+    // dropped), so its arrow starts by the fallback: it grows and is read for its whole time, then holds the table no longer
+    @Test fun arrowsOfABoardThatNeverSettlesPlayWholeThenLetGo() {
+        val (kit, show) = bobsSparkShown()
+        val entry = "entry:${show.entry}"
+        val targeted = ArrayList<String>()
+        StackAnimationProbe.targeting = { me, e, _, _ -> if (me == kit.f.a) targeted += e }
+        StackAnimationProbe.holdSettle = { me, _ -> me == kit.f.a }
+        val logStart = AppLog.text().lines().size
+        render(kit, fallbacks = true)
+        compose.mainClock.advanceTimeUntil(3_000) { entry in kit.routes.stackAnimation.landed }
+        compose.mainClock.advanceTimeUntil(3_000) { kit.routes.stackAnimation.targeting != null }
+        compose.runOnIdle { assertTrue(kit.routes.stackAnimation.busy, "the arrow plays, the table waits for it") }
+        advance(StackSchedule.targetingMillis(1, 1f) + 100)
+        compose.runOnIdle {
+            assertTrue(!kit.routes.stackAnimation.busy, "step 4 done: the table draws newer boards again")
+            assertEquals(entry, kit.routes.stackAnimation.arrowed, "its arrow drawn whole")
+        }
+        assertEquals(listOf(entry), targeted)
+        val log = AppLog.text().lines().drop(logStart)
+        assertTrue(log.any { "step 4 begins without its board settling" in it }, "the fallback started it")
+        assertTrue(log.any { "$entry".take(24) in it && "step 4 (targeting): 1 arrows" in it && "ended early" !in it }, "played for its whole time: $log")
     }
 
     // STK-058, STK-128, HIS-230, TBL-125, TBL-150 (spec step 5): the Spark resolving takes it off her Stack; its arrow fades as its effect plays

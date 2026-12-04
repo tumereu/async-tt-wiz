@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.getOrNull
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
 import androidx.compose.ui.Modifier
@@ -337,6 +338,53 @@ class RevealPanelTest {
             "Bob catching up on Alice's turn: her Hedge Delve exiled the top two cards of her library, so his playback stopped there with the reveal panel, \"Alice exiled 2 cards from their library\", both cards face up, the Delve at the right and OK on his main button.")
         revealOk().performClick()
         compose.runOnIdle { assertNull(bob.shown?.reveal) }
+    }
+
+    // HIS-110, HIS-233 (problem report E9UCDK): Alice's Rift Sweep exiles from both libraries in one event: Bob's playback stops there
+    // with the panel of one library; his OK on it opens the other library's panel straight after (the main button its OK, never a press
+    // over a panel the table hid), and his OK on that one lets playback go on
+    @Test fun eachPanelOfOneEventClosesByItsOwnOk() {
+        val g = EngineGameFixture(aliceCards = listOf(EngineGameFixture.Choices.SWEEP, "Mountain"))
+        val alice = EngineGame(g.game.id, g.a, g.base, g.snapshot(otherKept = true)).apply { tick(1_000); keep(); tick(2_000) }
+        // LOB-152: the game's default assume reveal settings, so Bob's library holds back no assumed pass of his
+        alice.assumeReveals(org.asyncttwiz.protocol.AssumeReveals())
+        assertIs<GameDevice.Acted.Sent>(alice.send(cast(alice, EngineGameFixture.Choices.SWEEP)))
+        alice.tick(3_000)
+        // She casts none of the cards exiled
+        val choice = assertIs<Decision.ChooseObjects>(alice.device.model.engine.pending?.decision, "her choice of spells to cast")
+        assertIs<GameDevice.Acted.Sent>(alice.send(listOf(Input.Answer(choice.id, Answer.Objects(emptyList())))))
+        alice.tick(4_000)
+        while (alice.shown?.reveal != null) alice.dismissReveal(alice.shown!!.reveal!!, 4_500)
+        alice.endTurn()
+        alice.tick(5_000)
+        val bob = EngineGame(g.game.id, g.b, g.base, g.behind(alice.device.session.pending, alice.device.model))
+        bob.startPlayback()
+        var guard = 0
+        while (bob.shown?.status is GameDevice.Status.Playing && bob.shown?.reveal == null && guard++ < 200) bob.step()
+        val first = assertNotNull(bob.shown?.reveal, "stopped at her Sweep")
+        assertEquals(2, bob.device.openReveals.size, "one panel per library")
+        val held = bob.device.session.localHead
+        render(bob, g.b)
+        val titles = listOf("Alice exiled", "from their library", "from your library")
+        fun title(): String? = compose.onAllNodes(hasAnyAncestor(hasContentDescription("Reveal")) and hasText(titles[0], substring = true))
+            .fetchSemanticsNodes().firstNotNullOfOrNull { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString("") { it.text } }
+        val firstTitle = assertNotNull(title(), "the first panel")
+        revealOk().performClick()
+        refresh()
+        val second = assertNotNull(bob.shown?.reveal, "the second panel's reveal still held")
+        assertEquals(first.event, second.event)
+        assertEquals(1, second.index)
+        val secondTitle = assertNotNull(title(), "the second panel opens straight after the first's OK")
+        assertTrue(firstTitle != secondTitle && listOf(firstTitle, secondTitle).any { it.endsWith(titles[1]) } &&
+            listOf(firstTitle, secondTitle).any { it.endsWith(titles[2]) }, "one per library: $firstTitle / $secondTitle")
+        revealOk().assertExists()
+        assertEquals(held, bob.device.session.localHead, "the table stays at the Sweep")
+        // TRN-063: a press within MainButtonGuard.MILLIS of the last is taken for a double tap's second
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainButtonGuard.MILLIS))
+        revealOk().performClick()
+        refresh()
+        compose.runOnIdle { assertNull(bob.shown?.reveal) }
+        assertNull(title(), "both panels closed")
     }
 
     /** Alice (Bob kept and is away) casts [spell] from a deck of it, Mountains, Ash Pups and Ember Divinations: it resolves on his

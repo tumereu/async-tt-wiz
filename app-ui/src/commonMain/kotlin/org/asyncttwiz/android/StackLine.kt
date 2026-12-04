@@ -37,6 +37,17 @@ import org.asyncttwiz.protocol.PlayZone
  * it ("… → Ember Herald"). Hidden cards are never named (HIS-062: "a card").
  */
 object StackLine {
+    /** The Stack items whose short text was logged lately: a line is built again for every board. */
+    private val shortLogged = ArrayDeque<String>()
+
+    /** STK-130: one `D/stack-text` line per Stack item with its whole and its short text, for the problem report. */
+    @org.asyncttwiz.appui.Synchronized private fun noteShort(item: String, full: String?, short: String) {
+        if (item in shortLogged) return
+        shortLogged.addLast(item)
+        if (shortLogged.size > 64) shortLogged.removeFirst()
+        AppLog.debug("stack-text", "Short text of $item: '${full?.replace('\n', ' ')}' → '$short'")
+    }
+
     /** The line's words for [viewer] on [play] ([pieces]), or null. */
     fun text(play: TableBoard, viewer: String, names: Map<String, String>): String? = pieces(play, viewer, names)?.plain()
 
@@ -84,6 +95,7 @@ object StackLine {
         val engine = if (visible) StackAbilityText.decoded(item) else null
         // The effect with its targets in place (owner 2026-11-07); the targets it doesn't name follow it
         val targeted = if (engine != null) StackAbilityText.targetedEffect(engine, face?.rulesText, name) else null
+        if (engine != null && targeted != null) noteShort(top, StackAbilityText.text(engine, face?.rulesText), targeted.text { "<target>" })
         val shortEffect: List<StackTextPiece>? = when {
             !visible -> null
             targeted != null -> StackTargetText.pieces(play, item, targeted, viewer, names)

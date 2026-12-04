@@ -1,5 +1,6 @@
 package org.asyncttwiz.e2e
 
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performClick
@@ -119,5 +120,27 @@ class StackAbilityTest : E2e() {
         val resolutions = cast.line.filter { e -> e.engine?.changes.orEmpty().any { it is Change.StackItemRemoved } }
             .map { EngineEventText.of(it, bob.shown.engine, bob.id, names()) }
         assertEquals(listOf("Ember Herald resolved", "Ember Herald's ability resolved"), resolutions.take(2), "$resolutions")
+    }
+
+    // STK-130 (playtest 2026-12-04: the other player's Saga chapter III read "ill — Destroy …"): Alice casts a Saga; its
+    // chapter I triggers as it enters, and Bob's line over it keeps the chapter number as printed
+    @Test fun aSagaChapterKeepsItsNumberOnTheOtherPlayersLine() {
+        startGame(TestDeck("Chronicles", listOf(TestCards.mountain to 20, TestCards.chronicle to 20)), TestDeck.glimmers(),
+            bobSettings = org.asyncttwiz.protocol.game.PlaySettings(mode = org.asyncttwiz.protocol.game.ResponseMode.Normal),
+            deal = { a, _ -> "Ember Chronicle" in hand(a) })
+        bothOpen()
+        bothKeep(bobAway = false)
+        alice.playFromHand("Ember Chronicle", this)
+        fun line() = bob.nodes(hasTestTag("stack-line")).fetchSemanticsNodes().firstOrNull()
+            ?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)?.joinToString()
+        waitUntil("Bob holding priority over the chapter I trigger, its line shown", along = listOf(alice)) {
+            val s = bob.state
+            val top = s.stack.lastOrNull()?.let { s.stackItems[it] }
+            // Bob lets the Saga spell resolve; Alice's own trigger passes to him
+            if (bob.status == GameDevice.Status.YourMove && top?.kind == arcanum.engine.state.StackItemKind.Spell) bob.once { bob.tap("Resolve") }
+            top?.kind == arcanum.engine.state.StackItemKind.Triggered && s.priority.holder == bob.me && line() != null
+        }
+        val shown = assertNotNull(line())
+        assertTrue(shown.endsWith(" · I — Each opponent loses 1 life"), shown)
     }
 }

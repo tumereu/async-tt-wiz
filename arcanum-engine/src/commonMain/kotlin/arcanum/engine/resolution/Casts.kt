@@ -154,9 +154,12 @@ internal object Casts {
                 act.record(arcanum.engine.change.Changes.uses(act.state, o.id, o.uses.copy(
                     modeTurns = o.uses.modeTurns.filter { it.turn == turn } + chosen.distinct().map { TurnCount(it.toString(), turn, 1) })))
             }
-            chosen
+            // CR 700.2d, 608.2c: the modes are done (and their targets chosen) in the order the card prints them, whatever order they were picked in
+            chosen.sorted()
         }.orEmpty()
-        val slots = instructions.targets + modes.flatMap { instructions.modes?.options?.getOrNull(it)?.instructions?.targets.orEmpty() }
+        // CR 700.2d: a slot whose name an earlier chosen mode already used is kept as "name@position", as for a spell, so two
+        // chosen modes' targets of the same kind don't overwrite each other
+        val slots = arcanum.engine.casting.Targets.slots(instructions, modes)
         val targets = LinkedHashMap<String, List<TargetRef>>()
         watch?.invoke(modes, targets)
         // A triggered ability's targets may depend on its event ("with lesser mana value", CR 603.3d)
@@ -164,7 +167,8 @@ internal object Casts {
         // inr: a later slot sees the targets chosen for the earlier ones ("up to one target creature that player or that
         // planeswalker's controller controls", CR 601.2c, 603.3d)
         fun named() = targets.entries.fold(names) { b, (k, v) -> b.with(k, arcanum.engine.state.NamedValue.Targets(v)) }
-        for (slot in slots) {
+        for (slotOf in slots) {
+            val slot = slotOf.slot
             // fra: one choice for each player of a per-player slot ("for each opponent, up to one target creature that player
             // controls", CR 601.2c), all under the slot's name
             slot.perPlayer?.let { f ->
@@ -177,7 +181,7 @@ internal object Casts {
                     if ((!Targeting.possible(slot, options, min, pe) || (max != null && min > max)) && required) return null
                     chosenAll += if (options.size <= min) options else Targeting.choose(act, controller, source, slot, options, min, max, pe)
                 }
-                if (chosenAll.isNotEmpty()) targets[slot.name] = chosenAll
+                if (chosenAll.isNotEmpty()) targets[slotOf.key] = chosenAll
                 continue
             }
             val options = Targeting.options(act, slot, controller, source, named(), targets, self, event = event, pendingKind = pendingKind)
@@ -199,7 +203,7 @@ internal object Casts {
             }
             // mkm fixes: one controller or owner, shared or different qualities, a total: as for a spell (CR 603.3d, 601.2c)
             Targeting.groupRefusal(slot, chosen, e)?.let { throw IllegalArgumentException(it) }
-            if (chosen.isNotEmpty()) targets[slot.name] = chosen
+            if (chosen.isNotEmpty()) targets[slotOf.key] = chosen
         }
         return modes to targets
     }

@@ -166,6 +166,15 @@ class CastFlow private constructor(
         return Sending(done)
     }
 
+    /** For the log: the modes as tapped and as the engine keeps them on the Stack item (CR 700.2d, 608.2c: printed order,
+     * STK-040), e.g. "modes [2, 0] tapped, done as [0, 2]"; null when no modes were chosen. */
+    val modesDone: String? get() {
+        val tapped = steps.mapNotNull { (it.second as? Answer.Modes)?.chosen }
+        if (tapped.isEmpty()) return null
+        val item = state.stack.drop(stackBefore).mapNotNull { state.stackItems[it] }.firstOrNull { it.modes.isNotEmpty() }
+        return "modes ${tapped.joinToString()} tapped, done as ${item?.modes ?: "(none on the Stack)"}"
+    }
+
     /** A complete flow on its way out (I-D47): [cast] is the engine run of the cast alone, whose own inputs go out (the
      * device makes the passes that follow by itself). */
     class Sending internal constructor(val flow: CastFlow) {

@@ -972,10 +972,11 @@ private fun sectionTitle(d: Decision): String = when (d) {
     else -> "Choice"
 }
 
-private fun answerLabel(flow: FlowQuestions, play: TableBoard, names: Map<String, String>, decision: Decision, answer: Answer): String = when (answer) {
+internal fun answerLabel(flow: FlowQuestions, play: TableBoard, names: Map<String, String>, decision: Decision, answer: Answer): String = when (answer) {
     is Answer.Targets -> answer.chosen.joinToString { targetName(flow, play, names, it) }.ifEmpty { "None" }
     is Answer.Objects -> answer.chosen.joinToString { objectName(flow, play, it) }.ifEmpty { "None" }
-    is Answer.Modes -> answer.chosen.joinToString(" · ") { i -> (decision as? Decision.Modes)?.options?.firstOrNull { it.index == i }?.text
+    // STK-040: the summary lists the chosen modes in printed order, as the engine does them (CR 700.2d, 608.2c)
+    is Answer.Modes -> answer.chosen.sorted().joinToString(" · ") { i -> (decision as? Decision.Modes)?.options?.firstOrNull { it.index == i }?.text
         ?: Faults.placeholder("CastPanel", "chosen mode without its text", "Mode ${i + 1}", mapOf("decision" to decision.id.value, "mode" to "$i")) }
     is Answer.Number -> answer.value.toString()
     is Answer.YesNo -> if (answer.yes) "Yes" else "No"

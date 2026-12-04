@@ -24,7 +24,8 @@ internal object Answers {
                 if (!d.repeatable && chosen.distinct().size != chosen.size) refuse("A mode can be chosen only once")
                 // blb: CR 700.2i: at most the limit's worth of pawprints
                 d.pawprintLimit?.let { limit -> if (chosen.sumOf { i -> d.options[i].pawprints } > limit) refuse("More than $limit {P} worth of modes") }
-                c.copy(modes = chosen, names = c.names.with(Plan.MODES_ASKED, NamedValue.Number(1)))
+                // CR 700.2d, 608.2c: the modes are done in the order the card prints them, whatever order they were picked in
+                c.copy(modes = chosen.sorted(), names = c.names.with(Plan.MODES_ASKED, NamedValue.Number(1)))
             }
             is Question.OptionalCost -> {
                 val times = when (answer) {

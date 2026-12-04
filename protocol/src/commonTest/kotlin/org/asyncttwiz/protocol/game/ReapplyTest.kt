@@ -519,6 +519,182 @@ class ReapplyTest {
         }
     }
 
+    private val communion = Cards.invent("Ember Communion", "{0}", "Sorcery",
+        "Look at the top four cards of your library. You may reveal a land card from among them and put it into your hand. " +
+            "Put the rest on the bottom of your library in a random order.")
+
+    /** Alice casts [name] (its targets Bob) and it resolves, each of her own decisions on the way answered with [choose]. */
+    private fun AsyncServer.castsAndChooses(name: String, choose: (Decision, List<Input.Answer>) -> Input.Answer? = { _, a -> a.firstOrNull() }) {
+        val chooser: (Decision, List<Input.Answer>) -> Input.Answer? = { d, answers ->
+            if (d is Decision.Targets) answers.firstOrNull { a -> a.toString().contains("Player(id=bob)") } ?: answers.firstOrNull() else choose(d, answers)
+        }
+        act(alice, Input.Cast(alice, hand(state(), alice, name)), follow = flow(alice, chooser)).getOrThrow()
+        repeat(10) {
+            playOn { it.engine.pending != null || it.engine.stack.isEmpty() }
+            if (pending() == null) return
+            act(alice, flow(alice, chooser)(state())!!, follow = flow(alice, chooser)).getOrThrow()
+        }
+        error("it didn't resolve")
+    }
+
+    /** The land among the options of her open choice, else the first listed answer. */
+    private fun landPick(model: () -> GameModel): (Decision, List<Input.Answer>) -> Input.Answer? = { d, answers ->
+        val e = model().engine
+        (d as? Decision.ChooseObjects)?.options?.firstOrNull { e.obj(it)?.definition?.faces?.first()?.name == "Forest" }
+            ?.let { Input.Answer(d.id, Answer.Objects(listOf(it))) } ?: answers.firstOrNull()
+    }
+
+    // HIS-115, HIS-116, TRN-124 (problem report QJL33K): a land, then Ember Communion (a look at her top four; she takes a Forest
+    // from among them), End turn: Bob's free mulligan, his mulligan to six and his bottom choice each make it again and it all
+    // stands, the Forest she took in her hand (the cards looked at have no place as she can see them: named by their position
+    // among the choice's cards)
+    @Test
+    fun aLookAtTheTopCardsChoiceStandsThroughEveryMulligan() {
+        val server = game(List(20) { "Forest" } + List(20) { communion }, seed = 11)
+        server.keepAndPlay()
+        server.act(server.alice, Input.PlayLand(server.alice, hand(server.state(), server.alice, "Forest"))).getOrThrow()
+        server.castsAndChooses(communion, landPick { server.state() })
+        server.playOn { it.engine.turn.number == 2 && it.engine.turn.step == TurnStep.PrecombatMain }
+        val aliceHand = server.state().engine.player(server.alice).hand.toList()
+        val oldLine = server.line().size
+        val first = assertIs<Acceptance.Reapplied>(server.bob(::mulligan))
+        assertNull(first.reapply.stoppedAt, "stands: ${first.reapply.why}; ${first.reapply.record}")
+        assertEquals(oldLine + 1, server.line().size, "every event of hers made again, after his mulligan")
+        assertTrue(first.reapply.events.drop(1).all { it.carriedFrom != null })
+        val second = assertIs<Acceptance.Reapplied>(server.bob(::mulligan))
+        assertNull(second.reapply.stoppedAt, "stands: ${second.reapply.why}")
+        val third = assertIs<Acceptance.Reapplied>(server.bob { d, m -> Answer.Objects(m.engine.player(server.bob).hand.take((d as Decision.ChooseObjects).min)) })
+        assertNull(third.reapply.stoppedAt, "stands: ${third.reapply.why}")
+        assertTrue(third.reapply.events.all { it.carriedFrom != null }, "every event of hers made again")
+        val s = server.state().engine
+        assertEquals(aliceHand, s.player(server.alice).hand.toList(), "her hand as it was, the Forest she took in it")
+        assertEquals(2, s.turn.number)
+    }
+
+    private val foresight = Cards.invent("Ember Foresight", "{0}", "Sorcery", "Scry 2. Surveil 1.")
+    private val pathfinding = Cards.invent("Ember Pathfinding", "{0}", "Sorcery",
+        "Search your library for a basic land card, reveal it, put it into your hand, then shuffle.")
+    private val glance = Cards.invent("Ember Glance", "{0}", "Sorcery",
+        "Look at the top two cards of target opponent's library. Exile one of them face down and put the other on the bottom of " +
+            "that library. You may play the exiled card for as long as it remains exiled, and you may spend mana as though it " +
+            "were mana of any color to cast that spell.")
+
+    /** One card where a choice of cards allows one, else the first answer listed. */
+    private fun one(d: Decision, answers: List<Input.Answer>): Input.Answer? =
+        (d as? Decision.ChooseObjects)?.takeIf { it.options.isNotEmpty() && (it.max ?: 1) >= 1 }?.let { Input.Answer(it.id, Answer.Objects(it.options.take(1))) }
+            ?: answers.firstOrNull()
+
+    /** Alice's turn 1 on Bob's assumed keep: [plays], then on to Bob's turn 2. Bob then mulligans: the result. */
+    private fun turnThenMulligan(deck: List<String>, plays: AsyncServer.() -> Unit): Pair<AsyncServer, Acceptance.Reapplied> {
+        val server = game(deck, seed = 11)
+        server.keepAndPlay()
+        server.plays()
+        server.playOn { it.engine.turn.number == 2 && it.engine.turn.step == TurnStep.PrecombatMain }
+        return server to assertIs<Acceptance.Reapplied>(server.bob(::mulligan))
+    }
+
+    // HIS-115, HIS-116: Scry 2 (one card to the bottom, then the order) and Surveil 1 (into the graveyard) look at her own
+    // library only: a mulligan of Bob's makes them again and they stand
+    @Test
+    fun aScryAndASurveilStandThroughAMulligan() {
+        var before: List<ObjectId> = emptyList()
+        val (server, r) = turnThenMulligan(List(20) { "Mountain" } + List(20) { foresight }) {
+            castsAndChooses(foresight, ::one)
+            before = state().engine.player(alice).graveyard.toList()
+        }
+        assertNull(r.reapply.stoppedAt, "stands: ${r.reapply.why}; ${r.reapply.record}")
+        assertTrue(r.reapply.events.drop(1).all { it.carriedFrom != null })
+        assertEquals(before.size, server.state().engine.player(server.alice).graveyard.size, "the Foresight and the card surveilled away")
+    }
+
+    // HIS-115, HIS-116: a search of her library for a basic land (into her hand, then a shuffle from her own stream) stands
+    // through Bob's mulligan
+    @Test
+    fun aSearchStandsThroughAMulligan() {
+        var hand: List<ObjectId> = emptyList()
+        val (server, r) = turnThenMulligan(List(20) { "Forest" } + List(20) { pathfinding }) {
+            castsAndChooses(pathfinding, ::one)
+            hand = state().engine.player(alice).hand.toList()
+        }
+        assertNull(r.reapply.stoppedAt, "stands: ${r.reapply.why}; ${r.reapply.record}")
+        assertEquals(hand.size, server.state().engine.player(server.alice).hand.size, "the land found in her hand")
+    }
+
+    // HIS-116: the guard: Ember Glance looks at Bob's top two cards and she exiles one of them (named by its position, as her
+    // own library's cards are); his mulligan shuffles his library, so she would see other cards: taken back from the cast,
+    // the land before it stands
+    @Test
+    fun aLookChoiceThatChangesWhatYouSeeIsStillTakenBack() {
+        val server = game(List(20) { "Mountain" } + List(20) { glance }, List(20) { "Island" } + List(20) { cub }, seed = 11)
+        server.keepAndPlay()
+        server.act(server.alice, Input.PlayLand(server.alice, hand(server.state(), server.alice, "Mountain"))).getOrThrow()
+        server.castsAndChooses(glance, ::one)
+        val r = assertIs<Acceptance.Reapplied>(server.bob(::mulligan))
+        val stopped = assertNotNull(r.reapply.stoppedAt, "taken back")
+        assertTrue(stopped.engine!!.steps.first().input is Input.Cast, "taken back from the cast: ${r.reapply.why}")
+        assertTrue(server.state().engine.battlefield.any { server.state().engine.obj(it)?.owner == server.alice }, "the land stands")
+    }
+
+    // Problem report QJL33K: carry names a card with no place as she can tell by its position among the open decision's cards,
+    // where the decision open now asks the same; not where it asks something else, nor a hidden card not among its cards
+    @Test
+    fun carryNamesAHiddenOptionByItsPlace() {
+        val server = game(List(20) { "Forest" } + List(20) { communion }, seed = 11)
+        server.keepAndPlay()
+        server.act(server.alice, Input.Cast(server.alice, hand(server.state(), server.alice, communion))).getOrThrow()
+        server.playOn { it.engine.pending != null }
+        val model = server.state()
+        val d = assertIs<Decision.ChooseObjects>(model.engine.pending!!.decision)
+        val key = arcanum.engine.Host.loopKey(model.engine, server.alice)
+        val picked = d.options.last()
+        assertNull(key.place(picked), "a card looked at has no place as she can tell")
+        // The same choice with other ids (as a rebuilt game names them): the card at the same position
+        fun renamed(id: ObjectId) = (id as ObjectId.Card).let { ObjectId.Card(it.card, it.zoneChanges + 7) }
+        val again = d.copy(id = arcanum.engine.decision.DecisionId("again"), options = d.options.map(::renamed), others = d.others.map(::renamed))
+        val input = Input.Answer(d.id, Answer.Objects(listOf(picked)))
+        val carried = Reapply.carry(input, key, d, key, again)
+        assertEquals(Input.Answer(again.id, Answer.Objects(listOf(renamed(picked)))), carried.input, carried.why)
+        // A choice asking something else (one card fewer): no position
+        val fewer = Reapply.carry(input, key, d, key, again.copy(options = again.options.dropLast(1)))
+        assertNull(fewer.input)
+        assertTrue(fewer.why!!.contains("asks something else"), fewer.why)
+        // A hidden card not among the decision's cards: no position
+        val library = model.engine.player(server.alice).library.last { it !in d.options && it !in d.others }
+        val stray = Reapply.carry(Input.Answer(d.id, Answer.Objects(listOf(library))), key, d, key, again)
+        assertNull(stray.input)
+        assertTrue(stray.why!!.contains("isn't among the cards"), stray.why)
+    }
+
+    // HIS-115, HIS-116, HIS-195 (problem report QJL33K): on the devices: Alice casts Ember Communion on Bob's assumed keep; her
+    // pick of a land among the cards she looks at is on its way when the server takes Bob's mulligan first: the pick is refused
+    // as stale, her phone makes it again on the event made from the one it was made on (the card named by its position among
+    // the choice's cards), and it ends up made once, with no note
+    @Test
+    fun aLookChoiceOnItsWayDuringAReapplyIsMadeAgain() {
+        val sim = DeviceSim(EngineGames(7, List(20) { "Forest" } + List(20) { communion } to List(40) { "Island" }))
+        val (a, b) = sim.aliceOnAssumedKeep()
+        val castOnly = sim.server.flow(sim.alice) { d, answers -> if (d is Decision.ChooseObjects) null else answers.firstOrNull() }
+        assertIs<GameDevice.Acted.Sent>(a.act(Input.Cast(sim.alice, hand(a.model, sim.alice, communion)), follow = castOnly))
+        sim.settle(only = listOf(sim.alice))
+        val d = assertIs<Decision.ChooseObjects>(a.model.engine.pending?.decision, "her choice among the cards looked at: ${a.status}")
+        val land = d.options.first { a.model.engine.obj(it)?.definition?.faces?.first()?.name == "Forest" }
+        val handBefore = a.model.engine.player(sim.alice).hand.size
+        a.notes()
+        assertIs<GameDevice.Acted.Sent>(a.act(Input.Answer(d.id, Answer.Objects(listOf(land))), follow = sim.server.flow(sim.alice)))
+        assertIs<GameDevice.Acted.Sent>(b.act(Input.Answer(b.model.engine.pending!!.decision.id, Answer.Option("Mulligan"))))
+        sim.flush(sim.bob)
+        sim.flush(sim.alice)
+        sim.settle()
+        val picked = (land as ObjectId.Card).card
+        val picks = sim.server.line().count { e -> e.engine?.steps.orEmpty().any { s ->
+            ((s.input as? Input.Answer)?.answer as? Answer.Objects)?.chosen?.singleOrNull()?.let { (it as? ObjectId.Card)?.card } == picked } }
+        assertEquals(1, picks, "the pick made once")
+        assertEquals(handBefore + 1, a.model.engine.player(sim.alice).hand.size, "the Forest in her hand")
+        assertNull(a.model.engine.pending, "no choice open again")
+        assertTrue(a.notes().none { it is GameDevice.Note.Refused || it is GameDevice.Note.Branched })
+        assertTrue(sim.equivalence().isEmpty(), sim.equivalence().toString())
+    }
+
     // HIS-115: Bob's declaration and Alice's Assume keep cross: whichever the server takes first stands
     @Test
     fun assumeKeepCrossingBobsMulliganIsStale() {

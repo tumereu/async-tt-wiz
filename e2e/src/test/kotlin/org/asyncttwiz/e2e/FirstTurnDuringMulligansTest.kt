@@ -328,6 +328,69 @@ class FirstTurnDuringMulligansTest : E2e() {
         assertTrue(lag.isEmpty(), "Bob saw her turn before keeping: $lag")
     }
 
+    // HIS-115, HIS-116, TRN-124 (problem report QJL33K): Alice plays a Mountain, casts Ember Communion (a look at her top four
+    // cards), picks the Mountain among them on its panel and holds End turn. Bob mulligans twice and bottoms a card: each makes
+    // her turn again and it stands (nothing of it depended on his hand or library): the Mountain she took stays in her hand,
+    // the choice never opens again, "Bob took a mulligan · your turn stands", and it is still Bob's turn
+    @Test fun aLookAtTopChoiceStandsThroughTwoMulligans() {
+        aliceAssumesBobsKeep(TestDeck("Communions", listOf(TestCards.mountain to 20, TestCards.communion to 20))) { a, _ ->
+            "Mountain" in hand(a) && "Ember Communion" in hand(a) && "Mountain" in library(a).take(4) }
+        alice.playFromHand("Mountain", this)
+        waitUntil("the Mountain on the battlefield") { alice.field("Mountain").isNotEmpty() && alice.inOwnMain() }
+        val inChoice = hasAnyAncestor(hasContentDescription("Automatum choice"))
+        alice.playFromHand("Ember Communion", this)
+        waitUntil("Alice's choice among the cards she looks at") {
+            alice.state.pending?.decision is arcanum.engine.decision.Decision.ChooseObjects && alice.shows(hasContentDescription("Mountain") and inChoice)
+        }
+        val mountains = alice.hand("Mountain").size
+        alice.nodes(hasContentDescription("Mountain") and inChoice)[0].performClick()
+        waitUntil("the Mountain picked") { alice.shows(hasContentDescription("Mountain, chosen") and inChoice) }
+        alice.text("OK").performClick()
+        waitUntil("the Mountain in Alice's hand, the Communion resolved") {
+            alice.hand("Mountain").size == mountains + 1 && alice.inOwnMain() && alice.state.stack.isEmpty()
+        }
+        // Holding the main button in Main 1 ends the turn
+        alice.hold("To combat")
+        waitUntil("Bob's turn on Alice's table, all of hers on the server") {
+            alice.state.turn.active == bob.me && alice.engine { device.session.pending.isEmpty() }
+        }
+        val hand = handNames(alice)
+        // Her own actions (her Keep, the land, the cast, the pick, End turn): each must still be on her line at the end
+        fun actions() = alice.engine { device.session.events }.filter { e -> e.author == alice.id && e.assumed == null &&
+            e.engine?.steps?.firstNotNullOfOrNull { it.input }.let { it != null && (it !is Input.PassPriority || e.press != null) } }
+        val before = actions().size
+        assertTrue(before >= 5, "her actions: ${actions()}")
+        bobOpens()
+        bob.tap("Mulligan")
+        waitUntil("Alice told her turn stands") { alice.told("${bob.name} took a mulligan · your turn stands") }
+        waitUntil("Bob in his opening with his second hand") {
+            mulligans(bob).size == 1 && bob.engine { device.session.pending.isEmpty() } && bob.showsEnabledControl("Mulligan")
+        }
+        bob.tap("Mulligan")
+        val panels = hasContentDescription("Keep or bottom") or hasContentDescription("Automatum choice")
+        waitUntil("the bottom of Bob's second mulligan asked") { mulligans(bob).size == 2 && bob.shows(panels) }
+        val bobsHand = bob.state.player(bob.me).hand.toList()
+        bob.nodes(hasContentDescription(cardName(bob.state, bobsHand.first())!!) and hasAnyAncestor(panels))[0].performClick()
+        waitUntil("the card picked for the bottom") {
+            bob.state.player(bob.me).hand.size == 6 || bob.shows(hasText("Bottom · 1") and hasAnyAncestor(panels))
+        }
+        if (bob.state.player(bob.me).hand.size == 7) bob.tap("OK")
+        waitUntil("six cards in Bob's hand, on the server") { bob.state.player(bob.me).hand.size == 6 && bob.engine { device.session.pending.isEmpty() } }
+        waitUntil("her turn made again on his bottom choice, on her phone") {
+            alice.engine { device.session.pending.isEmpty() && device.session.events.last().carriedFrom != null } &&
+                serverGame()?.headId == alice.engine { device.session.head }
+        }
+        // Only the stand-in bottom choice of her assumed keep is replaced by his own bottom choice; none of her actions is taken back
+        assertEquals(before, actions().size, "none of her actions taken back")
+        // Her Keep comes before his opening moves; every action after it was made again on them
+        assertTrue(actions().drop(1).all { it.carriedFrom != null }, "each made again: ${actions().map { it.id.take(8) to it.carriedFrom }}")
+        assertEquals(hand, handNames(alice), "the Mountain she took still in her hand")
+        assertTrue(alice.state.pending == null && !alice.shows(inChoice), "no choice open again: ${alice.screen()}")
+        assertEquals(bob.me, alice.state.turn.active, "still Bob's turn")
+        assertTrue(!alice.refusalSeen, "nothing refused: ${alice.shownTexts}")
+        assertNothingLeaked()
+    }
+
     // HIS-115, HIS-194, HIS-116, HIS-097, HIS-117: Alice plays a Mountain, then Ember Augury at Bob (she sees his top two cards). Bob
     // mulligans: her table goes back only to the Augury (with no note, HIS-185), the Mountain stays, the Augury is back in her hand; Bob never sees it
     @Test fun aRevealThatComesOutDifferentlyIsTakenBack() {

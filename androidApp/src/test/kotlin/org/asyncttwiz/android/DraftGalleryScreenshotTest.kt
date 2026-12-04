@@ -18,6 +18,8 @@ import org.robolectric.annotation.GraphicsMode
 import java.lang.reflect.Proxy
 import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.TimeUnit
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * The draft screens for the owner's gallery (backlog F1): every draft mode's pick screen inside the whole pod screen
@@ -121,14 +123,53 @@ class DraftGalleryScreenshotTest {
             pod("p4", "Grid with Bob", PodPhase.DRAFTING, PodAttention.NONE, 0, DraftMode.GRID, listOf(alice, bob)).copy(chatUnread = 2),
             pod("p5", "Winston duel", PodPhase.SETUP, PodAttention.NONE, 0, DraftMode.WINSTON, listOf(alice)),
             pod("p6", "Glimpse league", PodPhase.DRAFTED, PodAttention.NONE, 0, DraftMode.BOOSTER)),
-            invitations = listOf(PodInvitation("p7", "Winchester rematch", bob, "2026-11-07T00:00:00Z"))))
+            invitations = listOf(PodInvitation("p7", "Winchester rematch", bob, "2026-11-07T00:00:00Z",
+                source = "Bloomburrow, Duskmourn: House of Horror"))))
         compose.onNodeWithText("Your pick · 2 packs").assertIsDisplayed()
+        // DRF-012 (owner, 2026-12-04): the invitation names what the pod drafts under its name
+        compose.onNodeWithTag("pod-invitation-source").assertTextEquals("Bloomburrow, Duskmourn: House of Horror")
+        assertTrue(compose.onNodeWithText("Winchester rematch").getUnclippedBoundsInRoot().bottom <=
+            compose.onNodeWithTag("pod-invitation-source").getUnclippedBoundsInRoot().top, "under the pod's name")
         // DRF-012, LOB-269 (owner, 2026-11-30): the same chat bubble as every other game and pod row, only on the Grid pod's
         compose.onNodeWithTag("unread-chat-p4", useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("unread-chat-p1", useUnmergedTree = true).assertDoesNotExist()
         shot("pods-list", "The Pods screen lists Alice's pods in the shared order: two waiting for her pick (\"Your pick · 2 packs\" " +
-            "in Booster, just \"Your pick\" in Rotisserie) highlighted, a Sealed pod to build, Bob's invitation, then the rest; the Grid " +
+            "in Booster, just \"Your pick\" in Rotisserie) highlighted, a Sealed pod to build, Bob's invitation naming the sets it drafts " +
+            "under its name (owner, 2026-12-04), then the rest; the Grid " +
             "pod's name has the chat bubble for unread chat messages (owner, 2026-11-30).")
+    }
+
+    // DRF-341, DRF-076 (owner, 2026-12-04): Pod info, the first row of a started pod's ⋮ menu: read-only, the creator, members and
+    // what the pod drafts, each pack's set in pack order, then the setup form, nothing in it changeable, and one Close button
+    @Test @Config(qualifiers = "w412dp-h1300dp-port-xhdpi") fun podInfo() {
+        val source = PodSource(kind = PodSourceKind.SET, setCode = "BLB", setName = "Bloomburrow", packSets = listOf("BLB", "DSK", "BLB"),
+            packSetNames = listOf("Bloomburrow", "Duskmourn: House of Horror", "Bloomburrow"),
+            label = "Bloomburrow, Duskmourn: House of Horror")
+        val members = listOf(PodMember(alice, packsWaiting = 1, picking = true), PodMember(bob), PodMember(carol))
+        val detail = detail(PodPhase.DRAFTING, DraftSettings.booster().copy(sideboardLimit = 5), members, name = "Friday mix",
+            source = source).copy(draft = DraftPrivateView("alice", DraftPrivatePack("pack-a", 1, (0..13).map { copy(it) }, 1, null), 0,
+            emptyList(), round = 1, rounds = 3))
+        show(opened(detail))
+        compose.onNodeWithContentDescription("Pod actions").performClick()
+        compose.waitForIdle()
+        // The menu's first row
+        val rows = listOf("Pod info", "Destroy").map { compose.onNodeWithText(it).getUnclippedBoundsInRoot().top }
+        assertEquals(rows.sorted(), rows)
+        compose.onNodeWithTag("pod-info").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("pod-info-source").assertTextEquals(
+            "Drafts: Pack 1: Bloomburrow · Pack 2: Duskmourn: House of Horror · Pack 3: Bloomburrow")
+        compose.onNodeWithTag("pod-info-members").assertTextEquals("Members: Alice, Bob, Carol")
+        compose.onNodeWithTag("pod-mode").assertIsNotEnabled()
+        compose.onNodeWithTag("pod-source").assertDoesNotExist()
+        compose.onNodeWithTag("pod-info-close").assertIsDisplayed()
+        shot("pod-info", "A started Booster pod's ⋮ menu, its first row Pod info tapped: a read-only dialog with the creator, the " +
+            "members, \"Drafts: Pack 1: Bloomburrow · Pack 2: Duskmourn: House of Horror · Pack 3: Bloomburrow\", then the setup " +
+            "form as the members saw it (the name, \"Mixed sets\" with the pack grid, the mode and every setting tile, the " +
+            "sideboard limit 5 among them), nothing in it changeable, and one Close button.")
+        compose.onNodeWithTag("pod-info-close").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("pod-info-dialog").assertDoesNotExist()
     }
 
     // DRF-281, DRF-282, DRF-283, DRF-284, DRF-285, DRF-287 (a tall screen shows the whole form; Initial rares, owner 2026-11-21)
@@ -625,6 +666,18 @@ class DraftGalleryScreenshotTest {
         else shot("build", "Build after a Booster draft, opened on the Build tab (Build · Stats · Games) on a tall screen: Main, " +
             "Side and Maybe with their counts, basics rows, columns Lands then mana value with counts, duplicates as ×2, and Undo " +
             "with Submit deck at the bottom.")
+    }
+
+    // DRF-094, DRF-025 (owner, 2026-12-04): a pod with a sideboard limit of 8 shows it at the end of Build's Side header
+    @Test @Config(qualifiers = "w412dp-h1500dp-port-xhdpi") fun buildSideHeaderShowsTheLimit() {
+        val (pool, build) = buildCopies()
+        val detail = detail(PodPhase.DRAFTED, DraftSettings.booster().copy(sideboardLimit = 8), listOf(PodMember(alice, building = true),
+            PodMember(bob, submitted = true), PodMember(carol, building = true))).copy(draft = DraftPrivateView("alice", null, 0, pool),
+            build = build.copy(sideBasics = PodDeckBasics(plains = 1)))
+        show(opened(detail, PodTab.BUILD))
+        compose.onNodeWithText("Side 5 + 1 = 6 / 8").assertIsDisplayed()
+        shot("build-side-limit", "Build in a pod whose sideboard limit is 8: the Side header, holding five spells and a Plains, reads " +
+            "\"Side 5 + 1 = 6 / 8\", without a warning while the limit holds.")
     }
 
     // DRF-119, DRF-303, DRF-076 (owner, 2026-11-21, MT74XQ): Alice's Arena draft still runs (she has picks left), so Build says

@@ -1,0 +1,1 @@
+3: The target bar now asks in the card's own words, such as "Choose another target player".

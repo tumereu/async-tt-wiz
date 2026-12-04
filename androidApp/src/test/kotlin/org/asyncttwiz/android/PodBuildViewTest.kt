@@ -450,11 +450,14 @@ class PodBuildViewTest {
         val main = compose.onNodeWithTag("pod-build-warning-MAIN", useUnmergedTree = true).assertContentDescriptionEquals("Main needs 40 cards")
         compose.onNodeWithTag("pod-build-warning-SIDE", useUnmergedTree = true).assertContentDescriptionEquals("Side exceeds its limit of 0 cards")
         compose.onNodeWithTag("pod-build-warning-MAYBE", useUnmergedTree = true).assertDoesNotExist()
+        // DRF-094 (owner, 2026-12-04): Side's header ends with the pod's sideboard limit
+        compose.onNodeWithText("Side 1 / 0", useUnmergedTree = true).assertExists()
         assertTrue(compose.onNodeWithText("Main 1 + 30 = 31", useUnmergedTree = true).getUnclippedBoundsInRoot().right <= main.getUnclippedBoundsInRoot().left)
         compose.onNodeWithText("Submit deck (31)").assertIsNotEnabled()
         compose.waitForIdle()
         compose.onRoot().captureShot("$SCREENSHOTS/pod-build-warnings.png", "The Build tab with 31 cards in Main and a card in " +
-            "a Side limited to none: an amber warning icon by each header, the Submit button greyed for the same reasons.")
+            "a Side limited to none: an amber warning icon by each header, the Side header reading \"Side 1 / 0\" with the limit, the " +
+            "Submit button greyed for the same reasons.")
         main.performClick()
         compose.onNodeWithTag("pod-build-feed").assertExists()
     }

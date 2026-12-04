@@ -190,14 +190,20 @@ fun PodChallengeFeedback(state: LobbyState, retry: () -> Unit, dismiss: () -> Un
     }
 }
 
+/** The pod's ⋮ menu; with a started pod's [info] (DRF-076, DRF-341) its first row opens Pod info. */
 @Composable
 private fun PodOverflow(controller: PodController, creator: Boolean, phase: PodPhase, compact: Boolean = false,
-    startNow: Boolean = false) {
+    startNow: Boolean = false, info: PodDetail? = null) {
     var expanded by remember { mutableStateOf(false) }
+    var showingInfo by remember { mutableStateOf(false) }
     Box {
         if (compact) HoldTip("Pod actions") { IconButton({ expanded = true }, Modifier.size(32.dp)) { EntryIcon("Pod actions", "more") } }
         else ScreenIconButton("Pod actions", "more", { expanded = true })
         DropdownMenu(expanded, { expanded = false }) {
+            // DRF-341 (owner, 2026-12-04): Pod info first
+            if (info != null) DropdownMenuItem(text = { Text("Pod info") }, modifier = Modifier.testTag("pod-info"), onClick = {
+                expanded = false; showingInfo = true
+            })
             // Starting is otherwise "Start when everyone accepts" while invitations are pending.
             if (creator && phase == PodPhase.SETUP && startNow) DropdownMenuItem(text = { Text("Start now") }, onClick = {
                 expanded = false; controller.requestConfirmation(PodConfirmation.START)
@@ -210,6 +216,7 @@ private fun PodOverflow(controller: PodController, creator: Boolean, phase: PodP
             })
         }
     }
+    if (showingInfo && info != null) PodInfoDialog(info, controller.setPicker.state::set) { showingInfo = false }
 }
 
 /** DRF-170: the pod screens' chat button, a dot on it while the pod's chat holds messages of other members you haven't read. */
@@ -254,6 +261,9 @@ fun PodsList(state: PodState, accountId: String?, open: (String) -> Unit, respon
                 else OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(invitation.name, fontWeight = FontWeight.Bold)
+                        // DRF-012 (owner, 2026-12-04): what the pod drafts, under its name
+                        if (invitation.source.isNotBlank()) Text(invitation.source, Modifier.testTag("pod-invitation-source"),
+                            style = MaterialTheme.typography.bodySmall)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Avatar(invitation.creator); Text(invitation.creator.username)
                         }
@@ -519,7 +529,7 @@ private fun PodDraftScreen(controller: PodController, detail: PodDetail, account
     }
     val tabRow: @Composable (Modifier) -> Unit = { tabsModifier ->
         PodDraftTabs(tabs, selected, controller::tab, tabsModifier) {
-            PodOverflow(controller, detail.creator.accountId == accountId, detail.phase, compact = true)
+            PodOverflow(controller, detail.creator.accountId == accountId, detail.phase, compact = true, info = detail)
         }
     }
     Column(Modifier.fillMaxSize()) {

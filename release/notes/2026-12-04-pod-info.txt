@@ -1,0 +1,1 @@
+2: A pod's invitation names the set or cube it drafts, and "Pod info" in a started pod's menu shows all its settings.

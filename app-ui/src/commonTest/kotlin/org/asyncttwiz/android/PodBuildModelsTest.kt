@@ -48,6 +48,20 @@ class PodBuildModelsTest {
         assertEquals("Side 1", podBuildSideTitle(build.copy(copies = listOf(PodDeckCopy("0", PodDeckCategory.SIDE))), copies, definitions))
     }
 
+    // DRF-094, DRF-025 (owner, 2026-12-04): with a sideboard limit Side's header ends with it, the total being the one the deck
+    // rules count; an unlimited Side shows none
+    @Test fun sideHeaderEndsWithTheSideboardLimit() {
+        val land = CardDefinition("Dual", listOf(DefinitionFace("front", "Dual", typeLine = "Land — Island Swamp")))
+        val copies = mapOf("0" to DraftCopy("0", "spell"), "side" to DraftCopy("side", "land"))
+        val definitions = mapOf("land" to land)
+        val oneSpell = PodDeckBuild(listOf(PodDeckCopy("0", PodDeckCategory.SIDE)))
+        assertEquals("Side 1 / 5", podBuildSideTitle(oneSpell, copies, definitions, 5))
+        val lands = PodDeckBuild(listOf(PodDeckCopy("side", PodDeckCategory.SIDE)), sideBasics = PodDeckBasics(plains = 2))
+        assertEquals("Side 0 + 3 = 3 / 5", podBuildSideTitle(lands, copies, definitions, 5))
+        assertEquals("Side 0 / 0", podBuildSideTitle(PodDeckBuild(), copies, definitions, 0))
+        assertEquals("Side 1", podBuildSideTitle(oneSpell, copies, definitions, null))
+    }
+
     // DRF-076, DRF-077 (owner, 2026-11-21: Games only once your own draft is done; the default follows your own draft, DRF-119)
     @Test fun tabsHideDraftAfterCompletionAndDefaultToSubmissionStatus() {
         assertEquals(listOf(PodTab.DRAFT, PodTab.BUILD, PodTab.STATS), podTabs(PodPhase.DRAFTING))

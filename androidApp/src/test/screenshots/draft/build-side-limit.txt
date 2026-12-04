@@ -1,0 +1,1 @@
+Build in a pod whose sideboard limit is 8: the Side header, holding five spells and a Plains, reads "Side 5 + 1 = 6 / 8", without a warning while the limit holds.

@@ -215,7 +215,7 @@ class TableStatesScreenshotTest {
         if (kind.startsWith("combat")) {
             compose.onNodeWithContentDescription("Table actions").assertIsDisplayed().assertIsEnabled()
             val scene = TablePresentation.scene(f.game, engineTableBoard(current(), f.a), f.a, image.width.toFloat(), image.height.toFloat(), landscape,
-                landscapeHome = true)
+                landscapeHome = true, appearance = PhoneCardAppearance)
             if (kind == "combat") assertRenderedLandsBands(image, scene, f.a, turnPlayer = current().board.turn.accountId)
             // CMB-042: the title size of the band's cards (never narrower than COMBAT_MIN_CARD at zoom 1), zooming with the band
             val zoom = scene.camera.zoom

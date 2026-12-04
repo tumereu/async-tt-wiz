@@ -1,0 +1,1 @@
+2: New starting card settings: bigger hand cards, smaller card names, and mana costs shown. The mana symbols now sit level with the card name.

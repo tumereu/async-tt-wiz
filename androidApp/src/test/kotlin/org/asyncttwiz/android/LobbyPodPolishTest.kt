@@ -41,6 +41,26 @@ class LobbyPodPolishTest {
         } finally { fixture.lobby.close() }
     }
 
+    // DRF-340 (owner, 2026-12-04): a pod game's Prepare deck shows the pod's sideboard limit in the Sideboard header, the
+    // Mainboard header none; without a limit the header stays a plain count
+    @Test fun podPreparationShowsTheSideboardLimitInItsHeader() {
+        val fixture = ScreenFixtures().also { it.configure("prepare-deck-faded") }
+        val preparation = fixture.lobby.state.preparation!!
+        fixture.lobby.seed(fixture.lobby.state.copy(preparation = preparation.copy(podRules = PodGameRules(sideboardLimit = 15))))
+        try {
+            compose.setContent { ScreenTheme { PreparationScreen(fixture.lobby, "a", false) } }
+            compose.onNodeWithText("Mainboard · 59").assertIsDisplayed()
+            compose.onNodeWithTag("preparation").performScrollToNode(hasText("Sideboard · 16 / 15"))
+            compose.onNodeWithText("Sideboard · 16 / 15").assertIsDisplayed()
+            compose.onRoot().captureShot("$SCREENSHOTS/prepare-pod-sideboard-limit.png", "Prepare deck of a pod game whose " +
+                "sideboard limit is 15, scrolled to the Sideboard: its header reads \"Sideboard · 16 / 15\", the pod's limit after " +
+                "the count.")
+            fixture.lobby.seed(fixture.lobby.state.copy(preparation = preparation.copy(podRules = PodGameRules())))
+            compose.waitForIdle()
+            compose.onNodeWithText("Sideboard · 16").assertIsDisplayed()
+        } finally { fixture.lobby.close() }
+    }
+
     // LOB-047, LOB-048
     @Test fun preparationShowsBothSectionsInOneScrollWithTypeGroupsAndATapMenu() {
         val fixture = ScreenFixtures().also { it.configure("prepare-deck-faded") }

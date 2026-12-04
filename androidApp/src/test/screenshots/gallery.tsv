@@ -114,7 +114,7 @@ number	item	screenshot	catalog	decisions	sequence
 113	Targeting: a picked card alone	battlefield/target-picked-alone.png	STK-047 TBL-117	Targets
 114	Issue: cast panel covers your lands (portrait)	cast-panel/covers-lands.png	STK-024 STK-023
 115	Issue: target bar covers your lands (landscape); now it stands on the bottom bar, nothing of the bar covered (owner 2026-11-26)	battlefield/group-opened-targets-6-landscape.png	STK-047 STK-044	Targets
-116	Draft: Pods list with pick, build and setup statuses	draft/pods-list.png	DRF-012 DRF-013
+116	Draft: Pods list with pick, build and setup statuses, the invitation naming what its pod drafts (owner 2026-12-04)	draft/pods-list.png	DRF-012 DRF-013
 117	Draft: pod setup with the mode button and setting tiles	draft/setup-booster.png	DRF-016 DRF-020 DRF-022 DRF-026 DRF-027 DRF-030 DRF-036 DRF-051 DRF-142
 118	Draft: mode popup with every mode and its player range	non-gameplay/pod-mode-portrait.png	DRF-020
 119	Draft: presets dialog, Glimpse an ordinary preset	draft/presets.png	DRF-031 DRF-032
@@ -177,7 +177,7 @@ number	item	screenshot	catalog	decisions	sequence
 176	Dashed attacker slot on the active lane	combat-band/attacker-slot.png	CMB-028 CMB-012
 177	Assume mode with the blocker slots	combat-band/assume-slots.png	CMB-040 CMB-034
 178	Draft: Build deck cover chooser	pod-build-cover.png	DRF-166 LOB-058
-179	Draft: Build header warnings	pod-build-warnings.png	DRF-094 DRF-119
+179	Draft: Build header warnings, Side's header ending with its limit ("Side 1 / 0")	pod-build-warnings.png	DRF-094 DRF-119
 180	Stats: Graphs in landscape with full-width tiles	match-history/stats-graphs-landscape.png	LOB-132
 181	Game end dialog with your OK standing	engine/game-end-waiting.png	TRN-065
 182	Your own reveal shows you the panel too	engine/reveal-panel-own.png	HIS-110 STK-044
@@ -241,7 +241,7 @@ number	item	screenshot	catalog	decisions	sequence
 250	Desktop: Hide search folds the search into the Search rail, the deck taking the width	desktop/deck-editor-search-hidden.png	WEB-040		Desktop screens
 251	Desktop: Stats graphs in two columns	desktop/stats-graphs.png	WEB-042 LOB-132		Desktop screens
 252	Desktop: Settings' groups as cards in two columns	desktop/settings.png	WEB-043 WEB-035		Desktop screens
-253	Desktop: the draft pick, click keeps and right-click burns, the trays at the bottom with Confirm at the end of their row, the tabs in the header's row	desktop/draft-pick.png	WEB-044 WEB-036 WEB-062 DRF-056		Desktop screens
+253	Desktop: the draft pick, click keeps and right-click burns, no ⋯ menu button (owner 2026-12-04), the trays at the bottom with Confirm at the end of their row, the tabs in the header's row	desktop/draft-pick.png	WEB-044 WEB-036 WEB-062 DRF-056		Desktop screens
 254	Desktop: Build's overlapping columns with a card's edge zones under the pointer, no review	desktop/build-edge-zones.png	WEB-045 WEB-063		Desktop screens
 255	Web: Settings → This browser, notifications on (the kinds are the account's, under Notifications), and Install app	web/browser-settings.png	WEB-050 WEB-051 WEB-054		Browser notifications
 256	Web: notifications refused by the browser, the switch back off	web/browser-notifications-blocked.png	WEB-050		Browser notifications
@@ -263,7 +263,7 @@ number	item	screenshot	catalog	decisions	sequence
 276	Combat chips zoomed all the way out: "attacking" scaled down with the card, no chip naming the target	combat-band/chips-zoomed-out.png	CMB-035
 277	Picking on the table: a stack a tap spreads open glows as a pile holding choices; spread, each member has the targeting glow	table-pick/sacrifice-spread.png	TBL-117 TBL-130 STK-047
 278	An uncrewed Vehicle: "Crew 2" before its P/T in its bottom text	battlefield/vehicle-crew.png	TBL-137
-279	Desktop draft pick in the owner's 1920 × 919 window: keep and burn marks and the trays' count chips half as large again	desktop/draft-pick-marks-1920.png	WEB-044 DRF-061 DRF-065
+279	Desktop draft pick in the owner's 1920 × 919 window: keep and burn marks and the trays' count chips half as large again, no ⋯ (owner 2026-12-04)	desktop/draft-pick-marks-1920.png	WEB-044 DRF-061 DRF-065
 280	Desktop: the pod's Stats at a readable width centred in two columns, the deck's numbers left, colours, notes and counters right	desktop/stats.png	WEB-061 DRF-111 DRF-114 DRF-118		
 281	Desktop table: the chat dock open, the Stack on the field at the battlefields' right edge beside it, never under it	desktop/stack-beside-chat.png	WEB-017 STK-007 WEB-020		
 282	Desktop table: the hand a fan of printed card pictures at the bottom, partly below the window, the whole fan in view at its sides	desktop/hand-fan.png	WEB-015 WEB-016 WEB-018 WEB-022 TBL-139		
@@ -290,12 +290,12 @@ number	item	screenshot	catalog	decisions	sequence
 303	Stack list with a copied trigger: "Copy of …" and the copy marker over the original	choice-source/stack-copy-list.png	STK-212 STK-018		Copies
 304	Cards exiled from a library show as a reveal	engine/reveal-panel-library-exile.png	HIS-233 HIS-110 STK-044		
 305	Choosing the card a mana ability's cost exiles while paying	cast-panel/mana-cost-pick.png	STK-214 STK-191		
-307	Game Inspect pinned: rules reminder chips under the card, a tap on Ward explains it	inspect/reminders-pinned.png	TBL-209 TBL-210		Rules reminders
-308	Draft Inspect: rules reminder chips under the card, each with its explanation	inspect/reminders-draft.png	TBL-209 TBL-210 DRF-063		Rules reminders
+307	Game Inspect pinned: rules reminder chips under the card, a tap on Ward explains it; each chip drawn as information: neutral outline, no fill, light grey text, a small ⓘ before the word (owner 2026-12-04, variant A)	inspect/reminders-pinned.png	TBL-209 TBL-210		Rules reminders
+308	Draft Inspect: rules reminder chips under the card, each with its explanation; each chip drawn as information: neutral outline, no fill, light grey text, a small ⓘ before the word (owner 2026-12-04, variant A)	inspect/reminders-draft.png	TBL-209 TBL-210 DRF-063		Rules reminders
 309	The other player's cards they may play from other zones: a cyan chip in their row of round chips and its list "Playable from other zones", each card with its zone's pile badge in its top-right corner	states/other-playable.png	ZON-136		
 310	A shake says why in a bubble rising from what shook	engine/refusal-bubble.png	TBL-118 TBL-212		
 315	Draft: "While you were away" in a Rotisserie pod	pod-rotisserie-away.png	DRF-239 DRF-240		
-316	Desktop draft: the quick look of a double-faced pack card	desktop/draft-quick-look.png	WEB-117		
+316	Desktop draft: the quick look of a double-faced pack card, now its other face and its rules reminders, not its picture (owner 2026-12-04)	desktop/draft-quick-look.png	WEB-117		
 317	Draft: Stats Colors pie by cast cost, a slice per colour and colour combination, each card once	pod-stats-colors.png	DRF-117 DRF-242		
 318	The main button says Resolve while the other player's spell is still shown, what comes once it lands	engine/main-button-during-play.png	TRN-163 TRN-165 TBL-203	
 320	Draft: the Rotisserie pool filtered by its popup (red, mana value 1), the button filled with a dot	pod-rotisserie-filter.png	DRF-250 DRF-252 DRF-253		Draft filter
@@ -308,7 +308,7 @@ number	item	screenshot	catalog	decisions	sequence
 342	Holding the other player's face-down creature lists its counters and effects	states/face-down-inspect.png	TBL-231
 350	Draft: Arena setup with its tiles and summary	draft/setup-arena.png	DRF-281 DRF-282 DRF-283 DRF-284 DRF-285 DRF-287		Arena
 351	Draft: Arena pick screen on the phone	draft/arena-pick.png	DRF-288 DRF-280		Arena
-352	Desktop draft: Arena pick with a quick look	desktop/arena-pick.png	DRF-288 WEB-117		Arena
+352	Desktop draft: Arena pick, resting on a plain card: no quick look (owner 2026-12-04)	desktop/arena-pick.png	DRF-288 WEB-117		Arena
 353	Manage decks: a saved deck's ⋮ Move to… dialog, the top level and the categories as a tree of rows a tap moves to, its own category greyed "here"	lending/move-deck.png	LOB-262
 354	The other player's special action shown large before it flies into its own card	engine/play-show-special-action.png	HIS-112 HIS-031 TBL-115
 355	Desktop: the hover look on a battlefield card (the main button plain again)	desktop/hover-card.png	WEB-139 WEB-140
@@ -375,7 +375,7 @@ number	item	screenshot	catalog	decisions	sequence
 550	Waiting dots: the Menu screen, the hamburger red for your move, each row in its own colour (red, blue, green)	waiting-dots/menu.png	LOB-267 LOB-268 LOB-269		Waiting dots
 551	Waiting dots: at a game's table its own move gives none, the hamburger blue for a pick elsewhere	waiting-dots/table-pick.png	LOB-268		Waiting dots
 552	Waiting dots: a started pod's hamburger green for a deck to build in another pod	waiting-dots/pod-build.png	DRF-306 LOB-268		Waiting dots
-553	Waiting dots: the side menu over that pod, the other pod's row green, the open pod's none	waiting-dots/side-menu-pod.png	LOB-269		Waiting dots
+553	Waiting dots: the side menu over that pod, the other pod's row green, the open pod's none; each name on its own full-width line, the avatars under it (owner 2026-12-04)	waiting-dots/side-menu-pod.png	LOB-269		Waiting dots
 554	Chat before the game starts: the lobby header's chat button with the unread dot	chat/lobby-chat-button.png	LOB-271 LOB-163		Chat before the game starts
 555	Chat before the game starts: the game's chat open over the lobby	chat/lobby-chat.png	LOB-271		Chat before the game starts
 556	Chat before the game starts: a game in setup offers its chat in its row's menu, beside Cancel game	chat/games-list-setup-row-menu.png	LOB-148 LOB-026		Chat before the game starts
@@ -395,13 +395,13 @@ number	item	screenshot	catalog	decisions	sequence
 570	Pod setup of a solo draft: the creator alone with two bots, warned that there is no one to play against	draft/setup-solo.png	DRF-296 DRF-301 DRF-035		
 571	Landscape with large hand cards: the battlefield seen beside and under your hand's fan, its cards standing over it, no hand row behind them	battlefield/under-large-hand-landscape.png	TBL-238 TBL-144 ZON-138		
 572	Pile choice for the player who chooses: the spell's whole text under the title (owner-reported fix), "An opponent chooses one of the piles." highlighted in it (owner 2026-11-26), a face-up pile drawn as its cards, a face-down pile as card backs, each with its count and a Choose button	choice-source/pile-choice.png	STK-229 STK-230 STK-181 STK-044	ChooseOption	
-573	Side menu (portrait drawer): one list of five above the buttons, one of each: your move red, a pod invitation blue, a deck to build green, a game without a dot, the challenge you can't accept yet last; each first avatar with its game or pod badge (owner 2026-11-26)	side-menu/drawer-mix.png	LOB-018 LOB-269 LOB-267 LOB-025		Side menu list
-574	Side menu: with eight games and pods, only the five most important show	side-menu/drawer-five-of-many.png	LOB-018 LOB-267		Side menu list
-575	Side menu at a game's table: the open game keeps its place first, highlighted, without its dot	side-menu/drawer-open-game.png	LOB-018 LOB-269		Side menu list
-576	Side menu with only two games and pods: two rows	side-menu/drawer-two.png	LOB-018		Side menu list
+573	Side menu (portrait drawer): one list of five above the buttons, one of each: your move red, a pod invitation blue, a deck to build green, a game without a dot, the challenge you can't accept yet last; each first avatar with its game or pod badge (owner 2026-11-26); each name on its own full-width line, the avatars under it (owner 2026-12-04)	side-menu/drawer-mix.png	LOB-018 LOB-269 LOB-267 LOB-025		Side menu list
+574	Side menu: with eight games and pods, only the five most important show; each name on its own full-width line, the avatars under it (owner 2026-12-04)	side-menu/drawer-five-of-many.png	LOB-018 LOB-267		Side menu list
+575	Side menu at a game's table: the open game keeps its place first, highlighted, without its dot; each name on its own full-width line, the avatars under it (owner 2026-12-04)	side-menu/drawer-open-game.png	LOB-018 LOB-269		Side menu list
+576	Side menu with only two games and pods: two rows; each name on its own full-width line, the avatars under it (owner 2026-12-04)	side-menu/drawer-two.png	LOB-018		Side menu list
 577	Side menu of a player with no games or pods: only the buttons	side-menu/drawer-empty.png	LOB-018		Side menu list
-578	Side menu: landscape's permanent side area with the same list	side-menu/landscape.png	LOB-018 WEB-037		Side menu list
-579	Side menu: the desktop's permanent side menu with the same list	side-menu/desktop.png	LOB-018 WEB-037		Side menu list
+578	Side menu: landscape's permanent side area with the same list; each name on its own full-width line, the avatars under it (owner 2026-12-04)	side-menu/landscape.png	LOB-018 WEB-037		Side menu list
+579	Side menu: the desktop's permanent side menu with the same list; each name on its own full-width line, the avatars under it (owner 2026-12-04)	side-menu/desktop.png	LOB-018 WEB-037		Side menu list
 580	Menu screen: only a pod invitation waits, the hamburger and its Pods panel row blue	side-menu/menu-pod-invitation.png	LOB-268 LOB-269 LOB-017		Side menu list
 581	Exert on the band: a staged attacker that may exert as it attacks has no toggle any more (chosen in the costs panel, 670)	combat-band/exert-off.png	CMB-037		Exert chip
 582	Exert chosen in the costs panel: an amber Exert cost chip under the staged copy (choice: as a cost it must pay shows); it takes no touch of its own (owner 2026-11-26)	combat-band/exert-on.png	CMB-037 CMB-044 TBL-240		Exert chip
@@ -483,7 +483,7 @@ number	item	screenshot	catalog	decisions	sequence
 706	Landscape reveal panel: at the left, standing on the bottom bar	landscape-panels/reveal.png	STK-044 HIS-110		Landscape panels
 707	Landscape costs panel "Declare attackers": at the left, standing on the bottom bar, the combat band beside it	landscape-panels/costs-panel.png	STK-044 CMB-098		Landscape panels
 708	Landscape with 2.5x hand cards: the hand cards standing over the battlefield are drawn in front of the choice panel (dimmed as the hand is while a choice is open); they cover the panel's No / Yes, which still take the taps	landscape-panels/large-hand-cards.png	STK-044 TBL-238	May	Landscape panels
-709	Choice: the side menu row's badge is a white 16 dp disc with a thin outline on the first avatar's bottom-left corner (the corner a pod's second avatar leaves free), crossed swords for a game or game invitation, the Pods table for a pod or pod invitation (as in 573)	side-menu/drawer-mix.png	LOB-018		
+709	Choice: the side menu row's badge is a white 16 dp disc with a thin outline on the first avatar's bottom-left corner (the corner a pod's second avatar leaves free), crossed swords for a game or game invitation, the Pods table for a pod or pod invitation (as in 573); the avatars now sit under the name, which has the row's full width (owner 2026-12-04)	side-menu/drawer-mix.png	LOB-018		
 710	Settings → Notifications: a switch per kind with what it covers (choice: these lines), Sound and vibration under them (Android)	settings/notifications.png	LOB-276 LOB-278 LOB-072		Notification settings
 711	Choice: while you declare attackers, the other player's creatures show the violet combat keyword badges on their battlefield cards (flying, deathtouch; reach, first strike, vigilance), above each card, away from the combat band; a closed group's on its top card	combat-band/opponent-badges.png	CMB-064 TBL-240		
 712	An Aura or Equipment peeks out above its creature by exactly its title bar as drawn: its name shows, none of its art	battlefield/attached-one.png	TBL-179 SYS-155		Attachment peek
@@ -538,7 +538,7 @@ number	item	screenshot	catalog	decisions	sequence
 861	Battlefields of every tint: each colour, gold, the hybrid's gradient, silver; lands of one colour, two (gradient), any colour (gold) and colourless (silver) (choice: the tint colours, keeping 84% of each text's contrast on white)	battlefield/tints.png	TBL-245		Card faces
 862	Discard panel with "Show mana costs" on: each card tinted, its mana cost symbol the name text's height at the right end of its name row (the name clipped at it), its type icon and P/T	panels/discard-types-pt.png	TBL-239 TBL-245 TBL-246	ChooseObjects	Card faces
 863	Graveyard list with "Show mana costs" on: tints, mana costs in the name rows (symbols the name text's height), type icons, printed P/T and loyalty	zones/graveyard-types-pt.png	TBL-239 TBL-245 TBL-246		Card faces
-864	The hand by default ("Show mana costs" off): tints, type icons and P/T, no symbols	hand-faces/mana-costs-off.png	TBL-247		Card faces
+864	The hand with "Show mana costs" switched off (on by default since 2026-12-04): tints, type icons and P/T, no symbols	hand-faces/mana-costs-off.png	TBL-247		Card faces
 865	Settings → Table: the "Show mana costs" switch (off by default), turned on	settings/show-mana-costs.png	TBL-247		Card faces
 866	Mana costs in the name row, portrait: each symbol the name text's height, the name clipped at the symbols, nothing over the art (choice: the symbols take at most about two thirds of the row, so a longer cost such as the four-symbol one shrinks)	hand-faces/portrait.png	TBL-245 TBL-246		Mana costs in the name row
 867	Landscape: the symbols the name text's height; the fan covers each card's name-row symbols but the last's	hand-faces/landscape.png	TBL-245 TBL-246		Mana costs in the name row
@@ -548,8 +548,8 @@ number	item	screenshot	catalog	decisions	sequence
 883	Linked cards: pinned, the linked cards stay under the shrunk card, where a hold inspects them	inspect/linked-pinned.png	TBL-241		Linked cards
 884	Linked cards: a face-down hideaway card, face up to its controller who may look at it	inspect/linked-hideaway-own.png	TBL-241 ZON-073		Linked cards
 885	Linked cards: the same hideaway card to the opponent, a card back	inspect/linked-hideaway-other.png	TBL-241 ZON-073		Linked cards
-886	Card type chips: a Saga's chip first, explained when tapped (choice: the explanation's words)	inspect/type-chip-saga.png	TBL-209 TBL-210		Card type chips
-887	Card type chips: a legendary planeswalker's Legendary and Planeswalker chips, Planeswalker explained (choice: the words)	inspect/type-chip-planeswalker.png	TBL-209 TBL-210		Card type chips
+886	Card type chips: a Saga's chip first, explained when tapped (choice: the explanation's words); each chip drawn as information: neutral outline, no fill, light grey text, a small ⓘ before the word (owner 2026-12-04, variant A)	inspect/type-chip-saga.png	TBL-209 TBL-210		Card type chips
+887	Card type chips: a legendary planeswalker's Legendary and Planeswalker chips, Planeswalker explained (choice: the words); each chip drawn as information: neutral outline, no fill, light grey text, a small ⓘ before the word (owner 2026-12-04, variant A)	inspect/type-chip-planeswalker.png	TBL-209 TBL-210		Card type chips
 901	Resolutions one by one, before: three life-gain triggers resolving at today's pace, the life tag adding up without a beat between	clips/trigger-timing/life-gain-before.webp	TBL-150 HIS-031 HIS-138	OrderTriggers	Resolutions one by one
 902	After: the same three, each followed by a 0.15 s beat (a repeat's as long; owner, 2026-11-30), the life tag popping with each gain (choice: the pop 0.2 s, a third larger)	clips/trigger-timing/life-gain.webp	TBL-150 HIS-031 HIS-138 TBL-038	OrderTriggers	Resolutions one by one
 903	Before: three Kindle Wardens' counter triggers resolving at today's pace	clips/trigger-timing/counters-before.webp	TBL-150 HIS-031 HIS-138	OrderTriggers	Resolutions one by one
@@ -568,7 +568,7 @@ number	item	screenshot	catalog	decisions	sequence
 930	Timeline mode in a long game: the scrubber along the strip's bottom edge and the speed chip (2×) before the gear (choice: speeds 1×, 2×, 4×; the chip's and the scrubber's look)	timeline/long-scrubber.png	HIS-270 HIS-271 HIS-010		Timeline for long games
 931	Your Library showing its top card face up with the eye while an ability lets you look at it (choice: the card face up on the pile and the eye of a revealed top card in its corner)	engine/library-top-seen.png	ZON-143 ZON-012		
 932	Unread messages: the Menu screen, the hamburger green for unread chat messages, the game and pod rows with the green dot and a chat bubble after the name (choice: the bubble after the name, in the other player's colour)	waiting-dots/unread-menu.png	LOB-267 LOB-268 LOB-269		Unread messages
-933	Unread messages: the side menu, the rows with unread messages first among the green rows, each with the green dot and the chat bubble	waiting-dots/unread-side-menu.png	LOB-269 LOB-018		Unread messages
+933	Unread messages: the side menu, the rows with unread messages first among the green rows, each with the green dot and the chat bubble; each name on its own full-width line, the avatars under it (owner 2026-12-04)	waiting-dots/unread-side-menu.png	LOB-269 LOB-018		Unread messages
 934	Stats: a kept Grid opened on Your picks: each grid as it was when you picked, the lines taken before you with their bands and avatars, yours with your band, the cards' ratings, no arrows or line totals (choice: a Your picks chip with your avatar first in the Picks chip row, chosen on opening)	stats/your-picks-grid.png	DRF-333 DRF-334 LOB-281		Your picks
 935	Stats: a kept Rochester on Your picks: each pick's pack as it was at your turn, your card marked as a keep	stats/your-picks-rochester.png	DRF-333 DRF-335		Your picks
 936	Stats: a kept Winchester on Your picks: every pile at your pick, the one you took marked (choice: "Pile 4 · 3 cards · taken", "Pick 1" counting your own picks)	stats/your-picks-winchester.png	DRF-333 DRF-336		Your picks
@@ -589,3 +589,13 @@ number	item	screenshot	catalog	decisions	sequence
 980	Inspect: a requirement from the other player's effect keeps the card's "you" with the player's name in brackets: "Attacks a player other than you (Bob) if able"	states/requirement-player-words.png	TBL-134		
 981	Damage preview that depends on a choice: the red chip inside the band beside the eye (choice: placed just left of the eye)	combat-band/depends-chip.png	CMB-102		Depends on a choice
 982	Holding the "Depends on a choice" chip names the choice assumed and the answer taken	combat-band/depends-chip-tip.png	CMB-102		Depends on a choice
+983	Side menu row before 2026-12-04 (recorded from master before the change): the avatars beside the name, which a long name shares its row with	side-menu/drawer-mix-before.png	LOB-018		Side menu row (before/after)
+984	Side menu row after 2026-12-04: each name on its own full-width line after its dot slot, the avatars with their badge under it beside the other lines, the chevron centred on them (choice per Q1.1: centred on the lower block)	side-menu/drawer-mix.png	LOB-018 LOB-269		Side menu row (before/after)
+985	Build: Side header with the pod's sideboard limit, "Side 5 + 1 = 6 / 8" (choice per Q4.1: Build's own form without "·")	draft/build-side-limit.png	DRF-094 DRF-025		Side limit header
+986	Desktop Build: Side header over its limit, "Side 1 + 1 = 2 / 1" with the warning icon	desktop/build-side-limit.png	DRF-094 DRF-025		Side limit header
+987	Prepare deck of a pod game: "Sideboard · 16 / 15", the pod's limit in the Sideboard header	prepare-pod-sideboard-limit.png	DRF-340		Side limit header
+988	Desktop draft hover: a one-faced card with keywords, its quick look only the rules reminders panel, no picture	desktop/draft-quick-look-reminders.png	WEB-117 TBL-210		Desktop draft hover
+989	Desktop draft hover: a plain card with neither reminders nor another face shows no quick look	desktop/draft-quick-look-none.png	WEB-117		Desktop draft hover
+990	Pod info: the first row of a started pod's ⋮ menu, a read-only dialog with the creator, members, each pack's set in pack order and the setup form (choice: the read-only form as members see it in setup; runs of one set joined, "Packs 2–3")	draft/pod-info.png	DRF-341 DRF-076		Pod info
+991	Pod info on the desktop layout, from the ⋮ at the end of the header's tabs, a cube pod	desktop/pod-info.png	DRF-341 WEB-062		Pod info
+992	Mana costs at Title 1.5×, at 4× density: the symbols centred on the middle of the name's capitals (fixed 2026-12-04; 0.75× shows in 866 once the new defaults are in)	hand-faces/title-1.5.png	TBL-246		

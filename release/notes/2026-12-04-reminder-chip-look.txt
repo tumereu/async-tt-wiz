@@ -1,0 +1,1 @@
+3: Rules reminder chips under a card now look like information, not like effects on the card.

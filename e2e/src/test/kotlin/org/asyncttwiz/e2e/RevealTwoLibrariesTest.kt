@@ -9,6 +9,7 @@ import org.asyncttwiz.android.AppLog
 import org.asyncttwiz.protocol.game.PlaySettings
 import org.junit.Test
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -21,14 +22,17 @@ class RevealTwoLibrariesTest : E2e() {
     private fun E2ePlayer.panelTitle(): String? = nodes(hasText(" exiled ", substring = true) and hasAnyAncestor(hasContentDescription("Reveal")))
         .fetchSemanticsNodes().firstNotNullOfOrNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } }
 
-    // HIS-110, HIS-233, STK-225 (problem report E9UCDK): Bob's Rift Sovereign exiles from both libraries in one event: on Alice's phone the
-    // panel of one library opens, her OK closes it and the other library's panel opens straight after, closed by her second OK; Bob's
-    // choice of spells to cast is his one panel for those cards. No board ever holds a reveal behind a closed panel
+    // HIS-110, HIS-233, STK-225, HIS-155 (problem report E9UCDK): Bob's Rift Sovereign exiles from both libraries in one event: on Alice's
+    // phone the panel of one library opens, her OK closes it and the other library's panel opens straight after, closed by her second OK;
+    // Bob's choice of spells to cast, showing every card exiled, is his one panel for those cards. No board holds a reveal behind a closed panel
     @Test fun eachPanelOfOneEventClosesByItsOwnOk() {
         val logStart = AppLog.text().lines().size
         startGame(TestDeck.thirds(), TestDeck("Sovereigns", listOf(TestCards.mountain to 20, TestCards.riftSovereign to 20)), bobStarts = true,
             bobSettings = PlaySettings(assume = org.asyncttwiz.protocol.game.AssumeResolves.Always),
-            deal = { _, b -> "Rift Sovereign" in hand(b) })
+            deal = { a, b ->
+                // A land before the first nonland card in one library at least, so lands are exiled with it
+                "Rift Sovereign" in hand(b) && (library(a).first() == "Mountain" || library(b).first() == "Mountain")
+            })
         bothOpen()
         alice.tap("Keep")
         bob.tap("Keep")
@@ -50,18 +54,19 @@ class RevealTwoLibrariesTest : E2e() {
         assertTrue(alice.engine { device.adoptedAs(firstKey) ?: firstKey } == alice.shown.reveal!!.event, "the second panel of the same event")
         alice.revealOk()
         waitUntil("Alice's panels done, her table playing on") { alice.shown.reveal == null && !alice.showsRevealOk() }
-        // On Bob's phone: each panel of his own (a library's cards his choice doesn't already show him, STK-225) closed by its own OK,
-        // then his choice of the spells to cast: he casts none (OK, nothing tapped). No reveal is held behind a closed panel
-        val bobs = mutableListOf<String>()
+        // On Bob's phone his choice of the spells to cast shows every card exiled this way, the lands before a nonland card too: his one
+        // panel for those cards (STK-225, HIS-155), no reveal panel of his. He casts none (OK, nothing tapped)
         var chose = false
-        waitUntil("Bob's panel closed by its OK, then his choice made") {
-            val title = bob.panelTitle()
-            if (bob.showsRevealOk() && title != null) { if (title !in bobs) { bobs += title; bob.revealOk() } }
-            else if (!chose && bob.game?.shown?.reveal == null && bob.state.pending?.decision is arcanum.engine.decision.Decision.ChooseObjects &&
-                bob.shows(REVEAL_OK)) { chose = true; bob.revealOk() }
-            chose && bob.state.pending == null && bob.state.stack.isEmpty() && bob.game?.shown?.reveal == null && bob.engine { device.session.pending.isEmpty() }
+        waitUntil("Bob's choice made, no reveal panel of his") {
+            assertNull(bob.game?.shown?.reveal, "no reveal panel on Bob's phone: ${bob.panelTitle()}")
+            if (!chose && bob.state.pending?.decision is arcanum.engine.decision.Decision.ChooseObjects && bob.shows(REVEAL_OK)) {
+                chose = true
+                val choice = bob.state.pending!!.decision as arcanum.engine.decision.Decision.ChooseObjects
+                assertTrue(choice.others.any { bob.state.obj(it)?.definition?.faces?.first()?.name == "Mountain" }, "the lands among its other cards")
+                bob.revealOk()
+            }
+            chose && bob.state.pending == null && bob.state.stack.isEmpty() && bob.engine { device.session.pending.isEmpty() }
         }
-        assertTrue(bobs.size <= 2 && bobs.all { it.startsWith("You exiled ") }, "Bob's panels: $bobs")
         val log = AppLog.text().lines().drop(logStart)
         assertTrue(log.none { "Reveal held but its panel closed" in it }, "no panel closed while its reveal was held")
         assertTrue(log.none { "stopped at a reveal" in it }, "no skip stopped at a reveal it didn't show")

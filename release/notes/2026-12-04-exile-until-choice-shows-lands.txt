@@ -1,0 +1,1 @@
+3: When a card makes every player exile cards until a spell and lets you cast them, your choice now also shows the lands exiled, with no extra panel before it.

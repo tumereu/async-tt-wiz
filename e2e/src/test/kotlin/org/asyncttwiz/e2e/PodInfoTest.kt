@@ -57,7 +57,10 @@ class PodInfoTest : E2e() {
         bob.pods.refresh()
         waitUntil("the pod in Bob's list") { bob.showsText(name) }
         bob.text(name).performScrollTo().performClick()
-        waitUntil("Bob's draft") { bob.pods.state.detail?.takeIf { it.id == pod }?.draft?.head != null && bob.shows(hasContentDescription("Pod actions")) }
+        waitUntil("Bob's draft") {
+            if (bob.pods.state.selected != pod && bob.showsText(name)) bob.text(name).performClick()
+            bob.pods.state.detail?.takeIf { it.id == pod }?.draft?.head != null && bob.shows(hasContentDescription("Pod actions"))
+        }
         // DRF-341: Pod info, the ⋮ menu's first row
         bob.described("Pod actions").performClick()
         waitUntil("the pod's menu") { bob.shows(hasTestTag("pod-info")) }

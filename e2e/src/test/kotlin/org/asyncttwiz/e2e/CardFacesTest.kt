@@ -2,9 +2,10 @@ package org.asyncttwiz.e2e
 
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -97,10 +98,10 @@ class CardFacesTest : E2e() {
         }
         alice.auth.navigate(ShellDestination.SETTINGS)
         waitUntil("Alice's card settings") { alice.shows(hasTestTag(MANA_COSTS_TAG)) }
-        assertTrue(alice.shows(hasText("Customize per area") and isOn()) && alice.shows(hasText("Customize per text") and isOn()),
-            "both customize switches on: ${alice.screen()}")
-        assertTrue(alice.shows(hasTestTag("card-size-HAND-value") and hasText("1.25×")), "Hand 1.25×: ${alice.screen()}")
-        assertTrue(alice.shows(hasTestTag("card-text-TITLE-value") and hasText("0.75×")), "Title 0.75×: ${alice.screen()}")
+        // Each customize switch shows its sliders only while on
+        assertTrue(alice.shows(hasTestTag("card-size-HAND")) && alice.shows(hasTestTag("card-text-TITLE")), "both customize switches on: ${alice.screen()}")
+        assertTrue(alice.shows(hasTestTag("card-size-HAND-value") and (hasText("1.25×") or hasAnyDescendant(hasText("1.25×")))), "Hand 1.25×: ${alice.screen()}")
+        assertTrue(alice.shows(hasTestTag("card-text-TITLE-value") and (hasText("0.75×") or hasAnyDescendant(hasText("0.75×")))), "Title 0.75×: ${alice.screen()}")
         assertTrue(alice.shows(hasTestTag(MANA_COSTS_TAG) and isOn()), "Show mana costs on")
     }
 

@@ -213,7 +213,7 @@ fun PodBuildView(
                             .then(if (reviewable) Modifier.testTag("pod-build-feed-header-$category")
                                 .clickable(onClickLabel = "Review one by one") { openFeed(category, null) } else Modifier),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Text(when (category) { PodDeckCategory.MAIN -> podBuildMainTitle(build, copies, definitions); PodDeckCategory.SIDE -> podBuildSideTitle(build, copies, definitions)
+                            Text(when (category) { PodDeckCategory.MAIN -> podBuildMainTitle(build, copies, definitions); PodDeckCategory.SIDE -> podBuildSideTitle(build, copies, definitions, sideboardLimit)
                                 else -> "${category.podBuildLabel()} $count" },
                                 Modifier.padding(vertical = 8.dp), color = sectionColor,
                                 style = MaterialTheme.typography.titleSmall)

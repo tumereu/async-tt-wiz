@@ -36,7 +36,9 @@ import kotlinx.serialization.SerialName
 @Serializable data class PodInvitation(val podId: String, val name: String, val creator: AccountIdentity, val invitedAt: String,
     val mode: DraftMode = DraftMode.BOOSTER,
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val passes: List<DraftPass> = emptyList(),
-    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val arena: ArenaFormat? = null)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val arena: ArenaFormat? = null,
+    /** DRF-012 (owner, 2026-12-04): what the pod drafts ([PodSource.label]). */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val source: String = "")
 /** An Arena pod's format in brief (DRF-287): its number of picks, cards per offer and picks per offer. */
 @Serializable data class ArenaFormat(val picks: Int, val cards: Int, val take: Int) {
     companion object { fun of(settings: DraftSettings) = ArenaFormat(settings.packsPerPlayer, settings.cardsPerPack, settings.keep) }
@@ -60,6 +62,11 @@ import kotlinx.serialization.SerialName
     /** DRF-312: the pod's bots pick by card ratings (a pod of one set the server's card catalog has ratings for); false
      * for a cube, a draft of several sets or a set without ratings, where bot seats show a warning (DRF-314). */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val botRatings: Boolean = false,
+    /** Owner, 2026-12-04: what the pod drafts in words: a cube's name, a set's name, or several sets' names (distinct, in pack
+     * order) joined with ", ". */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val label: String = "",
+    /** Owner, 2026-12-04 (Pod info): the name of each of [packSets]' sets, in the same order. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val packSetNames: List<String> = emptyList(),
 )
 /** Boards/log of the grids the caller has seen, plus only the caller's pool and pickable grids. */
 @Serializable data class PodGridView(val publicView: GridPublicView, val mine: GridPrivateView)

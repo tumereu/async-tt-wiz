@@ -43,7 +43,7 @@ internal class EngineTableKit(val scenario: EngineCombatScenario = EngineCombatS
     /** [viewer]'s scene of their own table (portrait). */
     fun scene(viewer: String = f.a): TableScene = (if (viewer == f.a) alice else bob).play().let { play ->
         TablePresentation.scene(f.game, play, viewer, 412f, 892f, false,
-            (if (viewer == f.a) toolkit else bobToolkit).layoutState.value, handRow = HandRow.cards(play, viewer))
+            (if (viewer == f.a) toolkit else bobToolkit).layoutState.value, handRow = HandRow.cards(play, viewer), appearance = PhoneCardAppearance)
     }
 
     /** The table item of [card] in [viewer]'s scene: its real card (not a combat or Stack copy) in [zone]. */

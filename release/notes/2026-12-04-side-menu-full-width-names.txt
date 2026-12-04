@@ -1,0 +1,1 @@
+3: The side menu shows long game and pod names in full width.

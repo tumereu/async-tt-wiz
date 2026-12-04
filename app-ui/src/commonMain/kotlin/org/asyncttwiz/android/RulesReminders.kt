@@ -8,7 +8,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -111,15 +117,24 @@ fun RulesReminders(entries: List<RulesGlossary.Entry>, explained: Boolean, inter
     }
 }
 
-/** One reminder chip: the word's name on a dark pill with a faint outline. */
+/** TBL-210 (owner, 2026-12-04): one reminder chip, drawn as information, not as a state: the word's name in light grey after a
+ * small ⓘ ([RULES_REMINDER_ICON_TAG]), in a neutral outline with no fill. [modifier] goes on the whole pill, the tag and the
+ * semantics on the name. */
 @Composable
 private fun ReminderChip(entry: RulesGlossary.Entry, modifier: Modifier = Modifier) {
-    Text(entry.name, modifier.testTag(RULES_REMINDER_TAG).semantics { contentDescription = "Rules reminder: ${entry.name}" }
-        .clip(RoundedCornerShape(50)).background(ReminderChipColor).border(1.dp, ReminderChipOutline, RoundedCornerShape(50))
-        .padding(horizontal = 10.dp, vertical = 4.dp), color = Color.White, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium)
+    Row(modifier.clip(RoundedCornerShape(50)).border(1.dp, ReminderChipOutline, RoundedCornerShape(50))
+        .padding(start = 8.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(Icons.Outlined.Info, null, Modifier.size(14.dp).testTag(RULES_REMINDER_ICON_TAG), tint = ReminderChipText)
+        Text(entry.name, Modifier.testTag(RULES_REMINDER_TAG).semantics { contentDescription = "Rules reminder: ${entry.name}" },
+            color = ReminderChipText, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal)
+    }
 }
 
-private val ReminderChipColor = Color(0xf2302838)
-private val ReminderChipOutline = Color(0x66c9b8ff)
+/** The test tag of a reminder chip's ⓘ (TBL-210). */
+const val RULES_REMINDER_ICON_TAG = "rules-reminder-icon"
+
+private val ReminderChipOutline = Color.White.copy(alpha = .5f)
+private val ReminderChipText = Color.White.copy(alpha = .85f)
 private val ReminderPanelColor = Color(0xf21d1f25)
 private val ReminderTextColor = Color(0xffe2dcf5)

@@ -1,6 +1,8 @@
 package org.asyncttwiz.e2e
 
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.performClick
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -27,6 +29,10 @@ class AnotherTargetPlayerTest : E2e() {
         alice.node(hasContentDescription("${alice.name}, life", substring = true)).performClick()
         // The second target: Bob, the only player other than Alice
         waitUntil("Alice asked for the other target: ${alice.screen()}") { alice.showsText("Target player (${alice.name}) draws a card", substring = true) }
+        // STK-047 (owner rule, 2026-12-04): the bar asks in the card's own words for the second target, not by its slot's name
+        waitUntil("the bar asking for another target player: ${alice.screen()}") {
+            alice.shows(hasText("Choose another target player") and isHeading())
+        }
         alice.node(hasContentDescription("${bob.name}, life", substring = true)).performClick()
         waitUntil("the ability resolved: Alice drew, Bob has the Robot", along = listOf(bob)) {
             alice.state.stack.isEmpty() && alice.inOwnMain() && alice.state.player(alice.me).hand.size == hand + 1 &&

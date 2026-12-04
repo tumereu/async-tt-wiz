@@ -51,7 +51,8 @@ class CardSettingsUiTest {
         compose.onNodeWithTag("card-size-sample").assertWidthIsEqualTo(14.dp).assertHeightIsEqualTo(20.dp)
         compose.onNodeWithTag("card-size").performTouchInput { swipeRight() }
         compose.runOnIdle { assertTrue(preferences.read().cardSize > .5f) }
-        compose.onNodeWithText("Customize per area").performClick()
+        // TBL-034 (owner, 2026-12-04): "Customize per area" starts on, and the main slider kept it so
+        compose.onNodeWithText("Customize per area").assertIsOn()
         compose.onNodeWithTag("card-size-HAND").assertExists()
         compose.onNodeWithTag("card-size-HAND-value").performScrollTo().performClick()
         compose.onNodeWithTag("card-scale-input").performTextReplacement("3")
@@ -83,25 +84,25 @@ class CardSettingsUiTest {
         context.getSharedPreferences("card-sizes-desktop", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
-    // TBL-247 (owner 2026-11-29; off by default since 2026-11-30): "Show mana costs", off by default in both layouts and kept for
-    // each layout
+    // TBL-247 (owner 2026-11-29; off by default 2026-11-30; on by default 2026-12-04): "Show mana costs", on by default in both layouts
+    // and kept for each layout
     @Test fun showManaCostsIsKeptForEachLayout() {
         context.getSharedPreferences("card-sizes-desktop", Context.MODE_PRIVATE).edit().clear().commit()
         val phone = CardAppearancePreferences(AppPlatform.current)
         val desktop = CardAppearancePreferences(AppPlatform.current, AppLayout.Desktop)
-        assertFalse(phone.read().manaCosts)
-        assertFalse(desktop.read().manaCosts)
+        assertTrue(phone.read().manaCosts)
+        assertTrue(desktop.read().manaCosts)
         compose.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { CardSettings(phone) } } }
         compose.onNodeWithText("Show mana costs").assertExists()
-        compose.onNodeWithTag(MANA_COSTS_TAG).performScrollTo().assertIsOff().performClick()
-        compose.onNodeWithTag(MANA_COSTS_TAG).assertIsOn()
+        compose.onNodeWithTag(MANA_COSTS_TAG).performScrollTo().assertIsOn().performClick()
+        compose.onNodeWithTag(MANA_COSTS_TAG).assertIsOff()
         compose.runOnIdle {
-            assertTrue(phone.read().manaCosts)
-            assertTrue(CardAppearancePreferences(AppPlatform.current).read().manaCosts, "saved on the device")
-            assertFalse(desktop.read().manaCosts, "the desktop layout's own")
+            assertFalse(phone.read().manaCosts)
+            assertFalse(CardAppearancePreferences(AppPlatform.current).read().manaCosts, "saved on the device")
+            assertTrue(desktop.read().manaCosts, "the desktop layout's own")
         }
         compose.onNodeWithTag(MANA_COSTS_TAG).performClick()
-        compose.runOnIdle { assertFalse(phone.read().manaCosts) }
+        compose.runOnIdle { assertTrue(phone.read().manaCosts) }
         context.getSharedPreferences("card-sizes-desktop", Context.MODE_PRIVATE).edit().clear().commit()
     }
 

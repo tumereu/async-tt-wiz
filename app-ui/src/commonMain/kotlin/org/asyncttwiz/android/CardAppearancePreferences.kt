@@ -21,7 +21,7 @@ data class CardAppearance(
     val handFullPicture: Boolean = false,
     /** TBL-139 (owner 2026-11-16): battlefield cards drawn as their whole printed picture rather than the app's card frame. */
     val battlefieldFullPicture: Boolean = false,
-    /** TBL-247 (owner 2026-11-29; off by default since 2026-11-30): the mana cost symbols on hand, panel and picker cards (TBL-246)
+    /** TBL-247 (owner 2026-11-29): the mana cost symbols on hand, panel and picker cards (TBL-246)
      * show. */
     val manaCosts: Boolean = false,
 ) {
@@ -56,25 +56,45 @@ fun parseCardScale(value: String): Float? = value.trim().toFloatOrNull()
 val DesktopCardScale = LayoutCardScale(battlefield = 4f,
     areas = mapOf(CardArea.HAND to 5.2f, CardArea.PILES to 1.6f, CardArea.STACK to 2f, CardArea.PANELS to 2f))
 
-/** The desktop layout's card sizes before the player changes them (WEB-022, WEB-084): every slider at
- * 1×, on top of [DesktopCardScale]; TBL-139 (owner 2026-11-16): its hand cards as full pictures, its battlefield's not. */
-val DesktopCardAppearance = CardAppearance(layout = DesktopCardScale, handFullPicture = true)
+/** The phone layout's card settings before the player changes them (TBL-034, TBL-035, TBL-247; owner, 2026-12-04): "Customize
+ * per area" on with Hand at 1.25× (the others at 1×), "Customize per text" on with Title at 0.75× (P/T & counters at 1×), and
+ * the mana costs shown. */
+val PhoneCardAppearance = CardAppearance(customizeAreas = true, areas = mapOf(CardArea.HAND to 1.25f), customizeText = true,
+    text = mapOf(CardTextScalePart.TITLE to .75f), manaCosts = true)
+
+/** The desktop layout's card sizes before the player changes them (WEB-022, WEB-084): every size slider at 1×, on top of
+ * [DesktopCardScale]; TBL-139 (owner 2026-11-16): its hand cards as full pictures, its battlefield's not; (owner, 2026-12-04)
+ * as the phone's, Title at 0.75× and the mana costs shown, its hand not enlarged (it is sized for its fan, WEB-015). */
+val DesktopCardAppearance = CardAppearance(layout = DesktopCardScale, handFullPicture = true, customizeText = true,
+    text = mapOf(CardTextScalePart.TITLE to .75f), manaCosts = true)
 
 /** One file for the device, intentionally independent of account IDs and logout cleanup. WEB-019: one per layout, the
  * desktop layout's ([AppLayout.Desktop]) starting from [DesktopCardAppearance]. */
 class CardAppearancePreferences(platform: AppPlatform, layout: AppLayout = AppLayout.Phone) {
-    private val defaults = if (layout == AppLayout.Desktop) DesktopCardAppearance else CardAppearance()
+    private val defaults = if (layout == AppLayout.Desktop) DesktopCardAppearance else PhoneCardAppearance
     private val layoutName = if (layout == AppLayout.Desktop) "desktop layout" else "phone layout"
     // WEB-022: since 2026-11-14 the desktop layout's sliders scale on top of its own sizes (DesktopCardScale), so its store
     // starts afresh rather than multiplying the sizes saved before
     private val store = platform.preferences(if (layout == AppLayout.Desktop) "card-sizes-desktop" else "card-appearance")
+    /**
+     * The stored settings, each missing one at its default. Owner, 2026-12-04: the customize switches start on (with the
+     * defaults' per-area and per-text sizes) only while the player hasn't moved the Card size or Card text size slider; one who
+     * did keeps every area at their size, every text at their text size, as before.
+     */
     fun read(): CardAppearance {
         val size = store.getFloat("size", defaults.cardSize)
         val text = store.getFloat("text", defaults.textSize)
-        return CardAppearance(cardScale(size), store.getBoolean("custom-areas", defaults.customizeAreas),
-            CardArea.entries.associateWith { cardScale(store.getFloat("area/${it.name}", if (store.contains("size")) size else defaults.areas[it] ?: size)) },
-            cardScale(text), store.getBoolean("custom-text", defaults.customizeText),
-            CardTextScalePart.entries.associateWith { cardScale(store.getFloat("text/${it.name}", text)) }, defaults.layout,
+        val sized = store.contains("size")
+        val texted = store.contains("text")
+        if (loggedDefaults.add(layoutName) && !sized && !texted)
+            AppLog.info("settings", "Card appearance defaults in use ($layoutName): ${CardArea.entries.joinToString { "${it.label.lowercase()} " +
+                "${defaults.slider(it)}×" }}, ${CardTextScalePart.entries.joinToString { "${it.label.lowercase()} ${defaults.text(it)}×" }}, " +
+                "mana costs ${if (store.getBoolean(MANA_COSTS, defaults.manaCosts)) "on" else "off"}")
+        return CardAppearance(cardScale(size), store.getBoolean("custom-areas", defaults.customizeAreas && !sized),
+            CardArea.entries.associateWith { cardScale(store.getFloat("area/${it.name}", if (sized) size else defaults.areas[it] ?: size)) },
+            cardScale(text), store.getBoolean("custom-text", defaults.customizeText && !texted),
+            CardTextScalePart.entries.associateWith { cardScale(store.getFloat("text/${it.name}", if (texted) text else defaults.text[it] ?: text)) },
+            defaults.layout,
             store.getBoolean(HAND_FULL_PICTURE, defaults.handFullPicture),
             store.getBoolean(BATTLEFIELD_FULL_PICTURE, defaults.battlefieldFullPicture),
             store.getBoolean(MANA_COSTS, defaults.manaCosts))
@@ -92,11 +112,26 @@ class CardAppearancePreferences(platform: AppPlatform, layout: AppLayout = AppLa
         store.edit().putBoolean(if (hand) HAND_FULL_PICTURE else BATTLEFIELD_FULL_PICTURE, enabled).apply()
     }
 
+    /** Owner, 2026-12-04: moving the Card size slider before ever using "Customize per area" keeps the switch and the per-area
+     * sizes the player was looking at (the defaults'), written with it. */
     fun setSize(value: Float, area: CardArea? = null) {
-        store.edit().putFloat(area?.let { "area/${it.name}" } ?: "size", cardScale(value)).apply()
+        val edit = store.edit()
+        if (area == null && !store.contains("custom-areas")) {
+            val now = read()
+            edit.putBoolean("custom-areas", now.customizeAreas)
+            if (now.customizeAreas) for (each in CardArea.entries) edit.putFloat("area/${each.name}", now.areas[each] ?: now.cardSize)
+        }
+        edit.putFloat(area?.let { "area/${it.name}" } ?: "size", cardScale(value)).apply()
     }
+    /** As [setSize], for the Card text size slider and "Customize per text". */
     fun setText(value: Float, part: CardTextScalePart? = null) {
-        store.edit().putFloat(part?.let { "text/${it.name}" } ?: "text", cardScale(value)).apply()
+        val edit = store.edit()
+        if (part == null && !store.contains("custom-text")) {
+            val now = read()
+            edit.putBoolean("custom-text", now.customizeText)
+            if (now.customizeText) for (each in CardTextScalePart.entries) edit.putFloat("text/${each.name}", now.text[each] ?: now.textSize)
+        }
+        edit.putFloat(part?.let { "text/${it.name}" } ?: "text", cardScale(value)).apply()
     }
     fun customizeAreas(enabled: Boolean) {
         val edit = store.edit().putBoolean("custom-areas", enabled)
@@ -111,6 +146,8 @@ class CardAppearancePreferences(platform: AppPlatform, layout: AppLayout = AppLa
     fun observe(change: () -> Unit): () -> Unit = store.observe { change() }
 
     private companion object {
+        /** The layouts whose defaults were logged ([read]): once each. */
+        val loggedDefaults = mutableSetOf<String>()
         const val HAND_FULL_PICTURE = "full-picture/hand"
         const val BATTLEFIELD_FULL_PICTURE = "full-picture/battlefield"
         const val MANA_COSTS = "mana-costs"

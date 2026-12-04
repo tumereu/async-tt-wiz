@@ -217,20 +217,22 @@ class CardFacesScreenshotTest {
         assertTrue(handRow(handBoard, viewer = b).none { it.owner == a })
     }
 
-    // TBL-247 (owner, 2026-11-30: "default off"): by default no hand card shows its mana cost; its tint, types and P/T stay
-    @Test fun theManaCostsAreOffByDefault() {
-        assertEquals(false, CardAppearance().manaCosts)
-        assertEquals(false, DesktopCardAppearance.manaCosts)
+    // TBL-247 (owner, 2026-11-30; on by default 2026-12-04): "Show mana costs" starts on in both layouts; switched off, no hand card
+    // shows its mana cost, its tint, types and P/T stay
+    @Test fun theManaCostsCanBeSwitchedOff() {
+        assertEquals(true, PhoneCardAppearance.manaCosts)
+        assertEquals(true, DesktopCardAppearance.manaCosts)
         val off = handRow(handBoard)
         assertTrue(off.all { it.manaCost == null })
         assertEquals(FrameTint.Mono('G'), off.named("Grove Stalker").tint)
         assertEquals("2/2", off.named("Grove Stalker").corner)
         assertEquals("{1}{G}", handRow(handBoard, CardAppearance(manaCosts = true)).named("Grove Stalker").manaCost)
+        CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current).manaCosts(false)
         render(handBoard)
         compose.onNodeWithContentDescription("Grove Stalker, owner Alice, untapped, Creature, 2/2").assertExists()
         kotlin.test.assertEquals(0, compose.onAllNodes(SemanticsMatcher.keyIsDefined(CardManaCost)).fetchSemanticsNodes().size)
         captureShot("$SCREENSHOTS/hand-faces/mana-costs-off.png",
-            "By default (\"Show mana costs\" off), Alice's seven-card hand shows its tints, type icons and P/T, without the mana cost symbols.")
+            "With \"Show mana costs\" switched off, Alice's seven-card hand shows its tints, type icons and P/T, without the mana cost symbols.")
     }
 
     // TBL-246 (owner, 2026-11-30): with "Show mana costs" on, the mana cost sits at the right end of each card's name row, each
@@ -240,6 +242,18 @@ class CardFacesScreenshotTest {
         compose.onNode(SemanticsMatcher.expectValue(CardManaCost, "{2}{W}{U}{B}")).assertExists()
         captureShot("$SCREENSHOTS/hand-faces/portrait.png",
             "Alice's seven-card hand in portrait with \"Show mana costs\" on: each card's mana cost as symbols the name text's height at the right end of its name row, the name clipped at them, nothing over the art; the four-symbol cost shrinks to fit (choice: the symbols take at most about two thirds of the row).")
+    }
+
+    // TBL-246 (fixed along the way, 2026-12-04): at Title 1.5× (and 0.75×, the phone's default) the symbols' centre sits on the middle
+    // of the name's capitals, not in the title band's middle; portrait, drawn at 4× so the line can be seen
+    @Test @Config(qualifiers = "w412dp-h892dp-port-xxxhdpi") fun handFacesTitleSizes() = withManaCosts {
+        val preferences = CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current)
+        preferences.customizeText(true)
+        preferences.setText(1.5f, CardTextScalePart.TITLE)
+        render(handBoard)
+        compose.onNode(SemanticsMatcher.expectValue(CardManaCost, "{2}{W}{U}{B}")).assertExists()
+        captureShot("$SCREENSHOTS/hand-faces/title-1.5.png",
+            "Alice's seven-card hand in portrait at Title 1.5× with \"Show mana costs\" on, drawn at 4× density: each card's symbols centred on the middle of its name's capital letters, level with the name.")
     }
 
     // TBL-246: the same in landscape

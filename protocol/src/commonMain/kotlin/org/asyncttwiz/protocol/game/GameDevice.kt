@@ -1434,41 +1434,82 @@ class GameDevice(
         val m = runCatching { start.copy() }.getOrElse { return Landing.Unknown("the state can't be copied: ${it.message}") }
         var at = startAt
         var chainOn = chain
-        val tentative = tentative()
+        // As the device reads it before each step it makes ([make], [act]): once a step assumed the other player's input, the
+        // line is tentative, and the information rule judges every later step, the player's own and automatic answers too
+        var tentative = tentative()
+        // DE-2: a reveal panel the steps on the way would open (the same filter as [rest]'s)
+        var reveal = false
         simulating = true
         try {
             for (step in 0 until landingStepCap) {
+                fun land(status: Status = statusAt(m)) = Landing.At(Rest(at, status, m, reveal), step)
                 val s = m.engine
                 if (Engine.result(s) != null) return Landing.Unknown("the game ends")
                 if (s.pending?.decision is Decision.Random) return Landing.Unknown("a random result")
                 if (chainOn && chainEnds(s, m) != null) chainOn = false
-                val who = Attention.of(s) ?: return Landing.At(Rest(at, statusAt(m), m), step)
+                val who = Attention.of(s) ?: return land()
                 var assumed = false
-                val input: Input = if (who == me || declares(s)) {
-                    if (step == 0 && at == session.tip && held()) return Landing.At(Rest(at, statusAt(m), m), step)
+                val mine = who == me || declares(s)
+                val input: Input = if (mine) {
+                    if (step == 0 && at == session.tip && held()) return land()
                     own(s, m, at, chainOn) ?: (if (behind && assumedByThem(s, m)) Input.PassPriority(me) else null)
-                        ?: return Landing.At(Rest(at, statusAt(m), m), step)
+                        ?: return land()
                 } else when (val point = point(s, m)) {
                     is Point.Automatic -> point.input
                     is Point.Assume -> point.input.also { assumed = true }
                     is Point.Wait -> if (chainOn && point.offer == Offer.AssumeResolves && point.input != null) point.input.also { assumed = true }
-                        else return Landing.At(Rest(at, statusAt(m), m), step)
+                        else return land(if (request != null || m.table.suggestion != null) statusAt(m) else waitShown(point, m))
                 }
-                if (step == 0 && at == session.tip && m.engine === model.engine && reveals["$at:$input"] == true)
-                    return Landing.Unknown("the information rule holds $input back")
+                // The device's own step at the head it already found the information rule holds back ([decideStep]): it stops there
+                if (mine && step == 0 && start === model && reveals["${session.tip}:$input"] == true) return land()
                 val before = if (assumed || tentative) informationRule { InformationRule.Before.of(m) } else null
                 val builder = EventBuilder(m, LANDING_EVENT, at, me.value)
                 try { builder.perform(input, assumedBy = if (assumed) me else null) }
                 catch (e: RuntimeException) { return Landing.Unknown("the engine refuses $input: ${e.message}") }
-                if (before != null && informationRule { InformationRule.revealing(before, builder.changes, me, m.view(), assumeReveals).isNotEmpty() ||
-                        InformationRule.randomResult(builder.engineSteps, before.state, me, assumeReveals) })
-                    return Landing.Unknown("the information rule would hold $input back")
+                if (before != null && shownBy(before, builder, m)) {
+                    builder.abandon()
+                    return when {
+                        // The player's own pass held back: their device stops before it, the player holding priority ([fold])
+                        mine -> land()
+                        // An assumption held back: the wait with its Assume greyed (TRN-071)
+                        assumed -> land(Status.Waiting(Wait.HiddenCards))
+                        // The other player's one answer held back: left to them, their choice awaited
+                        else -> land(Status.Waiting(Wait.Choosing(s.pending?.decision?.source?.takeIf { it in m.visible(me) })))
+                    }
+                }
+                if (!reveal) reveal = runCatching { revealsIn(builder.provisional()).any { it.by != me || it.looked != null } }.getOrDefault(false)
+                if (assumed) tentative = true
                 at = "$startAt$LANDING_EVENT${step + 1}"
             }
             return Landing.Unknown("more than $landingStepCap steps")
         } catch (e: RuntimeException) {
             return Landing.Unknown("failed: ${e.message}")
         } finally { simulating = false }
+    }
+
+    /** Whether what [builder] made on [m] from [before] would show this player something the information rule holds back. */
+    private fun shownBy(before: InformationRule.Before, builder: EventBuilder, m: GameModel): Boolean = informationRule {
+        InformationRule.revealing(before, builder.changes, me, m.view(), assumeReveals).isNotEmpty() ||
+            InformationRule.randomResult(builder.engineSteps, before.state, me, assumeReveals)
+    }
+
+    /**
+     * TRN-071: the status a landing at the other player's wait [point] (state [m]) shows: as [point] at the head, whose Assume is
+     * greyed where assuming their pass would show this player a hidden card or a random result ([Wait.HiddenCards], [revealing]):
+     * probed here on a copy, the pass and the random answers after it.
+     */
+    private fun waitShown(point: Point.Wait, m: GameModel): Status {
+        val pass = point.input
+        if (point.offer != Offer.AssumeResolves || pass == null) return Status.Waiting(point.reason, point.offer)
+        val shows = runCatching {
+            val probe = m.copy()
+            val before = informationRule { InformationRule.Before.of(probe) }
+            val builder = EventBuilder(probe, LANDING_EVENT, LANDING_EVENT, me.value)
+            builder.perform(pass, assumedBy = me)
+            builder.answerRandoms()
+            shownBy(before, builder, probe)
+        }.getOrDefault(false)
+        return if (shows) Status.Waiting(Wait.HiddenCards) else Status.Waiting(point.reason, point.offer)
     }
 
     // ---- The device's own steps

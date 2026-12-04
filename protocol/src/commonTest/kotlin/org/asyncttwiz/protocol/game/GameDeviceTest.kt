@@ -443,6 +443,74 @@ class GameDeviceTest {
         assertTrue("more than 1 steps" in landing.why, landing.why)
     }
 
+    // TRN-119, TRN-107, I-D56 §5 (review of fix/playtest-1204-f): once the landing assumed Alice's pass the line is tentative, as the
+    // device reads it before each step it makes. In Alice's turn Bob (Full control) has his Prying Look (Alice reveals her hand) and
+    // his Ember Glint on the Stack and holds Resolve: his chain passes, Alice's passes are assumed, the Glint resolves; then his own
+    // pass would resolve the Look and show him her hand, which the information rule holds back on a tentative line (LOB-135): his
+    // device stops there, and so does the landing, the Look still on the Stack
+    @Test
+    fun afterAnAssumptionTheInformationRuleJudgesEveryLaterStep() {
+        val look = arcanum.engine.cards.Cards.invent("Prying Look", "{0}", "Instant", "Target player reveals their hand.")
+        val glint = arcanum.engine.cards.Cards.invent("Ember Glint", "{0}", "Instant", "You gain 2 life.")
+        val sim = DeviceSim(EngineGames(3, List(40) { "Forest" } to (List(20) { look } + List(20) { glint })))
+        sim.start(sim.alice)
+        sim.keepWhileAway(sim.alice)
+        assertTrue(sim.atMain(sim.alice), "Alice at her main phase")
+        assertIs<GameDevice.Acted.Sent>(sim.device(sim.alice).act(Input.PassPriority(sim.alice)))
+        sim.settle(only = listOf(sim.alice))
+        val me = sim.bob
+        val device = sim.load(me)
+        device.settings(PlaySettings(mode = ResponseMode.FullControl, assume = AssumeResolves.Always))
+        device.play()
+        device.playToStop()
+        val s = device.model.engine
+        assertEquals(me, s.priority.holder, "Bob's priority in Alice's main phase: ${device.status}")
+        assertIs<GameDevice.Acted.Sent>(device.act(Input.Cast(me, hand(device.model, me, "Prying Look"))) { m ->
+            val d = m.engine.pending?.decision
+            if (d !is Decision.Targets || d.player != me) null
+            else Engine.options(m.engine, me, EnginePreferences.of(m.engine)).filterIsInstance<Input.Answer>()
+                .first { (it.answer as Answer.Targets).chosen == listOf(TargetRef.Player(sim.alice)) }
+        })
+        assertIs<GameDevice.Acted.Sent>(device.act(Input.Cast(me, hand(device.model, me, "Ember Glint"))))
+        assertEquals(2, device.model.engine.stack.size)
+        assertFalse(device.tentative(), "nothing assumed yet")
+        assertTrue(device.startChain(device.opponentInputs), "his Resolve chain")
+        val landing = assertIs<GameDevice.Landing.At>(device.landing())
+        val there = landing.rest.model.engine
+        assertEquals(1, there.stack.size, "the Glint resolved, the Look still on the Stack: ${landing.rest.status}, ${landing.steps} steps")
+        assertEquals(GameDevice.Status.YourMove, landing.rest.status, "his priority over it")
+    }
+
+    // TRN-119, TRN-071 (review of fix/playtest-1204-f): a landing at Alice's wait where assuming her pass would show Bob her hand
+    // shows that wait as the head does: its Assume greyed (hidden cards), never a live one
+    @Test
+    fun aLandingAtAWaitWhoseAssumeWouldShowHiddenCardsGreysIt() {
+        val glimmer = arcanum.engine.cards.Cards.invent("Idle Glimmer", "{0}", "Instant", "Draw a card.")
+        val exposure = arcanum.engine.cards.Cards.invent("Ember Exposure", "{0}", "Sorcery", "Target player reveals their hand.")
+        val sim = DeviceSim(EngineGames(3, (List(10) { "Forest" } + List(30) { glimmer }) to (List(20) { "Island" } + List(20) { exposure })))
+        sim.bobToMain()
+        val device = sim.device(sim.bob)
+        device.settings(device.settings.copy(assume = AssumeResolves.Normal))
+        val landing = assertIs<GameDevice.Landing.At>(sim.landingOfCast("Ember Exposure", landName = "Island"))
+        assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.HiddenCards), landing.rest.status)
+        sim.settle(only = listOf(sim.bob))
+        assertEquals(landing.rest.status, device.status, "as his device then waits")
+    }
+
+    // TRN-119, TRN-166, HIS-110 (DE-2; review of fix/playtest-1204-f): a reveal the device's own steps would make on the way (Bob's
+    // Augury resolving, Alice's top cards revealed) marks the landing, so the main button shows Skip rather than its press
+    @Test
+    fun aRevealOnTheLandingsWayMarksIt() {
+        val augury = arcanum.engine.cards.Cards.invent("Ember Augury", "{0}", "Sorcery", "Target player reveals the top two cards of their library.")
+        val sim = DeviceSim(EngineGames(3, List(40) { "Forest" } to (List(20) { "Island" } + List(20) { augury })))
+        sim.bobToMain()
+        // LOB-135: the game lets assumptions through that reveal library cards
+        sim.device(sim.bob).assumeReveals(org.asyncttwiz.protocol.AssumeReveals(library = true))
+        val landing = assertIs<GameDevice.Landing.At>(sim.landingOfCast("Ember Augury", landName = "Island"))
+        assertTrue(landing.rest.model.engine.stack.isEmpty(), "the Augury resolved in the landing: ${landing.rest.status}, ${landing.steps} steps")
+        assertTrue(landing.rest.revealOnWay, "a reveal on the way")
+    }
+
     // TRN-119: the landing is worked out once per point: asking again at the same point does no engine work
     @Test
     fun theLandingIsWorkedOutOncePerPoint() {

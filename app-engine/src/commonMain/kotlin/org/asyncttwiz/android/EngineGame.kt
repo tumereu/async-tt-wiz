@@ -608,6 +608,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     }
 
     /** TRN-119: the landing published last and its board (engine thread): the same landing keeps its board. */
+
     private var lastLanding: Pair<GameDevice.Landing.At, Rest>? = null
 
     /**
@@ -618,7 +619,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         if (landing !is GameDevice.Landing.At) { lastLanding = null; return null }
         lastLanding?.let { (was, shown) -> if (was === landing) return shown }
         val board = projected(landing.rest, move) ?: return null
-        return Rest(landing.rest.status, board).also { lastLanding = landing to it }
+        return Rest(landing.rest.status, board, landing.rest.revealOnWay).also { lastLanding = landing to it }
     }
 
     /** A landing [this] reached through the rest point [rest]: a reveal on the way there is on the landing's way too. */
@@ -743,6 +744,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         // TRN-119 (owner 2026-12-04): where that pass and what follows it by itself land, for the main button meanwhile
         val landing = if (passFollows) device.landing() else null
         val landingRest = landingShown(landing, last.board.board.move)
+        val early = earlyLanding(passFollows, landingRest, landing != null && landingRest == null, last.landing, last.landingUnknown)
         // TBL-125 (owner, 2026-12-01: your own sacrifice as a cost showed no death marker): what the action itself put into a
         // graveyard from the battlefield (a cost paid) shows its death's marker on this board, as on the other player's table
         val died = EngineChanges.died(last.board.board, play.board)
@@ -758,7 +760,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             last.needsReload, last.pausing, last.takingBack, last.reveal, last.older, last.olderComplete, last.show,
             last.showDone, last.takeBack, last.branchStop, last.turnChange, last.combatHold, ownActionShown = true, opponentAt = last.opponentAt, moments = last.moments,
             ownStepHeld = last.ownStepHeld || passFollows, ownStepComes = last.ownStepComes || passFollows, coming = comingShows(last.moments),
-            engine = engine, landing = landingRest, landingUnknown = landing != null && landingRest == null, requestHeld = last.requestHeld)
+            engine = engine, landing = early.first, landingUnknown = early.second, requestHeld = last.requestHeld)
         timing.boardEnd = clock(); timing.version = shown.version
         play.values?.promisePlays()
         worker.main {
@@ -2736,3 +2738,12 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val STALE = GameDevice.Acted.Refused(STALE_REASON)
     }
 }
+
+/**
+ * TRN-119 (owner 2026-12-04): the landing an own action's early board carries ([EngineGame.Shown.landing], and whether it is
+ * unknown): where the player's own pass folded in next lands ([computed], [computedUnknown]) when one follows ([passFollows]);
+ * else the landing of the board before ([last], [lastUnknown]), which still holds while the device's own step it was for is
+ * held (a press during a hold keeps reading it instead of blanking the button for a board).
+ */
+internal fun <T> earlyLanding(passFollows: Boolean, computed: T?, computedUnknown: Boolean, last: T?, lastUnknown: Boolean): Pair<T?, Boolean> =
+    if (passFollows) computed to computedUnknown else last to lastUnknown

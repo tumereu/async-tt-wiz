@@ -241,7 +241,7 @@ number	item	screenshot	catalog	decisions	sequence
 250	Desktop: Hide search folds the search into the Search rail, the deck taking the width	desktop/deck-editor-search-hidden.png	WEB-040		Desktop screens
 251	Desktop: Stats graphs in two columns	desktop/stats-graphs.png	WEB-042 LOB-132		Desktop screens
 252	Desktop: Settings' groups as cards in two columns	desktop/settings.png	WEB-043 WEB-035		Desktop screens
-253	Desktop: the draft pick, click keeps and right-click burns, the trays at the bottom with Confirm at the end of their row, the tabs in the header's row	desktop/draft-pick.png	WEB-044 WEB-036 WEB-062 DRF-056		Desktop screens
+253	Desktop: the draft pick, click keeps and right-click burns, no ⋯ menu button (owner 2026-12-04), the trays at the bottom with Confirm at the end of their row, the tabs in the header's row	desktop/draft-pick.png	WEB-044 WEB-036 WEB-062 DRF-056		Desktop screens
 254	Desktop: Build's overlapping columns with a card's edge zones under the pointer, no review	desktop/build-edge-zones.png	WEB-045 WEB-063		Desktop screens
 255	Web: Settings → This browser, notifications on (the kinds are the account's, under Notifications), and Install app	web/browser-settings.png	WEB-050 WEB-051 WEB-054		Browser notifications
 256	Web: notifications refused by the browser, the switch back off	web/browser-notifications-blocked.png	WEB-050		Browser notifications
@@ -263,7 +263,7 @@ number	item	screenshot	catalog	decisions	sequence
 276	Combat chips zoomed all the way out: "attacking" scaled down with the card, no chip naming the target	combat-band/chips-zoomed-out.png	CMB-035
 277	Picking on the table: a stack a tap spreads open glows as a pile holding choices; spread, each member has the targeting glow	table-pick/sacrifice-spread.png	TBL-117 TBL-130 STK-047
 278	An uncrewed Vehicle: "Crew 2" before its P/T in its bottom text	battlefield/vehicle-crew.png	TBL-137
-279	Desktop draft pick in the owner's 1920 × 919 window: keep and burn marks and the trays' count chips half as large again	desktop/draft-pick-marks-1920.png	WEB-044 DRF-061 DRF-065
+279	Desktop draft pick in the owner's 1920 × 919 window: keep and burn marks and the trays' count chips half as large again, no ⋯ (owner 2026-12-04)	desktop/draft-pick-marks-1920.png	WEB-044 DRF-061 DRF-065
 280	Desktop: the pod's Stats at a readable width centred in two columns, the deck's numbers left, colours, notes and counters right	desktop/stats.png	WEB-061 DRF-111 DRF-114 DRF-118		
 281	Desktop table: the chat dock open, the Stack on the field at the battlefields' right edge beside it, never under it	desktop/stack-beside-chat.png	WEB-017 STK-007 WEB-020		
 282	Desktop table: the hand a fan of printed card pictures at the bottom, partly below the window, the whole fan in view at its sides	desktop/hand-fan.png	WEB-015 WEB-016 WEB-018 WEB-022 TBL-139		
@@ -295,7 +295,7 @@ number	item	screenshot	catalog	decisions	sequence
 309	The other player's cards they may play from other zones: a cyan chip in their row of round chips and its list "Playable from other zones", each card with its zone's pile badge in its top-right corner	states/other-playable.png	ZON-136		
 310	A shake says why in a bubble rising from what shook	engine/refusal-bubble.png	TBL-118 TBL-212		
 315	Draft: "While you were away" in a Rotisserie pod	pod-rotisserie-away.png	DRF-239 DRF-240		
-316	Desktop draft: the quick look of a double-faced pack card	desktop/draft-quick-look.png	WEB-117		
+316	Desktop draft: the quick look of a double-faced pack card, now its other face and its rules reminders, not its picture (owner 2026-12-04)	desktop/draft-quick-look.png	WEB-117		
 317	Draft: Stats Colors pie by cast cost, a slice per colour and colour combination, each card once	pod-stats-colors.png	DRF-117 DRF-242		
 318	The main button says Resolve while the other player's spell is still shown, what comes once it lands	engine/main-button-during-play.png	TRN-163 TRN-165 TBL-203	
 320	Draft: the Rotisserie pool filtered by its popup (red, mana value 1), the button filled with a dot	pod-rotisserie-filter.png	DRF-250 DRF-252 DRF-253		Draft filter
@@ -308,7 +308,7 @@ number	item	screenshot	catalog	decisions	sequence
 342	Holding the other player's face-down creature lists its counters and effects	states/face-down-inspect.png	TBL-231
 350	Draft: Arena setup with its tiles and summary	draft/setup-arena.png	DRF-281 DRF-282 DRF-283 DRF-284 DRF-285 DRF-287		Arena
 351	Draft: Arena pick screen on the phone	draft/arena-pick.png	DRF-288 DRF-280		Arena
-352	Desktop draft: Arena pick with a quick look	desktop/arena-pick.png	DRF-288 WEB-117		Arena
+352	Desktop draft: Arena pick, resting on a plain card: no quick look (owner 2026-12-04)	desktop/arena-pick.png	DRF-288 WEB-117		Arena
 353	Manage decks: a saved deck's ⋮ Move to… dialog, the top level and the categories as a tree of rows a tap moves to, its own category greyed "here"	lending/move-deck.png	LOB-262
 354	The other player's special action shown large before it flies into its own card	engine/play-show-special-action.png	HIS-112 HIS-031 TBL-115
 355	Desktop: the hover look on a battlefield card (the main button plain again)	desktop/hover-card.png	WEB-139 WEB-140
@@ -592,3 +592,5 @@ number	item	screenshot	catalog	decisions	sequence
 983	Build: Side header with the pod's sideboard limit, "Side 5 + 1 = 6 / 8" (choice per Q4.1: Build's own form without "·")	draft/build-side-limit.png	DRF-094 DRF-025		Side limit header
 984	Desktop Build: Side header over its limit, "Side 1 + 1 = 2 / 1" with the warning icon	desktop/build-side-limit.png	DRF-094 DRF-025		Side limit header
 985	Prepare deck of a pod game: "Sideboard · 16 / 15", the pod's limit in the Sideboard header	prepare-pod-sideboard-limit.png	DRF-340		Side limit header
+986	Desktop draft hover: a one-faced card with keywords, its quick look only the rules reminders panel, no picture	desktop/draft-quick-look-reminders.png	WEB-117 TBL-210		Desktop draft hover
+987	Desktop draft hover: a plain card with neither reminders nor another face shows no quick look	desktop/draft-quick-look-none.png	WEB-117		Desktop draft hover

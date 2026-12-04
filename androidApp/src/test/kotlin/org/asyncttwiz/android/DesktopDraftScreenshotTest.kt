@@ -72,6 +72,9 @@ class DesktopDraftScreenshotTest {
             scryfallId = placeholderPrinting(name)))))
     }
     private fun copy(n: Int, copy: Int = 0) = DraftCopy("c$n-$copy", digest(n))
+    private fun hasTestTagStartingWith(prefix: String) = SemanticsMatcher("a test tag starting with $prefix") { node ->
+        node.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.TestTag) { null }?.startsWith(prefix) == true
+    }
 
     private fun detail(phase: PodPhase, settings: DraftSettings, members: List<PodMember>) = PodDetail("pod", "Cube night", phase,
         alice, settings, PodSource("Runes", 540, maybeCopies = 12), DraftSupply(135, 540), members, emptyList(),
@@ -113,7 +116,8 @@ class DesktopDraftScreenshotTest {
         compose.onNodeWithTag("pod-pick-card-c6-0").performMouseInput { moveTo(center) }
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
-        compose.onNodeWithTag("pod-pick-more-c6-0").assertIsDisplayed()
+        // WEB-044 (owner, 2026-12-04): no menu button on the hovered card
+        compose.onAllNodes(hasTestTagStartingWith("pod-pick-more-")).assertCountEquals(0)
         compose.onNodeWithText("Confirm").assertIsEnabled()
         val tray = compose.onNodeWithTag("pod-pick-burn-tray").fetchSemanticsNode().boundsInRoot
         assertTrue(tray.bottom > 780f, "the trays at the bottom: $tray")
@@ -124,7 +128,7 @@ class DesktopDraftScreenshotTest {
         val avatars = compose.onNodeWithTag("pod-draft-members").fetchSemanticsNode().boundsInRoot
         assertTrue(tabs.top >= header.top && tabs.bottom <= header.bottom && tabs.right <= avatars.left, "tabs in the header's row, left of the avatars: $tabs, $avatars")
         captureShot("$SCREENSHOTS/desktop/draft-pick.png",
-            "Alice's Glimpse pick on the desktop layout, eight cards to a row: a click kept Cinder Whelp, a right-click burned Gravel Ghoul and B over Mistweave burned it, so both trays at the bottom are full with Confirm at the end of their row; the header holds the tabs at its left, the pod's name and avatars in its middle and its icons at the right; the pointer rests on Archive Drake, which shows its ⋯ menu button.")
+            "Alice's Glimpse pick on the desktop layout, eight cards to a row: a click kept Cinder Whelp, a right-click burned Gravel Ghoul and B over Mistweave burned it, so both trays at the bottom are full with Confirm at the end of their row; the header holds the tabs at its left, the pod's name and avatars in its middle and its icons at the right; the pointer rests on Archive Drake, which shows no menu button (the desktop layout has none) and, having neither rules reminders nor another face, no quick look.")
     }
 
     // DRF-296, DRF-297, DRF-030, DRF-307, DRF-308, WEB-038 (owner, 2026-11-21 and 2026-11-22): a pod's setup with bot seats on the
@@ -191,7 +195,8 @@ class DesktopDraftScreenshotTest {
         compose.runOnIdle { assertTrue(pods.state.picking, "the click sent row 1") }
     }
 
-    // DRF-288, WEB-117: an Arena offer on the desktop layout, the pointer resting on a card for its quick look
+    // DRF-288, WEB-117: an Arena offer on the desktop layout, the pointer resting on a card without rules reminders or another face:
+    // no quick look (owner, 2026-12-04)
     @Test fun arenaPick() {
         val head = DraftPrivatePack("offer-0-9", 10, listOf(2, 6, 11, 14, 16).map { copy(it) }, 1, null)
         val members = listOf(PodMember(alice, packsWaiting = 36), PodMember(bob, packsWaiting = 41), PodMember(carol, packsWaiting = 30))
@@ -203,18 +208,19 @@ class DesktopDraftScreenshotTest {
         compose.onNodeWithTag("pod-pick-card-c14-0").performMouseInput { moveTo(center) }
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
-        compose.onNodeWithTag(QUICK_LOOK_TAG).assertIsDisplayed()
+        compose.onNodeWithTag(QUICK_LOOK_TAG).assertDoesNotExist()
         compose.onNodeWithTag("pod-pick-burn-tray").assertDoesNotExist()
         captureShot("$SCREENSHOTS/desktop/arena-pick.png",
-            "Alice's tenth Arena pick, a rare one, on the desktop layout: her own offer of five cards under \"Pick 10 of 45 · Rare · take 1\", a click took Skyhall Lancer into the keep tray with Confirm beside it, no burn tray, and the pointer resting on Canopy Colossus shows its quick look over its neighbour.")
+            "Alice's tenth Arena pick, a rare one, on the desktop layout: her own offer of five cards under \"Pick 10 of 45 · Rare · take 1\", a click took Skyhall Lancer into the keep tray with Confirm beside it, no burn tray, and the pointer resting on Canopy Colossus, a plain creature without rules reminders or another face, shows no quick look.")
     }
 
-    // WEB-117 (owner 2026-11-19, D9): resting the pointer on a pack card a quarter of a second shows it large with every face beside
-    // it; a pressed button hides it until let go, and leaving the card takes it away
+    // WEB-117 (owner 2026-11-19, D9; 2026-12-04): resting the pointer on a pack card a quarter of a second shows beside it not the
+    // card's picture but its other face and its rules reminders with their explanations; a pressed button hides it until let go,
+    // and leaving the card takes it away
     @Test fun draftPickQuickLook() {
         val pilgrim = SubmittedDefinition("def-dfc", CardDefinition("Moonlit Pilgrim // Howling Pilgrim", listOf(
             DefinitionFace("front", "Moonlit Pilgrim", typeLine = "Creature — Human Werewolf", manaCost = "{1}{G}",
-                scryfallId = placeholderPrinting("Moonlit Pilgrim")),
+                rulesText = "Vigilance", scryfallId = placeholderPrinting("Moonlit Pilgrim")),
             DefinitionFace("back", "Howling Pilgrim", typeLine = "Creature — Werewolf", scryfallId = placeholderPrinting("Howling Pilgrim"))),
             layout = "transform"))
         val head = DraftPrivatePack("pack-a", 1, (0..12).map { copy(it) } + DraftCopy("dfc-0", "def-dfc"), 2, "bob")
@@ -229,13 +235,17 @@ class DesktopDraftScreenshotTest {
         compose.onNodeWithTag(QUICK_LOOK_TAG).assertDoesNotExist()
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
-        // Both faces, beside the card, inside the window
+        // The other face and the reminders, beside the card, inside the window
         val look = compose.onNodeWithTag(QUICK_LOOK_TAG).assertIsDisplayed().fetchSemanticsNode().boundsInWindow
         val bounds = card.fetchSemanticsNode().boundsInWindow
         assertTrue(look.left >= bounds.right || look.right <= bounds.left, "beside the card: $look, $bounds")
-        assertTrue(look.width > look.height, "two faces side by side: $look")
+        compose.onAllNodes(hasContentDescription("Card image:", substring = true) and hasAnyAncestor(hasTestTag(QUICK_LOOK_TAG)))
+            .assertCountEquals(1)
+        compose.onNode(hasContentDescription("Card image: Howling Pilgrim") and hasAnyAncestor(hasTestTag(QUICK_LOOK_TAG))).assertExists()
+        compose.onNode(hasTestTag(RULES_REMINDER_TAG) and hasText("Vigilance") and hasAnyAncestor(hasTestTag(QUICK_LOOK_TAG)), useUnmergedTree = true)
+            .assertExists()
         captureShot("$SCREENSHOTS/desktop/draft-quick-look.png",
-            "Alice's Glimpse pick on the desktop layout with the pointer resting on Moonlit Pilgrim, a double-faced card: after a quarter of a second its quick look shows both faces large beside it, nothing dimmed.")
+            "Alice's Glimpse pick on the desktop layout with the pointer resting on Moonlit Pilgrim, a double-faced card with vigilance: after a quarter of a second its quick look beside it shows not its front, which the card itself shows, but its other face, Howling Pilgrim, and the Vigilance reminder with its explanation, nothing dimmed.")
         card.performMouseInput { moveTo(center); press() }
         compose.waitForIdle()
         compose.onNodeWithTag(QUICK_LOOK_TAG).assertDoesNotExist()
@@ -247,6 +257,43 @@ class DesktopDraftScreenshotTest {
         card.performMouseInput { moveTo(Offset(-400f, -400f)) }
         compose.waitForIdle()
         compose.onNodeWithTag(QUICK_LOOK_TAG).assertDoesNotExist()
+    }
+
+    /** WEB-117 (owner, 2026-12-04): Alice's Glimpse pick with the pointer resting on [card], a quarter of a second and more. */
+    private fun restOn(card: SubmittedDefinition) {
+        val head = DraftPrivatePack("pack-a", 1, (0..12).map { copy(it) } + DraftCopy("rest-0", card.digest), 2, "bob")
+        val members = listOf(PodMember(alice, packsWaiting = 2), PodMember(bob, packsWaiting = 1), PodMember(carol))
+        val detail = detail(PodPhase.DRAFTING, DraftSettings.glimpse(), members).copy(definitions = definitions + card,
+            draft = DraftPrivateView("alice", head, 1, emptyList(), queuedPacks = emptyList(), round = 1, rounds = 9))
+        show(PodState(loaded = true, selected = detail.id, detail = detail, tab = PodTab.DRAFT))
+        compose.onNodeWithTag("pod-pick-card-rest-0").performMouseInput { moveTo(center) }
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+    }
+
+    // WEB-117, TBL-210 (owner, 2026-12-04): a one-faced card with keywords: its quick look is the reminders panel alone, each chip
+    // with its explanation, no picture
+    @Test fun draftQuickLookOfAPlainCardIsItsReminders() {
+        val heron = SubmittedDefinition("def-gale", CardDefinition("Galeborne Heron", listOf(DefinitionFace("face", "Galeborne Heron",
+            typeLine = "Creature — Bird", manaCost = "{2}{U}", rulesText = "Flying, ward {1}", scryfallId = placeholderPrinting("Galeborne Heron")))))
+        restOn(heron)
+        compose.onNodeWithTag(QUICK_LOOK_TAG).assertIsDisplayed()
+        compose.onAllNodes(hasContentDescription("Card image:", substring = true) and hasAnyAncestor(hasTestTag(QUICK_LOOK_TAG)))
+            .assertCountEquals(0)
+        compose.onAllNodes(hasTestTag(RULES_REMINDER_TAG) and hasAnyAncestor(hasTestTag(QUICK_LOOK_TAG)), useUnmergedTree = true)
+            .assertCountEquals(2)
+        captureShot("$SCREENSHOTS/desktop/draft-quick-look-reminders.png",
+            "Alice's Glimpse pick on the desktop layout with the pointer resting on Galeborne Heron, a one-faced creature with flying and ward: its quick look beside it is only the dark rules reminders panel, Flying and Ward each with its explanation, no picture of the card.")
+    }
+
+    // WEB-117 (owner, 2026-12-04): a one-faced card without rules reminders shows no quick look at all
+    @Test fun draftQuickLookOfACardWithNothingToShowIsNone() {
+        restOn(definitions[13])
+        compose.onNodeWithTag(QUICK_LOOK_TAG).assertDoesNotExist()
+        captureShot("$SCREENSHOTS/desktop/draft-quick-look-none.png",
+            "Alice's Glimpse pick on the desktop layout with the pointer resting on a Thornwood Ranger, a plain creature: it has neither rules reminders nor another face, so a quarter of a second later no quick look shows.")
     }
 
     // WEB-062 (owner playtest 2026-11-16): a desktop window too narrow for the tabs, eight avatars and the icons on one row puts the
@@ -273,7 +320,7 @@ class DesktopDraftScreenshotTest {
     }
 
     // WEB-044, WEB-094, DRF-061, DRF-065 (owner playtest 2026-11-15): in the owner's 1920 × 919 window the marks on the pack cards (their
-    // borders and badges) and the trays' count chips are drawn 1.5 times the phone's size; the ⋯ sits under a marked card's badge
+    // borders and badges) and the trays' count chips are drawn 1.5 times the phone's size; no ⋯ (owner, 2026-12-04)
     @Test @Config(qualifiers = "w1920dp-h919dp-land-mdpi") fun draftPickMarks() {
         val head = DraftPrivatePack("pack-a", 1, (0..13).map { copy(it) }, 2, "bob")
         val members = listOf(PodMember(alice, packsWaiting = 2), PodMember(bob, packsWaiting = 1), PodMember(carol))
@@ -294,14 +341,13 @@ class DesktopDraftScreenshotTest {
         assertTrue(keep.height >= 28f, "a 1.5× keep badge: $keep")
         val burn = badge("c3-0")
         assertTrue(burn.height >= 28f, "a 1.5× burn badge: $burn")
-        val more = compose.onNodeWithTag("pod-pick-more-c12-0").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertTrue(more.top >= keep.bottom, "the ⋯ under the badge: $more, $keep")
+        compose.onAllNodes(hasTestTagStartingWith("pod-pick-more-")).assertCountEquals(0)
         for (tag in listOf("pod-pick-keep-chip", "pod-pick-burn-chip")) {
             val chip = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             assertTrue(chip.height >= 18f, "a 1.5× $tag: $chip")
         }
         captureShot("$SCREENSHOTS/desktop/draft-pick-marks-1920.png",
-            "Alice's Glimpse pick in a 1920 × 919 window, as the owner played it: a click kept Mossback Cub and a right-click burned Mercy Vow, their borders, ✓ and 🔥 badges and the trays' count chips drawn half as large again as the phone's; the pointer rests on Mossback Cub, its ⋯ under the badge and its quick look beside it (WEB-117).")
+            "Alice's Glimpse pick in a 1920 × 919 window, as the owner played it: a click kept Mossback Cub and a right-click burned Mercy Vow, their borders, ✓ and 🔥 badges and the trays' count chips drawn half as large again as the phone's; the pointer rests on Mossback Cub, which shows no menu button and, a plain creature, no quick look (WEB-117).")
     }
 
     private fun statsDetail(): PodDetail {

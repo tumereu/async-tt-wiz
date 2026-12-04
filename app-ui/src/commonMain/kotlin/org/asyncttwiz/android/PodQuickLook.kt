@@ -19,9 +19,8 @@ import kotlinx.coroutines.delay
 import org.asyncttwiz.protocol.*
 
 /**
- * WEB-117: the quick look of the desktop draft's cards: the card the mouse rests on ([resting]) shows
- * larger with every face ([shown]) after [QUICK_LOOK_MILLIS], as the table's does (WEB-026); a button pressed hides it
- * until it is let go. Main thread.
+ * WEB-117: the quick look of the desktop draft's cards: the card the mouse rests on ([resting]) shows its quick look
+ * ([shown]) after [QUICK_LOOK_MILLIS]; a button pressed hides it until it is let go. Main thread.
  */
 @Stable
 class PodQuickLook {
@@ -49,7 +48,6 @@ fun PodQuickLookTimer(look: PodQuickLook, blocked: Boolean) {
         if (blocked || look.pressed) return@LaunchedEffect
         delay(QUICK_LOOK_MILLIS)
         look.shown = copy
-        AppLog.info("pod", "Quick look of ${copy.id} (${copy.definition})")
     }
 }
 
@@ -74,26 +72,40 @@ fun Modifier.podQuickLook(look: PodQuickLook?, copy: DraftCopy): Modifier = if (
 /** WEB-117: the quick look's largest height (dp), as the table's (WEB-026). */
 private const val POD_QUICK_LOOK_HEIGHT = 420f
 
+/** WEB-117: the width (dp) of the quick look's rules reminders panel. */
+private const val POD_QUICK_LOOK_REMINDERS_WIDTH = 280f
+
 /**
- * WEB-117: [copy]'s quick look while [look] shows it, beside the card it is composed in (to its right where it fits, else
- * to its left; level with it, inside the window): every face of the card as Inspect shows them (TBL-104), large, with no
- * dimming and nothing to press.
+ * WEB-117 (owner, 2026-12-04): [copy]'s quick look while [look] shows it, beside the card it is composed in (to its right
+ * where it fits, else to its left; level with it, inside the window): not the card's picture (the card itself is large
+ * enough) but, for a card with more than one face, its other faces as Inspect shows them (TBL-104), then its rules reminders
+ * with their explanations (TBL-209, TBL-210); nothing to press. A card with neither shows nothing.
  */
 @Composable
 fun PodQuickLookPopup(look: PodQuickLook?, copy: DraftCopy, definition: CardDefinition?) {
     if (look == null || look.shown != copy) return
     val card = remember(copy.definition, definition) { definition?.takeIf { it.faces.isNotEmpty() }?.let { InspectedCard.retained(it) } }
-    val tiles = remember(card) { inspectTiles(card, definition?.shownName ?: cardDataUnavailable("PodQuickLook", copy.definition)) }
-    if (tiles.isEmpty()) return
+    val others = remember(card) { if (card == null) emptyList() else inspectTiles(card, definition?.shownName.orEmpty()).drop(1) }
+    val reminders = remember(definition) { definition?.let(::cardReminders).orEmpty() }
+    LaunchedEffect(copy) {
+        val parts = listOfNotNull(
+            others.size.takeIf { it > 0 }?.let { if (it == 1) "other face" else "$it other faces" },
+            reminders.size.takeIf { it > 0 }?.let { if (it == 1) "1 reminder" else "$it reminders" })
+        AppLog.info("pod", "Quick look of ${copy.id} (${copy.definition}): ${parts.joinToString().ifEmpty { "nothing to show" }}")
+    }
+    if (others.isEmpty() && reminders.isEmpty()) return
     val margin = with(LocalDensity.current) { 12.dp.roundToPx() }
     val position = remember(margin) { PodQuickLookPosition(margin) }
     Popup(position, properties = PopupProperties(focusable = false)) {
         BoxWithConstraints {
             val height = minOf(POD_QUICK_LOOK_HEIGHT.dp, maxHeight - 16.dp).coerceAtLeast(120.dp)
             val room = DpSize(height / 1.4f, height)
+            val tallest = maxHeight - 16.dp
             Row(Modifier.testTag(QUICK_LOOK_TAG).semantics { contentDescription = "Quick look" },
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (tile in tiles) Box { InspectTileView(tile, room) }
+                for (tile in others) Box { InspectTileView(tile, room) }
+                RulesReminders(reminders, explained = true, interactive = false,
+                    modifier = Modifier.width(POD_QUICK_LOOK_REMINDERS_WIDTH.dp).heightIn(max = tallest))
             }
         }
     }

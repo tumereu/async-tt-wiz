@@ -36,13 +36,13 @@ class DraftAbilitiesTest {
 
     // CR 905.2, 905.2c: the same lines naming the card by its name
     @Test
-    fun gearboundArchivistByName() = card(
-        name = "Gearbound Archivist",
+    fun gearboundCataloguerByName() = card(
+        name = "Gearbound Cataloguer",
         cost = "{4}",
         type = "Artifact Creature — Construct",
         text = """
-            Draft Gearbound Archivist face up.
-            As you draft a card, you may draft an additional card from that booster pack. If you do, put Gearbound Archivist into that booster pack.
+            Draft Gearbound Cataloguer face up.
+            As you draft a card, you may draft an additional card from that booster pack. If you do, put Gearbound Cataloguer into that booster pack.
         """,
         pt = "3/3",
     ) parsesTo abilities(draftOnly, draftOnly)
@@ -50,7 +50,7 @@ class DraftAbilitiesTest {
     // CR 905.2c: a draft line naming another card isn't read as this card's
     @Test
     fun anotherCardsNameIsNotRead() {
-        val face = OracleParser.parse(card(name = "Gearbound Archivist", cost = "{4}", type = "Artifact Creature — Construct",
+        val face = OracleParser.parse(card(name = "Gearbound Sorter", cost = "{4}", type = "Artifact Creature — Construct",
             text = "Draft Cogwheel Sage face up.", pt = "3/3"))
         assertTrue(face.abilities.single() is Ability.Unparsed, "${face.abilities}")
     }

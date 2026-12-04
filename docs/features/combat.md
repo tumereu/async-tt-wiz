@@ -38,7 +38,7 @@ need its damage divided. In playback, your view holds on the damage so a combat 
 - **CMB-062** Chips keep their own size, zooming with the band, and fade in when they first show (CMB-052). Lanes widen to fit their chips; a too-wide band pans with the table. (r57)
 - **CMB-051** While you declare attackers, a chip for every target you may attack fades in on the band (CMB-013), your own view only. (r64)
 - **CMB-052** The target chips fade in once in a combat, when they first show (yours as you declare, the defender's as the attackers show), and never again in it: not as it goes on to the blocks or the damage. (r64)
-- **CMB-046** A planeswalker or battle that left the battlefield keeps its lane, its chip reading "<name> (gone)", without a value: its attackers stay attacking but attack nothing and deal no combat damage (CR 506.4c). (r55)
+- **CMB-046** A planeswalker or battle that left the battlefield keeps its lane, its chip reading "<name> (gone)" with the name it had on the battlefield (also when its card is now elsewhere, or cast as its other face), without a value: its attackers stay attacking but attack nothing and deal no combat damage (CR 506.4c). (r55; owner, 2026-12-04)
 - **CMB-039** A battle is attacked through its lane (CMB-012) as Automatum allows: its header shows its defense counters (CMB-060), its protector is the defending player of the creatures attacking it and the one who blocks them, and combat damage to it removes that many defense counters (CR 310.6, 310.9). (r47)
 
 ## Combat copies

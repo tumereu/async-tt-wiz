@@ -283,6 +283,43 @@ class EngineCombatTest {
         assertEquals(1, CombatStackRules.blocks(table.board(declared).combat).size)
     }
 
+    // CMB-046, CR 400.7, CR 310.12b (fault reports 2LK8Q4, 47JVMQ): a Siege with 1 defense is attacked and defeated; its trigger
+    // exiles it and casts it transformed; while the combat is still shown its lane is named by the Siege's front face, not
+    // left unnamed because its card is now a new object (on the Stack as its back face)
+    @Test fun aDefeatedSiegeCastTransformedKeepsItsFrontNameOnItsLane() {
+        val siegeName = Cards.inventFaces("Transform",
+            OracleCard("Siege of Cinderfall", "{0}", "Battle — Siege", "(As a Siege enters, choose an opponent to protect it. " +
+                "You and others can attack it. When it's defeated, exile it, then cast it transformed.)", defense = "1"),
+            OracleCard("Cinderfall Warden", null, "Creature — Elemental", "", power = "4", toughness = "4", colorIndicator = "R"))
+        val (siege, bear) = table.put(alice, Zone.Battlefield, siegeName, "Stout Bear")
+        val state = table.state()
+        val siegeObj = table.obj(siege)
+        state.setup.objects[siegeObj] = state.objects.getValue(siegeObj).copy(statuses = listOf(arcanum.engine.state.ObjectStatus.Protector(PlayerId(bob))),
+            counters = listOf(CounterEntry(CounterKind.Defense, 1, 1)))
+        var s = declaredAttackers(listOf(LaneAttack(bear, siege)), state)
+        // Everyone passes (no blocks), answering yes to the cast, until the Siege's card is cast as its back face
+        repeat(60) {
+            if (s.stack.any { id -> s.stackItems[id]?.let { it.kind == arcanum.engine.state.StackItemKind.Spell } == true }) return@repeat
+            val decision = s.pending?.decision
+            s = run(s).also { flow ->
+                when {
+                    decision == null && s.turn.step == TurnStep.DeclareBlockers && s.priority.holder == null -> CombatFlow.declareBlockers(flow, emptyList())
+                    else -> when (decision) {
+                    is Decision.May -> flow.perform(Input.Answer(decision.id, arcanum.engine.decision.Answer.YesNo(true)))
+                    is Decision.ManaPayment -> flow.perform(Input.Answer(decision.id, arcanum.engine.decision.Answer.ManaPayment(decision.suggestion)))
+                    null -> flow.perform(Input.PassPriority(assertNotNull(s.priority.holder, "nobody holds priority at ${s.turn.step}")))
+                    else -> error("unexpected decision $decision")
+                    }
+                }
+            }.working
+        }
+        val spell = s.objects.values.single { it.id.card.value == siege }
+        assertEquals(Zone.Stack, spell.zone, "the Siege's card cast transformed")
+        assertEquals(1, spell.face)
+        val combat = assertNotNull(table.board(s).combat, "the combat still shown")
+        assertEquals("Siege of Cinderfall", combat.goneTargets[siege])
+    }
+
     // CMB-036 (CR 702.154a): an attacker with enlist may enlist the attacking player's untapped creatures without summoning
     // sickness; CMB-038, CMB-073 (CR 702.22): a creature with banding may attack in a band
     @Test fun enlistAndBandingAreTheAttackersChoices() {

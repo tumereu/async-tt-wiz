@@ -84,4 +84,60 @@ class GoneTargetNameTest : E2e() {
         }
         assertEquals(faultsBefore, AppLog.text().lines().count { faultLine in it }, "no fault reported")
     }
+    // CMB-046 (fault reports 2LK8Q4, 47JVMQ; CR 310.12b, 400.7): Bob casts his free Siege (Alice protects it) and his hasty Ember
+    // Dasher attacks it: its 1 damage defeats the Siege, which is exiled and cast transformed. While the band stays, its lane
+    // reads "Siege of Emberfall (gone)" on both phones: never "Card (gone)" nor its back face's name, and no fault is reported
+    @Test fun aDefeatedBattleCastTransformedKeepsItsNameOnItsLane() {
+        startGame(TestDeck("Mountains", listOf(TestCards.mountain to 40)),
+            TestDeck("Sieges", listOf(TestCards.mountain to 14, TestCards.siege to 13, TestCards.dasher to 13)), bobStarts = true,
+            deal = { _, b -> "Siege of Emberfall" in hand(b) && "Ember Dasher" in hand(b) })
+        for (player in listOf(alice, bob)) HistoryPlaybackPreferences(AppPlatform.current, player.id).showPlaysMillis =
+            HistoryPlaybackPreferences.MAX_SHOW_PLAYS_MILLIS
+        bothOpen()
+        bothKeep(bobAway = false)
+        waitUntil("Bob's Main 1", along = listOf(alice)) { bob.inOwnMain() }
+        bob.playFromHand("Siege of Emberfall", this)
+        waitUntil("Bob's Siege", along = listOf(alice)) { bob.field("Siege of Emberfall").size == 1 && bob.inOwnMain() }
+        bob.playFromHand("Ember Dasher", this)
+        waitUntil("Bob's Dasher", along = listOf(alice)) { bob.field("Ember Dasher").size == 1 && bob.inOwnMain() }
+        waitUntil("Bob's game settled", along = listOf(alice)) { bob.settled(this) }
+        bob.tap("To combat")
+        waitUntil("Bob declaring attackers", along = listOf(alice)) {
+            bob.state.turn.step == TurnStep.DeclareAttackers && bob.stepArrow() == "No attack"
+        }
+        bob.combatWorkedOut(this)
+        bob.node(hasContentDescription("Attack Siege of Emberfall")).performClick()
+        run(skip = Duration.ofSeconds(1))
+        bob.stageAttacker("Ember Dasher", this)
+        val faultsBefore = AppLog.text().lines().count { faultLine in it }
+        clockInStep {
+            bob.declare("Attack (1)", this)
+            val gone = hasContentDescription("Siege of Emberfall (gone)")
+            var seen = false
+            val wrong = mutableSetOf<String>()
+            // Watched to the end of the combat: in exile the card still shows its front face; the cast shows its back
+            waitUntil("the combat over on both phones", timeoutSeconds = 120, along = listOf(alice)) {
+                val decision = bob.state.pending?.decision
+                // The Siege's trigger: Bob casts it transformed
+                if (decision is arcanum.engine.decision.Decision.May && bob.showsText("Yes")) bob.once { bob.text("Yes").performClick() }
+                if (bob.status is GameDevice.Status.Waiting && (bob.status as GameDevice.Status.Waiting).offer != null)
+                    bob.once { bob.game?.assume(emptyList()); bob.lobby.engineSent() }
+                if (bob.status is GameDevice.Status.Stopped) bob.once { bob.stepArrow()?.let(bob::tap) }
+                // The Warden spell resolves
+                if (bob.status == GameDevice.Status.YourMove && decision == null && bob.state.stack.isNotEmpty() && bob.settled(this))
+                    bob.once { bob.stepArrow()?.let(bob::tap) }
+                for (player in listOf(alice, bob)) {
+                    if (player.shows(gone)) seen = true
+                    for (label in listOf("Card (gone)", "Emberfall Warden (gone)"))
+                        if (player.shows(hasContentDescription(label))) wrong += "${player.name}: $label"
+                }
+                listOf(alice, bob).all { it.shown.combatHold == null && it.shown.board.engine?.state?.turn?.step == TurnStep.PostcombatMain }
+            }
+            assertEquals(emptySet(), wrong, "no stand-in or back face name")
+            assertTrue(seen, "the Siege's lane by its name once it was gone: ${alice.screen()} / ${bob.screen()}")
+            assertTrue(bob.state.battlefield.any { id -> bob.state.obj(id)?.let { it.face == 1 && it.definition.faces[1].name == "Emberfall Warden" } == true },
+                "the Siege cast transformed: ${bob.screen()}")
+        }
+        assertEquals(faultsBefore, AppLog.text().lines().count { faultLine in it }, "no fault reported")
+    }
 }

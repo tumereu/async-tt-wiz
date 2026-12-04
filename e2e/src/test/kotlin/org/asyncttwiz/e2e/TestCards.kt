@@ -589,6 +589,10 @@ object TestCards {
     /** TBL-123 (problem report S9FE4U, Reckoner Bankbuster): a free artifact whose draw ability removes a charge counter it never gets. */
     val coffer = card("Ember Coffer", "Artifact", "{0}", "{T}: You gain 1 life.\n{2}, {T}, Remove a charge counter from this artifact: Draw a card.")
 
+    /** CR 115.3 (worded like Cybernetica Datasmith): a free artifact whose ability targets a player, then another target player. */
+    val datalink = card("Ember Datalink", "Artifact", "{0}", "{T}: Target player draws a card. Another target player creates a 4/4 " +
+        "colorless Robot artifact creature token with \"This token can't block.\"")
+
     /** Every test card, by name (the catalog's collector numbers follow this order). */
     val all: List<TestCard> by lazy {
         TestCards::class.java.declaredFields.filter { TestCard::class.java.isAssignableFrom(it.type) }

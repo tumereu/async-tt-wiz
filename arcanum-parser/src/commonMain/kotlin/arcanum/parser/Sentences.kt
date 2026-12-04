@@ -4246,6 +4246,7 @@ internal class Sentences(
                     val targetsFrom = context.targets.size
                     val stepsFrom = steps.size
                     context.sentence = sentence
+                    context.sentenceTargetsFrom = targetsFrom
                     val itBefore = context.it
                     // vow chunk 04: cleave (CR 702.148a): a sentence with words in square brackets
                     if (Vow.CLEAVE_BRACKET.containsMatchIn(sentence)) {
@@ -7333,6 +7334,8 @@ internal class Sentences(
         var event: EventPattern? = null
         /** mom sweep: the sentence of the instructions being read. */
         var sentence: String? = null
+        /** Where [targets] stood as [sentence] began. */
+        var sentenceTargetsFrom = 0
         var it: Objects? = null
         var them: Objects? = null
         var thatMuch: Value? = null
@@ -7380,9 +7383,35 @@ internal class Sentences(
         }
 
         /** "target player" */
-        fun targetPlayer(): Players {
-            if (targets.none { it.name == "player" }) targets += TargetSlot("player", arcanum.api.TargetKind.Players(PlayerFilter.Any), min = Value.Fixed(1), max = Value.Fixed(1))
-            return Players.Target("player").also { lastPlayer = it } // blb chunk 01: "they"
+        // CR 601.2c, 115.1: each "target player" or "target opponent" phrase is its own target ("second player", …; the same player may be
+        // chosen again); "that player", "they" name the player before them ([lastPlayer])
+        private fun playerTarget(base: String, filter: PlayerFilter, distinctFrom: List<String> = emptyList()): Players {
+            val kind = arcanum.api.TargetKind.Players(filter)
+            // A rule may read the same phrase again (a subject kept for a second verb, a rule tried and given up): within one sentence, a
+            // phrase is a new target only while the sentence has more such phrases than targets of that kind read so far
+            val current = sentence
+            val mine = targets.drop(sentenceTargetsFrom.coerceAtMost(targets.size)).filter { it.what == kind && it.distinctFrom.isNotEmpty() == distinctFrom.isNotEmpty() }
+            val phrases = if (current == null) 1 else phraseCount(current, base, another = distinctFrom.isNotEmpty())
+            if (current == null && targets.any { it.name == base } && distinctFrom.isEmpty()) return Players.Target(base).also { lastPlayer = it }
+            if (mine.isNotEmpty() && mine.size >= phrases) return Players.Target(mine.last().name).also { lastPlayer = it }
+            val name = if (targets.none { it.name == base }) base else nextTargetName(base, targets.map { it.name })
+            targets += TargetSlot(name, arcanum.api.TargetKind.Players(filter), min = Value.Fixed(1), max = Value.Fixed(1), distinctFrom = distinctFrom)
+            return Players.Target(name).also { lastPlayer = it } // blb chunk 01: "they"
+        }
+
+        /** How many "target [base]" phrases [text] has ("another target [base]" ones with [another], else the others; "target player or
+         * planeswalker" is a target of its own). */
+        private fun phraseCount(text: String, base: String, another: Boolean): Int {
+            val all = Regex("""(another )?target $base(?! or )""", RegexOption.IGNORE_CASE).findAll(text).toList()
+            return all.count { it.groupValues[1].isNotEmpty() == another }
+        }
+
+        fun targetPlayer(): Players = playerTarget("player", PlayerFilter.Any)
+
+        /** "another target player": a second target player, different from the target player before it (CR 115.3); null without one. */
+        fun anotherTargetPlayer(): Players? {
+            val earlier = targets.lastOrNull { it.what == arcanum.api.TargetKind.Players(PlayerFilter.Any) } ?: return null
+            return playerTarget("player", PlayerFilter.Any, distinctFrom = listOf(earlier.name))
         }
 
         fun target(noun: String, chosenFilter: ObjectFilter): Objects {
@@ -7434,10 +7463,7 @@ internal class Sentences(
         var cardName: String? = null
 
         /** "target opponent" */
-        fun targetOpponent(): Players {
-            if (targets.none { it.name == "opponent" }) targets += TargetSlot("opponent", arcanum.api.TargetKind.Players(PlayerFilter.Opponent), min = Value.Fixed(1), max = Value.Fixed(1))
-            return Players.Target("opponent").also { lastPlayer = it }
-        }
+        fun targetOpponent(): Players = playerTarget("opponent", PlayerFilter.Opponent)
 
         // chunk 14
         /** A copy was made ("You may choose new targets for the copies"); who may pay ("If the player does"). */
@@ -9175,7 +9201,8 @@ internal class Sentences(
         }
         TARGET_PLAYER_CREATES.matchEntire(sentence)?.let { m ->
             val (count, token) = Tokens.spec(m.groupValues[2]) ?: return null
-            val player = if (m.groupValues[1] == "opponent") context.targetOpponent() else context.targetPlayer()
+            // CR 115.3: "Another target player creates …" (Cybernetica Datasmith): a second target player, different from the first
+            val player = playersIn(m.groupValues[1], context) ?: return null
             return listOf(Step.Do(Effect.CreateToken(token, count = Value.Fixed(count), controller = player)))
         }
         RETURN_FROM_GRAVEYARD_TO_HAND.matchEntire(sentence)?.let { m ->
@@ -13121,6 +13148,8 @@ internal class Sentences(
     private fun playersIn(phrase: String, context: Context): Players? = when (phrase.lowercase()) {
         "target opponent" -> context.targetOpponent()
         "target player" -> context.targetPlayer()
+        // CR 115.3: a second target player, different from the first (Cybernetica Datasmith)
+        "another target player" -> context.anotherTargetPlayer()
         // blb chunk 05: "they", "that player": the player named before, or the event's player
         // isd sweep: a card put into the graveyard of a player named by ownership: that owner (CR 404.1)
         "they", "that player" -> context.lastPlayer ?: context.event?.let { ownerNamedBy(it) ?: Players.EventPlayer }
@@ -17176,7 +17205,7 @@ internal class Sentences(
         val TARGET_PLAYER_DRAWS = Regex("""Target player draws (\w+) cards?(?:, then discards (\w+) cards?)?\.""")
         val TARGET_PLAYER_DISCARDS = Regex("""Target player discards (\w+) cards?\.""")
         // mkm chunk 01: also "Target opponent creates two 1/1 white Dog creature tokens."
-        val TARGET_PLAYER_CREATES = Regex("""Target (player|opponent) creates (.+ tokens?)\.""")
+        val TARGET_PLAYER_CREATES = Regex("""(Target player|Target opponent|Another target player) creates (.+ tokens?(?: with .+)?)\.""")
         val RETURN_FROM_GRAVEYARD_TO_HAND = Regex("""Return (another )?target (.+) from your graveyard to your hand\.""")
         val EACH_PLAYER_SHUFFLES_HAND_AND_GRAVEYARD = Regex("""Each player shuffles their hand and graveyard into their library, then draws (\w+) cards\.""")
         val EXILE_SELF = Regex("""Exile (.+)\.""")
@@ -17231,6 +17260,7 @@ internal class Sentences(
         val IF_ENTERS_TAPPED = Regex("""If (.+?), (.+) enters tapped\.""")
         val WITHOUT_SAME_NAME = Regex("""(.+) that don't have the same name as (.+)""")
         val ENTERS_TAPPED_AS_IT_ENTERS = Regex("""(.+) enters tapped\. As it enters, (.+)""")
+        val DRAW_FOR_EACH_PLAYER_CONTROLS_THEN = Regex("""Draw a card for each (.+?) (target player|target opponent) controls, then draw a card for each (.+?) (another target player|target player|target opponent) controls\.""")
         // CR 905.2, 905.2c: abilities that act only during a draft
         val DRAFT_FACE_UP = Regex("""Draft (.+) face up\.""")
         val AS_YOU_DRAFT = Regex("""As you draft a card, [^.]+\.(?: If you do, put .+ into that booster pack\.)?""")
@@ -37982,6 +38012,17 @@ internal class Sentences(
                 Step.Choose(arcanum.api.Choice.Objects(Filters.all(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(player))), difference, difference),
                     bind = "exiled", chooser = player),
                 Step.Do(Effect.Move(Objects.Bound("exiled"), Destination(Zone.Exile))))))
+        }
+        // CR 115.1, 115.3: "Draw a card for each creature target player controls, then draw a card for each creature another target player
+        // controls." (Biomantic Mastery): each player phrase its own target, the second different from the first
+        DRAW_FOR_EACH_PLAYER_CONTROLS_THEN.matchEntire(sentence)?.let { m ->
+            val first = Filters.noun(m.groupValues[1]) ?: return@let
+            val second = Filters.noun(m.groupValues[3]) ?: return@let
+            fun draw(noun: ObjectFilter, player: Players) =
+                Step.Do(Effect.Draw(Players.You, Value.Count(Objects.Each(Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))))))
+            val a = playersIn(m.groupValues[2], context) ?: return null
+            val b = playersIn(m.groupValues[4], context) ?: return null
+            return listOf(draw(first, a), draw(second, b))
         }
         // ltr chunk 04: "Draw a card for each tapped creature target opponent controls."
         Ltr.DRAW_FOR_EACH_TARGET_OPPONENT_CONTROLS.matchEntire(sentence)?.let { m ->

@@ -120,6 +120,38 @@ class StackClarityTest {
             "Bob cast Ember Flare (\"You gain 2 life.\") and Alice holds priority: the band under his hand says \"Bob cast Ember Flare\" with \"you (Bob) gain 2 life\" small under it, the card's \"you\" kept with Bob's name in brackets in his red.")
     }
 
+    // STK-220, TBL-104 (fault NWYSEB: a panel's Inspect read "you (the other player)"): Bob's Ember Tollkeeper's enters trigger ("you
+    // may pay {1}") held from a panel, drawn by the table's Inspect host: its text names Bob, and no fault is reported
+    @Test fun aPanelsInspectOfTheOtherPlayersAbilityNamesThem() {
+        val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(bobCards = listOf(Choices.TOLLKEEPER, "Mountain"))))
+        kit.opening()
+        kit.playLand()
+        kit.bobCasts(Choices.TOLLKEEPER, free = true)
+        toBobsEntry(kit) { s -> s.stackItems[s.stack.last()]?.kind == StackItemKind.Spell }
+        // Alice lets the Tollkeeper resolve: its enters trigger goes on the Stack
+        assertTrue(kit.toolkit.automatumStep(TableActionIntent.Next(kit.scope)), "Resolve")
+        kit.playOn("Alice holding priority over Bob's trigger", rounds = 40) {
+            val s = kit.state()
+            s.stack.isNotEmpty() && s.priority.holder == kit.me && s.stackItems[s.stack.last()]?.kind == StackItemKind.Triggered
+        }
+        val play = kit.alice.play()
+        val top = org.asyncttwiz.protocol.CombatStackRules.stack(play.board).cards.first()
+        val card = requireNotNull(org.asyncttwiz.protocol.CombatStackRules.inspection(play.board, top))
+        val faces = play.definitions.first { it.digest == card.definition }.definition.faces.map { it.faceId }
+        val faults = mutableListOf<org.asyncttwiz.protocol.Fault>()
+        val sink = org.asyncttwiz.protocol.Faults.sink
+        org.asyncttwiz.protocol.Faults.sink = { faults += it }
+        try {
+            val host = InspectHost()
+            host.show(HostedInspection(play, kit.f.a, ManualInspection(play.gameId, play.playId, card.id, faces, explicit = true,
+                snapshot = card, stackEntryId = top), ChoiceInspector()))
+            compose.setContent { MaterialTheme { HostedInspectionView(host, names) } }
+            compose.waitForIdle()
+            compose.onNodeWithText("you (Bob) may pay", substring = true).assertExists()
+            assertEquals(emptyList(), faults.map { it.key })
+        } finally { org.asyncttwiz.protocol.Faults.sink = sink }
+    }
+
     // STK-057, STK-130, STK-133, STK-018 (test and screenshots only): Bob casts Ember Burst with X = 1 at Alice; at her pause the line fills X in
     // ("deals 1 damage to any target (Alice)") and the Stack list's row shows it with "X = 1"
     @Test fun anOpponentsXSpellShowsItsX() {

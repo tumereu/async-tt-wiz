@@ -39,6 +39,8 @@ fun TableToolkitScreen(toolkit: TableToolkitController, play: TableBoard, game: 
     val endingColor = if (play.board.turn.accountId == toolkit.viewer) OwnTableColor else OpponentTableColor
     val bound = toolkit.capture
     val popup = toolkit.popupItem
+    // STK-220 (fault NWYSEB): every panel's Inspect on this table names the players
+    CompositionLocalProvider(LocalPlayerNames provides names) {
     CompositionLocalProvider(LocalInlinePopupAnchor provides InlinePopupAnchor(popup?.id ?: "table",
         popup?.bounds, popup?.owner == null || popup.owner == toolkit.viewer),
         LocalPlayerAccounts provides listOf(game.inviter, game.recipient).associateBy { it.accountId }) {
@@ -95,7 +97,8 @@ fun TableToolkitScreen(toolkit: TableToolkitController, play: TableBoard, game: 
     // Automatum (I3): what combat allows and would do on this board, worked out in the background
     AutomatumCombatHost(toolkit, play)
     }
-    HostedInspectionView(inspectHost)
+    HostedInspectionView(inspectHost, names)
+    }
 }
 
 fun toolkitQuickContext(play: TableBoard, viewer: String? = null): QuickContext =

@@ -15,7 +15,7 @@ import org.asyncttwiz.protocol.*
  */
 @Composable
 fun GameplayCardInspection(state: TableBoard, viewer: String, inspection: ManualInspection, close: () -> Unit,
-    names: Map<String, String> = emptyMap(), scroll: ScrollState? = null, swipe: InspectSwipe? = null,
+    names: Map<String, String>, scroll: ScrollState? = null, swipe: InspectSwipe? = null,
     combat: org.asyncttwiz.automatum.CombatShown? = null) {
     if (inspection.gameId != state.gameId || inspection.playId != state.playId) return
     BackHandler(onBack = { if (swipe?.pinned == true) swipe.close() else close() })
@@ -29,7 +29,8 @@ fun GameplayCardInspection(state: TableBoard, viewer: String, inspection: Manual
     // the table's host, so it lies over this one)
     val linked = remember(inspection.cardId) { ChoiceInspector() }
     InspectPopup(groups, scroll ?: rememberScrollState(), swipe, linked.takeIf { groups.any { it.links.isNotEmpty() } })
-    CompositionLocalProvider(LocalInspectHost provides null) { ChoiceInspection(linked, state, viewer) }
+    // STK-220 (fault NWYSEB): the linked card's Inspect names the players as this one does
+    CompositionLocalProvider(LocalInspectHost provides null, LocalPlayerNames provides names) { ChoiceInspection(linked, state, viewer) }
 }
 
 /** The pictures [GameplayCardInspection] shows of [card], held as [inspection] says. */

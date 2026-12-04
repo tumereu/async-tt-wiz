@@ -586,6 +586,9 @@ object TestCards {
     val twinning = card("Ember Twinning", "Sorcery", "{0}", "Choose two —\n• You gain life equal to the number of cards in your hand.\n" +
         "• Draw two cards.")
 
+    /** TBL-123 (problem report S9FE4U, Reckoner Bankbuster): a free artifact whose draw ability removes a charge counter it never gets. */
+    val coffer = card("Ember Coffer", "Artifact", "{0}", "{T}: You gain 1 life.\n{2}, {T}, Remove a charge counter from this artifact: Draw a card.")
+
     /** Every test card, by name (the catalog's collector numbers follow this order). */
     val all: List<TestCard> by lazy {
         TestCards::class.java.declaredFields.filter { TestCard::class.java.isAssignableFrom(it.type) }

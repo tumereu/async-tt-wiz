@@ -155,6 +155,9 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
             val steps = motion.skipToEnd(why)
             changes.stopMotion()
             stackAnimation.end("skipped by $why")
+            // The skip lands on the live board, taken as it is: what comes after it (the press's own result) animates from there.
+            // (A step ending only at its next frame used to hold one more frame of the board drawn, which did that by chance)
+            stackAnimation.drawn(live, instant = true)
             if (steps) AppLog.info("game", "Table skipped to the live board ${live.nodeId.take(8)} ($why)")
             // TBL-200 (problem report MGUUWV: a skip left step 4 busy and the table on turn 7): a skip settles every animation
             val busy = listOfNotNull("the board's steps".takeIf { motion.playing }, "the Stack entry's arrows".takeIf { stackAnimation.busy },

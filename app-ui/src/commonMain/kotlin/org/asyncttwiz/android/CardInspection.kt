@@ -118,9 +118,11 @@ private fun abilityGroup(state: TableBoard, viewer: String, entry: String, card:
  * [gameInspectGroups] (an ability on the Stack its panel, a card its faces), without working out what changed on it, which
  * the quick look never shows (worked out on the page from the board's engine state, a hover took about 12 ms in the browser).
  */
-fun gameQuickLookTiles(state: TableBoard, viewer: String, inspection: ManualInspection, card: PlayCard): List<InspectTile> {
+fun gameQuickLookTiles(state: TableBoard, viewer: String, inspection: ManualInspection, card: PlayCard,
+    names: Map<String, String>): List<InspectTile> {
     val entry = inspection.stackEntryId ?: inspection.cardId
-    abilityGroup(state, viewer, entry, card, emptyMap())?.let { return it.tiles }
+    // STK-220 (fault NWYSEB): an ability's text names the players as Inspect's does ("you (Alice)")
+    abilityGroup(state, viewer, entry, card, names)?.let { return it.tiles }
     val faceDown = CombatStackRules.faceDownEntry(state.board, inspection.cardId)
     return cardTiles(state, viewer, card, inspection, faceDown, inspection.cardId in CombatStackRules.projectionIds(state.board))
 }

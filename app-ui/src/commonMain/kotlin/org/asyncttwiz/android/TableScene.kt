@@ -732,7 +732,8 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
             // never takes them from the table (as a box over it, the mouse moving onto it kept it shown and a click on the card
             // under it was lost, e2e GiftTargetPhraseDesktopTest)
             if (desktopGeometry != null && toolkit != null) QuickLookHost(mouse) { item ->
-                DesktopQuickLook(play, accountId, item, toolkit, desktopGeometry.tableRight, tableHeight)
+                DesktopQuickLook(play, accountId, item, toolkit, desktopGeometry.tableRight, tableHeight,
+                    mapOf(game.inviter.accountId to game.inviter.username, game.recipient.accountId to game.recipient.username))
             }
         }
         // STK-044, TBL-238 (owner 2026-11-26): in the phone's landscape layout your hand cards standing over the battlefield are drawn

@@ -249,22 +249,28 @@ private fun NavigationItem(label: String, icon: String?, selected: Boolean, inde
     }
 }
 
-/** LOB-018: a side-menu row's frame: the open game or pod ([selected]) highlighted, the avatar column [stackWidth] wide with
- * (owner 2026-11-26) the badge of what the row is ([pod]: the Pods table, else a game's crossed swords) on its first avatar's
- * corner, then (LOB-269, owner 2026-11-25) the slot of its waiting dot [dot] before the name and its lines, on every row. */
+/** LOB-018: a side-menu row's frame: the open game or pod ([selected]) highlighted; (LOB-269, owner 2026-11-25) the slot of its
+ * waiting dot [dot] at the row's start, then (owner 2026-12-04) its [name] on a line of its own over the row's full width; under
+ * it the avatar column [stackWidth] wide with (owner 2026-11-26) the badge of what the row is ([pod]: the Pods table, else a
+ * game's crossed swords) on its first avatar's corner, beside the row's other [lines], and the chevron centred on them. */
 @Composable
 private fun NavigationRow(modifier: Modifier, selected: Boolean, stackWidth: androidx.compose.ui.unit.Dp, dot: WaitingDot?, pod: Boolean,
-    avatars: @Composable () -> Unit, lines: @Composable ColumnScope.() -> Unit) {
+    avatars: @Composable () -> Unit, name: @Composable () -> Unit, lines: @Composable ColumnScope.() -> Unit) {
     Surface(modifier.fillMaxWidth().heightIn(min = 72.dp).semantics { this.selected = selected }, shape = MaterialTheme.shapes.extraLarge,
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent) {
-        Row(Modifier.padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.width(stackWidth)) {
-                avatars()
-                SideMenuKindBadge(pod, Modifier.align(Alignment.BottomStart))
+        Column(Modifier.padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WaitingDotSlot(dot)
+                Box(Modifier.weight(1f)) { name() }
             }
-            AfterDotSlot(dot, content = lines)
-            EntryIcon(null, "chevron")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.width(stackWidth).align(Alignment.Top)) {
+                    avatars()
+                    SideMenuKindBadge(pod, Modifier.align(Alignment.BottomStart))
+                }
+                Column(Modifier.weight(1f), content = lines)
+                EntryIcon(null, "chevron")
+            }
         }
     }
 }
@@ -298,8 +304,8 @@ private fun NavigationGameRow(controller: AuthController, lobby: LobbyController
             if (incoming) { lobby.back(); controller.navigate(ShellDestination.GAMES) }
             else { controller.navigate(ShellDestination.GAMES); lobby.open(game.id) }
         // LOB-269: the row's waiting dot, never for the game you are looking at
-        }, selectedGame, stackWidth, gameWaitingDot(game, accountId, unread).takeUnless { selectedGame }, pod = false, { Avatar(game.opponent(accountId)) }) {
-        RowNameWithChat(game.gameName, unread, game.id)
+        }, selectedGame, stackWidth, gameWaitingDot(game, accountId, unread).takeUnless { selectedGame }, pod = false, { Avatar(game.opponent(accountId)) },
+        { RowNameWithChat(game.gameName, unread, game.id) }) {
         // Its own line: beside the chevron the narrow drawer squeezed the name to one letter.
         if (incoming) Text("Invitation", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         // LOB-252: an invitation whose creator lends you decks says so
@@ -321,9 +327,8 @@ private fun NavigationPodRow(controller: AuthController, pods: PodController?, p
         selectedPod, stackWidth, podWaitingDot(pod).takeUnless { selectedPod }, pod = true, {
             AvatarStack(podNavigationAvatars(pod.members, accountId),
                 ring = if (selectedPod) MaterialTheme.colorScheme.secondaryContainer else Color.White, width = stackWidth)
-        }) {
         // Owner, 2026-11-30: the pod chat's unread messages show its chat bubble, not for the pod you look at
-        RowNameWithChat(pod.name, if (selectedPod) 0 else pod.chatUnread, pod.id)
+        }, { RowNameWithChat(pod.name, if (selectedPod) 0 else pod.chatUnread, pod.id) }) {
         Text(podStatus(pod), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             minLines = 2, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
@@ -336,8 +341,7 @@ private fun NavigationPodInvitationRow(controller: AuthController, pods: PodCont
     stackWidth: androidx.compose.ui.unit.Dp) {
     NavigationRow(Modifier.testTag("navigation-pod-invitation-${invitation.podId}").clickable {
         pods?.showList(); controller.navigate(ShellDestination.PODS)
-    }, false, stackWidth, podInvitationWaitingDot, pod = true, { Avatar(invitation.creator) }) {
-        RowName(invitation.name)
+    }, false, stackWidth, podInvitationWaitingDot, pod = true, { Avatar(invitation.creator) }, { RowName(invitation.name) }) {
         Text("Invitation", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         Text("${invitation.creator.username} · ${podModeName(invitation.mode)}", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2, maxLines = 2,

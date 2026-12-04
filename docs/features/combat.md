@@ -113,6 +113,7 @@ need its damage divided. In playback, your view holds on the damage so a combat 
 ## Damage preview
 
 - **CMB-029** In the declare blockers step (also while a combat damage division is open, and in the first-strike damage step) both players see on the combat area what combat damage would do if nobody does anything more, with the blocks being arranged and the suggested divisions. What a target would be left with shows on its chip (CMB-061). (r57)
+- **CMB-102** When working out the preview meets a decision before the combat damage it shows (a trigger's target, mode or "may", a choice between replacement effects, a payment), the preview takes its suggested answer and a red "Depends on a choice" chip shows inside the band beside its eye (CMB-029); holding it names the decision and the answer taken ("Assumes Bob's Ember Raider trigger: targets → Ember Cub"). A decision that only comes after all the combat damage shown (a battle's defeat trigger, "deals combat damage to a player" triggers) doesn't show it. (owner, 2026-12-04)
 - **CMB-086** The damage preview puts one badge over the middle of each copy that would take damage or die, sized with the card so it fits at any zoom: a red splash with the damage ("3", no minus) when it survives, a black skull with the damage in its cranium when it dies. (r57)
 - **CMB-087** A damage badge keeps its size whatever the number: a longer number is drawn smaller to fit, centred where the eye expects it (the splash's middle, the round cranium above the jaw). (r57)
 

@@ -320,6 +320,55 @@ class EngineCombatTest {
         assertEquals("Siege of Cinderfall", combat.goneTargets[siege])
     }
 
+    // CMB-102 (problem report EZZ6PF): a first-strike attacker's "deals combat damage to a player, you may draw" trigger comes
+    // after all the combat damage the preview shows: the preview has the damage and doesn't depend on that choice
+    @Test fun aChoiceAfterAllTheDamageIsNotAssumed() {
+        val striker = Cards.invent("Ember Duelist", "{1}{R}", "Creature — Human Warrior",
+            "First strike\nWhenever this creature deals combat damage to a player, you may draw a card.", "2/2")
+        val (duelist) = table.put(alice, Zone.Battlefield, striker)
+        table.put(alice, Zone.Library, "Stout Bear", "Stout Bear")
+        table.put(bob, Zone.Battlefield, "Hill Ogre")
+        val preview = assertNotNull(CombatFlow.preview(run(toBlockers(declaredAttackers(listOf(LaneAttack(duelist)))))))
+        assertEquals(mapOf(bob to -2), preview.life)
+        assertEquals(false, preview.assumed, "${preview.assumedChoices}")
+        assertEquals(emptyList(), preview.assumedChoices)
+    }
+
+    // CMB-102: an attack trigger's target, chosen before the damage, pumps a combatant: the preview depends on it and names it
+    @Test fun aTargetBeforeTheDamageIsAssumedAndNamed() {
+        val rallier = Cards.invent("Ember Rallier", "{1}{R}", "Creature — Human Warrior",
+            "Whenever this creature attacks, target creature gets +1/+0 until end of turn.", "2/2")
+        val (attacker) = table.put(alice, Zone.Battlefield, rallier)
+        table.put(bob, Zone.Battlefield, "Hill Ogre")
+        val declared = declaredAttackers(listOf(LaneAttack(attacker)))
+        assertIs<Decision.Targets>(declared.pending?.decision, "the trigger's target asked")
+        val preview = assertNotNull(CombatFlow.preview(run(declared)))
+        assertTrue(preview.assumed)
+        val choice = preview.assumedChoices.single()
+        assertEquals("Targets", choice.kind)
+        assertEquals(alice, choice.player)
+        assertEquals("Ember Rallier", choice.source)
+        assertEquals("trigger", choice.ability)
+    }
+
+    // CMB-102, CR 310.12b: a first-strike attacker defeats a Siege; its "you may cast it transformed" comes after all the damage
+    @Test fun aSiegeDefeatedByFirstStrikeIsNotAssumed() {
+        val siegeName = Cards.inventFaces("Transform",
+            OracleCard("Siege of Ashfall", "{0}", "Battle — Siege", "(As a Siege enters, choose an opponent to protect it. " +
+                "You and others can attack it. When it's defeated, exile it, then cast it transformed.)", defense = "1"),
+            OracleCard("Ashfall Warden", null, "Creature — Elemental", "", power = "4", toughness = "4", colorIndicator = "R"))
+        val striker = Cards.invent("Ember Lancer", "{1}{R}", "Creature — Human Knight", "First strike", "2/2")
+        val (siege, lancer) = table.put(alice, Zone.Battlefield, siegeName, striker)
+        table.put(bob, Zone.Battlefield, "Hill Ogre")
+        val state = table.state()
+        val siegeObj = table.obj(siege)
+        state.setup.objects[siegeObj] = state.objects.getValue(siegeObj).copy(statuses = listOf(arcanum.engine.state.ObjectStatus.Protector(PlayerId(bob))),
+            counters = listOf(CounterEntry(CounterKind.Defense, 1, 1)))
+        val preview = assertNotNull(CombatFlow.preview(run(toBlockers(declaredAttackers(listOf(LaneAttack(lancer, siege)), state)))))
+        assertEquals(2, preview.damage[siege])
+        assertEquals(false, preview.assumed, "${preview.assumedChoices}")
+    }
+
     // CMB-036 (CR 702.154a): an attacker with enlist may enlist the attacking player's untapped creatures without summoning
     // sickness; CMB-038, CMB-073 (CR 702.22): a creature with banding may attack in a band
     @Test fun enlistAndBandingAreTheAttackersChoices() {

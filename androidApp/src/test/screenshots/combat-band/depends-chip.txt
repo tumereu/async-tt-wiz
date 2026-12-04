@@ -1,0 +1,1 @@
+Bob declares blockers and the damage preview was made to depend on a choice (an attack trigger's target, set by the test): the red "Depends on a choice" chip sits inside the band at its top right, just left of the eye, clear of his creatures.

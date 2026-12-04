@@ -685,6 +685,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
             // What lies on or by the combat band, which pans and zooms with the battlefields: laid out with the camera as it is now
             CurrentScene(sceneNow) { now ->
                 CombatAreaOverlay(toolkit?.combat, play, now, accountId, writable && !runtime.reviewing,
+                    names = mapOf(game.inviter.accountId to game.inviter.username, game.recipient.accountId to game.recipient.username),
                     pressed = { pressGlow.value }, dragged = { preview.scope?.contextId }, bandShift = bandShift, chipAreas = chipAreas) { item ->
                     rendered.value.items[item.id]?.bounds ?: item.bounds }
             }

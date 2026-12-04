@@ -582,6 +582,10 @@ object TestCards {
     val cheerer = card("Ember Cheerer", "Creature — Mouse", "{0}",
         "When this creature enters, target creature you control gets +1/+1 until end of turn.", "1", "1")
 
+    /** STK-040 (CR 700.2d, 608.2c): a free sorcery whose two modes' order matters: the life mode counts the hand before the draw. */
+    val twinning = card("Ember Twinning", "Sorcery", "{0}", "Choose two —\n• You gain life equal to the number of cards in your hand.\n" +
+        "• Draw two cards.")
+
     /** Every test card, by name (the catalog's collector numbers follow this order). */
     val all: List<TestCard> by lazy {
         TestCards::class.java.declaredFields.filter { TestCard::class.java.isAssignableFrom(it.type) }

@@ -26,8 +26,8 @@ import org.asyncttwiz.appui.toBigIntegerOrNull
  * cards read "a card").
  */
 object EngineEventText {
-    fun of(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, sight: Sight? = null): String {
-        val text = libraryExiles(acted(event, state, viewer, names, sight), event, viewer, names)
+    fun of(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed, sight: Sight? = null): String {
+        val text = libraryExiles(acted(event, state, viewer, names, departed, sight), event, viewer, names)
         // HIS-091, TBL-133 (owner 2026-11-16): a secret choice the event revealed is named to everyone, after what was done
         // ("Bob activated Ember Lineup's ability · Bob revealed: Goblin"); before it, nobody but its chooser read its value
         val reveals = org.asyncttwiz.automatum.SecretChoices.revealed(event.engine?.changes.orEmpty(), state)
@@ -68,7 +68,7 @@ object EngineEventText {
     }
 
     /** What [event]'s acting input did, from [viewer]'s side (HIS-091). */
-    private fun acted(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, sight: Sight?): String {
+    private fun acted(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed, sight: Sight?): String {
         fun who(player: PlayerId) = if (player.value == viewer) "You" else org.asyncttwiz.automatum.PlayerNames.of(names, player.value, "The other player", "EngineEventText")
         fun author() = if (event.author == viewer) "You" else org.asyncttwiz.automatum.PlayerNames.of(names, event.author, "A player", "EngineEventText")
         fun card(id: ObjectId?): String = name(id, state, viewer, sight) ?: "a card"
@@ -88,14 +88,14 @@ object EngineEventText {
             // its announced values after its name and what was chosen as it was cast after its targets
             is Input.Cast -> spell(event, input).let { item ->
                 "${who(input.player)} cast ${card(input.card)}" + announced(item.takeIf { name(input.card, state, viewer, sight) != null }) +
-                    targeting(targets(item, state, viewer, names, input.player, sight)) + chosen(event, state, viewer, names, sight)
+                    targeting(targets(item, state, viewer, names, input.player, departed, sight, event.id)) + chosen(event, state, viewer, names, departed, sight)
             }
             is Input.PlayLand -> "${who(input.player)} played ${card(input.card)}"
             // STK-046: an ability is named as its source's ability, never as if the card were cast; HIS-091 (owner playtest
             // 2026-11-07): cycling reads as cycling ("Bob cycled Fractured Sanity"), another keyword's ability by its keyword
             is Input.Activate -> activated(event, input).let { item ->
                 activation(event, input, state, viewer, who(input.player), sight) + announced(item) +
-                    targeting(targets(item, state, viewer, names, input.player, sight)) + chosen(event, state, viewer, names, sight)
+                    targeting(targets(item, state, viewer, names, input.player, departed, sight, event.id)) + chosen(event, state, viewer, names, departed, sight)
             }
             // §29.2 (owner 2026-11-04): passes are implied: a pass reads only as what it led to ("Storm Spark resolved",
             // "Turn 3 → Bob", the new step); one that led to nothing shows nowhere ([hidden])
@@ -103,7 +103,7 @@ object EngineEventText {
             // HIS-245 (owner 2026-11-21): what was attacked, with how many: "You attacked Bob with 2", "Bob attacked you with 1
             // and your Ember Sage with 1"
             is Input.DeclareAttackers -> if (input.attacks.isEmpty()) "${who(input.player)}: no attack"
-                else "${who(input.player)} attacked " + listed(attacked(input, state, viewer, names, sight).map { (target, count) -> "${target.text} with $count" })
+                else "${who(input.player)} attacked " + listed(attacked(input, state, viewer, names, departed, sight, event.id).map { (target, count) -> "${target.text} with $count" })
             is Input.DeclareBlockers -> if (input.blocks.isEmpty()) "${who(input.player)}: no blocks$assumed" else "${who(input.player)} blocked with ${input.blocks.size}$assumed"
             is Input.SetupAnswer -> when (input.answer) {
                 Answer.Option("Keep") -> "${who(input.player)} kept$assumed"
@@ -183,8 +183,8 @@ object EngineEventText {
 
     /** HIS-243 (owner 2026-11-29): what was chosen as [event]'s spell was cast or its ability activated
      * ([EngineConsequences.choices]), each after " · "; nothing when nothing was. */
-    private fun chosen(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, sight: Sight?): String {
-        val choices = EngineConsequences.choices(event, state, viewer, names, sight)
+    private fun chosen(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed, sight: Sight?): String {
+        val choices = EngineConsequences.choices(event, state, viewer, names, departed, sight)
         if (choices.isEmpty()) return ""
         return choices.joinToString("") { " · " + it.text }
     }
@@ -218,18 +218,18 @@ object EngineEventText {
     /** The targets [item] went on the Stack with (CR 601.2c: those of every chosen mode, in order, each once), as [viewer]
      * may see them; [actor] cast or activated it. */
     private fun targets(item: StackItem?, state: GameState?, viewer: String, names: Map<String, String>, actor: PlayerId,
-        sight: Sight?): List<Named> {
+        departed: Departed, sight: Sight?, event: String): List<Named> {
         val refs = item?.targets?.values?.flatten()?.distinct().orEmpty()
         if (refs.isEmpty()) return emptyList()
         val seen = lazy { seen(state, viewer, sight) }
-        return refs.map { target(it, state, viewer, names, actor, seen) }
+        return refs.map { target(it, state, viewer, names, actor, seen, departed, event) }
     }
 
     /** HIS-245: what [input] attacked (CR 508.1b: a player, a planeswalker or a battle) with how many, in the order declared. */
     private fun attacked(input: Input.DeclareAttackers, state: GameState?, viewer: String, names: Map<String, String>,
-        sight: Sight?): List<Pair<Named, Int>> {
+        departed: Departed, sight: Sight?, event: String): List<Pair<Named, Int>> {
         val seen = lazy { seen(state, viewer, sight) }
-        return input.attacks.groupBy { it.target }.map { (target, attacks) -> target(target, state, viewer, names, input.player, seen) to attacks.size }
+        return input.attacks.groupBy { it.target }.map { (target, attacks) -> target(target, state, viewer, names, input.player, seen, departed, event) to attacks.size }
     }
 
     /** What [viewer] may see in [state] ([Host.visible]; [sight]'s when of the same state and viewer). */
@@ -241,10 +241,11 @@ object EngineEventText {
      * [viewer] too) or by name; a card by where it was when targeted, with whose it is: "Bob's Ember Cub" on the battlefield
      * or the Stack (its controller's), "Ember Cub in your graveyard", "Ember Cub in exile"; a card [viewer] can't see as
      * "Bob's face-down creature", "a card in Bob's hand"; an ability or a copy on the Stack by its source ("Ember Herald's
-     * ability"). A card that has left that zone since reads as it was there, from its last known information (CR 608.2h).
+     * ability"). A card that has left that zone since reads as it was there, from its last known information (CR 608.2h), or
+     * once that is forgotten, as it left in a later loaded event ([departed], problem report CEAT8F).
      */
     private fun target(ref: TargetRef, state: GameState?, viewer: String, names: Map<String, String>, actor: PlayerId,
-        seen: Lazy<Set<ObjectId>>): Named {
+        seen: Lazy<Set<ObjectId>>, departed: Departed, event: String): Named {
         fun player(id: PlayerId) = org.asyncttwiz.automatum.PlayerNames.of(names, id.value, "the other player", "EngineEventText")
         fun whose(id: PlayerId) = if (id.value == viewer) "your" else "${player(id)}'s"
         fun placed(zone: arcanum.api.Zone, owner: PlayerId, name: String?, faceDown: Boolean): Named {
@@ -301,11 +302,41 @@ object EngineEventText {
             }
             return placed(known.zone, whoseThere(known.zone, known.owner, known.controller), name, faceDown = false)
         }
-        // Older than the turns the engine keeps: the card as it is now, by its owner
-        val latest = s.objects.values.lastOrNull { it.card == id.card } ?: return missing("target that is nowhere", "a card")
-        val name = latest.definition?.faces?.getOrNull(latest.face)?.name?.takeIf { !latest.faceDown && latest.id in seen.value }
-            ?: return Named("a card", null)
-        return Named("${whose(latest.owner)} $name", latest.owner.value)
+        // HIS-244, HIS-062 (problem report CEAT8F): older than the turns the engine keeps, as it left in a later loaded event,
+        // where it was then; a hand's card only to its owner, a library's to nobody, a face-down one only to its controller
+        departed[id]?.let { gone ->
+            val o = gone.obj
+            val name = gone.name?.takeIf { departedVisible(o, viewer) }
+            noteDeparted(event, id, gone)
+            return placed(o.zone, whoseThere(o.zone, o.owner, o.controller), name, o.faceDown)
+        }
+        return missing("target that is nowhere", "a card")
+    }
+
+    /** Whether [viewer] may read the name of [o] as it was where it left (HIS-062): the battlefield and the Stack face up (or
+     * theirs), a graveyard and exile face up, a hand only its owner's, a library never. */
+    internal fun departedVisible(o: arcanum.engine.state.GameObject, viewer: String): Boolean = when (o.zone) {
+        arcanum.api.Zone.Battlefield, arcanum.api.Zone.Stack -> !o.faceDown || (o.controller ?: o.owner).value == viewer
+        arcanum.api.Zone.Graveyard, arcanum.api.Zone.Exile -> !o.faceDown
+        arcanum.api.Zone.Hand -> o.owner.value == viewer
+        else -> false
+    }
+
+    /** The objects named from [Departed] lately (by event and id), each logged once: texts are asked for again and again. */
+    @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+    private val departedLogged = kotlin.concurrent.atomics.AtomicReference(emptyList<String>())
+
+    /** HIS-244 (problem reports CEAT8F, 2R59LS): one `D/game` line per event text naming an object from [Departed]. */
+    @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+    internal fun noteDeparted(event: String, id: ObjectId, gone: Departed.Entry) {
+        val key = "$event/$id"
+        while (true) {
+            val logged = departedLogged.load()
+            if (key in logged) return
+            if (departedLogged.compareAndSet(logged, (logged + key).takeLast(64))) break
+        }
+        AppLog.debug("game", "${event.take(8)}: $id named from its leaving at event ${gone.event.take(8)}, zone ${gone.obj.zone} " +
+            "(${gone.name}${if (gone.obj.faceDown) ", face down" else ""})")
     }
 
     /** What the table part of a table-only event says. */
@@ -371,9 +402,9 @@ object EngineEventText {
     /** The timeline's text of [event] (HIS-061, HIS-099): an own End turn that began with a pass reads "You ended the
      * turn", a press leaving an own main phase "You went to combat" ("You went to the end step"); any other event its
      * [of] text. */
-    fun timelineText(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>): String =
+    fun timelineText(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed): String =
         when (val press = ownPress(event, viewer)) {
-            null -> of(event, state, viewer, names)
+            null -> of(event, state, viewer, names, departed)
             MainPress.EndTurn -> "You ended the turn"
             MainPress.ToCombat, MainPress.ToEndStep -> "You ${wentTo(press)}"
         }
@@ -409,7 +440,7 @@ object EngineEventText {
         val head = if (by == viewer) "Undid" else "$subject undid"
         val e = event ?: return head
         wentTo(e.press)?.let { return "$head: $it" }
-        val text = if (pass(e)) "End turn" else of(e, state, viewer, names)
+        val text = if (pass(e)) "End turn" else of(e, state, viewer, names, Departed.NONE)
         val action = when {
             text.startsWith("$subject: ") -> text.removePrefix("$subject: ")
             text.startsWith("$subject ") -> text.removePrefix("$subject ")
@@ -568,7 +599,7 @@ object EngineEventText {
      * cast or played and an ability's source by the player who did it, what resolved by its controller, and cards exiled
      * face up from a library by that library's owner. Only names [viewer] may see: a hidden card gives none (HIS-062).
      */
-    fun marks(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, sight: Sight? = null): List<EventTextMark> {
+    fun marks(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed, sight: Sight? = null): List<EventTextMark> {
         val marks = ArrayList<EventTextMark>()
         marks += EventTextMark("You", viewer)
         marks += EventTextMark("you", viewer)
@@ -579,14 +610,14 @@ object EngineEventText {
         // controller's colour (its owner's off the battlefield and the Stack); a hidden one ("a card in Bob's hand") stays plain
         fun targets(named: List<Named>) { named.forEach { n -> n.whose?.let { marks += EventTextMark(n.text, it) } } }
         // HIS-243, HIS-240 (owner 2026-11-29): the names in what was chosen as it was cast ("sacrificed Ash Pup")
-        fun choices() = EngineConsequences.choices(event, state, viewer, names, sight).forEach { line ->
+        fun choices() = EngineConsequences.choices(event, state, viewer, names, departed, sight).forEach { line ->
             line.pieces.forEach { (text, whose) -> if (whose != null) marks += EventTextMark(text, whose) }
         }
         when (val input = event.engine?.steps?.firstOrNull { it.input != null }?.input) {
-            is Input.Cast -> { card(input.card, input.player); targets(targets(spell(event, input), state, viewer, names, input.player, sight)); choices() }
+            is Input.Cast -> { card(input.card, input.player); targets(targets(spell(event, input), state, viewer, names, input.player, departed, sight, event.id)); choices() }
             is Input.PlayLand -> card(input.card, input.player)
-            is Input.Activate -> { card(input.source, input.player); targets(targets(activated(event, input), state, viewer, names, input.player, sight)); choices() }
-            is Input.DeclareAttackers -> targets(attacked(input, state, viewer, names, sight).map { it.first })
+            is Input.Activate -> { card(input.source, input.player); targets(targets(activated(event, input), state, viewer, names, input.player, departed, sight, event.id)); choices() }
+            is Input.DeclareAttackers -> targets(attacked(input, state, viewer, names, departed, sight, event.id).map { it.first })
             else -> {}
         }
         val changes = event.engine?.changes.orEmpty()

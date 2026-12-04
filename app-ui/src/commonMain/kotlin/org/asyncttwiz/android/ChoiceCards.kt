@@ -303,11 +303,17 @@ data class HostedInspection(val play: TableBoard, val viewer: String, val inspec
 /** The table screen's [InspectHost]; null outside it (a panel then draws its Inspect itself). */
 val LocalInspectHost = staticCompositionLocalOf<InspectHost?> { null }
 
-/** Draws what [host] shows. */
+/**
+ * The players' names by account (STK-220: "you (Bob)") a panel's Inspect says, provided around the table screen
+ * ([TableToolkitScreen]) and around a linked card's Inspect (TBL-241); null where nothing provides them (a fault).
+ */
+val LocalPlayerNames = staticCompositionLocalOf<Map<String, String>?> { null }
+
+/** Draws what [host] shows, naming the players by [names] (STK-220, fault NWYSEB). */
 @Composable
-fun HostedInspectionView(host: InspectHost) {
+fun HostedInspectionView(host: InspectHost, names: Map<String, String>) {
     val shown = host.shown ?: return
-    GameplayCardInspection(shown.play, shown.viewer, shown.inspection, shown.inspector::close,
+    GameplayCardInspection(shown.play, shown.viewer, shown.inspection, shown.inspector::close, names,
         scroll = shown.inspector.scroll, swipe = shown.inspector.swipe)
 }
 
@@ -332,9 +338,14 @@ fun ChoiceInspection(inspector: ChoiceInspector, play: TableBoard, viewer: Strin
         }
         return
     }
-    if (inspection != null) GameplayCardInspection(play, viewer, inspection, inspector::close, scroll = inspector.scroll,
+    if (inspection != null) GameplayCardInspection(play, viewer, inspection, inspector::close, playerNames(), scroll = inspector.scroll,
         swipe = inspector.swipe)
 }
+
+/** [LocalPlayerNames], or none with a fault (STK-220, fault NWYSEB: a panel's Inspect said "you (the other player)"). */
+@Composable
+private fun playerNames(): Map<String, String> = LocalPlayerNames.current
+    ?: remember { org.asyncttwiz.protocol.Faults.report("ChoiceInspection", "inspect without player names"); emptyMap() }
 
 /**
  * A choice's card's gestures (I-D48): tap, hold (Inspect while held), and drag (positions in the root's coordinates).

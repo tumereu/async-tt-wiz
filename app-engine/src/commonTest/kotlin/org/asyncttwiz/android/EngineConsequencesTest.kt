@@ -66,7 +66,7 @@ class EngineConsequencesTest {
 
     private fun event(vararg changes: Change) = GameEvent("e", "p", "alice", EnginePart(0, listOf(EngineStep(Input.PassPriority(alice), changes.toList()))))
     private fun lines(e: GameEvent, viewer: String, part: EngineConsequences.Part = EngineConsequences.Part.All) =
-        EngineConsequences.of(e, state, viewer, names, part = part)
+        EngineConsequences.of(e, state, viewer, names, Departed.NONE, part = part)
     private fun texts(e: GameEvent, viewer: String) = lines(e, viewer).map { it.text }
 
     // HIS-246: a spell that kills a creature and makes its controller lose life: the death and the life change with the
@@ -123,8 +123,8 @@ class EngineConsequencesTest {
         val b = obj("Ember Herald", bob, Zone.Library)
         val e = event(Change.ZoneChange(listOf(moved(a, Zone.Hand, Meaning.Drew), moved(b, Zone.Hand, Meaning.Drew)), spark))
         val replay = EngineEventText.Sight(state, "alice", replay = true)
-        assertEquals(listOf("Bob drew Mountain and Ember Herald"), EngineConsequences.of(e, state, "alice", names, replay).map { it.text })
-        assertEquals(listOf("Bob drew 2 cards"), EngineConsequences.of(e, state, "alice", names, EngineEventText.Sight(state, "alice")).map { it.text },
+        assertEquals(listOf("Bob drew Mountain and Ember Herald"), EngineConsequences.of(e, state, "alice", names, Departed.NONE, replay).map { it.text })
+        assertEquals(listOf("Bob drew 2 cards"), EngineConsequences.of(e, state, "alice", names, Departed.NONE, EngineEventText.Sight(state, "alice")).map { it.text },
             "in a game the other player's draws stay a count")
     }
 

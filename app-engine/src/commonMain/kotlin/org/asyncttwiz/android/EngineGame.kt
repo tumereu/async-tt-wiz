@@ -1242,7 +1242,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
      * opened again ([artWaiting]). Those with a picture keep it. Whether any was forgotten. Engine thread.
      */
     private fun forgetPlainTokens(): Boolean {
-        val plain = pictures.filterValues { it.definition.faces.singleOrNull()?.scryfallId == null }.keys
+        // SYS-072: a double-faced token with any face still plain too (an Incubator's Phyrexian side)
+        val plain = pictures.filterValues { kept -> kept.definition.faces.any { it.scryfallId == null } }.keys
         if (plain.isEmpty()) return false
         pictures.keys.removeAll(plain)
         // The board built last drew them plain: projected anew

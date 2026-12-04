@@ -48,8 +48,8 @@ class SpecialActionTextTest {
 
     // CR 709.5e: the door's name, for the one who unlocked it and the other player
     @Test fun anUnlockReadsAsTheDoorUnlocked() {
-        assertEquals("Alice unlocked Dusty Attic", EngineEventText.of(event(room, "unlock-right"), state, "bob", names))
-        assertEquals("You unlocked Lamplit Parlor", EngineEventText.of(event(room, "unlock-left"), state, "alice", names))
+        assertEquals("Alice unlocked Dusty Attic", EngineEventText.of(event(room, "unlock-right"), state, "bob", names, Departed.NONE))
+        assertEquals("You unlocked Lamplit Parlor", EngineEventText.of(event(room, "unlock-left"), state, "alice", names, Departed.NONE))
     }
 
     // HIS-031 (owner 2026-11-19): the Room whose door the event unlocked pulses, in its controller's colour, as a control change does
@@ -69,6 +69,6 @@ class SpecialActionTextTest {
 
     // CR 701.40b: a manifested card turned face up is named, as it now shows face up
     @Test fun turningFaceUpReadsAsIt() {
-        assertEquals("Alice turned Ember Mask face up", EngineEventText.of(event(mask, "manifested"), state, "bob", names))
+        assertEquals("Alice turned Ember Mask face up", EngineEventText.of(event(mask, "manifested"), state, "bob", names, Departed.NONE))
     }
 }

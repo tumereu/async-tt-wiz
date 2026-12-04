@@ -43,7 +43,7 @@ object InspectChanges {
         // by its own ability under a condition is no effect)
         val now = ids.associateWith { id -> computed.cards[id]?.let { "${it.corner} ${it.keywords}" } }
         AppLog.info("inspect", "Inspect of ${ids.joinToString()} by ${viewer.take(8)}: states $states, effects $effects, restrictions $restrictions, " +
-            "now $now$secrets")
+            "now $now$secrets, names: ${names.size}")
         return exiled + spells + shown.associate { card ->
             card.id to buildList {
                 states[card.id].orEmpty().forEach { add(InspectChange(it.text, it.source)) }

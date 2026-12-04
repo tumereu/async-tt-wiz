@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.function.Predicate
 import javax.imageio.ImageIO
+import androidx.compose.ui.test.performClick
 import org.junit.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -65,6 +66,88 @@ class WebTokenPictureTest : E2e() {
         }
     }
 
+    // SYS-072, LOB-283 (problem reports U93P7L, YVXYVD: Incubator tokens and their Phyrexian side drawn plain, no fault): Alice casts
+    // Ember Strongbox and Ember Incubation on her phone, which incubates; in her browser the Incubator token is drawn with the test cards'
+    // Incubator picture (its front, magenta); she transforms it on her phone with the Coffer's mana, and the browser draws its
+    // Phyrexian side with that printing's back (green); the page reports no faults
+    @Test fun aDoubleFacedTokensPicturesLoadOnTheWebTable() {
+        startGame(TestDeck("Broods", listOf(TestCards.strongbox to 20, TestCards.incubation to 20)),
+            deal = { a, _ -> "Ember Strongbox" in hand(a) && "Ember Incubation" in hand(a) })
+        bothOpen()
+        bothKeep(bobAway = false)
+        alice.playFromHand("Ember Strongbox", this)
+        waitUntil("the Strongbox on the battlefield", along = listOf(bob)) { alice.field("Ember Strongbox").isNotEmpty() && alice.inOwnMain() }
+        alice.playFromHand("Ember Incubation", this)
+        fun token() = alice.state.battlefield.mapNotNull { alice.state.obj(it) }.firstOrNull { it.token }
+        waitUntil("the Incubator token on Alice's battlefield", along = listOf(bob)) {
+            if (alice.stepArrow() == "Resolve") alice.once { alice.tap("Resolve") }
+            token() != null && alice.state.stack.isEmpty() && alice.inOwnMain() && alice.settled(this)
+        }
+        E2eBrowser(width = 1440, height = 900).use { web ->
+            try {
+                val asked = CopyOnWriteArrayList<String>()
+                web.page.route(Predicate { it.startsWith("https://api.scryfall.com/") || it.startsWith("https://cards.scryfall.io/") }) {
+                    route -> answerIncubator(route, asked)
+                }
+                web.signIn(aliceAccount, "/games/${game.id}")
+                web.waitFor("#main-button", 180_000.0)
+                val front = "div[aria-label^='Incubator Token, owner ${alice.name}, ']"
+                waitUntil("the Incubator on Alice's web table", timeoutSeconds = 120) { web.shows(front) }
+                waitUntil("the browser asking for the Incubator's picture (asked: $asked)", timeoutSeconds = 60) {
+                    asked.any { INCUBATOR in it && it.startsWith("https://cards.scryfall.io/") }
+                }
+                waitUntil("the Incubator drawn with its front picture", timeoutSeconds = 30) { magenta(web.page, web.box(front)) > .25 }
+                // Transformed on her phone ({2}: the Coffer's {C}{C})
+                alice.battlefieldCard("Incubator Token").performClick()
+                waitUntil("the token transformed on Alice's phone", along = listOf(bob)) {
+                    if (alice.stepArrow() == "Resolve") alice.once { alice.tap("Resolve") }
+                    token()?.face == 1 && alice.state.stack.isEmpty() && alice.inOwnMain()
+                }
+                val back = "div[aria-label^='Phyrexian Token, owner ${alice.name}, ']"
+                waitUntil("the Phyrexian on Alice's web table", timeoutSeconds = 120) { web.shows(back) }
+                waitUntil("the Phyrexian drawn with the printing's back picture", timeoutSeconds = 60) { green(web.page, web.box(back)) > .25 }
+                val faults = web.faults()
+                assertTrue(faults.isEmpty(), "The page reported faults:\n${faults.joinToString("\n")}")
+            } catch (failure: Throwable) {
+                web.evidence("WebTokenPictureTest")
+                throw failure
+            }
+        }
+    }
+
+    /** The test's Scryfall for the Incubator: a double-faced token, its front's pictures magenta, its back's green. */
+    private fun answerIncubator(route: Route, asked: MutableList<String>) {
+        val url = route.request().url()
+        asked += url
+        val cors = mapOf("Access-Control-Allow-Origin" to "*")
+        fun uris(side: String) = listOf("small", "normal", "large", "png", "art_crop").joinToString(",") {
+            "\"$it\":\"https://cards.scryfall.io/$it/$side/7/d/$INCUBATOR.png\"" }
+        when {
+            url == "https://api.scryfall.com/cards/$INCUBATOR" -> route.fulfill(Route.FulfillOptions().setStatus(200)
+                .setHeaders(cors + ("Content-Type" to "application/json")).setBody(
+                    """{"object":"card","id":"$INCUBATOR","name":"Incubator // Phyrexian","layout":"double_faced_token","card_faces":[""" +
+                        """{"object":"card_face","name":"Incubator","image_uris":{${uris("front")}}},""" +
+                        """{"object":"card_face","name":"Phyrexian","image_uris":{${uris("back")}}}]}"""))
+            url.startsWith("https://cards.scryfall.io/") && INCUBATOR in url -> route.fulfill(Route.FulfillOptions().setStatus(200)
+                .setHeaders(cors + ("Content-Type" to "image/png")).setBodyBytes(if ("/back/" in url) BACK else PICTURE))
+            else -> route.fulfill(Route.FulfillOptions().setStatus(404).setHeaders(cors + ("Content-Type" to "application/json"))
+                .setBody("""{"object":"error","status":404}"""))
+        }
+    }
+
+    /** The share of the page's pixels inside [box] that are the back picture's green. */
+    private fun green(page: Page, box: com.microsoft.playwright.options.BoundingBox): Double {
+        val image = screenshot(page)
+        var all = 0; var hits = 0
+        for (x in box.x.toInt() until (box.x + box.width).toInt()) for (y in box.y.toInt() until (box.y + box.height).toInt()) {
+            if (x !in 0 until image.width || y !in 0 until image.height) continue
+            all++
+            val rgb = image.getRGB(x, y)
+            if ((rgb shr 16 and 255) < 60 && (rgb shr 8 and 255) > 200 && (rgb and 255) < 60) hits++
+        }
+        return if (all == 0) 0.0 else hits.toDouble() / all
+    }
+
     /** The test's Scryfall: card data and a magenta picture for the Elemental token, nothing for any other card. */
     private fun answer(route: Route, asked: MutableList<String>) {
         val url = route.request().url()
@@ -117,6 +200,16 @@ class WebTokenPictureTest : E2e() {
     private companion object {
         /** The test cards' Elemental token (TST T1, tests/fixtures/card-catalog), the best match for Ember Herald's token. */
         const val ELEMENTAL = "6312ffc2-54f2-5922-b5ac-a64cd065503c"
+        /** The test cards' Incubator token (E2E, TestCards.incubator): its picture id, both sides'. */
+        const val INCUBATOR = "7d7015fa-56b7-304d-b5f1-0d6ca59098a6"
+        /** A plain green card picture: the Incubator's back. */
+        val BACK: ByteArray = BufferedImage(488, 680, BufferedImage.TYPE_INT_RGB).let { image ->
+            val graphics = image.createGraphics()
+            graphics.color = java.awt.Color(0, 255, 0)
+            graphics.fillRect(0, 0, image.width, image.height)
+            graphics.dispose()
+            ByteArrayOutputStream().also { ImageIO.write(image, "png", it) }.toByteArray()
+        }
         /** A plain magenta card picture. */
         val PICTURE: ByteArray = BufferedImage(488, 680, BufferedImage.TYPE_INT_RGB).let { image ->
             val graphics = image.createGraphics()

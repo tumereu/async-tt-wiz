@@ -69,12 +69,13 @@ internal class ShownObjects(
     private fun made(definition: arcanum.api.CardDefinition, token: Boolean, gained: List<arcanum.api.Ability>, what: String): SubmittedDefinition {
         val made = AtwTokens.submitted(definition, token = token, gained = gained)
         val shown = pictured(made, definition.faces)
-            // A copy of a token, which no printed face is: the token's best matching printing (SYS-072)
+            // A copy of a token, which no printed face is: the token's best matching printing, each face its own (SYS-072)
             ?: if (definition.faces.none { it.identity != null } && tokenArt !== TokenArt.None) {
                 val asToken = AtwTokens.submitted(definition, token = true, gained = gained)
-                tokenPicture(asToken, null).definition.faces.singleOrNull()?.scryfallId?.let { id ->
-                    made.definition.copy(faces = made.definition.faces.map { it.copy(scryfallId = id) }).let { SubmittedDefinition(DeckJson.digest(it), it) }
-                } ?: made
+                val pictured = tokenPicture(asToken, null).definition.faces
+                if (pictured.none { it.scryfallId != null } || pictured.size != made.definition.faces.size) made
+                else made.definition.copy(faces = made.definition.faces.mapIndexed { i, f ->
+                    f.copy(scryfallId = pictured[i].scryfallId, sourceData = pictured[i].sourceData) }).let { SubmittedDefinition(DeckJson.digest(it), it) }
             } else made.also { if (definition.faces.any { f -> f.identity != null }) missing(what, it.definition.name, it)
                 else AutomatumLog.mismatch("", "copy picture", "${it.definition.name} ($what): its values name no printed face") }
         return shown.also { definitions[it.digest] = it }
@@ -137,8 +138,12 @@ internal class ShownObjects(
         val identity = lastKnown?.identity ?: now?.definition?.faces?.getOrNull(now.face)?.identity
         val face = plain.definition.faces.single()
         val picture = picture(identity)?.takeIf { (from) -> from.scryfallId != null || from.imageUri != null }?.let { (from, index) -> face.picturedFrom(from, index, 0) }
-            ?: item.source?.let { pictures[it] }?.definition?.faces?.firstOrNull()?.takeIf { it.scryfallId != null || it.imageUri != null }
-                ?.let { kept -> face.copy(scryfallId = kept.scryfallId, imageUri = kept.imageUri) }
+            // SYS-072: a token's kept picture of the face its source had (a transformed Incubator's Phyrexian), by its last known name
+            ?: item.source?.let { pictures[it] }?.definition?.faces?.let { kept -> kept.firstOrNull { it.name == lastKnown?.name } ?: kept.firstOrNull()
+                .also { if (kept.size > 1) AutomatumLog.mismatch("", "token picture", "Ability ${item.id}: its gone token source's face " +
+                    "${lastKnown?.name} isn't among its kept faces ${kept.map { k -> k.name }}: the first one's picture") } }
+                ?.takeIf { it.scryfallId != null || it.imageUri != null }
+                ?.let { kept -> face.copy(scryfallId = kept.scryfallId, imageUri = kept.imageUri, sourceData = kept.sourceData) }
         val shown = picture?.let { f -> plain.definition.copy(faces = listOf(f)).let { SubmittedDefinition(DeckJson.digest(it), it) } }
             // A token's picture is the card records' (their lookup reports a token without one, [TokenArt]); a card's is a fault
             ?: plain.also { if (identity != null && picture(identity) == null) missing("ability of a source that has gone", "${item.source}", it) }
@@ -178,25 +183,59 @@ internal class ShownObjects(
      */
     private fun kept(id: ObjectId, made: SubmittedDefinition, find: () -> SubmittedDefinition): SubmittedDefinition {
         val kept = pictures[id]
-        if (kept != null && kept.definition.copy(faces = kept.definition.faces.map { it.copy(scryfallId = null, imageUri = null) }) == made.definition) return kept
+        // Its pictures (and a back face's side, SYS-072) aside
+        fun plain(d: org.asyncttwiz.protocol.CardDefinition) = d.copy(faces = d.faces.map { it.copy(scryfallId = null, imageUri = null, sourceData = null) })
+        if (kept != null && plain(kept.definition) == plain(made.definition)) return kept
         if (kept != null) AutomatumLog.mismatch("", "token picture", "Token ${(id as? ObjectId.Card)?.card?.value ?: id} is now " +
             "${made.definition.name}, kept as ${kept.definition.name}: looked up again")
         return find().also { pictures[id] = it }
     }
 
-    /** [token] drawn with the picture [tokenArt] finds for it and the card whose effect made it ([by]); as it is when
-     * none is found (the plain frame; the card records' lookup reports that, [TokenArt]). */
+    /**
+     * [token] drawn with the pictures [tokenArt] finds for each of its faces and the card whose effect made it ([by]); a face
+     * none is found for as it is (the plain frame). SYS-072: a double-faced token's later face (an Incubator's Phyrexian) is
+     * first the other side of the printing found for its front, each face drawn with its own side. LOB-283: a face left without
+     * a picture once the lookup can answer, or a lookup that failed, is reported.
+     */
     private fun tokenPicture(token: SubmittedDefinition, by: arcanum.engine.change.CausedBy?): SubmittedDefinition {
         if (tokenArt === TokenArt.None) return token
-        val face = token.definition.faces.singleOrNull() ?: return token
+        val faces = token.definition.faces
+        if (faces.isEmpty()) return token
         val digest = (by?.source as? ObjectId.Card)?.let { byCard[it.card.value]?.definition }
         val source = byDigest[digest]?.definition
             ?: by?.name?.let { name -> base.definitions.firstOrNull { !it.definition.token && it.definition.name == name }?.definition }
-        val id = try { tokenArt.find(TokenArtQuery(face, source?.name ?: by?.name, source?.printingId)) }
-            catch (problem: Exception) { if (problem is kotlin.coroutines.cancellation.CancellationException) throw problem; null }
-            ?: return token
-        val card = token.definition.copy(faces = listOf(face.copy(scryfallId = id)))
+        var front: TokenPicture? = null
+        val pictures = faces.mapIndexed { i, face ->
+            val query = TokenArtQuery(face, source?.name ?: by?.name, source?.printingId, otherSideOf = if (i == 0) null else front?.printingId)
+            val found = try { tokenArt.find(query) } catch (problem: Exception) {
+                if (problem is kotlin.coroutines.cancellation.CancellationException) throw problem
+                if (tokenArt.ready()) Faults.report("ShownObjects", "token picture lookup failed", mapOf("token" to face.name,
+                    "problem" to problem.toString().take(200)))
+                null
+            }
+            if (i == 0) front = found
+            found
+        }
+        noteToken(token.definition.name, pictures)
+        if (pictures.any { it == null } && tokenArt.ready()) missing("token face", token.definition.name, token)
+        if (pictures.all { it == null }) return token
+        val card = token.definition.copy(faces = faces.mapIndexed { i, face ->
+            pictures[i]?.let { p -> face.copy(scryfallId = p.scryfallId, sourceData = sided(face.sourceData, p.side)) } ?: face })
         return SubmittedDefinition(DeckJson.digest(card), card)
+    }
+
+    /** [sourceData] with the token printing's [side] ("b": its back's picture is drawn); as it is for a front side. */
+    private fun sided(sourceData: String?, side: String): String? {
+        if (side.isEmpty() || side == "a") return sourceData
+        val source = sourceData?.let { runCatching { DeckJson.format.parseToJsonElement(it) as? JsonObject }.getOrNull() }
+        return JsonObject((source ?: JsonObject(emptyMap())) + ("side" to JsonPrimitive(side))).toString()
+    }
+
+    /** SYS-072, LOB-283: one Automatum log line per kind of token: its faces' pictures (problem reports U93P7L, YVXYVD). */
+    private fun noteToken(name: String, pictures: List<TokenPicture?>) {
+        val line = "$name: ${pictures.size} faces, pictures ${pictures.map { p -> p?.let { "${it.scryfallId} side ${it.side.ifEmpty { "a" }}" } ?: "none" }}"
+        if (!firstTokenLine(line)) return
+        AutomatumLog.flow("", "token picture", line)
     }
 
     /** The owner's rule (2026-11-19): a picture missing once the card data is there is a fault, logged and reported once per kind
@@ -207,6 +246,19 @@ internal class ShownObjects(
     }
 
     companion object {
+        /** The token picture lines logged lately ([noteToken]): a projection runs for every board. */
+        @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+        private val loggedTokens = kotlin.concurrent.atomics.AtomicReference(emptyList<String>())
+
+        @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+        private fun firstTokenLine(line: String): Boolean {
+            while (true) {
+                val logged = loggedTokens.load()
+                if (line in logged) return false
+                if (loggedTokens.compareAndSet(logged, (logged + line).takeLast(64))) return true
+            }
+        }
+
         /** A face of card data with the picture of [from] (face [fromIndex] of its card), as face [index] of its own card: the
          * provider's side is kept so the right side's picture shows whatever its index here. */
         internal fun DefinitionFace.picturedFrom(from: DefinitionFace, fromIndex: Int, index: Int): DefinitionFace {

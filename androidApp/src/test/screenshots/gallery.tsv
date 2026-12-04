@@ -587,3 +587,5 @@ number	item	screenshot	catalog	decisions	sequence
 958	Look at a hand: the looker's panel, "You look at Bob's hand", with his cards and OK	engine/hand-look-looker.png	ZON-127		Look at a hand
 959	Look at a hand: the hand's owner's panel, "Alice looks at your hand", with the cards she saw (choice: his own cards shown in it)	engine/hand-look-owner.png	ZON-127		Look at a hand
 980	Inspect: a requirement from the other player's effect keeps the card's "you" with the player's name in brackets: "Attacks a player other than you (Bob) if able"	states/requirement-player-words.png	TBL-134		
+981	Damage preview that depends on a choice: the red chip inside the band beside the eye (choice: placed just left of the eye)	combat-band/depends-chip.png	CMB-102		Depends on a choice
+982	Holding the "Depends on a choice" chip names the choice assumed and the answer taken	combat-band/depends-chip-tip.png	CMB-102		Depends on a choice

@@ -165,11 +165,11 @@ class DeviceInWorkerTest {
         val query = org.asyncttwiz.automatum.TokenArtQuery(org.asyncttwiz.protocol.DefinitionFace("t", "Ember Token", typeLine = "Token Creature — Elemental"))
         channel.received(DeviceMessage.answer(f.game.id, org.asyncttwiz.automatum.boundary.DeviceAnswer.TokenArt(query)))
         assertTrue(toWorker.isEmpty(), "not answered with no lookup yet")
-        remote.tokenArt = org.asyncttwiz.automatum.TokenArt { if (it == query) "scryfall-ember" else null }
+        remote.tokenArt = org.asyncttwiz.automatum.TokenArt { if (it == query) org.asyncttwiz.automatum.TokenPicture("scryfall-ember") else null }
         val sent = toWorker.map { DeviceMessage.decode(it).request }
         val found = assertIs<org.asyncttwiz.automatum.boundary.DeviceRequest.TokenArtFound>(sent.single())
         assertEquals(query, found.query)
-        assertEquals("scryfall-ember", found.scryfallId)
+        assertEquals("scryfall-ember", found.picture?.scryfallId)
         pump()
     }
 
@@ -184,7 +184,7 @@ class DeviceInWorkerTest {
         pump()
         assertNull(tokenFace(remote).scryfallId, "the plain frame while the page hasn't answered")
         val name = tokenFace(remote).name
-        remote.tokenArt = org.asyncttwiz.automatum.TokenArt { if (it.face.name == name) "scryfall-elemental" else null }
+        remote.tokenArt = org.asyncttwiz.automatum.TokenArt { if (it.face.name == name) org.asyncttwiz.automatum.TokenPicture("scryfall-elemental") else null }
         pump()
         assertEquals("scryfall-elemental", tokenFace(remote).scryfallId, "the token drawn with the picture the page found")
     }
@@ -192,7 +192,8 @@ class DeviceInWorkerTest {
     /** Card records that arrive when the test says ([installed]), with a picture for every token once they have. */
     private class LateRecords : org.asyncttwiz.automatum.TokenArt {
         var installed = false
-        override fun find(token: org.asyncttwiz.automatum.TokenArtQuery): String? = "scryfall-elemental".takeIf { installed }
+        override fun find(token: org.asyncttwiz.automatum.TokenArtQuery): org.asyncttwiz.automatum.TokenPicture? =
+            org.asyncttwiz.automatum.TokenPicture("scryfall-elemental").takeIf { installed }
         override fun ready() = installed
     }
 

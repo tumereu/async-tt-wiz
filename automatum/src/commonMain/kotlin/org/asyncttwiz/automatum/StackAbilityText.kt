@@ -209,7 +209,7 @@ object StackAbilityText {
     }
 
     /** The whole text [effect] shortens: an ability's ([of]) or a spell's own; null for a permanent spell without one. */
-    private fun text(item: StackItem, rulesText: String?): String? = when (item.kind) {
+    fun text(item: StackItem, rulesText: String?): String? = when (item.kind) {
         StackItemKind.Activated, StackItemKind.Triggered -> of(item, rulesText)
         else -> (item.ability as? Ability.Spell)?.text
     }
@@ -221,13 +221,19 @@ object StackAbilityText {
     private val REMINDER_TEXT = Regex("\\(([^)]*)\\)")
     private val TRIGGER_WORDS = Regex("^(When|Whenever|At)\\b[^,]*,\\s*", RegexOption.IGNORE_CASE)
     private val X_WORD = Regex("\\bX\\b")
+    /** A Saga's chapter numbers in front of a chapter ability (CR 714.2b: "I, II — …"). */
+    private val CHAPTER = Regex("^[IVX]+(?:, [IVX]+)* — ")
+    /** An ability word (or flavor word) in front of a trigger condition (CR 207.2c: "Landfall — Whenever …"). */
+    private val ABILITY_WORD = Regex("^[^—]+ — (?=(When|Whenever|At)\\b)", RegexOption.IGNORE_CASE)
 
     /**
      * A short form of an effect's [text] (owner playtest 2026-11-07: "each opponent mills 14 cards"): on one line, without
      * reminder text (a bare keyword line reads as its reminder: "Cycling {R} ({R}, Discard this card: Draw a card.)" →
      * "draw a card"), without an [activated] ability's cost or a [triggered] ability's trigger condition, without the
      * [source]'s own name in front, numbers two to twenty as digits, X as [x] when known, a lower-case first word unless it
-     * begins a name, and no closing full stop.
+     * begins a name, is all capitals (X) or is the [source]'s first word (a legendary's short name), and no closing full
+     * stop. A Saga's chapter ability keeps its chapter numbers as printed ("III — Destroy target creature"); a trigger's
+     * ability word goes with its condition ("Landfall — Whenever …, you gain 1 life" → "you gain 1 life").
      */
     fun short(text: String, source: String? = null, x: Int? = null, activated: Boolean = false, triggered: Boolean = false): String {
         var t = text.lines().map { it.trim().removePrefix("•").trim() }.filter { it.isNotEmpty() }.joinToString(" ")
@@ -236,13 +242,20 @@ object StackAbilityText {
         val fromReminder = reminder != null && bare.none { it == '.' || it == ':' }
         t = if (fromReminder && reminder != null) reminder else bare
         if (activated || fromReminder) t.indexOf(':').takeIf { it >= 0 }?.let { t = t.substring(it + 1).trim() }
+        val chapter = CHAPTER.containsMatchIn(t)
+        if (triggered && !chapter) t = ABILITY_WORD.replace(t, "")
         if (triggered) t = TRIGGER_WORDS.replace(t, "")
         if (source != null && t.startsWith("$source ")) t = t.removePrefix("$source ")
         t = NUMBER_WORDS.replace(t) { (NUMBERS.indexOf(it.value) + 2).toString() }
         if (x != null) t = X_WORD.replace(t, x.toString())
         t = t.trim().removeSuffix(".").trim()
         val words = t.split(' ')
-        if (words[0].firstOrNull()?.isUpperCase() == true && words.getOrNull(1)?.firstOrNull()?.isUpperCase() != true)
+        // STK-130: an all-capital first word (a chapter number, X) and a legendary's short name (CR 201.4b) keep their case
+        val letters = words[0].filter { it.isLetter() }
+        val capitals = letters.isNotEmpty() && letters.all { it.isUpperCase() } && (letters.length > 1 || letters == "X" || letters == "I")
+        val shortName = source != null && words[0] == source.substringBefore(' ')
+        if (!chapter && !capitals && !shortName && words[0].firstOrNull()?.isUpperCase() == true &&
+            words.getOrNull(1)?.firstOrNull()?.isUpperCase() != true)
             t = t.replaceFirstChar { it.lowercase() }
         return t
     }

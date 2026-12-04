@@ -10,7 +10,7 @@ import java.util.UUID
 
 /** One printed face of a [TestCard], as its record in the test cards' catalog holds it. */
 data class TestFace(val name: String, val typeLine: String, val manaCost: String = "", val rulesText: String = "",
-    val power: String = "", val toughness: String = "", val loyalty: String = "") {
+    val power: String = "", val toughness: String = "", val loyalty: String = "", val defense: String = "") {
     /** Its printing id: made from its name, so it stays the same however the cards are ordered. */
     val id: String get() = UUID.nameUUIDFromBytes("e2e/$name".encodeToByteArray()).toString()
 }
@@ -586,6 +586,32 @@ object TestCards {
     val cheerer = card("Ember Cheerer", "Creature — Mouse", "{0}",
         "When this creature enters, target creature you control gets +1/+1 until end of turn.", "1", "1")
 
+    /** STK-130 (playtest 2026-12-04: chapter III read "ill"): a free Saga whose chapter I makes each opponent lose 1 life. */
+    val chronicle = card("Ember Chronicle", "Enchantment — Saga", "{0}", "(As this Saga enters and after your draw step, add a lore " +
+        "counter. Sacrifice after III.)\nI — Each opponent loses 1 life.\nII — You gain 2 life.\nIII — Each opponent loses 2 life.")
+
+    /** CMB-046 (fault reports 2LK8Q4, 47JVMQ): a free Siege with 1 defense (the Siege reminder as printed), cast transformed when
+     * it's defeated (CR 310.12b). */
+    val siege = TestCard("Siege of Emberfall // Emberfall Warden", listOf(
+        TestFace("Siege of Emberfall", "Battle — Siege", "{0}", "(As a Siege enters, choose an opponent to protect it. You and others " +
+            "can attack it. When it's defeated, exile it, then cast it transformed.)", defense = "1"),
+        TestFace("Emberfall Warden", "Creature — Elemental", rulesText = "", power = "2", toughness = "2")), layout = "transform")
+
+    /** SYS-072, LOB-283 (problem reports U93P7L, YVXYVD): a free sorcery that incubates (CR 701.53), and the double-faced Incubator
+     * token record it is drawn with (rules-defined names, CR 111.10; a picture id of our own, the same for both sides). */
+    val incubation = card("Ember Incubation", "Sorcery", "{0}", "Incubate 2. (Create an Incubator token with two +1/+1 counters on it and " +
+        "\"{2}: Transform this artifact.\" It transforms into a 0/0 Phyrexian artifact creature.)")
+    val incubator = TestCard("Incubator // Phyrexian", listOf(
+        TestFace("Incubator", "Token Artifact — Incubator", rulesText = "{2}: Transform this token."),
+        TestFace("Phyrexian", "Token Artifact Creature — Phyrexian", power = "0", toughness = "0")),
+        layout = "double_faced_token", token = true, scryfallId = UUID.nameUUIDFromBytes("e2e/art/Incubator".encodeToByteArray()).toString())
+
+    /** SYS-072 (problem reports U93P7L, YVXYVD): a free artifact making {C}{C}, to transform an Incubator at once. */
+    val strongbox = card("Ember Strongbox", "Artifact", "{0}", "{T}: Add {C}{C}.")
+
+    /** CMB-102 (problem report EZZ6PF): a free hasty first striker whose combat damage to a player offers a draw. */
+    val duelist = card("Ember Duelist", "Creature — Human Warrior", "{0}",
+        "Haste\nFirst strike\nWhenever this creature deals combat damage to a player, you may draw a card.", "1", "1")
     /** STK-040 (CR 700.2d, 608.2c): a free sorcery whose two modes' order matters: the life mode counts the hand before the draw. */
     val twinning = card("Ember Twinning", "Sorcery", "{0}", "Choose two —\n• You gain life equal to the number of cards in your hand.\n" +
         "• Draw two cards.")

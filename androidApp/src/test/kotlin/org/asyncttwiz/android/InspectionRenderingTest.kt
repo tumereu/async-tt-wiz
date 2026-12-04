@@ -49,7 +49,7 @@ class InspectionRenderingTest {
             }, board = f.initial.board.copy(cards = f.initial.board.cards.map { if (it.id == card.id) card else it }))
             MaterialTheme {
                 GameplayCardInspection(tableBoard(play), f.a, ManualInspection(play.gameId, play.id, card.id,
-                    if (index == 3) emptyList() else definition.faces.map { it.faceId }), {})
+                    if (index == 3) emptyList() else definition.faces.map { it.faceId }), {}, emptyMap())
             }
         }
         cases.indices.forEach { index ->

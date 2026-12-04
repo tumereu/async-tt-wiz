@@ -145,18 +145,18 @@ class CastLogFixture(defiler: Boolean = false, aliceLife: Int = 20, pupDies: Boo
     }
 
     /** The text of [event] for [viewer] ([EngineEventText.of]) as the game log shows it, on the board as it now is. */
-    fun text(event: GameEvent, viewer: PlayerId = alice): String = EngineEventText.of(event, state, viewer.value, names)
+    fun text(event: GameEvent, viewer: PlayerId = alice): String = EngineEventText.of(event, state, viewer.value, names, Departed.NONE)
 
     /** The indented lines under [event]'s line for [viewer] ([EngineConsequences.of]). */
-    fun under(event: GameEvent, viewer: PlayerId = alice): List<String> = EngineConsequences.of(event, state, viewer.value, names).map { it.text }
+    fun under(event: GameEvent, viewer: PlayerId = alice): List<String> = EngineConsequences.of(event, state, viewer.value, names, Departed.NONE).map { it.text }
 
     /** The game log's lines of every event so far for [viewer], as [EngineTimeline] makes them (each name in its player's colour). */
     fun log(viewer: PlayerId = alice): List<GameLogLine> = events.map { e ->
         val text = text(e, viewer)
-        val marks = EngineEventText.marks(e, state, viewer.value, names)
+        val marks = EngineEventText.marks(e, state, viewer.value, names, Departed.NONE)
         GameLogLine(HistoryTimelineEvent(e.id, EngineEventText.icon(e), text, EngineEventText.colourOf(e, listOf(alice.value, bob.value))),
             EngineEventText.pieces(text, marks).map { (t, owner) -> StackTextPiece(t, owner) },
-            EngineConsequences.of(e, state, viewer.value, names).map { line -> line.pieces.map { (t, owner) -> StackTextPiece(t, owner) } })
+            EngineConsequences.of(e, state, viewer.value, names, Departed.NONE).map { line -> line.pieces.map { (t, owner) -> StackTextPiece(t, owner) } })
     }
 
     companion object {

@@ -88,7 +88,7 @@ class StackClarityTest : E2e() {
         assertTrue(!alice.shows(hasTestTag("stack-target-arrows")), "no targets, no arrows: ${alice.screen()}")
         // HIS-091, HIS-121: the event reads that Bob cycled it
         val cycled = alice.shown.line.last { e -> e.engine?.steps?.any { it.input is Input.Activate } == true }
-        assertEquals("${bob.name} cycled Shattered Reason", EngineEventText.of(cycled, alice.state, alice.id, names()))
+        assertEquals("${bob.name} cycled Shattered Reason", EngineEventText.of(cycled, alice.state, alice.id, names(), org.asyncttwiz.android.Departed.NONE))
         assertTrue(alice.leaks.leaks.isEmpty() && bob.leaks.leaks.isEmpty(), "${alice.leaks.leaks} ${bob.leaks.leaks}")
     }
 }

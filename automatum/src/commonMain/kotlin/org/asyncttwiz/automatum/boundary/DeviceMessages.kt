@@ -153,7 +153,7 @@ sealed interface DeviceRequest {
 
     // ---- The page's card records, answering the device's lookups ([DeviceAnswer.Lookup])
     @Serializable @SerialName("token-art") data class TokenArtFound(override val id: Long, val query: TokenArtQuery,
-        val scryfallId: String?) : DeviceRequest
+        val picture: org.asyncttwiz.automatum.TokenPicture?) : DeviceRequest
     @Serializable @SerialName("named-card") data class NamedCardFound(override val id: Long, val name: String,
         val definition: arcanum.api.CardDefinition?) : DeviceRequest
 

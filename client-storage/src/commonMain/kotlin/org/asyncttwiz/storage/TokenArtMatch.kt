@@ -34,6 +34,9 @@ internal object TokenArtMatch {
         return usable(named).filter { token.agreement(it.second) == 4 }.sortedWith(tie).firstOrNull()?.first
     }
 
+    /** The face name of the token printing [row] ([name]'s form): its `faceName` for a side of a double-faced token. */
+    fun sideName(row: CatalogPrinting): String = name(jsonObjectOrNull(row.json)?.primitive("faceName")?.ifBlank { null } ?: row.name)
+
     /** A token's name as the catalog writes it: without the "Token" a token's name ends with (CR 111.4), lower case. */
     fun name(name: String): String = name.trim().lowercase().removeSuffix(" token").trim()
 

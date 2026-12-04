@@ -2789,14 +2789,15 @@ class GameDevice(
             val keyNew = Host.loopKey(model.engine, me)
             for (p in pending) {
                 val (inputs, table) = made.getValue(p.id)
-                val carried = inputs.map { Reapply.carry(it, keyOld, madeOn.engine.pending?.decision?.id?.value, keyNew, model.engine.pending?.decision?.id?.value) }
-                if (carried.any { it == null } || keyOld != keyNew) {
-                    remember("re-apply: own move ${inputs.firstOrNull()} on its way no longer applies")
+                val carried = inputs.map { Reapply.carry(it, keyOld, madeOn.engine.pending?.decision, keyNew, model.engine.pending?.decision) }
+                if (carried.any { it.input == null } || keyOld != keyNew) {
+                    remember("re-apply: own move ${inputs.firstOrNull()} on its way no longer applies: " +
+                        (carried.firstNotNullOfOrNull { it.why } ?: "the position it was made on differs as this player could tell"))
                     note(Note.Refused("stale"))
                     break
                 }
                 lost += p.id
-                remaking += Lost(p.id, "", model.engine.deepCopy(), carried.filterNotNull(), table, first = false)
+                remaking += Lost(p.id, "", model.engine.deepCopy(), carried.mapNotNull { it.input }, table, first = false)
                 remember("re-apply: own move ${inputs.firstOrNull()} on its way made again on ${session.tip.take(8)}")
                 break
             }

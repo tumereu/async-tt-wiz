@@ -781,9 +781,10 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         /** The undo was an undo request's, approved (HIS-099): both players were told of the reshuffle in its dialogs. */
         val requested: Boolean = false)
 
-    /** A rewind arriving (engine thread): who undid (or branched, [branch]), to where, and the line shown before it. */
+    /** A rewind arriving (engine thread): who undid (or branched, [branch]), to where, and the line shown before it.
+     * [reapplied] (HIS-115): the branch is their opening move (or rewind) making this player's line again, for the log. */
     private class Rewinding(val by: String, val target: String, val line: List<GameEvent>, val state: arcanum.engine.state.GameState?,
-        val branch: Boolean = false, val requested: Boolean = false)
+        val branch: Boolean = false, val requested: Boolean = false, val reapplied: Boolean = false)
     private var rewinding: Rewinding? = null
     /** SYS-025: the player's own undo just shown on this device, before the server's rewind came ([undo]): its board
      * animates as that rewind's would (engine thread; used by the next transition). */
@@ -936,7 +937,11 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         // HIS-042 (owner 2026-11-19, playtest N4): whose library cards the events taken back touched; a free undo's note says
         // the libraries were reshuffled
         val libraries = if (r.branch) emptySet() else reshuffledBy(undone)
-        AppLog.info("undo", "Undo by ${r.by.take(8)} to ${r.target.take(8)} shown: ${undone.size} events taken back " +
+        // Problem report QJL33K: a branch (or a re-apply's take-back) is logged as one, not as an undo
+        if (r.branch) AppLog.info("undo", "Branch by ${r.by.take(8)} at ${r.target.take(8)} " +
+            "(${if (r.reapplied) "their opening move re-applied" else "a branch"}) shown: ${undone.size} events taken back " +
+            "(${undone.joinToString(",") { it.id.take(8) }})")
+        else AppLog.info("undo", "Undo by ${r.by.take(8)} to ${r.target.take(8)} shown: ${undone.size} events taken back " +
             "(${undone.joinToString(",") { it.id.take(8) }}), ${if (r.requested) "an approved request" else "free"}, " +
             "libraries touched: ${libraries.joinToString { it.take(8) }.ifEmpty { "none" }}")
         lastTransition = Transition(++transitions, after.nodeId, false, changes, emptySet(), emptyList(), undone.asReversed(), steps,
@@ -1479,9 +1484,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         rewinding = update?.target?.let { target ->
             lastShown?.let { Rewinding(update.rewoundBy ?: events.firstOrNull()?.author ?: "", target,
                 if (it.line.any { e -> e.id == target || e.parentId == target }) it.line else it.older + it.line, it.engine, branch = reapplied,
-                requested = requested) }
+                requested = requested, reapplied = reapplied) }
         } ?: events.firstOrNull()?.takeIf { branch }?.let { first ->
-            lastShown?.let { Rewinding(first.author, first.parentId, it.line, it.engine, branch = true) }
+            lastShown?.let { Rewinding(first.author, first.parentId, it.line, it.engine, branch = true, reapplied = events.any { e -> e.carriedFrom != null }) }
         }
         val theirs = device.opponentMode to device.opponentAssume
         device.revision(events, update)

@@ -190,9 +190,9 @@ class EngineOwnActionSequenceTest {
         } finally { OwnActionProbes.remove(heard) }
     }
 
-    // TRN-063, TRN-119, STK-029, SYS-025 (owner, 2026-11-16): her Spark's early board, shown before her phone (Quick) folds her own
-    // pass over her own spell into the cast's event, holds no press on the main button (its own step held): before, it said
-    // "Resolve" there for a few ms
+    // TRN-063, TRN-119, STK-029, SYS-025 (owner, 2026-11-16; owner 2026-12-04): her Spark's early board, shown before her phone
+    // (Quick) folds her own pass over her own spell into the cast's event, never shows that pass ("Resolve" for a few ms, before):
+    // its own step is held, and the main button reads where her phone's own steps land, exactly where the cast's outcome stops
     @Test fun anEarlyBoardHoldsTheMainButtonWhenHerOwnPassFollows() {
         val threads = Threads(early = true)
         val game = ready(threads)
@@ -207,8 +207,10 @@ class EngineOwnActionSequenceTest {
         assertEquals(PlayerId(f.a), early.engine.priority.holder, "her priority over her Spark")
         assertTrue(early.engine.stack.isNotEmpty(), "her Spark on the Stack")
         assertTrue(early.ownStepHeld, "no press on her main button: her pass follows by itself")
+        val landing = assertNotNull(early.landing, "where her phone's own steps land")
         threads.settle(draw)
         assertTrue(game.shown!!.version > early.version, "the cast's whole outcome after it")
+        assertEquals(game.shown!!.status, landing.status, "foreseen where the cast's outcome stops")
     }
 
     // SYS-025: a reader on another thread (the table's glow and cost chips) waits for promised plays alone, never for the

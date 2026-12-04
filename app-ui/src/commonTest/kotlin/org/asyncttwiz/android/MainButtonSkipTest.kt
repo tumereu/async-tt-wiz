@@ -20,6 +20,41 @@ class MainButtonSkipTest {
         assertEquals(0, made, "deciding makes nothing")
     }
 
+    // TRN-119, TRN-164 (owner 2026-12-04, R1): at a point ahead (a rest point, where the phone's own steps land) the button shows
+    // the press itself only for Resolve and the step presses; a choice or a declaration there shows Skip
+    @Test fun aheadOnlyResolveAndStepPressesShowThemselves() {
+        fun skip(step: AutomatumStep, flowOpen: Boolean = false) = mainSkipReason(false, null, ahead = true, unknown = false,
+            revealOnWay = false, arrow = true, step = step, flowOpen = flowOpen, holds = true)
+        for (step in listOf(AutomatumStep.Pass, AutomatumStep.Next, AutomatumStep.ToCombat, AutomatumStep.EndTurn, AutomatumStep.ToEndStep,
+            AutomatumStep.Resolve)) assertEquals(null, skip(step), "${step.label} shows itself")
+        assertEquals("Next waits ahead (a choice)", skip(AutomatumStep.Waiting, flowOpen = true))
+        assertEquals("No attack waits ahead (a declaration)", skip(AutomatumStep.Attack(0)))
+        assertEquals("Block (1) waits ahead (a declaration)", skip(AutomatumStep.Block(1)))
+        // TRN-163: on the live board (only the table's animations to skip) a declaration shows itself as ever
+        assertEquals(null, mainSkipReason(false, null, ahead = false, unknown = false, revealOnWay = false, arrow = true,
+            step = AutomatumStep.Attack(0), flowOpen = false, holds = true))
+    }
+
+    // TRN-119, TRN-166 (owner 2026-12-04, R1, DE-1, DE-2): a landing that can't be foreseen, and a reveal on the way to the point
+    // ahead, show Skip whatever waits there (an Assume, the quiet status); where nothing at all is held there, nothing shows
+    @Test fun anUnknownLandingAndARevealOnTheWayShowSkip() {
+        assertEquals("where the phone's own steps land can't be foreseen", mainSkipReason(false, null, ahead = true, unknown = true,
+            revealOnWay = false, arrow = false, step = AutomatumStep.Next, flowOpen = false, holds = false))
+        assertEquals("a reveal on the way", mainSkipReason(false, null, ahead = true, unknown = false, revealOnWay = true, arrow = false,
+            step = AutomatumStep.Next, flowOpen = false, holds = true))
+        assertEquals(null, mainSkipReason(false, null, ahead = true, unknown = false, revealOnWay = false, arrow = false,
+            step = AutomatumStep.Next, flowOpen = false, holds = true), "the quiet status or an Assume shows as itself")
+    }
+
+    // TRN-165, TBL-152 (C, owner 2026-12-04; problem report U93P7L): a choice of the player's waiting only for the animations
+    // leading to it shows Skip (never a greyed Next that only shakes); a panel's go-on on the button is never Skip
+    @Test fun aChoiceAheadShowsSkipAndAPanelsGoOnNever() {
+        assertEquals("a choice of the player's waits for what leads to it (the board's steps)", mainSkipReason(false, "the board's steps",
+            ahead = false, unknown = false, revealOnWay = false, arrow = true, step = AutomatumStep.Waiting, flowOpen = true, holds = true))
+        assertEquals(null, mainSkipReason(true, "the board's steps", ahead = true, unknown = true, revealOnWay = true, arrow = true,
+            step = AutomatumStep.Waiting, flowOpen = true, holds = true))
+    }
+
     // TBL-201, TBL-208, TRN-165: the skip draws the table where it is without moving (the next scene doesn't animate), while the
     // change tags and flashes showing stay as they are
     @Test fun aSkipStopsTheMotionAndLeavesTheFlashes() {

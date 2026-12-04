@@ -538,13 +538,25 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
      * status and board, else the shown status on the live board ([live]: the board published, whatever step of it the table
      * still draws), the blocks placed to assume drawn on it (CMB-040). Never the step being animated.
      */
-    class Real(val status: GameDevice.Status?, val board: TableBoard, val rest: Boolean)
+    class Real(val status: GameDevice.Status?, val board: TableBoard, val rest: Boolean,
+        /** TRN-119 (owner 2026-12-04): the point is where the device's own steps land ([EngineGame.Shown.landing]). */
+        val landing: Boolean = false,
+        /** TRN-119, R1: steps the device makes by itself come and where they land can't be foreseen
+         * ([EngineGame.Shown.landingUnknown]): the main button shows Skip. */
+        val unknown: Boolean = false,
+        /** DE-2: a reveal panel opens on the way to the point ([EngineGame.Rest.revealOnWay]): the main button shows Skip. */
+        val revealOnWay: Boolean = false)
 
-    /** [Real] now; [live]: the board the table draws (taken when no live board of its play is published). */
+    /** [Real] now; [live]: the board the table draws (taken when no live board of its play is published). TRN-119 (owner
+     * 2026-12-04): while the device is about to make steps of its own, where they land. */
     fun real(live: TableBoard): Real {
         val published = game()?.observedShown ?: return Real(status(), live, false)
+        val landing = published.landing
+        if (landing != null) return Real(landing.status, landing.board, true, landing = true, revealOnWay = landing.revealOnWay)
         val rest = published.rest
-        if (rest != null) return Real(rest.status, rest.board, true)
+        if (published.landingUnknown) return Real(rest?.status ?: published.status, rest?.board ?: live, true, unknown = true,
+            revealOnWay = rest?.revealOnWay == true)
+        if (rest != null) return Real(rest.status, rest.board, true, revealOnWay = rest.revealOnWay)
         // The table's live board (the one published: the screen's state, whatever step of it the table still draws)
         val board = shown()?.takeIf { it.playId == live.playId } ?: live
         return Real(published.status, assuming()?.board(board) ?: board, false)
@@ -555,7 +567,8 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
      * hold) or playback behind its rest point (the catch-up's pause included). */
     fun skipNeeded(): Boolean = viewBusy() || deviceSkip()
 
-    private fun deviceSkip(): Boolean = game()?.observedShown?.let { it.rest != null || it.moments.isNotEmpty() } == true
+    private fun deviceSkip(): Boolean = game()?.observedShown?.let {
+        it.rest != null || it.moments.isNotEmpty() || it.landing != null || it.landingUnknown } == true
 
     /** TRN-165: the table's own animations still playing (set by the table). */
     var viewBusy: () -> Boolean = { false }
@@ -565,7 +578,9 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
 
     /** TRN-165: a press of the main button waiting for the board after its skip ([EngineGame.skipToRest]): made once that board
      * ([version]) is drawn, when the button still says [label] there; [hold]: its hold. */
-    class PendingPress(val label: String, val hold: Boolean, val version: Long)
+    class PendingPress(val label: String, val hold: Boolean, val version: Long,
+        /** TRN-119: pressed where the device's own steps were foreseen to land (not made there: logged as a wrong guess). */
+        val landing: Boolean = false)
 
     /** TRN-165: the press waiting for its skip's board (the main button acts on it, [QuickActionStrip]). */
     var pendingPress by mutableStateOf<PendingPress?>(null)
@@ -582,13 +597,20 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
         val g = game() ?: return false
         val shown = g.observedShown
         val device = deviceSkip()
+        val landing = shown?.landing != null
         AppLog.info("game", "Main button ${if (hold) "hold" else "tap"} \"$label\" while the view still plays: skipped first " +
             "(the table's animations ${viewBusy()}, view holds ${shown?.moments?.size ?: 0}, rest ahead ${shown?.rest != null}, " +
-            "status ${shown?.status?.let { it::class.simpleName }})" + if (device) "; made once the device shows where the view rests" else "; made now")
+            "landing ${if (landing) "foreseen" else if (shown?.landingUnknown == true) "unknown" else "none"}, " +
+            "status ${shown?.status?.let { it::class.simpleName }})" + when {
+                !device -> "; made now"
+                label == SKIP_LABEL -> "; it stops where the player acts next"
+                landing -> "; deferred until the phone's own steps are made, then made where they land if the button still says the same"
+                else -> "; made once the device shows where the view rests"
+            })
         skipView("the main button's \"$label\"")
         if (!device) return false
         pendingPress = null
-        g.skipToRest(label) { version -> checkHiddenReveal("after the skip"); pendingPress = PendingPress(label, hold, version); pump() }
+        g.skipToRest(label) { version -> checkHiddenReveal("after the skip"); pendingPress = PendingPress(label, hold, version, landing); pump() }
         return true
     }
 

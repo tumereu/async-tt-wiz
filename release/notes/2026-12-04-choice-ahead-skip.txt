@@ -1,0 +1,1 @@
+3: While a choice of yours is about to open, the main button shows Skip and opens it at once instead of shaking.

@@ -589,3 +589,7 @@ number	item	screenshot	catalog	decisions	sequence
 980	Inspect: a requirement from the other player's effect keeps the card's "you" with the player's name in brackets: "Attacks a player other than you (Bob) if able"	states/requirement-player-words.png	TBL-134		
 981	Damage preview that depends on a choice: the red chip inside the band beside the eye (choice: placed just left of the eye)	combat-band/depends-chip.png	CMB-102		Depends on a choice
 982	Holding the "Depends on a choice" chip names the choice assumed and the answer taken	combat-band/depends-chip-tip.png	CMB-102		Depends on a choice
+983	Main button during her own trigger shown: where her own passes land is a step press, already shown ("To combat")	engine/landing-step-press.png	TRN-119 TRN-163 TRN-165		landing
+984	Main button during her own trigger shown: where her own passes land is the other player's wait, its Assume already shown	engine/landing-assume.png	TRN-119 TRN-070		landing
+985	Main button during the other player's spell shown: nothing of hers waits where it lands, the quiet status, nothing skipped	engine/landing-quiet.png	TRN-119 TRN-004 HIS-148		landing
+986	Main button Skip where the phone can't tell where its own passes land: a fast-forward icon over "Skip" in the main button's own colours	engine/landing-skip.png	TRN-119 TRN-165		landing

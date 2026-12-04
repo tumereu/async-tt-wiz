@@ -39,9 +39,9 @@ class MainButtonQuietTest : E2e() {
     @After fun noProbe() { EngineShownProbe.all = null }
 
     // TRN-063, TRN-119, STK-029, HIS-112, HIS-140, TRN-004, TRN-155, TRN-015, SYS-025: no "Resolve" on Alice's main button from her cast on (its own board
-    // too) while her own trigger shows and her phone is about to pass by itself; then the quiet waiting status in its place
-    // while Bob acts in his main phase
-    @Test fun noPressTheDeviceMakesItselfAndAQuietWait() {
+    // too) while her own trigger shows and her phone is about to pass by itself, but the press where those passes land (owner
+    // 2026-12-04: "To combat"); then the quiet waiting status in its place while Bob acts in his main phase
+    @Test fun noPressTheDeviceMakesItselfButItsLandingAndAQuietWait() {
         startGame(heralds, mountains, deal = { a, _ -> "Mountain" in hand(a) && "Ember Herald" in hand(a) })
         HistoryPlaybackPreferences(AppPlatform.current, alice.id).showPlaysMillis = HistoryPlaybackPreferences.DEFAULT_SHOW_PLAYS_MILLIS
         bothOpen()
@@ -64,9 +64,9 @@ class MainButtonQuietTest : E2e() {
     }
 
     // TRN-063, TRN-119, STK-029, SYS-025, WEB-018: the same on the desktop table: no "Resolve" on Alice's main button from the click
-    // that casts her Herald on, its own board too
+    // that casts her Herald on, its own board too, but the press where her phone's own passes land
     @Config(qualifiers = "w1440dp-h900dp-land-mdpi")
-    @Test fun noPressTheDeviceMakesItselfOnTheDesktopTable() {
+    @Test fun noPressTheDeviceMakesItselfButItsLandingOnTheDesktopTable() {
         startGame(heralds, mountains, aliceDesktop = true, deal = { a, _ -> "Mountain" in hand(a) && "Ember Herald" in hand(a) })
         HistoryPlaybackPreferences(AppPlatform.current, alice.id).showPlaysMillis = HistoryPlaybackPreferences.DEFAULT_SHOW_PLAYS_MILLIS
         bothOpen()
@@ -82,16 +82,20 @@ class MainButtonQuietTest : E2e() {
     /**
      * Alice casts her Ember Herald ([cast]); its trigger shows on her table and her phone passes over it by itself once the
      * show is done. From the cast on no frame drawn and no board her table is given ([EngineShownProbe.all]: the cast's own
-     * board, shown before her phone's pass is folded into its event, too) puts "Resolve" on her main button.
+     * board, shown before her phone's pass is folded into its event, too) puts "Resolve" on her main button; under the show it
+     * reads the press where her phone's own passes land, "To combat" (TRN-119, owner 2026-12-04).
      */
     private fun castTheHeraldWithNoPress(cast: () -> Unit) {
-        // What the main button says on each board: a step press only on her move with no step of her own held (TRN-063, TRN-119)
+        // What the main button says on each board: a step press on her move with no step of her own held, else the press where her
+        // phone's own steps land (TRN-063, TRN-119)
         val boards = Collections.synchronizedList(mutableListOf<String>())
         clockInStep {
             val from = alice.shownTexts.size
             EngineShownProbe.all = { me, shown, _ ->
                 if (me == alice.id) boards += "v${shown.version}${if (shown.ownActionShown) " (the cast's own board)" else ""}: " +
-                    (if (shown.status == GameDevice.Status.YourMove && !shown.ownStepHeld) AutomatumStep.of(shown.board).words(shown.board) else "no press")
+                    (if (shown.status == GameDevice.Status.YourMove && !shown.ownStepHeld) AutomatumStep.of(shown.board).words(shown.board)
+                    else shown.landing?.takeIf { it.status == GameDevice.Status.YourMove }?.let { "landing: " + AutomatumStep.of(it.board).words(it.board) }
+                        ?: "no press")
             }
             cast()
             waitUntil("the Herald's trigger shown on Alice's table", along = listOf(bob)) {
@@ -99,7 +103,7 @@ class MainButtonQuietTest : E2e() {
             }
             assertEquals(GameDevice.Status.YourMove, alice.status, "she holds priority over her trigger")
             assertTrue(alice.shown.ownStepHeld, "her phone passes by itself once the show is done")
-            assertEquals(null, alice.stepArrow(), "no press on the main button meanwhile: ${alice.screen()}")
+            assertEquals("To combat", alice.stepArrow(), "the press where her phone's own passes land, never Resolve: ${alice.screen()}")
             waitUntil("the trigger resolved on Alice's table, her phone having passed", along = listOf(bob)) {
                 alice.shown.show == null && alice.state.stack.isEmpty() && alice.state.battlefield.any { alice.state.obj(it)?.token == true } && alice.inOwnMain()
             }

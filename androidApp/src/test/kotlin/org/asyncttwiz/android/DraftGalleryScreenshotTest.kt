@@ -627,6 +627,18 @@ class DraftGalleryScreenshotTest {
             "with Submit deck at the bottom.")
     }
 
+    // DRF-094, DRF-025 (owner, 2026-12-04): a pod with a sideboard limit of 8 shows it at the end of Build's Side header
+    @Test @Config(qualifiers = "w412dp-h1500dp-port-xhdpi") fun buildSideHeaderShowsTheLimit() {
+        val (pool, build) = buildCopies()
+        val detail = detail(PodPhase.DRAFTED, DraftSettings.booster().copy(sideboardLimit = 8), listOf(PodMember(alice, building = true),
+            PodMember(bob, submitted = true), PodMember(carol, building = true))).copy(draft = DraftPrivateView("alice", null, 0, pool),
+            build = build.copy(sideBasics = PodDeckBasics(plains = 1)))
+        show(opened(detail, PodTab.BUILD))
+        compose.onNodeWithText("Side 5 + 1 = 6 / 8").assertIsDisplayed()
+        shot("build-side-limit", "Build in a pod whose sideboard limit is 8: the Side header, holding five spells and a Plains, reads " +
+            "\"Side 5 + 1 = 6 / 8\", without a warning while the limit holds.")
+    }
+
     // DRF-119, DRF-303, DRF-076 (owner, 2026-11-21, MT74XQ): Alice's Arena draft still runs (she has picks left), so Build says
     // when Submit opens over the bottom bar, and Submit is greyed; while her own draft runs there is no Games tab
     @Test fun buildSubmitLockedWhileYourDraftRuns() {

@@ -42,9 +42,12 @@ fun podBuildCount(build: PodDeckBuild, category: PodDeckCategory): Int =
 fun podBuildMainTitle(build: PodDeckBuild, copies: Map<String, DraftCopy>, definitions: Map<String, CardDefinition>): String =
     podBuildLandTitle("Main", build, PodDeckCategory.MAIN, build.basics, copies, definitions)
 
-/** Same nonland + lands split as Main; a plain count while Side has no lands at all. */
-fun podBuildSideTitle(build: PodDeckBuild, copies: Map<String, DraftCopy>, definitions: Map<String, CardDefinition>): String =
-    podBuildLandTitle("Side", build, PodDeckCategory.SIDE, build.sideBasics, copies, definitions)
+/** Same nonland + lands split as Main; a plain count while Side has no lands at all. DRF-094, DRF-025 (owner, 2026-12-04): with
+ * a [sideboardLimit] it ends with " / limit", the total compared with it being the one the deck rules count. */
+fun podBuildSideTitle(build: PodDeckBuild, copies: Map<String, DraftCopy>, definitions: Map<String, CardDefinition>,
+    sideboardLimit: Int? = null): String =
+    podBuildLandTitle("Side", build, PodDeckCategory.SIDE, build.sideBasics, copies, definitions) +
+        (sideboardLimit?.let { " / $it" } ?: "")
 
 /** The section's drafted lands, basics apart. */
 private fun podBuildDraftedLands(build: PodDeckBuild, category: PodDeckCategory, copies: Map<String, DraftCopy>,

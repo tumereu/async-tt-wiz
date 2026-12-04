@@ -365,6 +365,23 @@ class DesktopDraftScreenshotTest {
             "Alice's Build on the desktop layout, each column's cards overlapping so only their name strips show above its last card, with the pointer on Tidecall Adept's right quarter, the last card of its column: that quarter is tinted Maybe's amber with \"Maybe ▸\" and the left one faintly Side's blue with \"◂ Side\", where a click moves one copy and a Shift+click every copy; the section headers have no Review, as Build has no one-by-one review on the desktop.")
     }
 
+    // DRF-094, DRF-025 (owner, 2026-12-04): on the desktop layout too, a pod with a sideboard limit of 1 shows it at the end of
+    // Side's header, here over it with the warning icon
+    @Test fun buildSideHeaderShowsTheLimit() {
+        val main = (0..15).map { copy(it) } + copy(9, 1)
+        val side = listOf(16, 17).map { copy(it) }
+        val build = PodDeckBuild(main.map { PodDeckCopy(it.id) } + side.map { PodDeckCopy(it.id, PodDeckCategory.SIDE) },
+            PodDeckBasics(plains = 6, mountain = 5, forest = 6))
+        val detail = detail(PodPhase.DRAFTED, DraftSettings.booster().copy(sideboardLimit = 1), listOf(PodMember(alice, building = true),
+            PodMember(bob, submitted = true), PodMember(carol, building = true))).copy(draft = DraftPrivateView("alice", null, 0, main + side),
+            build = build)
+        show(PodState(loaded = true, selected = detail.id, detail = detail, tab = PodTab.BUILD))
+        compose.onNodeWithText("Side 1 + 1 = 2 / 1").assertIsDisplayed()
+        compose.onNodeWithTag("pod-build-warning-SIDE", useUnmergedTree = true).assertExists()
+        captureShot("$SCREENSHOTS/desktop/build-side-limit.png",
+            "Alice's Build on the desktop layout in a pod whose sideboard limit is 1, with two cards in Side, one of them a land: its header reads \"Side 1 + 1 = 2 / 1\", followed by the amber warning icon of a Side over its limit.")
+    }
+
     // DRF-119, DRF-303, DRF-076 (owner, 2026-11-21, MT74XQ): on the desktop layout too, Build says over its bottom bar when Submit
     // opens while Alice's own draft runs (a Booster pick of hers still to come), and the header's tabs have no Games yet
     @Test fun buildSubmitLocked() {

@@ -177,7 +177,7 @@ number	item	screenshot	catalog	decisions	sequence
 176	Dashed attacker slot on the active lane	combat-band/attacker-slot.png	CMB-028 CMB-012
 177	Assume mode with the blocker slots	combat-band/assume-slots.png	CMB-040 CMB-034
 178	Draft: Build deck cover chooser	pod-build-cover.png	DRF-166 LOB-058
-179	Draft: Build header warnings	pod-build-warnings.png	DRF-094 DRF-119
+179	Draft: Build header warnings, Side's header ending with its limit ("Side 1 / 0")	pod-build-warnings.png	DRF-094 DRF-119
 180	Stats: Graphs in landscape with full-width tiles	match-history/stats-graphs-landscape.png	LOB-132
 181	Game end dialog with your OK standing	engine/game-end-waiting.png	TRN-065
 182	Your own reveal shows you the panel too	engine/reveal-panel-own.png	HIS-110 STK-044
@@ -589,3 +589,6 @@ number	item	screenshot	catalog	decisions	sequence
 980	Inspect: a requirement from the other player's effect keeps the card's "you" with the player's name in brackets: "Attacks a player other than you (Bob) if able"	states/requirement-player-words.png	TBL-134		
 981	Side menu row before 2026-12-04 (recorded from master before the change): the avatars beside the name, which a long name shares its row with	side-menu/drawer-mix-before.png	LOB-018		Side menu row (before/after)
 982	Side menu row after 2026-12-04: each name on its own full-width line after its dot slot, the avatars with their badge under it beside the other lines, the chevron centred on them (choice per Q1.1: centred on the lower block)	side-menu/drawer-mix.png	LOB-018 LOB-269		Side menu row (before/after)
+983	Build: Side header with the pod's sideboard limit, "Side 5 + 1 = 6 / 8" (choice per Q4.1: Build's own form without "·")	draft/build-side-limit.png	DRF-094 DRF-025		Side limit header
+984	Desktop Build: Side header over its limit, "Side 1 + 1 = 2 / 1" with the warning icon	desktop/build-side-limit.png	DRF-094 DRF-025		Side limit header
+985	Prepare deck of a pod game: "Sideboard · 16 / 15", the pod's limit in the Sideboard header	prepare-pod-sideboard-limit.png	DRF-340		Side limit header

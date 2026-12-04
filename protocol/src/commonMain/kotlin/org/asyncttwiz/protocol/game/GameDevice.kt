@@ -1271,7 +1271,10 @@ class GameDevice(
      * theirs, a kept stop, the late answer), or at the head their move, the wait for the other player ([point]) or nothing to
      * press ([Wait.Sending]: a step made by itself comes first, TRN-119; the result, [Status.Idle]). Engine thread.
      */
-    class Rest(val at: String, val status: Status, val model: GameModel)
+    class Rest(val at: String, val status: Status, val model: GameModel,
+        /** TRN-166, TRN-119 (owner 2026-12-04, DE-2): an event shown on the way there opens a reveal panel (HIS-110): the skip
+         * stops at it, so the main button shows Skip rather than the press here. */
+        val revealOnWay: Boolean = false)
 
     /**
      * TRN-163, TRN-164: where the view would come to rest ([Rest]) when it isn't the shown point: playback behind the head and
@@ -1298,14 +1301,18 @@ class GameDevice(
         if (stopAt(buffered.first()) != null) return null.also { restMemo = Triple(key, null, tip) }
         val m = model.copy()
         var at = tip
+        var reveal = false
         for (next in buffered) {
             val decision = stopAt(next, settings.mode, m.engine)
             val stop = if (pausing) stopAt(next, s = m.engine) else decision
-            if (stop != null) return Rest(at, Status.Stopped(next, stop, paused = decision == null), m).also { restMemo = Triple(key, it, tip) }
+            if (stop != null) return Rest(at, Status.Stopped(next, stop, paused = decision == null), m, reveal).also { restMemo = Triple(key, it, tip) }
             m.apply(next)
             at = next.id
+            // DE-2: a reveal of the other player's on the way (an own one may show nothing new: counted too, the skip then
+            // simply goes on)
+            if (!reveal) reveal = runCatching { revealsIn(next).any { it.by != me || it.looked != null } }.getOrDefault(false)
         }
-        return Rest(at, restAtHead(m), m).also { restMemo = Triple(key, it, tip) }
+        return Rest(at, restAtHead(m), m, reveal).also { restMemo = Triple(key, it, tip) }
     }
 
     /** [rest] worked out last: what it read besides the shown point, the rest point, and the shown point it was worked out at. */
@@ -1314,12 +1321,21 @@ class GameDevice(
     /** TRN-164: what the player is offered at the head reached ahead of the shown point, state [m] (the head's part of [status]). */
     private fun restAtHead(m: GameModel): Status {
         val s = m.engine
+        // TRN-119: a step made by itself comes first there (the player's own pass by their mode, an assumption): nothing to press
+        // there itself; what waits where those steps land is the landing's ([landing])
+        if (Engine.result(s) == null && request == null && m.table.suggestion == null && Attention.of(s) != null &&
+            runCatching { makesItself(m, session.head) }.getOrDefault(false)) return Status.Waiting(Wait.Sending)
+        return statusAt(m)
+    }
+
+    /** TRN-164, TRN-119: what the player is offered at a point ahead of the shown one, state [m], where nothing is made by itself
+     * next: the result, an open request or suggestion, their move, or the wait for the other player ([point]). */
+    private fun statusAt(m: GameModel): Status {
+        val s = m.engine
         if (Engine.result(s) != null) return Status.Idle
         if (request != null) return Status.Waiting(Wait.Request)
         if (m.table.suggestion != null) return Status.Waiting(Wait.Suggestion)
         val who = Attention.of(s) ?: return Status.Idle
-        // TRN-119: a step made by itself comes first there (the player's own pass by their mode, an assumption): nothing to press
-        if (runCatching { makesItself(m, session.head) }.getOrDefault(false)) return Status.Waiting(Wait.Sending)
         if (who == me || declares(s)) return Status.YourMove
         return when (val point = point(s, m)) {
             is Point.Wait -> Status.Waiting(point.reason, point.offer)
@@ -1354,6 +1370,105 @@ class GameDevice(
             "shown at once${if (revealsOpen.isNotEmpty()) ", stopped at a reveal" else ""}; ${viewState()}"
         remember(what)
         return what
+    }
+
+
+    // ---- Where the device's own steps land (TRN-119, owner 2026-12-04)
+
+    /**
+     * TRN-119, TRN-163, TRN-164 (owner 2026-12-04): where the steps this device would make by itself from a point land: the
+     * player's passes by their response mode, an End turn or a Resolve chain going on, automatic answers and assumptions of the
+     * other player's passes. [At]: the first point where nothing is made by itself, with what the player is offered there;
+     * [Unknown]: the device can't tell in advance (a random result on the way, the information rule holding a step back, the
+     * engine refusing one, the game ending, or more than [MAX_LANDING_STEPS] steps).
+     */
+    sealed interface Landing {
+        /** The landing [rest] after [steps] steps made by itself. */
+        class At(val rest: Rest, val steps: Int) : Landing
+        /** Can't be foreseen, for [why]. */
+        class Unknown(val why: String) : Landing
+    }
+
+    /**
+     * TRN-119: [Landing] from the head ([from] null: the shown point, the model the device stands on, a draft of the player's own
+     * action included) or from the rest point [from] ahead of it ([rest], playback behind). Only foreseen: nothing is made or sent,
+     * and the device's record is untouched. Worked out once per point (engine thread); each result is logged ([landingSaid]).
+     */
+    fun landing(from: Rest? = null): Landing {
+        val key = if (from == null && !session.drafting) pointKey() else null
+        landingMemo?.let { (k, f, was) -> if (from != null && f === from || key != null && k != null && f == null && key.same(k)) return was }
+        val start = clock?.invoke()
+        landingsWorkedOut++
+        val found = if (from != null) foresee(from.model, from.at, behind = true) else foresee(model, session.tip, behind = false)
+        if (from != null || key != null) landingMemo = Triple(key, from, found)
+        val ms = start?.let { s -> clock?.invoke()?.let { (it - s) / 1_000_000 } }
+        landingSaid?.invoke("Landing of the device's own steps from ${if (from != null) "the rest point ${from.at.take(8)}" else
+            "${session.tip.take(8)}${if (session.drafting) " (own action's draft)" else ""}"}: " + when (found) {
+            is Landing.At -> { val s = found.rest.model.engine
+                "${found.steps} steps, lands at turn ${s.turn.number} ${s.turn.step} (stack ${s.stack.size}, priority " +
+                    "${s.priority.holder?.value?.take(8)}, decision ${s.pending?.decision?.kind}), ${found.rest.status}" }
+            is Landing.Unknown -> "can't be foreseen: ${found.why}"
+        } + (ms?.let { ", $it ms" } ?: ""))
+        return found
+    }
+
+    /** The [landing] worked out last: its point (null when from a rest point or a draft), the rest point it began at, the result. */
+    private var landingMemo: Triple<PointKey?, Rest?, Landing>? = null
+
+    /** Tests and measurements: how many landings were worked out anew ([landing]). */
+    var landingsWorkedOut: Int = 0
+        private set
+
+    /** Tests: the steps a [landing] follows before it says it can't foresee it ([MAX_LANDING_STEPS]). */
+    var landingStepCap: Int = MAX_LANDING_STEPS
+
+    /** TRN-119: each [landing] worked out, in words (the host logs it). */
+    var landingSaid: ((line: String) -> Unit)? = null
+
+    /** Whether a [landing] is being worked out: what it would remember happened in no game ([remember]). */
+    private var simulating = false
+
+    /** [landing] from [start] at [startAt] (a copy is stepped on); [behind]: a rest point ahead of the shown one, where the other
+     * player's device's assumption of this player's pass counts too ([assumedByThem], as [makesItself] there). */
+    private fun foresee(start: GameModel, startAt: String, behind: Boolean): Landing {
+        val m = runCatching { start.copy() }.getOrElse { return Landing.Unknown("the state can't be copied: ${it.message}") }
+        var at = startAt
+        var chainOn = chain
+        val tentative = tentative()
+        simulating = true
+        try {
+            for (step in 0 until landingStepCap) {
+                val s = m.engine
+                if (Engine.result(s) != null) return Landing.Unknown("the game ends")
+                if (s.pending?.decision is Decision.Random) return Landing.Unknown("a random result")
+                if (chainOn && chainEnds(s, m) != null) chainOn = false
+                val who = Attention.of(s) ?: return Landing.At(Rest(at, statusAt(m), m), step)
+                var assumed = false
+                val input: Input = if (who == me || declares(s)) {
+                    if (step == 0 && at == session.tip && held()) return Landing.At(Rest(at, statusAt(m), m), step)
+                    own(s, m, at, chainOn) ?: (if (behind && assumedByThem(s, m)) Input.PassPriority(me) else null)
+                        ?: return Landing.At(Rest(at, statusAt(m), m), step)
+                } else when (val point = point(s, m)) {
+                    is Point.Automatic -> point.input
+                    is Point.Assume -> point.input.also { assumed = true }
+                    is Point.Wait -> if (chainOn && point.offer == Offer.AssumeResolves && point.input != null) point.input.also { assumed = true }
+                        else return Landing.At(Rest(at, statusAt(m), m), step)
+                }
+                if (step == 0 && at == session.tip && m.engine === model.engine && reveals["$at:$input"] == true)
+                    return Landing.Unknown("the information rule holds $input back")
+                val before = if (assumed || tentative) informationRule { InformationRule.Before.of(m) } else null
+                val builder = EventBuilder(m, LANDING_EVENT, at, me.value)
+                try { builder.perform(input, assumedBy = if (assumed) me else null) }
+                catch (e: RuntimeException) { return Landing.Unknown("the engine refuses $input: ${e.message}") }
+                if (before != null && informationRule { InformationRule.revealing(before, builder.changes, me, m.view(), assumeReveals).isNotEmpty() ||
+                        InformationRule.randomResult(builder.engineSteps, before.state, me, assumeReveals) })
+                    return Landing.Unknown("the information rule would hold $input back")
+                at = "$startAt$LANDING_EVENT${step + 1}"
+            }
+            return Landing.Unknown("more than $landingStepCap steps")
+        } catch (e: RuntimeException) {
+            return Landing.Unknown("failed: ${e.message}")
+        } finally { simulating = false }
     }
 
     // ---- The device's own steps
@@ -1502,11 +1617,11 @@ class GameDevice(
 
     /** Why a Resolve chain going on ends on [s] at the head, or null: the Stack empty, a decision of the player's (not
      * answered by the engine itself), or the other player's reveal panel open (HIS-110). */
-    private fun chainEnds(s: GameState): String? {
+    private fun chainEnds(s: GameState, m: GameModel = model): String? {
         if (s.stack.isEmpty()) return "stack empty"
         if (reveal != null) return "reveal"
         val d = s.pending?.decision
-        if (d != null && d !is Decision.Random && Host.decider(s, d.player) == me && WhoActs.automaticAnswer(model, d) == null) return "decision"
+        if (d != null && d !is Decision.Random && Host.decider(s, d.player) == me && WhoActs.automaticAnswer(m, d) == null) return "decision"
         return null
     }
 
@@ -1587,7 +1702,7 @@ class GameDevice(
 
     /** The player's own input the device makes at the head by itself, or null (§6, §7). [m]: the state there (the shown
      * one, else the main line's head while playback is behind it, [settledAtHead]), [at] the event it is at. */
-    private fun own(s: GameState, m: GameModel = model, at: String = session.tip): Input? {
+    private fun own(s: GameState, m: GameModel = model, at: String = session.tip, chainOn: Boolean = chain): Input? {
         val d = s.pending?.decision
         if (d != null) {
             if (d is Decision.Random || Host.decider(s, d.player) != me) return null
@@ -1599,7 +1714,7 @@ class GameDevice(
             // An End turn going on passes whatever they could do: no search of their options
             if (endTurn == s.turn.number) return Input.PassPriority(holder)
             // TRN-017: so does a Resolve chain, over the Stack ([chainEnds] ends it once the Stack is empty)
-            if (chain) return Input.PassPriority(holder)
+            if (chainOn) return Input.PassPriority(holder)
             // The stop they stood at when they changed their mode waits for their answer ([keptAt])
             if (keeps(at)) return null
             // One search of the player's options answers both (the engine's own pass and their mode's)
@@ -1640,6 +1755,7 @@ class GameDevice(
      */
     private fun quickJudged(m: GameModel, d: Decision, whose: String, autotap: Boolean = false): Input.Answer? {
         val judged = WhoActs.quickJudged(m, d, autotap)
+        if (simulating) return judged.answer
         val line = "Quick ${if (judged.answer != null) "answers" else "leaves"} $whose ${d.kind} ${d.id.value}: ${judged.why}" +
             (judged.answer?.let { " (${it.answer})" } ?: "")
         if (line != quickSaid) {
@@ -3288,6 +3404,8 @@ class GameDevice(
     fun recentRecord(count: Int): List<String> = record.takeLast(count)
 
     private fun remember(entry: String) {
+        // TRN-119: what a landing's simulation would remember happened in no game (its own line says what it found)
+        if (simulating) return
         record.addLast(entry.take(MAX_ENTRY))
         while (record.size > MAX_RECORD) record.removeAt(0)
     }
@@ -3323,6 +3441,10 @@ class GameDevice(
         const val KEPT_EVENTS = 64
         private const val MAX_ORIGINS = 256
         private const val MAX_AUTOMATIC_EVENTS = 200
+        /** TRN-119 (owner 2026-12-04): how many steps made by itself a [landing] follows before it says it can't foresee it. */
+        const val MAX_LANDING_STEPS = 16
+        /** The id a [landing]'s points are named by after its first step (no event of the game: foreseen only). */
+        const val LANDING_EVENT = "~landing"
         private const val MAX_FOLDED = 500
         /** How many entries the device's record keeps (the bundle's [GameRepro.log]; a report's bound drops its oldest first). */
         const val MAX_RECORD = 4000

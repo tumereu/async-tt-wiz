@@ -566,6 +566,9 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
         if (running != null) { running.skipped = true; running.done = true }
         if (running != null || pending != null) AppLog.info("game", "Stack animation ended at once ($why): " +
             (running?.let { "step 4 of ${it.entry.take(24)}" } ?: "step 4 of ${pending?.take(24)} before it began"))
+        // TBL-204 (review of MGUUWV): the top entry's arrows stay drawn, whole, whether they were growing or hadn't begun (the next
+        // board, taken as it is, keeps the same top entry and so changes nothing of them)
+        (running?.entry ?: pending)?.takeIf { it == lastTop }?.let { arrowed = it }
         pending = null
         resolving = null
         endBeat(why)
@@ -580,6 +583,7 @@ class StackAnimation(private val viewer: String, private val clock: () -> Long =
      */
     fun forceEnd(why: String) {
         targeting?.let { it.skipped = true; it.done = true }
+        (targeting?.entry ?: pending)?.takeIf { it == lastTop }?.let { arrowed = it }
         pending = null
         beat?.let { it.skipped = true; it.done = true }
         previous = null

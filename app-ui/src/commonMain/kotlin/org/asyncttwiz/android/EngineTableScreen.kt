@@ -219,7 +219,7 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
     StackAnimationFallbacks(stackAnimation, scope, play, moveMultiplier, routes.viewPause, gameWaits)
     // TBL-248: an animation that stops moving ends by itself (not in timeline mode: nothing plays there); never a take-back's steps,
     // which wait the Rewind pause after each and play to their end (HIS-097, HIS-022)
-    AnimationWatchdogs(stackAnimation, motion.takeIf { !shown.takingBack }, routes.viewPause, enabled = reviewPlay == null)
+    AnimationWatchdogs(stackAnimation, motion.takeIf { !shown.takingBack }, routes.viewPause, enabled = reviewPlay == null) { why -> routes.skipView(why) }
     // HIS-113: a combat holds the view on the damage (owner 2026-11-25: not on the attackers) for the plays' time, once the table
     // shows it (owner playtest 2026-11-09: the damage right after it is dealt, before the creatures it destroys die); a held
     // finger pauses that time; the main button skips it (TRN-165); timeline mode ends it (EngineAsyncHost)

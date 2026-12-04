@@ -13,6 +13,7 @@ import org.asyncttwiz.protocol.PlayZone
 import org.asyncttwiz.protocol.StackEffect
 import kotlin.coroutines.resume
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -81,6 +82,33 @@ class StackAnimationCancelTest {
         assertTrue(animation.busy)
         animation.end("the test's skip")
         assertFalse(animation.busy, "ended without waiting for a frame")
+        job.cancel()
+    }
+
+    // TBL-204, TRN-165 (review of MGUUWV): a skip before the top entry's arrows began leaves them drawn whole: the board after it, taken
+    // as it is with the same top entry, keeps them
+    @Test fun aSkipBeforeTheArrowsBeginLeavesThemDrawn() {
+        val animation = pendingArrows()
+        assertTrue(animation.arrowProgress(entry, 0) == 0f, "not begun")
+        animation.end("the test's skip")
+        animation.drawn(targeted, instant = true)
+        assertTrue(animation.arrowProgress(entry, 0) == 1f, "drawn whole")
+        assertFalse(animation.busy)
+    }
+
+    // TBL-248, TBL-204: arrows whose time stands still for 3 s unpaused end as the main button's skip ends them (the skip given), and
+    // stay drawn whole
+    @Test fun stuckArrowsEndAsASkipDoes() = runTest {
+        val animation = pendingArrows()
+        val job = launch(HeldFrames()) { animation.settled(targeted, 1f, null) { "the test" } }
+        runCurrent()
+        val skips = ArrayList<String>()
+        val dog = TableWatchdog(animation, null) { why -> skips += why; animation.end(why); animation.drawn(targeted, instant = true) }
+        repeat(3) { assertFalse(dog.sample(paused = false, sinceMillis = 1_000)) }
+        assertTrue(dog.sample(paused = false, sinceMillis = 1_000), "3 s still")
+        assertEquals(1, skips.size, "skipped once: $skips")
+        assertFalse(animation.busy)
+        assertTrue(animation.arrowProgress(entry, 0) == 1f, "drawn whole")
         job.cancel()
     }
 }

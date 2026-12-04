@@ -333,6 +333,9 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
      */
     private val dismissedReveals = mutableStateListOf<String>()
 
+    /** How far back the shown line is looked at for the events of dismissed reveals (a taken-back event is near its end). */
+    private val LINE_LOOKED_AT = 2_000
+
     /** E9UCDK: the dismissed reveals this table has sent again ([checkHiddenReveal]), once each. */
     private val revealsSentAgain = HashSet<String>()
 
@@ -355,7 +358,17 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
      */
     fun checkHiddenReveal(where: String) {
         val g = game() ?: return
-        val held = g.observedShown?.reveal ?: return
+        val shown = g.observedShown ?: return
+        // HIS-110 (review of E9UCDK): a reveal taken back (its event off the shown line: an undo, a branch, a refusal) is forgotten
+        // here as the device forgets it, so should its event come back it opens again
+        val gone = if (dismissedReveals.isEmpty()) emptyList()
+            else forgottenReveals(dismissedReveals, shown.line.takeLast(LINE_LOOKED_AT).mapTo(HashSet()) { it.id }, shown.reveal?.key)
+        if (gone.isNotEmpty()) {
+            dismissedReveals.removeAll(gone)
+            revealsSentAgain.removeAll(gone.toSet())
+            AppLog.info("game", "Reveals dismissed here forgotten, taken back ($where): $gone")
+        }
+        val held = shown.reveal ?: return
         if (held.key !in dismissedReveals || !revealsSentAgain.add(held.key)) return
         AppLog.info("game", "Reveal ${held.key} still held on the board published ($where) though its panel closed here: its " +
             "dismissal is sent again")
@@ -608,6 +621,14 @@ val AssumeIcon = Icons.Outlined.FastForward
 
 /** TRN-063 (owner, 2026-11-10): whether the main button draws [action] in the Assume violet: an Assume that can act now (a
  * greyed one stays greyed; Cancel is the viewer's own action, drawn as the others). */
+/**
+ * HIS-110 (review of E9UCDK): of the reveal keys a table's OK dismissed ([GameDevice.Reveal.key], "event#index"), those to forget:
+ * their event is no longer on the shown line [onLine] (taken back), and the device doesn't hold that reveal now ([held]: a game
+ * loaded at its event keeps it off the line).
+ */
+internal fun forgottenReveals(dismissed: List<String>, onLine: Set<String>, held: String?): List<String> =
+    dismissed.filter { key -> key != held && key.substringBeforeLast('#') !in onLine }
+
 fun assumeLook(action: EngineTableRoutes.WaitAction): Boolean = action.assumption && action.refusal == null
 
 /**

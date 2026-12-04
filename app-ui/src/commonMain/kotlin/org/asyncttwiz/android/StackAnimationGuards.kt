@@ -58,47 +58,55 @@ class AnimationWatchdog(private val limitMillis: Long = LIMIT_MILLIS) {
 }
 
 /**
- * TBL-248 (owner, 2026-12-04, problem report MGUUWV): while an animation of the table plays (a Stack entry's arrows, a
- * resolution's beat, the board's steps [motion]), once a second of frame time it checks that it moves on; one standing still
- * for 3 s while nothing pauses the view ([pause], HIS-126) ends at once, as a skip would ([StackAnimation.end],
- * [EngineMotionQueue.skipToEnd]), logged as an error and reported as a fault. Frame time: a table not drawn (the app in the
- * background) never counts as standing still.
+ * TBL-248 (owner, 2026-12-04, problem report MGUUWV): what watches a table's animations ([stackAnimation]'s arrows and beat, the board's
+ * steps [motion]): [sample], about once a second of frame time, with whether a finger or Alt pauses the view; one standing still for 3 s
+ * unpaused is logged as an error, reported as a fault and ended as the main button's skip ends what plays ([skip]: the board's steps
+ * to the live board, the Stack animation ended, the live board taken as it is). True when it skipped.
+ */
+class TableWatchdog(private val stackAnimation: StackAnimation, private val motion: EngineMotionQueue?, private val skip: (why: String) -> Unit) {
+    private val arrows = AnimationWatchdog()
+    private val rest = AnimationWatchdog()
+    private val board = AnimationWatchdog()
+
+    fun sample(paused: Boolean, sinceMillis: Long): Boolean {
+        val step = stackAnimation.targeting?.takeIf { !it.done }
+        val beat = stackAnimation.beat?.takeIf { it.started && !it.done }
+        val moving = motion?.takeIf { it.playing && !it.heldOnPurpose() && !stackAnimation.holdsSettle }
+        val stuck = listOfNotNull(
+            step.takeIf { arrows.sample(step?.let { it.entry to it.elapsed }, paused, sinceMillis) }
+                ?.let { "the Stack entry's arrows" to "step 4 of ${it.entry.take(24)} at ${it.elapsed} of ${it.total} ms" },
+            beat.takeIf { rest.sample(beat?.let { it to it.elapsed }, paused, sinceMillis) }
+                ?.let { "the resolution beat" to "after ${it.entries.joinToString { e -> e.take(24) }} at ${it.elapsed} of ${it.total} ms" },
+            moving.takeIf { board.sample(moving?.key(), paused, sinceMillis) }?.let { "the board's steps" to it.key() })
+        if (stuck.isEmpty()) return false
+        for ((what, where) in stuck) {
+            AppLog.error("game", "Animation stopped moving, ended by itself: $what ($where) stood still ${AnimationWatchdog.LIMIT_MILLIS} ms unpaused")
+            org.asyncttwiz.protocol.Faults.report("EngineTable", "animation stopped moving", mapOf("what" to what, "where" to where))
+        }
+        skip("stuck: ${stuck.joinToString { it.first }}")
+        return true
+    }
+}
+
+/**
+ * TBL-248: runs a [TableWatchdog] while an animation of the table plays, once a second of frame time (a table not drawn, the app in
+ * the background, never counts as standing still). [skip]: the main button's skip of what plays.
  */
 @Composable
-fun AnimationWatchdogs(stackAnimation: StackAnimation, motion: EngineMotionQueue?, pause: ViewPause, enabled: Boolean) {
+fun AnimationWatchdogs(stackAnimation: StackAnimation, motion: EngineMotionQueue?, pause: ViewPause, enabled: Boolean, skip: (why: String) -> Unit) {
     val step = stackAnimation.targeting?.takeIf { enabled && !it.done }
     val beat = stackAnimation.beat?.takeIf { enabled && !it.done }
     val steps = enabled && motion?.playing == true
     LaunchedEffect(step, beat, steps) {
         if (step == null && beat == null && !steps) return@LaunchedEffect
-        val arrows = AnimationWatchdog()
-        val rest = AnimationWatchdog()
-        val board = AnimationWatchdog()
+        val dog = TableWatchdog(stackAnimation, motion, skip)
         var sampled = withFrameMillis { it }
         while (true) {
             val now = withFrameMillis { it }
             if (now - sampled < 1_000) continue
             val since = now - sampled
             sampled = now
-            val paused = pause.paused
-            if (step != null && arrows.sample(step.takeIf { !it.done }?.let { it.entry to it.elapsed }, paused, since)) {
-                stuck("the Stack entry's arrows", "step 4 of ${step.entry.take(24)} at ${step.elapsed} of ${step.total} ms", arrows)
-                stackAnimation.end("stuck")
-            }
-            if (beat != null && rest.sample(beat.takeIf { it.started && !it.done }?.let { it to it.elapsed }, paused, since)) {
-                stuck("the resolution beat", "after ${beat.entries.joinToString { it.take(24) }} at ${beat.elapsed} of ${beat.total} ms", rest)
-                stackAnimation.end("stuck")
-            }
-            val moving = motion?.takeIf { it.playing && !it.heldOnPurpose() && !stackAnimation.holdsSettle }
-            if (motion != null && board.sample(moving?.key(), paused, since)) {
-                stuck("the board's steps", motion.key(), board)
-                motion.skipToEnd("stuck")
-            }
+            dog.sample(pause.paused, since)
         }
     }
-}
-
-private fun stuck(what: String, where: String, dog: AnimationWatchdog) {
-    AppLog.error("game", "Animation stopped moving, ended by itself: $what ($where) stood still ${dog.stillMillis} ms unpaused")
-    org.asyncttwiz.protocol.Faults.report("EngineTable", "animation stopped moving", mapOf("what" to what, "where" to where))
 }

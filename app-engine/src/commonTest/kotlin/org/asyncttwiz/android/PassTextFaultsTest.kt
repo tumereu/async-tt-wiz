@@ -38,8 +38,8 @@ class PassTextFaultsTest {
         val newTurn = pass(bob, Change.Step(TurnState(3, bob, TurnStep.Cleanup), TurnState(4, alice, TurnStep.Untap)))
         val faults = reported {
             assertFalse(EngineEventText.hidden(newTurn))
-            assertEquals("Turn 4 → you", EngineEventText.of(newTurn, null, "alice", names))
-            assertEquals("Turn 4 → Alice", EngineEventText.of(newTurn, null, "bob", names))
+            assertEquals("Turn 4 → you", EngineEventText.of(newTurn, null, "alice", names, Departed.NONE))
+            assertEquals("Turn 4 → Alice", EngineEventText.of(newTurn, null, "bob", names, Departed.NONE))
         }
         assertEquals(emptyList(), faults)
     }

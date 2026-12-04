@@ -306,7 +306,7 @@ class EngineBoardTest {
             colorIndicator = listOf(arcanum.api.Color.Blue), types = listOf(arcanum.api.CardType.Planeswalker),
             subtypes = listOf(arcanum.api.Subtype(subtype)), loyalty = arcanum.api.PrintedNumber.Fixed(0))))
         val asked = mutableListOf<String>()
-        val art = TokenArt { query -> asked += query.face.name; "picture-of-${query.face.name}" }
+        val art = TokenArt { query -> asked += query.face.name; TokenPicture("picture-of-${query.face.name}") }
         val pictures = HashMap<arcanum.engine.state.ObjectId, org.asyncttwiz.protocol.SubmittedDefinition>()
         fun drawn(table: EngineTable): List<org.asyncttwiz.protocol.DefinitionFace> {
             val board = EngineProjection.project(table.base(), org.asyncttwiz.protocol.game.GameModel(table.state(), org.asyncttwiz.protocol.game.TableState()),
@@ -322,5 +322,65 @@ class EngineBoardTest {
         // The same token again keeps its picture without asking
         drawn(second)
         assertEquals(listOf("Kael Token", "Jace Token"), asked)
+    }
+    /** An Incubator token (two faces, CR 712: the front an artifact, the back a 0/0 Phyrexian artifact creature). */
+    private fun incubator() = arcanum.api.CardDefinition(arcanum.api.Layout.Transform, listOf(
+        arcanum.api.FaceDefinition("Incubator", types = listOf(arcanum.api.CardType.Artifact), subtypes = listOf(arcanum.api.Subtype("Incubator"))),
+        arcanum.api.FaceDefinition("Phyrexian", colorIndicator = listOf(arcanum.api.Color.Black),
+            types = listOf(arcanum.api.CardType.Artifact, arcanum.api.CardType.Creature), subtypes = listOf(arcanum.api.Subtype("Phyrexian")),
+            power = arcanum.api.PrintedNumber.Fixed(0), toughness = arcanum.api.PrintedNumber.Fixed(0))))
+
+    /** Card records knowing an Incubator token printing ("inc-a", side a) whose other side is its Phyrexian ("inc-b", side b). */
+    private val incubatorArt = TokenArt { query -> when {
+        query.face.name == "Incubator" -> TokenPicture("incubator-picture", "a", "inc-a")
+        query.face.name == "Phyrexian" && query.otherSideOf == "inc-a" -> TokenPicture("incubator-picture", "b", "inc-b")
+        else -> null
+    } }
+
+    private fun drawnFaces(state: arcanum.engine.state.GameState, table: EngineTable, art: TokenArt): List<org.asyncttwiz.protocol.DefinitionFace> {
+        val board = EngineProjection.project(table.base(), org.asyncttwiz.protocol.game.GameModel(state, org.asyncttwiz.protocol.game.TableState()),
+            alice, "node", tokenArt = art, pictures = HashMap())
+        return board.board.cards.mapNotNull { card -> board.definitions.firstOrNull { it.digest == card.definition }?.definition?.takeIf { it.token } }
+            .single().faces
+    }
+
+    private fun <T> faults(block: () -> T): Pair<T, List<String>> {
+        val faults = mutableListOf<String>()
+        val sink = org.asyncttwiz.protocol.Faults.sink
+        org.asyncttwiz.protocol.Faults.sink = { faults += it.key }
+        try { return block() to faults } finally { org.asyncttwiz.protocol.Faults.sink = sink }
+    }
+
+    // SYS-072, LOB-283 (problem reports U93P7L, YVXYVD: Incubator tokens drawn plain, no fault): a double-faced token is drawn with its
+    // token printing's picture on each face, the back face with that printing's other side; transformed, the back is drawn
+    @Test fun aDoubleFacedTokenHasAPictureForEachFace() {
+        val table = EngineTable().apply { putToken(alice, incubator()) }
+        val (faces, faults) = faults { drawnFaces(table.state(), table, incubatorArt) }
+        assertEquals(listOf("incubator-picture", "incubator-picture"), faces.map { it.scryfallId })
+        assertTrue("\"side\":\"b\"" !in faces[0].sourceData.orEmpty(), "the front drawn with the printing's front")
+        assertTrue("\"side\":\"b\"" in assertNotNull(faces[1].sourceData), "the back face drawn with the printing's back: ${faces[1].sourceData}")
+        assertEquals(emptyList(), faults)
+        // Transformed (face 1): the token on the table is its Phyrexian face, drawn with the back's picture
+        val state = table.state()
+        val token = state.battlefield.single()
+        state.setup.objects[token] = state.objects.getValue(token as arcanum.engine.state.ObjectId.Card).copy(face = 1)
+        val board = EngineProjection.project(table.base(), org.asyncttwiz.protocol.game.GameModel(state, org.asyncttwiz.protocol.game.TableState()),
+            alice, "node", tokenArt = incubatorArt, pictures = HashMap())
+        val card = board.board.cards.single { c -> board.definitions.first { it.digest == c.definition }.definition.token }
+        val shown = board.definitions.first { it.digest == card.definition }.definition.faces.first { it.faceId == card.faceId }
+        assertEquals("Phyrexian", shown.name)
+        assertEquals("incubator-picture", shown.scryfallId)
+        assertTrue("\"side\":\"b\"" in assertNotNull(shown.sourceData))
+    }
+
+    // SYS-072, LOB-283: a double-faced token whose back the card records answer nothing for is reported; so is a lookup that fails
+    @Test fun aTokenFaceWithoutAPictureOrAFailedLookupIsReported() {
+        val table = EngineTable().apply { putToken(alice, incubator()) }
+        val frontOnly = TokenArt { query -> if (query.face.name == "Incubator") TokenPicture("incubator-picture", "a", "inc-a") else null }
+        val (faces, faults) = faults { drawnFaces(table.state(), table, frontOnly) }
+        assertEquals(listOf("incubator-picture", null), faces.map { it.scryfallId })
+        assertEquals(listOf("ShownObjects: no picture for a token face"), faults.distinct())
+        val (_, failed) = faults { drawnFaces(table.state(), table, TokenArt { error("records unreadable") }) }
+        assertTrue("ShownObjects: token picture lookup failed" in failed, "$failed")
     }
 }

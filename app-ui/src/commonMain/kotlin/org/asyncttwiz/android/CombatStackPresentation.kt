@@ -222,8 +222,9 @@ object CombatStackPresentation {
             val label = when {
                 target == null -> org.asyncttwiz.automatum.PlayerNames.of(names, defender.orEmpty(), "Player", "CombatStackPresentation")
                 hidden -> "Face-down card"
-                // CMB-046 (fault report GL2H6A): a target no longer anywhere (a planeswalker token killed in the combat) by its last name
-                gone -> "${face?.name ?: area.goneTargets[target] ?: unnamedTarget(target, area)} (gone)"
+                // CMB-046 (fault reports GL2H6A, 2LK8Q4, 47JVMQ): a target that left the battlefield by the name it had there, also
+                // when its card is now elsewhere or cast as its other face; its current face only without a recorded name
+                gone -> "${area.goneTargets[target]?.also { goneNamed(head, target, it, face?.name) } ?: face?.name ?: unnamedTarget(target, area)} (gone)"
                 else -> face?.name ?: unnamedTarget(target, area)
             }
             val value = when {
@@ -430,6 +431,18 @@ object CombatStackPresentation {
             else -> name
         }
     }
+}
+
+/** The lanes logged as named from their recorded name lately ([goneNamed]): a geometry is made for every frame. */
+private val goneLogged = ArrayDeque<String>()
+
+/** CMB-046: one `I/combat` line per board point and gone target whose lane takes the name recorded as it left. */
+@org.asyncttwiz.appui.Synchronized private fun goneNamed(head: String, target: String, name: String, now: String?) {
+    val key = "$head/$target"
+    if (key in goneLogged) return
+    goneLogged.addLast(key)
+    if (goneLogged.size > 32) goneLogged.removeFirst()
+    AppLog.info("combat", "Lane of gone target $target at ${head.take(8)} named \"$name\" as it left the battlefield (its card now: ${now ?: "not on the board"})")
 }
 
 /** The stand-in of attack target [card] whose card data is missing (a fault: reported, with the [area]'s pairs). */

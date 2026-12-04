@@ -76,6 +76,33 @@ class AttackTargetPresentationTest {
         } finally { Faults.sink = sink }
     }
 
+    // CMB-046 (fault reports 2LK8Q4, 47JVMQ): a defeated battle cast transformed: its card is on the Stack showing its back face,
+    // or off the board while its cast flies there; either way its lane reads the name it had on the battlefield, no fault
+    @Test fun aGoneTargetWhoseCardIsElsewhereKeepsTheNameItHadOnTheBattlefield() {
+        val base = TableFixture.play(board = 1, library = 0)
+        val definition = CardDefinition("Siege of Emberfall // Emberfall Warden", listOf(
+            DefinitionFace("front", "Siege of Emberfall", typeLine = "Battle — Siege"),
+            DefinitionFace("back", "Emberfall Warden", typeLine = "Creature — Elemental")))
+        val submitted = SubmittedDefinition(DeckJson.digest(definition), definition)
+        val reported = mutableListOf<Fault>()
+        val sink = Faults.sink
+        Faults.sink = { reported += it }
+        try {
+            fun lane(onStack: Boolean): CombatLaneLabel {
+                val cards = base.board.cards + listOfNotNull(PlayCard("siege", submitted.digest, "b", "stack", "back", covered = false).takeIf { onStack })
+                val containers = base.board.containers.map { if (it.id == "stack" && onStack) it.copy(cards = listOf("siege")) else it }
+                val state = base.copy(definitions = base.definitions + submitted, board = base.board.copy(cards = cards, containers = containers,
+                    combat = CombatArea("combat", listOf(CombatPair("pair", attackers = listOf(CombatOccurrence("attacker", "a/BATTLEFIELD/0")),
+                        attackTarget = "siege")), goneTargets = mapOf("siege" to "Siege of Emberfall"))))
+                return TablePresentation.scene(TableFixture.game, tableBoard(state), "a", 412f, 892f, false)
+                    .combatLabels.single { it.cardId == "siege" }
+            }
+            assertEquals("Siege of Emberfall (gone)", lane(onStack = true).label)
+            assertEquals("Siege of Emberfall (gone)", lane(onStack = false).label)
+            assertEquals(emptyList(), reported)
+        } finally { Faults.sink = sink }
+    }
+
     // CMB-012
     @Test fun groupingKeepsOneRowPerRoleAndReservedLabelsAndBoldLaneBoundaries() {
         val original = attackTargetState()

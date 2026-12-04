@@ -396,8 +396,10 @@ class CatalogIndex internal constructor(driver: SqlDriver) : app.cash.sqldelight
         val related = if (sources.isEmpty() || !hasTokenRelations()) emptyList() else dated(rows(
             "SELECT p.* FROM token_relation r JOIN printing p ON p.id=r.token WHERE p.token=1 AND r.source IN " +
                 sources.joinToString(",", "(", ")") { "?" }, sources, enrich = false))
-        val named = dated(rows("SELECT * FROM printing WHERE token=1 AND normalized=?",
-            listOf(TokenArtMatch.name(face.name)), enrich = false))
+        // SYS-072: a side of a double-faced token is a printing of the card's whole name ("incubator // phyrexian")
+        val wanted = TokenArtMatch.name(face.name)
+        val named = dated(rows("SELECT * FROM printing WHERE token=1 AND (normalized=? OR normalized LIKE ? OR normalized LIKE ?)",
+            listOf(wanted, "$wanted // %", "% // $wanted"), enrich = false))
         val set = sourcePrintingId?.let { printing(it)?.set }
         return TokenArtMatch.best(face, set, related, named)
     }

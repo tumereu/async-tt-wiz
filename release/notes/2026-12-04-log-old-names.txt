@@ -1,0 +1,1 @@
+2: The game log names old targets and mana sources as they were, also turns later, instead of "a card" or "a source".

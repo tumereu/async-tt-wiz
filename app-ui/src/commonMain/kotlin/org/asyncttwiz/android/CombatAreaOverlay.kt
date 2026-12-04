@@ -18,6 +18,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +77,8 @@ private val COMBAT_KEYWORDS = listOf("Flying", "Reach", "Menace", "Trample", "Fi
  */
 @Composable
 fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableScene, viewer: String, writable: Boolean,
+    /** The players' names by account (CMB-102: the "Depends on a choice" chip's hold tip names whose choice it is). */
+    names: Map<String, String> = emptyMap(),
     /** TBL-117, CMB-034 (owner playtest 2026-11-06): the item a finger is down on and how far its glow has grown (0–1). */
     pressed: () -> Pair<String, Float>? = { null },
     /** CMB-028, CMB-034: the card (or combat copy) a finger is dragging now. */
@@ -322,11 +325,16 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
     if (area == null || port == null || scene.combatLabels.isEmpty()) return
     // Just right of the lanes' top-right corner: the eye hiding and showing the preview's numbers (CMB-029)
     val panel = scene.combatPanel ?: return
-    // Finalreview-combat #4 (CMB-029): the way to the damage needs a choice, which the preview took as suggested
-    if (preview?.assumed == true) Box(Modifier.offset { IntOffset((panel.x + 2f).dp.roundToPx(), (panel.bottom + 3f).dp.roundToPx()) }) {
-        PreviewChip("Depends on a choice", PreviewRed, Modifier, "The preview assumes the suggested answer to a choice on the way")
-    }
     val eyeY = panel.y
+    // CMB-102 (finalreview-combat #4, problem report EZZ6PF): the way to the damage needs a choice, which the preview took as
+    // suggested: a chip inside the band just left of the eye, holding it names the choice and the answer taken
+    if (preview?.assumed == true) Box(Modifier.offset { IntOffset((panel.right - 2f).dp.roundToPx(), (eyeY + 2f).dp.roundToPx()) }
+        .layout { measurable, constraints -> val p = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+            layout(p.width, p.height) { p.place(-p.width, 0) } }) {
+        HoldTip(dependsTip(preview.assumedChoices, viewer, names)) {
+            PreviewChip("Depends on a choice", PreviewRed, Modifier.testTag(DEPENDS_CHIP_TAG), "The preview assumes the suggested answer to a choice on the way")
+        }
+    }
     if (shown.preview != null && combat != null) {
         Box(Modifier.offset { IntOffset((panel.right + 3f).dp.roundToPx(), eyeY.dp.roundToPx()) }) {
             HoldTip(if (combat.numbersHidden) "Show the damage preview" else "Hide the damage preview") {
@@ -336,6 +344,23 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
                 }
             }
         }
+    }
+}
+
+/** The test tag of the damage preview's "Depends on a choice" chip (CMB-102). */
+const val DEPENDS_CHIP_TAG = "depends-on-a-choice"
+
+/**
+ * CMB-102: the hold tip of the "Depends on a choice" chip: each choice the preview assumed with the answer it took, "Assumes
+ * Bob's Ember Raider trigger: targets → Ember Cub" (the viewer's own as "your"), one per line.
+ */
+fun dependsTip(choices: List<org.asyncttwiz.automatum.AssumedChoice>, viewer: String, names: Map<String, String>): String {
+    if (choices.isEmpty()) return "The preview assumes the suggested answer to a choice on the way"
+    return choices.joinToString("\n") { c ->
+        val whose = if (c.player == viewer) "your" else "${org.asyncttwiz.automatum.PlayerNames.of(names, c.player, "the other player", "CombatAreaOverlay")}'s"
+        val what = listOfNotNull(c.source, c.ability).joinToString(" ").ifEmpty { "choice" }
+        val answer = c.answer.split(", ").joinToString { if (it == viewer) "you" else names[it] ?: it }
+        "Assumes $whose $what: ${c.question} → $answer"
     }
 }
 

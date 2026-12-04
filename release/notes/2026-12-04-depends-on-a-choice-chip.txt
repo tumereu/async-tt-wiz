@@ -1,0 +1,1 @@
+2: The "Depends on a choice" chip on the combat band shows only when a choice before the damage can change it, sits beside the eye, and holding it says which choice was assumed.

@@ -55,12 +55,12 @@ class EngineAsyncViewTest {
         assertTrue(assumed.all { e -> e.assumed?.input is Input.DeclareBlockers }, "only blocks and passes are assumed")
         val state = alice.device.model.engine
         for (event in passes) for (viewer in listOf(f.a, f.b)) {
-            val text = EngineEventText.of(event, state, viewer, names)
+            val text = EngineEventText.of(event, state, viewer, names, Departed.NONE)
             assertTrue("passed" !in text && "assumed" !in text, text)
         }
         for (event in assumed) {
-            val hers = EngineEventText.of(event, state, f.a, names)
-            val his = EngineEventText.of(event, state, f.b, names)
+            val hers = EngineEventText.of(event, state, f.a, names, Departed.NONE)
+            val his = EngineEventText.of(event, state, f.b, names, Departed.NONE)
             assertEquals("Bob: no blocks (assumed)", hers)
             assertTrue(his.startsWith("You") && "assumed" !in his, his)
         }

@@ -126,6 +126,60 @@ class GameLogTest : E2e() {
         assertTrue(alice.leaks.leaks.isEmpty() && bob.leaks.leaks.isEmpty(), "${alice.leaks.leaks} ${bob.leaks.leaks}")
     }
 
+    // HIS-244, HIS-062 (problem report CEAT8F: an old cast read "targeting a card" with a "target that is nowhere" fault): Alice makes an
+    // Elemental token with Ember Herald and Bob kills it with Ember Flick; turns later, opened again (its texts made anew), Bob's
+    // log still names the token as it was: "You cast Ember Flick targeting Alice's Elemental Token", and no fault is reported
+    @Test fun anOldTargetKeepsItsNameAfterTurns() {
+        startGame(TestDeck("Heralds", listOf(TestCards.mountain to 20, TestCards.herald to 20)),
+            TestDeck("Flicks", listOf(TestCards.mountain to 20, TestCards.flick to 20)),
+            deal = { a, b -> "Mountain" in hand(a) && "Ember Herald" in hand(a) && "Ember Flick" in hand(b) })
+        bothOpen()
+        bothKeep(bobAway = false)
+        alice.playFromHand("Mountain", this)
+        waitUntil("Alice's Mountain", along = listOf(bob)) { alice.field("Mountain").isNotEmpty() && alice.inOwnMain() }
+        alice.playFromHand("Ember Herald", this)
+        aliceResolves("Alice's Elemental token") { alice.field("Elemental Token").size == 1 }
+        alice.hold(requireNotNull(alice.stepArrow()))
+        bobPlaysToHisMain("Bob's Main 1 with Alice's token there") { bob.field("Elemental Token", alice.me).size == 1 }
+        val faultLine = "target that is nowhere"
+        val faultsBefore = org.asyncttwiz.android.AppLog.text().lines().count { faultLine in it }
+        bob.playFromHand("Ember Flick", this)
+        waitUntil("Bob's target bar") { bob.shows(androidx.compose.ui.test.hasText("Choose any target") and androidx.compose.ui.test.isHeading()) }
+        bob.battlefieldCard("Elemental Token", owner = alice).performClick()
+        waitUntil("the token gone", along = listOf(alice)) {
+            if (bob.stepArrow() == "Resolve") bob.once { bob.tap("Resolve") }
+            bob.field("Elemental Token", alice.me).isEmpty() && bob.state.stack.isEmpty() && bob.inOwnMain()
+        }
+        val flicked = bob.state.turn.number
+        // Two turn changes on: Bob ends his turn, Alice hers, back to Bob's next Main 1
+        waitUntil("Bob's game settled", along = listOf(alice)) { bob.settled(this) }
+        bob.hold(requireNotNull(bob.stepArrow()))
+        bobPlaysToHisMain("Bob's next turn") { bob.state.turn.number >= flicked + 2 }
+        waitUntil("Bob's game settled", along = listOf(alice)) { bob.settled(this) }
+        bob = restart(bob)
+        bob.openGame(game, this)
+        waitUntil("Bob's game settled after opening it again", along = listOf(alice)) { bob.settled(this) }
+        bob.openGameLog(this)
+        waitUntil("the Flick's target in Bob's log: ${bob.gameLogLines()}") {
+            "You cast Ember Flick targeting ${alice.name}'s Elemental Token" in bob.gameLogLines()
+        }
+        assertEquals(faultsBefore, org.asyncttwiz.android.AppLog.text().lines().count { faultLine in it }, "no fault reported")
+    }
+
+    /** Bob plays Alice's turn back and answers its stops (her pauses his phone was assumed to pass) up to his Main 1 (as
+     * StackClarityTest), until [done]. */
+    private fun bobPlaysToHisMain(what: String, done: () -> Boolean) = waitUntil(what, timeoutSeconds = 120, along = listOf(alice)) {
+        val inBobsMain = bob.state.turn.active == bob.me && bob.state.turn.step == arcanum.api.TurnStep.PrecombatMain
+        when (bob.status) {
+            org.asyncttwiz.protocol.game.GameDevice.Status.CatchUp -> bob.once { bob.tapToWatch() }
+            // The button may already show his Main 1 (a tap there would leave it): only a stop's answer is tapped
+            is org.asyncttwiz.protocol.game.GameDevice.Status.Stopped -> if (!inBobsMain) bob.stepArrow()?.takeIf { it != "To combat" }
+                ?.let { label -> bob.once { bob.tap(label) } }
+            else -> {}
+        }
+        bob.inOwnMain() && done()
+    }
+
     /** Alice plays on to her Main 1 with an empty Stack, tapping Resolve where her phone stops. */
     private fun aliceResolves(what: String, done: () -> Boolean) = waitUntil(what, along = listOf(bob)) {
         if (alice.stepArrow() == "Resolve") alice.once { alice.tap("Resolve") }

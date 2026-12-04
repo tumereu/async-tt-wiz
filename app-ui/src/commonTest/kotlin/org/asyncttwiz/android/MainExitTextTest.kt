@@ -19,9 +19,9 @@ class MainExitTextTest {
     @Test fun aPressIsOnItsPlayersTimelineInWords() {
         assertFalse(EngineEventText.onTimeline(pass(), "a"), "any other pass isn't")
         assertTrue(EngineEventText.onTimeline(pass(MainPress.ToCombat), "a"))
-        assertEquals("You went to combat", EngineEventText.timelineText(pass(MainPress.ToCombat), null, "a", emptyMap()))
-        assertEquals("You went to the end step", EngineEventText.timelineText(pass(MainPress.ToEndStep), null, "a", emptyMap()))
-        assertEquals("You ended the turn", EngineEventText.timelineText(pass(MainPress.EndTurn), null, "a", emptyMap()))
+        assertEquals("You went to combat", EngineEventText.timelineText(pass(MainPress.ToCombat), null, "a", emptyMap(), Departed.NONE))
+        assertEquals("You went to the end step", EngineEventText.timelineText(pass(MainPress.ToEndStep), null, "a", emptyMap(), Departed.NONE))
+        assertEquals("You ended the turn", EngineEventText.timelineText(pass(MainPress.EndTurn), null, "a", emptyMap(), Departed.NONE))
     }
 
     @Test fun theOtherPlayersPressShowsOnlyAsWhatItLedTo() {

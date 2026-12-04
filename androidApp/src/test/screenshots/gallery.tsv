@@ -587,13 +587,15 @@ number	item	screenshot	catalog	decisions	sequence
 958	Look at a hand: the looker's panel, "You look at Bob's hand", with his cards and OK	engine/hand-look-looker.png	ZON-127		Look at a hand
 959	Look at a hand: the hand's owner's panel, "Alice looks at your hand", with the cards she saw (choice: his own cards shown in it)	engine/hand-look-owner.png	ZON-127		Look at a hand
 980	Inspect: a requirement from the other player's effect keeps the card's "you" with the player's name in brackets: "Attacks a player other than you (Bob) if able"	states/requirement-player-words.png	TBL-134		
-981	Side menu row before 2026-12-04 (recorded from master before the change): the avatars beside the name, which a long name shares its row with	side-menu/drawer-mix-before.png	LOB-018		Side menu row (before/after)
-982	Side menu row after 2026-12-04: each name on its own full-width line after its dot slot, the avatars with their badge under it beside the other lines, the chevron centred on them (choice per Q1.1: centred on the lower block)	side-menu/drawer-mix.png	LOB-018 LOB-269		Side menu row (before/after)
-983	Build: Side header with the pod's sideboard limit, "Side 5 + 1 = 6 / 8" (choice per Q4.1: Build's own form without "·")	draft/build-side-limit.png	DRF-094 DRF-025		Side limit header
-984	Desktop Build: Side header over its limit, "Side 1 + 1 = 2 / 1" with the warning icon	desktop/build-side-limit.png	DRF-094 DRF-025		Side limit header
-985	Prepare deck of a pod game: "Sideboard · 16 / 15", the pod's limit in the Sideboard header	prepare-pod-sideboard-limit.png	DRF-340		Side limit header
-986	Desktop draft hover: a one-faced card with keywords, its quick look only the rules reminders panel, no picture	desktop/draft-quick-look-reminders.png	WEB-117 TBL-210		Desktop draft hover
-987	Desktop draft hover: a plain card with neither reminders nor another face shows no quick look	desktop/draft-quick-look-none.png	WEB-117		Desktop draft hover
-988	Pod info: the first row of a started pod's ⋮ menu, a read-only dialog with the creator, members, each pack's set in pack order and the setup form (choice: the read-only form as members see it in setup; runs of one set joined, "Packs 2–3")	draft/pod-info.png	DRF-341 DRF-076		Pod info
-989	Pod info on the desktop layout, from the ⋮ at the end of the header's tabs, a cube pod	desktop/pod-info.png	DRF-341 WEB-062		Pod info
-990	Mana costs at Title 1.5×, at 4× density: the symbols centred on the middle of the name's capitals (fixed 2026-12-04; 0.75× shows in 866 once the new defaults are in)	hand-faces/title-1.5.png	TBL-246		
+981	Damage preview that depends on a choice: the red chip inside the band beside the eye (choice: placed just left of the eye)	combat-band/depends-chip.png	CMB-102		Depends on a choice
+982	Holding the "Depends on a choice" chip names the choice assumed and the answer taken	combat-band/depends-chip-tip.png	CMB-102		Depends on a choice
+983	Side menu row before 2026-12-04 (recorded from master before the change): the avatars beside the name, which a long name shares its row with	side-menu/drawer-mix-before.png	LOB-018		Side menu row (before/after)
+984	Side menu row after 2026-12-04: each name on its own full-width line after its dot slot, the avatars with their badge under it beside the other lines, the chevron centred on them (choice per Q1.1: centred on the lower block)	side-menu/drawer-mix.png	LOB-018 LOB-269		Side menu row (before/after)
+985	Build: Side header with the pod's sideboard limit, "Side 5 + 1 = 6 / 8" (choice per Q4.1: Build's own form without "·")	draft/build-side-limit.png	DRF-094 DRF-025		Side limit header
+986	Desktop Build: Side header over its limit, "Side 1 + 1 = 2 / 1" with the warning icon	desktop/build-side-limit.png	DRF-094 DRF-025		Side limit header
+987	Prepare deck of a pod game: "Sideboard · 16 / 15", the pod's limit in the Sideboard header	prepare-pod-sideboard-limit.png	DRF-340		Side limit header
+988	Desktop draft hover: a one-faced card with keywords, its quick look only the rules reminders panel, no picture	desktop/draft-quick-look-reminders.png	WEB-117 TBL-210		Desktop draft hover
+989	Desktop draft hover: a plain card with neither reminders nor another face shows no quick look	desktop/draft-quick-look-none.png	WEB-117		Desktop draft hover
+990	Pod info: the first row of a started pod's ⋮ menu, a read-only dialog with the creator, members, each pack's set in pack order and the setup form (choice: the read-only form as members see it in setup; runs of one set joined, "Packs 2–3")	draft/pod-info.png	DRF-341 DRF-076		Pod info
+991	Pod info on the desktop layout, from the ⋮ at the end of the header's tabs, a cube pod	desktop/pod-info.png	DRF-341 WEB-062		Pod info
+992	Mana costs at Title 1.5×, at 4× density: the symbols centred on the middle of the name's capitals (fixed 2026-12-04; 0.75× shows in 866 once the new defaults are in)	hand-faces/title-1.5.png	TBL-246		

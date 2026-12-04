@@ -34,6 +34,17 @@ interface CardCatalog {
     /** The token printing a token Automatum makes is drawn with, null for the plain frame or without card records. */
     fun tokenArt(face: DefinitionFace, sourceName: String?, sourcePrintingId: String?): CatalogPrinting?
 
+    /**
+     * SYS-072: the other side of the double-faced token printing [printingId] that is [face] (by name: an Incubator's
+     * Phyrexian), with a picture; null when it has none or without card records. Read from the printing's card ([cards]).
+     */
+    fun tokenOtherSide(printingId: String, face: DefinitionFace): CatalogPrinting? {
+        val wanted = TokenArtMatch.name(face.name)
+        return cards(listOf(printingId))[printingId].orEmpty().firstOrNull { side ->
+            side.id != printingId && side.token && !side.scryfallId.isNullOrBlank() && TokenArtMatch.sideName(side) == wanted
+        }
+    }
+
     /** TRN-053: the scryfall id of the picture of the emblem printing whose rules text is [text], or null. */
     fun emblemArt(text: String): String?
 

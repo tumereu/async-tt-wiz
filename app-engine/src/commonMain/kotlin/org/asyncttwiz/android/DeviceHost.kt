@@ -83,7 +83,7 @@ class DeviceHost(private val post: (String) -> Unit, private val now: () -> Long
     private class Hosted(val gameId: String, open: DeviceRequest.Open, val host: DeviceHost) {
         /** The boards published lately by version: an own action is checked against the one the page showed. */
         private val recent = LinkedHashMap<Long, EngineGame.Shown>()
-        private val tokenPictures = HashMap<TokenArtQuery, String?>()
+        private val tokenPictures = HashMap<TokenArtQuery, org.asyncttwiz.automatum.TokenPicture?>()
         private val tokensAsked = HashSet<TokenArtQuery>()
         private val named = HashMap<String, CardDefinition?>()
         private val namesAsked = HashSet<String>()
@@ -212,11 +212,12 @@ class DeviceHost(private val post: (String) -> Unit, private val now: () -> Long
                 is DeviceRequest.Repro -> game.repro { done(r.id, DeviceResult.Repro(it)) }
                 is DeviceRequest.LogBoard -> game.logBoard { done(r.id, DeviceResult.None) }
                 is DeviceRequest.TokenArtFound -> {
-                    tokenPictures[r.query] = r.scryfallId
-                    AppLog.info("engine", "Device boundary: the token picture of ${r.query.face.name}: " +
-                        (r.scryfallId?.let { "$it, the boards projected again with it" } ?: "none, the plain frame"))
+                    tokenPictures[r.query] = r.picture
+                    AppLog.info("engine", "Device boundary: the token picture of ${r.query.face.name}" +
+                        (r.query.otherSideOf?.let { " (the other side of $it)" } ?: "") + ": " +
+                        (r.picture?.let { "${it.scryfallId} side ${it.side.ifEmpty { "a" }}, the boards projected again with it" } ?: "none, the plain frame"))
                     // A new picture: the boards are projected again with it
-                    if (r.scryfallId != null) game.tokenArt = tokenArt()
+                    if (r.picture != null) game.tokenArt = tokenArt()
                 }
                 is DeviceRequest.NamedCardFound -> {
                     named[r.name] = r.definition
@@ -278,17 +279,21 @@ class DeviceHost(private val post: (String) -> Unit, private val now: () -> Long
 
         private fun loose(board: TableBoard) = checkNotNull(encoder) { "No board published yet" }.loose(board)
 
-        /** Token pictures from the page's card records, asked once each: the plain frame until the answer comes. */
-        private fun tokenArt() = TokenArt { query ->
-            if (query in tokenPictures) tokenPictures[query]
-            else {
-                if (tokensAsked.add(query)) {
-                    AppLog.info("engine", "Device boundary: the token picture of ${query.face.name}" +
-                        (query.sourceName?.let { " made by $it" } ?: "") + " asked of the page's card records (the plain frame until it answers)")
-                    host.send(gameId, DeviceAnswer.TokenArt(query))
+        /** Token pictures from the page's card records, asked once each: the plain frame until the answer comes. Not [TokenArt.ready]
+         * while an answer is awaited: a face without its picture yet is no missing picture (SYS-072, LOB-283). */
+        private fun tokenArt() = object : TokenArt {
+            override fun find(token: TokenArtQuery): org.asyncttwiz.automatum.TokenPicture? =
+                if (token in tokenPictures) tokenPictures[token]
+                else {
+                    if (tokensAsked.add(token)) {
+                        AppLog.info("engine", "Device boundary: the token picture of ${token.face.name}" +
+                            (token.sourceName?.let { " made by $it" } ?: "") + (token.otherSideOf?.let { " (the other side of $it)" } ?: "") +
+                            " asked of the page's card records (the plain frame until it answers)")
+                        host.send(gameId, DeviceAnswer.TokenArt(token))
+                    }
+                    null
                 }
-                null
-            }
+            override fun ready(): Boolean = tokensAsked.all { it in tokenPictures }
         }
 
         /** CR 707.12: the card named [name] from the page's card records, asked once: its decision waits until the answer. */

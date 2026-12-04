@@ -1,0 +1,1 @@
+2: Your first turn now stands when the other player takes a mulligan, also when you looked at, searched or scried your library in it.

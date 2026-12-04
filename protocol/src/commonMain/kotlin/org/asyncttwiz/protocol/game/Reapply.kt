@@ -27,7 +27,8 @@ import kotlinx.serialization.json.JsonPrimitive
  * could tell ([Host.loopKey] with them as the viewer: the other player's hidden cards don't count, nor do object ids and
  * timestamps) and it shows the assumer the same cards ([Host.revealed], by card). Random answers are worked out again
  * from each player's own stream ([LineRandom]), never copied. An input names the object or decision in the same place of
- * the new run ([LoopKey.place], [LoopKey.objectAt]). An event is made again whole or not at all.
+ * the new run ([LoopKey.place], [LoopKey.objectAt]); a card the assumer looks at with no such place (in their library) by its
+ * position among the open decision's cards ([carry]). An event is made again whole or not at all.
  */
 object Reapply {
     /**
@@ -161,8 +162,8 @@ object Reapply {
                         val shownOld = Host.revealed(was, step.changes, assumer)
                         val now = model.engine.pending?.decision
                         val made = if (random) (now as? Decision.Random)?.let { Input.Answer(it.id, builder.randomAnswer(it)) }
-                            else carry(input, keyOld, before?.id?.value, keyNew, now?.id?.value)
-                        if (made == null) { failed = "$input names what has no place on the new state (or no random decision is open)"; break }
+                            else carry(input, keyOld, before, keyNew, now).let { c -> c.input ?: run { failed = "$input can't be made again: ${c.why}"; null } }
+                        if (made == null) { failed = failed ?: "$input: no random decision is open on the new state"; break }
                         step.changes.forEach(was::apply)
                         val copy = model.engine.deepCopy()
                         val outcome = try { builder.perform(made, assumedBy = step.assumedBy) }
@@ -237,28 +238,74 @@ object Reapply {
         }
     }
 
-    /** [input], made where [keyOld] was worked out with [decisionOld] open, as the same input where [keyNew] was worked out
-     * with [decisionNew] open: each object it names by the one in the same place, the open decision by the open decision;
-     * null when something it names has no place there. */
-    fun carry(input: Input, keyOld: LoopKey, decisionOld: String?, keyNew: LoopKey, decisionNew: String?): Input? {
-        var missing = false
+    /** What [carry] made of an input: [input], or null when something it names has no place on the new state, [why] then
+     * saying what (for the logs). */
+    class Carried(val input: Input?, val why: String?)
+
+    /**
+     * [input], made where [keyOld] was worked out with [decisionOld] open, as the same input where [keyNew] was worked out
+     * with [decisionNew] open: each object it names by the one in the same place ([LoopKey.place], [LoopKey.objectAt]), the
+     * open decision by the open decision. An object with no place as the viewer can tell (a card in a library they look at
+     * or search, the other player's revealed hand: the key leaves out what they may not see) is named by its position
+     * among the open decision's objects instead, where the two decisions ask the same (the same kind, equal once their
+     * ids are left out: the same text, numbers and as many options and piles) (problem report QJL33K). Null [Carried.input]
+     * when something it names has no place there either way.
+     */
+    fun carry(input: Input, keyOld: LoopKey, decisionOld: Decision?, keyNew: LoopKey, decisionNew: Decision?): Carried {
+        val oldId = decisionOld?.id?.value
+        var why: String? = null
+        val byPosition by lazy { positions(decisionOld, decisionNew) }
         fun walk(e: JsonElement): JsonElement = when (e) {
             is JsonObject -> JsonObject(e.mapValues { walk(it.value) })
             is JsonArray -> JsonArray(e.map(::walk))
             is JsonPrimitive -> when {
                 !e.isString -> e
-                decisionOld != null && e.content == decisionOld -> if (decisionNew == null) { missing = true; e } else JsonPrimitive(decisionNew)
+                oldId != null && e.content == oldId -> decisionNew?.let { JsonPrimitive(it.id.value) }
+                    ?: e.also { why = why ?: "it answers ${decisionOld.kind}, and no decision is open on the new state" }
                 isObjectId(e.content) -> {
                     val id = EngineJson.json.decodeFromJsonElement(ObjectId.serializer(), e)
-                    val there = keyOld.place(id)?.let(keyNew::objectAt)
-                    if (there == null) { missing = true; e } else EngineJson.json.encodeToJsonElement(ObjectId.serializer(), there)
+                    val there = keyOld.place(id)?.let(keyNew::objectAt) ?: byPosition.map?.get(e.content)?.let {
+                        EngineJson.json.decodeFromJsonElement(ObjectId.serializer(), JsonPrimitive(it))
+                    }
+                    if (there == null) {
+                        why = why ?: "$id has no place on the new state" + (if (keyOld.place(id) != null) "" else
+                            ", nor a position: ${byPosition.why ?: "it isn't among the cards of the open ${decisionOld?.kind}"}")
+                        e
+                    } else EngineJson.json.encodeToJsonElement(ObjectId.serializer(), there)
                 }
                 else -> e
             }
         }
         val json = EngineJson.json
         val carried = json.decodeFromJsonElement(Input.serializer(), walk(json.encodeToJsonElement(Input.serializer(), input)))
-        return carried.takeIf { !missing }
+        return if (why == null) Carried(carried, null) else Carried(null, why)
+    }
+
+    /** The objects of [old] by position among those of [new] (as their JSON strings), in document order: [map] null, [why]
+     * saying why, where the two don't ask the same. */
+    private class Positions(val map: Map<String, String>?, val why: String?)
+
+    private fun positions(old: Decision?, new: Decision?): Positions {
+        if (old == null || new == null) return Positions(null, "no decision is open ${if (old == null) "before" else "on the new state"}")
+        if (old.kind != new.kind) return Positions(null, "the decision open now is another (${old.kind}, now ${new.kind})")
+        val idsOld = mutableListOf<String>()
+        val idsNew = mutableListOf<String>()
+        val shapeOld = blank(EngineJson.json.encodeToJsonElement(Decision.serializer(), old), idsOld, top = true)
+        val shapeNew = blank(EngineJson.json.encodeToJsonElement(Decision.serializer(), new), idsNew, top = true)
+        if (shapeOld != shapeNew || idsOld.size != idsNew.size) return Positions(null, "the ${old.kind} open now asks something else")
+        val map = mutableMapOf<String, String>()
+        for ((i, id) in idsOld.withIndex()) {
+            val was = map.put(id, idsNew[i])
+            if (was != null && was != idsNew[i]) return Positions(null, "the ${old.kind} open now names its cards otherwise")
+        }
+        return Positions(map, null)
+    }
+
+    /** [e] with every object id (collected into [ids], in document order) and, at the [top], the decision's own id left out. */
+    private fun blank(e: JsonElement, ids: MutableList<String>, top: Boolean = false): JsonElement = when (e) {
+        is JsonObject -> JsonObject(e.mapValues { (k, v) -> if (top && k == "id") JsonPrimitive("") else blank(v, ids) })
+        is JsonArray -> JsonArray(e.map { blank(it, ids) })
+        is JsonPrimitive -> if (e.isString && isObjectId(e.content)) { ids += e.content; JsonPrimitive("") } else e
     }
 
     private fun isObjectId(s: String) = (s.startsWith("c:") && s.lastIndexOf('#') > 2) || s.startsWith("s:")

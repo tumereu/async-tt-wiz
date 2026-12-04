@@ -1011,10 +1011,13 @@ fun EngineAsyncHost(toolkit: TableToolkitController, routes: EngineTableRoutes, 
         while (game.notes.isNotEmpty()) {
             when (val note = game.notes.removeAt(0)) {
                 // HIS-185, SYS-078 (owner, 2026-11-22): a branch shows no note (the centre text says it, HIS-190); what it
-                // took back is only logged, naming the first real action of yours taken back (problem report DY6VCM)
+                // took back is only logged, naming the first real action of yours taken back (problem report DY6VCM) and the first
+                // event of yours with its input (problem report QJL33K: which choice wasn't made again)
                 is GameDevice.Note.Branched -> AppLog.info("game", "Branch, shown without a note: " + EngineEventText.branched(
                     names[note.by.value] ?: opponent, note.discarded, note.actions, game.observedShown?.engine, routes.viewer) +
-                    " (${note.takenBack.size} events taken back, ${note.actions.size} of them actions of yours)")
+                    " (${note.takenBack.size} events taken back, ${note.actions.size} of them actions of yours; the first of yours " +
+                    (note.takenBack.firstOrNull { it.author == routes.viewer }?.let { e ->
+                        "${e.id.take(8)}: ${e.engine?.steps?.firstNotNullOfOrNull { it.input } ?: "a table change"}" } ?: "none") + ")")
                 // HIS-099, HIS-168 (owner, 2026-11-22): the other player's undo of events you had seen: your board goes back
                 // the way it came, with no text at the top (logged by the transition, EngineTableScreen)
                 is GameDevice.Note.TakenBack -> {}

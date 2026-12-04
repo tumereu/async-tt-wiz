@@ -15,5 +15,10 @@
     <logger name="org.asyncttwiz.server.accounts.AccountRateLimits" level="INFO" additivity="false">
         <appender-ref ref="COMMAND_LATENCY"/>
     </logger>
+    <!-- Re-applies, rewinds and snapshot windows of engine games (problem report QJL33K): play, account and event ids,
+         engine inputs and why a line was taken back; never emails, tokens or names. A few lines per re-apply or rewind. -->
+    <logger name="org.asyncttwiz.server.game.EngineGames" level="INFO" additivity="false">
+        <appender-ref ref="COMMAND_LATENCY"/>
+    </logger>
     <root level="OFF"/>
 </configuration>

@@ -559,6 +559,10 @@ object TestCards {
     /** STK-224, STK-225: a free sorcery looking at its caster's top four cards, a creature card among them to reveal (Squad Rallier's look). */
     val glimpse = card("Ember Glimpse", "Sorcery", "{0}", "Look at the top four cards of your library. You may reveal a creature card " +
         "from among them and put it into your hand. Put the rest on the bottom of your library in a random order.")
+    /** Problem report QJL33K: a free sorcery looking at its caster's top four cards, a land card among them to reveal and put
+     * into their hand (Commune with Spirits' look). */
+    val communion = card("Ember Communion", "Sorcery", "{0}", "Look at the top four cards of your library. You may reveal a land card " +
+        "from among them and put it into your hand. Put the rest on the bottom of your library in a random order.")
     /** STK-225, HIS-233: a free sorcery exiling its caster's top three cards face up, one of them to choose (Light Up the Stage's kin). */
     val excavation = card("Ember Excavation", "Sorcery", "{0}", "Exile the top three cards of your library. Choose one of them. You may " +
         "play that card this turn.")

@@ -343,7 +343,8 @@ private fun NavigationPodInvitationRow(controller: AuthController, pods: PodCont
         pods?.showList(); controller.navigate(ShellDestination.PODS)
     }, false, stackWidth, podInvitationWaitingDot, pod = true, { Avatar(invitation.creator) }, { RowName(invitation.name) }) {
         Text("Invitation", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-        Text("${invitation.creator.username} · ${podModeName(invitation.mode)}", style = MaterialTheme.typography.bodySmall,
+        // LOB-018 (owner, 2026-12-04): and what the pod drafts
+        Text(listOf(invitation.creator.username, podModeName(invitation.mode), invitation.source).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2, maxLines = 2,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }

@@ -114,7 +114,7 @@ number	item	screenshot	catalog	decisions	sequence
 113	Targeting: a picked card alone	battlefield/target-picked-alone.png	STK-047 TBL-117	Targets
 114	Issue: cast panel covers your lands (portrait)	cast-panel/covers-lands.png	STK-024 STK-023
 115	Issue: target bar covers your lands (landscape); now it stands on the bottom bar, nothing of the bar covered (owner 2026-11-26)	battlefield/group-opened-targets-6-landscape.png	STK-047 STK-044	Targets
-116	Draft: Pods list with pick, build and setup statuses	draft/pods-list.png	DRF-012 DRF-013
+116	Draft: Pods list with pick, build and setup statuses, the invitation naming what its pod drafts (owner 2026-12-04)	draft/pods-list.png	DRF-012 DRF-013
 117	Draft: pod setup with the mode button and setting tiles	draft/setup-booster.png	DRF-016 DRF-020 DRF-022 DRF-026 DRF-027 DRF-030 DRF-036 DRF-051 DRF-142
 118	Draft: mode popup with every mode and its player range	non-gameplay/pod-mode-portrait.png	DRF-020
 119	Draft: presets dialog, Glimpse an ordinary preset	draft/presets.png	DRF-031 DRF-032
@@ -594,3 +594,5 @@ number	item	screenshot	catalog	decisions	sequence
 985	Prepare deck of a pod game: "Sideboard · 16 / 15", the pod's limit in the Sideboard header	prepare-pod-sideboard-limit.png	DRF-340		Side limit header
 986	Desktop draft hover: a one-faced card with keywords, its quick look only the rules reminders panel, no picture	desktop/draft-quick-look-reminders.png	WEB-117 TBL-210		Desktop draft hover
 987	Desktop draft hover: a plain card with neither reminders nor another face shows no quick look	desktop/draft-quick-look-none.png	WEB-117		Desktop draft hover
+988	Pod info: the first row of a started pod's ⋮ menu, a read-only dialog with the creator, members, each pack's set in pack order and the setup form (choice: the read-only form as members see it in setup; runs of one set joined, "Packs 2–3")	draft/pod-info.png	DRF-341 DRF-076		Pod info
+989	Pod info on the desktop layout, from the ⋮ at the end of the header's tabs, a cube pod	desktop/pod-info.png	DRF-341 WEB-062		Pod info

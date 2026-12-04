@@ -570,6 +570,25 @@ class PodHttpTest {
         assertEquals(listOf(1, 1, 1, 1, 2, 2), history.picks.sortedBy { it.pick }.map { it.burned.size })
     }
 
+    // DRF-012, DRF-341 (owner, 2026-12-04): a pod tells what it drafts in its detail and in its invitations: one set's name; mixed
+    // sets' names, distinct in pack order, with each pack's set's name; a cube's name
+    @Test fun `a pod tells what it drafts in its detail and its invitations`() = fixture { f ->
+        val settings = DraftSettings(packsPerPlayer = 3, cardsPerPack = 5)
+        fun created(request: CreatePod) = json.decodeFromString<PodDetail>(f.send(f.a, "POST", "/v1/pods", request, 201))
+        val one = created(CreatePod(id(), "One set", setCode = "TST", settings = settings))
+        val mixed = created(CreatePod(id(), "Mixed", packSets = listOf("TWL", "TST", "TWL"), settings = settings))
+        val cube = created(CreatePod(id(), "Cube", f.cube.cube.id, settings = settings))
+        assertEquals("Test Set", one.source.label)
+        assertEquals("Thornwall Crossing, Test Set", mixed.source.label)
+        assertEquals(listOf("TWL", "TST", "TWL"), mixed.source.packSets)
+        assertEquals(listOf("Thornwall Crossing", "Test Set", "Thornwall Crossing"), mixed.source.packSetNames)
+        assertTrue(cube.source.cubeName.isNotBlank())
+        assertEquals(cube.source.cubeName, cube.source.label)
+        for (pod in listOf(one, mixed, cube)) invite(f, pod.id, f.b)
+        assertEquals(mapOf(one.id to "Test Set", mixed.id to "Thornwall Crossing, Test Set", cube.id to cube.source.cubeName),
+            f.list(f.b).invitations.associate { it.podId to it.source })
+    }
+
     private fun autoStart(f: Fixture, pod: String, enabled: Boolean, status: Int = 200, who: SessionCreated = f.a) =
         f.send(who, "POST", "/v1/pods/$pod/auto-start", SetPodAutoStart(id(), enabled), status)
     // DRF-280, DRF-284, DRF-285, DRF-287, DRF-290: an Arena pod tells its format to invitees and its source's rarities in
@@ -902,7 +921,7 @@ class PodHttpTest {
         val maybe = saved.entries.filter { it.section == SavedDeckSection.MAYBEBOARD }
         val pod = json.decodeFromString<PodDetail>(f.send(f.a, "POST", "/v1/pods", CreatePod(id(), "Prepared pod", saved.cube.id,
             settings = DraftSettings(packsPerPlayer = 1, cardsPerPack = 16)), 201)).id
-        assertEquals(PodSource("Prepared cube", 30, maybeCopies = 4), f.get(f.a, pod).source)
+        assertEquals(PodSource("Prepared cube", 30, maybeCopies = 4, label = "Prepared cube"), f.get(f.a, pod).source)
         fun cube(): PodCube = json.decodeFromString(f.request(f.a, "GET", "/v1/pods/$pod/cube").body())
         // The pod keeps the cards by digest, each with its printing and name for the phone to show it
         fun cards(section: SavedDeckSection) = cube().entries.filter { it.section == section }.map { Triple(it.printingId, it.name, it.quantity) }.toSet()
@@ -924,7 +943,7 @@ class PodHttpTest {
             MovePodCubeCards(id(), d(maybe[1]), SavedDeckSection.MAYBEBOARD), 409)).code)
         f.send(f.a, "PUT", "/v1/pods/$pod/cube/move", MovePodCubeCards(id(), d(main[0]), SavedDeckSection.MAINBOARD, 2), 409)
         f.send(f.a, "PUT", "/v1/pods/$pod/cube/move", MovePodCubeCards(id(), d(main[0]), SavedDeckSection.SIDEBOARD), 400)
-        assertEquals(PodSource("Prepared cube", 32, maybeCopies = 2), f.get(f.a, pod).source)
+        assertEquals(PodSource("Prepared cube", 32, maybeCopies = 2, label = "Prepared cube"), f.get(f.a, pod).source)
         assertTrue(f.get(f.a, pod).supply.sufficient)
         // Moving one back and forth again: the card returns to the same section entry.
         f.send(f.a, "PUT", "/v1/pods/$pod/cube/move", MovePodCubeCards(id(), d(main[0]), SavedDeckSection.MAINBOARD))
@@ -946,9 +965,9 @@ class PodHttpTest {
         val other = f.create().id
         val otherCube = json.decodeFromString<PodCube>(f.request(f.a, "GET", "/v1/pods/$other/cube").body())
         f.send(f.a, "PUT", "/v1/pods/$other/cube/move", MovePodCubeCards(id(), otherCube.entries[0].definition, SavedDeckSection.MAINBOARD))
-        assertEquals(PodSource("Snapshot cube", 89, maybeCopies = 1), f.get(f.a, other).source)
+        assertEquals(PodSource("Snapshot cube", 89, maybeCopies = 1, label = "Snapshot cube"), f.get(f.a, other).source)
         f.send(f.a, "PUT", "/v1/pods/$other", UpdatePod(id(), cubeId = f.cube.cube.id))
-        assertEquals(PodSource("Snapshot cube", 90), f.get(f.a, other).source)
+        assertEquals(PodSource("Snapshot cube", 90, label = "Snapshot cube"), f.get(f.a, other).source)
     }
 
     // DRF-029, DRF-035, DRF-050, DRF-140
@@ -981,7 +1000,7 @@ class PodHttpTest {
         // Cube rename, contents replacement and deletion do not alter the chosen pod snapshot.
         f.send(f.a, "PUT", "/v1/cubes/${f.cube.cube.id}", UpdateCube(id(), name = "Changed", entries = f.cube.entries.take(1).map { CardListEntry(it.section, it.printingId, it.quantity) }))
         f.send(f.a, "DELETE", "/v1/cubes/${f.cube.cube.id}", DeleteCube(id()))
-        assertEquals(PodSource("Snapshot cube", 90), f.get(f.a, pod).source)
+        assertEquals(PodSource("Snapshot cube", 90, label = "Snapshot cube"), f.get(f.a, pod).source)
         f.start(pod)
         assertTrue(f.list(f.c).invitations.isEmpty())
         f.send(f.c, "POST", "/v1/pods/$pod/accept", PodRequest(id()), 409)
@@ -1221,7 +1240,7 @@ class PodHttpTest {
         f.send(f.a, "POST", "/v1/pods/$pod/invitations", InviteToPod(id(), targets.last()))
         val replacement = json.decodeFromString<SavedCube>(f.send(f.a, "POST", "/v1/cubes", CreateCube(id(), "New source", org.asyncttwiz.server.TestPrintings.names("E2E").take(2).map { org.asyncttwiz.server.TestPrintings.entry(it, 4) }), 201))
         f.send(f.a, "PUT", "/v1/pods/$pod", UpdatePod(id(), name = "Renamed", cubeId = replacement.cube.id))
-        assertEquals(PodSource("New source", 8), f.get(f.b, pod).source)
+        assertEquals(PodSource("New source", 8, label = "New source"), f.get(f.b, pod).source)
         assertEquals("Renamed", f.get(f.b, pod).name)
         f.send(f.b, "PUT", "/v1/pods/$pod", UpdatePod(id(), cubeId = f.cube.cube.id), 403)
         f.send(f.a, "PUT", "/v1/pods/$pod", UpdatePod(id(), settings = DraftSettings(packsOpenAtOnce = 0)), 400)
@@ -1425,7 +1444,7 @@ class PodHttpTest {
         f.send(f.a, "PUT", "/v1/pods/$pod", UpdatePod(id(), setCode = "TST"))
         assertEquals(PodSourceKind.SET, f.get(f.a, pod).source.kind)
         f.send(f.a, "PUT", "/v1/pods/$pod", UpdatePod(id(), cubeId = f.cube.cube.id))
-        assertEquals(PodSource("Snapshot cube", 90), f.get(f.a, pod).source)
+        assertEquals(PodSource("Snapshot cube", 90, label = "Snapshot cube"), f.get(f.a, pod).source)
     }
 
     // DRF-090: recipe packs from the catalog's set, and challenges from a set pod; DRF-312: TST has (invented) card ratings
@@ -1436,7 +1455,7 @@ class PodHttpTest {
             assertEquals(created, f.send(f.a, "POST", "/v1/pods", request, 201))
             val pod = json.decodeFromString<PodDetail>(created).id
             assertEquals(PodSource(kind = PodSourceKind.SET, setCode = "TST", setName = "Test Set",
-                boosterKind = SetBoosterKind.RECIPE_BASED, boosterName = "play", packSets = listOf("TST"), botRatings = true), f.get(f.a, pod).source)
+                boosterKind = SetBoosterKind.RECIPE_BASED, boosterName = "play", packSets = listOf("TST"), botRatings = true, label = "Test Set", packSetNames = listOf("Test Set")), f.get(f.a, pod).source)
             f.join(pod)
             f.configure(pod, DraftSettings(packsPerPlayer = 1, cardsPerPack = 7))
             val started = f.start(pod)
@@ -1533,7 +1552,7 @@ class PodHttpTest {
     @Test fun `a set chosen by its code gets packs the server builds from its card catalog`() = fixture { f ->
         val created = json.decodeFromString<PodDetail>(f.send(f.a, "POST", "/v1/pods", CreatePod(id(), "Catalog set", setCode = "TST"), 201))
         assertEquals(PodSource(kind = PodSourceKind.SET, setCode = "TST", setName = "Test Set", boosterKind = SetBoosterKind.RECIPE_BASED,
-            boosterName = "play", packSets = listOf("TST"), botRatings = true), created.source)
+            boosterName = "play", packSets = listOf("TST"), botRatings = true, label = "Test Set", packSetNames = listOf("Test Set")), created.source)
         f.join(created.id)
         val started = f.start(created.id)
         val pack = started.draft!!.head!!.cards

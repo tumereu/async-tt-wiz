@@ -411,6 +411,24 @@ class DesktopDraftScreenshotTest {
             "Alice's Build on the desktop layout, each column's cards overlapping so only their name strips show above its last card, with the pointer on Tidecall Adept's right quarter, the last card of its column: that quarter is tinted Maybe's amber with \"Maybe ▸\" and the left one faintly Side's blue with \"◂ Side\", where a click moves one copy and a Shift+click every copy; the section headers have no Review, as Build has no one-by-one review on the desktop.")
     }
 
+    // DRF-341, DRF-076, WEB-062 (owner, 2026-12-04): on the desktop layout too, Pod info is the first row of the ⋮ menu at the end
+    // of the header's tabs, and shows the cube the pod drafts and its read-only setup form
+    @Test fun podInfo() {
+        val head = DraftPrivatePack("pack-a", 1, (0..13).map { copy(it) }, 2, "bob")
+        val members = listOf(PodMember(alice, packsWaiting = 2), PodMember(bob, packsWaiting = 1), PodMember(carol))
+        val detail = detail(PodPhase.DRAFTING, DraftSettings.glimpse(), members).copy(source = PodSource("Runes", 540, label = "Runes"),
+            draft = DraftPrivateView("alice", head, 1, emptyList(), queuedPacks = emptyList(), round = 1, rounds = 9))
+        show(PodState(loaded = true, selected = detail.id, detail = detail, tab = PodTab.DRAFT))
+        compose.onNodeWithContentDescription("Pod actions").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("pod-info").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("pod-info-source").assertTextEquals("Drafts: Runes")
+        compose.onNodeWithTag("pod-mode").assertIsNotEnabled()
+        captureShot("$SCREENSHOTS/desktop/pod-info.png",
+            "Alice's Glimpse pick on the desktop layout with Pod info opened from the ⋮ at the end of the header's tabs: a read-only dialog with the creator, the members, \"Drafts: Runes\" (the cube), then the setup form as the members saw it, nothing in it changeable, and one Close button.")
+    }
+
     // DRF-094, DRF-025 (owner, 2026-12-04): on the desktop layout too, a pod with a sideboard limit of 1 shows it at the end of
     // Side's header, here over it with the warning icon
     @Test fun buildSideHeaderShowsTheLimit() {

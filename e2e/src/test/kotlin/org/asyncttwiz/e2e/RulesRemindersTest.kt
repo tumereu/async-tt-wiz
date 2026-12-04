@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import arcanum.api.RulesGlossary
+import org.asyncttwiz.android.RULES_REMINDER_ICON_TAG
 import org.asyncttwiz.android.RULES_REMINDER_TAG
 import org.junit.Test
 import java.util.UUID
@@ -21,8 +22,17 @@ class RulesRemindersTest : E2e() {
     private val chip = hasTestTag(RULES_REMINDER_TAG)
     private val flying = RulesGlossary.keywords.getValue("flying").text
 
-    // TBL-209, TBL-210: holding Alice's Lark on the battlefield shows its Flying and Haste chips under it, without their
-    // explanations; pinned by a drag to the left, a tap on Flying explains it in the dark rule popup
+    /** TBL-210 (owner, 2026-12-04): every chip shown carries its ⓘ right before its word. */
+    private fun eachChipHasItsInfoIcon() {
+        val words = alice.nodes(chip).fetchSemanticsNodes().map { it.boundsInRoot }
+        val icons = alice.nodes(hasTestTag(RULES_REMINDER_ICON_TAG)).fetchSemanticsNodes().map { it.boundsInRoot }
+        assertTrue(words.isNotEmpty() && icons.size == words.size, "one ⓘ per chip: $words, $icons")
+        for (word in words) assertTrue(icons.any { it.right <= word.left + .5f && it.top < word.bottom && it.bottom > word.top },
+            "an ⓘ before $word: $icons")
+    }
+
+    // TBL-209, TBL-210: holding Alice's Lark on the battlefield shows its Flying and Haste chips under it, each with its ⓘ, without
+    // their explanations; pinned by a drag to the left, a tap on Flying explains it in the dark rule popup
     @Test fun inAGameTheLarksKeywordsAreRemindedUnderIt() {
         startGame(TestDeck.larks(), deal = { a, _ -> "Mountain" in hand(a) && "Cinder Lark" in hand(a) })
         bothOpen()
@@ -37,6 +47,8 @@ class RulesRemindersTest : E2e() {
             assertTrue(alice.shows(chip and hasText("Flying")) && alice.shows(chip and hasText("Haste")), alice.screen())
             assertTrue(!alice.shows(chip and hasText("Bestow")) && !alice.shows(chip and hasText("Collect evidence")), "explained by its reminder text")
             assertTrue(!alice.showsText(flying), "no explanation while held")
+            // TBL-210 (owner, 2026-12-04)
+            eachChipHasItsInfoIcon()
         }
         holding(lark) { moveHeldFinger(lark, Offset(-200f, 0f)) }
         run(skip = java.time.Duration.ofMillis(400))
@@ -72,6 +84,8 @@ class RulesRemindersTest : E2e() {
         holdTheOnlyCardOfAPack(TestCards.lark) {
             assertTrue(alice.shows(chip and hasText("Flying")) && alice.shows(chip and hasText("Haste")), alice.screen())
             assertTrue(alice.showsText(flying) && alice.showsText(RulesGlossary.keywords.getValue("haste").text), "each explained: ${alice.screen()}")
+            // TBL-210 (owner, 2026-12-04)
+            eachChipHasItsInfoIcon()
         }
     }
 

@@ -290,8 +290,8 @@ number	item	screenshot	catalog	decisions	sequence
 303	Stack list with a copied trigger: "Copy of …" and the copy marker over the original	choice-source/stack-copy-list.png	STK-212 STK-018		Copies
 304	Cards exiled from a library show as a reveal	engine/reveal-panel-library-exile.png	HIS-233 HIS-110 STK-044		
 305	Choosing the card a mana ability's cost exiles while paying	cast-panel/mana-cost-pick.png	STK-214 STK-191		
-307	Game Inspect pinned: rules reminder chips under the card, a tap on Ward explains it	inspect/reminders-pinned.png	TBL-209 TBL-210		Rules reminders
-308	Draft Inspect: rules reminder chips under the card, each with its explanation	inspect/reminders-draft.png	TBL-209 TBL-210 DRF-063		Rules reminders
+307	Game Inspect pinned: rules reminder chips under the card, a tap on Ward explains it; each chip drawn as information: neutral outline, no fill, light grey text, a small ⓘ before the word (owner 2026-12-04, variant A)	inspect/reminders-pinned.png	TBL-209 TBL-210		Rules reminders
+308	Draft Inspect: rules reminder chips under the card, each with its explanation; each chip drawn as information: neutral outline, no fill, light grey text, a small ⓘ before the word (owner 2026-12-04, variant A)	inspect/reminders-draft.png	TBL-209 TBL-210 DRF-063		Rules reminders
 309	The other player's cards they may play from other zones: a cyan chip in their row of round chips and its list "Playable from other zones", each card with its zone's pile badge in its top-right corner	states/other-playable.png	ZON-136		
 310	A shake says why in a bubble rising from what shook	engine/refusal-bubble.png	TBL-118 TBL-212		
 315	Draft: "While you were away" in a Rotisserie pod	pod-rotisserie-away.png	DRF-239 DRF-240		
@@ -548,8 +548,8 @@ number	item	screenshot	catalog	decisions	sequence
 883	Linked cards: pinned, the linked cards stay under the shrunk card, where a hold inspects them	inspect/linked-pinned.png	TBL-241		Linked cards
 884	Linked cards: a face-down hideaway card, face up to its controller who may look at it	inspect/linked-hideaway-own.png	TBL-241 ZON-073		Linked cards
 885	Linked cards: the same hideaway card to the opponent, a card back	inspect/linked-hideaway-other.png	TBL-241 ZON-073		Linked cards
-886	Card type chips: a Saga's chip first, explained when tapped (choice: the explanation's words)	inspect/type-chip-saga.png	TBL-209 TBL-210		Card type chips
-887	Card type chips: a legendary planeswalker's Legendary and Planeswalker chips, Planeswalker explained (choice: the words)	inspect/type-chip-planeswalker.png	TBL-209 TBL-210		Card type chips
+886	Card type chips: a Saga's chip first, explained when tapped (choice: the explanation's words); each chip drawn as information: neutral outline, no fill, light grey text, a small ⓘ before the word (owner 2026-12-04, variant A)	inspect/type-chip-saga.png	TBL-209 TBL-210		Card type chips
+887	Card type chips: a legendary planeswalker's Legendary and Planeswalker chips, Planeswalker explained (choice: the words); each chip drawn as information: neutral outline, no fill, light grey text, a small ⓘ before the word (owner 2026-12-04, variant A)	inspect/type-chip-planeswalker.png	TBL-209 TBL-210		Card type chips
 901	Resolutions one by one, before: three life-gain triggers resolving at today's pace, the life tag adding up without a beat between	clips/trigger-timing/life-gain-before.webp	TBL-150 HIS-031 HIS-138	OrderTriggers	Resolutions one by one
 902	After: the same three, each followed by a 0.15 s beat (a repeat's as long; owner, 2026-11-30), the life tag popping with each gain (choice: the pop 0.2 s, a third larger)	clips/trigger-timing/life-gain.webp	TBL-150 HIS-031 HIS-138 TBL-038	OrderTriggers	Resolutions one by one
 903	Before: three Kindle Wardens' counter triggers resolving at today's pace	clips/trigger-timing/counters-before.webp	TBL-150 HIS-031 HIS-138	OrderTriggers	Resolutions one by one

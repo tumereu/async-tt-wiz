@@ -72,7 +72,7 @@ class TableLayoutScreenshotTest {
         assertEquals(if (landscape) 412 else 892, image.height)
         // as the table screen lays it out (TBL-121)
         val scene = TablePresentation.scene(LiveTableFixture.game, engineTableBoard(play, "a"), "a", image.width.toFloat(), image.height.toFloat(), landscape,
-            landscapeHome = true)
+            landscapeHome = true, appearance = PhoneCardAppearance)
         assertRenderedLandsBands(image, scene, "a")
         val region = scene.stackRegion!!
         assertEquals(0xff2a1740.toInt(), image.getRGB((region.x + 2).toInt(), region.center.y.toInt()))

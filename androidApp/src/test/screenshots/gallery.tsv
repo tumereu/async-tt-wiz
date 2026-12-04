@@ -538,7 +538,7 @@ number	item	screenshot	catalog	decisions	sequence
 861	Battlefields of every tint: each colour, gold, the hybrid's gradient, silver; lands of one colour, two (gradient), any colour (gold) and colourless (silver) (choice: the tint colours, keeping 84% of each text's contrast on white)	battlefield/tints.png	TBL-245		Card faces
 862	Discard panel with "Show mana costs" on: each card tinted, its mana cost symbol the name text's height at the right end of its name row (the name clipped at it), its type icon and P/T	panels/discard-types-pt.png	TBL-239 TBL-245 TBL-246	ChooseObjects	Card faces
 863	Graveyard list with "Show mana costs" on: tints, mana costs in the name rows (symbols the name text's height), type icons, printed P/T and loyalty	zones/graveyard-types-pt.png	TBL-239 TBL-245 TBL-246		Card faces
-864	The hand by default ("Show mana costs" off): tints, type icons and P/T, no symbols	hand-faces/mana-costs-off.png	TBL-247		Card faces
+864	The hand with "Show mana costs" switched off (on by default since 2026-12-04): tints, type icons and P/T, no symbols	hand-faces/mana-costs-off.png	TBL-247		Card faces
 865	Settings → Table: the "Show mana costs" switch (off by default), turned on	settings/show-mana-costs.png	TBL-247		Card faces
 866	Mana costs in the name row, portrait: each symbol the name text's height, the name clipped at the symbols, nothing over the art (choice: the symbols take at most about two thirds of the row, so a longer cost such as the four-symbol one shrinks)	hand-faces/portrait.png	TBL-245 TBL-246		Mana costs in the name row
 867	Landscape: the symbols the name text's height; the fan covers each card's name-row symbols but the last's	hand-faces/landscape.png	TBL-245 TBL-246		Mana costs in the name row

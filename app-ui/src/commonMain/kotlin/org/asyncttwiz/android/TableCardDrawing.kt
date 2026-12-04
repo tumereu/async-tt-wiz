@@ -370,9 +370,10 @@ class TableCardPainter(val density: Float, scene: TableScene, val cache: TableDr
             val room = (right - titleInset) * MANA_TITLE_ROOM_SHARE
             val pips = manaPipsWidth(titleCost, room, pip)
             val each = manaPipSize(manaCostTokens(titleCost).size, room, pip)
-            manaPips(titleCost, right, top = titleBand * tz / 2 - each / 2, room = room, size = pip)
+            // Fixed 2026-12-04: their centre on the middle of the name's capitals, at every title size
+            manaPips(titleCost, right, top = tableManaPipTop(titleScale, tz, each), room = room, size = pip)
             val nameRoom = (right - pips - .8f * tz - titleInset).coerceAtLeast(0f)
-            fittedText(title, x + titleInset, y + (1 + 7 * titleScale) * tz, nameRoom)
+            fittedText(title, x + titleInset, y + tableTitleBaseline(titleScale, tz), nameRoom)
         }
         else fittedText(title, x + titleInset, y + (1 + 7 * titleScale) * tz, cardWidth - 2 * titleInset)
         paint.color = textColor

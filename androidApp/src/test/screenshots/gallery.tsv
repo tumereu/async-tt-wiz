@@ -596,3 +596,4 @@ number	item	screenshot	catalog	decisions	sequence
 987	Desktop draft hover: a plain card with neither reminders nor another face shows no quick look	desktop/draft-quick-look-none.png	WEB-117		Desktop draft hover
 988	Pod info: the first row of a started pod's ⋮ menu, a read-only dialog with the creator, members, each pack's set in pack order and the setup form (choice: the read-only form as members see it in setup; runs of one set joined, "Packs 2–3")	draft/pod-info.png	DRF-341 DRF-076		Pod info
 989	Pod info on the desktop layout, from the ⋮ at the end of the header's tabs, a cube pod	desktop/pod-info.png	DRF-341 WEB-062		Pod info
+990	Mana costs at Title 1.5×, at 4× density: the symbols centred on the middle of the name's capitals (fixed 2026-12-04; 0.75× shows in 866 once the new defaults are in)	hand-faces/title-1.5.png	TBL-246		

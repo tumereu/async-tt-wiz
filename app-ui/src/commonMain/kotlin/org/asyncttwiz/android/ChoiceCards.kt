@@ -36,6 +36,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -89,6 +90,10 @@ val ChoiceCardValues = SemanticsPropertyKey<String>("ChoiceCardValues")
 /** TBL-246 (owner, 2026-11-29): the mana cost a card shows as symbols ("{1}{R}"), while they show (TBL-247), for tests. */
 val CardManaCost = SemanticsPropertyKey<String>("CardManaCost")
 
+/** TBL-246 (fixed 2026-12-04): on a panel or picker card, how far (dp) its mana cost symbols' centre sits from the middle of its
+ * name's capitals, as laid out, for tests. */
+val CardManaPipMiss = SemanticsPropertyKey<Float>("CardManaPipMiss")
+
 /** The [ChoiceCardData] of ATW card [cardId] on [play]'s board as [viewer] may see it ([shown]); [fallback] names an
  * object that is no card. */
 fun choiceCard(play: TableBoard, viewer: String, key: String, cardId: String?, shown: Boolean, fallback: String,
@@ -126,12 +131,14 @@ fun ChoiceCardFace(card: ChoiceCardData, modifier: Modifier = Modifier, selected
     val appearance = rememberCardAppearance()
     val manaCost = values?.manaCost?.takeIf { appearance.manaCosts }
     val desktop = desktopLayout()
+    var pipMiss by remember { mutableStateOf<Float?>(null) }
     // A tapped card lies sideways, taking its sideways room
     Box(modifier.size(if (card.tapped) height else width, if (card.tapped) width else height)
         .semantics {
             contentDescription = card.name + if (selected) ", chosen" else ""
             values?.words?.takeIf { it.isNotEmpty() }?.let { this[ChoiceCardValues] = it }
             manaCost?.let { this[CardManaCost] = it }
+            pipMiss?.takeIf { manaCost != null }?.let { this[CardManaPipMiss] = it }
         }, contentAlignment = Alignment.Center) {
         val ability = card.ability
         if (ability != null && card.shown) AbilityTokenFace(ability, card.art, card.own, Modifier.requiredSize(width, height),
@@ -147,14 +154,24 @@ fun ChoiceCardFace(card: ChoiceCardData, modifier: Modifier = Modifier, selected
             if (card.shown) Column(Modifier.fillMaxSize().padding(horizontal = width * .07f, vertical = height * .04f)) {
                 // TBL-246 (owner, 2026-11-30): the mana cost at the name row's right end, the name clipped at it (no ellipsis on
                 // a small card's name: "no wasting space with triple dots")
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(card.name, Modifier.weight(1f), fontSize = name, lineHeight = name * 1.15f, fontWeight = FontWeight.Bold,
-                        maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, color = MenuInk)
+                var baseline by remember { mutableStateOf<Float?>(null) }
+                var nameTop by remember { mutableStateOf(0f) }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    Text(card.name, Modifier.weight(1f).onGloballyPositioned { nameTop = it.positionInRoot().y }, fontSize = name, lineHeight = name * 1.15f, fontWeight = FontWeight.Bold,
+                        maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, color = MenuInk, onTextLayout = { baseline = it.firstBaseline })
                     if (manaCost != null) {
-                        // The symbols exactly the name text's height (owner, 2026-11-30), in at most [MANA_TITLE_ROOM_SHARE] of the row
-                        val pip = with(LocalDensity.current) { name.toDp() }.value
+                        // The symbols exactly the name text's height (owner, 2026-11-30), in at most [MANA_TITLE_ROOM_SHARE] of the row,
+                        // (fixed 2026-12-04) their centre on the middle of the name's capitals
+                        val density = LocalDensity.current
+                        val pip = with(density) { name.toDp() }.value
+                        val pipPx = with(density) { name.toPx() }
+                        val top = baseline?.let { it - manaPipCentreAboveBaseline(pipPx) - pipPx / 2 } ?: 0f
                         val pips = manaPipsWidth(manaCost, room = width.value * .86f * MANA_TITLE_ROOM_SHARE, pip = pip)
-                        Canvas(Modifier.padding(start = (pip * .15f).dp).size(pips.dp, pip.dp).clearAndSetSemantics {}) {
+                        Canvas(Modifier.padding(start = (pip * .15f).dp).offset { IntOffset(0, top.roundToInt()) }.size(pips.dp, pip.dp)
+                            .onGloballyPositioned { box -> baseline?.let { line ->
+                                // TBL-246: how far the symbols' centre is from the name's capitals' middle, measured, for tests
+                                pipMiss = (box.positionInRoot().y + box.size.height / 2f - (nameTop + line - manaPipCentreAboveBaseline(pipPx))) / density.density
+                            } }.clearAndSetSemantics {}) {
                             drawManaPips(manaCost, right = size.width, top = 0f, room = size.width, pip = size.height)
                         }
                     }
@@ -228,6 +245,19 @@ fun manaPipsWidth(cost: String, room: Float, pip: Float): Float {
 
 /** TBL-246: one symbol's size when [count] of them, [pip] across at most, share [room]. */
 internal fun manaPipSize(count: Int, room: Float, pip: Float): Float = minOf(pip, (room + pip * .08f) / count - pip * .08f)
+
+/** TBL-246 (fixed 2026-12-04): how far above a name's baseline its mana cost symbols' centre sits, for a name [fontSize] tall (any
+ * unit): the middle of its capital letters (the card font's cap height is about 0.711 em), so the symbols sit on the name's
+ * line at every title size. */
+fun manaPipCentreAboveBaseline(fontSize: Float): Float = .355f * fontSize
+
+/** TBL-246: a table card's mana cost symbols' top in face units ([titleScale] its Title size, [tz] the face unit's scale, [each]
+ * a symbol's size): their centre on the middle of the name's capitals, the name's baseline being where the card draws it. */
+fun tableManaPipTop(titleScale: Float, tz: Float, each: Float): Float =
+    tableTitleBaseline(titleScale, tz) - manaPipCentreAboveBaseline(7f * titleScale * tz) - each / 2
+
+/** A table card's name's baseline below the card's top, in face units (its text 7 × [titleScale] × [tz] tall). */
+fun tableTitleBaseline(titleScale: Float, tz: Float): Float = (1 + 7 * titleScale) * tz
 
 /** TBL-246 (owner, 2026-11-30): the most of the name row its mana cost symbols, each the name text's height, take (choice: about
  * two thirds, so a cost of two symbols always shows at that height; a longer one shrinks to fit), the name clipped at them. */

@@ -242,6 +242,18 @@ class CardFacesScreenshotTest {
             "Alice's seven-card hand in portrait with \"Show mana costs\" on: each card's mana cost as symbols the name text's height at the right end of its name row, the name clipped at them, nothing over the art; the four-symbol cost shrinks to fit (choice: the symbols take at most about two thirds of the row).")
     }
 
+    // TBL-246 (fixed along the way, 2026-12-04): at Title 1.5× (and 0.75×, the phone's default) the symbols' centre sits on the middle
+    // of the name's capitals, not in the title band's middle; portrait, drawn at 4× so the line can be seen
+    @Test @Config(qualifiers = "w412dp-h892dp-port-xxxhdpi") fun handFacesTitleSizes() = withManaCosts {
+        val preferences = CardAppearancePreferences(org.asyncttwiz.appui.AppPlatform.current)
+        preferences.customizeText(true)
+        preferences.setText(1.5f, CardTextScalePart.TITLE)
+        render(handBoard)
+        compose.onNode(SemanticsMatcher.expectValue(CardManaCost, "{2}{W}{U}{B}")).assertExists()
+        captureShot("$SCREENSHOTS/hand-faces/title-1.5.png",
+            "Alice's seven-card hand in portrait at Title 1.5× with \"Show mana costs\" on, drawn at 4× density: each card's symbols centred on the middle of its name's capital letters, level with the name.")
+    }
+
     // TBL-246: the same in landscape
     @Test @Config(qualifiers = "w892dp-h412dp-land-mdpi") fun handFacesLandscape() = withManaCosts {
         render(handBoard, landscape = true)

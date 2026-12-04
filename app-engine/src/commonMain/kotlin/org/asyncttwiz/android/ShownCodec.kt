@@ -82,12 +82,14 @@ class ShownEncoder(val gameId: String, private val codec: EngineJson) {
         val defined = definitions.take()
         // TRN-164: the rest point after them, with the events and card data it needs of its own
         val rest = rest(shown.rest)
+        val landing = landing(shown.landing)
         val out = ShownWire(shown.version, sent, defined, board, status, shown.locked, shown.settings,
             shown.opponent, shown.behind, shown.tip, shown.localHead, shown.drafting, shown.request, shown.indicator, shown.undoTarget,
             lineDelta, shown.held.size, transition, shown.needsReload, shown.pausing, shown.takingBack, shown.reveal, olderDelta,
             shown.olderComplete, shown.show, shown.showDone, shown.takeBack?.let { HeldWire(it.by, it.undo) }, shown.branchStop,
             turnChange, shown.combatHold, shown.ownActionShown, shown.opponentAt, shown.moments, shown.ownStepHeld, shown.coming, noted,
-            rest = rest, requestHeld = shown.requestHeld, ownStepComes = shown.ownStepComes)
+            rest = rest, requestHeld = shown.requestHeld, ownStepComes = shown.ownStepComes, landing = landing,
+            landingUnknown = shown.landingUnknown)
         // Both sides keep the events of the page's mirror line, the shown line and the older history loaded
         events.retain(retained(shadow.lineIds, lineIds, olderIds))
         return out
@@ -101,9 +103,21 @@ class ShownEncoder(val gameId: String, private val codec: EngineJson) {
     private fun rest(rest: EngineGame.Rest?): org.asyncttwiz.automatum.boundary.RestWire? {
         if (rest == null) { restBoard = null; return null }
         val status = StatusWire.of(rest.status, events::ref)
-        if (rest.board === restBoard) return org.asyncttwiz.automatum.boundary.RestWire(status, events = events.take())
+        if (rest.board === restBoard) return org.asyncttwiz.automatum.boundary.RestWire(status, events = events.take(), revealOnWay = rest.revealOnWay)
         restBoard = rest.board
-        return org.asyncttwiz.automatum.boundary.RestWire(status, loose(rest.board))
+        return org.asyncttwiz.automatum.boundary.RestWire(status, loose(rest.board), revealOnWay = rest.revealOnWay)
+    }
+
+    /** The landing's board sent last (TRN-119). */
+    private var landingBoard: TableBoard? = null
+
+    /** TRN-119: [landing] as the page gets it, as [rest] is. */
+    private fun landing(landing: EngineGame.Rest?): org.asyncttwiz.automatum.boundary.RestWire? {
+        if (landing == null) { landingBoard = null; return null }
+        val status = StatusWire.of(landing.status, events::ref)
+        if (landing.board === landingBoard) return org.asyncttwiz.automatum.boundary.RestWire(status, events = events.take(), revealOnWay = landing.revealOnWay)
+        landingBoard = landing.board
+        return org.asyncttwiz.automatum.boundary.RestWire(status, loose(landing.board), revealOnWay = landing.revealOnWay)
     }
 
     private fun wire(c: TableChange) = TableChangeWire(c.key.target, c.key.kind.name, c.key.color, c.key.line, c.delta.map { it.toString() },
@@ -214,6 +228,8 @@ class ShownDecoder(private val gameId: String, private val codec: EngineJson, pr
     private var turnChange: TurnChange? = null
     /** The rest point's board decoded last (TRN-164). */
     private var restBoard: TableBoard? = null
+    /** The landing's board decoded last (TRN-119). */
+    private var landingBoard: TableBoard? = null
 
     /** A published board and the notes published with it. */
     class Decoded(val shown: EngineGame.Shown, val notes: List<GameDevice.Note>)
@@ -240,14 +256,22 @@ class ShownDecoder(private val gameId: String, private val codec: EngineJson, pr
         val rest = w.rest?.let { r ->
             events.add(r.events)
             val restBoard = r.board?.let(::loose)?.also { this.restBoard = it } ?: this.restBoard
-            restBoard?.let { EngineGame.Rest(r.status.restored(events::get), it) }
+            restBoard?.let { EngineGame.Rest(r.status.restored(events::get), it, r.revealOnWay) }
         }
         if (w.rest == null) restBoard = null
+        // TRN-119: the landing likewise
+        val landing = w.landing?.let { r ->
+            events.add(r.events)
+            val landingBoard = r.board?.let(::loose)?.also { this.landingBoard = it } ?: this.landingBoard
+            landingBoard?.let { EngineGame.Rest(r.status.restored(events::get), it, r.revealOnWay) }
+        }
+        if (w.landing == null) landingBoard = null
         val shown = EngineGame.Shown(w.version, board, w.status.restored(events::get), w.locked, w.settings, w.opponent, w.behind, w.tip,
             w.localHead, w.drafting, w.request, w.indicator, w.undoTarget, lineEvents, lineEvents.take(w.held), transition, w.needsReload,
             w.pausing, w.takingBack, w.reveal, olderIds.map(events::get), w.olderComplete, w.show, w.showDone,
             w.takeBack?.let { EngineGame.Held(it.by, it.undo) }, w.branchStop, turnChange, w.combatHold, w.ownActionShown, w.opponentAt,
-            w.moments, w.ownStepHeld, ownStepComes = w.ownStepComes, coming = w.coming, engine = state, rest = rest, requestHeld = w.requestHeld)
+            w.moments, w.ownStepHeld, ownStepComes = w.ownStepComes, coming = w.coming, engine = state, rest = rest, landing = landing,
+            landingUnknown = w.landingUnknown, requestHeld = w.requestHeld)
         val notes = w.notes.map { it.restored(events::get) }
         events.retain(ShownEncoder.retained(mirror.events, lineIds, olderIds))
         return Decoded(shown, notes)

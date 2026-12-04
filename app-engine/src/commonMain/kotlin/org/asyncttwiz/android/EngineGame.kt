@@ -229,6 +229,14 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         /** TRN-163, TRN-164 (owner 2026-11-19): where the view comes to rest once what it waits on is skipped, while playback is
          * behind the head ([GameDevice.rest]); null while it rests at [board] (what the main button holds comes from [status]). */
         val rest: Rest? = null,
+        /** TRN-119, TRN-164 (owner 2026-12-04): while the device is about to make steps of its own (a hold keeps them back, they
+         * follow the board of the player's own action, or the rest point ahead is reached only through them), where they land
+         * ([GameDevice.landing]): what the player is offered there and its board; null when no such steps come, or when the
+         * landing can't be foreseen ([landingUnknown]). */
+        val landing: Rest? = null,
+        /** TRN-119 (owner 2026-12-04, R1): steps made by itself come, and where they land can't be foreseen: the main button
+         * shows Skip. */
+        val landingUnknown: Boolean = false,
         /** HIS-251 (owner 2026-11-25): the other player's open undo [request] waits until this view has caught up to where they
          * asked it from: its dialog isn't shown meanwhile. */
         val requestHeld: Boolean = false) {
@@ -241,7 +249,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
 
     /** TRN-163, TRN-164: what the player is offered where the view comes to rest ([status]: a stop, their move, a wait for the
      * other player) and the board there ([board], projected from that point's state). */
-    class Rest(val status: GameDevice.Status, val board: TableBoard)
+    class Rest(val status: GameDevice.Status, val board: TableBoard,
+        /** DE-2 (owner 2026-12-04): a reveal panel opens on the way there ([GameDevice.Rest.revealOnWay]). */
+        val revealOnWay: Boolean = false)
 
     /** The last published snapshot (main thread); null until the game first loaded. A plain field no Compose snapshot
      * observes ([UnobservedEngineState]): composable code reads app-ui's observedShown instead. */
@@ -362,6 +372,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             device.ownMainPass = { why -> AppLog.warn("game", gameLog.ownMainPass(device.model.engine, why)) }
             device.quickAnswers = { line -> AppLog.info("decision", gameLog.quickAnswer(device.model.engine, line)) }
             device.endTurnSaid = { line -> AppLog.info("game", gameLog.endTurn(device.model.engine, line)) }
+            // TRN-119 (owner 2026-12-04): where the device's own steps land, once per point
+            device.landingSaid = { line -> AppLog.info("game", line) }
             device.showPlays = showPlays
             device.assumeReveals(reveals)
             previous = if (undone != null) previous else null
@@ -515,14 +527,26 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val engine = play.engine?.state ?: return play.also {
             Faults.report("EngineGame", "board without engine state", mapOf("game" to gameId, "node" to tip))
         }
+        val ownStepHeld = status == GameDevice.Status.YourMove && device.ownStepHeld || stepNext
+        val deviceRest = device.rest()
+        val rest = restShown(deviceRest, device.move?.value)
+        // TRN-119, TRN-164 (owner 2026-12-04): where the device's own steps land, from the head (held back, or following the
+        // player's own action) or from the rest point ahead when it is reached only through them
+        val landing = when {
+            ownStepHeld -> device.landing()
+            deviceRest != null && rest != null && deviceRest.status == GameDevice.Status.Waiting(GameDevice.Wait.Sending) -> device.landing(deviceRest)
+            else -> null
+        }
+        val landingRest = landingShown(landing, device.move?.value)
         val shown = Shown(++published, play, status, device.locked, device.settings, device.opponent, session.behind, tip,
             session.localHead, session.drafting, device.request, device.indicator(), device.undoTarget(), line, held, lastTransition,
             device.needsReload, device.pausing, takingBack,
             device.reveal, device.olderEvents, device.olderComplete, device.show, device.showDone, heldWork, branchStop, lastTurnChange, device.combatHold,
             opponentAt = if (status is GameDevice.Status.Waiting) device.opponentAt() else null, moments = device.openMoments,
-            ownStepHeld = status == GameDevice.Status.YourMove && device.ownStepHeld || stepNext,
+            ownStepHeld = ownStepHeld,
             ownStepComes = status == GameDevice.Status.YourMove && device.ownStepNext, engine = engine,
-            rest = restShown(device.rest(), device.move?.value), requestHeld = requestHeldBack())
+            rest = rest, landing = landingRest?.copyWith(rest), landingUnknown = landing != null && landingRest == null,
+            requestHeld = requestHeldBack())
         lastShown = shown
         timing?.let { it.boardEnd = clock(); it.version = shown.version; play.values?.promisePlays() }
         worker.main {
@@ -561,21 +585,44 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
      */
     private fun restShown(rest: GameDevice.Rest?, move: String?): Rest? {
         if (rest == null) { if (lastRest != null) AppLog.info("game", "Rest point: the view rests at the shown point"); lastRest = null; return null }
-        lastRest?.let { (was, shown) -> if (was === rest || (was.at == rest.at && was.status == rest.status)) return shown }
+        lastRest?.let { (was, shown) -> if (was === rest || (was.at == rest.at && was.status == rest.status && was.revealOnWay == rest.revealOnWay)) return shown }
+        val board = projected(rest, move) ?: return null
+        val s = rest.model.engine
+        // TRN-163: what the main button is about to offer while the view still plays toward it reaches the report
+        AppLog.info("game", "Rest point ahead of the shown ${device.session.tip.take(8)}: ${rest.at.take(8)} at turn ${s.turn.number} " +
+            "${s.turn.step} (stack ${s.stack.size}, priority ${s.priority.holder?.value?.take(8)}), ${restText(rest.status)}" +
+            if (rest.revealOnWay) ", a reveal on the way" else "")
+        return Rest(rest.status, board, rest.revealOnWay).also { lastRest = rest to it }
+    }
+
+    /** [rest]'s board, projected from the state there; null (logged) when it can't be. */
+    private fun projected(rest: GameDevice.Rest, move: String?): TableBoard? {
         val attention = when (rest.status) {
             GameDevice.Status.YourMove, GameDevice.Status.Drafting, is GameDevice.Status.Stopped -> me
             is GameDevice.Status.Waiting -> device.opponent.value
             else -> null
         }
-        val board = runCatching {
+        return runCatching {
             table(EngineProjection.project(base, rest.model, me, rest.at, attention, staging, tokenArt, pictures, move), rest.model, rest.at)
-        }.onFailure { AppLog.warn("game", "Rest point at ${rest.at.take(8)} not projected: ${it.message}") }.getOrNull() ?: return null
-        val s = rest.model.engine
-        // TRN-163: what the main button is about to offer while the view still plays toward it reaches the report
-        AppLog.info("game", "Rest point ahead of the shown ${device.session.tip.take(8)}: ${rest.at.take(8)} at turn ${s.turn.number} " +
-            "${s.turn.step} (stack ${s.stack.size}, priority ${s.priority.holder?.value?.take(8)}), ${restText(rest.status)}")
-        return Rest(rest.status, board).also { lastRest = rest to it }
+        }.onFailure { AppLog.warn("game", "Point ahead at ${rest.at.take(8)} not projected: ${it.message}") }.getOrNull()
     }
+
+    /** TRN-119: the landing published last and its board (engine thread): the same landing keeps its board. */
+    private var lastLanding: Pair<GameDevice.Landing.At, Rest>? = null
+
+    /**
+     * TRN-119 (owner 2026-12-04): [landing] as the table gets it: a known landing with its board projected from the state there
+     * (once per landing), else null (none, or it can't be foreseen: [Shown.landingUnknown]). Engine thread.
+     */
+    private fun landingShown(landing: GameDevice.Landing?, move: String?): Rest? {
+        if (landing !is GameDevice.Landing.At) { lastLanding = null; return null }
+        lastLanding?.let { (was, shown) -> if (was === landing) return shown }
+        val board = projected(landing.rest, move) ?: return null
+        return Rest(landing.rest.status, board).also { lastLanding = landing to it }
+    }
+
+    /** A landing [this] reached through the rest point [rest]: a reveal on the way there is on the landing's way too. */
+    private fun Rest.copyWith(rest: Rest?): Rest = if (rest?.revealOnWay == true && !revealOnWay) Rest(status, board, true) else this
 
     private fun restText(status: GameDevice.Status): String = when (status) {
         is GameDevice.Status.Stopped -> "a stop before ${status.event.id.take(8)} (assumed ${status.assumed::class.simpleName}${if (status.paused) ", paused" else ""})"
@@ -693,6 +740,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val passFollows = last.status == GameDevice.Status.YourMove && device.ownPassFollows()
         if (passFollows) AppLog.info("game", "Own action's early board: the main button holds no press, the player's own pass follows by itself " +
             "(${device.settings.mode::class.simpleName}, stack ${engine.stack.size})")
+        // TRN-119 (owner 2026-12-04): where that pass and what follows it by itself land, for the main button meanwhile
+        val landing = if (passFollows) device.landing() else null
+        val landingRest = landingShown(landing, last.board.board.move)
         // TBL-125 (owner, 2026-12-01: your own sacrifice as a cost showed no death marker): what the action itself put into a
         // graveyard from the battlefield (a cost paid) shows its death's marker on this board, as on the other player's table
         val died = EngineChanges.died(last.board.board, play.board)
@@ -708,7 +758,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             last.needsReload, last.pausing, last.takingBack, last.reveal, last.older, last.olderComplete, last.show,
             last.showDone, last.takeBack, last.branchStop, last.turnChange, last.combatHold, ownActionShown = true, opponentAt = last.opponentAt, moments = last.moments,
             ownStepHeld = last.ownStepHeld || passFollows, ownStepComes = last.ownStepComes || passFollows, coming = comingShows(last.moments),
-            engine = engine, requestHeld = last.requestHeld)
+            engine = engine, landing = landingRest, landingUnknown = landing != null && landingRest == null, requestHeld = last.requestHeld)
         timing.boardEnd = clock(); timing.version = shown.version
         play.values?.promisePlays()
         worker.main {

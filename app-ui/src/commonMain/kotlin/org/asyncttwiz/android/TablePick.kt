@@ -25,6 +25,10 @@ sealed interface TablePick {
     val prompt: String
     /** The answer picking [picked] gives. */
     fun answer(picked: List<TargetRef>): Answer
+    /** [title] in the card's own words, [phrase] being the phrase of the text picked now (STK-047, owner rule 2026-12-04). */
+    fun title(phrase: String?): String = title
+    /** [prompt] in the card's own words ([title]). */
+    fun prompt(phrase: String?): String = prompt
 
     data class Targets(override val decision: Decision.Targets, val payable: List<TargetRef>? = null) : TablePick {
         override val options: List<TargetRef> get() = payable ?: decision.options
@@ -33,6 +37,8 @@ sealed interface TablePick {
         override val title: String get() = targetTitle(decision)
         override val description: String get() = "Choose targets"
         override val prompt: String get() = targetPrompt(decision)
+        override fun title(phrase: String?): String = targetTitle(decision, phrase)
+        override fun prompt(phrase: String?): String = targetPrompt(decision, phrase)
         override fun answer(picked: List<TargetRef>): Answer = Answer.Targets(picked)
     }
 

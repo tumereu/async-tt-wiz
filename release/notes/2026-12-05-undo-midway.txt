@@ -1,0 +1,1 @@
+2: Undo in the middle of blocking takes you back to just after the attack, so you can still crew or cast before you block.

@@ -4,12 +4,17 @@ import arcanum.api.TurnStep
 import arcanum.engine.Engine
 import arcanum.engine.cards.Cards
 import arcanum.engine.decision.Decision
+import arcanum.engine.input.Attack
+import arcanum.engine.input.Block
 import arcanum.engine.input.Input
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
+import arcanum.engine.state.TargetRef
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -104,5 +109,186 @@ class UndoMidwayTest {
         assertEquals(Input.PassPriority(bob), again.assumed)
         assertEquals(landing, again.event.parentId)
         assertEquals(landing, bobs.session.tip)
+    }
+
+    private fun DeviceSim.creatures(p: PlayerId): List<ObjectId> = device(p).model.engine.let { s ->
+        s.battlefield.filter { s.obj(it)?.controller == p && s.obj(it)?.definition?.faces?.first()?.name == pup } }
+
+    /** Alice attacks Bob with one Hollow Pup; returns the attack's event. */
+    private fun DeviceSim.aliceAttacks(): GameEvent {
+        val a = device(alice)
+        assertIs<GameDevice.Acted.Sent>(a.act(Input.PassPriority(alice)))
+        settle()
+        assertEquals(TurnStep.DeclareAttackers, a.model.engine.turn.step, "attackers awaited: ${a.status}")
+        val attack = a.act(Input.DeclareAttackers(alice, listOf(Attack(creatures(alice).first(), TargetRef.Player(bob)))))
+        val sent = assertIs<GameDevice.Acted.Sent>(attack)
+        settle()
+        return sent.event
+    }
+
+    /** Bob answers the assumption of his pass after the attack (or passes at the head): on to his blockers. */
+    private fun DeviceSim.bobToBlockers() {
+        val b = device(bob)
+        val acted = b.act(Input.PassPriority(bob))
+        assertTrue(acted is GameDevice.Acted.Sent || acted == GameDevice.Acted.Confirmed, "$acted")
+        settle()
+        b.playToStop()
+        assertEquals(TurnStep.DeclareBlockers, b.model.engine.turn.step, "Bob declares blockers: ${b.status}")
+        assertEquals(GameDevice.Status.YourMove, b.status)
+    }
+
+    private fun DeviceSim.bobStagesABlock(attack: GameEvent): List<Block> {
+        val b = device(bob)
+        val attacker = (attack.engine!!.steps.first().input as Input.DeclareAttackers).attacks.single().attacker
+        val blocks = listOf(Block(creatures(bob).first(), attacker))
+        assertTrue(b.table(listOf(TableChange.BlockDraft(b.model.table.blockDraft, blocks))).let { it is GameDevice.Acted.Sent || it == GameDevice.Acted.Kept })
+        settle()
+        assertEquals(blocks, sim(this).server.state().table.blockDraft)
+        return blocks
+    }
+
+    private fun sim(s: DeviceSim) = s
+
+    /** Where Bob lands after his undo right after the attack: Alice's declare attackers step, his priority, nothing staged. */
+    private fun DeviceSim.assertBobJustAfterTheAttack(attack: GameEvent, landing: String) {
+        val b = device(bob)
+        b.playToStop()
+        assertTrue(server.line().any { it.id == landing }, "the attack stands on the server's line")
+        assertEquals(landing, b.session.tip, "Bob stands just after the attack: ${b.viewState()}")
+        // Alice's phone may assume his pass there again: his playback stops at it (HIS-198)
+        val status = b.status
+        assertTrue(status == GameDevice.Status.YourMove || status is GameDevice.Status.Stopped && status.event.parentId == landing, "$status")
+        assertEquals(TurnStep.DeclareAttackers, b.model.engine.turn.step)
+        assertEquals(bob, b.model.engine.priority.holder, "Bob's priority")
+        assertTrue(b.model.engine.combat?.attackers.orEmpty().isNotEmpty(), "her attack stands")
+        assertNull(b.model.table.blockDraft, "nothing staged on Bob's table")
+        assertNull(device(alice).model.table.blockDraft, "nothing staged on Alice's table")
+        assertTrue(MainLine.after(server.history, server.head, attack.id) != null, "the attack is on the line")
+    }
+
+    /** The event that took Bob into his declare blockers step: his pass after the attack (whoever made it). */
+    private fun DeviceSim.bobsEntry(): GameEvent = server.line().last { e ->
+        e.engine?.steps?.firstNotNullOfOrNull { it.input } == Input.PassPriority(bob) && server.stateAt(e.parentId).engine.turn.step == TurnStep.DeclareAttackers
+    }
+
+    // HIS-273, HIS-274, HIS-084, HIS-085 (report 4AHNHH): Undo while Bob stages blocks lands in one tap just after Alice's attack,
+    // free, with his priority: whether Alice's phone assumed his pass and he confirmed it, or he passed himself
+    @Test
+    fun undoWhileStagingBlocksLandsJustAfterTheAttackFree() {
+        for (assumed in listOf(true, false)) {
+            val sim = pups()
+            sim.toAlicesThirdTurn()
+            val alice = sim.alice; val bob = sim.bob
+            if (!assumed) sim.device(alice).settings(PlaySettings(mode = ResponseMode.AutoSkip, assume = AssumeResolves.Never))
+            sim.settle()
+            val attack = sim.aliceAttacks()
+            assertTrue(inHand(sim.device(bob).model, bob, hum) > 0, "Bob holds a Mending Hum: his Auto-skip stops after the attack")
+            sim.bobToBlockers()
+            val entry = sim.bobsEntry()
+            assertEquals(assumed, entry.assumed != null, "the pass into his blockers was ${if (assumed) "her assumption" else "his"}")
+            assertEquals(mapOf(entry.id to EntryStep.Blockers), sim.device(bob).entries(), "the entry shows on his timeline")
+            assertEquals(entry.parentId, sim.device(bob).undoTarget(), "nothing staged yet: the entry already")
+            sim.bobStagesABlock(attack)
+            assertEquals(mapOf(entry.id to EntryStep.Blockers), sim.device(bob).entries())
+            assertEquals(GameDevice.Undo.Free(entry.parentId), sim.device(bob).undoTap(), "assumed $assumed")
+            sim.settle()
+            sim.assertBobJustAfterTheAttack(attack, entry.parentId)
+            assertTrue(sim.device(bob).recentRecord(40).any { "your entry pass" in it && "midway" in it }, sim.device(bob).recentRecord(40).joinToString("\n"))
+        }
+    }
+
+    // HIS-273, HIS-274, HIS-085: after Bob declared his blocks there is no stop at his staging: one Undo goes straight back to
+    // just after the attack; the next goes to his previous action (his End turn, past her attack: her approval)
+    @Test
+    fun undoAfterDeclaringBlocksGoesStraightAfterTheAttack() {
+        val sim = pups()
+        sim.toAlicesThirdTurn()
+        val bob = sim.bob
+        val attack = sim.aliceAttacks()
+        sim.bobToBlockers()
+        val entry = sim.bobsEntry()
+        val blocks = sim.bobStagesABlock(attack)
+        val b = sim.device(bob)
+        assertIs<GameDevice.Acted.Sent>(b.act(Input.DeclareBlockers(bob, blocks), table = listOf(TableChange.BlockDraft(blocks, null))))
+        sim.settle()
+        assertTrue(b.model.engine.turn.step != TurnStep.DeclareAttackers)
+        assertEquals(entry.parentId, b.undoTarget())
+        assertEquals(GameDevice.Undo.Free(entry.parentId), b.undoTap())
+        sim.settle()
+        sim.assertBobJustAfterTheAttack(attack, entry.parentId)
+        val previous = assertIs<GameDevice.Undo.Request>(b.undo())
+        assertEquals("otherPlayersInput", previous.reason, "his End turn is before her attack")
+        assertNotEquals(entry.parentId, previous.target)
+    }
+
+    // HIS-107, HIS-273, HIS-274: an Undo tapped right after Block, while the declaration is still on its way, waits for it and
+    // then goes just after the attack (not to the staging)
+    @Test
+    fun aQueuedUndoRightAfterBlockGoesAfterTheAttack() {
+        val sim = pups()
+        sim.toAlicesThirdTurn()
+        val bob = sim.bob
+        val attack = sim.aliceAttacks()
+        sim.bobToBlockers()
+        val entry = sim.bobsEntry()
+        val blocks = sim.bobStagesABlock(attack)
+        val b = sim.device(bob)
+        assertIs<GameDevice.Acted.Sent>(b.act(Input.DeclareBlockers(bob, blocks), table = listOf(TableChange.BlockDraft(blocks, null))))
+        assertIs<GameDevice.Undo.Queued>(b.undoTap())
+        sim.settle()
+        sim.assertBobJustAfterTheAttack(attack, entry.parentId)
+    }
+
+    // HIS-273: a declare attackers step without an attack asks nothing of Bob: no entry, Undo goes to his previous action
+    @Test
+    fun aDeclareAttackersStepWithoutAttackHasNoEntry() {
+        val sim = pups()
+        sim.toAlicesThirdTurn()
+        val alice = sim.alice; val bob = sim.bob
+        val before = sim.device(bob).undoTarget()
+        val a = sim.device(alice)
+        a.act(Input.PassPriority(alice))
+        sim.settle()
+        assertIs<GameDevice.Acted.Sent>(a.act(Input.DeclareAttackers(alice, emptyList())))
+        sim.settle()
+        assertEquals(emptyMap(), sim.device(bob).entries())
+        assertEquals(before, sim.device(bob).undoTarget())
+    }
+
+    // HIS-202 (owner 2026-12-05, Q C): Alice assumed no blocks for Bob, away; back, his playback stops at her assumption: his Undo to
+    // just after her attack is free, her guess about his own decision and her passes after it never count as her input
+    @Test
+    fun theirAssumedBlocksYouHaventConfirmedDontMakeUndoARequest() {
+        val sim = pups()
+        sim.toAlicesThirdTurn()
+        val alice = sim.alice; val bob = sim.bob
+        sim.load(bob)
+        val attack = run {
+            val a = sim.device(alice)
+            a.act(Input.PassPriority(alice))
+            sim.settle(only = listOf(alice))
+            val sent = assertIs<GameDevice.Acted.Sent>(a.act(Input.DeclareAttackers(alice, listOf(Attack(sim.creatures(alice).first(), TargetRef.Player(bob))))))
+            sim.settle(only = listOf(alice))
+            sent.event
+        }
+        assertEquals(GameDevice.Offer.AssumeBlockers, assertIs<GameDevice.Status.Waiting>(sim.device(alice).status).offer)
+        assertIs<GameDevice.Acted.Sent>(sim.device(alice).assume())
+        sim.settle(only = listOf(alice))
+        val b = sim.load(bob)
+        b.play()
+        var stop: GameDevice.Status.Stopped
+        while (true) {
+            b.playToStop()
+            stop = assertIs<GameDevice.Status.Stopped>(b.status)
+            if (stop.assumed is Input.DeclareBlockers) break
+            b.act(stop.assumed)
+        }
+        sim.settle(only = listOf(bob))
+        val entry = sim.bobsEntry()
+        assertEquals(entry.parentId, b.undoTarget(), "midway: his blockers awaited where he stands: ${b.recentRecord(30).joinToString("\n")}")
+        assertEquals(GameDevice.Undo.Free(entry.parentId), b.undo())
+        sim.settle()
+        assertTrue(MainLine.after(sim.server.history, sim.server.head, attack.id) != null)
+        assertEquals(entry.parentId, b.session.tip)
     }
 }

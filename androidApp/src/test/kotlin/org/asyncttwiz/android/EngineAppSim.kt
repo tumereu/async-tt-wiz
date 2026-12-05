@@ -212,7 +212,7 @@ internal class EngineAppSim(val f: EngineGameFixture, private val worker: (Strin
                 request != null -> refuse(p, action, "rewindRequested")
                 MainLine.after(history, head, action.target).isNullOrEmpty() -> refuse(p, action, "inapplicable")
                 Rewind.requestNeeded(history.stateAt(action.target), action.target, MainLine.after(history, head, action.target)!!, me,
-                    heads.filterKeys { it != p }.values.toList()) != null -> refuse(p, action, "requestNeeded")
+                    heads.filterKeys { it != p }.values.toList(), own = heads[p]) != null -> refuse(p, action, "requestNeeded")
                 else -> rewind(p, action.target)
             }
             is GameAction.EngineRequestRewind ->

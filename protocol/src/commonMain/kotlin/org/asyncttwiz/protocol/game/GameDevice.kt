@@ -2539,8 +2539,99 @@ class GameDevice(
      * leaving their own main phase ([undoPoint], HIS-101). */
     fun undoTarget(): String? {
         if (holding) return null
-        val shown = session.indexOf(session.localHead) ?: return null
-        return session.events.take(shown + 1).lastOrNull(::undoPoint)?.parentId
+        return aim()?.target
+    }
+
+    /** HIS-273: the turn-based actions Undo midway goes back before ([UndoEntries]); the others as before. */
+    private val midway: Set<EntryStep> = setOf(EntryStep.Blockers)
+
+    /** Where Undo goes now ([target]) and why ([why], for the record). */
+    private class Aim(val target: String, val why: String)
+
+    private var aimMemo: Pair<List<Any?>, Aim?>? = null
+    private var entriesMemo: Pair<List<Any?>, Map<String, EntryStep>>? = null
+    /** The fault of a midway undo without its entry, told once per point. */
+    private var aimFaultTold: List<Any?>? = null
+
+    /**
+     * HIS-084, HIS-273: Undo's target from the local head: the entry's parent when the player is midway through a turn-based
+     * action of theirs (the state at their local head awaits it, or their latest Undo point is part of it, [UndoEntries]);
+     * else just before their latest Undo point. Worked out once per point (it is published with every board); it records
+     * nothing itself.
+     */
+    private fun aim(): Aim? {
+        val decision = model.engine.pending?.decision?.id
+        val key = listOf(session.localHead, session.head, session.tip, session.pending.size, decision, model.table.line.number)
+        aimMemo?.let { (k, a) -> if (k == key) return a }
+        val shown = session.indexOf(session.localHead)
+        val result = if (shown == null) null else {
+            val events = session.events.let { if (shown + 1 < it.size) it.subList(0, shown + 1) else it }
+            val latest = events.indexOfLast(::undoPoint)
+            val plain = events.getOrNull(latest)?.let { Aim(it.parentId, "your ${pointKind(it)}") }
+            val awaited = if (session.tip == session.localHead) UndoEntries.awaited(model.engine, me)?.takeIf { it in midway } else null
+            val grouped = events.getOrNull(latest)?.let { UndoEntries.groupOf(it, me, ::realInput) }?.takeIf { it in midway }
+            when {
+                awaited != null -> midwayAim(events, UndoEntries.runStart(events, shown, awaited, me, ::realInput, ::undoPoint), awaited, plain,
+                    "the state awaits your $awaited", key)
+                grouped != null -> midwayAim(events, UndoEntries.runStart(events, latest, grouped, me, ::realInput, ::undoPoint), grouped, plain,
+                    "your latest point ${events[latest].id.take(8)} is part of your $grouped", key)
+                else -> plain
+            }
+        }
+        aimMemo = key to result
+        return result
+    }
+
+    /** The aim of a midway undo for [step] whose group starts at index [start] of [events] (none of it yet: past the end). */
+    private fun midwayAim(events: List<GameEvent>, start: Int, step: EntryStep, plain: Aim?, why: String, key: List<Any?>): Aim? {
+        val count = events.drop(start).groupingBy { e ->
+            val input = e.engine?.steps?.firstNotNullOfOrNull { it.input }
+            when {
+                UndoEntries.groupOf(e, me, ::realInput) == null -> "other"
+                input == null -> "staging"
+                input is Input.Answer -> "cost or choice answers"
+                else -> "declaration"
+            }
+        }.eachCount().filterKeys { it != "other" }
+        val goes = "midway ($why): ${count.entries.joinToString { "${it.value} ${it.key}" }.ifEmpty { "nothing made yet" }} go with it"
+        return when (val found = UndoEntries.entry(events, start, step, me, ::undoPoint)) {
+            is UndoEntries.Found.At -> Aim(found.entry.event.parentId, "${found.entry.kind}; $goes")
+            is UndoEntries.Found.None -> {
+                val fallback = events.getOrNull(start)?.let { Aim(it.parentId, "the start of your $step ${it.id.take(8)}") } ?: plain
+                if (found.fault && aimFaultTold != key) {
+                    aimFaultTold = key
+                    Faults.report("GameDevice", "undo midway without an entry", mapOf("step" to step.toString(), "why" to found.why,
+                        "fallback" to (fallback?.target ?: "none"), "local" to session.localHead))
+                }
+                fallback?.let { Aim(it.target, "midway but no entry found: fell back to ${it.target.take(8)} (${it.why}), why: ${found.why}; $goes") }
+            }
+        }
+    }
+
+    /** What Undo point [e] is, for the record. */
+    private fun pointKind(e: GameEvent): String = e.press?.let { "press $it ${e.id.take(8)}" }
+        ?: "action ${e.engine?.steps?.firstNotNullOfOrNull { it.input }?.toString()?.substringBefore('(') ?: "table-only"} ${e.id.take(8)}"
+
+    /** Where Undo goes for the player's own Undo point [event] on the line [line] (the queued and sent Undo, HIS-107): just
+     * before it, or, when it is part of a turn-based action of theirs, before its entry (HIS-273), with why. */
+    private fun targetFor(event: GameEvent, line: List<GameEvent>): Aim {
+        val step = UndoEntries.groupOf(event, me, ::realInput)?.takeIf { it in midway } ?: return Aim(event.parentId, "your ${pointKind(event)}")
+        val at = line.indexOfFirst { it.id == event.id }.takeIf { it >= 0 } ?: return Aim(event.parentId, "your ${pointKind(event)} (not on the line)")
+        return midwayAim(line, UndoEntries.runStart(line, at, step, me, ::realInput, ::undoPoint), step, Aim(event.parentId, "your ${pointKind(event)}"),
+            "your queued point ${event.id.take(8)} is part of your $step", listOf("queued", event.id)) ?: Aim(event.parentId, "your ${pointKind(event)}")
+    }
+
+    /** HIS-099, HIS-119: the passes on the line up to the local head (older history included) that took the player into a
+     * step where their turn-based action followed ([UndoEntries.entriesOf]): timeline events of theirs, with its step. */
+    fun entries(): Map<String, EntryStep> {
+        val key = listOf(olderEvents.size, session.localHead, session.head, model.engine.pending?.decision?.id, model.table.line.number)
+        entriesMemo?.let { (k, e) -> if (k == key) return e }
+        val shown = session.indexOf(session.localHead) ?: -1
+        val line = olderEvents + session.events.let { if (shown + 1 < it.size) it.subList(0, shown + 1) else it }
+        val awaited = if (session.tip == session.localHead) UndoEntries.awaited(model.engine, me) else null
+        val result = UndoEntries.entriesOf(line, me, ::realInput, ::undoPoint, midway, awaited)
+        entriesMemo = key to result
+        return result
     }
 
     /** HIS-084, HIS-101: whether Undo goes back to just before [e]: one of the player's own real inputs, or their press
@@ -2578,7 +2669,8 @@ class GameDevice(
     fun undo(target: String? = undoTarget()): Undo {
         val from = where()
         undoWhy = null
-        return undoTo(target).also { remember("undo asked to $target from $from: $it") }
+        val aimed = aimMemo?.second?.takeIf { it.target == target }?.why ?: "a point chosen"
+        return undoTo(target).also { remember("undo asked to $target ($aimed) from $from: $it") }
     }
 
     private fun undoTo(target: String?): Undo {
@@ -2609,7 +2701,7 @@ class GameDevice(
     /** [Rewind.judge] of undoing to [target] from [at] (the state there, used up) with the main line's events [after]
      * it, remembered ([undoWhy]); the other player's passes count while the game's setting says so (N15, LOB-135). */
     private fun judged(at: GameModel, target: String, after: List<GameEvent>): Rewind.Verdict =
-        Rewind.judge(at, target, after, me, heads.filterKeys { it != me }.values.toList(), assumeReveals.undoPastPasses).also {
+        Rewind.judge(at, target, after, me, heads.filterKeys { it != me }.values.toList(), assumeReveals.undoPastPasses, session.localHead).also {
             undoWhy = it.why
             remember("undo to $target judged: ${it.why}")
         }
@@ -2678,6 +2770,8 @@ class GameDevice(
     private fun sentUndo(): Undo? {
         if (remaking.isNotEmpty() || session.behind) return null
         val latest = session.pending.lastOrNull(::undoPoint) ?: return null
+        // HIS-273: part of a turn-based action of theirs: its entry is further back; the undo waits for it ([settleQueuedUndo])
+        if (UndoEntries.groupOf(latest, me, ::realInput) in midway) return null
         val target = latest.parentId
         if (target != session.localHead) return null
         val after = (lineAfter(target) ?: return null) + session.pending
@@ -2708,8 +2802,11 @@ class GameDevice(
         }
         if (session.pending.isNotEmpty() || session.drafting || request != null) return
         queuedUndo = null
-        val event = session.events.firstOrNull { it.id == id } ?: run { remember("undo queued: $id gone"); return }
-        when (val undo = undo(event.parentId)) {
+        val line = session.events
+        val event = line.firstOrNull { it.id == id } ?: run { remember("undo queued: $id gone"); return }
+        val aim = targetFor(event, line)
+        remember("undo queued after $id goes to ${aim.target}: ${aim.why}")
+        when (val undo = undo(aim.target)) {
             is Undo.Request -> note(Note.RequestNeeded(undo.target))
             else -> remember("undo queued: $undo")
         }

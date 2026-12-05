@@ -3,6 +3,7 @@ package org.asyncttwiz.android
 import arcanum.engine.input.Input
 import arcanum.engine.state.PlayerId
 import org.asyncttwiz.protocol.game.EnginePart
+import org.asyncttwiz.protocol.game.EntryStep
 import org.asyncttwiz.protocol.game.EngineStep
 import org.asyncttwiz.protocol.game.GameEvent
 import org.asyncttwiz.protocol.game.MainPress
@@ -35,5 +36,24 @@ class MainExitTextTest {
         assertEquals("Alice undid: went to the end step", EngineEventText.undid(pass(MainPress.ToEndStep), null, "b", "a", mapOf("a" to "Alice")))
         assertEquals("Undid: End turn", EngineEventText.undid(pass(MainPress.EndTurn), null, "a", "a", emptyMap()))
         assertEquals("Alice undid: End turn", EngineEventText.undid(pass(MainPress.EndTurn), null, "b", "a", mapOf("a" to "Alice")))
+    }
+
+    /** Bob's pass ([author] made it: Bob, or Alice's phone assuming it). */
+    private fun bobsPass(author: String) = GameEvent("x", "p", author, EnginePart(0, listOf(EngineStep(Input.PassPriority(PlayerId("b")), emptyList(),
+        assumedBy = PlayerId(author).takeIf { author != "b" }))))
+
+    // HIS-119, HIS-274, HIS-099 (owner 2026-12-04): Bob's pass that took him into his blockers is an event of his timeline and an
+    // Undo dialog point, "You went to blockers", whoever made it; Alice's timeline doesn't show it
+    @Test fun anEntryPassIsOnlyOnItsPlayersTimelineInWords() {
+        for (author in listOf("b", "a")) {
+            val e = bobsPass(author)
+            val entries = mapOf(e.id to EntryStep.Blockers)
+            assertTrue(EngineEventText.onTimeline(e, "b", entries), "made by $author")
+            assertEquals("You went to blockers", EngineEventText.timelineText(e, null, "b", emptyMap(), Departed.NONE, entries))
+            assertFalse(EngineEventText.onTimeline(e, "a"), "Alice's device has no such entry")
+        }
+        assertEquals("Undid: went to blockers", EngineEventText.undid(bobsPass("a"), null, "b", "b", emptyMap(), EntryStep.Blockers))
+        assertEquals(listOf("You went to attackers", "You went to blockers", "You went to damage", "You went to cleanup", "You went to your turn"),
+            listOf(EntryStep.Attackers, EntryStep.Blockers, EntryStep.Damage, EntryStep.Cleanup, EntryStep.Untap).map { "You ${EngineEventText.wentInto(it)}" })
     }
 }

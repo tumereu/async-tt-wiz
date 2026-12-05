@@ -1248,7 +1248,29 @@ class GameDevice(
         // so is confirmed) instead of stopping, in every response mode, up to the other player's action that ended it
         // (TRN-168); a pause of the player's still stops
         if (step.input is Input.PassPriority && !(pausing && mode == ResponseMode.FullControl) && endTurnPasses(event, s)) return null
+        // HIS-198: after a free undo the device passes nothing for the player where they landed until they act, so the other
+        // player's assumption about them made there again stops whatever their mode
+        if (holdsAt(event.parentId)) {
+            if (heldStopTold != event.id) {
+                heldStopTold = event.id
+                remember("holding at ${holdAt?.take(8)}: their assumption ${event.id.take(8)} about you (${step.input}) stops whatever your mode (HIS-198)")
+            }
+            return step.input
+        }
         return step.input?.takeIf { NextStop.stopsAt(s, it, me, mode) }
+    }
+
+    /** The event whose stop at the undo's point [stopAt] last told the record of (once per event). */
+    private var heldStopTold: String? = null
+
+    /** Whether [at] is still a free undo's point ([holdAt]): it, or an event after it with only table-only events between
+     * them, on the line or pending (as [keeps] reads [keptAt]). */
+    private fun holdsAt(at: String): Boolean {
+        val hold = holdAt ?: return false
+        if (at == hold) return true
+        val after = (session.after(hold) ?: return false) + session.pending
+        val upTo = after.indexOfFirst { it.id == at }.takeIf { it >= 0 } ?: return false
+        return after.subList(0, upTo + 1).all { e -> e.engine?.steps.orEmpty().none { it.input != null } }
     }
 
     /** HIS-058, TRN-168: whether the End turn of [s]'s turn passes the player's priority at [event] in playback: going on, or

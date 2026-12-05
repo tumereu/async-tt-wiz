@@ -45,11 +45,12 @@ class QuickUndoTest : E2e() {
         alice.hold("To combat")
         waitUntil("Alice's next Main 1", along = listOf(alice, bob)) { alice.inOwnMain() && alice.state.turn.number >= 3 }
         away(bob, alice)
-        val beforeCombat = alice.engine { device.session.head }
         alice.tap("To combat")
         waitUntil("Alice declaring attackers") { alice.state.turn.step == TurnStep.DeclareAttackers }
         alice.stageAttacker("Ember Cub", this)
         waitUntil("the Cub staged, all of it on the server") { alice.stepArrow() == "Attack (1)" && alice.engine { device.session.pending.isEmpty() } }
+        // Just before her To combat press
+        val beforeCombat = aliceEvents().last { it.author == alice.id && it.press == org.asyncttwiz.protocol.game.MainPress.ToCombat }.parentId
         val log = logLines()
         alice.link.holdIncoming()
         alice.tap("Attack (1)")

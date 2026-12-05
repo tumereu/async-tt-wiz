@@ -67,7 +67,10 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         (engine as? EngineTableRoutes)?.dropInteraction = {
             cast.open.also { open -> if (open) { cast.cancel("undone"); AppLog.info("engine", "Undo dropped the open cast or activation (HIS-199)") } } ||
                 current()?.takeIf { combat.costPanelOpen(it) }?.let {
-                    AppLog.info("engine", "Undo: costs panel closed (optional costs chosen: ${org.asyncttwiz.automatum.CombatFlow.attackChoices(it.board).values.count { c -> c.paying.isNotEmpty() }}), the undo goes on (CMB-100, HIS-273)")
+                    val blocking = org.asyncttwiz.protocol.TurnPosition.of(it.board.turn) == org.asyncttwiz.protocol.TurnPosition.DECLARE_BLOCKERS
+                    AppLog.info("engine", "Undo: costs panel closed (" + (if (blocking) "blockers'" else
+                        "attackers', optional costs chosen: ${org.asyncttwiz.automatum.CombatFlow.attackChoices(it.board).values.count { c -> c.paying.isNotEmpty() }}") +
+                        "), the undo goes on (CMB-100, HIS-273)")
                     combat.closeCosts(it, "Undo: panel closed, the undo goes on")
                     false
                 } == true

@@ -196,7 +196,21 @@ object Rewind {
                 // HIS-202 (owner 2026-12-05, Q C): their assumption about your own decision (your blocks, your keep) that you
                 // haven't confirmed is yours to answer: it never counts as their input
                 val about = event.assumed?.input?.takeIf { it !is Input.PassPriority }?.let { WhoActs.playerOf(model.engine, it) }
-                if (about == player && i > mine) aboutYou++
+                if (about == player && i > mine) {
+                    aboutYou++
+                    // What their device made after the guess in the same event is judged as ever
+                    val first = engine.steps.indexOfFirst { it.input != null }
+                    val after = engine.steps.drop(first + 1)
+                    if (after.any { it.input != null }) {
+                        val state = model.engine.deepCopy()
+                        engine.steps.take(first + 1).forEach { step -> step.changes.forEach { state.apply(it) } }
+                        othersInput(state, EnginePart(engine.timestampBefore, after))?.let {
+                            return request("otherPlayersInput", event, "their ${it.toString().substringBefore('(')} after their guess about you")
+                        }
+                        if (passes && after.any { (it.input as? Input.PassPriority)?.player.let { p -> p != null && p != player } })
+                            return request("otherPlayersPass", event, "their pass after their guess about you (the game's setting: passes need a request)")
+                    }
+                }
                 // Owner problem report VXSGKH: their passes (tapped, by their device, assumed and confirmed) never count
                 else if (othersInput(model.engine, engine) != null) {
                     val input = othersInput(model.engine, engine)

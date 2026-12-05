@@ -461,7 +461,9 @@ object EngineEventText {
         wentTo(e.press)?.let { return "$head: $it" }
         // HIS-273: a pass that took them into a step where their turn-based action followed (theirs: no step known here)
         entry?.let { return "$head: ${wentInto(it)}" }
-        if (pass(e) && e.press == null) return "$head: passed"
+        // The other player's entry: where their pass took them ("passed on to T3 · Blockers")
+        if (pass(e) && e.press == null) return "$head: passed" +
+            ((e.engine?.changes?.lastOrNull { it is Change.Step } as? Change.Step)?.after?.let { " on to ${separatorLabel(it)}" } ?: "")
         val text = if (pass(e)) "End turn" else of(e, state, viewer, names, Departed.NONE)
         val action = when {
             text.startsWith("$subject: ") -> text.removePrefix("$subject: ")

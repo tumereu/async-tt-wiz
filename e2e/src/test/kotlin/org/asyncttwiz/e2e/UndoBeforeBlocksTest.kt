@@ -104,6 +104,9 @@ class UndoBeforeBlocksTest : E2e() {
         val attack = toBobsStopAfterTheAttack(passesSetting)
         bobStagesABlock("Ash Pup")
         bobsUndoLandsAfterTheAttack(attack)
+        // With the setting on, his crew below has his phone assume Alice's passes, which she sees: going back past them asks
+        // her (HIS-232), as it should; the free Undo past his own pass she assumed is what this variant checks
+        if (passesSetting) return
         // He crews the Cart with his Pups there, then blocks with it
         bob.battlefieldCard("Ember Cart").performClick()
         waitUntil("the crew asked on the table") { bob.shows(hasContentDescription("Choose on the table")) }

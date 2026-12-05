@@ -34,9 +34,12 @@ class UndoAttackTest : E2e() {
         }
         alice.tap("To combat")
         if (mode == ResponseMode.FullControl) {
-            waitUntil("Alice at her beginning of combat", along = listOf(bob)) {
-                alice.settled(this) && alice.state.turn.step == TurnStep.BeginningOfCombat && alice.showsControl("To attackers") }
-            alice.tap("To attackers")
+            // Her tap of To attackers at her beginning of combat, once the board there has settled
+            waitUntil("Alice past her beginning of combat", along = listOf(bob)) {
+                if (alice.settled(this) && alice.state.turn.step == TurnStep.BeginningOfCombat && alice.showsControl("To attackers"))
+                    alice.once { alice.tap("To attackers") }
+                alice.state.turn.step == TurnStep.DeclareAttackers
+            }
         }
         waitUntil("Alice declaring attackers", along = listOf(bob)) { alice.state.turn.step == TurnStep.DeclareAttackers }
         alice.stageAttacker("Ash Pup", this)

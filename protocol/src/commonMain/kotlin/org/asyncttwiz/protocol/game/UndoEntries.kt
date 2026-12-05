@@ -45,6 +45,10 @@ object UndoEntries {
     /** How far back the search for an entry looks before it gives up (a fault). */
     private const val MAX_SCAN = 400
 
+    /** How far back from the end of a line a new event can still change [entriesOf]'s result (an entry search looks back at
+     * most [MAX_SCAN] events): a host works out the entries of the new events only, keeping the ones before. */
+    const val STABLE = 2 * MAX_SCAN
+
     /** Where Undo goes for a player midway: just before [event] ([kind]: what it is, for the logs), for the action [step]. */
     data class Entry(val event: GameEvent, val step: EntryStep, val kind: String)
 
@@ -101,6 +105,11 @@ object UndoEntries {
         }
     }
 
+    /** Whether [e] took the game into another step (or from the first-strike damage step to the regular one, CR 510.4): a
+     * group of the player's on either side of it is another action. */
+    private fun movesOn(e: GameEvent): Boolean = e.engine?.changes.orEmpty().any { c ->
+        c is Change.Step || c is Change.Combat && c.before?.firstStrikeStep != c.after?.firstStrikeStep }
+
     /** Whether [e]'s first input is [me]'s pass. */
     fun ownPass(e: GameEvent, me: PlayerId): Boolean =
         e.engine?.steps?.firstNotNullOfOrNull { it.input } == Input.PassPriority(me)
@@ -111,14 +120,17 @@ object UndoEntries {
      * when none of the group is there.
      */
     fun runStart(events: List<GameEvent>, from: Int, step: EntryStep, me: PlayerId, real: (GameEvent) -> Boolean,
-        point: (GameEvent) -> Boolean): Int {
+        point: (GameEvent) -> Boolean, awaited: Boolean = false): Int {
         var start = from + 1
         var i = from
         while (i >= 0 && from - i < MAX_SCAN) {
             val e = events[i]
             val group = groupOf(e, me, real)
+            // A group event that took the game on into another step ended an earlier action (the first-strike division before
+            // the regular one)
+            if (group == step && (i < from || awaited) && movesOn(e)) break
             if (group == step) start = i
-            else if (group != null || ownPass(e, me) || (e.author == me.value && point(e))) break
+            else if (group != null || ownPass(e, me) || (e.author == me.value && point(e)) || movesOn(e)) break
             i--
         }
         return start
@@ -195,7 +207,7 @@ object UndoEntries {
         }
         var i = events.size - 1
         if (awaitedAtEnd != null && awaitedAtEnd in enabled) {
-            val start = runStart(events, i, awaitedAtEnd, me, real, point)
+            val start = runStart(events, i, awaitedAtEnd, me, real, point, awaited = true)
             add(start, awaitedAtEnd)
             i = start - 1
         }

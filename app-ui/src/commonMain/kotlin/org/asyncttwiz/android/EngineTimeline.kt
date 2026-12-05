@@ -41,8 +41,17 @@ class EngineTimeline {
     private var last: Pair<Triple<List<GameEvent>, List<GameEvent>, Map<String, String>>, List<HistoryTimelineEvent>>? = null
     /** HIS-005: the timeline's part of the older history ([EngineGame.Shown.older]), worked out once per page loaded. */
     private var olderPart: Part? = null
-    /** HIS-119: the entries [last] and [olderPart] were made with. */
+    /** HIS-119: the entries [last] was made with, and those of the older events [olderPart] was. */
     private var lastEntries: Map<String, org.asyncttwiz.protocol.game.EntryStep>? = null
+    private var olderPartEntries: Map<String, org.asyncttwiz.protocol.game.EntryStep>? = null
+    private var olderIds: Pair<List<GameEvent>, Set<String>>? = null
+
+    /** The entries among [entries] of the [older] events (their ids worked out once per older list). */
+    private fun olderEntriesOf(older: List<GameEvent>, entries: Map<String, org.asyncttwiz.protocol.game.EntryStep>): Map<String, org.asyncttwiz.protocol.game.EntryStep> {
+        if (older.isEmpty() || entries.isEmpty()) return emptyMap()
+        val ids = olderIds?.takeIf { it.first === older }?.second ?: older.mapTo(HashSet()) { it.id }.also { olderIds = older to it }
+        return entries.filterKeys { it in ids }
+    }
 
     /** A run of the timeline worked out: its events, and the turn and step it ended at (and of its last event shown). */
     private class Part(val from: List<GameEvent>, val names: Map<String, String>, val events: List<HistoryTimelineEvent>,
@@ -53,7 +62,7 @@ class EngineTimeline {
     /** HIS-239: the game log worked out last, for the timeline's events it was made from. */
     private var lastLog: Pair<List<HistoryTimelineEvent>, List<GameLogLine>>? = null
 
-    fun clear() { texts.clear(); last = null; olderPart = null; lastEntries = null; logPieces.clear(); lastLog = null; consequences.clear(); combatLines.clear(); departedFor = null }
+    fun clear() { texts.clear(); last = null; olderPart = null; lastEntries = null; olderPartEntries = null; olderIds = null; logPieces.clear(); lastLog = null; consequences.clear(); combatLines.clear(); departedFor = null }
 
     /** HIS-244, HIS-254 (problem reports CEAT8F, 2R59LS): the objects that left in the loaded events ([Departed]), for the older
      * and main line it was built from (by identity: a new line, an older page loaded, a branch builds it again). */
@@ -138,8 +147,10 @@ class EngineTimeline {
         fun firstStep(events: List<GameEvent>) =
             events.firstNotNullOfOrNull { e -> e.engine?.changes?.firstOrNull { it is Change.Step } as Change.Step? }?.before
         val start = firstStep(older) ?: firstStep(line) ?: state.turn
-        val part = olderPart?.takeIf { it.from === older && it.names == names && lastEntries == published.entries }
-            ?: walk(game, older, start, null, published, names).also { olderPart = it }
+        // HIS-119: the older part is walked again only when an entry of the older events changed (games reach 10k+ events)
+        val olderEntries = olderEntriesOf(older, published.entries)
+        val part = olderPart?.takeIf { it.from === older && it.names == names && olderPartEntries == olderEntries }
+            ?: walk(game, older, start, null, published, names).also { olderPart = it; olderPartEntries = olderEntries }
         val events = part.events + walk(game, line, part.at, part.previous, published, names).events
         last = Triple(line, older, names) to events
         lastEntries = published.entries

@@ -66,21 +66,30 @@ class ReshuffleSettingsTest {
         assertTrue(reordered)
     }
 
-    // HIS-042, HIS-192: a line started without its reshuffle counts the line's random answers as with it, so a coin flip or a
-    // shuffle later on the line comes out the same either way; only the libraries' order differs
+    // HIS-042, HIS-192, LOB-282 (owner 2026-12-05): a line started without its reshuffle re-randomizes nothing: it goes on with
+    // the streams of the line it left, where that line was, so a coin flipped there comes out as it would have on the old line,
+    // each player's stream their own; a line with its reshuffle has streams of its own
     @Test
-    fun aLineWithoutItsReshuffleKeepsTheLinesRandomAnswers() {
+    fun aLineWithoutItsReshuffleGoesOnWithTheLinesRandomStreams() {
         val server = AsyncServer(EngineGames(3, List(40) { "Forest" } to List(40) { "Island" }))
         server.start()
+        val parent = server.state().table.line
         fun started(reshuffle: Boolean): EventBuilder =
             EventBuilder(server.state(), "e", server.head, server.alice.value).also { it.startLine(4, reshuffle) }
+        fun flip(builder: EventBuilder, player: PlayerId) =
+            builder.randomAnswer(Decision.Random(arcanum.engine.decision.DecisionId("flip"), player, null, arcanum.engine.decision.RandomKind.CoinFlip))
         val with = started(true)
         val without = started(false)
+        val same = EventBuilder(server.state(), "e", server.head, server.alice.value)
         assertTrue(with.engineSteps.isNotEmpty())
         assertTrue(without.engineSteps.isEmpty())
+        for (player in listOf(server.alice, server.bob)) assertEquals(flip(same, player), flip(without, player), "the old line's flip")
         val withLine = (with.build().table.single() as TableChange.LineMoved).after
         val withoutLine = (without.build().table.single() as TableChange.LineMoved).after
-        assertEquals(withLine, withoutLine)
+        assertEquals(Line(4, parent.drawn, parent.stream), withoutLine)
+        assertFalse(withoutLine.fresh)
+        assertTrue(withLine.fresh)
+        assertEquals(4, withLine.stream)
     }
 
     // HIS-042, HIS-097: Alice answers Bob's spell with her own instead of the assumed pass: a branch. With "Reshuffle libraries on

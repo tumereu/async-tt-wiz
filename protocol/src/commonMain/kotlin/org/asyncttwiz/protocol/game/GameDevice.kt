@@ -234,7 +234,8 @@ class GameDevice(
     /** TRN-168: the turn of the End turn the other player's action ended, and that action's event: at the head the End turn
      * is over at once, but playback behind it still passes the player's priority at the points before it ([endTurnPasses]). */
     private var endTurnShown: Pair<Int, String>? = null
-    private val reveals = mutableMapOf<String, Boolean>()
+    /** What the information rule holds back of an input at a point ("tip:input"; null: nothing), worked out once. */
+    private val reveals = mutableMapOf<String, Held?>()
     private val retry = mutableListOf<Retry>()
     /** The player's own opening declarations (Keep, Mulligan, a bottom choice) the server took the other player's
      * declaration before (both declare at the same time, TRN-027): made again on it ([redeclare]). */
@@ -328,6 +329,26 @@ class GameDevice(
         data object Idle : Status
     }
 
+    /** What the information rule holds back (TRN-067, TRN-160, owner 2026-12-05): its texts say which. */
+    @kotlinx.serialization.Serializable sealed interface Held {
+        /** A card the player couldn't see. */
+        @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("cards") data object Cards : Held
+        /** A random result a branch wouldn't work out again (the game's "Reshuffle libraries on branch" off). */
+        @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("random") data object Random : Held
+        /** Both at once. */
+        @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("both") data object Both : Held
+
+        companion object {
+            /** What is held back with [cards] and [random], or null for nothing. */
+            fun of(cards: Boolean, random: Boolean): Held? = when {
+                cards && random -> Both
+                cards -> Cards
+                random -> Random
+                else -> null
+            }
+        }
+    }
+
     /** Why the device waits for the other player (the waiting bar, §14). */
     @kotlinx.serialization.Serializable sealed interface Wait {
         /** They may respond to [to], on top of the Stack (yours, or their own while they hold priority over it). */
@@ -343,8 +364,9 @@ class GameDevice(
         @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("choosing") data class Choosing(val source: ObjectId?) : Wait
         /** Their own main phase, or their declaration of attackers: their turn to act. */
         @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("their-turn") data object TheirTurn : Wait
-        /** Going on would show you hidden cards, or a random result (the information rule, §5). */
-        @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("hidden-cards") data object HiddenCards : Wait
+        /** Going on would show you what the information rule holds back (§5, TRN-067, TRN-160): [held] says what, hidden
+         * cards or a random result a branch wouldn't work out again (the game's "Reshuffle libraries on branch" off). */
+        @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("held-back") data class HeldBack(val held: Held = Held.Cards) : Wait
         /** Your own events wait for the server. */
         @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("sending") data object Sending : Wait
         /** An undo request is open. */
@@ -573,7 +595,7 @@ class GameDevice(
         if (who == me || NextStop.declares(s, me)) {
             if (at == session.tip && held()) return false
             val input = own(s, m, at) ?: return m !== model && assumedByThem(s, m)
-            return reveals["$at:$input"] != true
+            return reveals["$at:$input"] == null
         }
         return when (val point = point(s, m)) {
             is Point.Automatic, is Point.Assume -> true
@@ -1461,18 +1483,19 @@ class GameDevice(
                         else return land(if (request != null || m.table.suggestion != null) statusAt(m) else waitShown(point, m))
                 }
                 // The device's own step at the head it already found the information rule holds back ([decideStep]): it stops there
-                if (mine && step == 0 && start === model && reveals["${session.tip}:$input"] == true) return land()
+                if (mine && step == 0 && start === model && reveals["${session.tip}:$input"] != null) return land()
                 val before = if (assumed || tentative) informationRule { InformationRule.Before.of(m) } else null
                 val builder = EventBuilder(m, LANDING_EVENT, at, me.value)
                 try { builder.perform(input, assumedBy = if (assumed) me else null) }
                 catch (e: RuntimeException) { return Landing.Unknown("the engine refuses $input: ${e.message}") }
-                if (before != null && shownBy(before, builder, m)) {
+                val held = before?.let { shownBy(it, builder, m) }
+                if (held != null) {
                     builder.abandon()
                     return when {
                         // The player's own pass held back: their device stops before it, the player holding priority ([fold])
                         mine -> land()
                         // An assumption held back: the wait with its Assume greyed (TRN-071)
-                        assumed -> land(Status.Waiting(Wait.HiddenCards))
+                        assumed -> land(Status.Waiting(Wait.HeldBack(held)))
                         // The other player's one answer held back: left to them, their choice awaited
                         else -> land(Status.Waiting(Wait.Choosing(s.pending?.decision?.source?.takeIf { it in m.visible(me) })))
                     }
@@ -1488,14 +1511,31 @@ class GameDevice(
     }
 
     /** Whether what [builder] made on [m] from [before] would show this player something the information rule holds back. */
-    private fun shownBy(before: InformationRule.Before, builder: EventBuilder, m: GameModel): Boolean = informationRule {
-        InformationRule.revealing(before, builder.changes, me, m.view(), assumeReveals).isNotEmpty() ||
-            InformationRule.randomResult(builder.engineSteps, before.state, me, assumeReveals)
+    private fun shownBy(before: InformationRule.Before, builder: EventBuilder, m: GameModel): Held? = informationRule {
+        held(InformationRule.revealing(before, builder.changes, me, m.view(), assumeReveals).isNotEmpty(), before, builder)
     }
 
     /**
+     * TRN-067, TRN-160 (owner 2026-12-05): what the information rule holds back of what [builder] made on [before], with
+     * [cards] (it shows a hidden card): a random result while the game's "Reshuffle libraries on branch" is off, any result
+     * players see ([InformationRule.holdsRandom]: a branch would give the same one); with it on none (a branch works it out
+     * again, HIS-192). Where some outcome of a random result would show a hidden card it counts as showing hidden cards
+     * ([InformationRule.otherOutcomes]), with the switch on or off: neither the hold-back nor its words ever tell how a coin
+     * will land; too many outcomes to try hold back as a random result (never a reason that isn't so). Null: nothing.
+     */
+    private fun held(cards: Boolean, before: InformationRule.Before, builder: EventBuilder): Held? {
+        val steps = builder.engineSteps
+        val outcomes = InformationRule.otherOutcomes(before, steps, me, assumeReveals, outcomeCap)
+        val random = outcomes is InformationRule.Outcomes.Unknown || InformationRule.holdsRandom(steps, before.state, me, assumeReveals)
+        return Held.of(cards || outcomes is InformationRule.Outcomes.Cards, random)
+    }
+
+    /** How many outcomes of one random result the information rule tries at most ([InformationRule.otherOutcomes]; tests lower it). */
+    var outcomeCap = InformationRule.OUTCOME_CAP
+
+    /**
      * TRN-071: the status a landing at the other player's wait [point] (state [m]) shows: as [point] at the head, whose Assume is
-     * greyed where assuming their pass would show this player a hidden card or a random result ([Wait.HiddenCards], [revealing]):
+     * greyed where assuming their pass would show this player a hidden card, or a random result held back ([Wait.HeldBack], [revealing], [held]):
      * probed here on a copy, the pass and the random answers after it.
      */
     private fun waitShown(point: Point.Wait, m: GameModel): Status {
@@ -1508,8 +1548,8 @@ class GameDevice(
             builder.perform(pass, assumedBy = me)
             builder.answerRandoms()
             shownBy(before, builder, probe)
-        }.getOrDefault(false)
-        return if (shows) Status.Waiting(Wait.HiddenCards) else Status.Waiting(point.reason, point.offer)
+        }.getOrNull()
+        return if (shows != null) Status.Waiting(Wait.HeldBack(shows)) else Status.Waiting(point.reason, point.offer)
     }
 
     // ---- The device's own steps
@@ -1570,7 +1610,7 @@ class GameDevice(
         stepHeldAt?.let { (at, held) -> if (key.same(at)) return held }
         val s = model.engine
         val held = Engine.result(s) == null && Attention.of(s).let { who -> who != null && (who == me || declares(s)) } &&
-            !held() && ownAt(s, key)?.let { input -> reveals["${session.tip}:$input"] != true } == true
+            !held() && ownAt(s, key)?.let { input -> reveals["${session.tip}:$input"] == null } == true
         stepHeldAt = key to held
         return held
     }
@@ -1616,7 +1656,7 @@ class GameDevice(
         if (who == me || declares(s)) {
             if (held()) return false
             val input = ownAt(s) ?: return false
-            if (reveals["${session.tip}:$input"] == true) { endChain("press would show hidden cards"); return false }
+            if (reveals["${session.tip}:$input"] != null) { endChain("press would show hidden cards or a random result held back"); return false }
             if (input is Input.PassPriority && Stops.stop(s, input.player) && endTurn != s.turn.number) ownMainPass?.invoke("by itself")
             // Spec rule 6 (owner 2026-11-06): the device's own pass is exactly a press of Resolve or the step arrow
             return (act(input, emptyList(), { null }, null, automatic = true) is Acted.Sent).also { made -> if (!made) endChain("press not made") }
@@ -1850,7 +1890,7 @@ class GameDevice(
         if (d != null) {
             if (d !is Decision.Random) WhoActs.automaticAnswer(m, d)?.let { return Point.Automatic(it) }
             // SYS-063 (owner 2026-11-19): their one-answer question while they are on Quick
-            if (d !is Decision.Random) theirOneAnswer(d, m)?.takeIf { m !== model || reveals["${session.tip}:$it"] != true }
+            if (d !is Decision.Random) theirOneAnswer(d, m)?.takeIf { m !== model || reveals["${session.tip}:$it"] == null }
                 ?.let { return Point.Automatic(it) }
             // TRN-027, HIS-096 (owner, 2026-11-15): the other player's opening keep is assumed only by a press of Assume keep
             // (never by the phone itself), once this player's own opening is done
@@ -1863,7 +1903,7 @@ class GameDevice(
             if (Stops.forcedPass(m, holder)) return Point.Automatic(Input.PassPriority(holder))
             val pass = Input.PassPriority(holder)
             if (Stops.stop(s, holder) || !assumable(pass, m)) return Point.Wait(Wait.TheirTurn)
-            if (m === model && revealing(pass)) return Point.Wait(Wait.HiddenCards)
+            if (m === model) revealing(pass)?.let { return Point.Wait(Wait.HeldBack(it)) }
             // HIS-096 (owner, 2026-11-05): never the other player's presence
             if (assumesAtOnce(s, holder, m)) return Point.Assume(pass)
             val top = s.stack.lastOrNull()
@@ -1909,11 +1949,11 @@ class GameDevice(
     private fun assumable(input: Input, m: GameModel = model): Boolean =
         try { WhoActs.kind(m, input, me, assumed = true) is WhoActs.Kind.Assumed } catch (_: Refusal) { false }
 
-    /** Whether assuming [input] at the tip would show this player a hidden card (§5): its whole outcome, up to the next
-     * decision. Worked out once per point (the probe is taken back). */
-    private fun revealing(input: Input): Boolean {
+    /** What assuming [input] at the tip would show this player that the information rule holds back (§5), or null: its
+     * whole outcome, up to the next decision. Worked out once per point (the probe is taken back). */
+    private fun revealing(input: Input): Held? {
         val key = "${session.tip}:$input"
-        reveals[key]?.let { return it }
+        if (key in reveals) return reveals[key]
         if (reveals.size > MAX_PROBES) reveals.clear()
         val shows = informationRule {
             val before = InformationRule.Before.of(model)
@@ -1924,7 +1964,7 @@ class GameDevice(
                 fold(builder, own = false)
                 shows(before, builder)
             } catch (_: RuntimeException) {
-                false
+                null
             } finally {
                 session.abandon()
             }
@@ -2171,12 +2211,12 @@ class GameDevice(
         // SYS-025: what is made so far may be shown now, unless it alone would show this player something the information
         // rule holds back (then the whole event is refused, before anything shows). What follows by itself can't refuse
         // it by that rule any more: the player's own passes stop before one that would show something ([fold])
-        if (performed != null && (before == null || !shows(before, builder))) performed()
+        if (performed != null && (before == null || shows(before, builder) == null)) performed()
         return finish(builder, own = !assumed, before = before, player = player, press = press)
     }
 
     /** Folds what follows by itself into [builder]'s event and sends it, unless it would show this player a hidden card
-     * or a random result while [before] is given (the state before it: their line is tentative, or the event assumes):
+     * or a random result held back ([held]) while [before] is given (the state before it: their line is tentative, or the event assumes):
      * then the draft is taken back unsent (§5). [player]: made by the player's own action (a refusal is told). [press]:
      * the main button press leaving their main phase it records ([GameEvent.press]; an End turn's first pass records its own). */
     private fun finish(builder: EventBuilder, own: Boolean, before: InformationRule.Before?, player: Boolean = false,
@@ -2185,13 +2225,22 @@ class GameDevice(
         val madeSoFar = builder.inputs.size
         try { fold(builder, own, guard = before) } catch (e: RuntimeException) { abandon(); return Acted.Refused(e.message ?: "refusedByEngine") }
         // I-D56 §5: while the line is tentative (or this assumes), nothing may show this player a hidden card
-        if (before != null && shows(before, builder)) {
+        val held = before?.let { shows(it, builder) }
+        if (before != null && held != null) {
             val first = builder.inputs.firstOrNull()
             // Problem report KZBKLR: what the rule held back, for the refusal's log line
-            heldBack = heldBackOf(before, builder).also { remember("information rule held back $first: $it") }
+            heldBack = heldBackOf(before, builder).also { remember("information rule held back $first ($held): $it") }
             abandon()
-            reveals["${session.tip}:$first"] = true
-            return Acted.Refused(REVEALS_HIDDEN)
+            reveals["${session.tip}:$first"] = held
+            return Acted.Refused(refusalOf(held))
+        }
+        // TRN-067 (owner 2026-12-05): a random result let through on a tentative line, for the problem report
+        if (before != null) builder.engineSteps.let { steps ->
+            val answers = steps.mapNotNull { (it.input as? Input.Answer)?.takeIf { a -> a.answer is arcanum.engine.decision.Answer.CoinFlip ||
+                a.answer is arcanum.engine.decision.Answer.DieRolls || a.answer is arcanum.engine.decision.Answer.RandomObjects } }
+            if (answers.isNotEmpty() && InformationRule.randomResult(steps, before.state, me, assumeReveals))
+                remember("information rule let random results through on a tentative line (line ${model.table.line.number}, stream " +
+                    "${model.table.line.stream}): ${answers.joinToString { "${it.decision.value}=${it.answer}" }}; a branch works them out again")
         }
         openDraft = null; draftStop = null; draftBefore = null
         // Each event records the response mode it was made under; an assumption the other player's (owner 2026-11-06)
@@ -2222,8 +2271,8 @@ class GameDevice(
 
     /**
      * Whether what [builder] made on [before] would show this player something the information rule holds back (§5): a
-     * hidden card ([InformationRule.revealing]), or a random result (a coin flip deciding a look would tell the result
-     * before it happens if the wait were decided by it; so any outcome with a random result waits, decided without it).
+     * hidden card ([InformationRule.revealing]), or a random result while branches don't work them out again
+     * ([held]; any outcome of it that would show a hidden card too, so nothing tells the result before it happens).
      */
     /** What the information rule held back of the player's last action it refused ([REVEALS_HIDDEN]): the cards it would have
      * shown them, whether a random result, and the random decisions answered; null before any. For the refusal's log line. */
@@ -2232,16 +2281,21 @@ class GameDevice(
 
     private fun heldBackOf(before: InformationRule.Before, builder: EventBuilder): String = informationRule {
         val cards = InformationRule.revealing(before, builder.changes, me, model.view(), assumeReveals)
-        val random = InformationRule.randomResult(builder.engineSteps, before.state, me, assumeReveals)
+        val random = InformationRule.holdsRandom(builder.engineSteps, before.state, me, assumeReveals).let { held ->
+            if (held) "true (\"Reshuffle libraries on branch\" off)"
+            else when (val o = InformationRule.otherOutcomes(before, builder.engineSteps, me, assumeReveals, outcomeCap)) {
+                InformationRule.Outcomes.Nothing -> "false"
+                is InformationRule.Outcomes.Cards -> "an outcome shows cards: ${o.why}"
+                is InformationRule.Outcomes.Unknown -> "true (${o.why})"
+            } }
         val randoms = builder.engineSteps.mapNotNull { step -> (step.input as? Input.Answer)?.takeIf { it.answer is arcanum.engine.decision.Answer.RandomObjects ||
             it.answer is arcanum.engine.decision.Answer.CoinFlip || it.answer is arcanum.engine.decision.Answer.DieRolls }?.decision?.value }
         "cards ${cards.map { it.value }}, random result $random (random answers $randoms)"
     }
 
-    private fun shows(before: InformationRule.Before, builder: EventBuilder): Boolean = informationRule {
+    private fun shows(before: InformationRule.Before, builder: EventBuilder): Held? = informationRule {
         // The model is [before] with the builder's changes made (its builders are on it): its kept view is the after view
-        InformationRule.revealing(before, builder.changes, me, model.view(), assumeReveals).isNotEmpty() ||
-            InformationRule.randomResult(builder.engineSteps, before.state, me, assumeReveals)
+        held(InformationRule.revealing(before, builder.changes, me, model.view(), assumeReveals).isNotEmpty(), before, builder)
     }
 
     /**
@@ -2277,7 +2331,7 @@ class GameDevice(
                     val mark = builder.mark()
                     builder.perform(theirs)
                     builder.answerRandoms()
-                    if (guard != null && shows(guard, builder)) { builder.takeBack(mark); return }
+                    if (guard != null && shows(guard, builder) != null) { builder.takeBack(mark); return }
                     remember("answered ${opponent.value.take(8)}'s one-answer question for them in the event (their Quick, SYS-063): $theirs")
                     return@repeat
                 }
@@ -2309,7 +2363,7 @@ class GameDevice(
             val mark = builder.mark()
             builder.perform(Input.PassPriority(holder))
             builder.answerRandoms()
-            if (yields && guard != null && shows(guard, builder)) {
+            if (yields && guard != null && shows(guard, builder) != null) {
                 builder.takeBack(mark)
                 return
             }
@@ -3465,6 +3519,25 @@ class GameDevice(
         const val SEEN_EVERY_MS = 2_000L
         /** The refusal of an input that would show the player hidden cards while their line is tentative (§5). */
         const val REVEALS_HIDDEN = Authority.REVEALS_HIDDEN
+        /** The refusal of an input that would show the player a random result the information rule holds back (TRN-067: the
+         * game's "Reshuffle libraries on branch" off), or both that and hidden cards. */
+        const val REVEALS_RANDOM = "revealsRandom"
+        const val REVEALS_HIDDEN_OR_RANDOM = "revealsHiddenOrRandom"
+
+        /** The refusal of an input the information rule holds back for [held]. */
+        fun refusalOf(held: Held): String = when (held) {
+            Held.Cards -> REVEALS_HIDDEN
+            Held.Random -> REVEALS_RANDOM
+            Held.Both -> REVEALS_HIDDEN_OR_RANDOM
+        }
+
+        /** What the information rule held back of a refused input ([refusalOf]), or null for any other refusal. */
+        fun heldOf(refusal: String?): Held? = when (refusal) {
+            REVEALS_HIDDEN -> Held.Cards
+            REVEALS_RANDOM -> Held.Random
+            REVEALS_HIDDEN_OR_RANDOM -> Held.Both
+            else -> null
+        }
         const val REWIND_REQUESTED = "rewindRequested"
         /** The note of a draft the main line dropped under it (a branch, a rewind, another event at the head). */
         const val DRAFT_DROPPED = "draftDropped"

@@ -34,9 +34,11 @@ object GameSettingsText {
     const val UNDO_PASSES_MEANING = "Going back past a pass of theirs (letting something resolve) asks them first, as their other moves do"
     // HIS-042 (owner 2026-11-26): the lobby-only reshuffle switches
     const val RESHUFFLE_UNDO = "Reshuffle libraries on undo"
-    const val RESHUFFLE_UNDO_MEANING = "After an undo the next cards drawn may change; off, they stay the same"
+    // Owner 2026-12-05: coin flips, die rolls and random choices follow the same switches (HIS-192)
+    const val RESHUFFLE_UNDO_MEANING = "After an undo the next cards drawn, coin flips, die rolls and random choices may change; off, they stay the same"
     const val RESHUFFLE_BRANCH = "Reshuffle libraries on branch"
-    const val RESHUFFLE_BRANCH_MEANING = "When an answer differs from what was assumed, the next cards drawn may change; off, they stay the same"
+    const val RESHUFFLE_BRANCH_MEANING = "When an answer differs from what was assumed, the next cards drawn, coin flips, die rolls and random " +
+        "choices may change; off, they stay the same, and assumes wait before a random result"
     // Owner 2026-11-26: a pod's Game settings in its setup
     const val TITLE = "Game settings"
     const val POD_NOTE = "Every game started from this pod begins with these; its lobby can still change them."

@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
  * and holding it explains; when Bob comes back and passes, it resolves.
  */
 class InformationRuleAssumeTest : E2e() {
-    private val why get() = "Assuming this would show you hidden cards or a random result: wait for ${bob.name}."
+    private val why get() = "Assuming this would show you hidden cards: wait for ${bob.name}."
 
     // TRN-067, TRN-070, TRN-154, TRN-071, TRN-160: the greyed Assume, its tap refused, its hold's reason; the real pass goes on
     @Test fun assumeIsGreyedWhereItWouldShowHiddenCards() {
@@ -30,7 +30,7 @@ class InformationRuleAssumeTest : E2e() {
         waitUntil("Alice's target bar") { alice.shows(hasText("Choose target player") and isHeading()) }
         alice.node(hasContentDescription("${bob.name}, life 20", substring = true)).performClick()
         waitUntil("Alice waiting for Bob: going on would show hidden cards") {
-            (alice.status as? GameDevice.Status.Waiting)?.reason == GameDevice.Wait.HiddenCards
+            (alice.status as? GameDevice.Status.Waiting)?.reason is GameDevice.Wait.HeldBack
         }
         val assume = hasTestTag("engine-wait-action") and hasContentDescription("Assume resolves")
         waitUntil("the greyed Assume on the main button") { alice.shows(assume and isNotEnabled()) }

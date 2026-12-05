@@ -1519,15 +1519,19 @@ class GameDevice(
      * TRN-067, TRN-160 (owner 2026-12-05): what the information rule holds back of what [builder] made on [before], with
      * [cards] (it shows a hidden card): a random result while the game's "Reshuffle libraries on branch" is off, any result
      * players see ([InformationRule.holdsRandom]: a branch would give the same one); with it on none (a branch works it out
-     * again, HIS-192). Where another outcome of a random result would show a hidden card it counts as showing hidden cards
+     * again, HIS-192). Where some outcome of a random result would show a hidden card it counts as showing hidden cards
      * ([InformationRule.otherOutcomes]), with the switch on or off: neither the hold-back nor its words ever tell how a coin
-     * will land. Null: nothing.
+     * will land; too many outcomes to try hold back as a random result (never a reason that isn't so). Null: nothing.
      */
     private fun held(cards: Boolean, before: InformationRule.Before, builder: EventBuilder): Held? {
         val steps = builder.engineSteps
-        val random = InformationRule.holdsRandom(steps, before.state, me, assumeReveals)
-        return Held.of(cards || InformationRule.otherOutcomes(before, steps, me, assumeReveals) != null, random)
+        val outcomes = InformationRule.otherOutcomes(before, steps, me, assumeReveals, outcomeCap)
+        val random = outcomes is InformationRule.Outcomes.Unknown || InformationRule.holdsRandom(steps, before.state, me, assumeReveals)
+        return Held.of(cards || outcomes is InformationRule.Outcomes.Cards, random)
     }
+
+    /** How many outcomes of one random result the information rule tries at most ([InformationRule.otherOutcomes]; tests lower it). */
+    var outcomeCap = InformationRule.OUTCOME_CAP
 
     /**
      * TRN-071: the status a landing at the other player's wait [point] (state [m]) shows: as [point] at the head, whose Assume is
@@ -2279,7 +2283,11 @@ class GameDevice(
         val cards = InformationRule.revealing(before, builder.changes, me, model.view(), assumeReveals)
         val random = InformationRule.holdsRandom(builder.engineSteps, before.state, me, assumeReveals).let { held ->
             if (held) "true (\"Reshuffle libraries on branch\" off)"
-            else InformationRule.otherOutcomes(before, builder.engineSteps, me, assumeReveals)?.let { "another outcome: $it" } ?: "false" }
+            else when (val o = InformationRule.otherOutcomes(before, builder.engineSteps, me, assumeReveals, outcomeCap)) {
+                InformationRule.Outcomes.Nothing -> "false"
+                is InformationRule.Outcomes.Cards -> "an outcome shows cards: ${o.why}"
+                is InformationRule.Outcomes.Unknown -> "true (${o.why})"
+            } }
         val randoms = builder.engineSteps.mapNotNull { step -> (step.input as? Input.Answer)?.takeIf { it.answer is arcanum.engine.decision.Answer.RandomObjects ||
             it.answer is arcanum.engine.decision.Answer.CoinFlip || it.answer is arcanum.engine.decision.Answer.DieRolls }?.decision?.value }
         "cards ${cards.map { it.value }}, random result $random (random answers $randoms)"

@@ -34,6 +34,7 @@ class AssumeRevealsTest {
     private val toss = Cards.invent("Review Toss", "{U}", "Instant", "Flip a coin. If you win the flip, you gain 6 life.")
     private val roll = Cards.invent("Review Roll", "{U}", "Instant", "Roll a d20.\n1—9 | You gain 2 life.\n10—20 | You gain 4 life.")
     private val peek = Cards.invent("Review Peek", "{U}", "Sorcery", "Flip a coin. If you win the flip, look at target player's hand.")
+    private val wager = Cards.invent("Review Wager", "{U}", "Sorcery", "Flip a coin. If you win the flip, target opponent discards a card at random.")
 
     private fun hand(model: GameModel, player: PlayerId, name: String): ObjectId =
         model.engine.player(player).hand.first { model.engine.obj(it)?.definition?.faces?.first()?.name == name }
@@ -42,13 +43,14 @@ class AssumeRevealsTest {
 
     /** Bob starts and keeps, Alice keeps and is away (his device assumes her passes up to his main phase, "Always"),
      * the game's settings [reveals]; Bob plays an Island and casts [spell] at Alice. */
-    private fun bobCasts(spell: String, reveals: AssumeReveals, seed: Long = 3): DeviceSim {
+    private fun bobCasts(spell: String, reveals: AssumeReveals, seed: Long = 3, outcomeCap: Int? = null): DeviceSim {
         val sim = DeviceSim(EngineGames(seed, decks(spell)))
         sim.reveals = reveals
         val bob = sim.bob
         sim.start(bob)
         sim.keepWhileAway(bob)
         val bobs = sim.device(bob)
+        outcomeCap?.let { bobs.outcomeCap = it }
         assertEquals(GameDevice.Status.YourMove, bobs.status)
         assertIs<GameDevice.Acted.Sent>(bobs.act(Input.PlayLand(bob, hand(bobs.model, bob, "Island"))))
         assertIs<GameDevice.Acted.Sent>(bobs.act(Input.Cast(bob, hand(bobs.model, bob, spell))) { m ->
@@ -139,6 +141,46 @@ class AssumeRevealsTest {
             }
         }
         assertEquals(setOf(true, false), flips, "the games' flips come out both ways")
+    }
+
+    // TRN-067, TRN-154 (review of fix/coin-flip-assume): a flip deciding a random discard from her hand (hands setting off) waits
+    // whichever way the coin would land: the other outcome is followed as far as the one made (its random pick answered too)
+    @Test
+    fun aFlipDecidingARandomDiscardWaitsWhateverTheFlip() {
+        val flips = mutableSetOf<Boolean>()
+        for (seed in 3L..10L) {
+            val sim = bobCasts(wager, AssumeReveals(), seed)
+            assertTrue(waitsForHiddenCards(sim), "seed $seed: ${sim.device(sim.bob).status}")
+            flips += sim.server.state().table.line.let { line ->
+                (LineRandom.answer(sim.server.state().table.secret, line.stream, sim.bob, line.drawn(sim.bob), arcanum.engine.decision.RandomKind.CoinFlip)
+                    as Answer.CoinFlip).won
+            }
+        }
+        assertEquals(setOf(true, false), flips, "the games' flips come out both ways")
+    }
+
+    // TRN-160, TRN-067 (review of fix/coin-flip-assume): more outcomes than the rule tries (a d20 with the cap at 4) hold back as a
+    // random result, with "Reshuffle libraries on branch" on too: never "hidden cards" where there are none
+    @Test
+    fun tooManyOutcomesHoldBackAsARandomResult() {
+        assertTrue(waitsForHiddenCards(bobCasts(roll, AssumeReveals(), outcomeCap = 4), GameDevice.Held.Random))
+        assertTrue(assumedThrough(bobCasts(roll, AssumeReveals(), outcomeCap = 20)))
+    }
+
+    // TRN-067 (review of fix/coin-flip-assume): a random result's outcomes are followed once per event being made, however often
+    // the growing event is checked again (a d20 early in a long End turn)
+    @Test
+    fun aRandomResultsOutcomesAreFollowedOnce() {
+        val sim = bobCasts(roll, AssumeReveals())
+        val rolled = sim.server.line().first { e -> e.engine?.steps.orEmpty().any { (it.input as? Input.Answer)?.answer is Answer.DieRolls } }
+        val before = InformationRule.Before(sim.server.stateAt(rolled.parentId).engine.deepCopy(), null)
+        val steps = rolled.engine!!.steps
+        val start = InformationRule.outcomesFollowed
+        assertEquals(InformationRule.Outcomes.Nothing, InformationRule.otherOutcomes(before, steps, sim.bob, AssumeReveals()))
+        val once = InformationRule.outcomesFollowed - start
+        assertEquals(20L, once, "every roll followed")
+        assertEquals(InformationRule.Outcomes.Nothing, InformationRule.otherOutcomes(before, steps, sim.bob, AssumeReveals()))
+        assertEquals(once, InformationRule.outcomesFollowed - start, "not again")
     }
 
     // TRN-160, TRN-067 (owner 2026-12-05): with "Reshuffle libraries on branch" off the same flip deciding a look waits for both a

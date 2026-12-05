@@ -70,8 +70,9 @@ class AssumeRevealsTest {
             sim.server.line().any { it.assumed?.assumedBy == bob && sim.server.stateAt(it.parentId).engine.stack.isNotEmpty() }
     }
 
-    private fun waitsForHiddenCards(sim: DeviceSim): Boolean =
-        sim.device(sim.bob).status == GameDevice.Status.Waiting(GameDevice.Wait.HiddenCards) && sim.server.state().engine.stack.isNotEmpty()
+    /** Whether Bob's device waits for Alice's real pass, the information rule holding back [held] (TRN-160: the texts say which). */
+    private fun waitsForHiddenCards(sim: DeviceSim, held: GameDevice.Held = GameDevice.Held.Cards): Boolean =
+        sim.device(sim.bob).status == GameDevice.Status.Waiting(GameDevice.Wait.HeldBack(held)) && sim.server.state().engine.stack.isNotEmpty()
 
     // LOB-135, LOB-152, TRN-067, TRN-071: with the library setting on (the game's default) Bob's device assumes Alice's pass over
     // his spell that reveals her library's top cards; with it off that assumption waits, as going on would show them
@@ -118,8 +119,8 @@ class AssumeRevealsTest {
         assertTrue(assumedThrough(bobCasts(toss, AssumeReveals())))
         assertTrue(assumedThrough(bobCasts(toss, AssumeReveals(library = false, hands = true, reshuffleOnUndo = false))))
         assertTrue(assumedThrough(bobCasts(roll, AssumeReveals())))
-        assertTrue(waitsForHiddenCards(bobCasts(toss, AssumeReveals(reshuffleOnBranch = false))))
-        assertTrue(waitsForHiddenCards(bobCasts(roll, AssumeReveals(reshuffleOnBranch = false))))
+        assertTrue(waitsForHiddenCards(bobCasts(toss, AssumeReveals(reshuffleOnBranch = false)), GameDevice.Held.Random))
+        assertTrue(waitsForHiddenCards(bobCasts(roll, AssumeReveals(reshuffleOnBranch = false)), GameDevice.Held.Random))
     }
 
     // TRN-067, TRN-154 (owner 2026-12-05; abreview #9): a flip deciding a look at her hand waits whichever way the coin would land,
@@ -138,6 +139,25 @@ class AssumeRevealsTest {
             }
         }
         assertEquals(setOf(true, false), flips, "the games' flips come out both ways")
+    }
+
+    // TRN-160, TRN-067 (owner 2026-12-05): with "Reshuffle libraries on branch" off the same flip deciding a look waits for both a
+    // hidden card and a random result, whichever way the coin would land: the words never tell the flip either
+    @Test
+    fun aFlipDecidingALookSaysBothWhateverTheFlipWhileBranchesKeepResults() {
+        for (seed in 3L..10L)
+            assertTrue(waitsForHiddenCards(bobCasts(peek, AssumeReveals(reshuffleOnBranch = false), seed), GameDevice.Held.Both), "seed $seed")
+    }
+
+    // TRN-159, TRN-160: what is held back maps to its refusal and back
+    @Test
+    fun aHoldBacksRefusalSaysWhatItHeldBack() {
+        for (held in listOf(GameDevice.Held.Cards, GameDevice.Held.Random, GameDevice.Held.Both))
+            assertEquals(held, GameDevice.heldOf(GameDevice.refusalOf(held)))
+        assertEquals(GameDevice.REVEALS_HIDDEN, GameDevice.refusalOf(GameDevice.Held.Cards))
+        assertEquals(null, GameDevice.heldOf("stale"))
+        assertEquals(GameDevice.Held.Both, GameDevice.Held.of(cards = true, random = true))
+        assertEquals(null, GameDevice.Held.of(cards = false, random = false))
     }
 
     // LOB-135, LOB-153, TRN-067: a face-down card is held back whatever the settings; the other player's library and hand cards

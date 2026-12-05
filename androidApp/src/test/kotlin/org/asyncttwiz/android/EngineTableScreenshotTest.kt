@@ -490,7 +490,7 @@ class EngineTableScreenshotTest {
         assertIs<GameDevice.Acted.Sent>(game.send(inputs))
         game.tick(4_000)
         val waiting = assertIs<GameDevice.Status.Waiting>(game.device.status)
-        assertEquals(GameDevice.Wait.HiddenCards, waiting.reason)
+        assertEquals(GameDevice.Wait.HeldBack(), waiting.reason)
         render(game, glance.a, ReceivedPresence(OpponentPresence(PresenceState.OFFLINE, idleSeconds = 0), monotonicMillis()))
         compose.onNodeWithTag("engine-wait-action").assert(hasContentDescription("Assume resolves")).assertIsNotEnabled()
         compose.onNodeWithTag("engine-wait-action").performClick()

@@ -520,9 +520,9 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
                     WaitAction("Cancel request", Icons.Outlined.Close, assumption = false) { g.cancelRequest(); pump() }
                 // TRN-067, TRN-071 (owner gallery review, 2026-11-06): where assuming their answer would show hidden
                 // information (or a random result a branch wouldn't work out again), Assume shows greyed; holding it says why
-                status.reason == GameDevice.Wait.HiddenCards -> WaitAction(
+                status.reason is GameDevice.Wait.HeldBack -> WaitAction(
                     if (state.stack.isNotEmpty()) "Assume resolves" else "Assume pass", AssumeIcon,
-                    refusal = "Assuming this would show you hidden cards: wait for $name.") {}
+                    refusal = "Assuming this would show you ${CastController.heldWords((status.reason as GameDevice.Wait.HeldBack).held)}: wait for $name.") {}
                 else -> null
             }
         }
@@ -683,8 +683,7 @@ val LocalEngineRoutes = staticCompositionLocalOf<EngineTableRoutes?> { null }
 
 /** The note for a refusal of the player's own action (SYS-012: never dropped silently), or null when it shakes instead
  * (any other refusal: what it was made on, or the main button, [TableToolkitController.refusedShake]). */
-fun refusedText(reason: String): String? = when (reason) {
-    GameDevice.REVEALS_HIDDEN -> CastController.WAIT_TO_CATCH_UP
+fun refusedText(reason: String): String? = GameDevice.heldOf(reason)?.let(CastController::waitToCatchUp) ?: when (reason) {
     "stale", "newLine" -> NOT_TAKEN
     GameDevice.DRAFT_DROPPED -> NOT_TAKEN
     else -> null
@@ -728,7 +727,7 @@ const val NOT_TAKEN = "That wasn't taken: the game moved on first. The table sho
  * and the button holds nothing, in plain words; null where nobody else is waited on (your own events on their way, an undo
  * request or a result suggestion, answered in their own dialogs). */
 fun quietWaitText(wait: GameDevice.Wait, opponent: String): String? = when (wait) {
-    is GameDevice.Wait.Respond, is GameDevice.Wait.MayAct, GameDevice.Wait.HiddenCards -> "$opponent's answer…"
+    is GameDevice.Wait.Respond, is GameDevice.Wait.MayAct, is GameDevice.Wait.HeldBack -> "$opponent's answer…"
     GameDevice.Wait.Blockers -> "$opponent is blocking…"
     GameDevice.Wait.Keep -> "$opponent's mulligan…"
     is GameDevice.Wait.Choosing -> "$opponent is choosing…"
@@ -744,7 +743,7 @@ fun waitingText(wait: GameDevice.Wait, play: TableBoard, opponent: String): Stri
     GameDevice.Wait.Keep -> "$opponent is deciding on a mulligan"
     is GameDevice.Wait.Choosing -> "$opponent is choosing" + (wait.source?.let { engineName(play, it) }?.let { " · $it" } ?: "")
     GameDevice.Wait.TheirTurn -> "Waiting for $opponent"
-    GameDevice.Wait.HiddenCards -> "Waiting for $opponent · going on would show you hidden cards"
+    is GameDevice.Wait.HeldBack -> "Waiting for $opponent · going on would show you ${CastController.heldWords(wait.held)}"
     GameDevice.Wait.Request -> "Waiting for the undo request to be answered"
     GameDevice.Wait.Suggestion -> "Waiting for an answer to the suggested result"
     GameDevice.Wait.Sending -> null

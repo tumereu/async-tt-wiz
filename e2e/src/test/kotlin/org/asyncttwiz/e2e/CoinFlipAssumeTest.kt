@@ -53,7 +53,7 @@ class CoinFlipAssumeTest : E2e() {
     /** What [player]'s device held back for the information rule (TRN-071: its own pass stopping before the flip, or a press of
      * Resolve refused, TRN-159; the wait with a greyed Assume, TRN-160), else null. */
     private fun heldBack(player: E2ePlayer): String? {
-        val greyed = (player.status as? GameDevice.Status.Waiting)?.reason == GameDevice.Wait.HiddenCards
+        val greyed = (player.status as? GameDevice.Status.Waiting)?.reason is GameDevice.Wait.HeldBack
         val held = player.engine { device.heldBack }
         if (!greyed && held == null) return null
         return "${player.name} held back at turn ${player.state.turn.number} ${player.state.turn.step}, stack ${player.state.stack.size}" +

@@ -265,7 +265,7 @@ class AbReviewTest {
         assertIs<GameDevice.Acted.Sent>(bobs.act(Input.PlayLand(bob, hand(bobs.model, bob, "Island"))))
         assertIs<GameDevice.Acted.Sent>(bobs.act(Input.Cast(bob, hand(bobs.model, bob, toss))))
         sim.settle(only = listOf(bob))
-        assertTrue(bobs.status != GameDevice.Status.Waiting(GameDevice.Wait.HiddenCards), "${bobs.status}")
+        assertTrue(bobs.status != GameDevice.Status.Waiting(GameDevice.Wait.HeldBack()), "${bobs.status}")
         assertTrue(sim.server.state().engine.stack.isEmpty(), "the toss resolved on Bob's assumption of Alice's pass")
         assertTrue(sim.server.line().any { e -> e.engine?.steps.orEmpty().any { (it.input as? Input.Answer)?.answer is arcanum.engine.decision.Answer.CoinFlip } })
         // HIS-087, HIS-203 (owner 2026-12-05: a coin flip is like a draw): undoing his cast past the flip he saw asks Alice

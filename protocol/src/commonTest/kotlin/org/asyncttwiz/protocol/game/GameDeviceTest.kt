@@ -492,7 +492,7 @@ class GameDeviceTest {
         val device = sim.device(sim.bob)
         device.settings(device.settings.copy(assume = AssumeResolves.Normal))
         val landing = assertIs<GameDevice.Landing.At>(sim.landingOfCast("Ember Exposure", landName = "Island"))
-        assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.HiddenCards), landing.rest.status)
+        assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.HeldBack()), landing.rest.status)
         sim.settle(only = listOf(sim.bob))
         assertEquals(landing.rest.status, device.status, "as his device then waits")
     }
@@ -664,7 +664,7 @@ class GameDeviceTest {
         sim.bobCasts("Cerebral Scan")
         sim.settle()
         val bob = sim.bob; val alice = sim.alice
-        assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.HiddenCards), sim.device(bob).status)
+        assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.HeldBack()), sim.device(bob).status)
         assertEquals(GameDevice.Acted.Refused("noOffer"), sim.device(bob).assume())
         // Alice catches up and passes for real: the spell resolves, Bob looks at her hand as the rules allow
         val device = sim.load(alice)

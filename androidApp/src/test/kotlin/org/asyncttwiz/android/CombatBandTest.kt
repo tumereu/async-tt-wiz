@@ -918,7 +918,7 @@ class CombatBandTest {
     }
 
     // CMB-102 (problem report EZZ6PF; the preview made here to depend on a choice: an attack trigger's target): while Bob declares
-    // blockers the red "Depends on a choice" chip sits inside the band just left of the eye, not over his creatures; holding it
+    // blockers the red "Choice" chip sits inside the band just left of the eye, not over his creatures; holding it
     // names the choice assumed and the answer taken
     @Test fun aPreviewThatDependsOnAChoiceShowsItsChipByTheEye() {
         val attacker = aliceDeclaring()
@@ -936,13 +936,13 @@ class CombatBandTest {
         compose.waitForIdle()
         compose.onNodeWithTag(DEPENDS_CHIP_TAG, useUnmergedTree = true).assertExists()
         captureShot("$SCREENSHOTS/combat-band/depends-chip.png",
-            "Bob declares blockers and the damage preview was made to depend on a choice (an attack trigger's target, set by the test): the red \"Depends on a choice\" chip sits inside the band at its top right, just left of the eye, clear of his creatures.")
+            "Bob declares blockers and the damage preview was made to depend on a choice (an attack trigger's target, set by the test): the red \"Choice\" chip sits inside the band at its top right, just left of the eye, clear of his creatures.")
         compose.onNodeWithTag(DEPENDS_CHIP_TAG, useUnmergedTree = true).performTouchInput { longClick() }
         compose.waitForIdle()
         val alice = listOf(k.f.game.inviter, k.f.game.recipient).single { it.accountId == k.f.a }.username
         compose.onNodeWithText("Assumes $alice's Ember Cub trigger: targets → Ember Cub").assertExists()
         captureShot("$SCREENSHOTS/combat-band/depends-chip-tip.png",
-            "Bob holds the \"Depends on a choice\" chip: its tip says \"Assumes $alice's Ember Cub trigger: targets → Ember Cub\", the choice the preview assumed and the answer it took.")
+            "Bob holds the \"Choice\" chip: its tip says \"Assumes $alice's Ember Cub trigger: targets → Ember Cub\", the choice the preview assumed and the answer it took.")
     }
 
     // CMB-064, TBL-240 (owner, 2026-11-26): while Alice declares attackers Bob's Ember Skyguard (flying, deathtouch) and Ember Thornwall

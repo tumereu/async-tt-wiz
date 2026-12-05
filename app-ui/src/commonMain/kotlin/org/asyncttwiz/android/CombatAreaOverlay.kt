@@ -77,7 +77,7 @@ private val COMBAT_KEYWORDS = listOf("Flying", "Reach", "Menace", "Trample", "Fi
  */
 @Composable
 fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableScene, viewer: String, writable: Boolean,
-    /** The players' names by account (CMB-102: the "Depends on a choice" chip's hold tip names whose choice it is). */
+    /** The players' names by account (CMB-102: the "Choice" chip's hold tip names whose choice it is). */
     names: Map<String, String> = emptyMap(),
     /** TBL-117, CMB-034 (owner playtest 2026-11-06): the item a finger is down on and how far its glow has grown (0–1). */
     pressed: () -> Pair<String, Float>? = { null },
@@ -332,7 +332,7 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
         .layout { measurable, constraints -> val p = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
             layout(p.width, p.height) { p.place(-p.width, 0) } }) {
         HoldTip(dependsTip(preview.assumedChoices, viewer, names)) {
-            PreviewChip("Depends on a choice", PreviewRed, Modifier.testTag(DEPENDS_CHIP_TAG), "The preview assumes the suggested answer to a choice on the way")
+            PreviewChip("Choice", PreviewRed, Modifier.testTag(DEPENDS_CHIP_TAG), "The preview assumes the suggested answer to a choice on the way")
         }
     }
     if (shown.preview != null && combat != null) {
@@ -347,11 +347,11 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
     }
 }
 
-/** The test tag of the damage preview's "Depends on a choice" chip (CMB-102). */
+/** The test tag of the damage preview's "Choice" chip (CMB-102). */
 const val DEPENDS_CHIP_TAG = "depends-on-a-choice"
 
 /**
- * CMB-102: the hold tip of the "Depends on a choice" chip: each choice the preview assumed with the answer it took, "Assumes
+ * CMB-102: the hold tip of the "Choice" chip: each choice the preview assumed with the answer it took, "Assumes
  * Bob's Ember Raider trigger: targets → Ember Cub" (the viewer's own as "your"), one per line.
  */
 fun dependsTip(choices: List<org.asyncttwiz.automatum.AssumedChoice>, viewer: String, names: Map<String, String>): String {

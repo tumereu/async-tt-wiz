@@ -14,7 +14,7 @@ import kotlin.test.assertTrue
 class CombatPreviewTest : E2e() {
     // CMB-102, CMB-029: Bob has an Ember Dasher to block with; Alice attacks with her hasty first-striking Ember Duelist, whose
     // "deals combat damage to a player, you may draw a card" comes after all the damage: while Bob declares blockers his chip shows
-    // the preview (20 → 19) and no "Depends on a choice" chip shows
+    // the preview (20 → 19) and no "Choice" chip shows
     @Test fun aChoiceAfterTheDamageShowsNoDependsChip() {
         startGame(TestDeck("Duelists", listOf(TestCards.mountain to 20, TestCards.duelist to 20)),
             TestDeck("Dashers", listOf(TestCards.mountain to 20, TestCards.dasher to 20)), bobStarts = true,
@@ -42,6 +42,6 @@ class CombatPreviewTest : E2e() {
             bob.state.turn.step == TurnStep.DeclareBlockers && bob.shows(preview)
         }
         assertTrue(!bob.shows(hasContentDescription("The preview assumes the suggested answer to a choice on the way")),
-            "no Depends on a choice chip: ${bob.screen()}")
+            "no Choice chip: ${bob.screen()}")
     }
 }

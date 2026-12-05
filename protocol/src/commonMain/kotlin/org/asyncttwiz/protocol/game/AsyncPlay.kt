@@ -174,7 +174,8 @@ object Rewind {
         var assumedPasses = 0
         var othersPasses = 0
         var kept = 0
-        fun counts() = "yours $own (your assumed passes for them $assumedPasses), others' passes $othersPasses " +
+        var yoursAssumed = 0
+        fun counts() = "yours $own (your assumed passes for them $assumedPasses, your passes they assumed for you $yoursAssumed), others' passes $othersPasses " +
             "(${if (passes) "counted: the game's setting" else "never counted"}), others' table-only kept $kept"
         fun request(reason: String, event: GameEvent, what: String) = Verdict(reason,
             "request ($reason) at ${event.id.take(8)} by ${event.author.take(8)}: $what; ${after.size} event(s) after ${target.take(8)}, before it ${counts()}")
@@ -190,9 +191,15 @@ object Rewind {
                 }
                 // Owner problem report VXSGKH: their passes (tapped, by their device, assumed and confirmed) never count
                 othersInput(model.engine, engine)?.let { return request("otherPlayersInput", event, "their ${it.toString().substringBefore('(')}") }
-                // N15 (owner 2026-11-19): unless the game's setting counts them as their input (LOB-135)
-                if (passes) return request("otherPlayersPass", event, "their pass (the game's setting: passes need a request)")
-                othersPasses++
+                // HIS-232: their assumption of your own pass (every pass in it yours) is your pass, not theirs
+                if (engine.steps.mapNotNull { it.input }.all { it is Input.PassPriority && it.player == player }) {
+                    own++
+                    yoursAssumed++
+                } else {
+                    // N15 (owner 2026-11-19): unless the game's setting counts them as their input (LOB-135)
+                    if (passes) return request("otherPlayersPass", event, "their pass (the game's setting: passes need a request)")
+                    othersPasses++
+                }
             } else {
                 // Your assumption of another player's real input (a block, a keep) is theirs once they have seen it
                 // (their pass too while the game's setting counts their passes, N15)

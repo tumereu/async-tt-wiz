@@ -406,6 +406,31 @@ class AuthorityTest {
         assertEquals("confirmed", server.rewindNeeds(bob, beforeLand, passes = true))
     }
 
+    // HIS-232, HIS-202: with the game setting "Undo past the other player's passes needs a request" on, the other player's
+    // assumption of the undoer's own pass is the undoer's pass, not theirs: going back past it stays free; her own pass after
+    // it still needs a request
+    @Test
+    fun yourPassTheyAssumedIsNotTheirPassWithTheSetting() {
+        val server = AsyncServer(EngineGames(3, List(40) { "Forest" } to List(40) { "Island" }))
+        val alice = server.alice; val bob = server.bob
+        server.start(alice)
+        server.keepAndAssumeKeep(alice)
+        server.atOwnMain(alice)
+        // Alice passes in her main phase: Bob's priority there is the point he goes back to
+        server.act(alice, Input.PassPriority(alice)).getOrThrow()
+        assertEquals(bob, server.state().engine.priority.holder)
+        server.seen(bob, server.head)
+        val bobsPriority = server.head
+        // Her phone assumes his pass
+        server.act(alice, Input.PassPriority(bob), assumed = true).getOrThrow()
+        assertEquals(TurnStep.BeginningOfCombat, server.state().engine.turn.step)
+        assertNull(server.rewindNeeds(bob, bobsPriority, passes = true), "only his own pass, assumed by her")
+        // Her own pass after it is hers
+        server.act(alice, Input.PassPriority(alice)).getOrThrow()
+        assertEquals("otherPlayersPass", server.rewindNeeds(bob, bobsPriority, passes = true))
+        assertNull(server.rewindNeeds(bob, bobsPriority), "the setting off: free")
+    }
+
     // I-D56 §11: conceding while behind is the conceder's real input at their local head: a branch
     @Test
     fun aConcessionWhileBehindBranches() {

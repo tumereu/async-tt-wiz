@@ -341,12 +341,21 @@ class CombatCostPanelTest {
         assertEquals(listOf(cub), CombatFlow.lanes(kit.alice.play().board.combat).first.map { it.cardId }, "the staging as it was")
         captureShot("$SCREENSHOTS/combat-costs/back.png",
             "Alice pressed Back in the costs panel: it is gone, nothing declared; her Ember Cub is still staged with its amber {2} chip and the main button reads Attack (1) again.")
-        // Undo closes it the same way, taking nothing back
+    }
+
+    // CMB-100, HIS-273 (owner 2026-12-04): Undo with the costs panel open closes it and goes on back to before she began the
+    // declaration: her Main 1 before her To combat, nothing staged
+    @Test fun undoFromThePanelGoesBeforeToCombat() {
+        val kit = cubKit()
+        cubWithACost(kit)
+        kit.toolkit.cast.autotap = false
         pressMain(kit)
         assertTrue(kit.toolkit.combat.costPanelOpen(kit.alice.play()))
         assertTrue(kit.routes.undo())
+        kit.playOn("Alice back in her Main 1") { kit.aliceMain() }
         assertFalse(kit.toolkit.combat.costPanelOpen(kit.alice.play()), "Undo closed it")
-        assertEquals(listOf(cub), CombatFlow.lanes(kit.alice.play().board.combat).first.map { it.cardId }, "and took nothing back")
+        assertNull(kit.state().combat, "nothing declared")
+        assertNull(kit.alice.device.model.table.attackDraft, "nothing staged")
     }
 
     // CMB-098, CMB-099 (CR 509.1d): Alice's Ember Tollward attacks ("creatures can't block unless their controller pays {1}");

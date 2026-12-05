@@ -408,7 +408,8 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         val me = PlayerId(account.toString())
         val warm = take(play)
         val model = if (warm == null) history.stateAt(target) else history.move(warm.model, warm.at, target)
-        if (!approved) Rewind.judge(model.copy(), target, after, me, seats.filter { it.account != account }.map { it.head }, passes)
+        if (!approved) Rewind.judge(model.copy(), target, after, me, seats.filter { it.account != account }.map { it.head }, passes,
+            seats.firstOrNull { it.account == account }?.head)
             .also { org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info("Rewind of play {} to {} by {} judged: {}", play, target, account, it.why) }
             .reason?.let { keepWarm(play, history, LiveState(target, model), head); throw Refusal("requestNeeded") }
         store.delete(after.map { it.id })

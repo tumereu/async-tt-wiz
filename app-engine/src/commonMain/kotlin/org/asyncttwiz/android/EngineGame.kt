@@ -239,7 +239,10 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val landingUnknown: Boolean = false,
         /** HIS-251 (owner 2026-11-25): the other player's open undo [request] waits until this view has caught up to where they
          * asked it from: its dialog isn't shown meanwhile. */
-        val requestHeld: Boolean = false) {
+        val requestHeld: Boolean = false,
+        /** HIS-119, HIS-273 (owner 2026-12-04): the player's passes on [older] and [line] that took them into a step where their
+         * turn-based action followed ([GameDevice.entries]): timeline events of theirs ("You went to blockers"). */
+        val entries: Map<String, org.asyncttwiz.protocol.game.EntryStep> = emptyMap()) {
         /** What the engine thread worked out with [board]: its computed card values, the player's
          * hand plays (on an own action's early board right after it is published, before the action's follow-up work,
          * [EngineBoardValues.promisePlays]) and, when first asked, the card menus' plays (on an own action's board with its
@@ -546,7 +549,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             ownStepHeld = ownStepHeld,
             ownStepComes = status == GameDevice.Status.YourMove && device.ownStepNext, engine = engine,
             rest = rest, landing = landingRest?.copyWith(rest), landingUnknown = landing != null && landingRest == null,
-            requestHeld = requestHeldBack())
+            requestHeld = requestHeldBack(), entries = device.entries())
         lastShown = shown
         timing?.let { it.boardEnd = clock(); it.version = shown.version; play.values?.promisePlays() }
         worker.main {
@@ -760,7 +763,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             last.needsReload, last.pausing, last.takingBack, last.reveal, last.older, last.olderComplete, last.show,
             last.showDone, last.takeBack, last.branchStop, last.turnChange, last.combatHold, ownActionShown = true, opponentAt = last.opponentAt, moments = last.moments,
             ownStepHeld = last.ownStepHeld || passFollows, ownStepComes = last.ownStepComes || passFollows, coming = comingShows(last.moments),
-            engine = engine, landing = early.first, landingUnknown = early.second, requestHeld = last.requestHeld)
+            engine = engine, landing = early.first, landingUnknown = early.second, requestHeld = last.requestHeld, entries = last.entries)
         timing.boardEnd = clock(); timing.version = shown.version
         play.values?.promisePlays()
         worker.main {
@@ -831,7 +834,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         /** HIS-042 (owner 2026-11-19): the players (account ids) whose library cards the events taken back touched. */
         val libraries: Set<String> = emptySet(),
         /** The undo was an undo request's, approved (HIS-099): both players were told of the reshuffle in its dialogs. */
-        val requested: Boolean = false)
+        val requested: Boolean = false,
+        /** HIS-273: [event] is the player's own pass that took them into a step where this turn-based action of theirs followed. */
+        val entry: org.asyncttwiz.protocol.game.EntryStep? = null)
 
     /** A rewind arriving (engine thread): who undid (or branched, [branch]), to where, and the line shown before it.
      * [reapplied] (HIS-115): the branch is their opening move (or rewind) making this player's line again, for the log. */
@@ -997,7 +1002,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             "(${undone.joinToString(",") { it.id.take(8) }}), ${if (r.requested) "an approved request" else "free"}, " +
             "libraries touched: ${libraries.joinToString { it.take(8) }.ifEmpty { "none" }}")
         lastTransition = Transition(++transitions, after.nodeId, false, changes, emptySet(), emptyList(), undone.asReversed(), steps,
-            Undone(r.by, first, r.state, r.branch, libraries, r.requested))
+            Undone(r.by, first, r.state, r.branch, libraries, r.requested,
+                first?.let { e -> lastShown?.entries?.get(e.id) }.takeIf { r.by == me }))
         pt = ptNow
         loaded = false
         return true
@@ -2085,7 +2091,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         if (after.isEmpty()) return@await null
         val at = (device.reach(target) as? GameDevice.Reach.State)?.model ?: return@await true
         val others = device.localHeads.filterKeys { it != PlayerId(me) }.values.toList()
-        org.asyncttwiz.protocol.game.Rewind.requestNeeded(at, target, after, PlayerId(me), others, device.assumeReveals.undoPastPasses) != null
+        org.asyncttwiz.protocol.game.Rewind.requestNeeded(at, target, after, PlayerId(me), others, device.assumeReveals.undoPastPasses, device.confirmedHead()) != null
     }
     /** HIS-099: the Undo dialog's view of going back to just after [target]: the board there as the player sees it
      * (null when the device can't reach it exactly) and [undoNeedsRequest]'s answer, from one walk back from the shown
@@ -2126,7 +2132,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val others = device.localHeads.filterKeys { it != PlayerId(me) }.values.toList()
         // The request check plays the later events on its own copy; the board keeps the state at the point
         val needs = if (after.isEmpty()) null
-            else org.asyncttwiz.protocol.game.Rewind.requestNeeded(at.copy(), target, after, PlayerId(me), others, device.assumeReveals.undoPastPasses) != null
+            else org.asyncttwiz.protocol.game.Rewind.requestNeeded(at.copy(), target, after, PlayerId(me), others, device.assumeReveals.undoPastPasses, device.confirmedHead()) != null
         val board = runCatching { table(EngineProjection.project(base, at, me, target, null, null, tokenArt), at, target) }.getOrNull()
         val libraries = reshuffledBy(after)
         return UndoPreview(board, needs, libraries = libraries)

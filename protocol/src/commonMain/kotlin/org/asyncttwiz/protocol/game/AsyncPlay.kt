@@ -100,8 +100,8 @@ object Rewind {
      * players' passes count as their real input.
      */
     fun requestNeeded(model: GameModel, target: String, after: List<GameEvent>, player: PlayerId, others: List<String>,
-        passes: Boolean = false): String? =
-        judge(model, target, after, player, others, passes).reason
+        passes: Boolean = false, own: String? = null): String? =
+        judge(model, target, after, player, others, passes, own).reason
 
     /**
      * [requestNeeded] with its account ([Verdict.why]). A rewind of [player]'s inside their opening to before the other
@@ -109,14 +109,14 @@ object Rewind {
      * after it isn't taken back but made again on the point the rewind lands on (HIS-115).
      */
     fun judge(model: GameModel, target: String, after: List<GameEvent>, player: PlayerId, others: List<String>,
-        passes: Boolean = false): Verdict {
+        passes: Boolean = false, own: String? = null): Verdict {
         val at = if (model.engine.turn.number == 0) reapplies(model.copy(), after, player) else null
-        if (at == null) return judgeAll(model, target, after, player, others, passes)
+        if (at == null) return judgeAll(model, target, after, player, others, passes, own)
         val before = after.take(at)
         val ids = before.map { it.id }.toSet()
         // A local head on the line made again has seen everything before it
         val seen = others.map { if (it == target || it in ids) it else before.last().id }
-        val verdict = judgeAll(model, target, before, player, seen, passes)
+        val verdict = judgeAll(model, target, before, player, seen, passes, own)
         return Verdict(verdict.reason, verdict.why + "; the other player's line of ${after.size - at} event(s) after ${before.last().id.take(8)} " +
             "rests on their assumed keep about you: made again, not taken back (HIS-115)")
     }
@@ -166,15 +166,20 @@ object Rewind {
     class Reapplied(val standing: List<GameEvent>, val reapply: Reapply.Result, val base: String, val atBase: GameModel)
 
     private fun judgeAll(model: GameModel, target: String, after: List<GameEvent>, player: PlayerId, others: List<String>,
-        passes: Boolean): Verdict {
+        passes: Boolean, own: String?): Verdict {
         // The index in [after] of the last event another player has seen (−1: none)
         val seen = others.maxOfOrNull { head -> if (head == target) -1 else after.indexOfFirst { it.id == head } } ?: -1
+        // The index in [after] of the player's own local head (−1: at or before the target; unknown: everything confirmed)
+        val mine = if (own == null) after.size else if (own == target) -1 else after.indexOfFirst { it.id == own }
         val undone = mutableListOf<GameEvent>()
-        var own = 0
+        var ownCount = 0
         var assumedPasses = 0
         var othersPasses = 0
         var kept = 0
-        fun counts() = "yours $own (your assumed passes for them $assumedPasses), others' passes $othersPasses " +
+        var yoursAssumed = 0
+        var aboutYou = 0
+        fun counts() = "yours $ownCount (your assumed passes for them $assumedPasses, your passes they assumed for you $yoursAssumed), " +
+            "their unconfirmed assumptions about you $aboutYou, others' passes $othersPasses " +
             "(${if (passes) "counted: the game's setting" else "never counted"}), others' table-only kept $kept"
         fun request(reason: String, event: GameEvent, what: String) = Verdict(reason,
             "request ($reason) at ${event.id.take(8)} by ${event.author.take(8)}: $what; ${after.size} event(s) after ${target.take(8)}, before it ${counts()}")
@@ -188,17 +193,44 @@ object Rewind {
                     kept++
                     continue
                 }
+                // HIS-202 (owner 2026-12-05, Q C): their assumption about your own decision (your blocks, your keep) that you
+                // haven't confirmed is yours to answer: it never counts as their input
+                val about = event.assumed?.input?.takeIf { it !is Input.PassPriority }?.let { WhoActs.playerOf(model.engine, it) }
+                if (about == player && i > mine) {
+                    aboutYou++
+                    // What their device made after the guess in the same event is judged as ever
+                    val first = engine.steps.indexOfFirst { it.input != null }
+                    val after = engine.steps.drop(first + 1)
+                    if (after.any { it.input != null }) {
+                        val state = model.engine.deepCopy()
+                        engine.steps.take(first + 1).forEach { step -> step.changes.forEach { state.apply(it) } }
+                        othersInput(state, EnginePart(engine.timestampBefore, after))?.let {
+                            return request("otherPlayersInput", event, "their ${it.toString().substringBefore('(')} after their guess about you")
+                        }
+                        if (passes && after.any { (it.input as? Input.PassPriority)?.player.let { p -> p != null && p != player } })
+                            return request("otherPlayersPass", event, "their pass after their guess about you (the game's setting: passes need a request)")
+                    }
+                }
                 // Owner problem report VXSGKH: their passes (tapped, by their device, assumed and confirmed) never count
-                othersInput(model.engine, engine)?.let { return request("otherPlayersInput", event, "their ${it.toString().substringBefore('(')}") }
-                // N15 (owner 2026-11-19): unless the game's setting counts them as their input (LOB-135)
-                if (passes) return request("otherPlayersPass", event, "their pass (the game's setting: passes need a request)")
-                othersPasses++
+                else if (othersInput(model.engine, engine) != null) {
+                    val input = othersInput(model.engine, engine)
+                    return request("otherPlayersInput", event, "their ${input.toString().substringBefore('(')}")
+                }
+                // HIS-232: their assumption of your own pass (every pass in it yours) is your pass, not theirs
+                else if (engine.steps.mapNotNull { it.input }.all { it is Input.PassPriority && it.player == player }) {
+                    ownCount++
+                    yoursAssumed++
+                } else {
+                    // N15 (owner 2026-11-19): unless the game's setting counts them as their input (LOB-135)
+                    if (passes) return request("otherPlayersPass", event, "their pass (the game's setting: passes need a request)")
+                    othersPasses++
+                }
             } else {
                 // Your assumption of another player's real input (a block, a keep) is theirs once they have seen it
                 // (their pass too while the game's setting counts their passes, N15)
                 val assumed = engine?.steps?.firstNotNullOfOrNull { s -> s.input?.takeIf { s.assumedBy != null && (passes || it !is Input.PassPriority) } }
                 if (assumed != null && i <= seen) return request("confirmed", event, "your assumed ${assumed.toString().substringBefore('(')} for them, seen")
-                own++
+                ownCount++
                 if (event.assumed?.input is Input.PassPriority) assumedPasses++
             }
             if (engine != null) {

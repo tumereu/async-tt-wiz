@@ -603,3 +603,4 @@ number	item	screenshot	catalog	decisions	sequence
 994	Main button during her own trigger shown: where her own passes land is the other player's wait, its Assume already shown	engine/landing-assume.png	TRN-119 TRN-070		landing
 995	Main button during the other player's spell shown: nothing of hers waits where it lands, the quiet status, nothing skipped	engine/landing-quiet.png	TRN-119 TRN-004 HIS-148		landing
 996	Main button Skip where the phone can't tell where its own passes land: a fast-forward icon over "Skip" in the main button's own colours	engine/landing-skip.png	TRN-119 TRN-165		landing
+997	Game log and timeline: your pass after their attack that took you into your blockers, "You went to blockers", an Undo point shown only to you	history/game-log-consequences-bob.png	HIS-119 HIS-274 HIS-099		Undo midway

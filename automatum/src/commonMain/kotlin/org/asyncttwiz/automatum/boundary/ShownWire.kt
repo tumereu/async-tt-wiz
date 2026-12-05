@@ -76,6 +76,8 @@ class ShownWire(
     val landing: RestWire? = null,
     /** TRN-119: where they land can't be foreseen (the app's `EngineGame.Shown.landingUnknown`). */
     val landingUnknown: Boolean = false,
+    /** HIS-119, HIS-273: the player's entry passes (the app's `EngineGame.Shown.entries`). */
+    val entries: Map<String, org.asyncttwiz.protocol.game.EntryStep> = emptyMap(),
 ) {
     companion object {
         fun encode(wire: ShownWire): String = EngineMessages.json.encodeToString(serializer(), wire)
@@ -149,7 +151,8 @@ class TableChangeWire(val target: String, val kind: String, val color: CounterCo
 /** What an undo took back (the app's `EngineGame.Undone`): its state as the board [board] the page holds, or [state] whole. */
 @Serializable
 class UndoneWire(val by: String, val event: String? = null, val board: Long? = null, val state: JsonElement? = null, val branch: Boolean = false,
-    val libraries: List<String> = emptyList(), val requested: Boolean = false)
+    val libraries: List<String> = emptyList(), val requested: Boolean = false,
+    val entry: org.asyncttwiz.protocol.game.EntryStep? = null)
 
 /** A turn change (the app's `TurnChange`): whole when new, else [known]. */
 @Serializable

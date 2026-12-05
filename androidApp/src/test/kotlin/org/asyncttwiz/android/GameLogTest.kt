@@ -201,7 +201,7 @@ class GameLogTest {
         compose.runOnIdle { alicesLog = false }
         compose.waitForIdle()
         captureShot("$SCREENSHOTS/history/game-log-consequences-bob.png",
-            "Bob opened the Game log of the same game: the same indented lines from his side, \"You lost\" under each \"Combat damage\" line, his own name and cards in green and Alice's in red.")
+            "Bob opened the Game log of the same game: the same indented lines from his side, \"You lost\" under each \"Combat damage\" line, his own name and cards in green and Alice's in red; his pass after her attack that took him into his blockers reads \"You went to blockers\" (his own Undo point, shown only to him).")
     }
 
     // HIS-243, HIS-245, WEB-015: the desktop table's Game log, the same targeted lines

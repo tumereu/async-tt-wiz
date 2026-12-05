@@ -13,6 +13,7 @@ import arcanum.engine.state.TargetRef
 import org.asyncttwiz.protocol.HistoryIcon
 import org.asyncttwiz.protocol.PlayZone
 import org.asyncttwiz.protocol.TurnPosition
+import org.asyncttwiz.protocol.game.EntryStep
 import org.asyncttwiz.protocol.game.GameEvent
 import org.asyncttwiz.protocol.game.MainPress
 import org.asyncttwiz.protocol.game.TableChange as GameTableChange
@@ -391,9 +392,26 @@ object EngineEventText {
      * Spark resolved") or is [viewer]'s own main button press ([ownPress]: "You ended the turn", "You went to combat"); a
      * pass that led only to a new step or turn shows as the separator before the next event instead.
      */
-    fun onTimeline(event: GameEvent, viewer: String): Boolean =
-        if (pass(event)) ownPress(event, viewer) != null || event.engine?.changes.orEmpty().any { it is Change.StackItemRemoved }
+    fun onTimeline(event: GameEvent, viewer: String, entries: Map<String, EntryStep> = emptyMap()): Boolean =
+        if (pass(event)) ownPress(event, viewer) != null || event.id in entries || event.engine?.changes.orEmpty().any { it is Change.StackItemRemoved }
         else !hidden(event)
+
+    /** HIS-119, HIS-273: whether [event] has words of the viewer's own on the timeline: their main button press
+     * ([ownPress]), or their pass that took them into a step where their turn-based action followed ([entries]). */
+    fun ownText(event: GameEvent, viewer: String, entries: Map<String, EntryStep> = emptyMap()): Boolean =
+        ownPress(event, viewer) != null || event.id in entries
+
+    /**
+     * HIS-119, HIS-274 to HIS-278 (owner 2026-12-04, question A): where the viewer's own pass took them when their turn-based
+     * action followed, shown only to them: "went to blockers". The words live here alone.
+     */
+    fun wentInto(step: EntryStep): String = when (step) {
+        EntryStep.Attackers -> "went to attackers"
+        EntryStep.Blockers -> "went to blockers"
+        EntryStep.Damage -> "went to damage"
+        EntryStep.Cleanup -> "went to cleanup"
+        EntryStep.Untap -> "went to your turn"
+    }
 
     /** HIS-101: the main button press [event] records, when it is [viewer]'s own: the other player's shows to them only as
      * what it led to. */
@@ -402,9 +420,10 @@ object EngineEventText {
     /** The timeline's text of [event] (HIS-061, HIS-099): an own End turn that began with a pass reads "You ended the
      * turn", a press leaving an own main phase "You went to combat" ("You went to the end step"); any other event its
      * [of] text. */
-    fun timelineText(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed): String =
+    fun timelineText(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed,
+        entries: Map<String, EntryStep> = emptyMap()): String =
         when (val press = ownPress(event, viewer)) {
-            null -> of(event, state, viewer, names, departed)
+            null -> entries[event.id]?.let { "You ${wentInto(it)}" } ?: of(event, state, viewer, names, departed)
             MainPress.EndTurn -> "You ended the turn"
             MainPress.ToCombat, MainPress.ToEndStep -> "You ${wentTo(press)}"
         }
@@ -435,11 +454,16 @@ object EngineEventText {
      * on [state] (the board before the undo). An End turn's first pass reads "End turn", a press leaving a main phase
      * ([GameEvent.press]) "went to combat"; with no event, just who undid.
      */
-    fun undid(event: GameEvent?, state: GameState?, viewer: String, by: String, names: Map<String, String>): String {
+    fun undid(event: GameEvent?, state: GameState?, viewer: String, by: String, names: Map<String, String>, entry: EntryStep? = null): String {
         val subject = if (by == viewer) "You" else org.asyncttwiz.automatum.PlayerNames.of(names, by, "The other player", "EngineEventText")
         val head = if (by == viewer) "Undid" else "$subject undid"
         val e = event ?: return head
         wentTo(e.press)?.let { return "$head: $it" }
+        // HIS-273: a pass that took them into a step where their turn-based action followed (theirs: no step known here)
+        entry?.let { return "$head: ${wentInto(it)}" }
+        // The other player's entry: where their pass took them ("passed on to T3 · Blockers")
+        if (pass(e) && e.press == null) return "$head: passed" +
+            ((e.engine?.changes?.lastOrNull { it is Change.Step } as? Change.Step)?.after?.let { " on to ${separatorLabel(it)}" } ?: "")
         val text = if (pass(e)) "End turn" else of(e, state, viewer, names, Departed.NONE)
         val action = when {
             text.startsWith("$subject: ") -> text.removePrefix("$subject: ")
@@ -456,7 +480,7 @@ object EngineEventText {
      * ([reshuffled]); an approved request's dialogs said it already.
      */
     fun undoNote(undone: EngineGame.Undone, viewer: String, names: Map<String, String>): String {
-        val text = undid(undone.event, undone.state, viewer, undone.by, names)
+        val text = undid(undone.event, undone.state, viewer, undone.by, names, undone.entry)
         if (undone.requested) return text
         return reshuffled(undone.libraries, viewer, names)?.let { "$text\n$it" } ?: text
     }

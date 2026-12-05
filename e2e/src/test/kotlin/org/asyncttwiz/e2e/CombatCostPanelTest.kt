@@ -73,6 +73,31 @@ class CombatCostPanelTest : E2e() {
         assertFalse(alice.refusalSeen, "no refusal: ${alice.shownTexts}")
     }
 
+    // CMB-100, HIS-275, HIS-273 (owner 2026-12-04): with the costs panel open for the Charger's optional exert, Undo closes the
+    // panel and goes back to before Alice began the attack: her Main 1, nothing staged on either phone, no dialog
+    @Test fun undoInTheCostsPanelGoesBeforeCombat() {
+        startGame(TestDeck("Chargers", listOf(TestCards.mountain to 20, TestCards.charger to 20)), TestDeck.thirds(),
+            deal = { a, _ -> "Ember Charger" in hand(a) })
+        bothOpen()
+        bothKeep(bobAway = false)
+        alice.playFromHand("Ember Charger", this)
+        waitUntil("the Charger", along = listOf(bob)) { alice.field("Ember Charger").isNotEmpty() && alice.inOwnMain() }
+        alice.tap("To combat")
+        waitUntil("Alice declaring attackers") { alice.state.turn.step == TurnStep.DeclareAttackers && alice.stepArrow() == "No attack" }
+        alice.stageAttacker("Ember Charger", this)
+        alice.declare("Attack (1)", this)
+        waitUntil("the costs panel: ${alice.screen()}") { alice.costsPanel() && alice.mainSays("Attack") }
+        alice.tap("Undo")
+        waitUntil("Alice in her Main 1, nothing staged on either phone", along = listOf(bob)) {
+            alice.settled(this) && alice.inOwnMain() && alice.shown.board.engine?.table?.attackDraft == null &&
+                bob.shown.board.engine?.table?.attackDraft == null
+        }
+        assertFalse(alice.costsPanel(), "the panel closed")
+        assertFalse(alice.shows(hasTestTag("undo-point")), "no Undo dialog")
+        assertTrue(alice.state.combat == null, "nothing declared")
+        assertFalse(alice.refusalSeen, "no refusal: ${alice.shownTexts}")
+    }
+
     // CMB-098, CMB-099, CMB-100, CMB-101 (CR 508.1h, 508.1i, 508.1j): Autotap off, Bob's Ember Bulwark and Chime make Alice's Pup
     // cost {2} to attack: Attack (1) opens the panel saying what is still owed; Back returns to the staging, nothing declared; again,
     // her two Mountains tapped on the table pay it and Attack declares

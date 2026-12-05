@@ -95,6 +95,7 @@ class CoinFlipAssumeTest : E2e() {
 
         // HIS-087, HIS-203, HIS-209 (owner 2026-12-05: a coin flip is like a draw): Undo back past his End turn, past the flip
         // he saw, asks Alice; nothing is taken back without her
+        waitUntil("Bob's End turn all on the server") { bob.engine { device.session.pending.isEmpty() } && serverGame()?.headId == bob.engine { device.session.tip } }
         val head = serverGame()?.headId
         bob.tap("Undo")
         waitUntil("Bob's Undo dialog asking Alice") { bob.shows(hasTestTag("undo-scroller")) && bob.showsText("Ask ${alice.name}") }

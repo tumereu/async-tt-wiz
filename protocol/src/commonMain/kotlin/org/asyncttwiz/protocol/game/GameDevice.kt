@@ -2663,7 +2663,8 @@ class GameDevice(
     }
 
     /** What Undo point [e] is, for the record. */
-    private fun pointKind(e: GameEvent): String = e.press?.let { "press $it ${e.id.take(8)}" }
+    private fun pointKind(e: GameEvent): String = if (assumedBlocks(e)) "assumed blocks ${e.id.take(8)} for " +
+        "${(e.assumed?.input as? Input.DeclareBlockers)?.player?.value?.take(8)}: back to placing them" else e.press?.let { "press $it ${e.id.take(8)}" }
         ?: "action ${e.engine?.steps?.firstNotNullOfOrNull { it.input }?.toString()?.substringBefore('(') ?: "table-only"} ${e.id.take(8)}"
 
     /** Where Undo goes for the player's own Undo point [event] on the line [line] (the queued and sent Undo, HIS-107): just
@@ -2691,7 +2692,15 @@ class GameDevice(
     /** HIS-084, HIS-101: whether Undo goes back to just before [e]: one of the player's own real inputs, or their press
      * leaving their own main phase, as the record says ([GameEvent.press]). (A branch's note names only the real inputs,
      * HIS-097.) */
-    private fun undoPoint(e: GameEvent): Boolean = realInput(e) || (e.author == me.value && e.press != null)
+    private fun undoPoint(e: GameEvent): Boolean = realInput(e) || (e.author == me.value && e.press != null) || assumedBlocks(e)
+
+    /** HIS-276 (owner 2026-12-04): whether [e] is the player's own assumption of another player's blocks (Assume blockers): an
+     * Undo point of theirs, going back to placing them. */
+    private fun assumedBlocks(e: GameEvent): Boolean {
+        val step = e.assumed ?: return false
+        val input = step.input
+        return e.author == me.value && step.assumedBy == me && input is Input.DeclareBlockers && input.player != me
+    }
 
     /** Whether [e] is one of this player's own real inputs (an action of theirs, or a table-only event of theirs). A pass is
      * one only as the first of an End turn, as the record says ([GameEvent.press]). Other events made before this device

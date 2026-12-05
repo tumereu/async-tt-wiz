@@ -25,6 +25,7 @@ import kotlin.test.assertTrue
 class UndoMidwayTest {
     private val pup = Cards.invent("Hollow Pup", "{0}", "Creature — Dog", "", "1/1")
     private val hum = Cards.invent("Mending Hum", "{0}", "Instant", "You gain 1 life.")
+    private val brute = Cards.invent("Hollow Brute", "{0}", "Creature — Ox", "Trample", "3/3")
 
     private fun hand(model: GameModel, player: PlayerId, name: String): ObjectId =
         model.engine.player(player).hand.first { model.engine.obj(it)?.definition?.faces?.first()?.name == name }
@@ -68,8 +69,9 @@ class UndoMidwayTest {
             catchUp(p)
             assertTrue(atMain(p), "${p.value} at their main phase: ${device(p).status} ${device(p).model.engine.turn}")
             val d = device(p)
-            while (inHand(d.model, p, pup) > 0) {
-                assertIs<GameDevice.Acted.Sent>(d.act(Input.Cast(p, hand(d.model, p, pup)), follow = first(p)))
+            while (inHand(d.model, p, pup) + inHand(d.model, p, brute) > 0) {
+                val name = if (inHand(d.model, p, pup) > 0) pup else brute
+                assertIs<GameDevice.Acted.Sent>(d.act(Input.Cast(p, hand(d.model, p, name)), follow = first(p)))
                 settle()
             }
             d.endTurn(now)
@@ -391,5 +393,51 @@ class UndoMidwayTest {
         a.endTurn(sim.now)
         sim.settle(only = listOf(sim.alice))
         assertEquals(start, a.undoTarget())
+    }
+
+    /** Bob away: Alice attacks with a Pup and assumes Bob blocks it with one of his; returns the attack and the assumption. */
+    private fun DeviceSim.aliceAssumesBlocks(): Pair<GameEvent, GameEvent> {
+        load(bob)
+        val a = device(alice)
+        a.act(Input.PassPriority(alice))
+        settle(only = listOf(alice))
+        val attacker = creatures(alice).first()
+        val attack = assertIs<GameDevice.Acted.Sent>(a.act(Input.DeclareAttackers(alice, listOf(Attack(attacker, TargetRef.Player(bob)))))).event
+        settle(only = listOf(alice))
+        assertEquals(GameDevice.Offer.AssumeBlockers, assertIs<GameDevice.Status.Waiting>(a.status).offer)
+        val blocker = a.model.engine.battlefield.first { a.model.engine.obj(it)?.controller == bob }
+        val assumed = assertIs<GameDevice.Acted.Sent>(a.assume(listOf(Block(blocker, attacker)))).event
+        settle(only = listOf(alice))
+        return attack to assumed
+    }
+
+    // HIS-276 (owner 2026-12-04, question B): after Alice assumed Bob's blocks, Undo takes back only that assumption: she is
+    // placing his blocks again (none placed), her attack kept, free
+    @Test
+    fun undoAfterAssumedBlocksGoesBackToPlacingThem() {
+        val sim = pups()
+        sim.toAlicesThirdTurn()
+        val (attack, assumed) = sim.aliceAssumesBlocks()
+        val a = sim.device(sim.alice)
+        assertEquals(assumed.parentId, a.undoTarget())
+        assertEquals(GameDevice.Undo.Free(assumed.parentId), a.undoTap())
+        sim.settle(only = listOf(sim.alice))
+        assertEquals(GameDevice.Offer.AssumeBlockers, assertIs<GameDevice.Status.Waiting>(a.status).offer, "placing his blocks again")
+        assertTrue(a.session.events.any { it.id == attack.id }, "her attack kept")
+        assertTrue(a.model.engine.combat?.attackers.orEmpty().isNotEmpty())
+        // While she places them, Undo takes back her attack (to before her To combat, HIS-275)
+        assertNotEquals(assumed.parentId, a.undoTarget())
+        assertTrue(a.session.events.indexOfFirst { it.id == a.undoTarget() } < a.session.events.indexOfFirst { it.id == attack.id })
+    }
+
+    // HIS-276, HIS-202: once Bob has seen her assumed blocks, her undo of them needs his approval
+    @Test
+    fun undoAfterTheDefenderSawTheAssumptionIsARequest() {
+        val sim = pups()
+        sim.toAlicesThirdTurn()
+        val (_, assumed) = sim.aliceAssumesBlocks()
+        sim.server.seen(sim.bob, assumed.id)
+        sim.device(sim.alice).revision(emptyList(), org.asyncttwiz.protocol.EngineUpdate(localHeads = sim.server.heads.mapKeys { it.key.value }))
+        assertEquals(GameDevice.Undo.Request(assumed.parentId, "confirmed"), sim.device(sim.alice).undo())
     }
 }

@@ -440,4 +440,46 @@ class UndoMidwayTest {
         sim.device(sim.alice).revision(emptyList(), org.asyncttwiz.protocol.EngineUpdate(localHeads = sim.server.heads.mapKeys { it.key.value }))
         assertEquals(GameDevice.Undo.Request(assumed.parentId, "confirmed"), sim.device(sim.alice).undo())
     }
+
+    // HIS-277, HIS-273 (owner 2026-12-04): Alice's Hollow Brute (trample) is blocked by Bob's two Pups; with her damage division
+    // open her Undo lands just after the blocks, at her priority before her pass into the damage step ("You went to damage"),
+    // free, the blocks kept
+    @Test
+    fun attackersUndoWithTheDivisionOpenLandsAfterTheBlocksFree() {
+        val sim = DeviceSim(EngineGames(13, List(40) { if (it % 2 == 0) brute else hum } to List(40) { if (it % 3 == 2) hum else pup }))
+        sim.toAlicesThirdTurn()
+        val alice = sim.alice; val bob = sim.bob
+        val a = sim.device(alice); val b = sim.device(bob)
+        a.act(Input.PassPriority(alice))
+        sim.settle()
+        val attacker = a.model.engine.battlefield.first { a.model.engine.obj(it)?.controller == alice }
+        assertIs<GameDevice.Acted.Sent>(a.act(Input.DeclareAttackers(alice, listOf(Attack(attacker, TargetRef.Player(bob))))))
+        sim.settle()
+        // Bob to his blockers (confirming her assumption of his pass, or passing), then both his Pups block
+        b.act(Input.PassPriority(bob))
+        sim.settle(); b.playToStop()
+        val pups = sim.creatures(bob).take(2)
+        assertEquals(2, pups.size, "Bob's two Pups")
+        assertIs<GameDevice.Acted.Sent>(b.act(Input.DeclareBlockers(bob, pups.map { Block(it, attacker) })))
+        sim.settle()
+        // Alice passes after the blocks; Bob's pass takes the game to the damage, her division open
+        repeat(4) {
+            if (a.model.engine.pending == null && a.model.engine.priority.holder == alice) { a.act(Input.PassPriority(alice)); sim.settle() }
+            if (b.status is GameDevice.Status.Stopped || b.model.engine.priority.holder == bob && b.status == GameDevice.Status.YourMove) {
+                b.act(Input.PassPriority(bob)); sim.settle()
+            }
+        }
+        a.playToStop()
+        val d = assertIs<arcanum.engine.decision.Decision>(a.model.engine.pending?.decision, "her division open: ${a.status}")
+        assertEquals(alice, d.player)
+        val entry = sim.server.line().last { e -> UndoEntries.ownPass(e, alice) && sim.server.stateAt(e.parentId).engine.turn.step == TurnStep.DeclareBlockers }
+        assertEquals(mapOf(entry.id to EntryStep.Damage), a.entries().filterValues { it == EntryStep.Damage })
+        assertEquals(GameDevice.Undo.Free(entry.parentId), a.undoTap())
+        sim.settle()
+        a.playToStop()
+        assertEquals(entry.parentId, a.session.tip)
+        assertEquals(TurnStep.DeclareBlockers, a.model.engine.turn.step)
+        assertEquals(alice, a.model.engine.priority.holder)
+        assertEquals(2, a.model.engine.combat?.blockers.orEmpty().size, "the blocks kept: ${a.model.engine.combat}")
+    }
 }

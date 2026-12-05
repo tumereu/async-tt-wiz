@@ -62,10 +62,15 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
 
     init {
         // STK-025, HIS-084: Undo with a cast or activation open drops it (the interaction's undo point is its start)
-        // CMB-098: Undo with the costs panel open closes it (back to staging), as its Back does, taking nothing back
+        // CMB-100, HIS-273 (owner 2026-12-04): Undo with the costs panel open closes it and goes on: the undo takes the player back
+        // to before they began the declaration (its Back alone returns to the staging)
         (engine as? EngineTableRoutes)?.dropInteraction = {
-            cast.open.also { open -> if (open) cast.cancel("undone") } || current()?.takeIf { combat.costPanelOpen(it) }
-                ?.let { combat.closeCosts(it, "Undo: back to staging, nothing taken back"); true } == true
+            cast.open.also { open -> if (open) { cast.cancel("undone"); AppLog.info("engine", "Undo dropped the open cast or activation (HIS-199)") } } ||
+                current()?.takeIf { combat.costPanelOpen(it) }?.let {
+                    AppLog.info("engine", "Undo: costs panel closed (optional costs chosen: ${org.asyncttwiz.automatum.CombatFlow.attackChoices(it.board).values.count { c -> c.paying.isNotEmpty() }}), the undo goes on (CMB-100, HIS-273)")
+                    combat.closeCosts(it, "Undo: panel closed, the undo goes on")
+                    false
+                } == true
         }
     }
 

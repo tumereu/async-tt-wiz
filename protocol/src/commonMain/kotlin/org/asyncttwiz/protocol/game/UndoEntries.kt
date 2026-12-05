@@ -135,7 +135,8 @@ object UndoEntries {
             if (ownPass(e, me)) {
                 endTurnOf(events, i, me)?.let { return Found.At(Entry(it, step, "your End turn ${it.id.take(8)} under way (TRN-057)")) }
                 // Q7: before attackers, only a pass at beginning of combat made in Control is a point; else on to "To combat"
-                if (step == EntryStep.Attackers && e.mode != ResponseMode.FullControl) { i--; continue }
+                if (step == EntryStep.Attackers && e.mode != ResponseMode.FullControl && e.press == null) { i--; continue }
+                if (e.press != null) return Found.At(Entry(e, step, "your press ${e.press} ${e.id.take(8)}"))
                 val by = when {
                     e.assumed != null -> "them, assumed"
                     e.author == me.value -> "you"

@@ -291,4 +291,105 @@ class UndoMidwayTest {
         assertTrue(MainLine.after(sim.server.history, sim.server.head, attack.id) != null)
         assertEquals(entry.parentId, b.session.tip)
     }
+
+    /** Alice's To combat from her Main 1 ([mode]: hers), on to her attackers (her own beginning of combat passed as her mode
+     * says, Control stopping there); returns her press's event. */
+    private fun DeviceSim.aliceToAttackers(mode: ResponseMode = ResponseMode.AutoSkip): GameEvent {
+        val a = device(alice)
+        if (mode != a.settings.mode) { a.settings(PlaySettings(mode = mode, assume = AssumeResolves.Always)); settle() }
+        val press = assertIs<GameDevice.Acted.Sent>(a.act(Input.PassPriority(alice))).event
+        settle()
+        if (mode == ResponseMode.FullControl) {
+            assertEquals(TurnStep.BeginningOfCombat, a.model.engine.turn.step, "Control stops at her beginning of combat")
+            assertIs<GameDevice.Acted.Sent>(a.act(Input.PassPriority(alice)))
+            settle()
+        }
+        assertEquals(TurnStep.DeclareAttackers, a.model.engine.turn.step, "attackers awaited: ${a.status}")
+        assertEquals(MainPress.ToCombat, press.press)
+        return press
+    }
+
+    private fun DeviceSim.aliceStages(n: Int): List<Attack> {
+        val a = device(alice)
+        val attacks = creatures(alice).take(n).map { Attack(it, TargetRef.Player(bob)) }
+        assertEquals(n, attacks.size, "Alice has $n Pups")
+        for (i in 1..n) {
+            assertTrue(a.table(listOf(TableChange.AttackDraft(a.model.table.attackDraft, attacks.take(i)))).let { it is GameDevice.Acted.Sent || it == GameDevice.Acted.Kept })
+            settle()
+        }
+        return attacks
+    }
+
+    private fun DeviceSim.assertAliceInMain1(press: GameEvent) {
+        val a = device(alice)
+        a.playToStop()
+        assertEquals(press.parentId, a.session.tip, "just before her To combat: ${a.viewState()}")
+        assertTrue(atMain(alice), "her Main 1 with priority: ${a.model.engine.turn}")
+        assertNull(a.model.table.attackDraft, "nothing staged on her table")
+        assertNull(device(bob).model.table.attackDraft, "nothing staged on Bob's table")
+    }
+
+    // HIS-275, HIS-273, HIS-085: two attackers staged go in one Undo, back to just before her To combat in her Main 1, free
+    // (her beginning of combat passed by Auto-skip is no point)
+    @Test
+    fun twoStagedAttackersGoInOneUndo() {
+        val sim = pups()
+        sim.toAlicesThirdTurn()
+        val press = sim.aliceToAttackers()
+        sim.aliceStages(2)
+        assertEquals(GameDevice.Undo.Free(press.parentId), sim.device(sim.alice).undoTap())
+        sim.settle()
+        sim.assertAliceInMain1(press)
+    }
+
+    // HIS-275, HIS-273, HIS-085: after her attack (Bob's blocks awaited) one Undo goes to just before her To combat
+    @Test
+    fun undoAfterAttackGoesBeforeToCombat() {
+        val sim = pups()
+        sim.toAlicesThirdTurn()
+        val press = sim.aliceToAttackers()
+        val attacks = sim.aliceStages(1)
+        val a = sim.device(sim.alice)
+        assertIs<GameDevice.Acted.Sent>(a.act(Input.DeclareAttackers(sim.alice, attacks), table = listOf(TableChange.AttackDraft(attacks, null))))
+        sim.settle(only = listOf(sim.alice))
+        assertEquals(press.parentId, a.undoTarget())
+        assertEquals(GameDevice.Undo.Free(press.parentId), a.undoTap())
+        sim.settle()
+        sim.assertAliceInMain1(press)
+    }
+
+    // HIS-275, HIS-273, HIS-119: in Control her Undo while staging goes to her priority at beginning of combat ("You went to
+    // attackers"), the next to her Main 1
+    @Test
+    fun inControlUndoGoesToBeginningOfCombatThenMain1() {
+        val sim = pups()
+        sim.toAlicesThirdTurn()
+        val press = sim.aliceToAttackers(ResponseMode.FullControl)
+        val a = sim.device(sim.alice)
+        val boc = sim.server.line().last { e -> UndoEntries.ownPass(e, sim.alice) && sim.server.stateAt(e.parentId).engine.turn.step == TurnStep.BeginningOfCombat }
+        assertEquals(ResponseMode.FullControl, boc.mode)
+        sim.aliceStages(1)
+        assertEquals(mapOf(boc.id to EntryStep.Attackers), a.entries())
+        assertEquals(GameDevice.Undo.Free(boc.parentId), a.undoTap())
+        sim.settle()
+        a.playToStop()
+        assertEquals(boc.parentId, a.session.tip)
+        assertEquals(TurnStep.BeginningOfCombat, a.model.engine.turn.step)
+        assertNull(a.model.table.attackDraft)
+        assertEquals(GameDevice.Undo.Free(press.parentId), a.undoTap())
+        sim.settle()
+        sim.assertAliceInMain1(press)
+    }
+
+    // TRN-057, HIS-084: an End turn from Main 1 (it attacks with nothing) still undoes to its start
+    @Test
+    fun endTurnFromMain1StillUndoesToItsStart() {
+        val sim = pups()
+        sim.toAlicesThirdTurn()
+        val a = sim.device(sim.alice)
+        val start = a.session.tip
+        a.endTurn(sim.now)
+        sim.settle(only = listOf(sim.alice))
+        assertEquals(start, a.undoTarget())
+    }
 }

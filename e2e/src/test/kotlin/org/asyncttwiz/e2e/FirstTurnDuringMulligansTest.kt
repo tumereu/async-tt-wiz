@@ -104,6 +104,12 @@ class FirstTurnDuringMulligansTest : E2e() {
             waitUntil("Alice's hand after her mulligan $n") { handNames(alice) == deal.mulliganHand(alice.account, n).sorted() }
         }
         assertEquals(deal.hand(bob.account).sorted(), handNames(bob), "Bob's hand untouched")
+        // His Mulligan is greyed while her mulligans play back on his table (as in bobOpens): he taps it once they have (a tap
+        // in that moment did nothing, full check of 2026-12-05)
+        waitUntil("Alice's mulligans played back on Bob's table") {
+            mulligans(bob).size == 2 && bob.settled(this, forTap = true) && bob.showsEnabledControl("Mulligan")
+        }
+        assertEquals(deal.hand(bob.account).sorted(), handNames(bob), "Bob's hand untouched")
         bob.tap("Mulligan")
         waitUntil("Bob's hand after his mulligan") { handNames(bob) == deal.mulliganHand(bob.account, 1).sorted() }
         waitUntil("all three mulligans on both phones") { mulligans(alice).size == 3 && mulligans(bob).size == 3 }

@@ -4,7 +4,7 @@ import org.asyncttwiz.automatum.AssumedChoice
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** CMB-102 (problem report EZZ6PF): the "Depends on a choice" chip's hold tip names each choice the damage preview assumed. */
+/** CMB-102 (problem report EZZ6PF): the "Choice" chip's hold tip names each choice the damage preview assumed. */
 class DependsTipTest {
     private val names = mapOf("a" to "Alice", "b" to "Bob")
 

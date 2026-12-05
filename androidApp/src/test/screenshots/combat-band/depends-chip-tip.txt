@@ -1,1 +1,1 @@
-Bob holds the "Depends on a choice" chip: its tip says "Assumes Alice's Ember Cub trigger: targets → Ember Cub", the choice the preview assumed and the answer it took.
+Bob holds the "Choice" chip: its tip says "Assumes Alice's Ember Cub trigger: targets → Ember Cub", the choice the preview assumed and the answer it took.

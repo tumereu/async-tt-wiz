@@ -81,9 +81,13 @@ internal suspend fun loadEmojiFont(platform: AppPlatform, base: String) {
     val started = TimeSource.Monotonic.markNow()
     AppLog.info("web-page", "Emoji font: fetching ${WEB_EMOJI_FONT.substringAfterLast('/')}")
     val bytes = try {
-        val response = fetchBytes(base + WEB_EMOJI_FONT, 16.0 * 1024 * 1024, "*/*").await<JsAny>()
-        check(responseStatus(response) == 200) { "HTTP ${responseStatus(response)}" }
-        readBytes(responseBytes(response))
+        // A dropped connection (weak Wi-Fi; the full check of 2026-12-05 saw net::ERR_CONNECTION_RESET) is tried again
+        withFetchRetries("Emoji font") {
+            val response = fetchBytes(base + WEB_EMOJI_FONT, 16.0 * 1024 * 1024, "*/*").await<JsAny>()
+            val status = responseStatus(response)
+            if (status != 200) throw FetchStatus(status)
+            readBytes(responseBytes(response))
+        }
     } catch (failure: Throwable) {
         AppLog.warn("web-page", "Emoji font not loaded after ${started.elapsedNow().inWholeMilliseconds} ms: emojis other " +
             "than 🔥 show as boxes until the page is opened again", failure)
@@ -99,6 +103,32 @@ internal suspend fun loadEmojiFont(platform: AppPlatform, base: String) {
     AppLog.info("web-page", "Emoji font registered (${bytes.size / 1024} KB, fetched in $fetched ms, ready in " +
         "${started.elapsedNow().inWholeMilliseconds} ms): the page's text is laid out again with " +
         registered.joinToString { it.substringAfterLast('/') })
+}
+
+/** A fetch answered with HTTP [status] other than 200: a server error (5xx) is tried again ([withFetchRetries]), others not. */
+internal class FetchStatus(val status: Int) : Exception("HTTP $status")
+
+/** The waits before each new try of [withFetchRetries]: three more tries, about six seconds in all. */
+internal val FETCH_RETRY_WAITS = listOf(500L, 1_500L, 4_000L)
+
+/**
+ * [fetch], tried again after each of [waits] (ms) when it fails on the way (a dropped or refused connection) or with a
+ * server error; each failed try is logged under [what]. A refusal such as HTTP 404 isn't tried again. Throws the last failure.
+ */
+internal suspend fun <T> withFetchRetries(what: String, waits: List<Long> = FETCH_RETRY_WAITS, fetch: suspend () -> T): T {
+    var tries = 0
+    while (true) {
+        try {
+            return fetch().also { if (tries > 0) AppLog.info("web-page", "$what: fetched on try ${tries + 1}") }
+        } catch (failure: Throwable) {
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            val retried = !(failure is FetchStatus && failure.status < 500)
+            val wait = waits.getOrNull(tries)?.takeIf { retried } ?: throw failure
+            tries++
+            AppLog.warn("web-page", "$what: try $tries of ${waits.size + 1} failed (${failure.message}); trying again in $wait ms")
+            kotlinx.coroutines.delay(wait)
+        }
+    }
 }
 
 /**

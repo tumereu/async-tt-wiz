@@ -44,7 +44,8 @@ import kotlinx.serialization.Serializable
  * and during the game, outside undo: with [library], cards of the other player's library (a reveal from its top, a
  * search's result shown) don't hold back an assumption or the player's own actions on a tentative line (every line
  * reshuffles the unknown parts of the libraries, HIS-042); with [hands], cards of the other player's hand (reveals,
- * random discards) don't either. Face-down cards and other random results are held back regardless. The defaults are
+ * random discards) don't either. Face-down cards are held back regardless; random results (coins, dice, random choices)
+ * only while [reshuffleOnBranch] is off (TRN-067, owner 2026-12-05: a branch then gives the same results). The defaults are
  * the game's: library on, hands off.
  *
  * The same Game settings card (and so this value) also holds [undoPastPasses] (owner 2026-11-19, N15): "Undo past the other

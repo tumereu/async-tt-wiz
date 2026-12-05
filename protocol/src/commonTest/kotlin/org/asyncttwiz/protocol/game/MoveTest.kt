@@ -188,7 +188,7 @@ class MoveTest {
             }
         })
         sim.settle()
-        assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.HiddenCards), sim.device(bob).status)
+        assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.HeldBack()), sim.device(bob).status)
         sim.assertMoves(mapOf(alice to alice, bob to alice), "Bob waits for Alice")
         val device = sim.load(alice)
         assertTrue(device.session.behind)

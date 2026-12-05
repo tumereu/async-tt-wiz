@@ -765,24 +765,43 @@ object InformationRule {
     /** The state before an event, kept for the rule's check: a copy of the model's engine state, with its view when the
      * model had it kept (null: worked out if the check needs it). */
     class Before(val state: GameState, val view: arcanum.engine.view.View?) {
+        /** [otherOutcomes]' findings on this state, per random step of the event being made (worked out once, however
+         * often the growing event is checked again). */
+        internal val outcomes = mutableMapOf<String, Outcomes>()
+
         companion object {
             fun of(model: GameModel): Before = Before(model.engine.deepCopy(), model.keptView())
         }
     }
 
     /** Whether [event]'s random answers include a result players see (a coin flip, a die roll, a random choice; a
-     * shuffle's order is hidden and a new line reshuffles it anyway). */
+     * shuffle's order is hidden and a new line reshuffles it anyway): something new for undo (HIS-087, HIS-203). */
     fun randomResult(event: GameEvent, before: GameState): Boolean = randomResult(event.engine?.steps.orEmpty(), before)
 
     /** [randomResult] of the engine [steps] made on [before] (an event being made). With [allowed]'s hands setting
      * (LOB-135), a random pick among cards of a hand other than [viewer]'s (a random discard) isn't one: it shows only
      * cards of that hand, which the setting lets through. */
     fun randomResult(steps: List<EngineStep>, before: GameState, viewer: PlayerId? = null,
-        allowed: org.asyncttwiz.protocol.AssumeReveals = org.asyncttwiz.protocol.AssumeReveals.NONE): Boolean {
-        if (steps.none { it.input is Input.Answer }) return false
+        allowed: org.asyncttwiz.protocol.AssumeReveals = org.asyncttwiz.protocol.AssumeReveals.NONE): Boolean =
+        randomSteps(steps, before, viewer, allowed).isNotEmpty()
+
+    /**
+     * TRN-067, LOB-152 (owner 2026-12-05): whether [steps] (made on [before] on a tentative line) hold back for a random
+     * result: only while the game's "Reshuffle libraries on branch" is off ([allowed]). With it on, a branch works random
+     * results out again (HIS-192), as it reshuffles the libraries, so a result seen on a line that is discarded is never
+     * the one that stands; off, the new line would give the same results, so seeing one would tell what is coming.
+     */
+    fun holdsRandom(steps: List<EngineStep>, before: GameState, viewer: PlayerId,
+        allowed: org.asyncttwiz.protocol.AssumeReveals): Boolean =
+        !allowed.reshuffleOnBranch && randomResult(steps, before, viewer, allowed)
+
+    /** The indices in [steps] (made on [before]) of the answers to random decisions whose results players see ([randomResult]). */
+    private fun randomSteps(steps: List<EngineStep>, before: GameState, viewer: PlayerId?,
+        allowed: org.asyncttwiz.protocol.AssumeReveals): List<Int> {
+        if (steps.none { it.input is Input.Answer }) return emptyList()
         val state = before.deepCopy()
-        var found = false
-        for (step in steps) {
+        val found = mutableListOf<Int>()
+        for ((i, step) in steps.withIndex()) {
             val d = state.pending?.decision as? Decision.Random
             val input = step.input
             if (d != null && input is Input.Answer && input.decision == d.id) {
@@ -790,11 +809,124 @@ object InformationRule {
                 val shuffle = what is arcanum.engine.decision.RandomKind.Objects && what.library.isNotEmpty()
                 val handPick = allowed.hands && viewer != null && what is arcanum.engine.decision.RandomKind.Objects &&
                     what.among.isNotEmpty() && what.among.all { id -> state.obj(id)?.let { it.zone == Zone.Hand && it.owner != viewer } == true }
-                if (!shuffle && !handPick && !intoLibrary(what, step.changes)) found = true
+                if (!shuffle && !handPick && !intoLibrary(what, step.changes)) found += i
             }
             step.changes.forEach { state.apply(it) }
         }
         return found
+    }
+
+    /** How many outcomes [otherOutcomes] tries at most per random result before it holds back without knowing. */
+    const val OUTCOME_CAP = 64
+    /** How many passes one outcome is followed at most. */
+    private const val OUTCOME_PASSES = 40
+
+    /** What [otherOutcomes] found. */
+    sealed interface Outcomes {
+        /** No outcome shows anything held back. */
+        data object Nothing : Outcomes
+        /** An outcome would show a hidden card ([why], for the log). */
+        data class Cards(val why: String) : Outcomes
+        /** Too many outcomes to try: held back as a random result, without a false reason ([why], for the log). */
+        data class Unknown(val why: String) : Outcomes
+    }
+
+    /** How many outcomes [otherOutcomes] has followed to their end (for tests: the cache works it out once). */
+    internal var outcomesFollowed = 0L
+
+    /**
+     * TRN-067 (owner 2026-12-05; abreview #9, review of fix/coin-flip-assume): whether some outcome of [steps]' random results
+     * (made on [before]) would show [viewer] what the information rule holds back ([revealing], with [allowed]), so that the
+     * hold-back never depends on how a coin lands (else a greyed Assume, a stop or their words would tell the result before
+     * it happens, and a free undo of an earlier action would roll it again on a new line).
+     *
+     * Every outcome of each random result players see ([randomSteps]), the one made among them, is followed the same way
+     * from the state before it, whatever was made after it: the answer, then the random results that follow it (every way
+     * each can come out; a full random order, a shuffle's, only one way: it shows no card), and every player's pass while
+     * what resolved and what it put on the Stack are still there (the Stack back below the resolving object; a random result
+     * outside a resolution: nothing more). A choice ends it, judged by what was shown so far. So which outcome was made
+     * never changes what is found. Each random step's finding is kept on [before] ([Before.outcomes]). More than [cap]
+     * outcomes of one random result: [Outcomes.Unknown].
+     */
+    fun otherOutcomes(before: Before, steps: List<EngineStep>, viewer: PlayerId,
+        allowed: org.asyncttwiz.protocol.AssumeReveals, cap: Int = OUTCOME_CAP): Outcomes {
+        val randoms = randomSteps(steps, before.state, viewer, allowed).toSet()
+        if (randoms.isEmpty()) return Outcomes.Nothing
+        val state = before.state.deepCopy()
+        val made = mutableListOf<Change>()
+        for ((i, step) in steps.withIndex()) {
+            if (i in randoms) {
+                val d = state.pending?.decision as? Decision.Random
+                if (d != null) {
+                    val found = before.outcomes.getOrPut("$i:${d.id.value}:${made.size}:$cap") {
+                        OutcomeProbe(before, viewer, allowed, cap, (state.stack.size - 1).coerceAtLeast(0)).branch(state.deepCopy(), d, made.toList(), emptyList())
+                    }
+                    if (found != Outcomes.Nothing) return found
+                }
+            }
+            step.changes.forEach { state.apply(it) }
+            made += step.changes
+        }
+        return Outcomes.Nothing
+    }
+
+    /** One random result's outcomes followed ([otherOutcomes]): [baseline] the Stack's size below the resolving object. */
+    private class OutcomeProbe(val before: Before, val viewer: PlayerId, val allowed: org.asyncttwiz.protocol.AssumeReveals,
+        val cap: Int, val baseline: Int) {
+        var tried = 0
+
+        /** Every answer to [d] on [s] (made since [before]: [so]), each followed. */
+        fun branch(s: GameState, d: Decision.Random, so: List<Change>, path: List<String>): Outcomes {
+            val answers = answers(d.what, cap) ?: return Outcomes.Unknown("more than $cap outcomes of ${d.id.value} (${d.what})")
+            for (answer in answers) {
+                if (++tried > cap) return Outcomes.Unknown("more than $cap outcomes to try")
+                val copy = s.deepCopy()
+                val outcome = runCatching { Engine.perform(copy, Input.Answer(d.id, answer), EnginePreferences.of(copy)) }.getOrNull() ?: continue
+                outcome.changes.forEach { copy.apply(it) }
+                val found = follow(copy, so + outcome.changes, path + "${d.id.value}=$answer")
+                if (found != Outcomes.Nothing) return found
+            }
+            return Outcomes.Nothing
+        }
+
+        /** [s] on from an answer: the random results after it, every player's pass while the resolution's Stack is there. */
+        fun follow(s: GameState, so: List<Change>, path: List<String>): Outcomes {
+            val changes = so.toMutableList()
+            for (pass in 0 until OUTCOME_PASSES) {
+                if (Engine.result(s) != null) break
+                val pending = s.pending?.decision
+                if (pending is Decision.Random) return branch(s, pending, changes, path)
+                if (pending != null || s.stack.size <= baseline) break
+                val holder = s.priority.holder ?: break
+                val outcome = runCatching { Engine.perform(s, Input.PassPriority(holder), EnginePreferences.of(s)) }.getOrNull() ?: break
+                outcome.changes.forEach { s.apply(it) }
+                changes += outcome.changes
+            }
+            outcomesFollowed++
+            val shown = revealing(Before(before.state, before.view), changes, viewer, null, allowed)
+            return if (shown.isEmpty()) Outcomes.Nothing else Outcomes.Cards("the outcome ${path.joinToString()} would show cards ${shown.map { it.value }}")
+        }
+    }
+
+    /** Every answer a random decision of [what] may get, or null when there are more than [cap]: a pick in every order it
+     * can come out in; a full random order (a shuffle, a random bottom order) only one way, as it shows no card. */
+    private fun answers(what: arcanum.engine.decision.RandomKind, cap: Int): List<Answer>? = when (what) {
+        arcanum.engine.decision.RandomKind.CoinFlip -> listOf(Answer.CoinFlip(true), Answer.CoinFlip(false))
+        is arcanum.engine.decision.RandomKind.Die -> {
+            var rolls = listOf(emptyList<Int>())
+            repeat(what.count) { if (rolls.size * what.sides > cap) return null; rolls = rolls.flatMap { r -> (1..what.sides).map { r + it } } }
+            rolls.map { Answer.DieRolls(it) }
+        }
+        is arcanum.engine.decision.RandomKind.Objects ->
+            if (what.library.isNotEmpty() || what.count >= what.among.size) listOf(Answer.RandomObjects(what.among.take(what.count)))
+            else {
+                var picks = listOf(emptyList<arcanum.engine.state.ObjectId>())
+                repeat(what.count) {
+                    picks = picks.flatMap { p -> what.among.filter { it !in p }.map { p + it } }
+                    if (picks.size > cap) return null
+                }
+                picks.map { Answer.RandomObjects(it) }
+            }
     }
 
     /** Problem report KZBKLR: whether [what] only orders cards that its step ([changes]) puts into a library ("Put the rest on

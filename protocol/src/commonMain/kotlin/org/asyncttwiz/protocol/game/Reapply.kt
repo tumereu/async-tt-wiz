@@ -147,7 +147,9 @@ object Reapply {
                 // the same line again, unshuffled (with a reshuffle step, the step below starts it)
                 val ownStart = event.startsLine
                 val reshuffled = event.engine?.steps?.firstOrNull()?.let { it.input == null } == true
-                if (failed == null && ownStart != null && !reshuffled) builder.startLine(ownStart, reshuffle = false)
+                // (its own streams or the streams of the line it left, as the old event's line was: owner 2026-12-05, HIS-192)
+                val ownFresh = event.table.firstNotNullOfOrNull { (it as? TableChange.LineMoved)?.after }?.fresh ?: true
+                if (failed == null && ownStart != null && !reshuffled) builder.startLine(ownStart, reshuffle = false, fresh = ownFresh)
                 if (failed == null) for ((j, step) in event.engine?.steps.orEmpty().withIndex()) {
                     val input = step.input
                     if (input == null) {

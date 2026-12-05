@@ -650,8 +650,7 @@ class SharedFlowController(
                 AppLog.info("decision", "Flow step ${if (refusal == null) "sent" else "refused: ${refusal.take(300)}"}: ${answer.inputs.toString().take(300)}")
                 when (refusal) {
                     null -> { fail(null); picked = emptyList(); true }
-                    org.asyncttwiz.protocol.game.GameDevice.REVEALS_HIDDEN -> { fail(CastController.WAIT_TO_CATCH_UP); false }
-                    else -> { fail(CastController.NOT_ALLOWED); false }
+                    else -> { fail(org.asyncttwiz.protocol.game.GameDevice.heldOf(refusal)?.let(CastController::waitToCatchUp) ?: CastController.NOT_ALLOWED); false }
                 }
             }
         }

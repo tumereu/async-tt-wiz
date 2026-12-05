@@ -2276,7 +2276,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
                 if (acted is GameDevice.Acted.Refused) AppLog.info("engine",
                     "Own $what refused: ${acted.reason.take(300)}; tip $tip; open ${device.model.engine.pending?.decision?.id?.value}; inputs ${inputs.toString().take(300)}" +
                         // Problem report KZBKLR: what the information rule held back
-                        (if (acted.reason == GameDevice.REVEALS_HIDDEN) "; held back: ${device.heldBack?.take(300)}" else ""))
+                        (if (GameDevice.heldOf(acted.reason) != null) "; held back: ${device.heldBack?.take(300)}" else ""))
             }
             else {
                 // The rest of its event, worked out after its board was shown

@@ -357,6 +357,10 @@ object TestCards {
     /** Owner playtest 2026-11-15 ("you may pay" asked before its trigger reached the Stack): its trigger goes on the Stack in its
      * controller's upkeep, which the other player's End turn may reach, and asks them to pay as it resolves. */
     val bell = card("Ember Toll Bell", "Enchantment", "{0}", "At the beginning of your upkeep, you may pay {1}. If you do, draw a card.")
+    /** Owner report 2026-12-05 (Mana Crypt's wording): a free artifact whose upkeep trigger flips a coin, a random result
+     * either player may assume past (TRN-067). */
+    val reliquary = card("Ember Reliquary", "Artifact", "{0}",
+        "At the beginning of your upkeep, flip a coin. If you lose the flip, this artifact deals 3 damage to you.\n{T}: Add {C}{C}.")
     /** CMB-044, CMB-074: a free enchantment whose cost to attack its controller has an X the board defines (their enchantments). */
     val bulwark = card("Ember Bulwark", "Enchantment", "{0}",
         "Creatures can't attack you unless their controller pays {X} for each creature they control that's attacking you, where X is the number of enchantments you control.")

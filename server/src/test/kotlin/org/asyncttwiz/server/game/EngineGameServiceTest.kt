@@ -291,12 +291,20 @@ class EngineGameServiceTest {
 
     // HIS-115, HIS-116, TRN-124 (problem report QJL33K): Alice keeps, assumes Bob's keep and casts a look at her top four cards,
     // taking a Forest from among them; Bob's mulligan makes her line again on the server and it all stands, the pick too (the
-    // cards looked at named by their position among the choice's cards): nothing taken back, the Forest in her hand
+    // cards looked at named by their position among the choice's cards): nothing taken back, the Forest in her hand.
+    // Each game's secret is random: a deal without the Communion in her hand or a Forest among her top four cards (about one in
+    // seventeen: no choice to make, the passes went on into Bob's turn and were refused there) is dealt again in a new game.
     @Test fun `the server's re-apply keeps a choice among the cards looked at`() = withService { runtime ->
+        for (deal in 1..10) if (reapplyKeepsTheChoice(runtime, deal)) return@withService
+        fail<Unit>("no deal of ten had the Communion in her hand and a Forest among her top four cards")
+    }
+
+    /** [the server's re-apply keeps a choice among the cards looked at] in a new game: false when its deal doesn't serve. */
+    private fun reapplyKeepsTheChoice(runtime: ServiceRuntime, deal: Int): Boolean {
         val communion = Cards.invent("Ember Communion", "{0}", "Sorcery",
             "Look at the top four cards of your library. You may reveal a land card from among them and put it into your hand. " +
                 "Put the rest on the bottom of your library in a random order.")
-        val f = Fixture(runtime, engine = true, tag = "l", deck = List(20) { "Forest" } + List(20) { communion })
+        val f = Fixture(runtime, engine = true, tag = "l$deal", deck = List(20) { "Forest" } + List(20) { communion })
         val alice = f.device(f.a)
         val bob = f.device(f.b)
         fun send(submission: Submission) {
@@ -317,9 +325,12 @@ class EngineGameServiceTest {
             fail<Unit>("not reached")
         }
         passUntil { it.turn.active == f.alice && it.turn.step == arcanum.api.TurnStep.PrecombatMain && it.priority.holder == f.alice }
-        val card = alice.model.engine.player(f.alice).hand.first { alice.model.engine.obj(it)?.definition?.faces?.first()?.name == communion }
+        fun named(o: arcanum.engine.state.ObjectId) = alice.model.engine.obj(o)?.definition?.faces?.first()?.name
+        val card = alice.model.engine.player(f.alice).hand.firstOrNull { named(it) == communion }
+            ?: return false.also { println("deal $deal: no Ember Communion in her hand, dealt again") }
         send(alice.act(id(), Input.Cast(f.alice, card)))
-        passUntil { it.pending != null }
+        passUntil { it.pending != null || it.stack.isEmpty() }
+        if (alice.model.engine.pending == null) return false.also { println("deal $deal: no land among her top four cards (no choice), dealt again") }
         val d = alice.model.engine.pending!!.decision as arcanum.engine.decision.Decision.ChooseObjects
         val land = d.options.first { alice.model.engine.obj(it)?.definition?.faces?.first()?.name == "Forest" }
         send(alice.act(id(), Input.Answer(d.id, Answer.Objects(listOf(land)))))
@@ -342,6 +353,7 @@ class EngineGameServiceTest {
         assertEquals(after.last().id, snapshot.localHeads[f.a.account.accountId], "her local head on the event made from hers")
         assertEquals(emptyList<String>(), snapshot.takenBack)
         assertEquals(handBefore, f.codec().decodeModel(snapshot.state).engine.player(f.alice).hand.toList(), "the Forest in her hand")
+        return true
     }
 
     // HIS-115, HIS-196, HIS-087, HIS-204, HIS-042 (spec §3.6): Bob mulligans twice (the first is free), Alice assumes his keep (its stand-in

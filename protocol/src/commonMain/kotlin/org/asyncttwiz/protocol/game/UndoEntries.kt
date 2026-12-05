@@ -49,8 +49,9 @@ object UndoEntries {
      * most [MAX_SCAN] events): a host works out the entries of the new events only, keeping the ones before. */
     const val STABLE = 2 * MAX_SCAN
 
-    /** Where Undo goes for a player midway: just before [event] ([kind]: what it is, for the logs), for the action [step]. */
-    data class Entry(val event: GameEvent, val step: EntryStep, val kind: String)
+    /** Where Undo goes for a player midway: just before [event] (at index [at] of the events searched; [kind]: what it is, for
+     * the logs), for the action [step]. */
+    data class Entry(val event: GameEvent, val step: EntryStep, val kind: String, val at: Int)
 
     /** What the search found: an [Entry], or nothing with [why]; [fault] when the line has no sensible point at all. */
     sealed interface Found {
@@ -145,20 +146,20 @@ object UndoEntries {
         while (i >= 0 && start - 1 - i < MAX_SCAN) {
             val e = events[i]
             if (ownPass(e, me)) {
-                endTurnOf(events, i, me)?.let { return Found.At(Entry(it, step, "your End turn ${it.id.take(8)} under way (TRN-057)")) }
+                endTurnOf(events, i, me)?.let { j -> return Found.At(Entry(events[j], step, "your End turn ${events[j].id.take(8)} under way (TRN-057)", j)) }
                 // Q7: before attackers, only a pass at beginning of combat made in Control is a point; else on to "To combat"
                 if (step == EntryStep.Attackers && e.mode != ResponseMode.FullControl && e.press == null) { i--; continue }
-                if (e.press != null) return Found.At(Entry(e, step, "your press ${e.press} ${e.id.take(8)}"))
+                if (e.press != null) return Found.At(Entry(e, step, "your press ${e.press} ${e.id.take(8)}", i))
                 val by = when {
                     e.assumed != null -> "them, assumed"
                     e.author == me.value -> "you"
                     else -> "them"
                 }
-                return Found.At(Entry(e, step, "your entry pass ${e.id.take(8)} (authored by $by) into $step"))
+                return Found.At(Entry(e, step, "your entry pass ${e.id.take(8)} (authored by $by) into $step", i))
             }
             if (e.author == me.value && point(e)) {
                 val what = e.press?.let { "your press $it" } ?: "your action ${e.engine?.steps?.firstNotNullOfOrNull { it.input }?.toString()?.substringBefore('(') ?: "table-only"}"
-                return Found.At(Entry(e, step, "$what ${e.id.take(8)} (your priority before $step is in it or before it)"))
+                return Found.At(Entry(e, step, "$what ${e.id.take(8)} (your priority before $step is in it or before it)", i))
             }
             if (e.engine?.steps.orEmpty().any { it.input == Input.PassPriority(me) })
                 return Found.None("your pass before $step is folded into ${e.id.take(8)} by ${e.author.take(8)} (a pass nobody could avoid)", fault = false)
@@ -168,15 +169,15 @@ object UndoEntries {
     }
 
     /**
-     * TRN-057: the first event of [me]'s End turn when their pass at index [at] of [events] is one their End turn made (or
+     * TRN-057: the index of the first event of [me]'s End turn when their pass at index [at] of [events] is one their End turn made (or
      * its first): the latest own End turn press before it in the same turn, with no own real input and no other player's
      * action ending it (TRN-168) between; else null.
      */
-    private fun endTurnOf(events: List<GameEvent>, at: Int, me: PlayerId): GameEvent? {
+    private fun endTurnOf(events: List<GameEvent>, at: Int, me: PlayerId): Int? {
         var j = at
         while (j >= 0 && at - j < MAX_SCAN) {
             val e = events[j]
-            if (e.author == me.value && e.press == MainPress.EndTurn) return e.takeIf { j == at || !turnChanges(e) }
+            if (e.author == me.value && e.press == MainPress.EndTurn) return j.takeIf { j == at || !turnChanges(e) }
             if (j != at) {
                 if (turnChanges(e)) return null
                 val inputs = e.engine?.steps.orEmpty().mapNotNull { it.input }
@@ -199,11 +200,16 @@ object UndoEntries {
      * action of [enabled] followed, by its [EntryStep]), [awaitedAtEnd] the action the state after the last event awaits.
      */
     fun entriesOf(events: List<GameEvent>, me: PlayerId, real: (GameEvent) -> Boolean, point: (GameEvent) -> Boolean,
-        enabled: Set<EntryStep>, awaitedAtEnd: EntryStep?): Map<String, EntryStep> {
-        val out = HashMap<String, EntryStep>()
+        enabled: Set<EntryStep>, awaitedAtEnd: EntryStep?): Map<String, EntryStep> =
+        entriesAt(events, me, real, point, enabled, awaitedAtEnd).entries.associate { (i, step) -> events[i].id to step }
+
+    /** [entriesOf] by the entries' indices in [events]. */
+    private fun entriesAt(events: List<GameEvent>, me: PlayerId, real: (GameEvent) -> Boolean, point: (GameEvent) -> Boolean,
+        enabled: Set<EntryStep>, awaitedAtEnd: EntryStep?): Map<Int, EntryStep> {
+        val out = HashMap<Int, EntryStep>()
         fun add(start: Int, step: EntryStep) {
-            val found = entry(events, start, step, me, point) as? Found.At ?: return
-            if (ownPass(found.entry.event, me) && found.entry.event.press == null) out[found.entry.event.id] = step
+            val found = (entry(events, start, step, me, point) as? Found.At)?.entry ?: return
+            if (ownPass(found.event, me) && found.event.press == null) out[found.at] = step
         }
         var i = events.size - 1
         if (awaitedAtEnd != null && awaitedAtEnd in enabled) {
@@ -220,5 +226,77 @@ object UndoEntries {
             } else i--
         }
         return out
+    }
+
+    /**
+     * HIS-099, HIS-119: [entriesOf] kept for one player's shown line as it changes (owner rule: games reach 10k+ events, never
+     * worked out over the whole history per board): only the entries near what changed are worked out again, from the events
+     * around them. An entry depends on at most [MAX_SCAN] events before it (its search, TRN-057's End turn) and [STABLE]
+     * after it (its group's run and the search back to it), so:
+     * - events added, taken back (an undo, a rewind) or changed (a branch, the player's own events on their way dropped) from
+     *   index c on: the entries from c - [STABLE] on are worked out again, from the events from c - 2 [STABLE] on;
+     * - older history loaded in front (f events): the entries before f + [STABLE], from the events before f + 2 [STABLE].
+     * The line is told apart from the one before by its events' ids (unique; a line changes only at its end, and older
+     * history only in front). Anything else (another line altogether) is worked out from scratch.
+     */
+    class Incremental {
+        /** The ids of the line worked out last, and its entries by their index in it, in order. */
+        private val ids = ArrayList<String>()
+        private val at = ArrayList<Int>()
+        private val steps = ArrayList<EntryStep>()
+        private var awaited: EntryStep? = null
+        private var result: Map<String, EntryStep> = emptyMap()
+
+        /** [entriesOf]'s entries of [line] (all of it: older history, the main line, the player's own events on their way). */
+        fun of(line: List<GameEvent>, me: PlayerId, real: (GameEvent) -> Boolean, point: (GameEvent) -> Boolean,
+            enabled: Set<EntryStep>, awaited: EntryStep?): Map<String, EntryStep> {
+            fun found(from: Int, to: Int, keep: (Int) -> Boolean): List<Pair<Int, EntryStep>> =
+                entriesAt(line.subList(from, to), me, real, point, enabled, awaited.takeIf { to == line.size })
+                    .entries.map { (i, step) -> from + i to step }.filter { keep(it.first) }.sortedBy { it.first }
+            fun replace(keep: (Int) -> Boolean, new: List<Pair<Int, EntryStep>>) {
+                val kept = at.indices.filter { keep(at[it]) }.map { at[it] to steps[it] }
+                val all = (kept + new).sortedBy { it.first }
+                at.clear(); steps.clear()
+                for ((i, step) in all) { at += i; steps += step }
+            }
+            fun everything(): Map<String, EntryStep> {
+                ids.clear()
+                line.mapTo(ids) { it.id }
+                replace({ false }, found(0, line.size) { true })
+                return done(line, awaited)
+            }
+            if (ids.isEmpty() || line.isEmpty()) return everything()
+            // Older history loaded in front: the line's first event worked out before is further on
+            var f = 0
+            if (line[0].id != ids[0]) {
+                f = line.indexOfFirst { it.id == ids[0] }
+                if (f < 0) return everything()
+                ids.addAll(0, line.subList(0, f).map { it.id })
+                for (j in at.indices) at[j] += f
+            }
+            // The first index at which the line differs from the one worked out (past both when it is the same)
+            var c = minOf(ids.size, line.size)
+            while (c > f && line[c - 1].id != ids[c - 1]) c--
+            if (f == 0 && c == line.size && c == ids.size && awaited == this.awaited) return result
+            val end = maxOf(0, c - STABLE)
+            // (Where the two overlap, both work out the same entries there, each from all the events they depend on)
+            if (f > 0) {
+                val front = f + STABLE
+                replace({ it >= front }, found(0, minOf(line.size, f + 2 * STABLE)) { it < front })
+            }
+            // The end, unless only older history came: the ids from c on are the line's now
+            if (c < line.size || c < ids.size || awaited != this.awaited) {
+                while (ids.size > c) ids.removeAt(ids.size - 1)
+                for (i in c until line.size) ids += line[i].id
+                replace({ it < end }, found(maxOf(0, end - STABLE), line.size) { it >= end })
+            }
+            return done(line, awaited)
+        }
+
+        private fun done(line: List<GameEvent>, awaited: EntryStep?): Map<String, EntryStep> {
+            this.awaited = awaited
+            result = at.indices.associate { line[at[it]].id to steps[it] }
+            return result
+        }
     }
 }

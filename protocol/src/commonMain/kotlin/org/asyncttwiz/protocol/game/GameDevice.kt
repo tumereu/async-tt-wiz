@@ -2690,53 +2690,19 @@ class GameDevice(
 
     /** HIS-099, HIS-119: the passes on the shown line (older history included, the player's own events on their way too) that
      * took the player into a step where their turn-based action followed ([UndoEntries.entriesOf]): timeline events of theirs,
-     * with its step. Worked out for the new events only (owner rule: games reach 10k+ events): the entries more than
-     * [UndoEntries.STABLE] events before the end are kept from the last time, older history loaded is worked out once. */
+     * with its step. Worked out near what changed only (owner rule: games reach 10k+ events, [UndoEntries.Incremental]). */
     fun entries(): Map<String, EntryStep> {
         val key = listOf(olderEvents.size, olderEvents.firstOrNull()?.id, session.localHead, session.head, session.tip, session.pending.size,
             model.engine.pending?.decision?.id, model.table.line.number)
         entriesMemo?.let { (k, e) -> if (k == key) return e }
         val line = joined(olderEvents, shownLine() ?: emptyList())
-        val awaited = UndoEntries.awaited(model.engine, me)
-        fun lastIndexOf(id: String?): Int {
-            if (id == null) return -1
-            for (i in line.indices.reversed()) if (line[i].id == id) return i
-            return -1
-        }
-        var stable = entriesStable
-        // Older history loaded in front of what was worked out: its entries, once
-        val oldFirst = entriesFirst
-        if (oldFirst != null && line.firstOrNull()?.id != oldFirst) {
-            val f = line.indexOfFirst { it.id == oldFirst }
-            if (f > 0) {
-                val window = line.subList(0, minOf(line.size, f + UndoEntries.STABLE))
-                val ids = window.subList(0, f).mapTo(HashSet()) { it.id }
-                stable = stable + UndoEntries.entriesOf(window, me, ::realInput, ::undoPoint, midway, null).filterKeys { it in ids }
-            } else stable = emptyMap()
-        }
-        val k = lastIndexOf(entriesStableThrough)
-        if (k < 0) stable = emptyMap()
-        val from = if (k < 0) 0 else maxOf(0, k - 2 * UndoEntries.STABLE)
-        val window = line.subList(from, line.size)
-        val fresh = UndoEntries.entriesOf(window, me, ::realInput, ::undoPoint, midway, awaited)
-        val result = stable + fresh
-        // What can't change any more: the entries before the last [UndoEntries.STABLE] events
-        val edge = line.size - UndoEntries.STABLE
-        if (edge > 0) {
-            val late = window.subList(maxOf(0, edge - from), window.size).mapTo(HashSet()) { it.id }
-            entriesStable = stable + fresh.filterKeys { it !in late }
-            entriesStableThrough = line[edge - 1].id
-        } else { entriesStable = emptyMap(); entriesStableThrough = null }
-        entriesFirst = line.firstOrNull()?.id
+        val result = entriesKept.of(line, me, ::realInput, ::undoPoint, midway, UndoEntries.awaited(model.engine, me))
         entriesMemo = key to result
         return result
     }
 
-    /** [entries]' entries that can't change any more, worked out up to [entriesStableThrough]; [entriesFirst]: the line's
-     * first event then. */
-    private var entriesStable: Map<String, EntryStep> = emptyMap()
-    private var entriesStableThrough: String? = null
-    private var entriesFirst: String? = null
+    /** [entries] worked out for the new events only. */
+    private val entriesKept = UndoEntries.Incremental()
 
     /** HIS-084, HIS-101: whether Undo goes back to just before [e]: one of the player's own real inputs, or their press
      * leaving their own main phase, as the record says ([GameEvent.press]). (A branch's note names only the real inputs,

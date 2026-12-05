@@ -444,13 +444,13 @@ class GameDeviceTest {
     }
 
     // TRN-119, TRN-107, I-D56 §5 (review of fix/playtest-1204-f): once the landing assumed Alice's pass the line is tentative, as the
-    // device reads it before each step it makes. In Alice's turn Bob (Full control) has his Prying Look (Alice reveals her hand) and
+    // device reads it before each step it makes. In Alice's turn Bob (Full control) has his Prying Gaze (Alice reveals her hand) and
     // his Ember Glint on the Stack and holds Resolve: his chain passes, Alice's passes are assumed, the Glint resolves; then his own
-    // pass would resolve the Look and show him her hand, which the information rule holds back on a tentative line (LOB-135): his
-    // device stops there, and so does the landing, the Look still on the Stack
+    // pass would resolve the Gaze and show him her hand, which the information rule holds back on a tentative line (LOB-135): his
+    // device stops there, and so does the landing, the Gaze still on the Stack
     @Test
     fun afterAnAssumptionTheInformationRuleJudgesEveryLaterStep() {
-        val look = arcanum.engine.cards.Cards.invent("Prying Look", "{0}", "Instant", "Target player reveals their hand.")
+        val look = arcanum.engine.cards.Cards.invent("Prying Gaze", "{0}", "Instant", "Target player reveals their hand.")
         val glint = arcanum.engine.cards.Cards.invent("Ember Glint", "{0}", "Instant", "You gain 2 life.")
         val sim = DeviceSim(EngineGames(3, List(40) { "Forest" } to (List(20) { look } + List(20) { glint })))
         sim.start(sim.alice)
@@ -465,7 +465,7 @@ class GameDeviceTest {
         device.playToStop()
         val s = device.model.engine
         assertEquals(me, s.priority.holder, "Bob's priority in Alice's main phase: ${device.status}")
-        assertIs<GameDevice.Acted.Sent>(device.act(Input.Cast(me, hand(device.model, me, "Prying Look"))) { m ->
+        assertIs<GameDevice.Acted.Sent>(device.act(Input.Cast(me, hand(device.model, me, "Prying Gaze"))) { m ->
             val d = m.engine.pending?.decision
             if (d !is Decision.Targets || d.player != me) null
             else Engine.options(m.engine, me, EnginePreferences.of(m.engine)).filterIsInstance<Input.Answer>()
@@ -477,7 +477,7 @@ class GameDeviceTest {
         assertTrue(device.startChain(device.opponentInputs), "his Resolve chain")
         val landing = assertIs<GameDevice.Landing.At>(device.landing())
         val there = landing.rest.model.engine
-        assertEquals(1, there.stack.size, "the Glint resolved, the Look still on the Stack: ${landing.rest.status}, ${landing.steps} steps")
+        assertEquals(1, there.stack.size, "the Glint resolved, the Gaze still on the Stack: ${landing.rest.status}, ${landing.steps} steps")
         assertEquals(GameDevice.Status.YourMove, landing.rest.status, "his priority over it")
     }
 

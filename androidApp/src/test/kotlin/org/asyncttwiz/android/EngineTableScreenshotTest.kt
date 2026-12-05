@@ -496,14 +496,14 @@ class EngineTableScreenshotTest {
         compose.onNodeWithTag("engine-wait-action").performClick()
         compose.runOnIdle { assertEquals(1, game.device.model.engine.stack.size, "nothing assumed: the Glance waits on the Stack") }
         // TBL-212: the tap's bubble says the same; it has faded before the hold
-        compose.onNodeWithTag("refusal-bubble").assertContentDescriptionEquals("Assuming this would show you hidden cards or a random result: wait for Bob.")
+        compose.onNodeWithTag("refusal-bubble").assertContentDescriptionEquals("Assuming this would show you hidden cards: wait for Bob.")
         compose.mainClock.advanceTimeBy(REFUSAL_BUBBLE_MILLIS + 500)
         compose.waitForIdle()
         compose.onNodeWithTag("refusal-bubble").assertDoesNotExist()
         compose.onNodeWithTag("engine-wait-action").performTouchInput { down(center) }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
-        compose.onNodeWithText("Assuming this would show you hidden cards or a random result: wait for Bob.").assertExists()
+        compose.onNodeWithText("Assuming this would show you hidden cards: wait for Bob.").assertExists()
         captureShot("$SCREENSHOTS/engine/assume-greyed.png",
             "Alice cast Ember Glance at Bob, who is away (a green arrow runs from the Stack to his life square): assuming his pass would show her his hidden hand, so the band under his hand says she waits for Bob because going on would show hidden cards, and the main button's Assume resolves is greyed; held, it says why.")
         compose.onNodeWithTag("engine-wait-action").performTouchInput { up() }

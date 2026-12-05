@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
  * and holding it explains; when Bob comes back and passes, it resolves.
  */
 class InformationRuleAssumeTest : E2e() {
-    private val why get() = "Assuming this would show you hidden cards or a random result: wait for ${bob.name}."
+    private val why get() = "Assuming this would show you hidden cards: wait for ${bob.name}."
 
     // TRN-067, TRN-070, TRN-154, TRN-071, TRN-160: the greyed Assume, its tap refused, its hold's reason; the real pass goes on
     @Test fun assumeIsGreyedWhereItWouldShowHiddenCards() {

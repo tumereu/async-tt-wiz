@@ -296,7 +296,7 @@ class EventBuilder(private val model: GameModel, private val id: String, parentI
     /** The answer the stream of the player [decision] names gives it on the line (I-D56 §9, each player's own stream), without
      * making it. */
     fun randomAnswer(decision: Decision.Random): Answer =
-        LineRandom.answer(model.table.secret, line.number, decision.player, line.drawn(decision.player), decision.what)
+        LineRandom.answer(model.table.secret, line.stream, decision.player, line.drawn(decision.player), decision.what)
 
     /** Answers the engine's random decisions from the line's stream until none is open (D25: the host's randomness). */
     fun answerRandoms() {
@@ -312,16 +312,26 @@ class EventBuilder(private val model: GameModel, private val id: String, parentI
      * per part; cards whose place a player knows stay where they are. Shown nowhere.
      *
      * Without [reshuffle] (the game's "Reshuffle libraries on undo" or "on branch" off for this line, owner 2026-11-26,
-     * HIS-042) the libraries keep their order: the line's random answers are counted as with it (so the line's later random
-     * answers are the same either way), only nothing is reordered.
+     * HIS-042) the libraries keep their order, and (owner 2026-12-05, HIS-192) the line re-randomizes nothing: it goes on
+     * with the random streams of the line it leaves, where that line is ([Line.stream] and [Line.drawn] kept), so a coin
+     * flipped again at the same place comes out the same, as a draw does. Each player's stream stays their own.
+     *
+     * [fresh] (only for making an old line's start again, [Reapply]): a line with streams of its own whose libraries
+     * weren't reordered (nothing to reorder then, or before 2026-12-05 a switch off): its reorder answers are counted as
+     * with a reshuffle, only nothing is reordered.
      */
-    fun startLine(number: Int, reshuffle: Boolean = true) {
+    fun startLine(number: Int, reshuffle: Boolean = true, fresh: Boolean = reshuffle) {
         check(!done && steps.isEmpty()) { "A line starts with an event's first step" }
+        check(fresh || !reshuffle) { "A reshuffle starts streams of its own" }
+        if (!fresh) {
+            line = line.copy(number = number)
+            return
+        }
         line = Line(number)
         val changes = mutableListOf<Change>()
         for (player in model.engine.players) {
             val parts = Host.unknownOrder(model.engine, player.id).map { part ->
-                LineRandom.order(model.table.secret, line.number, player.id, line.drawn(player.id), part).also { line = line.next(player.id) }
+                LineRandom.order(model.table.secret, line.stream, player.id, line.drawn(player.id), part).also { line = line.next(player.id) }
             }
             if (!reshuffle) continue
             Host.reorderUnknown(model.engine, player.id, parts)?.let { reorder ->

@@ -5,7 +5,12 @@ import org.asyncttwiz.protocol.game.AssumeResolves
 import org.asyncttwiz.protocol.game.GameDevice
 import org.asyncttwiz.protocol.game.PlaySettings
 import org.asyncttwiz.protocol.game.ResponseMode
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performClick
+import org.asyncttwiz.protocol.AssumeReveals
 import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -22,7 +27,7 @@ class CoinFlipAssumeTest : E2e() {
 
     /** Alice casts her Reliquary and ends her turn; Bob plays her turn back up to his Main 1 and casts an Ash Pup (seven cards
      * left: his cleanup asks nothing of him). */
-    private fun cofferOutAndBobsMain() {
+    private fun reliquaryOutAndBobsMain() {
         bothOpen()
         bothKeep(bobAway = false)
         alice.playFromHand("Ember Reliquary", this)
@@ -57,8 +62,9 @@ class CoinFlipAssumeTest : E2e() {
     }
 
     /** [player] plays on as a player would up to Alice's turn past her upkeep: watches what came, and where they hold priority
-     * before that, presses the main button (Resolve at her upkeep with the Reliquary's trigger on the Stack). Stops at a hold-back. */
-    private fun playsOnPastAlicesUpkeep(player: E2ePlayer, what: String) {
+     * before that, presses the main button (Resolve at her upkeep with the Reliquary's trigger on the Stack). Stops at a
+     * hold-back: what was held back, or null once past her upkeep. */
+    private fun playOnPastAlicesUpkeep(player: E2ePlayer, what: String): String? {
         var held: String? = null
         waitUntil(what) {
             when (player.status) {
@@ -70,8 +76,10 @@ class CoinFlipAssumeTest : E2e() {
             held = heldBack(player)
             held != null || pastAlicesUpkeep(player)
         }
-        assertNull(held)
+        return held
     }
+
+    private fun playsOnPastAlicesUpkeep(player: E2ePlayer, what: String) = assertNull(playOnPastAlicesUpkeep(player, what))
 
     // TRN-067, TRN-071, TRN-154, TRN-160, HIS-192 (owner report 2026-12-05): Bob's End turn, his phone assuming Alice's passes
     // ("Always assume resolves"), reaches her upkeep and resolves her Reliquary's trigger, its coin flipped on his tentative line,
@@ -79,11 +87,33 @@ class CoinFlipAssumeTest : E2e() {
     @Test fun theOtherPlayersEndTurnAssumesPastYourCoinFlip() {
         startGame(reliquaries, pups, bobSettings = PlaySettings(assume = AssumeResolves.Always),
             deal = { a, b -> "Ember Reliquary" in hand(a) && "Ash Pup" in hand(b) })
-        cofferOutAndBobsMain()
+        reliquaryOutAndBobsMain()
         away(alice, bob)
         bob.hold(requireNotNull(bob.stepArrow()))
         playsOnPastAlicesUpkeep(bob, "Bob's End turn past Alice's upkeep, her Reliquary's flip made")
         assertTrue(bob.engine { device.tentative() }, "Bob's line rests on his assumption: Alice is away")
+
+        // HIS-087, HIS-203, HIS-209 (owner 2026-12-05: a coin flip is like a draw): Undo back past his End turn, past the flip
+        // he saw, asks Alice; nothing is taken back without her
+        val head = serverGame()?.headId
+        bob.tap("Undo")
+        waitUntil("Bob's Undo dialog asking Alice") { bob.shows(hasTestTag("undo-scroller")) && bob.showsText("Ask ${alice.name}") }
+        assertEquals(head, serverGame()?.headId, "nothing taken back without Alice")
+        bob.text("Cancel").performClick()
+        run()
+    }
+
+    // TRN-067, TRN-071, LOB-282, HIS-192 (owner 2026-12-05): with the game's "Reshuffle libraries on branch" off a branch would
+    // give the same flip, so Bob's End turn assuming Alice's passes is held back at her upkeep's flip, as before
+    @Test fun withBranchesKeepingTheirResultsTheFlipHoldsBack() {
+        startGame(reliquaries, pups, bobSettings = PlaySettings(assume = AssumeResolves.Always),
+            gameSettings = AssumeReveals(reshuffleOnBranch = false),
+            deal = { a, b -> "Ember Reliquary" in hand(a) && "Ash Pup" in hand(b) })
+        reliquaryOutAndBobsMain()
+        away(alice, bob)
+        bob.hold(requireNotNull(bob.stepArrow()))
+        assertNotNull(playOnPastAlicesUpkeep(bob, "Bob's End turn held back at Alice's upkeep flip"), "held back with the switch off")
+        assertTrue(bob.state.stack.isNotEmpty() || bob.state.turn.active == bob.me, "the flip not made")
     }
 
     // TRN-067, TRN-071, HIS-192 (owner report 2026-12-05): in Alice's upkeep her Reliquary's trigger is on the Stack and Bob is
@@ -93,7 +123,7 @@ class CoinFlipAssumeTest : E2e() {
         startGame(reliquaries, pups, aliceSettings = PlaySettings(mode = ResponseMode.Normal, assume = AssumeResolves.Always),
             bobSettings = PlaySettings(assume = AssumeResolves.Never),
             deal = { a, b -> "Ember Reliquary" in hand(a) && "Ash Pup" in hand(b) })
-        cofferOutAndBobsMain()
+        reliquaryOutAndBobsMain()
         bob.hold(requireNotNull(bob.stepArrow()))
         // His End turn waits for Alice where she gets priority ("Never"): all of it on the server before he leaves
         waitUntil("Bob's End turn made and sent", along = listOf(alice)) {

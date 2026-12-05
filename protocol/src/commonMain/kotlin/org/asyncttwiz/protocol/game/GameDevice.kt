@@ -343,7 +343,8 @@ class GameDevice(
         @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("choosing") data class Choosing(val source: ObjectId?) : Wait
         /** Their own main phase, or their declaration of attackers: their turn to act. */
         @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("their-turn") data object TheirTurn : Wait
-        /** Going on would show you hidden cards, or a random result (the information rule, §5). */
+        /** Going on would show you hidden cards (the information rule, §5), or a random result a branch wouldn't work out
+         * again (the game's "Reshuffle libraries on branch" off, TRN-067). */
         @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("hidden-cards") data object HiddenCards : Wait
         /** Your own events wait for the server. */
         @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("sending") data object Sending : Wait
@@ -1489,13 +1490,24 @@ class GameDevice(
 
     /** Whether what [builder] made on [m] from [before] would show this player something the information rule holds back. */
     private fun shownBy(before: InformationRule.Before, builder: EventBuilder, m: GameModel): Boolean = informationRule {
-        InformationRule.revealing(before, builder.changes, me, m.view(), assumeReveals).isNotEmpty() ||
-            InformationRule.randomResult(builder.engineSteps, before.state, me, assumeReveals)
+        InformationRule.revealing(before, builder.changes, me, m.view(), assumeReveals).isNotEmpty() || randomHeldBack(before, builder)
+    }
+
+    /**
+     * TRN-067 (owner 2026-12-05): whether the random results [builder] made on [before] hold it back: while the game's
+     * "Reshuffle libraries on branch" is off, any result players see ([InformationRule.holdsRandom]: a branch would give the
+     * same one); with it on none does (a branch works it out again, HIS-192), unless another outcome of it would show a card
+     * held back ([InformationRule.otherOutcomes]: the hold-back never tells how a coin will land).
+     */
+    private fun randomHeldBack(before: InformationRule.Before, builder: EventBuilder): Boolean {
+        val steps = builder.engineSteps
+        if (InformationRule.holdsRandom(steps, before.state, me, assumeReveals)) return true
+        return InformationRule.otherOutcomes(before, steps, me, assumeReveals) != null
     }
 
     /**
      * TRN-071: the status a landing at the other player's wait [point] (state [m]) shows: as [point] at the head, whose Assume is
-     * greyed where assuming their pass would show this player a hidden card or a random result ([Wait.HiddenCards], [revealing]):
+     * greyed where assuming their pass would show this player a hidden card, or a random result held back ([Wait.HiddenCards], [revealing], [randomHeldBack]):
      * probed here on a copy, the pass and the random answers after it.
      */
     private fun waitShown(point: Point.Wait, m: GameModel): Status {
@@ -2176,7 +2188,7 @@ class GameDevice(
     }
 
     /** Folds what follows by itself into [builder]'s event and sends it, unless it would show this player a hidden card
-     * or a random result while [before] is given (the state before it: their line is tentative, or the event assumes):
+     * or a random result held back ([randomHeldBack]) while [before] is given (the state before it: their line is tentative, or the event assumes):
      * then the draft is taken back unsent (§5). [player]: made by the player's own action (a refusal is told). [press]:
      * the main button press leaving their main phase it records ([GameEvent.press]; an End turn's first pass records its own). */
     private fun finish(builder: EventBuilder, own: Boolean, before: InformationRule.Before?, player: Boolean = false,
@@ -2192,6 +2204,14 @@ class GameDevice(
             abandon()
             reveals["${session.tip}:$first"] = true
             return Acted.Refused(REVEALS_HIDDEN)
+        }
+        // TRN-067 (owner 2026-12-05): a random result let through on a tentative line, for the problem report
+        if (before != null) builder.engineSteps.let { steps ->
+            val answers = steps.mapNotNull { (it.input as? Input.Answer)?.takeIf { a -> a.answer is arcanum.engine.decision.Answer.CoinFlip ||
+                a.answer is arcanum.engine.decision.Answer.DieRolls || a.answer is arcanum.engine.decision.Answer.RandomObjects } }
+            if (answers.isNotEmpty() && InformationRule.randomResult(steps, before.state, me, assumeReveals))
+                remember("information rule let random results through on a tentative line (line ${model.table.line.number}, stream " +
+                    "${model.table.line.stream}): ${answers.joinToString { "${it.decision.value}=${it.answer}" }}; a branch works them out again")
         }
         openDraft = null; draftStop = null; draftBefore = null
         // Each event records the response mode it was made under; an assumption the other player's (owner 2026-11-06)
@@ -2222,8 +2242,8 @@ class GameDevice(
 
     /**
      * Whether what [builder] made on [before] would show this player something the information rule holds back (§5): a
-     * hidden card ([InformationRule.revealing]), or a random result (a coin flip deciding a look would tell the result
-     * before it happens if the wait were decided by it; so any outcome with a random result waits, decided without it).
+     * hidden card ([InformationRule.revealing]), or a random result while branches don't work them out again
+     * ([randomHeldBack]; any outcome of it that would show a hidden card too, so nothing tells the result before it happens).
      */
     /** What the information rule held back of the player's last action it refused ([REVEALS_HIDDEN]): the cards it would have
      * shown them, whether a random result, and the random decisions answered; null before any. For the refusal's log line. */
@@ -2232,7 +2252,9 @@ class GameDevice(
 
     private fun heldBackOf(before: InformationRule.Before, builder: EventBuilder): String = informationRule {
         val cards = InformationRule.revealing(before, builder.changes, me, model.view(), assumeReveals)
-        val random = InformationRule.randomResult(builder.engineSteps, before.state, me, assumeReveals)
+        val random = InformationRule.holdsRandom(builder.engineSteps, before.state, me, assumeReveals).let { held ->
+            if (held) "true (\"Reshuffle libraries on branch\" off)"
+            else InformationRule.otherOutcomes(before, builder.engineSteps, me, assumeReveals)?.let { "another outcome: $it" } ?: "false" }
         val randoms = builder.engineSteps.mapNotNull { step -> (step.input as? Input.Answer)?.takeIf { it.answer is arcanum.engine.decision.Answer.RandomObjects ||
             it.answer is arcanum.engine.decision.Answer.CoinFlip || it.answer is arcanum.engine.decision.Answer.DieRolls }?.decision?.value }
         "cards ${cards.map { it.value }}, random result $random (random answers $randoms)"
@@ -2240,8 +2262,7 @@ class GameDevice(
 
     private fun shows(before: InformationRule.Before, builder: EventBuilder): Boolean = informationRule {
         // The model is [before] with the builder's changes made (its builders are on it): its kept view is the after view
-        InformationRule.revealing(before, builder.changes, me, model.view(), assumeReveals).isNotEmpty() ||
-            InformationRule.randomResult(builder.engineSteps, before.state, me, assumeReveals)
+        InformationRule.revealing(before, builder.changes, me, model.view(), assumeReveals).isNotEmpty() || randomHeldBack(before, builder)
     }
 
     /**

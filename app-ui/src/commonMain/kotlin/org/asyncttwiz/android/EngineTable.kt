@@ -519,10 +519,10 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
                 status.reason == GameDevice.Wait.Request && shown.request?.by == viewer ->
                     WaitAction("Cancel request", Icons.Outlined.Close, assumption = false) { g.cancelRequest(); pump() }
                 // TRN-067, TRN-071 (owner gallery review, 2026-11-06): where assuming their answer would show hidden
-                // information or a random result, Assume shows greyed; holding it says why
+                // information (or a random result a branch wouldn't work out again), Assume shows greyed; holding it says why
                 status.reason == GameDevice.Wait.HiddenCards -> WaitAction(
                     if (state.stack.isNotEmpty()) "Assume resolves" else "Assume pass", AssumeIcon,
-                    refusal = "Assuming this would show you hidden cards or a random result: wait for $name.") {}
+                    refusal = "Assuming this would show you hidden cards: wait for $name.") {}
                 else -> null
             }
         }
@@ -744,7 +744,7 @@ fun waitingText(wait: GameDevice.Wait, play: TableBoard, opponent: String): Stri
     GameDevice.Wait.Keep -> "$opponent is deciding on a mulligan"
     is GameDevice.Wait.Choosing -> "$opponent is choosing" + (wait.source?.let { engineName(play, it) }?.let { " · $it" } ?: "")
     GameDevice.Wait.TheirTurn -> "Waiting for $opponent"
-    GameDevice.Wait.HiddenCards -> "Waiting for $opponent · going on would show you hidden cards or a random result"
+    GameDevice.Wait.HiddenCards -> "Waiting for $opponent · going on would show you hidden cards"
     GameDevice.Wait.Request -> "Waiting for the undo request to be answered"
     GameDevice.Wait.Suggestion -> "Waiting for an answer to the suggested result"
     GameDevice.Wait.Sending -> null

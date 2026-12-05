@@ -39,12 +39,19 @@ data class TableState(
 
 /**
  * A line of play (I-D56 §9): it starts at the game's start (line 0) and at every branch and rewind, each taking the
- * play's next [number] from one counter (never the parent's line + 1, so no stream is used twice); [drawn] says, per
- * player, how many of their random answers have been made on it so far. The k-th random answer of player X on line n
- * comes from H(secret, n, X, k) ([LineRandom]): each player's own stream (first turn during mulligans §5).
+ * play's next [number] from one counter (never the parent's line + 1); [drawn] says, per player, how many of their random
+ * answers have been made on it so far. Its random answers come from the streams of line [stream]: the k-th random answer
+ * of player X comes from H(secret, [stream], X, k) ([LineRandom]): each player's own stream (first turn during mulligans
+ * §5). A line that re-randomizes (HIS-042, HIS-192: the game's "Reshuffle libraries on undo" or "on branch" on for it)
+ * has a stream of its own ([stream] = [number]: new results); one that doesn't (the switch off, owner 2026-12-05) goes
+ * on with the streams of the line it left, where that line was ([drawn] kept), so the same inputs give the same results
+ * there, as its libraries keep their order.
  */
 @Serializable
-data class Line(val number: Int = 0, val drawn: Map<PlayerId, Int> = emptyMap()) {
+data class Line(val number: Int = 0, val drawn: Map<PlayerId, Int> = emptyMap(), val stream: Int = number) {
+    /** Whether this line has random streams of its own (it re-randomized as it started). */
+    val fresh: Boolean get() = stream == number
+
     /** How many of [player]'s random answers have been made on this line so far. */
     fun drawn(player: PlayerId): Int = drawn[player] ?: 0
 

@@ -23,14 +23,17 @@ import kotlin.test.assertTrue
 /**
  * LOB-135, LOB-152, LOB-153 (owner 2026-11-07): the game's assume reveal settings relax the information rule (TRN-067, TRN-071): with
  * "Allow assumes that reveal the opponent's library" (on by default) the other player's library cards don't hold back an
- * assumption, with "Allow assumes that reveal hands" (off by default) their hand cards don't either; face-down cards and
- * random results are held back regardless. The device and the server's check honour the same settings.
+ * assumption, with "Allow assumes that reveal hands" (off by default) their hand cards don't either; face-down cards are
+ * held back regardless, random results (coins, dice, random choices) only while "Reshuffle libraries on branch" is off
+ * (owner 2026-12-05). The device and the server's check honour the same settings (the server checks cards only).
  */
 class AssumeRevealsTest {
     private val augury = Cards.invent("Prying Augury", "{0}", "Sorcery", "Target player reveals the top two cards of their library.")
     private val exposure = Cards.invent("Prying Exposure", "{0}", "Sorcery", "Target player reveals their hand.")
     private val gamble = Cards.invent("Prying Gamble", "{0}", "Sorcery", "Target opponent loses 1 life, then reveals a card at random from their hand.")
     private val toss = Cards.invent("Review Toss", "{U}", "Instant", "Flip a coin. If you win the flip, you gain 6 life.")
+    private val roll = Cards.invent("Review Roll", "{U}", "Instant", "Roll a d20.\n1—9 | You gain 2 life.\n10—20 | You gain 4 life.")
+    private val peek = Cards.invent("Review Peek", "{U}", "Sorcery", "Flip a coin. If you win the flip, look at target player's hand.")
 
     private fun hand(model: GameModel, player: PlayerId, name: String): ObjectId =
         model.engine.player(player).hand.first { model.engine.obj(it)?.definition?.faces?.first()?.name == name }
@@ -39,8 +42,8 @@ class AssumeRevealsTest {
 
     /** Bob starts and keeps, Alice keeps and is away (his device assumes her passes up to his main phase, "Always"),
      * the game's settings [reveals]; Bob plays an Island and casts [spell] at Alice. */
-    private fun bobCasts(spell: String, reveals: AssumeReveals): DeviceSim {
-        val sim = DeviceSim(EngineGames(3, decks(spell)))
+    private fun bobCasts(spell: String, reveals: AssumeReveals, seed: Long = 3): DeviceSim {
+        val sim = DeviceSim(EngineGames(seed, decks(spell)))
         sim.reveals = reveals
         val bob = sim.bob
         sim.start(bob)
@@ -107,10 +110,34 @@ class AssumeRevealsTest {
         assertTrue(assumedThrough(bobCasts(gamble, AssumeReveals(hands = true))))
     }
 
-    // LOB-135, LOB-153, TRN-067: a random result (a coin flip) is held back whatever the settings
+    // TRN-067, LOB-152, HIS-192 (owner report 2026-12-05, Mana Crypt): a coin flip or a die roll is assumed past while "Reshuffle
+    // libraries on branch" is on (a branch works it out again), whatever "on undo" and the reveal settings say; with it off a branch
+    // would give the same result, and the assumption waits as for a card of her library
     @Test
-    fun aRandomResultWaitsWhateverTheSettings() {
-        assertTrue(waitsForHiddenCards(bobCasts(toss, AssumeReveals(library = true, hands = true))))
+    fun aRandomResultIsAssumedPastWhileBranchesWorkItOutAgain() {
+        assertTrue(assumedThrough(bobCasts(toss, AssumeReveals())))
+        assertTrue(assumedThrough(bobCasts(toss, AssumeReveals(library = false, hands = true, reshuffleOnUndo = false))))
+        assertTrue(assumedThrough(bobCasts(roll, AssumeReveals())))
+        assertTrue(waitsForHiddenCards(bobCasts(toss, AssumeReveals(reshuffleOnBranch = false))))
+        assertTrue(waitsForHiddenCards(bobCasts(roll, AssumeReveals(reshuffleOnBranch = false))))
+    }
+
+    // TRN-067, TRN-154 (owner 2026-12-05; abreview #9): a flip deciding a look at her hand waits whichever way the coin would land,
+    // so the greyed Assume never tells the flip before it is made (a free undo of the cast would then roll it again): in games whose
+    // flips come out both ways it waits in each
+    @Test
+    fun aFlipDecidingALookWaitsWhateverTheFlip() {
+        val flips = mutableSetOf<Boolean>()
+        for (seed in 3L..10L) {
+            val sim = bobCasts(peek, AssumeReveals(), seed)
+            assertTrue(waitsForHiddenCards(sim), "seed $seed")
+            // The flip the line would make (the next coin of Bob's stream there)
+            flips += sim.server.state().table.line.let { line ->
+                (LineRandom.answer(sim.server.state().table.secret, line.stream, sim.bob, line.drawn(sim.bob), arcanum.engine.decision.RandomKind.CoinFlip)
+                    as Answer.CoinFlip).won
+            }
+        }
+        assertEquals(setOf(true, false), flips, "the games' flips come out both ways")
     }
 
     // LOB-135, LOB-153, TRN-067: a face-down card is held back whatever the settings; the other player's library and hand cards

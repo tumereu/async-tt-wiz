@@ -206,10 +206,13 @@ object Rewind {
                 // resolution another player's pass let through shows you
                 if (Host.revealed(model.engine, engine.changes, player, model.keptView(), null).isNotEmpty())
                     return request("shown", event, "it showed you a card")
-                // Also in an event that starts a line (a branch whose outcome flips a coin): every rewind starts a new
-                // line, so a free undo past a seen result would roll it again (§9, §10)
+                // A random result seen (a coin, a die, a random choice; any event that made one moved its line, a line's
+                // start included, and on a line resting on an assumption too): a rewind's new line may work it out again
+                // (HIS-192, while "Reshuffle libraries on undo" is on), so a free undo past it would roll it again (§9, §10).
+                // Owner 2026-12-05: a coin flip is like a draw from your library: undoing past it always asks
                 if (event.table.any { it is TableChange.LineMoved } && InformationRule.randomResult(event, model.engine))
-                    return request("random", event, "a random result")
+                    return request("random", event, "a random result (${randomKinds(event)}" +
+                        "${if (event.assumed != null || event.engine?.steps?.any { it.assumedBy != null } == true) ", on an assumption" else ""})")
             }
             model.apply(event)
             // A wait for the other player's decision whose source you can't see (§5's hidden-source tell)
@@ -220,6 +223,17 @@ object Rewind {
         }
         return Verdict(null, "free: ${after.size} event(s) after ${target.take(8)}: ${counts()}")
     }
+
+    /** For the undo's log: the kinds of random answers [event] made ("coin true, die [3]"). */
+    private fun randomKinds(event: GameEvent): String =
+        event.engine?.steps.orEmpty().mapNotNull { (it.input as? arcanum.engine.input.Input.Answer)?.answer }.mapNotNull { a ->
+            when (a) {
+                is arcanum.engine.decision.Answer.CoinFlip -> "coin ${if (a.won) "won" else "lost"}"
+                is arcanum.engine.decision.Answer.DieRolls -> "die ${a.results}"
+                is arcanum.engine.decision.Answer.RandomObjects -> "random pick ${a.chosen}"
+                else -> null
+            }
+        }.joinToString().ifEmpty { "random" }
 
     /**
      * The first input of another player's [engine] part, made on [before], that is neither a pass ([Input.PassPriority],

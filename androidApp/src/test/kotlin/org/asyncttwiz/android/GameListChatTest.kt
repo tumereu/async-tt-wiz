@@ -124,6 +124,15 @@ class GameListChatTest {
         val sent = f.wire.frames.filterIsInstance<GameCommand>().single()
         assertEquals(GameAction.SendChat("Cube!"), sent.action)
         assertEquals(GameScope(setup.id), sent.scope, "a message before the game starts has no play")
+        // LOB-148 (full check of 2026-12-05, UnreadMessageDotTest): a newer revision of the game still in setup leaves its chat
+        // open (it closed on any update of a game not yet in play); a cancelled game's chat closes
+        f.wire.listener.message(GameHead(setup.id, "5", setup.copy(revision = "5"), chat = lobbyMessages))
+        compose.waitForIdle()
+        assertEquals(setup.id, f.lobby.state.listChat, "the chat stays open over the newer revision")
+        assertTrue(f.lobby.state.chatOpen)
+        f.wire.listener.message(GameHead(setup.id, "6", setup.copy(revision = "6", lifecycle = GameLifecycle.CANCELLED), chat = lobbyMessages))
+        compose.waitForIdle()
+        assertNull(f.lobby.state.listChat, "a cancelled game's chat closes")
     }
 
     // LOB-148: with nothing unread the menu says just "Chat"

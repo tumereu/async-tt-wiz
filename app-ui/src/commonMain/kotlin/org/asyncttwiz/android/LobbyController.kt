@@ -274,7 +274,8 @@ class LobbyController(private val api: Lobbies, private val credential: () -> St
         }
         if (state.selected == game.id) routes.reconcileActivityTarget(game)
         if (!listed && state.selected == game.id) leaveUnavailable()
-        if (state.listChat == game.id && (!listed || game.lifecycle != GameLifecycle.ACTIVE)) {
+        // LOB-148: a game in setup or preparing whose invitation was accepted keeps its chat open, as it opened
+        if (state.listChat == game.id && (!listed || !gameChatOpen(game))) {
             AppLog.info("chat", "Chat of ${game.id.take(8)} closed: the game is ${game.lifecycle.name.lowercase()}")
             state = state.copy(listChat = null, chatOpen = false)
         }

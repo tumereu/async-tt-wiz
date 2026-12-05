@@ -1,0 +1,1 @@
+3: A game's chat opened from the games list stays open while the game is still being set up.

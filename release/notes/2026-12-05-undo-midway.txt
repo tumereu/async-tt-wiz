@@ -1,1 +1,1 @@
-2: Undo in the middle of attacking or blocking takes you back to before you began: before combat when attacking, just after the attack when blocking, so you can still crew or cast first.
+2: Undo in the middle of attacking, blocking, dividing combat damage or discarding at the end of your turn takes you back to just before you began, so you can still crew or cast something first.

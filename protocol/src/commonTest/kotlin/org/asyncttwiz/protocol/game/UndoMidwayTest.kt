@@ -482,4 +482,53 @@ class UndoMidwayTest {
         assertEquals(alice, a.model.engine.priority.holder)
         assertEquals(2, a.model.engine.combat?.blockers.orEmpty().size, "the blocks kept: ${a.model.engine.combat}")
     }
+
+    /** Alice starts with ten cards in [mode], both keep; she plays her first turn on to her cleanup discard (Control: her own
+     * passes tapped, "To end step" from her Main 2; else her End turn from her Main 1). */
+    private fun DeviceSim.toAlicesDiscard(mode: ResponseMode): String {
+        start(alice, mode, handSizes = mapOf(alice to 10))
+        for (p in listOf(alice, bob)) { device(p).act(keep(p)); settle() }
+        catchUp(alice)
+        val a = device(alice)
+        val before = a.session.tip
+        if (mode != ResponseMode.FullControl) {
+            assertTrue(atMain(alice), "Alice's first Main 1: ${a.status}")
+            a.endTurn(now); settle()
+        }
+        repeat(40) {
+            a.playToStop()
+            val d = a.model.engine.pending
+            if (d != null && UndoEntries.stepOf(d.continuation) == EntryStep.Cleanup) return before
+            (a.status as? GameDevice.Status.Stopped)?.let { a.act(it.assumed); settle(); return@repeat }
+            if (a.model.engine.priority.holder == alice && a.status == GameDevice.Status.YourMove) a.act(Input.PassPriority(alice))
+            settle()
+        }
+        error("no discard: ${a.status} ${a.model.engine.turn}")
+    }
+
+    // HIS-278, HIS-273, HIS-119 (owner 2026-12-04): in Control, Alice's Undo with her cleanup discard open lands at her end step
+    // priority, before her pass into the cleanup ("You went to cleanup"), free
+    @Test
+    fun controlDiscardUndoLandsAtTheEndStep() {
+        val sim = pups()
+        sim.toAlicesDiscard(ResponseMode.FullControl)
+        val alice = sim.alice
+        val a = sim.device(alice)
+        val entry = sim.server.line().last { e -> UndoEntries.ownPass(e, alice) && sim.server.stateAt(e.parentId).engine.turn.step == TurnStep.End }
+        assertEquals(EntryStep.Cleanup, a.entries()[entry.id])
+        assertEquals(GameDevice.Undo.Free(entry.parentId), a.undoTap())
+        sim.settle()
+        a.playToStop()
+        assertEquals(entry.parentId, a.session.tip)
+        assertEquals(TurnStep.End, a.model.engine.turn.step)
+        assertEquals(alice, a.model.engine.priority.holder)
+    }
+
+    // HIS-278, TRN-057: with her End turn under way the discard's Undo still goes to before her End turn
+    @Test
+    fun endTurnDiscardUndoStillGoesBeforeEndTurn() {
+        val sim = pups()
+        val before = sim.toAlicesDiscard(ResponseMode.AutoSkip)
+        assertEquals(before, sim.device(sim.alice).undoTarget())
+    }
 }

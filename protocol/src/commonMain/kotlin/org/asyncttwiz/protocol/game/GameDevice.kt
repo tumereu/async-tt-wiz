@@ -2596,8 +2596,8 @@ class GameDevice(
         return aim()?.target
     }
 
-    /** HIS-273: the turn-based actions Undo midway goes back before ([UndoEntries]); the others as before. */
-    private val midway: Set<EntryStep> = setOf(EntryStep.Blockers, EntryStep.Attackers, EntryStep.Damage)
+    /** HIS-273: the turn-based actions Undo midway goes back before ([UndoEntries]): all of them. */
+    private val midway: Set<EntryStep> = setOf(EntryStep.Attackers, EntryStep.Blockers, EntryStep.Damage, EntryStep.Cleanup, EntryStep.Untap)
 
     /** Where Undo goes now ([target]) and why ([why], for the record). */
     private class Aim(val target: String, val why: String)

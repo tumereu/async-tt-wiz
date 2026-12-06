@@ -30,9 +30,14 @@ STK-224). Targets are out of scope: their arrows already show what was chosen.
    is made. Besides showing what was picked, it tells the revealing player that the opponent saw their cards. Its OK is
    local and non-blocking as well.
 
+## Random picks
+
+5. A card picked at random ("discard a card at random") shows in the same panels with a border of its own, not the
+   choice's, since nobody chose it: the colour is settled with the owner in the gallery.
+
 ## Catalog entries this changes
 
 - HIS-155 (your own cards open no panel): not for a choice another player makes among them (point 4).
 - STK-224, STK-225: also when the choice is answered without asking (point 2).
 - SYS-063, STK-172 (Quick answers one-answer questions): "one answer" means one legal combination (point 1).
-- New entries for points 1–4.
+- New entries for points 1–5.

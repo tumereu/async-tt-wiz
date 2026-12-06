@@ -15,19 +15,23 @@ environment before any prod release. Delete this file once built; the behaviour 
 
 2. Table actions → "Record macro" starts a recording. You play the loop's first round for real, as usual; a band says
    "Recording · <n> steps" with Stop.
-3. At each choice made while recording (a target, a card or permanent to choose or sacrifice, a card in a graveyard, a
-   mode, a "you may", a number) a qualifier chip says how later rounds will choose. It starts at a sensible guess and a
-   tap changes it:
-   - "This same card": that card, following it through zone changes (a persist creature that died and returned, a land
-     sacrificed and returned, an artifact recycled through the graveyard; CR 400.7);
+3. At each choice made while recording (a target, a card, token or permanent to choose or sacrifice, a card in a
+   graveyard, a mode, a "you may", a number) a qualifier chip appears under it saying how later rounds will choose. It
+   is never a question: it starts at a guess, and a tap on it changes it, then or in the review (point 4). The guess:
+   an object an earlier step of this round made → "Made this round"; an object that was there before the round →
+   "This exact one"; modes, yes/no and numbers → "The same answer". Choices:
+   - "This exact one": that very object, a token as well as a card, following a card through zone changes (a persist
+     creature that died and returned, a land sacrificed and returned, an artifact recycled through the graveyard;
+     CR 400.7); a token that has left the battlefield is gone (CR 704.5d), so the macro stops there;
    - "Made this round": the object a given earlier step of the same round created ("the token step 2 made");
    - "Newest to enter" / "Oldest": among the objects that fit, by when they entered their zone;
-   - "Named <card name>": any object with that name;
+   - "Named <name>": any object with that name, cards and tokens alike;
    - "Any that fits": any legal one, picked the same way on every device;
    - "Ask me": the macro stops there each round and asks;
    - for modes, yes/no and numbers: "The same answer".
-4. Stop opens a review panel: the recorded steps, each drawn with its cards (cards as cards), each choice with its
-   qualifier, still changeable; then "Repeat ×N" (a number, at most 200) or Cancel. The recorded round stays played
+4. Stop opens a review panel: the recorded steps, each drawn with its cards and tokens (cards as cards), each choice
+   with its qualifier, still changeable; a choice where other qualifiers would pick differently next round is marked,
+   so the guesses worth a look stand out; then "Repeat ×N" (a number, at most 200) or Cancel. The recorded round stays played
    either way.
 5. A recorded macro stays saved for the game: Table actions → Macros lists them, to repeat again (with a new N) or
    delete. A rematch starts with none.
@@ -57,8 +61,8 @@ environment before any prod release. Delete this file once built; the behaviour 
 
 ## Test loops (invented cards, modelled on the owner's synergy cube)
 
-- A persist creature, a sacrifice outlet and a way to remove its -1/-1 counter ("This same card").
-- A land sacrificed and returned from the graveyard ("This same card").
+- A persist creature, a sacrifice outlet and a way to remove its -1/-1 counter ("This exact one").
+- A land sacrificed and returned from the graveyard ("This exact one").
 - An untapper on creature or artifact entering (a Blasting Station-like or Krark-Clan Ironworks-like engine) with
   artifact tokens and artifacts recycled through the graveyard, several cards and tokens in one round ("Made this
   round", "Newest to enter", "Named …").

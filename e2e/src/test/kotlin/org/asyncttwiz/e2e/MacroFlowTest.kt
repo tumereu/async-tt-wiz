@@ -114,7 +114,12 @@ class MacroFlowTest : E2e() {
     private fun castLoop(loop: Loop) {
         for (card in loop.cards + List(3) { TestCards.shard }) {
             val before = alice.field(card.name).size
-            alice.playFromHand(card.name, this)
+            // The loop's cards from the hand on her table; the Shards (several alike, each entering asking the Station's "you may")
+            // cast straight on her device
+            if (card == TestCards.shard) {
+                waitUntil("Alice's table settled before a Shard") { answerOn(false); alice.settled(this) && alice.state.pending == null }
+                assertTrue(alice.game!!.send(listOf(Input.Cast(alice.me, alice.hand(card.name).first()))) !is GameDevice.Acted.Refused, "a Shard cast")
+            } else alice.playFromHand(card.name, this)
             waitUntil("${card.name} on Alice's battlefield", along = listOf(bob)) { answerOn(false); alice.field(card.name).size > before && alice.inOwnMain() &&
                 alice.state.stack.isEmpty() && alice.state.pending == null }
         }

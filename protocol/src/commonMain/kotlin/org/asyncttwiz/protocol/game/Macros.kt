@@ -389,7 +389,7 @@ object Macros {
         is Input.Answer -> when (d) {
             is Decision.ChooseObjects -> d.text
             is Decision.Targets -> "Choose targets"
-            is Decision.May -> "${d.text}: ${if ((input.answer as? Answer.YesNo)?.yes == true) "Yes" else "No"}"
+            is Decision.May -> "${d.text.trimEnd().removeSuffix(".")}: ${if ((input.answer as? Answer.YesNo)?.yes == true) "Yes" else "No"}"
             is Decision.ManaPayment -> "Pay ${d.cost}"
             is Decision.ChooseOption -> (input.answer as? Answer.Option)?.chosen ?: "Choose"
             is Decision.Modes -> "Modes ${(input.answer as? Answer.Modes)?.chosen?.map { it + 1 }}"

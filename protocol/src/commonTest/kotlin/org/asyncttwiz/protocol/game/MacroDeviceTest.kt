@@ -336,6 +336,8 @@ class MacroDeviceTest {
     fun artifactLoopMadeThisRound() {
         val sim = artifacts(wells = 4)
         val steps = draft(sim)
+        // STK-249: a "you may" step reads its question without its full stop, then the answer
+        assertTrue(steps.any { it.kind == "May" && it.text.endsWith("untap this artifact: Yes") } && steps.none { ".:" in it.text }, "${steps.map { it.text }}")
         val sacrifice = steps[thopterChoice(sim)].slots.single()
         assertIs<Qualifier.MadeThisRound>(sacrifice.qualifier)
         assertTrue(Qualifier.Newest in sacrifice.choices && Qualifier.Named(sacrifice.name) in sacrifice.choices)

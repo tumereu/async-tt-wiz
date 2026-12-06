@@ -27,11 +27,12 @@ class RevealChoicesTest : E2e() {
     private fun houndsIn(player: E2ePlayer, zone: (arcanum.engine.state.PlayerState) -> List<arcanum.engine.state.ObjectId>) =
         zone(player.state.player(bob.me)).count { cardName(player.state, it) == "Cinder Hound" }
 
-    /** A game where Alice holds an Ember Inquisition and Bob [hounds] Cinder Hounds; both phones live at her Main 1. */
-    private fun start(hounds: (Int) -> Boolean) {
+    /** A game where Alice holds an Ember Inquisition and Bob's hand, of Cinder Hounds, Ember Cubs and Mountains, is as [wanted] says;
+     * both phones live at her Main 1. */
+    private fun start(wanted: (List<String>) -> Boolean) {
         startGame(TestDeck("Inquisitions", listOf(TestCards.mountain to 20, TestCards.inquisition to 20)),
-            TestDeck("Hounds", listOf(TestCards.mountain to 26, TestCards.hound to 14)),
-            deal = { a, b -> "Ember Inquisition" in hand(a) && hounds(hand(b).count { it == "Cinder Hound" }) && "Mountain" in hand(b) })
+            TestDeck("Hounds", listOf(TestCards.mountain to 26, TestCards.hound to 7, TestCards.cub to 7)),
+            deal = { a, b -> "Ember Inquisition" in hand(a) && "Mountain" in hand(b) && wanted(hand(b)) })
         bothOpen()
         bothKeep(bobAway = false)
         waitUntil("Alice's Main 1", along = listOf(bob)) { alice.inOwnMain() }
@@ -52,7 +53,7 @@ class RevealChoicesTest : E2e() {
     // asks Alice, and both phones open the choice's panel with the Hound bordered as chosen (Alice's titled as her choice, Bob's by his own
     // reveal); Alice's OK closes only hers and her table plays on while Bob's stays open, closed by his own OK
     @Test fun theOnlyLegalCardShowsBothPlayersTheChoiceAndNeitherWaitsForTheOther() {
-        start { it == 1 }
+        start { hand -> hand.count { it == "Cinder Hound" } == 1 && "Ember Cub" !in hand }
         aliceCasts("Alice's panel of the choice made without asking") { alice.shown.reveal?.choice != null && alice.shows(chosenHound) }
         assertFalse(alice.shows(hasContentDescription("Cinder Hound") and inDecision), "nothing asked of Alice: ${alice.screen()}")
         val hers = assertNotNull(alice.shown.reveal?.choice)
@@ -75,10 +76,11 @@ class RevealChoicesTest : E2e() {
         assertTrue(alice.leaks.leaks.isEmpty() && bob.leaks.leaks.isEmpty(), "no leaks: ${alice.leaks.leaks + bob.leaks.leaks}")
     }
 
-    // STK-244, STK-225: two Hounds or more in Bob's hand: Alice is asked, her choice her one panel; Bob's phone opens the choice's panel of
+    // STK-244, STK-225: a Hound and an Ember Cub in Bob's hand (two different cards: SYS-208 counts identical ones as one answer): Alice is
+    // asked, her choice her one panel; Bob's phone opens the choice's panel of
     // his revealed hand with no answer, and once Alice picks a Hound it shows her pick bordered before his OK
     @Test fun theRevealingPlayerSeesTheChoiceMadeOnceItIsMade() {
-        start { it >= 2 }
+        start { hand -> "Cinder Hound" in hand && "Ember Cub" in hand }
         aliceCasts("Alice's choice among Bob's hand") { alice.shows(hasContentDescription("Cinder Hound") and inDecision) }
         assertEquals(null, alice.shown.reveal, "no panel of Alice's beside her choice")
         waitUntil("Bob's panel of her choice, not answered yet") { bob.shown.reveal?.choice != null && bob.showsText("You revealed · Ember Inquisition") }

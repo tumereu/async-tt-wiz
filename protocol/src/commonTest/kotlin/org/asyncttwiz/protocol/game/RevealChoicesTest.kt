@@ -218,4 +218,82 @@ class RevealChoicesTest {
         assertNotNull(hers.choice)
         assertNotNull(hers.looked, "titled by the look")
     }
+
+    // SYS-208, STK-241, STK-242: "choose one" of two identical Gray Wolves (the chooser sees them both in the revealed hand) is one legal
+    // combination: Bob's Quick answers it, and his panel opens with the Wolf it took bordered
+    @Test
+    fun oneOfTwoIdenticalCardsIsOneAnswerQuickGives() {
+        val sim = live(inquisition, listOf(wolf, wolf, ogre, "Forest"))
+        sim.bobCasts(inquisition)
+        val bobs = sim.device(sim.bob)
+        assertNull(bobs.model.engine.pending?.decision?.takeIf { it is Decision.ChooseObjects }, "answered by Quick: ${bobs.recentRecord(10).joinToString("\n")}")
+        val choice = assertNotNull(bobs.reveal?.choice, "Bob's panel")
+        assertTrue(choice.quick, "$choice")
+        assertEquals(listOf<String?>(wolf), names(bobs.model, assertNotNull(choice.chosen)))
+        assertEquals(listOf<String?>(wolf), names(sim.device(sim.alice).model, assertNotNull(sim.device(sim.alice).reveal?.choice?.chosen)))
+    }
+
+    // SYS-208: cards are alike only where the chooser may see them: Alice's two Forests in her hand are alike to her, never to Bob
+    @Test
+    fun cardsHiddenFromTheChooserAreNeverAlike() {
+        val sim = live(inquisition, listOf("Forest", "Forest", wolf))
+        val state = sim.device(sim.alice).model.engine
+        val forests = state.player(sim.alice).hand.filter { state.obj(it)?.definition?.faces?.first()?.name == "Forest" }
+        assertEquals(2, forests.size)
+        val hers = WhoActs.alikeFor(state, sim.alice)
+        val his = WhoActs.alikeFor(state, sim.bob)
+        assertEquals(hers(forests[0]), hers(forests[1]), "alike to Alice, who sees them")
+        assertTrue(his(forests[0]) != his(forests[1]), "not alike to Bob, who can't")
+    }
+
+    /** Bob's Ember Gleaning ("Mill four cards. You may put a creature card from among them into your hand.") resolved up to his choice
+     * with a Gray Wolf to choose, on the first seed that mills one; Alice live with her panel of the choice open. */
+    private fun gleaningUpToHisChoice(): Pair<DeviceSim, Decision.ChooseObjects> {
+        val gleaning = Cards.invent("Ember Gleaning", "{0}", "Sorcery", "Mill four cards. You may put a creature card from among them into your hand.")
+        for (seed in 1L..60L) {
+            val sim = DeviceSim(EngineGames(seed, List(40) { "Forest" } to (List(14) { gleaning } + List(13) { wolf } + List(13) { "Island" })))
+            sim.start(sim.bob)
+            sim.keepWhileAway(sim.bob)
+            sim.device(sim.alice).play()
+            sim.settle()
+            val bobs = sim.device(sim.bob)
+            if (bobs.model.engine.player(sim.bob).hand.none { bobs.model.engine.obj(it)?.definition?.faces?.first()?.name == gleaning }) continue
+            sim.bobCasts(gleaning)
+            val d = bobs.model.engine.pending?.decision as? Decision.ChooseObjects ?: continue
+            if (d.options.isEmpty()) continue
+            return sim to d
+        }
+        error("no seed mills a Wolf")
+    }
+
+    // STK-244, HIS-114: Alice saw Bob's answer in her choice panel of his mill before her OK: the Wolf leaving his graveyard for his hand
+    // opens no panel of its own
+    @Test
+    fun aPileMoveShownAsTheAnswerOpensNoPanel() {
+        val (sim, d) = gleaningUpToHisChoice()
+        val alices = sim.device(sim.alice)
+        assertNotNull(alices.reveal?.choice, "her panel of his choice among the milled cards")
+        assertIs<GameDevice.Acted.Sent>(sim.device(sim.bob).act(Input.Answer(d.id, Answer.Objects(listOf(d.options.first())))))
+        sim.settle()
+        assertNotNull(alices.reveal?.choice?.chosen, "his answer in her panel")
+        assertTrue(alices.dismissReveal())
+        sim.settle()
+        assertNull(alices.reveal, "no pile move panel after it: ${alices.openReveals}")
+    }
+
+    // HIS-114, STK-244: Alice dismissed her panel before Bob answered: the Wolf leaving his graveyard for his hand, the answer she never
+    // saw, still opens its pile move panel, with that card alone (no duplicate: her choice panel showed no answer)
+    @Test
+    fun aPileMoveNotSeenAsTheAnswerStillOpensItsPanel() {
+        val (sim, d) = gleaningUpToHisChoice()
+        val alices = sim.device(sim.alice)
+        assertNotNull(alices.reveal?.choice)
+        assertTrue(alices.dismissReveal())
+        sim.settle()
+        assertIs<GameDevice.Acted.Sent>(sim.device(sim.bob).act(Input.Answer(d.id, Answer.Objects(listOf(d.options.first())))))
+        sim.settle()
+        val moved = assertNotNull(alices.reveal, "the pile move panel")
+        assertNotNull(moved.left)
+        assertEquals(listOf((d.options.first() as ObjectId.Card).card), moved.cards)
+    }
 }

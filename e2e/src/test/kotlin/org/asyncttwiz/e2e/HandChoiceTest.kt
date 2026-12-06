@@ -26,10 +26,10 @@ class HandChoiceTest : E2e() {
     // ZON-001, ZON-127, STK-030, STK-044: the caster chooses from the revealed hand in her panel; the card picked is discarded
     @Test fun theCasterChoosesACardFromTheOtherPlayersHandToDiscard() {
         startGame(TestDeck("Extractions", listOf(TestCards.mountain to 20, TestCards.extraction to 20)),
-            TestDeck("Hounds", listOf(TestCards.mountain to 20, TestCards.hound to 20)),
-            // Two Hounds or more: with one nonland card in his hand there is nothing to choose, and the engine discards it
-            // without asking (a full run's deal of one Hound timed out waiting for her panel, 2026-11-18)
-            deal = { a, b -> "Ember Extraction" in hand(a) && hand(b).count { it == "Cinder Hound" } >= 2 && "Mountain" in hand(b) })
+            TestDeck("Hounds", listOf(TestCards.mountain to 20, TestCards.hound to 10, TestCards.cub to 10)),
+            // A Hound and a Cub: with one nonland card in his hand, or only identical Hounds (SYS-208: one answer, which Quick gives), there
+            // is nothing to choose (a full run's deal of one Hound timed out waiting for her panel, 2026-11-18)
+            deal = { a, b -> "Ember Extraction" in hand(a) && "Cinder Hound" in hand(b) && "Ember Cub" in hand(b) && "Mountain" in hand(b) })
         bothOpen()
         bothKeep(bobAway = false)
         val hand = bob.state.player(bob.me).hand.size

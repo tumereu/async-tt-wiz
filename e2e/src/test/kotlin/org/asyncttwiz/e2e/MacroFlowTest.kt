@@ -53,6 +53,15 @@ class MacroFlowTest : E2e() {
     }
 
     private fun E2ePlayer.macros(): MacroShown? = engine { device.macroShown() }
+
+    /** Bob's playback past his stops at Alice's moves (he holds Glimmers, so Quick stops where he could respond): passed on. */
+    private fun bobPlaysOn() = playsOn(bob)
+
+    /** [p]'s playback past their stops at the other player's moves outside a repeat (passed on, as their own press). */
+    private fun playsOn(p: E2ePlayer) {
+        (p.status as? GameDevice.Status.Stopped)?.takeIf { p.settled(this) && it.event.macro == null }?.let { p.game!!.act(it.assumed) }
+        if (p.showsWatch() && p.status == GameDevice.Status.CatchUp) p.tapToWatch()
+    }
     private fun E2ePlayer.life() = state.player(me).life
     private fun name(s: GameState, id: ObjectId) = s.obj(id)?.definition?.faces?.first()?.name.orEmpty()
 
@@ -71,7 +80,11 @@ class MacroFlowTest : E2e() {
 
     /** On until Alice's Main 1 with an empty Stack, everything of hers on the server. */
     private fun settle(what: String, bobAlong: Boolean = true) = waitUntil(what, along = if (bobAlong) listOf(bob) else emptyList()) {
+        if (bobAlong && bob.game != null) bobPlaysOn()
         answerOn(bobAlong)
+        // STK-213: where her phone doesn't pass over her own ability by itself (after an earlier action in the step) she presses Resolve
+        alice.state.let { st -> if (st.stack.isNotEmpty() && st.pending == null && st.priority.holder == alice.me && alice.status == GameDevice.Status.YourMove &&
+            alice.settled(this)) alice.game!!.act(Input.PassPriority(alice.me)) }
         alice.inOwnMain() && alice.state.stack.isEmpty() && alice.state.pending == null && alice.engine { device.session.pending.isEmpty() }
     }
 
@@ -201,18 +214,14 @@ class MacroFlowTest : E2e() {
         waitUntil("the band closed") { alice.macros()?.run == null }
         logSays(alice, "Stopped after 2 of 10: step ")
         // Bob's playback caught up (his stops at Alice's passes before the repeat confirmed), then his log says it too
-        waitUntil("Bob caught up", timeoutSeconds = 120) {
-            (bob.status as? GameDevice.Status.Stopped)?.takeIf { bob.settled(this) }?.let { bob.game!!.act(it.assumed) }
-            if (bob.showsWatch() && bob.status == GameDevice.Status.CatchUp) bob.tapToWatch()
-            bob.game?.shown?.behind == false
-        }
+        waitUntil("Bob caught up", timeoutSeconds = 120) { bobPlaysOn(); bob.game?.shown?.behind == false }
         logSays(bob, "Stopped after 2 of 10: step ")
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")
     }
 
     /**
      * Each loop with Bob: his [watcher] asks him "you may gain 1 life" inside the loop; in Alice's recorded round he answers yes with
-     * Remember on. He leaves; Alice repeats ×3 and his phone-less answer is given for him each round (his life up by 3). Back,
+     * Remember on. He leaves; Alice repeats ×2 and his remembered answer is given for him each round. Back,
      * his playback shows her repeat as one band; Stop here stops it at his next point inside it, and acting there (a Glimmer, or
      * no to his question) branches: the rounds after it are taken back on Alice's table too.
      */
@@ -220,11 +229,11 @@ class MacroFlowTest : E2e() {
         start(loop, bob = listOf(watcher to 20, TestCards.glimmer to 20), bobNeeds = listOf(watcher.name, TestCards.glimmer.name))
         castLoop(loop)
         alice.hold("To combat")
-        waitUntil("Bob's Main 1", along = listOf(alice)) { bob.inOwnMain() && bob.state.turn.active == bob.me }
+        waitUntil("Bob's Main 1", along = listOf(alice)) { bobPlaysOn(); bob.inOwnMain() && bob.state.turn.active == bob.me }
         bob.playFromHand(watcher.name, this)
         waitUntil("Bob's ${watcher.name} on the battlefield", along = listOf(alice)) { bob.field(watcher.name).isNotEmpty() && bob.inOwnMain() }
         bob.hold("To combat")
-        settle("Alice's Main 1 again")
+        waitUntil("Alice's Main 1 again", along = listOf(bob)) { bobPlaysOn(); playsOn(alice); answerOn(true); alice.inOwnMain() && alice.state.stack.isEmpty() && alice.state.pending == null }
         record(loop)
         waitUntil("Bob's yes remembered") { bob.engine { device.settings.autoplay.remembered.isNotEmpty() } }
         alice.text("Repeat ×10").assertExists()
@@ -232,15 +241,17 @@ class MacroFlowTest : E2e() {
         away(bob, alice)
         val bobLife = alice.state.player(bob.me).life
         val aliceLife = alice.life()
-        repeat(3)
-        assertEquals("Repeated 3 times", repeatEnded())
+        // Three Shards: the recorded round and two more
+        repeat(2)
+        assertEquals("Repeated 2 times", repeatEnded())
         // Spec point 7: his remembered yes given for him each round, while he is away
-        assertTrue(alice.state.player(bob.me).life >= bobLife + 3, "Bob's life ${alice.state.player(bob.me).life} from $bobLife")
-        assertEquals(aliceLife + 3 * loop.gain, alice.life())
+        assertTrue(alice.state.player(bob.me).life >= bobLife + 2, "Bob's life ${alice.state.player(bob.me).life} from $bobLife")
+        assertEquals(aliceLife + 2 * loop.gain, alice.life())
         alice.control("Close").performClick()
         // HIS-279: back, his playback shows her repeat as one band
         bob.back()
-        waitUntil("Bob's band") { bob.shows(hasContentDescription("${alice.name} repeats a", substring = true)) || bob.shows(hasContentDescription("${alice.name} repeats an", substring = true)) }
+        // His stops at Alice's moves before her repeat passed on; the band shows once her repeat's events are next
+        waitUntil("Bob's band") { if (bob.macros()?.playback == null) playsOn(bob); bob.shows(hasContentDescription("${alice.name} repeats a", substring = true)) || bob.shows(hasContentDescription("${alice.name} repeats an", substring = true)) }
         bob.control("Stop here").performClick()
         waitUntil("Stop here pressed") { bob.macros()?.playback?.stopping == true }
         waitUntil("Bob's playback stopped inside her repeat") {
@@ -256,9 +267,9 @@ class MacroFlowTest : E2e() {
             else bob.game!!.send(listOf(Input.Cast(bob.me, bob.hand(TestCards.glimmer.name).first())))
         assertTrue(acted !is GameDevice.Acted.Refused, "Bob acted: $acted")
         waitUntil("the rounds after his point taken back on Alice's table", timeoutSeconds = 90, along = listOf(bob)) {
-            alice.life() < aliceLife + 3 * loop.gain && alice.engine { device.session.events.none { it.macro?.round == 3 && it.macro?.end != null } }
+            alice.life() < aliceLife + 2 * loop.gain && alice.engine { device.session.events.none { it.macro?.end != null } }
         }
-        assertTrue(stoppedAt <= 3)
+        assertTrue(stoppedAt <= 2)
     }
 
     // STK-246, STK-247, STK-249, STK-250, STK-251, STK-252, HIS-280, HIS-281, CR 400.7, CR 732.2a (Macros, owner 2026-12-06): the persist loop

@@ -301,6 +301,14 @@ object TestCards {
     /** A free sorcery whose caster chooses a card from the other player's revealed hand for them to discard (STK-030, ZON-001, ZON-127). */
     val extraction = card("Ember Extraction", "Sorcery", "{0}",
         "Target opponent reveals their hand. You choose a nonland card from it. That player discards that card.")
+    /** STK-241..STK-244 (prod report 5HZ5J7, Dread Fugue's wording, free): the caster chooses a nonland card with mana value 2 or less
+     * from the target opponent's revealed hand, which they discard. */
+    val inquisition = card("Ember Inquisition", "Sorcery", "{0}",
+        "Target opponent reveals their hand. You choose a nonland card from it with mana value 2 or less. That player discards that card.")
+    /** HIS-233 (problem report E9UCDK): a free sorcery exiling the top card of every library with no choice among them, one panel per
+     * library in one event. */
+    val riftGamble = card("Rift Gamble", "Sorcery", "{0}", "Each player exiles the top card of their library. Until end of turn, you may " +
+        "play the card you own exiled this way and each other card exiled this way with lesser mana value than it without paying their mana costs.")
     /** A free sorcery revealing the target player's top two library cards (LOB-135: let through by default). */
     val augury = card("Ember Augury", "Sorcery", "{0}", "Target player reveals the top two cards of their library.")
     /** A free sorcery whose damage counts the target player's hand (HIS-116: it stands through a mulligan only while the
@@ -448,11 +456,6 @@ object TestCards {
     val urn = card("Ash Urn", "Artifact", "{0}", "{T}, Exile a card from your graveyard: Add one mana of any color.")
     /** HIS-233: a free sorcery exiling the top two cards of its controller's library face up (shown as a reveal). */
     val delve = card("Ember Delve", "Sorcery", "{0}", "Exile the top two cards of your library. Until the end of your next turn, you may play those cards.")
-    /** HIS-110, HIS-233 (problem report E9UCDK, Etali's kin): a free creature whose enter trigger exiles from every library, one
-     * reveal panel per library in one event. */
-    val riftSovereign = card("Rift Sovereign", "Creature — Elemental", "{0}", "When this creature enters, each player exiles cards from the top " +
-        "of their library until they exile a nonland card. You may cast any number of spells from among the nonland cards exiled this way " +
-        "without paying their mana costs.", "1", "1")
     /** ZON-079, ZON-105: a free sorcery with flashback {R}: from the graveyard it is cast from its owner's hand row. */
     val flare = card("Ember Flare", "Sorcery", "{0}",
         "You gain 2 life.\nFlashback {R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)")

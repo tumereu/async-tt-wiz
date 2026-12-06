@@ -18,8 +18,8 @@ import kotlin.test.assertTrue
 /**
  * STK-224, STK-225, HIS-155, HIS-110, HIS-233 (owner 2026-11-21): a choice from among cards just revealed, looked at or exiled face up
  * is its chooser's one panel for them: the cards it can't choose show with it ([Decision.ChooseObjects.others]), so no reveal panel of
- * the chooser's comes before it. The other player's table is unchanged: a reveal or a face-up exile still opens their panel with all
- * its cards, and of a private look they see nothing but the card the chooser reveals afterwards.
+ * the chooser's comes before it. STK-244 (owner, 2026-12-06): the other player gets the choice's panel in the place of their reveal or
+ * face-up exile, with all its cards, and of a private look they see nothing but the card the chooser reveals afterwards.
  */
 class ChoiceAmongRevealTest {
     private val unveiling = Cards.invent("Ember Unveiling", "{0}", "Sorcery",
@@ -58,7 +58,7 @@ class ChoiceAmongRevealTest {
 
     // STK-224, STK-225, HIS-155, HIS-110: "Reveal the top four … You may put a creature card from among them into your hand": Bob's
     // phone opens no reveal panel, only the choice, which holds every revealed card (the Wolves to choose, the rest beside them);
-    // Alice's phone opens the reveal panel with all four cards
+    // Alice's phone opens the choice's panel with all four cards in the place of the reveal (STK-244), the Wolves as the cards to choose
     @Test
     fun aRevealThenChooseIsTheChoosersOnePanelAndStillARevealForTheOther() {
         val sim = live(unveiling)
@@ -68,6 +68,7 @@ class ChoiceAmongRevealTest {
         assertEquals(sim.bob, hers.by)
         assertEquals(4, hers.cards.size)
         assertEquals(cards(d.options + d.others), hers.cards.toSet(), "every revealed card in her panel")
+        assertEquals(cards(d.options), assertNotNull(hers.choice, "the choice's panel").options.toSet())
     }
 
     // STK-224, STK-225: "Look at the top four … you may reveal a creature card from among them": Bob's choice holds the four cards and
@@ -95,8 +96,8 @@ class ChoiceAmongRevealTest {
         assertTrue((looked - wolf.card).none { it in seenByAlice() }, "the cards he didn't reveal stay hidden from Alice")
     }
 
-    // STK-225, HIS-233: "Exile the top three cards of your library. Choose one of them.": the exile opens no panel of Bob's, his choice
-    // holds the three cards; Alice's phone opens the library exile's panel with all three
+    // STK-225, HIS-233, STK-244: "Exile the top three cards of your library. Choose one of them.": the exile opens no panel of Bob's, his
+    // choice holds the three cards; Alice's phone opens the choice's panel in the place of the library exile's, titled by it, with all three
     @Test
     fun anExileThenChooseIsTheChoosersOnePanelAndStillShownToTheOther() {
         val sim = live(excavation)
@@ -105,5 +106,6 @@ class ChoiceAmongRevealTest {
         val hers = assertNotNull(sim.device(sim.alice).reveal, "Alice's panel of the exile")
         assertEquals(sim.bob, assertNotNull(hers.exiled).owner)
         assertEquals(cards(d.options + d.others), hers.cards.toSet(), "every exiled card in her panel")
+        assertNotNull(hers.choice, "the choice's panel")
     }
 }

@@ -340,19 +340,15 @@ class RevealPanelTest {
         compose.runOnIdle { assertNull(bob.shown?.reveal) }
     }
 
-    // HIS-110, HIS-233 (problem report E9UCDK): Alice's Rift Sweep exiles from both libraries in one event: Bob's playback stops there
+    // HIS-110, HIS-233 (problem report E9UCDK): Alice's Rift Gamble exiles from both libraries in one event: Bob's playback stops there
     // with the panel of one library; his OK on it opens the other library's panel straight after (the main button its OK, never a press
     // over a panel the table hid), and his OK on that one lets playback go on
     @Test fun eachPanelOfOneEventClosesByItsOwnOk() {
-        val g = EngineGameFixture(aliceCards = listOf(EngineGameFixture.Choices.SWEEP, "Mountain"))
+        val g = EngineGameFixture(aliceCards = listOf(EngineGameFixture.Choices.GAMBLE, "Mountain"))
         val alice = EngineGame(g.game.id, g.a, g.base, g.snapshot(otherKept = true)).apply { tick(1_000); keep(); tick(2_000) }
         // LOB-152: the game's default assume reveal settings, so Bob's library holds back no assumed pass of his
         alice.assumeReveals(org.asyncttwiz.protocol.AssumeReveals())
-        assertIs<GameDevice.Acted.Sent>(alice.send(cast(alice, EngineGameFixture.Choices.SWEEP)))
-        alice.tick(3_000)
-        // She casts none of the cards exiled
-        val choice = assertIs<Decision.ChooseObjects>(alice.device.model.engine.pending?.decision, "her choice of spells to cast")
-        assertIs<GameDevice.Acted.Sent>(alice.send(listOf(Input.Answer(choice.id, Answer.Objects(emptyList())))))
+        assertIs<GameDevice.Acted.Sent>(alice.send(cast(alice, EngineGameFixture.Choices.GAMBLE)))
         alice.tick(4_000)
         while (alice.shown?.reveal != null) alice.dismissReveal(alice.shown!!.reveal!!, 4_500)
         alice.endTurn()
@@ -361,7 +357,7 @@ class RevealPanelTest {
         bob.startPlayback()
         var guard = 0
         while (bob.shown?.status is GameDevice.Status.Playing && bob.shown?.reveal == null && guard++ < 200) bob.step()
-        val first = assertNotNull(bob.shown?.reveal, "stopped at her Sweep")
+        val first = assertNotNull(bob.shown?.reveal, "stopped at her Gamble")
         assertEquals(2, bob.device.openReveals.size, "one panel per library")
         val held = bob.device.session.localHead
         render(bob, g.b)
@@ -378,7 +374,7 @@ class RevealPanelTest {
         assertTrue(firstTitle != secondTitle && listOf(firstTitle, secondTitle).any { it.endsWith(titles[1]) } &&
             listOf(firstTitle, secondTitle).any { it.endsWith(titles[2]) }, "one per library: $firstTitle / $secondTitle")
         revealOk().assertExists()
-        assertEquals(held, bob.device.session.localHead, "the table stays at the Sweep")
+        assertEquals(held, bob.device.session.localHead, "the table stays at the Gamble")
         // TRN-063: a press within MainButtonGuard.MILLIS of the last is taken for a double tap's second
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainButtonGuard.MILLIS))
         revealOk().performClick()
@@ -426,8 +422,9 @@ class RevealPanelTest {
                 "showing all four: the Ash Pup to choose, and the cards she can't choose dimmed under \"Other cards\".")
     }
 
-    // STK-225, HIS-110, HIS-150: Bob catching up on the same Unveiling still gets the reveal stop and panel with all four cards
-    @Test fun theOtherPlayerStillGetsTheRevealOfAChoiceAmongRevealedCards() {
+    // STK-225, STK-244, HIS-110, HIS-150: Bob catching up on the same Unveiling gets the reveal stop with the choice's panel in the place
+    // of the reveal panel, titled by the reveal, with all four cards: the Ash Pup she could choose, the rest under "Other cards"
+    @Test fun theOtherPlayerGetsTheChoicesPanelOfAChoiceAmongRevealedCards() {
         val (g, alice) = aliceChoosesAmong(EngineGameFixture.Choices.UNVEILING)
         val bob = EngineGame(g.game.id, g.b, g.base, g.behind(alice.device.session.pending, alice.device.model))
         bob.startPlayback()
@@ -436,11 +433,14 @@ class RevealPanelTest {
         val reveal = assertNotNull(bob.shown?.reveal, "stopped at her reveal")
         assertEquals(4, reveal.cards.size)
         render(bob, g.b)
+        assertNotNull(reveal.choice, "the choice's panel")
         compose.onNodeWithText("Alice revealed · ${EngineGameFixture.Choices.UNVEILING}").assertExists()
+        compose.onNode(hasText("Other cards") and isHeading(), useUnmergedTree = true).assertExists()
         revealOk().assertExists()
         compose.onRoot().captureShot("$SCREENSHOTS/engine/choice-among-revealed-other.png",
-            "Bob catching up on the same turn: Alice's Ember Unveiling revealed her top four cards, so his playback stopped there with the " +
-                "reveal panel, \"Alice revealed · Ember Unveiling\", all four cards face up and OK on his main button; her choice among them is hers alone.")
+            "Bob catching up on the same turn: Alice's Ember Unveiling revealed her top four cards, so his playback stopped there with her " +
+                "choice's panel, \"Alice revealed · Ember Unveiling\": the Ash Pup she may put into her hand, the other cards dimmed under " +
+                "\"Other cards\", no answer bordered yet, and OK on his main button.")
     }
 
     /** STK-230: the text highlighted in the open panel, or null when nothing is. */
@@ -458,20 +458,27 @@ class RevealPanelTest {
         return bob
     }
 
-    // HIS-252, STK-230, HIS-150: Bob's reveal panel of Alice's Ember Unveiling shows the spell's whole text under its title, the sentence
-    // that revealed the cards shining as the target bar's phrase picked now does
+    // HIS-252, STK-230, HIS-150: Bob's reveal panel of Alice's Ember Lottery (a reveal with no choice among the cards: a choice's panel
+    // highlights its own clause, STK-244) shows the spell's whole text under its title, the sentence that revealed the cards shining as the
+    // target bar's phrase picked now does
     @Test fun theRevealPanelShowsItsSourcesTextWithTheRevealHighlighted() {
-        val (g, alice) = aliceChoosesAmong(EngineGameFixture.Choices.UNVEILING)
+        val g = EngineGameFixture(aliceCards = listOf(EngineGameFixture.Choices.LOTTERY) + List(4) { EngineGameFixture.Choices.PUP })
+        val alice = EngineGame(g.game.id, g.a, g.base, g.snapshot(otherKept = true)).apply { tick(1_000); keep(); tick(2_000) }
+        assertIs<GameDevice.Acted.Sent>(alice.send(cast(alice, EngineGameFixture.Choices.LOTTERY)))
+        alice.tick(3_000)
+        alice.shown?.reveal?.let { alice.dismissReveal(it, 3_500) }
+        alice.endTurn()
+        alice.tick(5_000)
         val bob = bobCatchesUp(g, alice)
-        assertNotNull(bob.shown?.reveal?.item, "the Unveiling's Stack item with the reveal")
+        assertNotNull(bob.shown?.reveal?.item, "the Lottery's Stack item with the reveal")
         render(bob, g.b)
-        compose.onNodeWithText("Alice revealed · ${EngineGameFixture.Choices.UNVEILING}").assertExists()
+        compose.onNodeWithText("Alice revealed · ${EngineGameFixture.Choices.LOTTERY}").assertExists()
         compose.onNodeWithContentDescription("Ability: ", substring = true).assertExists()
         assertEquals("Reveal the top four cards of your library.", highlighted())
         compose.onRoot().captureShot("$SCREENSHOTS/ability-highlight/reveal.png",
-            "Bob catching up on Alice's turn: her Ember Unveiling revealed her top four cards, and the reveal panel shows the Unveiling's " +
-                "whole text under \"Alice revealed · Ember Unveiling\" with \"Reveal the top four cards of your library.\" in violet on a " +
-                "softly pulsing light violet, over the four cards.")
+            "Bob catching up on Alice's turn: her Ember Lottery revealed her top four cards, and the reveal panel shows the Lottery's " +
+                "whole text under \"Alice revealed · Ember Lottery\" with \"Reveal the top four cards of your library.\" in violet on a " +
+                "softly pulsing light violet, over the four cards (the creature put onto the battlefield at random bordered in amber, STK-245).")
     }
 
     // HIS-252, STK-230, HIS-233: the panel of cards exiled from a library shows the Hedge Delve's whole text, its exiling sentence highlighted

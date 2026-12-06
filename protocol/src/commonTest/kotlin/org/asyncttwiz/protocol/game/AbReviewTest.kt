@@ -29,9 +29,10 @@ class AbReviewTest {
     private fun hand(model: GameModel, player: PlayerId, name: String): ObjectId =
         model.engine.player(player).hand.first { model.engine.obj(it)?.definition?.faces?.first()?.name == name }
 
-    /** Bob's deck of [land]s and [spell]s, Alice's of Forests (she can cast nothing). */
-    private fun sim(spell: String, land: String = "Island") =
-        DeviceSim(EngineGames(3, List(40) { "Forest" } to (List(20) { land } + List(20) { spell })))
+    /** Bob's deck of [land]s and [spell]s, Alice's of Forests (she can cast nothing); [mixed]: of Forests and Plains, so a discard
+     * from her hand is a real choice (SYS-208: of a hand of Forests alone it is one answer, which Quick gives). */
+    private fun sim(spell: String, land: String = "Island", mixed: Boolean = false) =
+        DeviceSim(EngineGames(3, List(40) { if (mixed && it % 2 == 1) "Plains" else "Forest" } to (List(20) { land } + List(20) { spell })))
 
     private fun DeviceSim.atMain(p: PlayerId) = device(p).model.engine.let {
         it.turn.active == p && it.turn.step == TurnStep.PrecombatMain && it.stack.isEmpty() && it.priority.holder == p
@@ -121,7 +122,7 @@ class AbReviewTest {
     // and ignores the line the server goes on with
     @Test
     fun aDraftStartingWithTheAssumedInputAgreesWithTheServer() {
-        val sim = sim("Crow's Larceny", land = "Swamp")
+        val sim = sim("Crow's Larceny", land = "Swamp", mixed = true)
         sim.bobToMain()
         val alice = sim.alice; val bob = sim.bob
         val bobs = sim.device(bob)
@@ -334,7 +335,7 @@ class AbReviewTest {
     // see it; a choice from a card hidden from them gives no id the UI could show
     @Test
     fun theWaitingBarNamesOnlyACardTheViewerSees() {
-        val sim = sim("Crow's Larceny", land = "Swamp")
+        val sim = sim("Crow's Larceny", land = "Swamp", mixed = true)
         sim.bobToMain()
         val alice = sim.alice; val bob = sim.bob
         val bobs = sim.device(bob)

@@ -109,30 +109,16 @@ private val LOOK_WORDS = Regex("\\blooks? at\\b", RegexOption.IGNORE_CASE)
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun RevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Reveal, name: String, ownerName: String, dismiss: () -> Unit) {
+fun RevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Reveal, name: String, ownerName: String, chooserName: String = name,
+    dismiss: () -> Unit) {
+    // STK-242, STK-244: a choice from among the cards shows as the choice's panel
+    if (reveal.choice != null) return ChoiceRevealPanel(play, viewer, reveal, name, ownerName, chooserName, dismiss)
     var hidden by remember(reveal) { mutableStateOf(false) }
     val inspector = remember(reveal) { ChoiceInspector() }
     val source = reveal.source?.let { choiceCard(play, viewer, "reveal-source/${it.value}", it.value, true, reveal.sourceName ?: "") }
     val sourceName = reveal.sourceName ?: source?.name?.takeIf { source.cardId != null }
     val cards = reveal.cards.mapIndexed { i, card -> choiceCard(play, viewer, "reveal/$i/${card.value}", card.value, true, "A card") }
-    val title = reveal.left?.let { left ->
-        val whose = when {
-            left.owner.value == viewer -> "your"
-            left.owner == reveal.by -> "their"
-            else -> "$ownerName's"
-        }
-        pileTitle(name, cards.map { it.name }, left, whose)
-    }
-        ?: reveal.exiled?.let { exiled ->
-            val whose = when {
-                exiled.owner.value == viewer -> "your"
-                exiled.owner == reveal.by -> "their"
-                else -> "$ownerName's"
-            }
-            libraryExileTitle(name, cards.map { it.name }, whose)
-        }
-        ?: reveal.looked?.let { look -> lookTitle(name, ownerName, look.owner.value == viewer) }
-        ?: ("$name revealed" + (sourceName?.let { " · $it" } ?: ""))
+    val title = revealTitle(viewer, reveal, name, ownerName, cards.map { it.name }, sourceName)
     // HIS-252, STK-230 (owner 2026-11-25): the source's whole text under the title, the sentence that did it highlighted when exactly one
     // sentence of it says so
     val text = revealText(play, reveal, source?.shown == true)
@@ -146,7 +132,8 @@ fun RevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Reveal, nam
             ", made by ${reveal.item?.let { "Stack item ${it.id} (${it.kind::class.simpleName})" } ?: "no Stack item"}" +
             ", text ${text?.let { "\"${it.take(160)}\"" } ?: "none"}, " +
             (if (asked != null && text != null) "highlighted \"${asked.of(text).take(120)}\" (${asked.why})"
-                else if (text != null) "nothing highlighted: no sentence or several say ${revealWhat(reveal)}, or it is the whole text" else "nothing highlighted"))
+                else if (text != null) "nothing highlighted: no sentence or several say ${revealWhat(reveal)}, or it is the whole text" else "nothing highlighted") +
+            (if (reveal.random.isEmpty()) "" else ", picked at random ${reveal.random.map { it.value }} (STK-245)"))
     }
     CompositionLocalProvider(LocalChoiceFrame provides ChoiceFrame(viewer)) {
         // TRN-063 (owner playtest 2026-11-09): its OK is the main button (its own button where there is none)
@@ -161,10 +148,36 @@ fun RevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Reveal, nam
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 // HIS-110 (owner, 2026-11-07): the revealed cards at the hand's card size, wrapping (the panel scrolls)
                 WishPanelCards(cards.size, choiceCardSize(CardArea.HAND).first, 6.dp)
-                for (card in cards) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = {},
-                    hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), area = CardArea.HAND)
+                // STK-245: a card picked at random right after has a border of its own
+                for ((i, card) in cards.withIndex()) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = {},
+                    hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), area = CardArea.HAND,
+                    selected = reveal.cards[i] in reveal.random, ring = LocalRandomPickColor.current, ringWord = RANDOM_WORD)
             }
             ChoiceInspection(inspector, play, viewer)
         }
     }
 }
+
+/**
+ * HIS-150, HIS-114, HIS-233, ZON-127: a reveal panel's title from [viewer]'s side: what [reveal] did by [name] ("You" for the viewer),
+ * [ownerName] naming a pile's, library's or hand's owner who is neither, with the cards' [cardNames] and the source's [sourceName].
+ */
+fun revealTitle(viewer: String, reveal: GameDevice.Reveal, name: String, ownerName: String, cardNames: List<String>, sourceName: String?): String =
+    reveal.left?.let { left ->
+        val whose = when {
+            left.owner.value == viewer -> "your"
+            left.owner == reveal.by -> "their"
+            else -> "$ownerName's"
+        }
+        pileTitle(name, cardNames, left, whose)
+    }
+        ?: reveal.exiled?.let { exiled ->
+            val whose = when {
+                exiled.owner.value == viewer -> "your"
+                exiled.owner == reveal.by -> "their"
+                else -> "$ownerName's"
+            }
+            libraryExileTitle(name, cardNames, whose)
+        }
+        ?: reveal.looked?.let { look -> lookTitle(name, ownerName, look.owner.value == viewer) }
+        ?: ("$name revealed" + (sourceName?.let { " · $it" } ?: ""))

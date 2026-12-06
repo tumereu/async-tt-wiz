@@ -127,6 +127,17 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val DELVE = "Hedge Delve"
         /** HIS-110, HIS-233 (problem report E9UCDK): a free sorcery exiling from every library, Etali's way: two reveal panels in one event. */
         const val SWEEP = "Rift Sweep"
+        /** HIS-233 (E9UCDK): a free sorcery exiling the top card of every library with no choice among them: one panel per library. */
+        const val GAMBLE = "Rift Gamble"
+        /** STK-241..STK-244 (prod report 5HZ5J7, Dread Fugue's wording): the caster chooses a nonland card with mana value 2 or less from
+         * the target opponent's revealed hand, which they discard. */
+        const val INQUISITION = "Ember Inquisition"
+        /** STK-245: a choice from the revealed hand, then a card discarded at random. */
+        const val TORMENT = "Ember Torment"
+        /** STK-242: a private look choosing two of the four cards (Quick answers two of four alike). */
+        const val SORTING = "Ember Sorting"
+        /** STK-245, HIS-252: a reveal and a card picked at random from among the cards, with no choice. */
+        const val LOTTERY = "Ember Lottery"
         /** STK-211: a free artifact whose mana ability's cost exiles a card of its controller's choosing from their graveyard. */
         const val URN = "Ash Urn"
         /** CMB-044, CMB-074: a free enchantment whose cost to attack its controller has an X the board defines (their enchantments). */
@@ -283,6 +294,16 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("delve", Choices.DELVE, "Sorcery", "Exile the top two cards of your library. Until the end of your next turn, you may play those cards."),
         free("sweep", Choices.SWEEP, "Sorcery", "Each player exiles cards from the top of their library until they exile a nonland card. You may " +
             "cast any number of spells from among the nonland cards exiled this way without paying their mana costs."),
+        free("gamble", Choices.GAMBLE, "Sorcery", "Each player exiles the top card of their library. Until end of turn, you may play the card " +
+            "you own exiled this way and each other card exiled this way with lesser mana value than it without paying their mana costs."),
+        free("inquisition", Choices.INQUISITION, "Sorcery", "Target opponent reveals their hand. You choose a nonland card from it with mana " +
+            "value 2 or less. That player discards that card."),
+        free("torment", Choices.TORMENT, "Sorcery", "Target opponent reveals their hand. You choose a card from it. That player discards that " +
+            "card, then discards a card at random."),
+        free("sorting", Choices.SORTING, "Sorcery", "Look at the top four cards of your library. Put two of them into your hand and the rest " +
+            "into your graveyard."),
+        free("lottery", Choices.LOTTERY, "Sorcery", "Reveal the top four cards of your library. Put a random creature card from among them onto " +
+            "the battlefield. Put the rest on the bottom of your library in a random order."),
         free("unveiling", Choices.UNVEILING, "Sorcery", "Reveal the top four cards of your library. You may put a creature card from among them " +
             "into your hand. Put the rest on the bottom of your library in a random order."),
         free("glimpse", Choices.GLIMPSE, "Sorcery", "Look at the top four cards of your library. You may reveal a creature card from among them " +

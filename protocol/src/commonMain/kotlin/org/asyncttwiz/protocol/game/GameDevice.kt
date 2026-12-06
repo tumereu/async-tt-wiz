@@ -4596,7 +4596,10 @@ class GameDevice(
             }
             val holder = s.priority.holder ?: return if (step >= steps.size) done(RoundEnd.Done) else stop("the game went on to ${s.turn.step}")
             if (Host.decider(s, holder) == me) {
-                if (step < steps.size && Stops.forcedPass(m, holder)) {
+                // The next step answers a question still to come over the Stack (the recorded round's pass here was made for the
+                // player by the other device's assumption of it, or folded in elsewhere): the player's pass lets it come
+                val awaits = step < steps.size && steps[step].input is Input.Answer && s.stack.isNotEmpty()
+                if (step < steps.size && (Stops.forcedPass(m, holder) || awaits)) {
                     val o = ownEvent(own = true) ?: return done(RoundEnd.Wait(held))
                     perform(o, Input.PassPriority(holder), false)?.let { return stop(it) }
                     continue

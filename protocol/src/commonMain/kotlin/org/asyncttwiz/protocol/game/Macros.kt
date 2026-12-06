@@ -265,7 +265,8 @@ object Macros {
 
     /**
      * The player [me]'s own steps among [events], played from [start] (the state the recording began at, used up): each input
-     * they decided (not a random answer, an engine-automatic answer, a forced pass or the host's loop input), with its slots'
+     * they decided (not a random answer, an engine-automatic answer, a forced pass or the host's loop input; their pass the other
+     * player's device assumed for them counts, HIS-232), with its slots'
      * guesses (spec point 3: an object an earlier step made → "Made this round", one there before the round → "This exact
      * one"; values → "The same answer"; a mana payment → "Any that fits"). [marks]: each slot also says whether other qualifiers
      * would choose another object there ([MacroSlot.differs]), which reads the player's options at each action.
@@ -279,7 +280,8 @@ object Macros {
         for (event in events) {
             for (step in event.engine?.steps.orEmpty()) {
                 val input = step.input
-                if (input != null && step.assumedBy == null && own(m, input, me) && steps.size < MAX_STEPS) {
+                // The other player's device's assumption of the player's own pass is theirs too (HIS-232): a step of the round
+                if (input != null && step.assumedBy != me && own(m, input, me) && steps.size < MAX_STEPS) {
                     steps += stepOf(m, input, me, made, before, stackBefore, marks)
                     made += mutableListOf<ObjectId>()
                 }
@@ -303,7 +305,7 @@ object Macros {
         for (event in events) {
             for (step in event.engine?.steps.orEmpty()) {
                 val input = step.input
-                if (input != null && step.assumedBy == null && own(model, input, me)) { own++; made += mutableListOf<ObjectId>() }
+                if (input != null && step.assumedBy != me && own(model, input, me)) { own++; made += mutableListOf<ObjectId>() }
                 model.changing()
                 step.changes.forEach { model.engine.apply(it) }
                 made.lastOrNull()?.let { list -> newObjects(step.changes).forEach { if (it !in list) list += it } }

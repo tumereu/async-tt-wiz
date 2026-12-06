@@ -250,8 +250,9 @@ private fun NavigationItem(label: String, icon: String?, selected: Boolean, inde
     }
 }
 
-/** LOB-018: a side-menu row's frame: the open game or pod ([selected]) highlighted; (LOB-269, owner 2026-11-25) the slot of its
- * waiting dot [dot] at the row's start, then (owner 2026-12-04) its [name] on a line of its own over the row's full width; under
+/** LOB-018: a side-menu row's frame: the open game or pod ([selected]) highlighted; (LOB-269, owner 2026-11-25, 2026-12-06) the slot of
+ * its waiting dot [dot] in the row's left margin, then (owner 2026-12-04) its [name] on a line of its own over the row's full width,
+ * starting at the avatar column's left edge; under
  * it the avatar column [stackWidth] wide with (owner 2026-11-26) the badge of what the row is ([pod]: the Pods table, else a
  * game's crossed swords) on its first avatar's corner, beside the row's other [lines], and the chevron centred on them. */
 @Composable
@@ -260,9 +261,10 @@ private fun NavigationRow(modifier: Modifier, selected: Boolean, stackWidth: and
     Surface(modifier.fillMaxWidth().heightIn(min = 72.dp).semantics { this.selected = selected }, shape = MaterialTheme.shapes.extraLarge,
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent) {
         Column(Modifier.padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                WaitingDotSlot(dot)
-                Box(Modifier.weight(1f)) { name() }
+            // LOB-269 (owner, 2026-12-06): the dot's slot in the row's left margin, the name starting at the avatar column's left edge
+            Box(Modifier.fillMaxWidth()) {
+                WaitingDotSlot(dot, Modifier.offset(x = -(WAITING_DOT_SLOT + 3.dp)))
+                name()
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.width(stackWidth).align(Alignment.Top)) {

@@ -590,7 +590,7 @@ number	item	screenshot	catalog	decisions	sequence
 981	Damage preview that depends on a choice: the red "Choice" chip inside the band beside the eye (choice: placed just left of the eye; the word "Choice", owner 2026-12-05)	combat-band/depends-chip.png	CMB-102		Depends on a choice
 982	Holding the "Choice" chip names the choice assumed and the answer taken	combat-band/depends-chip-tip.png	CMB-102		Depends on a choice
 983	Side menu row before 2026-12-04 (recorded from master before the change): the avatars beside the name, which a long name shares its row with	side-menu/drawer-mix-before.png	LOB-018		Side menu row (before/after)
-984	Side menu row after 2026-12-04: each name on its own full-width line after its dot slot, the avatars with their badge under it beside the other lines, the chevron centred on them (choice per Q1.1: centred on the lower block)	side-menu/drawer-mix.png	LOB-018 LOB-269		Side menu row (before/after)
+984	Side menu row after 2026-12-04: each name on its own full-width line after its dot slot, the avatars with their badge under it beside the other lines, the chevron centred on them (choice per Q1.1: centred on the lower block)	side-menu/drawer-mix-before-1206.png	LOB-018 LOB-269		Side menu row (before/after)
 985	Build: Side header with the pod's sideboard limit, "Side 5 + 1 = 6 / 8" (choice per Q4.1: Build's own form without "·")	draft/build-side-limit.png	DRF-094 DRF-025		Side limit header
 986	Desktop Build: Side header over its limit, "Side 1 + 1 = 2 / 1" with the warning icon	desktop/build-side-limit.png	DRF-094 DRF-025		Side limit header
 987	Prepare deck of a pod game: "Sideboard · 16 / 15", the pod's limit in the Sideboard header	prepare-pod-sideboard-limit.png	DRF-340		Side limit header
@@ -604,3 +604,5 @@ number	item	screenshot	catalog	decisions	sequence
 995	Main button during the other player's spell shown: nothing of hers waits where it lands, the quiet status, nothing skipped	engine/landing-quiet.png	TRN-119 TRN-004 HIS-148		landing
 996	Main button Skip where the phone can't tell where its own passes land: a fast-forward icon over "Skip" in the main button's own colours	engine/landing-skip.png	TRN-119 TRN-165		landing
 997	Game log and timeline: your pass after their attack that took you into your blockers, "You went to blockers", an Undo point shown only to you	history/game-log-consequences-bob.png	HIS-119 HIS-274 HIS-099		Undo midway
+998	Side menu row before 2026-12-06 (recorded from master before the change): each name after its dot's slot, 14 dp right of its avatars' left edge	side-menu/drawer-mix-before-1206.png	LOB-018 LOB-269		Side menu names at the avatars
+999	Side menu row after 2026-12-06: each name starts at its avatars' left edge, its dot in the row's left margin, all dots at one x	side-menu/drawer-mix.png	LOB-018 LOB-269		Side menu names at the avatars

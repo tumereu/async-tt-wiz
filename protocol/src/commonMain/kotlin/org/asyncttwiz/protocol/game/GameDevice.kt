@@ -4202,6 +4202,7 @@ class GameDevice(
                     "${was?.let(Macros::label)} → ${Macros.label(command.qualifier)}")
             }
             is MacroCommand.Repeat -> {
+                if (command.rounds !in 1..Macros.MAX_ROUNDS) return no("1 to ${Macros.MAX_ROUNDS} rounds")
                 val rec = recording ?: return no("no recording")
                 if (rec.end == null) return no("the recording goes on")
                 val steps = draftSteps(rec) ?: return no("the recording is gone")

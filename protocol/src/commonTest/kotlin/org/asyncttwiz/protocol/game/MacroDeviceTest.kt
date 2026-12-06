@@ -26,6 +26,7 @@ class MacroDeviceTest {
         "Persist (When this creature dies, if it had no -1/-1 counters on it, return it to the battlefield under its owner's control with a -1/-1 counter on it.)", "2/2")
     private val altar = Cards.invent("Opal Altar", "{0}", "Artifact", "Sacrifice a creature: You gain 1 life.")
     private val mender = Cards.invent("Opal Mender", "{0}", "Artifact", "{1}: Remove a -1/-1 counter from target creature.")
+    private val freeMender = Cards.invent("Opal Salvemender", "{0}", "Artifact", "{0}: Remove a -1/-1 counter from target creature.")
     private val well = Cards.invent("Opal Well", "{0}", "Artifact", "{T}: Add {C}.")
     private val pup = Cards.invent("Opal Cub", "{0}", "Creature — Dog", "", "1/1")
     private val witness = Cards.invent("Opal Witness", "{0}", "Enchantment", "Whenever a creature enters, you may gain 1 life.")
@@ -442,5 +443,37 @@ class MacroDeviceTest {
         assertEquals(head, sim.server.head, "nothing of the round made")
         val ended = assertNotNull(alices.macroShown()?.run?.waiting)
         assertTrue(ended.startsWith("Stopped after 0 of 3: step ${choice + 1}, no question to answer"), ended)
+    }
+
+    // STK-253, STK-251 (spec points 10, 11): a repeat of 200 rounds (the most; 201 refused) made and played back on the other
+    // device, its size and time measured for the log (no timing asserted): the events it makes and what they cost
+    @Test
+    fun twoHundredRounds() {
+        val cards = listOf(revenant, altar, freeMender)
+        val sim = game(cards + List(10) { pup }, cards)
+        for (name in cards) cast(sim, name)
+        val alices = sim.device(sim.alice)
+        assertTrue(alices.macro(MacroCommand.Record), "${alices.recentRecord(4)}")
+        activate(sim, altar, answers(sim))
+        activate(sim, freeMender, answers(sim))
+        assertTrue(alices.macro(MacroCommand.StopRecording), "${alices.recentRecord(4)}")
+        assertTrue(!alices.macro(MacroCommand.Repeat(Macros.MAX_ROUNDS + 1)), "201 rounds refused")
+        val life = life(sim, sim.alice)
+        val events = sim.server.line().size
+        val clock = kotlin.time.TimeSource.Monotonic
+        val start = clock.markNow()
+        assertTrue(alices.macro(MacroCommand.Repeat(Macros.MAX_ROUNDS)), "${alices.recentRecord(4)}")
+        sim.settle(rounds = 400, only = listOf(sim.alice))
+        val made = clock.markNow()
+        assertEquals(life + Macros.MAX_ROUNDS, life(sim, sim.alice))
+        val count = sim.server.line().size - events
+        val bytes = sim.server.line().takeLast(count).sumOf { sim.server.history.codec.encodeEvent(it).toString().length }
+        sim.flush(sim.bob)
+        sim.deliver(sim.bob)
+        sim.device(sim.bob).macro(MacroCommand.Skip(null))
+        val shown = clock.markNow()
+        assertEquals(sim.server.head, sim.device(sim.bob).session.localHead, "Bob's playback skipped to its end")
+        println("Macro 200 rounds: $count events (${count / Macros.MAX_ROUNDS} a round), $bytes bytes encoded; made and taken by the " +
+            "simulated server in ${made - start}, skipped through on the other device in ${shown - made}")
     }
 }

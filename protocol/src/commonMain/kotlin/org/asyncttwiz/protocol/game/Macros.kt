@@ -535,6 +535,9 @@ object Macros {
         else -> null
     }
 
+    /** "a 6-step macro", "an 8-step macro": [steps] with its article, as the band and the game log say it. */
+    fun sized(steps: Int): String = "${if (steps == 8 || steps == 11 || steps == 18 || steps.toString().startsWith("8")) "an" else "a"} $steps-step macro"
+
     /** The game log's words for how a repeat [mark] ended (on its last event), or null while it goes on. */
     fun ended(mark: MacroMark): String? = when (val end = mark.end) {
         null -> null

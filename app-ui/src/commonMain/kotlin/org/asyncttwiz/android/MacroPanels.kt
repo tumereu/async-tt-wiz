@@ -34,13 +34,13 @@ object MacroWords {
     fun recording(steps: Int): String = "Recording · $steps ${if (steps == 1) "step" else "steps"}"
 
     /** HIS-279: the other player's repeat played back, by [name]. */
-    fun playback(name: String, steps: Int, rounds: Int): String = "$name repeats a $steps-step macro ×$rounds"
+    fun playback(name: String, steps: Int, rounds: Int): String = "$name repeats ${Macros.sized(steps)} ×$rounds"
 
     /** HIS-279, STK-252: where a repeat is. */
     fun round(round: Int, rounds: Int): String = "round $round / $rounds"
 
     /** STK-252: the player's own repeat going on. */
-    fun running(steps: Int, rounds: Int): String = "Repeating a $steps-step macro ×$rounds"
+    fun running(steps: Int, rounds: Int): String = "Repeating ${Macros.sized(steps)} ×$rounds"
 
     /** STK-249: the review's repeat button. */
     fun repeat(rounds: Int): String = "Repeat ×$rounds"

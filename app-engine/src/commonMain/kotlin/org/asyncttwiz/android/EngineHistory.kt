@@ -38,7 +38,7 @@ object EngineEventText {
         val mark = event.macro ?: return text
         val who = if (event.author == viewer) "You" else org.asyncttwiz.automatum.PlayerNames.of(names, event.author, "The other player", "EngineEventText")
         val parts = listOfNotNull(text.takeIf { it.isNotEmpty() },
-            "$who ${if (event.author == viewer) "repeat" else "repeats"} a ${mark.steps}-step macro ×${mark.rounds}".takeIf { event.parentId == mark.run },
+            "$who ${if (event.author == viewer) "repeat" else "repeats"} ${org.asyncttwiz.protocol.game.Macros.sized(mark.steps)} ×${mark.rounds}".takeIf { event.parentId == mark.run },
             org.asyncttwiz.protocol.game.Macros.ended(mark))
         return parts.joinToString(" · ")
     }

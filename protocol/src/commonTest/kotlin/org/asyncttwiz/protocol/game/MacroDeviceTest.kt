@@ -404,4 +404,43 @@ class MacroDeviceTest {
         assertEquals(life + 3, life(sim, sim.alice))
         assertTrue(sim.server.state().let { m -> m.engine.battlefield.any { Macros.nameOf(m, it) == ruins } }, "the Ruins back on the battlefield")
     }
+
+    // STK-248, STK-251, STK-252 (spec point 3): "Ask me" on the Altar's sacrifice: each round stops at that step and waits for
+    // Alice's own answer, then goes on
+    @Test
+    fun askMeWaitsForTheAnswerEachRound() {
+        val sim = recorded(wells = 4)
+        val alices = sim.device(sim.alice)
+        val choice = draft(sim).indexOfFirst { it.kind == "ChooseObjects" }
+        assertTrue(alices.macro(MacroCommand.SetQualifier(choice, 0, Qualifier.AskMe)))
+        val before = life(sim, sim.alice)
+        assertTrue(alices.macro(MacroCommand.Repeat(2)))
+        repeat(2) { round ->
+            sim.settle()
+            val run = assertNotNull(alices.macroShown()?.run, "round ${round + 1}")
+            assertTrue(run.waiting?.startsWith("it asks you at step ${choice + 1}") == true, "${run.waiting}")
+            val d = assertIs<Decision.ChooseObjects>(alices.model.engine.pending?.decision)
+            val revenantNow = d.options.first { Macros.nameOf(alices.model, it) == revenant }
+            assertIs<GameDevice.Acted.Sent>(alices.act(Input.Answer(d.id, Answer.Objects(listOf(revenantNow)))))
+        }
+        sim.settle()
+        assertEquals(before + 2, life(sim, sim.alice))
+        assertEquals("Repeated 2 times", alices.macroShown()?.run?.waiting)
+    }
+
+    // STK-251, STK-252 (spec point 6): a question no longer asked: with the Cub gone the Altar's sacrifice has one choice (the
+    // engine makes it), so the recorded step answering it finds no question: the repeat stops before its first round
+    @Test
+    fun aQuestionNoLongerAskedStops() {
+        val sim = recorded(wells = 4)
+        val alices = sim.device(sim.alice)
+        val choice = draft(sim).indexOfFirst { it.kind == "ChooseObjects" }
+        activate(sim, altar, answers(sim, pup))
+        val head = sim.server.head
+        assertTrue(alices.macro(MacroCommand.Repeat(3)))
+        sim.settle()
+        assertEquals(head, sim.server.head, "nothing of the round made")
+        val ended = assertNotNull(alices.macroShown()?.run?.waiting)
+        assertTrue(ended.startsWith("Stopped after 0 of 3: step ${choice + 1}, no question to answer"), ended)
+    }
 }

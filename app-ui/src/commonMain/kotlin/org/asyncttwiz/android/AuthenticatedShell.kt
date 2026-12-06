@@ -44,8 +44,9 @@ fun AuthenticatedShell(controller: AuthController, landscapeWindow: Boolean, cat
     }
     var collectionCubes by remember { mutableStateOf(false) }
     if (catalog != null && state.avatarChooser) { AvatarChooser(controller, catalog); return }
+    // SYS-085, SYS-210: the table while it is shown, an ended game's too (TRN-142)
     val tabletop = state.destination == ShellDestination.GAMES && lobby?.state?.selected != null &&
-        lobby.state.detail?.lifecycle == org.asyncttwiz.protocol.GameLifecycle.ACTIVE
+        lobby.tableShown(lobby.state.detail)
     // A started pod is a play screen: the modal hamburger replaces the side area in both orientations.
     val podPlay = state.destination == ShellDestination.PODS && pods?.state?.let {
         it.selected != null && it.creating == null && it.detail?.phase.let { phase -> phase != null && phase != org.asyncttwiz.protocol.PodPhase.SETUP }

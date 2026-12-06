@@ -163,7 +163,10 @@ fun OrderTriggersSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBo
             val index = key.toInt()
             OrderRowContent(card(index), line(index), inspector)
         }
-        OkRow(decision, true) { cast.answer(triggerAnswer(order)) }
+        // Autoplay (owner 2026-12-06): Remember keeps these triggers as a group in this order ("I don't care", the order locked)
+        val keep = rememberChoice(flow, decision)
+        keep?.let { RememberSwitch(it, "Put these triggers on in this order for the rest of this game") }
+        OkRow(decision, true) { if (cast.answer(triggerAnswer(order))) keep?.answered(triggerAnswer(order)) }
     }
     ChoiceInspection(inspector, play, viewer)
 }

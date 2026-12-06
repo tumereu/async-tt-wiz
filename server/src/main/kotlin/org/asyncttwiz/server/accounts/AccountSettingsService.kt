@@ -97,7 +97,9 @@ internal object PlayDefaultsStore {
         sql.select(ACCOUNT.PLAY_DEFAULTS).from(ACCOUNT).where(ACCOUNT.ID.eq(account)).fetchOne(ACCOUNT.PLAY_DEFAULTS)
             ?.let { runCatching { GameWire.json.decodeFromString(PlaySettings.serializer(), it) }.getOrNull() } ?: PlaySettings.NEW_GAMES
 
-    fun save(sql: DSLContext, account: UUID, settings: PlaySettings) {
+    fun save(sql: DSLContext, account: UUID, given: PlaySettings) {
+        // Autoplay (owner 2026-12-06) belongs to one game: an account's defaults for new games hold none
+        val settings = given.copy(autoplay = org.asyncttwiz.protocol.game.Autoplay())
         sql.update(ACCOUNT).set(ACCOUNT.PLAY_DEFAULTS, if (settings == PlaySettings.NEW_GAMES) null
             else GameWire.json.encodeToString(PlaySettings.serializer(), settings)).where(ACCOUNT.ID.eq(account)).execute()
     }

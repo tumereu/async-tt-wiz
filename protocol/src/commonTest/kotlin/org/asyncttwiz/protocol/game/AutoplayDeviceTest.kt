@@ -1,0 +1,95 @@
+package org.asyncttwiz.protocol.game
+
+import arcanum.api.TurnStep
+import arcanum.engine.decision.Answer
+import arcanum.engine.decision.Decision
+import arcanum.engine.input.Input
+import arcanum.engine.state.PlayerId
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+/**
+ * Autoplay (owner, 2026-12-06): a remembered "you may" of Alice's is answered by whichever device runs the step, Bob's too
+ * while she is away, as her own answer: Bob's game doesn't wait for her there. In Control nothing is autoplayed: his device
+ * waits for her.
+ */
+class AutoplayDeviceTest {
+    private val watcher = arcanum.engine.cards.Cards.invent("Opal Watcher", "{0}", "Enchantment", "Whenever an opponent casts a spell, you may gain 1 life.")
+    private val pup = arcanum.engine.cards.Cards.invent("Opal Pup", "{0}", "Creature — Dog", "", "1/1")
+
+    private fun life(sim: DeviceSim, p: PlayerId) = sim.server.state().engine.player(p).life
+
+    /**
+     * Alice casts an Opal Watcher in her turn 1 and ends it; in his turn 2 Bob casts an Opal Pup and Alice, online, answers the
+     * Watcher's "you may gain 1 life" yes with Remember on. Alice then leaves, in [aliceMode], and Bob casts a second Pup.
+     */
+    private fun secondPup(aliceMode: ResponseMode): DeviceSim {
+        val sim = DeviceSim(EngineGames(7, List(40) { watcher } to List(40) { pup }))
+        val alice = sim.alice; val bob = sim.bob
+        sim.start(alice)
+        for (p in listOf(alice, bob)) { assertIs<GameDevice.Acted.Sent>(sim.device(p).act(sim.keep(p))); sim.settle() }
+        val alices = sim.device(alice)
+        fun mainOf(p: PlayerId) = sim.server.state().engine.let { it.turn.active == p && it.turn.step == TurnStep.PrecombatMain && it.stack.isEmpty() && it.pending == null }
+        assertTrue(mainOf(alice), "Alice's main: ${sim.server.state().engine.turn}")
+        assertIs<GameDevice.Acted.Sent>(alices.act(Input.Cast(alice, alices.model.engine.player(alice).hand.first())))
+        sim.settle()
+        assertEquals(1, sim.server.state().engine.battlefield.size, "the Watcher on the battlefield")
+        alices.endTurn(sim.now)
+        sim.settle()
+        assertTrue(mainOf(bob), "Bob's main: ${sim.server.state().engine.turn}")
+        val bobs = sim.device(bob)
+        // STK-213: after his cast Bob presses Resolve over the Watcher's trigger himself
+        fun bobResolves(only: List<PlayerId>) {
+            repeat(10) {
+                val s = bobs.model.engine
+                if (s.stack.isEmpty() || s.pending != null || s.priority.holder != bob || bobs.status != GameDevice.Status.YourMove) return
+                assertIs<GameDevice.Acted.Sent>(bobs.act(Input.PassPriority(bob)))
+                sim.settle(only = only)
+            }
+        }
+        assertIs<GameDevice.Acted.Sent>(bobs.act(Input.Cast(bob, bobs.model.engine.player(bob).hand.first())))
+        sim.settle()
+        bobResolves(listOf(alice, bob))
+        val may = assertIs<Decision.May>(alices.model.engine.pending?.decision, "Alice asked: ${alices.status}")
+        assertIs<GameDevice.Status.Waiting>(bobs.status, "Bob waits for her: nothing remembered")
+        val entry = assertIs<Remembered.May>(Autoplays.entry(alices.model, may, Answer.YesNo(true)))
+        alices.settings(alices.settings.copy(autoplay = alices.settings.autoplay.with(entry)))
+        assertIs<GameDevice.Acted.Sent>(alices.act(Input.Answer(may.id, Answer.YesNo(true))))
+        sim.settle()
+        bobResolves(listOf(alice, bob))
+        assertEquals(21, life(sim, alice))
+        assertEquals(entry, bobs.opponentAutoplay.remembered.single(), "Bob's device learnt her autoplay")
+        if (aliceMode != alices.settings.mode) { alices.settings(alices.settings.copy(mode = aliceMode)); sim.settle() }
+        assertTrue(mainOf(bob), "Bob's main again")
+        // Alice leaves: only Bob's device runs
+        assertIs<GameDevice.Acted.Sent>(bobs.act(Input.Cast(bob, bobs.model.engine.player(bob).hand.first())))
+        sim.settle(only = listOf(bob))
+        bobResolves(listOf(bob))
+        return sim
+    }
+
+    // STK-237, STK-026 (Autoplay, owner 2026-12-06): Alice away, Bob's device gives her remembered yes as her own answer (made on his
+    // device, not assumed), and his game goes on to his main phase without waiting for her
+    @Test
+    fun theOtherPlayersDeviceGivesARememberedAnswer() {
+        val sim = secondPup(ResponseMode.AutoSkip)
+        assertEquals(22, life(sim, sim.alice), "her remembered yes gained the life")
+        val answered = sim.server.line().last { e -> e.engine?.steps.orEmpty().any { (it.input as? Input.Answer)?.answer is Answer.YesNo } }
+        assertEquals(sim.bob.value, answered.author, "made on Bob's device")
+        assertTrue(answered.engine!!.steps.none { it.assumedBy != null && (it.input as? Input.Answer)?.answer is Answer.YesNo }, "not assumed")
+        assertTrue(sim.device(sim.bob).status !is GameDevice.Status.Waiting, "Bob doesn't wait: ${sim.device(sim.bob).status}")
+        assertEquals(false, sim.serverWaits()[sim.alice], "the game doesn't wait for Alice")
+    }
+
+    // STK-238, STK-036: Alice in Control: nothing is autoplayed, Bob's device waits for her answer
+    @Test
+    fun controlAsksAnyway() {
+        val sim = secondPup(ResponseMode.FullControl)
+        assertEquals(21, life(sim, sim.alice))
+        val wait = assertIs<GameDevice.Status.Waiting>(sim.device(sim.bob).status)
+        assertIs<GameDevice.Wait.Choosing>(wait.reason)
+        assertEquals(true, sim.serverWaits()[sim.alice], "the game waits for Alice")
+    }
+}

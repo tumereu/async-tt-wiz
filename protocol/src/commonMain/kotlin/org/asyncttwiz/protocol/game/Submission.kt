@@ -77,6 +77,9 @@ object Authority {
         /** The players whose response mode is Quick now: any device may answer their one-answer questions ([WhoActs.quickAnswer],
          * SYS-063, owner 2026-11-19). */
         val quick: Set<PlayerId> = emptySet(),
+        /** Each player's autoplay as it counts now (owner 2026-12-06: none of a player in Control, [Autoplays.counted]): any
+         * device may answer a question it remembers ([WhoActs], [Autoplays.answer]). */
+        val autoplay: Map<PlayerId, Autoplay> = emptyMap(),
         /** HIS-042 (owner 2026-11-26): whether the line [nextLine] starts reshuffles the libraries' unknown parts (the
          * game's "Reshuffle libraries on undo" or "on branch", for that kind of line). */
         val reshuffle: Boolean = true)
@@ -104,7 +107,7 @@ object Authority {
                     if (before != null) before = InformationRule.Before.of(model)
                 }
                 is Act.Perform -> {
-                    val kind = WhoActs.kind(model, act.input, author, act.assumed, rules.quick)
+                    val kind = WhoActs.kind(model, act.input, author, act.assumed, rules.quick, rules.autoplay)
                     when (kind) {
                         is WhoActs.Kind.Assumed -> if (performed > 0) throw Refusal("An assumed input begins its own event (I-D56 §13)")
                             else assumed = true
@@ -190,8 +193,10 @@ object WhoActs {
     }
 
     /** What [input] by [author] on [model] is, or a [Refusal] saying why they may not make it. [quick]: the players whose
-     * response mode is Quick now, whose one-answer questions any device may answer ([quickAnswer]). */
-    fun kind(model: GameModel, input: Input, author: PlayerId, assumed: Boolean, quick: Set<PlayerId> = emptySet()): Kind {
+     * response mode is Quick now, whose one-answer questions any device may answer ([quickAnswer]); [autoplay]: each player's
+     * autoplay as it counts now, whose remembered answers any device may give ([Autoplays.answer]). */
+    fun kind(model: GameModel, input: Input, author: PlayerId, assumed: Boolean, quick: Set<PlayerId> = emptySet(),
+        autoplay: Map<PlayerId, Autoplay> = emptyMap()): Kind {
         val state = model.engine
         when (input) {
             is Input.Concede -> return if (input.player == author && !assumed) Kind.Own else throw Refusal("Only ${input.player} concedes for themselves (CR 104.3a)")
@@ -212,7 +217,7 @@ object WhoActs {
         val decider = Host.decider(state, player)
         if (!assumed) {
             if (decider == author) return Kind.Own
-            if (automatic(model, input, player, decision, quick)) return Kind.Automatic
+            if (automatic(model, input, player, decision, quick, autoplay)) return Kind.Automatic
             throw Refusal("Only $decider decides this (I-D56 §6)")
         }
         if (decider == author) throw Refusal("An input of your own isn't assumed")
@@ -243,10 +248,14 @@ object WhoActs {
      * order-free division of combat damage answered with the suggestion, is gone: every division the engine asks for is its
      * player's (STK-033, owner 2026-11-19).
      */
-    private fun automatic(model: GameModel, input: Input, player: PlayerId, decision: Decision?, quick: Set<PlayerId> = emptySet()): Boolean {
+    private fun automatic(model: GameModel, input: Input, player: PlayerId, decision: Decision?, quick: Set<PlayerId> = emptySet(),
+        autoplay: Map<PlayerId, Autoplay> = emptyMap()): Boolean {
         if (input is Input.PassPriority) return Stops.forcedPass(model, player)
         if (input !is Input.Answer || decision == null || decision.player != player) return false
         if (input == earlyAnswer(model, decision)) return true
+        // (e) Autoplay (owner 2026-12-06): the player's remembered answer to it, given by any device as their own (never in Control:
+        // the caller counts no autoplay of a player there)
+        if (input == Autoplays.answerOf(model, decision, autoplay[player])) return true
         // (d) SYS-063, item a819b9ffdd (owner 2026-11-19): a one-answer question of a player on Quick, answered by any device
         // (its only answer judged with every card, the hidden ones included: phones may hold what they never show)
         return player in quick && input == quickAnswer(model, decision)
@@ -580,7 +589,8 @@ object Acceptance {
     fun accept(history: GameHistory, head: String, warm: LiveState?, sent: Submission, author: PlayerId,
         heads: Map<PlayerId, String>, nextLine: Int, rewindOpen: Boolean = false, aliases: Map<String, String> = emptyMap(),
         reveals: org.asyncttwiz.protocol.AssumeReveals = org.asyncttwiz.protocol.AssumeReveals.NONE,
-        ids: () -> String = { error("No ids for re-made events") }, quick: Set<PlayerId> = emptySet(), lineBranch: Boolean = false): Result {
+        ids: () -> String = { error("No ids for re-made events") }, quick: Set<PlayerId> = emptySet(), lineBranch: Boolean = false,
+        autoplay: Map<PlayerId, Autoplay> = emptyMap()): Result {
         val submission = aliases[sent.parentId]?.let { sent.copy(parentId = it) } ?: sent
         val concession = submission.acts.filterIsInstance<Act.Perform>().firstOrNull()?.input.let { it is Input.Concede && it.player == author }
         var used: LiveState? = null
@@ -612,7 +622,7 @@ object Acceptance {
                 val others = model.engine.players.map { it.id }.filter { it != author }.map { heads[it] ?: history.store.rootId }
                 val tentative = others.any { other -> tentativeFor(history, head, other, author) }
                 val event = Authority.make(model, submission.copy(parentId = head, acts = acts), author,
-                    Authority.Rules(nextLine = due, tentative = tentative, reveals = reveals, quick = quick, reshuffle = reveals.reshuffles(lineBranch)))
+                    Authority.Rules(nextLine = due, tentative = tentative, reveals = reveals, quick = quick, autoplay = autoplay, reshuffle = reveals.reshuffles(lineBranch)))
                 return Accepted(event, LiveState(event.id, model), authorHead = event.engine?.steps.orEmpty().any { it.input != null } || parent == own)
             }
             val next = rest.first()
@@ -637,7 +647,7 @@ object Acceptance {
                 if (Reapply.opening(next, model.engine)) {
                     val oldBase = model.copy()
                     val event = Authority.make(model, submission.copy(acts = submission.acts.filter { it !is Act.NewLine }), author,
-                        Authority.Rules(reveals = reveals, quick = quick))
+                        Authority.Rules(reveals = reveals, quick = quick, autoplay = autoplay))
                     val result = Reapply.run(oldBase, model, event.id, rest, assumed.assumedBy, ids)
                     return Reapplied(event, result, LiveState(result.events.lastOrNull()?.id ?: event.id, model), next.id, nextLine)
                 }
@@ -650,7 +660,7 @@ object Acceptance {
                 else -> throw Refusal("newLine")
             }
             val model = atParent ?: state(parent)
-            val event = Authority.make(model, submission.copy(acts = acts), author, Authority.Rules(nextLine = nextLine, reveals = reveals, quick = quick,
+            val event = Authority.make(model, submission.copy(acts = acts), author, Authority.Rules(nextLine = nextLine, reveals = reveals, quick = quick, autoplay = autoplay,
                 reshuffle = reveals.reshuffleOnBranch))
             return Accepted(event, LiveState(event.id, model), discarded = next.id)
         } catch (refusal: Refusal) {

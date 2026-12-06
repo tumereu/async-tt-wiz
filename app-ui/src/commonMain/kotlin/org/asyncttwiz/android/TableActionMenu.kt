@@ -25,13 +25,16 @@ fun TableActionMenu(play: TableBoard, controller: TableActionController, onDismi
     /** TRN-047: a result suggestion waits; a new one suggested here replaces it (TRN-046). */
     suggestionWaits: Boolean = false,
     /** LOB-135: the game's settings (null: Game settings greyed, as in tests of the table alone). */
-    settings: GameSettingsAccess? = null) {
+    settings: GameSettingsAccess? = null,
+    /** Autoplay (owner 2026-12-06): the viewer's remembered answers in this game (null: Autoplay greyed). */
+    autoplay: AutoplayAccess? = null) {
     val scope = TableActionScope(play.gameId, play.playId)
     var ending by remember(scope) { mutableStateOf(false) }
     var outcome by remember(scope) { mutableStateOf<Pair<String, EndingTool>?>(null) }
     var conceding by remember(scope) { mutableStateOf(false) }
     var reporting by remember(scope) { mutableStateOf(false) }
     var setting by remember(scope) { mutableStateOf(false) }
+    var autoplaying by remember(scope) { mutableStateOf(false) }
     val landscape = screenWidthDp() > screenHeightDp()
     val enabled = controller.suggestEnabled(scope)
     // TRN-064, CR 104.3a: also while it isn't the viewer's move, and while a suggestion waits
@@ -50,10 +53,13 @@ fun TableActionMenu(play: TableBoard, controller: TableActionController, onDismi
         // The same report as Settings' "Report a problem", without leaving the game (N7FU6Y)
         MenuControl("Send problem report", true) { reporting = true },
         // LOB-135: both players see the game's settings; only its host changes them
-        MenuControl("Game settings", settings != null) { setting = true })
+        MenuControl("Game settings", settings != null) { setting = true },
+        // Autoplay (owner 2026-12-06): this game's remembered answers, each cleared on its own
+        MenuControl("Autoplay", autoplay != null) { autoplaying = true })
     if (reporting) ProblemReportDialog(reportToken) { reporting = false; onDismiss() }
     if (setting && settings != null) GameSettingsPanel(settings.game, settings.accountId, settings.change) { setting = false; onDismiss() }
-    if (!ending && !conceding && !reporting && !setting) TableMenuPanel(onDismiss, width = if (landscape) 776.dp else 400.dp, title = "Table actions") {
+    if (autoplaying && autoplay != null) AutoplayPanel(play, autoplay.viewer, autoplay) { autoplaying = false; onDismiss() }
+    if (!ending && !conceding && !reporting && !setting && !autoplaying) TableMenuPanel(onDismiss, width = if (landscape) 776.dp else 400.dp, title = "Table actions") {
         for (row in entries.chunked(if (landscape) 3 else 2)) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (entry in row) MenuButton(entry.name, Modifier.weight(1f), entry.enabled, entry.color, onClick = entry.click)
             repeat((if (landscape) 3 else 2) - row.size) { Spacer(Modifier.weight(1f)) }

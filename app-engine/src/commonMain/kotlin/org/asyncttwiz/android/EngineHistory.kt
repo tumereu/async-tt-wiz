@@ -113,12 +113,22 @@ object EngineEventText {
             }
             is Input.Answer -> when (input.answer) {
                 Answer.Option("Keep") -> "${actor()} kept$assumed"
-                else -> "${actor()} chose$assumed"
+                else -> "${answerer(step, input)?.let { who(PlayerId(it)) } ?: actor()} chose$assumed"
             }
             is Input.Concede -> "${who(input.player)} conceded"
             is Input.AgreedResult -> "The result was agreed"
             else -> "${author()} acted"
         }
+    }
+
+    /**
+     * Autoplay (owner 2026-12-06), SYS-063: who answered with [input], [step]'s own (not assumed) answer: the player whose decision
+     * it answered, whichever device made it (a remembered answer or a Quick one-answer reply the other player's device gave for
+     * them reads as theirs), or null when the step doesn't say ([acted] then names its author).
+     */
+    private fun answerer(step: org.asyncttwiz.protocol.game.EngineStep?, input: Input.Answer): String? {
+        if (step == null || step.assumedBy != null) return null
+        return step.changes.firstNotNullOfOrNull { (it as? Change.PendingSet)?.before?.decision?.takeIf { d -> d.id == input.decision }?.player }?.value
     }
 
     /**

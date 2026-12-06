@@ -69,11 +69,13 @@ data class Line(val number: Int = 0, val drawn: Map<PlayerId, Int> = emptyMap(),
  * (owner 2026-11-06: [org.asyncttwiz.protocol.EngineSnapshot.modes], [org.asyncttwiz.protocol.EngineUpdate.modes]) and
  * assumes the player's pass wherever it would pass. [assume] says where the other player's passes are assumed at once
  * instead of waiting with Assume (TRN-059, LOB-113, HIS-096). [autotap] pays mana costs with the engine's suggestion
- * (I-D47). A new game of an account that chose nothing else starts with [NEW_GAMES].
+ * (I-D47). [autoplay] holds the answers the player asked to be remembered in this game (owner, 2026-12-06): sent to the
+ * other player's device too ([org.asyncttwiz.protocol.EngineSnapshot.autoplays]), never shown there; an account's defaults
+ * for new games never hold any. A new game of an account that chose nothing else starts with [NEW_GAMES].
  */
 @Serializable
 data class PlaySettings(val mode: ResponseMode = ResponseMode.AutoSkip, val assume: AssumeResolves = AssumeResolves.Normal,
-    val autotap: Boolean = true) {
+    val autotap: Boolean = true, val autoplay: Autoplay = Autoplay()) {
     /** These settings with [assume] as [value]. */
     fun assuming(value: AssumeResolves): PlaySettings = copy(assume = value)
 

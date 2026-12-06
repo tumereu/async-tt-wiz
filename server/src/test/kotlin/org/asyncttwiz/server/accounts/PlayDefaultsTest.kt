@@ -39,4 +39,20 @@ class PlayDefaultsTest {
         w.sql { PlayDefaultsStore.save(it, UUID.fromString(none.account.accountId), PlaySettings(assume = AssumeResolves.Normal)) }
         assertEquals(AssumeResolves.Normal, defaults(none).assume)
     }
+
+    // STK-240 (Autoplay, owner 2026-12-06): remembered answers belong to one game: an account's defaults never hold any, and a new game (a
+    // rematch too) starts with none
+    @Test fun `a new game starts with nothing remembered`() = HistoryWorld.run { w ->
+        val alice = w.account("AutoplayAlice"); val bob = w.account("AutoplayBob")
+        val remembered = PlaySettings(mode = ResponseMode.Normal, autoplay = org.asyncttwiz.protocol.game.Autoplay().with(
+            org.asyncttwiz.protocol.game.Remembered.Order(listOf(org.asyncttwiz.protocol.game.AbilityKey("A", "a"), org.asyncttwiz.protocol.game.AbilityKey("B", "b")))))
+        w.sql { PlayDefaultsStore.save(it, UUID.fromString(alice.account.accountId), remembered) }
+        assertEquals(PlaySettings(mode = ResponseMode.Normal), w.sql { PlayDefaultsStore.read(it, UUID.fromString(alice.account.accountId)) })
+        // Even defaults stored with some (written by hand) give a new game none
+        w.execute("UPDATE account SET play_defaults = ? WHERE id = ?", json(remembered), UUID.fromString(alice.account.accountId))
+        w.Match(alice, bob, "Autoplay Spark").start()
+        val seat = w.sql { sql -> GameWire.json.decodeFromString(PlaySettings.serializer(),
+            sql.fetchValue("SELECT settings FROM engine_seat WHERE account_id = ?", UUID.fromString(alice.account.accountId)) as String) }
+        assertEquals(PlaySettings(mode = ResponseMode.Normal), seat)
+    }
 }

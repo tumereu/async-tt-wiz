@@ -105,6 +105,21 @@ class GameDevice(
         assumes[opponent.value]?.takeIf { it != opponentAssume }?.let { remember("their Assume resolves now ${it::class.simpleName}"); opponentAssume = it }
     }
 
+    /** The other player's autoplay (owner 2026-12-06), as the server last said ([autoplays]): this device gives their
+     * remembered answers for them ([Autoplays.answer]) while they aren't in Control ([opponentMode]), never showing them. */
+    var opponentAutoplay: Autoplay = Autoplay()
+        private set
+
+    /** Each player's autoplay by account, as the server says it ([EngineSnapshot.autoplays], [EngineUpdate.autoplays]): the
+     * other player's is [opponentAutoplay]. */
+    fun autoplays(autoplays: Map<String, Autoplay>) {
+        autoplays[opponent.value]?.takeIf { it != opponentAutoplay }?.let {
+            for (line in Autoplays.changes(opponentAutoplay, it)) remember("their autoplay: $line")
+            opponentAutoplay = it
+            reveals.clear()
+        }
+    }
+
     /** The game's assume reveal settings (LOB-135), as the caller last said ([assumeReveals]): the cards the information
      * rule lets through, in this player's assumptions and own actions alike. Until told, nothing ([AssumeReveals.NONE]). */
     var assumeReveals: org.asyncttwiz.protocol.AssumeReveals = org.asyncttwiz.protocol.AssumeReveals.NONE
@@ -194,6 +209,10 @@ class GameDevice(
     /** SYS-063 (problem report DH9MW5): told whether Quick answers a decision by itself (its player's, or the other player's
      * on Quick) and why, once per judgement. The host logs it. */
     var quickAnswers: ((line: String) -> Unit)? = null
+
+    /** Autoplay (owner 2026-12-06): told when this device gives a remembered answer (the player's own, or the other player's
+     * for them) or leaves one unused in Control, once per judgement. The host logs it. */
+    var autoplayAnswers: ((line: String) -> Unit)? = null
 
     /** The information rule's time so far, in nanoseconds, while [clock] is set (the caller takes differences). */
     var informationNanos: Long = 0L
@@ -1686,7 +1705,7 @@ class GameDevice(
         return when (val point = point(s)) {
             is Point.Automatic -> {
                 if (s.pending?.decision?.let { Host.decider(s, it.player) } == opponent)
-                    remember("answering ${opponent.value.take(8)}'s one-answer question for them (their Quick, SYS-063): ${point.input}")
+                    remember("answering ${opponent.value.take(8)}'s question for them (${if (autoplayGave == point.input) "their autoplay" else "their Quick, SYS-063"}): ${point.input}")
                 make(point.input, assumed = false) is Acted.Sent
             }
             // ... and its assumption exactly a press of Assume
@@ -1724,7 +1743,8 @@ class GameDevice(
         if (s.stack.isEmpty()) return "stack empty"
         if (reveal != null) return "reveal"
         val d = s.pending?.decision
-        if (d != null && d !is Decision.Random && Host.decider(s, d.player) == me && WhoActs.automaticAnswer(m, d) == null) return "decision"
+        if (d != null && d !is Decision.Random && Host.decider(s, d.player) == me && WhoActs.automaticAnswer(m, d) == null &&
+            ownAutoplay(m, d) == null) return "decision"
         return null
     }
 
@@ -1810,7 +1830,7 @@ class GameDevice(
         if (d != null) {
             if (d is Decision.Random || Host.decider(s, d.player) != me) return null
             if (d is Decision.NamedCard) return namedCard(d)
-            return WhoActs.automaticAnswer(m, d) ?: oneAnswer(s, d, m)?.takeIf { !keeps(at) }
+            return WhoActs.automaticAnswer(m, d) ?: (ownAutoplay(m, d) ?: oneAnswer(s, d, m))?.takeIf { !keeps(at) }
         }
         val holder = s.priority.holder
         if (holder != null) {
@@ -1877,6 +1897,50 @@ class GameDevice(
     private fun quickPlayers(): Set<PlayerId> = setOfNotNull(me.takeIf { settings.mode == ResponseMode.AutoSkip },
         opponent.takeIf { opponentMode == ResponseMode.AutoSkip })
 
+    /** Each player's autoplay as this device counts it (owner 2026-12-06: none of a player in Control, SYS-071): its own
+     * [PlaySettings.autoplay] and [opponentAutoplay]. */
+    private fun autoplayPlayers(): Map<PlayerId, Autoplay> =
+        Autoplays.counted(mapOf(me to (settings.mode to settings.autoplay), opponent to (opponentMode to opponentAutoplay)))
+
+    /** Autoplay (owner 2026-12-06): the player's own remembered answer to their [d] on [m], or null (none, or in Control). */
+    private fun ownAutoplay(m: GameModel, d: Decision): Input.Answer? = autoplayed(m, d, me, settings.mode, settings.autoplay, "the player's own")
+
+    /** Autoplay (owner 2026-12-06): the other player's remembered answer to their [d] on [m], which this device gives for them
+     * (their own answer, as the device running the step), or null (none, or they are in Control). */
+    private fun theirAutoplay(d: Decision, m: GameModel = model): Input.Answer? {
+        if (Host.decider(m.engine, d.player) != opponent) return null
+        return autoplayed(m, d, opponent, opponentMode, opponentAutoplay, "the other player's")
+    }
+
+    /** [Autoplays.answer] of [player]'s [autoplay] for [d] on [m] (none in Control), said once per judgement in the device's
+     * record and to [autoplayAnswers]: what was remembered and which question it answered, or why it stays unused. */
+    private fun autoplayed(m: GameModel, d: Decision, player: PlayerId, mode: ResponseMode, autoplay: Autoplay, whose: String): Input.Answer? {
+        if (d.player != player || (d !is Decision.May && d !is Decision.OrderTriggers) || autoplay.isEmpty) return null
+        val found = Autoplays.answer(m, d, autoplay)
+        if (found != null && mode == ResponseMode.FullControl) {
+            if (!simulating) autoplaySaid("Autoplay leaves $whose ${d.kind} ${d.id.value} to them: Control asks (remembered ${Autoplays.describe(found.second)})")
+            return null
+        }
+        if (found == null) return null
+        if (!simulating) autoplaySaid("Autoplay answers $whose ${d.kind} ${d.id.value} on ${me.value.take(8)}'s device with ${found.first.answer}: " +
+            "remembered ${Autoplays.describe(found.second)}")
+        autoplayGave = found.first
+        return found.first
+    }
+
+    /** The answer [autoplayed] gave last (the device's record names it). */
+    private var autoplayGave: Input.Answer? = null
+
+    /** The judgement [autoplaySaid] said last. */
+    private var autoplayLine: String? = null
+
+    private fun autoplaySaid(line: String) {
+        if (line == autoplayLine) return
+        autoplayLine = line
+        remember(line)
+        autoplayAnswers?.invoke(line)
+    }
+
     /**
      * STK-213 (owner 2026-11-19, item dea2ae3ac4): whether [player] cast a spell or activated an ability in the current step on
      * the line up to the tip ([actedInStep] of the companion), while nothing of theirs is on top of the Stack ([s]): then
@@ -1911,6 +1975,9 @@ class GameDevice(
         val d = s.pending?.decision
         if (d != null) {
             if (d !is Decision.Random) WhoActs.automaticAnswer(m, d)?.let { return Point.Automatic(it) }
+            // Autoplay (owner 2026-12-06): their remembered answer, given for them while they aren't in Control
+            if (d !is Decision.Random) theirAutoplay(d, m)?.takeIf { m !== model || reveals["${session.tip}:$it"] == null }
+                ?.let { return Point.Automatic(it) }
             // SYS-063 (owner 2026-11-19): their one-answer question while they are on Quick
             if (d !is Decision.Random) theirOneAnswer(d, m)?.takeIf { m !== model || reveals["${session.tip}:$it"] == null }
                 ?.let { return Point.Automatic(it) }
@@ -2207,7 +2274,7 @@ class GameDevice(
         newLine: Int? = null, player: Boolean = false, performed: (() -> Unit)? = null, reapplies: Boolean = false): Acted {
         // The server's rules (§6): the player's own inputs (or engine-automatic answers), the other player's only assumed
         try {
-            val kind = WhoActs.kind(model, input, me, assumed, quickPlayers())
+            val kind = WhoActs.kind(model, input, me, assumed, quickPlayers(), autoplayPlayers())
             if (kind == WhoActs.Kind.Random) return Acted.Refused("Not the player's input")
         } catch (e: Refusal) { return Acted.Refused(e.reason) }
         val before = informationRule { if (assumed || tentative()) InformationRule.Before.of(model) else null }
@@ -2345,16 +2412,18 @@ class GameDevice(
                     return@repeat
                 }
                 val answer = WhoActs.automaticAnswer(model, d)
-                    ?: if (own && Host.decider(s, d.player) == me) oneAnswer(s, d) else null
+                    ?: if (own && Host.decider(s, d.player) == me) ownAutoplay(model, d) ?: oneAnswer(s, d) else null
                 if (answer == null) {
-                    // SYS-063 (owner 2026-11-19): the other player's one-answer question while they are on Quick, unless what it
-                    // shows is what the information rule holds back on a tentative line
-                    val theirs = (if (Host.decider(s, d.player) == opponent) theirOneAnswer(d) else null) ?: return
+                    // SYS-063 (owner 2026-11-19): the other player's one-answer question while they are on Quick, or (owner
+                    // 2026-12-06) their remembered answer, unless what it shows is what the information rule holds back on a
+                    // tentative line
+                    val auto = if (Host.decider(s, d.player) == opponent) theirAutoplay(d) else null
+                    val theirs = auto ?: (if (Host.decider(s, d.player) == opponent) theirOneAnswer(d) else null) ?: return
                     val mark = builder.mark()
                     builder.perform(theirs)
                     builder.answerRandoms()
                     if (guard != null && shows(guard, builder) != null) { builder.takeBack(mark); return }
-                    remember("answered ${opponent.value.take(8)}'s one-answer question for them in the event (their Quick, SYS-063): $theirs")
+                    remember("answered ${opponent.value.take(8)}'s question for them in the event (${if (auto != null) "their autoplay" else "their Quick, SYS-063"}): $theirs")
                     return@repeat
                 }
                 builder.perform(answer)
@@ -2566,6 +2635,8 @@ class GameDevice(
             Status.YourMove -> keptAt = session.tip
             else -> {}
         }
+        // Autoplay (owner 2026-12-06): what was remembered or cleared, for a report of this game
+        for (line in Autoplays.changes(settings.autoplay, new.autoplay)) remember("own autoplay: $line").also { autoplayAnswers?.invoke("own autoplay: $line") }
         settings = new
         reveals.clear()
         send(GameAction.EngineSettings(new))
@@ -3078,6 +3149,7 @@ class GameDevice(
         for (event in events) if (event.author == opponent.value && event.assumed == null) event.mode?.let { opponentMode = it }
         update?.modes?.let(::modes)
         update?.assumes?.let(::assumes)
+        update?.autoplays?.let(::autoplays)
         if (update != null) {
             for ((account, head) in update.localHeads) heads[PlayerId(account)] = head
             reportAgain()
@@ -3684,7 +3756,8 @@ class GameDevice(
         return GameRepro(me = me.value, definitions = codec.encodeDefinitions(), lineStart = session.lineStart,
             base = base?.let(codec::encodeModel), events = session.events.map(codec::encodeEvent),
             pending = session.pending.map(codec::encodeEvent), localHead = session.localHead,
-            localHeads = heads.mapKeys { it.key.value }, lines = lines, settings = settings, log = record.toList())
+            localHeads = heads.mapKeys { it.key.value }, lines = lines, settings = settings, log = record.toList(),
+            autoplays = mapOf(opponent.value to opponentAutoplay))
     }
 
     companion object {
@@ -4094,7 +4167,7 @@ class GameDevice(
             val local = heads[me]?.takeIf { it == baseId || events.any { e -> e.id == it } } ?: snapshot.headId
             fun device(session: GameSession) =
                 GameDevice(session, snapshot.settings ?: PlaySettings(), heads, snapshot.lines, snapshot.rewindRequest, ids)
-                    .also { it.modes(snapshot.modes); it.assumes(snapshot.assumes); it.older = OlderHistory(codec); it.rootId = snapshot.rootId
+                    .also { it.modes(snapshot.modes); it.assumes(snapshot.assumes); it.autoplays(snapshot.autoplays); it.older = OlderHistory(codec); it.rootId = snapshot.rootId
                         it.lineBranch = snapshot.lineBranch }
             val gone = if (takenBack) snapshot.takenBack.map(codec::decodeEvent) else emptyList()
             if (gone.isNotEmpty() && gone.first().parentId == local) {

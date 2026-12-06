@@ -714,6 +714,34 @@ class EngineGameServiceTest {
         assertEquals(mapOf(a to mine.assume, b to always), modeOnly.assumes)
     }
 
+    // STK-236, SYS-071, SYS-173 (Autoplay, owner 2026-12-06): a player's remembered answers are part of their settings for the game, kept on the
+    // server outside undo and history: remembering or clearing one is no event (the head stays), their own snapshot holds them, and
+    // the other seat learns them at once (snapshots and every revision name each player's), as it learns the response mode
+    @Test fun `autoplay is kept per game and reaches the other seat at once without an event`() = withService { runtime ->
+        val f = Fixture(runtime, engine = true, tag = "p")
+        val a = f.a.account.accountId; val b = f.b.account.accountId
+        val head = f.snapshot(f.a).headId
+        val empty = org.asyncttwiz.protocol.game.Autoplay()
+        assertEquals(mapOf(a to empty, b to empty), f.snapshot(f.a).autoplays)
+        val entry = org.asyncttwiz.protocol.game.Remembered.May(org.asyncttwiz.protocol.game.AbilityKey("Opal Watcher",
+            "Whenever an opponent casts a spell, you may gain 1 life."), "Gain 1 life?", yes = true, cards = listOf(null))
+        val remembered = PlaySettings.NEW_GAMES.copy(autoplay = empty.with(entry))
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineSettings(remembered)).outcome)
+        assertEquals(remembered, f.snapshot(f.b).settings)
+        assertEquals(mapOf(a to empty, b to empty.with(entry)), f.snapshot(f.a).autoplays)
+        assertEquals(mapOf(a to empty, b to empty.with(entry)), f.revisions(f.a, "0").last().engine?.autoplays)
+        assertEquals(head, f.snapshot(f.a).headId, "no event")
+        // Cleared from Table actions: gone for both, still no event
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineSettings(PlaySettings.NEW_GAMES)).outcome)
+        assertEquals(mapOf(a to empty, b to empty), f.snapshot(f.a).autoplays)
+        assertEquals(empty, f.snapshot(f.b).settings!!.autoplay)
+        assertEquals(head, f.snapshot(f.a).headId, "no event")
+        // A list too long is refused as an invalid command
+        val tooMany = PlaySettings.NEW_GAMES.copy(autoplay = org.asyncttwiz.protocol.game.Autoplay(List(org.asyncttwiz.protocol.game.Autoplay.MAX_ENTRIES + 1) {
+            entry.copy(question = "Q$it") }))
+        assertEquals("invalidInput", org.junit.jupiter.api.assertThrows<GameProtocolFailure> { f.recipient.execute(GameAction.EngineSettings(tooMany)) }.code)
+    }
+
     // STK-036, STK-174, STK-175, SYS-071 (owner 2026-11-06): each player's response mode is a per-game value kept on the server, outside
     // undo and history: both snapshots name it, and a change reaches the other player at once (its revision carries every
     // player's mode); the rest of the settings stay the player's own. An event keeps the mode its submission recorded.

@@ -27,6 +27,8 @@ data class GameRepro(
     val lines: Int = 0,
     val settings: PlaySettings = PlaySettings(),
     val log: List<String> = emptyList(),
+    /** The other player's autoplay as the device knew it last (owner 2026-12-06), by account. */
+    val autoplays: Map<String, Autoplay> = emptyMap(),
 ) {
     fun encode(): String = JSON.encodeToString(serializer(), this)
 
@@ -51,6 +53,8 @@ data class GameRepro(
                     // player counts as on Quick here
                     Authority.make(model.copy(), Submission.of(event), PlayerId(event.author), Authority.Rules(nextLine = event.startsLine,
                         quick = model.engine.players.map { it.id }.toSet(),
+                        // Autoplay (owner 2026-12-06): each player's remembered answers as the device knew them last, whatever their mode
+                        autoplay = (autoplays + (me to settings.autoplay)).mapKeys { PlayerId(it.key) },
                         // HIS-042: the line's reshuffle as the event made it (none: the game's switch off, or nothing moved)
                         reshuffle = event.engine?.steps?.firstOrNull()?.let { it.input == null } == true))
                 } catch (e: Refusal) { out += Mismatch(event.id, e.reason); null }

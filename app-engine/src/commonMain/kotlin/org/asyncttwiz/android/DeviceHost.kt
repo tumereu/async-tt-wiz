@@ -175,6 +175,7 @@ class DeviceHost(private val post: (String) -> Unit, private val now: () -> Long
                 is DeviceRequest.TakeBackResult -> own(r) { game.takeBackResult { done(r.id, acted(it)) } }
                 is DeviceRequest.Settings -> { game.settings(r.settings); done(r.id, DeviceResult.None) }
                 is DeviceRequest.ChangeSettings -> { game.change(r.change); done(r.id, DeviceResult.None) }
+                is DeviceRequest.Macro -> { game.macro(r.command); done(r.id, DeviceResult.None) }
                 is DeviceRequest.Mulligan -> own(r) { game.mulligan { done(r.id, it?.let(::acted) ?: DeviceResult.None) } }
                 is DeviceRequest.Keep -> own(r) { game.keep { done(r.id, it?.let(::acted) ?: DeviceResult.None) } }
                 is DeviceRequest.Bottom -> own(r) { game.bottom(r.cards) { done(r.id, it?.let(::acted) ?: DeviceResult.None) } }

@@ -263,8 +263,9 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
             sql.insertInto(ENGINE_SEAT).set(ENGINE_SEAT.PLAY_ID, play).set(ENGINE_SEAT.ACCOUNT_ID, account)
                 .set(ENGINE_SEAT.LOCAL_HEAD, UUID.fromString(event.id))
                 .set(ENGINE_SEAT.SETTINGS, GameWire.json.encodeToString(PlaySettings.serializer(),
-                    // Autoplay (owner 2026-12-06): every game, a rematch too, starts with nothing remembered
-                    org.asyncttwiz.server.accounts.PlayDefaultsStore.read(sql, account).copy(autoplay = org.asyncttwiz.protocol.game.Autoplay()))).execute()
+                    // Autoplay and macros (owner 2026-12-06): every game, a rematch too, starts with nothing remembered and no macros
+                    org.asyncttwiz.server.accounts.PlayDefaultsStore.read(sql, account).copy(autoplay = org.asyncttwiz.protocol.game.Autoplay(),
+                        macros = emptyList()))).execute()
         }
         val state = LiveState(event.id, initial)
         return refresh(sql, play, history, state, listOf(event), live)

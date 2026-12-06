@@ -234,6 +234,8 @@ class EventBuilder(private val model: GameModel, private val id: String, parentI
     var press: MainPress? = null
     /** The event of a discarded line this one is made again from ([GameEvent.carriedFrom], [Reapply]). */
     var carriedFrom: String? = null
+    /** The repeat of a macro the event is part of ([GameEvent.macro]). */
+    var macro: MacroMark? = null
     private val timestampBefore = model.engine.timestampCounter
     private val lineBefore = model.table.line
     private var line = lineBefore
@@ -373,13 +375,13 @@ class EventBuilder(private val model: GameModel, private val id: String, parentI
     /** The event as made so far, not ended (its line's move not added, nothing dropped from the log):
      * applying its changes straight to the state it was begun on gives the model's state now. */
     fun provisional(): GameEvent =
-        GameEvent(id, parentId, author, if (steps.isEmpty()) null else EnginePart(timestampBefore, steps.toList()), table.toList(), mode, press, carriedFrom)
+        GameEvent(id, parentId, author, if (steps.isEmpty()) null else EnginePart(timestampBefore, steps.toList()), table.toList(), mode, press, carriedFrom, macro)
 
     fun build(): GameEvent {
         check(!done) { "The event was built or abandoned" }
         if (line != lineBefore) table(TableChange.LineMoved(lineBefore, line))
         done = true
-        val event = GameEvent(id, parentId, author, if (steps.isEmpty()) null else EnginePart(timestampBefore, steps.toList()), table.toList(), mode, press, carriedFrom)
+        val event = GameEvent(id, parentId, author, if (steps.isEmpty()) null else EnginePart(timestampBefore, steps.toList()), table.toList(), mode, press, carriedFrom, macro)
         model.afterEvent()
         return event
     }

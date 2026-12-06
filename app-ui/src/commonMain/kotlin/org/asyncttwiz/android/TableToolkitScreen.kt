@@ -41,6 +41,8 @@ fun TableToolkitScreen(toolkit: TableToolkitController, play: TableBoard, game: 
     val popup = toolkit.popupItem
     // Autoplay (owner 2026-12-06): the viewer's remembered answers in this game, for the Remember switches and Table actions
     val autoplay = rememberAutoplayAccess(LocalEngineRoutes.current)
+    // Macros (owner 2026-12-06): recording and the saved macros, for Table actions
+    val macros = rememberMacroAccess(LocalEngineRoutes.current)
     // STK-220 (fault NWYSEB): every panel's Inspect on this table names the players
     CompositionLocalProvider(LocalPlayerNames provides names, LocalAutoplay provides autoplay) {
     CompositionLocalProvider(LocalInlinePopupAnchor provides InlinePopupAnchor(popup?.id ?: "table",
@@ -56,7 +58,8 @@ fun TableToolkitScreen(toolkit: TableToolkitController, play: TableBoard, game: 
         "manageStack" -> ManageStackDialog(play, toolkit.viewer, toolkit::dismiss, names = names)
         "table" -> {
             TableActionMenu(play, toolkit.table, toolkit::dismiss, perform = toolkit::perform, names = names, onTimeline = onTimeline, onLog = onLog,
-                suggestionWaits = gameActionsBlocked, settings = toolkit.assumeReveals?.let { change -> GameSettingsAccess(game, toolkit.viewer, change) }, autoplay = autoplay)
+                suggestionWaits = gameActionsBlocked, settings = toolkit.assumeReveals?.let { change -> GameSettingsAccess(game, toolkit.viewer, change) }, autoplay = autoplay,
+                macros = macros)
         }
         "deck" -> DeckViewPanel(play, toolkit.viewer, toolkit::dismiss)
         "phase" -> PhaseStepPicker(play, toolkit.viewer, endingColor, toolkit::dismiss, names = names)
@@ -96,6 +99,8 @@ fun TableToolkitScreen(toolkit: TableToolkitController, play: TableBoard, game: 
     OpeningKeepHost(toolkit, play, scene)
     // I-D56 §14: the async play panels of a game on engine state
     if (engine != null) EngineAsyncHost(toolkit, engine, play, scene, names, LocalOpponentPresence.current, game, peekScroll, peekSwipe)
+    // Macros (owner 2026-12-06): the recording, the own repeat and the other player's played back, over the board
+    if (engine != null && scene != null && !reviewing) MacroBandsHost(engine, play, scene, names)
     // Automatum (I3): what combat allows and would do on this board, worked out in the background
     AutomatumCombatHost(toolkit, play)
     }

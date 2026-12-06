@@ -31,7 +31,9 @@ object NextStop {
         for (event in after) {
             val step = event.assumed
             val input = step?.input
-            if (input != null && step.assumedBy != player && aboutPlayer(model.engine, input, step.assumedBy, player) &&
+            // Macros (owner 2026-12-06, spec point 9): the other player's repeat plays back as one band, its assumed passes
+            // never a stop by the mode (the band's Stop here makes one on the device)
+            if (input != null && event.macro == null && step.assumedBy != player && aboutPlayer(model.engine, input, step.assumedBy, player) &&
                 stopsAt(model.engine, input, player, mode)) return Stop(at, event.id)
             model.apply(event)
             at = event.id

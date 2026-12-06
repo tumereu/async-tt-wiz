@@ -26,13 +26,15 @@ data class Submission(val id: String, val parentId: String, val acts: List<Act> 
     /** The response mode the event records ([GameEvent.mode]). */
     val mode: ResponseMode? = null,
     /** The main button press the event records ([GameEvent.press]). */
-    val press: MainPress? = null) {
+    val press: MainPress? = null,
+    /** The repeat of a macro the event is part of ([GameEvent.macro]). */
+    val macro: MacroMark? = null) {
     companion object {
         /** What a device sends for [event], an event it made itself ([EventBuilder]). */
         fun of(event: GameEvent): Submission = Submission(event.id, event.parentId,
             listOfNotNull(event.startsLine?.let { Act.NewLine(it) }) + event.engine?.steps.orEmpty().mapNotNull { step ->
                 step.input?.let { Act.Perform(it, assumed = step.assumedBy != null) }
-            }, event.table.filter { it !is TableChange.LineMoved }, event.mode, event.press)
+            }, event.table.filter { it !is TableChange.LineMoved }, event.mode, event.press, event.macro)
     }
 }
 
@@ -94,6 +96,9 @@ object Authority {
         val builder = EventBuilder(model, submission.id, submission.parentId, author.value)
         builder.mode = submission.mode
         builder.press = submission.press
+        // Macros (owner 2026-12-06): a repeat's mark is checked (at most Macros.MAX_ROUNDS rounds, spec point 10)
+        submission.macro?.let { mark -> Macros.problem(mark)?.let { throw Refusal("macro: $it") } }
+        builder.macro = submission.macro
         try {
             var performed = 0
             var assumed = false

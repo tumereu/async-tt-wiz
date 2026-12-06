@@ -714,6 +714,29 @@ class EngineGameServiceTest {
         assertEquals(mapOf(a to mine.assume, b to always), modeOnly.assumes)
     }
 
+    // STK-250, STK-253, SYS-071 (Macros, owner 2026-12-06, spec points 5, 10): saved macros are part of a player's settings for the game,
+    // kept on the server outside undo and history (saving one is no event), at most Macros.MAX_SAVED; a repeat's mark is kept on
+    // its event, and a mark of more than Macros.MAX_ROUNDS rounds is refused
+    @Test fun `macros are kept per game and a repeat's mark is checked`() = withService { runtime ->
+        val f = Fixture(runtime, engine = true, tag = "m")
+        val codec = f.codec()
+        val head = f.snapshot(f.b).headId
+        val macro = org.asyncttwiz.protocol.game.Macro(id(), listOf(org.asyncttwiz.protocol.game.MacroStep(Input.PassPriority(f.bob), "Pass", text = "Pass")))
+        val saved = PlaySettings.NEW_GAMES.copy(macros = listOf(macro))
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineSettings(saved)).outcome)
+        assertEquals(listOf(macro), f.snapshot(f.b).settings!!.macros)
+        assertEquals(head, f.snapshot(f.b).headId, "no event")
+        val tooMany = saved.copy(macros = List(org.asyncttwiz.protocol.game.Macros.MAX_SAVED + 1) { macro.copy(id = id()) })
+        assertEquals("invalidInput", org.junit.jupiter.api.assertThrows<GameProtocolFailure> { f.recipient.execute(GameAction.EngineSettings(tooMany)) }.code)
+        val concede = listOf(Act.Perform(Input.Concede(f.bob)))
+        val over = Submission(id(), head, concede, macro = org.asyncttwiz.protocol.game.MacroMark(head, 1, org.asyncttwiz.protocol.game.Macros.MAX_ROUNDS + 1, 1))
+        assertEquals("invalidInput", org.junit.jupiter.api.assertThrows<GameProtocolFailure> { f.recipient.execute(GameAction.Submit(over)) }.code)
+        val mark = org.asyncttwiz.protocol.game.MacroMark(head, 1, 3, 1, org.asyncttwiz.protocol.game.MacroEnd.Stopped("step 1, nothing fits to choose"))
+        val start = f.games.head(f.a, f.game.id).summary.revision
+        assertEquals("accepted", f.recipient.execute(GameAction.Submit(Submission(id(), head, concede, macro = mark))).outcome)
+        assertEquals(mark, codec.decodeEvent(f.revisions(f.a, start).last().engineEvent!!).macro)
+    }
+
     // STK-236, SYS-071, SYS-173 (Autoplay, owner 2026-12-06): a player's remembered answers are part of their settings for the game, kept on the
     // server outside undo and history: remembering or clearing one is no event (the head stays), their own snapshot holds them, and
     // the other seat learns them at once (snapshots and every revision name each player's), as it learns the response mode

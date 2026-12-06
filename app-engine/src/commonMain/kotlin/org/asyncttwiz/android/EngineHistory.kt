@@ -27,7 +27,23 @@ import org.asyncttwiz.appui.toBigIntegerOrNull
  * cards read "a card").
  */
 object EngineEventText {
-    fun of(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed, sight: Sight? = null): String {
+    fun of(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed, sight: Sight? = null): String =
+        withMacro(plain(event, state, viewer, names, departed, sight), event, viewer, names)
+
+    /**
+     * Macros (owner 2026-12-06, spec point 6): [text] of an event of a repeat with, on its first event, who repeats what ("Alice repeats a
+     * 6-step macro ×100") and, on its last one, how it ended ("Stopped after 37 of 100: step 3, …", "Repeated 100 times").
+     */
+    private fun withMacro(text: String, event: GameEvent, viewer: String, names: Map<String, String>): String {
+        val mark = event.macro ?: return text
+        val who = if (event.author == viewer) "You" else org.asyncttwiz.automatum.PlayerNames.of(names, event.author, "The other player", "EngineEventText")
+        val parts = listOfNotNull(text.takeIf { it.isNotEmpty() },
+            "$who ${if (event.author == viewer) "repeat" else "repeats"} a ${mark.steps}-step macro ×${mark.rounds}".takeIf { event.parentId == mark.run },
+            org.asyncttwiz.protocol.game.Macros.ended(mark))
+        return parts.joinToString(" · ")
+    }
+
+    private fun plain(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed, sight: Sight?): String {
         val text = libraryExiles(acted(event, state, viewer, names, departed, sight), event, viewer, names)
         // HIS-091, TBL-133 (owner 2026-11-16): a secret choice the event revealed is named to everyone, after what was done
         // ("Bob activated Ember Lineup's ability · Bob revealed: Goblin"); before it, nobody but its chooser read its value

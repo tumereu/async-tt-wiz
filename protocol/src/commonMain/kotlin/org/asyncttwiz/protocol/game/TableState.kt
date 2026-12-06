@@ -75,7 +75,10 @@ data class Line(val number: Int = 0, val drawn: Map<PlayerId, Int> = emptyMap(),
  */
 @Serializable
 data class PlaySettings(val mode: ResponseMode = ResponseMode.AutoSkip, val assume: AssumeResolves = AssumeResolves.Normal,
-    val autotap: Boolean = true, val autoplay: Autoplay = Autoplay()) {
+    val autotap: Boolean = true, val autoplay: Autoplay = Autoplay(),
+    /** Macros (owner 2026-12-06): the macros the player recorded in this game, oldest first; an account's defaults for new
+     * games never hold any, and a rematch starts with none. */
+    val macros: List<Macro> = emptyList()) {
     /** These settings with [assume] as [value]. */
     fun assuming(value: AssumeResolves): PlaySettings = copy(assume = value)
 
@@ -122,6 +125,18 @@ sealed interface SettingsChange {
     @Serializable @SerialName("remember")
     data class Remember(val entry: Remembered) : SettingsChange {
         override fun of(settings: PlaySettings) = settings.copy(autoplay = settings.autoplay.with(entry))
+    }
+
+    /** Macros (owner 2026-12-06): [macro] saved (one with its id replaced; the oldest goes past [Macros.MAX_SAVED]). */
+    @Serializable @SerialName("save-macro")
+    data class SaveMacro(val macro: Macro) : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.copy(macros = (settings.macros.filterNot { it.id == macro.id } + macro).takeLast(Macros.MAX_SAVED))
+    }
+
+    /** Macros: the macro [id] deleted. */
+    @Serializable @SerialName("delete-macro")
+    data class DeleteMacro(val id: String) : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.copy(macros = settings.macros.filterNot { it.id == id })
     }
 
     /** Autoplay: [entry] cleared. */

@@ -1189,6 +1189,8 @@ fun playbackWait(shown: GameEvent?, delay: Long, mode: ResponseMode, previous: G
     shown.engine == null && shown.table.all { it is TableChange.AttackDraft || it is TableChange.BlockDraft ||
         it is TableChange.EarlyAnswered } -> QUICK_PLAYBACK_MS
     EnginePlaybackPace.leavesStackEntry(shown) -> 0L
+    // HIS-279 (Macros, owner 2026-12-06): the rounds of the other player's repeat go by at a quick pace
+    shown.macro != null -> minOf(delay, QUICK_PLAYBACK_MS)
     else -> delay
 }
 

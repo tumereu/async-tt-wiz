@@ -262,6 +262,8 @@ object GameWire {
             require(DeckValidation.uuid(submission.id) && DeckValidation.uuid(submission.parentId))
             require(submission.acts.size <= MAX_SUBMITTED && submission.table.size <= MAX_SUBMITTED)
             require(submission.acts.isNotEmpty() || submission.table.isNotEmpty())
+            // Macros (owner 2026-12-06): a repeat's mark within its limits (at most Macros.MAX_ROUNDS rounds)
+            submission.macro?.let { require(org.asyncttwiz.protocol.game.Macros.problem(it) == null && DeckValidation.uuid(it.run)) }
         } else if (command.action is GameAction.SetAssumeReveals || command.action == GameAction.AcknowledgeResult) {
             require(command.scope.playId == null && command.scope.preparationId == null && command.scope.invitationId == null)
         } else if (command.action.isEngine) {
@@ -272,6 +274,8 @@ object GameWire {
                 is GameAction.EngineRequestRewind -> require(DeckValidation.uuid(action.target) && action.message.length <= 500)
                 // Autoplay (owner 2026-12-06): a bounded list of short entries
                 is GameAction.EngineSettings -> action.settings.autoplay.remembered.let { entries ->
+                    // Macros (owner 2026-12-06): a bounded list of bounded macros
+                    require(org.asyncttwiz.protocol.game.Macros.problem(action.settings) == null && action.settings.macros.all { DeckValidation.uuid(it.id) })
                     require(entries.size <= org.asyncttwiz.protocol.game.Autoplay.MAX_ENTRIES)
                     val limit = org.asyncttwiz.protocol.game.Autoplay.MAX_TEXT
                     for (entry in entries) when (entry) {

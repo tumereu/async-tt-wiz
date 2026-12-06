@@ -55,6 +55,38 @@ class DecisionTextsTest {
         assertNotNull(pay.cost)
     }
 
+    /** An invented modal spell whose modes each make the target opponent choose what to exile. */
+    private val grudges = arcanum.engine.cards.Cards.invent("Ledger of Grudges", "{2}{B}", "Instant", """
+        Choose one —
+        • Target opponent exiles a creature they control.
+        • Target opponent exiles an enchantment they control.
+    """.trimIndent())
+    private val bear = arcanum.engine.cards.Cards.invent("Ledger Bear", "{1}{G}", "Creature — Bear", "", "2/2")
+    private val ward = arcanum.engine.cards.Cards.invent("Ledger Ward", "{1}{W}", "Enchantment", "")
+    private val seal = arcanum.engine.cards.Cards.invent("Ledger Seal", "{1}{W}", "Enchantment", "")
+
+    /** Problem report PKSNR3: the opponent asked to choose for the caster's chosen mode is asked with that mode's line, never
+     * the modal header ("Choose one —"); three players, the third untouched. */
+    // CR 700.2, 701.21a
+    @Test
+    fun aChoiceOfAChosenModeIsThatModesLine() = scenario(players = 3) {
+        alice.hand(grudges)
+        alice.battlefield("Swamp", "Swamp", "Swamp")
+        bob.battlefield(bear, ward, seal)
+        carol.battlefield(arcanum.engine.cards.Cards.invent("Ledger Owl", "{1}{U}", "Enchantment", ""))
+        alice.castsWithoutCosts(grudges, target = "bob", modes = listOf(1))
+        resolve()
+        val choice = decision<Decision.ChooseObjects>()
+        assertEquals(bob.id, choice.player)
+        assertEquals("Target opponent exiles an enchantment they control.", choice.text)
+        bob.chooses(ward)
+        expect {
+            ward.zone shouldBe arcanum.api.Zone.Exile
+            seal.zone shouldBe arcanum.api.Zone.Battlefield
+            bear.zone shouldBe arcanum.api.Zone.Battlefield
+        }
+    }
+
     /** Two triggers of one source waiting together are told apart by text and origin (Crimson Mourner dying with
      * another creature: its two triggers are the same ability, so take Vivacity's two enters abilities). */
     // CR 603.3b

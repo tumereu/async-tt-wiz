@@ -118,13 +118,22 @@ class GameDevice(
             opponentAutoplay = it
             reveals.clear()
         }
-        // The player's own, as remembered or cleared on another device of theirs (the server's is the one that counts)
-        autoplays[me.value]?.takeIf { it != settings.autoplay }?.let {
-            for (line in Autoplays.changes(settings.autoplay, it)) remember("own autoplay from the server: $line").also { autoplayAnswers?.invoke("own autoplay from the server: $line") }
-            settings = settings.copy(autoplay = it)
-            reveals.clear()
-        }
+        // The player's own, as remembered or cleared on another device of theirs (the server's is the one that counts). While
+        // a change of this device's own is on its way, an update made before the server took it still holds the list before
+        // it: that one is passed over (it would undo the change here until the server's answer came, merge gate 2026-12-06),
+        // and the update holding the list this device sent answers it
+        val own = autoplays[me.value] ?: return
+        val answered = autoplaySent.lastIndexOf(own)
+        if (answered >= 0) { repeat(answered + 1) { autoplaySent.removeAt(0) }; if (own == settings.autoplay) return }
+        else if (autoplaySent.isNotEmpty()) { if (own != settings.autoplay) remember("own autoplay from the server passed over: ${autoplaySent.size} change(s) of this device's on their way"); return }
+        if (own == settings.autoplay) return
+        for (line in Autoplays.changes(settings.autoplay, own)) remember("own autoplay from the server: $line").also { autoplayAnswers?.invoke("own autoplay from the server: $line") }
+        settings = settings.copy(autoplay = own)
+        reveals.clear()
     }
+
+    /** The player's own autoplay lists this device sent and the server hasn't yet answered with, oldest first ([autoplays]). */
+    private val autoplaySent = mutableListOf<Autoplay>()
 
     /** The game's assume reveal settings (LOB-135), as the caller last said ([assumeReveals]): the cards the information
      * rule lets through, in this player's assumptions and own actions alike. Until told, nothing ([AssumeReveals.NONE]). */
@@ -2634,6 +2643,7 @@ class GameDevice(
     fun settings(new: PlaySettings) {
         if (new == settings) return
         sentSettings.addLast(new to settings)
+        if (new.autoplay != settings.autoplay) { autoplaySent += new.autoplay; while (autoplaySent.size > MAX_SENT_SETTINGS) autoplaySent.removeAt(0) }
         while (sentSettings.size > MAX_SENT_SETTINGS) sentSettings.removeAt(0)
         if (new.mode != settings.mode) when (val now = status) {
             is Status.Stopped -> if (!now.paused) keptAt = session.tip
@@ -3328,6 +3338,7 @@ class GameDevice(
                     for (line in Autoplays.changes(sent.first.autoplay, sent.second.autoplay)) autoplayAnswers?.invoke("own autoplay back after a refusal: $line")
                 }
                 sentSettings.removeAll { it.first == action.settings }
+                autoplaySent.remove(action.settings.autoplay)
                 note(Note.Refused(reason))
             }
             else -> note(Note.Refused(reason))

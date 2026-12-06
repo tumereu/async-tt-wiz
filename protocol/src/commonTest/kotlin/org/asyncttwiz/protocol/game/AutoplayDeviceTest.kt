@@ -185,4 +185,30 @@ class AutoplayDeviceTest {
         assertEquals(21, life(sim, alice), "nothing gained for her: her clear stands")
         assertIs<GameDevice.Status.Waiting>(bobs.status, "Bob waits for her own answer")
     }
+
+    // STK-236 (merge gate 2026-12-06): an update the server made before it took this device's own Remember still holds the list before
+    // it: the device keeps its change instead of undoing it until the server's answer comes; a later change from the server is taken
+    @Test
+    fun anUpdateOlderThanTheDevicesOwnChangeDoesntUndoIt() {
+        val sim = DeviceSim(EngineGames(7, List(40) { watcher } to List(40) { pup }))
+        val alice = sim.alice; val bob = sim.bob
+        sim.start(alice)
+        val phone = sim.device(alice)
+        val entry = Remembered.May(AbilityKey(watcher, "Whenever an opponent casts a spell, you may gain 1 life."), "Gain 1 life?", true)
+        phone.change(SettingsChange.Remember(entry))
+        // Bob's settings change reaches the server first: its update to Alice holds her list before the Remember
+        sim.device(bob).change(SettingsChange.ToggleAutotap)
+        sim.flush(bob)
+        sim.deliver(alice)
+        assertEquals(listOf<Remembered>(entry), phone.settings.autoplay.remembered, "kept while on its way")
+        sim.flush(alice)
+        sim.deliver(alice)
+        assertEquals(listOf<Remembered>(entry), phone.settings.autoplay.remembered, "answered by the server")
+        // Another change from the server after that (her other device's clear) is taken
+        sim.settings[alice] = sim.settings.getValue(alice).copy(autoplay = Autoplay())
+        sim.device(bob).change(SettingsChange.ToggleAutotap)
+        sim.flush(bob)
+        sim.deliver(alice)
+        assertEquals(emptyList(), phone.settings.autoplay.remembered, "her other device's clear taken")
+    }
 }

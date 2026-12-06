@@ -57,7 +57,7 @@ internal fun warmCapacity(maxHeap: Long = Runtime.getRuntime().maxMemory()): Int
 
 /** The refusals of an engine play's actions that a device tells apart (the rest are "refusedByEngine"). */
 internal val ENGINE_REASONS = setOf("stale", "revealsHidden", "rewindRequested", "requestNeeded", "newLine", "noChange",
-    "inapplicable", "otherPlayerRequired", "accessDenied")
+    "inapplicable", "otherPlayerRequired", "accessDenied", org.asyncttwiz.protocol.game.Authority.AUTOPLAY_CHANGED)
 
 /**
  * The server's engine for plays whose state is the engine's (I-D54 phase 3, I-D56 step A): it keeps active plays' states

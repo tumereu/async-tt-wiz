@@ -31,6 +31,11 @@ class DeviceMessagesTest {
             DeviceRequest.Assume(3, 9, listOf(Block(card(1), card(2)))),
             DeviceRequest.Send(4, 9, listOf(Input.PassPriority(PlayerId("bob")))),
             DeviceRequest.Settings(5, PlaySettings()),
+            // Autoplay (owner 2026-12-06), STK-236: a settings change made where the device is
+            DeviceRequest.ChangeSettings(5, org.asyncttwiz.protocol.game.SettingsChange.Forget(org.asyncttwiz.protocol.game.Remembered.May(
+                org.asyncttwiz.protocol.game.AbilityKey("A", "a"), "q", true))),
+            DeviceRequest.ChangeSettings(5, org.asyncttwiz.protocol.game.SettingsChange.Mode(org.asyncttwiz.protocol.game.ResponseMode.Normal,
+                onlyFrom = org.asyncttwiz.protocol.game.ResponseMode.FullControl)),
             DeviceRequest.Undo(6, 10, "event-1"),
             DeviceRequest.Tick(7, 1_000),
             DeviceRequest.DismissCombatHold(8, GameDevice.CombatHold("e", GameDevice.CombatMoment.Damage), "its time"),

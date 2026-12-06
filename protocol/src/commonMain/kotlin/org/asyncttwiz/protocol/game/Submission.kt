@@ -152,6 +152,10 @@ object Authority {
     /** The refusal of an event that would show its author hidden cards while their line is tentative (I-D56 §5). */
     const val REVEALS_HIDDEN = "revealsHidden"
 
+    /** The refusal of an assumption of another player's remembered answer (Autoplay) that isn't theirs now: the author's device
+     * held an old copy of their autoplay (it drops it quietly and waits for the server's update). */
+    const val AUTOPLAY_CHANGED = "autoplayChanged"
+
     /** Whether [author] may make [input] on [state] as their own real input ([WhoActs], the result rules), the
      * engine's own check aside: what a device offers its player of [Engine.options]. */
     fun mayMake(state: GameState, input: Input, author: PlayerId, table: TableState = TableState()): Boolean =
@@ -440,7 +444,7 @@ object WhoActs {
         // device gives for them as an assumption of their answer (so their Control playback may stop there and branch, HIS-095)
         val d = (input as? Input.Answer)?.let { a -> state.pending?.decision?.takeIf { it.id == a.decision } }
         if (d != null && (d is Decision.May || d is Decision.OrderTriggers) && d.player == player)
-            return if (Autoplays.answerOf(model, d, autoplay[player]) == input) null else "Not their remembered answer (Autoplay)"
+            return if (Autoplays.answerOf(model, d, autoplay[player]) == input) null else Authority.AUTOPLAY_CHANGED
         return assumable(state, input, player, author)
     }
 

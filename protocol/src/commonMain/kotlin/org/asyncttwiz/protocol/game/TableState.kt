@@ -85,6 +85,52 @@ data class PlaySettings(val mode: ResponseMode = ResponseMode.AutoSkip, val assu
     }
 }
 
+/**
+ * One change of a player's [PlaySettings], made by their device on its settings as they are then ([GameDevice.change]): two
+ * quick changes (a tap, a hold key, a Remember, a clear) never overwrite each other, as copies of a shown value could.
+ */
+@Serializable
+sealed interface SettingsChange {
+    /** The settings after this change of [settings]. */
+    fun of(settings: PlaySettings): PlaySettings
+
+    /** The response mode [mode]; with [onlyFrom], only while it is that one (a hold key's release, WEB-031). */
+    @Serializable @SerialName("mode")
+    data class Mode(val mode: ResponseMode, val onlyFrom: ResponseMode? = null) : SettingsChange {
+        override fun of(settings: PlaySettings) = if (onlyFrom != null && settings.mode != onlyFrom) settings else settings.copy(mode = mode)
+    }
+
+    /** The next response mode of Control, Normal and Quick (TRN-059's tap). */
+    @Serializable @SerialName("next-mode")
+    data object NextMode : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.copy(mode = ResponseMode.order.let { it[(it.indexOf(settings.mode) + 1) % it.size] })
+    }
+
+    /** The next "Assume resolves" choice (TRN-059's tap). */
+    @Serializable @SerialName("next-assume")
+    data object NextAssume : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.assuming(settings.assume.next)
+    }
+
+    /** "Autotap mana" turned over. */
+    @Serializable @SerialName("autotap")
+    data object ToggleAutotap : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.copy(autotap = !settings.autotap)
+    }
+
+    /** Autoplay (owner 2026-12-06): [entry] remembered. */
+    @Serializable @SerialName("remember")
+    data class Remember(val entry: Remembered) : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.copy(autoplay = settings.autoplay.with(entry))
+    }
+
+    /** Autoplay: [entry] cleared. */
+    @Serializable @SerialName("forget")
+    data class Forget(val entry: Remembered) : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.copy(autoplay = settings.autoplay.without(entry))
+    }
+}
+
 /** Where a player's device assumes the other player's passes at once (HIS-096) instead of waiting with Assume on the
  * main button (TRN-070), defined from the response modes (owner 2026-11-06): Never and Normal mirror Control and Normal,
  * so they change with them. Whatever the setting, a pass the other player's own response mode would make is assumed too
@@ -125,6 +171,11 @@ sealed interface ResponseMode {
     /** Normal, but where they can't respond their device passes, and it answers questions with one answer. The default
      * for new games. */
     @Serializable @SerialName("auto-skip") data object AutoSkip : ResponseMode
+
+    companion object {
+        /** Control, Normal, Quick: the order a tap on the quick action goes through. */
+        val order: List<ResponseMode> get() = listOf(FullControl, Normal, AutoSkip)
+    }
 }
 
 /**

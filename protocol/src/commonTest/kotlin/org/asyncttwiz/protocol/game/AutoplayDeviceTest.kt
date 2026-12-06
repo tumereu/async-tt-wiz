@@ -25,7 +25,7 @@ class AutoplayDeviceTest {
      * Alice casts an Opal Watcher in her turn 1 and ends it; in his turn 2 Bob casts an Opal Pup and Alice, online, answers the
      * Watcher's "you may gain 1 life" yes with Remember on. Alice then leaves, in [aliceMode], and Bob casts a second Pup.
      */
-    private fun secondPup(aliceMode: ResponseMode): DeviceSim {
+    private fun secondPup(aliceMode: ResponseMode, cast: Boolean = true): DeviceSim {
         val sim = DeviceSim(EngineGames(7, List(40) { watcher } to List(40) { pup }))
         val alice = sim.alice; val bob = sim.bob
         sim.start(alice)
@@ -63,6 +63,7 @@ class AutoplayDeviceTest {
         assertEquals(entry, bobs.opponentAutoplay.remembered.single(), "Bob's device learnt her autoplay")
         if (aliceMode != alices.settings.mode) { alices.settings(alices.settings.copy(mode = aliceMode)); sim.settle() }
         assertTrue(mainOf(bob), "Bob's main again")
+        if (!cast) return sim
         // Alice leaves: only Bob's device runs
         assertIs<GameDevice.Acted.Sent>(bobs.act(Input.Cast(bob, bobs.model.engine.player(bob).hand.first())))
         sim.settle(only = listOf(bob))
@@ -110,8 +111,14 @@ class AutoplayDeviceTest {
     @Test
     fun playbackOutsideControlDoesntStopAtARememberedAnswer() {
         val sim = aliceBack(ResponseMode.AutoSkip)
-        val status = sim.device(sim.alice).status
+        val alices = sim.device(sim.alice)
+        val status = alices.status
         assertTrue(status !is GameDevice.Status.Stopped, "no stop: $status")
+        // Played back past it: her local head is at or after the event of the answer assumed for her
+        val answered = sim.server.line().last { e -> (e.assumed?.input as? Input.Answer)?.answer == Answer.YesNo(true) }
+        val line = sim.server.line().map { it.id }
+        assertTrue(line.indexOf(alices.session.localHead) >= line.indexOf(answered.id),
+            "local head ${alices.session.localHead} past ${answered.id}")
     }
 
     // HIS-095, STK-237, STK-238: in Control her playback stops before it, as at her decisions; answering otherwise there branches
@@ -133,5 +140,49 @@ class AutoplayDeviceTest {
         assertIs<GameDevice.Acted.Sent>(alices.act(Input.Answer(may.id, Answer.YesNo(false))))
         sim.settle(only = listOf(sim.alice))
         assertEquals(21, life(sim, sim.alice), "her no on a new line: the life not gained")
+    }
+
+    // STK-236 (Autoplay): the same account on a second device: an entry remembered there reaches this one with the server's update, so
+    // a settings change made here later doesn't wipe it
+    @Test
+    fun aSecondDeviceOfTheSamePlayerLearnsTheirAutoplay() {
+        val sim = DeviceSim(EngineGames(7, List(40) { watcher } to List(40) { pup }))
+        val alice = sim.alice
+        sim.start(alice)
+        val phone = sim.device(alice)
+        val browser = sim.load(alice)
+        val entry = Remembered.May(AbilityKey(watcher, "Whenever an opponent casts a spell, you may gain 1 life."), "Gain 1 life?", true)
+        phone.change(SettingsChange.Remember(entry))
+        sim.flushOther(alice, phone)
+        sim.deliver(alice)
+        assertEquals(listOf<Remembered>(entry), browser.settings.autoplay.remembered, "the browser learnt it")
+        browser.change(SettingsChange.Mode(ResponseMode.Normal))
+        sim.flush(alice)
+        assertEquals(listOf<Remembered>(entry), sim.settings.getValue(alice).autoplay.remembered, "kept on the server")
+        assertEquals(ResponseMode.Normal, sim.settings.getValue(alice).mode)
+    }
+
+    // Autoplay (owner 2026-12-06): Bob's device assumes Alice's remembered yes while her clear of it is reaching the server first: the
+    // server refuses it as her autoplay changed, Bob's device drops it quietly (no note) and waits for her answer
+    @Test
+    fun anAssumptionOnAnOldCopyIsDroppedQuietly() {
+        val sim = secondPup(ResponseMode.AutoSkip, cast = false)
+        val alice = sim.alice; val bob = sim.bob
+        val alices = sim.device(alice); val bobs = sim.device(bob)
+        bobs.notes()
+        assertIs<GameDevice.Acted.Sent>(bobs.act(Input.Cast(bob, bobs.model.engine.player(bob).hand.first())))
+        sim.flush(bob); sim.deliver(bob)
+        sim.automatically { bobs.advance(sim.now) }
+        assertIs<GameDevice.Acted.Sent>(bobs.act(Input.PassPriority(bob)))
+        sim.automatically { bobs.advance(sim.now) }
+        // Her clear reaches the server before Bob's assumption does
+        alices.change(SettingsChange.Forget(alices.settings.autoplay.remembered.single()))
+        sim.flush(alice)
+        sim.flush(bob)
+        sim.settle(only = listOf(bob))
+        assertTrue(bobs.repro(sim.server.history.codec).log.any { "their autoplay changed" in it }, "the refusal logged")
+        assertTrue(bobs.notes().none { it is GameDevice.Note.Refused }, "no refusal shown to Bob")
+        assertEquals(21, life(sim, alice), "nothing gained for her: her clear stands")
+        assertIs<GameDevice.Status.Waiting>(bobs.status, "Bob waits for her own answer")
     }
 }

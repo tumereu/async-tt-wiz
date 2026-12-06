@@ -118,6 +118,12 @@ class GameDevice(
             opponentAutoplay = it
             reveals.clear()
         }
+        // The player's own, as remembered or cleared on another device of theirs (the server's is the one that counts)
+        autoplays[me.value]?.takeIf { it != settings.autoplay }?.let {
+            for (line in Autoplays.changes(settings.autoplay, it)) remember("own autoplay from the server: $line").also { autoplayAnswers?.invoke("own autoplay from the server: $line") }
+            settings = settings.copy(autoplay = it)
+            reveals.clear()
+        }
     }
 
     /** The game's assume reveal settings (LOB-135), as the caller last said ([assumeReveals]): the cards the information
@@ -2627,6 +2633,8 @@ class GameDevice(
      */
     fun settings(new: PlaySettings) {
         if (new == settings) return
+        sentSettings.addLast(new to settings)
+        while (sentSettings.size > MAX_SENT_SETTINGS) sentSettings.removeAt(0)
         if (new.mode != settings.mode) when (val now = status) {
             is Status.Stopped -> if (!now.paused) keptAt = session.tip
             Status.YourMove -> keptAt = session.tip
@@ -2638,6 +2646,19 @@ class GameDevice(
         reveals.clear()
         send(GameAction.EngineSettings(new))
     }
+
+    /**
+     * [change] made on the player's settings as they are now ([SettingsChange]): two quick changes never overwrite each
+     * other, whatever the table has shown meanwhile.
+     */
+    fun change(change: SettingsChange) {
+        val new = change.of(settings)
+        remember("settings change ${change::class.simpleName}${if (new == settings) ": nothing changes" else ""}")
+        settings(new)
+    }
+
+    /** The settings sent and not yet answered by a later change, each with the settings before it: a refused one is taken back. */
+    private val sentSettings = ArrayDeque<Pair<PlaySettings, PlaySettings>>()
 
     // ---- Undo and rewinds (§10)
 
@@ -3274,7 +3295,10 @@ class GameDevice(
                 if (refused is GameSession.Received.Applied) endTurnDropped(refused.dropped)
                 // "newLine": made on a point the other player's assumption about the player follows, without a new line
                 // (sent before it reached the device): lost in the same race, answered at that assumption ([remake])
-                val race = reason == "stale" || reason == "newLine"
+                // Autoplay (owner 2026-12-06): an assumption of the other player's remembered answer made on an old copy of
+                // their autoplay; the server's update brings the new one
+                if (reason == Authority.AUTOPLAY_CHANGED) remember("assumption of their remembered answer refused: their autoplay changed; waiting for the update")
+                val race = reason == "stale" || reason == "newLine" || reason == Authority.AUTOPLAY_CHANGED
                 val again = race &&
                     ((refused is GameSession.Received.Applied && (lostOpening(refused.dropped) ||
                         lostMoves(refused.dropped) { it == submission.id && mine || it in byPlayer })) ||
@@ -3296,6 +3320,16 @@ class GameDevice(
             // The player's seat isn't before it there. A refusal changes nothing on the server and brings no revision, so
             // sending it again by itself would only repeat at the speed of the network ([reportAgain] says when it goes again)
             is GameAction.EngineSeen -> if (reported == action.eventId) reportRefused = action.eventId
+            // A refused settings change is taken back on the device, so its later changes aren't made on it
+            is GameAction.EngineSettings -> {
+                val sent = sentSettings.lastOrNull { it.first == action.settings }
+                if (sent != null && settings == sent.first) {
+                    remember("settings refused ($reason): back to the settings before"); settings = sent.second
+                    for (line in Autoplays.changes(sent.first.autoplay, sent.second.autoplay)) autoplayAnswers?.invoke("own autoplay back after a refusal: $line")
+                }
+                sentSettings.removeAll { it.first == action.settings }
+                note(Note.Refused(reason))
+            }
             else -> note(Note.Refused(reason))
         }
         settleQueuedUndo()
@@ -3806,6 +3840,8 @@ class GameDevice(
         /** How many entries the device's record keeps (the bundle's [GameRepro.log]; a report's bound drops its oldest first). */
         const val MAX_RECORD = 4000
         private const val MAX_ENTRY = 300
+        /** The most settings changes [sentSettings] keeps to take back. */
+        private const val MAX_SENT_SETTINGS = 8
         private const val MAX_PROBES = 64
 
         /**

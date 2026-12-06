@@ -1847,6 +1847,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     fun takeBackResult(result: (GameDevice.Acted) -> Unit) = remote?.run {
         request("takeBackResult", { org.asyncttwiz.automatum.boundary.DeviceRequest.TakeBackResult(it, seen()) }, actedFailed) { result(acted(it)) } } ?: acting(STALE, result = result) { device.takeBackResult() }
     fun settings(settings: PlaySettings) = remote?.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.Settings(it, settings) } ?: worker.call({ device.settings(settings) }) { after() }
+    /** [change] made where the device is, on its settings as they are then (two quick changes never overwrite each other). */
+    fun change(change: org.asyncttwiz.protocol.game.SettingsChange) = remote?.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.ChangeSettings(it, change) }
+        ?: worker.call({ device.change(change) }) { after() }
 
     /** HIS-035: the app left ([GameDevice.away]): playback pauses at once, and the return starts paused until Play. */
     fun away() {

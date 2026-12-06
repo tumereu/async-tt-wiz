@@ -218,4 +218,48 @@ class AutoplayTest {
             PlayerId("c") to (ResponseMode.Normal to Autoplay())))
         assertEquals(setOf(PlayerId("a")), counted.keys)
     }
+
+    // STK-236, TRN-059, WEB-031: settings changes are made on the device's settings as they are then: two quick ones keep each other, a
+    // hold key's release changes the mode back only while it is still Control
+    @Test
+    fun settingsChangesKeepEachOther() {
+        val a = Remembered.May(AbilityKey("A", "a"), "q", true)
+        val b = Remembered.Order(listOf(AbilityKey("B", "b"), AbilityKey("C", "c")))
+        var settings = PlaySettings()
+        for (change in listOf(SettingsChange.Remember(a), SettingsChange.Remember(b), SettingsChange.Mode(ResponseMode.FullControl), SettingsChange.Forget(a)))
+            settings = change.of(settings)
+        assertEquals(listOf<Remembered>(b), settings.autoplay.remembered)
+        assertEquals(ResponseMode.FullControl, settings.mode)
+        assertEquals(ResponseMode.AutoSkip, SettingsChange.Mode(ResponseMode.AutoSkip, onlyFrom = ResponseMode.FullControl).of(settings).mode)
+        assertEquals(ResponseMode.Normal, SettingsChange.Mode(ResponseMode.AutoSkip, onlyFrom = ResponseMode.FullControl)
+            .of(settings.copy(mode = ResponseMode.Normal)).mode, "changed meanwhile: kept")
+        assertEquals(ResponseMode.Normal, SettingsChange.NextMode.of(settings).mode)
+    }
+
+    // STK-236: the server's limit holds on the device: past the most entries the oldest goes (so the server never refuses the list)
+    @Test
+    fun theLimitsHold() {
+        var autoplay = Autoplay()
+        repeat(Autoplay.MAX_ENTRIES + 5) { autoplay = autoplay.with(Remembered.May(AbilityKey("A", "a"), "q$it", true)) }
+        assertEquals(Autoplay.MAX_ENTRIES, autoplay.remembered.size)
+        assertEquals("q5", (autoplay.remembered.first() as Remembered.May).question, "the oldest went")
+    }
+
+    // Problem reports (I-D43): a bundle's replay takes a past assumption of a remembered answer whatever is remembered now
+    @Test
+    fun aReplayTakesPastRememberedAnswers() {
+        val g = game(List(40) { trio })
+        val d = g.trioOrder()
+        g.answer(Answer.Order(d.triggers.map { it.index }))
+        val may = assertIs<Decision.May>(g.pending())
+        val yes = assertIs<Remembered.May>(Autoplays.entry(g.server.state(), may, Answer.YesNo(true)))
+        g.server.autoplay = mapOf(g.alice to Autoplay().with(yes))
+        g.server.seen(g.bob, g.server.head)
+        val base = g.server.head
+        assertTrue(g.server.submit(Submission("assumed", base, listOf(Act.Perform(Input.Answer(may.id, Answer.YesNo(true)), assumed = true))), g.bob).isSuccess)
+        val codec = g.server.history.codec
+        val bundle = GameRepro(me = g.bob.value, definitions = codec.encodeDefinitions(), lineStart = "root",
+            base = codec.encodeModel(g.server.stateAt("root")), events = g.server.line().map(codec::encodeEvent), localHead = g.server.head)
+        assertEquals(emptyList(), bundle.check().filter { it.event == "assumed" }, "the assumption made again (nothing remembered in the bundle)")
+    }
 }

@@ -22,7 +22,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class Autoplay(val remembered: List<Remembered> = emptyList()) {
     /** This autoplay with [entry] remembered last; one already remembered for the same thing ([Remembered.same]) is replaced. */
-    fun with(entry: Remembered): Autoplay = Autoplay(remembered.filterNot { it.same(entry) } + entry)
+    fun with(entry: Remembered): Autoplay = Autoplay((remembered.filterNot { it.same(entry) } + entry).takeLast(MAX_ENTRIES))
 
     /** This autoplay without [entry] (one for the same thing, [Remembered.same]). */
     fun without(entry: Remembered): Autoplay = Autoplay(remembered.filterNot { it.same(entry) })
@@ -34,6 +34,8 @@ data class Autoplay(val remembered: List<Remembered> = emptyList()) {
         const val MAX_ENTRIES = 200
         /** The longest text an entry may hold (a name, an ability's text, a question). */
         const val MAX_TEXT = 2000
+        /** The most abilities a remembered trigger group holds (a larger one isn't remembered). */
+        const val MAX_GROUP = 64
     }
 }
 
@@ -107,23 +109,26 @@ object Autoplays {
      * may" of a spell or ability resolving (not one asked while casting), or triggers to order whose abilities are all known.
      */
     fun entry(model: GameModel, decision: Decision, answer: Answer): Remembered? = when {
-        decision is Decision.May && answer is Answer.YesNo -> mayKey(model, decision)?.let { (ability, question) ->
+        decision is Decision.May && answer is Answer.YesNo -> mayKey(model, decision)?.takeIf { (k, q) -> fits(k) && q.length <= Autoplay.MAX_TEXT }?.let { (ability, question) ->
             Remembered.May(ability, question, answer.yes, listOf(mayCard(model, decision)))
         }
         decision is Decision.OrderTriggers && answer is Answer.Order -> {
             val byIndex = decision.triggers.associateBy { it.index }
             val placed = answer.order.map { byIndex[it] ?: return null }
-            val keys = placed.map { triggerKey(model, it) ?: return null }
+            val keys = placed.map { triggerKey(model, it)?.takeIf(::fits) ?: return null }
             val first = keys.withIndex().distinctBy { it.value }
+            if (first.size > Autoplay.MAX_GROUP) return null
             Remembered.Order(first.map { it.value }, first.map { (i, _) -> placed[i].source?.let(::cardOf) })
         }
         else -> null
     }
 
+    private fun fits(key: AbilityKey) = key.name.length <= Autoplay.MAX_TEXT && key.text.length <= Autoplay.MAX_TEXT
+
     /** Whether [decision] on [model] has a Remember switch: an answer to it could be remembered ([entry]). */
     fun rememberable(model: GameModel, decision: Decision): Boolean = when (decision) {
-        is Decision.May -> mayKey(model, decision) != null
-        is Decision.OrderTriggers -> decision.triggers.all { triggerKey(model, it) != null }
+        is Decision.May -> entry(model, decision, Answer.YesNo(true)) != null
+        is Decision.OrderTriggers -> entry(model, decision, Answer.Order(decision.triggers.map { it.index })) != null
         else -> false
     }
 

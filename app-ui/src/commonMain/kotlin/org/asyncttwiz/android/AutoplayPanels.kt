@@ -41,19 +41,18 @@ val LocalAutoplay = compositionLocalOf<AutoplayAccess?> { null }
  * their settings for the game (no event, SYS-071), made on the settings as they are then, and logged with what was remembered
  * or cleared. */
 fun autoplayAccess(routes: EngineTableRoutes, entries: List<Remembered>?,
-    later: (Remembered, arcanum.engine.decision.DecisionId) -> Unit = { entry, _ -> autoplayChange(routes, "remembered ${Autoplays.describe(entry)}") { it.with(entry) } }): AutoplayAccess? {
+    later: (Remembered, arcanum.engine.decision.DecisionId) -> Unit = { entry, _ -> autoplayChange(routes, "remembered ${Autoplays.describe(entry)}",
+        org.asyncttwiz.protocol.game.SettingsChange.Remember(entry)) }): AutoplayAccess? {
     if (entries == null) return null
     return AutoplayAccess(routes.viewer, entries, remember = later,
-        clear = { entry -> autoplayChange(routes, "cleared ${Autoplays.describe(entry)} from Table actions") { it.without(entry) } })
+        clear = { entry -> autoplayChange(routes, "cleared ${Autoplays.describe(entry)} from Table actions", org.asyncttwiz.protocol.game.SettingsChange.Forget(entry)) })
 }
 
-/** Sends [routes]' game's autoplay as [update] makes it of the settings as they are now (no event, SYS-071), logged with [why]. */
-private fun autoplayChange(routes: EngineTableRoutes, why: String, update: (Autoplay) -> Autoplay) {
+/** Makes [change] of [routes]' game's autoplay where its device is, on its settings as they are then (no event, SYS-071), logged with [why]. */
+private fun autoplayChange(routes: EngineTableRoutes, why: String, change: org.asyncttwiz.protocol.game.SettingsChange) {
     val game = routes.engine ?: return
-    val settings = game.observedShown?.settings ?: return
-    val next = update(settings.autoplay)
-    AppLog.info("decision", "Autoplay: $why; ${next.remembered.size} remembered in this game")
-    game.settings(settings.copy(autoplay = next))
+    AppLog.info("decision", "Autoplay: $why")
+    game.change(change)
     routes.pump()
 }
 
@@ -69,7 +68,8 @@ fun rememberAutoplayAccess(routes: EngineTableRoutes?): AutoplayAccess? {
         val due = waiting.filter { it.second != open }
         if (due.isEmpty() || routes == null) return@LaunchedEffect
         waiting.removeAll(due)
-        for ((entry, id) in due) autoplayChange(routes, "remembered ${Autoplays.describe(entry)} (Remember on as ${id.value} was answered)") { it.with(entry) }
+        for ((entry, id) in due) autoplayChange(routes, "remembered ${Autoplays.describe(entry)} (Remember on as ${id.value} was answered)",
+            org.asyncttwiz.protocol.game.SettingsChange.Remember(entry))
     }
     return remember(routes, entries) { routes?.let { r -> autoplayAccess(r, entries) { entry, id ->
         AppLog.info("decision", "Autoplay: Remember on: ${Autoplays.describe(entry)} remembered once ${id.value} is answered")

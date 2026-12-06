@@ -36,6 +36,9 @@ class DeviceMessagesTest {
                 org.asyncttwiz.protocol.game.AbilityKey("A", "a"), "q", true))),
             DeviceRequest.ChangeSettings(5, org.asyncttwiz.protocol.game.SettingsChange.Mode(org.asyncttwiz.protocol.game.ResponseMode.Normal,
                 onlyFrom = org.asyncttwiz.protocol.game.ResponseMode.FullControl)),
+            // STK-247, HIS-279 (Macros, owner 2026-12-06): the player's macro commands, a chip's qualifier among them
+            DeviceRequest.Macro(6, org.asyncttwiz.protocol.game.MacroCommand.SetQualifier(2, 0, org.asyncttwiz.protocol.game.Qualifier.ThisExact(card(3)))),
+            DeviceRequest.Macro(6, org.asyncttwiz.protocol.game.MacroCommand.Skip(10)),
             DeviceRequest.Undo(6, 10, "event-1"),
             DeviceRequest.Tick(7, 1_000),
             DeviceRequest.DismissCombatHold(8, GameDevice.CombatHold("e", GameDevice.CombatMoment.Damage), "its time"),

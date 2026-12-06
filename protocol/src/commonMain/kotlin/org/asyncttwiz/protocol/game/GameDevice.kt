@@ -4305,30 +4305,41 @@ class GameDevice(
      */
     private fun macroStep(): Boolean? {
         val r = run ?: return null
-        if (!session.knows(r.at) && session.pending.none { it.id == r.at }) {
-            endRun("its rounds were taken back (an undo or the other player's answer)", null)
-            return null
+        fun known(id: String) = session.knows(id) || session.pending.any { it.id == id }
+        if (!known(r.at)) {
+            // SYS-077: the other player's own same event took the place of the run's last one (their pass for its assumption of it)
+            val adoptedBy = adoptedAs(r.at)?.takeIf(::known)
+            if (adoptedBy == null) {
+                endRun("its rounds were taken back (an undo or the other player's answer)", null)
+                return null
+            }
+            macroLog("round ${r.round}/${r.rounds}: its last event ${r.at.take(8)} became the other player's same ${adoptedBy.take(8)} (SYS-077)")
+            r.at = adoptedBy
         }
         if (session.tip != r.at) {
-            // What came after its last event: the answer it waited for (the other player's, or the player's own at an Ask me)
+            // What came after its last event: the answer it waited for (the other player's, or the player's own at an Ask me), or the
+            // other player's passes and same answers taking the place of its assumptions of them (SYS-077)
             val line = session.shownView()
             val after = line.drop(line.indexOfFirst { it.id == r.at } + 1)
             val acted = after.firstOrNull { e -> e.author == opponent.value && e.assumed == null &&
                 e.engine?.steps.orEmpty().any { s -> s.input != null && s.input !is Input.Answer && s.input !is Input.PassPriority } }
-            if (acted != null || (r.waiting == null && opponentInputs != r.inputs)) {
+            if (acted != null) {
                 endRun("the other player acted", null)
                 return null
             }
-            if (r.waiting == null) { endRun("the line moved on without it (${after.size} events)", null); return null }
-            val ownAnswers = after.count { e -> e.author == me.value && e.assumed == null && e.macro == null && e.engine?.steps.orEmpty().any { it.input is Input.Answer } }
-            if (r.asking && ownAnswers == 0) return null
-            val made = r.made.map { it.toMutableList() }.toMutableList()
-            if (r.asking) { r.step++; made += mutableListOf<ObjectId>() }
-            for (e in after) made.lastOrNull()?.let { list -> Macros.newObjects(e.engine?.changes.orEmpty()).forEach { if (it !in list) list += it } }
-            macroLog("round ${r.round}/${r.rounds} goes on after ${after.size} event(s) it waited for (${r.waiting})${if (r.asking) ", your answer at step ${r.step}" else ""}")
-            r.made = made
-            r.waiting = null
-            r.asking = false
+            if (r.waiting == null) {
+                macroLog("round ${r.round}/${r.rounds}: ${after.size} event(s) of passes or answers came after its last one: it goes on from them")
+            } else {
+                val ownAnswers = after.count { e -> e.author == me.value && e.assumed == null && e.macro == null && e.engine?.steps.orEmpty().any { it.input is Input.Answer } }
+                if (r.asking && ownAnswers == 0) return null
+                val made = r.made.map { it.toMutableList() }.toMutableList()
+                if (r.asking) { r.step++; made += mutableListOf<ObjectId>() }
+                for (e in after) made.lastOrNull()?.let { list -> Macros.newObjects(e.engine?.changes.orEmpty()).forEach { if (it !in list) list += it } }
+                macroLog("round ${r.round}/${r.rounds} goes on after ${after.size} event(s) it waited for (${r.waiting})${if (r.asking) ", your answer at step ${r.step}" else ""}")
+                r.made = made
+                r.waiting = null
+                r.asking = false
+            }
             r.at = session.tip
             r.inputs = opponentInputs
             r.ahead = null
@@ -4337,7 +4348,12 @@ class GameDevice(
         macroBudget--
         val due = if (session.behind) null else Rewind.lineDue(model, lines)
         val plan = r.ahead?.takeIf { r.aheadAt == session.tip && due == null }
-            ?: plan(model.copy(), r.macro, r.step, r.made, due, tentative())
+            ?: runCatching { plan(model.copy(), r.macro, r.step, r.made, due, tentative()) }.getOrElse { e ->
+                Faults.report("GameDevice", "macro round couldn't be worked out", mapOf("round" to "${r.round}/${r.rounds}", "step" to "${r.step}",
+                    "error" to e.toString()))
+                endRun("its round couldn't be worked out ($e)", null)
+                return false
+            }
         r.ahead = null
         when (val end = plan.end) {
             is RoundEnd.Stop -> {
@@ -4358,7 +4374,8 @@ class GameDevice(
             }
             RoundEnd.Done -> {
                 // The next round worked out ahead: a round that would differ is told on this round's last event (the game log)
-                val next = if (r.round < r.rounds) plan(plan.model, r.macro, 0, emptyList(), null, plan.tentative) else null
+                val next = if (r.round < r.rounds) runCatching { plan(plan.model, r.macro, 0, emptyList(), null, plan.tentative) }
+                    .onFailure { macroLog("round ${r.round + 1}/${r.rounds} couldn't be worked out ahead: $it") }.getOrNull() else null
                 val stopAhead = (next?.end as? RoundEnd.Stop)?.why
                 val mark = when {
                     r.round >= r.rounds -> MacroEnd.Done
@@ -4487,9 +4504,10 @@ class GameDevice(
          * rule held that one back. */
         fun begin(assumed: Boolean): OpenEvent? {
             if (!close()) return null
+            // The state before the event, a new line's reorder included in what it judges (as the device's own events are, [make])
+            val before = if (assumed || tentative) informationRule { InformationRule.Before.of(m) } else null
             val b = EventBuilder(m, "~macro", "~macro", me.value)
             line?.let { b.startLine(it, assumeReveals.reshuffles(lineBranch)); line = null }
-            val before = if (assumed || tentative) informationRule { InformationRule.Before.of(m) } else null
             return OpenEvent(b, Planned(assumed), before, step, made.map { it.toList() }).also { open = it }
         }
         /** The open event to add the player's own or an automatic input to (a new one after an assumed input when [own]). */

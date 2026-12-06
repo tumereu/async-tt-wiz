@@ -215,7 +215,7 @@ class MacroDeviceTest {
         assertEquals(ended, alices.macroShown()?.run?.waiting)
     }
 
-    // HIS-281, spec point 8: Undo takes back the whole repeat as one step, to just before its first round
+    // HIS-281, STK-250, spec point 8: Undo takes back the whole repeat as one step, to just before its first round
     @Test
     fun undoTakesBackTheWholeRepeat() {
         val sim = recorded(wells = 4)
@@ -230,6 +230,11 @@ class MacroDeviceTest {
         sim.settle()
         assertEquals(start, sim.server.head)
         assertEquals(before, life(sim, sim.alice))
+        // STK-250: repeated again from the saved macros on the line the undo left due (its first event starts it, reshuffling)
+        assertTrue(alices.macro(MacroCommand.RepeatSaved(alices.settings.macros.single().id, 2)), "${alices.recentRecord(4)}")
+        sim.settle()
+        assertEquals(before + 2, life(sim, sim.alice))
+        assertEquals(MacroEnd.Done, sim.server.line().last { it.macro != null }.macro!!.end)
     }
 
     // HIS-279, STK-252, CR 732.2a, spec points 1, 9: Bob's playback shows the repeat as one band and doesn't stop at his assumed passes;

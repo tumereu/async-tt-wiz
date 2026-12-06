@@ -176,8 +176,9 @@ class MacroFlowTest : E2e() {
         waitUntil("the life the repeat gained", along = listOf(bob)) { alice.life() == start + 2 * loop.gain }
         assertEquals(MacroEnd.Done, alice.engine { device.session.events.last { it.macro != null }.macro?.end })
         waitUntil("the band saying so") { alice.shows(hasContentDescription("Repeated 2 times", substring = true)) }
-        logSays(alice, "Repeated 2 times")
         alice.control("Close").performClick()
+        waitUntil("the band closed") { alice.macros()?.run == null }
+        logSays(alice, "Repeated 2 times")
         // HIS-281: Undo takes the whole repeat back as one step
         waitUntil("Undo back to before the repeat") { alice.engine { device.undoTarget() } == headBefore }
         alice.tap("Undo")
@@ -191,7 +192,15 @@ class MacroFlowTest : E2e() {
         val ended = repeatEnded()
         assertTrue(ended.startsWith("Stopped after 2 of 10: step "), ended)
         waitUntil("the life two rounds gained", along = listOf(bob)) { alice.life() == start + 2 * loop.gain }
+        alice.control("Close").performClick()
+        waitUntil("the band closed") { alice.macros()?.run == null }
         logSays(alice, "Stopped after 2 of 10: step ")
+        // Bob's playback caught up (his stops at Alice's passes before the repeat confirmed), then his log says it too
+        waitUntil("Bob caught up", timeoutSeconds = 120) {
+            (bob.status as? GameDevice.Status.Stopped)?.takeIf { bob.settled(this) }?.let { bob.game!!.act(it.assumed) }
+            if (bob.showsWatch() && bob.status == GameDevice.Status.CatchUp) bob.tapToWatch()
+            bob.game?.shown?.behind == false
+        }
         logSays(bob, "Stopped after 2 of 10: step ")
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")
     }

@@ -462,11 +462,18 @@ object Macros {
         val what = if (slot.token) "the ${slot.name} token" else slot.name.ifEmpty { "the object" }
         val cands by lazy { candidates(step, i, model, me) }
         fun fits(id: ObjectId) = cands?.contains(id) != false
+        // What a refused object says: an action's own words, else a choice's
+        val cannot = when (step.input) {
+            is Input.Activate -> "$what's ability can't be activated now"
+            is Input.Cast -> "$what can't be cast now"
+            is Input.PlayLand -> "$what can't be played now"
+            else -> "$what can't be chosen"
+        }
         return when (qualifier) {
             is Qualifier.ThisExact -> {
                 // CR 400.7, CR 704.5d: the card's object now, wherever it went; a token that left the battlefield is gone
                 val now = current(s, qualifier.id) ?: return Picked.Failed("$what is gone")
-                if (!fits(now)) Picked.Failed("$what can't be chosen") else Picked.Object(now)
+                if (!fits(now)) Picked.Failed(cannot) else Picked.Object(now)
             }
             is Qualifier.MadeThisRound -> {
                 val id = made.getOrNull(qualifier.step)?.getOrNull(qualifier.nth)

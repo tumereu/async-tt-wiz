@@ -26,13 +26,15 @@ data class Submission(val id: String, val parentId: String, val acts: List<Act> 
     /** The response mode the event records ([GameEvent.mode]). */
     val mode: ResponseMode? = null,
     /** The main button press the event records ([GameEvent.press]). */
-    val press: MainPress? = null) {
+    val press: MainPress? = null,
+    /** The repeat of a macro the event is part of ([GameEvent.macro]). */
+    val macro: MacroMark? = null) {
     companion object {
         /** What a device sends for [event], an event it made itself ([EventBuilder]). */
         fun of(event: GameEvent): Submission = Submission(event.id, event.parentId,
             listOfNotNull(event.startsLine?.let { Act.NewLine(it) }) + event.engine?.steps.orEmpty().mapNotNull { step ->
                 step.input?.let { Act.Perform(it, assumed = step.assumedBy != null) }
-            }, event.table.filter { it !is TableChange.LineMoved }, event.mode, event.press)
+            }, event.table.filter { it !is TableChange.LineMoved }, event.mode, event.press, event.macro)
     }
 }
 
@@ -94,6 +96,9 @@ object Authority {
         val builder = EventBuilder(model, submission.id, submission.parentId, author.value)
         builder.mode = submission.mode
         builder.press = submission.press
+        // Macros (owner 2026-12-06): a repeat's mark is checked (at most Macros.MAX_ROUNDS rounds, spec point 10)
+        submission.macro?.let { mark -> Macros.problem(mark)?.let { throw Refusal("macro: $it") } }
+        builder.macro = submission.macro
         try {
             var performed = 0
             var assumed = false
@@ -137,7 +142,8 @@ object Authority {
                 allowed(change, author, model, rules)
                 try { builder.table(change) } catch (e: IllegalStateException) { throw Refusal("Table change doesn't fit: ${e.message}") }
             }
-            if (builder.empty) throw Refusal("An empty submission")
+            // HIS-280: an event of only a repeat's stop (its reason for the game log) is the one event with nothing else in it
+            if (builder.empty && (submission.macro?.end !is MacroEnd.Stopped || submission.acts.isNotEmpty())) throw Refusal("An empty submission")
             // I-D56 §5: while the author's line is tentative, nothing may show them a card they couldn't see before
             // The model is the state after [changes] ([before] is after the line's reorder when the event starts one)
             val checked = before

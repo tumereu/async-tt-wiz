@@ -78,6 +78,8 @@ class ShownWire(
     val landingUnknown: Boolean = false,
     /** HIS-119, HIS-273: the player's entry passes (the app's `EngineGame.Shown.entries`). */
     val entries: Map<String, org.asyncttwiz.protocol.game.EntryStep> = emptyMap(),
+    /** Macros: the recording, the own repeat and the other player's played back (the app's `EngineGame.Shown.macros`). */
+    val macros: org.asyncttwiz.protocol.game.MacroShown? = null,
 ) {
     companion object {
         fun encode(wire: ShownWire): String = EngineMessages.json.encodeToString(serializer(), wire)

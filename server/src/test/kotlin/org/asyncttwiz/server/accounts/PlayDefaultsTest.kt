@@ -42,10 +42,13 @@ class PlayDefaultsTest {
 
     // STK-240 (Autoplay, owner 2026-12-06): remembered answers belong to one game: an account's defaults never hold any, and a new game (a
     // rematch too) starts with none
+    // STK-250 (Macros, owner 2026-12-06): so do macros: a rematch starts with none
     @Test fun `a new game starts with nothing remembered`() = HistoryWorld.run { w ->
         val alice = w.account("AutoplayAlice"); val bob = w.account("AutoplayBob")
         val remembered = PlaySettings(mode = ResponseMode.Normal, autoplay = org.asyncttwiz.protocol.game.Autoplay().with(
-            org.asyncttwiz.protocol.game.Remembered.Order(listOf(org.asyncttwiz.protocol.game.AbilityKey("A", "a"), org.asyncttwiz.protocol.game.AbilityKey("B", "b")))))
+            org.asyncttwiz.protocol.game.Remembered.Order(listOf(org.asyncttwiz.protocol.game.AbilityKey("A", "a"), org.asyncttwiz.protocol.game.AbilityKey("B", "b")))),
+            macros = listOf(org.asyncttwiz.protocol.game.Macro(UUID.randomUUID().toString(), listOf(org.asyncttwiz.protocol.game.MacroStep(
+                arcanum.engine.input.Input.PassPriority(arcanum.engine.state.PlayerId(alice.account.accountId)), "Pass", text = "Pass")))))
         w.sql { PlayDefaultsStore.save(it, UUID.fromString(alice.account.accountId), remembered) }
         assertEquals(PlaySettings(mode = ResponseMode.Normal), w.sql { PlayDefaultsStore.read(it, UUID.fromString(alice.account.accountId)) })
         // Even defaults stored with some (written by hand) give a new game none

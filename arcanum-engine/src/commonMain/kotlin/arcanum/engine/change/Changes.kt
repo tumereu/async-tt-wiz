@@ -137,7 +137,7 @@ object Changes {
             is TargetRef.Object -> state.objOrThrow(holder.id).counters.firstOrNull { it.kind == kind }
             is TargetRef.Player -> state.player(holder.id).counters.firstOrNull { it.kind == kind }
         }
-        val count = ((before?.count ?: 0) + delta).coerceAtLeast(0)
+        val count = (before?.count ?: 0).plusSaturated(delta).coerceAtLeast(0)
         val after = when {
             count == 0 -> null
             delta > 0 -> CounterEntry(kind, count, state.nextTimestamp())
@@ -148,12 +148,12 @@ object Changes {
 
     fun life(state: GameState, player: PlayerId, delta: Int, meanings: List<Meaning> = emptyList()): Change.Life {
         val before = state.player(player).life
-        return Change.Life(player, before, before + delta, meanings)
+        return Change.Life(player, before, before.plusSaturated(delta), meanings)
     }
 
     fun damageMarked(state: GameState, id: ObjectId, amount: Int, deathtouch: Boolean = false): Change.DamageMarked {
         val o = state.objOrThrow(id)
-        return Change.DamageMarked(id, o.damage, o.damage + amount, o.deathtouchDamage, o.deathtouchDamage || (deathtouch && amount > 0))
+        return Change.DamageMarked(id, o.damage, o.damage.plusSaturated(amount), o.deathtouchDamage, o.deathtouchDamage || (deathtouch && amount > 0))
     }
 
     fun manaPool(state: GameState, player: PlayerId, after: List<ManaUnit>, meanings: List<Meaning>): Change.ManaPool =
@@ -302,3 +302,7 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
     /** When set, what [rollback] takes back is kept here too ([arcanum.engine.action.LibraryPlaces.readByOpenStep]). */
     var takenBack: MutableList<Change>? = null
 }
+
+/** [this] + [delta], held at the largest and smallest [Int] instead of wrapping around: a life total, a counter count or marked
+ * damage grown very large (a repeated loop) stays very large, never turning negative. */
+internal fun Int.plusSaturated(delta: Int): Int = (toLong() + delta).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()

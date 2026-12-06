@@ -1,0 +1,1 @@
+1: Macros: record one round of a loop with Table actions → Record macro, choose how each later round picks its cards, and repeat it up to 200 times; Undo takes a repeat back at once, and the other player can stop it where they want to act.

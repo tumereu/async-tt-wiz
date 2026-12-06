@@ -242,7 +242,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val requestHeld: Boolean = false,
         /** HIS-119, HIS-273 (owner 2026-12-04): the player's passes on [older] and [line] that took them into a step where their
          * turn-based action followed ([GameDevice.entries]): timeline events of theirs ("You went to blockers"). */
-        val entries: Map<String, org.asyncttwiz.protocol.game.EntryStep> = emptyMap()) {
+        val entries: Map<String, org.asyncttwiz.protocol.game.EntryStep> = emptyMap(),
+        /** Macros (owner 2026-12-06): the recording, the player's own repeat and the other player's played back ([GameDevice.macroShown]). */
+        val macros: org.asyncttwiz.protocol.game.MacroShown? = null) {
         /** What the engine thread worked out with [board]: its computed card values, the player's
          * hand plays (on an own action's early board right after it is published, before the action's follow-up work,
          * [EngineBoardValues.promisePlays]) and, when first asked, the card menus' plays (on an own action's board with its
@@ -377,6 +379,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             // Autoplay (owner 2026-12-06): what was remembered or cleared, and each remembered answer given (or left to Control)
             device.autoplayAnswers = { line -> AppLog.info("decision", gameLog.quickAnswer(device.model.engine, line)) }
             device.endTurnSaid = { line -> AppLog.info("game", gameLog.endTurn(device.model.engine, line)) }
+            // Macros (owner 2026-12-06): recording, qualifiers, each round tried, made or stopped and why, skips, Stop here, undo
+            device.macroSaid = { line -> AppLog.info("macro", gameLog.quickAnswer(device.model.engine, line)) }
             // TRN-119 (owner 2026-12-04): where the device's own steps land, once per point
             device.landingSaid = { line -> AppLog.info("game", line) }
             device.showPlays = showPlays
@@ -551,7 +555,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             ownStepHeld = ownStepHeld,
             ownStepComes = status == GameDevice.Status.YourMove && device.ownStepNext, engine = engine,
             rest = rest, landing = landingRest?.copyWith(rest), landingUnknown = landing != null && landingRest == null,
-            requestHeld = requestHeldBack(), entries = device.entries())
+            requestHeld = requestHeldBack(), entries = device.entries(), macros = device.macroShown())
         lastShown = shown
         timing?.let { it.boardEnd = clock(); it.version = shown.version; play.values?.promisePlays() }
         worker.main {
@@ -765,7 +769,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             last.needsReload, last.pausing, last.takingBack, last.reveal, last.older, last.olderComplete, last.show,
             last.showDone, last.takeBack, last.branchStop, last.turnChange, last.combatHold, ownActionShown = true, opponentAt = last.opponentAt, moments = last.moments,
             ownStepHeld = last.ownStepHeld || passFollows, ownStepComes = last.ownStepComes || passFollows, coming = comingShows(last.moments),
-            engine = engine, landing = early.first, landingUnknown = early.second, requestHeld = last.requestHeld, entries = last.entries)
+            engine = engine, landing = early.first, landingUnknown = early.second, requestHeld = last.requestHeld, entries = last.entries, macros = last.macros)
         timing.boardEnd = clock(); timing.version = shown.version
         play.values?.promisePlays()
         worker.main {
@@ -1847,6 +1851,11 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     fun takeBackResult(result: (GameDevice.Acted) -> Unit) = remote?.run {
         request("takeBackResult", { org.asyncttwiz.automatum.boundary.DeviceRequest.TakeBackResult(it, seen()) }, actedFailed) { result(acted(it)) } } ?: acting(STALE, result = result) { device.takeBackResult() }
     fun settings(settings: PlaySettings) = remote?.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.Settings(it, settings) } ?: worker.call({ device.settings(settings) }) { after() }
+    /** Macros (owner 2026-12-06): the player's [command] (Table actions, the recording band, the review panel, the playback band),
+     * made where the device is; what it did is in the device's record and the app log ([GameDevice.macroSaid]). */
+    fun macro(command: org.asyncttwiz.protocol.game.MacroCommand) = remote?.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.Macro(it, command) }
+        ?: worker.call({ device.macro(command) }) { after() }
+
     /** [change] made where the device is, on its settings as they are then (two quick changes never overwrite each other). */
     fun change(change: org.asyncttwiz.protocol.game.SettingsChange) = remote?.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.ChangeSettings(it, change) }
         ?: worker.call({ device.change(change) }) { after() }

@@ -34,7 +34,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
     /** Alice's deck made of these cards in turn instead (by name: [Choices]), each free, for Automatum's choice panels. */
     aliceCards: List<String> = emptyList(),
     /** Bob's deck made of these cards in turn instead (by name: [Choices], "Mountain" or "Storm Spark"). */
-    bobCards: List<String> = emptyList()) {
+    bobCards: List<String> = emptyList(),
+    /** Alice's opening hand: these cards (by name: [Choices], up to seven), placed where the start's shuffle deals them to her. */
+    aliceHand: List<String> = emptyList()) {
     private val f = TableStatesFixture
     private class Invented(face: DefinitionFace, oracle: OracleCard) {
         val submitted = CardDefinition(face.name, listOf(face)).let { SubmittedDefinition(DeckJson.digest(it), it) }
@@ -100,6 +102,14 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val BROODRAIDER = "Ember Broodraider"
         /** A free artifact whose ability's cost sacrifices another creature (D1: the creature picked on the table). */
         const val ALTAR = "Ember Altar"
+        /** Macros (owner 2026-12-06): an untapper on an artifact entering, with a sacrifice ability (the artifact loop). */
+        const val STATION = "Ember Station"
+        /** Macros: makes a Thopter whenever an artifact of yours goes to the graveyard. */
+        const val RECYCLER = "Ember Recycler"
+        /** Macros: returns an artifact card from the graveyard, for {1}. */
+        const val CRANE = "Ember Crane"
+        /** Macros: an artifact with nothing to do, recycled through the graveyard. */
+        const val KNICKKNACK = "Ember Knickknack"
         /** A free 1/1 creature with nothing to do: identical ones lie in one stack (TBL-053). */
         const val PUP = "Ash Pup"
         /** Free Equipment whose equip cost sacrifices a creature (STK-047, STK-142: which pick is which, the target or the sacrifice). */
@@ -274,6 +284,11 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         Invented(DefinitionFace("penny", Choices.PENNY, typeLine = "Sorcery", manaCost = "{2}", rulesText = "Draw a card."),
             OracleCard(Choices.PENNY, "{2}", "Sorcery", "Draw a card.")),
         free("altar", Choices.ALTAR, "Artifact", "{T}, Sacrifice another creature: Each opponent loses 2 life and you gain 2 life."),
+        free("station", Choices.STATION, "Artifact", "{T}, Sacrifice an artifact: You gain 1 life.\nWhenever an artifact you control enters, you may untap this artifact."),
+        free("recycler", Choices.RECYCLER, "Artifact",
+            "Whenever an artifact you control is put into a graveyard from the battlefield, create a 1/1 colorless Thopter artifact creature token with flying."),
+        free("crane", Choices.CRANE, "Artifact", "{1}: Return target artifact card from your graveyard to the battlefield."),
+        free("knickknack", Choices.KNICKKNACK, "Artifact", ""),
         free("pup", Choices.PUP, "Creature — Elemental Dog", "", "1", "1"),
         free("hauberk", Choices.HAUBERK, "Artifact — Equipment", "Equipped creature gets +4/+2.\nEquip—Sacrifice a creature."),
         Invented(DefinitionFace("rebuke", Choices.REBUKE, typeLine = "Sorcery", manaCost = "{3}{R}", rulesText = REBUKE_TEXT),
@@ -391,7 +406,13 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
     /** The player who doesn't start. */
     val other: String = if (startingPlayer == a) b else a
 
+    /** The deck places the start's shuffle deals Alice's opening hand from, by card. */
+    private val handPlaces: Map<Int, Invented> = if (aliceHand.isEmpty()) emptyMap() else
+        singleStreamOrder(LineRandom.secret(ByteArray(32) { 3 }), listOf(startingPlayer, if (startingPlayer == a) b else a).indexOf(a), 30)
+            .take(aliceHand.size).zip(aliceHand.map { choiceCards[it] ?: error("no card $it") }).toMap()
+
     private val decks = listOf(a, b).associateWith { p -> List(30) { i -> f.id("$p/card/$i") to when {
+        p == a && i in handPlaces -> handPlaces.getValue(i)
         aliceChoices.isNotEmpty() && p == a -> aliceChoices[i % aliceChoices.size]
         bobChoices.isNotEmpty() && p == b -> bobChoices[i % bobChoices.size]
         dungeons && p == a -> if (i % 3 == 0) mountain else map

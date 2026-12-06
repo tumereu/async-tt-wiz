@@ -642,6 +642,36 @@ object TestCards {
     val greeter = card("Ember Greeter", "Creature — Elemental", "{0}", "Whenever another creature you control enters, you gain 1 life.", "1", "1")
 
     /** Every test card, by name (the catalog's collector numbers follow this order). */
+    // Macros (owner, 2026-12-06): the loops of the owner's synergy cube, invented
+    /** A persist creature: sacrificed it comes back with a -1/-1 counter (the persist loop's creature). */
+    val revenant = card("Ember Revenant", "Creature — Spirit", "{0}",
+        "Persist (When this creature dies, if it had no -1/-1 counters on it, return it to the battlefield under its owner's control with a -1/-1 counter on it.)",
+        "2", "2")
+    /** A free sacrifice outlet using the Stack. */
+    val offerstone = card("Ember Offerstone", "Artifact", "{0}", "Sacrifice a creature: You gain 1 life.")
+    /** Removes the persist creature's counter, for {1}. */
+    val mender = card("Ember Mender", "Artifact", "{0}", "{1}: Remove a -1/-1 counter from target creature.")
+    /** A land sacrificed and returned from the graveyard (the land loop's land). */
+    val ruins = card("Ember Ruins", "Land", rulesText = "{T}: Add {R}.")
+    /** The land loop's sacrifice outlet. */
+    val pit = card("Ember Pit", "Artifact", "{0}", "Sacrifice a land: You gain 1 life.")
+    /** Returns the land from the graveyard, for {1}. */
+    val excavator = card("Ember Excavator", "Artifact", "{0}", "{1}: Return target land card from your graveyard to the battlefield.")
+    /** An untapper on an artifact entering (a Blasting Station-like engine). */
+    val station = card("Ember Station", "Artifact", "{0}",
+        "{T}, Sacrifice an artifact: You gain 1 life.\nWhenever an artifact you control enters, you may untap this artifact.")
+    /** Makes a Thopter whenever an artifact of yours goes to the graveyard. */
+    val recycler = card("Ember Recycler", "Artifact", "{0}",
+        "Whenever an artifact you control is put into a graveyard from the battlefield, create a 1/1 colorless Thopter artifact creature token with flying.")
+    /** Returns an artifact card from the graveyard, for {1}. */
+    val crane = card("Ember Crane", "Artifact", "{0}", "{1}: Return target artifact card from your graveyard to the battlefield.")
+    /** An artifact with nothing to do, recycled through the graveyard. */
+    val knickknack = card("Ember Knickknack", "Artifact", "{0}")
+    /** The other player's "you may" whenever a creature enters (their autoplay inside the loop). */
+    val onlooker = card("Ember Onlooker", "Enchantment", "{0}", "Whenever a creature enters, you may gain 1 life.")
+    /** The other player's "you may" whenever a land enters. */
+    val surveyor = card("Ember Surveyor", "Enchantment", "{0}", "Whenever a land enters, you may gain 1 life.")
+
     val all: List<TestCard> by lazy {
         TestCards::class.java.declaredFields.filter { TestCard::class.java.isAssignableFrom(it.type) }
             .onEach { it.isAccessible = true }.map { it.get(this) as TestCard }.sortedBy { it.name }

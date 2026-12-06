@@ -78,6 +78,8 @@ sealed interface DeviceRequest {
     /** [DeviceResult.None]. */
     @Serializable @SerialName("settings") data class Settings(override val id: Long, val settings: PlaySettings) : DeviceRequest
     /** One change made on the settings as the device has them ([org.asyncttwiz.protocol.game.SettingsChange]): [DeviceResult.None]. */
+    /** Macros (owner 2026-12-06): the player's macro [command]. */
+    @Serializable @SerialName("macro") data class Macro(override val id: Long, val command: org.asyncttwiz.protocol.game.MacroCommand) : DeviceRequest
     @Serializable @SerialName("change-settings") data class ChangeSettings(override val id: Long,
         val change: org.asyncttwiz.protocol.game.SettingsChange) : DeviceRequest
     /** [DeviceResult.Acted] or [DeviceResult.None] (no opening open). */

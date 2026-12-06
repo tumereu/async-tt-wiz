@@ -57,7 +57,7 @@ internal fun warmCapacity(maxHeap: Long = Runtime.getRuntime().maxMemory()): Int
 
 /** The refusals of an engine play's actions that a device tells apart (the rest are "refusedByEngine"). */
 internal val ENGINE_REASONS = setOf("stale", "revealsHidden", "rewindRequested", "requestNeeded", "newLine", "noChange",
-    "inapplicable", "otherPlayerRequired", "accessDenied")
+    "inapplicable", "otherPlayerRequired", "accessDenied", org.asyncttwiz.protocol.game.Authority.AUTOPLAY_CHANGED)
 
 /**
  * The server's engine for plays whose state is the engine's (I-D54 phase 3, I-D56 step A): it keeps active plays' states
@@ -201,10 +201,12 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         val alias: Pair<String, String>? = null,
         /** HIS-042: the line counter's line is a branch's ([EngineSnapshot.lineBranch]). */
         val lineBranch: Boolean = false,
+        /** Each player's autoplay (owner 2026-12-06: the other player's device learns it at once and gives their remembered answers). */
+        val autoplays: Map<String, org.asyncttwiz.protocol.game.Autoplay> = emptyMap(),
     ) {
         /** Whose move the game is for the stored summary: a player the game waits for (each viewer sees their own first). */
         val attention: String? get() = moves.entries.firstOrNull { it.value }?.key
-        val update: EngineUpdate get() = EngineUpdate(events.drop(1), target, heads, lines, request, confirmed, moves, activity, rewoundBy, modes, assumes, lineBranch)
+        val update: EngineUpdate get() = EngineUpdate(events.drop(1), target, heads, lines, request, confirmed, moves, activity, rewoundBy, modes, assumes, lineBranch, autoplays)
     }
 
     private fun take(play: UUID): LiveState? = synchronized(warm) { warm.remove(play) }
@@ -261,7 +263,8 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
             sql.insertInto(ENGINE_SEAT).set(ENGINE_SEAT.PLAY_ID, play).set(ENGINE_SEAT.ACCOUNT_ID, account)
                 .set(ENGINE_SEAT.LOCAL_HEAD, UUID.fromString(event.id))
                 .set(ENGINE_SEAT.SETTINGS, GameWire.json.encodeToString(PlaySettings.serializer(),
-                    org.asyncttwiz.server.accounts.PlayDefaultsStore.read(sql, account))).execute()
+                    // Autoplay (owner 2026-12-06): every game, a rematch too, starts with nothing remembered
+                    org.asyncttwiz.server.accounts.PlayDefaultsStore.read(sql, account).copy(autoplay = org.asyncttwiz.protocol.game.Autoplay()))).execute()
         }
         val state = LiveState(event.id, initial)
         return refresh(sql, play, history, state, listOf(event), live)
@@ -284,7 +287,9 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
                 row.lines + 1, rewindOpen = row.request != null, aliases = aliases(play), reveals = reveals, ids = { UUID.randomUUID().toString() },
                 // SYS-063 (owner 2026-11-19): any device may answer the one-answer questions of a player on Quick now
                 quick = seats.filter { it.settings.mode == org.asyncttwiz.protocol.game.ResponseMode.AutoSkip }.map { PlayerId(it.account.toString()) }.toSet(),
-                lineBranch = row.lineBranch)
+                lineBranch = row.lineBranch,
+                // Autoplay (owner 2026-12-06): any device may give a player's remembered answer, never while they are in Control
+                autoplay = org.asyncttwiz.protocol.game.Autoplays.counted(seats.associate { PlayerId(it.account.toString()) to (it.settings.mode to it.settings.autoplay) }))
         } catch (refusal: Refusal) {
             keepWarm(play, history, refusal.state, head)
             throw refusal
@@ -563,7 +568,8 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
             start.takeIf { after.isNotEmpty() }, base, after.map(store.codec::encodeEvent), takenBack.ifEmpty { undone },
             seats.associate { it.account.toString() to it.settings.mode },
             undoneBy = seat?.undoneBy?.takeIf { takenBack.isEmpty() && undone.isNotEmpty() },
-            assumes = seats.associate { it.account.toString() to it.settings.assume }, lineBranch = row.lineBranch) to
+            assumes = seats.associate { it.account.toString() to it.settings.assume }, lineBranch = row.lineBranch,
+            autoplays = seats.associate { it.account.toString() to it.settings.autoplay }) to
             attention(seats, viewer)
     }
 
@@ -727,7 +733,8 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
             seats.filter { it.waited && waits[it] != true }.map { it.account.toString() }.toSet(), rewoundBy,
             seats.associate { it.account.toString() to it.settings.mode },
             seats.associate { it.account.toString() to it.settings.assume },
-            if (ended) MatchFacts.of(engine, result, conceded, agreement, mulligans) else null, alias, row.lineBranch)
+            if (ended) MatchFacts.of(engine, result, conceded, agreement, mulligans) else null, alias, row.lineBranch,
+            seats.associate { it.account.toString() to it.settings.autoplay })
     }
 
     /** Each player's mulligans taken in the opening (CR 103.5), from the engine's log of this and last turn. */

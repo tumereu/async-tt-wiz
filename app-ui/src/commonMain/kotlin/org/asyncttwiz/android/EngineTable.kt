@@ -56,6 +56,7 @@ import org.asyncttwiz.protocol.game.AssumeResolves
 import org.asyncttwiz.protocol.game.GameDevice
 import org.asyncttwiz.protocol.game.GameEvent
 import org.asyncttwiz.protocol.game.PlaySettings
+import org.asyncttwiz.protocol.game.SettingsChange
 import org.asyncttwiz.protocol.game.ResponseMode
 import org.asyncttwiz.protocol.game.TableChange
 import org.asyncttwiz.automatum.EngineDrafts
@@ -810,7 +811,7 @@ fun ResponseMode.meaning(): String = when (this) {
     ResponseMode.AutoSkip -> "As Normal, but go on by itself where you can't respond, and answer questions with only one answer."
 }
 
-private val MODES = listOf<ResponseMode>(ResponseMode.FullControl, ResponseMode.Normal, ResponseMode.AutoSkip)
+private val MODES: List<ResponseMode> get() = ResponseMode.order
 
 /** "Assume resolves" (HIS-096): the choice's name, its short form for the quick action, and what it means. */
 fun AssumeResolves.label(): String = when (this) {
@@ -849,15 +850,15 @@ fun RowScope.EngineToggleCells(routes: EngineTableRoutes, enabled: Boolean) {
     // Read on every board published: the settings shown are the newest
     val shown = game.observedShown ?: return
     val settings = shown.settings
-    // Each change is made on the settings as they are at the tap (a second tap before the row is drawn again goes on from
-    // the first's)
-    fun set(change: (PlaySettings) -> PlaySettings) { game.settings(change(game.observedShown?.settings ?: settings)); routes.pump() }
+    // Each change is made where the device is, on its settings as they are then (a second tap before the row is drawn again
+    // goes on from the first's; a Remember or a hold key in between is kept)
+    fun set(change: SettingsChange) { game.change(change); routes.pump() }
     val autotap = Triple("Autotap mana", "Autotap\nmana", Icons.Outlined.WaterDrop) to
-        ({ set { it.copy(autotap = !it.autotap) } } to settings.autotap)
+        ({ set(SettingsChange.ToggleAutotap) } to settings.autotap)
     // TRN-059, HIS-095 (owner 2026-11-07, report WDKHSB): catch-up playback's response mode cell is live play's (name,
     // colour, a tap going on to the next mode), so the mode it stops by always shows
     val mode = Triple("Response mode", "${settings.mode.label()}\n(mode)", Icons.Outlined.Tune) to
-        ({ set { it.copy(mode = MODES[(MODES.indexOf(it.mode) + 1) % MODES.size]) } } to null)
+        ({ set(SettingsChange.NextMode) } to null)
     // TRN-059 (owner playtest 2026-11-12, the always-show rule): the three cells always show in the same places; in catch-up
     // playback, where the device assumes nothing, Assume resolves stays greyed (a tap shakes it, holding it says why)
     val assumeIdle = shown.behind
@@ -865,7 +866,7 @@ fun RowScope.EngineToggleCells(routes: EngineTableRoutes, enabled: Boolean) {
         mode,
         // TRN-059: a tap goes on to the next of Never, Normal, When they have no mana and Always
         Triple("Assume resolves setting", "Assume:\n${settings.assume.short()}", Icons.Outlined.FastForward) to
-            ({ set { it.assuming(it.assume.next) } } to null),
+            ({ set(SettingsChange.NextAssume) } to null),
         autotap)
     for ((what, action) in cells) key(what.first) {
         val (name, label, icon) = what
@@ -914,7 +915,7 @@ fun EngineTableRoutes.nextResponseMode(): Boolean {
     val settings = game.observedShown?.settings ?: return false
     val next = MODES[(MODES.indexOf(settings.mode) + 1) % MODES.size]
     AppLog.info("game", "Response mode by its hotkey: ${settings.mode.label()} -> ${next.label()}")
-    game.settings(settings.copy(mode = next)); pump()
+    game.change(SettingsChange.NextMode); pump()
     return true
 }
 
@@ -931,7 +932,7 @@ fun EngineTableRoutes.holdControl(key: String): ResponseMode? {
         return null
     }
     AppLog.info("game", "Response mode held in Control by $key: ${settings.mode.label()} -> Control until it is released")
-    game.settings(settings.copy(mode = ResponseMode.FullControl)); pump()
+    game.change(SettingsChange.Mode(ResponseMode.FullControl)); pump()
     return settings.mode
 }
 
@@ -944,7 +945,8 @@ fun EngineTableRoutes.releaseControl(previous: ResponseMode, why: String) {
         return
     }
     AppLog.info("game", "Response mode hold ended ($why): Control -> ${previous.label()}")
-    game.settings(settings.copy(mode = previous)); pump()
+    // Only while still Control on the device (a change made meanwhile is kept)
+    game.change(SettingsChange.Mode(previous, onlyFrom = ResponseMode.FullControl)); pump()
 }
 
 /** TRN-059: what holding the greyed Assume resolves cell says in catch-up playback, where the device assumes nothing. */

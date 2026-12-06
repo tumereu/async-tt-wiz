@@ -506,9 +506,14 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             if (!QuestionLine.repeats(decision.text, LocalChoiceFrame.current.shownText))
                 CardText(decision.text, Modifier.semantics { contentDescription = "Question: ${decision.text}" }, style = TextStyle(fontSize = 12.sp))
             decision.cost?.let { CostLine(it) }
+            // Autoplay (owner 2026-12-06): Remember keeps the yes or no for this ability for the rest of the game
+            val keep = rememberChoice(flow, decision)
+            keep?.let { RememberSwitch(it, "Answer it the same way for the rest of this game") }
             DockButtons {
-                ChoiceButton("No", Icons.Outlined.Close) { cast.answer(Answer.YesNo(false)) }
-                ChoiceButton("Yes", Icons.Outlined.Check, enabled = decision.payable, primary = true) { cast.answer(Answer.YesNo(true)) }
+                // The answer first, then (no event) what Remember keeps of it
+                ChoiceButton("No", Icons.Outlined.Close) { if (cast.answer(Answer.YesNo(false))) keep?.answered(Answer.YesNo(false)) }
+                ChoiceButton("Yes", Icons.Outlined.Check, enabled = decision.payable, primary = true) {
+                    if (cast.answer(Answer.YesNo(true))) keep?.answered(Answer.YesNo(true)) }
             }
             if (!decision.payable) Text("It can't be paid now.", fontSize = 11.sp, color = Color(0xff4b5a5f))
         }

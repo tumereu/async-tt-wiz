@@ -606,3 +606,5 @@ number	item	screenshot	catalog	decisions	sequence
 997	Game log and timeline: your pass after their attack that took you into your blockers, "You went to blockers", an Undo point shown only to you	history/game-log-consequences-bob.png	HIS-119 HIS-274 HIS-099		Undo midway
 998	Side menu row before 2026-12-06 (recorded from master before the change): each name after its dot's slot, 14 dp right of its avatars' left edge	side-menu/drawer-mix-before-1206.png	LOB-018 LOB-269		Side menu names at the avatars
 999	Side menu row after 2026-12-06: each name starts at its avatars' left edge, its dot in the row's left margin, all dots at one x	side-menu/drawer-mix.png	LOB-018 LOB-269		Side menu names at the avatars
+1000	Question: order triggers with Remember on (Autoplay)	questions/autoplay-remember.png	STK-183 STK-233	OrderTriggers	Autoplay
+1001	Table actions → Autoplay: the remembered yes and trigger order, each with its cards and a clear button	questions/autoplay.png	TRN-010 STK-239		Autoplay

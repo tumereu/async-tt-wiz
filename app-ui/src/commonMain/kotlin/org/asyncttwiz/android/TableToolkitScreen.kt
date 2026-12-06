@@ -39,8 +39,10 @@ fun TableToolkitScreen(toolkit: TableToolkitController, play: TableBoard, game: 
     val endingColor = if (play.board.turn.accountId == toolkit.viewer) OwnTableColor else OpponentTableColor
     val bound = toolkit.capture
     val popup = toolkit.popupItem
+    // Autoplay (owner 2026-12-06): the viewer's remembered answers in this game, for the Remember switches and Table actions
+    val autoplay = rememberAutoplayAccess(LocalEngineRoutes.current)
     // STK-220 (fault NWYSEB): every panel's Inspect on this table names the players
-    CompositionLocalProvider(LocalPlayerNames provides names) {
+    CompositionLocalProvider(LocalPlayerNames provides names, LocalAutoplay provides autoplay) {
     CompositionLocalProvider(LocalInlinePopupAnchor provides InlinePopupAnchor(popup?.id ?: "table",
         popup?.bounds, popup?.owner == null || popup.owner == toolkit.viewer),
         LocalPlayerAccounts provides listOf(game.inviter, game.recipient).associateBy { it.accountId }) {
@@ -54,7 +56,7 @@ fun TableToolkitScreen(toolkit: TableToolkitController, play: TableBoard, game: 
         "manageStack" -> ManageStackDialog(play, toolkit.viewer, toolkit::dismiss, names = names)
         "table" -> {
             TableActionMenu(play, toolkit.table, toolkit::dismiss, perform = toolkit::perform, names = names, onTimeline = onTimeline, onLog = onLog,
-                suggestionWaits = gameActionsBlocked, settings = toolkit.assumeReveals?.let { change -> GameSettingsAccess(game, toolkit.viewer, change) })
+                suggestionWaits = gameActionsBlocked, settings = toolkit.assumeReveals?.let { change -> GameSettingsAccess(game, toolkit.viewer, change) }, autoplay = autoplay)
         }
         "deck" -> DeckViewPanel(play, toolkit.viewer, toolkit::dismiss)
         "phase" -> PhaseStepPicker(play, toolkit.viewer, endingColor, toolkit::dismiss, names = names)

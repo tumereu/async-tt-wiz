@@ -105,6 +105,36 @@ class GameDevice(
         assumes[opponent.value]?.takeIf { it != opponentAssume }?.let { remember("their Assume resolves now ${it::class.simpleName}"); opponentAssume = it }
     }
 
+    /** The other player's autoplay (owner 2026-12-06), as the server last said ([autoplays]): this device gives their
+     * remembered answers for them ([Autoplays.answer]) while they aren't in Control ([opponentMode]), never showing them. */
+    var opponentAutoplay: Autoplay = Autoplay()
+        private set
+
+    /** Each player's autoplay by account, as the server says it ([EngineSnapshot.autoplays], [EngineUpdate.autoplays]): the
+     * other player's is [opponentAutoplay]. */
+    fun autoplays(autoplays: Map<String, Autoplay>) {
+        autoplays[opponent.value]?.takeIf { it != opponentAutoplay }?.let {
+            for (line in Autoplays.changes(opponentAutoplay, it)) remember("their autoplay: $line")
+            opponentAutoplay = it
+            reveals.clear()
+        }
+        // The player's own, as remembered or cleared on another device of theirs (the server's is the one that counts). While
+        // a change of this device's own is on its way, an update made before the server took it still holds the list before
+        // it: that one is passed over (it would undo the change here until the server's answer came, merge gate 2026-12-06),
+        // and the update holding the list this device sent answers it
+        val own = autoplays[me.value] ?: return
+        val answered = autoplaySent.lastIndexOf(own)
+        if (answered >= 0) { repeat(answered + 1) { autoplaySent.removeAt(0) }; if (own == settings.autoplay) return }
+        else if (autoplaySent.isNotEmpty()) { if (own != settings.autoplay) remember("own autoplay from the server passed over: ${autoplaySent.size} change(s) of this device's on their way"); return }
+        if (own == settings.autoplay) return
+        for (line in Autoplays.changes(settings.autoplay, own)) remember("own autoplay from the server: $line").also { autoplayAnswers?.invoke("own autoplay from the server: $line") }
+        settings = settings.copy(autoplay = own)
+        reveals.clear()
+    }
+
+    /** The player's own autoplay lists this device sent and the server hasn't yet answered with, oldest first ([autoplays]). */
+    private val autoplaySent = mutableListOf<Autoplay>()
+
     /** The game's assume reveal settings (LOB-135), as the caller last said ([assumeReveals]): the cards the information
      * rule lets through, in this player's assumptions and own actions alike. Until told, nothing ([AssumeReveals.NONE]). */
     var assumeReveals: org.asyncttwiz.protocol.AssumeReveals = org.asyncttwiz.protocol.AssumeReveals.NONE
@@ -194,6 +224,10 @@ class GameDevice(
     /** SYS-063 (problem report DH9MW5): told whether Quick answers a decision by itself (its player's, or the other player's
      * on Quick) and why, once per judgement. The host logs it. */
     var quickAnswers: ((line: String) -> Unit)? = null
+
+    /** Autoplay (owner 2026-12-06): told when this device gives a remembered answer (the player's own, or the other player's
+     * for them) or leaves one unused in Control, once per judgement. The host logs it. */
+    var autoplayAnswers: ((line: String) -> Unit)? = null
 
     /** The information rule's time so far, in nanoseconds, while [clock] is set (the caller takes differences). */
     var informationNanos: Long = 0L
@@ -1724,7 +1758,8 @@ class GameDevice(
         if (s.stack.isEmpty()) return "stack empty"
         if (reveal != null) return "reveal"
         val d = s.pending?.decision
-        if (d != null && d !is Decision.Random && Host.decider(s, d.player) == me && WhoActs.automaticAnswer(m, d) == null) return "decision"
+        if (d != null && d !is Decision.Random && Host.decider(s, d.player) == me && WhoActs.automaticAnswer(m, d) == null &&
+            ownAutoplay(m, d) == null) return "decision"
         return null
     }
 
@@ -1810,7 +1845,7 @@ class GameDevice(
         if (d != null) {
             if (d is Decision.Random || Host.decider(s, d.player) != me) return null
             if (d is Decision.NamedCard) return namedCard(d)
-            return WhoActs.automaticAnswer(m, d) ?: oneAnswer(s, d, m)?.takeIf { !keeps(at) }
+            return WhoActs.automaticAnswer(m, d) ?: (ownAutoplay(m, d) ?: oneAnswer(s, d, m))?.takeIf { !keeps(at) }
         }
         val holder = s.priority.holder
         if (holder != null) {
@@ -1877,6 +1912,46 @@ class GameDevice(
     private fun quickPlayers(): Set<PlayerId> = setOfNotNull(me.takeIf { settings.mode == ResponseMode.AutoSkip },
         opponent.takeIf { opponentMode == ResponseMode.AutoSkip })
 
+    /** Each player's autoplay as this device counts it (owner 2026-12-06: none of a player in Control, SYS-071): its own
+     * [PlaySettings.autoplay] and [opponentAutoplay]. */
+    private fun autoplayPlayers(): Map<PlayerId, Autoplay> =
+        Autoplays.counted(mapOf(me to (settings.mode to settings.autoplay), opponent to (opponentMode to opponentAutoplay)))
+
+    /** Autoplay (owner 2026-12-06): the player's own remembered answer to their [d] on [m], or null (none, or in Control). */
+    private fun ownAutoplay(m: GameModel, d: Decision): Input.Answer? = autoplayed(m, d, me, settings.mode, settings.autoplay, "the player's own")
+
+    /** Autoplay (owner 2026-12-06): the other player's remembered answer to their [d] on [m], which this device gives for them
+     * (their own answer, as the device running the step), or null (none, or they are in Control). */
+    private fun theirAutoplay(d: Decision, m: GameModel = model): Input.Answer? {
+        if (Host.decider(m.engine, d.player) != opponent) return null
+        return autoplayed(m, d, opponent, opponentMode, opponentAutoplay, "the other player's")
+    }
+
+    /** [Autoplays.answer] of [player]'s [autoplay] for [d] on [m] (none in Control), said once per judgement in the device's
+     * record and to [autoplayAnswers]: what was remembered and which question it answered, or why it stays unused. */
+    private fun autoplayed(m: GameModel, d: Decision, player: PlayerId, mode: ResponseMode, autoplay: Autoplay, whose: String): Input.Answer? {
+        if (d.player != player || (d !is Decision.May && d !is Decision.OrderTriggers) || autoplay.isEmpty) return null
+        val found = Autoplays.answer(m, d, autoplay)
+        if (found != null && mode == ResponseMode.FullControl) {
+            if (!simulating) autoplaySaid("Autoplay leaves $whose ${d.kind} ${d.id.value} to them: Control asks (remembered ${Autoplays.describe(found.second)})")
+            return null
+        }
+        if (found == null) return null
+        if (!simulating) autoplaySaid("Autoplay ${if (player == me) "answers" else "assumes"} $whose ${d.kind} ${d.id.value} on ${me.value.take(8)}'s device with ${found.first.answer}: " +
+            "remembered ${Autoplays.describe(found.second)}")
+        return found.first
+    }
+
+    /** The judgement [autoplaySaid] said last. */
+    private var autoplayLine: String? = null
+
+    private fun autoplaySaid(line: String) {
+        if (line == autoplayLine) return
+        autoplayLine = line
+        remember(line)
+        autoplayAnswers?.invoke(line)
+    }
+
     /**
      * STK-213 (owner 2026-11-19, item dea2ae3ac4): whether [player] cast a spell or activated an ability in the current step on
      * the line up to the tip ([actedInStep] of the companion), while nothing of theirs is on top of the Stack ([s]): then
@@ -1911,6 +1986,11 @@ class GameDevice(
         val d = s.pending?.decision
         if (d != null) {
             if (d !is Decision.Random) WhoActs.automaticAnswer(m, d)?.let { return Point.Automatic(it) }
+            // Autoplay (owner 2026-12-06): their remembered answer, assumed for them while they aren't in Control (an assumption,
+            // so their playback in Control stops there and may branch, HIS-095), unless it would show what the information rule
+            // holds back
+            if (d !is Decision.Random) theirAutoplay(d, m)?.takeIf { assumable(it, m) && (m !== model || revealing(it) == null) }
+                ?.let { return Point.Assume(it) }
             // SYS-063 (owner 2026-11-19): their one-answer question while they are on Quick
             if (d !is Decision.Random) theirOneAnswer(d, m)?.takeIf { m !== model || reveals["${session.tip}:$it"] == null }
                 ?.let { return Point.Automatic(it) }
@@ -1969,7 +2049,7 @@ class GameDevice(
 
     /** Whether this player may assume [input] of the other player's here (§3: the server's own rules). */
     private fun assumable(input: Input, m: GameModel = model): Boolean =
-        try { WhoActs.kind(m, input, me, assumed = true) is WhoActs.Kind.Assumed } catch (_: Refusal) { false }
+        try { WhoActs.kind(m, input, me, assumed = true, autoplay = autoplayPlayers()) is WhoActs.Kind.Assumed } catch (_: Refusal) { false }
 
     /** What assuming [input] at the tip would show this player that the information rule holds back (§5), or null: its
      * whole outcome, up to the next decision. Worked out once per point (the probe is taken back). */
@@ -2207,7 +2287,7 @@ class GameDevice(
         newLine: Int? = null, player: Boolean = false, performed: (() -> Unit)? = null, reapplies: Boolean = false): Acted {
         // The server's rules (§6): the player's own inputs (or engine-automatic answers), the other player's only assumed
         try {
-            val kind = WhoActs.kind(model, input, me, assumed, quickPlayers())
+            val kind = WhoActs.kind(model, input, me, assumed, quickPlayers(), autoplayPlayers())
             if (kind == WhoActs.Kind.Random) return Acted.Refused("Not the player's input")
         } catch (e: Refusal) { return Acted.Refused(e.reason) }
         val before = informationRule { if (assumed || tentative()) InformationRule.Before.of(model) else null }
@@ -2345,10 +2425,11 @@ class GameDevice(
                     return@repeat
                 }
                 val answer = WhoActs.automaticAnswer(model, d)
-                    ?: if (own && Host.decider(s, d.player) == me) oneAnswer(s, d) else null
+                    ?: if (own && Host.decider(s, d.player) == me) ownAutoplay(model, d) ?: oneAnswer(s, d) else null
                 if (answer == null) {
                     // SYS-063 (owner 2026-11-19): the other player's one-answer question while they are on Quick, unless what it
-                    // shows is what the information rule holds back on a tentative line
+                    // shows is what the information rule holds back on a tentative line (their remembered answer, Autoplay, is an
+                    // assumption: its own event, made at the next point)
                     val theirs = (if (Host.decider(s, d.player) == opponent) theirOneAnswer(d) else null) ?: return
                     val mark = builder.mark()
                     builder.perform(theirs)
@@ -2561,15 +2642,33 @@ class GameDevice(
      */
     fun settings(new: PlaySettings) {
         if (new == settings) return
+        sentSettings.addLast(new to settings)
+        if (new.autoplay != settings.autoplay) { autoplaySent += new.autoplay; while (autoplaySent.size > MAX_SENT_SETTINGS) autoplaySent.removeAt(0) }
+        while (sentSettings.size > MAX_SENT_SETTINGS) sentSettings.removeAt(0)
         if (new.mode != settings.mode) when (val now = status) {
             is Status.Stopped -> if (!now.paused) keptAt = session.tip
             Status.YourMove -> keptAt = session.tip
             else -> {}
         }
+        // Autoplay (owner 2026-12-06): what was remembered or cleared, for a report of this game
+        for (line in Autoplays.changes(settings.autoplay, new.autoplay)) remember("own autoplay: $line").also { autoplayAnswers?.invoke("own autoplay: $line") }
         settings = new
         reveals.clear()
         send(GameAction.EngineSettings(new))
     }
+
+    /**
+     * [change] made on the player's settings as they are now ([SettingsChange]): two quick changes never overwrite each
+     * other, whatever the table has shown meanwhile.
+     */
+    fun change(change: SettingsChange) {
+        val new = change.of(settings)
+        remember("settings change ${change::class.simpleName}${if (new == settings) ": nothing changes" else ""}")
+        settings(new)
+    }
+
+    /** The settings sent and not yet answered by a later change, each with the settings before it: a refused one is taken back. */
+    private val sentSettings = ArrayDeque<Pair<PlaySettings, PlaySettings>>()
 
     // ---- Undo and rewinds (§10)
 
@@ -3078,6 +3177,7 @@ class GameDevice(
         for (event in events) if (event.author == opponent.value && event.assumed == null) event.mode?.let { opponentMode = it }
         update?.modes?.let(::modes)
         update?.assumes?.let(::assumes)
+        update?.autoplays?.let(::autoplays)
         if (update != null) {
             for ((account, head) in update.localHeads) heads[PlayerId(account)] = head
             reportAgain()
@@ -3205,7 +3305,10 @@ class GameDevice(
                 if (refused is GameSession.Received.Applied) endTurnDropped(refused.dropped)
                 // "newLine": made on a point the other player's assumption about the player follows, without a new line
                 // (sent before it reached the device): lost in the same race, answered at that assumption ([remake])
-                val race = reason == "stale" || reason == "newLine"
+                // Autoplay (owner 2026-12-06): an assumption of the other player's remembered answer made on an old copy of
+                // their autoplay; the server's update brings the new one
+                if (reason == Authority.AUTOPLAY_CHANGED) remember("assumption of their remembered answer refused: their autoplay changed; waiting for the update")
+                val race = reason == "stale" || reason == "newLine" || reason == Authority.AUTOPLAY_CHANGED
                 val again = race &&
                     ((refused is GameSession.Received.Applied && (lostOpening(refused.dropped) ||
                         lostMoves(refused.dropped) { it == submission.id && mine || it in byPlayer })) ||
@@ -3227,6 +3330,17 @@ class GameDevice(
             // The player's seat isn't before it there. A refusal changes nothing on the server and brings no revision, so
             // sending it again by itself would only repeat at the speed of the network ([reportAgain] says when it goes again)
             is GameAction.EngineSeen -> if (reported == action.eventId) reportRefused = action.eventId
+            // A refused settings change is taken back on the device, so its later changes aren't made on it
+            is GameAction.EngineSettings -> {
+                val sent = sentSettings.lastOrNull { it.first == action.settings }
+                if (sent != null && settings == sent.first) {
+                    remember("settings refused ($reason): back to the settings before"); settings = sent.second
+                    for (line in Autoplays.changes(sent.first.autoplay, sent.second.autoplay)) autoplayAnswers?.invoke("own autoplay back after a refusal: $line")
+                }
+                sentSettings.removeAll { it.first == action.settings }
+                autoplaySent.remove(action.settings.autoplay)
+                note(Note.Refused(reason))
+            }
             else -> note(Note.Refused(reason))
         }
         settleQueuedUndo()
@@ -3684,7 +3798,8 @@ class GameDevice(
         return GameRepro(me = me.value, definitions = codec.encodeDefinitions(), lineStart = session.lineStart,
             base = base?.let(codec::encodeModel), events = session.events.map(codec::encodeEvent),
             pending = session.pending.map(codec::encodeEvent), localHead = session.localHead,
-            localHeads = heads.mapKeys { it.key.value }, lines = lines, settings = settings, log = record.toList())
+            localHeads = heads.mapKeys { it.key.value }, lines = lines, settings = settings, log = record.toList(),
+            autoplays = mapOf(opponent.value to opponentAutoplay))
     }
 
     companion object {
@@ -3736,6 +3851,8 @@ class GameDevice(
         /** How many entries the device's record keeps (the bundle's [GameRepro.log]; a report's bound drops its oldest first). */
         const val MAX_RECORD = 4000
         private const val MAX_ENTRY = 300
+        /** The most settings changes [sentSettings] keeps to take back. */
+        private const val MAX_SENT_SETTINGS = 8
         private const val MAX_PROBES = 64
 
         /**
@@ -4094,7 +4211,7 @@ class GameDevice(
             val local = heads[me]?.takeIf { it == baseId || events.any { e -> e.id == it } } ?: snapshot.headId
             fun device(session: GameSession) =
                 GameDevice(session, snapshot.settings ?: PlaySettings(), heads, snapshot.lines, snapshot.rewindRequest, ids)
-                    .also { it.modes(snapshot.modes); it.assumes(snapshot.assumes); it.older = OlderHistory(codec); it.rootId = snapshot.rootId
+                    .also { it.modes(snapshot.modes); it.assumes(snapshot.assumes); it.autoplays(snapshot.autoplays); it.older = OlderHistory(codec); it.rootId = snapshot.rootId
                         it.lineBranch = snapshot.lineBranch }
             val gone = if (takenBack) snapshot.takenBack.map(codec::decodeEvent) else emptyList()
             if (gone.isNotEmpty() && gone.first().parentId == local) {

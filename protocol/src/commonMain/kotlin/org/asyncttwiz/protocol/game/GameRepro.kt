@@ -27,6 +27,8 @@ data class GameRepro(
     val lines: Int = 0,
     val settings: PlaySettings = PlaySettings(),
     val log: List<String> = emptyList(),
+    /** The other player's autoplay as the device knew it last (owner 2026-12-06), by account. */
+    val autoplays: Map<String, Autoplay> = emptyMap(),
 ) {
     fun encode(): String = JSON.encodeToString(serializer(), this)
 
@@ -51,6 +53,9 @@ data class GameRepro(
                     // player counts as on Quick here
                     Authority.make(model.copy(), Submission.of(event), PlayerId(event.author), Authority.Rules(nextLine = event.startsLine,
                         quick = model.engine.players.map { it.id }.toSet(),
+                        // Autoplay (owner 2026-12-06): a past assumption of a remembered answer was judged against the list of its
+                        // time, which the bundle doesn't hold: each recorded one counts as remembered here
+                        autoplay = remembered(model, event),
                         // HIS-042: the line's reshuffle as the event made it (none: the game's switch off, or nothing moved)
                         reshuffle = event.engine?.steps?.firstOrNull()?.let { it.input == null } == true))
                 } catch (e: Refusal) { out += Mismatch(event.id, e.reason); null }
@@ -59,6 +64,15 @@ data class GameRepro(
             try { model.apply(event) } catch (e: RuntimeException) { return out + Mismatch(event.id, "doesn't apply: ${e.message}") }
         }
         return out
+    }
+
+    /** The autoplay that remembers each "you may" or trigger-order answer [event] assumes on [model] (the state before it). */
+    private fun remembered(model: GameModel, event: GameEvent): Map<PlayerId, Autoplay> {
+        val step = event.assumed ?: return emptyMap()
+        val input = step.input as? Input.Answer ?: return emptyMap()
+        val d = model.engine.pending?.decision?.takeIf { it.id == input.decision } ?: return emptyMap()
+        val entry = Autoplays.entry(model, d, input.answer) ?: return emptyMap()
+        return mapOf(d.player to Autoplay().with(entry))
     }
 
     companion object {

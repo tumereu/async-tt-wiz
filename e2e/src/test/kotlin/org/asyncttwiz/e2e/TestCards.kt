@@ -631,6 +631,13 @@ object TestCards {
     val datalink = card("Ember Datalink", "Artifact", "{0}", "{T}: Target player draws a card. Another target player creates a 4/4 " +
         "colorless Robot artifact creature token with \"This token can't block.\"")
 
+    /** Autoplay (owner 2026-12-06): a free enchantment whose "you may" its owner answers in the other player's turn. */
+    val watcher = card("Ember Watcher", "Enchantment", "{0}", "Whenever an opponent casts a spell, you may gain 1 life.")
+    /** Autoplay: a free creature with two different enter triggers to order. */
+    val twinkin = card("Ember Twinkin", "Creature — Elemental", "{0}", "When this creature enters, you gain 1 life.\nWhen this creature enters, draw a card.", "1", "1")
+    /** Autoplay: a free creature whose trigger joins another creature's enter triggers (a group's superset). */
+    val greeter = card("Ember Greeter", "Creature — Elemental", "{0}", "Whenever another creature you control enters, you gain 1 life.", "1", "1")
+
     /** Every test card, by name (the catalog's collector numbers follow this order). */
     val all: List<TestCard> by lazy {
         TestCards::class.java.declaredFields.filter { TestCard::class.java.isAssignableFrom(it.type) }

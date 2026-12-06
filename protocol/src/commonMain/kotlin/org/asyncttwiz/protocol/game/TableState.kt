@@ -69,17 +69,65 @@ data class Line(val number: Int = 0, val drawn: Map<PlayerId, Int> = emptyMap(),
  * (owner 2026-11-06: [org.asyncttwiz.protocol.EngineSnapshot.modes], [org.asyncttwiz.protocol.EngineUpdate.modes]) and
  * assumes the player's pass wherever it would pass. [assume] says where the other player's passes are assumed at once
  * instead of waiting with Assume (TRN-059, LOB-113, HIS-096). [autotap] pays mana costs with the engine's suggestion
- * (I-D47). A new game of an account that chose nothing else starts with [NEW_GAMES].
+ * (I-D47). [autoplay] holds the answers the player asked to be remembered in this game (owner, 2026-12-06): sent to the
+ * other player's device too ([org.asyncttwiz.protocol.EngineSnapshot.autoplays]), never shown there; an account's defaults
+ * for new games never hold any. A new game of an account that chose nothing else starts with [NEW_GAMES].
  */
 @Serializable
 data class PlaySettings(val mode: ResponseMode = ResponseMode.AutoSkip, val assume: AssumeResolves = AssumeResolves.Normal,
-    val autotap: Boolean = true) {
+    val autotap: Boolean = true, val autoplay: Autoplay = Autoplay()) {
     /** These settings with [assume] as [value]. */
     fun assuming(value: AssumeResolves): PlaySettings = copy(assume = value)
 
     companion object {
         /** LOB-113 (owner, 2026-11-09): what a new game starts with until the account chooses otherwise: "No mana". */
         val NEW_GAMES = PlaySettings(assume = AssumeResolves.WhenNoMana)
+    }
+}
+
+/**
+ * One change of a player's [PlaySettings], made by their device on its settings as they are then ([GameDevice.change]): two
+ * quick changes (a tap, a hold key, a Remember, a clear) never overwrite each other, as copies of a shown value could.
+ */
+@Serializable
+sealed interface SettingsChange {
+    /** The settings after this change of [settings]. */
+    fun of(settings: PlaySettings): PlaySettings
+
+    /** The response mode [mode]; with [onlyFrom], only while it is that one (a hold key's release, WEB-031). */
+    @Serializable @SerialName("mode")
+    data class Mode(val mode: ResponseMode, val onlyFrom: ResponseMode? = null) : SettingsChange {
+        override fun of(settings: PlaySettings) = if (onlyFrom != null && settings.mode != onlyFrom) settings else settings.copy(mode = mode)
+    }
+
+    /** The next response mode of Control, Normal and Quick (TRN-059's tap). */
+    @Serializable @SerialName("next-mode")
+    data object NextMode : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.copy(mode = ResponseMode.order.let { it[(it.indexOf(settings.mode) + 1) % it.size] })
+    }
+
+    /** The next "Assume resolves" choice (TRN-059's tap). */
+    @Serializable @SerialName("next-assume")
+    data object NextAssume : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.assuming(settings.assume.next)
+    }
+
+    /** "Autotap mana" turned over. */
+    @Serializable @SerialName("autotap")
+    data object ToggleAutotap : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.copy(autotap = !settings.autotap)
+    }
+
+    /** Autoplay (owner 2026-12-06): [entry] remembered. */
+    @Serializable @SerialName("remember")
+    data class Remember(val entry: Remembered) : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.copy(autoplay = settings.autoplay.with(entry))
+    }
+
+    /** Autoplay: [entry] cleared. */
+    @Serializable @SerialName("forget")
+    data class Forget(val entry: Remembered) : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.copy(autoplay = settings.autoplay.without(entry))
     }
 }
 
@@ -123,6 +171,11 @@ sealed interface ResponseMode {
     /** Normal, but where they can't respond their device passes, and it answers questions with one answer. The default
      * for new games. */
     @Serializable @SerialName("auto-skip") data object AutoSkip : ResponseMode
+
+    companion object {
+        /** Control, Normal, Quick: the order a tap on the quick action goes through. */
+        val order: List<ResponseMode> get() = listOf(FullControl, Normal, AutoSkip)
+    }
 }
 
 /**

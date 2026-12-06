@@ -77,6 +77,9 @@ sealed interface DeviceRequest {
     @Serializable @SerialName("take-back-result") data class TakeBackResult(override val id: Long, override val seen: Long?) : Own
     /** [DeviceResult.None]. */
     @Serializable @SerialName("settings") data class Settings(override val id: Long, val settings: PlaySettings) : DeviceRequest
+    /** One change made on the settings as the device has them ([org.asyncttwiz.protocol.game.SettingsChange]): [DeviceResult.None]. */
+    @Serializable @SerialName("change-settings") data class ChangeSettings(override val id: Long,
+        val change: org.asyncttwiz.protocol.game.SettingsChange) : DeviceRequest
     /** [DeviceResult.Acted] or [DeviceResult.None] (no opening open). */
     @Serializable @SerialName("mulligan") data class Mulligan(override val id: Long, override val seen: Long?) : Own
     @Serializable @SerialName("keep") data class Keep(override val id: Long, override val seen: Long?) : Own

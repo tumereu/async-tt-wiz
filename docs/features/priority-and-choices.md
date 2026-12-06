@@ -1,7 +1,7 @@
 # Priority and choices
 
 Who may act when: priority, the response modes that decide where your device stops for you, the main button's
-Resolve, the choices Automatum asks and the panels they open, and reveals.
+Resolve, the choices Automatum asks and the panels they open, autoplay's remembered answers, and reveals.
 
 ## How it works
 
@@ -10,8 +10,10 @@ button. When both players pass in a row, the top of the Stack resolves. Your dev
 nothing anyway, and your response mode (Control, Normal or Quick) decides where else it stops to let you act. While a
 spell or ability is on the Stack and you hold priority, the main button reads Resolve. When Automatum needs a decision
 from a player (a "you may", cards to choose, an order of triggers, a card name), only that player answers it, in a
-panel just above their hand; the main button is the panel's OK. When cards are revealed, each player's table stops
-and shows them in a panel until that player taps OK.
+panel just above their hand; the main button is the panel's OK. A "you may" or the order of your triggers can be
+remembered for the rest of the game with a "Remember" switch, and is then answered for you by whichever device runs the
+step, except in Control. When cards are revealed, each player's table stops and shows them in a panel until that player
+taps OK.
 
 ## Priority
 
@@ -60,7 +62,7 @@ and shows them in a panel until that player taps OK.
 - **STK-182** In a choice's sentence a "you may" is its own sentence with what follows it ("You may pay" over "You may forage. If you do, put two +1/+1 counters on it.", shown only when the ability's text above doesn't already say it, STK-181), a cost to pay a "Cost" chip with its mana and tap symbols ("{2}", "{T}", "Forage"), and a cost of two ways asks which with what it is ("To forage, exile three cards from your graveyard or sacrifice a Food.", Exile / Sacrifice). (r62)
 - **STK-183** Triggers to order and replacement effects to order are drag-to-reorder lists of full-width rows (a handle at the left, the place number, the card with its whole line; a trigger whose source has left the battlefield, a creature that died, shows that source and its line as it was there, CR 608.2h), opening in a suggested order (triggers the engine's, the top one resolving first; replacements the engine's), then OK; dragging a handle moves its row. (r62)
 - **STK-184** Replacements are a preference list (CR 616.1): they apply in its order, skipping ones no longer applicable, and you are asked again only when a new one appears. Identical replacement effects (the same text from same-named cards under the same controller, such as two copies of one card) are never ordered among themselves: with nothing else they apply without asking, and with others the list shows them once, among the different ones. (r62; owner, 2026-12-01)
-- **STK-185** When two or more of your triggers go on the Stack at the same time you are always asked their order, in every response mode (CR 603.3b); triggers that are exactly the same (one ability of one source triggering twice) are put on without asking. (r62)
+- **STK-185** When two or more of your triggers go on the Stack at the same time you are always asked their order, in every response mode (CR 603.3b), unless they all belong to a group Autoplay remembers (STK-233); triggers that are exactly the same (one ability of one source triggering twice) are put on without asking. (r62; owner, 2026-12-06)
 - **STK-186** A number to choose has the same − value + with the numeric input as an X (STK-023); a player to choose is a button per player with their round avatar and name; the legend rule shows every permanent with the name to tap the one to keep, then Keep. A choice's OK (the legend rule's Keep) is the main button (TRN-114). (r62)
 - **STK-187** A choice of permanents on the battlefield (an edict's sacrifice, "choose a creature", "choose a creature an opponent controls") is picked on the table instead (STK-047), as is a payment (STK-049). (r62)
 - **STK-188** While the same choice stays open the panel stays, and what you have picked in it, whatever else arrives meanwhile (the other player's result suggestion or undo request). (r62)
@@ -81,6 +83,18 @@ and shows them in a panel until that player taps OK.
 - **STK-193** A tap on an offered card name chooses it (written in the field) and OK, greyed until a name is chosen or one offered is written, names it. The other player's hidden cards never show or change the order. (r57)
 - **STK-194** Choosing a creature type is a list of every creature type of the rules with a field narrowing it; a tap chooses one. Neither it nor naming a card lists the other player's hidden cards or their types. (r57)
 - **STK-062** A copy of the card with a chosen name ("create a copy of the card with the chosen name", CR 707.12) is made at once from the card records of the phone of the player who makes it, the card built as a deck's cards are; nothing is asked. Without card records the game waits there.
+
+## Autoplay
+
+- **STK-232** A "you may" question of yours asked as a spell or ability resolves shows a "Remember" switch, off at first: answered with it on, that yes or no is remembered for that ability for the rest of the game. Only the yes or no: what a yes asks next (targets, cards, a payment) is still asked as usual, Quick still answering a one-answer question (SYS-063). (owner, 2026-12-06)
+- **STK-233** The order of your triggers (STK-183) shows the same switch: OK with it on remembers that group of triggers as "I don't care", the order sent locked. When every trigger you are later asked to order belongs to a remembered group, they go on the Stack in that group's order without asking: the smallest such group decides, of the same size the one remembered last. (owner, 2026-12-06)
+- **STK-234** Remembering a group of the same triggers as one already remembered replaces it, whatever their order; a "you may" answered again with Remember on replaces its earlier answer. (owner, 2026-12-06)
+- **STK-235** For Autoplay the same ability is the same ability of a card with the same name, or of a token of that card (a copy has its name and abilities). (owner, 2026-12-06)
+- **STK-236** Your remembered answers are part of your settings for that game, kept on the server like your response mode (SYS-071): outside undo, rewinds and the game's history. Remembering or clearing one is no event, and undo never forgets or restores one. The other player's phone learns them at once and never shows them. (owner, 2026-12-06)
+- **STK-237** Your own device gives a remembered answer for you as your own answer; the other player's device, while you are away, assumes it for you (as it passes for you, STK-026), so the game doesn't wait for you there. Each is an event of its own in the game log ("You chose" to you, "Alice chose (assumed)" to them). (owner, 2026-12-06)
+- **STK-238** In Control (STK-036) nothing is autoplayed, on any device: the questions are asked and your remembered answers wait unused until you leave Control. (owner, 2026-12-06)
+- **STK-239** Table actions' "Autoplay" (TRN-010) lists this game's remembered answers and trigger groups, the newest first, each with its card or cards drawn as cards (holding one inspects it) and its answer ("Yes" or "No" with the ability's text) or order (the one resolving first at the top), each with its own clear button; with nothing remembered it says how to remember. (owner, 2026-12-06)
+- **STK-240** Remembered answers belong to one game: a new game, a rematch too, starts with none, and an account's settings for new games hold none. (owner, 2026-12-06)
 
 ## Reveals
 

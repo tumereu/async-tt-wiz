@@ -159,7 +159,10 @@ const val GAME_PROTOCOL_MINOR = 14
     val lineBranch: Boolean = false,
     /** Replays (owner, 2026-11-29): a finished match's replay ([MatchReplay]): every board shows what at least one player
      * could see at that point, nothing acts on the game, and older pages come from the replay's own timeline. */
-    val replay: Boolean = false)
+    val replay: Boolean = false,
+    /** Each player's autoplay by account (owner 2026-12-06: kept per game outside undo and history like the response mode;
+     * the other player's device gives their remembered answers for them while they are away, never showing them). */
+    val autoplays: Map<String, org.asyncttwiz.protocol.game.Autoplay> = emptyMap())
 /**
  * HIS-111, HIS-099 (owner 2026-11-07: the timeline and the Undo dialog reach the game's first event): a page of a play's
  * main line ending at the event [through], read on demand (`GET /v1/games/{id}/timeline?through=`): the checkpoint above
@@ -192,7 +195,9 @@ const val GAME_PROTOCOL_MINOR = 14
     /** Each player's current "Assume resolves" setting by account, as after this change ([EngineSnapshot.assumes]). */
     val assumes: Map<String, org.asyncttwiz.protocol.game.AssumeResolves> = emptyMap(),
     /** As [EngineSnapshot.lineBranch]. */
-    val lineBranch: Boolean = false)
+    val lineBranch: Boolean = false,
+    /** Each player's autoplay by account, as after this change ([EngineSnapshot.autoplays]). */
+    val autoplays: Map<String, org.asyncttwiz.protocol.game.Autoplay> = emptyMap())
 @Serializable @SerialName("revision") data class GameRevision(val gameId: String, val baseRevision: String,
     val resultRevision: String, val requestId: String, val author: String, val scope: GameScope,
     val summary: GameSummary, val preparation: LobbyPreparation? = null, val play: PlayState? = null,
@@ -265,6 +270,17 @@ object GameWire {
                 is GameAction.EngineSeen -> require(DeckValidation.uuid(action.eventId))
                 is GameAction.EngineRewind -> require(DeckValidation.uuid(action.target))
                 is GameAction.EngineRequestRewind -> require(DeckValidation.uuid(action.target) && action.message.length <= 500)
+                // Autoplay (owner 2026-12-06): a bounded list of short entries
+                is GameAction.EngineSettings -> action.settings.autoplay.remembered.let { entries ->
+                    require(entries.size <= org.asyncttwiz.protocol.game.Autoplay.MAX_ENTRIES)
+                    val limit = org.asyncttwiz.protocol.game.Autoplay.MAX_TEXT
+                    for (entry in entries) when (entry) {
+                        is org.asyncttwiz.protocol.game.Remembered.May -> require(entry.ability.name.length <= limit &&
+                            entry.ability.text.length <= limit && entry.question.length <= limit && entry.cards.size <= 1)
+                        is org.asyncttwiz.protocol.game.Remembered.Order -> require(entry.abilities.size in 1..64 &&
+                            entry.cards.size <= entry.abilities.size && entry.abilities.all { it.name.length <= limit && it.text.length <= limit })
+                    }
+                }
                 else -> {}
             }
         } else {

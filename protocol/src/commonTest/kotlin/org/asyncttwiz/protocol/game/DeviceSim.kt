@@ -56,7 +56,10 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
     fun other(p: PlayerId) = if (p == alice) bob else alice
 
     /** The server's players on Quick as each player's settings say (SYS-063), as the real server reads its seats. */
-    private fun syncQuick() { server.quick = settings.filterValues { it.mode == ResponseMode.AutoSkip }.keys }
+    private fun syncQuick() {
+        server.quick = settings.filterValues { it.mode == ResponseMode.AutoSkip }.keys
+        server.autoplay = Autoplays.counted(settings.mapValues { (_, s) -> s.mode to s.autoplay })
+    }
     fun device(p: PlayerId): GameDevice = devices.getValue(p)
 
     /** Starts the game (the server's own first event) and loads both devices. Each player plays on while the other is
@@ -81,7 +84,8 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
         val snapshot = EngineSnapshot(codec.encodeDefinitions(), "root", server.head, codec.encodeModel(server.state()),
             server.heads.mapKeys { it.key.value }, settings[p], server.request, server.lines,
             baseId.takeIf { after.isNotEmpty() }, if (after.isEmpty()) null else codec.encodeModel(server.stateAt(baseId)),
-            after.map(codec::encodeEvent), modes = modes(), assumes = assumes(), lineBranch = server.lineBranch)
+            after.map(codec::encodeEvent), modes = modes(), assumes = assumes(), lineBranch = server.lineBranch,
+            autoplays = settings.entries.associate { (p, s) -> p.value to s.autoplay })
         val (device, _) = GameDevice.load(snapshot, p) { "${p.value}-${++ids}" }
         device.assumeReveals(reveals)
         watch(device)
@@ -192,7 +196,8 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
 
     private fun broadcast(events: List<GameEvent>, target: String? = null, confirmed: String? = null, rewoundBy: String? = null) {
         val update = EngineUpdate(emptyList(), target, server.heads.mapKeys { it.key.value }, server.lines, server.request, confirmed,
-            rewoundBy = rewoundBy, modes = modes(), assumes = assumes(), lineBranch = server.lineBranch)
+            rewoundBy = rewoundBy, modes = modes(), assumes = assumes(), lineBranch = server.lineBranch,
+            autoplays = settings.entries.associate { (p, s) -> p.value to s.autoplay })
         for (q in listOf(alice, bob)) inbox.getValue(q) += Delivery.Revision(events, update)
     }
 

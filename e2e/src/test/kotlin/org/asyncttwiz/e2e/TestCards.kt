@@ -374,6 +374,10 @@ object TestCards {
     val mantle = card("Ember Mantle", "Enchantment — Aura", "{0}", "Enchant creature\nEnchanted creature gets +1/+1.")
     /** A free edict (D1: the other player picks their creature to sacrifice on the table). */
     val edict = card("Ember Edict", "Sorcery", "{0}", "Each opponent sacrifices a creature of their choice.")
+    /** STK-230 (problem report PKSNR3, Debt to the Kami's wording): a free modal instant whose chosen mode makes the target
+     * opponent choose what to exile. */
+    val grudge = card("Ember Grudge", "Instant", "{0}", "Choose one —\n• Target opponent exiles a creature they control.\n" +
+        "• Target opponent exiles an enchantment they control.")
     /** A free instant with two targets (TBL-130, TBL-166: targets picked from one battlefield group). */
     /** A free sorcery that ends a game by the rules (TRN-065: the other player's life reaches 0). */
     val ruin = card("Ember Ruin", "Sorcery", "{0}", "Each opponent loses 20 life.")

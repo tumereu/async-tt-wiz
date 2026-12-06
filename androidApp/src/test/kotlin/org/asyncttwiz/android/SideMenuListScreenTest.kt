@@ -89,7 +89,8 @@ class SideMenuListScreenTest {
     }
 
     /** LOB-269 (owner gallery review 2026-11-25): each of [rows] (tag to its name) has its dot's slot, reserved with or without a dot,
-     * at one x between the avatar column and the name, its dot (if any) inside it. */
+     * at one x before the name, its dot (if any) inside it: in the menu panels between the avatar column and the name; in the
+     * side menu (owner, 2026-12-06) in the row's left margin, the name starting at the avatar column's left edge. */
     private fun dotSlotsAligned(rows: Map<String, String>) {
         fun bounds(matcher: SemanticsMatcher, row: String) =
             compose.onNode(matcher and hasAnyAncestor(hasTestTag(row)), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -100,6 +101,14 @@ class SideMenuListScreenTest {
             assertTrue(kotlin.math.abs(slot.left - x) < 0.5f, "$row's dot slot at ${slot.left}, the first row's at $x")
             val text = bounds(hasText(name), row)
             assertTrue(slot.right <= text.left, "$row's dot slot ($slot) before its name ($text)")
+            if (row.startsWith("navigation-")) {
+                val avatar = compose.onAllNodes(hasContentDescription("'s avatar", substring = true) and hasAnyAncestor(hasTestTag(row)),
+                    useUnmergedTree = true).fetchSemanticsNodes().minBy { it.boundsInRoot.left }.boundsInRoot
+                assertTrue(kotlin.math.abs(text.left - avatar.left) < 0.5f, "$row's name ($text) starts at its avatar column's left edge ($avatar)")
+                assertTrue(slot.right <= avatar.left, "$row's dot slot ($slot) in the margin before the avatar column ($avatar)")
+                val frame = compose.onNode(hasTestTag(row), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                assertTrue(slot.left >= frame.left, "$row's dot slot ($slot) inside the row ($frame)")
+            }
             for (each in listOf(WaitingDot.Move, WaitingDot.Pick, WaitingDot.Build)) {
                 val dot = compose.onAllNodes(hasTestTag("waiting-dot-${each.tag}") and hasAnyAncestor(hasTestTag(row)), useUnmergedTree = true)
                     .fetchSemanticsNodes().singleOrNull()?.boundsInRoot ?: continue
@@ -170,8 +179,8 @@ class SideMenuListScreenTest {
         // LOB-018 (owner 2026-11-26): a game's crossed swords or a pod's table on each row's first avatar
         badges(mixKinds)
         shot("drawer-mix", "The side menu opened over the Menu screen in portrait, one list above the buttons Menu, Games, Pods, " +
-            "Manage decks, Contacts, Stats and Settings, each name on its own full-width line after its dot's slot at the row's " +
-            "start, the avatars under it beside the row's other lines: Azure Spark " +
+            "Manage decks, Contacts, Stats and Settings, each name on its own full-width line starting at its avatars' left edge, its " +
+            "dot in the row's left margin, the avatars under it beside the row's other lines: Azure Spark " +
             "(Alex's move) red, Morgan's invitation to the pod Friday sealed blue, Sealed league (his deck to build) green, Crackling " +
             "Mist (Morgan's move) with an empty slot, and last Morgan's challenge he can't accept before submitting his deck; each " +
             "game's first avatar carries a small crossed-swords badge and each pod's a table badge (choice: a white 16 dp disc on the " +
@@ -179,7 +188,8 @@ class SideMenuListScreenTest {
     }
 
     // LOB-018, LOB-269 the name has the row's full width, the avatars under it (owner, 2026-12-04): on every row the name starts
-    // right after the dot's slot at the row's start, on the slot's line, and the first avatar sits under the name
+    // at the avatar column's left edge (owner, 2026-12-06), the dot's slot before it in the row's left margin, on the name's
+    // line, and the first avatar sits under the name
     @Test fun eachRowsNameHasTheFullWidthTheAvatarsUnderIt() {
         seedMix()
         showDrawer()
@@ -190,8 +200,8 @@ class SideMenuListScreenTest {
             val slot = bounds(hasTestTag(WAITING_DOT_SLOT_TAG))
             val avatar = compose.onAllNodes(hasContentDescription("'s avatar", substring = true) and hasAnyAncestor(hasTestTag(row)),
                 useUnmergedTree = true).fetchSemanticsNodes().minBy { it.boundsInRoot.left }.boundsInRoot
-            assertTrue(text.left <= avatar.left + slot.width + 8.dp.value * compose.density.density + 0.5f,
-                "$row's name ($text) starts at the row's start, not after its avatar ($avatar)")
+            assertEquals(avatar.left, text.left, 0.5f, "$row's name ($text) starts at its avatar column's left edge ($avatar)")
+            assertTrue(slot.right <= text.left, "$row's dot slot ($slot) before its name ($text)")
             assertTrue(avatar.top >= text.bottom - 0.5f, "$row's avatar ($avatar) under its name ($text)")
             assertTrue(slot.top < text.bottom && slot.bottom > text.top, "$row's dot slot ($slot) on its name's line ($text)")
         }

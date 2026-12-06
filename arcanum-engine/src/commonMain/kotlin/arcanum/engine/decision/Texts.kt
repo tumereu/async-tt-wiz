@@ -113,6 +113,25 @@ internal object Texts {
         return sentences(text).firstOrNull { word.containsMatchIn(it) } ?: otherwise
     }
 
+    /**
+     * The sentence of [item]'s text that says [verb], for a step it runs as it resolves. A modal spell or ability (CR 700.2)
+     * runs only its chosen modes ([StackItem.modes]): the sentence is looked for in their lines, then in the text's other
+     * lines (what follows the modes); else, with one chosen mode, that mode's line ("Target opponent exiles an enchantment
+     * they control."), else [otherwise]. Never the modal header ("Choose one —") or a mode not chosen (problem report PKSNR3).
+     */
+    fun sentence(item: arcanum.engine.state.StackItem?, verb: String, otherwise: String): String {
+        if (item == null) return otherwise
+        val ability = item.ability
+        val options = instructionsOf(ability)?.modes?.options ?: return sentence(ability, verb, otherwise)
+        val word = Regex("""\b$verb""", RegexOption.IGNORE_CASE)
+        val chosen = item.modes.distinct().mapNotNull { options.getOrNull(it)?.text?.takeIf(String::isNotBlank) }
+        chosen.flatMap(::sentences).firstOrNull { word.containsMatchIn(it) }?.let { return it }
+        val modeLines = options.mapNotNull { it.text }.flatMap(::sentences).toSet()
+        of(ability)?.let { text -> sentences(text).firstOrNull { it !in modeLines && !it.trimEnd().endsWith("—") && word.containsMatchIn(it) } }
+            ?.let { return it }
+        return chosen.singleOrNull()?.let { line -> sentences(line).joinToString(" ") } ?: otherwise
+    }
+
     private fun maySteps(step: Step): List<Step> = when (step) {
         is Step.May -> step.steps
         is Step.Pay -> step.steps

@@ -66,10 +66,19 @@ fun AccountEntry(controller: AuthController, reset: ResetController, catalog: Ca
         }
     }
     val landscape = screenWidthDp() > screenHeightDp()
+    // SYS-085, SYS-210 (owner, 2026-12-06: a conceded game's table lost Edge to edge): the table whenever the open game shows
+    // its table, an ended game's held at the end too (TRN-065, TRN-142); a result over the lobby is not the table
     val tabletop = state.account != null && state.destination == ShellDestination.GAMES && lobby?.state?.selected != null &&
-        lobby?.state?.detail?.lifecycle == org.asyncttwiz.protocol.GameLifecycle.ACTIVE
+        lobby.tableShown(lobby.state.detail)
     val edgeToEdge = rememberEdgeToEdge().first.value
     val hideNavigation = rememberHideNavigation().first.value
+    // Logging rule (owner, 2026-12-06): whether an ended game's open screen is the table, and with which display settings
+    val endedGame = lobby?.state?.detail?.takeIf { state.destination == ShellDestination.GAMES && lobby.state.selected != null &&
+        it.lifecycle != org.asyncttwiz.protocol.GameLifecycle.ACTIVE }
+    LaunchedEffect(endedGame?.id, endedGame?.lifecycle, tabletop) {
+        endedGame?.let { AppLog.info("display", "Ended game ${it.id.take(8)} (${it.lifecycle}) shows " + if (tabletop)
+            "its table: edge to edge $edgeToEdge, hide navigation buttons $hideNavigation" else "its lobby: the table's display settings off") }
+    }
     // SYS-079 (owner, 2026-11-29): with button navigation the table shows the navigation bar and leaves room for it, as other
     // screens do, unless "Hide navigation buttons" is on
     val navigationRoom = tableNavigationShown(LocalSystemNavigation.current, hideNavigation)

@@ -108,4 +108,48 @@ class TableRoomTest : E2e() {
         waitUntil("Alice's table shows the bar") { alice.navigationBarOnTable }
         waitUntil("the table ends above the bar") { kotlin.math.abs(bottom() - (whole - 48 * density)) < 1f }
     }
+
+    // SYS-085, SYS-210, TRN-065, TRN-142 (owner, 2026-12-06: after a concession the table dropped Edge to edge and showed the
+    // navigation buttons): with Edge to edge and Hide navigation buttons on, Alice concedes: her table with the result over its
+    // final board is still the table, edge to edge with the bar hidden; so is the table she opens again from the Games list
+    @Test fun anEndedGamesTableStaysEdgeToEdgeWithTheBarHidden() {
+        val edge = EdgeToEdgePreferences(AppPlatform.current)
+        val hide = org.asyncttwiz.android.HideNavigationPreferences(AppPlatform.current)
+        edge.enabled = true
+        hide.enabled = true
+        try {
+            startGame()
+            bothOpen()
+            bothKeep(bobAway = false)
+            waitUntil("Alice's running table edge to edge with the bar hidden") { alice.edgeToEdge && alice.tableShown && !alice.navigationBarOnTable }
+            alice.tap("Table actions")
+            waitUntil("Alice's table actions") { alice.showsText("Concede") }
+            alice.text("Concede").performClick()
+            waitUntil("the Concede dialog") { alice.showsText("You lose this game at once.") }
+            alice.text("Concede").performClick()
+            val dialog = hasTestTag(org.asyncttwiz.android.GAME_END_DIALOG_TAG)
+            waitUntil("Alice's result over her table", along = listOf(bob)) {
+                alice.shows(dialog) && alice.lobby.state.detail?.lifecycle == org.asyncttwiz.protocol.GameLifecycle.LOBBY
+            }
+            run(skip = java.time.Duration.ofSeconds(2))
+            assertTrue(alice.shows(dialog) && !alice.shows(hasTestTag("lobby-history-tab")), "still at the table")
+            assertTrue(alice.edgeToEdge, "the ended game's table still edge to edge")
+            assertTrue(alice.tableShown && !alice.navigationBarOnTable, "the ended game's table still hides the bar")
+            // TRN-142: opened again from the Games list, its table (the dialog over the final board) is the table too
+            alice.lobby.back()
+            waitUntil("Alice off the table") { !alice.shows(dialog) }
+            assertFalse(alice.edgeToEdge || alice.tableShown, "the Games list is not the table")
+            waitUntil("Alice's Games list or menu") { alice.showsText(game.gameName) || alice.shows(hasTestTag("menu-GAMES")) }
+            if (!alice.showsText(game.gameName)) alice.tagged("menu-GAMES").performClick()
+            waitUntil("the game in Alice's Games list") { alice.showsText(game.gameName) }
+            alice.nodes(hasText(game.gameName))[0].performScrollTo().performClick()
+            waitUntil("Alice's ended table again, edge to edge with the bar hidden") {
+                alice.shows(dialog) && !alice.shows(hasTestTag("lobby-history-tab")) && alice.edgeToEdge && alice.tableShown &&
+                    !alice.navigationBarOnTable
+            }
+        } finally {
+            edge.enabled = false
+            hide.enabled = false
+        }
+    }
 }

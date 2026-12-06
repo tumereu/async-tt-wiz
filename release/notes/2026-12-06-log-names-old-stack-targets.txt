@@ -1,0 +1,1 @@
+3: The game log names an ability that was targeted on the stack even many turns later, instead of "a spell or ability".

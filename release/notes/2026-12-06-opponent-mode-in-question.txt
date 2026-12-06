@@ -1,0 +1,1 @@
+3: When the other player's modal spell asks you to choose, the question shows the mode they chose, highlighted in the spell's text.

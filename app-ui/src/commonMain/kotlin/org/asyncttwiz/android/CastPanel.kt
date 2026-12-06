@@ -254,16 +254,19 @@ fun TablePickBar(pick: TablePick, line: String?, pieces: List<PickPiece>?, picke
     val now = pieces?.firstOrNull { it.now }?.text
     // STK-047 (owner rule, 2026-12-04): the title in the card's own words for the phrase picked now
     val title = pick.title(now)
+    // STK-230 (problem report PKSNR3: the other player's modal spell asked with nothing highlighted): with no phrase picked now,
+    // the clause the question asks shines in the whole text (a chosen mode's line)
+    val asked = if (pieces.isNullOrEmpty()) line?.let { AskedPart.clauses(it, askedWords(decision)) } else null
     // STK-047 (owner, prod 0.2.0: a spell's phrase wasn't highlighted): what the bar shows, so a report of it explains itself
     LaunchedEffect(decision.id, picked, now, pieces.isNullOrEmpty()) {
-        AppLog.info(log, "Pick bar \"${title}\" for ${decision.id.value}: ${if (pieces.isNullOrEmpty()) "plain sentence, no phrase " +
-            "to highlight (${line?.take(80)})" else "phrase now ${now?.let { "\"$it\"" } ?: "none"}, ${pieces.size} pieces"}, $picked picked")
+        AppLog.info(log, "Pick bar \"${title}\" for ${decision.id.value}: ${if (pieces.isNullOrEmpty()) "plain sentence (${line?.take(80)}), " +
+            askedLog(line, askedWords(decision), asked) else "phrase now ${now?.let { "\"$it\"" } ?: "none"}, ${pieces.size} pieces"}, $picked picked")
     }
     // UI review #4, #9: docked above the hand like every Automatum panel, never over it; STK-044: the title says only the
     // choice, the card it is for sits at the right. D1: a cost of battlefield permanents (a sacrifice) is picked the same way
     AutomatumDockBar(pick.description, eye = true) {
         // STK-047 (owner playtest 2026-11-06): the sentence the targets are for, under the title
-        TargetBarTitle(title, line, pickCount(pick, picked), pieces, ChoiceSourceWords.of(source, copy)?.name)
+        TargetBarTitle(title, line, pickCount(pick, picked), pieces, ChoiceSourceWords.of(source, copy)?.name, asked)
         // TRN-063 (owner playtest 2026-11-09): Done (None) is the main button
         if (pick.max != 1 || pick.min == 0) {
             val none = picked == 0

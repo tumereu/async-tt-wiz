@@ -112,6 +112,39 @@ class EventTargetTextTest {
         } finally { org.asyncttwiz.protocol.Faults.sink = sink }
     }
 
+    // HIS-244 (fault PHKN2U: "Stack target without a name"): Bob's activation copying a trigger of his targeted that trigger;
+    // two turns later the engine has forgotten the trigger (no Stack item, no recorded event), and the trigger's source has
+    // left too: the text names the trigger by its source as it was in the loaded events, no fault
+    @Test fun anAbilityTargetingATriggerGoneLongAgoNamesIt() {
+        val warden = id("bob.warden")
+        val wardenThere = card(warden, bob, Zone.Battlefield, "Ember Warden", 50)
+        val trigger = StackItem(ObjectId.StackItem("stack:trigger:184"), StackItemKind.Triggered, bob, warden, null,
+            AbilityOrigin.Printed(0, 0), timestamp = 51)
+        val copier = StackItem(ObjectId.StackItem("stack:activated:185"), StackItemKind.Activated, bob, herald, null,
+            AbilityOrigin.Printed(0, 0), targets = mapOf("target" to listOf(TargetRef.Object(trigger.id))), timestamp = 52)
+        val triggered = GameEvent("trig", "p", "bob", EnginePart(0, listOf(EngineStep(null, listOf(Change.StackItemAdded(trigger, 0))))))
+        val activated = GameEvent("act", "p", "bob", EnginePart(0, listOf(
+            EngineStep(Input.Activate(bob, herald, AbilityOrigin.Printed(0, 0)), listOf(Change.StackItemAdded(copier, 0))))))
+        val later = GameEvent("later", "p", "bob", EnginePart(0, listOf(EngineStep(null, listOf(
+            Change.StackItemRemoved(copier, 0), Change.StackItemRemoved(trigger, 0),
+            Change.ZoneChange(listOf(Move(wardenThere, wardenThere.copy(id = ObjectId.Card(warden.card, 1), zone = Zone.Exile), 0, 0))))))))
+        // Turn 5: the engine forgot turn 3's Stack; the warden's card has left the board this test keeps
+        val forgotten = GameState.of(players = listOf(PlayerState(alice, 20), PlayerState(bob, 20)),
+            objects = state.objects.filterKeys { it == herald }, battlefield = listOf(herald), turn = TurnState(5, alice, TurnStep.PrecombatMain))
+        val departed = Departed.of(listOf(triggered, activated, later))
+        val faults = mutableListOf<org.asyncttwiz.protocol.Fault>()
+        val sink = org.asyncttwiz.protocol.Faults.sink
+        org.asyncttwiz.protocol.Faults.sink = { faults += it }
+        try {
+            assertEquals("Bob activated Ember Herald's ability targeting Ember Warden's ability",
+                EngineEventText.of(activated, forgotten, "alice", names, departed))
+            assertEquals(emptyList(), faults.map { it.key })
+            // Without the loaded events it is the reported stand-in
+            assertTrue(EngineEventText.of(activated, forgotten, "alice", names, Departed.NONE).endsWith("targeting a spell or ability"))
+            assertEquals(listOf("EngineEventText: Stack target without a name"), faults.map { it.key }.distinct())
+        } finally { org.asyncttwiz.protocol.Faults.sink = sink }
+    }
+
     // HIS-243, HIS-244, HIS-240: a creature target by whose it is, for both players, in its controller's colour
     @Test fun aSpellNamesItsTarget() {
         assertEquals("Bob cast Storm Spark targeting your Ember Cub", text(cast(card(cub)), "alice"))

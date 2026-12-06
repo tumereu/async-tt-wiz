@@ -276,14 +276,20 @@ object EngineEventText {
         val s = state ?: return missing("target without a board", "a card")
         if (id !is ObjectId.Card) {
             // An ability or a copy on the Stack, by its source; once it has left, as the turns the engine keeps recorded it
-            val item = s.stackItems[id] ?: arcanum.engine.Inspect.events(s).asReversed().firstNotNullOfOrNull { logged ->
+            val recent = s.stackItems[id] ?: arcanum.engine.Inspect.events(s).asReversed().firstNotNullOfOrNull { logged ->
                 when (val c = logged.change) {
                     is Change.StackItemAdded -> c.item.takeIf { it.id == id }
                     is Change.StackItemRemoved -> c.item.takeIf { it.id == id }
                     else -> null
                 }
             }
-            val shown = item?.let { i -> org.asyncttwiz.automatum.ShownNames.of(s, i) { name(it, s, viewer) } }
+            // HIS-244 (fault PHKN2U: a trigger targeted two turns before the text was made): older than the turns the engine
+            // keeps, as it was on the Stack in the loaded events; its source named from them too once it has left
+            val item = recent ?: departed.item(id)
+            val shown = item?.let { i -> org.asyncttwiz.automatum.ShownNames.of(s, i) { source ->
+                name(source, s, viewer) ?: source?.let { departed[it] }?.takeIf { departedVisible(it.obj, viewer) }?.name } }
+            if (recent == null && item != null) noteOnce("$event/$id") { "${event.take(8)}: Stack target $id named from the loaded " +
+                "events: ${item.kind} of ${item.source}, shown as ${shown ?: "nothing"}" }
             return if (item != null && shown != null) Named(shown, item.controller.value) else missing("Stack target without a name", "a spell or ability")
         }
         fun whoseThere(zone: arcanum.api.Zone, owner: PlayerId, controller: PlayerId?) =
@@ -329,15 +335,20 @@ object EngineEventText {
 
     /** HIS-244 (problem reports CEAT8F, 2R59LS): one `D/game` line per event text naming an object from [Departed]. */
     @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
-    internal fun noteDeparted(event: String, id: ObjectId, gone: Departed.Entry) {
-        val key = "$event/$id"
+    internal fun noteDeparted(event: String, id: ObjectId, gone: Departed.Entry) = noteOnce("$event/$id") {
+        "${event.take(8)}: $id named from its leaving at event ${gone.event.take(8)}, zone ${gone.obj.zone} " +
+            "(${gone.name}${if (gone.obj.faceDown) ", face down" else ""})"
+    }
+
+    /** One `D/game` line ([message]) per [key] lately ([departedLogged]). */
+    @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+    private fun noteOnce(key: String, message: () -> String) {
         while (true) {
             val logged = departedLogged.load()
             if (key in logged) return
             if (departedLogged.compareAndSet(logged, (logged + key).takeLast(64))) break
         }
-        AppLog.debug("game", "${event.take(8)}: $id named from its leaving at event ${gone.event.take(8)}, zone ${gone.obj.zone} " +
-            "(${gone.name}${if (gone.obj.faceDown) ", face down" else ""})")
+        AppLog.debug("game", message())
     }
 
     /** What the table part of a table-only event says. */

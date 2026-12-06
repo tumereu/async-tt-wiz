@@ -155,7 +155,7 @@ fun WaitingLobby(controller: LobbyController, accountId: String, hamburger: (() 
     val state = controller.state
     ScreenBackHandler { controller.back() }
     // TRN-065 (owner, 2026-11-09): a concession or an accepted suggestion leaves both players at the table until both OKs stand
-    val atTable = state.detail?.takeIf { it.lifecycle == GameLifecycle.ACTIVE || controller.tableHeldAtEnd(it) }
+    val atTable = state.detail?.takeIf(controller::tableShown)
     // TRN-065 (owner, prod 0.2.0: a player left the table after a concession): which of the table and the lobby shows, and
     // why, on every change
     val where = state.detail?.let { d -> "${if (atTable != null) "table" else "lobby"} of ${d.id.take(8)} (${d.lifecycle}, revision " +

@@ -140,6 +140,8 @@ class RevealChoicesTest {
         assertEquals(listOf<String?>(knight), names(alices.model, assertNotNull(answered.chosen)), "his pick shown to her")
         assertTrue(!answered.quick && !answered.forced)
         assertTrue(alices.dismissReveal())
+        sim.settle()
+        assertNull(alices.reveal, "his answer's event shows her hand again in no panel: ${alices.openReveals}")
     }
 
     // STK-242, SYS-208, SYS-063: two of three Gray Wolves alike is one answer, which Bob's Quick gives: his panel opens with the Wolves it

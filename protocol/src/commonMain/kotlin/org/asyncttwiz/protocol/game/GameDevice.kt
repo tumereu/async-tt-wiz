@@ -1308,6 +1308,12 @@ class GameDevice(
             val what = "${if (mine) "own" else "${c.choice.chooser.value.take(8)}'s"} choice in ${event.id} from among ${c.cards.map { it.value }} " +
                 "(${c.choice.options.size} could be chosen), ${c.choice.how}${c.answeredBy?.let { ": ${it.why}" } ?: ""}"
             fun close() = merged.forEach { reveals[it.index] = it.value.copy(cards = emptyList()) }
+            // The resolution redone after an asked choice's answer (D29) shows or reveals its group's cards again: no news to a player
+            // who saw them in a panel of the choice (problem found by the e2e flow: a second look panel of the revealed hand)
+            if (!c.opened && (mine || c.seen) && merged.isNotEmpty()) {
+                close()
+                remember("$what: the reveals of its cards again in its answer's event closed: ${merged.map { it.value.cards.map { x -> x.value } }}")
+            }
             when {
                 // STK-242: answered for the chooser after it was asked (Quick): their panel opens where the answer was made
                 mine && !c.opened && c.choice.quick -> Unit

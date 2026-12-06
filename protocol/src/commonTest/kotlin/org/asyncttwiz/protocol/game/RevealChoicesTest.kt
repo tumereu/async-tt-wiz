@@ -43,7 +43,7 @@ class RevealChoicesTest {
     }
     private val wolf = Cards.invent("Gray Wolf", "{1}{G}", "Creature — Wolf", "", "2/2")
     private val knight = Cards.invent("Pale Knight", "{1}{W}", "Creature — Human Knight", "", "2/2")
-    private val ogre = Cards.invent("Hulking Ogre", "{3}{R}{R}", "Creature — Ogre", "", "5/5")
+    private val ogre = Cards.invent("Hulking Emberbrute", "{3}{R}{R}", "Creature — Ogre", "", "5/5")
 
     /** Alice's whole deck [hand] in her hand, Bob's of [spell]s; both playing live, Bob in his main phase. */
     private fun live(spell: String, hand: List<String>): DeviceSim {

@@ -121,7 +121,7 @@ class ChoiceAmongOthersTest {
 
     private val inquisition = Cards.invent("Ember Inquisition", "{B}", "Sorcery",
         "Target opponent reveals their hand. You choose a nonland card from it with mana value 2 or less. That player discards that card.")
-    private val ogre = Cards.invent("Hulking Ogre", "{3}{R}{R}", "Creature — Ogre", "", "5/5")
+    private val ogre = Cards.invent("Hulking Emberbrute", "{3}{R}{R}", "Creature — Ogre", "", "5/5")
     private val pup = Cards.invent("Ember Pup", "{R}", "Creature — Dog", "", "1/1")
     private val mayMill = Cards.invent("Ember Gleaning", "{0}", "Sorcery",
         "Mill four cards. You may put a creature card from among them into your hand.")

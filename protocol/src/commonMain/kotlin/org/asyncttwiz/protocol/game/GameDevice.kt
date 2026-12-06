@@ -4115,6 +4115,8 @@ class GameDevice(
         var events = 0
         var ahead: Plan? = null
         var aheadAt: String? = null
+        /** The state at [at] while it waits, to follow what comes after it ([Macros.follow]). */
+        var waitModel: GameModel? = null
         var started = 0L
     }
 
@@ -4330,13 +4332,19 @@ class GameDevice(
             if (r.waiting == null) {
                 macroLog("round ${r.round}/${r.rounds}: ${after.size} event(s) of passes or answers came after its last one: it goes on from them")
             } else {
-                val ownAnswers = after.count { e -> e.author == me.value && e.assumed == null && e.macro == null && e.engine?.steps.orEmpty().any { it.input is Input.Answer } }
-                if (r.asking && ownAnswers == 0) return null
+                // The player's own decisions among them (an "Ask me" answer and the passes their device folded in after it) answer
+                // the round's next steps, each step what it made
                 val made = r.made.map { it.toMutableList() }.toMutableList()
-                if (r.asking) { r.step++; made += mutableListOf<ObjectId>() }
-                for (e in after) made.lastOrNull()?.let { list -> Macros.newObjects(e.engine?.changes.orEmpty()).forEach { if (it !in list) list += it } }
-                macroLog("round ${r.round}/${r.rounds} goes on after ${after.size} event(s) it waited for (${r.waiting})${if (r.asking) ", your answer at step ${r.step}" else ""}")
+                val own = r.waitModel?.copy()?.let { m -> runCatching { Macros.follow(m, after, me, made) }.getOrNull() } ?: run {
+                    macroLog("round ${r.round}/${r.rounds}: what came after its wait couldn't be followed: it ends"); endRun("what came after its wait couldn't be followed", null)
+                    return null
+                }
+                if (r.asking && own == 0) return null
+                macroLog("round ${r.round}/${r.rounds} goes on after ${after.size} event(s) it waited for (${r.waiting}): $own step(s) of yours " +
+                    "answered in them, from step ${r.step + 1} to ${r.step + own}")
+                r.step += own
                 r.made = made
+                r.waitModel = null
                 r.waiting = null
                 r.asking = false
             }
@@ -4357,7 +4365,11 @@ class GameDevice(
         r.ahead = null
         when (val end = plan.end) {
             is RoundEnd.Stop -> {
-                macroLog("round ${r.round}/${r.rounds} tried: stops: ${end.why} (nothing of it made)")
+                macroLog("round ${r.round}/${r.rounds} tried from step ${r.step + 1}: stops: ${end.why} (nothing more of it made)")
+                // HIS-280: the game log says why on an event of its own (no event of the repeat carries the stop: it wasn't known
+                // as its last event was made, the round having waited, or none was made)
+                val mark = MacroMark(r.from, r.macro.steps.size, r.rounds, r.round - 1, MacroEnd.Stopped(end.why))
+                makePlanned(Planned(assumed = false), mark)?.let { macroLog("the stop's own event couldn't be made: $it") }
                 endRun(end.why, MacroEnd.Stopped(end.why))
                 return false
             }
@@ -4368,6 +4380,7 @@ class GameDevice(
                 r.waiting = end.why
                 r.asking = end.ask
                 r.at = session.tip
+                r.waitModel = model.copy()
                 r.inputs = opponentInputs
                 macroLog("round ${r.round}/${r.rounds}: ${plan.events.size} events made up to step ${plan.step + 1}, waits: ${end.why}")
                 return plan.events.isNotEmpty()

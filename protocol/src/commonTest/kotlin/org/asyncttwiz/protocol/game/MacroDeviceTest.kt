@@ -381,7 +381,9 @@ class MacroDeviceTest {
         val head = sim.server.head
         assertTrue(sim.device(sim.alice).macro(MacroCommand.Repeat(5)))
         sim.settle()
-        assertEquals(head, sim.server.head, "nothing of the round made")
+        // HIS-280: nothing of the round made; its stop told on an event of its own
+        assertEquals(head, sim.server.line().last().parentId, "nothing of the round made")
+        assertNull(sim.server.line().last().engine)
         assertEquals(life, life(sim, sim.alice))
         val ended = assertNotNull(sim.device(sim.alice).macroShown()?.run?.waiting)
         assertEquals("Stopped after 0 of 5: step ${i + 1}, the ${slot.name} token is gone", ended)
@@ -432,6 +434,34 @@ class MacroDeviceTest {
         sim.settle()
         assertEquals(before + 2, life(sim, sim.alice))
         assertEquals("Repeated 2 times", alices.macroShown()?.run?.waiting)
+        // Each round's steps line up with the recorded ones: her answer and the pass her device folded in after it count as the
+        // steps they answer, so each round makes the recorded passes, no more
+        val passes = alices.settings.macros.single().steps.count { it.kind == "Pass" }
+        val repeated = sim.server.line().dropWhile { it.macro == null }
+        assertEquals(2 * passes, repeated.flatMap { it.engine?.steps.orEmpty() }.count { it.assumedBy == null && it.input == Input.PassPriority(sim.alice) })
+        assertTrue(mainOf(sim, sim.alice), "the rounds end where the recorded one did")
+    }
+
+    // HIS-280, STK-252 (spec point 6): a round that waited for Alice's "Ask me" answer and then can't go on (no Well left to pay the
+    // Mender) tells why in the game log too: on an event of its own, "Stopped after 2 of 3: step …"
+    @Test
+    fun aStopAfterAWaitIsToldInTheLog() {
+        val sim = recorded(wells = 3)
+        val alices = sim.device(sim.alice)
+        val choice = draft(sim).indexOfFirst { it.kind == "ChooseObjects" }
+        assertTrue(alices.macro(MacroCommand.SetQualifier(choice, 0, Qualifier.AskMe)))
+        assertTrue(alices.macro(MacroCommand.Repeat(3)))
+        repeat(3) {
+            sim.settle()
+            val d = alices.model.engine.pending?.decision as? Decision.ChooseObjects ?: return@repeat
+            assertIs<GameDevice.Acted.Sent>(alices.act(Input.Answer(d.id, Answer.Objects(listOf(d.options.first { Macros.nameOf(alices.model, it) == revenant })))))
+        }
+        sim.settle()
+        val last = sim.server.line().last { it.macro != null }
+        val ended = assertNotNull(Macros.ended(assertNotNull(last.macro)))
+        assertTrue(ended.startsWith("Stopped after 2 of 3: step "), ended)
+        assertEquals(ended, alices.macroShown()?.run?.waiting)
+        assertNull(last.engine, "told on an event of its own")
     }
 
     // STK-251, STK-252 (spec point 6): a question no longer asked: with the Cub gone the Altar's sacrifice has one choice (the
@@ -445,7 +475,9 @@ class MacroDeviceTest {
         val head = sim.server.head
         assertTrue(alices.macro(MacroCommand.Repeat(3)))
         sim.settle()
-        assertEquals(head, sim.server.head, "nothing of the round made")
+        // HIS-280: nothing of the round made; its stop told on an event of its own
+        assertEquals(head, sim.server.line().last().parentId, "nothing of the round made")
+        assertNull(sim.server.line().last().engine)
         val ended = assertNotNull(alices.macroShown()?.run?.waiting)
         assertTrue(ended.startsWith("Stopped after 0 of 3: step ${choice + 1}, no question to answer"), ended)
     }

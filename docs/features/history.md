@@ -82,7 +82,7 @@ in undo.md.
 - **HIS-105** At a playback stop the table is live at that point, exactly like live play: quick actions, the main button (Resolve with something on the Stack, STK-029), casting and activating, with nothing saying it was assumed. Answering the same confirms it and playback goes on by itself (an answer that starts the same and goes on, such as passing and then the discard it leads to, confirms it and the rest is your next action); anything else is a branch (HIS-097). (r53)
 
 - **HIS-279** The other player's repeat of a macro (STK-251) plays back as one band over the bottom of the board, "<name> repeats a <n>-step macro ×N" and "round k / N", with Skip to end, Skip 10 and Stop here. Its rounds go by at a quick pace, opening no plays shown (HIS-112), and playback doesn't stop inside it by your response mode; Stop here stops at your next point inside it, where acting shortens the repeat (CR 732.2a: a branch, the rounds after it taken back, HIS-097) and passing goes on. Skips stop at a reveal panel (HIS-110). (owner, 2026-12-06)
-- **HIS-280** An event of a repeat reads as any event, its first one adding "Alice repeats a 6-step macro ×100" ("You repeat …") and its last one how it ended: "Repeated 100 times", or "Stopped after 37 of 100: step 3, …" with the step and why. (owner, 2026-12-06)
+- **HIS-280** An event of a repeat reads as any event, its first one adding "Alice repeats a 6-step macro ×100" ("You repeat …") and its last one how it ended: "Repeated 100 times", or "Stopped after 37 of 100: step 3, …" with the step and why; a stop found only after a round that waited (STK-251), or before any round was made, is told so on an event of its own. (owner, 2026-12-06)
 
 ## Event text chip
 

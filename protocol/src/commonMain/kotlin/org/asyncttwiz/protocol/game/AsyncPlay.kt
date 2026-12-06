@@ -324,7 +324,8 @@ object Rewind {
      * while they still apply there. */
     fun standing(after: List<GameEvent>, player: PlayerId): List<GameEvent> =
         // TRN-065: an OK stood on the result the rewind takes back: it never stands
-        after.filter { it.author != player.value && it.engine == null && it.table.none { c -> c is TableChange.LineMoved || c is TableChange.ResultOk } }
+        // HIS-280: nor does a repeat's stop told on an event of its own
+        after.filter { it.author != player.value && it.engine == null && it.macro == null && it.table.none { c -> c is TableChange.LineMoved || c is TableChange.ResultOk } }
 
     /**
      * What a rewind by [player] to [target] adds (owner's rule 2026-11-04: an undo only pops events, it adds none of its

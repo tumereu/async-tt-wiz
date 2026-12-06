@@ -293,6 +293,27 @@ object Macros {
         return steps
     }
 
+    /**
+     * [events] played on [model] (used up, the state they were made on) as a round of a repeat goes on after them: how many of
+     * [me]'s own decisions they made (the steps they answered: an "Ask me" step's answer and what the player's device folded in
+     * after it), with what each step made added to [made] (a new list per own decision, [Qualifier.MadeThisRound]).
+     */
+    fun follow(model: GameModel, events: List<GameEvent>, me: PlayerId, made: MutableList<MutableList<ObjectId>>): Int {
+        var own = 0
+        for (event in events) {
+            for (step in event.engine?.steps.orEmpty()) {
+                val input = step.input
+                if (input != null && step.assumedBy == null && own(model, input, me)) { own++; made += mutableListOf<ObjectId>() }
+                model.changing()
+                step.changes.forEach { model.engine.apply(it) }
+                made.lastOrNull()?.let { list -> newObjects(step.changes).forEach { if (it !in list) list += it } }
+            }
+            for (change in event.table) model.applyTable(change)
+            model.afterEvent()
+        }
+        return own
+    }
+
     /** Whether [input] on [model] (before it) is one of [me]'s own decisions a macro records. */
     fun own(model: GameModel, input: Input, me: PlayerId): Boolean {
         val s = model.engine
@@ -536,7 +557,8 @@ object Macros {
     fun problem(mark: MacroMark): String? = when {
         mark.run.isEmpty() || mark.run.length > 64 -> "A repeat id empty or too long"
         mark.rounds !in 1..MAX_ROUNDS -> "A repeat of ${mark.rounds} rounds (at most $MAX_ROUNDS)"
-        mark.round !in 1..mark.rounds -> "Round ${mark.round} of ${mark.rounds}"
+        // A stop told on an event of its own (after a round that waited) counts the rounds made: none, at the first
+        mark.round !in (if (mark.end is MacroEnd.Stopped) 0 else 1)..mark.rounds -> "Round ${mark.round} of ${mark.rounds}"
         mark.steps !in 1..MAX_STEPS -> "A macro of ${mark.steps} steps"
         (mark.end as? MacroEnd.Stopped)?.reason?.length ?: 0 > MAX_TEXT -> "A reason too long"
         else -> null

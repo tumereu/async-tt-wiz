@@ -142,7 +142,8 @@ object Authority {
                 allowed(change, author, model, rules)
                 try { builder.table(change) } catch (e: IllegalStateException) { throw Refusal("Table change doesn't fit: ${e.message}") }
             }
-            if (builder.empty) throw Refusal("An empty submission")
+            // HIS-280: an event of only a repeat's stop (its reason for the game log) is the one event with nothing else in it
+            if (builder.empty && (submission.macro?.end !is MacroEnd.Stopped || submission.acts.isNotEmpty())) throw Refusal("An empty submission")
             // I-D56 §5: while the author's line is tentative, nothing may show them a card they couldn't see before
             // The model is the state after [changes] ([before] is after the line's reorder when the event starts one)
             val checked = before

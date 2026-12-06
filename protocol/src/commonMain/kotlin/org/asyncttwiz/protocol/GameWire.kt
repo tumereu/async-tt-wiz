@@ -261,7 +261,7 @@ object GameWire {
             val submission = command.action.submission
             require(DeckValidation.uuid(submission.id) && DeckValidation.uuid(submission.parentId))
             require(submission.acts.size <= MAX_SUBMITTED && submission.table.size <= MAX_SUBMITTED)
-            require(submission.acts.isNotEmpty() || submission.table.isNotEmpty())
+            require(submission.acts.isNotEmpty() || submission.table.isNotEmpty() || submission.macro?.end is org.asyncttwiz.protocol.game.MacroEnd.Stopped)
             // Macros (owner 2026-12-06): a repeat's mark within its limits (at most Macros.MAX_ROUNDS rounds)
             submission.macro?.let { require(org.asyncttwiz.protocol.game.Macros.problem(it) == null && DeckValidation.uuid(it.run)) }
         } else if (command.action is GameAction.SetAssumeReveals || command.action == GameAction.AcknowledgeResult) {

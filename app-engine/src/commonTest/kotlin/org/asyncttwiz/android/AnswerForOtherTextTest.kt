@@ -14,13 +14,12 @@ import org.asyncttwiz.protocol.game.GameEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** STK-237 (Autoplay, owner 2026-12-06): an answer the other player's device gave for a player reads as that player's answer. */
+/** SYS-206: an answer the other player's device gave for a player (their Quick's one answer) reads as that player's answer. */
 class AnswerForOtherTextTest {
     private val alice = PlayerId("alice")
     private val names = mapOf("alice" to "Alice", "bob" to "Bob")
 
-    // STK-237, SYS-206: Alice's remembered yes, given by Bob's device in an event of his, reads "Alice chose" (to Alice "You chose"),
-    // never as Bob's
+    // SYS-206: Alice's one answer, given by Bob's device in an event of his, reads "Alice chose" (to Alice "You chose"), never as Bob's
     @Test fun anAnswerGivenForAPlayerReadsAsTheirs() {
         val may = Decision.May(DecisionId("d1"), alice, null, "Draw a card?")
         val answered = Change.PendingSet(Pending(may, Continuation.StateBased()), null)

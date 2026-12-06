@@ -1705,7 +1705,7 @@ class GameDevice(
         return when (val point = point(s)) {
             is Point.Automatic -> {
                 if (s.pending?.decision?.let { Host.decider(s, it.player) } == opponent)
-                    remember("answering ${opponent.value.take(8)}'s question for them (${if (autoplayGave == point.input) "their autoplay" else "their Quick, SYS-063"}): ${point.input}")
+                    remember("answering ${opponent.value.take(8)}'s one-answer question for them (their Quick, SYS-063): ${point.input}")
                 make(point.input, assumed = false) is Acted.Sent
             }
             // ... and its assumption exactly a press of Assume
@@ -1922,14 +1922,10 @@ class GameDevice(
             return null
         }
         if (found == null) return null
-        if (!simulating) autoplaySaid("Autoplay answers $whose ${d.kind} ${d.id.value} on ${me.value.take(8)}'s device with ${found.first.answer}: " +
+        if (!simulating) autoplaySaid("Autoplay ${if (player == me) "answers" else "assumes"} $whose ${d.kind} ${d.id.value} on ${me.value.take(8)}'s device with ${found.first.answer}: " +
             "remembered ${Autoplays.describe(found.second)}")
-        autoplayGave = found.first
         return found.first
     }
-
-    /** The answer [autoplayed] gave last (the device's record names it). */
-    private var autoplayGave: Input.Answer? = null
 
     /** The judgement [autoplaySaid] said last. */
     private var autoplayLine: String? = null
@@ -1975,9 +1971,11 @@ class GameDevice(
         val d = s.pending?.decision
         if (d != null) {
             if (d !is Decision.Random) WhoActs.automaticAnswer(m, d)?.let { return Point.Automatic(it) }
-            // Autoplay (owner 2026-12-06): their remembered answer, given for them while they aren't in Control
-            if (d !is Decision.Random) theirAutoplay(d, m)?.takeIf { m !== model || reveals["${session.tip}:$it"] == null }
-                ?.let { return Point.Automatic(it) }
+            // Autoplay (owner 2026-12-06): their remembered answer, assumed for them while they aren't in Control (an assumption,
+            // so their playback in Control stops there and may branch, HIS-095), unless it would show what the information rule
+            // holds back
+            if (d !is Decision.Random) theirAutoplay(d, m)?.takeIf { assumable(it, m) && (m !== model || revealing(it) == null) }
+                ?.let { return Point.Assume(it) }
             // SYS-063 (owner 2026-11-19): their one-answer question while they are on Quick
             if (d !is Decision.Random) theirOneAnswer(d, m)?.takeIf { m !== model || reveals["${session.tip}:$it"] == null }
                 ?.let { return Point.Automatic(it) }
@@ -2036,7 +2034,7 @@ class GameDevice(
 
     /** Whether this player may assume [input] of the other player's here (§3: the server's own rules). */
     private fun assumable(input: Input, m: GameModel = model): Boolean =
-        try { WhoActs.kind(m, input, me, assumed = true) is WhoActs.Kind.Assumed } catch (_: Refusal) { false }
+        try { WhoActs.kind(m, input, me, assumed = true, autoplay = autoplayPlayers()) is WhoActs.Kind.Assumed } catch (_: Refusal) { false }
 
     /** What assuming [input] at the tip would show this player that the information rule holds back (§5), or null: its
      * whole outcome, up to the next decision. Worked out once per point (the probe is taken back). */
@@ -2414,16 +2412,15 @@ class GameDevice(
                 val answer = WhoActs.automaticAnswer(model, d)
                     ?: if (own && Host.decider(s, d.player) == me) ownAutoplay(model, d) ?: oneAnswer(s, d) else null
                 if (answer == null) {
-                    // SYS-063 (owner 2026-11-19): the other player's one-answer question while they are on Quick, or (owner
-                    // 2026-12-06) their remembered answer, unless what it shows is what the information rule holds back on a
-                    // tentative line
-                    val auto = if (Host.decider(s, d.player) == opponent) theirAutoplay(d) else null
-                    val theirs = auto ?: (if (Host.decider(s, d.player) == opponent) theirOneAnswer(d) else null) ?: return
+                    // SYS-063 (owner 2026-11-19): the other player's one-answer question while they are on Quick, unless what it
+                    // shows is what the information rule holds back on a tentative line (their remembered answer, Autoplay, is an
+                    // assumption: its own event, made at the next point)
+                    val theirs = (if (Host.decider(s, d.player) == opponent) theirOneAnswer(d) else null) ?: return
                     val mark = builder.mark()
                     builder.perform(theirs)
                     builder.answerRandoms()
                     if (guard != null && shows(guard, builder) != null) { builder.takeBack(mark); return }
-                    remember("answered ${opponent.value.take(8)}'s question for them in the event (${if (auto != null) "their autoplay" else "their Quick, SYS-063"}): $theirs")
+                    remember("answered ${opponent.value.take(8)}'s one-answer question for them in the event (their Quick, SYS-063): $theirs")
                     return@repeat
                 }
                 builder.perform(answer)

@@ -190,8 +190,8 @@ class AutoplayTest {
         assertNull(Autoplays.answerOf(model, may.copy(payable = false), Autoplay().with(yes)), "a yes that can't be paid")
     }
 
-    // STK-237, STK-238, SYS-071, STK-036: the server takes another device's answer for Alice's "you may" only as her remembered answer, and
-    // never while she is in Control
+    // STK-237, STK-238, SYS-071, STK-036: the server takes another device's assumption of Alice's "you may" only as her remembered
+    // answer, and never while she is in Control
     @Test
     fun theServerTakesARememberedAnswerFromAnyDeviceOutsideControl() {
         val g = game(List(40) { trio })
@@ -201,7 +201,7 @@ class AutoplayTest {
         val yes = assertIs<Remembered.May>(Autoplays.entry(g.server.state(), may, Answer.YesNo(true)))
         val server = g.server
         server.seen(g.bob, server.head)
-        fun answer(id: String, value: Boolean) = Submission(id, server.head, listOf(Act.Perform(Input.Answer(may.id, Answer.YesNo(value)))))
+        fun answer(id: String, value: Boolean) = Submission(id, server.head, listOf(Act.Perform(Input.Answer(may.id, Answer.YesNo(value)), assumed = true)))
         assertTrue(server.submit(answer("none", true), g.bob).isFailure, "nothing remembered: only Alice decides")
         server.autoplay = Autoplays.counted(mapOf(g.alice to (ResponseMode.FullControl to Autoplay().with(yes))))
         assertTrue(server.submit(answer("control", true), g.bob).isFailure, "Alice in Control: nothing autoplayed")

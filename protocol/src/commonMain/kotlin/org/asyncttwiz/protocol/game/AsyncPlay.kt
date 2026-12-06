@@ -63,10 +63,14 @@ object NextStop {
 
     /**
      * Whether [player]'s playback stops at their assumed [input] on [state] in [mode] (I-D56 §7): assumed blocks and
-     * keeps always; an assumed pass with Full control always, with Normal at their pauses, with Auto-skip at the pauses
+     * keeps always; their remembered answer (Autoplay) only in Control; an assumed pass with Full control always, with Normal at their pauses, with Auto-skip at the pauses
      * where they could respond, judged with their own cards (their device's judgement: "Skip when I have no choice" on).
      */
     fun stopsAt(state: GameState, input: Input, player: PlayerId, mode: ResponseMode): Boolean {
+        // Autoplay (owner 2026-12-06, HIS-095): the player's remembered answer to a "you may" or the order of their triggers, given
+        // by the other player's device: a stop only in Control, where they may answer otherwise
+        if (input is Input.Answer && state.pending?.decision?.let { d -> d.id == input.decision && (d is arcanum.engine.decision.Decision.May ||
+                d is arcanum.engine.decision.Decision.OrderTriggers) } == true) return mode == ResponseMode.FullControl
         if (input !is Input.PassPriority) return true
         return when (mode) {
             ResponseMode.FullControl -> true

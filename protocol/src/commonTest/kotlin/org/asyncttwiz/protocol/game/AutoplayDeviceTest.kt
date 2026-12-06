@@ -70,15 +70,16 @@ class AutoplayDeviceTest {
         return sim
     }
 
-    // STK-237, STK-026 (Autoplay, owner 2026-12-06): Alice away, Bob's device gives her remembered yes as her own answer (made on his
-    // device, not assumed), and his game goes on to his main phase without waiting for her
+    // STK-237, STK-026 (Autoplay, owner 2026-12-06): Alice away, Bob's device gives her remembered yes for her (an assumption of her
+    // answer, made on his device), and his game goes on to his main phase without waiting for her
     @Test
     fun theOtherPlayersDeviceGivesARememberedAnswer() {
         val sim = secondPup(ResponseMode.AutoSkip)
         assertEquals(22, life(sim, sim.alice), "her remembered yes gained the life")
         val answered = sim.server.line().last { e -> e.engine?.steps.orEmpty().any { (it.input as? Input.Answer)?.answer is Answer.YesNo } }
         assertEquals(sim.bob.value, answered.author, "made on Bob's device")
-        assertTrue(answered.engine!!.steps.none { it.assumedBy != null && (it.input as? Input.Answer)?.answer is Answer.YesNo }, "not assumed")
+        assertEquals(sim.bob, answered.assumed?.assumedBy, "Bob's assumption of her answer")
+        assertEquals(Answer.YesNo(true), (answered.assumed?.input as? Input.Answer)?.answer)
         assertTrue(sim.device(sim.bob).status !is GameDevice.Status.Waiting, "Bob doesn't wait: ${sim.device(sim.bob).status}")
         assertEquals(false, sim.serverWaits()[sim.alice], "the game doesn't wait for Alice")
     }
@@ -91,5 +92,46 @@ class AutoplayDeviceTest {
         val wait = assertIs<GameDevice.Status.Waiting>(sim.device(sim.bob).status)
         assertIs<GameDevice.Wait.Choosing>(wait.reason)
         assertEquals(true, sim.serverWaits()[sim.alice], "the game waits for Alice")
+    }
+
+    /** Alice comes back after [secondPup] in [mode]: her device loaded and played back to its first stop. */
+    private fun aliceBack(mode: ResponseMode): DeviceSim {
+        val sim = secondPup(ResponseMode.AutoSkip)
+        val alice = sim.alice
+        if (mode != sim.device(alice).settings.mode) { sim.device(alice).settings(sim.device(alice).settings.copy(mode = mode)); sim.flush(alice) }
+        sim.load(alice)
+        sim.device(alice).play()
+        sim.device(alice).playToStop()
+        return sim
+    }
+
+    // HIS-095, STK-237 (Autoplay, owner 2026-12-06): outside Control Alice's catch-up playback doesn't stop at the answer Bob's device
+    // gave for her
+    @Test
+    fun playbackOutsideControlDoesntStopAtARememberedAnswer() {
+        val sim = aliceBack(ResponseMode.AutoSkip)
+        val status = sim.device(sim.alice).status
+        assertTrue(status !is GameDevice.Status.Stopped, "no stop: $status")
+    }
+
+    // HIS-095, STK-237, STK-238: in Control her playback stops before it, as at her decisions; answering otherwise there branches
+    @Test
+    fun playbackInControlStopsAtARememberedAnswerAndMayBranch() {
+        val sim = aliceBack(ResponseMode.FullControl)
+        val alices = sim.device(sim.alice)
+        // Control stops at Bob's assumed passes too: she confirms them on to the answer given for her
+        repeat(20) {
+            val at = alices.status as? GameDevice.Status.Stopped ?: return@repeat
+            if (at.assumed !is Input.PassPriority) return@repeat
+            alices.act(at.assumed)
+            sim.settle(only = listOf(sim.alice))
+            alices.playToStop()
+        }
+        val stop = assertIs<GameDevice.Status.Stopped>(alices.status)
+        assertEquals(Answer.YesNo(true), (stop.assumed as Input.Answer).answer)
+        val may = assertIs<Decision.May>(alices.model.engine.pending?.decision)
+        assertIs<GameDevice.Acted.Sent>(alices.act(Input.Answer(may.id, Answer.YesNo(false))))
+        sim.settle(only = listOf(sim.alice))
+        assertEquals(21, life(sim, sim.alice), "her no on a new line: the life not gained")
     }
 }

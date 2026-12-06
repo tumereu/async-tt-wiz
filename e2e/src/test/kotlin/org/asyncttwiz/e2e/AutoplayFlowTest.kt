@@ -32,7 +32,7 @@ class AutoplayFlowTest : E2e() {
     // STK-232, STK-236, STK-237, STK-026, HIS-095 (Autoplay, owner 2026-12-06): Alice answers her Ember Watcher's "you may gain 1 life"
     // yes with Remember on in Bob's turn; Bob's phone learns it. Alice leaves; Bob casts again and his phone gives her remembered
     // yes for her: she gains the life, his game goes on to his main phase without waiting for her, and her catch-up playback on
-    // her return doesn't stop at the answer given for her
+    // her return (Quick) doesn't stop at the answer given for her
     @Test fun theOtherPlayersPhoneGivesARememberedYesWhileTheyAreAway() {
         startGame(TestDeck("Watchers", listOf(TestCards.watcher to 40)), TestDeck("Pups", listOf(TestCards.pup to 40)))
         bothOpen()
@@ -71,7 +71,7 @@ class AutoplayFlowTest : E2e() {
         assertTrue(bob.game!!.shown!!.status !is GameDevice.Status.Waiting, "Bob doesn't wait for Alice: ${bob.game!!.shown!!.status}")
         val answered = bob.engine { device.session.events }.last { e -> e.engine?.steps.orEmpty().any { (it.input as? Input.Answer)?.answer == Answer.YesNo(true) } }
         assertEquals(bob.id, answered.author, "made on Bob's phone")
-        assertTrue(answered.engine!!.steps.none { it.assumedBy != null && it.input is Input.Answer }, "her own answer, not assumed")
+        assertEquals(bob.me, answered.assumed?.assumedBy, "assumed for her by her remembered yes")
         // HIS-095: her catch-up playback shows Bob's moves without stopping at the answer given for her
         alice.back()
         var stopped = false
@@ -81,6 +81,11 @@ class AutoplayFlowTest : E2e() {
             alice.state.player(alice.me).life == 22 && alice.game?.shown?.behind == false
         }
         assertFalse(stopped, "no playback stop at the answer given for her")
+        // STK-237, HIS-239: an event of its own in the game log: to Bob his assumption of her answer, to her her own
+        bob.openGameLog(this)
+        waitUntil("Bob's log naming her answer") { bob.gameLogLines().any { "${alice.name} chose (assumed)" in it } }
+        alice.openGameLog(this)
+        waitUntil("Alice's log naming her answer") { alice.gameLogLines().any { it.startsWith("You chose") } }
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")
     }
 

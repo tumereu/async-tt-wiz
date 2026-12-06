@@ -217,11 +217,11 @@ object WhoActs {
         val decider = Host.decider(state, player)
         if (!assumed) {
             if (decider == author) return Kind.Own
-            if (automatic(model, input, player, decision, quick, autoplay)) return Kind.Automatic
+            if (automatic(model, input, player, decision, quick)) return Kind.Automatic
             throw Refusal("Only $decider decides this (I-D56 §6)")
         }
         if (decider == author) throw Refusal("An input of your own isn't assumed")
-        assumable(state, input, player, author)?.let { throw Refusal(it) }
+        assumable(model, input, player, author, autoplay)?.let { throw Refusal(it) }
         return Kind.Assumed(player)
     }
 
@@ -248,14 +248,10 @@ object WhoActs {
      * order-free division of combat damage answered with the suggestion, is gone: every division the engine asks for is its
      * player's (STK-033, owner 2026-11-19).
      */
-    private fun automatic(model: GameModel, input: Input, player: PlayerId, decision: Decision?, quick: Set<PlayerId> = emptySet(),
-        autoplay: Map<PlayerId, Autoplay> = emptyMap()): Boolean {
+    private fun automatic(model: GameModel, input: Input, player: PlayerId, decision: Decision?, quick: Set<PlayerId> = emptySet()): Boolean {
         if (input is Input.PassPriority) return Stops.forcedPass(model, player)
         if (input !is Input.Answer || decision == null || decision.player != player) return false
         if (input == earlyAnswer(model, decision)) return true
-        // (e) Autoplay (owner 2026-12-06): the player's remembered answer to it, given by any device as their own (never in Control:
-        // the caller counts no autoplay of a player there)
-        if (input == Autoplays.answerOf(model, decision, autoplay[player])) return true
         // (d) SYS-063, item a819b9ffdd (owner 2026-11-19): a one-answer question of a player on Quick, answered by any device
         // (its only answer judged with every card, the hidden ones included: phones may hold what they never show)
         return player in quick && input == quickAnswer(model, decision)
@@ -438,6 +434,16 @@ object WhoActs {
     /** Why [author] may not assume [input] of [player] here (I-D56 §3), or null: a pass anywhere but at [player]'s stop,
      * blocks without costs to block (CR 509.1d), or the opening keep (HIS-096: by the starting player once their own opening
      * is done; where [player]'s last mulligan still owes cards to the bottom, first its stand-in choice, [Reapply.standIn]). */
+    private fun assumable(model: GameModel, input: Input, player: PlayerId, author: PlayerId, autoplay: Map<PlayerId, Autoplay>): String? {
+        val state = model.engine
+        // Autoplay (owner 2026-12-06): [player]'s remembered answer to their open "you may" or trigger order, which the author's
+        // device gives for them as an assumption of their answer (so their Control playback may stop there and branch, HIS-095)
+        val d = (input as? Input.Answer)?.let { a -> state.pending?.decision?.takeIf { it.id == a.decision } }
+        if (d != null && (d is Decision.May || d is Decision.OrderTriggers) && d.player == player)
+            return if (Autoplays.answerOf(model, d, autoplay[player]) == input) null else "Not their remembered answer (Autoplay)"
+        return assumable(state, input, player, author)
+    }
+
     private fun assumable(state: GameState, input: Input, player: PlayerId, author: PlayerId): String? = when {
         input is Input.PassPriority -> when {
             state.pending != null || state.priority.holder != player -> "Not an assumable input"

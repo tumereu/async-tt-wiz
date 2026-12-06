@@ -16,11 +16,13 @@ import kotlin.test.assertTrue
 /**
  * HIS-110, HIS-233 (problem report E9UCDK, 2026-12-03): one event can open several reveal panels (Etali exiling from every
  * library: one panel per library). Each is closed by its own dismissal: dismissing the first leaves the second open and
- * playback held, the second frees it.
+ * playback held, the second frees it. STK-244 (owner, 2026-12-06): a choice from among the cards exiled ("You may cast any number of spells
+ * from among the nonland cards exiled this way") is one panel instead, the choice's (RevealChoicesTest), so the spell here exiles from
+ * every library with no choice among the cards.
  */
 class RevealsOfOneEventTest {
-    private val sweep = Cards.invent("Rift Sweep", "{0}", "Sorcery", "Each player exiles cards from the top of their library until they " +
-        "exile a nonland card. You may cast any number of spells from among the nonland cards exiled this way without paying their mana costs.")
+    private val sweep = Cards.invent("Rift Gamble", "{0}", "Sorcery", "Each player exiles the top card of their library. Until end of turn, " +
+        "you may play the card you own exiled this way and each other card exiled this way with lesser mana value than it without paying their mana costs.")
     private val bear = Cards.invent("Rift Bear", "{0}", "Creature — Bear", "", "2/2")
 
     /** Bob's deck of Islands and Rift Sweeps, Alice's of Forests and Rift Bears, the game's assume reveal settings the default ones

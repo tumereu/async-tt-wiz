@@ -116,4 +116,124 @@ class ChoiceAmongOthersTest {
         resolveAll()
         expect { knight.controller shouldBe alice.id }
     }
+
+    // ---- One combination: chosen without asking (CR 609.3), and recorded for the hosts
+
+    private val inquisition = Cards.invent("Ember Inquisition", "{B}", "Sorcery",
+        "Target opponent reveals their hand. You choose a nonland card from it with mana value 2 or less. That player discards that card.")
+    private val ogre = Cards.invent("Hulking Ogre", "{3}{R}{R}", "Creature — Ogre", "", "5/5")
+    private val pup = Cards.invent("Ember Pup", "{R}", "Creature — Dog", "", "1/1")
+    private val mayMill = Cards.invent("Ember Gleaning", "{0}", "Sorcery",
+        "Mill four cards. You may put a creature card from among them into your hand.")
+
+    /** "Ember Inquisition" with its choice of two cards instead of one ("You choose two nonland cards from it …", written in the
+     * model: the parser reads no such wording). */
+    private val doubleInquisition: String by lazy {
+        val base = Cards.definition(inquisition)
+        Cards.define("Ember Double Inquisition", base.copy(faces = base.faces.map { face ->
+            face.copy(name = "Ember Double Inquisition", abilities = face.abilities.map { ability ->
+                val spell = ability as arcanum.api.Ability.Spell
+                spell.copy(instructions = spell.instructions.copy(steps = spell.instructions.steps.map { step ->
+                    val choice = (step as? arcanum.api.Step.Choose)?.choice as? arcanum.api.Choice.Objects
+                    if (choice == null) step else step.copy(choice = choice.copy(min = arcanum.api.Value.Fixed(2), max = arcanum.api.Value.Fixed(2)))
+                }))
+            })
+        }))
+    }
+
+    /** The choices made without asking so far. */
+    private fun Scenario.chosenWithoutAsking() = applied.mapNotNull {
+        (it as? arcanum.engine.change.Change.Happened)?.event as? arcanum.engine.change.GameEvent.ChosenWithoutAsking
+    }
+
+    /** The names of [ids]' cards, wherever they are now (a discarded card is a new object, CR 400.7). */
+    private fun Scenario.names(ids: List<arcanum.engine.state.ObjectId>) = ids.map { id ->
+        state.objects.values.firstOrNull { it.card == (id as? arcanum.engine.state.ObjectId.Card)?.card }?.let { nameOf(it) }
+    }
+
+    // CR 609.3: of the revealed hand only one card can be chosen (Gray Wolf; the Ogre's mana value is too high, the Forest is a land):
+    // that one combination is chosen without asking, recorded with the cards that could be chosen and the hand's other cards
+    @Test
+    fun theOnlyLegalCardIsChosenWithoutAskingAndRecorded() = scenario {
+        bob.hand(bear, ogre, "Forest")
+        alice.hand(inquisition)
+        alice.battlefield("Swamp")
+        alice.casts(inquisition, target = "bob")
+        resolveAll()
+        assertEquals(null, pending, "nothing asked")
+        expect { bob.graveyard has bear }
+        val chosen = chosenWithoutAsking().single()
+        assertEquals(alice.id, chosen.player)
+        assertEquals(listOf<String?>(bear), names(chosen.chosen))
+        assertEquals(listOf<String?>(bear), names(chosen.options))
+        assertEquals(setOf<String?>(ogre, "Forest"), names(chosen.others).toSet())
+    }
+
+    // CR 609.3: "choose two" with exactly two cards that can be chosen is one combination, both of them: chosen without asking
+    @Test
+    fun choosingTwoOfExactlyTwoIsOneCombinationChosenWithoutAsking() = scenario {
+        bob.hand(bear, knight, ogre)
+        alice.hand(doubleInquisition)
+        alice.battlefield("Swamp")
+        alice.casts(doubleInquisition, target = "bob")
+        resolveAll()
+        assertEquals(null, pending, "nothing asked")
+        expect { bob.graveyard has bear; bob.graveyard has knight }
+        assertEquals(setOf<String?>(bear, knight), names(chosenWithoutAsking().single().chosen).toSet())
+    }
+
+    // CR 609.3: "choose two" of three that can be chosen leaves three combinations: asked, the group marked as one chosen from among
+    @Test
+    fun choosingTwoOfThreeIsAsked() = scenario {
+        bob.hand(bear, knight, pup, "Island")
+        alice.hand(doubleInquisition)
+        alice.battlefield("Swamp")
+        alice.casts(doubleInquisition, target = "bob")
+        resolveAll()
+        val (d, options, others) = choice()
+        assertTrue(d.among, "a choice from among the revealed hand")
+        assertEquals(2, d.min)
+        assertEquals(3, options.size)
+        assertEquals(listOf<String?>("Island"), others)
+        assertTrue(chosenWithoutAsking().isEmpty())
+    }
+
+    // CR 609.3: "you may put a creature card from among them" with one creature milled is two combinations (it, or none): asked
+    @Test
+    fun aMayWithOneLegalCardIsStillAsked() = scenario {
+        alice.library("Forest", bear, "Swamp", "Plains", "Island")
+        alice.hand(mayMill)
+        alice.casts(mayMill)
+        resolveAll()
+        val (d, options, _) = choice()
+        assertEquals(0, d.min)
+        assertEquals(listOf<String?>(bear), options)
+        assertTrue(d.among)
+        assertTrue(chosenWithoutAsking().isEmpty(), "nothing chosen without asking")
+    }
+
+    // CR 609.3: nothing in the group can be chosen (no creature milled): nothing is asked, and the empty choice is recorded with
+    // every card of the group as another card
+    @Test
+    fun aGroupWithNothingToChooseIsRecordedAsAnEmptyChoice() = scenario {
+        alice.library("Forest", "Swamp", "Plains", "Island", "Island")
+        alice.hand(mayMill)
+        alice.casts(mayMill)
+        resolveAll()
+        assertEquals(null, pending)
+        val chosen = chosenWithoutAsking().single()
+        assertTrue(chosen.chosen.isEmpty() && chosen.options.isEmpty())
+        assertEquals(setOf<String?>("Forest", "Swamp", "Plains", "Island"), names(chosen.others).toSet())
+    }
+
+    // A choice from a zone (not from among a group) made without asking records nothing: only group choices are shown by hosts
+    @Test
+    fun aForcedChoiceFromAZoneRecordsNothing() = scenario {
+        alice.library("Island", "Island")
+        alice.hand(discard, bear)
+        alice.casts(discard)
+        resolveAll()
+        expect { alice.graveyard has bear }
+        assertTrue(chosenWithoutAsking().isEmpty())
+    }
 }

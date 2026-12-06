@@ -336,7 +336,7 @@ number	item	screenshot	catalog	decisions	sequence
 406	Desktop: What's new at twice the phone's width	desktop/whats-new.png	LOB-265
 410	Choice among revealed cards: one panel shows all of them, the ones that can't be chosen dimmed under "Other cards"	engine/choice-among-revealed.png	STK-224 STK-225 HIS-155		Choice among revealed cards
 411	Desktop table: the same choice among revealed cards as a centred overlay	desktop/choice-among-revealed.png	STK-224 STK-225 WEB-080		Choice among revealed cards
-412	The other player's reveal panel for the same reveal, all four cards in it	engine/choice-among-revealed-other.png	STK-225 HIS-110 HIS-150		Choice among revealed cards
+412	The other player's panel for the same reveal: the choice's, titled by the reveal, all four cards in it	engine/choice-among-revealed-other.png	STK-225 STK-244 HIS-110 HIS-150		Choice among revealed cards
 413	Choice among cards looked at privately: one panel, the ones that can't be chosen dimmed	engine/choice-among-looked.png	STK-224 STK-225		Choice among revealed cards
 420	Battlefield cards with their card type icons, nothing referring to a subtype	battlefield/types-icons.png	TBL-233		Type icons and tags
 421	Desktop table: the card type icons on the larger cards	desktop/types-icons.png	TBL-233 WEB-015		Type icons and tags
@@ -608,3 +608,11 @@ number	item	screenshot	catalog	decisions	sequence
 999	Side menu row after 2026-12-06: each name starts at its avatars' left edge, its dot in the row's left margin, all dots at one x	side-menu/drawer-mix.png	LOB-018 LOB-269		Side menu names at the avatars
 1000	Question: order triggers with Remember on (Autoplay)	questions/autoplay-remember.png	STK-183 STK-233	OrderTriggers	Autoplay
 1001	Table actions → Autoplay: the remembered yes and trigger order, each with its cards and a clear button	questions/autoplay.png	TRN-010 STK-239		Autoplay
+1002	Choice made without asking: the only legal card of the revealed hand bordered as chosen in the chooser's panel	engine/choice-forced-chooser.png	STK-241 STK-242 STK-243 STK-224		Choices among revealed cards, answered or not
+1003	The revealing player's panel of the same choice, titled by their reveal, the card taken bordered	engine/choice-forced-other.png	STK-244 HIS-155		Choices among revealed cards, answered or not
+1004	Nothing in the revealed hand could be chosen: "No card could be chosen" over all the cards	engine/choice-nothing.png	STK-242		Choices among revealed cards, answered or not
+1005	A choice Quick answered: the chooser's panel with Quick's pick bordered	engine/choice-quick.png	STK-242 SYS-063		Choices among revealed cards, answered or not
+1006	The other player's panel with the chooser's pick and a card discarded at random, each with its own border	engine/choice-random.png	STK-244 STK-245		Choices among revealed cards, answered or not
+1007	Random pick border, candidate 1 of 3: amber (the one built)	engine/choice-random-1-amber.png	STK-245		Random pick border colour
+1008	Random pick border, candidate 2 of 3: teal	engine/choice-random-2-teal.png	STK-245		Random pick border colour
+1009	Random pick border, candidate 3 of 3: rose	engine/choice-random-3-rose.png	STK-245		Random pick border colour

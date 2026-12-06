@@ -6,6 +6,7 @@ import arcanum.api.ObjectFilter
 import arcanum.api.Subtype
 import arcanum.engine.Engine
 import arcanum.engine.change.Change
+import arcanum.engine.change.GameEvent
 import arcanum.engine.change.Recorder
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
@@ -182,14 +183,16 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     }
 
     /**
-     * Chooses [min]..[max] of [options]; with no more options than [min] all are chosen without asking (CR 609.3), and
-     * with none nothing is asked, unless [asksAnyway] for [hiddenDecides] (I-D18): then the forced choice is asked with
-     * only that answer (all of them, or none). [others]: the cards of the group chosen from that can't be chosen
-     * ([Decision.ChooseObjects.others]).
+     * Chooses [min]..[max] of [options]; with no more options than [min] all are chosen without asking (CR 609.3: the one
+     * combination that is legal), and with none nothing is asked, unless [asksAnyway] for [hiddenDecides] (I-D18): then the forced
+     * choice is asked with only that answer (all of them, or none). Any other count leaves more than one combination ("up to",
+     * a "you may", more options than are chosen) and is asked. [others]: the cards of the group chosen from that can't be chosen
+     * ([Decision.ChooseObjects.others]); [among]: the choice is from among such a group ([Decision.ChooseObjects.among]), and one
+     * made without asking is recorded as [GameEvent.ChosenWithoutAsking] for the hosts to show.
      */
     fun chooseObjects(
         player: PlayerId, source: ObjectId?, options: List<ObjectId>, min: Int, max: Int?, text: String,
-        hiddenDecides: Boolean = false, others: List<ObjectId> = emptyList(),
+        hiddenDecides: Boolean = false, others: List<ObjectId> = emptyList(), among: Boolean = false,
     ): List<ObjectId> {
         val top = max?.coerceAtMost(options.size) ?: options.size
         val forced = when {
@@ -198,12 +201,15 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
             else -> null
         }
         if (forced != null) {
-            if (!asksAnyway(player, hiddenDecides)) return forced
-            val chosen = (ask { Decision.ChooseObjects(it, player, source, forced, forced.size, forced.size, text, others = others) } as Answer.Objects).chosen
+            if (!asksAnyway(player, hiddenDecides)) {
+                if (among) record(Change.Happened(GameEvent.ChosenWithoutAsking(player, forced, options, others, text)))
+                return forced
+            }
+            val chosen = (ask { Decision.ChooseObjects(it, player, source, forced, forced.size, forced.size, text, others = others, among = among) } as Answer.Objects).chosen
             require(chosen.toSet() == forced.toSet()) { "Not a valid choice: $chosen" }
             return forced
         }
-        val chosen = (ask { Decision.ChooseObjects(it, player, source, options, min.coerceAtMost(top), top, text, others = others) } as Answer.Objects).chosen
+        val chosen = (ask { Decision.ChooseObjects(it, player, source, options, min.coerceAtMost(top), top, text, others = others, among = among) } as Answer.Objects).chosen
         require(chosen.all { it in options } && chosen.size in min.coerceAtMost(top)..top) { "Not a valid choice: $chosen" }
         return chosen
     }

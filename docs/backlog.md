@@ -48,7 +48,6 @@ Each owner-reported bug gets an e2e test that fails before the fix.
 
 ## Specified, not started
 
-- Choices among revealed cards, answered or not (owner, 2026-12-06): `docs/specs/reveal-choices.md`.
 
 - Macros, recording a loop and repeating it (owner, 2026-12-06; after autoplay): `docs/specs/macros.md`.
 

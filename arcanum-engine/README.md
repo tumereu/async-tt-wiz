@@ -261,7 +261,11 @@ rework, 2026-11-12). Hidden information is display: what a host shows each playe
   a choice among hidden cards) records a `Change.Shown(to, ids)` (`to` null: everyone) for exactly those cards; a
   reveal-until turns over one card at a time. `Host.revealed(before, changes, viewer)` tells a host which cards some
   changes showed a player that they couldn't see before. A choice "from among" a group of cards lists the group's cards
-  it can't choose in `Decision.ChooseObjects.others`, so a host can show the whole group with the choice.
+  it can't choose in `Decision.ChooseObjects.others` (and is marked `among`), so a host can show the whole group with the choice.
+  A choice of cards is made without asking only when exactly one combination is legal (CR 609.3: all the options when they are
+  no more than the minimum, or none when nothing can be chosen); "up to", a "you may" or more options than are chosen always ask.
+  A group choice made without asking records `Change.Happened(GameEvent.ChosenWithoutAsking(player, chosen, options, others, text))`,
+  no event (nothing triggers on it, and it counts as nothing done), so a host can show the choice its chooser wasn't asked.
 - **The pile choice** (two separated piles, an `Effect.SeparatePiles`) is a `Decision.ChooseOption` with options "first" and
   "second" and `piles` naming both piles' cards, `secondFaceDown` when the second is face down: a host shows the face-up piles'
   cards and only the count of a face-down one, whose cards only the separator has seen.

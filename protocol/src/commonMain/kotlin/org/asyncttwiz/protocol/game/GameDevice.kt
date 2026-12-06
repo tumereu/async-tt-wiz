@@ -864,9 +864,38 @@ class GameDevice(
         val looked: HandLook? = null,
         /** HIS-110, HIS-233 (problem report E9UCDK, 2026-12-03): the reveal's place among the panels of its [event] that open,
          * from 0 in the order they open: one event can hold several (Etali: one panel per library). */
-        val index: Int = 0) {
+        val index: Int = 0,
+        /** STK-241 (owner, 2026-12-06): not a plain reveal but a choice from among a group of cards ([cards]: the whole group),
+         * shown to its chooser when they weren't asked it and to every other player who may see the cards; null otherwise. */
+        val choice: GroupChoice? = null,
+        /** STK-245 (owner, 2026-12-06): the cards of [cards] picked at random right after ("discard a card at random"), drawn with
+         * a border of their own; empty when none was. */
+        val random: List<arcanum.engine.state.CardId> = emptyList()) {
         /** HIS-110 (E9UCDK): what tells this panel apart from every other: its [event] and [index] in it. */
         val key: String get() = "$event#$index"
+    }
+
+    /**
+     * STK-241..STK-244 (owner, 2026-12-06, prod report 5HZ5J7): a choice from among a group of cards just revealed, looked at,
+     * exiled or milled ([Decision.ChooseObjects.among]) as a panel shows it ([Reveal.choice]): [chooser] chose among [options]
+     * (the group's other cards are the rest of [Reveal.cards]); [text], [min] and [max] are the choice as it was or would have been
+     * asked. [chosen] is the answer, null while it isn't made; [forced]: made without asking, the one legal combination
+     * (CR 609.3, [arcanum.engine.change.GameEvent.ChosenWithoutAsking]); [quick]: answered for the chooser (by Quick, SYS-063, on
+     * their device or the other player's); [decision]: the open decision whose answer a later event brings (an asked choice
+     * shown to another player before it is answered).
+     */
+    @kotlinx.serialization.Serializable data class GroupChoice(val chooser: PlayerId, val options: List<arcanum.engine.state.CardId>,
+        val text: String, val min: Int, val max: Int?, val chosen: List<arcanum.engine.state.CardId>? = null,
+        val forced: Boolean = false, val quick: Boolean = false, val decision: String? = null,
+        /** STK-244: shown in the place of a reveal of its cards (its panel is titled by that reveal, [Reveal.by] the revealing player). */
+        val merged: Boolean = false) {
+        /** How it was answered, in words for the log. */
+        val how: String get() = when {
+            chosen == null -> "not answered yet"
+            forced -> if (chosen.isEmpty()) "nothing could be chosen" else "the one legal combination, chosen without asking (CR 609.3)"
+            quick -> "answered for the chooser (Quick)"
+            else -> "answered by the chooser"
+        }
     }
 
     /** ZON-127 (owner, 2026-12-01): [Reveal.by] looked at cards in [owner]'s hand, privately ([Reveal.looked]). */
@@ -886,11 +915,11 @@ class GameDevice(
      */
     @kotlinx.serialization.Serializable data class LeftPile(val from: arcanum.api.Zone, val to: arcanum.api.Zone, val owner: PlayerId)
 
-    /** HIS-110: the reveal panel open now (the oldest not dismissed), or null. */
-    val reveal: Reveal? get() { syncReveals(); return revealsOpen.firstOrNull() }
+    /** HIS-110: the reveal panel open now (the oldest not dismissed), or null. STK-244: a choice's with its answer once made. */
+    val reveal: Reveal? get() { syncReveals(); return revealsOpen.firstOrNull()?.let(::withAnswer) }
 
     /** HIS-110: every reveal not dismissed yet, oldest first (one panel each, in order). */
-    val openReveals: List<Reveal> get() { syncReveals(); return revealsOpen.toList() }
+    val openReveals: List<Reveal> get() { syncReveals(); return revealsOpen.map(::withAnswer) }
 
     /** HIS-110: the player dismissed the open reveal panel (the one of [event] when given, the [index]th of its panels
      * ([Reveal.index], problem report E9UCDK: an event can hold several), else the oldest; when the other player's same event
@@ -906,6 +935,12 @@ class GameDevice(
             return false
         }
         val gone = revealsOpen.removeAt(at)
+        // STK-244: a choice panel dismissed with its answer shown: the move that answer makes shows nothing more (HIS-114)
+        withAnswer(gone).choice?.takeIf { it.chosen != null }?.decision?.let { d ->
+            answersSeen += d
+            if (answersSeen.size > 32) answersSeen.remove(answersSeen.first())
+            remember("choice panel ${gone.key} dismissed with its answer shown (decision $d)")
+        }
         remember("reveal dismissed in ${gone.event}, panel ${gone.index + 1} of the event; " +
             "${revealsOpen.count { it.event == gone.event }} more of it open, ${revealsOpen.size} open in all")
         return true
@@ -1033,7 +1068,15 @@ class GameDevice(
             var opened = 0
             fun openPanel(r: Reveal) { revealsOpen += r.copy(index = opened++) }
             val hands = { id: ObjectId -> model.engine.objects[id]?.takeIf { it.zone == arcanum.api.Zone.Hand }?.owner }
-            for (r in revealsIn(e, { id -> stackItemOf(id, e, line) }, hands)) if (r.looked != null) {
+            val plain = revealsIn(e, { id -> stackItemOf(id, e, line) }, hands)
+            // STK-241..STK-245 (owner, 2026-12-06): the choices from among a group of cards in the event take the place of the reveal
+            // panels of their cards
+            val choices = choicesIn(e, line)
+            val placed = choicePanels(e, plain, choices)
+            for (r in placed) if (r.choice != null) {
+                openPanel(r)
+                remember("choice panel open (panel $opened of the event): ${choiceSaid(r)}")
+            } else if (r.looked != null) {
                 // ZON-127 (owner, 2026-12-01): a look at a hand shows to the looker (unless a choice of theirs shows those cards)
                 // and the hand's owner only
                 val what = "${r.by.value.take(8)} looked at ${r.looked.owner.value.take(8)}'s hand ${r.cards.map { it.value }} by ${r.sourceName ?: r.source?.value?.take(8)} in ${e.id}"
@@ -1126,6 +1169,229 @@ class GameDevice(
         if (reveal.cards.any { it !in seen }) return null
         return if (choices.isEmpty()) "all seen before" else "shown in the choice ${choices.joinToString()}"
     }
+
+    // ---- Choices from among a group of cards (STK-241..STK-245)
+
+    /**
+     * STK-241..STK-245 (owner, 2026-12-06): a choice from among a group of cards found in an event by [choicesIn]: its [choice] (with
+     * the answer when the event holds it), the group's [cards] (the cards that could be chosen first), what made it ([source],
+     * [sourceName], [item]), whether the event [opened] it (made without asking, or its decision opened there; false: an asked one
+     * only answered there), whether this player [seen] every card of the group by the end of the event, and the cards of the group
+     * picked at [random] in the event after the choice.
+     */
+    private data class FoundChoice(val choice: GroupChoice, val cards: List<arcanum.engine.state.CardId>, val source: arcanum.engine.state.CardId?,
+        val sourceName: String?, val item: arcanum.engine.state.StackItem?, val opened: Boolean, val seen: Boolean,
+        val random: List<arcanum.engine.state.CardId>, val answeredBy: Answered?)
+
+    /** How an asked choice found answered in an event was answered: by the chooser's own tap, or for them ([quick]). */
+    private data class Answered(val quick: Boolean, val why: String)
+
+    /** STK-242: the events in which this device answered a question of its player's by itself (Quick, SYS-063), as a point of its
+     * own: the panel of a choice from among a group of cards answered so opens for the chooser. */
+    private val autoAnswered = LinkedHashSet<String>()
+
+    /** STK-244: the decisions whose answer this player saw in an open choice panel before they dismissed it: the pile move that
+     * answer makes then opens no panel of its own (HIS-114), the choice's panel having shown it. */
+    private val answersSeen = LinkedHashSet<String>()
+
+    private fun cardsOf(ids: Collection<ObjectId>): List<arcanum.engine.state.CardId> = ids.mapNotNull { (it as? ObjectId.Card)?.card }.distinct()
+
+    /** STK-245: the cards [step] picked at random from among more ("discard a card at random"); a random order of all of them (the
+     * rest put on the bottom in a random order) or a shuffle is no pick. */
+    private fun randomPicked(step: EngineStep): List<arcanum.engine.state.CardId> {
+        val a = step.input as? Input.Answer ?: return emptyList()
+        val chosen = (a.answer as? arcanum.engine.decision.Answer.RandomObjects)?.chosen ?: return emptyList()
+        val kind = (step.changes.firstNotNullOfOrNull { c ->
+            (c as? arcanum.engine.change.Change.PendingSet)?.before?.decision?.takeIf { it.id == a.decision }
+        } as? Decision.Random)?.what as? arcanum.engine.decision.RandomKind.Objects ?: return emptyList()
+        if (kind.library.isNotEmpty() || chosen.size >= kind.among.size) return emptyList()
+        return cardsOf(chosen)
+    }
+
+    /** STK-241: the choice from among a group of cards [d] is, or null. */
+    private fun groupChoice(d: Decision?): Decision.ChooseObjects? = (d as? Decision.ChooseObjects)?.takeIf { it.among }
+
+    /**
+     * STK-241..STK-245 (owner, 2026-12-06): the choices from among a group of cards in [event] on the shown [line], in order: each
+     * made without asking ([arcanum.engine.change.GameEvent.ChosenWithoutAsking]), each asked whose decision opened in it, each
+     * asked one opened before and answered in it; with the cards picked at random after each, and whether this player may see
+     * every card of its group ([FoundChoice.seen]: seen before the event or shown by it).
+     */
+    private fun choicesIn(event: GameEvent, line: List<GameEvent>): List<FoundChoice> {
+        val steps = event.engine?.steps.orEmpty()
+        val relevant = steps.any { step -> step.changes.any { c ->
+            ((c as? arcanum.engine.change.Change.Happened)?.event is arcanum.engine.change.GameEvent.ChosenWithoutAsking) ||
+                (c is arcanum.engine.change.Change.PendingSet && (groupChoice(c.after?.decision) != null || groupChoice(c.before?.decision) != null))
+        } }
+        if (!relevant) return emptyList()
+        val at = line.indexOfFirst { it.id == event.id }
+        if (at < 0) return emptyList()
+        val before = model.copy()
+        for (i in line.lastIndex downTo at) before.revert(line[i])
+        val stale = before.stale
+        val seen = if (stale) emptySet() else
+            cardsOf(Host.visible(before.engine, me)).toSet() + Host.revealed(before.engine, event.engine?.changes.orEmpty(), me)
+        val state = before.engine
+        val randoms = steps.mapIndexedNotNull { i, step -> randomPicked(step).takeIf { it.isNotEmpty() }?.let { i to it } }
+        fun randomAfter(i: Int, group: List<arcanum.engine.state.CardId>) = randoms.filter { it.first > i }.flatMap { it.second }.filter { it in group }.distinct()
+        val firstInput = steps.indexOfFirst { it.input != null }
+        val found = ArrayList<FoundChoice>()
+        for ((i, step) in steps.withIndex()) {
+            // An asked choice answered in this step
+            val input = step.input as? Input.Answer
+            val answered = input?.let { a -> step.changes.firstNotNullOfOrNull { c ->
+                (c as? arcanum.engine.change.Change.PendingSet)?.before?.decision?.takeIf { it.id == a.decision }
+            } }?.let(::groupChoice)
+            if (answered != null && input != null) {
+                val chosen = cardsOf((input.answer as? arcanum.engine.decision.Answer.Objects)?.chosen.orEmpty())
+                val how = when {
+                    i != firstInput -> Answered(true, "answered in the event after its first input (folded: Quick, SYS-063)")
+                    event.author != answered.player.value -> Answered(true, "answered by the other player's device (their Quick, SYS-063)")
+                    event.id in autoAnswered -> Answered(true, "answered by this device by itself (Quick, SYS-063)")
+                    else -> Answered(false, "the chooser's own answer")
+                }
+                val opened = found.indexOfFirst { it.choice.decision == answered.id.value && it.choice.chosen == null }
+                val group = cardsOf(answered.options + answered.others)
+                if (opened >= 0) found[opened] = found[opened].let { f ->
+                    f.copy(choice = f.choice.copy(chosen = chosen, quick = how.quick), random = randomAfter(i, group), answeredBy = how)
+                }
+                else found += FoundChoice(GroupChoice(answered.player, cardsOf(answered.options), answered.text, answered.min, answered.max,
+                    chosen, quick = how.quick, decision = answered.id.value), group, (answered.source as? ObjectId.Card)?.card, null,
+                    state.stack.lastOrNull()?.let { state.stackItems[it] }, opened = false, seen = group.all { it in seen },
+                    random = randomAfter(i, group), answeredBy = how)
+            }
+            for (c in step.changes) {
+                val forced = (c as? arcanum.engine.change.Change.Happened)?.event as? arcanum.engine.change.GameEvent.ChosenWithoutAsking
+                if (forced != null) {
+                    val group = cardsOf(forced.options + forced.others)
+                    found += FoundChoice(GroupChoice(forced.player, cardsOf(forced.options), forced.text, forced.chosen.size, forced.chosen.size,
+                        cardsOf(forced.chosen), forced = true), group, (c.by?.source as? ObjectId.Card)?.card, c.by?.name,
+                        c.by?.item?.let { stackItemOf(it, event, line) } ?: state.stack.lastOrNull()?.let { state.stackItems[it] },
+                        opened = true, seen = group.all { it in seen }, random = randomAfter(i, group), answeredBy = null)
+                }
+                val opening = (c as? arcanum.engine.change.Change.PendingSet)?.takeIf { it.before?.decision?.id != it.after?.decision?.id }
+                    ?.after?.decision?.let(::groupChoice)
+                if (opening != null) {
+                    val group = cardsOf(opening.options + opening.others)
+                    found += FoundChoice(GroupChoice(opening.player, cardsOf(opening.options), opening.text, opening.min, opening.max,
+                        decision = opening.id.value), group, (opening.source as? ObjectId.Card)?.card, null,
+                        state.stack.lastOrNull()?.let { state.stackItems[it] }, opened = true, seen = group.all { it in seen },
+                        random = emptyList(), answeredBy = null)
+                }
+                if (!stale) runCatching { state.apply(c) }
+            }
+        }
+        if (stale) remember("choices in ${event.id}: the state before it couldn't be worked out, nothing counted as seen")
+        return found
+    }
+
+    /**
+     * STK-241..STK-245 (owner, 2026-12-06): the panels [event] opens for this player, in order: its plain reveals ([plain]) with the
+     * choices from among a group of cards ([choices]) in the place of the reveals of their cards. The chooser gets their choice's
+     * panel when they weren't asked it (made without asking, or answered for them by Quick), never as well as the reveal of its
+     * cards (STK-225: their asked choice is their one panel for them); every other player who may see every card of the group gets
+     * it in the place of their reveal of those cards, the answer shown once it is made. A move out of a public pile that a choice
+     * panel showed as its answer opens no panel of its own (HIS-114). Plain reveals carry the cards picked at random after them.
+     */
+    private fun choicePanels(event: GameEvent, plain: List<Reveal>, choices: List<FoundChoice>): List<Reveal> {
+        val randoms = event.engine?.steps.orEmpty().flatMap(::randomPicked)
+        val reveals = plain.map { r -> r.copy(random = randoms.filter { it in r.cards }.distinct()) }.toMutableList()
+        if (choices.isEmpty()) return reveals
+        val out = ArrayList<Reveal>()
+        val placedAt = HashMap<Int, MutableList<Reveal>>()
+        val after = ArrayList<Reveal>()
+        val answeredHere = HashSet<arcanum.engine.state.CardId>()
+        for (c in choices) {
+            val group = c.cards.toSet()
+            val merged = reveals.withIndex().filter { (_, r) -> r.left == null && r.cards.isNotEmpty() && group.containsAll(r.cards) }
+            val mine = c.choice.chooser == me
+            val what = "${if (mine) "own" else "${c.choice.chooser.value.take(8)}'s"} choice in ${event.id} from among ${c.cards.map { it.value }} " +
+                "(${c.choice.options.size} could be chosen), ${c.choice.how}${c.answeredBy?.let { ": ${it.why}" } ?: ""}"
+            fun close() = merged.forEach { reveals[it.index] = it.value.copy(cards = emptyList()) }
+            when {
+                // STK-242: answered for the chooser after it was asked (Quick): their panel opens where the answer was made
+                mine && !c.opened && c.choice.quick -> Unit
+                mine && !c.opened -> { remember("$what: no panel, the chooser answered it in its own panel"); continue }
+                mine && (c.choice.forced || c.choice.quick) -> Unit
+                // STK-225: the chooser's asked choice is their one panel for its cards
+                mine -> { close(); remember("$what: no panel but the choice's own (STK-225); reveals of its cards closed: ${merged.map { it.value.cards.map { x -> x.value } }}"); continue }
+                // STK-244: the other players' panel opened where the choice was; an answer only fills it in
+                !c.opened -> continue
+                !c.seen -> { remember("$what: not every card of the group is this player's to see, no choice panel"); continue }
+            }
+            close()
+            c.choice.chosen?.let { answeredHere += it }
+            val base = merged.firstOrNull()?.value
+            val panel = Reveal(event.id, base?.by ?: c.choice.chooser, c.cards, base?.source ?: c.source, base?.sourceName ?: c.sourceName,
+                left = base?.left, exiled = base?.exiled, item = base?.item ?: c.item, looked = base?.looked, choice = c.choice.copy(merged = base != null),
+                random = c.random)
+            if (base != null) placedAt.getOrPut(merged.first().index) { ArrayList() } += panel else after += panel
+        }
+        for ((i, r) in reveals.withIndex()) {
+            placedAt[i]?.let { out += it }
+            if (r.cards.isEmpty()) continue
+            // HIS-114: the move a choice panel showed as its answer opens none of its own
+            val shownAnswer = r.left != null && (r.cards.all { it in answeredHere } || answeredHereBefore(r))
+            if (shownAnswer) { remember("pile move in ${event.id} of ${r.cards.map { it.value }}: a choice panel showed it as its answer, no panel"); continue }
+            out += r
+        }
+        return out + after
+    }
+
+    /** HIS-114, STK-244: whether [r]'s cards leaving a public pile are the answer a choice panel of this player's showed before they
+     * dismissed it ([answersSeen]). */
+    private fun answeredHereBefore(r: Reveal): Boolean {
+        if (answersSeen.isEmpty()) return false
+        val line = session.shownView()
+        val e = line.lastOrNull { it.id == r.event } ?: return false
+        return e.engine?.steps.orEmpty().any { step ->
+            val a = step.input as? Input.Answer ?: return@any false
+            a.decision.value in answersSeen && cardsOf((a.answer as? arcanum.engine.decision.Answer.Objects)?.chosen.orEmpty()).containsAll(r.cards)
+        }
+    }
+
+    /** STK-241..STK-245: what a choice panel [r] shows, for the device's record. */
+    private fun choiceSaid(r: Reveal): String {
+        val c = r.choice ?: return "no choice"
+        return "${c.chooser.value.take(8)}'s choice \"${c.text.take(80)}\" by ${r.sourceName ?: r.source?.value?.take(8)} in ${r.event}: " +
+            "could be chosen ${c.options.map { it.value }}, other cards ${(r.cards - c.options.toSet()).map { it.value }}, " +
+            "chosen ${c.chosen?.map { it.value } ?: "not yet"} (${c.how})" + (if (r.random.isEmpty()) "" else ", at random ${r.random.map { it.value }}") +
+            (if (c.chooser == me) ", this player's own" else ", shown to this player as another who may see the cards") +
+            (r.exiled?.let { ", in the place of the exile from ${it.owner.value.take(8)}'s library" } ?: r.looked?.let { ", in the place of the look at a hand" }
+                ?: if (r.by != c.chooser) ", in the place of ${r.by.value.take(8)}'s reveal" else "")
+    }
+
+    /** STK-244: [r] with its choice's answer once a later event brings it (an asked choice shown to another player): the answer and
+     * the cards picked at random right after it in that event; [r] itself otherwise. Worked out once per line ([answerKey]). */
+    private fun withAnswer(r: Reveal): Reveal {
+        val c = r.choice ?: return r
+        val decision = c.decision ?: return r
+        if (c.chosen != null) return r
+        val key = "${session.head}/${session.tip}/${r.key}"
+        answerCache[key]?.let { return it }
+        val later = (session.after(r.event) ?: session.pending.dropWhile { it.id != r.event }.drop(1)) +
+            (if (session.after(r.event) != null) session.pending else emptyList())
+        var answered = r
+        search@ for (e in later) {
+            val steps = e.engine?.steps.orEmpty()
+            for ((i, step) in steps.withIndex()) {
+                val a = step.input as? Input.Answer ?: continue
+                if (a.decision.value != decision) continue
+                val chosen = cardsOf((a.answer as? arcanum.engine.decision.Answer.Objects)?.chosen.orEmpty())
+                val random = steps.drop(i + 1).flatMap(::randomPicked).filter { it in r.cards }.distinct()
+                answered = r.copy(choice = c.copy(chosen = chosen, quick = e.author != c.chooser.value || i != steps.indexOfFirst { it.input != null } ||
+                    e.id in autoAnswered), random = random)
+                remember("choice panel ${r.key}: the answer came in ${e.id}${if (e in session.buffered) " (received, not shown yet)" else ""}: ${choiceSaid(answered)}")
+                break@search
+            }
+        }
+        if (answerCache.size > 16) answerCache.clear()
+        answerCache[key] = answered
+        return answered
+    }
+
+    /** [withAnswer]'s results by line and panel. */
+    private val answerCache = HashMap<String, Reveal>()
 
     // ---- Plays shown (HIS-112)
 
@@ -1715,7 +1981,14 @@ class GameDevice(
             if (reveals["${session.tip}:$input"] != null) { endChain("press would show hidden cards or a random result held back"); return false }
             if (input is Input.PassPriority && Stops.stop(s, input.player) && endTurn != s.turn.number) ownMainPass?.invoke("by itself")
             // Spec rule 6 (owner 2026-11-06): the device's own pass is exactly a press of Resolve or the step arrow
-            return (act(input, emptyList(), { null }, null, automatic = true) is Acted.Sent).also { made -> if (!made) endChain("press not made") }
+            return (act(input, emptyList(), { null }, null, automatic = true) is Acted.Sent).also { made ->
+                if (!made) endChain("press not made")
+                // STK-242: an answer the device gave by itself, so a choice from among a group of cards answered so opens its panel
+                else if (input is Input.Answer) {
+                    autoAnswered += session.tip
+                    if (autoAnswered.size > 64) autoAnswered.remove(autoAnswered.first())
+                }
+            }
         }
         return when (val point = point(s)) {
             is Point.Automatic -> {

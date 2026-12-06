@@ -129,7 +129,7 @@ internal object Resolution {
                 if (c.step < steps.size) {
                     val scope = Scope(act, causeOf(item), modeNames(item, c.step, c.names), item.event)
                     Steps.run(scope, steps[c.step])
-                    if (once && c.step == actionStep(steps) && actionDone(steps[c.step], scope, recorder.changes.size > mark)) {
+                    if (once && c.step == actionStep(steps) && actionDone(steps[c.step], scope, changedSince(recorder, mark))) {
                         actionTakenBy(act, item)
                     }
                     // Its card may have left the Stack (CR 400.7): the item stays with the flow for the steps left
@@ -153,6 +153,10 @@ internal object Resolution {
         steps.indexOfFirst { (it is Step.Pay && !it.mandatory) || it is Step.May }.takeIf { it >= 0 } ?: steps.lastIndex
 
     /** Whether the action [step] was taken: a payment made, a "you may" that did something, any other step done. */
+    /** Whether [recorder] recorded a change since [mark], a choice made without asking aside (a host's record: nothing was done). */
+    private fun changedSince(recorder: Recorder, mark: Int): Boolean = recorder.changes.subList(mark.coerceAtMost(recorder.changes.size), recorder.changes.size)
+        .any { c -> (c as? arcanum.engine.change.Change.Happened)?.event !is arcanum.engine.change.GameEvent.ChosenWithoutAsking }
+
     private fun actionDone(step: Step, scope: Scope, changed: Boolean): Boolean = when (step) {
         is Step.Pay -> (step.bind?.let { scope.names[it] } as? NamedValue.Payment)?.outcome == arcanum.engine.state.PayOutcome.Paid ||
             (step.bind == null && changed)

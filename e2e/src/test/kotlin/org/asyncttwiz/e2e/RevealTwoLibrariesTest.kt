@@ -9,12 +9,11 @@ import org.asyncttwiz.android.AppLog
 import org.asyncttwiz.protocol.game.PlaySettings
 import org.junit.Test
 import kotlin.test.assertNotEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
  * Problem report E9UCDK (2026-12-03, 0.3.7): the other player's Etali exiled cards from both libraries in one event, so two reveal
- * panels came (HIS-233: one per library). OK on the first closed both on the table, while the device still held the second:
+ * panels came (HIS-233: one per library; a choice among them is one panel now, STK-244, so the test card exiles with no choice). OK on the first closed both on the table, while the device still held the second:
  * the game waited behind a panel nobody could see, and each Resolve tap only "stopped at a reveal" again.
  */
 class RevealTwoLibrariesTest : E2e() {
@@ -22,22 +21,20 @@ class RevealTwoLibrariesTest : E2e() {
     private fun E2ePlayer.panelTitle(): String? = nodes(hasText(" exiled ", substring = true) and hasAnyAncestor(hasContentDescription("Reveal")))
         .fetchSemanticsNodes().firstNotNullOfOrNull { n -> n.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } }
 
-    // HIS-110, HIS-233, STK-225, HIS-155 (problem report E9UCDK): Bob's Rift Sovereign exiles from both libraries in one event: on Alice's
-    // phone the panel of one library opens, her OK closes it and the other library's panel opens straight after, closed by her second OK;
-    // Bob's choice of spells to cast, showing every card exiled, is his one panel for those cards. No board holds a reveal behind a closed panel
+    // HIS-110, HIS-233 (problem report E9UCDK): Bob's Rift Gamble exiles the top card of both libraries in one event: on Alice's phone the
+    // panel of one library opens, her OK closes it and the other library's panel opens straight after, closed by her second OK; Bob's own
+    // panels close by his OKs. No board holds a reveal behind a closed panel. (A choice from among such cards is the choice's one panel
+    // instead, STK-244: RevealChoicesTest, ChoiceAmongRevealTest.)
     @Test fun eachPanelOfOneEventClosesByItsOwnOk() {
         val logStart = AppLog.text().lines().size
-        startGame(TestDeck.thirds(), TestDeck("Sovereigns", listOf(TestCards.mountain to 20, TestCards.riftSovereign to 20)), bobStarts = true,
+        startGame(TestDeck.thirds(), TestDeck("Gambles", listOf(TestCards.mountain to 20, TestCards.riftGamble to 20)), bobStarts = true,
             bobSettings = PlaySettings(assume = org.asyncttwiz.protocol.game.AssumeResolves.Always),
-            deal = { a, b ->
-                // A land before the first nonland card in one library at least, so lands are exiled with it
-                "Rift Sovereign" in hand(b) && (library(a).first() == "Mountain" || library(b).first() == "Mountain")
-            })
+            deal = { _, b -> "Rift Gamble" in hand(b) })
         bothOpen()
         alice.tap("Keep")
         bob.tap("Keep")
         waitUntil("Bob's Main 1", along = listOf(alice)) { bob.inOwnMain() }
-        bob.playFromHand("Rift Sovereign", this)
+        bob.playFromHand("Rift Gamble", this)
         // Alice's phone passes by itself; no playing along here: that taps her OK
         waitUntil("the first exile's panel on Alice's phone") { alice.showsRevealOk() && alice.panelTitle() != null }
         val first = alice.panelTitle()!!
@@ -54,18 +51,10 @@ class RevealTwoLibrariesTest : E2e() {
         assertTrue(alice.engine { device.adoptedAs(firstKey) ?: firstKey } == alice.shown.reveal!!.event, "the second panel of the same event")
         alice.revealOk()
         waitUntil("Alice's panels done, her table playing on") { alice.shown.reveal == null && !alice.showsRevealOk() }
-        // On Bob's phone his choice of the spells to cast shows every card exiled this way, the lands before a nonland card too: his one
-        // panel for those cards (STK-225, HIS-155), no reveal panel of his. He casts none (OK, nothing tapped)
-        var chose = false
-        waitUntil("Bob's choice made, no reveal panel of his") {
-            assertNull(bob.game?.shown?.reveal, "no reveal panel on Bob's phone: ${bob.panelTitle()}")
-            if (!chose && bob.state.pending?.decision is arcanum.engine.decision.Decision.ChooseObjects && bob.shows(REVEAL_OK)) {
-                chose = true
-                val choice = bob.state.pending!!.decision as arcanum.engine.decision.Decision.ChooseObjects
-                assertTrue(choice.others.any { bob.state.obj(it)?.definition?.faces?.first()?.name == "Mountain" }, "the lands among its other cards")
-                bob.revealOk()
-            }
-            chose && bob.state.pending == null && bob.state.stack.isEmpty() && bob.engine { device.session.pending.isEmpty() }
+        // Bob's own panels of the exile (HIS-233: the one who exiled too), each closed by his own OK
+        waitUntil("Bob's panels done and the Gamble resolved") {
+            if (bob.showsRevealOk()) bob.once { bob.revealOk() }
+            bob.game?.shown?.reveal == null && bob.state.pending == null && bob.state.stack.isEmpty() && bob.engine { device.session.pending.isEmpty() }
         }
         val log = AppLog.text().lines().drop(logStart)
         assertTrue(log.none { "Reveal held but its panel closed" in it }, "no panel closed while its reveal was held")

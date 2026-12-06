@@ -364,6 +364,8 @@ sealed interface Change {
     @Serializable @SerialName("happened")
     data class Happened(val event: GameEvent, val by: CausedBy? = null) : Change {
         override fun inverse() = this
+        /** A choice made without asking is a host's record, no event: nothing was done (CR 608.2c) and nothing triggers on it. */
+        override val isEvent: Boolean get() = event !is GameEvent.ChosenWithoutAsking
     }
 
     /** Takes [change] back: applying it reverts [change] (and its logged event), reverting it applies [change] again.
@@ -480,6 +482,16 @@ sealed interface GameEvent {
     ) : GameEvent
     /** [ids] were revealed to every player (CR 701.20). */
     @Serializable @SerialName("revealed") data class Revealed(val player: PlayerId, val ids: List<ObjectId>) : GameEvent
+    /**
+     * [player]'s choice from among a group of cards (those just revealed, looked at, exiled or milled:
+     * [arcanum.engine.decision.Decision.ChooseObjects.among]) made without asking: exactly one combination of them was legal, so
+     * [chosen] is it (CR 609.3), empty when none could be chosen. [options] are the cards that could be chosen, [others] the group's
+     * other cards, [text] the choice's sentence as a decision would have said it. Changes nothing and triggers nothing: it tells a
+     * host what was chosen, so it can show the choice its chooser wasn't asked.
+     */
+    @Serializable @SerialName("chosen-without-asking") data class ChosenWithoutAsking(
+        val player: PlayerId, val chosen: List<ObjectId>, val options: List<ObjectId>, val others: List<ObjectId>, val text: String,
+    ) : GameEvent
     /** [player] flipped a coin (CR 705). */
     @Serializable @SerialName("coin") data class CoinFlipped(val player: PlayerId, val won: Boolean) : GameEvent
     /** [player] rolled dice with [sides] sides (CR 706): [results] are the natural results, [modifier] the roll's own modifier added to

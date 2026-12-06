@@ -123,7 +123,7 @@ fun choiceCardSize(area: CardArea = CardArea.PANELS): Pair<androidx.compose.ui.u
  * card size, except the reveal panel's revealed cards, [area] Hand (HIS-110). */
 @Composable
 fun ChoiceCardFace(card: ChoiceCardData, modifier: Modifier = Modifier, selected: Boolean = false, badge: String? = null,
-    small: Boolean = false, area: CardArea = CardArea.PANELS) {
+    small: Boolean = false, area: CardArea = CardArea.PANELS, ring: Color = AutomatumViolet, ringWord: String = "chosen") {
     val (width, height) = choiceCardSize(area)
     val owner = if (card.own) OwnTableColor else OpponentTableColor
     val values = card.values?.takeIf { card.shown && card.ability == null }
@@ -135,7 +135,7 @@ fun ChoiceCardFace(card: ChoiceCardData, modifier: Modifier = Modifier, selected
     // A tapped card lies sideways, taking its sideways room
     Box(modifier.size(if (card.tapped) height else width, if (card.tapped) width else height)
         .semantics {
-            contentDescription = card.name + if (selected) ", chosen" else ""
+            contentDescription = card.name + if (selected) ", $ringWord" else ""
             values?.words?.takeIf { it.isNotEmpty() }?.let { this[ChoiceCardValues] = it }
             manaCost?.let { this[CardManaCost] = it }
             pipMiss?.takeIf { manaCost != null }?.let { this[CardManaPipMiss] = it }
@@ -191,8 +191,8 @@ fun ChoiceCardFace(card: ChoiceCardData, modifier: Modifier = Modifier, selected
         // WEB-140 (prod report S2BBU5, owner 2026-11-29): on the desktop layout a chosen card shows the strong ring with its glow
         // around its rounded corners (in the Automatum violet); the phone's keeps its violet border
         if (selected) Box(Modifier.fillMaxSize().then(if (desktop) Modifier.drawBehind {
-            drawCardRing(0f, 0f, size.width, size.height, CARD_RING_RADIUS.dp.toPx(), CardRing.Strong, AutomatumViolet, density)
-        } else Modifier.border(3.dp, AutomatumViolet, RoundedCornerShape(4.dp))))
+            drawCardRing(0f, 0f, size.width, size.height, CARD_RING_RADIUS.dp.toPx(), CardRing.Strong, ring, density)
+        } else Modifier.border(3.dp, ring, RoundedCornerShape(4.dp))))
         if (badge != null) Surface(Modifier.align(Alignment.BottomStart).padding(1.dp), shape = CircleShape,
             color = AutomatumViolet, contentColor = Color.White) {
             Text(badge, Modifier.padding(horizontal = 4.dp), fontSize = 8.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold)

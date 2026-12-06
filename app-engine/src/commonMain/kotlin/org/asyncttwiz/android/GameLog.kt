@@ -83,6 +83,14 @@ class GameLog(gameId: String, private val me: PlayerId) {
     /** HIS-110: a reveal panel opening on [state], with the cards named as the panel shows them. */
     fun reveal(state: GameState, reveal: org.asyncttwiz.protocol.game.GameDevice.Reveal): String {
         val cards = reveal.cards.map { c -> state.current(c)?.definition?.faces?.firstOrNull()?.name ?: "hidden card" }
+        // STK-241..STK-245: a choice from among the cards, how it was answered, and what was bordered
+        reveal.choice?.let { c ->
+            fun named(ids: List<arcanum.engine.state.CardId>) = ids.map { id -> state.current(id)?.definition?.faces?.firstOrNull()?.name ?: "hidden card" }
+            return "$game ${at(state)}: choice panel of ${c.chooser.value.take(8)}'s choice \"${c.text.take(80)}\" · ${reveal.sourceName}" +
+                " (${if (c.chooser == me) "own" else "shown to this player"}${if (c.merged) ", in the place of ${reveal.by.value.take(8)}'s reveal" else ""}): " +
+                "could be chosen ${named(c.options)}, all $cards, chosen ${c.chosen?.let(::named) ?: "not yet"} (${c.how})" +
+                (if (reveal.random.isEmpty()) "" else ", at random ${named(reveal.random)}")
+        }
         // HIS-114: why a move shows as a reveal: it took the cards out of a public pile into a zone hidden from the player
         // HIS-233: cards exiled face up from a library show as a reveal
         reveal.exiled?.let { return "$game ${at(state)}: reveal panel for cards exiled face up from ${it.owner.value.take(8)}'s library by " +

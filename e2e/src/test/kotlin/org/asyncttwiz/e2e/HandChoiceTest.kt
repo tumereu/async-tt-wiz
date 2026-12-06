@@ -54,8 +54,8 @@ class HandChoiceTest : E2e() {
         assertEquals(hand - 1, bob.state.player(bob.me).hand.size, "one card fewer in his hand")
         for (player in listOf(alice, bob)) assertTrue(player.shows(hasContentDescription("${bob.name} graveyard, 1 cards")),
             "his graveyard pile on ${player.name}'s table: ${player.screen()}")
-        // Bob sees what happened: Alice choosing, then her choice, in his event text (his own hand's reveal opens no panel of
-        // his, HIS-110), and the Hound leaving his hand for his graveyard (above)
+        // Bob sees what happened: Alice choosing, then her choice, in his event text and in the choice's panel of his revealed hand
+        // (STK-244 in the place of the reveal, HIS-110; dismissed above), and the Hound leaving his hand for his graveyard (above)
         assertTrue(bob.shownTexts.any { it.startsWith("${alice.name} is choosing · Ember Extraction") }, "Bob told she chooses: ${bob.shownTexts}")
         assertTrue("${alice.name} chose" in bob.shownTexts, "Bob told she chose: ${bob.shownTexts}")
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal")

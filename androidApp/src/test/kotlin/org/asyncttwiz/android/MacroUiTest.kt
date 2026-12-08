@@ -162,10 +162,12 @@ class MacroUiTest {
         compose.onNode(hasContentDescription("Step ${thopter + 1} ", substring = true) and hasContentDescription("Made this round, worth a look", substring = true))
             .assertExists()
         captureShot("$SCREENSHOTS/macros/review.png", "Alice stopped the recording: the review lists her steps with their cards and chips, " +
-            "the Thopter's \"Made this round\" outlined as worth a look, the rounds and Repeat ×10 beside Cancel.")
+            "the Thopter's \"Made this round\" outlined as worth a look; the rounds and Repeat are further down.")
         // A chip's choices: "Newest to enter" chosen for the Thopter
         compose.onNode(hasContentDescription("Step ${thopter + 1} ", substring = true) and hasTestTag("macro-chip")).performScrollTo().performClick()
         compose.waitForIdle()
+        captureShot("$SCREENSHOTS/macros/chip-choices.png", "Alice tapped the Thopter's \"Made this round\" chip in the review: " +
+            "its choices open, from This exact one to Ask me.")
         compose.onNodeWithText("Newest to enter").performClick()
         refresh()
         assertEquals(Qualifier.Newest, kit.alice.device.macroShown()?.recording?.steps?.get(thopter)?.slots?.single()?.qualifier)
@@ -176,6 +178,10 @@ class MacroUiTest {
             compose.waitForIdle()
         }
         compose.waitForIdle()
+        compose.onNodeWithText("Repeat ×2").performScrollTo()
+        compose.waitForIdle()
+        captureShot("$SCREENSHOTS/macros/review-rounds.png", "The end of Alice's review after she chose \"Newest to enter\" for the " +
+            "Thopter and stepped the rounds down from 10: the rounds ×2 with − and +, Repeat ×2 and Cancel.")
         val life = kit.state().player(kit.me).life
         compose.onNodeWithText("Repeat ×2").performScrollTo().performClick()
         refresh()
@@ -197,6 +203,58 @@ class MacroUiTest {
         compose.onAllNodes(hasContentDescription("Delete macro", substring = true)).onFirst().performClick()
         refresh()
         assertTrue(kit.alice.device.settings.macros.isEmpty(), "deleted")
+        compose.onNodeWithContentDescription("Table actions").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Macros").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("No macros in this game yet", substring = true).assertExists()
+        captureShot("$SCREENSHOTS/macros/list-empty.png", "Table actions → Macros after Alice deleted her only macro: it says how to " +
+            "record one.")
+    }
+
+    // STK-247, STK-251, STK-252 (Macros, owner 2026-12-06): a chip set to "Ask me" makes the repeat wait there each round, the band
+    // saying why with Stop
+    @Test fun aRepeatWaitingAtAskMe() {
+        render()
+        recorded()
+        compose.onNodeWithContentDescription("Stop recording").performClick()
+        refresh()
+        compose.onAllNodes(hasContentDescription("Step 1 ", substring = true) and hasTestTag("macro-chip")).onFirst().performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Ask me").performClick()
+        refresh()
+        compose.onNodeWithText("Repeat ×10").performScrollTo().performClick()
+        refresh()
+        kit.playOn("the repeat waiting") { kit.alice.device.macroShown()?.run?.let { it.ended || it.waiting != null } == true }
+        refresh()
+        val run = assertNotNull(kit.alice.device.macroShown()?.run)
+        assertTrue(!run.ended && run.waiting != null, "waiting: $run")
+        compose.onNodeWithContentDescription("Repeating a", substring = true).assertExists()
+        captureShot("$SCREENSHOTS/macros/waiting.png", "Alice set the first step's chip to \"Ask me\" and repeated ×10: the band says " +
+            "she repeats it, at which round and that it waits for her choice there, with Stop.")
+    }
+
+    // STK-248, STK-252 (Macros, owner 2026-12-06): the Thopter's chip set to "This exact one": that token is gone after the recorded
+    // round, so the repeat stops before its first round and the band says why with Close
+    @Test fun aRepeatThatStops() {
+        render()
+        recorded()
+        compose.onNodeWithContentDescription("Stop recording").performClick()
+        refresh()
+        val steps = assertNotNull(kit.alice.device.macroShown()?.recording).steps
+        val thopter = steps.indexOfFirst { s -> s.kind == "ChooseObjects" && s.slots.singleOrNull()?.token == true }
+        compose.onNode(hasContentDescription("Step ${thopter + 1} ", substring = true) and hasTestTag("macro-chip")).performScrollTo().performClick()
+        compose.waitForIdle()
+        // The menu's item, not the chips saying it
+        compose.onNode(hasText("This exact one") and !hasTestTag("macro-chip")).performClick()
+        refresh()
+        compose.onNodeWithText("Repeat ×10").performScrollTo().performClick()
+        refresh()
+        kit.playOn("the repeat ended") { kit.alice.device.macroShown()?.run?.ended == true }
+        refresh()
+        compose.onNodeWithContentDescription("Stopped after", substring = true).assertExists()
+        captureShot("$SCREENSHOTS/macros/stopped.png", "Alice set the Thopter's chip to \"This exact one\" and repeated ×10: that " +
+            "token is gone, so the band says the repeat stopped before its first round, naming the step and why, with Close.")
     }
 
     // HIS-279 (Macros, owner 2026-12-06): Bob away while Alice repeats her macro; back, his table shows her repeat as one band with

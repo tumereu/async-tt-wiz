@@ -617,7 +617,12 @@ number	item	screenshot	catalog	decisions	sequence
 1008	Random pick border, candidate 2 of 3: teal	engine/choice-random-2-teal.png	STK-245		Random pick border colour
 1009	Random pick border, candidate 3 of 3: rose	engine/choice-random-3-rose.png	STK-245		Random pick border colour
 1010	Macro recording band with the chips of the choices	macros/recording.png	STK-246 STK-247		Macros
-1011	Macro review: steps with cards and chips, a choice worth a look outlined, Repeat ×N	macros/review.png	STK-249 STK-248	ChooseObjects	Macros
-1012	Own repeat ended: "Repeated 2 times"	macros/repeated.png	STK-252		Macros
-1013	Table actions → Macros: a saved macro with its cards, rounds, Repeat and Delete	macros/list.png	STK-250 TRN-010		Macros
-1014	The other player's repeat played back as one band with Skip to end, Skip 10, Stop here	macros/playback.png	HIS-279		Macros
+1011	Macro review: steps with cards and chips, a choice worth a look outlined	macros/review.png	STK-249 STK-248	ChooseObjects	Macros
+1012	A qualifier chip opened in the review: its choices, This exact one to Ask me	macros/chip-choices.png	STK-247 STK-248		Macros
+1013	The end of the review: rounds with − and +, Repeat ×N and Cancel	macros/review-rounds.png	STK-249		Macros
+1014	Own repeat ended: "Repeated 2 times"	macros/repeated.png	STK-252		Macros
+1015	Own repeat waiting at an "Ask me" step: round k / N and why, with Stop	macros/waiting.png	STK-251 STK-252		Macros
+1016	Own repeat stopped: "Stopped after 0 of 10" naming the step and why, with Close	macros/stopped.png	STK-248 STK-252		Macros
+1017	Table actions → Macros: a saved macro with its cards, rounds, Repeat and Delete	macros/list.png	STK-250 TRN-010		Macros
+1018	Table actions → Macros with none: how to record one	macros/list-empty.png	STK-250 TRN-010		Macros
+1019	The other player's repeat played back as one band with Skip to end, Skip 10, Stop here	macros/playback.png	HIS-279		Macros

@@ -31,8 +31,9 @@ import kotlin.test.assertTrue
  * outlet and a way to remove its counter; a land sacrificed and returned from the graveyard; an untapper on artifacts entering
  * with Thopter tokens and an artifact recycled through the graveyard. Each loop: recorded from Table actions, repeated to the
  * end, undone as one step, repeated again from Table actions → Macros until a changed state stops it (the Shards paying {1} run
- * out: the band and the game log say why and after how many rounds); and with Bob: his remembered answer (autoplay) to his
- * trigger inside the loop given for him while he is away, then his Stop here in his playback shortening the repeat.
+ * out: the band and the game log say why and after how many rounds); and with Bob: his Stop here in his playback shortening the
+ * repeat, and his question inside the loop (a trigger of his, even with his answer remembered) stopping it before its first round
+ * (owner, 2026-12-12: a repeat runs deterministically, the other player's decisions left out of macros).
  */
 class MacroFlowTest : E2e() {
     /** A loop: its [cards] cast (and [land] played) in Alice's turn, the [round] she records, the life it gains a round. */
@@ -147,8 +148,8 @@ class MacroFlowTest : E2e() {
     /** Table actions → Record macro, the [loop]'s round played, Stop recording: the review open. */
     private fun record(loop: Loop, bobAlong: Boolean = true) {
         alice.tap("Table actions")
-        waitUntil("Alice's table actions") { alice.showsText("Record macro") }
-        alice.text("Record macro").performClick()
+        waitUntil("Alice's table actions") { alice.showsText("Record macro (experimental)") }
+        alice.text("Record macro (experimental)").performClick()
         waitUntil("the recording band") { alice.shows(hasContentDescription("Recording · 0 steps", substring = true)) }
         loop.round(this)
         settle("the recorded round done", bobAlong)
@@ -167,8 +168,8 @@ class MacroFlowTest : E2e() {
     }
 
     private fun repeatEnded(): String {
-        waitUntil("the repeat ended", timeoutSeconds = 120) { alice.macros()?.run?.ended == true && alice.engine { device.session.pending.isEmpty() } }
-        return assertNotNull(alice.macros()?.run?.waiting)
+        waitUntil("the repeat ended", timeoutSeconds = 120) { alice.macros()?.run?.ended != null && alice.engine { device.session.pending.isEmpty() } }
+        return assertNotNull(alice.macros()?.run?.ended)
     }
 
     private fun logSays(player: E2ePlayer, text: String) {
@@ -203,8 +204,8 @@ class MacroFlowTest : E2e() {
         waitUntil("the repeat taken back", along = listOf(bob)) { alice.life() == start && alice.engine { device.session.head } == headBefore }
         // STK-250: repeated again from Table actions → Macros, ×10: the Shards stop it after 2 rounds
         alice.tap("Table actions")
-        waitUntil("Alice's table actions") { alice.showsText("Macros") }
-        alice.text("Macros").performClick()
+        waitUntil("Alice's table actions") { alice.showsText("Macros (experimental)") }
+        alice.text("Macros (experimental)").performClick()
         waitUntil("the Macros list") { alice.shows(hasContentDescription("Macro of ", substring = true)) }
         alice.text("Repeat ×10").performClick()
         val ended = repeatEnded()
@@ -220,32 +221,21 @@ class MacroFlowTest : E2e() {
     }
 
     /**
-     * Each loop with Bob: his [watcher] asks him "you may gain 1 life" inside the loop; in Alice's recorded round he answers yes with
-     * Remember on. He leaves; Alice repeats ×2 and his remembered answer is given for him each round. Back,
-     * his playback shows her repeat as one band; Stop here stops it at his next point inside it, and acting there (a Glimmer, or
-     * no to his question) branches: the rounds after it are taken back on Alice's table too.
+     * Each loop with Bob (he holds Glimmers, so he has points to respond at): he leaves; Alice records and repeats ×2. Back, his
+     * playback shows her repeat as one band; Stop here stops it at his next point inside it, and acting there (a Glimmer)
+     * branches: the rounds after it are taken back on Alice's table too.
      */
-    private fun withBob(loop: Loop, watcher: TestCard) {
-        start(loop, bob = listOf(watcher to 20, TestCards.glimmer to 20), bobNeeds = listOf(watcher.name, TestCards.glimmer.name))
+    private fun withBob(loop: Loop) {
+        start(loop, bobNeeds = listOf(TestCards.glimmer.name))
         castLoop(loop)
-        alice.hold("To combat")
-        waitUntil("Bob's Main 1", along = listOf(alice)) { bobPlaysOn(); bob.inOwnMain() && bob.state.turn.active == bob.me }
-        bob.playFromHand(watcher.name, this)
-        waitUntil("Bob's ${watcher.name} on the battlefield", along = listOf(alice)) { bob.field(watcher.name).isNotEmpty() && bob.inOwnMain() }
-        bob.hold("To combat")
-        waitUntil("Alice's Main 1 again", along = listOf(bob)) { bobPlaysOn(); playsOn(alice); answerOn(true); alice.inOwnMain() && alice.state.stack.isEmpty() && alice.state.pending == null }
         record(loop)
-        waitUntil("Bob's yes remembered") { bob.engine { device.settings.autoplay.remembered.isNotEmpty() } }
         alice.text("Repeat ×10").assertExists()
         waitUntil("everything of Bob's on the server") { bob.engine { device.session.pending.isEmpty() } }
         away(bob, alice)
-        val bobLife = alice.state.player(bob.me).life
         val aliceLife = alice.life()
         // Three Shards: the recorded round and two more
         repeat(2)
         assertEquals("Repeated 2 times", repeatEnded())
-        // Spec point 7: his remembered yes given for him each round, while he is away
-        assertTrue(alice.state.player(bob.me).life >= bobLife + 2, "Bob's life ${alice.state.player(bob.me).life} from $bobLife")
         assertEquals(aliceLife + 2 * loop.gain, alice.life())
         alice.control("Close").performClick()
         // HIS-279: back, his playback shows her repeat as one band
@@ -261,15 +251,48 @@ class MacroFlowTest : E2e() {
         val stop = assertIs<GameDevice.Status.Stopped>(bob.status)
         assertNotNull(stop.event.macro, "a stop inside the repeat")
         val stoppedAt = stop.event.macro!!.round
-        // CR 732.2a: acting at that point shortens the repeat (a branch): a Glimmer at his priority, or no to his question
-        val d = bob.state.pending?.decision
-        val acted = if (d is Decision.May && d.player == bob.me) bob.game!!.send(listOf(Input.Answer(d.id, Answer.YesNo(false))))
-            else bob.game!!.send(listOf(Input.Cast(bob.me, bob.hand(TestCards.glimmer.name).first())))
+        // CR 732.2a: acting at that point shortens the repeat (a branch): a Glimmer at his priority
+        val acted = bob.game!!.send(listOf(Input.Cast(bob.me, bob.hand(TestCards.glimmer.name).first())))
         assertTrue(acted !is GameDevice.Acted.Refused, "Bob acted: $acted")
         waitUntil("the rounds after his point taken back on Alice's table", timeoutSeconds = 90, along = listOf(bob)) {
             alice.life() < aliceLife + 2 * loop.gain && alice.engine { device.session.events.none { it.macro?.end != null } }
         }
         assertTrue(stoppedAt <= 2)
+    }
+
+    /**
+     * The loop with Bob's [watcher], which asks him "you may gain 1 life" inside the loop; in Alice's recorded round he answers
+     * yes with Remember on. He leaves; Alice repeats ×2: his question stops the repeat before its first round (owner,
+     * 2026-12-12: the other player's decisions are left out of macros, remembered answers too), nothing of it made, the band and
+     * the game log saying at which step and why.
+     */
+    private fun stoppedByBobsQuestion(loop: Loop, watcher: TestCard) {
+        start(loop, bob = listOf(watcher to 20, TestCards.glimmer to 20), bobNeeds = listOf(watcher.name, TestCards.glimmer.name))
+        castLoop(loop)
+        alice.hold("To combat")
+        waitUntil("Bob's Main 1", along = listOf(alice)) { bobPlaysOn(); bob.inOwnMain() && bob.state.turn.active == bob.me }
+        bob.playFromHand(watcher.name, this)
+        waitUntil("Bob's ${watcher.name} on the battlefield", along = listOf(alice)) { bob.field(watcher.name).isNotEmpty() && bob.inOwnMain() }
+        bob.hold("To combat")
+        waitUntil("Alice's Main 1 again", along = listOf(bob)) { bobPlaysOn(); playsOn(alice); answerOn(true); alice.inOwnMain() && alice.state.stack.isEmpty() && alice.state.pending == null }
+        record(loop)
+        waitUntil("Bob's yes remembered") { bob.engine { device.settings.autoplay.remembered.isNotEmpty() } }
+        alice.text("Repeat ×10").assertExists()
+        waitUntil("everything of Bob's on the server") { bob.engine { device.session.pending.isEmpty() } }
+        away(bob, alice)
+        val bobLife = alice.state.player(bob.me).life
+        val aliceLife = alice.life()
+        repeat(2)
+        val ended = repeatEnded()
+        // the question may come inside the round ("step 3") or after its last step ("after step 7")
+        assertTrue(Regex("Stopped after 0 of 2: (after )?step \\d+, the other player would be asked").containsMatchIn(ended), ended)
+        assertEquals(bobLife, alice.state.player(bob.me).life)
+        assertEquals(aliceLife, alice.life())
+        waitUntil("the band saying so") { alice.shows(hasContentDescription("Stopped after 0 of 2", substring = true)) }
+        alice.control("Close").performClick()
+        waitUntil("the band closed") { alice.macros()?.run == null }
+        logSays(alice, "the other player would be asked")
+        assertFalse(alice.refusalSeen, "no refusal: ${alice.shownTexts}")
     }
 
     // STK-246, STK-247, STK-249, STK-250, STK-251, STK-252, HIS-280, HIS-281, CR 400.7, CR 732.2a (Macros, owner 2026-12-06): the persist loop
@@ -283,12 +306,20 @@ class MacroFlowTest : E2e() {
     // recycled through the graveyard) alone
     @Test fun artifactLoop() = alone(artifacts)
 
-    // STK-251, STK-237, HIS-279, CR 732.2a: the persist loop with Bob's Onlooker (a creature entering) remembered, then his Stop here
-    @Test fun persistLoopWithBob() = withBob(persist, TestCards.onlooker)
+    // STK-251, HIS-279, CR 732.2a: the persist loop with Bob, then his Stop here
+    @Test fun persistLoopWithBob() = withBob(persist)
 
-    // STK-251, STK-237, HIS-279, CR 732.2a: the land loop with Bob's Surveyor (a land entering) remembered, then his Stop here
-    @Test fun landLoopWithBob() = withBob(land, TestCards.surveyor)
+    // STK-251, HIS-279, CR 732.2a: the land loop with Bob, then his Stop here
+    @Test fun landLoopWithBob() = withBob(land)
 
-    // STK-251, STK-237, HIS-279, CR 732.2a: the artifact loop with Bob's Onlooker (each Thopter entering) remembered, then his Stop here
-    @Test fun artifactLoopWithBob() = withBob(artifacts, TestCards.onlooker)
+    // STK-251, HIS-279, CR 732.2a: the artifact loop with Bob, then his Stop here
+    @Test fun artifactLoopWithBob() = withBob(artifacts)
+
+    // STK-251, STK-252, STK-237, HIS-280 (owner, 2026-12-12): the persist loop with Bob's Onlooker (a creature entering) remembered: his
+    // question stops the repeat before its first round
+    @Test fun persistLoopStopsAtBobsQuestion() = stoppedByBobsQuestion(persist, TestCards.onlooker)
+
+    // STK-251, STK-252, STK-237, HIS-280 (owner, 2026-12-12): the land loop with Bob's Surveyor (a land entering) remembered: his question
+    // stops the repeat before its first round
+    @Test fun landLoopStopsAtBobsQuestion() = stoppedByBobsQuestion(land, TestCards.surveyor)
 }

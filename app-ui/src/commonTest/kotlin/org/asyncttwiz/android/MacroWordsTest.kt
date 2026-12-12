@@ -32,8 +32,8 @@ class MacroWordsTest {
 
     // STK-247: each qualifier as its chip says it
     @Test fun chips() {
-        assertEquals(listOf("Made this round", "Newest to enter", "Oldest", "Named Thopter", "Any that fits", "Ask me", "The same answer"),
+        assertEquals(listOf("Made this round", "Newest to enter", "Oldest", "Named Thopter", "Any that fits", "The same answer"),
             listOf(Qualifier.MadeThisRound(0, 1), Qualifier.Newest, Qualifier.Oldest, Qualifier.Named("Thopter"), Qualifier.AnyFits,
-                Qualifier.AskMe, Qualifier.SameAnswer).map(MacroWords::label))
+                Qualifier.SameAnswer).map(MacroWords::label))
     }
 }

@@ -8,6 +8,8 @@ import org.asyncttwiz.protocol.Faults
 import org.asyncttwiz.protocol.MatchEnding
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 /** LOB-090 (owner, 2026-11-17: "Report"): the stand-ins still shown silently are reported as errors like every other one. */
 class StandInReportsTest {
@@ -67,5 +69,20 @@ class StandInReportsTest {
         assertEquals(emptyList(), reported {
             assertEquals("Triggers", sourcelessName(Decision.OrderTriggers(DecisionId("o1"), PlayerId("a"), triggers = emptyList())))
         })
+    }
+
+    // STK-022, STK-030 (fault 2YMNXT: the speed rule's trigger in the trigger order panel read "Trigger 1"): a trigger the rules give a
+    // player, with no source, is drawn as its rule's ability card ("Speed") with its own text, no stand-in; a card's trigger has none
+    @Test fun aRuleTriggerToOrderIsNamedAfterItsRule() {
+        val speed = arcanum.engine.decision.TriggerOption(0, null, "Whenever one or more opponents lose life during your turn, …",
+            arcanum.engine.view.AbilityOrigin.Rule("speed"))
+        val faults = reported {
+            val card = assertNotNull(ruleTriggerCard(speed))
+            assertEquals("Speed", card.name)
+            assertEquals("Speed", card.ability?.source)
+            assertEquals(speed.text, card.ability?.text)
+        }
+        assertEquals(emptyList(), faults.map { it.key })
+        assertNull(ruleTriggerCard(speed.copy(source = arcanum.engine.state.ObjectId.Card(arcanum.engine.state.CardId("c1"), 0), origin = null)))
     }
 }

@@ -138,9 +138,9 @@ fun MacroBands(routes: EngineTableRoutes, play: TableBoard, viewer: String, name
             }
         }
         macros.run?.let { r ->
-            val ended = r.waiting?.takeIf { r.ended }
+            val ended = r.ended
             if (ended != null) MacroBand(ended, null) { MacroButton("Close") { macroCommand(routes, MacroCommand.StopRun) } }
-            else MacroBand(MacroWords.running(r.steps, r.rounds), MacroWords.round(r.round, r.rounds) + (r.waiting?.let { " · $it" } ?: "")) {
+            else MacroBand(MacroWords.running(r.steps, r.rounds), MacroWords.round(r.round, r.rounds)) {
                 MacroButton("Stop") { macroCommand(routes, MacroCommand.StopRun) }
             }
         }
@@ -280,7 +280,7 @@ fun rememberMacroAccess(routes: EngineTableRoutes?): MacroAccess? {
     val busy by remember(routes) { derivedStateOf { routes?.engine?.observedShown?.let { s ->
         when {
             s.macros?.recording != null -> "A recording goes on."
-            s.macros?.run?.let { !it.ended } == true -> "A repeat goes on."
+            s.macros?.run?.let { it.ended == null } == true -> "A repeat goes on."
             s.behind -> "Catch up first: a recording starts where the game is."
             s.drafting -> "Finish what you are doing first."
             else -> null

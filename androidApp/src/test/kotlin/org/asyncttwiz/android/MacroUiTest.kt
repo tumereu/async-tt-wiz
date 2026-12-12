@@ -167,7 +167,7 @@ class MacroUiTest {
         compose.onNode(hasContentDescription("Step ${thopter + 1} ", substring = true) and hasTestTag("macro-chip")).performScrollTo().performClick()
         compose.waitForIdle()
         captureShot("$SCREENSHOTS/macros/chip-choices.png", "Alice tapped the Thopter's \"Made this round\" chip in the review: " +
-            "its choices open, from This exact one to Ask me.")
+            "its choices open, from This exact one to Any that fits.")
         compose.onNodeWithText("Newest to enter").performClick()
         refresh()
         assertEquals(Qualifier.Newest, kit.alice.device.macroShown()?.recording?.steps?.get(thopter)?.slots?.single()?.qualifier)
@@ -185,7 +185,7 @@ class MacroUiTest {
         val life = kit.state().player(kit.me).life
         compose.onNodeWithText("Repeat ×2").performScrollTo().performClick()
         refresh()
-        kit.playOn("the repeat done") { kit.alice.device.macroShown()?.run?.ended == true }
+        kit.playOn("the repeat done") { kit.alice.device.macroShown()?.run?.ended != null }
         refresh()
         assertEquals(life + 4, kit.state().player(kit.me).life)
         assertEquals(MacroEnd.Done, kit.alice.device.session.events.last { it.macro != null }.macro?.end)
@@ -212,28 +212,6 @@ class MacroUiTest {
             "record one.")
     }
 
-    // STK-247, STK-251, STK-252 (Macros, owner 2026-12-06): a chip set to "Ask me" makes the repeat wait there each round, the band
-    // saying why with Stop
-    @Test fun aRepeatWaitingAtAskMe() {
-        render()
-        recorded()
-        compose.onNodeWithContentDescription("Stop recording").performClick()
-        refresh()
-        compose.onAllNodes(hasContentDescription("Step 1 ", substring = true) and hasTestTag("macro-chip")).onFirst().performScrollTo().performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("Ask me").performClick()
-        refresh()
-        compose.onNodeWithText("Repeat ×10").performScrollTo().performClick()
-        refresh()
-        kit.playOn("the repeat waiting") { kit.alice.device.macroShown()?.run?.let { it.ended || it.waiting != null } == true }
-        refresh()
-        val run = assertNotNull(kit.alice.device.macroShown()?.run)
-        assertTrue(!run.ended && run.waiting != null, "waiting: $run")
-        compose.onNodeWithContentDescription("Repeating a", substring = true).assertExists()
-        captureShot("$SCREENSHOTS/macros/waiting.png", "Alice set the first step's chip to \"Ask me\" and repeated ×10: the band says " +
-            "she repeats it, at which round and that it waits for her choice there, with Stop.")
-    }
-
     // STK-248, STK-252 (Macros, owner 2026-12-06): the Thopter's chip set to "This exact one": that token is gone after the recorded
     // round, so the repeat stops before its first round and the band says why with Close
     @Test fun aRepeatThatStops() {
@@ -250,7 +228,7 @@ class MacroUiTest {
         refresh()
         compose.onNodeWithText("Repeat ×10").performScrollTo().performClick()
         refresh()
-        kit.playOn("the repeat ended") { kit.alice.device.macroShown()?.run?.ended == true }
+        kit.playOn("the repeat ended") { kit.alice.device.macroShown()?.run?.ended != null }
         refresh()
         compose.onNodeWithContentDescription("Stopped after", substring = true).assertExists()
         captureShot("$SCREENSHOTS/macros/stopped.png", "Alice set the Thopter's chip to \"This exact one\" and repeated ×10: that " +
@@ -267,7 +245,7 @@ class MacroUiTest {
         kit.scenario.online[kit.f.b] = false
         kit.alice.device.macro(org.asyncttwiz.protocol.game.MacroCommand.Repeat(2))
         refresh(bobActs = false)
-        kit.playOn("the repeat done", bobActs = false) { kit.alice.device.macroShown()?.run?.ended == true }
+        kit.playOn("the repeat done", bobActs = false) { kit.alice.device.macroShown()?.run?.ended != null }
         kit.scenario.sim.deliver(kit.f.b)
         assertNotNull(kit.bob.device.macroShown()?.playback, "Bob's band: ${kit.bob.device.status}")
         bobView = true

@@ -1,0 +1,1 @@
+Bob's coin flip shown on Alice's table half a second ago: a red chip with a coin in the middle of his field, "Bob lost"

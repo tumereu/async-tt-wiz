@@ -275,6 +275,9 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                 // HIS-031 (playtest Q): the tags that add up show board by board as the table draws each ([stepped] below)
                 changes.applyEngine(t.cursor, t.jump, (t.changes - kept.toSet()).filterNot {
                     t.stepChanges.isNotEmpty() && it.key.kind in EngineChanges.STEPPED }, t.shuffled)
+                // TBL-249, HIS-283 (problem report FGB6Z9): the coins the shown events flipped, a chip each in the flipper's field,
+                // live and in catch-up playback in order; a load (a jump: opening, returning) shows none again
+                coinFlipsShown(t, changes, accountId, names)
                 // HIS-076 (owner playtest 2026-11-04 #5): live, the newest event just shown, yours too (your own action's
                 // text fades at the top like the other player's); quiet on open and return. HIS-168, HIS-236 (owner,
                 // 2026-11-22 and 2026-11-23): an undo, yours or the other player's, shows no text at the top
@@ -820,7 +823,29 @@ object EngineTableProbe {
     @Volatile var flashed: ((me: String, changes: List<TableChange>) -> Unit)? = null
     /** HIS-031 (playtest Q): the delta tags as they are once a board the table draws brought their change (each popping). */
     @Volatile var tagged: ((me: String, tags: List<ActiveTableChange>) -> Unit)? = null
+    /** TBL-249: the coin chips a shown transition began (their words as the chip says them). */
+    @Volatile var coins: ((me: String, chips: List<String>) -> Unit)? = null
 }
+
+/**
+ * TBL-249, HIS-283 (problem report FGB6Z9, owner 2026-12-12): the coin chips of transition [t]'s shown events, begun in [changes] once
+ * as the table shows them; a jump (a load) shows none. Every flip in the events is logged with how it came out, shown or not.
+ */
+internal fun coinFlipsShown(t: EngineGame.Transition, changes: TableChanges, viewer: String, names: Map<String, String>) {
+    val byEvent = t.forward.map { it to EngineChanges.coinFlips(it) }.filter { it.second.isNotEmpty() }
+    if (byEvent.isEmpty()) return
+    for ((event, flips) in byEvent) AppLog.info("game", "Coin flips in ${event.id.take(8)} by ${event.author.take(8)}: " +
+        flips.joinToString { "${it.player.take(8)} ${if (it.won) "won" else "lost"}" } +
+        if (t.jump) " (a load: no chip)" else " (a chip each for ${viewer.take(8)})")
+    if (t.jump) return
+    val flips = byEvent.flatMap { it.second }
+    changes.flipped(flips)
+    EngineTableProbe.coins?.invoke(viewer, flips.map { coinChipText(it, viewer, names) })
+}
+
+/** TBL-249: a coin chip's words: who flipped ("You", the other player's name) and how it came out: "Bob lost", "You won". */
+fun coinChipText(flip: CoinFlip, viewer: String, names: Map<String, String>): String =
+    "${EngineEventText.coinFlipper(flip, viewer, names)} ${if (flip.won) "won" else "lost"}"
 
 /** HIS-112, HIS-031: the flashes of transition [t] kept until the special action shown of their card in [held] lands in it; the tags
  * that come board by board ([EngineGame.Transition.stepChanges]) are kept as their boards bring them, never also from [t]'s sums

@@ -1679,6 +1679,7 @@ internal object Effects {
             // a log the host may have trimmed
             snapshots = refs.mapNotNull { act.snapshot(it) ?: arcanum.engine.query.Lki.find(act.state, it) },
             oneShot = oneShot, laterTurn = laterTurn, inTurn = inTurn,
+            text = arcanum.engine.decision.Texts.delayedTrigger(scope.cause.item?.ability, trigger),
         )))
     }
 

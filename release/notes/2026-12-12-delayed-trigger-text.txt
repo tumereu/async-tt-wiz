@@ -1,0 +1,1 @@
+3: Delayed triggers (such as "at the beginning of the next end step, …") now show their text when you order triggers and on the Stack.

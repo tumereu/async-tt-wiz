@@ -151,4 +151,39 @@ class DecisionTextsTest {
         assertEquals("Mana Seep", removed.by?.name)
         assertTrue(applied.filterIsInstance<Change.Life>().isEmpty())
     }
+
+    /** A delayed triggered ability has the creating ability's words for it as its text: on the Stack, and wherever its
+     * controller orders it among other triggers (a host's prod report: a delayed trigger read with no text). */
+    // CR 603.7a
+    @Test
+    fun aDelayedTriggerHasTheCreatingAbilitysWordsForIt() = scenario {
+        alice.battlefield("Ignia, Acolyte of Embers", counters = listOf(arcanum.api.CounterKind.Loyalty to 4))
+        alice.library("Island", "Island")
+        bob.library("Island", "Island")
+        alice.activates("Ignia, Acolyte of Embers", ability = 1)
+        repeat(5) { if (state.stack.isNotEmpty()) allPass() }
+        val words = "Sacrifice them at the beginning of the next end step."
+        assertEquals(listOf(words), state.delayedTriggers.values.map { it.text })
+        advanceTo(arcanum.api.TurnStep.End)
+        val item = assertNotNull(state.stackItems[state.stack.lastOrNull()], "the delayed trigger on the Stack")
+        assertEquals(words, (item.ability as arcanum.api.Ability.Triggered).text)
+    }
+
+    /** The sentence a delayed trigger is said in: its step's or its event's, without the creating ability's own trigger
+     * condition or cost; the whole effect when no sentence says it. */
+    // CR 603.7a
+    @Test
+    fun aDelayedTriggersWordsAreItsSentence() {
+        val step = arcanum.api.Trigger.On(listOf(arcanum.api.EventPattern.StepBegins(arcanum.api.TurnStep.End, arcanum.api.PlayerFilter.Any)))
+        val none = arcanum.api.Instructions(steps = emptyList())
+        fun triggered(text: String) = arcanum.api.Ability.Triggered(step, none, text = text)
+        assertEquals("At the beginning of the next end step, return that card to the battlefield under its owner's control.",
+            Texts.delayedTrigger(triggered("When this creature enters, exile another target creature. At the beginning of the next end " +
+                "step, return that card to the battlefield under its owner's control."), step))
+        assertEquals("Return it to its owner's hand at the beginning of the next end step.",
+            Texts.delayedTrigger(arcanum.api.Ability.Spell(none, text = "Exile target creature you control. Return it to its owner's " +
+                "hand at the beginning of the next end step."), step))
+        assertEquals("Draw a card.", Texts.delayedTrigger(arcanum.api.Ability.Spell(none, text = "Draw a card."), step))
+        assertNull(Texts.delayedTrigger(null, step))
+    }
 }

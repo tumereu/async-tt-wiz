@@ -36,6 +36,31 @@ internal object Texts {
         return at(origin) ?: (origin as? AbilityOrigin.Expansion)?.let { at(it.keyword) }
     }
 
+    /**
+     * The words of [creator] (the spell or ability creating a delayed triggered ability, CR 603.7a) that say the delayed
+     * trigger with [trigger]: the sentence of its effect naming a step's beginning ("at the beginning of the next end step") for a
+     * step's trigger, else one saying "when", "whenever" or "the next time"; the whole effect when no sentence does. Its own trigger
+     * condition (a triggered ability's "When …, ") and an activated ability's cost are left out. Null without printed text.
+     */
+    fun delayedTrigger(creator: Ability?, trigger: arcanum.api.Trigger): String? {
+        val printed = of(creator)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val effect = when (creator) {
+            is Ability.Triggered -> printed.replaceFirst(OWN_CONDITION, "")
+            is Ability.Activated -> printed.substringAfter(": ", printed)
+            else -> printed
+        }.trim()
+        val all = sentences(effect)
+        val step = (trigger as? arcanum.api.Trigger.On)?.events.orEmpty().any { it is arcanum.api.EventPattern.StepBegins }
+        val found = all.firstOrNull { (if (step) STEP_WORDS else EVENT_WORDS).containsMatchIn(it) }
+            ?: all.firstOrNull { STEP_WORDS.containsMatchIn(it) || EVENT_WORDS.containsMatchIn(it) }
+        return (found ?: effect).replaceFirstChar { it.uppercase() }.takeIf { it.isNotEmpty() }
+    }
+
+    /** A triggered ability's own condition in front of its effect ("When this creature enters, "; an ability word before it). */
+    private val OWN_CONDITION = Regex("^(?:[^—\\n]+ — )?(?:When|Whenever|At)\\b[^,]*,\\s*")
+    private val STEP_WORDS = Regex("\\bat the beginning of\\b|\\bat end of combat\\b", RegexOption.IGNORE_CASE)
+    private val EVENT_WORDS = Regex("\\b(?:when|whenever|the next time)\\b", RegexOption.IGNORE_CASE)
+
     /** The sentences of [text], one line or sentence each, a mode's bullet left out. */
     private fun sentences(text: String): List<String> =
         text.lines().flatMap { line -> line.removePrefix("• ").split(Regex("""(?<=[.!?])\s+(?=[A-Z])""")) }

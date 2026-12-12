@@ -507,14 +507,21 @@ class CardStatesTest {
                 "\"▶2\" sits in his row of round chips; Alice tapped it and its list, titled \"Playable from other zones\", shows them as " +
                 "small cards: the graveyard card with the graveyard's tombstone badge in its top-right corner, and the library's top card " +
                 "as a card back with the library's book badge in its top-right corner.")
-        // Holding the card Alice may see inspects it; the card back doesn't open
+        // Holding the card Alice may see inspects it; the card back doesn't open. STK-220 (faults HY55HQ, EXFKFB): its Inspect has
+        // the players' names, no fault
         compose.mainClock.autoAdvance = false
+        val faults = mutableListOf<org.asyncttwiz.protocol.Fault>()
+        val sink = org.asyncttwiz.protocol.Faults.sink
+        org.asyncttwiz.protocol.Faults.sink = { faults += it }
         val seen = compose.onNode(hasContentDescription(name) and hasAnyAncestor(hasTestTag(OtherPlayableChip.LIST_TAG)), useUnmergedTree = true)
-        seen.performTouchInput { down(center) }
-        compose.mainClock.advanceTimeBy(700)
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeByFrame()
-        compose.onNodeWithContentDescription("Card inspection content").assertExists()
+        try {
+            seen.performTouchInput { down(center) }
+            compose.mainClock.advanceTimeBy(700)
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithContentDescription("Card inspection content").assertExists()
+        } finally { org.asyncttwiz.protocol.Faults.sink = sink }
+        assertEquals(emptyList(), faults.map { it.key }, "the other zones' Inspect has the players' names")
         seen.performTouchInput { up() }
         compose.mainClock.advanceTimeBy(100)
         compose.mainClock.autoAdvance = true

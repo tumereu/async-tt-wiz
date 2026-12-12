@@ -22,7 +22,8 @@ import kotlin.test.assertTrue
  * (their view short of where it was asked from), and their Block was refused as "Automatum doesn't allow that choice":
  * neither could act. The request is a move at the tip of the requester's line (owner 2026-12-12): before its point it neither
  * shows nor holds the defender back. The same answer at the stop is taken and the request shows once the defender's view has
- * reached it; a different answer branches and the request goes with the discarded line.
+ * reached it; a different answer branches and the request goes with the discarded line, and so does the defender's own undo
+ * there (owner 2026-12-12): needing consent, it is the open request instead, shown on the attacker's phone rolled back.
  */
 class UndoRequestAtAssumptionTest : E2e() {
     private fun goOn(player: E2ePlayer) {
@@ -141,5 +142,35 @@ class UndoRequestAtAssumptionTest : E2e() {
             serverGame()?.rewindRequest == null && bob.game?.shown?.request == null && alice.game?.shown?.request == null
         }
         assertFalse(bob.shows(hasTestTag("request-accept")), "Bob never asked")
+    }
+
+    // HIS-210, HIS-251, HIS-100 (owner 2026-12-12): at his stop before the point Alice asked from, Bob asks for an undo of his
+    // own instead of blocking: a branch. Alice's line after her assumption goes at once with her request; her phone rolls back
+    // to where Bob asked from and shows his request; denied, Bob is back at his blocks and her moves stay taken back
+    @Test fun anOwnUndoAtTheStopBranchesAndItsRequestShowsInstead() {
+        bobAtTheStopBeforeARequest()
+        val asked = serverGame()!!.rewindRequest!!
+        val lines = serverGame()!!.lines
+        // Back to before her attack: her real input, so it needs her consent (before the fix: "An undo request is open")
+        val target = bob.engine { device.session.events.first { e -> e.author == alice.id &&
+            e.engine?.steps.orEmpty().any { it.input is Input.DeclareAttackers } }.parentId }
+        val undo = bob.game!!.undo(target)
+        assertTrue(undo is GameDevice.Undo.Request, "Bob's undo needs Alice's consent: $undo")
+        bob.game!!.requestUndo(target, "oops")
+        waitUntil("Bob's request the one open, Alice's line taken back and her phone asked", along = listOf(bob)) {
+            serverGame()?.rewindRequest?.by == bob.id && serverGame()!!.lines > lines && alice.shows(hasTestTag("request-accept"))
+        }
+        assertTrue(alice.game?.shown?.request?.by == bob.id && bob.game?.shown?.request?.by == bob.id, "Alice's request gone on both phones")
+        assertTrue(alice.state.turn.step == TurnStep.DeclareBlockers && alice.state.player(PlayerId(bob.id)).life == 20,
+            "Alice's phone rolled back to Bob's blocks: ${alice.state.turn.step}")
+        assertTrue(asked.by == alice.id)
+        alice.node(hasTestTag("request-deny")).performClick()
+        waitUntil("the request closed, Bob back at his blocks", along = listOf(alice)) {
+            goOn(alice)
+            serverGame()?.rewindRequest == null && bob.game?.shown?.request == null && alice.game?.shown?.request == null &&
+                bob.state.turn.step == TurnStep.DeclareBlockers && bob.game?.shown?.behind == false && bob.settled(this)
+        }
+        assertTrue(bob.state.player(PlayerId(bob.id)).life == 20, "Alice's damage stays taken back")
+        assertFalse(bob.refusalSeen, "${bob.shownTexts}")
     }
 }

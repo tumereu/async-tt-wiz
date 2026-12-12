@@ -226,15 +226,35 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
                 if (after == null || after.none { it.id == action.eventId }) refuse(p, action, "stale")
                 else { server.seen(p, action.eventId); broadcast(emptyList()) }
             }
-            is GameAction.EngineRewind -> when {
-                server.request != null -> refuse(p, action, "rewindRequested")
-                MainLine.after(server.history, server.head, action.target).isNullOrEmpty() -> refuse(p, action, "inapplicable")
-                server.rewindNeeds(p, action.target) != null -> refuse(p, action, "requestNeeded")
-                else -> rewind(p, action.target)
+            is GameAction.EngineRewind -> {
+                // HIS-210 (owner 2026-12-12), as the server: the other player's request not reached yet, past an assumption about p
+                val branch = server.request?.let { Acceptance.undoBranch(server.history, server.head, p, server.heads, it) }
+                when {
+                    server.request != null && branch == null -> refuse(p, action, "rewindRequested")
+                    MainLine.after(server.history, server.head, action.target).isNullOrEmpty() -> refuse(p, action, "inapplicable")
+                    server.rewindNeeds(p, action.target, before = branch?.id) != null -> refuse(p, action, "requestNeeded")
+                    else -> rewind(p, action.target)
+                }
             }
-            is GameAction.EngineRequestRewind ->
-                if (server.request != null || MainLine.after(server.history, server.head, action.target).isNullOrEmpty()) refuse(p, action, "inapplicable")
-                else { server.request = EngineRewindRequest(p.value, action.target, action.message); broadcast(emptyList()) }
+            is GameAction.EngineRequestRewind -> {
+                val open = server.request
+                val branch = open?.let { Acceptance.undoBranch(server.history, server.head, p, server.heads, it) }
+                when {
+                    open != null && branch == null -> refuse(p, action, "rewindRequested")
+                    MainLine.after(server.history, server.head, action.target).isNullOrEmpty() -> refuse(p, action, "inapplicable")
+                    branch != null -> {
+                        // As the server: the line from the assumption goes at once (a rewind to just before it by p), then p's request opens
+                        if (MainLine.after(server.history, branch.parentId, action.target).isNullOrEmpty()) refuse(p, action, "inapplicable")
+                        else {
+                            rewinds++
+                            val events = server.rewind(p, branch.parentId, branch = true)
+                            server.request = EngineRewindRequest(p.value, action.target, action.message)
+                            broadcast(events, target = branch.parentId, rewoundBy = p.value)
+                        }
+                    }
+                    else -> { server.request = EngineRewindRequest(p.value, action.target, action.message); broadcast(emptyList()) }
+                }
+            }
             is GameAction.EngineAnswerRewind -> {
                 val r = server.request
                 if (r == null || r.by == p.value) refuse(p, action, "inapplicable")

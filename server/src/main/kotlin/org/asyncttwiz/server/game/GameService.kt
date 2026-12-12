@@ -477,7 +477,8 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
                 is GameAction.EngineRewind -> engineGames.rewind(sql, play, account, action.target, live, passes = game.undoPastPasses == true,
                     // HIS-042 (owner 2026-11-26): the undo's new line reshuffles the libraries unless the game's switch is off
                     reshuffle = game.reshuffleOnUndo != false)
-                is GameAction.EngineRequestRewind -> engineGames.requestRewind(sql, play, account, action.target, action.message, live)
+                is GameAction.EngineRequestRewind -> engineGames.requestRewind(sql, play, account, action.target, action.message, live,
+                    reshuffleOnBranch = game.reshuffleOnBranch != false)
                 is GameAction.EngineAnswerRewind -> engineGames.answerRewind(sql, play, account, action.accept, live, reshuffle = game.reshuffleOnUndo != false)
                 GameAction.EngineCancelRewind -> engineGames.cancelRewind(sql, play, account, live)
                 is GameAction.EngineSettings -> engineGames.settings(sql, play, account, action.settings, live)

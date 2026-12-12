@@ -435,7 +435,7 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
      * they apply, the first starting the line; local heads past the target move to the new head.
      */
     fun rewind(sql: DSLContext, play: UUID, account: UUID, target: String, live: (UUID) -> Boolean, approved: Boolean = false,
-        passes: Boolean = false, reshuffle: Boolean = true): Outcome? {
+        passes: Boolean = false, reshuffle: Boolean = true, branch: Boolean = false, opens: EngineRewindRequest? = null): Outcome? {
         val store = open(sql, play) ?: return null
         val history = GameHistory(store, store.codec)
         val head = head(sql, play, store.rootId)
@@ -444,26 +444,36 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         // The game's start is never taken back (the head is always a stored event)
         if (target == store.rootId) throw Refusal("inapplicable")
         val row = playRow(sql, play)
-        if (row.request != null && !approved) throw Refusal("rewindRequested")
         val seats = seats(sql, play)
         val me = PlayerId(account.toString())
+        // HIS-210 (owner 2026-12-12): the other player's open request not reached yet doesn't hold this player's own undo back
+        // when its point lies past an assumption about them: the undo branches there, the line from it going with the request
+        val branchAt = if (row.request != null && !approved)
+            Acceptance.undoBranch(history, head, me, seats.associate { PlayerId(it.account.toString()) to it.head }, row.request) else null
+        if (row.request != null && !approved && branchAt == null) throw Refusal("rewindRequested")
+        val judged = if (branchAt == null) after else after.takeWhile { it.id != branchAt.id }
+        if (branchAt != null) org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info(
+            "Rewind of play {} to {} by {} branches before the undo request by {} to {} was reached: the line of {} event(s) from the assumption {} " +
+                "about them ({}) goes with the request, judged on the {} event(s) before it", play, target, account, row.request?.by, row.request?.target,
+            after.size - judged.size, branchAt.id, branchAt.assumed?.input, judged.size)
         val warm = take(play)
         val model = if (warm == null) history.stateAt(target) else history.move(warm.model, warm.at, target)
-        if (!approved) Rewind.judge(model.copy(), target, after, me, seats.filter { it.account != account }.map { it.head }, passes,
+        if (!approved) Rewind.judge(model.copy(), target, judged, me, seats.filter { it.account != account }.map { it.head }, passes,
             seats.firstOrNull { it.account == account }?.head)
             .also { org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info("Rewind of play {} to {} by {} judged: {}", play, target, account, it.why) }
             .reason?.let { keepWarm(play, history, LiveState(target, model), head); throw Refusal("requestNeeded") }
         store.delete(after.map { it.id })
-        // A new line (§9), kept as the line counter: no event of the rewind's own (owner's rule 2026-11-04)
+        // A new line (§9), kept as the line counter: no event of the rewind's own (owner's rule 2026-11-04); [branch]: a
+        // branch's (HIS-194, HIS-042: its reshuffle follows "Reshuffle libraries on branch")
         val line = row.lines + 1
-        sql.update(ENGINE_PLAY).set(ENGINE_PLAY.LINES, line).set(ENGINE_PLAY.LINE_BRANCH, false).where(ENGINE_PLAY.PLAY_ID.eq(play)).execute()
+        sql.update(ENGINE_PLAY).set(ENGINE_PLAY.LINES, line).set(ENGINE_PLAY.LINE_BRANCH, branch).where(ENGINE_PLAY.PLAY_ID.eq(play)).execute()
         // HIS-042 (owner 2026-11-26): the new line reshuffles the libraries unless the game's "Reshuffle libraries on undo" is off
         org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info("Rewind of play {} to {} by {}: {} event(s) taken back, line {} due ({})",
             play, target, account, after.size, line, if (reshuffle) "reshuffling the libraries" else "the libraries kept: the game's switch is off")
         // HIS-115: a rewind inside the rewinder's opening to before the other player's assumed keep about them makes that
         // player's line again on the point it lands on, as any opening move of theirs does
         (if (model.engine.turn.number == 0) Rewind.reapplies(model.copy(), after, me) else null)?.let { at ->
-            return rewoundReapplying(sql, play, history, store, account, target, after, at, model, line, seats, approved || row.request != null, live, reshuffle)
+            return rewoundReapplying(sql, play, history, store, account, target, after, at, model, line, seats, approved || row.request != null, live, reshuffle, opens)
         }
         val events = Rewind.again(model, target, after, me, line, { UUID.randomUUID().toString() }, reshuffle = reshuffle, dropped = { event, why ->
             org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info("Rewind of play {} to {} by {}: {}'s table-only event {} doesn't stand: {}",
@@ -481,6 +491,7 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
             else setHead(sql, play, seat.account, newHead)
         }
         if (approved || row.request != null) clearRequest(sql, play)
+        opens?.let { openRequest(sql, play, it) }
         return refresh(sql, play, history, LiveState(newHead, model), events, live, target = target, rewoundBy = account.toString())
     }
 
@@ -496,7 +507,7 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
      */
     private fun rewoundReapplying(sql: DSLContext, play: UUID, history: GameHistory, store: EngineHistoryStore, account: UUID, target: String,
         after: List<GameEvent>, at: Int, model: GameModel, line: Int, seats: List<SeatRow>, closesRequest: Boolean, live: (UUID) -> Boolean,
-        reshuffle: Boolean): Outcome {
+        reshuffle: Boolean, opens: EngineRewindRequest?): Outcome {
         val log = org.slf4j.LoggerFactory.getLogger(EngineGames::class.java)
         val me = PlayerId(account.toString())
         val r = Rewind.reapply(model, target, after, at, me, line, { UUID.randomUUID().toString() }, reshuffle = reshuffle, dropped = { event, why ->
@@ -528,21 +539,50 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
             log.info("Rewind of play {} re-applies: {}'s local head {} → {}{}", play, seat.account, seat.head, to ?: newHead, if (to == null) " (taken back)" else "")
         }
         if (closesRequest) clearRequest(sql, play)
+        opens?.let { openRequest(sql, play, it) }
         return refresh(sql, play, history, LiveState(newHead, model), made, live, target = target, rewoundBy = account.toString(),
             branched = again.stoppedAt != null)
     }
 
     /** [account] asks the other player to approve taking the main line back to just after [target] (I-D56 §10). */
-    fun requestRewind(sql: DSLContext, play: UUID, account: UUID, target: String, message: String, live: (UUID) -> Boolean): Outcome? {
+    fun requestRewind(sql: DSLContext, play: UUID, account: UUID, target: String, message: String, live: (UUID) -> Boolean,
+        reshuffleOnBranch: Boolean = true): Outcome? {
         val store = open(sql, play) ?: return null
         val history = GameHistory(store, store.codec)
         val head = head(sql, play, store.rootId)
-        if (playRow(sql, play).request != null) throw Refusal("rewindRequested")
+        val open = playRow(sql, play).request
+        if (open != null) {
+            // HIS-210 (owner 2026-12-12): the other player's request not reached yet, its point past an assumption about this
+            // player: their own undo there is a move at their tip that differs from what was assumed, a branch. The line from
+            // that assumption goes at once (the other player's moves on it and their request with it, whatever becomes of
+            // this one), as a rewind to just before it by this player; this request is then the one open
+            val seats = seats(sql, play)
+            val heads = seats.associate { PlayerId(it.account.toString()) to it.head }
+            val branch = Acceptance.undoBranch(history, head, PlayerId(account.toString()), heads, open)
+            val log = org.slf4j.LoggerFactory.getLogger(EngineGames::class.java)
+            if (branch == null) {
+                log.info("Undo request by {} in play {} to {} refused: the undo request by {} to {} asked from {} is open and this player's head {} " +
+                    "isn't before an assumption about them that it lies past", account, play, target, open.by, open.target, heads[PlayerId(open.by)],
+                    heads[PlayerId(account.toString())])
+                throw Refusal("rewindRequested")
+            }
+            if (MainLine.after(history, branch.parentId, target)?.isNotEmpty() != true) throw Refusal("inapplicable")
+            log.info("Undo request by {} in play {} to {} branches before the undo request by {} to {} (asked from {}) was reached: the line of {} " +
+                "event(s) from the assumption {} about them ({}) on {} goes with that request at once, this one opens", account, play, target,
+                open.by, open.target, heads[PlayerId(open.by)], MainLine.after(history, head, branch.parentId)?.size, branch.id, branch.assumed?.input,
+                branch.parentId)
+            return rewind(sql, play, account, branch.parentId, live, approved = true, reshuffle = reshuffleOnBranch, branch = true,
+                opens = EngineRewindRequest(account.toString(), target, message))
+        }
         if (MainLine.after(history, head, target)?.isNotEmpty() != true) throw Refusal("inapplicable")
         org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info("Undo request by {} in play {} to {} from head {}", account, play, target, head)
-        sql.update(ENGINE_PLAY).set(ENGINE_PLAY.REWIND_BY, account).set(ENGINE_PLAY.REWIND_TARGET, UUID.fromString(target))
-            .set(ENGINE_PLAY.REWIND_MESSAGE, message).where(ENGINE_PLAY.PLAY_ID.eq(play)).execute()
+        openRequest(sql, play, EngineRewindRequest(account.toString(), target, message))
         return refresh(sql, play, history, warmAt(play, history, head), emptyList(), live)
+    }
+
+    private fun openRequest(sql: DSLContext, play: UUID, request: EngineRewindRequest) {
+        sql.update(ENGINE_PLAY).set(ENGINE_PLAY.REWIND_BY, UUID.fromString(request.by)).set(ENGINE_PLAY.REWIND_TARGET, UUID.fromString(request.target))
+            .set(ENGINE_PLAY.REWIND_MESSAGE, request.message).where(ENGINE_PLAY.PLAY_ID.eq(play)).execute()
     }
 
     /** The other player's answer to [play]'s open undo request: accepted, it rewinds (its new line reshuffling the libraries

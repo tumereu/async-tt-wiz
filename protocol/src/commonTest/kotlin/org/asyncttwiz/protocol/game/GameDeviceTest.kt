@@ -17,6 +17,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -1538,6 +1539,93 @@ class GameDeviceTest {
         assertEquals("rewindRequested", sim.server.submit(atPoint, bob).exceptionOrNull()?.message)
         assertIs<Acceptance.Confirmed>(sim.server.submit(same, bob).getOrThrow())
         assertEquals(request, sim.server.request, "the request stands")
+    }
+
+    /** The point just before Alice's attack on [bobs]'s line: an undo back there takes her real input back. */
+    private fun DeviceSim.beforeAttack(bobs: GameDevice): String =
+        bobs.session.events.first { e -> e.author == alice.value && e.engine?.steps.orEmpty().any { it.input is Input.DeclareAttackers } }.parentId
+
+    // HIS-210, HIS-251, HIS-100 (owner 2026-12-12): Bob's own undo at his stop at Alice's assumed "No blocks", before he reached
+    // her request, is a move at his tip that differs from what she assumed: a branch. Needing her consent, his request is the one
+    // open: her line from the assumption goes at once with her request, her device rolls back to his point and, having reached
+    // it, has his request to answer. Denied, he is back at his blocks and her discarded moves stay discarded
+    @Test
+    fun anOwnUndoRequestBeforeReachingTheOthersRequestBranchesAndOpens() {
+        val sim = seers()
+        val (_, bobs) = sim.requestAfterAssumedBlocks()
+        val bob = sim.bob
+        val alices = sim.device(sim.alice)
+        val asked = sim.server.request!!
+        val branch = assertNotNull(bobs.ownUndoBranch(), "Bob's undo branches at Alice's assumed blocks")
+        assertIs<Input.DeclareBlockers>(branch.assumed?.input)
+        alices.notes()
+        val undo = assertIs<GameDevice.Undo.Request>(bobs.undo(sim.beforeAttack(bobs)), "back past Alice's attack: her consent")
+        assertNotNull(bobs.request, "nothing goes before his request is sent")
+        bobs.requestUndo(undo.target, "oops")
+        sim.settle()
+        val request = org.asyncttwiz.protocol.EngineRewindRequest(bob.value, undo.target, "oops")
+        assertEquals(request, sim.server.request, "Bob's request is the one open")
+        assertNotEquals(asked, alices.request)
+        assertEquals(request, alices.request)
+        assertTrue(sim.server.line().none { it.id == branch.id }, "Alice's line from the assumption went")
+        assertEquals(branch.parentId, sim.server.head)
+        assertTrue(sim.server.lineBranch, "a branch's line is due")
+        assertTrue(alices.requestReached(), "Alice's device rolled back to the point Bob asked from")
+        assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.Request), alices.status)
+        assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.Request), bobs.status)
+        assertTrue(alices.notes().any { it is GameDevice.Note.TakenBack }, "Alice is told her moves were taken back")
+        alices.answerRequest(false)
+        sim.settle()
+        assertNull(sim.server.request)
+        assertNull(bobs.request)
+        assertEquals(branch.parentId, sim.server.head, "her discarded moves stay discarded")
+        assertFalse(bobs.session.behind)
+        assertNotEquals(GameDevice.Status.Waiting(GameDevice.Wait.Request), bobs.status)
+        assertEquals(arcanum.api.TurnStep.DeclareBlockers, bobs.model.engine.turn.step, "Bob is back at his blocks")
+        assertEquals(GameDevice.Status.YourMove, bobs.status)
+        assertTrue(sim.leaks.isEmpty())
+    }
+
+    // HIS-210 (owner 2026-12-12): accepted, Bob's request made that way takes the line back as any undo
+    @Test
+    fun anOwnUndoRequestThatBranchedPastTheOthersRequestIsAcceptedAsAny() {
+        val sim = seers()
+        val (_, bobs) = sim.requestAfterAssumedBlocks()
+        val alices = sim.device(sim.alice)
+        val undo = assertIs<GameDevice.Undo.Request>(bobs.undo(sim.beforeAttack(bobs)))
+        bobs.requestUndo(undo.target, "")
+        sim.settle()
+        alices.answerRequest(true)
+        sim.settle()
+        assertNull(sim.server.request)
+        assertEquals(undo.target, sim.server.line().last().id)
+        assertEquals(undo.target, bobs.session.tip)
+        assertTrue(sim.leaks.isEmpty())
+    }
+
+    // HIS-210 (owner 2026-12-12): Bob's own undo at his stop that needs no consent (his own events back to it, Alice's line from
+    // her assumption not judged: it goes anyway) simply happens, a branch: her line and request are gone
+    @Test
+    fun aFreeOwnUndoBeforeReachingTheOthersRequestBranches() {
+        val sim = seers()
+        val (_, bobs) = sim.requestAfterAssumedBlocks()
+        val bob = sim.bob
+        val branch = assertNotNull(bobs.ownUndoBranch())
+        val line = bobs.session.events
+        val shown = bobs.session.indexOf(bobs.session.localHead)!!
+        val target = (shown downTo 0).map { line[it].parentId }.firstOrNull { t ->
+            bobs.undoLine(t)?.isNotEmpty() == true && sim.server.rewindNeeds(bob, t, before = branch.id) == null
+        }
+        assertNotNull(target, "a free point of Bob's before the assumption")
+        assertEquals(GameDevice.Undo.Free(target), bobs.undo(target))
+        assertNull(bobs.request, "Alice's request goes with her line")
+        sim.settle()
+        assertEquals(1, sim.rewinds)
+        assertNull(sim.server.request)
+        assertNull(sim.device(sim.alice).request)
+        assertTrue(sim.server.line().none { it.id == branch.id })
+        assertEquals(target, bobs.session.tip)
+        assertTrue(sim.leaks.isEmpty())
     }
 
     // HIS-210 (problem report J6HPKA): Cancel request pressed twice while the first is on its way sends one cancel; a cancel the

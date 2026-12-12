@@ -626,3 +626,5 @@ number	item	screenshot	catalog	decisions	sequence
 1017	Table actions → Macros: a saved macro with its cards, rounds, Repeat and Delete	macros/list.png	STK-250 TRN-010		Macros
 1018	Table actions → Macros with none: how to record one	macros/list-empty.png	STK-250 TRN-010		Macros
 1019	The other player's repeat played back as one band with Skip to end, Skip 10, Stop here	macros/playback.png	HIS-279		Macros
+1020	An explore's nonland card: your reveal panel shows it while "Put it into your graveyard?" waits behind it	engine/reveal-panel-explore.png	HIS-282 HIS-110 HIS-153		Explore reveal
+1021	The other player's explore: their revealed card shows in your panel while their question still waits	engine/reveal-panel-explore-other.png	HIS-282 HIS-110 HIS-150		Explore reveal

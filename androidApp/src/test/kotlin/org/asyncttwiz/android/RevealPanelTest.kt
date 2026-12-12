@@ -551,4 +551,63 @@ class RevealPanelTest {
         refresh()
         revealOk().assertDoesNotExist()
     }
+    private val scoutGame = EngineGameFixture(aliceCards = listOf(EngineGameFixture.Choices.SCOUT, EngineGameFixture.Choices.INSIGHT),
+        aliceHand = listOf(EngineGameFixture.Choices.SCOUT))
+
+    /** Alice at her first main phase casts her Ember Scout; it enters and explores, its "Put it into your graveyard?" waiting. */
+    private fun aliceExplores(): EngineGame {
+        val g = scoutGame
+        val alice = EngineGame(g.game.id, g.a, g.base, g.snapshot(otherKept = true)).apply { tick(1_000); keep(); tick(2_000) }
+        assertIs<GameDevice.Acted.Sent>(alice.send(cast(alice, EngineGameFixture.Choices.SCOUT)))
+        alice.tick(3_000)
+        alice.tick(4_000)
+        val question = assertIs<Decision.May>(alice.device.model.engine.pending?.decision, "her explore's question waits")
+        assertEquals("Put it into your graveyard?", question.text)
+        return alice
+    }
+
+    /** The name of the card [id] on [game]'s board. */
+    private fun nameOf(game: EngineGame, id: arcanum.engine.state.CardId): String = game.play().board.cards.first { it.id == id.value }.let { c ->
+        game.play().definitions.first { it.digest == c.definition }.definition.faces.first().name
+    }
+
+    // HIS-282, HIS-110, HIS-153, HIS-150 (problem report SG6MC4, 2026-12-12: "explore doesnt show me what the card is"): Alice's Ember Scout
+    // explores a nonland card: her own reveal panel shows it while "Put it into your graveyard?" waits, before that choice's panel (after OK)
+    @Test fun anExploredCardIsRevealedToTheExplorerWhileItsQuestionWaits() {
+        val alice = aliceExplores()
+        val top = alice.device.model.engine.player(PlayerId(scoutGame.a)).library.first() as arcanum.engine.state.ObjectId.Card
+        val reveal = assertNotNull(alice.shown?.reveal, "her own panel while the question waits")
+        assertEquals(listOf(top.card), reveal.cards)
+        render(alice, scoutGame.a)
+        compose.onNodeWithText("You revealed · ${EngineGameFixture.Choices.SCOUT}").assertExists()
+        compose.onNode(hasContentDescription(nameOf(alice, top.card)) and hasAnyAncestor(hasContentDescription("Reveal"))).assertExists()
+        compose.onNodeWithText("Put it into your graveyard?", substring = true).assertDoesNotExist()
+        revealOk().assertExists()
+        captureShot("$SCREENSHOTS/engine/reveal-panel-explore.png", "Alice's Ember Scout entered and explored: her top card " +
+            "(${nameOf(alice, top.card)}) is revealed, so the panel above her hand says \"You revealed · Ember Scout\" with the card while her " +
+            "\"Put it into your graveyard?\" waits behind it, to open after her OK.")
+        revealOk().performClick()
+        refresh()
+        compose.onNodeWithText("Put it into your graveyard?", substring = true).assertExists()
+    }
+
+    // HIS-282, HIS-110, HIS-150: Bob, catching up, sees the card Alice's Ember Scout explored in his reveal panel while her question still waits
+    @Test fun anExploredCardIsRevealedToTheOtherPlayerWhileItsQuestionWaits() {
+        val g = scoutGame
+        val alice = aliceExplores()
+        val top = alice.device.model.engine.player(PlayerId(g.a)).library.first() as arcanum.engine.state.ObjectId.Card
+        val bob = EngineGame(g.game.id, g.b, g.base, g.behind(alice.device.session.pending, alice.device.model))
+        bob.startPlayback()
+        var guard = 0
+        while (bob.shown?.status is GameDevice.Status.Playing && bob.shown?.reveal == null && guard++ < 200) bob.step()
+        val his = assertNotNull(bob.shown?.reveal, "Bob's panel of the explored card")
+        assertEquals(listOf(top.card), his.cards)
+        assertIs<Decision.May>(bob.device.model.engine.pending?.decision, "her question still waits at his reveal")
+        render(bob, g.b)
+        compose.onNodeWithText("Alice revealed · ${EngineGameFixture.Choices.SCOUT}").assertExists()
+        compose.onNode(hasContentDescription(nameOf(bob, top.card)) and hasAnyAncestor(hasContentDescription("Reveal"))).assertExists()
+        captureShot("$SCREENSHOTS/engine/reveal-panel-explore-other.png", "Bob catching up on Alice's turn: her Ember Scout explored, and his " +
+            "playback stopped at the reveal of her top card (${nameOf(bob, top.card)}): \"Alice revealed · Ember Scout\" with the card, while " +
+            "her \"Put it into your graveyard?\" still waits.")
+    }
 }

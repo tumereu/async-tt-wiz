@@ -127,9 +127,22 @@ data class PassCheck(val asSet: Boolean, val ownSkipOn: Boolean) {
     }
 }
 
-/** A [decision] and the [continuation] that goes on once it is answered (D58). The host stores both as they are. */
+/**
+ * A [decision] and the [continuation] that goes on once it is answered (D58). The host stores both as they are.
+ * [reveals]: the reveals ([arcanum.engine.change.GameEvent.Revealed], CR 701.20a) the step made on its way to [decision]
+ * ("reveal the top card … you may put it into your graveyard", CR 701.44a): the step keeps nothing of what it did while it
+ * waits and is redone from its start once answered (D29), making them again, but a revealed card is shown to every player
+ * at once, so they are kept here and the cards count as revealed ([Host.visible], [Host.revealed]) while the decision waits.
+ */
 @Serializable
-data class Pending(val decision: Decision, val continuation: Continuation)
+data class Pending(
+    val decision: Decision, val continuation: Continuation,
+    val reveals: List<arcanum.engine.change.Change.Happened> = emptyList(),
+) {
+    /** The objects [reveals] revealed, in order. */
+    val revealedIds: List<arcanum.engine.state.ObjectId>
+        get() = reveals.flatMap { (it.event as? arcanum.engine.change.GameEvent.Revealed)?.ids.orEmpty() }.distinct()
+}
 
 /** What [CastScreen.selection] says of an open choice of targets or objects: the [candidates] that may be picked with what is picked
  * so far, and whether the picks so far are a selection that is [done]: legal and able to be paid. */

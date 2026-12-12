@@ -68,4 +68,21 @@ class CoinFlipTextTest {
             EngineEventText.marks(event, state, "bob", names, Departed.NONE))
         assertEquals("Alice" to "alice", pieces.first { it.first == "Alice" })
     }
+
+    // HIS-283, TBL-249 (problem report FGB6Z9 follow-up, merge gate 2026-12-12): Alice's own End turn resolved her flip on a tentative
+    // line (her own event "own", shown); Bob's real events came first ("b1", then "real" resolving the same trigger, the same flip):
+    // after the board's correction the flip made again isn't new to her, while another flip among the new events is
+    @Test fun aCorrectedBoardBringsOnlyFlipsNotShownBefore() {
+        fun flips(id: String, author: String, vararg won: Boolean) = GameEvent(id, "p", author, EnginePart(0, listOf(EngineStep(null,
+            won.map { Change.Happened(arcanum.engine.change.GameEvent.CoinFlipped(alice, it)) }))))
+        val common = flips("c", "bob")
+        val own = flips("own", "alice", false)
+        val shown = listOf(common, own)
+        val line = listOf(common, flips("b1", "bob"), flips("real", "bob", false))
+        assertEquals(emptyList(), EngineChanges.correctedFlips(shown, "own", line, line.drop(1)))
+        val more = line + flips("next", "bob", true)
+        assertEquals(listOf(CoinFlip("alice", true)), EngineChanges.correctedFlips(shown, "own", more, more.drop(1)))
+        // Nothing of the shown line dropped (it isn't on it): every flip new
+        assertEquals(listOf(CoinFlip("alice", false)), EngineChanges.correctedFlips(listOf(common), "x", line, line.drop(1)))
+    }
 }

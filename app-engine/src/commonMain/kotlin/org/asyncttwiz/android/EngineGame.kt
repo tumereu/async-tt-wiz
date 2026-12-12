@@ -244,7 +244,11 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
          * turn-based action followed ([GameDevice.entries]): timeline events of theirs ("You went to blockers"). */
         val entries: Map<String, org.asyncttwiz.protocol.game.EntryStep> = emptyMap(),
         /** Macros (owner 2026-12-06): the recording, the player's own repeat and the other player's played back ([GameDevice.macroShown]). */
-        val macros: org.asyncttwiz.protocol.game.MacroShown? = null) {
+        val macros: org.asyncttwiz.protocol.game.MacroShown? = null,
+        /** TBL-249, HIS-283 (problem report FGB6Z9): the coins flipped in the events shown going forward lately, oldest first, each
+         * with its serial (the table begins a chip once for each it hasn't taken yet, also when several boards arrive between two
+         * frames or a board corrected after the player's own move lost a race brings the flip again). */
+        val coins: List<ShownCoin> = emptyList()) {
         /** What the engine thread worked out with [board]: its computed card values, the player's
          * hand plays (on an own action's early board right after it is published, before the action's follow-up work,
          * [EngineBoardValues.promisePlays]) and, when first asked, the card menus' plays (on an own action's board with its
@@ -555,7 +559,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             ownStepHeld = ownStepHeld,
             ownStepComes = status == GameDevice.Status.YourMove && device.ownStepNext, engine = engine,
             rest = rest, landing = landingRest?.copyWith(rest), landingUnknown = landing != null && landingRest == null,
-            requestHeld = requestHeldBack(), entries = device.entries(), macros = device.macroShown())
+            requestHeld = requestHeldBack(), entries = device.entries(), macros = device.macroShown(), coins = coinFeed)
         lastShown = shown
         timing?.let { it.boardEnd = clock(); it.version = shown.version; play.values?.promisePlays() }
         worker.main {
@@ -769,7 +773,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             last.needsReload, last.pausing, last.takingBack, last.reveal, last.older, last.olderComplete, last.show,
             last.showDone, last.takeBack, last.branchStop, last.turnChange, last.combatHold, ownActionShown = true, opponentAt = last.opponentAt, moments = last.moments,
             ownStepHeld = last.ownStepHeld || passFollows, ownStepComes = last.ownStepComes || passFollows, coming = comingShows(last.moments),
-            engine = engine, landing = early.first, landingUnknown = early.second, requestHeld = last.requestHeld, entries = last.entries, macros = last.macros)
+            engine = engine, landing = early.first, landingUnknown = early.second, requestHeld = last.requestHeld, entries = last.entries, macros = last.macros,
+            coins = last.coins)
         timing.boardEnd = clock(); timing.version = shown.version
         play.values?.promisePlays()
         worker.main {
@@ -859,6 +864,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     private var branchStop = false
 
     private var transitions = 0L
+    /** TBL-249: the coins flipped in the events shown lately ([Shown.coins]; engine thread) and the serial of the last. */
+    private var coinFeed: List<ShownCoin> = emptyList()
+    private var coinSerial = 0L
     private var pt: Map<String, Pair<Int, Int>> = emptyMap()
     private var loaded = true
     /** The board [preview] published last (engine thread): the next transition's steps start with it. */
@@ -909,6 +917,18 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
                     "${events.size} events new to the player, ${change?.let { "turn banner for ${it.player.take(8)}" } ?: "no turn change among them"}")
             }
         })?.let { lastTurnChange = it }
+        // TBL-249, HIS-283: the coins the events shown flipped; after a lost race the events new to the player, less the flips of
+        // the player's own events dropped for them (shown already, the same flips made again)
+        val flips = when {
+            !jump -> forward.flatMap(EngineChanges::coinFlips)
+            corrected != null -> EngineChanges.correctedFlips(lastShown?.line.orEmpty(), before!!.nodeId, line, corrected)
+            else -> emptyList()
+        }
+        if (flips.isNotEmpty()) {
+            coinFeed = (coinFeed + flips.map { ShownCoin(++coinSerial, it) }).takeLast(MAX_COIN_FEED)
+            AppLog.info("game", "Coin flips shown with transition ${transition.serial}${if (corrected != null) " (a board corrected after a lost race)" else ""}: " +
+                flips.joinToString { "${it.player.take(8)} ${if (it.won) "won" else "lost"}" } + "; feed up to ${coinSerial}")
+        }
         pt = ptAfter
         loaded = false
     }
@@ -2767,3 +2787,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
  */
 internal fun <T> earlyLanding(passFollows: Boolean, computed: T?, computedUnknown: Boolean, last: T?, lastUnknown: Boolean): Pair<T?, Boolean> =
     if (passFollows) computed to computedUnknown else last to lastUnknown
+
+/** TBL-249: a coin flipped in an event shown ([EngineGame.Shown.coins]): the [serial]-th the device showed. */
+class ShownCoin(val serial: Long, val flip: CoinFlip)
+
+/** TBL-249: how many of the latest coins flipped [EngineGame.Shown.coins] holds. */
+const val MAX_COIN_FEED = 16

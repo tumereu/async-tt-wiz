@@ -869,6 +869,21 @@ object EngineChanges {
         ((c as? Change.Happened)?.event as? arcanum.engine.change.GameEvent.CoinFlipped)?.let { CoinFlip(it.player.value, it.won) }
     }
 
+    /**
+     * TBL-249, HIS-283 (problem report FGB6Z9: the flipper's own End turn resolved the flip on a tentative line, the other player's
+     * real events came first and the board was corrected, so the flip shown never reached the table): the flips of [events] (new to
+     * the player after their own move lost a race, shown before at [shownAt] on [shownLine]) less those of the player's own events
+     * dropped for them (the shown line's events after its last one still on [line]: published already, the same flips made
+     * again), one of the same player and result for each.
+     */
+    fun correctedFlips(shownLine: List<GameEvent>, shownAt: String, line: List<GameEvent>, events: List<GameEvent>): List<CoinFlip> {
+        val at = shownLine.indexOfFirst { it.id == shownAt }
+        val ids = line.mapTo(HashSet()) { it.id }
+        val dropped = if (at < 0) emptyList() else shownLine.subList(0, at + 1).takeLastWhile { it.id !in ids }
+        val left = dropped.flatMap(::coinFlips).toMutableList()
+        return events.flatMap(::coinFlips).filter { !left.remove(it) }
+    }
+
     /** The libraries the events shuffled (their containers), for the shuffle animation. */
     fun shuffled(play: TableBoard, events: List<GameEvent>): Set<String> {
         val players = events.flatMap { e -> e.engine?.changes.orEmpty().filterIsInstance<Change.Shuffle>().map { it.player.value } }.toSet()

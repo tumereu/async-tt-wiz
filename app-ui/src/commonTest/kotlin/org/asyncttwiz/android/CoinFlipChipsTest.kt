@@ -1,11 +1,5 @@
 package org.asyncttwiz.android
 
-import arcanum.engine.change.Change
-import arcanum.engine.input.Input
-import arcanum.engine.state.PlayerId
-import org.asyncttwiz.protocol.game.EnginePart
-import org.asyncttwiz.protocol.game.EngineStep
-import org.asyncttwiz.protocol.game.GameEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -16,31 +10,40 @@ import kotlin.test.assertTrue
  */
 class CoinFlipChipsTest {
     private val names = mapOf("alice" to "Alice", "bob" to "Bob")
-    private fun flipped(id: String, vararg won: Boolean) = GameEvent(id, "p", "bob", EnginePart(0, listOf(EngineStep(Input.PassPriority(PlayerId("bob")),
-        won.map { Change.Happened(arcanum.engine.change.GameEvent.CoinFlipped(PlayerId("alice"), it)) }))))
-    private fun transition(serial: Long, jump: Boolean, vararg events: GameEvent) =
-        EngineGame.Transition(serial, events.last().id, jump, emptyList(), emptySet(), events.toList(), emptyList())
+    private fun feed(vararg flips: Pair<Long, Boolean>) = flips.map { (serial, won) -> ShownCoin(serial, CoinFlip("alice", won)) }
 
-    // TBL-249: the events shown in order, a chip each, worded for the viewer
+    // TBL-249: the flips shown in order, a chip each, worded for the viewer; the serial taken returned
     @Test fun eachFlipShownBeginsAChip() {
         var time = 0L
         val changes = TableChanges { time }
         val told = mutableListOf<String>()
         EngineTableProbe.coins = { me, chips -> if (me == "bob") told += chips }
         try {
-            coinFlipsShown(transition(1, false, flipped("a", false), flipped("b", true)), changes, "bob", names)
+            assertEquals(2L, coinFlipsShown(feed(1L to false, 2L to true), 0L, changes, "bob", names))
             assertEquals(listOf(CoinFlip("alice", false), CoinFlip("alice", true)), changes.coins.values.sortedBy { it.serial }.map { it.flip })
             assertEquals(listOf("Alice lost", "Alice won"), told)
             assertEquals("You won", coinChipText(CoinFlip("alice", true), "alice", names))
         } finally { EngineTableProbe.coins = null }
     }
 
-    // TBL-249: a load (opening the game, coming back to it) shows no chip for flips already made, and clears those showing
-    @Test fun aLoadShowsNone() {
+    // TBL-249 (problem report FGB6Z9 follow-up, merge gate 2026-12-12): boards arriving between two frames (the flipper's own
+    // tentative flip, then a board corrected after their move lost a race) leave each flip in the feed: the one the table never
+    // drew still begins its chip, and one taken before never begins again (a recomposition, the same board again)
+    @Test fun aFlipOnABoardNeverDrawnStillShowsOnce() {
         val changes = TableChanges { 0L }
-        coinFlipsShown(transition(1, false, flipped("a", true)), changes, "bob", names)
-        changes.applyEngine("b", jump = true, emptyList(), emptySet())
-        coinFlipsShown(transition(2, true, flipped("b", false)), changes, "bob", names)
+        var taken = coinFlipsShown(feed(1L to true), 0L, changes, "alice", names)
+        // Boards 2 and 3 came between two frames; the table draws only the last, whose feed holds both flips
+        taken = coinFlipsShown(feed(1L to true, 2L to false, 3L to true), taken, changes, "alice", names)
+        assertEquals(3L, taken)
+        assertEquals(listOf(true, false, true), changes.coins.values.sortedBy { it.serial }.map { it.flip.won })
+        assertEquals(3L, coinFlipsShown(feed(1L to true, 2L to false, 3L to true), taken, changes, "alice", names))
+        assertEquals(3, changes.coins.size, "nothing begun again")
+    }
+
+    // TBL-249: the table's first board (opening the game, coming back to it) begins no chip for flips made before
+    @Test fun openingShowsNone() {
+        val changes = TableChanges { 0L }
+        assertEquals(2L, coinFlipsShown(feed(1L to true, 2L to false), 0L, changes, "bob", names, opened = true))
         assertTrue(changes.coins.isEmpty())
     }
 

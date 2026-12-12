@@ -80,6 +80,8 @@ class ShownWire(
     val entries: Map<String, org.asyncttwiz.protocol.game.EntryStep> = emptyMap(),
     /** Macros: the recording, the own repeat and the other player's played back (the app's `EngineGame.Shown.macros`). */
     val macros: org.asyncttwiz.protocol.game.MacroShown? = null,
+    /** TBL-249: the coins flipped in the events shown lately (the app's `EngineGame.Shown.coins`). */
+    val coins: List<CoinWire> = emptyList(),
 ) {
     companion object {
         fun encode(wire: ShownWire): String = EngineMessages.json.encodeToString(serializer(), wire)
@@ -160,6 +162,10 @@ class UndoneWire(val by: String, val event: String? = null, val board: Long? = n
 @Serializable
 class TurnChangeWire(val serial: Long, val known: Boolean = false, val player: String = "", val event: String = "", val at: Int = 0,
     val forward: List<String> = emptyList())
+
+/** TBL-249: a coin flipped in an event shown (the app's `ShownCoin`): the [serial]-th, [player] flipped and [won] or lost. */
+@Serializable
+class CoinWire(val serial: Long, val player: String, val won: Boolean)
 
 /** A take-back held for the player's tap (the app's `EngineGame.Held`). */
 @Serializable

@@ -3031,11 +3031,16 @@ class GameDevice(
      */
     private fun aim(): Aim? {
         val decision = model.engine.pending?.decision?.id
-        val key = listOf(session.localHead, session.head, session.tip, session.pending.size, decision, model.table.line.number)
+        val older = olderEvents
+        val key = listOf(session.localHead, session.head, session.tip, session.pending.size, decision, model.table.line.number,
+            older.size, older.firstOrNull()?.id)
         aimMemo?.let { (k, a) -> if (k == key) return a }
-        val result = shownLine()?.let { events ->
+        val result = shownLine()?.let { shownEvents ->
+            // Fault SGR8DR: the entry of a midway undo may lie before the device's own line, in the older history it holds: the
+            // search runs over both (the plain point stays on the shown line)
+            val events = joined(older, shownEvents)
             val shown = events.size - 1
-            val latest = events.indexOfLast(::undoPoint)
+            val latest = shownEvents.indexOfLast(::undoPoint).let { if (it < 0) -1 else it + older.size }
             val plain = events.getOrNull(latest)?.let { Aim(it.parentId, "your ${pointKind(it)}") }
             // The state at the tip: the local head with the player's own events still on their way (their staging, their pass)
             val awaited = UndoEntries.awaited(model.engine, me)?.takeIf { it in midway }
@@ -3081,10 +3086,15 @@ class GameDevice(
             is UndoEntries.Found.At -> Aim(found.entry.event.parentId, "${found.entry.kind}; $goes")
             is UndoEntries.Found.None -> {
                 val fallback = events.getOrNull(start)?.let { Aim(it.parentId, "the start of your $step ${it.id.take(8)}") } ?: plain
-                if (found.fault && aimFaultTold != key) {
+                if (aimFaultTold != key) {
                     aimFaultTold = key
-                    Faults.report("GameDevice", "undo midway without an entry", mapOf("step" to step.toString(), "why" to found.why,
+                    if (found.fault) Faults.report("GameDevice", "undo midway without an entry", mapOf("step" to step.toString(), "why" to found.why,
                         "fallback" to (fallback?.target ?: "none"), "local" to session.localHead))
+                    // Fault SGR8DR: no fault (the entry lies before the events held, or the pass was folded): Undo goes to the start
+                    // of the step's action
+                    else remember("undo midway for your $step found no entry in the ${events.size} event(s) searched (${olderEvents.size} " +
+                        "older, line from ${session.lineStart.take(8)}, local head ${session.localHead.take(8)}): ${found.why}; " +
+                        "goes to ${fallback?.target?.take(8) ?: "nothing"} instead (${fallback?.why ?: "no point of yours"})")
                 }
                 fallback?.let { Aim(it.target, "midway but no entry found: fell back to ${it.target.take(8)} (${it.why}), why: ${found.why}; $goes") }
             }
@@ -3332,7 +3342,8 @@ class GameDevice(
         }
         val line = session.events
         val event = line.firstOrNull { it.id == id } ?: run { remember("undo queued: $id gone"); return }
-        val aim = targetFor(event, line)
+        // Fault SGR8DR: its entry may lie in the older history held
+        val aim = targetFor(event, joined(olderEvents, line))
         remember("undo queued after $id goes to ${aim.target}: ${aim.why}")
         when (val undo = undo(aim.target, aim.why)) {
             is Undo.Request -> note(Note.RequestNeeded(undo.target))

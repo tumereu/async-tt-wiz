@@ -1439,6 +1439,115 @@ class GameDeviceTest {
         assertTrue(sim.leaks.isEmpty())
     }
 
+    /** Alice attacks with her Seer while Bob is away and assumes his "No blocks", passes on to the damage, and asks to undo
+     * to a point after the assumed blocks; Bob, back, is at his playback's stop at the assumed blocks with her request open.
+     * Her Seer and Bob's devices. */
+    private fun DeviceSim.requestAfterAssumedBlocks(): Pair<ObjectId, GameDevice> {
+        val aliceSeer = seersToCombat()
+        assertIs<GameDevice.Acted.Sent>(device(alice).assume())
+        settle(only = listOf(alice))
+        passToDamage()
+        val bobs = load(bob)
+        toAssumedBlocks(bobs)
+        settle(only = listOf(bob))
+        val line = server.line()
+        val assumed = line.indexOfFirst { it.assumed?.input is Input.DeclareBlockers }
+        assertTrue(assumed >= 0 && assumed + 2 < line.size, "events after the assumed blocks")
+        val target = line[assumed + 1].id
+        device(alice).requestUndo(target, "misclick")
+        settle()
+        assertEquals(target, server.request?.target)
+        assertEquals(target, bobs.request?.target, "Bob's device knows of the request")
+        assertIs<GameDevice.Status.Stopped>(bobs.status)
+        return aliceSeer to bobs
+    }
+
+    // HIS-210, HIS-251, HIS-187, HIS-097 (owner 2026-12-12, problem report FRY44N): assumptions are conditions. Bob's real
+    // blocks at his stop at Alice's assumed "No blocks" differ from it: a branch, taken although her undo request is open,
+    // since the request was about the chain built on the assumption; the request goes with that chain
+    @Test
+    fun differentBlocksAtTheAssumptionBranchPastAnUndoRequestAboutItsChain() {
+        val sim = seers()
+        val (aliceSeer, bobs) = sim.requestAfterAssumedBlocks()
+        val bob = sim.bob
+        val bobSeer = bobs.model.engine.battlefield.first { bobs.model.engine.obj(it)?.controller == bob &&
+            bobs.model.engine.obj(it)?.definition?.faces?.first()?.name == "Elvish Seer" }
+        assertIs<GameDevice.Acted.Sent>(bobs.act(Input.DeclareBlockers(bob, listOf(Block(bobSeer, aliceSeer)))))
+        sim.settle()
+        assertEquals(1, sim.branches)
+        assertNull(sim.server.request, "the request went with the chain")
+        assertNull(bobs.request)
+        assertNull(sim.device(sim.alice).request)
+        val note = sim.device(sim.alice).notes().filterIsInstance<GameDevice.Note.Branched>().single()
+        assertEquals(Input.DeclareBlockers(bob, emptyList()), note.discarded.assumed?.input)
+        assertNull(Engine.result(sim.server.state().engine))
+        assertTrue(sim.leaks.isEmpty())
+    }
+
+    // HIS-210, HIS-251, HIS-187 (owner 2026-12-12): the same answer at the stop confirms the assumption and makes the chain
+    // real, so the open request about it holds as ever: refused, the request still open for Bob to answer
+    @Test
+    fun confirmingTheAssumptionWaitsForTheUndoRequest() {
+        val sim = seers()
+        val (_, bobs) = sim.requestAfterAssumedBlocks()
+        val stop = assertIs<GameDevice.Status.Stopped>(bobs.status)
+        assertEquals(GameDevice.Acted.Refused(GameDevice.REWIND_REQUESTED), bobs.act(stop.assumed))
+        sim.settle()
+        assertEquals(0, sim.branches)
+        assertNotNull(sim.server.request)
+        assertNotNull(bobs.request)
+        assertIs<GameDevice.Status.Stopped>(bobs.status)
+    }
+
+    // HIS-210 (owner 2026-12-12): the server takes the branch past the request by the same rule as the device: a submission of
+    // Bob's different blocks made while his device didn't know of the request yet is accepted; the same blocks are not
+    @Test
+    fun theServerJudgesAnAnswerAtTheAssumptionByWhereTheRequestPoints() {
+        val sim = seers()
+        val (aliceSeer, bobs) = sim.requestAfterAssumedBlocks()
+        val bob = sim.bob
+        val line = sim.server.line()
+        val assumed = line.first { it.assumed?.input is Input.DeclareBlockers }
+        val heads = sim.server.heads.toMap()
+        val target = sim.server.request!!.target
+        val bobSeer = bobs.model.engine.battlefield.first { bobs.model.engine.obj(it)?.controller == bob &&
+            bobs.model.engine.obj(it)?.definition?.faces?.first()?.name == "Elvish Seer" }
+        fun submission(input: Input, newLine: Boolean) = Submission("s-${input.hashCode()}", assumed.parentId,
+            (if (newLine) listOf(Act.NewLine(sim.server.lines + 1)) else emptyList()) + Act.Perform(input))
+        val blocks = submission(Input.DeclareBlockers(bob, listOf(Block(bobSeer, aliceSeer))), newLine = true)
+        assertTrue(Acceptance.discardsRequest(sim.server.history, sim.server.head, blocks, bob, heads, target))
+        val same = submission(Input.DeclareBlockers(bob, emptyList()), newLine = false)
+        assertFalse(Acceptance.discardsRequest(sim.server.history, sim.server.head, same, bob, heads, target))
+        assertFalse(Acceptance.discardsRequest(sim.server.history, sim.server.head, blocks, bob, heads, assumed.parentId),
+            "a request to a point before the assumption isn't discarded by the branch")
+        assertTrue(sim.server.submit(same, bob).exceptionOrNull()?.message == "rewindRequested")
+        assertIs<Acceptance.Accepted>(sim.server.submit(blocks, bob).getOrThrow())
+        assertNull(sim.server.request)
+    }
+
+    // HIS-210 (problem report J6HPKA): Cancel request pressed twice while the first is on its way sends one cancel; a cancel the
+    // server finds nothing to cancel for (the request closed meanwhile) is quiet, no note
+    @Test
+    fun aSecondCancelOfAnUndoRequestIsQuiet() {
+        val sim = seers()
+        sim.requestAfterAssumedBlocks()
+        val alices = sim.device(sim.alice)
+        alices.notes()
+        alices.cancelRequest()
+        alices.cancelRequest()
+        val sent = alices.take(sim.now)
+        assertEquals(1, sent.count { it == org.asyncttwiz.protocol.GameAction.EngineCancelRewind }, "one cancel sent")
+        for (action in sent) sim.handleFor(sim.alice, action)
+        sim.settle()
+        assertNull(sim.server.request)
+        assertNull(alices.request)
+        alices.cancelRequest()
+        assertTrue(alices.take(sim.now).none { it == org.asyncttwiz.protocol.GameAction.EngineCancelRewind }, "nothing open: nothing sent")
+        // The other device's cancel crossed this one's: the server found nothing to cancel
+        alices.refused(org.asyncttwiz.protocol.GameAction.EngineCancelRewind, "inapplicable")
+        assertTrue(alices.notes().none { it is GameDevice.Note.Refused }, "a cancel that found nothing open is quiet")
+    }
+
     // STK-053, STK-026 (owner, smoke 2026-11-04): Auto-skip never passes the player's own main phase, even with nothing
     // left to do: a land played, or a creature cast with all their mana (resolved on Alice's assumed pass), leaves Bob in
     // his first main phase with priority; his turn goes on only by his own pass

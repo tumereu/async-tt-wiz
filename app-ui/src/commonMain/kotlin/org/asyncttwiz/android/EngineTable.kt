@@ -715,6 +715,14 @@ fun refusedShakeText(reason: String): String = when (reason) {
         mapOf("reason" to reason))
 }
 
+/**
+ * TBL-118, SYS-139 (owner problem report FRY44N, 2026-12-12): what a refused step of a choice the table runs (a block, a pick)
+ * says: waiting to catch up, the game having moved on ([refusedText]), an open undo request, or the catch-all reported as a
+ * fault ([refusedShakeText]), never a bare "not allowed".
+ */
+fun flowRefusalText(reason: String): String = GameDevice.heldOf(reason)?.let(CastController::waitToCatchUp)
+    ?: refusedText(reason) ?: refusedShakeText(reason)
+
 /** SYS-139: the catch-all of a refusal of the player's own action the device took as allowed. */
 const val REFUSED_NOW = "The game didn't allow that now."
 

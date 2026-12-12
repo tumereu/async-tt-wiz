@@ -437,6 +437,54 @@ class EngineGameServiceTest {
         assertEquals(approved.headId, approved.localHeads[f.b.account.accountId])
     }
 
+    // HIS-210, HIS-187, HIS-097 (owner 2026-12-12, problem report FRY44N): assumptions are conditions. Alice assumes Bob's pass in
+    // her upkeep, plays on and asks to undo to a point after it; Bob's same pass there would make her chain real, so it waits for
+    // the request; his free instant instead is a branch, taken although the request is open, and the request goes with the chain
+    @Test fun `a different answer at an assumption branches past an undo request about its chain`() = withService { runtime ->
+        val flash = Cards.invent("Idle Flicker", "{0}", "Instant", "You gain 1 life.")
+        val f = Fixture(runtime, engine = true, tag = "rq", deck = List(20) { "Forest" } + List(20) { flash })
+        val alice = f.device(f.a)
+        fun send(submission: Submission) {
+            assertEquals("accepted", f.owner.execute(GameAction.Submit(submission)).outcome)
+            alice.receivedShown(alice.pending.first())
+        }
+        send(alice.act(id(), Input.Answer(alice.model.engine.pending!!.decision.id, Answer.Option("Keep"))))
+        val bobKeep = f.device(f.b)
+        assertEquals("accepted", f.recipient.execute(GameAction.Submit(bobKeep.act(id(),
+            Input.Answer(bobKeep.model.engine.pending!!.decision.id, Answer.Option("Keep"))))).outcome)
+        val keeps = f.device(f.a)
+        // Alice passes on, assuming Bob's passes: the first of them is the assumption Bob answers
+        var atAssumption: Pair<String, GameModel>? = null
+        var assumed = -1
+        val line = mutableListOf<String>()
+        for (i in 0 until 8) {
+            val s = keeps.model.engine
+            val holder = s.priority.holder ?: break
+            if (holder == f.bob && atAssumption == null) { atAssumption = keeps.tip to keeps.model.copy(); assumed = line.size }
+            val submission = keeps.act(id(), Input.PassPriority(holder), assumed = holder != f.alice)
+            assertEquals("accepted", f.owner.execute(GameAction.Submit(submission)).outcome)
+            keeps.receivedShown(keeps.pending.first())
+            line += submission.id
+        }
+        val (parent, model) = atAssumption!!
+        assertTrue(assumed >= 0 && line.size > assumed + 2, "Alice played on after the assumed pass: $line")
+        // The request points past the assumed pass
+        assertEquals("accepted", f.owner.execute(GameAction.EngineRequestRewind(line[assumed + 1], "misclick")).outcome)
+        val lines = f.snapshot().lines
+        // Bob's same pass would confirm the assumption: the request holds it back
+        val bob = GameSession(model.copy(), parent, f.bob)
+        assertEquals("rewindRequested", f.recipient.execute(GameAction.Submit(bob.act(id(), Input.PassPriority(f.bob)))).reason)
+        assertNotNull(f.snapshot(f.b).rewindRequest)
+        // His free instant there instead branches; the request goes with the discarded chain
+        val other = GameSession(model.copy(), parent, f.bob)
+        val card = other.model.engine.player(f.bob).hand.first { other.model.engine.obj(it)?.definition?.faces?.first()?.name == "Idle Flicker" }
+        assertEquals("accepted", f.recipient.execute(GameAction.Submit(other.act(id(), Input.Cast(f.bob, card), newLine = lines + 1))).outcome)
+        val after = f.snapshot()
+        assertNull(after.rewindRequest)
+        assertNull(f.snapshot(f.b).rewindRequest)
+        assertEquals(lines + 1, after.lines)
+    }
+
     // HIS-232, LOB-135, HIS-202 (owner 2026-11-19, N15): the host's game setting "Undo past the other player's passes needs a
     // request" is kept with the game (off by default) and the server's rewind check honours it: Alice's undo past Bob's own
     // pass is refused while it is on and taken at once once she turns it off

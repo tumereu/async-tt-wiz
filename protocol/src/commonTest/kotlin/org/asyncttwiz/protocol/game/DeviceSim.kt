@@ -209,6 +209,9 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
 
     private fun refuse(p: PlayerId, action: GameAction, reason: String) { inbox.getValue(p) += Delivery.Refusal(action, reason) }
 
+    /** [action], taken from [p]'s device's outbox by the test, handled by the server as [flush] does. */
+    fun handleFor(p: PlayerId, action: GameAction) = handle(p, action)
+
     private fun handle(p: PlayerId, action: GameAction) {
         when (action) {
             is GameAction.Submit -> server.submit(action.submission, p).fold({ result ->
@@ -239,7 +242,9 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
                 else { server.request = null; broadcast(emptyList()) }
             }
             GameAction.EngineCancelRewind ->
-                if (server.request?.by != p.value) refuse(p, action, "accessDenied") else { server.request = null; broadcast(emptyList()) }
+                // As the server: nothing open is "inapplicable", another player's request "accessDenied"
+                if (server.request == null) refuse(p, action, "inapplicable")
+                else if (server.request?.by != p.value) refuse(p, action, "accessDenied") else { server.request = null; broadcast(emptyList()) }
             is GameAction.EngineSettings -> { settings[p] = action.settings; syncQuick(); broadcast(emptyList()) }
             else -> error("not an engine action: $action")
         }

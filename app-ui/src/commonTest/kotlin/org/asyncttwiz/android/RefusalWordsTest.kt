@@ -111,6 +111,18 @@ class RefusalWordsTest {
         assertEquals("illegal", faults.single().details["reason"])
     }
 
+    // SYS-139, TBL-213, HIS-210 (owner problem report FRY44N): a refused step of a choice the table runs (Block at a stop while an
+    // undo request was open) says why in plain words, never the bare "Automatum doesn't allow that choice"; a reason without
+    // words is the reported catch-all
+    @Test fun aRefusedChoiceStepSaysWhy() {
+        assertEquals(emptyList(), reported {
+            assertEquals("An undo request is open: wait for the answer.", flowRefusalText(GameDevice.REWIND_REQUESTED))
+            assertEquals(NOT_TAKEN, flowRefusalText("stale"))
+        })
+        val faults = reported { assertEquals(REFUSED_NOW, flowRefusalText("illegal")) }
+        assertEquals("illegal", faults.single().details["reason"])
+    }
+
     // TBL-212: a newer bubble replaces the one shown; an old one's time running out leaves the newer
     @Test fun theNewestBubbleShows() {
         val bubbles = RefusalBubbles()

@@ -650,7 +650,9 @@ class SharedFlowController(
                 AppLog.info("decision", "Flow step ${if (refusal == null) "sent" else "refused: ${refusal.take(300)}"}: ${answer.inputs.toString().take(300)}")
                 when (refusal) {
                     null -> { fail(null); picked = emptyList(); true }
-                    else -> { fail(org.asyncttwiz.protocol.game.GameDevice.heldOf(refusal)?.let(CastController::waitToCatchUp) ?: CastController.NOT_ALLOWED); false }
+                    // TBL-118, SYS-139 (problem report FRY44N): the refusal in plain words (an open undo request says so); a reason
+                    // without words of its own is a fault, never the bare "not allowed" ([refusedShakeText])
+                    else -> { fail(flowRefusalText(refusal)); false }
                 }
             }
         }

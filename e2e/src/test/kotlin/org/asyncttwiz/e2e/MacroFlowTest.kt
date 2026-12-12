@@ -284,13 +284,14 @@ class MacroFlowTest : E2e() {
         val aliceLife = alice.life()
         repeat(2)
         val ended = repeatEnded()
-        assertTrue(ended.startsWith("Stopped after 0 of 2: step ") && "the other player would be asked" in ended, ended)
+        // the question may come inside the round ("step 3") or after its last step ("after step 7")
+        assertTrue(Regex("Stopped after 0 of 2: (after )?step \\d+, the other player would be asked").containsMatchIn(ended), ended)
         assertEquals(bobLife, alice.state.player(bob.me).life)
         assertEquals(aliceLife, alice.life())
         waitUntil("the band saying so") { alice.shows(hasContentDescription("Stopped after 0 of 2", substring = true)) }
         alice.control("Close").performClick()
         waitUntil("the band closed") { alice.macros()?.run == null }
-        logSays(alice, "Stopped after 0 of 2: step ")
+        logSays(alice, "the other player would be asked")
         assertFalse(alice.refusalSeen, "no refusal: ${alice.shownTexts}")
     }
 

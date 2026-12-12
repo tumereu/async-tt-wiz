@@ -165,7 +165,7 @@ internal class EngineAppSim(val f: EngineGameFixture, private val worker: (Strin
             is GameAction.Submit -> try {
                 val oldHead = head
                 when (val result = Acceptance.accept(history, head, warm, action.submission, me, heads.mapKeys { PlayerId(it.key) },
-                    lines + 1, rewindTarget = request?.target, ids = { DeviceRandom.uuid() })) {
+                    lines + 1, rewind = request, ids = { DeviceRandom.uuid() })) {
                     // HIS-115: as the server, the event and the other player's line made again after it
                     is Acceptance.Reapplied -> {
                         val event = result.event

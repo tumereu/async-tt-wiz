@@ -104,7 +104,8 @@ internal object Triggers {
             val e = Evaluator(ViewBoard(state, now), Context(dt.controller, dt.source, dt.names))
             val instances = instancesOf(e, state, dt.trigger, change)
             if (instances.isNotEmpty()) {
-                val ability = Ability.Triggered(dt.trigger, dt.instructions)
+                // CR 603.7a: its text is the creating ability's words for it (the trigger order and the Stack show it)
+                val ability = Ability.Triggered(dt.trigger, dt.instructions, text = dt.text)
                 (if (dt.repeats) instances else instances.take(1)).forEach { instance ->
                     found += WaitingTrigger(dt.controller, ability, null, dt.source, dt.snapshots.firstOrNull { it.id == dt.source },
                         instance, delayedTrigger = dt.id, names = dt.names, snapshots = dt.snapshots, oneShot = dt.oneShot)

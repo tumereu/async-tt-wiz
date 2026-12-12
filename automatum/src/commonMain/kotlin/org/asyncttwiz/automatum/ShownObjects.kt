@@ -216,7 +216,8 @@ internal class ShownObjects(
             if (i == 0) front = found
             found
         }
-        noteToken(token.definition.name, pictures)
+        // What made it, for the record (a token whose maker is unknown is looked up by its name alone)
+        noteToken(token.definition.name + " made by " + (source?.name ?: by?.name ?: by?.source?.let { "$it (not a prepared card)" } ?: "unknown"), pictures)
         if (pictures.any { it == null } && tokenArt.ready()) missing("token face", token.definition.name, token)
         if (pictures.all { it == null }) return token
         val card = token.definition.copy(faces = faces.mapIndexed { i, face ->

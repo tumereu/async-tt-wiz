@@ -273,9 +273,12 @@ object StackAbilityText {
      * name would ("Speed's ability"); null for an item with a source or another origin, or a rule the glossary doesn't name
      * (logged as an error).
      */
-    fun ruleName(item: StackItem): String? {
-        if (item.source != null) return null
-        val rule = item.origin as? AbilityOrigin.Rule ?: return null
+    fun ruleName(item: StackItem): String? = ruleName(item.source, item.origin)
+
+    /** [ruleName] of an ability with [source] and [origin] (a trigger waiting to be put on the Stack, CR 603.3b). */
+    fun ruleName(source: arcanum.engine.state.ObjectId?, origin: AbilityOrigin?): String? {
+        if (source != null) return null
+        val rule = origin as? AbilityOrigin.Rule ?: return null
         return arcanum.api.RulesGlossary.state(rule.name)?.name
             ?: null.also { Faults.report("StackAbilityText", "rule ability without a glossary name", mapOf("rule" to rule.name)) }
     }

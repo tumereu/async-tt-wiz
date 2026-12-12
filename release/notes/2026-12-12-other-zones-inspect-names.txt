@@ -1,0 +1,1 @@
+3: Holding a card in the other player's "Playable from other zones" list now names the players in its text, as everywhere else.

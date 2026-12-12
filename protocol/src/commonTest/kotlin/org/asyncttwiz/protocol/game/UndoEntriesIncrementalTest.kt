@@ -15,6 +15,8 @@ import arcanum.engine.state.TurnState
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -338,5 +340,21 @@ class UndoEntriesIncrementalTest {
         // The pass is more than 300 events before them: still found (the search looks back 400)
         assertEquals(mapOf(entry.id to EntryStep.Blockers), kept.of(later, me, ::real, ::point, all, null))
         assertEquals(full(later), kept.of(later, me, ::real, ::point, all, null))
+    }
+
+    // HIS-273 (fault SGR8DR: "undo midway without an entry" when the entry lay before the device's loaded events): a search that
+    // reaches the first event it is given finds nothing without a fault (the entry may lie before them); a long run of the other
+    // player's events with nothing of the player's is still one
+    @Test
+    fun theStartOfTheEventsHeldIsNoFault() {
+        var n = 0
+        fun ev(author: PlayerId, input: Input?, table: List<TableChange> = emptyList()) = GameEvent("y${n++}", "p", author.value,
+            input?.let { EnginePart(0, listOf(EngineStep(it, emptyList()))) }, table)
+        val held = List(20) { ev(b, Input.PassPriority(b)) } + List(2) { ev(a, null, listOf(TableChange.BlockDraft(null, emptyList()))) }
+        val atStart = assertIs<UndoEntries.Found.None>(UndoEntries.entry(held, 20, EntryStep.Blockers, me, ::point))
+        assertFalse(atStart.fault, atStart.why)
+        val long = List(500) { ev(b, Input.PassPriority(b)) } + List(2) { ev(a, null, listOf(TableChange.BlockDraft(null, emptyList()))) }
+        val far = assertIs<UndoEntries.Found.None>(UndoEntries.entry(long, 500, EntryStep.Blockers, me, ::point))
+        assertTrue(far.fault, far.why)
     }
 }

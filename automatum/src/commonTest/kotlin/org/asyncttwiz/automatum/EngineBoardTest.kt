@@ -373,6 +373,28 @@ class EngineBoardTest {
         assertTrue("\"side\":\"b\"" in assertNotNull(shown.sourceData))
     }
 
+    // SYS-072 (prod report: a Pest token drawn with the plain frame two turns after it was made): what made a token is kept after the
+    // engine's log forgets it, so a token looked up again then (the card records arriving, its plain frame forgotten) is still
+    // looked up with its maker
+    @Test fun aTokensMakerIsKeptAfterTheLogForgetsIt() {
+        val table = EngineTable().apply { putToken(alice, incubator()) }
+        val asked = mutableListOf<String?>()
+        val art = TokenArt { query -> asked += query.sourceName; null }
+        val makers = HashMap<arcanum.engine.state.ObjectId, arcanum.engine.change.CausedBy?>()
+        fun project(state: GameState) = EngineProjection.project(table.base(), org.asyncttwiz.protocol.game.GameModel(state,
+            org.asyncttwiz.protocol.game.TableState()), alice, "node", tokenArt = art, pictures = HashMap(), makers = makers)
+        val logged = table.state()
+        val token = logged.objects.getValue(logged.battlefield.single() as arcanum.engine.state.ObjectId.Card)
+        logged.rememberOlderTurns(listOf(arcanum.engine.state.LoggedChange(logged.turn.number, arcanum.engine.change.Change.Created(
+            listOf(arcanum.engine.change.Placed(token, 0)), by = arcanum.engine.change.CausedBy(null, "Brood Keeper", PlayerId(alice))))))
+        faults { project(logged) }
+        assertEquals("Brood Keeper", asked.first(), "made by the card the log names")
+        asked.clear()
+        // Two turns on: the log no longer says; looked up again, it is still Brood Keeper's
+        faults { project(table.state()) }
+        assertEquals("Brood Keeper", asked.first(), "the maker kept")
+    }
+
     // SYS-072, LOB-283: a double-faced token whose back the card records answer nothing for is reported; so is a lookup that fails
     @Test fun aTokenFaceWithoutAPictureOrAFailedLookupIsReported() {
         val table = EngineTable().apply { putToken(alice, incubator()) }

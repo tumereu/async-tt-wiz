@@ -471,7 +471,7 @@ class GameDevice(
         }
         val s = model.engine
         Engine.result(s)?.let { return Status.Over(it, confirmable(), final(), ending(s, it), endedBy(), me in model.table.resultOks) }
-        if (request != null) return Status.Waiting(Wait.Request)
+        if (requestHolds) return Status.Waiting(Wait.Request)
         if (locked) return Status.Waiting(Wait.Suggestion)
         // Worked out once per point (the searches below don't run again while nothing they read changed)
         val key = pointKey()
@@ -1914,7 +1914,7 @@ class GameDevice(
     private fun steps() { repeat(MAX_AUTOMATIC_EVENTS) { if (!automaticStep()) return } }
 
     private fun automaticStep(): Boolean {
-        if (needsReload || holding || session.drafting || session.behind || request != null || locked || queuedUndo != null) return false
+        if (needsReload || holding || session.drafting || session.behind || requestHolds || locked || queuedUndo != null) return false
         // HIS-112: while a play is shown the board stays where it is: the device's own steps (its passes, its assumptions)
         // wait until it is done, so a spell shown isn't resolved under it by this device (the other player's device goes
         // on as ever)
@@ -1946,7 +1946,7 @@ class GameDevice(
 
     /** [ownStepHeld] without the view hold: worked out once per point. */
     private fun ownStepComes(): Boolean {
-        if (needsReload || holding || session.drafting || session.behind || request != null || locked || queuedUndo != null) return false
+        if (needsReload || holding || session.drafting || session.behind || requestHolds || locked || queuedUndo != null) return false
         if (run != null) return true
         val key = pointKey()
         stepHeldAt?.let { (at, held) -> if (key.same(at)) return held }
@@ -2412,7 +2412,7 @@ class GameDevice(
     private fun act(input: Input, table: List<TableChange>, follow: (GameModel) -> Input?, replay: ArrayDeque<Input>?,
         performed: (() -> Unit)? = null, automatic: Boolean = false): Acted {
         if (!automatic) { endChain("own action"); run?.let { endRun("you acted", null) } }
-        refusal(input, past = !automatic && branchesPastRequest(input))?.let { return Acted.Refused(it) }
+        refusal(input)?.let { return Acted.Refused(it) }
         if (!session.behind) return make(input, assumed = false, follow = follow, table = table, player = !automatic, performed = performed)
         val stop = status as? Status.Stopped
         // An answer of the player's own ends a pause (§27): playback goes on by their mode after it
@@ -2471,6 +2471,8 @@ class GameDevice(
     /** The player's next [input] after a confirmation: at the head, or at the next assumption about them (whatever
      * their mode: an answer that differs from it is a branch). */
     private fun goOn(input: Input, follow: (GameModel) -> Input?, replay: ArrayDeque<Input>?): Acted {
+        // HIS-210: the confirmation reached the point an open undo request was asked from: nothing more until it is answered
+        if (requestHolds) return Acted.Refused(REWIND_REQUESTED).also { remember("after the confirmation the undo request ${asked(request)} holds: $input not made") }
         if (!session.behind) return make(input, assumed = false, follow = follow, player = true)
         val assumed = assumedAboutMe(session.buffered.first()) ?: return Acted.Refused("playback")
         if (Acceptance.confirms(input, assumed)) return confirmThen(input, emptyList(), follow, replay)
@@ -2485,32 +2487,52 @@ class GameDevice(
     }
 
     /**
-     * HIS-210, HIS-187, HIS-097 (owner 2026-12-12, problem report FRY44N): whether the player's [input] at their playback's
-     * stop is an answer other than the assumed one there (a branch) whose discarded line holds the open undo request's target:
-     * assumptions are conditions, so the request about the chain built on one goes with it and doesn't hold the answer back
-     * (the server's [Acceptance.discardsRequest]). With [input] null (a draft opened at the stop, its first input not known
-     * yet): whether such an answer is possible there; the draft's send decides by its first input. Logged when it applies.
+     * HIS-210, HIS-251 (owner 2026-12-12, problem report FRY44N): whether the open undo request holds this player now. The
+     * request is a move at the tip of the requester's line, asked from their local head: it holds the requester from the
+     * start, and the other player once their view has reached that point (everything before it shown, the assumed answers
+     * about them among it confirmed). Before it they go on as without it: playback runs, and their answer at a stop at an
+     * assumption about them is taken (the same answer moves them toward the request; a different one branches, and the
+     * request goes with the discarded line: the server's [Acceptance.beforeRequest]). The point unknown to this device: not
+     * reached while events are still to show or own events are on their way (a branch past it: the server's answer says
+     * whether the request still stands), else reached. The request dialog shows by the same rule. Logged on each change.
      */
-    private fun branchesPastRequest(input: Input?): Boolean {
-        val r = request ?: return false
-        val stop = status as? Status.Stopped ?: return false
-        if (!session.behind || input is Input.Concede) return false
-        if (input != null && (Acceptance.confirms(input, stop.assumed) || Reapply.opening(stop.event, model.engine))) return false
-        if (session.buffered.firstOrNull()?.id != stop.event.id || session.buffered.none { it.id == r.target }) return false
-        remember("undo request ${asked(r)} doesn't hold back ${input ?: "a draft"} at the stop before ${stop.event.id.take(8)} " +
-            "(assumed ${stop.assumed}): ${if (input == null) "a different answer there" else "this answer"} discards the requested point with the line (${where()})")
-        return true
+    fun requestReached(): Boolean {
+        val r = request ?: return false.also { loggedReach = null }
+        val from = heads[PlayerId(r.by)]
+        val at = from?.let { session.indexOf(it) }
+        val seen = session.indexOf(session.localHead) ?: -1
+        val (reached, why) = when {
+            r.by == me.value -> true to "this player's own request"
+            from == null -> true to "the requester's head unknown"
+            at == null && (session.behind || session.pending.isNotEmpty()) -> false to
+                "the point ${from.take(8)} not on this device's line, ${session.buffered.size} event(s) to show, ${session.pending.size} own on their way"
+            at == null -> true to "the point ${from.take(8)} not on this device's line, everything shown"
+            at > seen -> false to "${at - seen} event(s) short of the point ${from.take(8)}"
+            else -> true to "the view at the point ${from.take(8)} or past it"
+        }
+        val key = "${r.by}/${r.target}/$from/$reached"
+        if (key != loggedReach) {
+            loggedReach = key
+            remember("undo request ${asked(r)} ${if (reached) "reached" else "not reached yet"}: $why (${where()})")
+        }
+        return reached
     }
 
-    /** Why the player can't act now, or null; [past]: an open undo request doesn't hold this one back ([branchesPastRequest]). */
-    private fun refusal(input: Input?, past: Boolean = false): String? = when {
+    /** [requestReached]'s request and verdict as logged last. */
+    private var loggedReach: String? = null
+
+    /** An open undo request that holds this player now ([requestReached]); one not reached yet is invisible to their moves. */
+    private val requestHolds: Boolean get() = request != null && requestReached()
+
+    /** Why the player can't act now, or null. */
+    private fun refusal(input: Input?): String? = when {
         needsReload -> "reload"
         holding && input !is Input.Concede -> "playback"
         session.drafting -> "drafting"
         input is Input.Concede -> null
-        request != null && !past -> REWIND_REQUESTED.also { remember("held back by the undo request ${asked(request)}: ${input ?: "a draft"} at ${where()}") }
+        requestHolds -> REWIND_REQUESTED.also { remember("held back by the undo request ${asked(request)}: ${input ?: "a draft"} at ${where()}") }
         locked && input !is Input.AgreedResult -> "suggestion"
-        else -> null
+        else -> null.also { if (request != null) remember("undo request ${asked(request)} not reached: ${input ?: "a draft"} taken at ${where()}") }
     }
 
     /** The player's answer equal to the assumed input at their stop: sent (the server confirms it, I-D56 §8), and
@@ -2533,7 +2555,7 @@ class GameDevice(
     fun begin(): EventBuilder? {
         endChain("own action")
         run?.let { endRun("you acted", null) }
-        if (refusal(null, past = branchesPastRequest(null)) != null) return null
+        if (refusal(null) != null) return null
         val stop = if (session.behind) status as? Status.Stopped ?: return null else null
         draftBefore = informationRule { if (tentative()) InformationRule.Before.of(model) else null }
         val builder = open()
@@ -2840,7 +2862,7 @@ class GameDevice(
         endChain("own action")
         if (needsReload) return Acted.Refused("reload")
         if (holding) return Acted.Refused("playback")
-        if (request != null) return Acted.Refused(REWIND_REQUESTED)
+        if (requestHolds) return Acted.Refused(REWIND_REQUESTED)
         if (locked && changes.any { it !is TableChange.Suggestion && it !is TableChange.ResultOk }) return Acted.Refused("suggestion")
         if (session.behind && changes.any { it is TableChange.AttackDraft || it is TableChange.BlockDraft }) return Acted.Kept
         if (session.behind && changes.any { it is TableChange.EarlyAnswered }) return Acted.Refused("behind")
@@ -3031,11 +3053,16 @@ class GameDevice(
      */
     private fun aim(): Aim? {
         val decision = model.engine.pending?.decision?.id
-        val key = listOf(session.localHead, session.head, session.tip, session.pending.size, decision, model.table.line.number)
+        val older = olderEvents
+        val key = listOf(session.localHead, session.head, session.tip, session.pending.size, decision, model.table.line.number,
+            older.size, older.firstOrNull()?.id)
         aimMemo?.let { (k, a) -> if (k == key) return a }
-        val result = shownLine()?.let { events ->
+        val result = shownLine()?.let { shownEvents ->
+            // Fault SGR8DR: the entry of a midway undo may lie before the device's own line, in the older history it holds: the
+            // search runs over both (the plain point stays on the shown line)
+            val events = joined(older, shownEvents)
             val shown = events.size - 1
-            val latest = events.indexOfLast(::undoPoint)
+            val latest = shownEvents.indexOfLast(::undoPoint).let { if (it < 0) -1 else it + older.size }
             val plain = events.getOrNull(latest)?.let { Aim(it.parentId, "your ${pointKind(it)}") }
             // The state at the tip: the local head with the player's own events still on their way (their staging, their pass)
             val awaited = UndoEntries.awaited(model.engine, me)?.takeIf { it in midway }
@@ -3081,10 +3108,15 @@ class GameDevice(
             is UndoEntries.Found.At -> Aim(found.entry.event.parentId, "${found.entry.kind}; $goes")
             is UndoEntries.Found.None -> {
                 val fallback = events.getOrNull(start)?.let { Aim(it.parentId, "the start of your $step ${it.id.take(8)}") } ?: plain
-                if (found.fault && aimFaultTold != key) {
+                if (aimFaultTold != key) {
                     aimFaultTold = key
-                    Faults.report("GameDevice", "undo midway without an entry", mapOf("step" to step.toString(), "why" to found.why,
+                    if (found.fault) Faults.report("GameDevice", "undo midway without an entry", mapOf("step" to step.toString(), "why" to found.why,
                         "fallback" to (fallback?.target ?: "none"), "local" to session.localHead))
+                    // Fault SGR8DR: no fault (the entry lies before the events held, or the pass was folded): Undo goes to the start
+                    // of the step's action
+                    else remember("undo midway for your $step found no entry in the ${events.size} event(s) searched (${olderEvents.size} " +
+                        "older, line from ${session.lineStart.take(8)}, local head ${session.localHead.take(8)}): ${found.why}; " +
+                        "goes to ${fallback?.target?.take(8) ?: "nothing"} instead (${fallback?.why ?: "no point of yours"})")
                 }
                 fallback?.let { Aim(it.target, "midway but no entry found: fell back to ${it.target.take(8)} (${it.why}), why: ${found.why}; $goes") }
             }
@@ -3332,7 +3364,8 @@ class GameDevice(
         }
         val line = session.events
         val event = line.firstOrNull { it.id == id } ?: run { remember("undo queued: $id gone"); return }
-        val aim = targetFor(event, line)
+        // Fault SGR8DR: its entry may lie in the older history held
+        val aim = targetFor(event, joined(olderEvents, line))
         remember("undo queued after $id goes to ${aim.target}: ${aim.why}")
         when (val undo = undo(aim.target, aim.why)) {
             is Undo.Request -> note(Note.RequestNeeded(undo.target))
@@ -3751,7 +3784,7 @@ class GameDevice(
      * (made on it) are dropped with it.
      */
     private fun remake(): Boolean {
-        if (remaking.isEmpty() || needsReload || session.drafting || request != null || queuedUndo != null) return false
+        if (remaking.isEmpty() || needsReload || session.drafting || requestHolds || queuedUndo != null) return false
         val first = remaking.first()
         // Spec rule 6 (owner 2026-11-06): the event the server took instead is the other player's device assuming the
         // player's answer there (a press of Assume): the player is still at that decision, and the move is their answer to
@@ -3886,7 +3919,7 @@ class GameDevice(
      * the opening no longer asks it (or it is refused) it isn't taken, and the player is told (SYS-012's note).
      */
     private fun redeclare() {
-        if (redeclaring.isEmpty() || needsReload || session.drafting || request != null) return
+        if (redeclaring.isEmpty() || needsReload || session.drafting || requestHolds) return
         if (session.head == redeclareAfter) return
         while (session.behind && !catchUp && model.engine.turn.number == 0 && stopAt(session.buffered.first()) == null) session.showNext()
         if (session.behind && status !is Status.Stopped) return
@@ -4313,7 +4346,7 @@ class GameDevice(
     private fun startRun(macro: Macro, rounds: Int): Boolean {
         if (rounds !in 1..Macros.MAX_ROUNDS) { macroLog("repeat ×$rounds refused: 1 to ${Macros.MAX_ROUNDS} rounds"); return false }
         if (run != null) { macroLog("repeat refused: one goes on"); return false }
-        if (needsReload || holding || session.drafting || session.behind || request != null) { macroLog("repeat refused: not at the head (${where()})"); return false }
+        if (needsReload || holding || session.drafting || session.behind || requestHolds) { macroLog("repeat refused: not at the head (${where()})"); return false }
         endChain("macro")
         holdAt = null
         runEnded = null

@@ -16,9 +16,11 @@ import kotlin.test.assertTrue
 
 /**
  * Owner problem report FRY44N (2026-12-08, fix approved 2026-12-12): Alice attacks while Bob is away, assumes his "No
- * blocks" and plays on, then asks to undo to a point after it. Bob, back, rests at his playback's stop at the assumed
- * blocks: the request shows there (his view can't go past the stop without his answer), and his own different blocks
- * branch, taking the request away with the chain it was about. Through the app's engine games ([EngineGame]).
+ * blocks" and plays on, then asks to undo to a point after it. The request is a move at the tip of her line (owner
+ * 2026-12-12): Bob, back, rests at his playback's stop at the assumed blocks, before it, so it doesn't show there (never a
+ * request "from the future") nor hold his answer. The same blocks go on toward it, and it shows once his view reaches the
+ * point she asked from; different blocks branch, and it goes with the discarded line. Through the app's engine games
+ * ([EngineGame]).
  */
 class UndoRequestAtStopTest {
     private val k = EngineCombatScenario()
@@ -57,13 +59,26 @@ class UndoRequestAtStopTest {
         return cub
     }
 
-    // HIS-251, HIS-187 (owner 2026-12-12): playback resting at a stop at the player's decision counts as caught up: the other
-    // player's undo request shows there, although events after the stop are still to show
-    @Test fun anUndoRequestShowsAtAStopAtYourDecision() {
+    // HIS-251, HIS-210, HIS-187 (owner 2026-12-12, FRY44N): at his stop before the point Alice asked from, Bob isn't shown her
+    // request; his same blocks are taken, playback goes on, and the request shows once his view has reached that point
+    @Test fun anUndoRequestShowsOnlyOnceTheViewReachesItsPoint() {
         bobAtTheStopWithARequest()
         val bob = k.bob
         assertTrue(bob.device.session.behind, "events after the stop still to show")
-        assertFalse(assertNotNull(bob.shown).requestHeld, "the request shows at the stop")
+        assertTrue(assertNotNull(bob.shown).requestHeld, "no request from the future at the stop")
+        val stop = assertIs<GameDevice.Status.Stopped>(bob.device.status)
+        assertEquals(GameDevice.Acted.Confirmed, bob.act(stop.assumed))
+        k.sim.flush(f.b); k.sim.deliver(f.b)
+        for (i in 0 until 20) {
+            if (!bob.device.session.behind) break
+            bob.playToStop()
+            (bob.device.status as? GameDevice.Status.Stopped)?.let { assertEquals(GameDevice.Acted.Confirmed, bob.act(it.assumed)) }
+            k.sim.flush(f.b); k.sim.deliver(f.b)
+        }
+        assertFalse(bob.device.session.behind, "Bob's view reached the point Alice asked from")
+        assertEquals(0, k.sim.branches)
+        assertNotNull(k.sim.request, "the request stands")
+        assertFalse(assertNotNull(bob.shown).requestHeld, "the request shows now")
     }
 
     // HIS-210, HIS-187, HIS-097 (owner 2026-12-12, FRY44N): Bob's real blocks at the stop differ from the assumed ones: a branch,

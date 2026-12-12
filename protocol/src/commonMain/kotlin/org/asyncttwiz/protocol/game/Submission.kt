@@ -379,7 +379,7 @@ object WhoActs {
         val uses = (listed.answer as? Answer.ManaPayment)?.uses ?: return "an answer of another kind listed"
         if (decision.xCost || decision.cost.symbols.any { it is arcanum.api.ManaSymbol.Variable }) return "an X to choose"
         if (decision.costChoices.any { it.options.size > 1 }) return "a mana ability's cost to choose for"
-        val sources = AlikeCards(model.engine, decision.options.flatMap { use ->
+        val sources = AlikeCards.of(model.engine, decision.options.flatMap { use ->
             when (use) {
                 is arcanum.engine.decision.ManaUse.Ability -> listOf(use.source)
                 is arcanum.engine.decision.ManaUse.Special -> use.objects
@@ -436,7 +436,7 @@ object WhoActs {
         val choice = decision as? Decision.ChooseObjects
         val group = choice?.takeIf { it.among }?.let { it.options + it.others }.orEmpty()
         val seen = arcanum.engine.Host.visible(state, chooser) + group
-        return AlikeCards(state, (choice?.options ?: seen).filter { it in seen })
+        return AlikeCards.of(state, (choice?.options ?: seen).filter { it in seen })
     }
 
     /** SYS-208: why cards of a choice that look alike were found not alike ([AlikeCards.apart]), for the device's record. */

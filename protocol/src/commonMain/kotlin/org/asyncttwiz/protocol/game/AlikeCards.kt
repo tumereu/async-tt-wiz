@@ -26,6 +26,10 @@ import kotlinx.serialization.json.jsonPrimitive
  * blocking, a target of a spell, a delayed trigger naming it, "exiled with", what happened to it this turn). The comparison is
  * generic: the state's own serialized form, walked whole, so a place added to the state later is compared too.
  *
+ * Read as the rules read them (owner review, 2026-12-12): the control start only as whether it began this turn or since its controller's
+ * most recent turn began ([controlRead], CR 302.6), uses only this turn's, and a card that paid mana not by which of the two it was
+ * (the rules read a mana source as it produced the mana).
+ *
  * Timestamps (CR 613.7): the objects' own are not compared, since they are always different and order nothing but the effects of the
  * objects' own static abilities (CR 613.7a). Where those effects apply to the object itself, the order shows in its characteristics,
  * which are compared; where a static ability of one functions where it is and affects anything else, its place among other effects
@@ -38,10 +42,14 @@ internal class AlikeCards(private val state: GameState, candidates: Collection<O
     private val reps = mutableMapOf<ObjectId, ObjectId>()
     private val notes = mutableListOf<String>()
 
-    /** Why cards of the same name and visible state were found not alike, a few words each (at most [NOTES]). */
-    val apart: List<String> get() = notes
+    /** Why cards of the same name and visible state were found not alike, a few words each (at most [NOTES]), and how long the
+     * judgement took when it was slow (over [SLOW_MS] ms, for problem reports). */
+    val apart: List<String> get() = notes + listOfNotNull(took.takeIf { it.inWholeMilliseconds > SLOW_MS }?.let { "judged slowly, in $it" })
+
+    private val took: kotlin.time.Duration
 
     init {
+        val start = kotlin.time.TimeSource.Monotonic.markNow()
         val named = candidates.distinct().filterIsInstance<ObjectId.Card>().filter { state.obj(it) != null }
             .groupBy { state.objOrThrow(it).let { o -> o.definition to o.face } }.values.filter { it.size > 1 }
         val groups = named.flatMap { same ->
@@ -75,6 +83,7 @@ internal class AlikeCards(private val state: GameState, candidates: Collection<O
                 }
             }
         }
+        took = start.elapsedNow()
     }
 
     override fun invoke(id: ObjectId): Any = reps[id] ?: id
@@ -85,7 +94,7 @@ internal class AlikeCards(private val state: GameState, candidates: Collection<O
     private fun surface(id: ObjectId): Map<String, Any?> = state.objOrThrow(id).let { o ->
         mapOf("zone" to o.zone, "owner" to o.owner, "controller" to o.controller, "token" to o.token, "tapped" to o.tapped,
             "face down" to o.faceDown, "phased out" to o.phasedOut, "marks" to o.marks, "counters" to o.counters.map { it.kind to it.count },
-            "damage" to o.damage, "controlled since" to o.controlSince, "linked" to o.linked, "cast" to o.cast, "statuses" to o.statuses)
+            "damage" to o.damage, "controlled since" to controlRead(state, o.controlSince), "linked" to o.linked, "cast" to o.cast, "statuses" to o.statuses)
     }
 
     /** Whether [id] has a static ability that functions where it is and affects anything but itself: its own timestamp orders
@@ -109,9 +118,33 @@ internal class AlikeCards(private val state: GameState, candidates: Collection<O
         return if (Swapped.canon(Swapped.swap(sa, a, b)) == Swapped.canon(sb)) null else "their characteristics or rules differ"
     }
 
-    private companion object {
-        const val NOTES = 3
+    companion object {
+        private const val NOTES = 3
+        private const val SLOW_MS = 50
+
+        /** The last judgement made, with what it was made for: the device asks again for the same decision as it plays and
+         * shows ([WhoActs.quickJudged] runs from several of its steps), and the state's whole walk is the cost. */
+        @kotlin.concurrent.Volatile private var last: Pair<Any, AlikeCards>? = null
+
+        /** [AlikeCards] of [candidates] on [state], the last one again when asked for the same candidates at the same point (the same
+         * candidate objects, open decision and continuation, timestamp counter, turn, combat, battlefield, Stack, effects and delayed
+         * triggers). */
+        fun of(state: GameState, candidates: List<ObjectId>): AlikeCards {
+            val key = listOf(candidates, candidates.map { state.obj(it) }, state.pending, state.timestampCounter, state.turn, state.combat,
+                state.battlefield.toList(), state.stack.toList(), state.effects.keys.toList(), state.delayedTriggers.keys.toList())
+            last?.let { (k, made) -> if (k == key) return made }
+            return AlikeCards(state, candidates).also { last = key to it }
+        }
     }
+}
+
+/**
+ * What the rules read of [since] on [state] (owner review, 2026-12-12): whose control it is, whether it began at or after the start of
+ * that player's most recent turn (summoning sickness, CR 302.6) and whether it began this turn (read ahead, CR 702.155a); not the turn
+ * itself, so two permanents controlled since different earlier turns are alike.
+ */
+internal fun controlRead(state: GameState, since: arcanum.engine.state.ControlSince?): Any? = since?.let {
+    Triple(it.player, it.turn >= (state.turn.turnStarted[it.player] ?: Int.MAX_VALUE), it.turn == state.turn.number)
 }
 
 /**
@@ -119,7 +152,7 @@ internal class AlikeCards(private val state: GameState, candidates: Collection<O
  * own unit, every other part of the state one unit (the open decision left out: it is the choice being judged); card definitions
  * are written as references.
  */
-private class StateUnits(state: GameState) {
+private class StateUnits(private val state: GameState) {
     private class Unit(val label: String, val element: JsonElement, val names: Set<String>)
 
     private val definitions = mutableMapOf<JsonElement, Int>()
@@ -166,11 +199,11 @@ private class StateUnits(state: GameState) {
         val touched = units.filter { a.card.value in it.names || b.card.value in it.names }
         val before = mutableMapOf<String, Int>()
         for (u in touched) {
-            val c = Swapped.canon(own(u.element, a, b))
+            val c = Swapped.canon(blind(own(u.element, a, b), a, b))
             before[c] = (before[c] ?: 0) + 1
         }
         for (u in touched) {
-            val c = Swapped.canon(own(Swapped.swap(u.element, a, b), a, b))
+            val c = Swapped.canon(blind(own(Swapped.swap(u.element, a, b), a, b), a, b))
             val n = before[c] ?: 0
             if (n == 0) return if (u.label == OBJECTS && (unitKey(u) == a.toKey() || unitKey(u) == b.toKey())) "their own state differs"
                 else "named apart in ${u.label}"
@@ -179,11 +212,35 @@ private class StateUnits(state: GameState) {
         return null
     }
 
+    /**
+     * [element] with [a] and [b] unnamed where they are a spell's or ability's mana sources (`manaSources`) or a mana's in a pool (a mana
+     * unit's `source`, beside its `sourceThen`): the rules read a source as it
+     * produced the mana (kept beside it, compared) or as it is (alike), never which of two alike sources it was, so the lands that paid
+     * for a permanent on the battlefield stay alike. (A static ability of the source that would care makes the two never alike.)
+     */
+    private fun blind(element: JsonElement, a: ObjectId.Card, b: ObjectId.Card): JsonElement {
+        val ids = setOf(a.toKey(), b.toKey())
+        fun walk(e: JsonElement): JsonElement = when (e) {
+            is JsonObject -> JsonObject(e.mapValues { (k, v) ->
+                when {
+                    k == MANA_SOURCES && v is JsonArray -> JsonArray(v.map { if ((it as? JsonPrimitive)?.content in ids) JsonPrimitive("mana source") else it })
+                    k == SOURCE && SOURCE_THEN in e && (v as? JsonPrimitive)?.content in ids -> JsonPrimitive("mana source")
+                    else -> walk(v)
+                }
+            })
+            is JsonArray -> JsonArray(e.map(::walk))
+            else -> e
+        }
+        return walk(element)
+    }
+
     private fun unitKey(u: Unit): String? = ((u.element as? JsonArray)?.getOrNull(1) as? JsonPrimitive)?.content
 
     private fun ObjectId.Card.toKey(): String = "c:${card.value}#$zoneChanges"
 
-    /** An object unit of [a] or [b] without its own timestamps (the object's and its counters'). */
+    /** An object unit of [a] or [b] without its own timestamps (the object's and its counters'), its control start as the rules read it
+     * ([controlRead]) and its uses of this turn only (the rules count uses "each turn", CR 602.5b, 603.2h, 700.2: the engine keeps every
+     * turn's). */
     private fun own(element: JsonElement, a: ObjectId.Card, b: ObjectId.Card): JsonElement {
         val parts = element as? JsonArray ?: return element
         if (parts.size != 3 || (parts[0] as? JsonPrimitive)?.content != OBJECTS) return element
@@ -191,7 +248,16 @@ private class StateUnits(state: GameState) {
         if (key != a.toKey() && key != b.toKey()) return element
         val o = parts[2] as? JsonObject ?: return element
         val counters = (o[COUNTERS] as? JsonArray)?.let { list -> JsonArray(list.map { c -> (c as? JsonObject)?.let { JsonObject(it - TIMESTAMP) } ?: c }) }
-        val stripped = (o - TIMESTAMP).let { if (counters != null) it + (COUNTERS to counters) else it }
+        val since = state.obj(if (key == a.toKey()) a else b)?.controlSince
+        val read = (controlRead(state, since) as? Triple<*, *, *>)?.let { (p, sick, now) ->
+            JsonArray(listOf(JsonPrimitive(p.toString()), JsonPrimitive(sick as Boolean), JsonPrimitive(now as Boolean)))
+        } ?: JsonNull
+        val turn = state.turn.number.toString()
+        val uses = (o[USES] as? JsonObject)?.let { all ->
+            JsonObject(all.mapValues { (_, counts) -> JsonArray((counts as? JsonArray)?.filter { c -> (c as? JsonObject)?.get("turn")?.jsonPrimitive?.content == turn }.orEmpty()) })
+        }
+        val stripped = (o - TIMESTAMP - CONTROL_SINCE - USES).let { if (counters != null) it + (COUNTERS to counters) else it } +
+            (CONTROL_SINCE to read) + (USES to (uses ?: JsonNull))
         return JsonArray(listOf(parts[0], parts[1], JsonObject(stripped)))
     }
 
@@ -204,6 +270,11 @@ private class StateUnits(state: GameState) {
         const val DECISION = "decision"
         const val TIMESTAMP = "timestamp"
         const val COUNTERS = "counters"
+        const val CONTROL_SINCE = "controlSince"
+        const val USES = "uses"
+        const val MANA_SOURCES = "manaSources"
+        const val SOURCE = "source"
+        const val SOURCE_THEN = "sourceThen"
         val PER_ENTRY = setOf(OBJECTS, "stackItems", "effects", "delayedTriggers")
     }
 }

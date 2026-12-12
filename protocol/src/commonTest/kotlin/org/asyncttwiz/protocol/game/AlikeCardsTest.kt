@@ -29,19 +29,25 @@ class AlikeCardsTest {
     private val collar = Cards.invent("Quiet Collar", "{0}", "Enchantment — Aura", "Enchant creature\nEnchanted creature gets +1/+1.")
     private val lift = Cards.invent("Quiet Lift", "{0}", "Instant", "Target creature gets +1/+1 until end of turn.")
 
-    /** A game on the first seed dealing Alice two Hearthpups and one of each other card, Alice in her first main phase. */
-    private fun game(): AsyncServer {
-        val deck = List(10) { pup } + List(10) { toll } + List(10) { collar } + List(10) { lift }
+    private val tithe = Cards.invent("Quiet Tithe", "{0}", "Creature — Spirit", "When this creature enters, you may pay {1}. If you do, draw a card.", "1/1")
+
+    /** A game of Alice's [deck] on the first seed dealing her [wanted] (by default two Hearthpups and one of each other card), Alice in
+     * her first main phase. */
+    private fun game(deck: List<String> = List(10) { pup } + List(10) { toll } + List(10) { collar } + List(10) { lift },
+        wanted: (List<String>) -> Boolean = { hand -> hand.count { it == pup } >= 2 && listOf(toll, collar, lift).all { it in hand } }): AsyncServer {
         for (seed in 1L..300L) {
             val server = AsyncServer(EngineGames(seed, deck to List(40) { "Island" }))
             server.start(server.alice)
             server.keepAndAssumeKeep(server.alice)
             server.advance { it.turn.active == server.alice && it.turn.step == TurnStep.PrecombatMain && it.priority.holder == server.alice }
             val hand = server.state().engine.let { s -> s.player(server.alice).hand.map { s.obj(it)!!.definition.faces.first().name } }
-            if (hand.count { it == pup } >= 2 && listOf(toll, collar, lift).all { it in hand }) return server
+            if (wanted(hand)) return server
         }
         error("no seed deals what the test wants")
     }
+
+    private fun AsyncServer.toAlicesMain(turn: Int) =
+        advance { it.turn.number == turn && it.turn.step == TurnStep.PrecombatMain && it.priority.holder == alice && it.stack.isEmpty() }
 
     /** Plays on, answering every decision with its first listed answer, passing priority and declaring no attacks or blocks,
      * until [done]. */
@@ -173,5 +179,58 @@ class AlikeCardsTest {
         server.act(server.alice, activate).getOrThrow()
         server.resolveAll()
         server.asked("one has used its ability")
+    }
+
+    // SYS-208, CR 302.6 (owner review, 2026-12-12): Hearthpups hers since her first and her second turn are both not summoning sick on
+    // her third: the turns themselves tell nothing the rules read, so they are alike and Quick picks
+    @Test
+    fun creaturesControlledSinceDifferentEarlierTurnsAreAlike() {
+        val server = game()
+        server.cast(pup)
+        server.toAlicesMain(3)
+        server.cast(pup)
+        server.toAlicesMain(5)
+        val choice = server.tollsChoice()
+        val judged = WhoActs.quickJudged(server.state(), choice)
+        assertNotNull(judged.answer, judged.why)
+    }
+
+    // SYS-208, SYS-209, CR 302.6 (owner review, 2026-12-12): Mountains played on her first and second turns are one way to pay {1}
+    // on her third, Autotap off: Quick pays it
+    @Test
+    fun landsPlayedOnDifferentEarlierTurnsAreOneWayToPay() {
+        val server = game(List(20) { "Mountain" } + List(20) { tithe }) { hand -> hand.count { it == "Mountain" } >= 3 && tithe in hand }
+        fun play() = server.act(server.alice, Input.PlayLand(server.alice, server.inHand("Mountain"))).getOrThrow()
+        play()
+        server.toAlicesMain(3)
+        play()
+        server.toAlicesMain(5)
+        server.cast(tithe, hold = true)
+        server.advance { s -> s.pending?.decision?.player == server.alice }
+        val may = assertIs<Decision.May>(server.pending(), "the Tithe's question")
+        server.act(server.alice, Input.Answer(may.id, Answer.YesNo(true))).getOrThrow()
+        val payment = assertIs<Decision.ManaPayment>(server.pending(), "her payment")
+        assertEquals(2, payment.options.size, "her two Mountains")
+        val judged = WhoActs.quickJudged(server.state(), payment)
+        assertNotNull(judged.answer, judged.why)
+    }
+
+    // SYS-208, SYS-209 (owner review, 2026-12-12): a Mountain played this turn beside one played earlier: not alike (it came under her
+    // control this turn), so the payment is hers
+    @Test
+    fun aLandPlayedThisTurnIsNotAlikeAnOlderOne() {
+        val server = game(List(20) { "Mountain" } + List(20) { tithe }) { hand -> hand.count { it == "Mountain" } >= 3 && tithe in hand }
+        fun play() = server.act(server.alice, Input.PlayLand(server.alice, server.inHand("Mountain"))).getOrThrow()
+        play()
+        server.toAlicesMain(3)
+        play()
+        server.cast(tithe, hold = true)
+        server.advance { s -> s.pending?.decision?.player == server.alice }
+        val may = assertIs<Decision.May>(server.pending(), "the Tithe's question")
+        server.act(server.alice, Input.Answer(may.id, Answer.YesNo(true))).getOrThrow()
+        val payment = assertIs<Decision.ManaPayment>(server.pending(), "her payment")
+        val judged = WhoActs.quickJudged(server.state(), payment)
+        assertNull(judged.answer, judged.why)
+        assertTrue("not alike" in judged.why, judged.why)
     }
 }

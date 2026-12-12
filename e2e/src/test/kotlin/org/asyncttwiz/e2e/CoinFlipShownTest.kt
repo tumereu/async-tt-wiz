@@ -41,8 +41,8 @@ class CoinFlipShownTest : E2e() {
      * real one so a chip can't come and go between two looks. */
     private fun bothPastUpkeep(turn: Int) = clockInStep {
         waitUntil("both past Alice's upkeep of turn $turn") {
+            noteChips()
             for (p in listOf(alice, bob)) {
-                for (chip in chips(p)) if ((p.id to chip) !in seen) seen += p.id to chip
                 when (p.status) {
                     GameDevice.Status.CatchUp -> p.once { p.tapToWatch() }
                     GameDevice.Status.YourMove, is GameDevice.Status.Stopped -> if (!pastUpkeep(p, turn) && p.state.turn.step != TurnStep.PrecombatMain)
@@ -53,8 +53,11 @@ class CoinFlipShownTest : E2e() {
             pastUpkeep(alice, turn) && pastUpkeep(bob, turn) && alice.settled(this) && bob.settled(this)
         }
         // The chips of the flip just shown, still on screen for their time
-        repeat(3) { for (p in listOf(alice, bob)) for (chip in chips(p)) if ((p.id to chip) !in seen) seen += p.id to chip }
+        repeat(3) { noteChips() }
     }
+
+    /** Notes the coin chips both screens show now. */
+    private fun noteChips() { for (p in listOf(alice, bob)) for (chip in chips(p)) if ((p.id to chip) !in seen) seen += p.id to chip }
 
     /** Alice ends her turn; Bob plays a Mountain in his and ends it (his hand stays at seven). */
     private fun aroundToAlice() {
@@ -97,8 +100,14 @@ class CoinFlipShownTest : E2e() {
             val outcome = said(flips[index])
             val life = 20 - 3 * flips.take(index + 1).count { !it }
             assertEquals(life, alice.state.player(alice.me).life, "the flips as the deal says ($flips)")
-            waitUntil("both tables' chips of the turn $turn flip: begun $begun, seen $seen") {
-                (alice.id to "You $outcome") in begun && (bob.id to "${alice.name} $outcome") in begun
+            // A chip can begin after both are past the upkeep (a board corrected after a lost race shows its flip then): the
+            // screens are still looked at while waiting for it
+            clockInStep {
+                waitUntil("both tables' chips of the turn $turn flip: begun $begun, seen $seen") {
+                    noteChips()
+                    (alice.id to "You $outcome") in begun && (bob.id to "${alice.name} $outcome") in begun
+                }
+                repeat(3) { noteChips() }
             }
             assertTrue((alice.id to "You $outcome") in seen && (bob.id to "${alice.name} $outcome") in seen,
                 "the turn $turn chip seen on both screens: $seen")

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.performClick
 import arcanum.engine.decision.Decision
 import org.asyncttwiz.protocol.PresenceState
 import org.asyncttwiz.protocol.SavedDeckSection
+import org.asyncttwiz.protocol.game.ResponseMode
 import org.junit.Test
 import java.util.UUID
 import kotlin.test.assertEquals
@@ -69,7 +70,7 @@ class LearnFromOutsideTest : E2e() {
     }
 
     // LOB-141, CR 701.48a (pod): the same from a draft: the copy of the Lesson she moved to Side and the one she moved to Maybe are
-    // what Learn offers, and neither is in her library
+    // what Learn offers, and neither is in her library. Alice on Normal: on Quick the two copies are one answer, taken for her (SYS-208)
     @Test fun aPodDecksSideAndMaybeLessonsAreOfferedToo() {
         launchPlayers()
         val lobby = ServerSetup.podGameOfOneCard(alice.account, bob.account, "E2E learn ${UUID.randomUUID().toString().take(6)}", TestCards.lecture)
@@ -89,6 +90,10 @@ class LearnFromOutsideTest : E2e() {
         assertTrue((side + maybe).all { it in outside }, "both outside the game: $outside")
         assertTrue(alice.state.player(alice.me).library.map(::atw).none { it in side + maybe }, "neither in her library")
         bothKeep(bobAway = false)
+        alice.game!!.settings(alice.shown.settings.copy(mode = ResponseMode.Normal))
+        waitUntil("Alice's Normal known on both phones", along = listOf(bob)) {
+            bob.engine { device.opponentMode } == ResponseMode.Normal && alice.shown.settings.mode == ResponseMode.Normal
+        }
 
         alice.playFromHand("Ember Lecture", this)
         toLearnsQuestion()

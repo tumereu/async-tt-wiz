@@ -285,7 +285,7 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         val me = PlayerId(author.toString())
         val result = try {
             Acceptance.accept(history, head, warm, submission, me, seats.associate { PlayerId(it.account.toString()) to it.head },
-                row.lines + 1, rewindTarget = row.request?.target, aliases = aliases(play), reveals = reveals, ids = { UUID.randomUUID().toString() },
+                row.lines + 1, rewind = row.request, aliases = aliases(play), reveals = reveals, ids = { UUID.randomUUID().toString() },
                 // SYS-063 (owner 2026-11-19): any device may answer the one-answer questions of a player on Quick now
                 quick = seats.filter { it.settings.mode == org.asyncttwiz.protocol.game.ResponseMode.AutoSkip }.map { PlayerId(it.account.toString()) }.toSet(),
                 lineBranch = row.lineBranch,
@@ -294,11 +294,26 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         } catch (refusal: Refusal) {
             // HIS-210: what an open undo request held back, and from where (logged in full: undo and branches, owner rule)
             if (refusal.message == "rewindRequested") org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info(
-                "Submission {} by {} on {} in play {} refused: the undo request by {} to {} is open and the answer doesn't discard it (head {}, acts {})",
-                submission.id, author, submission.parentId, play, row.request?.by, row.request?.target, head, submission.acts)
+                "Submission {} by {} on {} in play {} refused: the undo request by {} to {} asked from {} holds it (made from that point on, " +
+                    "or not an answer at an assumption before it; head {}, author's head {}, acts {})",
+                submission.id, author, submission.parentId, play, row.request?.by, row.request?.target,
+                row.request?.let { r -> seats.firstOrNull { it.account.toString() == r.by }?.head }, head,
+                seats.firstOrNull { it.account == author }?.head, submission.acts)
             keepWarm(play, history, refusal.state, head)
             throw refusal
         }
+        // HIS-210 (owner 2026-12-12, problem report FRY44N): an answer at an assumption before the point an open undo request
+        // was asked from is taken as without it (logged: what was asked, where, and what the request does)
+        val asked = row.request
+        if (asked != null && (result !is Acceptance.Accepted || result.discarded != null))
+            org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info(
+                "Submission {} by {} on {} in play {} taken before the point {} the undo request by {} to {} was asked from: {}", submission.id,
+                author, submission.parentId, play, seats.firstOrNull { it.account.toString() == asked.by }?.head, asked.by, asked.target,
+                when (result) {
+                    is Acceptance.Confirmed -> "confirms the assumption ${result.event}, the request stands"
+                    is Acceptance.Reapplied -> "an opening answer re-applying the line from ${result.discarded}"
+                    is Acceptance.Accepted -> "a branch discarding the line from ${result.discarded}"
+                })
         return when (result) {
             is Acceptance.Reapplied -> reapplied(sql, play, history, store, head, seats, row, author, result, live)
             is Acceptance.Confirmed -> {
@@ -319,14 +334,19 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
                     .where(ENGINE_PLAY.PLAY_ID.eq(play)).execute() }
                 store.append(history, event, author, result.live.model)
                 if (result.authorHead) setHead(sql, play, author, event.id)
-                // A concession ends an open undo request (I-D56 §10); so does a branch that discards its target with the
-                // chain it was about (HIS-210, HIS-187: assumptions are conditions, owner 2026-12-12)
+                // A concession ends an open undo request (I-D56 §10); so does a branch that discards the point it was asked from
+                // (HIS-210, HIS-187: assumptions are conditions, the request a move at the tip of its line; owner 2026-12-12)
                 if (row.request != null) {
+                    val concession = event.engine?.steps.orEmpty().any { it.input is Input.Concede }
+                    val gone = if (result.discarded != null) MainLine.after(history, head, event.parentId).orEmpty().map { it.id }.toSet() else emptySet()
+                    val heads = seats.associate { PlayerId(it.account.toString()) to it.head }
+                    val discarded = Acceptance.requestDiscarded(row.request, heads, gone)
                     org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info(
-                        "Undo request by {} to {} in play {} cleared by {}'s event {} on {}: {}", row.request.by, row.request.target, play, author,
-                        event.id, event.parentId, if (result.discarded != null) "a branch discarding the line from ${result.discarded}, the requested point with it"
-                        else "a concession")
-                    clearRequest(sql, play)
+                        "Undo request by {} to {} in play {} {} by {}'s event {} on {}: {}", row.request.by, row.request.target, play,
+                        if (concession || discarded) "cleared" else "kept", author, event.id, event.parentId,
+                        if (concession) "a concession" else if (discarded) "a branch discarding the line from ${result.discarded}, the point it was asked from with it"
+                        else "the point it was asked from still on the main line")
+                    if (concession || discarded) clearRequest(sql, play)
                 }
                 refresh(sql, play, history, result.live, listOf(event), live, branched = result.discarded != null)
             }
@@ -371,7 +391,11 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         // HIS-194: the line due is a branch's (its reshuffle follows "Reshuffle libraries on branch", HIS-042)
         if (again.stoppedAt != null) sql.update(ENGINE_PLAY).set(ENGINE_PLAY.LINES, result.nextLine).set(ENGINE_PLAY.LINE_BRANCH, true)
             .where(ENGINE_PLAY.PLAY_ID.eq(play)).execute()
-        if (row.request != null) clearRequest(sql, play)
+        // HIS-210: the request's point went with the old line (made again under new ids, or taken back): the request goes too
+        if (row.request != null) {
+            log.info("Re-apply in play {}: the undo request by {} to {} goes with the old line", play, row.request.by, row.request.target)
+            clearRequest(sql, play)
+        }
         return refresh(sql, play, history, LiveState(newHead, result.live.model), made, live, branched = again.stoppedAt != null)
     }
 

@@ -1463,13 +1463,14 @@ class GameDeviceTest {
     }
 
     // HIS-210, HIS-251, HIS-187, HIS-097 (owner 2026-12-12, problem report FRY44N): assumptions are conditions. Bob's real
-    // blocks at his stop at Alice's assumed "No blocks" differ from it: a branch, taken although her undo request is open,
-    // since the request was about the chain built on the assumption; the request goes with that chain
+    // blocks at his stop at Alice's assumed "No blocks" differ from it: a branch before the point her undo request was asked
+    // from, taken although it is open; that point never comes, so the request goes with the discarded line
     @Test
     fun differentBlocksAtTheAssumptionBranchPastAnUndoRequestAboutItsChain() {
         val sim = seers()
         val (aliceSeer, bobs) = sim.requestAfterAssumedBlocks()
         val bob = sim.bob
+        assertFalse(bobs.requestReached(), "the request is ahead of Bob's view")
         val bobSeer = bobs.model.engine.battlefield.first { bobs.model.engine.obj(it)?.controller == bob &&
             bobs.model.engine.obj(it)?.definition?.faces?.first()?.name == "Elvish Seer" }
         assertIs<GameDevice.Acted.Sent>(bobs.act(Input.DeclareBlockers(bob, listOf(Block(bobSeer, aliceSeer)))))
@@ -1484,45 +1485,59 @@ class GameDeviceTest {
         assertTrue(sim.leaks.isEmpty())
     }
 
-    // HIS-210, HIS-251, HIS-187 (owner 2026-12-12): the same answer at the stop confirms the assumption and makes the chain
-    // real, so the open request about it holds as ever: refused, the request still open for Bob to answer
+    // HIS-210, HIS-251, HIS-187 (owner 2026-12-12, problem report FRY44N): the request is a move at the tip of Alice's line. At
+    // his stop before it Bob hasn't reached it: it doesn't hold him, and his same blocks confirm the assumption and are taken.
+    // He plays on, confirming what she assumed of him, to the point she asked from: there it holds him until it is answered
     @Test
-    fun confirmingTheAssumptionWaitsForTheUndoRequest() {
+    fun theSameAnswerBeforeAnUndoRequestsPointGoesOnTowardIt() {
         val sim = seers()
         val (_, bobs) = sim.requestAfterAssumedBlocks()
+        val bob = sim.bob
+        assertFalse(bobs.requestReached(), "the request is ahead of Bob's view")
         val stop = assertIs<GameDevice.Status.Stopped>(bobs.status)
-        assertEquals(GameDevice.Acted.Refused(GameDevice.REWIND_REQUESTED), bobs.act(stop.assumed))
+        assertEquals(GameDevice.Acted.Confirmed, bobs.act(stop.assumed))
         sim.settle()
+        var guard = 0
+        while (!bobs.requestReached() && guard++ < 20) {
+            bobs.playToStop()
+            (bobs.status as? GameDevice.Status.Stopped)?.let { assertEquals(GameDevice.Acted.Confirmed, bobs.act(it.assumed)) }
+            sim.settle()
+        }
         assertEquals(0, sim.branches)
-        assertNotNull(sim.server.request)
-        assertNotNull(bobs.request)
-        assertIs<GameDevice.Status.Stopped>(bobs.status)
+        assertNotNull(sim.server.request, "the request stands")
+        assertTrue(bobs.requestReached(), "Bob reached the point Alice asked from")
+        assertFalse(bobs.session.behind)
+        assertEquals(sim.server.heads.getValue(sim.alice), bobs.session.localHead)
+        assertEquals(GameDevice.Acted.Refused(GameDevice.REWIND_REQUESTED), bobs.act(Input.PassPriority(bob)))
+        assertTrue(sim.leaks.isEmpty())
     }
 
-    // HIS-210 (owner 2026-12-12): the server takes the branch past the request by the same rule as the device: a submission of
-    // Bob's different blocks made while his device didn't know of the request yet is accepted; the same blocks are not
+    // HIS-210 (owner 2026-12-12): the server judges by the same point as the device: Bob's answers at the assumption before the
+    // point Alice asked from are taken (the same one confirms, the request standing; a different one is a branch past it);
+    // anything made from that point on, and Alice's own, are held back by the request
     @Test
-    fun theServerJudgesAnAnswerAtTheAssumptionByWhereTheRequestPoints() {
+    fun theServerHoldsBackOnlyFromTheUndoRequestsPointOn() {
         val sim = seers()
         val (aliceSeer, bobs) = sim.requestAfterAssumedBlocks()
         val bob = sim.bob
         val line = sim.server.line()
         val assumed = line.first { it.assumed?.input is Input.DeclareBlockers }
         val heads = sim.server.heads.toMap()
-        val target = sim.server.request!!.target
+        val request = sim.server.request!!
         val bobSeer = bobs.model.engine.battlefield.first { bobs.model.engine.obj(it)?.controller == bob &&
             bobs.model.engine.obj(it)?.definition?.faces?.first()?.name == "Elvish Seer" }
-        fun submission(input: Input, newLine: Boolean) = Submission("s-${input.hashCode()}", assumed.parentId,
+        fun submission(input: Input, newLine: Boolean, parent: String = assumed.parentId) = Submission("s-${input.hashCode()}-$parent", parent,
             (if (newLine) listOf(Act.NewLine(sim.server.lines + 1)) else emptyList()) + Act.Perform(input))
         val blocks = submission(Input.DeclareBlockers(bob, listOf(Block(bobSeer, aliceSeer))), newLine = true)
-        assertTrue(Acceptance.discardsRequest(sim.server.history, sim.server.head, blocks, bob, heads, target))
         val same = submission(Input.DeclareBlockers(bob, emptyList()), newLine = false)
-        assertFalse(Acceptance.discardsRequest(sim.server.history, sim.server.head, same, bob, heads, target))
-        assertFalse(Acceptance.discardsRequest(sim.server.history, sim.server.head, blocks, bob, heads, assumed.parentId),
-            "a request to a point before the assumption isn't discarded by the branch")
-        assertTrue(sim.server.submit(same, bob).exceptionOrNull()?.message == "rewindRequested")
-        assertIs<Acceptance.Accepted>(sim.server.submit(blocks, bob).getOrThrow())
-        assertNull(sim.server.request)
+        assertTrue(Acceptance.beforeRequest(sim.server.history, sim.server.head, blocks, bob, heads, request))
+        assertTrue(Acceptance.beforeRequest(sim.server.history, sim.server.head, same, bob, heads, request))
+        val atPoint = submission(Input.PassPriority(bob), newLine = false, parent = heads.getValue(sim.alice))
+        assertFalse(Acceptance.beforeRequest(sim.server.history, sim.server.head, atPoint, bob, heads, request), "from the point on")
+        assertFalse(Acceptance.beforeRequest(sim.server.history, sim.server.head, same, sim.alice, heads, request), "the requester's own")
+        assertEquals("rewindRequested", sim.server.submit(atPoint, bob).exceptionOrNull()?.message)
+        assertIs<Acceptance.Confirmed>(sim.server.submit(same, bob).getOrThrow())
+        assertEquals(request, sim.server.request, "the request stands")
     }
 
     // HIS-210 (problem report J6HPKA): Cancel request pressed twice while the first is on its way sends one cancel; a cancel the

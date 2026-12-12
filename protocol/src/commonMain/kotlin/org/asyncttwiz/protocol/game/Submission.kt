@@ -617,10 +617,11 @@ object Acceptance {
     /**
      * Accepts [sent] by [author] on the main line ending at [head] with each player's local head [heads] (a player
      * without one is at the root); [nextLine] is the line a branch starts (one past the line counter: while the head's
-     * line is behind the counter, after a rewind, an event at the head starts the counter's line, [Rewind.lineDue]); [rewindTarget]: the
-     * target of the open undo request, so only a concession is taken (I-D56 §10, HIS-210), and the author's answer at an
-     * unconfirmed assumption about them that differs from it when the line that answer discards holds that target (a branch,
-     * HIS-097, HIS-187: the request goes with the chain it was about, [discardsRequest]); [aliases]: the author's earlier submissions dropped as duplicates of
+     * line is behind the counter, after a rewind, an event at the head starts the counter's line, [Rewind.lineDue]); [rewind]: the
+     * open undo request (HIS-210): it holds back everything but a concession from where it was asked (the requester's local
+     * head, a move at the tip of their line) on, while the author's answer at an unconfirmed assumption about them before
+     * that point is taken as without it ([beforeRequest]: confirming moves them toward the request, a different answer
+     * branches and the request goes with the discarded line); [aliases]: the author's earlier submissions dropped as duplicates of
      * main-line events, by id ([Confirmed.alias]): a submission made on one is taken on its event; [reveals]: the game's
      * assume reveal settings, the cards the information rule lets through (LOB-135), and its reshuffle switches (HIS-042):
      * a branch's new line reshuffles with "Reshuffle libraries on branch", the line due at the head with the switch of
@@ -628,7 +629,7 @@ object Acceptance {
      * or accepted with a new event, [warm] is used up.
      */
     fun accept(history: GameHistory, head: String, warm: LiveState?, sent: Submission, author: PlayerId,
-        heads: Map<PlayerId, String>, nextLine: Int, rewindTarget: String? = null, aliases: Map<String, String> = emptyMap(),
+        heads: Map<PlayerId, String>, nextLine: Int, rewind: org.asyncttwiz.protocol.EngineRewindRequest? = null, aliases: Map<String, String> = emptyMap(),
         reveals: org.asyncttwiz.protocol.AssumeReveals = org.asyncttwiz.protocol.AssumeReveals.NONE,
         ids: () -> String = { error("No ids for re-made events") }, quick: Set<PlayerId> = emptySet(), lineBranch: Boolean = false,
         autoplay: Map<PlayerId, Autoplay> = emptyMap()): Result {
@@ -636,8 +637,7 @@ object Acceptance {
         val concession = submission.acts.filterIsInstance<Act.Perform>().firstOrNull()?.input.let { it is Input.Concede && it.player == author }
         var used: LiveState? = null
         try {
-            val branchesPastRequest = rewindTarget != null && !concession && discardsRequest(history, head, submission, author, heads, rewindTarget)
-            if (rewindTarget != null && !concession && !branchesPastRequest) throw Refusal("rewindRequested")
+            if (rewind != null && !concession && !beforeRequest(history, head, submission, author, heads, rewind)) throw Refusal("rewindRequested")
             if (submission.id == history.store.rootId || history.store.node(submission.id) != null) throw Refusal("Event ${submission.id} exists")
             val own = heads[author] ?: history.store.rootId
             val ahead = MainLine.after(history, head, own) ?: throw Refusal("stale")
@@ -687,8 +687,6 @@ object Acceptance {
             if (about == author && !concession && assumed?.assumedBy != null) {
                 val model = state(parent).also { atParent = it }
                 if (Reapply.opening(next, model.engine)) {
-                    // The re-made line keeps the requested point's events under new ids: the request stays, so this waits for its answer
-                    if (branchesPastRequest) throw Refusal("rewindRequested")
                     val oldBase = model.copy()
                     val event = Authority.make(model, submission.copy(acts = submission.acts.filter { it !is Act.NewLine }), author,
                         Authority.Rules(reveals = reveals, quick = quick, autoplay = autoplay))
@@ -715,13 +713,17 @@ object Acceptance {
 
     /**
      * HIS-210, HIS-187, HIS-097 (owner 2026-12-12, problem report FRY44N): whether [submission] by [author] is their answer
-     * at an unconfirmed assumption about them, other than the assumed one, whose branch discards the open undo request's
-     * [target] with the rest of the line: assumptions are conditions, so the request about the chain built on one goes with
-     * it and doesn't hold the answer back. The same rule on the device ([GameDevice.act]). Only the plain branch (a new
-     * line at the assumption); a confirming answer makes the chain real, and the request then holds as ever.
+     * at an unconfirmed assumption about them that comes before the point the open undo [request] was asked from (the
+     * requester's local head in [heads]). The request is a move at the tip of the requester's line: it doesn't hold the other
+     * player back until they reach it. Such an answer is taken as if no request were open: the same answer confirms the
+     * assumption (the player moves on toward the request), a different one branches and the request goes with the line it
+     * discards ([requestDiscarded]). The device's rule is the same ([GameDevice.requestReached]). The requester's own
+     * submissions and anything made from the request point on are held back as ever.
      */
-    fun discardsRequest(history: GameHistory, head: String, submission: Submission, author: PlayerId, heads: Map<PlayerId, String>,
-        target: String): Boolean {
+    fun beforeRequest(history: GameHistory, head: String, submission: Submission, author: PlayerId, heads: Map<PlayerId, String>,
+        request: org.asyncttwiz.protocol.EngineRewindRequest): Boolean {
+        if (request.by == author.value) return false
+        val point = heads[PlayerId(request.by)] ?: return false
         val own = heads[author] ?: history.store.rootId
         val ahead = MainLine.after(history, head, own) ?: return false
         val parent = submission.parentId
@@ -730,13 +732,17 @@ object Acceptance {
         val rest = ahead.drop(at)
         val next = rest.firstOrNull() ?: return false
         val step = next.assumed ?: return false
-        val assumed = step.input ?: return false
+        if (step.input == null) return false
         val first = submission.acts.filterIsInstance<Act.Perform>().firstOrNull() ?: return false
-        if (first.assumed || submission.acts.firstOrNull() !is Act.NewLine) return false
+        if (first.assumed) return false
         if (assumedAbout(step, next, (heads.keys + author).distinct()) != author) return false
-        if (confirms(first.input, assumed)) return false
-        return rest.any { it.id == target }
+        return rest.any { it.id == point }
     }
+
+    /** HIS-210: whether the open undo [request] went with the line a branch or a re-apply took off the main line ([gone]: the
+     * discarded events' ids): the point it was asked from (the requester's local head in [heads] before it) never comes. */
+    fun requestDiscarded(request: org.asyncttwiz.protocol.EngineRewindRequest, heads: Map<PlayerId, String>, gone: Set<String>): Boolean =
+        heads[PlayerId(request.by)] in gone || request.target in gone
 
     /**
      * Whether [event], another event on the main line before a submission lands, lets the submission be made after it

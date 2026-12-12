@@ -19,7 +19,8 @@ import kotlin.test.assertTrue
 /**
  * Macros (owner, 2026-12-06): a round of Alice's own actions recorded and repeated as a shortcut (CR 732.2a), Bob's passes assumed
  * as premoves; each round worked out before it is made, stopping before the first that differs; Undo takes a repeat back whole;
- * Bob's Stop here in playback shortens it; Bob's autoplay answers his trigger inside it.
+ * Bob's Stop here in playback shortens it. A repeat runs deterministically (owner, 2026-12-12): where a round would wait (Bob's
+ * question, remembered or not, a step the information rule holds back) it stops before that round.
  */
 class MacroDeviceTest {
     private val revenant = Cards.invent("Opal Revenant", "{0}", "Creature — Spirit",
@@ -39,6 +40,7 @@ class MacroDeviceTest {
     private val ruins = Cards.invent("Opal Ruins", null, "Land", "{T}: Add {R}.")
     private val pit = Cards.invent("Opal Pit", "{0}", "Artifact", "Sacrifice a land: You gain 1 life.")
     private val excavator = Cards.invent("Opal Excavator", "{0}", "Artifact", "{1}: Return target land card from your graveyard to the battlefield.")
+    private val lens = Cards.invent("Opal Lens", "{0}", "Artifact", "{0}: Target player reveals their hand.")
 
     private fun names(sim: DeviceSim, p: PlayerId): List<String> = sim.device(p).model.let { m ->
         m.engine.player(p).hand.map { Macros.nameOf(m, it) } }
@@ -193,7 +195,7 @@ class MacroDeviceTest {
         assertEquals("Repeated 3 times", Macros.ended(marked.last().macro!!))
         assertEquals(1, sim.device(sim.alice).settings.macros.size, "saved for the game")
         assertNull(alices.macroShown()?.recording)
-        assertEquals("Repeated 3 times", alices.macroShown()?.run?.waiting)
+        assertEquals("Repeated 3 times", alices.macroShown()?.run?.ended)
         assertTrue(sim.leaks.isEmpty(), "${sim.leaks}")
     }
 
@@ -212,7 +214,7 @@ class MacroDeviceTest {
         val last = sim.server.line().last { it.macro != null }.macro!!
         val ended = assertNotNull(Macros.ended(last))
         assertTrue(ended.startsWith("Stopped after 2 of 10: step "), ended)
-        assertEquals(ended, alices.macroShown()?.run?.waiting)
+        assertEquals(ended, alices.macroShown()?.run?.ended)
     }
 
     // HIS-281, STK-250, spec point 8: Undo takes back the whole repeat as one step, to just before its first round
@@ -275,33 +277,65 @@ class MacroDeviceTest {
         sim.settle()
         assertTrue(life(sim, sim.alice) < total, "rounds after Bob's point taken back: ${life(sim, sim.alice)} vs $total")
         assertTrue(sim.branches > 0)
-        assertNull(alices.macroShown()?.run?.takeIf { it.waiting == null }, "Alice's repeat over")
+        assertNull(alices.macroShown()?.run?.takeIf { it.ended == null }, "Alice's repeat over")
     }
 
-    // STK-251, STK-237, spec point 7: Bob's Witness asks "you may gain 1 life" each time the Revenant returns; his remembered yes
-    // (autoplay) answers it inside the loop, so the repeat runs to the end while he is away
+    // STK-251, STK-237, STK-252, HIS-280 (owner, 2026-12-12: the other player's decisions are left out of macros): Bob's Witness
+    // asks "you may gain 1 life" as the Revenant returns; whether he remembered his yes (autoplay) or not, his question stops the
+    // repeat before its first round, nothing of it made, and the stop says why
     @Test
-    fun theOtherPlayersAutoplayAnswersInsideTheLoop() {
-        val sim = recorded(wells = 4, bob = List(30) { witness }) { s ->
-            // Alice ends her turn; Bob casts his Witness in his turn, remembering yes to its question; back to Alice's turn 3
-            s.device(s.alice).endTurn(s.now); s.settle()
-            assertTrue(mainOf(s, s.bob), "Bob's main: ${s.server.state().engine.turn}")
-            val bobs = s.device(s.bob)
-            val w = bobs.model.engine.player(s.bob).hand.first()
-            assertIs<GameDevice.Acted.Sent>(bobs.act(Input.Cast(s.bob, w))); s.settle()
-            bobs.endTurn(s.now); s.settle()
-            catchUp(s, s.alice)
-            assertTrue(mainOf(s, s.alice), "Alice's main again: ${s.server.state().engine.turn}")
+    fun theOtherPlayersQuestionStopsTheRepeat() {
+        for (remembered in listOf(true, false)) {
+            val sim = recorded(wells = 4, bob = List(30) { witness }) { s ->
+                // Alice ends her turn; Bob casts his Witness in his turn; back to Alice's turn 3
+                s.device(s.alice).endTurn(s.now); s.settle()
+                assertTrue(mainOf(s, s.bob), "Bob's main: ${s.server.state().engine.turn}")
+                val bobs = s.device(s.bob)
+                val w = bobs.model.engine.player(s.bob).hand.first()
+                assertIs<GameDevice.Acted.Sent>(bobs.act(Input.Cast(s.bob, w))); s.settle()
+                bobs.endTurn(s.now); s.settle()
+                catchUp(s, s.alice)
+                assertTrue(mainOf(s, s.alice), "Alice's main again: ${s.server.state().engine.turn}")
+            }
+            val alices = sim.device(sim.alice)
+            val bobs = sim.device(sim.bob)
+            // During the recording Bob was asked as the Revenant returned, and remembered his yes
+            assertTrue(bobs.settings.autoplay.remembered.isNotEmpty(), "Bob remembered his yes")
+            if (!remembered) { bobs.settings(bobs.settings.copy(autoplay = Autoplay())); sim.settle() }
+            val aliceLife = life(sim, sim.alice)
+            val bobLife = life(sim, sim.bob)
+            val head = sim.server.head
+            assertTrue(alices.macro(MacroCommand.Repeat(3)), "${alices.recentRecord(6)}")
+            sim.settle(only = listOf(sim.alice))
+            assertEquals(head, sim.server.line().last().parentId, "nothing of the round made (remembered: $remembered)")
+            assertNull(sim.server.line().last().engine, "the stop told on an event of its own")
+            assertEquals(aliceLife, life(sim, sim.alice))
+            assertEquals(bobLife, life(sim, sim.bob))
+            val ended = assertNotNull(alices.macroShown()?.run?.ended)
+            assertTrue(ended.startsWith("Stopped after 0 of 3: step ") && ended.contains(", the other player would be asked a question"), ended)
+            assertEquals(ended, Macros.ended(assertNotNull(sim.server.line().last().macro)))
         }
+    }
+
+    // STK-251, STK-252, TRN-067 (owner, 2026-12-12): a round the information rule holds back (the Lens makes Bob reveal his hand
+    // after his pass is assumed, so his cards would show while that line is tentative) isn't made: the repeat stops before it
+    @Test
+    fun aStepTheInformationRuleHoldsBackStops() {
+        val cards = listOf(lens)
+        val sim = game(cards + List(12) { pup }, cards)
+        cast(sim, lens)
         val alices = sim.device(sim.alice)
-        val bobs = sim.device(sim.bob)
-        // During the recording Bob was asked as the Revenant returned, and remembered his yes
-        assertTrue(bobs.settings.autoplay.remembered.isNotEmpty(), "Bob remembered his yes")
-        val bobLife = life(sim, sim.bob)
-        assertTrue(alices.macro(MacroCommand.Repeat(3)), "${alices.recentRecord(6)}")
+        assertTrue(alices.macro(MacroCommand.Record), "${alices.recentRecord(4)}")
+        activate(sim, lens) { m -> (m.engine.pending?.decision as? Decision.Targets)?.takeIf { it.player == sim.alice }?.let {
+            Input.Answer(it.id, Answer.Targets(listOf(TargetRef.Player(sim.bob)))) } }
+        assertTrue(mainOf(sim, sim.alice), "back at Alice's main after the Lens")
+        assertTrue(alices.macro(MacroCommand.StopRecording), "${alices.recentRecord(4)}")
+        val head = sim.server.head
+        assertTrue(alices.macro(MacroCommand.Repeat(3)), "${alices.recentRecord(4)}")
         sim.settle(only = listOf(sim.alice))
-        assertEquals(bobLife + 3, life(sim, sim.bob), "his remembered yes given each round")
-        assertEquals(MacroEnd.Done, sim.server.line().last { it.macro != null }.macro!!.end)
+        assertEquals(head, sim.server.line().last().parentId, "nothing of the round made")
+        val ended = assertNotNull(alices.macroShown()?.run?.ended)
+        assertTrue(ended.startsWith("Stopped after 0 of 3: ") && ended.endsWith("it would show you a card the other player hasn't let you see yet"), ended)
     }
 
     /** The artifact loop's game: Alice casts the Station, the Recycler, the Crane, the Trinket and [wells] Wells, then records one
@@ -387,8 +421,9 @@ class MacroDeviceTest {
         assertEquals(head, sim.server.line().last().parentId, "nothing of the round made")
         assertNull(sim.server.line().last().engine)
         assertEquals(life, life(sim, sim.alice))
-        val ended = assertNotNull(sim.device(sim.alice).macroShown()?.run?.waiting)
-        assertEquals("Stopped after 0 of 5: step ${i + 1}, the ${slot.name} token is gone", ended)
+        val ended = assertNotNull(sim.device(sim.alice).macroShown()?.run?.ended)
+        // A token named "… Token" isn't called a token twice
+        assertEquals("Stopped after 0 of 5: step ${i + 1}, the ${slot.name}${if (slot.name.endsWith(" Token")) "" else " token"} is gone", ended)
     }
 
     // STK-248, CR 400.7 (spec point 3): a land sacrificed and returned from the graveyard: "This exact one" follows the Ruins card
@@ -415,57 +450,6 @@ class MacroDeviceTest {
         assertTrue(sim.server.state().let { m -> m.engine.battlefield.any { Macros.nameOf(m, it) == ruins } }, "the Ruins back on the battlefield")
     }
 
-    // STK-248, STK-251, STK-252 (spec point 3): "Ask me" on the Altar's sacrifice: each round stops at that step and waits for
-    // Alice's own answer, then goes on
-    @Test
-    fun askMeWaitsForTheAnswerEachRound() {
-        val sim = recorded(wells = 4)
-        val alices = sim.device(sim.alice)
-        val choice = draft(sim).indexOfFirst { it.kind == "ChooseObjects" }
-        assertTrue(alices.macro(MacroCommand.SetQualifier(choice, 0, Qualifier.AskMe)))
-        val before = life(sim, sim.alice)
-        assertTrue(alices.macro(MacroCommand.Repeat(2)))
-        repeat(2) { round ->
-            sim.settle()
-            val run = assertNotNull(alices.macroShown()?.run, "round ${round + 1}")
-            assertTrue(run.waiting?.startsWith("it asks you at step ${choice + 1}") == true, "${run.waiting}")
-            val d = assertIs<Decision.ChooseObjects>(alices.model.engine.pending?.decision)
-            val revenantNow = d.options.first { Macros.nameOf(alices.model, it) == revenant }
-            assertIs<GameDevice.Acted.Sent>(alices.act(Input.Answer(d.id, Answer.Objects(listOf(revenantNow)))))
-        }
-        sim.settle()
-        assertEquals(before + 2, life(sim, sim.alice))
-        assertEquals("Repeated 2 times", alices.macroShown()?.run?.waiting)
-        // Each round's steps line up with the recorded ones: her answer and the pass her device folded in after it count as the
-        // steps they answer, so each round makes the recorded passes, no more
-        val passes = alices.settings.macros.single().steps.count { it.kind == "Pass" }
-        val repeated = sim.server.line().dropWhile { it.macro == null }
-        assertEquals(2 * passes, repeated.flatMap { it.engine?.steps.orEmpty() }.count { it.assumedBy == null && it.input == Input.PassPriority(sim.alice) })
-        assertTrue(mainOf(sim, sim.alice), "the rounds end where the recorded one did")
-    }
-
-    // HIS-280, STK-252 (spec point 6): a round that waited for Alice's "Ask me" answer and then can't go on (no Well left to pay the
-    // Mender) tells why in the game log too: on an event of its own, "Stopped after 2 of 3: step …"
-    @Test
-    fun aStopAfterAWaitIsToldInTheLog() {
-        val sim = recorded(wells = 3)
-        val alices = sim.device(sim.alice)
-        val choice = draft(sim).indexOfFirst { it.kind == "ChooseObjects" }
-        assertTrue(alices.macro(MacroCommand.SetQualifier(choice, 0, Qualifier.AskMe)))
-        assertTrue(alices.macro(MacroCommand.Repeat(3)))
-        repeat(3) {
-            sim.settle()
-            val d = alices.model.engine.pending?.decision as? Decision.ChooseObjects ?: return@repeat
-            assertIs<GameDevice.Acted.Sent>(alices.act(Input.Answer(d.id, Answer.Objects(listOf(d.options.first { Macros.nameOf(alices.model, it) == revenant })))))
-        }
-        sim.settle()
-        val last = sim.server.line().last { it.macro != null }
-        val ended = assertNotNull(Macros.ended(assertNotNull(last.macro)))
-        assertTrue(ended.startsWith("Stopped after 2 of 3: step "), ended)
-        assertEquals(ended, alices.macroShown()?.run?.waiting)
-        assertNull(last.engine, "told on an event of its own")
-    }
-
     // STK-251, STK-252 (spec point 6): a question no longer asked: with the Cub gone the Altar's sacrifice has one choice (the
     // engine makes it), so the recorded step answering it finds no question: the repeat stops before its first round
     @Test
@@ -480,7 +464,7 @@ class MacroDeviceTest {
         // HIS-280: nothing of the round made; its stop told on an event of its own
         assertEquals(head, sim.server.line().last().parentId, "nothing of the round made")
         assertNull(sim.server.line().last().engine)
-        val ended = assertNotNull(alices.macroShown()?.run?.waiting)
+        val ended = assertNotNull(alices.macroShown()?.run?.ended)
         assertTrue(ended.startsWith("Stopped after 0 of 3: step ${choice + 1}, no question to answer"), ended)
     }
 

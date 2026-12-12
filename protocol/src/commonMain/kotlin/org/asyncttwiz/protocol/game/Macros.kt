@@ -49,8 +49,6 @@ sealed interface Qualifier {
     /** "Any that fits": the first legal one as the game lists them (the same on every device); for a mana payment the game's
      * suggested payment. */
     @Serializable @SerialName("any") data object AnyFits : Qualifier
-    /** "Ask me": the repeat stops at this step each round and the player answers it themselves. */
-    @Serializable @SerialName("ask") data object AskMe : Qualifier
     /** "The same answer": a mode, a yes or no, a number, an option or a payment answered as recorded. */
     @Serializable @SerialName("same") data object SameAnswer : Qualifier
 }
@@ -77,14 +75,14 @@ data class MacroSlot(
      * battlefield it is gone, CR 704.5d, and the repeat stops there). */
     val choices: List<Qualifier> get() = listOfNotNull(
         Qualifier.ThisExact(recorded), made, Qualifier.Newest, Qualifier.Oldest,
-        Qualifier.Named(name).takeIf { name.isNotEmpty() }, Qualifier.AnyFits, Qualifier.AskMe)
+        Qualifier.Named(name).takeIf { name.isNotEmpty() }, Qualifier.AnyFits)
 }
 
 /**
  * One of the player's own inputs in a recorded round: [input] as recorded (its object ids and its decision's id those of the
  * recorded round), [kind] what it is ("Pass", "Cast", "Activate", "PlayLand", "Attack", "Block", or the kind of the decision it
  * answers, [Decision.kind]), each object id in it ([slots], in the order [Macros.objectIds] reads them) and, for an answer
- * that isn't only objects, how its value is answered ([answer]: "The same answer" or "Ask me"; a mana payment "Any that fits",
+ * that isn't only objects, how its value is answered ([answer]: "The same answer"; a mana payment "Any that fits",
  * the game's suggestion, or "The same answer"). [text]: the step in a few words.
  */
 @Serializable
@@ -95,14 +93,11 @@ data class MacroStep(
     val answer: Qualifier? = null,
     val text: String = "",
 ) {
-    /** Whether a later round stops here and asks the player. */
-    val asks: Boolean get() = answer == Qualifier.AskMe || slots.any { it.qualifier == Qualifier.AskMe }
-
     /** The qualifiers its [answer] chip offers (none when it has none). */
     val answerChoices: List<Qualifier> get() = when {
         answer == null -> emptyList()
-        kind == "ManaPayment" -> listOf(Qualifier.AnyFits, Qualifier.SameAnswer, Qualifier.AskMe)
-        else -> listOf(Qualifier.SameAnswer, Qualifier.AskMe)
+        kind == "ManaPayment" -> listOf(Qualifier.AnyFits, Qualifier.SameAnswer)
+        else -> listOf(Qualifier.SameAnswer)
     }
 }
 
@@ -163,10 +158,10 @@ data class MacroShown(
 @Serializable
 data class MacroDraft(val steps: List<MacroStep>, val reviewing: Boolean)
 
-/** The player's own repeat: a [steps]-step macro, [rounds] asked, at [round]; [waiting]: why it waits (null: it goes on), or once it
- * [ended] how ("Repeated 10 times", "Stopped after 3 of 10: …"), [round] then the rounds made. */
+/** The player's own repeat: a [steps]-step macro, [rounds] asked, at [round]; once it [ended], how ("Repeated 10 times",
+ * "Stopped after 3 of 10: …"), [round] then the rounds made (null: it goes on). */
 @Serializable
-data class MacroRunShown(val steps: Int, val rounds: Int, val round: Int, val waiting: String? = null, val ended: Boolean = false)
+data class MacroRunShown(val steps: Int, val rounds: Int, val round: Int, val ended: String? = null)
 
 /** The other player's repeat played back: by [author] (an account), a [steps]-step macro ×[rounds], at [round]; [stopping]:
  * "Stop here" was pressed and playback stops at the next point inside it. */
@@ -295,27 +290,6 @@ object Macros {
         return steps
     }
 
-    /**
-     * [events] played on [model] (used up, the state they were made on) as a round of a repeat goes on after them: how many of
-     * [me]'s own decisions they made (the steps they answered: an "Ask me" step's answer and what the player's device folded in
-     * after it), with what each step made added to [made] (a new list per own decision, [Qualifier.MadeThisRound]).
-     */
-    fun follow(model: GameModel, events: List<GameEvent>, me: PlayerId, made: MutableList<MutableList<ObjectId>>): Int {
-        var own = 0
-        for (event in events) {
-            for (step in event.engine?.steps.orEmpty()) {
-                val input = step.input
-                if (input != null && step.assumedBy != me && own(model, input, me)) { own++; made += mutableListOf<ObjectId>() }
-                model.changing()
-                step.changes.forEach { model.engine.apply(it) }
-                made.lastOrNull()?.let { list -> newObjects(step.changes).forEach { if (it !in list) list += it } }
-            }
-            for (change in event.table) model.applyTable(change)
-            model.afterEvent()
-        }
-        return own
-    }
-
     /** Whether [input] on [model] (before it) is one of [me]'s own decisions a macro records. */
     fun own(model: GameModel, input: Input, me: PlayerId): Boolean {
         val s = model.engine
@@ -356,7 +330,7 @@ object Macros {
         // Spec point 4: a choice other qualifiers would make otherwise stands out
         val marked = slots.mapIndexed { i, slot ->
             val chosen = pick(slot.qualifier, step, i, m, me, made, emptySet())
-            val differs = slot.choices.filter { it != slot.qualifier && it != Qualifier.AskMe }.any { q ->
+            val differs = slot.choices.filter { it != slot.qualifier }.any { q ->
                 val other = pick(q, step, i, m, me, made, emptySet())
                 other is Picked.Object && chosen is Picked.Object && other.id != chosen.id
             }
@@ -409,14 +383,12 @@ object Macros {
     sealed interface Picked {
         data class Object(val id: ObjectId) : Picked
         data class Failed(val why: String) : Picked
-        data object Ask : Picked
     }
 
-    /** What a step came to in a later round: the [input] to make, a stop ([why]), or the player asked ([Ask]). */
+    /** What a step came to in a later round: the [input] to make, or a stop ([why]). */
     sealed interface Resolution {
         data class Made(val input: Input) : Resolution
         data class Failed(val why: String) : Resolution
-        data object Ask : Resolution
     }
 
     /**
@@ -436,7 +408,6 @@ object Macros {
             if (d != null) return Resolution.Failed("a new question (${d.kind}) that no step answers")
             if (s.priority.holder != me) return Resolution.Failed("it isn't your priority")
         }
-        if (step.asks) return Resolution.Ask
         if (recorded is Input.PassPriority) return Resolution.Made(Input.PassPriority(me))
         if (d is Decision.ManaPayment && step.answer != Qualifier.SameAnswer) {
             if (d.suggestion.isEmpty()) return Resolution.Failed("its cost can no longer be paid")
@@ -447,7 +418,6 @@ object Macros {
             when (val p = pick(slot.qualifier, step, i, model, me, made, taken)) {
                 is Picked.Object -> p.id.also { taken += it }
                 is Picked.Failed -> return Resolution.Failed(p.why)
-                Picked.Ask -> return Resolution.Ask
             }
         }
         return Resolution.Made(substitute(recorded, ids, d?.id))
@@ -482,7 +452,8 @@ object Macros {
         taken: Set<ObjectId>): Picked {
         val s = model.engine
         val slot = step.slots[i]
-        val what = if (slot.token) "the ${slot.name} token" else slot.name.ifEmpty { "the object" }
+        // A token's name may already say so ("Thopter Token")
+        val what = if (slot.token) "the ${slot.name}" + (if (slot.name.endsWith(" Token")) "" else " token") else slot.name.ifEmpty { "the object" }
         val cands by lazy { candidates(step, i, model, me) }
         fun fits(id: ObjectId) = cands?.contains(id) != false
         // What a refused object says: an action's own words, else a choice's
@@ -516,7 +487,6 @@ object Macros {
             }
             Qualifier.AnyFits -> (cands ?: return Picked.Failed("nothing to choose $what among")).firstOrNull { it !in taken }
                 ?.let { Picked.Object(it) } ?: Picked.Failed("nothing fits to choose")
-            Qualifier.AskMe -> Picked.Ask
             Qualifier.SameAnswer -> current(s, slot.recorded)?.takeIf(::fits)?.let { Picked.Object(it) } ?: Picked.Failed("$what is gone")
         }
     }
@@ -531,7 +501,6 @@ object Macros {
         Qualifier.Oldest -> "Oldest"
         is Qualifier.Named -> "Named ${q.name}"
         Qualifier.AnyFits -> "Any that fits"
-        Qualifier.AskMe -> "Ask me"
         Qualifier.SameAnswer -> "The same answer"
     }
 
@@ -559,7 +528,7 @@ object Macros {
     fun problem(mark: MacroMark): String? = when {
         mark.run.isEmpty() || mark.run.length > 64 -> "A repeat id empty or too long"
         mark.rounds !in 1..MAX_ROUNDS -> "A repeat of ${mark.rounds} rounds (at most $MAX_ROUNDS)"
-        // A stop told on an event of its own (after a round that waited) counts the rounds made: none, at the first
+        // A stop told on an event of its own (not foreseen on the round before it) counts the rounds made: none, at the first
         mark.round !in (if (mark.end is MacroEnd.Stopped) 0 else 1)..mark.rounds -> "Round ${mark.round} of ${mark.rounds}"
         mark.steps !in 1..MAX_STEPS -> "A macro of ${mark.steps} steps"
         (mark.end as? MacroEnd.Stopped)?.reason?.length ?: 0 > MAX_TEXT -> "A reason too long"

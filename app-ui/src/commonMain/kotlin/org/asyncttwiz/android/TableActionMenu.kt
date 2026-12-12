@@ -60,9 +60,10 @@ fun TableActionMenu(play: TableBoard, controller: TableActionController, onDismi
         // Autoplay (owner 2026-12-06): this game's remembered answers, each cleared on its own
         MenuControl("Autoplay", autoplay != null) { autoplaying = true },
         // STK-246 (Macros, owner 2026-12-06): a recording of one round of your own actions, from your point at the table
-        MenuControl("Record macro", macros?.recordable == true, refused = macros?.notRecordable) { onDismiss(); macros?.record?.invoke() },
+        // Owner 2026-12-12: macros ship marked experimental
+        MenuControl("Record macro (experimental)", macros?.recordable == true, refused = macros?.notRecordable) { onDismiss(); macros?.record?.invoke() },
         // STK-250: the macros saved in this game
-        MenuControl("Macros", macros != null) { listing = true })
+        MenuControl("Macros (experimental)", macros != null) { listing = true })
     if (reporting) ProblemReportDialog(reportToken) { reporting = false; onDismiss() }
     if (setting && settings != null) GameSettingsPanel(settings.game, settings.accountId, settings.change) { setting = false; onDismiss() }
     if (autoplaying && autoplay != null) AutoplayPanel(play, autoplay.viewer, autoplay) { autoplaying = false; onDismiss() }

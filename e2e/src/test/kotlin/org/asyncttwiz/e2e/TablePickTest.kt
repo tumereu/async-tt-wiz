@@ -6,6 +6,7 @@ import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.performClick
 import arcanum.engine.decision.Decision
 import arcanum.engine.state.TargetRef
+import org.asyncttwiz.protocol.game.ResponseMode
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -88,7 +89,7 @@ class TablePickTest : E2e() {
 
     // D1, STK-047, STK-151, STK-152, STK-030, STK-187, TBL-130, TBL-165, TBL-166: Bob has two identical Ash Pups (one stack); Alice's Ember Edict ("Each opponent sacrifices
     // a creature of their choice") asks Bob on his table: the bar, his Pups glowing; a tap opens their stack, a tap on one
-    // sacrifices it
+    // sacrifices it. Bob on Normal: on Quick the identical Pups are one answer, given for him (SYS-208, SYS-206)
     @Test fun anEdictIsAnsweredOnTheTable() {
         startGame(TestDeck("Edicts", listOf(TestCards.mountain to 20, TestCards.edict to 20)),
             TestDeck("Pups", listOf(TestCards.mountain to 10, TestCards.pup to 30)),
@@ -103,8 +104,14 @@ class TablePickTest : E2e() {
         }
         bob.hold("To combat")
         waitUntil("Alice's second Main 1", along = listOf(bob)) { alice.inOwnMain() && alice.state.turn.number >= 3 }
+        bob.game!!.settings(bob.shown.settings.copy(mode = ResponseMode.Normal))
+        waitUntil("Bob's Normal known on both phones", along = listOf(bob)) {
+            alice.engine { device.opponentMode } == ResponseMode.Normal && bob.shown.settings.mode == ResponseMode.Normal
+        }
         alice.playFromHand("Ember Edict", this)
-        waitUntil("Bob's sacrifice asked on his table") {
+        waitUntil("Bob's sacrifice asked on his table", along = listOf(alice)) {
+            // On Normal Bob stops at the Edict on the Stack: he lets it resolve
+            if (bob.stepArrow() == "Resolve") bob.once { bob.tap("Resolve") }
             bob.state.pending?.decision is Decision.ChooseObjects && bob.shows(bar)
         }
         assertFalse(bob.shows(hasContentDescription("Automatum choice")), "no panel: ${bob.screen()}")

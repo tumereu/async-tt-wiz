@@ -21,22 +21,25 @@ import kotlin.test.assertTrue
  * smaller before; she casts an Ember Recruiter, whose trigger first asks "you may" in a panel that fits (no handle, owner
  * 2026-11-21, E14), then searches her library (the panel lists the whole library, cut off at that size, so it has the handle);
  * she drags the panel's handle down to make it smaller. Her app restarts; her second Recruiter's search panel opens at that
- * same size.
+ * same size. The second "you may", with its Remember switch (STK-232), is taller than that smallest size: it is cut off, with the
+ * handle.
  */
 class ResizablePanelsTest : E2e() {
     private val choice = hasContentDescription("Automatum choice")
     private val inPanel = hasAnyAncestor(choice)
 
-    /** Alice casts a Recruiter from her hand and says Yes to its search: its panel shows the library. */
-    private fun aliceSearches(player: E2ePlayer) {
+    /** Alice casts a Recruiter from her hand and says Yes to its search: its panel shows the library. The "you may" panel [fits]
+     * at the panels' size or not. */
+    private fun aliceSearches(player: E2ePlayer, fits: Boolean) {
         player.playFromHand("Ember Recruiter", this)
         waitUntil("the Recruiter's trigger asking", along = listOf(bob)) {
             // Alice passes her own spell and trigger on (STK-026) as the main button says
             if (player.stepArrow() == "Resolve" || player.stepArrow() == "Pass") player.once { player.tap(player.stepArrow()!!) }
             player.state.pending?.decision is Decision.May && player.showsText("Yes")
         }
-        // STK-222 (owner 2026-11-21, E14): the "you may" panel fits its content, so it has no handle
-        assertFalse(player.shows(hasTestTag(PANEL_HANDLE_TAG)), "no handle on the panel that fits: ${player.screen()}")
+        // STK-222 (owner 2026-11-21, E14): a "you may" panel that fits its content has no handle; cut off, it has one
+        if (fits) assertFalse(player.shows(hasTestTag(PANEL_HANDLE_TAG)), "no handle on the panel that fits: ${player.screen()}")
+        else assertTrue(player.shows(hasTestTag(PANEL_HANDLE_TAG)), "the handle on the cut-off panel: ${player.screen()}")
         player.text("Yes").performClick()
         waitUntil("Alice's search: ${player.screen()}") {
             player.state.pending?.decision is Decision.ChooseObjects && player.shows(hasContentDescription("Ember Recruiter") and inPanel)
@@ -69,7 +72,7 @@ class ResizablePanelsTest : E2e() {
             deal = { a, _ -> hand(a).count { it == "Ember Recruiter" } >= 2 })
         bothOpen()
         bothKeep(bobAway = false)
-        aliceSearches(alice)
+        aliceSearches(alice, fits = true)
         val before = height(alice)
         assertTrue(alice.shows(hasTestTag(PANEL_HANDLE_TAG)), "the handle on the search panel: ${alice.screen()}")
         alice.node(hasTestTag(PANEL_HANDLE_TAG)).performTouchInput {
@@ -85,7 +88,7 @@ class ResizablePanelsTest : E2e() {
         alice = restart(alice)
         alice.openGame(game, this)
         waitUntil("Alice's table in her Main 1 again") { alice.inOwnMain() }
-        aliceSearches(alice)
+        aliceSearches(alice, fits = false)
         assertEquals(smaller, height(alice), "the next panel, after the restart, has the size she dragged")
         finds(alice)
         assertFalse(alice.refusalSeen, "no refusal: ${alice.shownTexts}")

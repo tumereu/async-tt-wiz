@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import arcanum.engine.decision.Decision
 import org.asyncttwiz.protocol.game.GameDevice
+import org.asyncttwiz.protocol.game.ResponseMode
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -21,7 +22,8 @@ class ModalChoiceTextTest : E2e() {
 
     // STK-230, STK-181, CR 700.2: Alice casts Ember Grudge at Bob choosing its enchantment mode; Bob, asked on his table to pick an
     // enchantment of his, sees the Grudge's whole text with the chosen mode's line shining, never "Choose one —" as the question;
-    // his pick exiles one of his two Ember Amplifiers
+    // his pick exiles one of his two Ember Amplifiers. Bob on Normal: on Quick the identical Amplifiers are one answer, given for him
+    // (SYS-208, SYS-206)
     @Test fun theOtherPlayersChosenModeShinesInTheQuestion() {
         startGame(TestDeck("Grudges", listOf(TestCards.mountain to 20, TestCards.grudge to 20)),
             TestDeck("Amplifiers", listOf(TestCards.mountain to 10, TestCards.amplifier to 30)), bobStarts = true,
@@ -45,6 +47,10 @@ class ModalChoiceTextTest : E2e() {
             }
             alice.inOwnMain()
         }
+        bob.game!!.settings(bob.shown.settings.copy(mode = ResponseMode.Normal))
+        waitUntil("Bob's Normal known on both phones", along = listOf(alice)) {
+            alice.engine { device.opponentMode } == ResponseMode.Normal && bob.shown.settings.mode == ResponseMode.Normal
+        }
         alice.playFromHand("Ember Grudge", this)
         waitUntil("the Grudge's modes: ${alice.screen()}") { alice.shows(hasText(mode, substring = true)) }
         alice.nodes(hasText(mode, substring = true))[0].performClick()
@@ -52,6 +58,8 @@ class ModalChoiceTextTest : E2e() {
             if (alice.shows(hasContentDescription("Choose targets"))) alice.once {
                 alice.node(hasContentDescription("${bob.name}, life 20", substring = true)).performClick()
             }
+            // On Normal Bob stops at the Grudge on the Stack: he lets it resolve
+            if (bob.stepArrow() == "Resolve") bob.once { bob.tap("Resolve") }
             bob.state.pending?.decision is Decision.ChooseObjects && bob.shows(bar)
         }
         val asked = bob.state.pending?.decision as Decision.ChooseObjects

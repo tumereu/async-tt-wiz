@@ -36,6 +36,14 @@ class PodQuickLook {
     }
     /** A mouse button went down ([down]) or all are up again. */
     fun press(down: Boolean) { pressed = down; if (down) shown = null else releases++ }
+    /** The mouse moved or came onto a card with no button down ([buttonsDown] false): a release this card never got (the press's
+     * card recomposed or left before it) no longer holds the quick look back. */
+    fun moved(buttonsDown: Boolean) {
+        if (pressed && !buttonsDown) {
+            AppLog.info("pod", "Quick look: the mouse moves with no button down after a press whose release wasn't seen; looking again")
+            press(false)
+        }
+    }
 }
 
 /** WEB-117: runs [look]'s rest timer: its card shows after [QUICK_LOOK_MILLIS] unless [blocked] (a hold's Inspect or a
@@ -59,8 +67,9 @@ fun Modifier.podQuickLook(look: PodQuickLook?, copy: DraftCopy): Modifier = if (
             val event = awaitPointerEvent(PointerEventPass.Initial)
             if (event.changes.none { it.type == PointerType.Mouse }) continue
             when (event.type) {
-                PointerEventType.Enter -> look.over(copy, true)
+                PointerEventType.Enter -> { look.moved(event.changes.any { it.pressed }); look.over(copy, true) }
                 PointerEventType.Exit -> look.over(copy, false)
+                PointerEventType.Move -> look.moved(event.changes.any { it.pressed })
                 PointerEventType.Press -> look.press(true)
                 // By the pointers, not [PointerEvent.buttons], which a release may still report pressed
                 PointerEventType.Release -> if (event.changes.none { it.pressed }) look.press(false)

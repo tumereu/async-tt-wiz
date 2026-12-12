@@ -296,9 +296,11 @@ object WhoActs {
         if (s.pending?.decision?.id != decision.id) return QuickJudgement(null, "not the open decision")
         val listed = Engine.options(s, decision.player, model.keptView(), EnginePreferences.of(s)).filterIsInstance<Input.Answer>()
             .filter { it.decision == decision.id }
-        val only = listed.singleOrNull() ?: alikeAnswer(model, decision, listed) ?: return QuickJudgement(null, "${listed.size} answers listed")
+        val alike = (decision as? Decision.ChooseObjects)?.let { alikeFor(s, it.player, it) }
+        val only = listed.singleOrNull() ?: alike?.let { alikeAnswer(it, listed) }
+            ?: return QuickJudgement(null, "${listed.size} answers listed" + apart(alike))
         if (autotap && decision is Decision.ManaPayment) return QuickJudgement(only, "Autotap pays it (SYS-209)")
-        another(model, decision, only)?.let { return QuickJudgement(null, it) }
+        another(model, decision, only, alike)?.let { return QuickJudgement(null, it) }
         return QuickJudgement(only, "its one answer")
     }
 
@@ -308,9 +310,10 @@ object WhoActs {
      * "discard two cards" from a hand of Mountains has one answer), a division that can go more than one way (STK-033), a number
      * with more than one value, any creature type or card name.
      */
-    private fun another(model: GameModel, decision: Decision, listed: Input.Answer): String? = when (decision) {
+    private fun another(model: GameModel, decision: Decision, listed: Input.Answer, alike: AlikeCards?): String? = when (decision) {
         is Decision.ChooseObjects -> anotherSelection(model, decision.id, decision.options, decision.min, decision.max,
-            (listed.answer as? Answer.Objects)?.chosen, alikeFor(model.engine, decision.player, decision)) { Answer.Objects(it) }
+            (listed.answer as? Answer.Objects)?.chosen, alike ?: alikeFor(model.engine, decision.player, decision)) { Answer.Objects(it) }
+            ?.let { it + apart(alike) }
         is Decision.Targets -> anotherSelection(model, decision.id, decision.options, decision.min, decision.max,
             (listed.answer as? Answer.Targets)?.chosen, { it }) { Answer.Targets(it) }
         is Decision.Modes -> {
@@ -366,7 +369,6 @@ object WhoActs {
         for (n in minOf(size, groups[from].size) downTo 0) picks(groups, size - n, from + 1).forEach { yield(groups[from].take(n) + it) }
     }
 
-    /** What tells the object [id] apart from others in a choice on [state] ([another]): the same card in the same state is alike. */
     /**
      * SYS-209 (owner 2026-11-26): why the mana payment [decision] may be paid another way than [listed] (Autotap's suggestion), or
      * null when it is the one way: another set of sources (sources alike count as one, [alikeUse]) that [Engine.perform] takes,
@@ -377,7 +379,14 @@ object WhoActs {
         val uses = (listed.answer as? Answer.ManaPayment)?.uses ?: return "an answer of another kind listed"
         if (decision.xCost || decision.cost.symbols.any { it is arcanum.api.ManaSymbol.Variable }) return "an X to choose"
         if (decision.costChoices.any { it.options.size > 1 }) return "a mana ability's cost to choose for"
-        val kind = { use: arcanum.engine.decision.ManaUse -> alikeUse(model.engine, decision.player, use) }
+        val sources = AlikeCards.of(model.engine, decision.options.flatMap { use ->
+            when (use) {
+                is arcanum.engine.decision.ManaUse.Ability -> listOf(use.source)
+                is arcanum.engine.decision.ManaUse.Special -> use.objects
+                else -> emptyList()
+            }
+        })
+        val kind = { use: arcanum.engine.decision.ManaUse -> alikeUse(model.engine, decision.player, use, sources) }
         val groups = decision.options.groupBy(kind).values.toList()
         val ways = mutableListOf(uses.groupingBy(kind).eachCount())
         fun holdsAWay(counts: Map<Any, Int>) = ways.any { way -> way.all { (k, n) -> (counts[k] ?: 0) >= n } }
@@ -392,17 +401,17 @@ object WhoActs {
             } catch (_: IllegalArgumentException) {
                 false
             }
-            if (taken) return "another way to pay works too (${pick.size} of ${decision.options.size} sources)"
+            if (taken) return "another way to pay works too (${pick.size} of ${decision.options.size} sources)" + apart(sources)
         }
         return null
     }
 
-    /** What tells the way to pay [use] apart from others for [player] on [state] ([anotherPayment]): alike sources making the same
-     * mana with the same ability are alike. */
-    private fun alikeUse(state: GameState, player: PlayerId, use: arcanum.engine.decision.ManaUse): Any = when (use) {
-        is arcanum.engine.decision.ManaUse.Ability -> listOf(alike(state, use.source), use.ability, use.color, use.answers, use.triggered)
+    /** What tells the way to pay [use] apart from others for [player] on [state] ([anotherPayment]): alike sources ([alike], the same
+     * identity as a choice of cards, SYS-208) making the same mana with the same ability are alike. */
+    private fun alikeUse(state: GameState, player: PlayerId, use: arcanum.engine.decision.ManaUse, alike: AlikeCards): Any = when (use) {
+        is arcanum.engine.decision.ManaUse.Ability -> listOf(alike(use.source), use.ability, use.color, use.answers, use.triggered)
         is arcanum.engine.decision.ManaUse.Pool -> state.player(player).manaPool.getOrNull(use.index) ?: use
-        is arcanum.engine.decision.ManaUse.Special -> listOf(use.way, use.objects.map { alike(state, it) })
+        is arcanum.engine.decision.ManaUse.Special -> listOf(use.way, use.objects.map { alike(it) })
         is arcanum.engine.decision.ManaUse.Life -> use
     }
 
@@ -410,29 +419,28 @@ object WhoActs {
      * SYS-208, STK-241 (owner, 2026-12-06): the first of [listed], the engine's answers to the choice of cards [decision], when they are
      * all one answer, their cards alike ([alikeFor]: "choose one" of two identical cards the chooser sees lists both); null otherwise.
      */
-    private fun alikeAnswer(model: GameModel, decision: Decision, listed: List<Input.Answer>): Input.Answer? {
-        if (decision !is Decision.ChooseObjects || listed.size < 2) return null
-        val kind = alikeFor(model.engine, decision.player, decision)
+    private fun alikeAnswer(kind: (arcanum.engine.state.ObjectId) -> Any, listed: List<Input.Answer>): Input.Answer? {
+        if (listed.size < 2) return null
         val picks = listed.map { a -> (a.answer as? Answer.Objects)?.chosen?.groupingBy(kind)?.eachCount() ?: return null }
         return listed.first().takeIf { picks.distinct().size == 1 }
     }
 
     /**
      * SYS-208 (owner, 2026-12-06: only what the chooser can see makes cards alike): what tells the object [id] apart from others in
-     * [chooser]'s choice on [state]: the same card in the same state ([alike]) where the chooser may see it, else the object itself (a card
+     * [chooser]'s choice on [state]: alike cards ([AlikeCards]: identical in everything the rules can tell apart, owner 2026-12-12) where
+     * the chooser may see them, else the object itself (a card
      * hidden from them is never alike another, so no answer given for them tells them two hidden cards are the same). The cards of a
      * choice from among a group ([decision], [Decision.ChooseObjects.among]) were shown to its chooser, so they see those too.
      */
-    internal fun alikeFor(state: GameState, chooser: arcanum.engine.state.PlayerId, decision: Decision? = null): (arcanum.engine.state.ObjectId) -> Any {
-        val group = (decision as? Decision.ChooseObjects)?.takeIf { it.among }?.let { it.options + it.others }.orEmpty()
+    internal fun alikeFor(state: GameState, chooser: arcanum.engine.state.PlayerId, decision: Decision? = null): AlikeCards {
+        val choice = decision as? Decision.ChooseObjects
+        val group = choice?.takeIf { it.among }?.let { it.options + it.others }.orEmpty()
         val seen = arcanum.engine.Host.visible(state, chooser) + group
-        return { id -> if (id in seen) alike(state, id) else id }
+        return AlikeCards.of(state, (choice?.options ?: seen).filter { it in seen })
     }
 
-    private fun alike(state: GameState, id: arcanum.engine.state.ObjectId): Any = state.obj(id)?.let { o ->
-        listOf(o.definition, o.face, o.zone, o.owner, o.controller, o.token, o.tapped, o.faceDown, o.phasedOut, o.marks, o.counters,
-            o.damage, o.attachedTo, o.linked, o.cast, o.statuses)
-    } ?: id
+    /** SYS-208: why cards of a choice that look alike were found not alike ([AlikeCards.apart]), for the device's record. */
+    private fun apart(alike: AlikeCards?): String = alike?.apart?.takeIf { it.isNotEmpty() }?.joinToString("; ", " (", ")").orEmpty()
 
     /**
      * The engine-automatic answer to the open [decision] on [model] (§6 c), or null: the decider's own early answer to it

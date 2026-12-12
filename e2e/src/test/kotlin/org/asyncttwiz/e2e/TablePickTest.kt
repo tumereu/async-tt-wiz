@@ -127,4 +127,46 @@ class TablePickTest : E2e() {
         assertEquals(1, bob.state.player(bob.me).graveyard.count { cardName(bob.state, it) == "Ash Pup" })
         assertTrue(!bob.refusalSeen, "no refusal: ${bob.shownTexts}")
     }
+    // SYS-208, STK-241, CR 302.6 (owner, 2026-12-12: alike means identical in everything the rules can tell apart): Bob's two Ash
+    // Pups differ, one his since his first turn and one entered this past turn (still summoning sick on Alice's turn), so Alice's
+    // Ember Edict is no one-answer question though Bob is on Quick: it asks him on his table, and his tap sacrifices the Pup he picks
+    @Test fun anEdictBetweenAnOlderPupAndOneThatJustEnteredIsAskedOnQuick() {
+        startGame(TestDeck("Edicts", listOf(TestCards.mountain to 20, TestCards.edict to 20)),
+            TestDeck("Pups", listOf(TestCards.mountain to 10, TestCards.pup to 30)),
+            deal = { a, b -> "Ember Edict" in hand(a) && "Mountain" in hand(a) && hand(b).count { it == "Ash Pup" } >= 2 })
+        bothOpen()
+        bothKeep(bobAway = false)
+        alice.hold("To combat")
+        waitUntil("Bob's Main 1", along = listOf(alice)) { bob.inOwnMain() }
+        bob.playFromHand("Ash Pup", this)
+        waitUntil("the first Pup on Bob's battlefield", along = listOf(alice)) { bob.field("Ash Pup").size == 1 && bob.inOwnMain() }
+        bob.hold("To combat")
+        waitUntil("Alice's second Main 1", along = listOf(bob)) { alice.inOwnMain() && alice.state.turn.number >= 3 }
+        // A land, so her hand holds seven at her cleanup
+        alice.playFromHand("Mountain", this)
+        waitUntil("Alice's Mountain played", along = listOf(bob)) { alice.inOwnMain() && alice.state.player(alice.me).hand.size == 7 }
+        alice.hold("To combat")
+        waitUntil("Bob's second Main 1", along = listOf(alice)) { bob.inOwnMain() && bob.state.turn.number >= 4 }
+        bob.playFromHand("Ash Pup", this)
+        waitUntil("the second Pup on Bob's battlefield", along = listOf(alice)) { bob.field("Ash Pup").size == 2 && bob.inOwnMain() }
+        bob.hold("To combat")
+        waitUntil("Alice's third Main 1", along = listOf(bob)) { alice.inOwnMain() && alice.state.turn.number >= 5 }
+        assertEquals(ResponseMode.AutoSkip, bob.shown.settings.mode, "Bob on Quick")
+        alice.playFromHand("Ember Edict", this)
+        waitUntil("Bob's sacrifice asked on his table though he is on Quick", along = listOf(alice)) {
+            bob.state.pending?.decision is Decision.ChooseObjects && bob.shows(bar)
+        }
+        assertEquals(ResponseMode.AutoSkip, bob.shown.settings.mode, "still on Quick")
+        // Side by side (they differ), or a stack the first tap opens: a tap on one then sacrifices it
+        if (!pupsOpened()) {
+            bob.battlefieldCard("Ash Pup").performClick()
+            waitUntil("Bob's Pups opened side by side") { pupsOpened() }
+        }
+        bob.battlefieldCard("Ash Pup", index = 1).performClick()
+        waitUntil("one of Bob's Pups sacrificed", along = listOf(alice)) {
+            bob.field("Ash Pup").size == 1 && bob.state.pending == null && bob.state.stack.isEmpty()
+        }
+        assertEquals(1, bob.state.player(bob.me).graveyard.count { cardName(bob.state, it) == "Ash Pup" })
+        assertTrue(!bob.refusalSeen, "no refusal: ${bob.shownTexts}")
+    }
 }

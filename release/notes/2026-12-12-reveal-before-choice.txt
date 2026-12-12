@@ -1,0 +1,1 @@
+2: When a card is revealed before you or the other player decide what to do with it (like exploring a nonland card), both players now see it while the choice waits, not only afterwards.

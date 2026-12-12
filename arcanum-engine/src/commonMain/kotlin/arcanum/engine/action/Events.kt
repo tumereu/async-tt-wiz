@@ -86,8 +86,10 @@ internal object Events {
             perform(act, event)
             Progress.Done
         } catch (n: NeedDecision) {
+            // CR 701.20a: what the event revealed before it stopped stays revealed while the decision waits
+            val reveals = Knowledge.revealsSince(recorder, mark)
             recorder.rollback(mark)
-            Progress.Waiting(Pending(n.decision, Continuation.Event(emptyList(), answers, then, event)))
+            Progress.Waiting(Pending(n.decision, Continuation.Event(emptyList(), answers, then, event), reveals))
         }
     }
 

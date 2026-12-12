@@ -583,6 +583,12 @@ object TestCards {
     val excavation = card("Ember Excavation", "Sorcery", "{0}", "Exile the top three cards of your library. Choose one of them. You may " +
         "play that card this turn.")
 
+    /** HIS-282 (problem report SG6MC4): a free creature that explores as it enters: a nonland top card revealed before "Put it into your
+     * graveyard?". */
+    val scout = card("Ember Scout", "Creature — Merfolk Scout", "{0}", "When this creature enters, it explores. (Reveal the top card of your " +
+        "library. Put that card into your hand if it's a land. Otherwise, put a +1/+1 counter on this creature, then put the card back or put " +
+        "it into your graveyard.)", "1", "1")
+
     /** STK-229: a free sorcery separating its caster's top three cards into a face-down and a face-up pile, an opponent choosing the pile
      * that goes to the caster's hand (Curator of Destinies' wording as a sorcery). */
     val destiny = card("Ember Destiny", "Sorcery", "{0}", "Look at the top three cards of your library and separate them into a face-down " +

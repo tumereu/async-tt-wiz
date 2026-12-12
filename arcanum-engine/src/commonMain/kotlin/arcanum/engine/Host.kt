@@ -79,7 +79,8 @@ object Host {
     /**
      * The objects whose identity [player] may know now (spec §7.0 "Hidden information"): public cards, their own
      * hand and cards outside the game, face-down cards they control, and cards an ability lets them look at any time
-     * ("you may look at the top card of your library any time", CR 401.5). A host shows a player what [state] knows
+     * ("you may look at the top card of your library any time", CR 401.5), and the cards the step waiting on [GameState.pending]
+     * revealed on its way to it ([Pending.reveals], CR 701.20a). A host shows a player what [state] knows
      * of these and nothing of the rest: of the others' cards, of [GameState.pending] decisions of other players over
      * cards not among these, and of [arcanum.engine.change.Change.Shown]s to other players. While [player] controls
      * another player ([decider]), also what that player may see of objects in the game (CR 724.4).

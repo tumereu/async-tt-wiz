@@ -1069,6 +1069,13 @@ class GameDevice(
             fun openPanel(r: Reveal) { revealsOpen += r.copy(index = opened++) }
             val hands = { id: ObjectId -> model.engine.objects[id]?.takeIf { it.zone == arcanum.api.Zone.Hand }?.owner }
             val plain = revealsIn(e, { id -> stackItemOf(id, e, line) }, hands)
+            // HIS-282 (problem report SG6MC4): a decision left open with the reveals its step made on the way to it
+            e.engine?.changes.orEmpty().forEach { c ->
+                val waits = (c as? arcanum.engine.change.Change.PendingSet)?.after?.takeIf { it.reveals.isNotEmpty() && it.decision.id != c.before?.decision?.id }
+                if (waits != null) remember("choice ${waits.decision.id.value} (${waits.decision.kind}) of ${waits.decision.player.value.take(8)} waits in " +
+                    "${e.id.take(8)} with its step's reveals ${waits.reveals.map { r -> (r.event as? arcanum.engine.change.GameEvent.Revealed)?.ids }} by " +
+                    "${waits.reveals.firstOrNull()?.by?.name}: those its question doesn't draw shown as reveals before it")
+            }
             // STK-241..STK-245 (owner, 2026-12-06): the choices from among a group of cards in the event take the place of the reveal
             // panels of their cards
             val choices = choicesIn(e, line)
@@ -4869,9 +4876,14 @@ class GameDevice(
             /** ZON-127: whose hand the card is in (now), null when it is in none, for the looks at a hand ([handLooks]). */
             handOwner: (ObjectId) -> PlayerId? = { null }): List<Reveal> {
             val all = event.engine?.steps.orEmpty().flatMap { step ->
+                // HIS-282 (problem report SG6MC4): the cards revealed by the step of a decision answered in this step: the step redone
+                // with its answer reveals them again, already shown where the decision opened
+                val carried = HashSet<ObjectId>()
                 step.changes.flatMap { change ->
                     if (change is arcanum.engine.change.Change.ZoneChange) leftPiles(event, step, change, items) + libraryExiles(event, step, change, items)
-                    else listOfNotNull(revealOf(event, step, change, items) ?: handLook(event, step, change, handOwner))
+                    else if (change is arcanum.engine.change.Change.PendingSet) pendingReveals(event, step, change, carried, items)
+                    else revealOf(event, step, change, items)?.takeIf { r -> !carriedReveal(change, carried) }?.let(::listOf)
+                        ?: listOfNotNull(handLook(event, step, change, handOwner))
                 }
             }
             // HIS-233: a card the event also revealed ("reveal cards until …, exile them") shows once, in its reveal
@@ -4930,6 +4942,45 @@ class GameDevice(
             if (cards.isEmpty()) return null
             val item = step.changes.filterIsInstance<arcanum.engine.change.Change.StackItemRemoved>().lastOrNull()?.item
             return Reveal(event.id, looker, cards, (item?.source as? ObjectId.Card)?.card, null, item = item, looked = HandLook(owner))
+        }
+
+        /**
+         * HIS-282 (problem report SG6MC4, 2026-12-12): the reveals the step waiting on the decision [change] opens made on its way to
+         * it ([arcanum.engine.Pending.reveals], CR 701.20a: "reveal the top card … you may put it into your graveyard"), shown
+         * where the decision opens, before its answer; those of a decision it answers or replaces are added to [carried].
+         */
+        private fun pendingReveals(event: GameEvent, step: EngineStep, change: arcanum.engine.change.Change.PendingSet, carried: MutableSet<ObjectId>,
+            items: (ObjectId) -> arcanum.engine.state.StackItem?): List<Reveal> {
+            val before = change.before
+            val after = change.after
+            if (before != null && before.decision.id != after?.decision?.id) carried += shownWhileWaiting(before).flatMap(::revealedIds)
+            if (after == null || after.decision.id == before?.decision?.id) return emptyList()
+            return shownWhileWaiting(after).mapNotNull { happened ->
+                if (carriedReveal(happened, carried)) null else revealOf(event, step, happened, items)
+            }.also { opened -> if (opened.isNotEmpty()) carried += shownWhileWaiting(after).flatMap(::revealedIds) }
+        }
+
+        /**
+         * HIS-282, STK-225, STK-229: the reveals of [pending]'s step that open panels while it waits: not those whose cards its question
+         * draws itself (a choice among the revealed cards, STK-241..STK-245; the face-up pile of a pile choice, STK-229): those show in
+         * the question's own panel, and the reveal made again with its answer shows as it did before.
+         */
+        private fun shownWhileWaiting(pending: arcanum.engine.Pending): List<arcanum.engine.change.Change.Happened> {
+            val drawn: Set<ObjectId> = when (val d = pending.decision) {
+                is Decision.ChooseObjects -> (d.options + d.others).toSet()
+                is Decision.ChooseOption -> d.piles?.let { it.first + if (it.secondFaceDown) emptyList() else it.second }.orEmpty().toSet()
+                else -> emptySet()
+            }
+            return pending.reveals.filter { r -> revealedIds(r).none { it in drawn } }
+        }
+
+        private fun revealedIds(change: arcanum.engine.change.Change.Happened): List<ObjectId> =
+            (change.event as? arcanum.engine.change.GameEvent.Revealed)?.ids.orEmpty()
+
+        /** HIS-282: [change] reveals only cards [carried] already showed (a waiting step's reveal, made again as it is redone). */
+        private fun carriedReveal(change: arcanum.engine.change.Change, carried: Set<ObjectId>): Boolean {
+            val ids = ((change as? arcanum.engine.change.Change.Happened)?.event as? arcanum.engine.change.GameEvent.Revealed)?.ids ?: return false
+            return ids.isNotEmpty() && carried.containsAll(ids)
         }
 
         /** HIS-110: the reveal [change] of [step] in [event] is, or null. */

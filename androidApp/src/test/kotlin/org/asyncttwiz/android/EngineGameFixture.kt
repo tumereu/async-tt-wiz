@@ -241,6 +241,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         /** Autoplay (owner 2026-12-06): a free 1/1 with two enter triggers, "you gain 1 life" and "you may draw a card": their order
          * to remember, then a "you may" to remember. */
         const val TWIN = "Opal Twin"
+        /** HIS-282 (problem report SG6MC4): a free 1/1 that explores as it enters: its nonland top card revealed before "Put it into your
+         * graveyard?". */
+        const val SCOUT = "Ember Scout"
     }
     private val DEFILER_TEXT = "As an additional cost to cast red permanent spells, you may pay 2 life. Those spells cost {R} less to cast " +
         "if you paid life this way. This effect reduces only the amount of red mana you pay."
@@ -369,6 +372,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         Invented(DefinitionFace("whelp", Choices.WHELP, typeLine = "Creature — Elemental Dragon", manaCost = "{1}{R}", power = "2", toughness = "2"),
             OracleCard(Choices.WHELP, "{1}{R}", "Creature — Elemental Dragon", "", "2", "2")),
         free("lancer", Choices.LANCER, "Creature — Elemental Soldier", "When this creature enters, it deals 2 damage to target creature an opponent controls.", "1", "1"),
+        free("scout", Choices.SCOUT, "Creature — Merfolk Scout", "When this creature enters, it explores. (Reveal the top card of your library. " +
+            "Put that card into your hand if it's a land. Otherwise, put a +1/+1 counter on this creature, then put the card back or put it into " +
+            "your graveyard.)", "1", "1"),
         free("twin", Choices.TWIN, "Creature — Elemental", "When this creature enters, you gain 1 life.\nWhen this creature enters, you may draw a card.", "1", "1"),
         free("tollkeeper", Choices.TOLLKEEPER, "Creature — Elemental", "When this creature enters, you may pay {1}. If you do, draw a card.", "1", "1"),
         Invented(DefinitionFace("broodraider", Choices.BROODRAIDER, typeLine = "Creature — Elemental Warrior", manaCost = "{2}{R}",

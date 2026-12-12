@@ -63,7 +63,7 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
      * back to the branch point. */
     fun submit(submission: Submission, author: PlayerId): Result<Acceptance.Result> = try {
         val oldHead = head
-        val result = Acceptance.accept(history, head, warm, submission, author, heads, lines + 1, rewindOpen = request != null,
+        val result = Acceptance.accept(history, head, warm, submission, author, heads, lines + 1, rewindTarget = request?.target,
             aliases = aliases, reveals = reveals, ids = { "r${++ids}" }, quick = quick, lineBranch = lineBranch, autoplay = autoplay)
         when (result) {
             is Acceptance.Reapplied -> {

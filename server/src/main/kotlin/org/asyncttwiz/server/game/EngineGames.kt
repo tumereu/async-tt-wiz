@@ -285,13 +285,17 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         val me = PlayerId(author.toString())
         val result = try {
             Acceptance.accept(history, head, warm, submission, me, seats.associate { PlayerId(it.account.toString()) to it.head },
-                row.lines + 1, rewindOpen = row.request != null, aliases = aliases(play), reveals = reveals, ids = { UUID.randomUUID().toString() },
+                row.lines + 1, rewindTarget = row.request?.target, aliases = aliases(play), reveals = reveals, ids = { UUID.randomUUID().toString() },
                 // SYS-063 (owner 2026-11-19): any device may answer the one-answer questions of a player on Quick now
                 quick = seats.filter { it.settings.mode == org.asyncttwiz.protocol.game.ResponseMode.AutoSkip }.map { PlayerId(it.account.toString()) }.toSet(),
                 lineBranch = row.lineBranch,
                 // Autoplay (owner 2026-12-06): any device may give a player's remembered answer, never while they are in Control
                 autoplay = org.asyncttwiz.protocol.game.Autoplays.counted(seats.associate { PlayerId(it.account.toString()) to (it.settings.mode to it.settings.autoplay) }))
         } catch (refusal: Refusal) {
+            // HIS-210: what an open undo request held back, and from where (logged in full: undo and branches, owner rule)
+            if (refusal.message == "rewindRequested") org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info(
+                "Submission {} by {} on {} in play {} refused: the undo request by {} to {} is open and the answer doesn't discard it (head {}, acts {})",
+                submission.id, author, submission.parentId, play, row.request?.by, row.request?.target, head, submission.acts)
             keepWarm(play, history, refusal.state, head)
             throw refusal
         }
@@ -315,8 +319,15 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
                     .where(ENGINE_PLAY.PLAY_ID.eq(play)).execute() }
                 store.append(history, event, author, result.live.model)
                 if (result.authorHead) setHead(sql, play, author, event.id)
-                // A concession ends an open undo request (I-D56 §10)
-                if (row.request != null) clearRequest(sql, play)
+                // A concession ends an open undo request (I-D56 §10); so does a branch that discards its target with the
+                // chain it was about (HIS-210, HIS-187: assumptions are conditions, owner 2026-12-12)
+                if (row.request != null) {
+                    org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info(
+                        "Undo request by {} to {} in play {} cleared by {}'s event {} on {}: {}", row.request.by, row.request.target, play, author,
+                        event.id, event.parentId, if (result.discarded != null) "a branch discarding the line from ${result.discarded}, the requested point with it"
+                        else "a concession")
+                    clearRequest(sql, play)
+                }
                 refresh(sql, play, history, result.live, listOf(event), live, branched = result.discarded != null)
             }
         }
@@ -504,6 +515,7 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         val head = head(sql, play, store.rootId)
         if (playRow(sql, play).request != null) throw Refusal("rewindRequested")
         if (MainLine.after(history, head, target)?.isNotEmpty() != true) throw Refusal("inapplicable")
+        org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info("Undo request by {} in play {} to {} from head {}", account, play, target, head)
         sql.update(ENGINE_PLAY).set(ENGINE_PLAY.REWIND_BY, account).set(ENGINE_PLAY.REWIND_TARGET, UUID.fromString(target))
             .set(ENGINE_PLAY.REWIND_MESSAGE, message).where(ENGINE_PLAY.PLAY_ID.eq(play)).execute()
         return refresh(sql, play, history, warmAt(play, history, head), emptyList(), live)
@@ -515,6 +527,8 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         val store = open(sql, play) ?: return null
         val request = playRow(sql, play).request ?: throw Refusal("inapplicable")
         if (request.by == account.toString()) throw Refusal("otherPlayerRequired")
+        org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info("Undo request by {} in play {} to {} {} by {}", request.by, play, request.target,
+            if (accept) "accepted" else "declined", account)
         if (accept) return rewind(sql, play, UUID.fromString(request.by), request.target, live, approved = true, reshuffle = reshuffle)
         clearRequest(sql, play)
         val history = GameHistory(store, store.codec)
@@ -526,6 +540,7 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         val store = open(sql, play) ?: return null
         val request = playRow(sql, play).request ?: throw Refusal("inapplicable")
         if (request.by != account.toString()) throw Refusal("accessDenied")
+        org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info("Undo request by {} in play {} to {} cancelled", account, play, request.target)
         clearRequest(sql, play)
         val history = GameHistory(store, store.codec)
         return refresh(sql, play, history, warmAt(play, history, head(sql, play, store.rootId)), emptyList(), live)

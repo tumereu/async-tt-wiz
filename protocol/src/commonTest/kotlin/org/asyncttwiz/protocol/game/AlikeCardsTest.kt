@@ -25,7 +25,7 @@ import kotlin.test.assertTrue
  */
 class AlikeCardsTest {
     private val pup = Cards.invent("Quiet Hearthpup", "{0}", "Creature — Dog", "Vigilance\n{0}: You gain 1 life. Activate only once each turn.", "1/1")
-    private val toll = Cards.invent("Quiet Toll", "{0}", "Instant", "Each player sacrifices a creature of their choice.")
+    private val toll = Cards.invent("Hush Levy", "{0}", "Instant", "Each player sacrifices a creature of their choice.")
     private val collar = Cards.invent("Quiet Collar", "{0}", "Enchantment — Aura", "Enchant creature\nEnchanted creature gets +1/+1.")
     private val lift = Cards.invent("Quiet Lift", "{0}", "Instant", "Target creature gets +1/+1 until end of turn.")
 

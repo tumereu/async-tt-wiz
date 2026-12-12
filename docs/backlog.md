@@ -78,6 +78,8 @@ Each owner-reported bug gets an e2e test that fails before the fix.
 
 ## Later (nice to have)
 
+- Undo warning after a branch past the other's request (HIS-210, HIS-251; owner 2026-12-12, polish): when your Undo discards the other player's premoves and their undo request, the Undo dialog's library-reshuffle warning still counts their discarded part as taken back; it should count only what is really undone.
+
 - OM1's bonus sheet (owner, 2026-11-25): OM1 packs use the Arena recipe, whose bonus slot (1 in 24 packs) draws from 40 OMB cards; 14 aren't supported yet (Mindbreak Trap, Opposition Agent, Wedding Ring, Hex, Tangle and others), so under the bonus-sheet rule the whole sheet is left out and the slot becomes a common. Kept out for now; revisit when more sets are supported (support the 14, or drop only unsupported bonus cards).
 
 - Choose a card's printing (art) in decks and cubes.

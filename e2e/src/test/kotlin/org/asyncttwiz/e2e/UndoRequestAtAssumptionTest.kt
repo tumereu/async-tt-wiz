@@ -20,7 +20,9 @@ import kotlin.test.assertTrue
  * Owner problem report FRY44N (2026-12-08, fix approved 2026-12-12): the attacker pressed "Assume no blockers", played on
  * and asked to undo to a point after it; the defender's playback rested at the assumed blocks, the request held back there
  * (their view short of where it was asked from), and their Block was refused as "Automatum doesn't allow that choice":
- * neither could act. Now the request shows at the stop, and the defender's own block there branches.
+ * neither could act. The request is a move at the tip of the requester's line (owner 2026-12-12): before its point it neither
+ * shows nor holds the defender back. The same answer at the stop is taken and the request shows once the defender's view has
+ * reached it; a different answer branches and the request goes with the discarded line.
  */
 class UndoRequestAtAssumptionTest : E2e() {
     private fun goOn(player: E2ePlayer) {
@@ -44,10 +46,11 @@ class UndoRequestAtAssumptionTest : E2e() {
         bob.node(SemanticsMatcher("node #${token.id}") { it.id == token.id }).performClick()
     }
 
-    // HIS-251, HIS-210, HIS-187, HIS-097, HIS-100 (FRY44N): Alice attacks with her Brute, assumes Bob has no blockers, plays on to the
-    // damage and asks to undo to a point after the assumption. Bob's phone rests at his stop at her assumed blocks: "Alice asks to
-    // undo" shows there; he denies, then blocks with his token: a branch, and Alice's damage is taken back
-    @Test fun anUndoRequestAfterAnAssumptionDoesNotLockTheStop() {
+    /**
+     * Alice attacks with her Brute, assumes Bob has no blockers, plays on to the damage and asks to undo to a point after the
+     * assumption. Bob's phone rests at his stop at her assumed blocks, before the point she asked from: no request there.
+     */
+    private fun bobAtTheStopBeforeARequest() {
         startGame(TestDeck("Brutes", listOf(TestCards.mountain to 20, TestCards.brute to 20)), TestDeck.thirds(TestCards.herald),
             deal = { a, b -> "Cinder Brute" in hand(a) && "Mountain" in hand(b) && "Ember Herald" in hand(b) })
         bothOpen()
@@ -86,15 +89,43 @@ class UndoRequestAtAssumptionTest : E2e() {
             line[line.indexOfFirst { it.assumed?.input is Input.DeclareBlockers } + 1].id
         }
         alice.game!!.requestUndo(target, "misclick")
-        waitUntil("the request on the server") { serverGame()?.rewindRequest != null }
-        // The request shows at Bob's stop, although his view is short of where she asked from
-        waitUntil("Bob asked to accept the undo at his stop") { bob.shows(hasTestTag("request-accept")) }
+        waitUntil("the request on the server and on Bob's phone") {
+            serverGame()?.rewindRequest != null && bob.game?.shown?.request != null && bob.settled(this)
+        }
+        // Not at Bob's stop: it comes after it (never a request "from the future")
+        waitUntil("Bob's phone holding the request back at the stop") { bob.game?.shown?.requestHeld == true && bob.settled(this) }
         assertTrue(bob.status is GameDevice.Status.Stopped && bob.game?.shown?.behind == true, "still at the stop, events after it to show")
-        assertTrue("playback rests at the stop" in AppLog.text(), "the showing at the stop in the app log")
-        bob.node(hasTestTag("request-deny")).performClick()
-        waitUntil("the request closed") { serverGame()?.rewindRequest == null && bob.game?.shown?.request == null }
-        // His own block at the stop: a branch
+        assertTrue("answered without the request" in AppLog.text(), "the request held back at the stop in the app log")
+        assertFalse(bob.shows(hasTestTag("request-accept")), "no request dialog at the stop")
         bob.combatWorkedOut(this)
+    }
+
+    // HIS-251, HIS-210, HIS-187, HIS-100 (FRY44N, owner 2026-12-12): at his stop before the point Alice asked from, Bob's own
+    // "No blocks", the same as her assumption, is taken; his playback goes on, and her request shows once his view reaches it
+    @Test fun theSameAnswerAtTheStopGoesOnToTheUndoRequest() {
+        bobAtTheStopBeforeARequest()
+        waitUntil("Bob's No blocks at the stop") { bob.stepArrow() == "No blocks" && bob.settled(this) }
+        val lines = serverGame()!!.lines
+        bob.tap("No blocks")
+        waitUntil("Bob asked to accept the undo once his view reaches where Alice asked it from") {
+            if (!bob.shows(hasTestTag("request-accept"))) goOn(bob)
+            bob.shows(hasTestTag("request-accept"))
+        }
+        assertTrue(bob.game?.shown?.behind == false, "the request shows only with nothing left to show before it")
+        assertFalse(bob.refusalSeen, "Bob's No blocks isn't refused: ${bob.shownTexts}")
+        assertTrue(bob.shownTexts.none { "doesn't allow" in it || "undo request is open" in it }, "${bob.shownTexts}")
+        assertTrue(serverGame()!!.lines == lines, "no branch")
+        bob.node(hasTestTag("request-deny")).performClick()
+        waitUntil("the request closed on both phones") {
+            serverGame()?.rewindRequest == null && bob.game?.shown?.request == null && alice.game?.shown?.request == null
+        }
+    }
+
+    // HIS-251, HIS-210, HIS-187, HIS-097 (FRY44N, owner 2026-12-12): at his stop before the point Alice asked from, Bob blocks
+    // with his token: a branch, taken although her request is open; Alice's line after the assumption is taken back and the
+    // request goes with it, never shown to Bob
+    @Test fun aDifferentAnswerAtTheStopBranchesAndTheUndoRequestGoes() {
+        bobAtTheStopBeforeARequest()
         tapBobsToken()
         run(skip = java.time.Duration.ofSeconds(1))
         bob.bandCard("Cinder Brute", owner = alice).performClick()
@@ -105,7 +136,10 @@ class UndoRequestAtAssumptionTest : E2e() {
             serverGame()?.let { s -> s.lines > lines } == true && bob.engine { device.session.pending.isEmpty() }
         }
         assertFalse(bob.refusalSeen, "Bob's block isn't refused: ${bob.shownTexts}")
-        assertTrue(bob.shownTexts.none { "doesn't allow" in it }, "${bob.shownTexts}")
-        assertNull(serverGame()?.rewindRequest)
+        assertTrue(bob.shownTexts.none { "doesn't allow" in it || "undo request is open" in it }, "${bob.shownTexts}")
+        waitUntil("the request gone on both phones") {
+            serverGame()?.rewindRequest == null && bob.game?.shown?.request == null && alice.game?.shown?.request == null
+        }
+        assertFalse(bob.shows(hasTestTag("request-accept")), "Bob never asked")
     }
 }

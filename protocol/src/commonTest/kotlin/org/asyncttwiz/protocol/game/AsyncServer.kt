@@ -63,7 +63,7 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
      * back to the branch point. */
     fun submit(submission: Submission, author: PlayerId): Result<Acceptance.Result> = try {
         val oldHead = head
-        val result = Acceptance.accept(history, head, warm, submission, author, heads, lines + 1, rewindTarget = request?.target,
+        val result = Acceptance.accept(history, head, warm, submission, author, heads, lines + 1, rewind = request,
             aliases = aliases, reveals = reveals, ids = { "r${++ids}" }, quick = quick, lineBranch = lineBranch, autoplay = autoplay)
         when (result) {
             is Acceptance.Reapplied -> {
@@ -96,7 +96,7 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
                 head = event.id
                 warm = result.live
                 if (result.authorHead) heads[author] = event.id
-                // A concession ends an open undo request
+                // A concession ends an open undo request; so does a branch past it (only those are taken while one is open, HIS-210)
                 request = null
             }
             is Acceptance.Confirmed -> {

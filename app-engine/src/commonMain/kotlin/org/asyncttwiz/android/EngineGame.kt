@@ -1896,44 +1896,29 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     private var loggedRequest: String? = null
 
     /**
-     * HIS-251 (owner 2026-11-25): whether the other player's open undo request is held back from this player: their view
-     * hasn't yet shown the newest event the requester had when asking (the requester's local head as the server keeps it).
-     * Playback runs on meanwhile; skipping it shows everything at once, so the request shows then. A requester's head this
-     * device doesn't hold holds it back only while events are still to show. Playback resting at a stop at this player's
-     * decision (an assumption about them, HIS-187) counts as caught up (owner 2026-12-12, problem report FRY44N): they can't
-     * go on past it without answering, so the request shows there; a different answer there branches and takes it away
-     * with the chain it was about (HIS-210). While the player's own events are on their way (such a branch) it stays held
-     * back: the server's answer says whether it still stands. Each change is logged.
+     * HIS-251 (owner 2026-11-25), HIS-210 (owner 2026-12-12, problem report FRY44N): whether the other player's open undo
+     * request is held back from this player: their view hasn't yet reached the point it was asked from (the newest event the
+     * requester had then, their local head as the server keeps it; [GameDevice.requestReached]). Playback runs on meanwhile,
+     * and a stop at an assumption about this player before that point waits for their answer without the request (never a
+     * request "from the future"); skipping the playback shows everything at once, so the request shows then. Each change is
+     * logged.
      */
     private fun requestHeldBack(): Boolean {
         val session = device.session
         val request = device.request?.takeIf { it.by != me }
         val from = request?.let { device.localHeads[PlayerId(it.by)] }
-        val at = from?.let { session.indexOf(it) }
-        val seen = session.indexOf(session.localHead) ?: -1
-        val stop = (device.status as? GameDevice.Status.Stopped)?.takeIf { !it.paused }
-        val held = when {
-            request == null || from == null -> false
-            session.pending.isNotEmpty() -> true
-            stop != null -> false
-            at == null -> session.behind
-            else -> at > seen
-        }
-        val key = request?.let { "${it.by}/${it.target}/${it.message.hashCode()}/$held/${stop != null}/${session.pending.isNotEmpty()}" }
+        val held = request != null && !device.requestReached()
+        val stop = device.status as? GameDevice.Status.Stopped
+        val key = request?.let { "${it.by}/${it.target}/${it.message.hashCode()}/$held/${stop?.event?.id}" }
         if (key != loggedRequest) {
             loggedRequest = key
             if (request != null) AppLog.info("undo", "Undo request of ${request.by.take(8)} back to ${request.target.take(8)}" +
                 (if (request.message.isNotBlank()) " (\"${request.message.take(80)}\")" else "") + ", asked from ${from?.take(8) ?: "an unknown head"}: " +
-                if (held && session.pending.isNotEmpty()) "held back while ${session.pending.size} own event(s) are on their way " +
-                    "(the server's answer says whether it still stands), this view at ${session.localHead.take(8)}"
-                else if (held) "held back, this view at ${session.localHead.take(8)} " +
-                    (if (at == null) "with ${session.buffered.size} events still to show (the requester's head not on this device's line)"
-                    else "is ${at - seen} events short of it") + "; playback goes on"
-                else if (stop != null && (at == null && session.behind || at != null && at > seen)) "shown, playback rests at the stop " +
-                    "before ${stop.event.id.take(8)} at this player's decision (assumed ${stop.assumed::class.simpleName}), " +
-                    "${session.buffered.size} events still to show: a different answer there branches and takes the request away"
-                else "shown, this view at ${session.localHead.take(8)} has caught up" +
-                    (if (at == null && from != null) " (the requester's head not on this device's line, nothing left to show)" else ""))
+                (if (held) "held back, this view at ${session.localHead.take(8)} hasn't reached it (${session.buffered.size} event(s) to show, " +
+                    "${session.pending.size} own on their way)" + (stop?.let { s -> "; playback rests at the stop before ${s.event.id.take(8)} " +
+                    "(assumed ${s.assumed::class.simpleName}), answered without the request: the same answer goes on toward it, a different one " +
+                    "branches and takes it away" } ?: "; playback goes on")
+                else "shown, this view at ${session.localHead.take(8)} has reached it"))
         }
         return held
     }

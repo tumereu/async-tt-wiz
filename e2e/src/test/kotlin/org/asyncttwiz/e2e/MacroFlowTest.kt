@@ -149,7 +149,7 @@ class MacroFlowTest : E2e() {
     private fun record(loop: Loop, bobAlong: Boolean = true) {
         alice.tap("Table actions")
         waitUntil("Alice's table actions") { alice.showsText("Record macro (experimental)") }
-        alice.text("Record macro").performClick()
+        alice.text("Record macro (experimental)").performClick()
         waitUntil("the recording band") { alice.shows(hasContentDescription("Recording · 0 steps", substring = true)) }
         loop.round(this)
         settle("the recorded round done", bobAlong)
@@ -205,7 +205,7 @@ class MacroFlowTest : E2e() {
         // STK-250: repeated again from Table actions → Macros, ×10: the Shards stop it after 2 rounds
         alice.tap("Table actions")
         waitUntil("Alice's table actions") { alice.showsText("Macros (experimental)") }
-        alice.text("Macros").performClick()
+        alice.text("Macros (experimental)").performClick()
         waitUntil("the Macros list") { alice.shows(hasContentDescription("Macro of ", substring = true)) }
         alice.text("Repeat ×10").performClick()
         val ended = repeatEnded()

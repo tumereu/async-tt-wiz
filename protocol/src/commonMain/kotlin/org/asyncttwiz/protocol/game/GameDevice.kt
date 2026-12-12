@@ -4546,9 +4546,9 @@ class GameDevice(
                 }
                 if (Host.decider(s, d.player) == me) { mine()?.let { return it }; continue }
                 // Owner, 2026-12-12: the other player's decisions are left out of macros, so their question stops the round
-                return stop("${at()}, the other player would be asked (${d.kind})")
+                return stop("${at()}, the other player would be asked a question")
             }
-            val holder = s.priority.holder ?: return if (step >= steps.size) done() else stop("the game went on to ${s.turn.step}")
+            val holder = s.priority.holder ?: return if (step >= steps.size) done() else stop("the game went on to " + s.turn.step.toString().replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase())
             if (Host.decider(s, holder) == me) {
                 // The next step answers a question still to come over the Stack (the recorded round's pass here was made for the
                 // player by the other device's assumption of it, or folded in elsewhere): the player's pass lets it come

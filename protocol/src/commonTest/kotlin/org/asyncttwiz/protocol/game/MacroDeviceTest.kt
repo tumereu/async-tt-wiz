@@ -312,7 +312,7 @@ class MacroDeviceTest {
             assertEquals(aliceLife, life(sim, sim.alice))
             assertEquals(bobLife, life(sim, sim.bob))
             val ended = assertNotNull(alices.macroShown()?.run?.ended)
-            assertTrue(ended.startsWith("Stopped after 0 of 3: step ") && ended.contains(", the other player would be asked (May)"), ended)
+            assertTrue(ended.startsWith("Stopped after 0 of 3: step ") && ended.contains(", the other player would be asked a question"), ended)
             assertEquals(ended, Macros.ended(assertNotNull(sim.server.line().last().macro)))
         }
     }

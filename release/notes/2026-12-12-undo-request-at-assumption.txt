@@ -1,0 +1,1 @@
+1: When the other player asks to undo while you are answering something they assumed (such as their "no blockers"), the request now shows right there, and blocking differently is no longer stuck behind it.

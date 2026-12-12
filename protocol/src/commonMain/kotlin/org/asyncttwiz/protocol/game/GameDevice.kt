@@ -2412,7 +2412,7 @@ class GameDevice(
     private fun act(input: Input, table: List<TableChange>, follow: (GameModel) -> Input?, replay: ArrayDeque<Input>?,
         performed: (() -> Unit)? = null, automatic: Boolean = false): Acted {
         if (!automatic) { endChain("own action"); if (run?.waiting == null) run?.let { endRun("you acted", null) } }
-        refusal(input)?.let { return Acted.Refused(it) }
+        refusal(input, past = !automatic && branchesPastRequest(input))?.let { return Acted.Refused(it) }
         if (!session.behind) return make(input, assumed = false, follow = follow, table = table, player = !automatic, performed = performed)
         val stop = status as? Status.Stopped
         // An answer of the player's own ends a pause (§27): playback goes on by their mode after it
@@ -2484,12 +2484,31 @@ class GameDevice(
         return step.input
     }
 
-    private fun refusal(input: Input?): String? = when {
+    /**
+     * HIS-210, HIS-187, HIS-097 (owner 2026-12-12, problem report FRY44N): whether the player's [input] at their playback's
+     * stop is an answer other than the assumed one there (a branch) whose discarded line holds the open undo request's target:
+     * assumptions are conditions, so the request about the chain built on one goes with it and doesn't hold the answer back
+     * (the server's [Acceptance.discardsRequest]). With [input] null (a draft opened at the stop, its first input not known
+     * yet): whether such an answer is possible there; the draft's send decides by its first input. Logged when it applies.
+     */
+    private fun branchesPastRequest(input: Input?): Boolean {
+        val r = request ?: return false
+        val stop = status as? Status.Stopped ?: return false
+        if (!session.behind || input is Input.Concede) return false
+        if (input != null && (Acceptance.confirms(input, stop.assumed) || Reapply.opening(stop.event, model.engine))) return false
+        if (session.buffered.firstOrNull()?.id != stop.event.id || session.buffered.none { it.id == r.target }) return false
+        remember("undo request ${asked(r)} doesn't hold back ${input ?: "a draft"} at the stop before ${stop.event.id.take(8)} " +
+            "(assumed ${stop.assumed}): ${if (input == null) "a different answer there" else "this answer"} discards the requested point with the line (${where()})")
+        return true
+    }
+
+    /** Why the player can't act now, or null; [past]: an open undo request doesn't hold this one back ([branchesPastRequest]). */
+    private fun refusal(input: Input?, past: Boolean = false): String? = when {
         needsReload -> "reload"
         holding && input !is Input.Concede -> "playback"
         session.drafting -> "drafting"
         input is Input.Concede -> null
-        request != null -> REWIND_REQUESTED
+        request != null && !past -> REWIND_REQUESTED.also { remember("held back by the undo request ${asked(request)}: ${input ?: "a draft"} at ${where()}") }
         locked && input !is Input.AgreedResult -> "suggestion"
         else -> null
     }
@@ -2514,7 +2533,7 @@ class GameDevice(
     fun begin(): EventBuilder? {
         endChain("own action")
         if (run?.waiting == null) run?.let { endRun("you acted", null) }
-        if (refusal(null) != null) return null
+        if (refusal(null, past = branchesPastRequest(null)) != null) return null
         val stop = if (session.behind) status as? Status.Stopped ?: return null else null
         draftBefore = informationRule { if (tentative()) InformationRule.Before.of(model) else null }
         val builder = open()
@@ -3360,11 +3379,21 @@ class GameDevice(
         send(GameAction.EngineAnswerRewind(accept))
     }
 
-    /** Takes the player's own open request back. */
+    /** Takes the player's own open request back: once; nothing when no request of theirs is open or their cancel of it is
+     * already on its way (problem report J6HPKA: a second tap while the first was on its way was refused as a fault). */
     fun cancelRequest() {
-        remember("undo request cancelled: ${asked(request)}")
+        val r = request
+        if (r == null || r.by != me.value || cancelling == r) {
+            remember("undo request cancel not sent: ${if (r == null || r.by != me.value) "no request of this player's open (${asked(r)})" else "its cancel is on its way"}")
+            return
+        }
+        cancelling = r
+        remember("undo request cancelled: ${asked(r)} at ${where()}")
         send(GameAction.EngineCancelRewind)
     }
+
+    /** The open request whose cancel this device sent ([cancelRequest]); forgotten when the request changes. */
+    private var cancelling: EngineRewindRequest? = null
 
     /** What the request dialog shows the player asked (§10): the board at the target when they have seen it, else at
      * their local head with [unseen] ("and actions you haven't seen yet"); never how many events go. */
@@ -3485,6 +3514,7 @@ class GameDevice(
             reportAgain()
             if (request != update.rewindRequest) remember("undo request now: ${asked(update.rewindRequest)} (was ${asked(request)})")
             request = update.rewindRequest
+            if (cancelling != request) cancelling = null
             // The server confirmed where this device branched: it can't follow (the rules agree, so only after a fault)
             if (update.confirmed?.let(session::supersedes) == true) { needsReload = true; remember("reload: ${update.confirmed} superseded") }
         }
@@ -3642,6 +3672,13 @@ class GameDevice(
                 sentSettings.removeAll { it.first == action.settings }
                 autoplaySent.remove(action.settings.autoplay)
                 note(Note.Refused(reason))
+            }
+            // J6HPKA: a cancel the server finds nothing to cancel for (the request was closed already: answered, cancelled from
+            // this device a moment before, or gone with a branch) did what it was for
+            GameAction.EngineCancelRewind -> {
+                cancelling = null
+                if (reason == "inapplicable") remember("undo request cancel found no request open: already closed, nothing to tell")
+                else note(Note.Refused(reason))
             }
             else -> note(Note.Refused(reason))
         }

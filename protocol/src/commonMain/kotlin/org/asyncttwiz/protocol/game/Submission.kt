@@ -617,8 +617,10 @@ object Acceptance {
     /**
      * Accepts [sent] by [author] on the main line ending at [head] with each player's local head [heads] (a player
      * without one is at the root); [nextLine] is the line a branch starts (one past the line counter: while the head's
-     * line is behind the counter, after a rewind, an event at the head starts the counter's line, [Rewind.lineDue]); [rewindOpen]: an undo request is open, so
-     * only a concession is taken (I-D56 §10); [aliases]: the author's earlier submissions dropped as duplicates of
+     * line is behind the counter, after a rewind, an event at the head starts the counter's line, [Rewind.lineDue]); [rewindTarget]: the
+     * target of the open undo request, so only a concession is taken (I-D56 §10, HIS-210), and the author's answer at an
+     * unconfirmed assumption about them that differs from it when the line that answer discards holds that target (a branch,
+     * HIS-097, HIS-187: the request goes with the chain it was about, [discardsRequest]); [aliases]: the author's earlier submissions dropped as duplicates of
      * main-line events, by id ([Confirmed.alias]): a submission made on one is taken on its event; [reveals]: the game's
      * assume reveal settings, the cards the information rule lets through (LOB-135), and its reshuffle switches (HIS-042):
      * a branch's new line reshuffles with "Reshuffle libraries on branch", the line due at the head with the switch of
@@ -626,7 +628,7 @@ object Acceptance {
      * or accepted with a new event, [warm] is used up.
      */
     fun accept(history: GameHistory, head: String, warm: LiveState?, sent: Submission, author: PlayerId,
-        heads: Map<PlayerId, String>, nextLine: Int, rewindOpen: Boolean = false, aliases: Map<String, String> = emptyMap(),
+        heads: Map<PlayerId, String>, nextLine: Int, rewindTarget: String? = null, aliases: Map<String, String> = emptyMap(),
         reveals: org.asyncttwiz.protocol.AssumeReveals = org.asyncttwiz.protocol.AssumeReveals.NONE,
         ids: () -> String = { error("No ids for re-made events") }, quick: Set<PlayerId> = emptySet(), lineBranch: Boolean = false,
         autoplay: Map<PlayerId, Autoplay> = emptyMap()): Result {
@@ -634,7 +636,8 @@ object Acceptance {
         val concession = submission.acts.filterIsInstance<Act.Perform>().firstOrNull()?.input.let { it is Input.Concede && it.player == author }
         var used: LiveState? = null
         try {
-            if (rewindOpen && !concession) throw Refusal("rewindRequested")
+            val branchesPastRequest = rewindTarget != null && !concession && discardsRequest(history, head, submission, author, heads, rewindTarget)
+            if (rewindTarget != null && !concession && !branchesPastRequest) throw Refusal("rewindRequested")
             if (submission.id == history.store.rootId || history.store.node(submission.id) != null) throw Refusal("Event ${submission.id} exists")
             val own = heads[author] ?: history.store.rootId
             val ahead = MainLine.after(history, head, own) ?: throw Refusal("stale")
@@ -684,6 +687,8 @@ object Acceptance {
             if (about == author && !concession && assumed?.assumedBy != null) {
                 val model = state(parent).also { atParent = it }
                 if (Reapply.opening(next, model.engine)) {
+                    // The re-made line keeps the requested point's events under new ids: the request stays, so this waits for its answer
+                    if (branchesPastRequest) throw Refusal("rewindRequested")
                     val oldBase = model.copy()
                     val event = Authority.make(model, submission.copy(acts = submission.acts.filter { it !is Act.NewLine }), author,
                         Authority.Rules(reveals = reveals, quick = quick, autoplay = autoplay))
@@ -706,6 +711,31 @@ object Acceptance {
             refusal.state = used ?: warm
             throw refusal
         }
+    }
+
+    /**
+     * HIS-210, HIS-187, HIS-097 (owner 2026-12-12, problem report FRY44N): whether [submission] by [author] is their answer
+     * at an unconfirmed assumption about them, other than the assumed one, whose branch discards the open undo request's
+     * [target] with the rest of the line: assumptions are conditions, so the request about the chain built on one goes with
+     * it and doesn't hold the answer back. The same rule on the device ([GameDevice.act]). Only the plain branch (a new
+     * line at the assumption); a confirming answer makes the chain real, and the request then holds as ever.
+     */
+    fun discardsRequest(history: GameHistory, head: String, submission: Submission, author: PlayerId, heads: Map<PlayerId, String>,
+        target: String): Boolean {
+        val own = heads[author] ?: history.store.rootId
+        val ahead = MainLine.after(history, head, own) ?: return false
+        val parent = submission.parentId
+        val at = if (parent == own) 0 else ahead.indexOfFirst { it.id == parent } + 1
+        if (parent != own && at == 0) return false
+        val rest = ahead.drop(at)
+        val next = rest.firstOrNull() ?: return false
+        val step = next.assumed ?: return false
+        val assumed = step.input ?: return false
+        val first = submission.acts.filterIsInstance<Act.Perform>().firstOrNull() ?: return false
+        if (first.assumed || submission.acts.firstOrNull() !is Act.NewLine) return false
+        if (assumedAbout(step, next, (heads.keys + author).distinct()) != author) return false
+        if (confirms(first.input, assumed)) return false
+        return rest.any { it.id == target }
     }
 
     /**

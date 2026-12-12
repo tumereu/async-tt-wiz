@@ -165,7 +165,7 @@ internal class EngineAppSim(val f: EngineGameFixture, private val worker: (Strin
             is GameAction.Submit -> try {
                 val oldHead = head
                 when (val result = Acceptance.accept(history, head, warm, action.submission, me, heads.mapKeys { PlayerId(it.key) },
-                    lines + 1, rewindOpen = request != null, ids = { DeviceRandom.uuid() })) {
+                    lines + 1, rewindTarget = request?.target, ids = { DeviceRandom.uuid() })) {
                     // HIS-115: as the server, the event and the other player's line made again after it
                     is Acceptance.Reapplied -> {
                         val event = result.event
@@ -225,7 +225,9 @@ internal class EngineAppSim(val f: EngineGameFixture, private val worker: (Strin
                 else { request = null; broadcast(emptyList(), p) }
             }
             GameAction.EngineCancelRewind ->
-                if (request?.by != p) refuse(p, action, "accessDenied") else { request = null; broadcast(emptyList(), p) }
+                // As the server: nothing open is "inapplicable", another player's request "accessDenied"
+                if (request == null) refuse(p, action, "inapplicable")
+                else if (request?.by != p) refuse(p, action, "accessDenied") else { request = null; broadcast(emptyList(), p) }
             is GameAction.EngineSettings -> settings[p] = action.settings
             else -> error("not an engine action: $action")
         }

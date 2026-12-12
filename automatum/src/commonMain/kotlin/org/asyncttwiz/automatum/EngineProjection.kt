@@ -64,11 +64,13 @@ object EngineProjection {
     /** The board of [model] for [viewer], on [base] (the play as it started: its ids, containers, players, card data);
      * [nodeId] is the shown event; [attention]: who acts on it for the viewer (TRN-013); [move]: whose move the game is
      * for the viewer (TRN-058); [tokenArt] finds the engine's tokens' pictures (SYS-072), which the caller keeps in
-     * [pictures] across boards. [sight]: a replay's (owner, 2026-11-29): what at least one player could see is shown, not
+     * [pictures] across boards, and what made each token in [makers] (the log forgets it after a turn; prod report of a Pest
+     * token drawn without its picture). [sight]: a replay's (owner, 2026-11-29): what at least one player could see is shown, not
      * what [viewer] could ([viewer] is then only whose seat is at the bottom). */
     fun project(base: PlayState, model: GameModel, viewer: String, nodeId: String, attention: String? = null,
         staging: Staging? = null, tokenArt: TokenArt = TokenArt.None, pictures: MutableMap<ObjectId, SubmittedDefinition> = HashMap(),
-        move: String? = null, sight: ReplaySight? = null): Board {
+        move: String? = null, sight: ReplaySight? = null,
+        makers: MutableMap<ObjectId, arcanum.engine.change.CausedBy?> = HashMap()): Board {
         val state = model.engine
         val table = model.table
         val me = PlayerId(viewer)
@@ -82,8 +84,8 @@ object EngineProjection {
             board0.containers.firstOrNull { it.zone == zone && it.accountId == player && !it.temp }
         val stackContainer = board0.containers.first { it.zone == PlayZone.STACK }
 
-        // What made each token, while the log still says (this and last turn): for its picture (SYS-072)
-        val madeBy = HashMap<ObjectId, arcanum.engine.change.CausedBy?>()
+        // What made each token, for its picture (SYS-072): the log says it for this and last turn; [makers] keeps it after that
+        val madeBy = makers
         for (logged in arcanum.engine.Inspect.events(state)) (logged.change as? Change.Created)?.let { c -> c.objects.forEach { madeBy[it.obj.id] = c.by } }
         // MDLPM7: what each object and Stack item looks like, worked out in one place ([ShownObjects]): the prepared card's data, a
         // copy as the card its copiable values came from, a token with its best matching token printing (SYS-072)

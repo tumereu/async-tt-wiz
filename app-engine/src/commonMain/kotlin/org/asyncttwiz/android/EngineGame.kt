@@ -612,7 +612,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             else -> null
         }
         return runCatching {
-            table(EngineProjection.project(base, rest.model, me, rest.at, attention, staging, tokenArt, pictures, move), rest.model, rest.at)
+            table(EngineProjection.project(base, rest.model, me, rest.at, attention, staging, tokenArt, pictures, move, makers = makers), rest.model, rest.at)
         }.onFailure { AppLog.warn("game", "Point ahead at ${rest.at.take(8)} not projected: ${it.message}") }.getOrNull()
     }
 
@@ -678,7 +678,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         }
         boardsBuilt++
         val sight = sightAt(model, nodeId)
-        val play = table(EngineProjection.project(base, model, boardViewer, nodeId, attention, staging, tokenArt, pictures, move, sight), model, nodeId,
+        val play = table(EngineProjection.project(base, model, boardViewer, nodeId, attention, staging, tokenArt, pictures, move, sight, makers), model, nodeId,
             boardViewer, sight)
         built = Built(model, model.changes, model.table, staging, tokenArt, base, play)
         return play
@@ -1059,7 +1059,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val died = LinkedHashSet<String>()
         fun add(i: Int, dealt: Boolean) {
             val model = GameModel(state.deepCopy(), tables[i])
-            boards += Step(EngineProjection.project(base, model, me, tip, attention, staging, tokenArt, pictures, move), model, dealt, origin(i, applied),
+            boards += Step(EngineProjection.project(base, model, me, tip, attention, staging, tokenArt, pictures, move, makers = makers), model, dealt, origin(i, applied),
                 died.toSet())
             died.clear()
             if (boards.size > EngineMotion.MAX_STEPS) boards.removeAt(0).let { gone -> boards[0].died = gone.died + boards[0].died }
@@ -1134,7 +1134,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         } ?: return null
         if (model.stale) return null
         val sight = sightAt(model, id)
-        return table(EngineProjection.project(base, model, boardViewer, id, null, null, tokenArt, pictures, sight = sight), model, id, boardViewer, sight)
+        return table(EngineProjection.project(base, model, boardViewer, id, null, null, tokenArt, pictures, sight = sight, makers = makers), model, id, boardViewer, sight)
     }
 
     // ---- Older history (HIS-111, HIS-099, owner 2026-11-07: the timeline and Undo reach the game's first event)
@@ -1293,6 +1293,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             if (r != null) r.tokenArtSet() else worker.run { artWaiting = !value.ready(); forgetPlainTokens(); publish() }
         }
     private val pictures = HashMap<arcanum.engine.state.ObjectId, org.asyncttwiz.protocol.SubmittedDefinition>()
+    /** What made each token shown in this game, kept after the engine's log forgets it (prod report: a Pest token looked up
+     * again two turns on had no maker, and no picture), for its picture ([EngineProjection.project]). */
+    private val makers = HashMap<arcanum.engine.state.ObjectId, arcanum.engine.change.CausedBy?>()
 
     /** Whether [tokenArt] had no card records to look in when last asked ([TokenArt.ready]): the engine's ticks ask again
      * until it has ([tick]). Engine thread. */

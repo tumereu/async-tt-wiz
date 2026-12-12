@@ -113,6 +113,14 @@ private fun RowScope.OrderRowContent(card: ChoiceCardData, line: String, inspect
         style = androidx.compose.ui.text.TextStyle(fontSize = 11.sp, lineHeight = 14.sp))
 }
 
+/** STK-022 (fault 2YMNXT: the speed rule's trigger read "Trigger 1"): the card of [trigger] when the rules give it a player with no
+ * source: an ability card named after the rule ("Speed"), as its Stack entry is; null for any other trigger. */
+fun ruleTriggerCard(trigger: arcanum.engine.decision.TriggerOption): ChoiceCardData? {
+    val rule = org.asyncttwiz.automatum.StackAbilityText.ruleName(trigger.source, trigger.origin) ?: return null
+    return ChoiceCardData("trigger/${trigger.index}", null, rule, null, shown = true,
+        ability = StackAbilityShown(triggered = true, source = rule, text = trigger.text.orEmpty().trim()))
+}
+
 /**
  * STK-030, CR 603.3b (owner gallery review, 2026-11-06): triggers to order as a drag-to-reorder list, each its source's
  * card with its own line, opening in the suggested order with the one that resolves first at the top; OK puts them on.
@@ -127,7 +135,7 @@ fun OrderTriggersSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBo
     LaunchedEffect(decision.id) {
         AppLog.info("decision", "Order triggers ${decision.id.value}: " + decision.triggers.joinToString("; ") { trigger ->
             val source = trigger.source
-            "#${trigger.index} source ${source ?: "none"}" +
+            "#${trigger.index} source ${source ?: "none"}, origin ${trigger.origin ?: "none"}" +
                 (source?.let { " (${objectName(flow, play, it)}, shown ${flow.shown(it)})" } ?: "") + ", text ${trigger.text ?: "none"}"
         })
     }
@@ -147,6 +155,7 @@ fun OrderTriggersSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBo
     }
     fun cardOf(index: Int): ChoiceCardData {
         val source = triggers[index]?.source
+        triggers[index]?.let(::ruleTriggerCard)?.let { return it }
         return (source?.let { choiceCardOf(flow, play, viewer, it) } ?: ChoiceCardData("trigger/$index", null,
             Faults.placeholder("OrderTriggersSection", "trigger without a source", "Trigger ${index + 1}",
                 mapOf("decision" to decision.id.value, "index" to "$index")), null, shown = true))

@@ -53,7 +53,8 @@ object UndoEntries {
      * the logs), for the action [step]. */
     data class Entry(val event: GameEvent, val step: EntryStep, val kind: String, val at: Int)
 
-    /** What the search found: an [Entry], or nothing with [why]; [fault] when the line has no sensible point at all. */
+    /** What the search found: an [Entry], or nothing with [why]; [fault] when the line has no sensible point at all (not when the
+     * search reached the first of the events given: the entry may lie before them). */
     sealed interface Found {
         data class At(val entry: Entry) : Found
         data class None(val why: String, val fault: Boolean) : Found
@@ -165,6 +166,10 @@ object UndoEntries {
                 return Found.None("your pass before $step is folded into ${e.id.take(8)} by ${e.author.take(8)} (a pass nobody could avoid)", fault = false)
             i--
         }
+        // Fault SGR8DR: reaching the first event held (the device's loaded window, or the game's start) is no fault: the entry
+        // lies before what is held; only a long run of others' events with nothing of the player's is
+        if (i < 0) return Found.None("no pass or action of yours in the ${start} event(s) held before " +
+            "${events.getOrNull(start)?.id?.take(8) ?: "the head"} (the start of the events held)", fault = false)
         return Found.None("no pass or action of yours in the ${start - 1 - i} event(s) before ${events.getOrNull(start)?.id?.take(8) ?: "the head"}", fault = true)
     }
 

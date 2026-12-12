@@ -312,7 +312,10 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
     // D2 (SYS-041): the table pans past an open Automatum panel by its height
     val dockedPanels = remember(coordinator) { DockedPanels().also { panels -> coordinator.panelInset = { panels.height } } }
     val computedBoard = rememberComputedBoard(play, accountId)
-    CompositionLocalProvider(LocalTableTapRelay provides relay, LocalTableChanges provides runtime.changes, LocalComputedBoard provides computedBoard,
+    // STK-220 (faults HY55HQ, EXFKFB): every Inspect on the table names the players, the other zones' chip's popup too, not only
+    // the toolkit's panels
+    val playerNames = remember(game) { gameNames(game) }
+    CompositionLocalProvider(LocalPlayerNames provides playerNames, LocalTableTapRelay provides relay, LocalTableChanges provides runtime.changes, LocalComputedBoard provides computedBoard,
         LocalOpponentPresence provides runtime.opponentPresence, LocalTableQuickChat provides runtime.quickChat,
         LocalDockedPanels provides dockedPanels, LocalDesktopHover provides desktopHover.takeIf { desktopFrame != null },
         LocalFingerTargets provides fingerTargets.takeIf { desktopFrame != null }) {

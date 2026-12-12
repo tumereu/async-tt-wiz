@@ -9,7 +9,8 @@ import org.asyncttwiz.protocol.DefinitionFace
  *    sharing most of its characteristics (types and subtypes, colours, P/T, rules text), then of the source's set
  *    (`sourceSet`), then the newest.
  * 2. Otherwise a token of the token's name (`named`) with all those characteristics, of the source's set first, then
- *    the newest.
+ *    the newest; else one whose rules text says the same in other words for itself ("When this token dies" for "When this
+ *    creature dies", as printings of different years word it; [Traits.looseText]).
  * 3. Otherwise none: the plain token frame.
  *
  * Only printings with a picture of their front (a Scryfall id, no back side) are chosen.
@@ -18,10 +19,18 @@ internal object TokenArtMatch {
     /** A token's characteristics, compared word by word: type words, subtypes, colours, P/T and rules-text parts. */
     data class Traits(val name: String, val types: Set<String>, val subtypes: Set<String>, val colors: Set<Char>,
         val power: String, val toughness: String, val text: List<String>) {
+        /** [text] with the token's words for itself ("this token", "this creature", …) as "this". */
+        val looseText: List<String> get() = text.map { it.replace(SELF, "this") }
+
         /** How many of the characteristics other than the name agree (0–4). */
         fun agreement(other: Traits) = listOf(types == other.types && subtypes == other.subtypes, colors == other.colors,
             power == other.power && toughness == other.toughness, text == other.text).count { it }
+
+        /** [agreement] with the rules text compared as [looseText]. */
+        fun looseAgreement(other: Traits) = agreement(other) + (if (text != other.text && looseText == other.looseText) 1 else 0)
     }
+
+    private val SELF = Regex("\\bthis (token|creature|artifact|enchantment|land|permanent)\\b")
 
     fun best(face: DefinitionFace, sourceSet: String?, related: List<CatalogPrinting>, named: List<CatalogPrinting>): CatalogPrinting? {
         val token = traits(face)
@@ -29,9 +38,12 @@ internal object TokenArtMatch {
             .mapNotNull { row -> traits(row)?.takeIf { it.name == token.name }?.let { row to it } }
         val tie = compareBy<Pair<CatalogPrinting, Traits>> { if (sourceSet != null && it.first.set == sourceSet) 0 else 1 }
             .thenByDescending { it.first.releaseDate }.thenBy { it.first.id }
-        usable(related).sortedWith(compareByDescending<Pair<CatalogPrinting, Traits>> { token.agreement(it.second) }.then(tie))
+        usable(related).sortedWith(compareByDescending<Pair<CatalogPrinting, Traits>> { token.agreement(it.second) }
+            .thenByDescending { token.looseAgreement(it.second) }.then(tie))
             .firstOrNull()?.let { return it.first }
-        return usable(named).filter { token.agreement(it.second) == 4 }.sortedWith(tie).firstOrNull()?.first
+        val named = usable(named)
+        return (named.filter { token.agreement(it.second) == 4 }.ifEmpty { named.filter { token.looseAgreement(it.second) == 4 } })
+            .sortedWith(tie).firstOrNull()?.first
     }
 
     /** The face name of the token printing [row] ([name]'s form): its `faceName` for a side of a double-faced token. */

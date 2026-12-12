@@ -1,0 +1,1 @@
+3: When you order your triggers, the speed increase now shows as "Speed" with its text instead of a numbered stand-in.

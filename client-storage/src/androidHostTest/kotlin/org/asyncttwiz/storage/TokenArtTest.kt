@@ -110,6 +110,21 @@ class TokenArtTest {
             .tokenArt(hare(), "Carrot Tart", id(1)), "no card records")
     }
 
+    // SYS-072 (prod report: a Pest token drawn with the plain frame, a fault): without its maker, a printing whose rules text names
+    // the token for itself in other words ("this token" for "this creature") is drawn over the plain frame; one saying it as the
+    // token does still comes first
+    @Test fun aTokenSayingItselfInOtherWordsStillFindsItsPicture() {
+        fun pest(n: Int, set: String, self: String) = token(n, set, name = "Pest", type = "Token Creature — Pest", colors = listOf("B", "G"),
+            power = "0", toughness = "1", text = "When $self dies, you gain 1 life.")
+        val face = hare("Pest", "Token Creature — Pest", "BG", "0", "1", "When this creature dies, you gain 1 life.")
+        install(Triple("NEW", "2026-01-01", listOf(pest(2, "NEW", "this token"))))
+        assertEquals(id(2), found(face), "the token's own words for itself aside")
+        install(Triple("OLD", "2021-01-01", listOf(pest(1, "OLD", "this creature"))), Triple("NEW", "2026-01-01", listOf(pest(2, "NEW", "this token"))))
+        assertEquals(id(1), found(face), "the same words first")
+        assertNull(found(hare("Pest", "Token Creature — Pest", "BG", "0", "1", "When this creature dies, you lose 1 life.")),
+            "other rules text keeps the plain frame")
+    }
+
     @Test fun keywordListsAndReminderTextReadAlike() {
         val a = TokenArtMatch.traits(hare(text = "Flying, haste"))
         val b = TokenArtMatch.traits(hare(text = "Flying\nHaste (This creature can attack and {T} as soon as it comes under your control.)"))

@@ -1941,7 +1941,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
                     "${session.pending.size} own on their way)" + (stop?.let { s -> "; playback rests at the stop before ${s.event.id.take(8)} " +
                     "(assumed ${s.assumed::class.simpleName}), answered without the request: the same answer goes on toward it, a different one " +
                     "branches and takes it away" } ?: "; playback goes on")
-                else "shown, this view at ${session.localHead.take(8)} has reached it"))
+                else "shown, this view at ${session.localHead.take(8)} has caught up to it (reached the point)"))
         }
         return held
     }
@@ -2121,7 +2121,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     fun undoNeedsRequest(target: String): Boolean? = worker.await {
         val session = local("undoNeedsRequest").session
         if (session.drafting) return@await null
-        val after = device.lineAfter(target) ?: return@await true
+        // HIS-210: judged without the line an undo past the other player's request not reached yet discards anyway
+        val after = device.undoLine(target) ?: return@await true
         if (after.isEmpty()) return@await null
         val at = (device.reach(target) as? GameDevice.Reach.State)?.model ?: return@await true
         val others = device.localHeads.filterKeys { it != PlayerId(me) }.values.toList()
@@ -2157,7 +2158,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     internal fun undoPreviewOn(target: String): UndoPreview {
         val session = device.session
         if (session.drafting) return UndoPreview(null, null)
-        val after = device.lineAfter(target) ?: return UndoPreview(null, true)
+        // HIS-210: judged without the line an undo past the other player's request not reached yet discards anyway
+        val after = device.undoLine(target) ?: return UndoPreview(null, true)
         val at = when (val reached = runCatching { device.reach(target) }.getOrNull()) {
             is GameDevice.Reach.State -> reached.model
             is GameDevice.Reach.Needs -> return UndoPreview(null, null, loading = true)
@@ -2168,7 +2170,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val needs = if (after.isEmpty()) null
             else org.asyncttwiz.protocol.game.Rewind.requestNeeded(at.copy(), target, after, PlayerId(me), others, device.assumeReveals.undoPastPasses, device.confirmedHead()) != null
         val board = runCatching { table(EngineProjection.project(base, at, me, target, null, null, tokenArt), at, target) }.getOrNull()
-        val libraries = reshuffledBy(after)
+        val libraries = reshuffledBy(device.lineAfter(target) ?: after)
         return UndoPreview(board, needs, libraries = libraries)
     }
 

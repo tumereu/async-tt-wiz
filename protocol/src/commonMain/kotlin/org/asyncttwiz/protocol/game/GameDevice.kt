@@ -2524,6 +2524,45 @@ class GameDevice(
     /** An open undo request that holds this player now ([requestReached]); one not reached yet is invisible to their moves. */
     private val requestHolds: Boolean get() = request != null && requestReached()
 
+    /**
+     * HIS-210 (owner 2026-12-12): where this player's own undo branches while the other player's open undo request is ahead
+     * of them: the first assumption about them still to show, when the point the request was asked from lies at or after it
+     * (the server's [Acceptance.undoBranch], by the same rule); null when it isn't so (no request, their own, reached, or not
+     * past such an assumption: the request holds their undo as ever). The undo is a move at their tip that differs from what
+     * the requester assumed: that line goes (with the request) whatever becomes of the undo, and whether the undo needs a
+     * request is judged without it ([undoLine]).
+     */
+    fun ownUndoBranch(): GameEvent? {
+        val r = request ?: return null
+        if (r.by == me.value || session.pending.isNotEmpty() || requestReached()) return null
+        val point = heads[PlayerId(r.by)] ?: return null
+        val buffered = session.buffered
+        val at = buffered.indexOfFirst { e -> assumedAboutMe(e) != null }
+        if (at < 0 || buffered.drop(at).none { it.id == point }) return null
+        return buffered[at]
+    }
+
+    /** Whether the open undo request holds this player's own undo back: it does unless the undo branches ([ownUndoBranch]). */
+    private fun requestHoldsUndo(): Boolean {
+        val r = request ?: return false
+        val branch = ownUndoBranch()
+        if (branch != null) remember("undo request ${asked(r)} not reached: this player's own undo branches at the assumption " +
+            "${branch.id.take(8)} about them (assumed ${branch.assumed?.input}), the line from it goes with the request (${where()})")
+        return branch == null
+    }
+
+    /**
+     * The main line's events after [target] that an undo to it takes back, as judged ([Rewind.judge]): [lineAfter], cut at
+     * the event where the undo branches past the other player's request ([ownUndoBranch]): that line goes anyway, so the
+     * requester's moves on it never make the undo a request (owner 2026-12-12: "we can accept bob losing their premoves").
+     */
+    fun undoLine(target: String): List<GameEvent>? {
+        val after = lineAfter(target) ?: return null
+        val branch = ownUndoBranch() ?: return after
+        val at = after.indexOfFirst { it.id == branch.id }
+        return if (at < 0) after else after.subList(0, at)
+    }
+
     /** Why the player can't act now, or null. */
     private fun refusal(input: Input?): String? = when {
         needsReload -> "reload"
@@ -3209,15 +3248,21 @@ class GameDevice(
         // TRN-065: a final result ended the game: nothing goes back any more
         if (isFinal()) return Undo.Unavailable("final")
         if (target == null) return Undo.Unavailable("nothing")
-        if (request != null) return Undo.Unavailable(REWIND_REQUESTED)
+        if (requestHoldsUndo()) return Undo.Unavailable(REWIND_REQUESTED)
         if (session.drafting || session.pending.isNotEmpty()) return Undo.Unavailable("sending")
-        val after = lineAfter(target) ?: return Undo.Request(target, "unknown")
+        val after = undoLine(target) ?: return Undo.Request(target, "unknown")
         if (after.isEmpty()) return Undo.Unavailable("nothing")
         val at = (reach(target) as? Reach.State)?.model ?: return Undo.Request(target, "unknown")
         val verdict = judged(at, target, after)
         if (verdict.reason != null) return Undo.Request(target, verdict.reason)
         forgetRemakes()
         send(GameAction.EngineRewind(target))
+        // HIS-210 (owner 2026-12-12): a free undo past the other player's request not reached yet takes it away with the line
+        request?.takeIf { it.by != me.value }?.let { r ->
+            remember("undo to ${target.take(8)} is free and branches before the undo request ${asked(r)} was reached: the request goes with the " +
+                "line from ${ownUndoBranch()?.id?.take(8)} (${where()})")
+            request = null
+        }
         undoLocally(target)
         return Undo.Free(target)
     }
@@ -3291,7 +3336,7 @@ class GameDevice(
         endChain("undo")
         if (holding) return Undo.Unavailable("playback")
         if (isFinal()) return Undo.Unavailable("final")
-        if (request != null) return Undo.Unavailable(REWIND_REQUESTED)
+        if (requestHoldsUndo()) return Undo.Unavailable(REWIND_REQUESTED)
         if (session.drafting) return Undo.Unavailable("drafting")
         if (session.pending.isEmpty() && remaking.isEmpty()) return undo()
         sentUndo()?.let { return it }
@@ -3351,7 +3396,7 @@ class GameDevice(
             queuedUndo = null
             return
         }
-        if (session.pending.isNotEmpty() || session.drafting || request != null) return
+        if (session.pending.isNotEmpty() || session.drafting || request != null && ownUndoBranch() == null) return
         queuedUndo = null
         if (id == AIM_QUEUED) {
             val aim = aim()
@@ -3402,7 +3447,9 @@ class GameDevice(
 
     /** Asks the other player to approve taking the line back to just after [target], with [message]. */
     fun requestUndo(target: String, message: String = "") {
-        remember("undo request asked to $target from ${where()}")
+        remember("undo request asked to $target from ${where()}" + (ownUndoBranch()?.let { b -> "; it branches before the open undo request " +
+            "${asked(request)} was reached: the line from the assumption ${b.id.take(8)} about this player (assumed ${b.assumed?.input}) goes with " +
+            "that request at once, and this one is open instead (HIS-210)" } ?: ""))
         send(GameAction.EngineRequestRewind(target, message))
     }
 

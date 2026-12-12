@@ -125,8 +125,9 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
     }
 
     /** Why [player]'s rewind to [target] needs a request, or null when it is free. */
-    fun rewindNeeds(player: PlayerId, target: String, passes: Boolean = false): String? {
-        val after = MainLine.after(history, head, target)!!
+    fun rewindNeeds(player: PlayerId, target: String, passes: Boolean = false, before: String? = null): String? {
+        // HIS-210: [before], where the undo branches past the other player's request, and the line from it isn't judged
+        val after = MainLine.after(history, head, target)!!.let { a -> if (before == null) a else a.takeWhile { it.id != before } }
         return Rewind.requestNeeded(stateAt(target), target, after, player, heads.filterKeys { it != player }.values.toList(), passes, heads[player])
     }
 
@@ -138,13 +139,13 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
     var rewound: Rewind.Reapplied? = null
         private set
 
-    fun rewind(player: PlayerId, target: String): List<GameEvent> {
+    fun rewind(player: PlayerId, target: String, branch: Boolean = false): List<GameEvent> {
         val after = MainLine.after(history, head, target)!!
         val gone = after.map { it.id }.toSet()
         val at = Rewind.reapplies(history.stateAt(target), after, player)
         store.remove(gone)
         val model = history.stateAt(target)
-        lines++; lineBranch = false
+        lines++; lineBranch = branch
         head = target
         warm = LiveState(target, model)
         var n = 0
@@ -169,7 +170,8 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
             rewound = r
             return r.standing + r.reapply.events
         }
-        val events = Rewind.again(model, target, after, player, lines, { "line${lines}s${n++}" }, reshuffle = reveals.reshuffleOnUndo) { add(it, model) }
+        val events = Rewind.again(model, target, after, player, lines, { "line${lines}s${n++}" },
+            reshuffle = if (branch) reveals.reshuffleOnBranch else reveals.reshuffleOnUndo) { add(it, model) }
         heads.replaceEach { _, h -> if (h in gone || h == target) head else h }
         request = null
         return events

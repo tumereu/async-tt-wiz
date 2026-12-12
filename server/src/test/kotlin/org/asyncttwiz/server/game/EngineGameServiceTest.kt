@@ -23,6 +23,7 @@ import org.asyncttwiz.protocol.game.GameSession
 import org.asyncttwiz.protocol.game.PlaySettings
 import org.asyncttwiz.protocol.game.ResponseMode
 import org.asyncttwiz.protocol.game.Submission
+import org.asyncttwiz.protocol.EngineRewindRequest
 import org.asyncttwiz.server.ServiceRuntime
 import org.asyncttwiz.server.accounts.AccountService
 import org.asyncttwiz.server.database.FoundationMigrations
@@ -439,17 +440,19 @@ class EngineGameServiceTest {
 
     /** Alice assumes Bob's pass in her upkeep, plays on and asks to undo to a point after it: the fixture, the board and
      * point at the assumption, Alice's line of events, and the line counter. */
-    private class RequestAhead(val f: Fixture, val parent: String, val model: GameModel, val line: List<String>, val lines: Int)
+    private class RequestAhead(val f: Fixture, val parent: String, val model: GameModel, val line: List<String>, val lines: Int,
+        val start: String = "", val bobKeep: Submission? = null)
 
     private fun requestAfterAssumedPass(runtime: ServiceRuntime, tag: String): RequestAhead {
         val flash = Cards.invent("Idle Flicker", "{0}", "Instant", "You gain 1 life.")
         val f = Fixture(runtime, engine = true, tag = tag, deck = List(20) { "Forest" } + List(20) { flash })
         val alice = f.device(f.a)
+        val start = alice.tip
         assertEquals("accepted", f.owner.execute(GameAction.Submit(alice.act(id(), Input.Answer(alice.model.engine.pending!!.decision.id,
             Answer.Option("Keep"))))).outcome)
         val bobKeep = f.device(f.b)
-        assertEquals("accepted", f.recipient.execute(GameAction.Submit(bobKeep.act(id(),
-            Input.Answer(bobKeep.model.engine.pending!!.decision.id, Answer.Option("Keep"))))).outcome)
+        val keep = bobKeep.act(id(), Input.Answer(bobKeep.model.engine.pending!!.decision.id, Answer.Option("Keep")))
+        assertEquals("accepted", f.recipient.execute(GameAction.Submit(keep)).outcome)
         val keeps = f.device(f.a)
         // Alice passes on, assuming Bob's passes: the first of them is the assumption Bob answers
         var atAssumption: Pair<String, GameModel>? = null
@@ -468,7 +471,57 @@ class EngineGameServiceTest {
         assertTrue(assumed >= 0 && line.size > assumed + 2, "Alice played on after the assumed pass: $line")
         // The request points past the assumed pass; it is asked from the tip of Alice's line
         assertEquals("accepted", f.owner.execute(GameAction.EngineRequestRewind(line[assumed + 1], "misclick")).outcome)
-        return RequestAhead(f, parent, model, line, f.snapshot().lines)
+        return RequestAhead(f, parent, model, line, f.snapshot().lines, start, keep)
+    }
+
+    // HIS-210 (owner 2026-12-12): Bob's own undo request, made at his decision before he reached Alice's request (her point lies
+    // past her assumed pass of his), is a move at his tip that differs from what she assumed: a branch. Her line from the
+    // assumption goes at once with her request, his request is the one open, shown to her at the point she is taken back to;
+    // denied, her discarded moves stay discarded
+    @Test fun `an own undo request before reaching the other's request branches and opens instead`() = withService { runtime ->
+        val r = requestAfterAssumedPass(runtime, "rqo")
+        val f = r.f
+        // Back past Alice's keep: her real input, so it needs her consent
+        assertEquals("requestNeeded", f.recipient.execute(GameAction.EngineRewind(r.start)).reason)
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineRequestRewind(r.start, "oops")).outcome)
+        val after = f.snapshot()
+        assertEquals(EngineRewindRequest(f.b.account.accountId, r.start, "oops"), after.rewindRequest, "Bob's request is the one open")
+        assertEquals(EngineRewindRequest(f.b.account.accountId, r.start, "oops"), f.snapshot(f.b).rewindRequest)
+        assertEquals(r.parent, after.headId, "Alice's line from the assumed pass went")
+        assertEquals(r.parent, after.localHeads[f.a.account.accountId], "Alice is taken back to the point Bob asked from")
+        assertEquals(r.lines + 1, after.lines)
+        assertTrue(after.lineBranch, "the new line is a branch's")
+        // Denied: Bob is back at his decision, Alice's discarded moves stay discarded
+        assertEquals("accepted", f.owner.execute(GameAction.EngineAnswerRewind(false)).outcome)
+        val denied = f.snapshot()
+        assertNull(denied.rewindRequest)
+        assertEquals(r.parent, denied.headId)
+        val bob = GameSession(r.model.copy(), r.parent, f.bob)
+        assertEquals("accepted", f.recipient.execute(GameAction.Submit(bob.act(id(), Input.PassPriority(f.bob), newLine = denied.lines))).outcome)
+    }
+
+    // HIS-210 (owner 2026-12-12): accepted, Bob's request made that way takes the line back as any undo
+    @Test fun `an own undo request that branched past the other's request is accepted as any`() = withService { runtime ->
+        val r = requestAfterAssumedPass(runtime, "rqa")
+        val f = r.f
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineRequestRewind(r.start, "oops")).outcome)
+        assertEquals("accepted", f.owner.execute(GameAction.EngineAnswerRewind(true)).outcome)
+        val after = f.snapshot()
+        assertNull(after.rewindRequest)
+        assertEquals(r.start, after.headId)
+    }
+
+    // HIS-210 (owner 2026-12-12): Bob's own undo that needs no consent (back before his keep: only his keep and Alice's passes
+    // before the assumption, her line from it not counted) at his decision before he reached her request simply happens: a branch
+    @Test fun `a free own undo before reaching the other's request branches`() = withService { runtime ->
+        val r = requestAfterAssumedPass(runtime, "rqf")
+        val f = r.f
+        val keep = r.bobKeep!!
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineRewind(keep.parentId)).outcome)
+        val after = f.snapshot()
+        assertNull(after.rewindRequest, "Alice's request went with her line")
+        assertEquals(keep.parentId, after.headId)
+        assertEquals(r.lines + 1, after.lines)
     }
 
     // HIS-210, HIS-187 (owner 2026-12-12, problem report FRY44N): an undo request is a move at the tip of the requester's line.

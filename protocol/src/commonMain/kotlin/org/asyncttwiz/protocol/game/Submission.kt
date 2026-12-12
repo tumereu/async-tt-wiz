@@ -739,6 +739,27 @@ object Acceptance {
         return rest.any { it.id == point }
     }
 
+    /**
+     * HIS-210 (owner 2026-12-12): where [author]'s own undo, asked while the other player's open undo [request] is ahead of
+     * them, branches: the first unconfirmed assumption about [author] after their local head (in [heads]) on the main line
+     * ending at [head], when the point the request was asked from (the requester's local head) lies at or after it; null
+     * when it isn't so (their own request, the point not past such an assumption: the request holds their undo as ever).
+     * Their undo is a move at their tip that differs from what the requester assumed: the line from this event on goes
+     * (the requester's moves built on it with their request) at once, whatever then becomes of the undo, as when they
+     * answer that assumption differently ([beforeRequest]). The device's rule is the same ([GameDevice.ownUndoBranch]).
+     */
+    fun undoBranch(history: GameHistory, head: String, author: PlayerId, heads: Map<PlayerId, String>,
+        request: org.asyncttwiz.protocol.EngineRewindRequest): GameEvent? {
+        if (request.by == author.value) return null
+        val point = heads[PlayerId(request.by)] ?: return null
+        val own = heads[author] ?: history.store.rootId
+        val ahead = MainLine.after(history, head, own) ?: return null
+        val players = (heads.keys + author).distinct()
+        val at = ahead.indexOfFirst { e -> e.assumed?.let { s -> s.input != null && s.assumedBy != author && assumedAbout(s, e, players) == author } == true }
+        if (at < 0) return null
+        return ahead[at].takeIf { ahead.drop(at).any { it.id == point } }
+    }
+
     /** HIS-210: whether the open undo [request] went with the line a branch or a re-apply took off the main line ([gone]: the
      * discarded events' ids): the point it was asked from (the requester's local head in [heads] before it) never comes. */
     fun requestDiscarded(request: org.asyncttwiz.protocol.EngineRewindRequest, heads: Map<PlayerId, String>, gone: Set<String>): Boolean =

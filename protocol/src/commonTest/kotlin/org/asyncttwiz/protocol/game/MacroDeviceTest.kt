@@ -388,7 +388,8 @@ class MacroDeviceTest {
         assertNull(sim.server.line().last().engine)
         assertEquals(life, life(sim, sim.alice))
         val ended = assertNotNull(sim.device(sim.alice).macroShown()?.run?.waiting)
-        assertEquals("Stopped after 0 of 5: step ${i + 1}, the ${slot.name} token is gone", ended)
+        // A token named "… Token" isn't called a token twice
+        assertEquals("Stopped after 0 of 5: step ${i + 1}, the ${slot.name}${if (slot.name.endsWith(" Token")) "" else " token"} is gone", ended)
     }
 
     // STK-248, CR 400.7 (spec point 3): a land sacrificed and returned from the graveyard: "This exact one" follows the Ruins card

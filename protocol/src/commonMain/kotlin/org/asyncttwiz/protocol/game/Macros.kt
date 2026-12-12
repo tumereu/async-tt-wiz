@@ -482,7 +482,8 @@ object Macros {
         taken: Set<ObjectId>): Picked {
         val s = model.engine
         val slot = step.slots[i]
-        val what = if (slot.token) "the ${slot.name} token" else slot.name.ifEmpty { "the object" }
+        // A token's name may already say so ("Thopter Token")
+        val what = if (slot.token) "the ${slot.name}" + (if (slot.name.endsWith(" Token")) "" else " token") else slot.name.ifEmpty { "the object" }
         val cands by lazy { candidates(step, i, model, me) }
         fun fits(id: ObjectId) = cands?.contains(id) != false
         // What a refused object says: an action's own words, else a choice's

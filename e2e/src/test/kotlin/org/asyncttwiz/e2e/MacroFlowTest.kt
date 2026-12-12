@@ -147,7 +147,7 @@ class MacroFlowTest : E2e() {
     /** Table actions → Record macro, the [loop]'s round played, Stop recording: the review open. */
     private fun record(loop: Loop, bobAlong: Boolean = true) {
         alice.tap("Table actions")
-        waitUntil("Alice's table actions") { alice.showsText("Record macro") }
+        waitUntil("Alice's table actions") { alice.showsText("Record macro (experimental)") }
         alice.text("Record macro").performClick()
         waitUntil("the recording band") { alice.shows(hasContentDescription("Recording · 0 steps", substring = true)) }
         loop.round(this)
@@ -203,7 +203,7 @@ class MacroFlowTest : E2e() {
         waitUntil("the repeat taken back", along = listOf(bob)) { alice.life() == start && alice.engine { device.session.head } == headBefore }
         // STK-250: repeated again from Table actions → Macros, ×10: the Shards stop it after 2 rounds
         alice.tap("Table actions")
-        waitUntil("Alice's table actions") { alice.showsText("Macros") }
+        waitUntil("Alice's table actions") { alice.showsText("Macros (experimental)") }
         alice.text("Macros").performClick()
         waitUntil("the Macros list") { alice.shows(hasContentDescription("Macro of ", substring = true)) }
         alice.text("Repeat ×10").performClick()

@@ -221,7 +221,7 @@ fun MacroReviewPanel(routes: EngineTableRoutes?, play: TableBoard, viewer: Strin
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             MenuButton("Cancel", Modifier.weight(1f)) { cancel() }
-            MenuButton(MacroWords.repeat(rounds), Modifier.weight(1f), fill = Color(0xffeee8fa)) {
+            MenuButton(MacroWords.repeat(rounds), Modifier.weight(1f), fill = AutomatumViolet) {
                 if (onRepeat != null) onRepeat(rounds) else routes?.let { macroCommand(it, MacroCommand.Repeat(rounds)) }
             }
         }
@@ -237,8 +237,8 @@ fun MacroReviewPanel(routes: EngineTableRoutes?, play: TableBoard, viewer: Strin
 fun MacrosPanel(play: TableBoard, viewer: String, macros: List<Macro>, onRepeat: (Macro, Int) -> Unit, onDelete: (Macro) -> Unit, onDismiss: () -> Unit) {
     val inspector = remember { ChoiceInspector() }
     LaunchedEffect(Unit) { AppLog.info("macro", "Macros opened: ${macros.size} saved" + macros.joinToString("") { "; ${it.id.take(8)} ${it.steps.size} steps" }) }
-    TableMenuPanel(onDismiss, width = 520.dp, title = "Macros", gap = 8.dp) {
-        if (macros.isEmpty()) Text("No macros in this game yet. Table actions → Record macro records one round of your own actions to repeat.",
+    TableMenuPanel(onDismiss, width = 520.dp, title = "Macros (experimental)", gap = 8.dp) {
+        if (macros.isEmpty()) Text("No macros in this game yet. Table actions → Record macro (experimental) records one round of your own actions to repeat.",
             fontSize = 12.sp, color = Color(0xff4b5a5f))
         for ((m, macro) in macros.withIndex().reversed()) key(macro.id) {
             var rounds by remember { mutableIntStateOf(10) }
@@ -256,7 +256,7 @@ fun MacrosPanel(play: TableBoard, viewer: String, macros: List<Macro>, onRepeat:
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     RoundsStepper(rounds) { rounds = it }
-                    MenuButton(MacroWords.repeat(rounds), Modifier.weight(1f), fill = Color(0xffeee8fa)) { onRepeat(macro, rounds) }
+                    MenuButton(MacroWords.repeat(rounds), Modifier.weight(1f), fill = AutomatumViolet) { onRepeat(macro, rounds) }
                     ManualActionSquare("Delete macro", "", tooltipName = "Delete this macro", bordered = false) { onDelete(macro) }
                 }
             }

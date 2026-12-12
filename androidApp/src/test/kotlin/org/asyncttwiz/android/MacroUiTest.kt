@@ -132,7 +132,7 @@ class MacroUiTest {
         refresh()
         compose.onNodeWithContentDescription("Table actions").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Record macro").performClick()
+        compose.onNodeWithText("Record macro (experimental)").performClick()
         refresh()
         compose.onNodeWithContentDescription("Recording · 0 steps", substring = true).assertExists()
         activate(Choices.STATION, Choices.KNICKKNACK)
@@ -195,7 +195,7 @@ class MacroUiTest {
         refresh()
         compose.onNodeWithContentDescription("Table actions").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Macros").performClick()
+        compose.onNodeWithText("Macros (experimental)").performClick()
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Macro of ${steps.size} steps").assertExists()
         captureShot("$SCREENSHOTS/macros/list.png", "Table actions → Macros after Alice's repeat: her saved macro with its steps, their " +
@@ -205,7 +205,7 @@ class MacroUiTest {
         assertTrue(kit.alice.device.settings.macros.isEmpty(), "deleted")
         compose.onNodeWithContentDescription("Table actions").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Macros").performClick()
+        compose.onNodeWithText("Macros (experimental)").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("No macros in this game yet", substring = true).assertExists()
         captureShot("$SCREENSHOTS/macros/list-empty.png", "Table actions → Macros after Alice deleted her only macro: it says how to " +

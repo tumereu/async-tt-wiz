@@ -44,7 +44,7 @@ object EngineEventText {
     }
 
     private fun plain(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed, sight: Sight?): String {
-        val text = libraryExiles(acted(event, state, viewer, names, departed, sight), event, viewer, names)
+        val text = coinFlips(libraryExiles(acted(event, state, viewer, names, departed, sight), event, viewer, names), event, viewer, names)
         // HIS-091, TBL-133 (owner 2026-11-16): a secret choice the event revealed is named to everyone, after what was done
         // ("Bob activated Ember Lineup's ability · Bob revealed: Goblin"); before it, nobody but its chooser read its value
         val reveals = org.asyncttwiz.automatum.SecretChoices.revealed(event.engine?.changes.orEmpty(), state)
@@ -69,6 +69,24 @@ object EngineEventText {
         if (lists.isEmpty()) return text
         return (listOf(text).filter { it.isNotEmpty() } + lists).joinToString(" · ")
     }
+
+    /**
+     * HIS-283 (problem report FGB6Z9, owner 2026-12-12): [text] with each coin flip [event] made after it, in order, by who flipped
+     * and how it came out ("Bob's Ember Reliquary's ability resolved · Bob lost the flip", "You won the flip"), for both players.
+     */
+    private fun coinFlips(text: String, event: GameEvent, viewer: String, names: Map<String, String>): String {
+        val flips = EngineChanges.coinFlips(event)
+        if (flips.isEmpty()) return text
+        return (listOf(text).filter { it.isNotEmpty() } + flips.map { coinFlipText(it, viewer, names) }).joinToString(" · ")
+    }
+
+    /** HIS-283: one coin flip's words from [viewer]'s side: "You won the flip", "Bob lost the flip". */
+    fun coinFlipText(flip: CoinFlip, viewer: String, names: Map<String, String>): String =
+        "${coinFlipper(flip, viewer, names)} ${if (flip.won) "won" else "lost"} the flip"
+
+    /** TBL-249: who flipped, as the event texts name players: "You" for [viewer], else the player's name. */
+    fun coinFlipper(flip: CoinFlip, viewer: String, names: Map<String, String>): String =
+        if (flip.player == viewer) "You" else org.asyncttwiz.automatum.PlayerNames.of(names, flip.player, "The other player", "EngineEventText")
 
     /** The events (by event and viewer) whose reveal was logged ([of]), the latest 64; read from any thread. */
     @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
@@ -762,6 +780,9 @@ object EngineEventText {
     }
 }
 
+/** HIS-283, TBL-249: a coin flip an event made: [player] (an account id) flipped and [won] or lost the flip (CR 705). */
+data class CoinFlip(val player: String, val won: Boolean)
+
 /** HIS-240: a name in an event text ([EngineEventText.marks]) and whose it is ([owner], an account id), which colours it. */
 data class EventTextMark(val text: String, val owner: String)
 
@@ -842,6 +863,26 @@ object EngineChanges {
                 add(TableChange(TableChangeKey(card.id, TableChangeKind.UNLOCK), owner = card.controllerOf(after)))
         }
     }.distinctBy { it.key }
+
+    /** HIS-283, TBL-249 (problem report FGB6Z9): the coins [event] flipped, in order: who flipped (an account id) and whether they won. */
+    fun coinFlips(event: GameEvent): List<CoinFlip> = event.engine?.changes.orEmpty().mapNotNull { c ->
+        ((c as? Change.Happened)?.event as? arcanum.engine.change.GameEvent.CoinFlipped)?.let { CoinFlip(it.player.value, it.won) }
+    }
+
+    /**
+     * TBL-249, HIS-283 (problem report FGB6Z9: the flipper's own End turn resolved the flip on a tentative line, the other player's
+     * real events came first and the board was corrected, so the flip shown never reached the table): the flips of [events] (new to
+     * the player after their own move lost a race, shown before at [shownAt] on [shownLine]) less those of the player's own events
+     * dropped for them (the shown line's events after its last one still on [line]: published already, the same flips made
+     * again), one of the same player and result for each.
+     */
+    fun correctedFlips(shownLine: List<GameEvent>, shownAt: String, line: List<GameEvent>, events: List<GameEvent>): List<CoinFlip> {
+        val at = shownLine.indexOfFirst { it.id == shownAt }
+        val ids = line.mapTo(HashSet()) { it.id }
+        val dropped = if (at < 0) emptyList() else shownLine.subList(0, at + 1).takeLastWhile { it.id !in ids }
+        val left = dropped.flatMap(::coinFlips).toMutableList()
+        return events.flatMap(::coinFlips).filter { !left.remove(it) }
+    }
 
     /** The libraries the events shuffled (their containers), for the shuffle animation. */
     fun shuffled(play: TableBoard, events: List<GameEvent>): Set<String> {

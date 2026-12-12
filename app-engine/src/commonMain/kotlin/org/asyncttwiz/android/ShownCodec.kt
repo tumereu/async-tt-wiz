@@ -89,7 +89,8 @@ class ShownEncoder(val gameId: String, private val codec: EngineJson) {
             shown.olderComplete, shown.show, shown.showDone, shown.takeBack?.let { HeldWire(it.by, it.undo) }, shown.branchStop,
             turnChange, shown.combatHold, shown.ownActionShown, shown.opponentAt, shown.moments, shown.ownStepHeld, shown.coming, noted,
             rest = rest, requestHeld = shown.requestHeld, ownStepComes = shown.ownStepComes, landing = landing,
-            landingUnknown = shown.landingUnknown, entries = shown.entries, macros = shown.macros)
+            landingUnknown = shown.landingUnknown, entries = shown.entries, macros = shown.macros,
+            coins = shown.coins.map { org.asyncttwiz.automatum.boundary.CoinWire(it.serial, it.flip.player, it.flip.won) })
         // Both sides keep the events of the page's mirror line, the shown line and the older history loaded
         events.retain(retained(shadow.lineIds, lineIds, olderIds))
         return out
@@ -271,7 +272,8 @@ class ShownDecoder(private val gameId: String, private val codec: EngineJson, pr
             w.pausing, w.takingBack, w.reveal, olderIds.map(events::get), w.olderComplete, w.show, w.showDone,
             w.takeBack?.let { EngineGame.Held(it.by, it.undo) }, w.branchStop, turnChange, w.combatHold, w.ownActionShown, w.opponentAt,
             w.moments, w.ownStepHeld, ownStepComes = w.ownStepComes, coming = w.coming, engine = state, rest = rest, landing = landing,
-            landingUnknown = w.landingUnknown, requestHeld = w.requestHeld, entries = w.entries, macros = w.macros)
+            landingUnknown = w.landingUnknown, requestHeld = w.requestHeld, entries = w.entries, macros = w.macros,
+            coins = w.coins.map { ShownCoin(it.serial, CoinFlip(it.player, it.won)) })
         val notes = w.notes.map { it.restored(events::get) }
         events.retain(ShownEncoder.retained(mirror.events, lineIds, olderIds))
         return Decoded(shown, notes)

@@ -627,3 +627,5 @@ number	item	screenshot	catalog	decisions	sequence
 1019	The other player's repeat played back as one band with Skip to end, Skip 10, Stop here	macros/playback.png	HIS-279		Macros
 1020	An explore's nonland card: your reveal panel shows it while "Put it into your graveyard?" waits behind it	engine/reveal-panel-explore.png	HIS-282 HIS-110 HIS-153		Explore reveal
 1021	The other player's explore: their revealed card shows in your panel while their question still waits	engine/reveal-panel-explore-other.png	HIS-282 HIS-110 HIS-150		Explore reveal
+1022	The other player's coin flip on your table: a red chip with a coin in their field, "Bob lost"	engine/coin-flip-lost.png	TBL-249		Coin flip
+1023	Your own coin flip fading out: a green chip with a coin in your field, "You won"	engine/coin-flip-won.png	TBL-249		Coin flip

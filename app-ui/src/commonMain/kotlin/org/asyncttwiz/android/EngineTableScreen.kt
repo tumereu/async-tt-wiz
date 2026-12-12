@@ -250,6 +250,8 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
     val rewindingBranch = takingBack && shown.transition?.undone?.branch == true && motion.playing
     SideEffect {
         if (reviewPlay != null) {
+            // TBL-249: no coin chips in timeline mode, nor later for the flips shown meanwhile
+            applied.coin = maxOf(applied.coin, shown.coins.lastOrNull()?.serial ?: 0L)
             // TRN-074: never a turn banner in timeline mode
             routes.banners.drop()
             shown.turnChange?.let { applied.turnChange = it.serial }
@@ -298,6 +300,9 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                 applied.turnChange = change.serial
                 if (applied.drawn) routes.banners.post(change, shown.show)
             }
+            // TBL-249, HIS-283 (problem report FGB6Z9): the coins the shown events flipped, a chip each in the flipper's field, live
+            // and in catch-up playback in order, each once, also when boards came between two frames; none on opening the table
+            applied.coin = coinFlipsShown(shown.coins, applied.coin, changes, accountId, names, opened = !applied.drawn)
             applied.drawn = true
             // HIS-031 (playtest Q, owner 2026-11-29: every change is seen): the delta tags of each board the table now draws, so
             // a tag adding up pops with each change ("+1", "+2", "+3")
@@ -808,7 +813,9 @@ private class ReviewKept { var board: TableBoard? = null }
 
 /** What the engine table applied once: the last transition and the board reviewed; [drawn]: the table has drawn a live
  * board of this game (a transition applied later animates from it). */
-private class AppliedMarks { var transition = 0L; var reviewed: String? = null; var drawn = false; var turnChange = 0L; var cueWithheld = -1L }
+private class AppliedMarks { var transition = 0L; var reviewed: String? = null; var drawn = false; var turnChange = 0L; var cueWithheld = -1L
+    /** TBL-249: the serial of the last coin flip whose chip the table began ([coinFlipsShown]). */
+    var coin = 0L }
 
 /** Tests: what the engine table did with the boards it was given (main thread, after composition), with its player's
  * account id: each transition it applied, and whether it opened on it ([applied]'s `opened`: no board of the game drawn
@@ -820,7 +827,37 @@ object EngineTableProbe {
     @Volatile var flashed: ((me: String, changes: List<TableChange>) -> Unit)? = null
     /** HIS-031 (playtest Q): the delta tags as they are once a board the table draws brought their change (each popping). */
     @Volatile var tagged: ((me: String, tags: List<ActiveTableChange>) -> Unit)? = null
+    /** TBL-249: the coin chips the table began (their words as the chip says them). */
+    @Volatile var coins: ((me: String, chips: List<String>) -> Unit)? = null
 }
+
+/**
+ * TBL-249, HIS-283 (problem report FGB6Z9, owner 2026-12-12): the coin chips of the flips in [coins] after serial [taken], begun in
+ * [changes] once each; on the table's first board ([opened]) none, those flips were made before it opened. The serial taken now.
+ */
+internal fun coinFlipsShown(coins: List<ShownCoin>, taken: Long, changes: TableChanges, viewer: String, names: Map<String, String>,
+    opened: Boolean = false): Long {
+    val fresh = coins.filter { it.serial > taken }
+    if (fresh.isEmpty()) return taken
+    val last = fresh.last().serial
+    if (opened) {
+        AppLog.info("game", "Coin flips up to $last made before the table opened for ${viewer.take(8)}: no chip")
+        return last
+    }
+    // Flips the feed no longer holds (more than it keeps between two frames) can't be shown: said, not hidden
+    if (fresh.first().serial > taken + 1 && taken > 0) AppLog.warn("game", "Coin flips ${taken + 1} to ${fresh.first().serial - 1} " +
+        "left the feed before the table drew them: no chip for them")
+    val flips = fresh.map { it.flip }
+    changes.flipped(flips)
+    AppLog.info("game", "Coin chips begun for ${viewer.take(8)} (flips ${fresh.first().serial}..$last): " +
+        flips.joinToString { coinChipText(it, viewer, names) })
+    EngineTableProbe.coins?.invoke(viewer, flips.map { coinChipText(it, viewer, names) })
+    return last
+}
+
+/** TBL-249: a coin chip's words: who flipped ("You", the other player's name) and how it came out: "Bob lost", "You won". */
+fun coinChipText(flip: CoinFlip, viewer: String, names: Map<String, String>): String =
+    "${EngineEventText.coinFlipper(flip, viewer, names)} ${if (flip.won) "won" else "lost"}"
 
 /** HIS-112, HIS-031: the flashes of transition [t] kept until the special action shown of their card in [held] lands in it; the tags
  * that come board by board ([EngineGame.Transition.stepChanges]) are kept as their boards bring them, never also from [t]'s sums

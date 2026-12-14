@@ -915,12 +915,20 @@ internal object Effects {
         }
         val batch = scope.batch
         if (batch != null) {
-            batch += Batched(scope, moves, effect.postBind)
+            // khm fixes: what follows the move ("until … leaves the battlefield", CR 610.3) follows the joint move too ("For each opponent, exile
+            // a creature card they revealed this way until Valki leaves the battlefield", CR 101.4)
+            batch += Batched(scope, moves, effect.postBind, then = { after -> moved(scope, effect, from, after) })
             return
         }
         val moved = Actions.move(act, scope.cause, moves)
         val after = moves.mapNotNull { moved[it.id] }
         scope.bind(effect.postBind, NamedValue.Objects(after))
+        moved(scope, effect, from, after)
+    }
+
+    /** What [effect] does once its objects have moved and become [after] (CR 400.7), the first of them from [from]. */
+    private fun moved(scope: Scope, effect: Effect.Move, from: Zone?, after: List<ObjectId>) {
+        val dest = effect.to
         // dgm backfill: cards put onto the battlefield by a name the effect chose ("Put a creature card from a graveyard onto the
         // battlefield under your control. It gains haste") are found there by the rest of the effect (CR 400.7, 608.2c)
         val bound = effect.objects as? Objects.Bound
@@ -1413,6 +1421,10 @@ internal object Effects {
             id = ObjectId.Card(TokenIds.token(TokenIds.created("emblem", ts), 0), 0), owner = player, controller = player,
             zone = Zone.Command, definition = CardDefinition(Layout.Normal, listOf(FaceDefinition("Emblem", abilities = abilities))),
             token = false, timestamp = ts,
+            // khm: the object whose ability created it, for its abilities linked to that object's (CR 607.1d); "As Tibalt enters, you get an
+            // emblem": the permanent it becomes (CR 400.7, 614.12)
+            statuses = listOfNotNull(scope.self?.let { self -> scope.entering?.takeIf { it.id == self }?.let { (self as? ObjectId.Card)?.next() } ?: self }
+                ?.let { arcanum.engine.state.ObjectStatus.CreatedBy(it) }),
         )
         act.record(Change.Created(listOf(Placed(o, act.state.command.size)), emptyList()))
     }

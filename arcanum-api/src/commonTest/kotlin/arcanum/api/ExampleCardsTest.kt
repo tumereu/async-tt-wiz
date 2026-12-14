@@ -338,6 +338,12 @@ class ExampleCardsTest {
                 Step.Choose(Choice.Color(), bind = "colour", chooser = Players.You), step))))), affects = Affected.Objects(Objects.Self))))))
         assertEquals(emptyList(), DefinitionChecks.problems(land(Step.Modify(Modification.EntersTapped))))
         assertEquals(1, DefinitionChecks.problems(land(Step.Do(Effect.Tap(Objects.Self)))).size)
+        // CR 614.1c, 114.2: "As this enters, you get an emblem with …" is part of the replacement, alone too
+        val emblem = Step.Do(Effect.CreateEmblem(emptyList(), Players.You))
+        assertEquals(emptyList(), DefinitionChecks.problems(land(emblem)))
+        assertEquals(emptyList(), DefinitionChecks.problems(CardDefinition(Layout.Normal, listOf(FaceDefinition("Murky Ford", types = listOf(CardType.Land),
+            abilities = listOf(Ability.Static(listOf(Mechanic.Replacement(entering, modify = listOf(Modification.AsEnters(listOf(emblem))))),
+                affects = Affected.Objects(Objects.Self))))))))
         val chapter = CardDefinition(Layout.Normal, listOf(FaceDefinition("Not a Saga", types = listOf(CardType.Enchantment),
             abilities = listOf(Ability.Triggered(Trigger.Chapter(listOf(1)), Instructions(steps = listOf(Step.Do(Effect.Draw(Players.You, count = Value.Fixed(1))))))))))
         assertEquals(1, DefinitionChecks.problems(chapter).size)

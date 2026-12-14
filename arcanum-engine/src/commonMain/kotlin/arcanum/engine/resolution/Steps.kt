@@ -31,6 +31,8 @@ internal class Batched(
     val scope: Scope, val moves: List<PlannedMove>, val postBind: String?, val noRegeneration: Boolean = false,
     val tokens: List<Actions.TokenRequest> = emptyList(), val tokenBind: String? = null, val attacking: arcanum.engine.state.TargetRef? = null,
     val attackChosen: Boolean = false,
+    /** khm fixes: the rest of the move's effect, once its objects have moved (and become these objects). */
+    val then: ((List<ObjectId>) -> Unit)? = null,
 )
 
 /**
@@ -218,6 +220,7 @@ internal object Steps {
         moving.forEach { b ->
             b.scope.bind(b.postBind, NamedValue.Objects(b.moves.mapNotNull { moved[it.id] }))
         }
+        moving.forEach { b -> b.then?.invoke(b.moves.mapNotNull { moved[it.id] }) }
     }
 
     /**

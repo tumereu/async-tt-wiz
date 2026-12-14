@@ -48,6 +48,9 @@ internal class Sentences(
     /** dmu chunk 06: the card chooses a card type as it enters ("choose a card type other than creature or land"), so "the chosen type" is
      * that card type, not a creature type (CR 205.2a). */
     private val chosenCardType: Boolean = false,
+    /** khm: reading an emblem's quoted ability, the names of the card whose ability creates it ("cards exiled with Tibalt, Cosmic Impostor":
+     * that card's linked exiles, CR 607.1d). */
+    private val creator: Set<String> = emptySet(),
 ) {
     /** mkm chunk 02: the noun of the card's "any number of target [noun]" ("players"), which "for each target beyond the first" counts. */
     var anyNumberOfTargets: String? = null
@@ -332,7 +335,7 @@ internal class Sentences(
         val parts = quoted.split("\" and \"")
         if (parts.size > 1) {
             val abilities = parts.map { part ->
-                val ability = Sentences(setOf("this emblem")).let { it.line(part) ?: it.line("$part.") } ?: return null
+                val ability = Sentences(setOf("this emblem"), creator = self).let { it.line(part) ?: it.line("$part.") } ?: return null
                 with(OracleParser) { ability.withText(part) }
             }
             return listOf(Step.Do(Effect.CreateEmblem(abilities, players = Players.You)))
@@ -340,7 +343,7 @@ internal class Sentences(
         // inr chunk 01: an ability quoted inside the quoted one is in single quotes; read it as a quoted ability (CR 113.1a)
         val inner = Regex(""" '(.+)'$""").find(quoted)?.takeIf { '"' !in quoted }
         val read = inner?.let { quoted.substring(0, it.range.first) + " \"" + it.groupValues[1] + "\"" } ?: quoted
-        val ability = Sentences(setOf("this emblem")).line(read) ?: return null
+        val ability = Sentences(setOf("this emblem"), creator = self).line(read) ?: return null
         return listOf(Step.Do(Effect.CreateEmblem(listOf(with(OracleParser) { ability.withText(quoted) }), players = Players.You)))
     }
 
@@ -5912,6 +5915,26 @@ internal class Sentences(
                     Step.Do(Effect.Move(Objects.Self, Destination(Zone.Battlefield, counters = listOf(arcanum.api.CountersToPut(arcanum.api.CounterKind.PowerToughness(1, 1), x))))),
                     Step.Do(Effect.Draw(Players.You, x)))))
         }
+        // khm fixes: Valki: every opponent's hand revealed, then for each opponent you choose a creature card from it; they are exiled at once
+        // until this leaves the battlefield (CR 610.3; APNAP choices, CR 101.4) and kept as card memory for "exiled with" (CR 607.2a)
+        Khm.EACH_OPPONENT_REVEALS_FOR_EACH_EXILE_UNTIL.matchEntire(text)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            val opponent = Players.Bound("opponent")
+            val card = Filters.noun(m.groupValues[1]) ?: return@let
+            return listOf(Step.Do(Effect.Reveal(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Opponent))))),
+                Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Opponent)), bind = "opponent", together = true, steps = listOf(
+                    Step.Choose(arcanum.api.Choice.Objects(Filters.all(card, ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(opponent))),
+                        Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = Players.You),
+                    Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), untilLeaves = Objects.Self, postBind = "exiled")))),
+                Step.Do(Effect.Remember(EXILED_WITH, Objects.Bound("exiled"))))
+        }
+        // khm fixes: Valki: "Choose a creature card exiled with Valki with mana value X. Valki becomes a copy of that card." (for good, CR 707.2,
+        // 611.2a; the cards stay exiled until it leaves, CR 610.3)
+        Khm.CHOOSE_THEN_BECOMES_COPY_OF_THAT_CARD.matchEntire(text)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            val choose = attempt(context) { effect(m.groupValues[1], context) }?.singleOrNull() as? Step.Choose ?: return@let
+            val chosen = choose.bind?.takeIf { choose.choice is arcanum.api.Choice.Objects } ?: return@let
+            return listOf(choose, Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CopyOf(Objects.Bound(chosen))), Affected.Objects(Objects.Self),
+                arcanum.api.Duration.Indefinitely)))
+        }
         // khm fixes: Tibalt's Trickery: a number chosen at random (not a die roll, CR 706); the countered spell's controller ("its controller", as
         // it last existed, CR 608.2h) mills, exiles until a nonland card not named as the spell, may cast it as this resolves (CR 608.2g), and
         // puts the exiled cards not cast on the bottom in a random order
@@ -10831,9 +10854,10 @@ internal class Sentences(
             return Ability.Static(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), affects = Affected.Objects(Objects.Each(
                 Filters.all(ObjectFilter.InZone(Zone.Exile), ObjectFilter.OwnedBy(PlayerFilter.You), ObjectFilter.HasCounter(kind, 1)))))
         }
-        Gtc.MAY_PLAY_EXILED_WITH.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let {
+        // khm: on an emblem, "cards exiled with <the card that created it>" (CR 607.1d)
+        Gtc.MAY_PLAY_EXILED_WITH.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) || it.groupValues[1] in creator }?.let {
             return Ability.Static(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
-                affects = Affected.Objects(Objects.Remembered(EXILED_WITH)))
+                affects = Affected.Objects(Objects.Remembered(EXILED_WITH, ofCreator = !isSelf(it.groupValues[1]))))
         }
         // gtc chunk 12: "Prime Speaker Zegana enters with X +1/+1 counters on it, where X is the greatest power among other
         // creatures you control." (CR 614.1c, counted as it enters)
@@ -19926,8 +19950,10 @@ internal class Sentences(
                     Instructions(steps = listOf(Step.Do(Effect.Sacrifice(Objects.Bound("tokens"), by = Players.You)))))))
         }
         // "Choose a creature card exiled with Koh." (linked abilities, CR 607.2a; the last chosen card is kept)
-        Tla.PAY_CHOOSE_EXILED_WITH.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.InZone(Zone.Exile)),
+        // khm fixes: also "Choose a creature card exiled with Valki with mana value X." (X announced in the cost, CR 107.3a)
+        Tla.PAY_CHOOSE_EXILED_WITH.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) || isSelf(it.groupValues[2].removeSuffix(WITH_MANA_VALUE_X)) }?.let { m ->
+            val mv = if (isSelf(m.groupValues[2])) emptyList() else listOf(ObjectFilter.ManaValue(arcanum.api.Comparison.Equal, Value.Announced("X")))
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.all(*(listOf(Filters.noun(m.groupValues[1]) ?: return null) + mv + ObjectFilter.InZone(Zone.Exile)).toTypedArray()),
                 Value.Fixed(1), Value.Fixed(1), from = Objects.Remembered(EXILED_WITH)), bind = "chosen", chooser = Players.You, remember = true))
         }
         // "put X +1/+1 counters on target attacking creature, where X is …. If X is three or more, that creature gains lifelink until end of turn."
@@ -25521,7 +25547,8 @@ internal class Sentences(
         Dmu.AS_ENTERS_DO.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             val body = m.groupValues[2].replaceFirstChar { it.uppercase() }
             // mid chunk 09: also "As this enchantment enters, note your life total." (noted as it enters, CR 614.12)
-            if (!body.startsWith("Mill ") && !body.startsWith("If ") && !body.startsWith("Note ")) return null
+            // khm fixes: "As Tibalt enters, you get an emblem with "…"" (the emblem exists before the permanent does, CR 614.12, 114.2)
+            if (!body.startsWith("Mill ") && !body.startsWith("If ") && !body.startsWith("Note ") && !body.startsWith("You get an emblem with ")) return null
             val steps = instructions(body)?.takeIf { it.targets.isEmpty() && it.modes == null }?.steps ?: return null
             return Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
                 modify = listOf(Modification.AsEnters(steps)))), affects = Affected.Objects(Objects.Self))

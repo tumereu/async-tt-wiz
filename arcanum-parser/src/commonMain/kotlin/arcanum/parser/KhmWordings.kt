@@ -159,6 +159,11 @@ internal object Khm {
     // khm fixes: Tibalt's Trickery: "Counter target spell. Choose 1, 2, or 3 at random. Its controller mills that many cards, then exiles cards from the
     // top of their library until they exile a nonland card with a different name than that spell. They may cast that card without paying its mana
     // cost. Then they put the exiled cards on the bottom of their library in a random order."
+    // khm fixes: Valki, "Each opponent reveals their hand. For each opponent, exile a creature card they revealed this way until Valki leaves the
+    // battlefield."
+    val EACH_OPPONENT_REVEALS_FOR_EACH_EXILE_UNTIL = Regex("""Each opponent reveals their hand\. For each opponent, exile an? (.+?) they revealed this way until (.+?) leaves the battlefield\.""")
+    // khm fixes: Valki, "Choose a creature card exiled with Valki with mana value X. Valki becomes a copy of that card."
+    val CHOOSE_THEN_BECOMES_COPY_OF_THAT_CARD = Regex("""(Choose an? .+?\.) (.+?) becomes a copy of that card\.""")
     val COUNTER_RANDOM_MILL_EXILE_UNTIL_MAY_CAST_REST_BOTTOM = Regex("""(Counter target spell\.) Choose ((?:\d+, )+)or (\d+) at random\. Its controller mills that many cards, then exiles cards from the top of their library until they exile (an? .+?) with a different name than that spell\. They may cast that card without paying its mana cost\. Then they put the exiled cards on the bottom of their library in a random order\.""")
     // khm fixes: Cosima, God of the Voyage: "you may exile Cosima. If you do, it gains "<ability>"" (the exiled card gains it for as long as it is
     // that object, CR 400.7, 611.2c)

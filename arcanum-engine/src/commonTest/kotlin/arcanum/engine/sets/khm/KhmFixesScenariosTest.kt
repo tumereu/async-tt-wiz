@@ -199,4 +199,95 @@ class KhmFixesScenariosTest {
         expect { alice.battlefield has "Swamp" }
         kotlin.test.assertFails { alice.casts(sorcery) }
     }
+
+    private val velka = Cards.inventFaces("ModalDoubleFaced",
+        face("Khmfx Velka, God of Deceit", "{1}{B}", "Legendary Creature — God", """
+            When Khmfx Velka enters, each opponent reveals their hand. For each opponent, exile a creature card they revealed this way until Khmfx Velka leaves the battlefield.
+            {X}: Choose a creature card exiled with Khmfx Velka with mana value X. Khmfx Velka becomes a copy of that card.
+        """, "2/1", null, null),
+        face("Khmfx Tobalt, Starry Impostor", "{5}{B}{R}", "Legendary Planeswalker — Tibalt", """
+            As Khmfx Tobalt enters, you get an emblem with "You may play cards exiled with Khmfx Tobalt, Starry Impostor, and you may spend mana as though it were mana of any color to cast those spells."
+            [+2]: Exile the top card of each player's library.
+            [−3]: Exile target artifact or creature.
+            [−8]: Exile all graveyards. Add {R}{R}{R}.
+        """, null, "5", null),
+    )
+    private val wolf = Cards.invent("Khmfx Tall Wolf", "{2}{G}", "Creature — Wolf", "", "3/3")
+    private val sprite = Cards.invent("Khmfx Small Sprite", "{U}", "Creature — Faerie", "", "1/1")
+    private val walkerBane = Cards.invent("Khmfx Walker Bane", "{B}", "Instant", "Destroy target planeswalker.")
+
+    // CR 701.20a, 101.4, 610.3: both opponents' hands are revealed; Alice chooses a creature card of each (of two each), and they are exiled
+    // together. CR 107.3a, 707.2, 611.2a: {X} with X = 3 chooses the 3-mana card exiled with it and it becomes a copy of that card for good.
+    // CR 610.3c: when it leaves the battlefield, the cards return to their owners' hands
+    @Test
+    fun velkaExilesACreatureCardOfEachOpponentAndBecomesACopyOfOne() = scenario(players = 3) {
+        alice.battlefield("Swamp", "Swamp", "Swamp", "Swamp", "Swamp", "Mountain")
+        alice.hand(velka, bolt)
+        bob.hand(bear, ogre, walkerBane)
+        carol.hand(wolf, sprite)
+        alice.casts(velka)
+        resolveAll()
+        alice.chooses(bear)
+        alice.chooses(wolf)
+        resolveAll()
+        expect {
+            bob.exile has bear
+            bob.hand has ogre
+            bob.hand has walkerBane
+            carol.exile has wolf
+            carol.hand has sprite
+        }
+        alice.activates("Khmfx Velka, God of Deceit", x = 3)
+        resolveAll()
+        if (pending is Decision.ChooseObjects) alice.chooses(wolf)
+        resolveAll()
+        expect {
+            velka.power shouldBe 3
+            velka.subtypes shouldBe listOf(arcanum.api.Subtype("Wolf"))
+            bob.exile has bear
+            carol.exile has wolf
+        }
+        alice.casts(bolt, target = velka)
+        resolveAll()
+        expect {
+            alice.graveyard has velka
+            bob.hand has bear
+            carol.hand has wolf
+            carol.hand has sprite
+        }
+    }
+
+    // CR 614.1c, 114.2: as the back face enters, Alice gets the emblem; CR 607.1d, 607.2a: it lets her play only the cards that permanent's
+    // abilities exiled (the +2 took each player's top card), not a card exiled otherwise; CR 609.4b: her red and black mana casts Bob's green
+    // card; CR 608.2h: after the planeswalker has left the battlefield, the cards it exiled stay playable
+    @Test
+    fun tobaltsEmblemPlaysTheCardsItExiledWithAnyColour() = scenario(players = 3) {
+        alice.battlefield("Swamp", "Swamp", "Swamp", "Mountain", "Mountain", "Mountain", "Mountain", "Mountain", "Mountain", "Swamp")
+        alice.hand(velka, walkerBane)
+        alice.library("Plains")
+        bob.library(bear)
+        carol.library(wolf)
+        bob.exile(sprite)
+        alice.casts(velka, way = arcanum.engine.input.CastWay(face = 1))
+        resolveAll()
+        alice.activates("Khmfx Tobalt, Starry Impostor")
+        resolveAll()
+        expect {
+            alice.exile has "Plains"
+            bob.exile has bear
+            carol.exile has wolf
+        }
+        kotlin.test.assertFails { alice.casts(sprite) }
+        alice.casts(walkerBane, target = "Khmfx Tobalt, Starry Impostor")
+        resolveAll()
+        expect { alice.graveyard has velka }
+        alice.casts(bear)
+        resolveAll()
+        alice.plays("Plains")
+        expect {
+            alice.battlefield has bear
+            alice.battlefield has "Plains"
+            carol.exile has wolf
+        }
+    }
 }

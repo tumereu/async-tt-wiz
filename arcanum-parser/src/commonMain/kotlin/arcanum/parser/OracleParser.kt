@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 223
+    const val VERSION: Int = 224
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -459,7 +459,7 @@ object OracleParser {
         // tdm chunk 02: "exile … until this creature leaves the battlefield" and a later "the exiled card": the exile keeps the card as card memory
         // (linked abilities, CR 607.2a)
         val linked = (if (sentences.exiledCard == arcanum.api.Objects.Remembered(EXILED_WITH)) result.map(::rememberUntilLeaves) else result)
-            .let { abilities -> if (linkedExile && abilities.any { it.toString().contains("Remembered(key=$EXILED_WITH)") }) abilities.map(::rememberLinkedExiles) else abilities }
+            .let { abilities -> if (linkedExile && abilities.any { it.toString().contains("Remembered(key=$EXILED_WITH,") }) abilities.map(::rememberLinkedExiles) else abilities }
         return dftCostTargetYouControl(dftSacrificedCost(finCostTargets(linked))).mapIndexed { index, ability -> stillA(otherThanTheSubject(ability.withText(raws[index])), raws[index]) }
     }
 

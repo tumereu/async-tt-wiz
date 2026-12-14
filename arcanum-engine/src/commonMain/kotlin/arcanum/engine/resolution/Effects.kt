@@ -118,7 +118,7 @@ internal object Effects {
                 val by = effect.by?.let { scope.players(it).toSet() }
                 val ids = onBattlefield(scope, effect.objects).filter { by == null || act.controllerOf(it) in by }
                 scope.bind(effect.preBind, NamedValue.Objects(ids))
-                moveOrBatch(scope, ids.filter { id -> !Actions.cantBeSacrificed(act, id, cause.controller) }
+                moveOrBatch(scope, ids.filter { id -> !Actions.cantBeSacrificed(act, id, scope.sacrificeCausedBy) }
                     .map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Sacrificed)) }, effect.postBind)
             }
             is Effect.Move -> move(scope, effect)

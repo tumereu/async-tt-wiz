@@ -250,7 +250,7 @@ internal object Costs {
             is CostPart.Sacrifice -> {
                 val chosen = choose(scope, payer, part.what, Zone.Battlefield, "sacrifice", sacrificable(scope))
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
-                val moved = Actions.sacrifice(act, cause, chosen)
+                val moved = Actions.sacrifice(act, cause, chosen, scope.sacrificeCausedBy)
                 scope.bind(part.postBind, NamedValue.Objects(moved.values.toList()))
             }
             is CostPart.Discard -> {
@@ -365,8 +365,9 @@ internal object Costs {
 
     /** The objects [payer] could use for [what] in [zone]: their own permanents, or cards they own there. */
     /** znr sweep: whether a permanent can be sacrificed by this cost: not one that can't be ([Actions.cantBeSacrificed], CR 701.21a), so an
-     * "unless you sacrifice" or "you may sacrifice … If you do" can't be paid with it (CR 118.3). */
-    private fun sacrificable(scope: Scope): (ObjectId) -> Boolean = { id -> !Actions.cantBeSacrificed(scope.act, id, scope.cause.controller) }
+     * "unless you sacrifice" or "you may sacrifice … If you do" can't be paid with it (CR 118.3). znr fixes: a cost the payer chose to pay
+     * isn't caused by the spell or ability ([Scope.sacrificeCausedBy], CR 118.12), so "can't cause you to sacrifice" doesn't bar it. */
+    private fun sacrificable(scope: Scope): (ObjectId) -> Boolean = { id -> !Actions.cantBeSacrificed(scope.act, id, scope.sacrificeCausedBy) }
 
     private fun candidates(scope: Scope, payer: PlayerId, what: CostObjects, zone: Zone, extra: (ObjectId) -> Boolean = { true }): List<ObjectId> {
         val state = scope.act.state

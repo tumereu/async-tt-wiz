@@ -1300,8 +1300,10 @@ internal object Effects {
         val copies = mutableListOf<ObjectId>()
         scope.objects(effect.objects).forEach { id ->
             // epic: a spell that has left the Stack, as it last was there (CR 702.50a)
+            // khm sweep: one that has left the Stack since ("Whenever you cast …, copy that spell" after it was countered), as it last
+            // existed there (CR 608.2h, 707.10)
             val original = act.state.stackItems[id] ?: scope.names.values.values.filterIsInstance<NamedValue.Spell>()
-                .firstOrNull { it.item.id == id }?.item ?: return@forEach
+                .firstOrNull { it.item.id == id }?.item ?: arcanum.engine.query.Lki.stackItem(act.state, id) ?: return@forEach
             // sos: "This spell can't be copied." (CR 707.10): no copy is created
             if (act.view()[id]?.has { it == Mechanic.CantBeCopied } == true) return@forEach
             // fin: "This ability can't be copied" (CR 707.10)
@@ -1381,7 +1383,7 @@ internal object Effects {
                     // CR 707.10g, 709.5b: its faces, for the token it becomes even if that spell has left the Stack by then
                     values = (arcanum.engine.view.Copiable(act.state).values(copied) ?: (original.kind as? StackItemKind.SpellCopy)?.values)?.takeIf { it.faces.size > 1 })
             } else original.kind
-            val snapshots = original.snapshots + listOfNotNull(act.snapshot(id))
+            val snapshots = original.snapshots + listOfNotNull(act.snapshot(id) ?: arcanum.engine.query.Lki.find(act.state, id))
             val copy = original.copy(id = copyId, kind = kind, controller = controller, targets = targets, snapshots = snapshots, timestamp = ts,
                 cast = if (kind is StackItemKind.SpellCopy) copiedFacts(original.cast ?: act.state.obj(id)?.cast) else null, copyOf = id)
             act.record(Change.StackItemAdded(copy, act.state.stack.size, listOf(arcanum.engine.change.Meaning.Copied)))

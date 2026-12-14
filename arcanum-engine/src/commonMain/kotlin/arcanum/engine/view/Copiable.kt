@@ -307,6 +307,16 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
     }
 
     companion object {
+        // khm sweep
+        /** The characteristics a copy of a spell, [item], had as it ceased to exist (CR 707.10, 707.10a): the copiable values of the
+         * spell it copied as that was when copied, with the copy's exceptions; for its last known information (CR 608.2h). */
+        fun ofCopyThatLeft(item: arcanum.engine.state.StackItem): Characteristics? {
+            val kind = item.kind as? StackItemKind.SpellCopy ?: return null
+            val c = item.snapshots.firstOrNull { it.id == kind.copied }?.characteristics ?: return null
+            val worked = Worked(kind.values ?: CopiableValues.of(c.asFace()), listOf(IndexedFace(0, c.asFace()))).except(kind.except)
+            return initial(null, worked.faces, item.timestamp)
+        }
+
         // bro chunk 03
         /** [except] with [CopyException.OwnPowerToughness] fixed to [own]'s power and toughness, the entering object's as it enters
          * (its prototype's when cast prototyped, CR 719.3b; CR 707.9b). */

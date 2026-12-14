@@ -44,11 +44,28 @@ internal object Lki {
                     return ObjectSnapshot(o.id, o.owner, o.controller, o.zone, printed(o), o.counters, o.damage, o.tapped, o.token,
                         o.attachedTo, o.cast, o.linked, arcanum.engine.state.snapshotStatuses(o), marks = o.marks)
                 }
+                // khm sweep: a copy of a spell that has ceased to exist, as it last was on the Stack ("if a spell you controlled dealt damage
+                // to it this turn", CR 707.10a, 608.2h)
+                is Change.StackItemRemoved -> change.item.takeIf { it.id == id && it.kind is arcanum.engine.state.StackItemKind.SpellCopy }?.let { item ->
+                    return ObjectSnapshot(id, item.controller, item.controller, arcanum.api.Zone.Stack,
+                        arcanum.engine.view.Copiable.ofCopyThatLeft(item), cast = item.cast)
+                }
                 else -> Unit
             }
         }
         state.stackItems.values.forEach { item -> item.snapshots.firstOrNull { it.id == id }?.let { return it } }
         state.delayedTriggers.values.forEach { d -> d.snapshots.firstOrNull { it.id == id }?.let { return it } }
+        return null
+    }
+
+    /** khm sweep: the Stack item [id] was as it left the Stack, once it has (a spell countered before a "copy that spell" trigger
+     * resolves is copied as it last existed, CR 608.2h, 707.10); null otherwise. */
+    fun stackItem(state: GameState, id: ObjectId): arcanum.engine.state.StackItem? {
+        if (id in state.stackItems) return null
+        for (i in state.log.indices.reversed()) {
+            val change = state.log[i].change as? Change.StackItemRemoved ?: continue
+            if (change.item.id == id) return change.item
+        }
         return null
     }
 

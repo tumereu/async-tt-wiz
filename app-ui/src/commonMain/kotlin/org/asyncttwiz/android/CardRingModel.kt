@@ -75,10 +75,10 @@ object CardRingGeometry {
     const val squareSide = gridSide + 24f
     private const val margin = 12f
     private const val gap = 8f
-    /** Beside the card, [focusY] (default: the middle) of the popup is lined up with the card's center. A popup keeps
+    /** Beside the card, the middle of the popup is lined up with the card's center. A popup keeps
      * off the [avoid] areas (the hands, TBL-067) whenever it fits elsewhere, e.g. above the hand rather than over it. */
     fun place(width: Float, height: Float, card: TableBounds, own: Boolean,
-        popupWidth: Float = squareSide, popupHeight: Float = squareSide, focusY: Float = popupHeight / 2,
+        popupWidth: Float = squareSide, popupHeight: Float = squareSide,
         avoid: List<TableBounds> = emptyList()): CardRingPlacement? {
         val screen = TableBounds(margin, margin, (width - 2 * margin).coerceAtLeast(0f), (height - 2 * margin).coerceAtLeast(0f))
         val spaces = listOf(
@@ -90,9 +90,9 @@ object CardRingGeometry {
         val blocks = avoid.filter { it.intersection(card) == null }
         if (blocks.isNotEmpty()) {
             val free = spaces.mapIndexed { side, space -> clear(space, blocks, side, card) }
-            place(free, card, own, popupWidth, popupHeight, focusY)?.let { return it }
+            place(free, card, own, popupWidth, popupHeight)?.let { return it }
         }
-        return place(spaces, card, own, popupWidth, popupHeight, focusY)
+        return place(spaces, card, own, popupWidth, popupHeight)
     }
 
     /** The part of [space] (on [side] of [card]) free of every block, nearest the card, that a popup could use:
@@ -113,12 +113,12 @@ object CardRingGeometry {
     }
 
     private fun place(spaces: List<TableBounds>, card: TableBounds, own: Boolean,
-        popupWidth: Float, popupHeight: Float, focusY: Float): CardRingPlacement? =
-        place(spaces.map { listOf(it) }, card, own, popupWidth, popupHeight, focusY)
+        popupWidth: Float, popupHeight: Float): CardRingPlacement? =
+        place(spaces.map { listOf(it) }, card, own, popupWidth, popupHeight)
 
     @JvmName("placeInBands")
     private fun place(sides: List<List<TableBounds>>, card: TableBounds, own: Boolean,
-        popupWidth: Float, popupHeight: Float, focusY: Float): CardRingPlacement? {
+        popupWidth: Float, popupHeight: Float): CardRingPlacement? {
         val spaces = sides.map { bands -> bands.firstOrNull { it.width >= popupWidth && it.height >= popupHeight } }
         val preferred = if (own) 0 else 1
         val (side, region) = spaces.withIndex().mapNotNull { (index, space) -> space?.let { index to it } }
@@ -131,7 +131,7 @@ object CardRingGeometry {
         val y = (when (side) {
             0 -> region.bottom - popupHeight
             1 -> region.y
-            else -> card.center.y - focusY
+            else -> card.center.y - popupHeight / 2
         }).coerceIn(region.y, region.bottom - popupHeight)
         return CardRingPlacement(TableBounds(x, y, popupWidth, popupHeight), CardRingSide.entries[side])
     }

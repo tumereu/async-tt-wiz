@@ -36,7 +36,8 @@ class PlayerPopupUiTest {
         compose.setContent { MaterialTheme {
             TableSurface(TableFixture.game, tableBoard(play), "a", landscape, Modifier.fillMaxSize(), connected = true,
                 onIntent = toolkit::handle, toolkit = toolkit,
-                runtime = TableRuntimeHooks(quickChat = TableQuickChat(quickEnabled, { quickSent += it }, { writes++ })))
+                runtime = TableRuntimeHooks(quickChat = TableQuickChat(quickEnabled, { quickSent += it }, { writes++ }),
+                    opponentPresence = ReceivedPresence(OpponentPresence(PresenceState.ONLINE, idleSeconds = 0), monotonicMillis())))
         } }
         return Triple(play, toolkit, sent)
     }
@@ -51,9 +52,15 @@ class PlayerPopupUiTest {
     private fun life(owner: String, landscape: Boolean = false, empty: Boolean = false) {
         val (play, toolkit, sent) = render(landscape, empty)
         openLife(play, owner, landscape)
-        compose.onNodeWithContentDescription("Life", substring = false).assertIsDisplayed()
+        val own = owner == "a"
+        // TRN-030 (owner, 2026-12-14): the panel holds no life row (the square shows life); the other player's is titled
+        // with their name, your own "Quick messages"
+        compose.onAllNodesWithContentDescription(if (own) "Quick messages" else "Bob", substring = false).onFirst().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Life", substring = false).assertDoesNotExist()
         val life = play.board.players.single { it.accountId == owner }.life
-        compose.onNodeWithContentDescription("Life $life").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Life $life").assertDoesNotExist()
+        // TRN-043: the other player's panel has their presence line, yours none
+        assertEquals(!own, compose.onAllNodesWithText("Online").fetchSemanticsNodes().isNotEmpty())
         // SYS-069 (I-D52): life changes only by the rules: no steppers, value editor or counters
         for (name in listOf("Set life", "Increase life", "Decrease life", "Counters", "Edit status"))
             compose.onNodeWithContentDescription(name).assertDoesNotExist()
@@ -62,7 +69,6 @@ class PlayerPopupUiTest {
         compose.runOnIdle { assertEquals(owner, toolkit.player) }
         assertTrue(sent.isEmpty())
         // LOB-139, LOB-172: only your own Life panel has the quick messages and Write
-        val own = owner == "a"
         for (text in QuickChatMessages)
             assertEquals(own, compose.onAllNodesWithContentDescription(text).fetchSemanticsNodes().isNotEmpty(), text)
         assertEquals(own, compose.onAllNodesWithContentDescription("Write a message").fetchSemanticsNodes().isNotEmpty())
@@ -84,13 +90,13 @@ class PlayerPopupUiTest {
         openLife(play, "a", false)
         compose.waitForIdle()
         captureShot("$SCREENSHOTS/chat/life-quick-messages.png",
-            "Your own Life panel opened by tapping your life square: the six quick messages (Thinking… to GG) as chips " +
-                "with the pencil Write button after them, above your life of 20.")
+            "Your own Life panel opened by tapping your life square: just the six quick messages (Thinking… to GG) as chips " +
+                "with the pencil Write button after them, above your hand; no life row, your life square shows your life.")
         compose.onNodeWithContentDescription("Your move?").performClick()
         compose.mainClock.advanceTimeBy(350)
         assertEquals(listOf("Your move?"), quickSent)
         compose.runOnIdle { assertNull(toolkit.player) }
-        compose.onNodeWithContentDescription("Life 20").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Quick messages").assertDoesNotExist()
         assertTrue(sent.isEmpty(), "a chat message, no game action")
     }
 

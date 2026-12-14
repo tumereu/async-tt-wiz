@@ -346,10 +346,13 @@ class TableStatesScreenshotTest {
     @Test @Config(qualifiers = "w892dp-h412dp-land-mdpi") fun unavailableLandscape() { render("unavailable", true) }
 
 
-    @Test @Config(qualifiers = "w892dp-h412dp-land-mdpi") fun opponentLifeOpensOnlyLifeInLandscape() {
+    // TRN-030 (owner, 2026-12-14): the other player's panel, titled with their name, changes nothing
+    @Test @Config(qualifiers = "w892dp-h412dp-land-mdpi") fun opponentLifeOpensTheirPanelInLandscape() {
         val sent = render("combat", true)
         compose.onNodeWithContentDescription("Bob, life", substring = true).performClick()
-        compose.onNodeWithContentDescription("Life", substring = false).assertExists()
+        // (Bob's combat target chip on the table is named "Bob" too)
+        compose.onAllNodesWithContentDescription("Bob", substring = false).filter(!hasTestTag("combat-target-chip"))
+            .assertCountEquals(1)
         compose.onNodeWithContentDescription("Set life").assertDoesNotExist()
         compose.onNodeWithContentDescription("Set red counter").assertDoesNotExist()
         assertTrue(sent.isEmpty())

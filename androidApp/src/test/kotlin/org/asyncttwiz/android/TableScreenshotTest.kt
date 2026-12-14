@@ -219,7 +219,10 @@ class TableScreenshotTest {
                     TableSurface(LiveTableFixture.game, board, "a", landscape, Modifier.fillMaxSize(),
                         connected = true, onIntent = toolkit::handle, toolkit = toolkit,
                         runtime = TableRuntimeHooks(chat = {}, history = {}, log = {}, navigation = {},
-                            undo = { true }, controlsConnected = true))
+                            undo = { true }, controlsConnected = true,
+                            // TRN-043: Bob's presence, the line of his Life panel
+                            opponentPresence = if (kind != "player-actions") null
+                                else ReceivedPresence(OpponentPresence(PresenceState.ONLINE, idleSeconds = 0), monotonicMillis())))
                 }
             }
         }
@@ -236,7 +239,7 @@ class TableScreenshotTest {
         requireNotNull(output.parentFile).mkdirs()
         val shown = when (kind) {
             "card-actions" -> "card menu open on your Forest, its mana ability as its one row"
-            "player-actions" -> "the Life panel open on Bob's life square"
+            "player-actions" -> "Bob's Life panel open under his life square, just his presence line \"Online\" with its green dot (no life row)"
             "table-actions" -> "Table actions menu open"
             "phase-picker" -> "phase and step picker open"
             "action-tooltip" -> "card menu open on your Forest, holding its mana ability row to show its name tooltip"

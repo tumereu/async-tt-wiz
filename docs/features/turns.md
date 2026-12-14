@@ -95,7 +95,7 @@ and nobody goes back to the lobby until both have tapped its OK.
 
 ## Life and presence
 
-- **TRN-030** Each player starts at 20 life. Tapping a life square opens a floating Life panel with that player's life (only the rules change it) and, for the other player, their presence line (TRN-043), for you the quick messages and Write (LOB-139); its life row sits on the panel edge facing the square (the panel opens under the opponent's square and above your own, in landscape too). (r59)
+- **TRN-030** Each player starts at 20 life, shown only on their life square (only the rules change it). Tapping a life square opens a floating Life panel without the life: the other player's, titled with their name, holds their presence line (TRN-043); yours, titled "Quick messages", the quick messages and Write (LOB-139). The panel opens under the opponent's square and above your own, in landscape too. (r59; owner, 2026-12-14)
 - **TRN-034** Portrait: each player's row shows the life square and packed piles, the other player's also their hand's fan (ZON-001); the room beside them stays free. Your row has no margin above your life square and no room under it. (r64)
 - **TRN-035** Landscape (phone layout): each player's life square and piles sit in their bar row (TBL-009), the opponent's in the top bar and yours in the bottom bar, their emblems right after them. (r57)
 - **TRN-042** The opponent's life square has a small dot in its corner: green when they have this game open and touched it in the last 2 minutes, yellow when open but idle, grey when away. It is hidden while you are disconnected. (r29)

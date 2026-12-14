@@ -266,3 +266,8 @@ fun payLifeLand(name: String, color: String) = card(
         Step.If(Condition.Not(Condition.Did("paid")), then = listOf(Step.Modify(arcanum.api.Modification.EntersTapped)))))))),
     activated(cost(tap), add(arcanum.api.ManaKind.Fixed(ManaCost.parse("{$color}")!!))),
 )
+
+// ---- Counters as it enters (chunk 13)
+/** "[this permanent] enters with [counters]" (CR 614.1c). */
+fun entersWith(kind: CounterKind, amount: Value): Ability = static(Mechanic.Replacement(
+    EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield), modify = listOf(arcanum.api.Modification.EntersWithCounters(kind, amount))))

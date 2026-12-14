@@ -249,6 +249,10 @@ sealed interface Effect {
         // dmr
         /** Triggers only during the extra turn an [ExtraTurn] named [inTurn] ("that turn's end step"), never if that turn isn't taken. */
         val inTurn: String? = null,
+        // znr
+        /** Triggers only during the additional phase an [ExtraCombat] named [inPhase] ("At the beginning of that combat",
+         * CR 500.8, 603.7), never if that phase doesn't happen. */
+        val inPhase: String? = null,
     ) : Effect
     /** Unattach [objects] from what they are attached to (CR 701.3d). */
     @Serializable @SerialName("unattach") data class Unattach(val objects: Objects) : Effect
@@ -353,6 +357,10 @@ sealed interface Effect {
         /** Only creatures matching this can attack during that combat phase ("Only land creatures can attack during that combat
          * phase"); null: any. */
         val onlyAttackers: ObjectFilter? = null,
+        // znr
+        /** Names the added combat phase ("that combat"), unique in this game, for a delayed trigger waiting for it
+         * ([CreateDelayedTrigger.inPhase]); null: unnamed. */
+        val mark: String? = null,
     ) : Effect
     @Serializable @SerialName("exchange-life") data class ExchangeLife(val first: Players, val second: Players) : Effect
     // inr

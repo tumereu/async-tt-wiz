@@ -100,6 +100,11 @@ data class TurnState(
     // gtc
     /** Additional phases still to come, by their first step, in order (CR 500.8): each begins as the phase under way ends. */
     val extraPhases: List<TurnStep> = emptyList(),
+    // znr
+    /** The names of the [extraPhases] at the same positions, for those a delayed trigger waits for (null or missing: unnamed). */
+    val extraPhaseKeys: List<String?> = emptyList(),
+    /** The name of the phase under way when it is a named additional phase (see [extraPhaseKeys]). */
+    val phaseKey: String? = null,
     /** Where the turn's own order goes on once the additional phases are over (CR 500.8). */
     val resumeAt: TurnStep? = null,
     /** The phase under way is an additional one holding only its upkeep or draw step (CR 500.10, 500.11): it ends with that step. */
@@ -118,7 +123,14 @@ data class TurnState(
     val extraSteps: List<TurnStep> = emptyList(),
     /** An effect ended the turn (CR 725.1): once the resolving object has left the Stack, the game goes straight to the cleanup step. */
     val endingTurn: Boolean = false,
-)
+) {
+    /** [added] phases put directly after the phase under way, before those added earlier (CR 500.8), named by [keys]. */
+    fun withExtraPhases(added: List<TurnStep>, keys: List<String?> = emptyList()): TurnState {
+        val named = keys.any { it != null } || extraPhaseKeys.isNotEmpty()
+        return copy(extraPhases = added + extraPhases,
+            extraPhaseKeys = if (!named) emptyList() else added.indices.map { keys.getOrNull(it) } + extraPhases.indices.map { extraPhaseKeys.getOrNull(it) })
+    }
+}
 
 /**
  * [controller] controls [player] (CR 724): makes every choice and decision [player] is allowed or told to make, seeing what

@@ -118,7 +118,7 @@ internal object Effects {
                 val by = effect.by?.let { scope.players(it).toSet() }
                 val ids = onBattlefield(scope, effect.objects).filter { by == null || act.controllerOf(it) in by }
                 scope.bind(effect.preBind, NamedValue.Objects(ids))
-                moveOrBatch(scope, ids.filter { id -> !Actions.cantBeSacrificed(act, id, cause.controller) }
+                moveOrBatch(scope, ids.filter { id -> !Actions.cantBeSacrificed(act, id, scope.sacrificeCausedBy) }
                     .map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.Sacrificed)) }, effect.postBind)
             }
             is Effect.Move -> move(scope, effect)
@@ -326,7 +326,8 @@ internal object Effects {
                 if (o.damage > 0 || o.deathtouchDamage) act.record(Change.DamageMarked(id, o.damage, 0, o.deathtouchDamage, false))
             }
             is Effect.CreateDelayedTrigger -> createDelayed(scope, effect.trigger, effect.instructions, effect.duration, effect.repeats, laterTurn = effect.laterTurn,
-                inTurn = effect.inTurn?.let { (scope.names.values[it] as? NamedValue.Name)?.name ?: return })
+                inTurn = effect.inTurn?.let { (scope.names.values[it] as? NamedValue.Name)?.name ?: return },
+                inPhase = effect.inPhase?.let { (scope.names.values[it] as? NamedValue.Name)?.name ?: return })
             is Effect.RollDie -> {
                 val player = scope.players(effect.players).firstOrNull() ?: scope.actor
                 // afr: "instead roll that many dice plus one and ignore the lowest roll", once for each such replacement (CR 614.1a, 706.6)
@@ -463,20 +464,25 @@ internal object Effects {
                     Actions.tap(act, attacked.filter { act.state.obj(it)?.zone == Zone.Battlefield }, false)
                 }
                 val added = listOf(arcanum.api.TurnStep.BeginningOfCombat) + if (effect.followedByMain) listOf(arcanum.api.TurnStep.PostcombatMain) else emptyList()
-                act.record(Changes.step(act.state, act.state.turn.copy(extraPhases = added + act.state.turn.extraPhases)))
-                // tla: "Only land creatures can attack during that combat phase": the others can't attack until the next main phase begins
+                // znr: a named combat phase ("that combat"), its name unique in this game, for a delayed trigger or an effect waiting for it
+                val mark = effect.mark ?: effect.onlyAttackers?.let { ONLY_ATTACKERS_PHASE }
+                val key = mark?.let { "phase ${act.state.nextTimestamp()}.${act.state.turn.extraPhases.size}" }
+                key?.let { scope.bind(mark, NamedValue.Name(it)) }
+                act.record(Changes.step(act.state, act.state.turn.withExtraPhases(added, listOf(key))))
+                // tla: "Only land creatures can attack during that combat phase": the others can't attack during that phase only (znr: not
+                // in a combat phase that follows it before a main phase, CR 500.8, 611.2a)
                 effect.onlyAttackers?.let { only ->
                     applyMechanics(scope, listOf(Mechanic.CantAttack()), arcanum.api.Affected.Objects(arcanum.api.Objects.Each(arcanum.api.ObjectFilter.Not(only))),
-                        Duration.UntilStep(arcanum.api.TurnStep.PostcombatMain, arcanum.api.PlayerFilter.Any), null)
+                        Duration.DuringPhase(mark!!), null)
                 }
             }
             // mh3: CR 500.8: an additional phase (a beginning phase: from its untap step) directly after this phase, before phases added earlier
-            is Effect.AdditionalPhase -> act.record(Changes.step(act.state, act.state.turn.copy(extraPhases = listOf(effect.firstStep) + act.state.turn.extraPhases)))
+            is Effect.AdditionalPhase -> act.record(Changes.step(act.state, act.state.turn.withExtraPhases(listOf(effect.firstStep))))
             // fin: CR 500.9: an additional step right after this one, before those added earlier
             is Effect.AdditionalStep -> if (effect.afterPhase) {
                 // otj: CR 500.10: each one a phase of its own after this phase, holding only that step (Steps.afterPhase)
                 val n = scope.value(effect.count).coerceAtLeast(0)
-                act.record(Changes.step(act.state, act.state.turn.copy(extraPhases = List(n) { effect.step } + act.state.turn.extraPhases)))
+                act.record(Changes.step(act.state, act.state.turn.withExtraPhases(List(n) { effect.step })))
             } else act.record(Changes.step(act.state, act.state.turn.copy(extraSteps = listOf(effect.step) + act.state.turn.extraSteps)))
             // fin: CR 725.1a, b: waiting triggers cease to exist and every other object on the Stack is exiled; the resolving one is exiled as it
             // leaves ([Resolution.finish]) and the turn goes on from its cleanup step ([arcanum.engine.turn.Steps.endTheTurn])
@@ -1569,6 +1575,8 @@ internal object Effects {
     private const val EACH_OBJECT = "\$each-object"
     private const val COPY_OF = "\$copy-of"
     private const val NEW_CONTROLLER = "\$new-controller"
+    /** znr: the name of an additional combat phase an "only X can attack during that combat phase" restriction lasts for. */
+    private const val ONLY_ATTACKERS_PHASE = "\$only-attackers-phase"
 
     /** Marks an effect on a spell and the permanent it becomes ([Effect.SpellGets], CR 400.7d): its names hold both. */
     const val FOLLOWS_SPELL = "\$follows-spell"
@@ -1674,6 +1682,7 @@ internal object Effects {
     private fun createDelayed(
         scope: Scope, trigger: Trigger, instructions: Instructions, duration: Duration?, repeats: Boolean,
         extra: Map<String, NamedValue> = emptyMap(), oneShot: Boolean = false, laterTurn: Boolean = false, inTurn: String? = null,
+        inPhase: String? = null,
     ) {
         val act = scope.act
         val names = extra.entries.fold(scope.names) { n, (k, v) -> n.with(k, v) }
@@ -1694,7 +1703,7 @@ internal object Effects {
             // An object that already left (a countered spell) is kept as it last existed (CR 608.2h), not read later from
             // a log the host may have trimmed
             snapshots = refs.mapNotNull { act.snapshot(it) ?: arcanum.engine.query.Lki.find(act.state, it) },
-            oneShot = oneShot, laterTurn = laterTurn, inTurn = inTurn,
+            oneShot = oneShot, laterTurn = laterTurn, inTurn = inTurn, inPhase = inPhase,
             text = arcanum.engine.decision.Texts.delayedTrigger(scope.cause.item?.ability, trigger),
         )))
     }

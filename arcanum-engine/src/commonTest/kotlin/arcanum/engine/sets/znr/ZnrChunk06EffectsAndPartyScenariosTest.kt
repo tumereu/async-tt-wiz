@@ -63,6 +63,7 @@ class ZnrChunk06EffectsAndPartyScenariosTest {
     private val bear = Cards.invent("Hammerpass Bear", "{1}{G}", "Creature — Bear", "", "2/2")
     private val whelp = Cards.invent("Hammerpass Whelp", "{1}{R}", "Creature — Dragon", "", "2/2")
     private val ox = Cards.invent("Hammerpass Ox", "{3}{G}", "Creature — Ox", "", "5/5")
+    private val grower = Cards.invent("Thornback Grower", "{1}{G}", "Creature — Plant", "{1}, Put a +1/+1 counter on this creature: This creature gains trample until end of turn.", "1/1")
     private val colossus = Cards.invent("Hammerpass Colossus", "{5}{G}", "Creature — Giant", "", "7/7")
     private val sentinel = Cards.invent("Hammerpass Sentinel", "{2}", "Artifact Creature — Golem", "", "0/4")
     private val spark = Cards.invent("Hammerpass Spark", "{R}", "Instant", "Draw a card.")
@@ -134,6 +135,23 @@ class ZnrChunk06EffectsAndPartyScenariosTest {
             ox.counters(p1p1) shouldBe 2
             varnoth.counters(p1p1) shouldBe 2
             alice.battlefield.names.count { it == "Insect Token" } shouldBe 4
+        }
+    }
+
+    // CR 122.6, 118.3, 602.2b: a +1/+1 counter put on a creature as a cost is put by its controller too: two activations, two Insects
+    @Test
+    fun dungbeetleCountsCountersPutAsACost() = scenario {
+        players.forEach { it.library("Island", "Island", "Island") }
+        alice.battlefield(dungbeetle, grower, "Forest", "Forest")
+        alice.activates(grower, paying = listOf("Forest#0"))
+        resolveAll()
+        alice.activates(grower, paying = listOf("Forest#1"))
+        resolveAll()
+        advanceTo(TurnStep.End)
+        resolveAll()
+        expect {
+            grower.counters(p1p1) shouldBe 2
+            alice.battlefield.names.count { it == "Insect Token" } shouldBe 2
         }
     }
 

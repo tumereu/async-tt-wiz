@@ -11,6 +11,7 @@ import arcanum.engine.sets.blb.may
 import arcanum.engine.sets.blb.resolveAll
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 
 /**
@@ -48,6 +49,9 @@ class ZnrChunk02LandfallScenariosTest {
     private val grizzly = Cards.invent("Akoum Grizzly", "{2}{G}", "Creature — Bear", "", "3/3")
     private val farmland = Cards.invent("Akoum Farmland", null, "Land", "{T}: Add {G}.")
     private val barrens = Cards.invent("Akoum Barrens", null, "Land", "{T}: Add {C}.")
+    private val landlord = Cards.invent("Akoum Landlord", "{3}{R}{G}", "Legendary Creature — Human Noble", """
+        Whenever Akoum Landlord deals combat damage to a player, untap all lands you control. After this phase, there is an additional combat phase. Only land creatures can attack during that combat phase.
+    """, "5/4")
 
     // CR 613.4c, 506.3: the pump counts each time the creature was declared an attacker this turn (+1 after one attack, +2 after two)
     @Test
@@ -78,6 +82,64 @@ class ZnrChunk02LandfallScenariosTest {
         }
         alice.attacks(hound)
         expect { card(hound).power shouldBe 4 }
+    }
+
+    // CR 500.8, 603.7, 603.7b: two lands entering in one main phase add two combat phases (the later added first); each untap is a
+    // delayed trigger at the beginning of its own combat, so the creatures untap at both, not twice at the first
+    @Test
+    fun twoAddedCombatsEachUntapAtTheirOwnBeginning() = scenario {
+        players.forEach { it.library("Island", "Island", "Island") }
+        alice.battlefield(horde, hound, "Forest")
+        alice.hand(farmland, trip, barrens)
+        advanceTo(TurnStep.DeclareAttackers)
+        alice.attacks(hound)
+        advanceTo(TurnStep.PostcombatMain)
+        alice.plays(farmland)
+        resolveAll()
+        alice.casts(trip)
+        resolveAll()
+        alice.chooses(barrens)
+        resolveAll()
+        advanceTo(TurnStep.DeclareAttackers)
+        expect { hound.tapped shouldBe false }
+        alice.attacks(hound)
+        expect { hound.tapped shouldBe true }
+        advanceTo(TurnStep.EndOfCombat)
+        allPass()
+        advanceTo(TurnStep.DeclareAttackers)
+        expect { hound.tapped shouldBe false }
+        alice.attacks(hound)
+        expect { card(hound).power shouldBe 5 }
+    }
+
+    // CR 500.8, 611.2a: "Only land creatures can attack during that combat phase" restricts only the phase it adds: a land in the first main
+    // phase adds combat A; the Landlord's damage there adds combat B (only land creatures attack); the turn's own combat comes next, with no
+    // main phase between, and the Hound attacks in it
+    @Test
+    fun onlyLandCreaturesRestrictsOnlyTheAddedCombat() = scenario {
+        players.forEach { it.library("Island", "Island", "Island") }
+        alice.battlefield(horde, landlord, hound)
+        alice.hand(farmland)
+        alice.plays(farmland)
+        resolveAll()
+        advanceTo(TurnStep.DeclareAttackers)
+        alice.attacks(landlord)
+        advanceTo(TurnStep.EndOfCombat)
+        resolveAll()
+        expect { bob.life shouldBe 14 } // 5 power +1 from the Horde (it attacked once)
+        advanceTo(TurnStep.DeclareAttackers)
+        // combat B: the untapped Hound and Horde aren't land creatures, so nobody can attack and the empty declaration is made at once
+        expect {
+            hound.tapped shouldBe false
+            (state.turn.phaseKey != null) shouldBe true
+            state.combat?.attackers.orEmpty().isEmpty() shouldBe true
+        }
+        assertFails { alice.attacks(hound) }
+        advanceTo(TurnStep.EndOfCombat)
+        allPass()
+        advanceTo(TurnStep.DeclareAttackers)
+        alice.attacks(hound)
+        expect { hound.tapped shouldBe true }
     }
 
     // CR 505.1, 603.4: in a combat phase (not a main phase) the condition fails: nothing triggers worth an extra combat

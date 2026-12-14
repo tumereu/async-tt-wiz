@@ -122,7 +122,7 @@ class ShownEncoder(val gameId: String, private val codec: EngineJson) {
     }
 
     private fun wire(c: TableChange) = TableChangeWire(c.key.target, c.key.kind.name, c.key.color, c.key.line, c.delta.map { it.toString() },
-        c.owner, c.link, c.projectionLink)
+        c.owner, c.link, c.projectionLink, c.key.name, c.text)
 
     private fun transition(t: EngineGame.Transition): TransitionWire = TransitionWire(t.serial, false, t.cursor, t.jump,
         t.changes.map(::wire),
@@ -279,8 +279,8 @@ class ShownDecoder(private val gameId: String, private val codec: EngineJson, pr
         return Decoded(shown, notes)
     }
 
-    private fun change(c: TableChangeWire) = TableChange(TableChangeKey(c.target, TableChangeKind.valueOf(c.kind), c.color, c.line),
-        c.delta.map { org.asyncttwiz.appui.BigInteger(it) }, c.owner, c.link, c.projectionLink)
+    private fun change(c: TableChangeWire) = TableChange(TableChangeKey(c.target, TableChangeKind.valueOf(c.kind), c.color, c.line, c.name),
+        c.delta.map { org.asyncttwiz.appui.BigInteger(it) }, c.owner, c.link, c.projectionLink, c.text)
 
     private fun transition(t: TransitionWire): EngineGame.Transition = EngineGame.Transition(t.serial, t.cursor, t.jump,
         t.changes.map(::change),

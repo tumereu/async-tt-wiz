@@ -50,6 +50,15 @@ internal class Scope(
     var batch: MutableList<Batched>? = null,
     var entering: PlannedMove? = null,
 ) {
+    /** znr fixes: an optional cost the payer chose to pay as this resolves is under way ("you may [X]. If you do", "unless [player]
+     * [X]", CR 118.12, 118.12a): the payer does X by their own choice, so the spell or ability doesn't cause it. */
+    var payingChosenCost: Boolean = false
+
+    /** znr fixes: the controller of the spell or ability causing a sacrifice now, for "spells and abilities your opponents control can't
+     * cause you to sacrifice permanents" ([arcanum.engine.action.Actions.cantBeSacrificed]); null while a chosen cost is paid, which no
+     * spell or ability causes (CR 118.12, 701.21a). */
+    val sacrificeCausedBy: PlayerId? get() = if (payingChosenCost) null else cause.controller
+
     val you: PlayerId get() = cause.controller
     val self: ObjectId? get() = cause.source
 
@@ -192,6 +201,14 @@ internal object Steps {
         val e = scope.eval()
         val names = scope.objects(cast.objects).mapNotNull { e.characteristics(it)?.name }.ifEmpty { return null }
         return "Cast ${names.joinToString(" and ")}${if (cast.withoutPaying) " without paying its mana cost" else ""}?"
+    }
+
+    /** znr fixes: runs [block] as the payment of [step]: an optional one is the payer's own choice, not caused by the resolving spell or
+     * ability (CR 118.12, 118.12a; [Scope.payingChosenCost]); a mandatory one ("[X]. If you can't, …") is. */
+    private fun chosenCost(scope: Scope, step: Step.Pay, block: () -> Unit) {
+        val saved = scope.payingChosenCost
+        scope.payingChosenCost = !step.mandatory
+        try { block() } finally { scope.payingChosenCost = saved }
     }
 
     private fun withActor(scope: Scope, player: PlayerId, block: () -> Unit) {
@@ -413,7 +430,7 @@ internal object Steps {
                 val hidden = act.hiddenDecides(chooser, pool) { e.identityDecides(choice.filter, it) }
                 val e2 = scope.eval()
                 val options = pool.filter { act.state.obj(it) != null && e2.matches(choice.filter, it) &&
-                    !(sacrificing && arcanum.engine.action.Actions.cantBeSacrificed(act, it, scope.cause.controller)) &&
+                    !(sacrificing && arcanum.engine.action.Actions.cantBeSacrificed(act, it, scope.sacrificeCausedBy)) &&
                     (choice.oneEach == null || choice.oneEach!!.any { f -> e2.matches(f, it) }) }
                 // gtc, dgm: "an artifact and a land": one object for each, all different, as many as can be (CR 701.21a, 609.3)
                 val oneEach = choice.oneEach?.let { filters -> { ids: List<ObjectId> -> standingForOneEach(e2, filters, ids) } }
@@ -510,18 +527,20 @@ internal object Steps {
         return if (cost != null) {
             val text = arcanum.engine.decision.Texts.pay(scope.cause.item?.ability, "Pay ${Costs.describe(cost)}?")
             // I-D18: whether cards only the payer sees decide if it can be paid (filled in first when unknown)
-            val hidden = Costs.hiddenDecides(scope, payer, cost)
+            var hidden = false
+            var payable = false
+            chosenCost(scope, step) { hidden = Costs.hiddenDecides(scope, payer, cost); payable = Costs.canPay(scope, payer, cost) }
             when {
-                !Costs.canPay(scope, payer, cost) -> PayOutcome.CouldNotPay.also { act.cannotPay(payer, scope.self, text, cost, hidden) }
+                !payable -> PayOutcome.CouldNotPay.also { act.cannotPay(payer, scope.self, text, cost, hidden) }
                 !step.mandatory && !act.yesNo(payer, scope.self, text, cost) -> PayOutcome.Declined
-                else -> { withActor(scope, payer) { Costs.pay(scope, payer, cost) }; PayOutcome.Paid }
+                else -> { withActor(scope, payer) { chosenCost(scope, step) { Costs.pay(scope, payer, cost) } }; PayOutcome.Paid }
             }
         } else {
             if (!step.mandatory && !act.yesNo(payer, scope.self, mayText(scope, step))) PayOutcome.Declined
             else {
                 val mark = act.recorder.changes.size
                 val chosenBefore = step.steps.filterIsInstance<Step.Choose>().associate { it.bind to scope.names[it.bind] }
-                withActor(scope, payer) { run(scope, step.steps) }
+                withActor(scope, payer) { chosenCost(scope, step) { run(scope, step.steps) } }
                 // CR 608.2c: "if you do" asks whether the action was performed, not whether it was chosen: steps that made no
                 // event (what they move or sacrifice is gone, an empty library to draw from) and chose nothing weren't done
                 if (didSomething(act, mark) || choseSomething(scope, chosenBefore)) PayOutcome.Paid else PayOutcome.CouldNotPay

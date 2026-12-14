@@ -602,9 +602,10 @@ internal object Actions {
             key = "shield-counter-destroy:${pm.id}", text = "Remove a shield counter instead"))
     }
 
-    /** Sacrifices [ids] (CR 701.21): only permanents, and not those that can't be sacrificed. */
-    fun sacrifice(act: Act, cause: Cause?, ids: List<ObjectId>): Map<ObjectId, ObjectId> {
-        val ok = ids.distinct().filter { act.obj(it)?.zone == Zone.Battlefield && !cantBeSacrificed(act, it, cause?.controller) }
+    /** Sacrifices [ids] (CR 701.21): only permanents, and not those that can't be sacrificed; [by] is the controller of the spell or ability
+     * causing it (null: none, as for a cost its payer chose to pay, CR 118.12). */
+    fun sacrifice(act: Act, cause: Cause?, ids: List<ObjectId>, by: PlayerId? = cause?.controller): Map<ObjectId, ObjectId> {
+        val ok = ids.distinct().filter { act.obj(it)?.zone == Zone.Battlefield && !cantBeSacrificed(act, it, by) }
         return moveTo(act, cause, ok, Zone.Graveyard, listOf(Meaning.Sacrificed))
     }
 

@@ -102,16 +102,16 @@ class TableCardPainter(val density: Float, scene: TableScene, val cache: TableDr
      */
     fun DrawScope.counterBubbles(i: TableItem, x: Float, y: Float, z: Float) {
         if (i.counterBubbles.isEmpty()) return
-        val height = maxOf(7f, 5.5f * valueScale + 1.5f)
+        val height = CounterBubbles.height(valueScale)
         paint.textSize = height * .7f * z * density
         paint.isFakeBoldText = true
-        var left = 1.5f
-        var bottom = artBottom - 1f
-        for (counter in i.counterBubbles) {
+        val slots = CounterBubbles.slots(i.counterBubbles, valueScale, artBottom) { cache.measure(it) / (z * density) }
+        for ((counter, slot) in i.counterBubbles.zip(slots)) {
             val look = CounterBubbles.look(counter)
-            val width = maxOf(height, cache.measure(look.text) / (z * density) + 3f).coerceAtMost(24f)
-            if (left > 1.5f && left + width > 26.5f) { left = 1.5f; bottom -= height + .75f }
-            val top = bottom - height
+            val left = slot.x
+            val width = slot.width
+            val top = slot.y
+            val bottom = slot.bottom
             val corner = CornerRadius(height / 2 * z * density)
             drawRoundRect(look.fill, xy(x + left * z, y + top * z), size(width * z, height * z), corner)
             drawRoundRect(look.edge, xy(x + left * z, y + top * z), size(width * z, height * z), corner, style = Stroke(.6f * z * density))
@@ -122,7 +122,6 @@ class TableCardPainter(val density: Float, scene: TableScene, val cache: TableDr
                 text(look.text, x + (left + width / 2) * z - textWidth / 2, y + (top + height / 2) * z - cache.centerOffset() / density, look.text.length)
             }
             paint.color = previous
-            left += width + .75f
         }
         paint.isFakeBoldText = false
         paint.textSize = 11 * density

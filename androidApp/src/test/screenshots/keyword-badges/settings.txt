@@ -1,0 +1,1 @@
+Settings → Table under "Show mana costs": "Keyword badges" (when creatures show their keywords as violet badges above them) set to Always instead of the default While declaring attackers, and "Badge style" (words, or small icons that take less room) set to Icons instead of the default Words.

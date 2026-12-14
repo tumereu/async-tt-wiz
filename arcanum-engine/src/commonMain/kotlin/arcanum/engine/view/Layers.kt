@@ -133,6 +133,8 @@ internal object Layers {
         }
         // vow: "during that turn": only while the extra turn of that name is the current turn (CR 500.7, 611.2a)
         is Duration.DuringTurn -> (effect.names[d.turn] as? arcanum.engine.state.NamedValue.Name)?.name.let { it != null && it == state.turn.extraTurnKey }
+        // znr: "during that combat phase": only while the additional phase of that name is under way (CR 500.8, 611.2a)
+        is Duration.DuringPhase -> (effect.names[d.phase] as? arcanum.engine.state.NamedValue.Name)?.name.let { it != null && it == state.turn.phaseKey }
         else -> true
     }
 

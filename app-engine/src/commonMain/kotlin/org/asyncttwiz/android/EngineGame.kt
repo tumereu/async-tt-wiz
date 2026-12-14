@@ -891,7 +891,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val jump = loaded || skipping || before == null || from == null || to == null
         val forward = if (!jump && from != null && to != null && to > from) line.subList(from + 1, to + 1).toList() else emptyList()
         val backward = if (!jump && from != null && to != null && to < from) line.subList(to + 1, from + 1).reversed() else emptyList()
-        val changes = if (jump || before == null) emptyList() else EngineChanges.between(before, after, pt, ptAfter, forward + backward)
+        // HIS-284: a take-back shows no chip in words (what it took back isn't news)
+        val changes = if (jump || before == null) emptyList() else EngineChanges.between(before, after, pt, ptAfter, forward + backward,
+            words = backward.isEmpty())
         // On the transition's node, so the table animates it as one of its steps
         val shownFirst = previewed?.with(nodeId = tip)
         stepPt.clear()
@@ -904,7 +906,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             else stepChanges(before, steps, after, ptAfter, shownFirst, EngineChanges.died(forward))
         if (stepChanges.size > 1 && stepChanges.any { it.isNotEmpty() }) AppLog.info("game", "Transition ${transitions + 1}: delta tags by board, " +
             stepChanges.mapIndexed { i, c -> "${if (i < steps.size) "step ${i + 1}" else "the board"}: " +
-                c.joinToString { "${it.key.kind.name} ${it.key.target.take(8)} ${it.delta.joinToString("/")}" }.ifEmpty { "none" } }.joinToString("; "))
+                c.joinToString { "${it.key.kind.name} ${it.key.target.take(8)}${it.key.name?.let { n -> " $n" } ?: ""} ${it.text ?: it.delta.joinToString("/")}" }.ifEmpty { "none" } }.joinToString("; "))
         else if (stepChanges.any { c -> c.any { it.key.kind == TableChangeKind.DIES } }) AppLog.info("game", "Transition ${transitions + 1}: " +
             "deaths shown with the board itself: ${stepChanges.flatten().filter { it.key.kind == TableChangeKind.DIES }.joinToString { it.key.target.take(8) }}")
         val transition = Transition(++transitions, tip, jump, changes, if (jump) emptySet() else EngineChanges.shuffled(after, forward),
@@ -1001,7 +1003,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         if (to >= from) return false
         val undone = old.subList(to + 1, from + 1).toList()
         val ptNow = EngineChanges.powerToughness(device.model)
-        val changes = EngineChanges.between(before, after, pt, ptNow, undone)
+        val changes = EngineChanges.between(before, after, pt, ptNow, undone, words = false)
         // HIS-030 (owner, 2026-11-05): an undo shows its whole result at once and animates once, straight from the board
         // before to the board after, with no boards in between (their step texts, main button and quick actions flickered
         // by); a branch's take-back (HIS-106) still goes back step by step

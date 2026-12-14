@@ -24,6 +24,10 @@ data class CardAppearance(
     /** TBL-247 (owner 2026-11-29): the mana cost symbols on hand, panel and picker cards (TBL-246)
      * show. */
     val manaCosts: Boolean = false,
+    /** CMB-104 (owner, 2026-12-14): when battlefield creatures show their keyword badges. */
+    val keywordBadges: KeywordBadgeShowing = KeywordBadgeShowing.DEFAULT,
+    /** CMB-105 (owner, 2026-12-14): keyword badges as words or as icons. */
+    val badgeStyle: BadgeStyle = BadgeStyle.DEFAULT,
 ) {
     /** The slider size of [area] (TBL-034), as Settings shows it. */
     fun slider(area: CardArea) = cardScale(if (customizeAreas) areas[area] ?: cardSize else cardSize)
@@ -97,7 +101,21 @@ class CardAppearancePreferences(platform: AppPlatform, layout: AppLayout = AppLa
             defaults.layout,
             store.getBoolean(HAND_FULL_PICTURE, defaults.handFullPicture),
             store.getBoolean(BATTLEFIELD_FULL_PICTURE, defaults.battlefieldFullPicture),
-            store.getBoolean(MANA_COSTS, defaults.manaCosts))
+            store.getBoolean(MANA_COSTS, defaults.manaCosts),
+            KeywordBadgeShowing.byId(store.getString(KEYWORD_BADGES, defaults.keywordBadges.id)),
+            BadgeStyle.byId(store.getString(BADGE_STYLE, defaults.badgeStyle.id)))
+    }
+
+    /** CMB-104: when battlefield creatures show their keyword badges. */
+    fun keywordBadges(showing: KeywordBadgeShowing) {
+        AppLog.info("settings", "Keyword badges: ${showing.label} ($layoutName)")
+        store.edit().putString(KEYWORD_BADGES, showing.id).apply()
+    }
+
+    /** CMB-105: keyword badges as words or icons. */
+    fun badgeStyle(style: BadgeStyle) {
+        AppLog.info("settings", "Badge style: ${style.label} ($layoutName)")
+        store.edit().putString(BADGE_STYLE, style.id).apply()
     }
 
     /** TBL-247: the mana cost symbols (TBL-246) show, or not ([enabled]). */
@@ -151,6 +169,8 @@ class CardAppearancePreferences(platform: AppPlatform, layout: AppLayout = AppLa
         const val HAND_FULL_PICTURE = "full-picture/hand"
         const val BATTLEFIELD_FULL_PICTURE = "full-picture/battlefield"
         const val MANA_COSTS = "mana-costs"
+        const val KEYWORD_BADGES = "keyword-badges"
+        const val BADGE_STYLE = "badge-style"
     }
 }
 

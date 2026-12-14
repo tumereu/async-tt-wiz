@@ -1,0 +1,259 @@
+package org.asyncttwiz.android
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import org.asyncttwiz.automatum.ComputedCard
+
+/** CMB-104 (owner, 2026-12-14): when battlefield creatures show their keyword badges (Settings → Table, "Keyword badges"). */
+sealed interface KeywordBadgeShowing {
+    /** What the preferences store it as. */
+    val id: String
+    val label: String
+
+    /** CMB-064: the other player's creatures, while you declare attackers (the default). */
+    data object WhileDeclaringAttackers : KeywordBadgeShowing {
+        override val id get() = "declaring"
+        override val label get() = "While declaring attackers"
+    }
+
+    /** CMB-104: every creature on both battlefields, at all times. */
+    data object Always : KeywordBadgeShowing {
+        override val id get() = "always"
+        override val label get() = "Always"
+    }
+
+    companion object {
+        val all: List<KeywordBadgeShowing> get() = listOf(WhileDeclaringAttackers, Always)
+        val DEFAULT: KeywordBadgeShowing get() = WhileDeclaringAttackers
+        fun byId(id: String?): KeywordBadgeShowing = all.firstOrNull { it.id == id } ?: DEFAULT
+    }
+}
+
+/** CMB-105 (owner, 2026-12-14): how keyword badges look (Settings → Table, "Badge style"). */
+sealed interface BadgeStyle {
+    val id: String
+    val label: String
+
+    /** The keyword written out ("flying"), the default. */
+    data object Words : BadgeStyle {
+        override val id get() = "words"
+        override val label get() = "Words"
+    }
+
+    /** One small icon for each keyword (CMB-106). */
+    data object Icons : BadgeStyle {
+        override val id get() = "icons"
+        override val label get() = "Icons"
+    }
+
+    companion object {
+        val all: List<BadgeStyle> get() = listOf(Words, Icons)
+        val DEFAULT: BadgeStyle get() = Words
+        fun byId(id: String?): BadgeStyle = all.firstOrNull { it.id == id } ?: DEFAULT
+    }
+}
+
+/** One keyword badge: the [keyword] as the engine names it ("First strike", "Ward") and the [words] its badge shows and is read
+ * aloud with ("first strike", "ward {2}"). */
+data class KeywordBadge(val keyword: String, val words: String)
+
+/** CMB-064, CMB-103, CMB-104 (owner, 2026-12-14): which keyword badges a creature shows, and where. */
+object KeywordBadges {
+    /** CMB-103: the keywords with a badge, in the order they show. */
+    val KEYWORDS = listOf("Flying", "Reach", "Menace", "Trample", "First strike", "Double strike", "Deathtouch", "Lifelink", "Vigilance",
+        "Haste", "Hexproof", "Ward", "Indestructible", "Defender")
+
+    /** The badges of [card] as Automatum works it out now (its keywords gained and lost included), in [KEYWORDS]' order, each
+     * keyword once; a ward with a mana cost carries its cost ("ward {2}"), one badge for each different ward. */
+    fun of(card: ComputedCard?): List<KeywordBadge> {
+        val keywords = card?.keywords.orEmpty()
+        return KEYWORDS.filter { k -> keywords.any { it.equals(k, ignoreCase = true) } }.flatMap { k ->
+            // A ward's cost keeps its symbols as written ("ward {2}")
+            if (k == "Ward") card?.wards.orEmpty().ifEmpty { listOf(k) }.map { KeywordBadge(k, "ward" + it.removePrefix("Ward")) }
+            else listOf(KeywordBadge(k, k.lowercase()))
+        }
+    }
+
+    /**
+     * Whether a creature's own battlefield card shows its badges ([showing] the viewer's setting): with Always every creature on
+     * both battlefields, tapped too; otherwise only the other player's ([theirs]) while the viewer declares attackers
+     * ([declaringAttackers], CMB-064). A closed group shows them on its top card only ([groupTop]).
+     */
+    fun onBattlefield(showing: KeywordBadgeShowing, declaringAttackers: Boolean, theirs: Boolean, creature: Boolean, groupTop: Boolean): Boolean =
+        creature && groupTop && (showing == KeywordBadgeShowing.Always || declaringAttackers && theirs)
+}
+
+/** CMB-106: an icon badge's side (dp) on a full-size card; smaller with a smaller card (CMB-065). */
+const val KEYWORD_ICON_SIZE = 13f
+
+/**
+ * CMB-105, CMB-106 (owner, 2026-12-14): a creature's keyword badges as small icons, as many side by side as fit [width] dp (the
+ * card's), wrapping onto more rows; [scale] as the card's other chips scale (CMB-065). Drawn only, so a touch is the card's (TBL-240).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun KeywordIconRow(badges: List<KeywordBadge>, width: Float, scale: Float) {
+    val gap = (1f * scale).coerceAtLeast(.5f)
+    FlowRow(Modifier.widthIn(max = width.dp), horizontalArrangement = Arrangement.spacedBy(gap.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(gap.dp)) {
+        for (badge in badges) KeywordIconBadge(badge, KEYWORD_ICON_SIZE * scale)
+    }
+}
+
+/** CMB-106: one keyword's icon badge, [size] dp square: a white glyph on the badges' violet, read aloud as its words. */
+@Composable
+fun KeywordIconBadge(badge: KeywordBadge, size: Float, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size.dp).semantics { contentDescription = badge.words }) {
+        drawRoundRect(AutomatumViolet, cornerRadius = CornerRadius(this.size.minDimension * .24f))
+        val inset = this.size.minDimension * .13f
+        val inner = Size(this.size.width - 2 * inset, this.size.height - 2 * inset)
+        translate(inset, inset) { keywordGlyph(badge.keyword, inner, Color.White, AutomatumViolet) }
+    }
+}
+
+/**
+ * CMB-106 (owner, 2026-12-14): the app's own glyph of [keyword] in a [box] (px) at the origin, in [ink], its holes in [hole] (the
+ * badge's colour): wings for flying, a bow with an arrow up for reach, two figures for menace, a boot over the ground for
+ * trample, one sword for first strike, two for double strike, a skull for deathtouch, a heart with a plus for lifelink, an
+ * eye for vigilance, a lightning bolt for haste, shields for hexproof (a hexagon on it), ward (a wave across it) and
+ * indestructible (solid), a brick wall for defender.
+ */
+fun DrawScope.keywordGlyph(keyword: String, box: Size, ink: Color, hole: Color) {
+    val w = box.width
+    val h = box.height
+    fun p(x: Float, y: Float) = Offset(x * w, y * h)
+    fun path(vararg points: Pair<Float, Float>) = Path().apply {
+        points.forEachIndexed { n, (x, y) -> if (n == 0) moveTo(x * w, y * h) else lineTo(x * w, y * h) }
+        close()
+    }
+    val line = Stroke(w * .1f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    fun shield() = Path().apply {
+        moveTo(.5f * w, .04f * h)
+        lineTo(.9f * w, .18f * h)
+        lineTo(.86f * w, .52f * h)
+        cubicTo(.82f * w, .76f * h, .66f * w, .88f * h, .5f * w, .97f * h)
+        cubicTo(.34f * w, .88f * h, .18f * w, .76f * h, .14f * w, .52f * h)
+        lineTo(.1f * w, .18f * h)
+        close()
+    }
+    fun sword(cx: Float, half: Float, guard: Float) {
+        drawPath(path(cx to .03f, cx + half to .2f, cx + half to .6f, cx - half to .6f, cx - half to .2f), ink)
+        drawRect(ink, p(cx - guard, .6f), Size(guard * 2 * w, .1f * h))
+        drawRect(ink, p(cx - half * .55f, .7f), Size(half * 1.1f * w, .18f * h))
+        drawCircle(ink, half * .85f * w, p(cx, .92f))
+    }
+    when (keyword) {
+        "Flying" -> drawPath(Path().apply {
+            // A wing: its leading edge up and to the right, three feathers along its trailing edge
+            moveTo(.08f * w, .86f * h)
+            cubicTo(.1f * w, .4f * h, .5f * w, .1f * h, .96f * w, .06f * h)
+            lineTo(.78f * w, .34f * h)
+            lineTo(.9f * w, .36f * h)
+            lineTo(.64f * w, .6f * h)
+            lineTo(.74f * w, .63f * h)
+            lineTo(.42f * w, .84f * h)
+            lineTo(.48f * w, .9f * h)
+            close()
+        }, ink)
+        "Reach" -> {
+            // A bow bent upward with its string, an arrow up through it
+            drawPath(Path().apply { moveTo(.08f * w, .72f * h); quadraticTo(.5f * w, .12f * h, .92f * w, .72f * h) }, ink, style = line)
+            drawLine(ink, p(.08f, .72f), p(.92f, .72f), w * .05f)
+            drawLine(ink, p(.5f, .96f), p(.5f, .2f), w * .1f, cap = StrokeCap.Round)
+            drawPath(path(.5f to .0f, .7f to .26f, .3f to .26f), ink)
+        }
+        "Menace" -> for (cx in listOf(.28f, .72f)) {
+            // Two figures side by side
+            drawCircle(ink, .15f * w, p(cx, .24f))
+            drawRoundRect(ink, p(cx - .22f, .45f), Size(.44f * w, .55f * h), CornerRadius(.2f * w, .2f * w))
+        }
+        "Trample" -> {
+            // A boot stamping on the ground
+            drawPath(path(.22f to .04f, .56f to .04f, .56f to .44f, .92f to .56f, .92f to .74f, .22f to .74f), ink)
+            drawLine(ink, p(.04f, .92f), p(.96f, .92f), h * .1f, cap = StrokeCap.Round)
+        }
+        "First strike" -> sword(.5f, .14f, .32f)
+        "Double strike" -> { sword(.27f, .11f, .22f); sword(.73f, .11f, .22f) }
+        "Deathtouch" -> {
+            drawCircle(ink, .4f * w, p(.5f, .42f))
+            drawRoundRect(ink, p(.28f, .58f), Size(.44f * w, .38f * h), CornerRadius(.08f * w))
+            drawCircle(hole, .12f * w, p(.34f, .44f))
+            drawCircle(hole, .12f * w, p(.66f, .44f))
+            drawPath(path(.5f to .58f, .42f to .7f, .58f to .7f), hole)
+            for (x in listOf(.42f, .58f)) drawLine(hole, p(x, .82f), p(x, .96f), w * .06f)
+        }
+        "Lifelink" -> {
+            drawPath(Path().apply {
+                moveTo(.5f * w, .94f * h)
+                cubicTo(.06f * w, .64f * h, -.02f * w, .3f * h, .25f * w, .13f * h)
+                cubicTo(.38f * w, .06f * h, .48f * w, .14f * h, .5f * w, .26f * h)
+                cubicTo(.52f * w, .14f * h, .62f * w, .06f * h, .75f * w, .13f * h)
+                cubicTo(1.02f * w, .3f * h, .94f * w, .64f * h, .5f * w, .94f * h)
+                close()
+            }, ink)
+            drawLine(hole, p(.5f, .32f), p(.5f, .68f), w * .12f)
+            drawLine(hole, p(.32f, .5f), p(.68f, .5f), w * .12f)
+        }
+        "Vigilance" -> {
+            drawPath(Path().apply {
+                moveTo(.02f * w, .5f * h)
+                quadraticTo(.5f * w, .02f * h, .98f * w, .5f * h)
+                quadraticTo(.5f * w, .98f * h, .02f * w, .5f * h)
+                close()
+            }, ink)
+            drawCircle(hole, .2f * w, p(.5f, .5f))
+            drawCircle(ink, .08f * w, p(.5f, .5f))
+        }
+        "Haste" -> drawPath(path(.62f to .0f, .16f to .56f, .46f to .56f, .34f to 1f, .84f to .4f, .54f to .4f, .7f to .0f), ink)
+        "Hexproof" -> {
+            drawPath(shield(), ink, style = Stroke(w * .1f, join = StrokeJoin.Round))
+            drawPath(Path().apply {
+                for (n in 0 until 6) {
+                    val a = (n * 60.0 + 30.0) * kotlin.math.PI / 180.0
+                    val x = .5f + .2f * kotlin.math.cos(a).toFloat()
+                    val y = .48f + .2f * kotlin.math.sin(a).toFloat()
+                    if (n == 0) moveTo(x * w, y * h) else lineTo(x * w, y * h)
+                }
+                close()
+            }, ink)
+        }
+        "Ward" -> {
+            drawPath(shield(), ink, style = Stroke(w * .1f, join = StrokeJoin.Round))
+            drawPath(Path().apply {
+                moveTo(.24f * w, .5f * h)
+                quadraticTo(.37f * w, .3f * h, .5f * w, .5f * h)
+                quadraticTo(.63f * w, .7f * h, .76f * w, .5f * h)
+            }, ink, style = Stroke(w * .1f, cap = StrokeCap.Round))
+        }
+        "Indestructible" -> drawPath(shield(), ink)
+        "Defender" -> {
+            // A brick wall: three courses, the middle one offset
+            drawRect(ink, p(.04f, .16f), Size(.92f * w, .76f * h))
+            val mortar = h * .06f
+            for (y in listOf(.41f, .67f)) drawLine(hole, p(.04f, y), p(.96f, y), mortar)
+            for ((x, y0, y1) in listOf(Triple(.5f, .16f, .41f), Triple(.28f, .41f, .67f), Triple(.72f, .41f, .67f), Triple(.5f, .67f, .92f)))
+                drawLine(hole, p(x, y0), p(x, y1), mortar)
+        }
+        else -> drawCircle(ink, .3f * w, p(.5f, .5f))
+    }
+}

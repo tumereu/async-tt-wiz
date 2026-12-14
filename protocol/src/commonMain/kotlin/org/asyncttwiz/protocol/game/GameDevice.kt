@@ -1419,6 +1419,9 @@ class GameDevice(
      * HIS-112 (owner, 2026-11-20): a special action of the other player's ([PlayKind.Special], CR 116.2: unlocking a door,
      * turning a card face up, foretelling, plotting, suspending …) shows the same way, though it never goes on the Stack: then
      * [entry] is the object it was taken from, [card] that object's card and [ability] which special action it was.
+     * STK-022 (owner playtest 2026-12-14): an ability with no source at all, one the rules give a player (speed's increase, CR
+     * 702.179d; the initiative's, CR 727.2), carries its origin as [ability], which names it ("Speed's ability") when its entry
+     * is no longer on the board the play is shown on.
      * While one is open ([show]) the view holds where it is, as at a reveal: the events after it wait and the device makes
      * none of its own; the table ends it ([dismissShow]) when its time is up or the player taps it. Personal: nothing is
      * sent, and the game never waits for it on the other player's phone.
@@ -5122,7 +5125,8 @@ class GameDevice(
         private fun showOf(event: GameEvent, added: arcanum.engine.change.Change.StackItemAdded, viewer: PlayerId,
             castFrom: Map<ObjectId, arcanum.api.Zone>?, copiers: Map<ObjectId, ObjectId?>): PlayShow? {
             if (arcanum.engine.change.Meaning.Copied in added.meanings)
-                return PlayShow(event.id, added.item.controller, added.item.id, PlayKind.Copied, (copiers[added.item.id] as? ObjectId.Card)?.card)
+                return PlayShow(event.id, added.item.controller, added.item.id, PlayKind.Copied, (copiers[added.item.id] as? ObjectId.Card)?.card,
+                    ability = sourceless(added.item))
             val kind = when {
                 arcanum.engine.change.Meaning.Cast in added.meanings -> PlayKind.Cast
                 arcanum.engine.change.Meaning.Activated in added.meanings -> PlayKind.Activated
@@ -5132,8 +5136,14 @@ class GameDevice(
             val item = added.item
             if (item.controller == viewer && kind != PlayKind.Triggered) return null
             val card = (item.id as? ObjectId.Card)?.card ?: (item.source as? ObjectId.Card)?.card
-            return PlayShow(event.id, item.controller, item.id, kind, card, if (kind == PlayKind.Cast) castFrom?.get(item.id) else null)
+            return PlayShow(event.id, item.controller, item.id, kind, card, if (kind == PlayKind.Cast) castFrom?.get(item.id) else null,
+                ability = sourceless(item))
         }
+
+        /** STK-022: the origin of [item] when it is an ability with no source (a rule's, CR 702.179d, 727.2), else null. */
+        private fun sourceless(item: arcanum.engine.state.StackItem): arcanum.engine.view.AbilityOrigin? =
+            item.origin.takeIf { item.source == null && (item.kind is arcanum.engine.state.StackItemKind.Triggered ||
+                item.kind is arcanum.engine.state.StackItemKind.Activated) }
 
         /** Whether [a] and [b] are equal but for what never makes a decision another ([sameDecision]): the logged events, the
          * timestamp counter and the order of the libraries ([Host.samePosition]). */

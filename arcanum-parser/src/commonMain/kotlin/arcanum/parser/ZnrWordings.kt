@@ -70,6 +70,15 @@ internal object Znr {
     // znr chunk 07
     val EACH_PLAYER_SELF_ATTACKED_THIS_TURN_LOSES = Regex("""[Ee]ach player (.+?) attacked this turn loses the game\.""")
     val RETURN_ANY_NUMBER_DIFFERENT_MANA_VALUES = Regex("""Return from your graveyard to the battlefield any number of target (.+?) that each have a different mana value (X|\d+) or less\.""")
+    // znr chunk 07b: Yasharn: "search your library for a basic Forest card and a basic Plains card, reveal those cards, put them into your hand, then
+    // shuffle."
+    val SEARCH_FOR_TWO_CARDS = Regex("""[Ss]earch your library for (an? .+? card) and (an? .+? card), reveal those cards, put them into your hand, then shuffle\.""")
+    // znr chunk 07b: Nahiri's Lithoforming: "Sacrifice X lands.", "You may play X additional lands this turn.", "Lands you control enter tapped this turn."
+    val SACRIFICE_N = Regex("""Sacrifice (X|\w+) (.+?s)\.""")
+    val MAY_PLAY_N_ADDITIONAL_LANDS = Regex("""You may play (X|\w+) additional lands this turn\.""")
+    val ENTER_TAPPED_THIS_TURN = Regex("""(.+?) enter tapped this turn\.""")
+    // znr chunk 07b: Akiri: "You may unattach an Equipment from a creature you control."
+    val MAY_UNATTACH_FROM_IF_YOU_DO = Regex("""You may unattach an? (\w+) from (an? .+?)\. If you do, (.+)""")
     val RETURN_UP_TO_N_TO_THEIR_OWNERS_HAND = Regex("""[Rr]eturn up to (\w+) (.+? you control) to their owner's hand\.""")
     val IF_THAT_CARD_HAS_MV_ENTERS_WITH_ADDITIONAL = Regex("""(.+? onto the battlefield\.) If that card has mana value (\d+) or less, it enters with (\w+) additional (\S+) counters on it\. (.+)""")
     val DEALS_TO_EACH_OPPONENT_AND_PLANESWALKER_YOU_DONT_CONTROL = Regex("""(.+?) deals (\d+) damage to each opponent and each planeswalker you don't control\.""")

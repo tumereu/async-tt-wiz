@@ -185,7 +185,8 @@ internal object Answers {
             // mkm fix: "Reveal the creature type you chose": only a choice the source keeps (CR 118.3)
             is CostPart.RevealChoice -> plan.snap.state.obj(plan.sourceId)?.linked?.get(part.key) != null
             is CostPart.RemoveCounters -> when (val from = part.from) {
-                is arcanum.api.CostObjects.Choose -> Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval, plan.tappedByCost)
+                is arcanum.api.CostObjects.Choose -> Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval, plan.tappedByCost,
+                    castOrActivate = !plan.isSpecialAction, manaAbility = plan.isManaAbility)
                     .let { choice -> choice == null || choice.options.size >= choice.min }
                 arcanum.api.CostObjects.Self -> enoughCounters(plan, part, listOf(plan.sourceId))
                 is arcanum.api.CostObjects.These -> enoughCounters(plan, part, plan.eval.objects(from.objects))
@@ -194,19 +195,22 @@ internal object Answers {
             is CostPart.Sacrifice -> when (val what = part.what) {
                 arcanum.api.CostObjects.Self -> sacrificable(plan, listOf(plan.sourceId))
                 is arcanum.api.CostObjects.These -> sacrificable(plan, plan.eval.objects(what.objects))
-                is arcanum.api.CostObjects.Choose -> Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval, plan.tappedByCost)
+                is arcanum.api.CostObjects.Choose -> Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval, plan.tappedByCost,
+                    castOrActivate = !plan.isSpecialAction, manaAbility = plan.isManaAbility)
                     .let { choice -> choice == null || choice.options.size >= choice.min }
             }
             else -> {
-                val choice = Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval, plan.tappedByCost)
+                val choice = Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval, plan.tappedByCost,
+                    castOrActivate = !plan.isSpecialAction, manaAbility = plan.isManaAbility)
                 choice == null || choice.options.size >= choice.min
             }
         }
     }
 
-    /** Whether none of [ids] can't be sacrificed ([arcanum.api.Mechanic.CantBeSacrificed], CR 701.21a). */
+    /** Whether none of [ids] can't be sacrificed ([arcanum.api.Mechanic.CantBeSacrificed], CR 701.21a; znr chunk 07b: or can't for this cost,
+     * [Costs.sacrificeBarred]). */
     private fun sacrificable(plan: Plan, ids: List<arcanum.engine.state.ObjectId>): Boolean =
-        ids.none { id -> plan.snap.view[id]?.has { it is arcanum.api.Mechanic.CantBeSacrificed } == true }
+        ids.none { id -> Costs.sacrificeBarred(plan.snap, plan.player, id, !plan.isSpecialAction, plan.isManaAbility) }
 
     /** Whether each of [ids] has the counters [part] removes (of its kind; mh3 sweep: else of any kinds, CR 118.3). */
     private fun enoughCounters(plan: Plan, part: CostPart.RemoveCounters, ids: List<arcanum.engine.state.ObjectId>): Boolean {

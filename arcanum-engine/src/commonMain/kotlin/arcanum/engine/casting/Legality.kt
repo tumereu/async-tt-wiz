@@ -63,7 +63,8 @@ internal object Legality {
     fun landPlays(snap: Snapshot, player: PlayerId): Int {
         val extras = snap.view.players[player]?.mechanics.orEmpty().mapNotNull { it.mechanic as? Mechanic.ExtraLandPlays }
         if (extras.any { it.count == null }) return Int.MAX_VALUE
-        return 1 + extras.sumOf { it.count ?: 0 }
+        // znr chunk 07b: an effect's amount, fixed as it resolved (CR 608.2h)
+        return 1 + extras.sumOf { (it.count ?: 0) + ((it.amount as? arcanum.api.Value.Fixed)?.value ?: 0) }
     }
 
     // ---- Spells (CR 601.3)

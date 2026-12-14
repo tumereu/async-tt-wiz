@@ -4631,10 +4631,12 @@ internal class Sentences(
         }
         // mid chunk 02: "For each creature card exiled this way, each opponent loses 1 life and you gain 1 life." (the rest once for each such
         // card that got there, CR 400.7, 608.2c)
+        // znr chunk 07b: "For each land sacrificed this way, draw a card." after "Sacrifice X lands." (those actually sacrificed, CR 701.21a)
         Mid.FOR_EACH_EXILED_THIS_WAY.matchEntire(sentence)?.let { m ->
             val exiled = context.thisWay ?: return@let
+            if ((m.groupValues[2] == "sacrificed") != (exiled == Objects.Bound(SACRIFICED))) return@let
             val filter = Filters.noun(m.groupValues[1]) ?: return@let
-            val steps = effect(m.groupValues[2].replaceFirstChar { it.uppercase() }, context) ?: return@let
+            val steps = effect(m.groupValues[3].replaceFirstChar { it.uppercase() }, context) ?: return@let
             return scaledByCount(Value.Count(Objects.Where(exiled, filter)), steps)
         }
         // mid chunk 03: "This creature gains hexproof from that color until end of turn and can't be blocked by creatures of that color this turn."
@@ -4786,6 +4788,38 @@ internal class Sentences(
             return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(0), Value.Fixed(n)), bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))))
         }
+        // znr chunk 07b: Yasharn: "search your library for a basic Forest card and a basic Plains card, reveal those cards, put them into your hand, then
+        // shuffle." (one search, a card of each kind, CR 701.23a; either may not be found, CR 701.23b)
+        Znr.SEARCH_FOR_TWO_CARDS.matchEntire(sentence)?.let { m ->
+            val first = Filters.noun(m.groupValues[1].removeArticle()) ?: return null
+            val second = Filters.noun(m.groupValues[2].removeArticle()) ?: return null
+            fun search(filter: ObjectFilter, bind: String) = Step.Do(Effect.Search(Players.You, filter, max = Value.Fixed(1), reveal = true,
+                zones = listOf(Zone.Library), bind = bind, searcher = Players.You))
+            return listOf(search(first, "found"), search(second, "found2"),
+                Step.Do(Effect.Move(Objects.Union(listOf(Objects.Bound("found"), Objects.Bound("found2"))), Destination(Zone.Hand))),
+                Step.Do(Effect.Shuffle(Players.You)))
+        }
+        // znr chunk 07b: Nahiri's Lithoforming: "Sacrifice X lands." (you choose that many you control, all of them if fewer, CR 701.21a; "this way"
+        // afterwards: those sacrificed)
+        Znr.SACRIFICE_N.matchEntire(sentence)?.let { m ->
+            val n = if (m.groupValues[1] == "X") mechanicCount("X") ?: return@let else Value.Fixed(Numbers.count(m.groupValues[1])?.takeIf { it > 1 } ?: return@let)
+            val kind = Filters.noun(m.groupValues[2]) ?: return@let
+            context.thisWay = Objects.Bound(SACRIFICED)
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.all(kind, ObjectFilter.ControlledBy(PlayerFilter.You)), n, n), bind = SACRIFICED,
+                chooser = Players.You), Step.Do(Effect.Sacrifice(Objects.Bound(SACRIFICED), postBind = SACRIFICED)))
+        }
+        // znr chunk 07b: "You may play X additional lands this turn." (X as it resolves, CR 305.2, 608.2h)
+        Znr.MAY_PLAY_N_ADDITIONAL_LANDS.matchEntire(sentence)?.let { m ->
+            val mechanic = if (m.groupValues[1] == "X") Mechanic.ExtraLandPlays(0, amount = mechanicCount("X") ?: return null)
+                else Mechanic.ExtraLandPlays(Numbers.count(m.groupValues[1]) ?: return null)
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(mechanic), Affected.Players(Players.You), arcanum.api.Duration.EndOfTurn)))
+        }
+        // znr chunk 07b: "Lands you control enter tapped this turn." (a replacement effect until end of turn, CR 614.1c, 611.2a)
+        Znr.ENTER_TAPPED_THIS_TURN.matchEntire(sentence)?.let { m ->
+            val entering = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return@let
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(EventPattern.ZoneChange(entering, to = Zone.Battlefield),
+                modify = listOf(Modification.EntersTapped))), null, arcanum.api.Duration.EndOfTurn)))
+        }
         return null
     }
 
@@ -4818,6 +4852,19 @@ internal class Sentences(
             val condition = arcanum.api.Condition.ObjectMatches(move.objects, ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost, Value.Fixed(m.groupValues[2].toInt())))
             val more = Step.Do(move.copy(to = move.to.copy(counters = move.to.counters + arcanum.api.CountersToPut(kind, Value.Fixed(n)))))
             return rest.steps.take(index) + Step.If(condition, then = listOf(more), otherwise = listOf(rest.steps[index])) + rest.steps.drop(index + 1)
+        }
+        // znr chunk 07b: Akiri: "You may unattach an Equipment from a creature you control. If you do, tap that creature and it gains indestructible
+        // until end of turn." (one or none, chosen as it resolves; done when one was unattached, CR 701.3d; "that creature" is the one it was
+        // attached to)
+        Znr.MAY_UNATTACH_FROM_IF_YOU_DO.matchEntire(text)?.let { m ->
+            val kind = Filters.noun(m.groupValues[1]) ?: return null
+            val from = Filters.noun(m.groupValues[2].removeArticle()) ?: return null
+            context.it = Objects.Bound("creature")
+            context.that = Objects.Bound("creature")
+            val then = ifYouDo(m.groupValues[3], context) ?: return null
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.all(kind, ObjectFilter.Attached(to = Objects.Each(from))), Value.Fixed(0), Value.Fixed(1)),
+                bind = "unattached", chooser = Players.You), Step.Bind(Objects.AttachedTo(Objects.Bound("unattached")), "creature"),
+                Step.Do(Effect.Unattach(Objects.Bound("unattached"))), Step.If(arcanum.api.Condition.NonEmpty("unattached"), then = then))
         }
         Znr.ADDITIONAL_COMBAT_THEN_UNTAP_AT_ITS_BEGINNING.matchEntire(text)?.let {
             val yours = ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.You)))
@@ -19382,7 +19429,8 @@ internal class Sentences(
         }
         // tla chunk 04: "Sokka and at least one other creature attack" (CR 508.1)
         Tla.AND_AT_LEAST_ONE_OTHER_ATTACK.matchEntire(events)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            val others = if (m.groupValues[2].isEmpty()) null else Filters.noun("creature token") ?: return null
+            // znr chunk 07b: "at least one other Warrior" (an attacking creature of that subtype)
+            val others = if (m.groupValues[2] == "creature") null else Filters.noun(m.groupValues[2]) ?: return null
             return arcanum.api.Trigger.On(EventPattern.Attack(ObjectFilter.Is(Objects.Self), withOthers = 1, others = others))
         }
         return null
@@ -21170,11 +21218,17 @@ internal class Sentences(
                 Step.Do(Effect.Cast(Objects.Bound("toCast"), PlayKind.Cast, withoutPaying = true, caster = Players.You)))
         }
         // tmt chunk 07: "You may put a card you own from outside the game into your hand." (CR 400.11a)
+        // znr chunk 07b: Legion Angel: "you may reveal a card you own named Legion Angel from outside the game and put it into your hand." (a card
+        // with that name, CR 201.2; revealed, then put, CR 400.11a)
         Tmt.FROM_OUTSIDE_THE_GAME.matchEntire(sentence)?.let { m ->
-            val to = if (m.groupValues[1] == "into your hand") Destination(Zone.Hand) else Destination(Zone.Library, libraryPosition = 0)
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(0), Value.Fixed(1),
-                from = Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Outside), ObjectFilter.OwnedBy(PlayerFilter.You)))), bind = "chosen", chooser = Players.You),
-                Step.Do(Effect.Move(Objects.Bound("chosen"), to)))
+            val reveal = m.groupValues[1] == "reveal"
+            if (reveal != (m.groupValues[3] == "into your hand" && sentence.contains(" and put it "))) return@let
+            val to = if (m.groupValues[3] == "into your hand") Destination(Zone.Hand) else Destination(Zone.Library, libraryPosition = 0)
+            val kind = if (m.groupValues[2].isEmpty()) ObjectFilter.Any else ObjectFilter.Named(m.groupValues[2])
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(kind, Value.Fixed(0), Value.Fixed(1),
+                from = Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Outside), ObjectFilter.OwnedBy(PlayerFilter.You)))), bind = "chosen", chooser = Players.You)) +
+                (if (reveal) listOf(Step.Do(Effect.Reveal(Objects.Bound("chosen")))) else emptyList()) +
+                Step.Do(Effect.Move(Objects.Bound("chosen"), to))
         }
         // tmt chunk 08: "Target player gains 3 life and draws a card."
         Tmt.TARGET_PLAYER_GAINS_AND_DRAWS.matchEntire(sentence)?.let { m ->
@@ -25577,8 +25631,12 @@ internal class Sentences(
     private fun dmuLine(line: String): Ability? {
         // dmu fixes: Karn's Sylex, "Players can't pay life to cast spells or to activate abilities that aren't mana abilities." (CR 119.4, 601.2h,
         // 602.2b; mana abilities excepted, CR 605.1a)
+        // znr chunk 07b: Yasharn: "Players can't pay life or sacrifice nonland permanents to cast spells or activate abilities." (mana abilities
+        // included, CR 605.1a; costs only, CR 601.2h, 602.2b)
         Dmu.PLAYERS_CANT_PAY_LIFE_TO_CAST_OR_ACTIVATE.matchEntire(line)?.let { m ->
-            return Ability.Static(listOf(Mechanic.CantPayLifeToCastOrActivate(exceptManaAbilities = m.groupValues[1].isNotEmpty())),
+            val except = m.groupValues[2].isNotEmpty()
+            val sacrifice = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { Mechanic.CantSacrificeToCastOrActivate(Filters.noun(it) ?: return null, except) }
+            return Ability.Static(listOfNotNull(Mechanic.CantPayLifeToCastOrActivate(exceptManaAbilities = except), sacrifice),
                 affects = Affected.Players(Players.Each(PlayerFilter.Any)))
         }
         // dmu chunk 07: Thran Portal, "Mana abilities of this land cost an additional 1 life to activate." (CR 602.2b, 601.2f; its basic land
@@ -29161,8 +29219,9 @@ internal class Sentences(
         // msh chunk 02: "Target player reveals a number of cards from their hand equal to one plus the number of creature cards in your
         // graveyard. You choose one of them. That player discards that card." (the player chooses which to reveal)
         Msh.REVEALS_NUMBER_YOU_CHOOSE_DISCARDS.matchEntire(text)?.let { m ->
-            val player = context.targetPlayer()
-            val count = Value.Sum(listOf(Value.Fixed(1), context.value(m.groupValues[1]) ?: return null))
+            val amount = context.value(m.groupValues[3]) ?: return null
+            val player = if (m.groupValues[1] == "opponent") context.targetOpponent() else context.targetPlayer()
+            val count = if (m.groupValues[2].isEmpty()) amount else Value.Sum(listOf(Value.Fixed(1), amount))
             return listOf(
                 Step.Choose(arcanum.api.Choice.Objects(handOf(player), count, count), bind = "revealed", chooser = player),
                 Step.Do(Effect.Reveal(Objects.Bound("revealed"))),
@@ -34121,10 +34180,12 @@ internal class Sentences(
                     arcanum.api.Affected.Objects(target), arcanum.api.Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(target, ObjectFilter.HasCounter(kind, atLeast = 1))))))))
         }
         // "Whenever you tap a land for {C}, add an additional {C}." (CR 106.12)
+        // znr chunk 07b: Forsaken Monument: "Whenever you tap a permanent for {C}, add an additional {C}." (any permanent's mana ability, CR 605.1a)
         Fin.TAP_LAND_FOR_ADD_ADDITIONAL.matchEntire(line)?.let { m ->
-            val mana = ManaCost.parse(m.groupValues[1]) ?: return null
-            return Ability.Triggered(on(EventPattern.Tap(Filters.all(land, you), forMana = true, producing = mana)), Instructions(steps = listOf(
-                Step.Do(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse(m.groupValues[2]) ?: return null)), Players.You)))))
+            val mana = ManaCost.parse(m.groupValues[2]) ?: return null
+            val tapped = if (m.groupValues[1] == "land") land else Filters.noun(m.groupValues[1]) ?: return null
+            return Ability.Triggered(on(EventPattern.Tap(Filters.all(tapped, you), forMana = true, producing = mana)), Instructions(steps = listOf(
+                Step.Do(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse(m.groupValues[3]) ?: return null)), Players.You)))))
         }
         // "Equipped creature has base power and toughness X/X, where X is your life total." (layer 7b)
         if (line == "Equipped creature has base power and toughness X/X, where X is your life total.")

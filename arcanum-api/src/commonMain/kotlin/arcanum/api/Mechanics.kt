@@ -513,8 +513,9 @@ sealed interface Mechanic {
     @Serializable @SerialName("cant-be-sacrificed-by") data class CantBeSacrificedBy(val controllers: PlayerFilter) : Mechanic
     /** The affected players can't draw more than [count] cards each turn. */
     @Serializable @SerialName("max-draws") data class MaxDrawsPerTurn(val count: Int) : Mechanic
-    /** [count] additional land plays each turn; null: any number (CR 305.2). */
-    @Serializable @SerialName("extra-land-plays") data class ExtraLandPlays(val count: Int?) : Mechanic {
+    /** [count] additional land plays each turn; null: any number (CR 305.2). znr chunk 07b: [amount] more, a number an effect fixes as it
+     * resolves ("You may play X additional lands this turn", CR 608.2h). */
+    @Serializable @SerialName("extra-land-plays") data class ExtraLandPlays(val count: Int?, val amount: Value? = null) : Mechanic {
         override val stacking: Stacking get() = Stacking.Additive
     }
     /** The affected players may spend mana as though it were mana of any colour (for everything they pay). */
@@ -617,6 +618,13 @@ sealed interface Mechanic {
      * (CR 119.4, 601.2h, 602.2b); with [exceptManaAbilities] a mana ability's cost still may be (CR 605.1a). Life paid otherwise ("unless
      * that player pays 3 life") is unaffected. */
     @Serializable @SerialName("cant-pay-life-to-cast-or-activate") data class CantPayLifeToCastOrActivate(val exceptManaAbilities: Boolean = false) : Mechanic
+    // znr chunk 07b
+    /** The affected players can't sacrifice permanents matching [permanents] toward the cost of a spell they cast or an ability they
+     * activate ("Players can't pay life or sacrifice nonland permanents to cast spells or activate abilities"): such a permanent can't be
+     * chosen for, or be the source sacrificing itself as, a cost (CR 601.2h, 602.2b, 118.3); with [exceptManaAbilities] a mana ability's cost
+     * still may (CR 605.1a). Sacrifices otherwise (an effect, "unless that player sacrifices") are unaffected. */
+    @Serializable @SerialName("cant-sacrifice-to-cast-or-activate") data class CantSacrificeToCastOrActivate(val permanents: ObjectFilter,
+        val exceptManaAbilities: Boolean = false) : Mechanic
     /** The affected players can't untap more than [max] permanents matching [filter] during their untap steps ("Players can't untap more
      * than one nonbasic land during their untap steps"): the active player chooses which of those untap (CR 502.3). */
     @Serializable @SerialName("untap-limit") data class UntapLimit(val max: Int, val filter: ObjectFilter) : Mechanic {

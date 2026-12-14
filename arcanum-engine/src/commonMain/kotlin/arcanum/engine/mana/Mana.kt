@@ -218,7 +218,7 @@ internal object Mana {
             CostPart.TapSelf -> o.zone == Zone.Battlefield && !o.tapped && !sick(snap, id)
             CostPart.UntapSelf -> o.zone == Zone.Battlefield && o.tapped && !sick(snap, id)
             is CostPart.Sacrifice -> part.what != CostObjects.Self ||
-                (o.zone == Zone.Battlefield && ov?.has { it is Mechanic.CantBeSacrificed } != true)
+                (o.zone == Zone.Battlefield && !arcanum.engine.casting.Costs.sacrificeBarred(snap, player, id, castOrActivate = true, manaAbility = true)) // znr chunk 07b
             // mh3 sweep: and not by a player who can't lose life (CR 119.8)
             is CostPart.PayLife -> snap.evaluator(player, self = id).value(part.amount).let { n ->
                 n <= 0 || snap.state.player(player).life >= n && snap.view.players[player]?.mechanics.orEmpty().none { it.mechanic == Mechanic.CantLoseLife } &&
@@ -399,7 +399,7 @@ internal object Mana {
                 val eval = snap.evaluator(player, self = use.source)
                 var index = 0
                 costParts(ability).filter { choosesObjects(it) }.mapNotNull { part ->
-                    val c = arcanum.engine.casting.Costs.objectChoice(snap, player, null, part, eval, use.source.takeIf { CostPart.TapSelf in ability.cost.parts }) ?: return@mapNotNull null
+                    val c = arcanum.engine.casting.Costs.objectChoice(snap, player, null, part, eval, use.source.takeIf { CostPart.TapSelf in ability.cost.parts }, manaAbility = true) ?: return@mapNotNull null
                     arcanum.engine.decision.ManaCostChoice(use.source, use.ability, index++, c.options, c.min, c.max, c.total, c.text)
                 }
             }
@@ -501,7 +501,7 @@ internal object Mana {
                     when {
                         what == CostObjects.Self -> { exclusive = true; leaves += id; if (part is CostPart.TapObjects) unknown = true }
                         what is CostObjects.Choose -> {
-                            val choice = arcanum.engine.casting.Costs.objectChoice(snap, player, null, part, eval, id.takeIf { CostPart.TapSelf in parts })
+                            val choice = arcanum.engine.casting.Costs.objectChoice(snap, player, null, part, eval, id.takeIf { CostPart.TapSelf in parts }, manaAbility = true)
                             if (choice == null || (part is CostPart.Discard && part.random)) unknown = true
                             else {
                                 val single = choice.min <= 1 && choice.total == null && choice.shared == null && choice.distinct == null

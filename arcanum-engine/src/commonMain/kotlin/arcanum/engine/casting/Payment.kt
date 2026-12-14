@@ -313,7 +313,9 @@ internal object Payment {
             when (part) {
                 CostPart.TapSelf -> recorder.record(Changes.tap(recorder.state, use.source, meanings = listOf(Meaning.ManaAdded)))
                 CostPart.UntapSelf -> recorder.record(Changes.tap(recorder.state, use.source, tapped = false))
-                is CostPart.Sacrifice -> Actions.move(act, Cause(player, use.source, key = "cost:${use.source}"),
+                // znr chunk 07b: not a permanent that can't be sacrificed or an effect bars from the cost (CR 701.21a, 602.2b, 605.1a)
+                is CostPart.Sacrifice -> if (Costs.sacrificeBarred(snap, player, use.source, castOrActivate = true, manaAbility = true)) refuse("${use.source} can't be sacrificed")
+                    else Actions.move(act, Cause(player, use.source, key = "cost:${use.source}"),
                     listOf(PlannedMove(use.source, Zone.Graveyard, meanings = listOf(Meaning.Sacrificed))))
                 is CostPart.PayLife -> snap.evaluator(player, self = use.source).value(part.amount).let { n ->
                     // mh3, dmu fixes: not by a player who can't lose life or can't pay life to activate it (CR 119.8, 119.4)
@@ -408,7 +410,8 @@ internal object Payment {
                 val ids = objects(part.what)
                 check(ids, Zone.Battlefield)
                 // trk chunk 08: CR 701.21a, 118.3: a permanent that can't be sacrificed can't pay the cost
-                ids.firstOrNull { id -> snap.view[id]?.has { it is arcanum.api.Mechanic.CantBeSacrificed } == true }?.let { refuse("$it can't be sacrificed") }
+                // znr chunk 07b: nor one an effect bars from this cost (CR 601.2h, 602.2b)
+                ids.firstOrNull { id -> Costs.sacrificeBarred(snap, player, id, !plan.isSpecialAction, plan.isManaAbility) }?.let { refuse("$it can't be sacrificed") }
                 move(ids, Zone.Graveyard, listOf(Meaning.Sacrificed), part.preBind, part.postBind)
             }
             is CostPart.Discard -> {

@@ -1578,6 +1578,8 @@ internal object Effects {
     private fun fix(e: Evaluator, mechanic: Mechanic): Mechanic = when (mechanic) {
         is Mechanic.ModifyPowerToughness -> Mechanic.ModifyPowerToughness(fixValue(e, mechanic.power), fixValue(e, mechanic.toughness))
         is Mechanic.SetPowerToughness -> Mechanic.SetPowerToughness(mechanic.power?.let { fixValue(e, it) }, mechanic.toughness?.let { fixValue(e, it) })
+        // znr chunk 07b: "You may play X additional lands this turn": X as it resolves (CR 608.2h)
+        is Mechanic.ExtraLandPlays -> mechanic.copy(amount = mechanic.amount?.let { Value.Fixed(e.value(it)) })
         // sos: "that creature enters with X additional +1/+1 counters, where X is the number of colors of mana spent to cast it": X fixed as
         // the effect is created (CR 608.2h)
         is Mechanic.Replacement -> mechanic.copy(modify = mechanic.modify.map { m ->

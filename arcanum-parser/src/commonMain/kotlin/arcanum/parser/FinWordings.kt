@@ -285,7 +285,8 @@ internal object Fin {
     val END_STEP_RETURN_UP_TO_ONE_FINALITY = Regex("""At the beginning of your end step, return up to one target (.+?) from your graveyard to the battlefield with a finality counter on it\.""")
     // fin chunk 15
     val COUNTER_ON_LAND_LOSES_TYPES = Regex("""Whenever (.+?) attacks, put an? (\S+) counter on target land\. For as long as that land has an? \S+ counter on it, it loses all land types and abilities and has "\{T\}: Add \{C\}\."""")
-    val TAP_LAND_FOR_ADD_ADDITIONAL = Regex("""Whenever you tap a land for (\{[WUBRGC]\}), add an additional (\{[WUBRGC]\})\.""")
+    // znr chunk 07b: also "Whenever you tap a permanent for {C}, …"
+    val TAP_LAND_FOR_ADD_ADDITIONAL = Regex("""Whenever you tap a (land|permanent) for (\{[WUBRGC]\}), add an additional (\{[WUBRGC]\})\.""")
     val ACTIVATE_ONLY_IF_LEGEND_DEALT_DAMAGE = Regex("""(.+?): Draw (\w+) cards\. Activate only if an opponent was dealt combat damage by a legendary creature this turn\.""")
     val SHUFFLE_GRAVEYARD_GAIN_PER_CARD = Regex("""(.+?): Shuffle all (.+?) from your graveyard into your library\. You gain life equal to the number of cards shuffled into your library this way\.""")
     val BASE_POWER_BECOMES = Regex("""(.+?): Until end of turn, (.+?)'s base power becomes equal to (the number of .+)\.""")

@@ -1,0 +1,1 @@
+3: A Saga chapter on the stack keeps its chapter number as printed ("III — …"), no longer shown as "ill".

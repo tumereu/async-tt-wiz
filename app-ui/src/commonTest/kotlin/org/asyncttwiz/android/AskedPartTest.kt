@@ -29,6 +29,14 @@ class AskedPartTest {
         assertEquals("{2}", AskedPart.clauses(cost, "2")?.of(cost), "a symbol drawn whole")
     }
 
+    // STK-230, STK-181 (problem report PKSNR3): a modal spell's question asked with its chosen mode's line (the engine's
+    // sentence for a choice of that mode) highlights that mode's clause in the whole text, never the other mode's
+    @Test fun aChosenModesLineInAModalSpell() {
+        val text = "Choose one —\n• Target opponent exiles a creature they control.\n• Target opponent exiles an enchantment they control."
+        assertEquals("Target opponent exiles an enchantment they control.",
+            AskedPart.clauses(text, "Target opponent exiles an enchantment they control.")?.of(text))
+    }
+
     // STK-230: never a guess: words found nowhere, only part of a clause, twice, or the whole text highlight nothing
     @Test fun nothingWhenNotKnownExactly() {
         assertNull(AskedPart.clauses(forage, "Put on the bottom"), "a scry's words aren't in the text")

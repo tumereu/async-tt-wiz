@@ -201,6 +201,10 @@ class EngineMotionQueue {
         return true
     }
 
+    /** TBL-248: whether the steps stand where they are on purpose: stopped at a combat's hold or a play shown's entry, or held
+     * before their first step until plays shown land (the watchdog doesn't count that time as standing still). */
+    fun heldOnPurpose(): Boolean = stopped.value == (run to index) || heldBefore.value == run
+
     /** HIS-112: whether the board drawn is where the plays shown of [stopEntries] show: the steps stopped at the first
      * step with one of them on the Stack, or over (none had one). */
     fun reachedEntries(): Boolean = !playing || (stopEntries.isNotEmpty() || stopCards.isNotEmpty()) &&

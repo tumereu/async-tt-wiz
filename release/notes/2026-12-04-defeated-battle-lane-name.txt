@@ -1,0 +1,1 @@
+3: A battle that was defeated and cast transformed keeps its own name on its combat lane.

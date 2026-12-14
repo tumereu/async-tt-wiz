@@ -1,0 +1,1 @@
+Alice's Glimpse pick on the desktop layout with Pod info opened from the ⋮ at the end of the header's tabs: a read-only dialog with the creator, the members, "Drafts: Runes" (the cube), then the setup form as the members saw it, nothing in it changeable, and one Close button.

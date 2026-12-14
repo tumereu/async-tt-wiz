@@ -9,8 +9,9 @@ import org.asyncttwiz.protocol.DefinitionFace
  * definition (in the token's ledger) is unchanged. [None] keeps the plain token frame.
  */
 fun interface TokenArt {
-    /** The Scryfall id of the token printing [token] is drawn with, or null for the plain token frame. */
-    fun find(token: TokenArtQuery): String?
+    /** The picture of the token printing [token] is drawn with (its side, for a face of a double-faced token), or null for
+     * the plain token frame. */
+    fun find(token: TokenArtQuery): TokenPicture?
 
     /** Whether [find] can answer yet: false while the device has no card records to look in (its answers are the plain
      * frame until they arrive, and the tokens drawn so are looked up again then). Cheap: asked on the engine's ticks. */
@@ -22,9 +23,16 @@ fun interface TokenArt {
 }
 
 /**
- * A token to find a picture for: its one face as ATW shows it ([face]: name, type line, rules text, P/T, colour
- * indicator) and the card whose effect made it, by its card name ([sourceName]) and its catalog printing
- * ([sourcePrintingId], when the game's card data names one).
+ * A token face to find a picture for: as ATW shows it ([face]: name, type line, rules text, P/T, colour indicator) and the
+ * card whose effect made it, by its card name ([sourceName]) and its catalog printing ([sourcePrintingId], when the game's
+ * card data names one). SYS-072: for a later face of a double-faced token (an Incubator's Phyrexian), [otherSideOf] is the
+ * printing found for its front: that printing's other side of the face's name is taken first.
  */
 @kotlinx.serialization.Serializable
-data class TokenArtQuery(val face: DefinitionFace, val sourceName: String? = null, val sourcePrintingId: String? = null)
+data class TokenArtQuery(val face: DefinitionFace, val sourceName: String? = null, val sourcePrintingId: String? = null,
+    val otherSideOf: String? = null)
+
+/** The picture a token face is drawn with: the token printing [printingId]'s [scryfallId], its [side] ("" or "a" the front,
+ * "b" the back of a double-faced token printing). */
+@kotlinx.serialization.Serializable
+data class TokenPicture(val scryfallId: String, val side: String = "", val printingId: String? = null)

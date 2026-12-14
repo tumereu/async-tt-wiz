@@ -1,0 +1,1 @@
+3: Quick no longer picks for you between two copies of a card when they differ in a way that matters, such as one that just entered.

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.performClick
 import org.junit.Test
 import java.time.Duration
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -47,17 +48,25 @@ class OpeningKeepTest : E2e() {
             "nothing but passes assumed: no assumed keep on the line")
     }
 
-    // TRN-062, ZON-095 (owner playtest 2026-11-20: "Dont fade out cards when mulliganing"): while Alice decides on her mulligan her
-    // opening hand is lit, not dimmed as under an open choice (a dimmed hand takes no taps): a tap on one of its cards is taken,
-    // the card she can't play yet saying why in its bubble
-    @Test fun theOpeningHandIsLitWhileDecidingOnAMulligan() {
+    // TRN-062, ZON-095, ZON-137 (owner playtest 2026-11-20: "Dont fade out cards when mulliganing"; owner, 2026-12-01: "keep hand
+    // bright but uninteractable"): while Alice decides on her mulligan her opening hand is lit, not dimmed as under an open
+    // panel, but a tap on one of its cards does nothing: no bubble, no shake, nothing raised
+    @Test fun theOpeningHandIsLitButATapDoesNothingWhileDecidingOnAMulligan() {
         startGame()
         alice.openGame(game, this)
         waitUntil("Alice's Mulligan and Keep") { alice.showsControl("Mulligan") && alice.showsControl("Keep") }
+        run()
+        waitUntil("Alice's hand row lit but inert") { org.asyncttwiz.android.AppLog.text().lines().any {
+            "Hand row of ${alice.id.take(8)} lit, the Keep / Mulligan decision" in it } }
         val first = alice.state.player(alice.me).hand.mapNotNull { cardName(alice.state, it) }.first()
         val told = alice.shownTexts.size
         alice.handCard(first).performClick()
-        waitUntil("the tap on her opening hand taken, its bubble saying why: ${alice.screen()}") { alice.shownTexts.size > told }
+        repeat(3) { run() }
+        assertEquals(emptyList(), alice.shownTexts.drop(told), "Alice told nothing")
+        assertFalse(alice.shows(androidx.compose.ui.test.hasTestTag("refusal-bubble")), "no bubble: ${alice.screen()}")
+        assertEquals(null, alice.raisedInHand(), "nothing raised")
+        assertTrue(org.asyncttwiz.android.AppLog.text().lines().any { "Tap on hand card" in it && "Keep / Mulligan decision" in it },
+            "the tap logged as done nothing")
         assertTrue(alice.showsControl("Keep"), "still deciding on her opening")
     }
 }

@@ -135,6 +135,8 @@ data class CastFacts(
     val paid: List<PaidCost> = emptyList(),
     /** The alternative cost it was cast for, by keyword (evoke, dash, …), or [PaidCost.WITHOUT_KEYWORD]. */
     val alternative: PaidCost? = null,
+    /** It was cast without paying its mana cost (CR 118.9, 601.2f): under a permission or an effect that says so. */
+    val withoutPayingManaCost: Boolean = false,
     /** Mode indices ever chosen for it ("choose one that hasn't been chosen"). */
     val modesChosen: List<Int> = emptyList(),
     /** The player chosen by a "choose a player" cost (gift's opponent, CR 702.174a). */

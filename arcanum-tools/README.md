@@ -19,6 +19,11 @@ Adding a set to Arcanum: follow [set-work/README.md](set-work/README.md).
   data lists among its keywords (keyword abilities and actions, token kinds such as Food or "Role token"; ability and flavor
   words aside) must have a plain-words explanation in `RulesGlossary` that its text is found to name, and it fails listing
   each gap: set work adds the explanations its set's new words need. `./scripts/gradle.sh :arcanum-tools:setSupport [-Psets=LTR,BLB]`
+- `parseParity`: the browser parses card text on Kotlin/Wasm, Android on the JVM, so every card setSupport checks and every card of
+  `supported-cards.txt` must parse the same on both: `parseParityInputs` writes them from the pinned file to the root build folder's
+  `arcanum/parse-parity/inputs.jsonl`, arcanum-parser's `ParseParityTest` parses them on each platform (`jvmParityTest`,
+  `wasmJsNodeParityTest`: the definition's JSON, or what stopped it) and the task fails listing each card whose result differs, with
+  where. About 3 minutes. `./scripts/gradle.sh :arcanum-tools:parseParity [-PalsoSets=CODE]` (also a set not yet supported)
 - `manaCheck`: castability over every card of the supported sets, from the same pinned file (never committed): each mana ability must pay
   for a small spell through a payment by hand on a test board, each cost reducer is tried on test boards; all are listed in
   `build/arcanum/mana-check.tsv` (`pays` / `FAILS`, `lowers` / `look`: a reducer whose condition the boards don't meet is to be read, not a

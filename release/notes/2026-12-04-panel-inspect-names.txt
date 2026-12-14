@@ -1,0 +1,1 @@
+2: Holding a card in a choice panel names the players in its text again, instead of "the other player".

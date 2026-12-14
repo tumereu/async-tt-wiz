@@ -1,0 +1,124 @@
+package org.asyncttwiz.android
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import android.content.Context
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import arcanum.engine.Engine
+import arcanum.engine.Host
+import arcanum.engine.decision.Answer
+import arcanum.engine.decision.Decision
+import arcanum.engine.input.Input
+import arcanum.engine.state.PlayerId
+import org.asyncttwiz.protocol.game.GameDevice
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.asyncttwiz.appui.AppPlatform
+
+/**
+ * ZON-127 (owner, 2026-12-01: "Look at target player's hand" opened no panel): Alice casts an Ember Glance ("Look at target player's
+ * hand.") at Bob while he is away: her own table opens a panel titled "You look at Bob's hand" with his hand's cards and OK; Bob's
+ * catch-up playback stops at it with "Alice looks at your hand" and his cards, until his OK.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w412dp-h892dp-port-mdpi")
+class HandLookPanelTest {
+    @get:Rule val compose = createComposeRule()
+    private val f = EngineGameFixture(aliceCards = listOf(EngineGameFixture.Choices.GLANCE, "Mountain"))
+    private val names = mapOf(f.a to "Alice", f.b to "Bob")
+
+    @After fun forget() { AutomatumBoards.reset() }
+
+    private val kit by lazy { EngineTableKit(EngineCombatScenario(f)) }
+
+    private fun render(bob: Boolean) {
+        val routes = if (bob) kit.bobRoutes else kit.routes
+        val toolkit = if (bob) kit.bobToolkit else kit.toolkit
+        val game = if (bob) kit.bob else kit.alice
+        compose.setContent {
+            MaterialTheme {
+                NoRipples {
+                    CompositionLocalProvider(LocalEngineRoutes provides routes) {
+                        Box(Modifier.fillMaxSize()) {
+                            TableSurface(f.game, game.play(), if (bob) f.b else f.a, false, Modifier.fillMaxSize(), onIntent = toolkit::handle,
+                                toolkit = toolkit, runtime = TableRuntimeHooks(navigation = {}, chat = {}, waitingLine = routes.waitingLine(game.play())))
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    /** Both keep; in her first main phase Alice casts her Ember Glance at Bob, who lets it resolve. */
+    private fun aliceGlances() {
+        kit.opening()
+        val game = kit.alice
+        val me = PlayerId(game.me)
+        val card = kit.hand(EngineGameFixture.Choices.GLANCE).first()
+        val copy = game.device.model.engine.deepCopy()
+        val inputs = mutableListOf<Input>(Input.Cast(me, card))
+        var next: Input = inputs.first()
+        while (true) {
+            Engine.perform(copy, next, org.asyncttwiz.protocol.game.EnginePreferences.of(copy)).changes.forEach(copy::apply)
+            val d = copy.pending?.decision ?: break
+            if (d is Decision.Random || Host.decider(copy, d.player) != me) break
+            next = when (d) {
+                is Decision.ManaPayment -> Input.Answer(d.id, Answer.ManaPayment(d.suggestion))
+                is Decision.Targets -> Input.Answer(d.id, Answer.Targets(listOf(arcanum.engine.state.TargetRef.Player(PlayerId(f.b)))))
+                else -> Engine.options(copy, me, org.asyncttwiz.protocol.game.EnginePreferences.of(copy)).filterIsInstance<Input.Answer>().first { it.decision == d.id }
+            }
+            inputs += next
+        }
+        assertIs<GameDevice.Acted.Sent>(game.send(inputs))
+        kit.playOn("the Glance resolved") { kit.state().stack.isEmpty() && kit.alice.shown?.reveal != null }
+    }
+
+    // ZON-127, HIS-110, STK-044: Alice's Glance resolves: her table opens the look's panel above her hand, "You look at Bob's hand", with
+    // his cards face up, the Glance at the right, and OK on her main button
+    @Test fun theLookerSeesTheHandInAPanel() {
+        aliceGlances()
+        val look = assertNotNull(kit.alice.shown?.reveal, "the look's panel on her table")
+        assertEquals(PlayerId(f.b), look.looked?.owner)
+        assertEquals(kit.state().player(PlayerId(f.b)).hand.size, look.cards.size, "Bob's whole hand")
+        render(bob = false)
+        compose.onNodeWithText("You look at Bob's hand").assertExists()
+        compose.onNode(hasTestTag("main-button") and hasContentDescription("OK")).assertExists()
+        captureShot("$SCREENSHOTS/engine/hand-look-looker.png",
+            "Alice's Ember Glance (\"Look at target player's hand.\") resolved at Bob: a panel above her hand, \"You look at Bob's hand\", shows his cards face up with the Glance at the right, and OK on her main button.")
+        kit.alice.dismissReveal(look, 0L)
+        assertNull(kit.alice.shown?.reveal, "closed by her OK")
+    }
+
+    // ZON-127, HIS-110: Bob's table opens "Alice looks at your hand" with the cards she saw (choice: his own cards shown in it, as a
+    // reveal panel shows them) until his OK
+    @Test fun theHandsOwnerIsToldInAPanel() {
+        aliceGlances()
+        kit.playOn("Bob's panel") { kit.bob.shown?.reveal != null }
+        val look = assertNotNull(kit.bob.shown?.reveal, "the look's panel on Bob's table")
+        assertEquals(PlayerId(f.a), look.by)
+        render(bob = true)
+        compose.onNodeWithText("Alice looks at your hand").assertExists()
+        captureShot("$SCREENSHOTS/engine/hand-look-owner.png",
+            "Alice's Ember Glance looked at Bob's hand: his table opens a panel above his hand, \"Alice looks at your hand\", showing the cards she saw (choice: his own cards in it, as a reveal panel shows them), and OK on his main button.")
+    }
+}

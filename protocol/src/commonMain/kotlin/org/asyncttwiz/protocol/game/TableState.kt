@@ -39,12 +39,19 @@ data class TableState(
 
 /**
  * A line of play (I-D56 §9): it starts at the game's start (line 0) and at every branch and rewind, each taking the
- * play's next [number] from one counter (never the parent's line + 1, so no stream is used twice); [drawn] says, per
- * player, how many of their random answers have been made on it so far. The k-th random answer of player X on line n
- * comes from H(secret, n, X, k) ([LineRandom]): each player's own stream (first turn during mulligans §5).
+ * play's next [number] from one counter (never the parent's line + 1); [drawn] says, per player, how many of their random
+ * answers have been made on it so far. Its random answers come from the streams of line [stream]: the k-th random answer
+ * of player X comes from H(secret, [stream], X, k) ([LineRandom]): each player's own stream (first turn during mulligans
+ * §5). A line that re-randomizes (HIS-042, HIS-192: the game's "Reshuffle libraries on undo" or "on branch" on for it)
+ * has a stream of its own ([stream] = [number]: new results); one that doesn't (the switch off, owner 2026-12-05) goes
+ * on with the streams of the line it left, where that line was ([drawn] kept), so the same inputs give the same results
+ * there, as its libraries keep their order.
  */
 @Serializable
-data class Line(val number: Int = 0, val drawn: Map<PlayerId, Int> = emptyMap()) {
+data class Line(val number: Int = 0, val drawn: Map<PlayerId, Int> = emptyMap(), val stream: Int = number) {
+    /** Whether this line has random streams of its own (it re-randomized as it started). */
+    val fresh: Boolean get() = stream == number
+
     /** How many of [player]'s random answers have been made on this line so far. */
     fun drawn(player: PlayerId): Int = drawn[player] ?: 0
 
@@ -62,17 +69,80 @@ data class Line(val number: Int = 0, val drawn: Map<PlayerId, Int> = emptyMap())
  * (owner 2026-11-06: [org.asyncttwiz.protocol.EngineSnapshot.modes], [org.asyncttwiz.protocol.EngineUpdate.modes]) and
  * assumes the player's pass wherever it would pass. [assume] says where the other player's passes are assumed at once
  * instead of waiting with Assume (TRN-059, LOB-113, HIS-096). [autotap] pays mana costs with the engine's suggestion
- * (I-D47). A new game of an account that chose nothing else starts with [NEW_GAMES].
+ * (I-D47). [autoplay] holds the answers the player asked to be remembered in this game (owner, 2026-12-06): sent to the
+ * other player's device too ([org.asyncttwiz.protocol.EngineSnapshot.autoplays]), never shown there; an account's defaults
+ * for new games never hold any. A new game of an account that chose nothing else starts with [NEW_GAMES].
  */
 @Serializable
 data class PlaySettings(val mode: ResponseMode = ResponseMode.AutoSkip, val assume: AssumeResolves = AssumeResolves.Normal,
-    val autotap: Boolean = true) {
+    val autotap: Boolean = true, val autoplay: Autoplay = Autoplay(),
+    /** Macros (owner 2026-12-06): the macros the player recorded in this game, oldest first; an account's defaults for new
+     * games never hold any, and a rematch starts with none. */
+    val macros: List<Macro> = emptyList()) {
     /** These settings with [assume] as [value]. */
     fun assuming(value: AssumeResolves): PlaySettings = copy(assume = value)
 
     companion object {
         /** LOB-113 (owner, 2026-11-09): what a new game starts with until the account chooses otherwise: "No mana". */
         val NEW_GAMES = PlaySettings(assume = AssumeResolves.WhenNoMana)
+    }
+}
+
+/**
+ * One change of a player's [PlaySettings], made by their device on its settings as they are then ([GameDevice.change]): two
+ * quick changes (a tap, a hold key, a Remember, a clear) never overwrite each other, as copies of a shown value could.
+ */
+@Serializable
+sealed interface SettingsChange {
+    /** The settings after this change of [settings]. */
+    fun of(settings: PlaySettings): PlaySettings
+
+    /** The response mode [mode]; with [onlyFrom], only while it is that one (a hold key's release, WEB-031). */
+    @Serializable @SerialName("mode")
+    data class Mode(val mode: ResponseMode, val onlyFrom: ResponseMode? = null) : SettingsChange {
+        override fun of(settings: PlaySettings) = if (onlyFrom != null && settings.mode != onlyFrom) settings else settings.copy(mode = mode)
+    }
+
+    /** The next response mode of Control, Normal and Quick (TRN-059's tap). */
+    @Serializable @SerialName("next-mode")
+    data object NextMode : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.copy(mode = ResponseMode.order.let { it[(it.indexOf(settings.mode) + 1) % it.size] })
+    }
+
+    /** The next "Assume resolves" choice (TRN-059's tap). */
+    @Serializable @SerialName("next-assume")
+    data object NextAssume : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.assuming(settings.assume.next)
+    }
+
+    /** "Autotap mana" turned over. */
+    @Serializable @SerialName("autotap")
+    data object ToggleAutotap : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.copy(autotap = !settings.autotap)
+    }
+
+    /** Autoplay (owner 2026-12-06): [entry] remembered. */
+    @Serializable @SerialName("remember")
+    data class Remember(val entry: Remembered) : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.copy(autoplay = settings.autoplay.with(entry))
+    }
+
+    /** Macros (owner 2026-12-06): [macro] saved (one with its id replaced; the oldest goes past [Macros.MAX_SAVED]). */
+    @Serializable @SerialName("save-macro")
+    data class SaveMacro(val macro: Macro) : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.copy(macros = (settings.macros.filterNot { it.id == macro.id } + macro).takeLast(Macros.MAX_SAVED))
+    }
+
+    /** Macros: the macro [id] deleted. */
+    @Serializable @SerialName("delete-macro")
+    data class DeleteMacro(val id: String) : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.copy(macros = settings.macros.filterNot { it.id == id })
+    }
+
+    /** Autoplay: [entry] cleared. */
+    @Serializable @SerialName("forget")
+    data class Forget(val entry: Remembered) : SettingsChange {
+        override fun of(settings: PlaySettings) = settings.copy(autoplay = settings.autoplay.without(entry))
     }
 }
 
@@ -116,6 +186,11 @@ sealed interface ResponseMode {
     /** Normal, but where they can't respond their device passes, and it answers questions with one answer. The default
      * for new games. */
     @Serializable @SerialName("auto-skip") data object AutoSkip : ResponseMode
+
+    companion object {
+        /** Control, Normal, Quick: the order a tap on the quick action goes through. */
+        val order: List<ResponseMode> get() = listOf(FullControl, Normal, AutoSkip)
+    }
 }
 
 /**

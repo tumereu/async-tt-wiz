@@ -29,10 +29,10 @@ class QuickUndoTest : E2e() {
 
     private fun logLines(): Int = AppLog.text().lines().size
 
-    // HIS-107 (owner problem report 2026-11-05), SYS-025 (owner 2026-11-08): Alice attacks with her Ember Cub and taps Undo
-    // at once, while her attack is still on its way and the server's answers are held back: her table shows the attack
-    // taken back at once (she is declaring attackers again, the Cub staged); the server ends there too, with no shake and
-    // no note
+    // HIS-107 (owner problem report 2026-11-05), SYS-025 (owner 2026-11-08), HIS-273, HIS-275, HIS-085 (owner 2026-12-04): Alice
+    // attacks with her Ember Cub and taps Undo at once, while her attack is still on its way and the server's answers are held
+    // back: the undo waits for the attack, then takes the whole declaration back to just before her To combat: her Main 1,
+    // nothing staged; the server ends there too, with no shake and no note
     @Test fun anUndoRightAfterAttackTakesTheAttackBack() {
         startGame(TestDeck.thirds(TestCards.cub), TestDeck.thirds(TestCards.cub),
             deal = { a, b -> "Mountain" in hand(a) && "Ember Cub" in hand(a) && "Mountain" in hand(b) })
@@ -49,21 +49,17 @@ class QuickUndoTest : E2e() {
         waitUntil("Alice declaring attackers") { alice.state.turn.step == TurnStep.DeclareAttackers }
         alice.stageAttacker("Ember Cub", this)
         waitUntil("the Cub staged, all of it on the server") { alice.stepArrow() == "Attack (1)" && alice.engine { device.session.pending.isEmpty() } }
-        val staged = alice.engine { device.session.head }
+        // Just before her To combat press
+        val beforeCombat = aliceEvents().last { it.author == alice.id && it.press == org.asyncttwiz.protocol.game.MainPress.ToCombat }.parentId
         val log = logLines()
         alice.link.holdIncoming()
         alice.tap("Attack (1)")
         alice.tap("Undo")
-        // Her attack is worked out first (off the main thread), then made, then undone: shown before any answer comes
-        waitUntil("the attack taken back on her table, the server's answers held back") {
-            mine { it is Input.DeclareAttackers }.isEmpty() && alice.state.turn.step == TurnStep.DeclareAttackers &&
-                alice.stepArrow() == "Attack (1)"
-        }
         alice.link.releaseIncoming()
-        waitUntil("the attack taken back") {
-            serverGame()?.headId == staged && alice.engine { device.session.pending.isEmpty() } && mine { it is Input.DeclareAttackers }.isEmpty()
+        waitUntil("the attack and the combat taken back") {
+            serverGame()?.headId == beforeCombat && alice.engine { device.session.pending.isEmpty() } && mine { it is Input.DeclareAttackers }.isEmpty()
         }
-        waitUntil("Alice declaring attackers again") { alice.state.turn.step == TurnStep.DeclareAttackers && alice.stepArrow() == "Attack (1)" }
+        waitUntil("Alice in her Main 1 again, nothing staged") { alice.inOwnMain() && alice.shown.board.engine?.table?.attackDraft == null }
         assertFalse(undoRefused(log), "the Undo button didn't shake")
         assertFalse(alice.refusalSeen, "no note: ${alice.shownTexts}")
         assertTrue(alice.leaks.leaks.isEmpty())

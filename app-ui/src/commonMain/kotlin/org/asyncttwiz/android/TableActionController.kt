@@ -53,6 +53,13 @@ class TableActionController(private val state: () -> TableBoard?, private val ca
         val ending = (intent as? TableActionIntent.Ending)?.tool?.let { if (it == EndingTool.CONCEDE) "Concede" else "Ending $it" }
         if (current(intent.scope, if (ending != null) atTable else canAct) == null) {
             if (ending != null) AppLog.warn("game", "$ending not taken: not at the table")
+            // A quick action pressed while the table takes no action (another player's events playing back, the game not
+            // open on this board): said, so a press that did nothing explains itself in a report
+            else AppLog.info("game", "${intent::class.simpleName} not taken: " + when (val board = state()) {
+                null -> "no table"
+                else -> if (board.gameId != intent.scope.gameId || board.playId != intent.scope.playId) "pressed on another game's board"
+                    else "the player can't act on the table now"
+            })
             return false
         }
         if (ending != null) AppLog.info("game", "$ending pressed" + if (canAct()) "" else " while it isn't the player's move")

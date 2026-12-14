@@ -1,0 +1,1 @@
+3: Inspecting a crafted card shows the cards it was crafted from in their own panel, and those cards say what they were used to craft.

@@ -34,6 +34,8 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
     var reveals: org.asyncttwiz.protocol.AssumeReveals = org.asyncttwiz.protocol.AssumeReveals.NONE
     /** The players on Quick now (SYS-063): any device may answer their one-answer questions; none unless a test says. */
     var quick: Set<PlayerId> = emptySet()
+    /** Each player's autoplay as the server counts it (owner 2026-12-06): none unless a test says. */
+    var autoplay: Map<PlayerId, Autoplay> = emptyMap()
     private var ids = 0
     val alice get() = games.alice
     val bob get() = games.bob
@@ -61,8 +63,8 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
      * back to the branch point. */
     fun submit(submission: Submission, author: PlayerId): Result<Acceptance.Result> = try {
         val oldHead = head
-        val result = Acceptance.accept(history, head, warm, submission, author, heads, lines + 1, rewindOpen = request != null,
-            aliases = aliases, reveals = reveals, ids = { "r${++ids}" }, quick = quick, lineBranch = lineBranch)
+        val result = Acceptance.accept(history, head, warm, submission, author, heads, lines + 1, rewind = request,
+            aliases = aliases, reveals = reveals, ids = { "r${++ids}" }, quick = quick, lineBranch = lineBranch, autoplay = autoplay)
         when (result) {
             is Acceptance.Reapplied -> {
                 // As the server: the event and the re-made line after it; local heads on the old line go to the events made
@@ -94,7 +96,7 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
                 head = event.id
                 warm = result.live
                 if (result.authorHead) heads[author] = event.id
-                // A concession ends an open undo request
+                // A concession ends an open undo request; so does a branch past it (only those are taken while one is open, HIS-210)
                 request = null
             }
             is Acceptance.Confirmed -> {
@@ -123,9 +125,10 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
     }
 
     /** Why [player]'s rewind to [target] needs a request, or null when it is free. */
-    fun rewindNeeds(player: PlayerId, target: String, passes: Boolean = false): String? {
-        val after = MainLine.after(history, head, target)!!
-        return Rewind.requestNeeded(stateAt(target), target, after, player, heads.filterKeys { it != player }.values.toList(), passes)
+    fun rewindNeeds(player: PlayerId, target: String, passes: Boolean = false, before: String? = null): String? {
+        // HIS-210: [before], where the undo branches past the other player's request, and the line from it isn't judged
+        val after = MainLine.after(history, head, target)!!.let { a -> if (before == null) a else a.takeWhile { it.id != before } }
+        return Rewind.requestNeeded(stateAt(target), target, after, player, heads.filterKeys { it != player }.values.toList(), passes, heads[player])
     }
 
     /** Takes the main line back to just after [target] (free or approved), as the server does: its events go, a new
@@ -136,13 +139,13 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
     var rewound: Rewind.Reapplied? = null
         private set
 
-    fun rewind(player: PlayerId, target: String): List<GameEvent> {
+    fun rewind(player: PlayerId, target: String, branch: Boolean = false): List<GameEvent> {
         val after = MainLine.after(history, head, target)!!
         val gone = after.map { it.id }.toSet()
         val at = Rewind.reapplies(history.stateAt(target), after, player)
         store.remove(gone)
         val model = history.stateAt(target)
-        lines++; lineBranch = false
+        lines++; lineBranch = branch
         head = target
         warm = LiveState(target, model)
         var n = 0
@@ -167,7 +170,8 @@ internal class AsyncServer(val games: EngineGames, every: Int = 16) {
             rewound = r
             return r.standing + r.reapply.events
         }
-        val events = Rewind.again(model, target, after, player, lines, { "line${lines}s${n++}" }, reshuffle = reveals.reshuffleOnUndo) { add(it, model) }
+        val events = Rewind.again(model, target, after, player, lines, { "line${lines}s${n++}" },
+            reshuffle = if (branch) reveals.reshuffleOnBranch else reveals.reshuffleOnUndo) { add(it, model) }
         heads.replaceEach { _, h -> if (h in gone || h == target) head else h }
         request = null
         return events

@@ -252,22 +252,27 @@ fun TablePickBar(pick: TablePick, line: String?, pieces: List<PickPiece>?, picke
     val decision = pick.decision
     val inspector = remember(decision.id) { ChoiceInspector() }
     val now = pieces?.firstOrNull { it.now }?.text
+    // STK-047 (owner rule, 2026-12-04): the title in the card's own words for the phrase picked now
+    val title = pick.title(now)
+    // STK-230 (problem report PKSNR3: the other player's modal spell asked with nothing highlighted): with no phrase picked now,
+    // the clause the question asks shines in the whole text (a chosen mode's line)
+    val asked = if (pieces.isNullOrEmpty()) line?.let { AskedPart.clauses(it, askedWords(decision)) } else null
     // STK-047 (owner, prod 0.2.0: a spell's phrase wasn't highlighted): what the bar shows, so a report of it explains itself
     LaunchedEffect(decision.id, picked, now, pieces.isNullOrEmpty()) {
-        AppLog.info(log, "Pick bar \"${pick.title}\" for ${decision.id.value}: ${if (pieces.isNullOrEmpty()) "plain sentence, no phrase " +
-            "to highlight (${line?.take(80)})" else "phrase now ${now?.let { "\"$it\"" } ?: "none"}, ${pieces.size} pieces"}, $picked picked")
+        AppLog.info(log, "Pick bar \"${title}\" for ${decision.id.value}: ${if (pieces.isNullOrEmpty()) "plain sentence (${line?.take(80)}), " +
+            askedLog(line, askedWords(decision), asked) else "phrase now ${now?.let { "\"$it\"" } ?: "none"}, ${pieces.size} pieces"}, $picked picked")
     }
     // UI review #4, #9: docked above the hand like every Automatum panel, never over it; STK-044: the title says only the
     // choice, the card it is for sits at the right. D1: a cost of battlefield permanents (a sacrifice) is picked the same way
     AutomatumDockBar(pick.description, eye = true) {
         // STK-047 (owner playtest 2026-11-06): the sentence the targets are for, under the title
-        TargetBarTitle(pick.title, line, pickCount(pick, picked), pieces, ChoiceSourceWords.of(source, copy)?.name)
+        TargetBarTitle(title, line, pickCount(pick, picked), pieces, ChoiceSourceWords.of(source, copy)?.name, asked)
         // TRN-063 (owner playtest 2026-11-09): Done (None) is the main button
         if (pick.max != 1 || pick.min == 0) {
             val none = picked == 0
             val onMain = MainButtonAction(MainAction(if (none) "None" else "Done", if (none) Icons.Outlined.Block else Icons.Outlined.Check,
-                refusal = PICK_INCOMPLETE.takeIf { !done }, tooltip = pick.title) {
-                AppLog.info(log, "${if (none) "None" else "Done"} on the main button: $picked picked for ${pick.title} (${decision.id.value})")
+                refusal = PICK_INCOMPLETE.takeIf { !done }, tooltip = title) {
+                AppLog.info(log, "${if (none) "None" else "Done"} on the main button: $picked picked for ${title} (${decision.id.value})")
                 confirm()
             })
             if (!onMain) BarButton(if (none) "None" else "Done", if (none) Icons.Outlined.Block else Icons.Outlined.Check,
@@ -389,7 +394,7 @@ private fun CastPanel(cast: CastController, flow: CastShown, play: TableBoard, n
                     // STK-024 (owner 2026-11-07): the payment is the line below
                     is Decision.ManaPayment -> Unit
                     // A hand card's panel still choosing its way: Cast goes on to the targets (D1: or the permanents a cost picks)
-                    else -> cast.pick?.let { CardText("Then ${it.prompt} on the table.", style = TextStyle(fontSize = 12.sp)) }
+                    else -> cast.pick?.let { CardText("Then ${it.prompt(cast.pickText(play)?.now)} on the table.", style = TextStyle(fontSize = 12.sp)) }
                         ?: CompositionLocalProvider(LocalCastOk provides ok,
                             // F1: an ability's text shows above its choice
                             LocalChoiceFrame provides LocalChoiceFrame.current.copy(shownText = text)) { OpenSection(cast, cast, play, names, open) }
@@ -501,9 +506,14 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             if (!QuestionLine.repeats(decision.text, LocalChoiceFrame.current.shownText))
                 CardText(decision.text, Modifier.semantics { contentDescription = "Question: ${decision.text}" }, style = TextStyle(fontSize = 12.sp))
             decision.cost?.let { CostLine(it) }
+            // Autoplay (owner 2026-12-06): Remember keeps the yes or no for this ability for the rest of the game
+            val keep = rememberChoice(flow, decision)
+            keep?.let { RememberSwitch(it, "Answer it the same way for the rest of this game") }
             DockButtons {
-                ChoiceButton("No", Icons.Outlined.Close) { cast.answer(Answer.YesNo(false)) }
-                ChoiceButton("Yes", Icons.Outlined.Check, enabled = decision.payable, primary = true) { cast.answer(Answer.YesNo(true)) }
+                // The answer first, then (no event) what Remember keeps of it
+                ChoiceButton("No", Icons.Outlined.Close) { if (cast.answer(Answer.YesNo(false))) keep?.answered(Answer.YesNo(false)) }
+                ChoiceButton("Yes", Icons.Outlined.Check, enabled = decision.payable, primary = true) {
+                    if (cast.answer(Answer.YesNo(true))) keep?.answered(Answer.YesNo(true)) }
             }
             if (!decision.payable) Text("It can't be paid now.", fontSize = 11.sp, color = Color(0xff4b5a5f))
         }
@@ -923,10 +933,18 @@ private fun wayLabel(play: TableBoard, flow: CastShown, way: Input): String = wh
     else -> "Cast"
 }
 
-/** A target bar's title (STK-044, STK-047): only the choice, "Choose any target", "Choose up to 2 target creature". */
-fun targetTitle(d: Decision.Targets): String = targetPrompt(d).replaceFirstChar { it.uppercase() }
+/** A target bar's title (STK-044, STK-047): only the choice, in the card's own words ([targetPrompt]): "Choose any target",
+ * "Choose another target player", "Choose up to two target creatures". */
+fun targetTitle(d: Decision.Targets, phrase: String? = null): String = targetPrompt(d, phrase).replaceFirstChar { it.uppercase() }
 
-fun targetPrompt(d: Decision.Targets): String {
+/**
+ * STK-047 (owner rule, 2026-12-04: card-derived prompts use the card's own wording): what a pick of targets asks, "choose" and
+ * the card's own [phrase] for the slot (the parser's span of it in the text: "another target player", "target creature you
+ * don't control"); only where the text has no phrase for it (a keyword's target, "Equip") from the slot's name, which is logged.
+ */
+fun targetPrompt(d: Decision.Targets, phrase: String? = null): String {
+    phrase?.trim()?.takeIf { it.isNotEmpty() }?.let { return "choose ${it.replaceFirstChar { c -> c.lowercase() }}" }
+    if (loggedSlotPrompts.add(d.id.value)) AppLog.info("cast", "Target prompt of ${d.id.value} from its slot \"${d.slot}\": no printed phrase")
     val slot = d.slot.substringBefore(':').substringBefore('@')
     // D5 (MDLPM7): "another target" is the slot "other", never "target other"
     val what = when {
@@ -942,6 +960,9 @@ fun targetPrompt(d: Decision.Targets): String {
         else -> "choose $what"
     }
 }
+
+/** The decisions whose slot-name prompt was logged ([targetPrompt]), so a recomposing bar logs it once. */
+private val loggedSlotPrompts = mutableSetOf<String>()
 
 private fun mayTitle(d: Decision.May) = choiceWhat(d)
 
@@ -972,10 +993,11 @@ private fun sectionTitle(d: Decision): String = when (d) {
     else -> "Choice"
 }
 
-private fun answerLabel(flow: FlowQuestions, play: TableBoard, names: Map<String, String>, decision: Decision, answer: Answer): String = when (answer) {
+internal fun answerLabel(flow: FlowQuestions, play: TableBoard, names: Map<String, String>, decision: Decision, answer: Answer): String = when (answer) {
     is Answer.Targets -> answer.chosen.joinToString { targetName(flow, play, names, it) }.ifEmpty { "None" }
     is Answer.Objects -> answer.chosen.joinToString { objectName(flow, play, it) }.ifEmpty { "None" }
-    is Answer.Modes -> answer.chosen.joinToString(" · ") { i -> (decision as? Decision.Modes)?.options?.firstOrNull { it.index == i }?.text
+    // STK-040: the summary lists the chosen modes in printed order, as the engine does them (CR 700.2d, 608.2c)
+    is Answer.Modes -> answer.chosen.sorted().joinToString(" · ") { i -> (decision as? Decision.Modes)?.options?.firstOrNull { it.index == i }?.text
         ?: Faults.placeholder("CastPanel", "chosen mode without its text", "Mode ${i + 1}", mapOf("decision" to decision.id.value, "mode" to "$i")) }
     is Answer.Number -> answer.value.toString()
     is Answer.YesNo -> if (answer.yes) "Yes" else "No"

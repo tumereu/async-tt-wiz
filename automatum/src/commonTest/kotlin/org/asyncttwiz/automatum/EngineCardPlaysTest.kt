@@ -1,3 +1,5 @@
+@file:OptIn(arcanum.engine.state.ArcanumTestSetup::class)
+
 package org.asyncttwiz.automatum
 
 import arcanum.api.Ability
@@ -9,6 +11,7 @@ import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.input.Input
 import arcanum.engine.state.PlayerId
+import arcanum.engine.state.setup
 import arcanum.engine.cards.Cards
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -48,6 +51,23 @@ class EngineCardPlaysTest {
         assertEquals(CardPlay.Refusal.NotYours, plays.of(bobSeer).single().refusal)
         assertEquals(CardPlay.Kind.Play, plays.of(land).single().kind)
         assertEquals(CardPlay.Refusal.Priority(alice), table.plays(viewer = bob).of(bobSeer).single().refusal)
+    }
+
+    // CMB-047 (owner, 2026-12-01; CR 508.1, 509.1): while attackers or blockers are declared nobody holds priority, and the refusal
+    // says which declaration is under way
+    @Test fun aDeclarationSaysWhichOneIsUnderWay() {
+        val (seer) = table.put(alice, Zone.Battlefield, "Elvish Seer")
+        val (bobSeer) = table.put(bob, Zone.Battlefield, "Elvish Seer")
+        table.step = arcanum.api.TurnStep.DeclareAttackers
+        table.priority = null
+        assertEquals(CardPlay.Refusal.Priority(null, CardPlay.Declaring.Attackers), table.plays().of(seer).single().refusal)
+        table.step = arcanum.api.TurnStep.DeclareBlockers
+        val blocking = table.state().also { it.setup.combat = arcanum.engine.state.CombatState(listOf(arcanum.engine.state.Attacker(
+            table.obj(seer), arcanum.engine.state.TargetRef.Player(PlayerId(bob))))) }
+        assertEquals(CardPlay.Refusal.Priority(null, CardPlay.Declaring.Blockers), table.plays(blocking, viewer = bob).of(bobSeer).single().refusal)
+        val decided = table.state().also { it.setup.combat = arcanum.engine.state.CombatState(listOf(arcanum.engine.state.Attacker(
+            table.obj(seer), arcanum.engine.state.TargetRef.Player(PlayerId(bob)))), blocksDecided = true) }
+        assertEquals(CardPlay.Refusal.Priority(null), table.plays(decided, viewer = bob).of(bobSeer).single().refusal, "no declaration under way")
     }
 
     // SYS-067, TBL-126 (CR 605.3a, 117.3c): a mana ability outside a payment goes out at once and its player keeps priority

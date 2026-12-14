@@ -12,10 +12,6 @@ once nothing is left.
 
 ## Undo and information
 
-1. Random results (coin flips, die rolls, random choices; not a shuffle's order) count as "something new shown to you":
-   undo past them needs the other player's approval (HIS-087), and the information rule treats them like hidden cards
-   (TRN-067, TRN-071). The server checks only cards, not random results (a modified client gains nothing it couldn't by
-   waiting).
 2. A wait for the other player's decision from a source you can't see makes undo past it a request (HIS-087).
 3. An Undo that isn't free opens the Undo dialog with its target chosen; rewinds have no event-count limit (HIS-084,
    HIS-099). A target further back than the device keeps (64 events before the earlier local head) always needs a

@@ -1,0 +1,1 @@
+Alice discards to her hand size at her cleanup step: the choice's panel is hers, so her hand row under it is dimmed and takes no taps.

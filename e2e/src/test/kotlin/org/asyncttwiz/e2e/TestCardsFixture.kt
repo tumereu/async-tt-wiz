@@ -60,7 +60,7 @@ object TestCardsFixture {
                 addProperty("scryfallOracleId", UUID.nameUUIDFromBytes("e2e/oracle/${face.name}".encodeToByteArray()).toString())
             })
             mapOf("manaCost" to face.manaCost, "text" to face.rulesText, "power" to face.power, "toughness" to face.toughness,
-                "loyalty" to face.loyalty).forEach { (key, value) -> if (value.isNotEmpty()) addProperty(key, value) }
+                "loyalty" to face.loyalty, "defense" to face.defense).forEach { (key, value) -> if (value.isNotEmpty()) addProperty(key, value) }
             if (card.faces.size > 1) {
                 addProperty("faceName", face.name)
                 addProperty("side", ('a' + index).toString())

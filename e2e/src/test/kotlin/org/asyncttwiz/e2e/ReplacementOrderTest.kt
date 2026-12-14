@@ -53,4 +53,28 @@ class ReplacementOrderTest : E2e() {
         assertEquals(library - 3, alice.state.player(bob.me).library.size)
         assertFalse(bob.refusalSeen, "no refusal: ${bob.shownTexts}")
     }
+
+    // STK-184, CR 616.1 (owner, 2026-12-01): two Ember Amplifiers are identical effects: Bob isn't asked which applies first;
+    // the Spark's 3 damage is doubled twice and he goes to 8
+    @Test fun identicalReplacementsAreNotAsked() {
+        val deck = TestDeck("Amplifiers", listOf(TestCards.mountain to 14, TestCards.amplifier to 16, TestCards.spark to 10))
+        startGame(deck, deal = { a, _ -> hand(a).count { it == "Ember Amplifier" } >= 2 && listOf("Mountain", "Storm Spark").all { it in hand(a) } })
+        bothOpen()
+        bothKeep(bobAway = false)
+        alice.playFromHand("Mountain", this)
+        waitUntil("the Mountain on the battlefield", along = listOf(bob)) { alice.field("Mountain").isNotEmpty() && alice.inOwnMain() }
+        for (count in 1..2) {
+            alice.playFromHand("Ember Amplifier", this)
+            waitUntil("Ember Amplifier $count on the battlefield", along = listOf(bob)) { alice.field("Ember Amplifier").size == count && alice.inOwnMain() }
+        }
+        alice.playFromHand("Storm Spark", this)
+        waitUntil("Alice's target bar") { alice.shows(hasText("Choose any target") and isHeading()) }
+        alice.node(hasContentDescription("${bob.name}, life 20", substring = true)).performClick()
+        waitUntil("the Spark resolved", along = listOf(bob)) {
+            alice.state.stack.isEmpty() && alice.state.pending == null && alice.state.player(bob.me).life < 20
+        }
+        assertEquals(8, alice.state.player(bob.me).life)
+        assertFalse(bob.shows(hasText("Which applies first") and isHeading()), "no question of order")
+        assertFalse(bob.refusalSeen, "no refusal: ${bob.shownTexts}")
+    }
 }

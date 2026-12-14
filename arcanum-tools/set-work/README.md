@@ -130,7 +130,8 @@ the brackets (`<wt>` and `<plan>` as absolute paths) and send them exactly.
       `bin/plan-lock.sh bin/gradle-slot.sh :arcanum-tools:setPlan --args=<CODE>`: 0 unread.
     - Add the set to `arcanum-tools/src/main/resources/arcanum/tools/supported-sets.txt` (code and name, sorted) and, in
       the same commit, its release note `release/notes/<YYYY-MM-DD>-set-<name-slug>.txt` holding one line
-      `set: <full name as in supported-sets.txt>`. Run `setSupport` again: every card of the set must pass.
+      `set: <full name as in supported-sets.txt>`. Run `setSupport` and `parseParity` again: every card of the set must
+      pass (`parseParity`: each card parses the same on Kotlin/Wasm, the browser, as on the JVM).
     - `bin/gradle-slot.sh :arcanum-tools:viewerKeyFuzz -Psets=<CODE>`: seeded turns with the set's cards on twin boards that
       differ only in the opponent's hidden cards; it fails where a player's key stays equal while something they may see
       differs (a value `Host.loopKey` with a viewer leaves out). Fix it in the engine (`Loops`) like any rules finding.

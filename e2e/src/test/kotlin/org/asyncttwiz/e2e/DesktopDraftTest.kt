@@ -42,11 +42,18 @@ class DesktopDraftTest : E2e() {
     @Test fun aPickByClicksAndKeys() {
         launchPlayers(aliceDesktop = true)
         val name = "E2E desktop pick ${UUID.randomUUID().toString().take(6)}"
-        val pod = ServerSetup.draftingPod(alice.account, bob.account, name,
-            settings = DraftSettings(packsPerPlayer = 3, cardsPerPack = 3, keep = 1, burn = 1))
+        // WEB-117 (owner, 2026-12-04): a modal double-faced card and a vanilla creature, ten cards a pack, so Alice's first pack
+        // holds both (all ten alike about once in a thousand)
+        val pod = ServerSetup.draftingPod(alice.account, bob.account, name, cards = listOf(TestCards.pathCrag, TestCards.cub),
+            settings = DraftSettings(packsPerPlayer = 3, cardsPerPack = 10, keep = 1, burn = 1))
         openPod(pod)
         waitUntil("Alice's pack") { alice.pods.state.detail?.takeIf { it.id == pod }?.draft?.head != null }
         val (burned, clicked, keyed) = alice.pods.state.detail!!.draft!!.head!!.cards.map { it.id }
+        val names = alice.pods.state.detail!!.definitions.associate { it.digest to it.definition.name }
+        val head = alice.pods.state.detail!!.draft!!.head!!.cards
+        val dfc = head.firstOrNull { names[it.definition] == TestCards.pathCrag.name }?.id
+        val vanilla = head.firstOrNull { names[it.definition] == TestCards.cub.name }?.id
+        check(dfc != null && vanilla != null) { "Alice's pack holds both cards: ${head.map { names[it.definition] }}" }
         waitUntil("Alice's pick screen") { alice.shows(hasTestTag("pod-pick-card-$keyed")) }
         card(burned).performMouseInput { moveTo(center); press(androidx.compose.ui.test.MouseButton.Secondary); release(androidx.compose.ui.test.MouseButton.Secondary) }
         waitUntil("a right-click burned the first card") { marked(burned, "Burn") }
@@ -68,10 +75,23 @@ class DesktopDraftTest : E2e() {
         val header = bounds(hasTestTag("pod-play-header"))
         val tabs = bounds(hasTestTag("pod-tabs"))
         assertTrue(tabs.top >= header.top && tabs.bottom <= header.bottom, "the tabs in the header's row: $tabs, $header")
+        // WEB-117 (owner 2026-11-19, D9; 2026-12-04): resting on the vanilla card shows no quick look; resting on the double-faced
+        // card shows its other face alone, not its front; WEB-044: no menu button on a hovered card
+        val look = hasTestTag(org.asyncttwiz.android.QUICK_LOOK_TAG)
+        val moreButton = SemanticsMatcher("a pack card's menu button") { node ->
+            node.config.getOrElseNullable(SemanticsProperties.TestTag) { null }?.startsWith("pod-pick-more-") == true
+        }
+        card(vanilla).performMouseInput { moveTo(center) }
+        run(skip = java.time.Duration.ofMillis(600))
+        assertTrue(!alice.shows(look), "no quick look of the vanilla card: ${alice.screen()}")
+        assertTrue(!alice.shows(moreButton), "no menu button on the hovered card")
+        card(dfc).performMouseInput { moveTo(center) }
+        waitUntil("the quick look of the double-faced card") { alice.shows(look) }
+        assertTrue(alice.shows(hasContentDescription("Card image: Ember Crag") and hasAnyAncestor(look)) &&
+            !alice.shows(hasContentDescription("Card image: Ember Path") and hasAnyAncestor(look)), "only its other face: ${alice.screen()}")
+        assertTrue(!alice.shows(moreButton), "no menu button on the hovered card")
         card(keyed).performMouseInput { moveTo(center) }
         run()
-        // WEB-117 (owner 2026-11-19, D9): resting on the card shows its quick look
-        waitUntil("the quick look of the third card") { alice.shows(hasTestTag(org.asyncttwiz.android.QUICK_LOOK_TAG)) }
         assertTrue(alice.key("k", true), "K taken over the third card")
         alice.key("k", false)
         waitUntil("K kept the third instead") { marked(keyed, "Keep") && marked(clicked, "Unmarked") && marked(burned, "Burn") }

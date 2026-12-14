@@ -160,7 +160,8 @@ seeded random games of cube cards, failing on any open player decision without a
   `Inspect.explain(state, ids)` explains several objects from one run of the layers;
   `AppliedRestriction` (`Inspect.restrictions`): a rule a continuous effect puts on an object beyond its characteristics
   (CR 113.12), with plain words, the object that made it and its duration, read from `ObjectView.mechanics`; the object's
-  own printed text and what a keyword means aren't listed (the host lists the keyword);
+  own printed text and what a keyword means aren't listed (the host lists the keyword); the players its card's player words
+  resolve to are `players`, and `named` puts a host's names for them in brackets after those words ("other than you (Alice)");
   the layer system (`Layers`, `Copiable`; `ObjectView.copiable` is an object's whole copiable values, `CopiableValues`, CR 707.2:
   layout and all faces, what a Room's doors and a prepare spell work by on a copy too, CR 709.5b, 723.2b, and what a token copy holds
   in its definition, CR 707.8a; designations and status stay on the object, and what can transform or meld goes by its own
@@ -177,7 +178,8 @@ seeded random games of cube cards, failing on any open player decision without a
   `visible` and `revealed` overloads (a search then starts from it; `passCheck`'s search and its check of hidden cards
   share one view either way); and
   `Outcome.view` hands back the working copy's view of the state after the changes when it was kept to the end (not
-  serialised, not part of equality), so a host applying the changes needn't work it out again.
+  serialised, not part of equality), so a host applying the changes needn't work it out again. `Outcome.notes` (likewise
+  not serialised) says in plain words what the call decided by itself that a player might have been asked, for a host's log.
   `view/KeptViewsTest` checks each of these against `Engine.view` worked out afresh. `CastScreen.refusal` gives the
   reason `perform` refuses a land play, cast or activation before doing anything (the same text from the same checks,
   `Casting.refusal`) without copying the state, so a host greys out what it can't offer without trying each one
@@ -259,7 +261,11 @@ rework, 2026-11-12). Hidden information is display: what a host shows each playe
   a choice among hidden cards) records a `Change.Shown(to, ids)` (`to` null: everyone) for exactly those cards; a
   reveal-until turns over one card at a time. `Host.revealed(before, changes, viewer)` tells a host which cards some
   changes showed a player that they couldn't see before. A choice "from among" a group of cards lists the group's cards
-  it can't choose in `Decision.ChooseObjects.others`, so a host can show the whole group with the choice.
+  it can't choose in `Decision.ChooseObjects.others` (and is marked `among`), so a host can show the whole group with the choice.
+  A choice of cards is made without asking only when exactly one combination is legal (CR 609.3: all the options when they are
+  no more than the minimum, or none when nothing can be chosen); "up to", a "you may" or more options than are chosen always ask.
+  A group choice made without asking records `Change.Happened(GameEvent.ChosenWithoutAsking(player, chosen, options, others, text))`,
+  no event (nothing triggers on it, and it counts as nothing done), so a host can show the choice its chooser wasn't asked.
 - **The pile choice** (two separated piles, an `Effect.SeparatePiles`) is a `Decision.ChooseOption` with options "first" and
   "second" and `piles` naming both piles' cards, `secondFaceDown` when the second is face down: a host shows the face-up piles'
   cards and only the count of a face-down one, whose cards only the separator has seen.
@@ -375,7 +381,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   118.3). Replacement effects
   (CR 614, 616): own replacements first, control, copy, transformed, then the affected player's
   order when it matters, prevention effects among them (CR 616.1: not asked when one prevents all
-  and the others only change the amount, or when only prevention is left: shields last); each once per event; "instead", modifications, optional ones, linked
+  and the others only change the amount, or when only prevention is left: shields last; identical effects, two copies of
+  one card under one controller, are one option and never asked among themselves, `Outcome.notes` saying so); each once per event; "instead", modifications, optional ones, linked
   "when applied" triggers, one-use shields and regeneration (D26). Resolution (CR 608): target
   re-check and fizzling (the card leaving through `Events.run`, so a replacement's order waits), partial
   legality, every `Step` and every `Effect` (keyword actions

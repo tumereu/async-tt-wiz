@@ -1,0 +1,1 @@
+3: While attackers or blockers are being declared, a greyed ability in a card's menu now says so ("Not while attackers are being declared.") instead of "Nobody holds priority now."

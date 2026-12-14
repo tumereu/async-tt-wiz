@@ -274,7 +274,8 @@ class LobbyController(private val api: Lobbies, private val credential: () -> St
         }
         if (state.selected == game.id) routes.reconcileActivityTarget(game)
         if (!listed && state.selected == game.id) leaveUnavailable()
-        if (state.listChat == game.id && (!listed || game.lifecycle != GameLifecycle.ACTIVE)) {
+        // LOB-148: a game in setup or preparing whose invitation was accepted keeps its chat open, as it opened
+        if (state.listChat == game.id && (!listed || !gameChatOpen(game))) {
             AppLog.info("chat", "Chat of ${game.id.take(8)} closed: the game is ${game.lifecycle.name.lowercase()}")
             state = state.copy(listChat = null, chatOpen = false)
         }
@@ -366,6 +367,9 @@ class LobbyController(private val api: Lobbies, private val credential: () -> St
      * this device can't show it. */
     fun tableHeldAtEnd(game: GameSummary?): Boolean = game != null && resultOpen(game) &&
         session?.let { it.tableHeldAtEnd(game.id) || it.endTableShown(game.id) } == true
+    /** Whether the open game [game] shows its table rather than its lobby: while its play runs, and after it ended while
+     * the table is held at the end (TRN-065, TRN-142). The screen then is the table for SYS-079, SYS-085 and SYS-210 too. */
+    fun tableShown(game: GameSummary?): Boolean = game != null && (game.lifecycle == GameLifecycle.ACTIVE || tableHeldAtEnd(game))
     /** TRN-065: whether the viewer still has to tap OK on [game]'s last result (the server's word, unless OK'd here). */
     fun resultUnseen(game: GameSummary): Boolean =
         game.resultNotice?.unseen?.contains(accountId()) == true && resultKey(game) !in state.resultsOk

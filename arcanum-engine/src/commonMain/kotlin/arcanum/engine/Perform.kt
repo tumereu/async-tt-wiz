@@ -125,10 +125,10 @@ internal object Perform {
         // CR 104.1: the game ends at once; nothing waits any more
         if (GameEnd.over(recorder.state)) {
             GameEnd.close(recorder)
-            return Outcome(recorder.changes.toList(), null)
+            return Outcome(recorder.changes.toList(), null).also { it.notes = recorder.notes.distinct() }
         }
         if (final is Progress.Waiting) recorder.record(Changes.pending(recorder.state, final.pending))
-        return Outcome(recorder.changes.toList(), (final as? Progress.Waiting)?.pending)
+        return Outcome(recorder.changes.toList(), (final as? Progress.Waiting)?.pending).also { it.notes = recorder.notes.distinct() }
     }
 
     /** Counts the input being performed ([GameState.inputCount]): the first change of its outcome. A refused input

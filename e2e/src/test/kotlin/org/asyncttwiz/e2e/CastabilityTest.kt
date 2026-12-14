@@ -630,6 +630,19 @@ class CastabilityTest : E2e() {
         assertFalse(alice.shows(hasContentDescription(org.asyncttwiz.android.CHIP_CATCH_ALL, substring = true)), "no catch-all: ${alice.screen()}")
     }
 
+    // TBL-123, TBL-160 (problem report S9FE4U: Reckoner Bankbuster's draw ability with no charge counters said the catch-all), CR 602.2b: an
+    // artifact whose ability removes a charge counter it doesn't have opens its chips (an Ember Geode out for its {2}), that one greyed saying
+    // its cost can't be paid
+    @Test fun anAbilityWithoutItsCounterIsGreyedWithItsCostCantBePaid() {
+        start(deck(TestCards.coffer to 20, TestCards.geode to 20), mapOf("Ember Coffer" to 1, "Ember Geode" to 1))
+        plays(alice, "Ember Geode", "Ember Coffer")
+        alice.battlefieldCard("Ember Coffer").performClick()
+        val life = hasContentDescription("{T}: You gain 1 life.")
+        val draw = hasContentDescription("{2}, {T}, Remove a charge counter from this artifact: Draw a card. (Its cost can't be paid now.)")
+        waitUntil("both chips, the draw greyed with its reason: ${alice.screen()}") { alice.shows(life) && alice.shows(draw and isNotEnabled()) }
+        assertFalse(alice.shows(hasContentDescription(org.asyncttwiz.android.CHIP_CATCH_ALL, substring = true)), "no catch-all: ${alice.screen()}")
+    }
+
     // TBL-124, TBL-157 (owner, 2026-11-12: chips said only "Mana ability"): a dual land's two mana abilities, given by its land types (CR
     // 305.6) with no printed text, read as the mana they make; no chip says "Mana ability"
     @Test fun aDualLandsChipsNameTheManaTheyMake() {

@@ -41,6 +41,17 @@ class EngineTimeline {
     private var last: Pair<Triple<List<GameEvent>, List<GameEvent>, Map<String, String>>, List<HistoryTimelineEvent>>? = null
     /** HIS-005: the timeline's part of the older history ([EngineGame.Shown.older]), worked out once per page loaded. */
     private var olderPart: Part? = null
+    /** HIS-119: the entries [last] was made with, and those of the older events [olderPart] was. */
+    private var lastEntries: Map<String, org.asyncttwiz.protocol.game.EntryStep>? = null
+    private var olderPartEntries: Map<String, org.asyncttwiz.protocol.game.EntryStep>? = null
+    private var olderIds: Pair<List<GameEvent>, Set<String>>? = null
+
+    /** The entries among [entries] of the [older] events (their ids worked out once per older list). */
+    private fun olderEntriesOf(older: List<GameEvent>, entries: Map<String, org.asyncttwiz.protocol.game.EntryStep>): Map<String, org.asyncttwiz.protocol.game.EntryStep> {
+        if (older.isEmpty() || entries.isEmpty()) return emptyMap()
+        val ids = olderIds?.takeIf { it.first === older }?.second ?: older.mapTo(HashSet()) { it.id }.also { olderIds = older to it }
+        return entries.filterKeys { it in ids }
+    }
 
     /** A run of the timeline worked out: its events, and the turn and step it ended at (and of its last event shown). */
     private class Part(val from: List<GameEvent>, val names: Map<String, String>, val events: List<HistoryTimelineEvent>,
@@ -51,7 +62,30 @@ class EngineTimeline {
     /** HIS-239: the game log worked out last, for the timeline's events it was made from. */
     private var lastLog: Pair<List<HistoryTimelineEvent>, List<GameLogLine>>? = null
 
-    fun clear() { texts.clear(); last = null; olderPart = null; logPieces.clear(); lastLog = null; consequences.clear(); combatLines.clear() }
+    fun clear() { texts.clear(); last = null; olderPart = null; lastEntries = null; olderPartEntries = null; olderIds = null; logPieces.clear(); lastLog = null; consequences.clear(); combatLines.clear(); departedFor = null }
+
+    /** HIS-244, HIS-254 (problem reports CEAT8F, 2R59LS): the objects that left in the loaded events ([Departed]), for the older
+     * and main line it was built from (by identity: a new line, an older page loaded, a branch builds it again). */
+    private var departedFor: Triple<List<GameEvent>, List<GameEvent>, Departed>? = null
+
+    /** [Departed] of [published]'s loaded events, built again when its older history or line changed. */
+    private fun departed(published: EngineGame.Shown): Departed {
+        val older = published.older
+        val line = published.line
+        val before = departedFor
+        before?.let { (o, l, d) -> if (o === older && l === line) return d }
+        val why = when {
+            before == null -> "first"
+            before.first !== older && before.second === line -> "older loaded"
+            before.first === older && line.size >= before.second.size &&
+                line.subList(0, before.second.size).zip(before.second).all { (a, b) -> a.id == b.id } -> "new line"
+            else -> "branch"
+        }
+        val built = Departed.of(older + line)
+        AppLog.info("game", "Departed objects rebuilt ($why): ${older.size + line.size} events, ${built.size} entries")
+        departedFor = Triple(older, line, built)
+        return built
+    }
 
     /** HIS-246, HIS-248: each event's indented lines (all, or only its triggers), by event id, for the names they were made with. */
     private val consequences = HashMap<Pair<String, EngineConsequences.Part>, Pair<Map<String, String>, List<List<StackTextPiece>>>>()
@@ -70,14 +104,15 @@ class EngineTimeline {
         val published = game.observedShown ?: return emptyList()
         val all = ArrayList<GameEvent>(published.older.size + published.line.size)
         all += published.older; all += published.line
-        val sight = EngineEventText.Sight(published.engine, game.me)
+        // HIS-263 (owner, 2026-12-01): a replay's log names the other player's draws too
+        val sight = EngineEventText.Sight(published.engine, game.me, replay = game.replay)
         // HIS-246: what was made now, logged once per log worked out (the newest few in full, so opening a long game's log
         // doesn't push the rest of the app log out)
         val fresh = ArrayList<String>()
         fun after(e: GameEvent, part: EngineConsequences.Part): List<List<StackTextPiece>> {
             val key = e.id to part
             consequences[key]?.takeIf { it.first == names }?.let { return it.second }
-            val made = runCatching { EngineConsequences.of(e, published.engine, game.me, names, sight, part) }
+            val made = runCatching { EngineConsequences.of(e, published.engine, game.me, names, departed(published), sight, part) }
                 .onFailure { AppLog.warn("game", "Game log: the lines under ${e.id.take(8)} couldn't be made", it) }.getOrDefault(emptyList())
                 .map { line -> line.pieces.map { (text, owner) -> StackTextPiece(text, owner) } }
             if (made.isNotEmpty()) fresh += "${e.id.take(8)} ($part): ${made.joinToString(" | ") { it.plain() }}"
@@ -86,7 +121,7 @@ class EngineTimeline {
         }
         val lines = assemble(all, events, { e, shown ->
             logPieces[shown.id]?.takeIf { it.first == shown.description }?.second ?: run {
-                val marks = EngineEventText.marks(e, published.engine, game.me, names, sight)
+                val marks = EngineEventText.marks(e, published.engine, game.me, names, departed(published), sight)
                 EngineEventText.pieces(shown.description, marks).map { (text, owner) -> StackTextPiece(text, owner) }
                     .also { logPieces[shown.id] = shown.description to it }
             }
@@ -105,17 +140,20 @@ class EngineTimeline {
         val published = game.observedShown ?: return emptyList()
         val line = published.line
         val older = published.older
-        last?.let { (key, events) -> if (key.first === line && key.second === older && key.third == names) return events }
+        last?.let { (key, events) -> if (key.first === line && key.second === older && key.third == names && lastEntries == published.entries) return events }
         val state = published.engine
         // The turn and step along the line: before the line's first step change, where that change started (HIS-005: the
         // older history loaded comes first)
         fun firstStep(events: List<GameEvent>) =
             events.firstNotNullOfOrNull { e -> e.engine?.changes?.firstOrNull { it is Change.Step } as Change.Step? }?.before
         val start = firstStep(older) ?: firstStep(line) ?: state.turn
-        val part = olderPart?.takeIf { it.from === older && it.names == names }
-            ?: walk(game, older, start, null, published, names).also { olderPart = it }
+        // HIS-119: the older part is walked again only when an entry of the older events changed (games reach 10k+ events)
+        val olderEntries = olderEntriesOf(older, published.entries)
+        val part = olderPart?.takeIf { it.from === older && it.names == names && olderPartEntries == olderEntries }
+            ?: walk(game, older, start, null, published, names).also { olderPart = it; olderPartEntries = olderEntries }
         val events = part.events + walk(game, line, part.at, part.previous, published, names).events
         last = Triple(line, older, names) to events
+        lastEntries = published.entries
         return events
     }
 
@@ -132,13 +170,13 @@ class EngineTimeline {
         for (e in line) {
             val before = at
             e.engine?.changes?.lastOrNull { it is Change.Step }?.let { at = (it as Change.Step).after }
-            if (!EngineEventText.onTimeline(e, game.me)) continue
+            if (!EngineEventText.onTimeline(e, game.me, published.entries)) continue
             // HIS-005: the turn and step this event was made in, when the game moved on since the event before it
             val separator = shownBefore?.takeIf { it.number != before.number || it.step != before.step }?.let {
                 TimelineSeparator(EngineEventText.separatorLabel(before), it.number != before.number, before.active.value) }
             shownBefore = before
-            val text = if (EngineEventText.ownPress(e, game.me) != null) EngineEventText.timelineText(e, state, game.me, names)
-                else texts.getOrPut(e.id) { EngineEventText.of(e, state, game.me, names, sight) }
+            val text = if (EngineEventText.ownText(e, game.me, published.entries)) EngineEventText.timelineText(e, state, game.me, names, departed(published), published.entries)
+                else texts.getOrPut(e.id) { EngineEventText.of(e, state, game.me, names, departed(published), sight) }
             events += HistoryTimelineEvent(e.id, EngineEventText.icon(e), text, EngineEventText.colourOf(e, players), separator,
                 turn = before.number.coerceAtLeast(0), turnPlayer = before.active.value)
         }
@@ -147,11 +185,12 @@ class EngineTimeline {
 
     /** The text of [event] (cached). */
     fun text(game: EngineGame, event: GameEvent, names: Map<String, String>): String =
-        texts.getOrPut(event.id) { EngineEventText.of(event, requireNotNull(game.observedShown).engine, game.me, names) }
+        texts.getOrPut(event.id) { requireNotNull(game.observedShown).let { EngineEventText.of(event, it.engine, game.me, names, departed(it)) } }
 
     /** The timeline's text of [event] (HIS-076 in timeline mode): as [events] names it. */
     fun reviewText(game: EngineGame, event: GameEvent, names: Map<String, String>): String {
-        return if (EngineEventText.ownPress(event, game.me) != null) EngineEventText.timelineText(event, requireNotNull(game.observedShown).engine, game.me, names)
+        val shown = game.observedShown
+        return if (shown != null && EngineEventText.ownText(event, game.me, shown.entries)) EngineEventText.timelineText(event, shown.engine, game.me, names, departed(shown), shown.entries)
             else text(game, event, names)
     }
     companion object {

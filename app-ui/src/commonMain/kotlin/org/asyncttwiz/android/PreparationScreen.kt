@@ -51,7 +51,9 @@ fun PreparationScreen(controller: LobbyController, actor: String, landscape: Boo
     val undo = controller.preparationUndoStep()
     val definitions = remember(preparation.definitions) { preparation.definitions.associate { it.digest to it.definition } }
     val sections = SavedDeckSection.PREPARED.map { source ->
-        PreparationSection.of(SavedDeckSection.PREPARED, source, deck.count(source), preparationGroups(deck, source, definitions))
+        PreparationSection.of(SavedDeckSection.PREPARED, source, deck.count(source), preparationGroups(deck, source, definitions),
+            // DRF-122 (owner, 2026-12-04): a pod game's Sideboard header shows the pod's sideboard limit
+            limit = preparation.podRules?.sideboardLimit.takeIf { source == SavedDeckSection.SIDEBOARD })
     }
     PreparationLayout(state.ownPodDeckName ?: "Prepare deck", "preparation", DeckViewScreen.PREPARATION, connected,
         state.transferFeedback, sections, object : PreparationMoves {
@@ -90,14 +92,15 @@ private fun PodDeckHeaderActions(controller: LobbyController, deck: PreparedDeck
     }
 }
 
-/** One section of a preparation screen: its cards and the section a swipe moves them to. */
+/** One section of a preparation screen: its cards and the section a swipe moves them to; [limit] the most cards it may hold,
+ * shown in its header. */
 class PreparationSection(val source: SavedDeckSection, val opposite: SavedDeckSection, val count: Long,
-    val groups: List<PreparationGroup>) {
+    val groups: List<PreparationGroup>, val limit: Int? = null) {
     companion object {
         /** [source] among the screen's two [sections]: a swipe either way moves its cards to the other (the shared rule,
          * [SectionSwipe]; LOB-048, DRF-141). */
-        fun of(sections: List<SavedDeckSection>, source: SavedDeckSection, count: Long, groups: List<PreparationGroup>) =
-            PreparationSection(source, SectionSwipe.target(sections, source, right = true), count, groups)
+        fun of(sections: List<SavedDeckSection>, source: SavedDeckSection, count: Long, groups: List<PreparationGroup>, limit: Int? = null) =
+            PreparationSection(source, SectionSwipe.target(sections, source, right = true), count, groups, limit)
     }
 }
 
@@ -149,7 +152,7 @@ fun PreparationLayout(title: String, tag: String, columnsScreen: DeckViewScreen,
             for (section in sections.orEmpty()) {
                 val source = section.source
                 val title = source.label()
-                visualDeckSection(source, section.count, section.groups, columns.count) { tile ->
+                visualDeckSection(source, section.count, section.groups, columns.count, limit = section.limit) { tile ->
                     val key = "$source/${tile.digest}"
                     PreparationCard(tile, key, "$tag-card-$key", title, section.opposite, connected, menus,
                         { moves.capture(tile.digest, source) }, { all -> moves.move(tile.digest, source, all) },
@@ -189,18 +192,18 @@ fun PreparationLayout(title: String, tag: String, columnsScreen: DeckViewScreen,
 }
 
 /** One section of the visual deck shared by game preparation, saved-deck and saved-cube viewing: a coloured "Mainboard · 60"
- * [header] (a cube has no sections) with an optional [headerAction] at its right end, then type
+ * [header] (a cube has no sections; "Sideboard · 7 / 5" with a [limit]) with an optional [headerAction] at its right end, then type
  * groups of card tiles [columns] wide drawn by [tile], or, with [cellWidth], tiles that wide, as many per row as fit. */
 fun LazyListScope.visualDeckSection(source: SavedDeckSection, count: Long, groups: List<PreparationGroup>, columns: Int,
     header: Boolean = true, headerAction: (@Composable () -> Unit)? = null, cellWidth: Dp? = null, empty: String = "Empty",
-    tile: @Composable (PreparationTile) -> Unit) {
+    limit: Int? = null, tile: @Composable (PreparationTile) -> Unit) {
     val title = source.label()
     val color = source.preparationColor()
     if (source != SavedDeckSection.MAINBOARD) item("gap-$source") { Spacer(Modifier.height(16.dp)) }
     if (header) item("header-$source") {
         Surface(Modifier.fillMaxWidth().animateItem(fadeInSpec = null, fadeOutSpec = null, placementSpec = tween(180)),
             color = color.copy(alpha = .16f).compositeOver(MaterialTheme.colorScheme.surfaceContainer)) {
-            @Composable fun headerText(modifier: Modifier) = Text("$title · $count", modifier.padding(horizontal = PreparationGutter, vertical = 10.dp)
+            @Composable fun headerText(modifier: Modifier) = Text("$title · $count" + (limit?.let { " / $it" } ?: ""), modifier.padding(horizontal = PreparationGutter, vertical = 10.dp)
                 .semantics { heading() }, color = color, style = MaterialTheme.typography.titleLarge)
             if (headerAction == null) headerText(Modifier)
             else Row(verticalAlignment = Alignment.CenterVertically) {

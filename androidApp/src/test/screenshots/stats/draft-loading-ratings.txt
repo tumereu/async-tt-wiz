@@ -1,1 +1,1 @@
-Tapping Rotisserie night in Stats' Drafts tab while its card ratings are still being read on the phone: the Picks dialog shows only Loading…, no picks yet, though the draft itself is read.
+Tapping Rotisserie night in Stats' Drafts tab while its card ratings are still being read on the phone: the Picks dialog shows only the animated loading spinner (owner, 2026-12-01: a spinner, not static text), no picks yet, though the draft itself is read.

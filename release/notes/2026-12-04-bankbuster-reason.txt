@@ -1,0 +1,1 @@
+3: An ability whose cost can't be paid, such as one needing a counter it doesn't have, now says so.

@@ -42,7 +42,7 @@ class EngineAssumeRevealsTest {
         return game
     }
 
-    private fun EngineGame.waitsForHiddenCards() = (device.status as? GameDevice.Status.Waiting)?.reason == GameDevice.Wait.HiddenCards
+    private fun EngineGame.waitsForHiddenCards() = (device.status as? GameDevice.Status.Waiting)?.reason is GameDevice.Wait.HeldBack
 
     // LOB-135, LOB-152, LOB-153, LOB-154, TRN-071: with the game's defaults a reveal of Bob's library top is assumed through, a reveal of his hand waits;
     // the host turning "Allow assumes that reveal hands" on lets that wait go on at once (Bob's pass assumed, the spell

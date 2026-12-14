@@ -89,7 +89,8 @@ class SideMenuListScreenTest {
     }
 
     /** LOB-269 (owner gallery review 2026-11-25): each of [rows] (tag to its name) has its dot's slot, reserved with or without a dot,
-     * at one x between the avatar column and the name, its dot (if any) inside it. */
+     * at one x before the name, its dot (if any) inside it: in the menu panels between the avatar column and the name; in the
+     * side menu (owner, 2026-12-06) in the row's left margin, the name starting at the avatar column's left edge. */
     private fun dotSlotsAligned(rows: Map<String, String>) {
         fun bounds(matcher: SemanticsMatcher, row: String) =
             compose.onNode(matcher and hasAnyAncestor(hasTestTag(row)), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -100,6 +101,14 @@ class SideMenuListScreenTest {
             assertTrue(kotlin.math.abs(slot.left - x) < 0.5f, "$row's dot slot at ${slot.left}, the first row's at $x")
             val text = bounds(hasText(name), row)
             assertTrue(slot.right <= text.left, "$row's dot slot ($slot) before its name ($text)")
+            if (row.startsWith("navigation-")) {
+                val avatar = compose.onAllNodes(hasContentDescription("'s avatar", substring = true) and hasAnyAncestor(hasTestTag(row)),
+                    useUnmergedTree = true).fetchSemanticsNodes().minBy { it.boundsInRoot.left }.boundsInRoot
+                assertTrue(kotlin.math.abs(text.left - avatar.left) < 0.5f, "$row's name ($text) starts at its avatar column's left edge ($avatar)")
+                assertTrue(slot.right <= avatar.left, "$row's dot slot ($slot) in the margin before the avatar column ($avatar)")
+                val frame = compose.onNode(hasTestTag(row), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                assertTrue(slot.left >= frame.left, "$row's dot slot ($slot) inside the row ($frame)")
+            }
             for (each in listOf(WaitingDot.Move, WaitingDot.Pick, WaitingDot.Build)) {
                 val dot = compose.onAllNodes(hasTestTag("waiting-dot-${each.tag}") and hasAnyAncestor(hasTestTag(row)), useUnmergedTree = true)
                     .fetchSemanticsNodes().singleOrNull()?.boundsInRoot ?: continue
@@ -170,11 +179,32 @@ class SideMenuListScreenTest {
         // LOB-018 (owner 2026-11-26): a game's crossed swords or a pod's table on each row's first avatar
         badges(mixKinds)
         shot("drawer-mix", "The side menu opened over the Menu screen in portrait, one list above the buttons Menu, Games, Pods, " +
-            "Manage decks, Contacts, Stats and Settings, each row's dot in its own slot between the avatars and the name: Azure Spark " +
+            "Manage decks, Contacts, Stats and Settings, each name on its own full-width line starting at its avatars' left edge, its " +
+            "dot in the row's left margin, the avatars under it beside the row's other lines: Azure Spark " +
             "(Alex's move) red, Morgan's invitation to the pod Friday sealed blue, Sealed league (his deck to build) green, Crackling " +
             "Mist (Morgan's move) with an empty slot, and last Morgan's challenge he can't accept before submitting his deck; each " +
             "game's first avatar carries a small crossed-swords badge and each pod's a table badge (choice: a white 16 dp disc on the " +
             "avatar's bottom-left corner).")
+    }
+
+    // LOB-018, LOB-269 the name has the row's full width, the avatars under it (owner, 2026-12-04): on every row the name starts
+    // at the avatar column's left edge (owner, 2026-12-06), the dot's slot before it in the row's left margin, on the name's
+    // line, and the first avatar sits under the name
+    @Test fun eachRowsNameHasTheFullWidthTheAvatarsUnderIt() {
+        seedMix()
+        showDrawer()
+        for ((row, name) in mixNames) {
+            fun bounds(matcher: SemanticsMatcher) =
+                compose.onNode(matcher and hasAnyAncestor(hasTestTag(row)), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val text = bounds(hasText(name))
+            val slot = bounds(hasTestTag(WAITING_DOT_SLOT_TAG))
+            val avatar = compose.onAllNodes(hasContentDescription("'s avatar", substring = true) and hasAnyAncestor(hasTestTag(row)),
+                useUnmergedTree = true).fetchSemanticsNodes().minBy { it.boundsInRoot.left }.boundsInRoot
+            assertEquals(avatar.left, text.left, 0.5f, "$row's name ($text) starts at its avatar column's left edge ($avatar)")
+            assertTrue(slot.right <= text.left, "$row's dot slot ($slot) before its name ($text)")
+            assertTrue(avatar.top >= text.bottom - 0.5f, "$row's avatar ($avatar) under its name ($text)")
+            assertTrue(slot.top < text.bottom && slot.bottom > text.top, "$row's dot slot ($slot) on its name's line ($text)")
+        }
     }
 
     // LOB-018: always five rows: with seven, Cube night (blue) comes in, and the oldest game without a dot and the held challenge
@@ -186,7 +216,7 @@ class SideMenuListScreenTest {
             "navigation-pod-invitation-p-invited", "navigation-pod-p-build"), rowTags())
         shot("drawer-five-of-many", "The side menu with eight games and pods waiting: only the five most important show, Alex's move " +
             "and Riley's invitation red, Cube night's pick and Friday sealed's invitation blue (longest waiting first), Sealed league " +
-            "green; Crackling Mist, Old Quarry and the held challenge are left out.")
+            "green; Crackling Mist, Old Quarry and the held challenge are left out; each name on its own full-width line, the avatars under it.")
     }
 
     // LOB-018, LOB-269: in Azure Spark's table its row keeps its place, highlighted and without its red dot
@@ -203,7 +233,8 @@ class SideMenuListScreenTest {
         dotIn("navigation-game-${open.id}", null)
         dotIn("navigation-game-g-invite", WaitingDot.Move)
         shot("drawer-open-game", "The side menu opened at Azure Spark's table, where it is Alex's move: Azure Spark stays first in the " +
-            "list, highlighted and without a dot; Ember Road's invitation is still red.")
+            "list, highlighted and without a dot; Ember Road's invitation is still red; each name on its own full-width line, the " +
+            "avatars under it.")
     }
 
     // LOB-018: fewer than five only when there are fewer
@@ -212,7 +243,7 @@ class SideMenuListScreenTest {
         showDrawer()
         assertEquals(listOf("navigation-pod-p-pick", "navigation-game-g-wait"), rowTags())
         shot("drawer-two", "The side menu when Alex has one game and one pod: two rows, Cube night (his pick, blue) above Crackling " +
-            "Mist (Morgan's move), then the buttons.")
+            "Mist (Morgan's move), each name on its own full-width line with the avatars under it, then the buttons.")
     }
 
     // LOB-018: with no games or pods only the buttons show
@@ -264,7 +295,7 @@ class SideMenuListScreenTest {
         badges(mixKinds)
         shot("landscape", "The Menu screen in landscape with the side area always open at its left: the same list (Azure Spark " +
             "red, Friday sealed blue, Sealed league green, Crackling Mist, the held challenge), each row's game or pod badge on its " +
-            "first avatar, above the buttons.")
+            "first avatar, each name on its own full-width line with the avatars under it, above the buttons.")
     }
 
     // LOB-018, WEB-037: the desktop's permanent side menu holds the same list
@@ -290,6 +321,6 @@ class SideMenuListScreenTest {
         badges(mixKinds)
         shot("desktop", "The desktop layout's Menu screen with its side menu always open at the left: the same list (Azure Spark " +
             "red, Friday sealed blue, Sealed league green, Crackling Mist, the held challenge), each row's game or pod badge on its " +
-            "first avatar, above the buttons.")
+            "first avatar, each name on its own full-width line with the avatars under it, above the buttons.")
     }
 }

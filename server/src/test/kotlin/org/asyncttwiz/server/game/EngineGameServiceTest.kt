@@ -23,6 +23,7 @@ import org.asyncttwiz.protocol.game.GameSession
 import org.asyncttwiz.protocol.game.PlaySettings
 import org.asyncttwiz.protocol.game.ResponseMode
 import org.asyncttwiz.protocol.game.Submission
+import org.asyncttwiz.protocol.EngineRewindRequest
 import org.asyncttwiz.server.ServiceRuntime
 import org.asyncttwiz.server.accounts.AccountService
 import org.asyncttwiz.server.database.FoundationMigrations
@@ -289,6 +290,73 @@ class EngineGameServiceTest {
         assertEquals("stale", f.owner.execute(GameAction.Submit(late)).reason)
     }
 
+    // HIS-115, HIS-116, TRN-124 (problem report QJL33K): Alice keeps, assumes Bob's keep and casts a look at her top four cards,
+    // taking a Forest from among them; Bob's mulligan makes her line again on the server and it all stands, the pick too (the
+    // cards looked at named by their position among the choice's cards): nothing taken back, the Forest in her hand.
+    // Each game's secret is random: a deal without the Communion in her hand or a Forest among her top four cards (about one in
+    // seventeen: no choice to make, the passes went on into Bob's turn and were refused there) is dealt again in a new game.
+    @Test fun `the server's re-apply keeps a choice among the cards looked at`() = withService { runtime ->
+        for (deal in 1..10) if (reapplyKeepsTheChoice(runtime, deal)) return@withService
+        fail<Unit>("no deal of ten had the Communion in her hand and a Forest among her top four cards")
+    }
+
+    /** [the server's re-apply keeps a choice among the cards looked at] in a new game: false when its deal doesn't serve. */
+    private fun reapplyKeepsTheChoice(runtime: ServiceRuntime, deal: Int): Boolean {
+        val communion = Cards.invent("Ember Communion", "{0}", "Sorcery",
+            "Look at the top four cards of your library. You may reveal a land card from among them and put it into your hand. " +
+                "Put the rest on the bottom of your library in a random order.")
+        val f = Fixture(runtime, engine = true, tag = "l$deal", deck = List(20) { "Forest" } + List(20) { communion })
+        val alice = f.device(f.a)
+        val bob = f.device(f.b)
+        fun send(submission: Submission) {
+            assertEquals("accepted", f.owner.execute(GameAction.Submit(submission)).outcome)
+            alice.receivedShown(alice.pending.first())
+        }
+        send(alice.act(id(), Input.Answer(alice.model.engine.pending!!.decision.id, Answer.Option("Keep"))))
+        val aliceKeep = alice.events.last()
+        bob.receivedShown(aliceKeep)
+        send(alice.act(id(), Input.Answer(alice.model.engine.pending!!.decision.id, Answer.Option("Keep")), assumed = true))
+        fun passUntil(done: (arcanum.engine.state.GameState) -> Boolean) {
+            for (i in 0 until 30) {
+                val s = alice.model.engine
+                if (done(s)) return
+                val holder = s.priority.holder!!
+                send(alice.act(id(), Input.PassPriority(holder), assumed = holder != f.alice))
+            }
+            fail<Unit>("not reached")
+        }
+        passUntil { it.turn.active == f.alice && it.turn.step == arcanum.api.TurnStep.PrecombatMain && it.priority.holder == f.alice }
+        fun named(o: arcanum.engine.state.ObjectId) = alice.model.engine.obj(o)?.definition?.faces?.first()?.name
+        val card = alice.model.engine.player(f.alice).hand.firstOrNull { named(it) == communion }
+            ?: return false.also { println("deal $deal: no Ember Communion in her hand, dealt again") }
+        send(alice.act(id(), Input.Cast(f.alice, card)))
+        passUntil { it.pending != null || it.stack.isEmpty() }
+        if (alice.model.engine.pending == null) return false.also { println("deal $deal: no land among her top four cards (no choice), dealt again") }
+        val d = alice.model.engine.pending!!.decision as arcanum.engine.decision.Decision.ChooseObjects
+        val land = d.options.first { alice.model.engine.obj(it)?.definition?.faces?.first()?.name == "Forest" }
+        send(alice.act(id(), Input.Answer(d.id, Answer.Objects(listOf(land)))))
+        passUntil { it.stack.isEmpty() && it.pending == null }
+        val handBefore = alice.model.engine.player(f.alice).hand.toList()
+        // Bob mulligans at his local head (Alice's keep)
+        val builder = EventBuilder(bob.model, id(), aliceKeep.id, f.b.account.accountId)
+        builder.perform(Input.Answer(bob.model.engine.pending!!.decision.id, Answer.Option("Mulligan")))
+        builder.answerRandoms()
+        val mulligan = builder.build()
+        assertEquals("accepted", f.recipient.execute(GameAction.Submit(Submission.of(mulligan))).outcome)
+        val snapshot = f.snapshot()
+        val after = snapshot.events.map(f.codec()::decodeEvent).dropWhile { it.id != mulligan.id }.drop(1)
+        assertTrue(after.isNotEmpty() && after.all { it.carriedFrom != null }, "her whole line made again")
+        val picked = (land as arcanum.engine.state.ObjectId.Card).card
+        assertTrue(after.any { e -> e.engine?.steps.orEmpty().any { step ->
+            (((step.input as? Input.Answer)?.answer as? Answer.Objects)?.chosen?.singleOrNull() as? arcanum.engine.state.ObjectId.Card)?.card == picked } },
+            "the pick made again")
+        assertEquals(after.last().id, snapshot.headId)
+        assertEquals(after.last().id, snapshot.localHeads[f.a.account.accountId], "her local head on the event made from hers")
+        assertEquals(emptyList<String>(), snapshot.takenBack)
+        assertEquals(handBefore, f.codec().decodeModel(snapshot.state).engine.player(f.alice).hand.toList(), "the Forest in her hand")
+        return true
+    }
+
     // HIS-115, HIS-196, HIS-087, HIS-204, HIS-042 (spec §3.6): Bob mulligans twice (the first is free), Alice assumes his keep (its stand-in
     // bottom choice, then the keep), Bob's own bottom choice re-applies her line; his undo of that bottom choice is free (it
     // showed him nothing new; her line isn't taken back) and makes her line again on the point it lands on: the first event
@@ -368,6 +436,122 @@ class EngineGameServiceTest {
         assertEquals(2, approved.lines)
         assertEquals(target, approved.headId)
         assertEquals(approved.headId, approved.localHeads[f.b.account.accountId])
+    }
+
+    /** Alice assumes Bob's pass in her upkeep, plays on and asks to undo to a point after it: the fixture, the board and
+     * point at the assumption, Alice's line of events, and the line counter. */
+    private class RequestAhead(val f: Fixture, val parent: String, val model: GameModel, val line: List<String>, val lines: Int,
+        val start: String = "", val bobKeep: Submission? = null)
+
+    private fun requestAfterAssumedPass(runtime: ServiceRuntime, tag: String): RequestAhead {
+        val flash = Cards.invent("Idle Flicker", "{0}", "Instant", "You gain 1 life.")
+        val f = Fixture(runtime, engine = true, tag = tag, deck = List(20) { "Forest" } + List(20) { flash })
+        val alice = f.device(f.a)
+        val start = alice.tip
+        assertEquals("accepted", f.owner.execute(GameAction.Submit(alice.act(id(), Input.Answer(alice.model.engine.pending!!.decision.id,
+            Answer.Option("Keep"))))).outcome)
+        val bobKeep = f.device(f.b)
+        val keep = bobKeep.act(id(), Input.Answer(bobKeep.model.engine.pending!!.decision.id, Answer.Option("Keep")))
+        assertEquals("accepted", f.recipient.execute(GameAction.Submit(keep)).outcome)
+        val keeps = f.device(f.a)
+        // Alice passes on, assuming Bob's passes: the first of them is the assumption Bob answers
+        var atAssumption: Pair<String, GameModel>? = null
+        var assumed = -1
+        val line = mutableListOf<String>()
+        for (i in 0 until 8) {
+            val s = keeps.model.engine
+            val holder = s.priority.holder ?: break
+            if (holder == f.bob && atAssumption == null) { atAssumption = keeps.tip to keeps.model.copy(); assumed = line.size }
+            val submission = keeps.act(id(), Input.PassPriority(holder), assumed = holder != f.alice)
+            assertEquals("accepted", f.owner.execute(GameAction.Submit(submission)).outcome)
+            keeps.receivedShown(keeps.pending.first())
+            line += submission.id
+        }
+        val (parent, model) = atAssumption!!
+        assertTrue(assumed >= 0 && line.size > assumed + 2, "Alice played on after the assumed pass: $line")
+        // The request points past the assumed pass; it is asked from the tip of Alice's line
+        assertEquals("accepted", f.owner.execute(GameAction.EngineRequestRewind(line[assumed + 1], "misclick")).outcome)
+        return RequestAhead(f, parent, model, line, f.snapshot().lines, start, keep)
+    }
+
+    // HIS-210 (owner 2026-12-12): Bob's own undo request, made at his decision before he reached Alice's request (her point lies
+    // past her assumed pass of his), is a move at his tip that differs from what she assumed: a branch. Her line from the
+    // assumption goes at once with her request, his request is the one open, shown to her at the point she is taken back to;
+    // denied, her discarded moves stay discarded
+    @Test fun `an own undo request before reaching the other's request branches and opens instead`() = withService { runtime ->
+        val r = requestAfterAssumedPass(runtime, "rqo")
+        val f = r.f
+        // Back past Alice's keep: her real input, so it needs her consent
+        assertEquals("requestNeeded", f.recipient.execute(GameAction.EngineRewind(r.start)).reason)
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineRequestRewind(r.start, "oops")).outcome)
+        val after = f.snapshot()
+        assertEquals(EngineRewindRequest(f.b.account.accountId, r.start, "oops"), after.rewindRequest, "Bob's request is the one open")
+        assertEquals(EngineRewindRequest(f.b.account.accountId, r.start, "oops"), f.snapshot(f.b).rewindRequest)
+        assertEquals(r.parent, after.headId, "Alice's line from the assumed pass went")
+        assertEquals(r.parent, after.localHeads[f.a.account.accountId], "Alice is taken back to the point Bob asked from")
+        assertEquals(r.lines + 1, after.lines)
+        assertTrue(after.lineBranch, "the new line is a branch's")
+        // Denied: Bob is back at his decision, Alice's discarded moves stay discarded
+        assertEquals("accepted", f.owner.execute(GameAction.EngineAnswerRewind(false)).outcome)
+        val denied = f.snapshot()
+        assertNull(denied.rewindRequest)
+        assertEquals(r.parent, denied.headId)
+        val bob = GameSession(r.model.copy(), r.parent, f.bob)
+        assertEquals("accepted", f.recipient.execute(GameAction.Submit(bob.act(id(), Input.PassPriority(f.bob), newLine = denied.lines))).outcome)
+    }
+
+    // HIS-210 (owner 2026-12-12): accepted, Bob's request made that way takes the line back as any undo
+    @Test fun `an own undo request that branched past the other's request is accepted as any`() = withService { runtime ->
+        val r = requestAfterAssumedPass(runtime, "rqa")
+        val f = r.f
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineRequestRewind(r.start, "oops")).outcome)
+        assertEquals("accepted", f.owner.execute(GameAction.EngineAnswerRewind(true)).outcome)
+        val after = f.snapshot()
+        assertNull(after.rewindRequest)
+        assertEquals(r.start, after.headId)
+    }
+
+    // HIS-210 (owner 2026-12-12): Bob's own undo that needs no consent (back before his keep: only his keep and Alice's passes
+    // before the assumption, her line from it not counted) at his decision before he reached her request simply happens: a branch
+    @Test fun `a free own undo before reaching the other's request branches`() = withService { runtime ->
+        val r = requestAfterAssumedPass(runtime, "rqf")
+        val f = r.f
+        val keep = r.bobKeep!!
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineRewind(keep.parentId)).outcome)
+        val after = f.snapshot()
+        assertNull(after.rewindRequest, "Alice's request went with her line")
+        assertEquals(keep.parentId, after.headId)
+        assertEquals(r.lines + 1, after.lines)
+    }
+
+    // HIS-210, HIS-187 (owner 2026-12-12, problem report FRY44N): an undo request is a move at the tip of the requester's line.
+    // Bob's same pass at Alice's assumed one, before the point she asked from, confirms it and is taken although the request is
+    // open; the request stands, and anything of his from that point on is held back by it
+    @Test fun `the same answer at an assumption before an undo request's point is taken and the request stands`() = withService { runtime ->
+        val r = requestAfterAssumedPass(runtime, "rqc")
+        val f = r.f
+        val bob = GameSession(r.model.copy(), r.parent, f.bob)
+        assertEquals("accepted", f.recipient.execute(GameAction.Submit(bob.act(id(), Input.PassPriority(f.bob)))).outcome)
+        assertNotNull(f.snapshot().rewindRequest, "the request stands")
+        assertNotNull(f.snapshot(f.b).rewindRequest)
+        assertEquals(r.lines, f.snapshot().lines, "no branch")
+        // From the point the request was asked from on, it holds Bob
+        val past = Submission(id(), r.line.last(), listOf(Act.Perform(Input.PassPriority(f.bob))))
+        assertEquals("rewindRequested", f.recipient.execute(GameAction.Submit(past)).reason)
+    }
+
+    // HIS-210, HIS-187, HIS-097 (owner 2026-12-12, problem report FRY44N): Bob's free instant at Alice's assumed pass instead
+    // branches, taken although her request is open; the request goes with the discarded line (its point never comes)
+    @Test fun `a different answer at an assumption before an undo request's point branches and the request goes`() = withService { runtime ->
+        val r = requestAfterAssumedPass(runtime, "rqb")
+        val f = r.f
+        val other = GameSession(r.model.copy(), r.parent, f.bob)
+        val card = other.model.engine.player(f.bob).hand.first { other.model.engine.obj(it)?.definition?.faces?.first()?.name == "Idle Flicker" }
+        assertEquals("accepted", f.recipient.execute(GameAction.Submit(other.act(id(), Input.Cast(f.bob, card), newLine = r.lines + 1))).outcome)
+        val after = f.snapshot()
+        assertNull(after.rewindRequest)
+        assertNull(f.snapshot(f.b).rewindRequest)
+        assertEquals(r.lines + 1, after.lines)
     }
 
     // HIS-232, LOB-135, HIS-202 (owner 2026-11-19, N15): the host's game setting "Undo past the other player's passes needs a
@@ -645,6 +829,57 @@ class EngineGameServiceTest {
         val modeOnly = change(PlaySettings(ResponseMode.FullControl, assume = always, autotap = false))
         assertEquals(mapOf(a to ResponseMode.AutoSkip, b to ResponseMode.FullControl), modeOnly.modes)
         assertEquals(mapOf(a to mine.assume, b to always), modeOnly.assumes)
+    }
+
+    // STK-250, STK-253, SYS-071 (Macros, owner 2026-12-06, spec points 5, 10): saved macros are part of a player's settings for the game,
+    // kept on the server outside undo and history (saving one is no event), at most Macros.MAX_SAVED; a repeat's mark is kept on
+    // its event, and a mark of more than Macros.MAX_ROUNDS rounds is refused
+    @Test fun `macros are kept per game and a repeat's mark is checked`() = withService { runtime ->
+        val f = Fixture(runtime, engine = true, tag = "m")
+        val codec = f.codec()
+        val head = f.snapshot(f.b).headId
+        val macro = org.asyncttwiz.protocol.game.Macro(id(), listOf(org.asyncttwiz.protocol.game.MacroStep(Input.PassPriority(f.bob), "Pass", text = "Pass")))
+        val saved = PlaySettings.NEW_GAMES.copy(macros = listOf(macro))
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineSettings(saved)).outcome)
+        assertEquals(listOf(macro), f.snapshot(f.b).settings!!.macros)
+        assertEquals(head, f.snapshot(f.b).headId, "no event")
+        val tooMany = saved.copy(macros = List(org.asyncttwiz.protocol.game.Macros.MAX_SAVED + 1) { macro.copy(id = id()) })
+        assertEquals("invalidInput", org.junit.jupiter.api.assertThrows<GameProtocolFailure> { f.recipient.execute(GameAction.EngineSettings(tooMany)) }.code)
+        val concede = listOf(Act.Perform(Input.Concede(f.bob)))
+        val over = Submission(id(), head, concede, macro = org.asyncttwiz.protocol.game.MacroMark(head, 1, org.asyncttwiz.protocol.game.Macros.MAX_ROUNDS + 1, 1))
+        assertEquals("invalidInput", org.junit.jupiter.api.assertThrows<GameProtocolFailure> { f.recipient.execute(GameAction.Submit(over)) }.code)
+        val mark = org.asyncttwiz.protocol.game.MacroMark(head, 1, 3, 1, org.asyncttwiz.protocol.game.MacroEnd.Stopped("step 1, nothing fits to choose"))
+        val start = f.games.head(f.a, f.game.id).summary.revision
+        assertEquals("accepted", f.recipient.execute(GameAction.Submit(Submission(id(), head, concede, macro = mark))).outcome)
+        assertEquals(mark, codec.decodeEvent(f.revisions(f.a, start).last().engineEvent!!).macro)
+    }
+
+    // STK-236, SYS-071, SYS-173 (Autoplay, owner 2026-12-06): a player's remembered answers are part of their settings for the game, kept on the
+    // server outside undo and history: remembering or clearing one is no event (the head stays), their own snapshot holds them, and
+    // the other seat learns them at once (snapshots and every revision name each player's), as it learns the response mode
+    @Test fun `autoplay is kept per game and reaches the other seat at once without an event`() = withService { runtime ->
+        val f = Fixture(runtime, engine = true, tag = "p")
+        val a = f.a.account.accountId; val b = f.b.account.accountId
+        val head = f.snapshot(f.a).headId
+        val empty = org.asyncttwiz.protocol.game.Autoplay()
+        assertEquals(mapOf(a to empty, b to empty), f.snapshot(f.a).autoplays)
+        val entry = org.asyncttwiz.protocol.game.Remembered.May(org.asyncttwiz.protocol.game.AbilityKey("Opal Watcher",
+            "Whenever an opponent casts a spell, you may gain 1 life."), "Gain 1 life?", yes = true, cards = listOf(null))
+        val remembered = PlaySettings.NEW_GAMES.copy(autoplay = empty.with(entry))
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineSettings(remembered)).outcome)
+        assertEquals(remembered, f.snapshot(f.b).settings)
+        assertEquals(mapOf(a to empty, b to empty.with(entry)), f.snapshot(f.a).autoplays)
+        assertEquals(mapOf(a to empty, b to empty.with(entry)), f.revisions(f.a, "0").last().engine?.autoplays)
+        assertEquals(head, f.snapshot(f.a).headId, "no event")
+        // Cleared from Table actions: gone for both, still no event
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineSettings(PlaySettings.NEW_GAMES)).outcome)
+        assertEquals(mapOf(a to empty, b to empty), f.snapshot(f.a).autoplays)
+        assertEquals(empty, f.snapshot(f.b).settings!!.autoplay)
+        assertEquals(head, f.snapshot(f.a).headId, "no event")
+        // A list too long is refused as an invalid command
+        val tooMany = PlaySettings.NEW_GAMES.copy(autoplay = org.asyncttwiz.protocol.game.Autoplay(List(org.asyncttwiz.protocol.game.Autoplay.MAX_ENTRIES + 1) {
+            entry.copy(question = "Q$it") }))
+        assertEquals("invalidInput", org.junit.jupiter.api.assertThrows<GameProtocolFailure> { f.recipient.execute(GameAction.EngineSettings(tooMany)) }.code)
     }
 
     // STK-036, STK-174, STK-175, SYS-071 (owner 2026-11-06): each player's response mode is a per-game value kept on the server, outside

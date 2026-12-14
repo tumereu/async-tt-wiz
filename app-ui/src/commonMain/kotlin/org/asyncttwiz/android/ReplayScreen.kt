@@ -33,20 +33,21 @@ fun ReplayOverlay(replays: ReplayController, view: ReplayView, landscape: Boolea
         val game = view.game
         when {
             view.failed -> ReplayMessage(view, "Couldn't load the replay.", loading = false, retry = replays::retry) { replays.close("Close") }
-            game == null -> ReplayMessage(view, "Loading replay…", loading = true) { replays.close("Close") }
+            game == null -> ReplayMessage(view, null, loading = true) { replays.close("Close") }
             else -> key(game) { ReplayTable(replays, view, game, landscape) }
         }
     }
 }
 
-/** HIS-265: the replay's loading or failure message, with its Close (and Retry). */
+/** HIS-265: the replay's loading spinner or failure message ([text]), with its Close (and Retry). */
 @Composable
-private fun ReplayMessage(view: ReplayView, text: String, loading: Boolean, retry: (() -> Unit)? = null, close: () -> Unit) {
+private fun ReplayMessage(view: ReplayView, text: String?, loading: Boolean, retry: (() -> Unit)? = null, close: () -> Unit) {
     Column(Modifier.fillMaxSize().background(TimelineBarColor.copy(alpha = .35f)).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
         Text(view.label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, color = TimelineFaintInk.copy(alpha = .8f))
-        if (loading) CircularProgressIndicator(Modifier.testTag("replay-loading"))
-        Text(text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        // SYS-211 (owner, 2026-12-01): loading, the spinner alone
+        if (loading) LoadingSpinner(tag = "replay-loading")
+        text?.let { Text(it, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center) }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             retry?.let { OutlinedButton(it, Modifier.testTag("replay-retry")) { Text("Retry") } }
             TextButton(close, Modifier.testTag("replay-message-close")) { Text("Close") }
@@ -85,7 +86,7 @@ private fun ReplayTable(replays: ReplayController, view: ReplayView, engine: Eng
     val services = AppServices.current
     val tokenArt = remember(services) { AndroidTokenArt.of(services) }
     SideEffect { engine.tokenArt = tokenArt }
-    if (shown == null) { ReplayMessage(view, "Loading replay…", loading = true) { replays.close("Close") }; return }
+    if (shown == null) { ReplayMessage(view, null, loading = true) { replays.close("Close") }; return }
     val timeline = engine.timeline.events(engine, names)
     // HIS-265: the replay opens at the game's first event: its older pages are read first, back to it
     val complete = shown.olderComplete
@@ -108,7 +109,7 @@ private fun ReplayTable(replays: ReplayController, view: ReplayView, engine: Eng
         }) { replays.close("Close") }
         return
     }
-    if (!complete || timeline.isEmpty()) { ReplayMessage(view, "Loading replay…", loading = true) { replays.close("Close") }; return }
+    if (!complete || timeline.isEmpty()) { ReplayMessage(view, null, loading = true) { replays.close("Close") }; return }
     LaunchedEffect(Unit) {
         if (routes.review == null) {
             AppLog.info("replay", "Replay of match ${record.id} opens at its first event ${timeline.first().id.take(8)} " +

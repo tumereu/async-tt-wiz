@@ -75,7 +75,7 @@ internal object Resolution {
     fun resumeEvent(recorder: Recorder, continuation: Continuation.Event, answer: Answer): Progress =
         Events.resume(recorder, continuation, answer)
 
-    /** The steps of [item]: the chosen modes' steps in order, then the common ones (CR 700.2). */
+    /** The steps of [item]: the chosen modes' steps in printed order (CR 700.2d, 608.2c), then the common ones (CR 700.2). */
     fun stepsOf(item: StackItem): List<Step> {
         val instructions = Replacements.instructionsOf(item.ability) ?: return emptyList()
         return item.modes.flatMap { instructions.modes?.options?.getOrNull(it)?.instructions?.steps.orEmpty() } + instructions.steps
@@ -129,7 +129,7 @@ internal object Resolution {
                 if (c.step < steps.size) {
                     val scope = Scope(act, causeOf(item), modeNames(item, c.step, c.names), item.event)
                     Steps.run(scope, steps[c.step])
-                    if (once && c.step == actionStep(steps) && actionDone(steps[c.step], scope, recorder.changes.size > mark)) {
+                    if (once && c.step == actionStep(steps) && actionDone(steps[c.step], scope, changedSince(recorder, mark))) {
                         actionTakenBy(act, item)
                     }
                     // Its card may have left the Stack (CR 400.7): the item stays with the flow for the steps left
@@ -140,8 +140,10 @@ internal object Resolution {
                     return Progress.Done
                 }
             } catch (n: NeedDecision) {
+                // CR 701.20a: what the step revealed before it stopped stays revealed while the decision waits
+                val reveals = arcanum.engine.action.Knowledge.revealsSince(recorder, mark)
                 recorder.rollback(mark)
-                return Progress.Waiting(Pending(n.decision, c))
+                return Progress.Waiting(Pending(n.decision, c, reveals))
             }
         }
     }
@@ -153,6 +155,10 @@ internal object Resolution {
         steps.indexOfFirst { (it is Step.Pay && !it.mandatory) || it is Step.May }.takeIf { it >= 0 } ?: steps.lastIndex
 
     /** Whether the action [step] was taken: a payment made, a "you may" that did something, any other step done. */
+    /** Whether [recorder] recorded a change since [mark], a choice made without asking aside (a host's record: nothing was done). */
+    private fun changedSince(recorder: Recorder, mark: Int): Boolean = recorder.changes.subList(mark.coerceAtMost(recorder.changes.size), recorder.changes.size)
+        .any { c -> (c as? arcanum.engine.change.Change.Happened)?.event !is arcanum.engine.change.GameEvent.ChosenWithoutAsking }
+
     private fun actionDone(step: Step, scope: Scope, changed: Boolean): Boolean = when (step) {
         is Step.Pay -> (step.bind?.let { scope.names[it] } as? NamedValue.Payment)?.outcome == arcanum.engine.state.PayOutcome.Paid ||
             (step.bind == null && changed)

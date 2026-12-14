@@ -39,6 +39,12 @@ fun TableToolkitScreen(toolkit: TableToolkitController, play: TableBoard, game: 
     val endingColor = if (play.board.turn.accountId == toolkit.viewer) OwnTableColor else OpponentTableColor
     val bound = toolkit.capture
     val popup = toolkit.popupItem
+    // Autoplay (owner 2026-12-06): the viewer's remembered answers in this game, for the Remember switches and Table actions
+    val autoplay = rememberAutoplayAccess(LocalEngineRoutes.current)
+    // Macros (owner 2026-12-06): recording and the saved macros, for Table actions
+    val macros = rememberMacroAccess(LocalEngineRoutes.current)
+    // STK-220 (fault NWYSEB): every panel's Inspect on this table names the players
+    CompositionLocalProvider(LocalPlayerNames provides names, LocalAutoplay provides autoplay) {
     CompositionLocalProvider(LocalInlinePopupAnchor provides InlinePopupAnchor(popup?.id ?: "table",
         popup?.bounds, popup?.owner == null || popup.owner == toolkit.viewer),
         LocalPlayerAccounts provides listOf(game.inviter, game.recipient).associateBy { it.accountId }) {
@@ -52,7 +58,8 @@ fun TableToolkitScreen(toolkit: TableToolkitController, play: TableBoard, game: 
         "manageStack" -> ManageStackDialog(play, toolkit.viewer, toolkit::dismiss, names = names)
         "table" -> {
             TableActionMenu(play, toolkit.table, toolkit::dismiss, perform = toolkit::perform, names = names, onTimeline = onTimeline, onLog = onLog,
-                suggestionWaits = gameActionsBlocked, settings = toolkit.assumeReveals?.let { change -> GameSettingsAccess(game, toolkit.viewer, change) })
+                suggestionWaits = gameActionsBlocked, settings = toolkit.assumeReveals?.let { change -> GameSettingsAccess(game, toolkit.viewer, change) }, autoplay = autoplay,
+                macros = macros)
         }
         "deck" -> DeckViewPanel(play, toolkit.viewer, toolkit::dismiss)
         "phase" -> PhaseStepPicker(play, toolkit.viewer, endingColor, toolkit::dismiss, names = names)
@@ -92,10 +99,13 @@ fun TableToolkitScreen(toolkit: TableToolkitController, play: TableBoard, game: 
     OpeningKeepHost(toolkit, play, scene)
     // I-D56 §14: the async play panels of a game on engine state
     if (engine != null) EngineAsyncHost(toolkit, engine, play, scene, names, LocalOpponentPresence.current, game, peekScroll, peekSwipe)
+    // Macros (owner 2026-12-06): the recording, the own repeat and the other player's played back, over the board
+    if (engine != null && scene != null && !reviewing) MacroBandsHost(engine, play, scene, names)
     // Automatum (I3): what combat allows and would do on this board, worked out in the background
     AutomatumCombatHost(toolkit, play)
     }
-    HostedInspectionView(inspectHost)
+    HostedInspectionView(inspectHost, names)
+    }
 }
 
 fun toolkitQuickContext(play: TableBoard, viewer: String? = null): QuickContext =
@@ -167,7 +177,13 @@ fun engineRefusal(refusal: org.asyncttwiz.automatum.CardPlay.Refusal, kind: org.
 private fun refusalWords(refusal: org.asyncttwiz.automatum.CardPlay.Refusal, kind: org.asyncttwiz.automatum.CardPlay.Kind,
     name: String, names: Map<String, String>, cardId: String?, text: String?): String = when (refusal) {
     is org.asyncttwiz.automatum.CardPlay.Refusal.Priority ->
-        refusal.holder?.let { "${org.asyncttwiz.automatum.PlayerNames.of(names, it, "The other player", "engineRefusal")} holds priority now." } ?: "Nobody holds priority now."
+        refusal.holder?.let { "${org.asyncttwiz.automatum.PlayerNames.of(names, it, "The other player", "engineRefusal")} holds priority now." }
+            // CMB-047 (owner, 2026-12-01): during a declaration, which one
+            ?: when (refusal.declaring) {
+                org.asyncttwiz.automatum.CardPlay.Declaring.Attackers -> "Not while attackers are being declared."
+                org.asyncttwiz.automatum.CardPlay.Declaring.Blockers -> "Not while blockers are being declared."
+                null -> "Nobody holds priority now."
+            }
     org.asyncttwiz.automatum.CardPlay.Refusal.Timing -> "Only in your main phase while the Stack is empty."
     org.asyncttwiz.automatum.CardPlay.Refusal.Loyalty -> "A loyalty ability: once each turn, in your main phase while the Stack is empty."
     // Each limit in its own period (owner, 2026-11-29: a once-per-game special action said "this turn")

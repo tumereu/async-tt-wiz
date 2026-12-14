@@ -21,7 +21,7 @@ class DesktopQuickLookTest {
             ManualDisclosure.permittedFaces(play.board, play.definitions, card, f.a, inspecting = true).map { it.faceId })
         val inspect = gameInspectGroups(play, f.a, inspection, card, emptyMap())
         assertTrue(inspect.first().changes.isNotEmpty(), "Inspect lists the card's changes: ${inspect.first().changes}")
-        val tiles = gameQuickLookTiles(play, f.a, inspection, card)
+        val tiles = gameQuickLookTiles(play, f.a, inspection, card, emptyMap())
         assertTrue(tiles.isNotEmpty(), "the quick look shows the card")
         assertEquals(inspect.first().tiles, tiles)
     }

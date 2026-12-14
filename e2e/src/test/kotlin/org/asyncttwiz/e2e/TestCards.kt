@@ -10,7 +10,7 @@ import java.util.UUID
 
 /** One printed face of a [TestCard], as its record in the test cards' catalog holds it. */
 data class TestFace(val name: String, val typeLine: String, val manaCost: String = "", val rulesText: String = "",
-    val power: String = "", val toughness: String = "", val loyalty: String = "") {
+    val power: String = "", val toughness: String = "", val loyalty: String = "", val defense: String = "") {
     /** Its printing id: made from its name, so it stays the same however the cards are ordered. */
     val id: String get() = UUID.nameUUIDFromBytes("e2e/$name".encodeToByteArray()).toString()
 }
@@ -301,6 +301,14 @@ object TestCards {
     /** A free sorcery whose caster chooses a card from the other player's revealed hand for them to discard (STK-030, ZON-001, ZON-127). */
     val extraction = card("Ember Extraction", "Sorcery", "{0}",
         "Target opponent reveals their hand. You choose a nonland card from it. That player discards that card.")
+    /** STK-241..STK-244 (prod report 5HZ5J7, Dread Fugue's wording, free): the caster chooses a nonland card with mana value 2 or less
+     * from the target opponent's revealed hand, which they discard. */
+    val inquisition = card("Ember Inquisition", "Sorcery", "{0}",
+        "Target opponent reveals their hand. You choose a nonland card from it with mana value 2 or less. That player discards that card.")
+    /** HIS-233 (problem report E9UCDK): a free sorcery exiling the top card of every library with no choice among them, one panel per
+     * library in one event. */
+    val riftGamble = card("Rift Gamble", "Sorcery", "{0}", "Each player exiles the top card of their library. Until end of turn, you may " +
+        "play the card you own exiled this way and each other card exiled this way with lesser mana value than it without paying their mana costs.")
     /** A free sorcery revealing the target player's top two library cards (LOB-135: let through by default). */
     val augury = card("Ember Augury", "Sorcery", "{0}", "Target player reveals the top two cards of their library.")
     /** A free sorcery whose damage counts the target player's hand (HIS-116: it stands through a mulligan only while the
@@ -357,6 +365,10 @@ object TestCards {
     /** Owner playtest 2026-11-15 ("you may pay" asked before its trigger reached the Stack): its trigger goes on the Stack in its
      * controller's upkeep, which the other player's End turn may reach, and asks them to pay as it resolves. */
     val bell = card("Ember Toll Bell", "Enchantment", "{0}", "At the beginning of your upkeep, you may pay {1}. If you do, draw a card.")
+    /** Owner report 2026-12-05 (Mana Crypt's wording): a free artifact whose upkeep trigger flips a coin, a random result
+     * either player may assume past (TRN-067). */
+    val reliquary = card("Ember Reliquary", "Artifact", "{0}",
+        "At the beginning of your upkeep, flip a coin. If you lose the flip, this artifact deals 3 damage to you.\n{T}: Add {C}{C}.")
     /** CMB-044, CMB-074: a free enchantment whose cost to attack its controller has an X the board defines (their enchantments). */
     val bulwark = card("Ember Bulwark", "Enchantment", "{0}",
         "Creatures can't attack you unless their controller pays {X} for each creature they control that's attacking you, where X is the number of enchantments you control.")
@@ -370,6 +382,10 @@ object TestCards {
     val mantle = card("Ember Mantle", "Enchantment — Aura", "{0}", "Enchant creature\nEnchanted creature gets +1/+1.")
     /** A free edict (D1: the other player picks their creature to sacrifice on the table). */
     val edict = card("Ember Edict", "Sorcery", "{0}", "Each opponent sacrifices a creature of their choice.")
+    /** STK-230 (problem report PKSNR3, Debt to the Kami's wording): a free modal instant whose chosen mode makes the target
+     * opponent choose what to exile. */
+    val grudge = card("Ember Grudge", "Instant", "{0}", "Choose one —\n• Target opponent exiles a creature they control.\n" +
+        "• Target opponent exiles an enchantment they control.")
     /** A free instant with two targets (TBL-130, TBL-166: targets picked from one battlefield group). */
     /** A free sorcery that ends a game by the rules (TRN-065: the other player's life reaches 0). */
     val ruin = card("Ember Ruin", "Sorcery", "{0}", "Each opponent loses 20 life.")
@@ -406,6 +422,9 @@ object TestCards {
     val leech = card("Ember Leech", "Creature — Elemental Leech", "{0}", "Lifelink\nHaste", "2", "2")
     /** TBL-124, TBL-157 (owner, 2026-11-12): a dual land with only reminder text: its two mana abilities come from its land types (CR 305.6). */
     val ridge = card("Ember Ridge", "Land — Mountain Forest", rulesText = "({T}: Add {R} or {G}.)")
+    /** TBL-134 (owner, 2026-12-01): a free sorcery whose requirement names its caster ("Attacks a player other than Alice if able"). */
+    val warcry = card("Ember Warcry", "Sorcery", "{0}",
+        "Until your next turn, creatures your opponents control attack each combat if able and attack a player other than you if able.")
     /** TBL-104, TBL-183 (owner, 2026-11-12: Scheming Fence): a free creature that has the activated abilities of a permanent chosen as it
      * enters. */
     val schemer = card("Scheming Warden", "Creature — Human Rogue", "{0}", "As this creature enters, you may choose a nonland permanent.\n" +
@@ -556,9 +575,19 @@ object TestCards {
     /** STK-224, STK-225: a free sorcery looking at its caster's top four cards, a creature card among them to reveal (Squad Rallier's look). */
     val glimpse = card("Ember Glimpse", "Sorcery", "{0}", "Look at the top four cards of your library. You may reveal a creature card " +
         "from among them and put it into your hand. Put the rest on the bottom of your library in a random order.")
+    /** Problem report QJL33K: a free sorcery looking at its caster's top four cards, a land card among them to reveal and put
+     * into their hand (Commune with Spirits' look). */
+    val communion = card("Ember Communion", "Sorcery", "{0}", "Look at the top four cards of your library. You may reveal a land card " +
+        "from among them and put it into your hand. Put the rest on the bottom of your library in a random order.")
     /** STK-225, HIS-233: a free sorcery exiling its caster's top three cards face up, one of them to choose (Light Up the Stage's kin). */
     val excavation = card("Ember Excavation", "Sorcery", "{0}", "Exile the top three cards of your library. Choose one of them. You may " +
         "play that card this turn.")
+
+    /** HIS-282 (problem report SG6MC4): a free creature that explores as it enters: a nonland top card revealed before "Put it into your
+     * graveyard?". */
+    val scout = card("Ember Scout", "Creature — Merfolk Scout", "{0}", "When this creature enters, it explores. (Reveal the top card of your " +
+        "library. Put that card into your hand if it's a land. Otherwise, put a +1/+1 counter on this creature, then put the card back or put " +
+        "it into your graveyard.)", "1", "1")
 
     /** STK-229: a free sorcery separating its caster's top three cards into a face-down and a face-up pile, an opponent choosing the pile
      * that goes to the caster's hand (Curator of Destinies' wording as a sorcery). */
@@ -574,7 +603,81 @@ object TestCards {
     val cheerer = card("Ember Cheerer", "Creature — Mouse", "{0}",
         "When this creature enters, target creature you control gets +1/+1 until end of turn.", "1", "1")
 
+    /** STK-130 (playtest 2026-12-04: chapter III read "ill"): a free Saga whose chapter I makes each opponent lose 1 life. */
+    val chronicle = card("Ember Chronicle", "Enchantment — Saga", "{0}", "(As this Saga enters and after your draw step, add a lore " +
+        "counter. Sacrifice after III.)\nI — Each opponent loses 1 life.\nII — You gain 2 life.\nIII — Each opponent loses 2 life.")
+
+    /** CMB-046 (fault reports 2LK8Q4, 47JVMQ): a free Siege with 1 defense (the Siege reminder as printed), cast transformed when
+     * it's defeated (CR 310.12b). */
+    val siege = TestCard("Siege of Emberfall // Emberfall Warden", listOf(
+        TestFace("Siege of Emberfall", "Battle — Siege", "{0}", "(As a Siege enters, choose an opponent to protect it. You and others " +
+            "can attack it. When it's defeated, exile it, then cast it transformed.)", defense = "1"),
+        TestFace("Emberfall Warden", "Creature — Elemental", rulesText = "", power = "2", toughness = "2")), layout = "transform")
+
+    /** SYS-072, LOB-283 (problem reports U93P7L, YVXYVD): a free sorcery that incubates (CR 701.53), and the double-faced Incubator
+     * token record it is drawn with (rules-defined names, CR 111.10; a picture id of our own, the same for both sides). */
+    val incubation = card("Ember Incubation", "Sorcery", "{0}", "Incubate 2. (Create an Incubator token with two +1/+1 counters on it and " +
+        "\"{2}: Transform this artifact.\" It transforms into a 0/0 Phyrexian artifact creature.)")
+    val incubator = TestCard("Incubator // Phyrexian", listOf(
+        TestFace("Incubator", "Token Artifact — Incubator", rulesText = "{2}: Transform this token."),
+        TestFace("Phyrexian", "Token Artifact Creature — Phyrexian", power = "0", toughness = "0")),
+        layout = "double_faced_token", token = true, scryfallId = UUID.nameUUIDFromBytes("e2e/art/Incubator".encodeToByteArray()).toString())
+
+    /** SYS-072 (problem reports U93P7L, YVXYVD): a free artifact making {C}{C}, to transform an Incubator at once. */
+    val strongbox = card("Ember Strongbox", "Artifact", "{0}", "{T}: Add {C}{C}.")
+
+    /** CMB-102 (problem report EZZ6PF): a free hasty first striker whose combat damage to a player offers a draw. */
+    val duelist = card("Ember Duelist", "Creature — Human Warrior", "{0}",
+        "Haste\nFirst strike\nWhenever this creature deals combat damage to a player, you may draw a card.", "1", "1")
+    /** STK-040 (CR 700.2d, 608.2c): a free sorcery whose two modes' order matters: the life mode counts the hand before the draw. */
+    val twinning = card("Ember Twinning", "Sorcery", "{0}", "Choose two —\n• You gain life equal to the number of cards in your hand.\n" +
+        "• Draw two cards.")
+
+    /** TBL-123 (problem report S9FE4U, Reckoner Bankbuster): a free artifact whose draw ability removes a charge counter it never gets. */
+    val coffer = card("Ember Coffer", "Artifact", "{0}", "{T}: You gain 1 life.\n{2}, {T}, Remove a charge counter from this artifact: Draw a card.")
+
+    /** CR 115.3 (worded like Cybernetica Datasmith): a free artifact whose ability targets a player, then another target player. */
+    val datalink = card("Ember Datalink", "Artifact", "{0}", "{T}: Target player draws a card. Another target player creates a 4/4 " +
+        "colorless Robot artifact creature token with \"This token can't block.\"")
+
+    /** Autoplay (owner 2026-12-06): a free enchantment whose "you may" its owner answers in the other player's turn. */
+    val watcher = card("Ember Watcher", "Enchantment", "{0}", "Whenever an opponent casts a spell, you may gain 1 life.")
+    /** Autoplay: a free creature with two different enter triggers to order. */
+    val twinkin = card("Ember Twinkin", "Creature — Elemental", "{0}", "When this creature enters, you gain 1 life.\nWhen this creature enters, draw a card.", "1", "1")
+    /** Autoplay: a free creature whose trigger joins another creature's enter triggers (a group's superset). */
+    val greeter = card("Ember Greeter", "Creature — Elemental", "{0}", "Whenever another creature you control enters, you gain 1 life.", "1", "1")
+
     /** Every test card, by name (the catalog's collector numbers follow this order). */
+    // Macros (owner, 2026-12-06): the loops of the owner's synergy cube, invented
+    /** A persist creature: sacrificed it comes back with a -1/-1 counter (the persist loop's creature). */
+    val revenant = card("Ember Revenant", "Creature — Spirit", "{0}",
+        "Persist (When this creature dies, if it had no -1/-1 counters on it, return it to the battlefield under its owner's control with a -1/-1 counter on it.)",
+        "2", "2")
+    /** A free sacrifice outlet using the Stack. */
+    val offerstone = card("Ember Offerstone", "Artifact", "{0}", "Sacrifice a creature: You gain 1 life.")
+    /** Removes the persist creature's counter, for {1}. */
+    val mender = card("Ember Mender", "Artifact", "{0}", "{1}: Remove a -1/-1 counter from target creature.")
+    /** A land sacrificed and returned from the graveyard (the land loop's land). */
+    val ruins = card("Ember Ruins", "Land", rulesText = "{T}: Add {R}.")
+    /** The land loop's sacrifice outlet. */
+    val pit = card("Ember Pit", "Artifact", "{0}", "Sacrifice a land: You gain 1 life.")
+    /** Returns the land from the graveyard, for {1}. */
+    val excavator = card("Ember Excavator", "Artifact", "{0}", "{1}: Return target land card from your graveyard to the battlefield.")
+    /** An untapper on an artifact entering (a Blasting Station-like engine). */
+    val station = card("Ember Station", "Artifact", "{0}",
+        "{T}, Sacrifice an artifact: You gain 1 life.\nWhenever an artifact you control enters, you may untap this artifact.")
+    /** Makes a Thopter whenever an artifact of yours goes to the graveyard. */
+    val recycler = card("Ember Recycler", "Artifact", "{0}",
+        "Whenever an artifact you control is put into a graveyard from the battlefield, create a 1/1 colorless Thopter artifact creature token with flying.")
+    /** Returns an artifact card from the graveyard, for {1}. */
+    val crane = card("Ember Crane", "Artifact", "{0}", "{1}: Return target artifact card from your graveyard to the battlefield.")
+    /** An artifact with nothing to do, recycled through the graveyard. */
+    val knickknack = card("Ember Knickknack", "Artifact", "{0}")
+    /** The other player's "you may" whenever a creature enters (their autoplay inside the loop). */
+    val onlooker = card("Ember Onlooker", "Enchantment", "{0}", "Whenever a creature enters, you may gain 1 life.")
+    /** The other player's "you may" whenever a land enters. */
+    val surveyor = card("Ember Surveyor", "Enchantment", "{0}", "Whenever a land enters, you may gain 1 life.")
+
     val all: List<TestCard> by lazy {
         TestCards::class.java.declaredFields.filter { TestCard::class.java.isAssignableFrom(it.type) }
             .onEach { it.isAccessible = true }.map { it.get(this) as TestCard }.sortedBy { it.name }

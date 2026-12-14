@@ -124,6 +124,56 @@ class ReplacementTest {
     @Test
     fun shieldThenDoubledDamage() = doubledDamageAndAShield(doubleFirst = false)
 
+    // CR 616.1, STK-184 (owner, 2026-12-01): two copies of one card under one controller are identical effects: every order gives
+    // the same result, so nobody is asked; both apply (3 doubled twice: 12) and the engine notes it for the host's log
+    @Test
+    fun identicalReplacementsApplyWithoutAsking() = scenario {
+        alice.battlefield(doubler, doubler)
+        alice.hand("Storm Spark")
+
+        alice.castsWithoutCosts("Storm Spark", target = "bob")
+        val outcome = resolve()
+
+        assertEquals(null, pending, "no question")
+        expect { bob.life shouldBe 8 }
+        assertTrue(outcome.notes.single().startsWith("Identical replacement effects applied without asking for ${bob.id}"), "${outcome.notes}")
+    }
+
+    /** "If a source would deal damage to a permanent or player, it deals double that damage instead." (anyone's sources) */
+    private val anyDoubler = permanent("Test Wild Furnace", CardType.Enchantment, Mechanic.Replacement(
+        EventPattern.Damage(ObjectFilter.Any, RecipientFilter()), modify = listOf(Modification.MultiplyAmount(2))))
+
+    // CR 616.1, 616.1e: the same card under two controllers isn't identical (each one's "you" differs): in a three-player game
+    // the affected player is asked between them
+    @Test
+    fun theSameCardUnderTwoControllersIsAsked() = scenario(players = 3) {
+        alice.battlefield(anyDoubler)
+        carol.battlefield(anyDoubler)
+        alice.hand("Storm Spark")
+
+        alice.castsWithoutCosts("Storm Spark", target = "bob")
+        resolve()
+
+        val choice = decision<Decision.ChooseReplacement>()
+        assertEquals(bob.id, choice.player)
+        assertEquals(2, choice.options.size)
+        answer(Answer.Replacement(choice.options.first().index))
+        expect { bob.life shouldBe 8 }
+    }
+
+    // CR 616.1: in a three-player game two copies under one other player are identical: the affected player isn't asked
+    @Test
+    fun identicalCopiesOfAnotherPlayerAreNotAsked() = scenario(players = 3) {
+        carol.battlefield(anyDoubler, anyDoubler)
+        alice.hand("Storm Spark")
+
+        alice.castsWithoutCosts("Storm Spark", target = "bob")
+        resolve()
+
+        assertEquals(null, pending, "no question")
+        expect { bob.life shouldBe 8 }
+    }
+
     // CR 615.1: "Prevent all damage that would be dealt to you"
     @Test
     fun preventAllDamageToYou() = scenario {
@@ -243,6 +293,40 @@ class ReplacementTest {
         answer(Answer.Replacement(0))
 
         expect { "Elvish Seer".counters(CounterKind.PowerToughness(1, 1)) shouldBe 4 }
+    }
+
+    // CR 616.1, 616.1f, STK-184 (owner, 2026-12-01): two identical doublings and a +1: asked only between the different effects;
+    // the +1 first leaves only the identical doublings, applied without asking (1 + 1, doubled twice: 8)
+    @Test
+    fun identicalReplacementsAreOneChoiceAmongOthers() = scenario {
+        alice.battlefield(scales, doublingCounters, doublingCounters, "Elvish Seer")
+        alice.hand(oneCounter)
+
+        alice.castsWithoutCosts(oneCounter, target = "Elvish Seer")
+        resolve()
+        val choice = decision<Decision.ChooseReplacement>()
+        assertEquals(2, choice.options.size, "the +1 and one doubling: ${choice.options}")
+        answer(Answer.Replacement(choice.options.single { it.source == card("Test Hardened Hide") }.index))
+
+        assertEquals(null, pending, "the doublings left are identical")
+        expect { "Elvish Seer".counters(CounterKind.PowerToughness(1, 1)) shouldBe 8 }
+    }
+
+    // CR 616.1, 616.1f: a doubling first leaves the other doubling and the +1, which still differ: asked again (2, +1, doubled: 6)
+    @Test
+    fun aDoublingFirstAsksAgainBetweenTheOthers() = scenario {
+        alice.battlefield(scales, doublingCounters, doublingCounters, "Elvish Seer")
+        alice.hand(oneCounter)
+
+        alice.castsWithoutCosts(oneCounter, target = "Elvish Seer")
+        resolve()
+        val first = decision<Decision.ChooseReplacement>()
+        answer(Answer.Replacement(first.options.single { it.source != card("Test Hardened Hide") }.index))
+        val second = decision<Decision.ChooseReplacement>()
+        assertEquals(2, second.options.size)
+        answer(Answer.Replacement(second.options.single { it.source == card("Test Hardened Hide") }.index))
+
+        expect { "Elvish Seer".counters(CounterKind.PowerToughness(1, 1)) shouldBe 6 }
     }
 
     // CR 616.1e: the other order gives 3

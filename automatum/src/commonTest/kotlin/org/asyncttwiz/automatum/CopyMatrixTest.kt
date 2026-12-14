@@ -146,7 +146,7 @@ class CopyMatrixTest {
     @Test fun aCopiedAbilityOfAGoneTokenKeepsTheTokensPicture() = noFaults {
         val (l) = table.put(alice, Zone.Battlefield, lens)
         val wisp = table.putToken(alice, Cards.definition(Cards.invent("Matrix Wisp", "{0}", "Creature — Spirit", "{0}: You gain 1 life.", "1/1")))
-        val art = TokenArt { "wisp-picture" }
+        val art = TokenArt { TokenPicture("wisp-picture") }
         val pictures = HashMap<ObjectId, org.asyncttwiz.protocol.SubmittedDefinition>()
         var state = table.state().activate(wisp)
         val ability = state.stack.last()
@@ -265,7 +265,7 @@ class CopyMatrixTest {
             colorIndicator = listOf(arcanum.api.Color.Blue), supertypes = listOf(arcanum.api.Supertype.Legendary),
             types = listOf(arcanum.api.CardType.Planeswalker), subtypes = listOf(arcanum.api.Subtype("Jace")), loyalty = arcanum.api.PrintedNumber.Fixed(0))))
         val token = table.putToken(alice, jace)
-        assertEquals("jace-picture", draw(table.state(), TokenArt { "jace-picture" }).face(token).scryfallId)
+        assertEquals("jace-picture", draw(table.state(), TokenArt { TokenPicture("jace-picture") }).face(token).scryfallId)
     }
 
     @kotlin.test.AfterTest fun nothingReported() = assertEquals(emptyList(), faults, "a picture or name was missing")

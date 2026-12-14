@@ -218,9 +218,9 @@ class CardStatesTest {
             org.asyncttwiz.protocol.game.EnginePart(0, listOf(org.asyncttwiz.protocol.game.EngineStep(activate, changes.toList()))))
         val revealing = event(arcanum.engine.change.Change.Memory(kept.id, marker, kept.linked[marker], null),
             arcanum.engine.change.Change.ZoneChange(listOf(arcanum.engine.change.Move(revealedKept, gone, 0, 0))))
-        assertEquals("Alice activated Meadow Sentinel's ability · Alice revealed: Goblin", EngineEventText.of(revealing, state, f.b, names))
-        assertEquals("You activated Meadow Sentinel's ability · You revealed: Goblin", EngineEventText.of(revealing, state, f.a, names))
-        assertEquals("Alice activated Meadow Sentinel's ability", EngineEventText.of(event(), state, f.b, names))
+        assertEquals("Alice activated Meadow Sentinel's ability · Alice revealed: Goblin", EngineEventText.of(revealing, state, f.b, names, Departed.NONE))
+        assertEquals("You activated Meadow Sentinel's ability · You revealed: Goblin", EngineEventText.of(revealing, state, f.a, names, Departed.NONE))
+        assertEquals("Alice activated Meadow Sentinel's ability", EngineEventText.of(event(), state, f.b, names, Departed.NONE))
     }
 
     // TBL-134: what an effect tells a creature it can't do is a line in Inspect with its source, like a change line; not on the chip
@@ -234,6 +234,29 @@ class CardStatesTest {
         assertEquals("Lantern Guide", line.source)
         assertEquals(emptyList(), board.values!!.computed.cards.getValue(sentinel.id).states, "not on the chip")
         assertEquals(emptyList(), scene(board).items.first { it.sourceId == sentinel.id && it.zone == PlayZone.BATTLEFIELD }.automatumMarks)
+    }
+
+    // TBL-134, CR 508.1d (owner, 2026-12-01: the card's words kept, the player they mean in brackets): Bob's "attack a player other than
+    // you if able" on Alice's Sentinel reads "other than you (Bob)", the same for both players
+    @Test fun aRequirementKeepsTheCardsPlayerWords() {
+        val effect: GameState.() -> Unit = {
+            setup.effects[EffectId("E1")] = EffectObject(EffectId("E1"), listOf(Mechanic.MustAttack(playerOtherThan = arcanum.api.Players.You)),
+                // A requirement isn't a layer mechanic: what it affects is worked out from its words each time (CR 611.2c)
+                affects = arcanum.api.Affected.Objects(arcanum.api.Objects.Bound("affected")), locked = listOf(id(sentinel)), source = id(blocker),
+                controller = PlayerId(f.b), timestamp = 900, createdTurn = 1, duration = Duration.EndOfTurn,
+                names = arcanum.engine.state.Bindings(mapOf("affected" to arcanum.engine.state.NamedValue.Objects(listOf(id(sentinel))))))
+        }
+        val board = board(edit = effect)
+        fun line(board: TableBoard, viewer: String) =
+            changes(board, sentinel, viewer).let { all -> assertNotNull(all.singleOrNull { it.text.startsWith("Attacks") }, "$all") }.text
+        assertEquals("Attacks a player other than you (Bob) if able until end of turn", line(board, f.a))
+        assertEquals(line(board, f.a), line(board(viewer = f.b, edit = effect), f.b), "the same on Bob's table")
+        val groups = gameInspectGroups(board, f.a, ManualInspection(f.game.id, f.initial.id, sentinel.id, listOf(sentinel.faceId)), sentinel, names)
+        compose.setContent { MaterialTheme { NoRipples { InspectContent(groups, ScrollState(0)) } } }
+        compose.waitForIdle()
+        captureShot("$SCREENSHOTS/states/requirement-player-words.png",
+            "Holding your Meadow Sentinel, which Bob's effect makes attack a player other than him: the panel's line keeps the card's words, " +
+                "\"Attacks a player other than you (Bob) if able until end of turn\", Bob named in brackets after its \"you\".")
     }
 
     // TBL-134, TBL-198: a Ring-bearer's rule from the Ring is its own line, not a line of its own again
@@ -484,14 +507,21 @@ class CardStatesTest {
                 "\"▶2\" sits in his row of round chips; Alice tapped it and its list, titled \"Playable from other zones\", shows them as " +
                 "small cards: the graveyard card with the graveyard's tombstone badge in its top-right corner, and the library's top card " +
                 "as a card back with the library's book badge in its top-right corner.")
-        // Holding the card Alice may see inspects it; the card back doesn't open
+        // Holding the card Alice may see inspects it; the card back doesn't open. STK-220 (faults HY55HQ, EXFKFB): its Inspect has
+        // the players' names, no fault
         compose.mainClock.autoAdvance = false
+        val faults = mutableListOf<org.asyncttwiz.protocol.Fault>()
+        val sink = org.asyncttwiz.protocol.Faults.sink
+        org.asyncttwiz.protocol.Faults.sink = { faults += it }
         val seen = compose.onNode(hasContentDescription(name) and hasAnyAncestor(hasTestTag(OtherPlayableChip.LIST_TAG)), useUnmergedTree = true)
-        seen.performTouchInput { down(center) }
-        compose.mainClock.advanceTimeBy(700)
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeByFrame()
-        compose.onNodeWithContentDescription("Card inspection content").assertExists()
+        try {
+            seen.performTouchInput { down(center) }
+            compose.mainClock.advanceTimeBy(700)
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithContentDescription("Card inspection content").assertExists()
+        } finally { org.asyncttwiz.protocol.Faults.sink = sink }
+        assertEquals(emptyList(), faults.map { it.key }, "the other zones' Inspect has the players' names")
         seen.performTouchInput { up() }
         compose.mainClock.advanceTimeBy(100)
         compose.mainClock.autoAdvance = true

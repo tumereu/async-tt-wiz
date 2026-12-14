@@ -90,7 +90,7 @@ class EngineChoiceScreenTest {
     }
 
     // STK-032, TBL-118, ZON-137: while Automatum's choice is open, casting is refused on both devices without a message: nobody
-    // holds priority, so a double tap on a card of either player's dimmed hand row does nothing (owner, report 8KK2M6,
+    // holds priority, so a double tap on a card of either player's hand row (hers dimmed, his lit) does nothing (owner, report 8KK2M6,
     // 2026-11-23: no shake, no flash; her own table never says she is choosing); on the other player's device, whose table
     // waits for the choice, another refused gesture shakes and the event text saying "Alice is choosing" flashes; looking and
     // holding to inspect still work

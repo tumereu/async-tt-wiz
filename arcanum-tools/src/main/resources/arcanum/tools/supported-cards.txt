@@ -435,3 +435,7 @@ Zagoth Triome
 Ziatora's Proving Ground
 Zombie Infestation
 Zulaport Cutthroat
+# Owner, 2026-12-04: Cogwork Librarian (a pod's Librarians setting, DRF-051) and the "another target player" cards.
+Cogwork Librarian
+Biomantic Mastery
+Cybernetica Datasmith

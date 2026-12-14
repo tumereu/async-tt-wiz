@@ -76,6 +76,17 @@ class GameSession(base: GameModel, baseId: String, events: List<GameEvent>, loca
     /** The main line after [lineStart] up to [head], oldest first. */
     val events: List<GameEvent> get() = line.toList()
 
+    /** The events shown to the player: the main line up to [localHead], then [pending]: a view without a copy of the line
+     * (games reach 10k+ events), valid until the session changes next. */
+    fun shownView(): List<GameEvent> {
+        val n = shown
+        val w = waiting.toList()
+        return object : AbstractList<GameEvent>() {
+            override val size: Int get() = n + w.size
+            override fun get(index: Int): GameEvent = if (index < n) line[index] else w[index - n]
+        }
+    }
+
     /** The received events past [localHead], not shown yet. */
     val buffered: List<GameEvent> get() = line.subList(shown, line.size).toList()
 

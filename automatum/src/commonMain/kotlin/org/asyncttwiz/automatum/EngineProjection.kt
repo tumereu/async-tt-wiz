@@ -64,11 +64,13 @@ object EngineProjection {
     /** The board of [model] for [viewer], on [base] (the play as it started: its ids, containers, players, card data);
      * [nodeId] is the shown event; [attention]: who acts on it for the viewer (TRN-013); [move]: whose move the game is
      * for the viewer (TRN-058); [tokenArt] finds the engine's tokens' pictures (SYS-072), which the caller keeps in
-     * [pictures] across boards. [sight]: a replay's (owner, 2026-11-29): what at least one player could see is shown, not
+     * [pictures] across boards, and what made each token in [makers] (the log forgets it after a turn; prod report of a Pest
+     * token drawn without its picture). [sight]: a replay's (owner, 2026-11-29): what at least one player could see is shown, not
      * what [viewer] could ([viewer] is then only whose seat is at the bottom). */
     fun project(base: PlayState, model: GameModel, viewer: String, nodeId: String, attention: String? = null,
         staging: Staging? = null, tokenArt: TokenArt = TokenArt.None, pictures: MutableMap<ObjectId, SubmittedDefinition> = HashMap(),
-        move: String? = null, sight: ReplaySight? = null): Board {
+        move: String? = null, sight: ReplaySight? = null,
+        makers: MutableMap<ObjectId, arcanum.engine.change.CausedBy?> = HashMap()): Board {
         val state = model.engine
         val table = model.table
         val me = PlayerId(viewer)
@@ -82,8 +84,8 @@ object EngineProjection {
             board0.containers.firstOrNull { it.zone == zone && it.accountId == player && !it.temp }
         val stackContainer = board0.containers.first { it.zone == PlayZone.STACK }
 
-        // What made each token, while the log still says (this and last turn): for its picture (SYS-072)
-        val madeBy = HashMap<ObjectId, arcanum.engine.change.CausedBy?>()
+        // What made each token, for its picture (SYS-072): the log says it for this and last turn; [makers] keeps it after that
+        val madeBy = makers
         for (logged in arcanum.engine.Inspect.events(state)) (logged.change as? Change.Created)?.let { c -> c.objects.forEach { madeBy[it.obj.id] = c.by } }
         // MDLPM7: what each object and Stack item looks like, worked out in one place ([ShownObjects]): the prepared card's data, a
         // copy as the card its copiable values came from, a token with its best matching token printing (SYS-072)
@@ -298,15 +300,19 @@ object EngineProjection {
                 CombatPair(pairId(attacker), listOf(CombatOccurrence(attackId(attacker), attacker)), blockers,
                     attackTarget = target(a.target), blocked = a.blocked)
             }
-            // CMB-046 (fault report GL2H6A): a target that ceased to exist (a planeswalker token killed by the combat damage) is
-            // on no zone of the board; its lane keeps the name it last had where everyone saw it
+            // CMB-046 (fault reports GL2H6A, 2LK8Q4, 47JVMQ): a target that left the battlefield is a new object or none (CR
+            // 400.7): a planeswalker token killed by the combat damage, a defeated battle exiled and cast as its other face (CR
+            // 310.12b); its lane keeps the name it had where everyone saw it, wherever its card is now
             val gone = combat.attackers.mapNotNull { a -> ((a.target as? TargetRef.Object)?.id as? ObjectId.Card) }.distinct()
-                .filter { state.obj(it) == null && state.objects.keys.none { o -> o is ObjectId.Card && o.card == it.card } }
+                .filter { state.obj(it) == null }
                 .mapNotNull { id ->
                     val name = arcanum.engine.Inspect.lastKnown(state, id)?.characteristics?.name?.takeIf { LastKnown.public(state, id) }
                     noteOnce("$game/gone/${state.turn.number}/${id.card.value}") {
-                        AutomatumLog.mismatch(game, "combat target gone", "Attack target ${id.card.value} no longer exists: its lane " +
-                            "named ${name ?: "(no last known name)"}, turn ${state.turn.number} ${state.turn.step}")
+                        val now = state.objects.values.firstOrNull { it.id.card == id.card }
+                            ?.let { o -> "now ${o.zone} as ${o.definition.faces.getOrNull(o.face)?.name}${if (o.faceDown) " (face down)" else ""}" }
+                            ?: "nowhere"
+                        AutomatumLog.mismatch(game, "combat target gone", "Attack target ${id.card.value} left the battlefield ($now): its " +
+                            "lane named ${name ?: "(no last known name)"}, turn ${state.turn.number} ${state.turn.step}")
                     }
                     name?.let { id.card.value to it }
                 }.toMap()

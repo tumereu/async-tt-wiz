@@ -367,7 +367,7 @@ class Scenario internal constructor(playerCount: Int, seed: Long, start: ((List<
         if (waiting != null) recorder.record(Changes.pending(recorder.state, waiting.pending))
         assertEquals(before, state, "The engine changed the state it was given (D56)")
         recorder.changes.forEach { apply(it) }
-        val outcome = Outcome(recorder.changes.toList(), waiting?.pending)
+        val outcome = Outcome(recorder.changes.toList(), waiting?.pending).also { it.notes = recorder.notes.distinct() }
         val decision = state.pending?.decision
         drivenDecision = decision?.id
         return when {

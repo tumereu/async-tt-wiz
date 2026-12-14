@@ -1,0 +1,1 @@
+1: When a card is chosen from revealed cards, both players now see the choice in a panel with the chosen card marked, even when only one card could be chosen and nobody was asked. A card picked at random is marked in its own colour.

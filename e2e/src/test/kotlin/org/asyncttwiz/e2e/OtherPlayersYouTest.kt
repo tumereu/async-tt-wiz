@@ -15,8 +15,9 @@ import org.junit.Test
 import kotlin.test.assertTrue
 
 /**
- * Owner-approved change 2026-11-19: "Bob cast Cinder Charm · you gain 2 life" read as if it meant the viewer. Bob casts an Ember
- * Glint ("You gain 2 life."): on Alice's phone the play shown and then the band under his hand say "Bob gains 2 life".
+ * Owner-approved change 2026-11-19: "Bob cast Cinder Charm · you gain 2 life" read as if it meant the viewer; owner, 2026-12-01:
+ * the card's words stay, the player they mean in brackets. Bob casts an Ember Glint ("You gain 2 life."): on Alice's phone the
+ * play shown and then the band under his hand say "you (Bob) gain 2 life".
  */
 class OtherPlayersYouTest : E2e() {
     private val glints = TestDeck("Glints", listOf(TestCards.mountain to 20, TestCards.glint to 20))
@@ -24,7 +25,7 @@ class OtherPlayersYouTest : E2e() {
     private fun description(player: E2ePlayer, tag: String): String? = player.nodes(hasTestTag(tag)).fetchSemanticsNodes().firstOrNull()
         ?.config?.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
 
-    // STK-220, STK-057, HIS-135: the other player's "you" reads as their name with the verb agreeing, in the play shown and on the band
+    // STK-220, STK-057, HIS-135: the other player's "you" stays with their name in brackets, in the play shown and on the band
     @Test fun theOtherPlayersYouReadsAsTheirName() {
         startGame(TestDeck.thirds(), glints, bobStarts = true, aliceSettings = PlaySettings(mode = ResponseMode.Normal),
             deal = { _, b -> "Ember Glint" in hand(b) })
@@ -34,10 +35,10 @@ class OtherPlayersYouTest : E2e() {
         alice.tap("Keep")
         bob.tap("Keep")
         waitUntil("Bob's Main 1", along = listOf(alice)) { bob.inOwnMain() }
-        val line = "${bob.name} cast Ember Glint · ${bob.name} gains 2 life"
+        val line = "${bob.name} cast Ember Glint · you (${bob.name}) gain 2 life"
         val life = alice.state.player(bob.me).life
         bob.playFromHand("Ember Glint", this)
-        waitUntil("the Glint shown on Alice's phone, naming Bob where it says \"you\"") {
+        waitUntil("the Glint shown on Alice's phone, naming Bob after its \"you\"") {
             alice.shows(hasTestTag(PLAY_SHOW_TAG) and hasContentDescription(line, substring = true)) }
         waitUntil("Alice holding priority over Bob's Glint") {
             alice.status == GameDevice.Status.YourMove && alice.state.let { s ->

@@ -30,6 +30,18 @@ class Deal private constructor(private val hands: Map<String, List<String>>, pri
     private val mulligans = HashMap<Pair<String, Int>, List<String>>()
 
     /**
+     * How [account]'s next [count] coin flips on the game's first line come out (won: true), from the deal on (HIS-192: from
+     * their own random stream): right while nothing else of theirs is random before them (no mulligan, no shuffle).
+     */
+    fun coinFlips(account: TestAccount, count: Int): List<Boolean> {
+        val me = PlayerId(account.id)
+        val line = started.table.line
+        return List(count) { i ->
+            (LineRandom.answer(started.table.secret, line.stream, me, line.drawn(me) + i, arcanum.engine.decision.RandomKind.CoinFlip) as Answer.CoinFlip).won
+        }
+    }
+
+    /**
      * The hand [account] holds after [times] mulligans (TRN-062: the first free), by card name: each player's mulligans
      * are their own (TRN-027) and their shuffles come from their own stream, so the other player's moves don't change it.
      * Worked out with the starting player keeping first (the other player's then), a bottom owed put back as the last

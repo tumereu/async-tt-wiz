@@ -26,13 +26,15 @@ data class Submission(val id: String, val parentId: String, val acts: List<Act> 
     /** The response mode the event records ([GameEvent.mode]). */
     val mode: ResponseMode? = null,
     /** The main button press the event records ([GameEvent.press]). */
-    val press: MainPress? = null) {
+    val press: MainPress? = null,
+    /** The repeat of a macro the event is part of ([GameEvent.macro]). */
+    val macro: MacroMark? = null) {
     companion object {
         /** What a device sends for [event], an event it made itself ([EventBuilder]). */
         fun of(event: GameEvent): Submission = Submission(event.id, event.parentId,
             listOfNotNull(event.startsLine?.let { Act.NewLine(it) }) + event.engine?.steps.orEmpty().mapNotNull { step ->
                 step.input?.let { Act.Perform(it, assumed = step.assumedBy != null) }
-            }, event.table.filter { it !is TableChange.LineMoved }, event.mode, event.press)
+            }, event.table.filter { it !is TableChange.LineMoved }, event.mode, event.press, event.macro)
     }
 }
 
@@ -77,6 +79,9 @@ object Authority {
         /** The players whose response mode is Quick now: any device may answer their one-answer questions ([WhoActs.quickAnswer],
          * SYS-063, owner 2026-11-19). */
         val quick: Set<PlayerId> = emptySet(),
+        /** Each player's autoplay as it counts now (owner 2026-12-06: none of a player in Control, [Autoplays.counted]): any
+         * device may answer a question it remembers ([WhoActs], [Autoplays.answer]). */
+        val autoplay: Map<PlayerId, Autoplay> = emptyMap(),
         /** HIS-042 (owner 2026-11-26): whether the line [nextLine] starts reshuffles the libraries' unknown parts (the
          * game's "Reshuffle libraries on undo" or "on branch", for that kind of line). */
         val reshuffle: Boolean = true)
@@ -91,6 +96,9 @@ object Authority {
         val builder = EventBuilder(model, submission.id, submission.parentId, author.value)
         builder.mode = submission.mode
         builder.press = submission.press
+        // Macros (owner 2026-12-06): a repeat's mark is checked (at most Macros.MAX_ROUNDS rounds, spec point 10)
+        submission.macro?.let { mark -> Macros.problem(mark)?.let { throw Refusal("macro: $it") } }
+        builder.macro = submission.macro
         try {
             var performed = 0
             var assumed = false
@@ -104,7 +112,7 @@ object Authority {
                     if (before != null) before = InformationRule.Before.of(model)
                 }
                 is Act.Perform -> {
-                    val kind = WhoActs.kind(model, act.input, author, act.assumed, rules.quick)
+                    val kind = WhoActs.kind(model, act.input, author, act.assumed, rules.quick, rules.autoplay)
                     when (kind) {
                         is WhoActs.Kind.Assumed -> if (performed > 0) throw Refusal("An assumed input begins its own event (I-D56 §13)")
                             else assumed = true
@@ -134,7 +142,8 @@ object Authority {
                 allowed(change, author, model, rules)
                 try { builder.table(change) } catch (e: IllegalStateException) { throw Refusal("Table change doesn't fit: ${e.message}") }
             }
-            if (builder.empty) throw Refusal("An empty submission")
+            // HIS-280: an event of only a repeat's stop (its reason for the game log) is the one event with nothing else in it
+            if (builder.empty && (submission.macro?.end !is MacroEnd.Stopped || submission.acts.isNotEmpty())) throw Refusal("An empty submission")
             // I-D56 §5: while the author's line is tentative, nothing may show them a card they couldn't see before
             // The model is the state after [changes] ([before] is after the line's reorder when the event starts one)
             val checked = before
@@ -148,6 +157,10 @@ object Authority {
 
     /** The refusal of an event that would show its author hidden cards while their line is tentative (I-D56 §5). */
     const val REVEALS_HIDDEN = "revealsHidden"
+
+    /** The refusal of an assumption of another player's remembered answer (Autoplay) that isn't theirs now: the author's device
+     * held an old copy of their autoplay (it drops it quietly and waits for the server's update). */
+    const val AUTOPLAY_CHANGED = "autoplayChanged"
 
     /** Whether [author] may make [input] on [state] as their own real input ([WhoActs], the result rules), the
      * engine's own check aside: what a device offers its player of [Engine.options]. */
@@ -190,8 +203,10 @@ object WhoActs {
     }
 
     /** What [input] by [author] on [model] is, or a [Refusal] saying why they may not make it. [quick]: the players whose
-     * response mode is Quick now, whose one-answer questions any device may answer ([quickAnswer]). */
-    fun kind(model: GameModel, input: Input, author: PlayerId, assumed: Boolean, quick: Set<PlayerId> = emptySet()): Kind {
+     * response mode is Quick now, whose one-answer questions any device may answer ([quickAnswer]); [autoplay]: each player's
+     * autoplay as it counts now, whose remembered answers any device may give ([Autoplays.answer]). */
+    fun kind(model: GameModel, input: Input, author: PlayerId, assumed: Boolean, quick: Set<PlayerId> = emptySet(),
+        autoplay: Map<PlayerId, Autoplay> = emptyMap()): Kind {
         val state = model.engine
         when (input) {
             is Input.Concede -> return if (input.player == author && !assumed) Kind.Own else throw Refusal("Only ${input.player} concedes for themselves (CR 104.3a)")
@@ -216,7 +231,7 @@ object WhoActs {
             throw Refusal("Only $decider decides this (I-D56 §6)")
         }
         if (decider == author) throw Refusal("An input of your own isn't assumed")
-        assumable(state, input, player, author)?.let { throw Refusal(it) }
+        assumable(model, input, player, author, autoplay)?.let { throw Refusal(it) }
         return Kind.Assumed(player)
     }
 
@@ -281,9 +296,11 @@ object WhoActs {
         if (s.pending?.decision?.id != decision.id) return QuickJudgement(null, "not the open decision")
         val listed = Engine.options(s, decision.player, model.keptView(), EnginePreferences.of(s)).filterIsInstance<Input.Answer>()
             .filter { it.decision == decision.id }
-        val only = listed.singleOrNull() ?: return QuickJudgement(null, "${listed.size} answers listed")
+        val alike = (decision as? Decision.ChooseObjects)?.let { alikeFor(s, it.player, it) }
+        val only = listed.singleOrNull() ?: alike?.let { alikeAnswer(it, listed) }
+            ?: return QuickJudgement(null, "${listed.size} answers listed" + apart(alike))
         if (autotap && decision is Decision.ManaPayment) return QuickJudgement(only, "Autotap pays it (SYS-209)")
-        another(model, decision, only)?.let { return QuickJudgement(null, it) }
+        another(model, decision, only, alike)?.let { return QuickJudgement(null, it) }
         return QuickJudgement(only, "its one answer")
     }
 
@@ -293,9 +310,10 @@ object WhoActs {
      * "discard two cards" from a hand of Mountains has one answer), a division that can go more than one way (STK-033), a number
      * with more than one value, any creature type or card name.
      */
-    private fun another(model: GameModel, decision: Decision, listed: Input.Answer): String? = when (decision) {
+    private fun another(model: GameModel, decision: Decision, listed: Input.Answer, alike: AlikeCards?): String? = when (decision) {
         is Decision.ChooseObjects -> anotherSelection(model, decision.id, decision.options, decision.min, decision.max,
-            (listed.answer as? Answer.Objects)?.chosen, { alike(model.engine, it) }) { Answer.Objects(it) }
+            (listed.answer as? Answer.Objects)?.chosen, alike ?: alikeFor(model.engine, decision.player, decision)) { Answer.Objects(it) }
+            ?.let { it + apart(alike) }
         is Decision.Targets -> anotherSelection(model, decision.id, decision.options, decision.min, decision.max,
             (listed.answer as? Answer.Targets)?.chosen, { it }) { Answer.Targets(it) }
         is Decision.Modes -> {
@@ -351,7 +369,6 @@ object WhoActs {
         for (n in minOf(size, groups[from].size) downTo 0) picks(groups, size - n, from + 1).forEach { yield(groups[from].take(n) + it) }
     }
 
-    /** What tells the object [id] apart from others in a choice on [state] ([another]): the same card in the same state is alike. */
     /**
      * SYS-209 (owner 2026-11-26): why the mana payment [decision] may be paid another way than [listed] (Autotap's suggestion), or
      * null when it is the one way: another set of sources (sources alike count as one, [alikeUse]) that [Engine.perform] takes,
@@ -362,7 +379,14 @@ object WhoActs {
         val uses = (listed.answer as? Answer.ManaPayment)?.uses ?: return "an answer of another kind listed"
         if (decision.xCost || decision.cost.symbols.any { it is arcanum.api.ManaSymbol.Variable }) return "an X to choose"
         if (decision.costChoices.any { it.options.size > 1 }) return "a mana ability's cost to choose for"
-        val kind = { use: arcanum.engine.decision.ManaUse -> alikeUse(model.engine, decision.player, use) }
+        val sources = AlikeCards.of(model.engine, decision.options.flatMap { use ->
+            when (use) {
+                is arcanum.engine.decision.ManaUse.Ability -> listOf(use.source)
+                is arcanum.engine.decision.ManaUse.Special -> use.objects
+                else -> emptyList()
+            }
+        })
+        val kind = { use: arcanum.engine.decision.ManaUse -> alikeUse(model.engine, decision.player, use, sources) }
         val groups = decision.options.groupBy(kind).values.toList()
         val ways = mutableListOf(uses.groupingBy(kind).eachCount())
         fun holdsAWay(counts: Map<Any, Int>) = ways.any { way -> way.all { (k, n) -> (counts[k] ?: 0) >= n } }
@@ -377,24 +401,46 @@ object WhoActs {
             } catch (_: IllegalArgumentException) {
                 false
             }
-            if (taken) return "another way to pay works too (${pick.size} of ${decision.options.size} sources)"
+            if (taken) return "another way to pay works too (${pick.size} of ${decision.options.size} sources)" + apart(sources)
         }
         return null
     }
 
-    /** What tells the way to pay [use] apart from others for [player] on [state] ([anotherPayment]): alike sources making the same
-     * mana with the same ability are alike. */
-    private fun alikeUse(state: GameState, player: PlayerId, use: arcanum.engine.decision.ManaUse): Any = when (use) {
-        is arcanum.engine.decision.ManaUse.Ability -> listOf(alike(state, use.source), use.ability, use.color, use.answers, use.triggered)
+    /** What tells the way to pay [use] apart from others for [player] on [state] ([anotherPayment]): alike sources ([alike], the same
+     * identity as a choice of cards, SYS-208) making the same mana with the same ability are alike. */
+    private fun alikeUse(state: GameState, player: PlayerId, use: arcanum.engine.decision.ManaUse, alike: AlikeCards): Any = when (use) {
+        is arcanum.engine.decision.ManaUse.Ability -> listOf(alike(use.source), use.ability, use.color, use.answers, use.triggered)
         is arcanum.engine.decision.ManaUse.Pool -> state.player(player).manaPool.getOrNull(use.index) ?: use
-        is arcanum.engine.decision.ManaUse.Special -> listOf(use.way, use.objects.map { alike(state, it) })
+        is arcanum.engine.decision.ManaUse.Special -> listOf(use.way, use.objects.map { alike(it) })
         is arcanum.engine.decision.ManaUse.Life -> use
     }
 
-    private fun alike(state: GameState, id: arcanum.engine.state.ObjectId): Any = state.obj(id)?.let { o ->
-        listOf(o.definition, o.face, o.zone, o.owner, o.controller, o.token, o.tapped, o.faceDown, o.phasedOut, o.marks, o.counters,
-            o.damage, o.attachedTo, o.linked, o.cast, o.statuses)
-    } ?: id
+    /**
+     * SYS-208, STK-241 (owner, 2026-12-06): the first of [listed], the engine's answers to the choice of cards [decision], when they are
+     * all one answer, their cards alike ([alikeFor]: "choose one" of two identical cards the chooser sees lists both); null otherwise.
+     */
+    private fun alikeAnswer(kind: (arcanum.engine.state.ObjectId) -> Any, listed: List<Input.Answer>): Input.Answer? {
+        if (listed.size < 2) return null
+        val picks = listed.map { a -> (a.answer as? Answer.Objects)?.chosen?.groupingBy(kind)?.eachCount() ?: return null }
+        return listed.first().takeIf { picks.distinct().size == 1 }
+    }
+
+    /**
+     * SYS-208 (owner, 2026-12-06: only what the chooser can see makes cards alike): what tells the object [id] apart from others in
+     * [chooser]'s choice on [state]: alike cards ([AlikeCards]: identical in everything the rules can tell apart, owner 2026-12-12) where
+     * the chooser may see them, else the object itself (a card
+     * hidden from them is never alike another, so no answer given for them tells them two hidden cards are the same). The cards of a
+     * choice from among a group ([decision], [Decision.ChooseObjects.among]) were shown to its chooser, so they see those too.
+     */
+    internal fun alikeFor(state: GameState, chooser: arcanum.engine.state.PlayerId, decision: Decision? = null): AlikeCards {
+        val choice = decision as? Decision.ChooseObjects
+        val group = choice?.takeIf { it.among }?.let { it.options + it.others }.orEmpty()
+        val seen = arcanum.engine.Host.visible(state, chooser) + group
+        return AlikeCards.of(state, (choice?.options ?: seen).filter { it in seen })
+    }
+
+    /** SYS-208: why cards of a choice that look alike were found not alike ([AlikeCards.apart]), for the device's record. */
+    private fun apart(alike: AlikeCards?): String = alike?.apart?.takeIf { it.isNotEmpty() }?.joinToString("; ", " (", ")").orEmpty()
 
     /**
      * The engine-automatic answer to the open [decision] on [model] (§6 c), or null: the decider's own early answer to it
@@ -429,6 +475,16 @@ object WhoActs {
     /** Why [author] may not assume [input] of [player] here (I-D56 §3), or null: a pass anywhere but at [player]'s stop,
      * blocks without costs to block (CR 509.1d), or the opening keep (HIS-096: by the starting player once their own opening
      * is done; where [player]'s last mulligan still owes cards to the bottom, first its stand-in choice, [Reapply.standIn]). */
+    private fun assumable(model: GameModel, input: Input, player: PlayerId, author: PlayerId, autoplay: Map<PlayerId, Autoplay>): String? {
+        val state = model.engine
+        // Autoplay (owner 2026-12-06): [player]'s remembered answer to their open "you may" or trigger order, which the author's
+        // device gives for them as an assumption of their answer (so their Control playback may stop there and branch, HIS-095)
+        val d = (input as? Input.Answer)?.let { a -> state.pending?.decision?.takeIf { it.id == a.decision } }
+        if (d != null && (d is Decision.May || d is Decision.OrderTriggers) && d.player == player)
+            return if (Autoplays.answerOf(model, d, autoplay[player]) == input) null else Authority.AUTOPLAY_CHANGED
+        return assumable(state, input, player, author)
+    }
+
     private fun assumable(state: GameState, input: Input, player: PlayerId, author: PlayerId): String? = when {
         input is Input.PassPriority -> when {
             state.pending != null || state.priority.holder != player -> "Not an assumable input"
@@ -569,8 +625,11 @@ object Acceptance {
     /**
      * Accepts [sent] by [author] on the main line ending at [head] with each player's local head [heads] (a player
      * without one is at the root); [nextLine] is the line a branch starts (one past the line counter: while the head's
-     * line is behind the counter, after a rewind, an event at the head starts the counter's line, [Rewind.lineDue]); [rewindOpen]: an undo request is open, so
-     * only a concession is taken (I-D56 §10); [aliases]: the author's earlier submissions dropped as duplicates of
+     * line is behind the counter, after a rewind, an event at the head starts the counter's line, [Rewind.lineDue]); [rewind]: the
+     * open undo request (HIS-210): it holds back everything but a concession from where it was asked (the requester's local
+     * head, a move at the tip of their line) on, while the author's answer at an unconfirmed assumption about them before
+     * that point is taken as without it ([beforeRequest]: confirming moves them toward the request, a different answer
+     * branches and the request goes with the discarded line); [aliases]: the author's earlier submissions dropped as duplicates of
      * main-line events, by id ([Confirmed.alias]): a submission made on one is taken on its event; [reveals]: the game's
      * assume reveal settings, the cards the information rule lets through (LOB-135), and its reshuffle switches (HIS-042):
      * a branch's new line reshuffles with "Reshuffle libraries on branch", the line due at the head with the switch of
@@ -578,14 +637,15 @@ object Acceptance {
      * or accepted with a new event, [warm] is used up.
      */
     fun accept(history: GameHistory, head: String, warm: LiveState?, sent: Submission, author: PlayerId,
-        heads: Map<PlayerId, String>, nextLine: Int, rewindOpen: Boolean = false, aliases: Map<String, String> = emptyMap(),
+        heads: Map<PlayerId, String>, nextLine: Int, rewind: org.asyncttwiz.protocol.EngineRewindRequest? = null, aliases: Map<String, String> = emptyMap(),
         reveals: org.asyncttwiz.protocol.AssumeReveals = org.asyncttwiz.protocol.AssumeReveals.NONE,
-        ids: () -> String = { error("No ids for re-made events") }, quick: Set<PlayerId> = emptySet(), lineBranch: Boolean = false): Result {
+        ids: () -> String = { error("No ids for re-made events") }, quick: Set<PlayerId> = emptySet(), lineBranch: Boolean = false,
+        autoplay: Map<PlayerId, Autoplay> = emptyMap()): Result {
         val submission = aliases[sent.parentId]?.let { sent.copy(parentId = it) } ?: sent
         val concession = submission.acts.filterIsInstance<Act.Perform>().firstOrNull()?.input.let { it is Input.Concede && it.player == author }
         var used: LiveState? = null
         try {
-            if (rewindOpen && !concession) throw Refusal("rewindRequested")
+            if (rewind != null && !concession && !beforeRequest(history, head, submission, author, heads, rewind)) throw Refusal("rewindRequested")
             if (submission.id == history.store.rootId || history.store.node(submission.id) != null) throw Refusal("Event ${submission.id} exists")
             val own = heads[author] ?: history.store.rootId
             val ahead = MainLine.after(history, head, own) ?: throw Refusal("stale")
@@ -612,7 +672,7 @@ object Acceptance {
                 val others = model.engine.players.map { it.id }.filter { it != author }.map { heads[it] ?: history.store.rootId }
                 val tentative = others.any { other -> tentativeFor(history, head, other, author) }
                 val event = Authority.make(model, submission.copy(parentId = head, acts = acts), author,
-                    Authority.Rules(nextLine = due, tentative = tentative, reveals = reveals, quick = quick, reshuffle = reveals.reshuffles(lineBranch)))
+                    Authority.Rules(nextLine = due, tentative = tentative, reveals = reveals, quick = quick, autoplay = autoplay, reshuffle = reveals.reshuffles(lineBranch)))
                 return Accepted(event, LiveState(event.id, model), authorHead = event.engine?.steps.orEmpty().any { it.input != null } || parent == own)
             }
             val next = rest.first()
@@ -637,7 +697,7 @@ object Acceptance {
                 if (Reapply.opening(next, model.engine)) {
                     val oldBase = model.copy()
                     val event = Authority.make(model, submission.copy(acts = submission.acts.filter { it !is Act.NewLine }), author,
-                        Authority.Rules(reveals = reveals, quick = quick))
+                        Authority.Rules(reveals = reveals, quick = quick, autoplay = autoplay))
                     val result = Reapply.run(oldBase, model, event.id, rest, assumed.assumedBy, ids)
                     return Reapplied(event, result, LiveState(result.events.lastOrNull()?.id ?: event.id, model), next.id, nextLine)
                 }
@@ -650,7 +710,7 @@ object Acceptance {
                 else -> throw Refusal("newLine")
             }
             val model = atParent ?: state(parent)
-            val event = Authority.make(model, submission.copy(acts = acts), author, Authority.Rules(nextLine = nextLine, reveals = reveals, quick = quick,
+            val event = Authority.make(model, submission.copy(acts = acts), author, Authority.Rules(nextLine = nextLine, reveals = reveals, quick = quick, autoplay = autoplay,
                 reshuffle = reveals.reshuffleOnBranch))
             return Accepted(event, LiveState(event.id, model), discarded = next.id)
         } catch (refusal: Refusal) {
@@ -658,6 +718,60 @@ object Acceptance {
             throw refusal
         }
     }
+
+    /**
+     * HIS-210, HIS-187, HIS-097 (owner 2026-12-12, problem report FRY44N): whether [submission] by [author] is their answer
+     * at an unconfirmed assumption about them that comes before the point the open undo [request] was asked from (the
+     * requester's local head in [heads]). The request is a move at the tip of the requester's line: it doesn't hold the other
+     * player back until they reach it. Such an answer is taken as if no request were open: the same answer confirms the
+     * assumption (the player moves on toward the request), a different one branches and the request goes with the line it
+     * discards ([requestDiscarded]). The device's rule is the same ([GameDevice.requestReached]). The requester's own
+     * submissions and anything made from the request point on are held back as ever.
+     */
+    fun beforeRequest(history: GameHistory, head: String, submission: Submission, author: PlayerId, heads: Map<PlayerId, String>,
+        request: org.asyncttwiz.protocol.EngineRewindRequest): Boolean {
+        if (request.by == author.value) return false
+        val point = heads[PlayerId(request.by)] ?: return false
+        val own = heads[author] ?: history.store.rootId
+        val ahead = MainLine.after(history, head, own) ?: return false
+        val parent = submission.parentId
+        val at = if (parent == own) 0 else ahead.indexOfFirst { it.id == parent } + 1
+        if (parent != own && at == 0) return false
+        val rest = ahead.drop(at)
+        val next = rest.firstOrNull() ?: return false
+        val step = next.assumed ?: return false
+        if (step.input == null) return false
+        val first = submission.acts.filterIsInstance<Act.Perform>().firstOrNull() ?: return false
+        if (first.assumed) return false
+        if (assumedAbout(step, next, (heads.keys + author).distinct()) != author) return false
+        return rest.any { it.id == point }
+    }
+
+    /**
+     * HIS-210 (owner 2026-12-12): where [author]'s own undo, asked while the other player's open undo [request] is ahead of
+     * them, branches: the first unconfirmed assumption about [author] after their local head (in [heads]) on the main line
+     * ending at [head], when the point the request was asked from (the requester's local head) lies at or after it; null
+     * when it isn't so (their own request, the point not past such an assumption: the request holds their undo as ever).
+     * Their undo is a move at their tip that differs from what the requester assumed: the line from this event on goes
+     * (the requester's moves built on it with their request) at once, whatever then becomes of the undo, as when they
+     * answer that assumption differently ([beforeRequest]). The device's rule is the same ([GameDevice.ownUndoBranch]).
+     */
+    fun undoBranch(history: GameHistory, head: String, author: PlayerId, heads: Map<PlayerId, String>,
+        request: org.asyncttwiz.protocol.EngineRewindRequest): GameEvent? {
+        if (request.by == author.value) return null
+        val point = heads[PlayerId(request.by)] ?: return null
+        val own = heads[author] ?: history.store.rootId
+        val ahead = MainLine.after(history, head, own) ?: return null
+        val players = (heads.keys + author).distinct()
+        val at = ahead.indexOfFirst { e -> e.assumed?.let { s -> s.input != null && s.assumedBy != author && assumedAbout(s, e, players) == author } == true }
+        if (at < 0) return null
+        return ahead[at].takeIf { ahead.drop(at).any { it.id == point } }
+    }
+
+    /** HIS-210: whether the open undo [request] went with the line a branch or a re-apply took off the main line ([gone]: the
+     * discarded events' ids): the point it was asked from (the requester's local head in [heads] before it) never comes. */
+    fun requestDiscarded(request: org.asyncttwiz.protocol.EngineRewindRequest, heads: Map<PlayerId, String>, gone: Set<String>): Boolean =
+        heads[PlayerId(request.by)] in gone || request.target in gone
 
     /**
      * Whether [event], another event on the main line before a submission lands, lets the submission be made after it
@@ -765,24 +879,43 @@ object InformationRule {
     /** The state before an event, kept for the rule's check: a copy of the model's engine state, with its view when the
      * model had it kept (null: worked out if the check needs it). */
     class Before(val state: GameState, val view: arcanum.engine.view.View?) {
+        /** [otherOutcomes]' findings on this state, per random step of the event being made (worked out once, however
+         * often the growing event is checked again). */
+        internal val outcomes = mutableMapOf<String, Outcomes>()
+
         companion object {
             fun of(model: GameModel): Before = Before(model.engine.deepCopy(), model.keptView())
         }
     }
 
     /** Whether [event]'s random answers include a result players see (a coin flip, a die roll, a random choice; a
-     * shuffle's order is hidden and a new line reshuffles it anyway). */
+     * shuffle's order is hidden and a new line reshuffles it anyway): something new for undo (HIS-087, HIS-203). */
     fun randomResult(event: GameEvent, before: GameState): Boolean = randomResult(event.engine?.steps.orEmpty(), before)
 
     /** [randomResult] of the engine [steps] made on [before] (an event being made). With [allowed]'s hands setting
      * (LOB-135), a random pick among cards of a hand other than [viewer]'s (a random discard) isn't one: it shows only
      * cards of that hand, which the setting lets through. */
     fun randomResult(steps: List<EngineStep>, before: GameState, viewer: PlayerId? = null,
-        allowed: org.asyncttwiz.protocol.AssumeReveals = org.asyncttwiz.protocol.AssumeReveals.NONE): Boolean {
-        if (steps.none { it.input is Input.Answer }) return false
+        allowed: org.asyncttwiz.protocol.AssumeReveals = org.asyncttwiz.protocol.AssumeReveals.NONE): Boolean =
+        randomSteps(steps, before, viewer, allowed).isNotEmpty()
+
+    /**
+     * TRN-067, LOB-152 (owner 2026-12-05): whether [steps] (made on [before] on a tentative line) hold back for a random
+     * result: only while the game's "Reshuffle libraries on branch" is off ([allowed]). With it on, a branch works random
+     * results out again (HIS-192), as it reshuffles the libraries, so a result seen on a line that is discarded is never
+     * the one that stands; off, the new line would give the same results, so seeing one would tell what is coming.
+     */
+    fun holdsRandom(steps: List<EngineStep>, before: GameState, viewer: PlayerId,
+        allowed: org.asyncttwiz.protocol.AssumeReveals): Boolean =
+        !allowed.reshuffleOnBranch && randomResult(steps, before, viewer, allowed)
+
+    /** The indices in [steps] (made on [before]) of the answers to random decisions whose results players see ([randomResult]). */
+    private fun randomSteps(steps: List<EngineStep>, before: GameState, viewer: PlayerId?,
+        allowed: org.asyncttwiz.protocol.AssumeReveals): List<Int> {
+        if (steps.none { it.input is Input.Answer }) return emptyList()
         val state = before.deepCopy()
-        var found = false
-        for (step in steps) {
+        val found = mutableListOf<Int>()
+        for ((i, step) in steps.withIndex()) {
             val d = state.pending?.decision as? Decision.Random
             val input = step.input
             if (d != null && input is Input.Answer && input.decision == d.id) {
@@ -790,11 +923,124 @@ object InformationRule {
                 val shuffle = what is arcanum.engine.decision.RandomKind.Objects && what.library.isNotEmpty()
                 val handPick = allowed.hands && viewer != null && what is arcanum.engine.decision.RandomKind.Objects &&
                     what.among.isNotEmpty() && what.among.all { id -> state.obj(id)?.let { it.zone == Zone.Hand && it.owner != viewer } == true }
-                if (!shuffle && !handPick && !intoLibrary(what, step.changes)) found = true
+                if (!shuffle && !handPick && !intoLibrary(what, step.changes)) found += i
             }
             step.changes.forEach { state.apply(it) }
         }
         return found
+    }
+
+    /** How many outcomes [otherOutcomes] tries at most per random result before it holds back without knowing. */
+    const val OUTCOME_CAP = 64
+    /** How many passes one outcome is followed at most. */
+    private const val OUTCOME_PASSES = 40
+
+    /** What [otherOutcomes] found. */
+    sealed interface Outcomes {
+        /** No outcome shows anything held back. */
+        data object Nothing : Outcomes
+        /** An outcome would show a hidden card ([why], for the log). */
+        data class Cards(val why: String) : Outcomes
+        /** Too many outcomes to try: held back as a random result, without a false reason ([why], for the log). */
+        data class Unknown(val why: String) : Outcomes
+    }
+
+    /** How many outcomes [otherOutcomes] has followed to their end (for tests: the cache works it out once). */
+    internal var outcomesFollowed = 0L
+
+    /**
+     * TRN-067 (owner 2026-12-05; abreview #9, review of fix/coin-flip-assume): whether some outcome of [steps]' random results
+     * (made on [before]) would show [viewer] what the information rule holds back ([revealing], with [allowed]), so that the
+     * hold-back never depends on how a coin lands (else a greyed Assume, a stop or their words would tell the result before
+     * it happens, and a free undo of an earlier action would roll it again on a new line).
+     *
+     * Every outcome of each random result players see ([randomSteps]), the one made among them, is followed the same way
+     * from the state before it, whatever was made after it: the answer, then the random results that follow it (every way
+     * each can come out; a full random order, a shuffle's, only one way: it shows no card), and every player's pass while
+     * what resolved and what it put on the Stack are still there (the Stack back below the resolving object; a random result
+     * outside a resolution: nothing more). A choice ends it, judged by what was shown so far. So which outcome was made
+     * never changes what is found. Each random step's finding is kept on [before] ([Before.outcomes]). More than [cap]
+     * outcomes of one random result: [Outcomes.Unknown].
+     */
+    fun otherOutcomes(before: Before, steps: List<EngineStep>, viewer: PlayerId,
+        allowed: org.asyncttwiz.protocol.AssumeReveals, cap: Int = OUTCOME_CAP): Outcomes {
+        val randoms = randomSteps(steps, before.state, viewer, allowed).toSet()
+        if (randoms.isEmpty()) return Outcomes.Nothing
+        val state = before.state.deepCopy()
+        val made = mutableListOf<Change>()
+        for ((i, step) in steps.withIndex()) {
+            if (i in randoms) {
+                val d = state.pending?.decision as? Decision.Random
+                if (d != null) {
+                    val found = before.outcomes.getOrPut("$i:${d.id.value}:${made.size}:$cap") {
+                        OutcomeProbe(before, viewer, allowed, cap, (state.stack.size - 1).coerceAtLeast(0)).branch(state.deepCopy(), d, made.toList(), emptyList())
+                    }
+                    if (found != Outcomes.Nothing) return found
+                }
+            }
+            step.changes.forEach { state.apply(it) }
+            made += step.changes
+        }
+        return Outcomes.Nothing
+    }
+
+    /** One random result's outcomes followed ([otherOutcomes]): [baseline] the Stack's size below the resolving object. */
+    private class OutcomeProbe(val before: Before, val viewer: PlayerId, val allowed: org.asyncttwiz.protocol.AssumeReveals,
+        val cap: Int, val baseline: Int) {
+        var tried = 0
+
+        /** Every answer to [d] on [s] (made since [before]: [so]), each followed. */
+        fun branch(s: GameState, d: Decision.Random, so: List<Change>, path: List<String>): Outcomes {
+            val answers = answers(d.what, cap) ?: return Outcomes.Unknown("more than $cap outcomes of ${d.id.value} (${d.what})")
+            for (answer in answers) {
+                if (++tried > cap) return Outcomes.Unknown("more than $cap outcomes to try")
+                val copy = s.deepCopy()
+                val outcome = runCatching { Engine.perform(copy, Input.Answer(d.id, answer), EnginePreferences.of(copy)) }.getOrNull() ?: continue
+                outcome.changes.forEach { copy.apply(it) }
+                val found = follow(copy, so + outcome.changes, path + "${d.id.value}=$answer")
+                if (found != Outcomes.Nothing) return found
+            }
+            return Outcomes.Nothing
+        }
+
+        /** [s] on from an answer: the random results after it, every player's pass while the resolution's Stack is there. */
+        fun follow(s: GameState, so: List<Change>, path: List<String>): Outcomes {
+            val changes = so.toMutableList()
+            for (pass in 0 until OUTCOME_PASSES) {
+                if (Engine.result(s) != null) break
+                val pending = s.pending?.decision
+                if (pending is Decision.Random) return branch(s, pending, changes, path)
+                if (pending != null || s.stack.size <= baseline) break
+                val holder = s.priority.holder ?: break
+                val outcome = runCatching { Engine.perform(s, Input.PassPriority(holder), EnginePreferences.of(s)) }.getOrNull() ?: break
+                outcome.changes.forEach { s.apply(it) }
+                changes += outcome.changes
+            }
+            outcomesFollowed++
+            val shown = revealing(Before(before.state, before.view), changes, viewer, null, allowed)
+            return if (shown.isEmpty()) Outcomes.Nothing else Outcomes.Cards("the outcome ${path.joinToString()} would show cards ${shown.map { it.value }}")
+        }
+    }
+
+    /** Every answer a random decision of [what] may get, or null when there are more than [cap]: a pick in every order it
+     * can come out in; a full random order (a shuffle, a random bottom order) only one way, as it shows no card. */
+    private fun answers(what: arcanum.engine.decision.RandomKind, cap: Int): List<Answer>? = when (what) {
+        arcanum.engine.decision.RandomKind.CoinFlip -> listOf(Answer.CoinFlip(true), Answer.CoinFlip(false))
+        is arcanum.engine.decision.RandomKind.Die -> {
+            var rolls = listOf(emptyList<Int>())
+            repeat(what.count) { if (rolls.size * what.sides > cap) return null; rolls = rolls.flatMap { r -> (1..what.sides).map { r + it } } }
+            rolls.map { Answer.DieRolls(it) }
+        }
+        is arcanum.engine.decision.RandomKind.Objects ->
+            if (what.library.isNotEmpty() || what.count >= what.among.size) listOf(Answer.RandomObjects(what.among.take(what.count)))
+            else {
+                var picks = listOf(emptyList<arcanum.engine.state.ObjectId>())
+                repeat(what.count) {
+                    picks = picks.flatMap { p -> what.among.filter { it !in p }.map { p + it } }
+                    if (picks.size > cap) return null
+                }
+                picks.map { Answer.RandomObjects(it) }
+            }
     }
 
     /** Problem report KZBKLR: whether [what] only orders cards that its step ([changes]) puts into a library ("Put the rest on

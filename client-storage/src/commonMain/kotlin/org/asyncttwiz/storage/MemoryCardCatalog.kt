@@ -55,7 +55,9 @@ class MemoryCardCatalog internal constructor(
                 .forEach { byName.getOrPut(it) { ArrayList() } += id }
             record.scryfall?.let { byScryfall.getOrPut(it) { ArrayList() } += id }
             if (record.token) {
-                tokensByName.getOrPut(face.name.lowercase()) { ArrayList() } += id
+                // SYS-072: a side of a double-faced token ("Incubator // Phyrexian") by its face's name too
+                listOfNotNull(face.name, face.faceName.ifEmpty { null }).map { it.lowercase() }.distinct()
+                    .forEach { tokensByName.getOrPut(it) { ArrayList() } += id }
                 if (face.layout == "emblem") emblems += id
                 record.makers.forEach { relations.getOrPut(it) { ArrayList() } += id }
             } else record.tokens.forEach { token -> relations.getOrPut(id) { ArrayList() } += token }

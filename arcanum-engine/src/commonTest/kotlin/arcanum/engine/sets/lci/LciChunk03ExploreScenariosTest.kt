@@ -229,6 +229,36 @@ class LciChunk03ExploreScenariosTest {
         }
     }
 
+    // CR 701.44a, 701.20a (problem report SG6MC4: the card explored showed nobody while "Put it into your graveyard?" waited): the nonland
+    // card is revealed before its controller decides, so while that question waits it counts as revealed to every player, and the
+    // answer doesn't reveal it to anyone anew
+    @Test
+    fun theRevealedCardIsShownWhileTheGraveyardQuestionWaits() = scenario(players = 3) {
+        alice.battlefield(sprout, "Forest", "Forest", "Forest")
+        alice.library(shambler, "Swamp")
+        alice.activates(sprout)
+        var guard = 40
+        while (pending !is arcanum.engine.decision.Decision.May && guard-- > 0) when (val d = pending) {
+            null -> allPass()
+            is arcanum.engine.decision.Decision.ManaPayment -> answer(arcanum.engine.decision.Answer.ManaPayment(d.suggestion))
+            else -> kotlin.test.fail("Unexpected $d")
+        }
+        val top = card("Cavern Shambler")
+        val waiting = state.pending!!
+        kotlin.test.assertEquals(listOf(top), waiting.revealedIds, "The explore's reveal is kept with its question")
+        listOf(alice, bob, carol).forEach { p ->
+            kotlin.test.assertTrue(top in arcanum.engine.Host.visible(state, p.id), "${p.id} sees the revealed card while the question waits")
+        }
+        val before = state.deepCopy()
+        val outcome = answer(arcanum.engine.decision.Answer.YesNo(false))
+        kotlin.test.assertTrue(arcanum.engine.Host.revealed(before, outcome.changes, bob.id).isEmpty(), "The answer reveals nothing new")
+        expect {
+            sprout.counters(p1p1) shouldBe 1
+            alice.library.names.first() shouldBe shambler
+        }
+        kotlin.test.assertFalse(top in arcanum.engine.Host.visible(state, bob.id), "Back on top of the library, hidden again")
+    }
+
     // CR 614.1a: scry 1 first, then the explore; CR 614.5: the explore it brings isn't replaced again (one scry)
     @Test
     fun anExploreReplacedScriesFirst() = scenario {

@@ -77,6 +77,11 @@ sealed interface DeviceRequest {
     @Serializable @SerialName("take-back-result") data class TakeBackResult(override val id: Long, override val seen: Long?) : Own
     /** [DeviceResult.None]. */
     @Serializable @SerialName("settings") data class Settings(override val id: Long, val settings: PlaySettings) : DeviceRequest
+    /** One change made on the settings as the device has them ([org.asyncttwiz.protocol.game.SettingsChange]): [DeviceResult.None]. */
+    /** Macros (owner 2026-12-06): the player's macro [command]. */
+    @Serializable @SerialName("macro") data class Macro(override val id: Long, val command: org.asyncttwiz.protocol.game.MacroCommand) : DeviceRequest
+    @Serializable @SerialName("change-settings") data class ChangeSettings(override val id: Long,
+        val change: org.asyncttwiz.protocol.game.SettingsChange) : DeviceRequest
     /** [DeviceResult.Acted] or [DeviceResult.None] (no opening open). */
     @Serializable @SerialName("mulligan") data class Mulligan(override val id: Long, override val seen: Long?) : Own
     @Serializable @SerialName("keep") data class Keep(override val id: Long, override val seen: Long?) : Own
@@ -100,7 +105,7 @@ sealed interface DeviceRequest {
     // ---- Playback and the view's holds
     @Serializable @SerialName("start-playback") data class StartPlayback(override val id: Long) : DeviceRequest
     @Serializable @SerialName("dismiss-reveal") data class DismissReveal(override val id: Long, val reveal: GameDevice.Reveal,
-        val pressedAt: Long) : DeviceRequest
+        val pressedAt: Long, val again: Boolean = false) : DeviceRequest
     @Serializable @SerialName("show-plays") data class ShowPlays(override val id: Long, val on: Boolean) : DeviceRequest
     @Serializable @SerialName("dismiss-show") data class DismissShow(override val id: Long, val show: GameDevice.PlayShow) : DeviceRequest
     @Serializable @SerialName("dismiss-combat-hold") data class DismissCombatHold(override val id: Long, val hold: GameDevice.CombatHold,
@@ -153,7 +158,7 @@ sealed interface DeviceRequest {
 
     // ---- The page's card records, answering the device's lookups ([DeviceAnswer.Lookup])
     @Serializable @SerialName("token-art") data class TokenArtFound(override val id: Long, val query: TokenArtQuery,
-        val scryfallId: String?) : DeviceRequest
+        val picture: org.asyncttwiz.automatum.TokenPicture?) : DeviceRequest
     @Serializable @SerialName("named-card") data class NamedCardFound(override val id: Long, val name: String,
         val definition: arcanum.api.CardDefinition?) : DeviceRequest
 

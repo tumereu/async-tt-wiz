@@ -48,7 +48,8 @@ class AppLayoutTest {
         assertEquals(LayoutChoice.Automatic, LayoutChoice.of("something else"))
     }
 
-    // WEB-022, WEB-084, TBL-034: card sizes are kept for each layout, every slider starting at 1×; the desktop layout draws its cards
+    // WEB-022, WEB-084, TBL-034: card sizes are kept for each layout, every slider starting where TBL-034 says (the phone's Hand at
+    // 1.25×, owner 2026-12-04); the desktop layout draws its cards
     // larger at the same slider sizes (battlefield 4×, hand 5.2×, piles 1.6×, the Stack and panels 2×), the sliders scaling
     // on top, and changing them leaves the phone layout's as they were
     @Test fun cardSizesAreKeptPerLayout() {
@@ -56,7 +57,7 @@ class AppLayoutTest {
         val desktop = CardAppearancePreferences(AppPlatform.current, AppLayout.Desktop)
         assertEquals(1f, phone.read().cardSize)
         assertEquals(1f, phone.read().battlefield)
-        assertEquals(1f, phone.read().size(CardArea.HAND))
+        assertEquals(1.25f, phone.read().size(CardArea.HAND))
         assertEquals(1f, desktop.read().cardSize)
         assertEquals(1f, desktop.read().slider(CardArea.HAND))
         assertEquals(4f, desktop.read().battlefield)
@@ -69,7 +70,7 @@ class AppLayoutTest {
         val again = CardAppearancePreferences(AppPlatform.current, AppLayout.Desktop).read()
         assertEquals(1.5f, again.slider(CardArea.HAND))
         assertEquals(1.5f * 5.2f, again.size(CardArea.HAND), "the slider on top of the desktop's own size")
-        assertEquals(1f, phone.read().size(CardArea.HAND), "the phone layout's unchanged")
+        assertEquals(1.25f, phone.read().size(CardArea.HAND), "the phone layout's unchanged")
         phone.setSize(1.2f)
         assertEquals(1f, desktop.read().cardSize, "the desktop layout's unchanged")
         assertEquals(4f, desktop.read().battlefield)

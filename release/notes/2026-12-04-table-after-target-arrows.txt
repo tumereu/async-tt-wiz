@@ -1,0 +1,1 @@
+2: The table no longer stops on an old board after a spell's target arrows.

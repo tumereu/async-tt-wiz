@@ -807,8 +807,9 @@ class CastController(
         val refusal = route(planned.inputs) ?: return true
         AutomatumLog.refusal(play.gameId, "cast", "$refusal: ${planned.inputs}")
         // I-D56 §5: a cast that would show hidden cards while the line is tentative waits; its card shakes, saying why (TBL-118)
-        shake(card, if (refusal == org.asyncttwiz.protocol.game.GameDevice.REVEALS_HIDDEN) WAIT_TO_CATCH_UP else refusedShakeText(refusal))
-        fail(if (refusal == org.asyncttwiz.protocol.game.GameDevice.REVEALS_HIDDEN) WAIT_TO_CATCH_UP else null)
+        val held = org.asyncttwiz.protocol.game.GameDevice.heldOf(refusal)
+        shake(card, held?.let(::waitToCatchUp) ?: refusedShakeText(refusal))
+        fail(held?.let(::waitToCatchUp))
         return false
     }
 
@@ -844,7 +845,16 @@ class CastController(
         const val BUSY = "Finish the cast first, or drop it with Undo."
         const val TABLE_CHANGED = CastSessions.TABLE_CHANGED
         /** I-D56 §5: the hold text of an action refused because it would show hidden cards while the line is tentative. */
-        const val WAIT_TO_CATCH_UP = "Wait for the other player to catch up: this would show you hidden cards or a random result."
+        /** TRN-159, TRN-160 (owner 2026-12-05): what the information rule held back, as its texts say it. */
+        fun heldWords(held: org.asyncttwiz.protocol.game.GameDevice.Held): String = when (held) {
+            org.asyncttwiz.protocol.game.GameDevice.Held.Cards -> "hidden cards"
+            org.asyncttwiz.protocol.game.GameDevice.Held.Random -> "a random result"
+            org.asyncttwiz.protocol.game.GameDevice.Held.Both -> "hidden cards or a random result"
+        }
+
+        /** TRN-159: the refusal's text for an action the information rule held back for [held]. */
+        fun waitToCatchUp(held: org.asyncttwiz.protocol.game.GameDevice.Held): String =
+            "Wait for the other player to catch up: this would show you ${heldWords(held)}."
 
         /** Whether a dropped cast's [message] is shown by shaking its card (a refusal) rather than said (a failure). */
         fun visual(message: String) = message.endsWith("can't be cast now.") || message.endsWith("can't be played now.") ||

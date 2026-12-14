@@ -42,7 +42,7 @@ fun CardSettings(preferences: CardAppearancePreferences = rememberCardAppearance
             FULL_PICTURE_HAND_TAG, appearance.handFullPicture) { preferences.fullPicture(hand = true, enabled = it) }
         FullPictureSwitch("Battlefield cards: full picture", "Show battlefield cards as their printed card picture",
             FULL_PICTURE_BATTLEFIELD_TAG, appearance.battlefieldFullPicture) { preferences.fullPicture(hand = false, enabled = it) }
-        // TBL-247 (owner 2026-11-29; off by default since 2026-11-30): the mana cost symbols on hand, panel and picker cards, for
+        // TBL-247 (owner 2026-11-29; on by default since 2026-12-04): the mana cost symbols on hand, panel and picker cards, for
         // each layout
         FullPictureSwitch("Show mana costs", "Show the mana cost on your hand's cards and the cards of panels",
             MANA_COSTS_TAG, appearance.manaCosts) { preferences.manaCosts(it) }

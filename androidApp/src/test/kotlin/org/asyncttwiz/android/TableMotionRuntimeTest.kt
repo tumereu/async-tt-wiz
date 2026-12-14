@@ -48,8 +48,8 @@ class TableMotionRuntimeTest {
                 "$owner/HAND" -> c.copy(cards = listOf(id))
                 else -> c
             } }))
-        val target = TablePresentation.scene(TableFixture.game, tableBoard(moved), "a", 412f, 892f, false).items.single { it.cardId == id }
-        val source = TablePresentation.scene(TableFixture.game, tableBoard(initial), "a", 412f, 892f, false).items.single { it.id == "$owner/LIBRARY" }
+        val target = TablePresentation.scene(TableFixture.game, tableBoard(moved), "a", 412f, 892f, false, appearance = PhoneCardAppearance).items.single { it.cardId == id }
+        val source = TablePresentation.scene(TableFixture.game, tableBoard(initial), "a", 412f, 892f, false, appearance = PhoneCardAppearance).items.single { it.id == "$owner/LIBRARY" }
         compose.runOnIdle { state.value = moved }
         // BoxWithConstraints subcomposes on Android's layout traversal, not on the test clock.
         compose.mainClock.advanceTimeByFrame()
@@ -109,8 +109,8 @@ class TableMotionRuntimeTest {
                 PlayZone.HAND -> c.copy(cards = c.cards + "${c.accountId}/LIBRARY/0")
                 else -> c
             } }))
-        val before = TablePresentation.scene(TableFixture.game, tableBoard(initial), "a", 412f, 892f, false)
-        val after = TablePresentation.scene(TableFixture.game, tableBoard(target), "a", 412f, 892f, false)
+        val before = TablePresentation.scene(TableFixture.game, tableBoard(initial), "a", 412f, 892f, false, appearance = PhoneCardAppearance)
+        val after = TablePresentation.scene(TableFixture.game, tableBoard(target), "a", 412f, 892f, false, appearance = PhoneCardAppearance)
         compose.runOnIdle {
             changes?.applyEngine("", jump = true, emptyList(), emptySet())
             state.value = target
@@ -154,7 +154,7 @@ class TableMotionRuntimeTest {
             val target = initial.copy(root = initial.root.copy(id = "tap/$tapped"), board = initial.board.copy(cards = initial.board.cards.map {
                 if (it.id == id) it.copy(tapped = tapped) else it
             }))
-            val item = TablePresentation.scene(TableFixture.game, tableBoard(target), "a", 412f, 892f, false).items.single { it.cardId == id }
+            val item = TablePresentation.scene(TableFixture.game, tableBoard(target), "a", 412f, 892f, false, appearance = PhoneCardAppearance).items.single { it.cardId == id }
             compose.runOnIdle { state.value = target }
             // Flush BoxWithConstraints' Android layout traversals separately before sampling
             // the animation clock; batched clock frames do not run those traversals themselves.
@@ -186,7 +186,7 @@ class TableMotionRuntimeTest {
             TableSurface(TableFixture.game, tableBoard(state.value), "a", false, Modifier.fillMaxSize())
         } }
         compose.waitForIdle()
-        val home = TablePresentation.scene(TableFixture.game, tableBoard(initial), "a", 412f, 892f, false)
+        val home = TablePresentation.scene(TableFixture.game, tableBoard(initial), "a", 412f, 892f, false, appearance = PhoneCardAppearance)
         fun bounds(id: String) = compose.onNodeWithContentDescription(home.items.single { it.id == id }.label).fetchSemanticsNode().boundsInRoot
         val cardBefore = bounds("card/a/BATTLEFIELD/0")
         val handBefore = bounds("card/a/HAND/0")
@@ -201,7 +201,7 @@ class TableMotionRuntimeTest {
         }
         compose.mainClock.advanceTimeBy(5_000); compose.waitForIdle()
         assertEquals(cardBefore, bounds("card/a/BATTLEFIELD/0"), "your battlefield, below the band, stays where it was")
-        assertTrue(TablePresentation.scene(TableFixture.game, tableBoard(opened), "a", 412f, 892f, false).fields.first().gridBounds.y <
+        assertTrue(TablePresentation.scene(TableFixture.game, tableBoard(opened), "a", 412f, 892f, false, appearance = PhoneCardAppearance).fields.first().gridBounds.y <
             home.fields.first().gridBounds.y, "the other player's goes up")
         assertEquals(handBefore, bounds("card/a/HAND/0"))
         compose.runOnIdle { state.value = initial }

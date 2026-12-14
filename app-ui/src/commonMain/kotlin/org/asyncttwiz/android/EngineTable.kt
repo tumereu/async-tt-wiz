@@ -56,6 +56,7 @@ import org.asyncttwiz.protocol.game.AssumeResolves
 import org.asyncttwiz.protocol.game.GameDevice
 import org.asyncttwiz.protocol.game.GameEvent
 import org.asyncttwiz.protocol.game.PlaySettings
+import org.asyncttwiz.protocol.game.SettingsChange
 import org.asyncttwiz.protocol.game.ResponseMode
 import org.asyncttwiz.protocol.game.TableChange
 import org.asyncttwiz.automatum.EngineDrafts
@@ -328,20 +329,51 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
     /**
      * HIS-110 (owner, 2026-11-12: OK dismissed late): the reveals this table's OK dismissed whose dismissal the engine thread
      * hasn't published yet. OK closes the panel at once, on this phone, whatever the engine thread is busy with; the device
-     * catches up ([EngineGame.dismissReveal]). By event: what was dismissed never opens again (HIS-110), so they are kept.
+     * catches up ([EngineGame.dismissReveal]). By reveal ([GameDevice.Reveal.key], problem report E9UCDK: one event can open
+     * several panels, each closed by its own OK): what was dismissed never opens again (HIS-110), so they are kept.
      */
     private val dismissedReveals = mutableStateListOf<String>()
 
+    /** How far back the shown line is looked at for the events of dismissed reveals (a taken-back event is near its end). */
+    private val LINE_LOOKED_AT = 2_000
+
+    /** E9UCDK: the dismissed reveals this table has sent again ([checkHiddenReveal]), once each. */
+    private val revealsSentAgain = HashSet<String>()
+
     /** HIS-110: the reveal whose panel is open on this table: the shown one, unless its OK was tapped already. */
-    fun openReveal(): GameDevice.Reveal? = game()?.observedShown?.reveal?.takeIf { it.event !in dismissedReveals }
+    fun openReveal(): GameDevice.Reveal? = game()?.observedShown?.reveal?.takeIf { it.key !in dismissedReveals }
 
     /** HIS-110: the player tapped the reveal panel's OK on [reveal]: it closes now; the engine thread dismisses it after. */
     fun dismissReveal(reveal: GameDevice.Reveal) {
         val current = game() ?: return
-        if (reveal.event in dismissedReveals) return
-        dismissedReveals += reveal.event
+        if (reveal.key in dismissedReveals) return
+        dismissedReveals += reveal.key
         current.dismissReveal(reveal, org.asyncttwiz.appui.nanoTime())
         sent()
+    }
+
+    /**
+     * HIS-110 (problem report E9UCDK: the game stuck behind a panel the table had hidden): when the board published ([where])
+     * still holds a reveal whose panel this table closed, its dismissal is sent again, once: the engine thread reports a fault
+     * when the device really still held it after the first, and passes over it when the first simply hadn't arrived yet.
+     */
+    fun checkHiddenReveal(where: String) {
+        val g = game() ?: return
+        val shown = g.observedShown ?: return
+        // HIS-110 (review of E9UCDK): a reveal taken back (its event off the shown line: an undo, a branch, a refusal) is forgotten
+        // here as the device forgets it, so should its event come back it opens again
+        val gone = if (dismissedReveals.isEmpty()) emptyList()
+            else forgottenReveals(dismissedReveals, shown.line.takeLast(LINE_LOOKED_AT).mapTo(HashSet()) { it.id }, shown.reveal?.key)
+        if (gone.isNotEmpty()) {
+            dismissedReveals.removeAll(gone)
+            revealsSentAgain.removeAll(gone.toSet())
+            AppLog.info("game", "Reveals dismissed here forgotten, taken back ($where): $gone")
+        }
+        val held = shown.reveal ?: return
+        if (held.key !in dismissedReveals || !revealsSentAgain.add(held.key)) return
+        AppLog.info("game", "Reveal ${held.key} still held on the board published ($where) though its panel closed here: its " +
+            "dismissal is sent again")
+        g.dismissReveal(held, org.asyncttwiz.appui.nanoTime(), again = true)
     }
 
     override fun showing(): Boolean = game()?.observedShown?.show != null
@@ -404,7 +436,7 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
     fun undo(): Boolean {
         // STK-025, HIS-084 (owner playtest 2026-11-05 evening): an interaction's undo point is its start: with a cast or
         // activation open (nothing sent yet) Undo drops it, landing just before it began, where it would after it was made
-        if (dropInteraction()) { AppLog.info("engine", "Undo dropped the open cast (or closed the combat costs panel, CMB-098)"); return true }
+        if (dropInteraction()) return true
         val g = game() ?: return false
         // Owner problem report 2026-11-05: Attack is worked out off the main thread first; an Undo tapped meanwhile was
         // made before it (taking back what came before, then the attack refused)
@@ -488,10 +520,10 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
                 status.reason == GameDevice.Wait.Request && shown.request?.by == viewer ->
                     WaitAction("Cancel request", Icons.Outlined.Close, assumption = false) { g.cancelRequest(); pump() }
                 // TRN-067, TRN-071 (owner gallery review, 2026-11-06): where assuming their answer would show hidden
-                // information or a random result, Assume shows greyed; holding it says why
-                status.reason == GameDevice.Wait.HiddenCards -> WaitAction(
+                // information (or a random result a branch wouldn't work out again), Assume shows greyed; holding it says why
+                status.reason is GameDevice.Wait.HeldBack -> WaitAction(
                     if (state.stack.isNotEmpty()) "Assume resolves" else "Assume pass", AssumeIcon,
-                    refusal = "Assuming this would show you hidden cards or a random result: wait for $name.") {}
+                    refusal = "Assuming this would show you ${CastController.heldWords((status.reason as GameDevice.Wait.HeldBack).held)}: wait for $name.") {}
                 else -> null
             }
         }
@@ -507,13 +539,25 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
      * status and board, else the shown status on the live board ([live]: the board published, whatever step of it the table
      * still draws), the blocks placed to assume drawn on it (CMB-040). Never the step being animated.
      */
-    class Real(val status: GameDevice.Status?, val board: TableBoard, val rest: Boolean)
+    class Real(val status: GameDevice.Status?, val board: TableBoard, val rest: Boolean,
+        /** TRN-119 (owner 2026-12-04): the point is where the device's own steps land ([EngineGame.Shown.landing]). */
+        val landing: Boolean = false,
+        /** TRN-119, R1: steps the device makes by itself come and where they land can't be foreseen
+         * ([EngineGame.Shown.landingUnknown]): the main button shows Skip. */
+        val unknown: Boolean = false,
+        /** DE-2: a reveal panel opens on the way to the point ([EngineGame.Rest.revealOnWay]): the main button shows Skip. */
+        val revealOnWay: Boolean = false)
 
-    /** [Real] now; [live]: the board the table draws (taken when no live board of its play is published). */
+    /** [Real] now; [live]: the board the table draws (taken when no live board of its play is published). TRN-119 (owner
+     * 2026-12-04): while the device is about to make steps of its own, where they land. */
     fun real(live: TableBoard): Real {
         val published = game()?.observedShown ?: return Real(status(), live, false)
+        val landing = published.landing
+        if (landing != null) return Real(landing.status, landing.board, true, landing = true, revealOnWay = landing.revealOnWay)
         val rest = published.rest
-        if (rest != null) return Real(rest.status, rest.board, true)
+        if (published.landingUnknown) return Real(rest?.status ?: published.status, rest?.board ?: live, true, unknown = true,
+            revealOnWay = rest?.revealOnWay == true)
+        if (rest != null) return Real(rest.status, rest.board, true, revealOnWay = rest.revealOnWay)
         // The table's live board (the one published: the screen's state, whatever step of it the table still draws)
         val board = shown()?.takeIf { it.playId == live.playId } ?: live
         return Real(published.status, assuming()?.board(board) ?: board, false)
@@ -524,7 +568,8 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
      * hold) or playback behind its rest point (the catch-up's pause included). */
     fun skipNeeded(): Boolean = viewBusy() || deviceSkip()
 
-    private fun deviceSkip(): Boolean = game()?.observedShown?.let { it.rest != null || it.moments.isNotEmpty() } == true
+    private fun deviceSkip(): Boolean = game()?.observedShown?.let {
+        it.rest != null || it.moments.isNotEmpty() || it.landing != null || it.landingUnknown } == true
 
     /** TRN-165: the table's own animations still playing (set by the table). */
     var viewBusy: () -> Boolean = { false }
@@ -534,7 +579,9 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
 
     /** TRN-165: a press of the main button waiting for the board after its skip ([EngineGame.skipToRest]): made once that board
      * ([version]) is drawn, when the button still says [label] there; [hold]: its hold. */
-    class PendingPress(val label: String, val hold: Boolean, val version: Long)
+    class PendingPress(val label: String, val hold: Boolean, val version: Long,
+        /** TRN-119: pressed where the device's own steps were foreseen to land (not made there: logged as a wrong guess). */
+        val landing: Boolean = false)
 
     /** TRN-165: the press waiting for its skip's board (the main button acts on it, [QuickActionStrip]). */
     var pendingPress by mutableStateOf<PendingPress?>(null)
@@ -551,13 +598,20 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
         val g = game() ?: return false
         val shown = g.observedShown
         val device = deviceSkip()
+        val landing = shown?.landing != null
         AppLog.info("game", "Main button ${if (hold) "hold" else "tap"} \"$label\" while the view still plays: skipped first " +
             "(the table's animations ${viewBusy()}, view holds ${shown?.moments?.size ?: 0}, rest ahead ${shown?.rest != null}, " +
-            "status ${shown?.status?.let { it::class.simpleName }})" + if (device) "; made once the device shows where the view rests" else "; made now")
+            "landing ${if (landing) "foreseen" else if (shown?.landingUnknown == true) "unknown" else "none"}, " +
+            "status ${shown?.status?.let { it::class.simpleName }})" + when {
+                !device -> "; made now"
+                label == SKIP_LABEL -> "; it stops where the player acts next"
+                landing -> "; deferred until the phone's own steps are made, then made where they land if the button still says the same"
+                else -> "; made once the device shows where the view rests"
+            })
         skipView("the main button's \"$label\"")
         if (!device) return false
         pendingPress = null
-        g.skipToRest(label) { version -> pendingPress = PendingPress(label, hold, version); pump() }
+        g.skipToRest(label) { version -> checkHiddenReveal("after the skip"); pendingPress = PendingPress(label, hold, version, landing); pump() }
         return true
     }
 
@@ -590,6 +644,14 @@ val AssumeIcon = Icons.Outlined.FastForward
 
 /** TRN-063 (owner, 2026-11-10): whether the main button draws [action] in the Assume violet: an Assume that can act now (a
  * greyed one stays greyed; Cancel is the viewer's own action, drawn as the others). */
+/**
+ * HIS-110 (review of E9UCDK): of the reveal keys a table's OK dismissed ([GameDevice.Reveal.key], "event#index"), those to forget:
+ * their event is no longer on the shown line [onLine] (taken back), and the device doesn't hold that reveal now ([held]: a game
+ * loaded at its event keeps it off the line).
+ */
+internal fun forgottenReveals(dismissed: List<String>, onLine: Set<String>, held: String?): List<String> =
+    dismissed.filter { key -> key != held && key.substringBeforeLast('#') !in onLine }
+
 fun assumeLook(action: EngineTableRoutes.WaitAction): Boolean = action.assumption && action.refusal == null
 
 /**
@@ -622,8 +684,7 @@ val LocalEngineRoutes = staticCompositionLocalOf<EngineTableRoutes?> { null }
 
 /** The note for a refusal of the player's own action (SYS-012: never dropped silently), or null when it shakes instead
  * (any other refusal: what it was made on, or the main button, [TableToolkitController.refusedShake]). */
-fun refusedText(reason: String): String? = when (reason) {
-    GameDevice.REVEALS_HIDDEN -> CastController.WAIT_TO_CATCH_UP
+fun refusedText(reason: String): String? = GameDevice.heldOf(reason)?.let(CastController::waitToCatchUp) ?: when (reason) {
     "stale", "newLine" -> NOT_TAKEN
     GameDevice.DRAFT_DROPPED -> NOT_TAKEN
     else -> null
@@ -654,6 +715,14 @@ fun refusedShakeText(reason: String): String = when (reason) {
         mapOf("reason" to reason))
 }
 
+/**
+ * TBL-118, SYS-139 (owner problem report FRY44N, 2026-12-12): what a refused step of a choice the table runs (a block, a pick)
+ * says: waiting to catch up, the game having moved on ([refusedText]), an open undo request, or the catch-all reported as a
+ * fault ([refusedShakeText]), never a bare "not allowed".
+ */
+fun flowRefusalText(reason: String): String = GameDevice.heldOf(reason)?.let(CastController::waitToCatchUp)
+    ?: refusedText(reason) ?: refusedShakeText(reason)
+
 /** SYS-139: the catch-all of a refusal of the player's own action the device took as allowed. */
 const val REFUSED_NOW = "The game didn't allow that now."
 
@@ -667,7 +736,7 @@ const val NOT_TAKEN = "That wasn't taken: the game moved on first. The table sho
  * and the button holds nothing, in plain words; null where nobody else is waited on (your own events on their way, an undo
  * request or a result suggestion, answered in their own dialogs). */
 fun quietWaitText(wait: GameDevice.Wait, opponent: String): String? = when (wait) {
-    is GameDevice.Wait.Respond, is GameDevice.Wait.MayAct, GameDevice.Wait.HiddenCards -> "$opponent's answer…"
+    is GameDevice.Wait.Respond, is GameDevice.Wait.MayAct, is GameDevice.Wait.HeldBack -> "$opponent's answer…"
     GameDevice.Wait.Blockers -> "$opponent is blocking…"
     GameDevice.Wait.Keep -> "$opponent's mulligan…"
     is GameDevice.Wait.Choosing -> "$opponent is choosing…"
@@ -683,7 +752,7 @@ fun waitingText(wait: GameDevice.Wait, play: TableBoard, opponent: String): Stri
     GameDevice.Wait.Keep -> "$opponent is deciding on a mulligan"
     is GameDevice.Wait.Choosing -> "$opponent is choosing" + (wait.source?.let { engineName(play, it) }?.let { " · $it" } ?: "")
     GameDevice.Wait.TheirTurn -> "Waiting for $opponent"
-    GameDevice.Wait.HiddenCards -> "Waiting for $opponent · going on would show you hidden cards or a random result"
+    is GameDevice.Wait.HeldBack -> "Waiting for $opponent · going on would show you ${CastController.heldWords(wait.held)}"
     GameDevice.Wait.Request -> "Waiting for the undo request to be answered"
     GameDevice.Wait.Suggestion -> "Waiting for an answer to the suggested result"
     GameDevice.Wait.Sending -> null
@@ -750,7 +819,7 @@ fun ResponseMode.meaning(): String = when (this) {
     ResponseMode.AutoSkip -> "As Normal, but go on by itself where you can't respond, and answer questions with only one answer."
 }
 
-private val MODES = listOf<ResponseMode>(ResponseMode.FullControl, ResponseMode.Normal, ResponseMode.AutoSkip)
+private val MODES: List<ResponseMode> get() = ResponseMode.order
 
 /** "Assume resolves" (HIS-096): the choice's name, its short form for the quick action, and what it means. */
 fun AssumeResolves.label(): String = when (this) {
@@ -789,15 +858,15 @@ fun RowScope.EngineToggleCells(routes: EngineTableRoutes, enabled: Boolean) {
     // Read on every board published: the settings shown are the newest
     val shown = game.observedShown ?: return
     val settings = shown.settings
-    // Each change is made on the settings as they are at the tap (a second tap before the row is drawn again goes on from
-    // the first's)
-    fun set(change: (PlaySettings) -> PlaySettings) { game.settings(change(game.observedShown?.settings ?: settings)); routes.pump() }
+    // Each change is made where the device is, on its settings as they are then (a second tap before the row is drawn again
+    // goes on from the first's; a Remember or a hold key in between is kept)
+    fun set(change: SettingsChange) { game.change(change); routes.pump() }
     val autotap = Triple("Autotap mana", "Autotap\nmana", Icons.Outlined.WaterDrop) to
-        ({ set { it.copy(autotap = !it.autotap) } } to settings.autotap)
+        ({ set(SettingsChange.ToggleAutotap) } to settings.autotap)
     // TRN-059, HIS-095 (owner 2026-11-07, report WDKHSB): catch-up playback's response mode cell is live play's (name,
     // colour, a tap going on to the next mode), so the mode it stops by always shows
     val mode = Triple("Response mode", "${settings.mode.label()}\n(mode)", Icons.Outlined.Tune) to
-        ({ set { it.copy(mode = MODES[(MODES.indexOf(it.mode) + 1) % MODES.size]) } } to null)
+        ({ set(SettingsChange.NextMode) } to null)
     // TRN-059 (owner playtest 2026-11-12, the always-show rule): the three cells always show in the same places; in catch-up
     // playback, where the device assumes nothing, Assume resolves stays greyed (a tap shakes it, holding it says why)
     val assumeIdle = shown.behind
@@ -805,7 +874,7 @@ fun RowScope.EngineToggleCells(routes: EngineTableRoutes, enabled: Boolean) {
         mode,
         // TRN-059: a tap goes on to the next of Never, Normal, When they have no mana and Always
         Triple("Assume resolves setting", "Assume:\n${settings.assume.short()}", Icons.Outlined.FastForward) to
-            ({ set { it.assuming(it.assume.next) } } to null),
+            ({ set(SettingsChange.NextAssume) } to null),
         autotap)
     for ((what, action) in cells) key(what.first) {
         val (name, label, icon) = what
@@ -854,7 +923,7 @@ fun EngineTableRoutes.nextResponseMode(): Boolean {
     val settings = game.observedShown?.settings ?: return false
     val next = MODES[(MODES.indexOf(settings.mode) + 1) % MODES.size]
     AppLog.info("game", "Response mode by its hotkey: ${settings.mode.label()} -> ${next.label()}")
-    game.settings(settings.copy(mode = next)); pump()
+    game.change(SettingsChange.NextMode); pump()
     return true
 }
 
@@ -871,7 +940,7 @@ fun EngineTableRoutes.holdControl(key: String): ResponseMode? {
         return null
     }
     AppLog.info("game", "Response mode held in Control by $key: ${settings.mode.label()} -> Control until it is released")
-    game.settings(settings.copy(mode = ResponseMode.FullControl)); pump()
+    game.change(SettingsChange.Mode(ResponseMode.FullControl)); pump()
     return settings.mode
 }
 
@@ -884,7 +953,8 @@ fun EngineTableRoutes.releaseControl(previous: ResponseMode, why: String) {
         return
     }
     AppLog.info("game", "Response mode hold ended ($why): Control -> ${previous.label()}")
-    game.settings(settings.copy(mode = previous)); pump()
+    // Only while still Control on the device (a change made meanwhile is kept)
+    game.change(SettingsChange.Mode(previous, onlyFrom = ResponseMode.FullControl)); pump()
 }
 
 /** TRN-059: what holding the greyed Assume resolves cell says in catch-up playback, where the device assumes nothing. */
@@ -916,12 +986,17 @@ fun EngineAsyncHost(toolkit: TableToolkitController, routes: EngineTableRoutes, 
     // HIS-110: a reveal, the other player's or your own, stops the view until dismissed, before anything else docked above the hand
     // (owner, 2026-11-12) OK closes it at once on this phone, before the engine thread has published the dismissal
     val reveal = routes.openReveal().takeIf { !reviewing }
+    // HIS-110 (problem report E9UCDK): a panel closed here never leaves the device holding playback behind it
+    LaunchedEffect(shown) { routes.checkHiddenReveal("board ${shown.version}") }
     if (reveal != null) AboveHand(handRow(scene, routes.viewer), PromptPlace.Choice) {
         // HIS-110: named by who revealed (Bob, when Alice's spell makes him reveal his hand), as the card's text has it
         RevealPanel(play, routes.viewer, reveal, if (reveal.by.value == routes.viewer) "You" else names[reveal.by.value] ?: opponent,
-            (reveal.left?.owner ?: reveal.exiled?.owner)?.let { names[it.value] } ?: opponent) {
-            AppLog.info("game", "Reveal OK pressed: ${reveal.by.value.take(8)} revealed ${reveal.cards.map { it.value }} in ${reveal.event}; " +
-                "the panel closes at once")
+            (reveal.left?.owner ?: reveal.exiled?.owner ?: reveal.looked?.owner)?.let { names[it.value] } ?: opponent,
+            // STK-244: the chooser of a choice's panel, by name
+            reveal.choice?.chooser?.let { if (it.value == routes.viewer) "You" else names[it.value] ?: opponent } ?: opponent) {
+            AppLog.info("game", "Reveal OK pressed: ${reveal.by.value.take(8)} revealed ${reveal.cards.map { it.value }} in ${reveal.event}, " +
+                "panel ${reveal.index + 1} of the event" + (reveal.choice?.let { c -> ", a choice's panel (${c.chooser.value.take(8)}'s, ${c.how}, " +
+                "chosen ${c.chosen?.map { it.value } ?: "not yet"}): OK only acknowledges it" } ?: "") + "; the panel closes at once")
             routes.dismissReveal(reveal)
         }
     }
@@ -1011,10 +1086,13 @@ fun EngineAsyncHost(toolkit: TableToolkitController, routes: EngineTableRoutes, 
         while (game.notes.isNotEmpty()) {
             when (val note = game.notes.removeAt(0)) {
                 // HIS-185, SYS-078 (owner, 2026-11-22): a branch shows no note (the centre text says it, HIS-190); what it
-                // took back is only logged, naming the first real action of yours taken back (problem report DY6VCM)
+                // took back is only logged, naming the first real action of yours taken back (problem report DY6VCM) and the first
+                // event of yours with its input (problem report QJL33K: which choice wasn't made again)
                 is GameDevice.Note.Branched -> AppLog.info("game", "Branch, shown without a note: " + EngineEventText.branched(
                     names[note.by.value] ?: opponent, note.discarded, note.actions, game.observedShown?.engine, routes.viewer) +
-                    " (${note.takenBack.size} events taken back, ${note.actions.size} of them actions of yours)")
+                    " (${note.takenBack.size} events taken back, ${note.actions.size} of them actions of yours; the first of yours " +
+                    (note.takenBack.firstOrNull { it.author == routes.viewer }?.let { e ->
+                        "${e.id.take(8)}: ${e.engine?.steps?.firstNotNullOfOrNull { it.input } ?: "a table change"}" } ?: "none") + ")")
                 // HIS-099, HIS-168 (owner, 2026-11-22): the other player's undo of events you had seen: your board goes back
                 // the way it came, with no text at the top (logged by the transition, EngineTableScreen)
                 is GameDevice.Note.TakenBack -> {}
@@ -1119,6 +1197,8 @@ fun playbackWait(shown: GameEvent?, delay: Long, mode: ResponseMode, previous: G
     shown.engine == null && shown.table.all { it is TableChange.AttackDraft || it is TableChange.BlockDraft ||
         it is TableChange.EarlyAnswered } -> QUICK_PLAYBACK_MS
     EnginePlaybackPace.leavesStackEntry(shown) -> 0L
+    // HIS-279 (Macros, owner 2026-12-06): the rounds of the other player's repeat go by at a quick pace
+    shown.macro != null -> minOf(delay, QUICK_PLAYBACK_MS)
     else -> delay
 }
 

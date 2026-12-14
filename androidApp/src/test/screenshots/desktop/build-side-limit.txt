@@ -1,0 +1,1 @@
+Alice's Build on the desktop layout in a pod whose sideboard limit is 1, with two cards in Side, one of them a land: its header reads "Side 1 + 1 = 2 / 1", followed by the amber warning icon of a Side over its limit.

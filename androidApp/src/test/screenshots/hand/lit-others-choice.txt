@@ -1,0 +1,1 @@
+Bob waits while Alice discards at her cleanup step: nobody holds priority and no panel of his is open, so his hand stays lit, and a tap on it does nothing (no shake, no bubble).

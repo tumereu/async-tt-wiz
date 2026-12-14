@@ -17,8 +17,9 @@ import kotlin.test.fail
  * each turn a Mountain and an Ember Cub, passing otherwise, never attacking or blocking, until Alice declares attackers
  * with [until]'s condition met. [online] says who is online (the green dot each sees of the other).
  */
-internal class EngineCombatScenario(val f: EngineGameFixture = EngineGameFixture(creatures = true)) {
-    val sim = EngineAppSim(f)
+internal class EngineCombatScenario(val f: EngineGameFixture = EngineGameFixture(creatures = true),
+    worker: (String) -> EngineWorker = { EngineWorker.Direct }) {
+    val sim = EngineAppSim(f, worker)
     val alice = sim.load(f.a)
     val bob = sim.load(f.b)
     val me = PlayerId(f.a)

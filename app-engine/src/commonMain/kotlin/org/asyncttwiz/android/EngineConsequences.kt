@@ -45,8 +45,8 @@ object EngineConsequences {
      * HIS-246: the indented lines under [event]'s line for [viewer], named as [state] lets them see, from the [part] of its
      * changes asked for.
      */
-    fun of(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, sight: EngineEventText.Sight? = null,
-        part: Part = Part.All): List<Line> {
+    fun of(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed,
+        sight: EngineEventText.Sight? = null, part: Part = Part.All): List<Line> {
         val all = event.engine?.changes.orEmpty()
         val start = if (part == Part.BeforeCombatDamage || part == Part.CombatDamage) combatDamageStart(all) else null
         val triggersOnly = part == Part.Triggers
@@ -56,7 +56,7 @@ object EngineConsequences {
             else -> all.subList(start, all.size)
         })
         if (changes.isEmpty()) return emptyList()
-        val reader = Reader(changes, state, viewer, names, sight)
+        val reader = Reader(changes, state, viewer, names, sight, departed, event.id)
         // HIS-246 (owner 2026-11-29): a cast's or an activation's line says first what paid its mana
         val paidIds = if (part == Part.All || part == Part.BeforeCombatDamage) paidSources(event, changes, reader) else emptyList()
         val paid = paidWith(event, paidIds, reader)
@@ -136,16 +136,17 @@ object EngineConsequences {
      * their players' colours (HIS-240), never what [viewer] couldn't see (HIS-062: "a card"); of a spell hidden from [viewer]
      * only what its costs did in the open. Empty for any other event.
      */
-    fun choices(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, sight: EngineEventText.Sight? = null): List<Line> {
+    fun choices(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed,
+        sight: EngineEventText.Sight? = null): List<Line> {
         val acting = acting(event) ?: return emptyList()
         val changes = effective(event.engine?.changes.orEmpty())
-        val reader = Reader(changes, state, viewer, names, sight)
+        val reader = Reader(changes, state, viewer, names, sight, departed, event.id)
         val item = acting.item
         val facts = castFacts(item, changes, state)
         val lines = ArrayList<Line>()
         val shown = acting.spell == null || EngineEventText.visibleName(acting.spell, state, viewer, sight) != null
         if (item != null && shown) {
-            // STK-050, STK-220: each chosen mode as the Stack list says it, the other player's "you" by their name
+            // STK-050, STK-220: each chosen mode as the Stack list says it, the other player's "you" with their name in brackets
             for (mode in org.asyncttwiz.automatum.StackAbilityText.modes(item)) {
                 val text = mode.trim().removeSuffix(".")
                 lines += if (item.controller.value == viewer) Line(listOf(text to null))
@@ -156,6 +157,9 @@ object EngineConsequences {
                         }
                     })
             }
+            // CR 601.2b, 118.9 (owner, 2026-12-01): the alternative cost it was cast for ("evoked", "with flashback", "without paying
+            // its mana cost")
+            facts?.let(::alternativeWords)?.let { lines += Line(listOf(it to null)) }
             // CR 601.2b, 702.33d: the optional costs paid, by keyword (multikicker is a kicker, CR 702.33c)
             for (paid in facts?.paid.orEmpty()) {
                 val keyword = paid.keyword ?: continue
@@ -183,6 +187,25 @@ object EngineConsequences {
         }
         return lines
     }
+
+    /**
+     * HIS-253 (owner, 2026-12-01: name the alternative costs after " · " as the optional costs): the alternative cost a spell was
+     * cast for ([facts], CR 118.9) as its line says it: "without paying its mana cost" (a permission or effect saying so), a
+     * keyword's own word where it has one ("evoked", "dashed", "face down" for morph and disguise), else "with <keyword>" ("with
+     * flashback", "with madness"), and "for an alternative cost" for one without a keyword. Null when it was cast for its mana cost.
+     */
+    fun alternativeWords(facts: arcanum.engine.state.CastFacts): String? {
+        if (facts.withoutPayingManaCost) return "without paying its mana cost"
+        val alternative = facts.alternative ?: return null
+        val name = alternative.keyword?.text?.lowercase() ?: return "for an alternative cost"
+        return ALTERNATIVE_WORDS[name] ?: "with $name"
+    }
+
+    /** HIS-253: the alternative cost keywords whose cast has a word of its own ([alternativeWords]). */
+    private val ALTERNATIVE_WORDS = mapOf("evoke" to "evoked", "overload" to "overloaded", "bestow" to "bestowed", "dash" to "dashed",
+        "blitz" to "blitzed", "escape" to "escaped", "prowl" to "prowled", "surge" to "surged", "emerge" to "emerged", "cleave" to "cleaved",
+        "warp" to "warped", "disturb" to "disturbed", "foretell" to "foretold", "morph" to "face down",
+        "megamorph" to "face down", "disguise" to "face down")
 
     /** What [Acting]'s costs did as its line says it (HIS-253): the life paid, and each object its costs moved or tapped with
      * the verb its line uses ("sacrificed", "discarded", "returned", "exiled": a [Move]; "tapped": a [Change.Status]). */
@@ -488,7 +511,10 @@ object EngineConsequences {
 
     /** Names what an event's changes are about as [viewer] may see them. */
     private class Reader(val changes: List<Change>, val state: GameState?, val viewer: String, val names: Map<String, String>,
-        val sight: EngineEventText.Sight?) {
+        val sight: EngineEventText.Sight?,
+        /** HIS-254, HIS-062 (problem report 2R59LS): the objects that left in the loaded events, for one older than the engine's
+         * last known information; [event] the event read. */
+        val departed: Departed, val event: String) {
         val seen: Set<ObjectId> by lazy {
             val s = state ?: return@lazy emptySet()
             sight?.takeIf { it.state === s && it.viewer == viewer }?.ids ?: arcanum.engine.Host.visible(s, PlayerId(viewer))
@@ -537,8 +563,8 @@ object EngineConsequences {
                 else Named("${whose(controller).text} face-down creature", null)
         }
 
-        /** A card drawn: named for its owner, a count for anyone else (HIS-062). */
-        fun drawn(m: Move): Named? = if (m.after.owner.value != viewer) null
+        /** A card drawn: named for its owner, a count for anyone else (HIS-062); named to everyone in a replay (HIS-263). */
+        fun drawn(m: Move): Named? = if (m.after.owner.value != viewer && sight?.replay != true) null
             else Named(objectName(m.after) ?: objectName(m.before) ?: missing("drawn card without a name", "a card", m.after.id), m.after.owner.value)
 
         /** A card exiled to pay a cost: named for everyone unless it went face down, then "a card" (HIS-062). */
@@ -547,8 +573,8 @@ object EngineConsequences {
             return Named(name ?: "a card", m.before.ctl.value.takeIf { name != null })
         }
 
-        /** [id]'s object: as it is now, as it left in these changes, else null. */
-        fun objectOf(id: ObjectId): GameObject? = state?.objects?.get(id) ?: movedFrom(id)
+        /** [id]'s object: as it is now, as it left in these changes, as it left in a later loaded event, else null. */
+        fun objectOf(id: ObjectId): GameObject? = state?.objects?.get(id) ?: movedFrom(id) ?: departed[id]?.obj
 
         /** A card discarded or milled: public where it went (a graveyard), so named for everyone. */
         fun public(m: Move): Named {
@@ -564,7 +590,7 @@ object EngineConsequences {
         }
 
         private fun hiddenObject(id: ObjectId): Named {
-            val o = state?.objects?.get(id) ?: movedFrom(id)
+            val o = state?.objects?.get(id) ?: movedFrom(id) ?: departed[id]?.obj
             return if (o != null && o.zone == Zone.Battlefield) Named("${whose(o.ctl).text} face-down creature", null) else Named("a card", null)
         }
 
@@ -572,11 +598,12 @@ object EngineConsequences {
             .flatMap { it.moves }.firstOrNull { it.before.id == id }?.before
 
         private fun controllerOf(id: ObjectId): PlayerId? = state?.objects?.get(id)?.controller ?: movedFrom(id)?.controller
-            ?: state?.let { arcanum.engine.Inspect.lastKnown(it, id) }?.let { it.controller ?: it.owner }
+            ?: state?.let { arcanum.engine.Inspect.lastKnown(it, id) }?.let { it.controller ?: it.owner } ?: departed[id]?.obj?.ctl
 
         /**
-         * [id] by name as the viewer may see it: as it is now when it's still there, else as it was when it left in this event
-         * or by its last known information, only where that was public (HIS-062); null when hidden.
+         * [id] by name as the viewer may see it: as it is now when it's still there, else as it was when it left in this event,
+         * by its last known information or as it left in a later loaded event ([departed]), only where that was public
+         * (HIS-062); null when hidden.
          */
         fun name(id: ObjectId): String? {
             val s = state
@@ -592,13 +619,20 @@ object EngineConsequences {
                 if (o.zone == Zone.Hand && o.owner.value == viewer) return objectName(o)
                 return null
             }
-            val known = s?.let { arcanum.engine.Inspect.lastKnown(it, id) } ?: return null
+            val known = s?.let { arcanum.engine.Inspect.lastKnown(it, id) } ?: return departedName(id)
             val n = known.characteristics?.name?.takeIf { it.isNotEmpty() } ?: return null
             return when (known.zone) {
                 Zone.Hand -> n.takeIf { known.owner.value == viewer }
                 Zone.Library -> null
                 else -> n
             }
+        }
+
+        /** [id] as it left in a later loaded event, where it was then, named only where the viewer could see it (HIS-062). */
+        private fun departedName(id: ObjectId): String? {
+            val gone = departed[id] ?: return null
+            EngineEventText.noteDeparted(event, id, gone)
+            return gone.name?.takeIf { EngineEventText.departedVisible(gone.obj, viewer) }
         }
     }
 }

@@ -664,6 +664,7 @@ internal object Payment {
             manaSourceColors = CastFacts.sourceColors(spent.map { it.color }, spent.filter { it.source != null }.map { it.color }),
             paid = paidCosts(plan),
             alternative = alternativePaid(plan),
+            withoutPayingManaCost = plan.permission?.first?.withoutPaying == true,
             modesChosen = (o.castOrNone.modesChosen + plan.choices.modes).distinct(),
             paidWith = Bindings(paidWith.map { (way, ids) -> way.toString() to NamedValue.Objects(ids) as NamedValue }.toMap()),
             // blb: the opponent chosen for a gift (CR 702.174a)

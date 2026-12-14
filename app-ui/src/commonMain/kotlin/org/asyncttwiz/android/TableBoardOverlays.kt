@@ -76,6 +76,8 @@ inline fun TableBoardOverlays(game: GameSummary, play: TableBoard, accountId: St
     }
     TableChangeOverlay(runtime.changes, accountId, scene.appearance,
         item = { id -> rendered.value.items[id] })
+    // TBL-249: the coin chips of the coins flipped in the events shown
+    if (runtime.changes?.coins?.isNotEmpty() == true) CoinFlipChips(runtime.changes, accountId, scene, remember(game) { gameNames(game) })
     ResultActions.pendingPresentation(game, play, accountId)?.let { result ->
         val board = scene.boardArea
         Box(if (board == null) Modifier.fillMaxSize() else

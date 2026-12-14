@@ -312,7 +312,10 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
     // D2 (SYS-041): the table pans past an open Automatum panel by its height
     val dockedPanels = remember(coordinator) { DockedPanels().also { panels -> coordinator.panelInset = { panels.height } } }
     val computedBoard = rememberComputedBoard(play, accountId)
-    CompositionLocalProvider(LocalTableTapRelay provides relay, LocalTableChanges provides runtime.changes, LocalComputedBoard provides computedBoard,
+    // STK-220 (faults HY55HQ, EXFKFB): every Inspect on the table names the players, the other zones' chip's popup too, not only
+    // the toolkit's panels
+    val playerNames = remember(game) { gameNames(game) }
+    CompositionLocalProvider(LocalPlayerNames provides playerNames, LocalTableTapRelay provides relay, LocalTableChanges provides runtime.changes, LocalComputedBoard provides computedBoard,
         LocalOpponentPresence provides runtime.opponentPresence, LocalTableQuickChat provides runtime.quickChat,
         LocalDockedPanels provides dockedPanels, LocalDesktopHover provides desktopHover.takeIf { desktopFrame != null },
         LocalFingerTargets provides fingerTargets.takeIf { desktopFrame != null }) {
@@ -618,25 +621,17 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
             // are dimmed (as the Stack list's, STK-048)
             val dimmed = if (toolkit?.let { it.cast.targeting || it.flows.targeting } != true) emptySet() else scene.battlefieldGroups
                 .firstOrNull { it.key == scene.expandedGroup }?.members.orEmpty().filterNotTo(HashSet()) { it in castGlow }
-            // ZON-095 (owner notes 2026-11-14): while a cast, a choice or another panel is open the viewer's hand is dimmed
+            // ZON-095 (owner, 2026-12-01): while a panel of the viewer's is open their hand is dimmed, unless it is what is picked
             val handDim = toolkit != null && !runtime.reviewing && toolkit.handDimmed(play)
-            // TBL-128 (owner, report 8KK2M6): and while nobody holds priority; logged when it starts and ends
-            val noPriorityDim = handDim && toolkit?.nobodyHoldsPriority(play) == true
-            val noPriorityDimLogged = remember { booleanArrayOf(false) }
-            LaunchedEffect(noPriorityDim) {
-                if (noPriorityDim == noPriorityDimLogged[0]) return@LaunchedEffect
-                noPriorityDimLogged[0] = noPriorityDim
-                AppLog.info("table", "Hand row of ${accountId.take(8)} " + if (noPriorityDim) "dimmed: nobody holds priority " +
-                    "(taps do nothing, holding inspects)" else "lit again: a player holds priority")
-            }
-            // ZON-095, TRN-125 (owner, 2026-11-29): and under the Keep / Bottom screen after a mulligan; logged when it starts and ends
-            val keepBottomDim = handDim && toolkit?.keepBottomOpen(play) == true
-            val keepBottomDimLogged = remember { booleanArrayOf(false) }
-            LaunchedEffect(keepBottomDim) {
-                if (keepBottomDim == keepBottomDimLogged[0]) return@LaunchedEffect
-                keepBottomDimLogged[0] = keepBottomDim
-                AppLog.info("table", "Hand row of ${accountId.take(8)} " + if (keepBottomDim) "dimmed under the Keep / Bottom screen " +
-                    "(taps do nothing, holding inspects)" else "lit again: the Keep / Bottom screen closed")
+            // ZON-095, ZON-137: why the hand row is dimmed, or lit but inert, logged when it changes (in a few words, so a choice's
+            // details changing logs nothing)
+            val handWhy = if (toolkit == null || runtime.reviewing) null else toolkit.handInertWhy(play)?.substringBefore(" (")
+            val handWhyLogged = remember { arrayOf<String?>(null) }
+            LaunchedEffect(handWhy) {
+                if (handWhy == handWhyLogged[0]) return@LaunchedEffect
+                handWhyLogged[0] = handWhy
+                AppLog.info("table", "Hand row of ${accountId.take(8)} " + (handWhy?.let { "$it (taps do nothing, holding inspects)" }
+                    ?: "takes taps again"))
             }
             // TBL-117 (owner playtest 2026-11-06): the glow of the card a finger is down on grows a little and brightens
             val pressedId by remember(coordinator) { derivedStateOf { preview.pressedId } }
@@ -693,6 +688,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
             // What lies on or by the combat band, which pans and zooms with the battlefields: laid out with the camera as it is now
             CurrentScene(sceneNow) { now ->
                 CombatAreaOverlay(toolkit?.combat, play, now, accountId, writable && !runtime.reviewing,
+                    names = mapOf(game.inviter.accountId to game.inviter.username, game.recipient.accountId to game.recipient.username),
                     pressed = { pressGlow.value }, dragged = { preview.scope?.contextId }, bandShift = bandShift, chipAreas = chipAreas) { item ->
                     rendered.value.items[item.id]?.bounds ?: item.bounds }
             }
@@ -739,7 +735,8 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
             // never takes them from the table (as a box over it, the mouse moving onto it kept it shown and a click on the card
             // under it was lost, e2e GiftTargetPhraseDesktopTest)
             if (desktopGeometry != null && toolkit != null) QuickLookHost(mouse) { item ->
-                DesktopQuickLook(play, accountId, item, toolkit, desktopGeometry.tableRight, tableHeight)
+                DesktopQuickLook(play, accountId, item, toolkit, desktopGeometry.tableRight, tableHeight,
+                    mapOf(game.inviter.accountId to game.inviter.username, game.recipient.accountId to game.recipient.username))
             }
         }
         // STK-044, TBL-238 (owner 2026-11-26): in the phone's landscape layout your hand cards standing over the battlefield are drawn

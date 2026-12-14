@@ -1,6 +1,9 @@
+@file:OptIn(arcanum.engine.state.ArcanumTestSetup::class)
+
 package org.asyncttwiz.android
 
 import arcanum.engine.decision.Answer
+import arcanum.engine.state.of
 import arcanum.engine.decision.Decision
 import arcanum.engine.state.TargetRef
 import kotlin.test.Test
@@ -30,6 +33,31 @@ class CastLogTextTest {
         assertEquals(listOf("Paid with Mountain, Forest and a Treasure"), f.under(blaze, f.bob))
     }
 
+    // HIS-254, HIS-062 (problem report 2R59LS: "Paid with a source, Plains and Mountain"): a Forest that paid and was bounced turns
+    // later, after the engine forgot its last known information, is named as it left in the loaded event that bounced it
+    @Test fun aSourceThatMovedLongAgoIsStillNamed() {
+        val f = CastLogFixture()
+        val blaze = f.blaze()
+        val forest = f.state.objects.getValue(f.forest)
+        val bounce = org.asyncttwiz.protocol.game.GameEvent("bounce", "p", "bob", org.asyncttwiz.protocol.game.EnginePart(0, listOf(
+            org.asyncttwiz.protocol.game.EngineStep(null, listOf(arcanum.engine.change.Change.ZoneChange(listOf(arcanum.engine.change.Move(
+                forest, forest.copy(id = arcanum.engine.state.ObjectId.Card(f.forest.card, 1), zone = arcanum.api.Zone.Hand, tapped = false),
+                f.state.battlefield.indexOf(f.forest), f.state.player(f.alice).hand.size))))))))
+        f.state.apply(bounce.engine!!.changes.single())
+        // Turns later: the same board without the engine's record of the move
+        val s = f.state
+        val later = arcanum.engine.state.GameState.of(players = s.players, objects = s.objects, battlefield = s.battlefield, stack = s.stack,
+            exile = s.exile, stackItems = s.stackItems, turn = s.turn)
+        val faults = mutableListOf<org.asyncttwiz.protocol.Fault>()
+        val sink = org.asyncttwiz.protocol.Faults.sink
+        org.asyncttwiz.protocol.Faults.sink = { faults += it }
+        try {
+            assertEquals(listOf("Paid with Mountain, Forest and a Treasure"),
+                EngineConsequences.of(blaze, later, "alice", f.names, Departed.of(f.events + bounce)).map { it.text }.take(1))
+            assertEquals(emptyList(), faults.map { it.key })
+        } finally { org.asyncttwiz.protocol.Faults.sink = sink }
+    }
+
     // HIS-246 (owner 2026-11-29): what the costs didn't say stays: the sacrificed Pup's dies trigger, though not "Ash Pup died"
     @Test fun aSacrificedCreaturesTriggerStaysUnderTheLine() {
         val f = CastLogFixture(pupDies = true)
@@ -42,10 +70,10 @@ class CastLogTextTest {
     @Test fun theChoicesAndSourcesAreInTheirPlayersColours() {
         val f = CastLogFixture()
         val blaze = f.blaze()
-        val pieces = EngineEventText.pieces(f.text(blaze, f.bob), EngineEventText.marks(blaze, f.state, "bob", f.names))
+        val pieces = EngineEventText.pieces(f.text(blaze, f.bob), EngineEventText.marks(blaze, f.state, "bob", f.names, Departed.NONE))
         assertTrue(("Ash Pup" to "alice") in pieces, "$pieces")
         assertTrue(("your Ember Cub" to "bob") in pieces, "$pieces")
-        val paid = EngineConsequences.of(blaze, f.state, "bob", f.names).first().pieces
+        val paid = EngineConsequences.of(blaze, f.state, "bob", f.names, Departed.NONE).first().pieces
         assertEquals(listOf("Paid with " to null, "Mountain" to "alice", ", " to null, "Forest" to "alice", " and a " to null, "Treasure" to "alice"), paid)
     }
 
@@ -69,7 +97,7 @@ class CastLogTextTest {
         assertEquals(listOf("Paid with Mountain and Forest"), f.under(toll, f.bob))
     }
 
-    // HIS-253, STK-050, STK-220: the chosen mode as the Stack list words it, the other player's "you" by their name
+    // HIS-253, STK-050, STK-220: the chosen mode as the Stack list words it, the other player's "you" with their name in brackets
     @Test fun theChosenModeAsTheStackListWordsIt() {
         val f = CastLogFixture()
         val damage = f.cast(f.charm, TargetRef.Object(f.cub), sources = listOf(f.treasure)) { d -> if (d is Decision.Modes) Answer.Modes(listOf(0)) else null }
@@ -79,7 +107,7 @@ class CastLogTextTest {
         val g = CastLogFixture()
         val life = g.cast(g.charm, sources = listOf(g.mountain)) { d -> if (d is Decision.Modes) Answer.Modes(listOf(1)) else null }
         assertEquals("You cast Ember Charm · You gain 3 life", g.text(life))
-        assertEquals("Alice cast Ember Charm · Alice gains 3 life", g.text(life, g.bob))
+        assertEquals("Alice cast Ember Charm · You (Alice) gain 3 life", g.text(life, g.bob))
     }
 
     // ZON-108, HIS-253, HIS-254 (owner 2026-11-29): the Defiler's granted cost paid reads "paid 2 life"; it cost the Kit its {R}, so nothing paid mana;
@@ -89,5 +117,34 @@ class CastLogTextTest {
         val kit = f.cast(f.kit) { d -> if (d is Decision.May) Answer.YesNo(true) else null }
         assertEquals("You cast Ember Kit · paid 2 life", f.text(kit))
         assertEquals(emptyList(), f.under(kit))
+    }
+
+    // HIS-253 (owner, 2026-12-01: alternative costs named after " · " as the optional costs): an evoked creature, a sorcery cast
+    // with its flashback from the graveyard and a spell cast without paying its mana cost
+    @Test fun theAlternativeCostItWasCastFor() {
+        val f = CastLogFixture()
+        val wisp = f.castWay(f.wisp, sources = listOf(f.mountain)) { it.way.alternative != null }
+        assertEquals("You cast Ember Wisp · evoked", f.text(wisp))
+        assertEquals("Alice cast Ember Wisp · evoked", f.text(wisp, f.bob))
+        val h = CastLogFixture()
+        val reprise = h.castWay(h.reprise, sources = listOf(h.mountain)) { it.way.permission != null }
+        assertEquals("You cast Ember Reprise · with flashback", h.text(reprise))
+        val g = CastLogFixture(freeCasts = true)
+        val free = g.castWay(g.spare) { it.way.permission != null }
+        assertEquals("You cast Ember Spare · without paying its mana cost", g.text(free))
+        assertEquals(emptyList(), g.under(free), "nothing paid its mana")
+    }
+
+    // HIS-253: the words of each kind of alternative cost
+    @Test fun theWordsOfEachAlternativeCost() {
+        fun words(keyword: arcanum.api.KeywordKind?, free: Boolean = false) = EngineConsequences.alternativeWords(arcanum.engine.state.CastFacts(
+            alternative = arcanum.engine.state.PaidCost(keyword, 1), withoutPayingManaCost = free))
+        assertEquals("evoked", words(arcanum.api.Keyword.Evoke.Kind))
+        assertEquals("overloaded", words(arcanum.api.Keyword.Overload.Kind))
+        assertEquals("face down", words(arcanum.api.Keyword.Morph.Kind))
+        assertEquals("with flashback", words(arcanum.api.Keyword.Flashback.Kind))
+        assertEquals("for an alternative cost", words(null))
+        assertEquals("without paying its mana cost", words(null, free = true))
+        assertEquals(null, EngineConsequences.alternativeWords(arcanum.engine.state.CastFacts()))
     }
 }

@@ -111,6 +111,29 @@ class TablePickTest {
         assertEquals(22, kit.state().player(kit.me).life.toInt(), "the ability resolved: Alice gained 2")
     }
 
+    // STK-230, STK-181 (problem report PKSNR3: the other player's modal spell asked "Choose one —" with nothing highlighted), CR 700.2:
+    // a choice on the table asked with its chosen mode's line shows the spell's whole text, that mode's clause shining violet
+    @Test fun aChosenModesClauseShinesInThePickBar() {
+        val kit = EngineTableKit()
+        kit.opening()
+        val text = "Choose one —\n• Target opponent exiles a creature they control.\n• Target opponent exiles an enchantment they control."
+        val mode = "Target opponent exiles an enchantment they control."
+        val decision = arcanum.engine.decision.Decision.ChooseObjects(arcanum.engine.decision.DecisionId("pksnr3"),
+            arcanum.engine.state.PlayerId(kit.f.a), null, kit.state().battlefield.take(2), 1, 1, mode)
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalEngineRoutes provides kit.routes) {
+                    Box(Modifier.fillMaxSize()) {
+                        TablePickBar(TablePick.Objects(decision), text, null, 0, false, {}, null, kit.alice.play(), "test")
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Question: $text", useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Choosing now: $mode", useUnmergedTree = true).assertExists()
+    }
+
     // STK-047, STK-143, STK-148, STK-142 (owner 2026-11-11, which pick is which), CR 702.6a, 601.2c, 601.2h: Alice taps her Ember Hauberk ("Equip—Sacrifice a
     // creature."): its target, picked first, has no phrase of its own, so "Equip" shines; then the sacrifice's "a creature"
     // shines, the target named after "Equip" in brackets, and the picked Pup carries an "Equip" chip on the table

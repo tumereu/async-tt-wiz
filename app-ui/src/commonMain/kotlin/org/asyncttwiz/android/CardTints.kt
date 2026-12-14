@@ -11,7 +11,8 @@ import org.asyncttwiz.automatum.FrameTint
  * at least 84% of its contrast on white ([CardTints.contrast]).
  */
 object CardTints {
-    val White = Color(0xfffdf6e0)
+    /** Nearly white, not cream: a yellowish white read as gold on phone screens (owner, 2026-12-01). */
+    val White = Color(0xfffcfcfa)
     val Blue = Color(0xffe9f3fd)
     val Black = Color(0xffefecf0)
     val Red = Color(0xfffeede6)

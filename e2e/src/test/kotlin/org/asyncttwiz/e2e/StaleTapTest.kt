@@ -1,5 +1,7 @@
 package org.asyncttwiz.e2e
 
+import org.asyncttwiz.android.words
+import org.asyncttwiz.android.pressedAhead
 import org.asyncttwiz.android.await
 import arcanum.api.TurnStep
 import arcanum.engine.Engine
@@ -155,7 +157,7 @@ class StaleTapTest : E2e() {
         }
         // Her screen shows the board after her Assume (her priority over her ability), not yet her phone's own pass
         held.releaseUntil { alice.state.stack.size == 1 && alice.state.priority.holder == alice.me }
-        assertEquals(null, alice.stepArrow(), "no Resolve on her main button: her phone passes by itself")
+        assertTrue(landingShown(), "no Resolve on her main button: her phone passes by itself, the button showing where it lands: ${alice.screen()}")
         pressOnTheBoardShown()
         held.release()
         repeat(5) { run(skip = java.time.Duration.ofMillis(500)) }
@@ -209,7 +211,7 @@ class StaleTapTest : E2e() {
         held.releaseUntil { alice.state.combat?.attackers.orEmpty().isNotEmpty() }
         assertEquals(alice.me, alice.state.priority.holder, "her priority on the attack's own board")
         assertTrue(alice.shown.ownActionShown, "the attack's own board")
-        assertEquals(null, alice.stepArrow(), "no Next on her main button: her phone passes by itself")
+        assertTrue(landingShown(), "no Next on her main button: her phone passes by itself, the button showing where it lands: ${alice.screen()}")
         pressOnTheBoardShown()
         held.release()
         waitUntil("Bob's stop at her assumption") {
@@ -257,8 +259,8 @@ class StaleTapTest : E2e() {
         held.holdingFollowUps = true
         waitUntil("nothing on its way on Alice's phone") { alice.current() }
         alice.game!!.send(cast)
-        waitUntil("the cast's own board on her screen, with no Resolve on her main button") {
-            alice.shown.ownActionShown && alice.state.stack.size == 1 && alice.state.priority.holder == alice.me && alice.stepArrow() == null
+        waitUntil("the cast's own board on her screen, with no Resolve on her main button but where her phone's passes land") {
+            alice.shown.ownActionShown && alice.state.stack.size == 1 && alice.state.priority.holder == alice.me && landingShown()
         }
         pressOnTheBoardShown()
         assertTrue(AppLog.text().lines().any { "Own pass on board" in it && "already done" in it }, "the tap taken as the same press")
@@ -270,6 +272,20 @@ class StaleTapTest : E2e() {
         assertEquals(turn to TurnStep.PrecombatMain, alice.state.turn.number to alice.state.turn.step, "still her Main 1")
         assertEquals(GameDevice.Status.YourMove, alice.status)
         assertEquals(cast + listOf<Input>(Input.PassPriority(alice.me), Input.PassPriority(bob.me)), inputsInEvents(before), "the cast and its passes only")
+    }
+
+    /**
+     * TRN-119 (owner 2026-12-04): on a board where Alice's phone passes for her by itself, her main button shows what waits where
+     * those passes land: that point's press in its words (Resolve or a step press), Skip for anything else there or where it
+     * can't be foreseen, or no step press at all (an Assume, the quiet status); never the press of the point shown.
+     */
+    private fun landingShown(): Boolean {
+        val shown = alice.shown
+        if (shown.landingUnknown) return alice.mainWords() == org.asyncttwiz.android.SKIP_LABEL
+        val landing = shown.landing ?: return false
+        if (landing.status != GameDevice.Status.YourMove) return alice.stepArrow().let { it == null || it == org.asyncttwiz.android.SKIP_LABEL }
+        val step = org.asyncttwiz.android.AutomatumStep.of(landing.board)
+        return alice.mainWords() == if (step.pressedAhead) step.words(landing.board) else org.asyncttwiz.android.SKIP_LABEL
     }
 
     /**

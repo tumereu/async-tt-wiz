@@ -1,0 +1,1 @@
+3: Tokens such as Pests now show their picture also when the card that made them was played several turns earlier, and when the token's printed text words itself a little differently.

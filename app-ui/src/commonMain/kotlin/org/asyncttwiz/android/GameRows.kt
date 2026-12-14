@@ -139,7 +139,9 @@ fun MenuPodRow(entry: QuickContinuePod, accountId: String?, stackWidth: Dp, resp
         // LOB-269: a pod's waiting dot, an invitation's blue (owner, 2026-11-25), in its slot before the name
         AfterDotSlot(if (pod != null) podWaitingDot(pod) else podInvitationWaitingDot) {
             RowNameWithChat(pod?.name ?: requireNotNull(invite).name, pod?.chatUnread ?: 0, entry.id, fontWeight = FontWeight.SemiBold)
-            Text(pod?.let(::podStatus) ?: "Invitation", style = MaterialTheme.typography.bodySmall)
+            // LOB-017 (owner, 2026-12-04): an invitation's line also names what the pod drafts
+            Text(pod?.let(::podStatus) ?: listOf("Invitation", requireNotNull(invite).source).filter { it.isNotBlank() }.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall)
         }
         if (invite != null) MenuInvitationActions(responseEnabled, respond = respond)
         else EntryIcon(null, "chevron")

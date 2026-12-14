@@ -3,6 +3,7 @@ package org.asyncttwiz.e2e
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
@@ -65,6 +66,13 @@ class SideMenuListTest : E2e() {
             assertTrue(bob.shows(dotIn(if (pod) "navigation-badge-pod" else "navigation-badge-game", row)) &&
                 !bob.shows(dotIn(if (pod) "navigation-badge-game" else "navigation-badge-pod", row)), "$row's badge: ${bob.screen()}")
         }
+        // LOB-018, LOB-269 the name has the row's full width, the avatars under it (owner, 2026-12-04): the first row's name starts
+        // right after its dot's slot at the row's start, on the slot's line, and its avatar sits under the name
+        val avatar = bob.nodes(hasContentDescription("'s avatar", substring = true) and hasAnyAncestor(hasTestTag(expected[0])))
+            .fetchSemanticsNodes().minBy { it.boundsInRoot.left }.boundsInRoot
+        assertTrue(name.left <= avatar.left + slots[0].width + 12f * bob.activity.resources.displayMetrics.density + 0.5f, "the name ($name) not after the avatar ($avatar)")
+        assertTrue(avatar.top >= name.bottom - 0.5f, "the avatar ($avatar) under the name ($name)")
+        assertTrue(slots[0].top < name.bottom && slots[0].bottom > name.top, "the dot slot (${slots[0]}) on the name's line ($name)")
         // The buttons below the list, Games and Pods among them
         val buttons = listOf("Menu", "Games", "Pods", "Manage decks", "Contacts", "Stats", "Settings")
             .map { bob.tagged("navigation-$it").fetchSemanticsNode().boundsInRoot.top }

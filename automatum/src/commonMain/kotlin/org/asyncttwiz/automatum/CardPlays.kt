@@ -50,11 +50,19 @@ data class CardPlay(
         @Serializable @SerialName("prepared") data object Prepared : Kind
     }
 
+    /** A declaration nobody holds priority during (CR 508.1, 509.1). */
+    @Serializable
+    sealed interface Declaring {
+        @Serializable @SerialName("attackers") data object Attackers : Declaring
+        @Serializable @SerialName("blockers") data object Blockers : Declaring
+    }
+
     /** Why the engine doesn't allow it now. */
     @Serializable
     sealed interface Refusal {
-        /** Another player holds priority ([holder]; null: nobody does, as while attackers are awaited). */
-        @Serializable @SerialName("priority") data class Priority(val holder: String?) : Refusal
+        /** Another player holds priority ([holder]; null: nobody does, as while attackers are awaited: then [declaring] says which
+         * declaration is under way, when one is, CMB-047). */
+        @Serializable @SerialName("priority") data class Priority(val holder: String?, val declaring: Declaring? = null) : Refusal
         /** Only as a sorcery: in its controller's main phase with an empty Stack (CR 307.1, 602.5d). */
         @Serializable @SerialName("timing") data object Timing : Refusal
         /** A loyalty ability: once each turn, as a sorcery (CR 606.3). */
@@ -255,20 +263,44 @@ class CardPlays private constructor(
                 // Which card and where the ability came from (owner fault 2PTQG5: a token's ability without text)
                 mapOf("card" to "$name ($card)", "origin" to instance.origin.toString(), "printed faces" to definition?.faces?.joinToString(" // ") { it.name }.orEmpty()))
 
+        /** CMB-047 (owner, 2026-12-01): the declaration under way while nobody holds priority (CR 508.1, 509.1), or null. */
+        private fun declaring(state: GameState): CardPlay.Declaring? = when {
+            state.priority.holder != null -> null
+            state.turn.step == arcanum.api.TurnStep.DeclareAttackers && state.combat == null -> CardPlay.Declaring.Attackers
+            state.turn.step == arcanum.api.TurnStep.DeclareBlockers && state.combat?.let { !it.blocksDecided && it.attackers.isNotEmpty() } == true ->
+                CardPlay.Declaring.Blockers
+            else -> null
+        }
+
         /** Why the engine refuses [input] now: the refusal [Engine.perform] gives before anything is done, asked without
          * performing it ([CastScreen.refusal], on [view], [state]'s view); one it may still begin
          * (refused later, if at all: a target or a cost it can't have) is [CardPlay.Refusal.Other]. */
         private fun refusal(state: GameState, view: View, input: Input, ability: Ability? = null): CardPlay.Refusal {
             val player = when (input) { is Input.Activate -> input.player; is Input.Cast -> input.player; is Input.PlayLand -> input.player; else -> null }
             // Every cast, land play, activation and special action needs priority (CR 117.1, 116.2)
-            if (state.priority.holder != player) return CardPlay.Refusal.Priority(state.priority.holder?.value)
+            if (state.priority.holder != player) return CardPlay.Refusal.Priority(state.priority.holder?.value, declaring(state))
             // LOB-090, TBL-123 (prod faults 8M35M6, WCT9GA, HMZSXN: a catch-all for an ability with all its mana sources tapped):
             // an activation the engine would begin says what then stops it, asked on a copy (casts keep their own words)
             val message = CastScreen.refusal(state, input, view)
                 ?: (if (input is Input.Activate) CastScreen.leftOut(state, input, view, EnginePreferences.of(state)) else null)
                 ?: return CardPlay.Refusal.Other()
             val loyalty = (ability as? Ability.Activated)?.cost?.parts?.any { it is CostPart.Loyalty } == true
-            return if (input is Input.Activate) activation(message, loyalty) else legacy(message, loyalty)
+            return if (input is Input.Activate) activation(message, loyalty).also { logged(state, input, message, it) } else legacy(message, loyalty)
+        }
+
+        @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+        private val loggedRefusals = kotlin.concurrent.atomics.AtomicReference<Set<String>>(emptySet())
+
+        /** Problem-report rule (S9FE4U): which engine message became an activation's refusal, once per source, ability and message
+         * (the last 500 kept; the menus are worked out often), so a report about a reason shows the engine's own words behind it. */
+        @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+        private fun logged(state: GameState, input: Input.Activate, message: String, refusal: CardPlay.Refusal) {
+            val key = "${input.source}|${input.ability}|$message"
+            val seen = loggedRefusals.load()
+            if (key in seen) return
+            loggedRefusals.store((seen + key).toList().takeLast(500).toSet())
+            val card = state.obj(input.source)?.definition?.faces?.joinToString(" // ") { it.name } ?: input.source.toString()
+            AutomatumLog.refusal("", "activation", "$card (${input.source}) ${input.ability}: engine \"${message.take(200)}\" -> $refusal")
         }
 
         /**
@@ -299,7 +331,12 @@ class CardPlays private constructor(
             message.startsWith("Not enough to ") -> CardPlay.Refusal.CostObjects(message.removePrefix("Not enough to ").substringBefore(":").trim().lowercase())
             "its cost can't be paid" in message || "an unpayable cost" in message || (message.startsWith("None of ") && message.endsWith(" can be paid")) ||
                 (message.startsWith("Not ") && " different " in message && " among them" in message) ||
-                (message.startsWith("Their total ") && " can't reach " in message) -> CardPlay.Refusal.Cost
+                (message.startsWith("Their total ") && " can't reach " in message) ||
+                // Problem report S9FE4U (Reckoner Bankbuster without charge counters, CR 602.2b): a cost part with nothing to pay it
+                message.startsWith("Can't pay ") || message.startsWith("No choice adds up to a total ") ||
+                // the same with no mana to pay first: the payment itself finds the counters missing
+                message.startsWith("Not enough counters on ") ||
+                message.startsWith("No object can pay two parts of the cost") -> CardPlay.Refusal.Cost
             else -> legacy(message, loyalty)
         }
 

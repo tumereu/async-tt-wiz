@@ -1,0 +1,1 @@
+Alice's Ember Glance ("Look at target player's hand.") resolved at Bob: a panel above her hand, "You look at Bob's hand", shows his cards face up with the Glance at the right, and OK on her main button.

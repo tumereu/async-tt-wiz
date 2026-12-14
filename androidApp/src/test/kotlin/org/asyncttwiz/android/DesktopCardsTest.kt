@@ -58,10 +58,13 @@ class DesktopCardsTest {
     private val pack = DraftPrivatePack("first", 2, (1..6).map { DraftCopy("$it", "definition-$it") })
     private val definitions = pack.cards.associate { it.definition to CardDefinition("Card ${it.id}", listOf(DefinitionFace("face", "Card ${it.id}"))) }
     private fun pickCard(id: String) = compose.onNodeWithTag("pod-pick-card-$id")
+    private val moreButton = SemanticsMatcher("a pack card's menu button") { node ->
+        node.config.getOrElseNullable(SemanticsProperties.TestTag) { null }?.startsWith("pod-pick-more-") == true
+    }
     private fun assertMark(id: String, mark: String) = pickCard(id).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, mark))
 
-    // WEB-044, WEB-093, WEB-028, WEB-036, DRF-060: a click keeps (again: unmarks), a right-click burns, K on the hovered card keeps it, the
-    // hovered card's ⋯ opens its menu, Enter confirms; the trays stay at the bottom with Confirm at the end of their row (owner
+    // WEB-044, WEB-093, WEB-028, WEB-036, DRF-060: a click keeps (again: unmarks), a right-click burns, K on the hovered card keeps it, no
+    // menu button on the hovered card (owner, 2026-12-04), U unmarks, Enter confirms; the trays stay at the bottom with Confirm at the end of their row (owner
     // playtest 2026-11-16)
     @Test fun theDraftPickByClicksAndKeys() {
         var confirmed: Pair<List<String>, List<String>>? = null
@@ -83,14 +86,13 @@ class DesktopCardsTest {
         pickCard("3").performMouseInput { moveTo(center) }
         assertTrue(press("k"), "K taken over a card")
         assertMark("3", "Keep")
-        compose.onNodeWithTag("pod-pick-more-3").assertIsDisplayed()
+        // WEB-044 (owner, 2026-12-04): no menu button on the hovered card; U unmarks it as the phone's menu does
+        compose.onAllNodes(moreButton).assertCountEquals(0)
         pickCard("4").performMouseInput { moveTo(center) }
-        compose.onNodeWithTag("pod-pick-more-3").assertDoesNotExist()
+        compose.onAllNodes(moreButton).assertCountEquals(0)
         assertTrue(press("b"))
         assertMark("4", "Burn")
-        compose.onNodeWithTag("pod-pick-more-4").performMouseInput { click() }
-        compose.onNodeWithText("Unmark").assertIsDisplayed()
-        compose.onNodeWithText("Unmark").performClick()
+        assertTrue(press("u"))
         assertMark("4", "Unmarked")
         pickCard("4").performMouseInput { moveTo(center); press(androidx.compose.ui.test.MouseButton.Secondary); release(androidx.compose.ui.test.MouseButton.Secondary) }
         // The trays lie under the cards, Confirm at the end of their row

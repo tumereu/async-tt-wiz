@@ -408,6 +408,7 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
                 else -> return null
             }
             val sending = try { next.sending(uses) } catch (_: IllegalArgumentException) { return null }
+            sending.flow.modesDone?.let { AutomatumLog.flow(sending.flow.source.gameId, "cast", "modes", "${sending.flow.cardId}: $it") }
             return Outcome.Engine(sending.flow, sending.cast.inputs.toList(), fresh)
         }
 

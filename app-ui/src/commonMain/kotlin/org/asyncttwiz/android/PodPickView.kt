@@ -8,9 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
@@ -227,7 +224,7 @@ fun PodPickView(
                         onSize = { if (copy == shown.cards.first()) tileSize = it },
                         onRefund = if (copy.id in marks.librarians) { { refund(copy.id) } } else null,
                         onHover = { over -> if (over) hovered = copy.id else if (hovered == copy.id) hovered = null },
-                        desktop = desktop, hovered = desktop && hovered == copy.id, look = look)
+                        desktop = desktop, look = look)
                     DraftBotBadge(bot, copy.id)
                     }
                 }
@@ -496,9 +493,8 @@ private fun PodPickCard(
     onRefund: (() -> Unit)? = null,
     /** WEB-024: the mouse came onto the card (true) or left it (desktop layout). */
     onHover: (Boolean) -> Unit = {},
-    /** The desktop layout (WEB-044): a click keeps, the ⋯ of the [hovered] card opens its menu. */
+    /** The desktop layout (WEB-044): a click keeps, a right-click burns; no menu button (owner, 2026-12-04). */
     desktop: Boolean = false,
-    hovered: Boolean = false,
     /** WEB-117: the desktop layout's quick look. */
     look: PodQuickLook? = null,
 ) {
@@ -533,7 +529,7 @@ private fun PodPickCard(
             flashAlpha.animateTo(0f, tween(200))
         }
     }
-    // WEB-024: hovering the card or its ⋯ is hovering the card
+    // WEB-024: hovering the card
     Box((if (desktop) Modifier.mouseHover(copy.id, onHover) else Modifier).podQuickLook(look, copy)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f / 1.4f).onSizeChanged { width = it.width; onSize(it) }
             .testTag("pod-pick-card-${copy.id}").semantics {
@@ -585,13 +581,6 @@ private fun PodPickCard(
                 markScale = if (desktop) PodPickDesktopMarkScale else 1f)
             if (onRefund != null) Icon(Icons.Default.MenuBook, "Spent Librarian", Modifier.align(Alignment.TopStart)
                 .background(PodPickGreen, RoundedCornerShape(4.dp)).padding(2.dp).size(16.dp), tint = Color.White)
-        }
-        // WEB-044: the hovered card's ⋯ opens its menu (Unmark, Refund Librarian), under the mark's larger badge
-        if (hovered) Surface(Modifier.align(Alignment.TopEnd).padding(top = 52.dp, end = 4.dp).size(28.dp)
-            .testTag("pod-pick-more-${copy.id}").clickable(onClickLabel = "Card menu", role = Role.Button) {
-                AppLog.info("pod", "⋯ opened the menu of ${copy.id}"); currentOnMenu(true)
-            }, shape = CircleShape, color = Color.White, border = BorderStroke(1.dp, ScreenBorder), shadowElevation = 2.dp) {
-            Box(contentAlignment = Alignment.Center) { Text("⋯", color = Color(0xff222222), fontWeight = FontWeight.Bold) }
         }
         if (swipe.phase != PodPickSwipePhase.IDLE && width > 0) {
             PodPickSwipeCopy(copy, definition, width, swipe, liftedMark,

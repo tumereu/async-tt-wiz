@@ -206,6 +206,31 @@ fun AutomatumStepFace(step: AutomatumStep, words: String, enabled: Boolean, modi
         }, label = words) }, onClick = { if (blocked != null) shakes++ else onClick() })
 }
 
+/** TRN-119, TRN-165 (owner 2026-12-04, R1): what the main button says while a press of it only skips to where the player acts next. */
+const val SKIP_LABEL = "Skip"
+
+/** TRN-119 (owner 2026-12-04, R1): the presses the main button shows itself at a point ahead of the shown one (a rest point, where
+ * the phone's own steps land): Resolve and the step presses (to the next step or phase, End turn); anything else there shows Skip. */
+val AutomatumStep.pressedAhead: Boolean get() = when (this) {
+    AutomatumStep.Pass, AutomatumStep.Next, AutomatumStep.ToCombat, AutomatumStep.EndTurn, AutomatumStep.ToEndStep, AutomatumStep.Resolve -> true
+    AutomatumStep.Waiting, is AutomatumStep.Attack, is AutomatumStep.Block -> false
+}
+
+/**
+ * TRN-119, TRN-165 (owner 2026-12-04, R1): the main button while what waits ahead isn't a press it shows itself: a fast-forward
+ * icon over "Skip", in the main button's own colours (never the Assume violet), never greyed. A tap or hold skips everything in
+ * the way and stops where the player acts next, a panel there open and unanswered.
+ */
+@Composable
+fun MainSkipButton(modifier: Modifier, onHold: () -> Unit, onClick: () -> Unit) {
+    ActionSquare(SKIP_LABEL, "", true, modifier.testTag("main-button").semantics { this[MainButtonStep] = SKIP_LABEL }.shadow(3.dp, AdvanceArrowShape)
+        .background(Color.White, AdvanceArrowShape).border(1.dp, AutomatumStepOutline, AdvanceArrowShape).clip(AdvanceArrowShape),
+        fill = Color.White, ink = AutomatumStepInk, compactContent = true, holdName = SKIP_LABEL, onHold = onHold,
+        gestureKey = SKIP_LABEL, keys = LocalTableHotkeys.current?.main,
+        icon = { MainButtonContent(icon = { Icon(Icons.Outlined.FastForward, null, Modifier.size(20.dp), tint = LocalContentColor.current) },
+            label = SKIP_LABEL) }, onClick = onClick)
+}
+
 /** TRN-017 (owner 2026-11-07): the name of the hold of Resolve or of a Stack wait's Assume, the Resolve chain. */
 const val RESOLVE_CHAIN = "Resolve the whole Stack"
 

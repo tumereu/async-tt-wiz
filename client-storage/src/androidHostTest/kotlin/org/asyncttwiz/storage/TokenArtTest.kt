@@ -110,9 +110,45 @@ class TokenArtTest {
             .tokenArt(hare(), "Carrot Tart", id(1)), "no card records")
     }
 
+    // SYS-072 (prod report: a Pest token drawn with the plain frame, a fault): without its maker, a printing whose rules text names
+    // the token for itself in other words ("this token" for "this creature") is drawn over the plain frame; one saying it as the
+    // token does still comes first
+    @Test fun aTokenSayingItselfInOtherWordsStillFindsItsPicture() {
+        fun pest(n: Int, set: String, self: String) = token(n, set, name = "Pest", type = "Token Creature — Pest", colors = listOf("B", "G"),
+            power = "0", toughness = "1", text = "When $self dies, you gain 1 life.")
+        val face = hare("Pest", "Token Creature — Pest", "BG", "0", "1", "When this creature dies, you gain 1 life.")
+        install(Triple("NEW", "2026-01-01", listOf(pest(2, "NEW", "this token"))))
+        assertEquals(id(2), found(face), "the token's own words for itself aside")
+        install(Triple("OLD", "2021-01-01", listOf(pest(1, "OLD", "this creature"))), Triple("NEW", "2026-01-01", listOf(pest(2, "NEW", "this token"))))
+        assertEquals(id(1), found(face), "the same words first")
+        assertNull(found(hare("Pest", "Token Creature — Pest", "BG", "0", "1", "When this creature dies, you lose 1 life.")),
+            "other rules text keeps the plain frame")
+    }
+
     @Test fun keywordListsAndReminderTextReadAlike() {
         val a = TokenArtMatch.traits(hare(text = "Flying, haste"))
         val b = TokenArtMatch.traits(hare(text = "Flying\nHaste (This creature can attack and {T} as soon as it comes under your control.)"))
         assertEquals(4, a.agreement(b))
+    }
+    // SYS-072 (problem reports U93P7L, YVXYVD): a double-faced token printing's front is found by its face's name, and its other side
+    // by that face's name, with its picture, its side "b"; a face of another name or a printing of one face has none
+    @Test fun theOtherSideOfADoubleFacedTokenPrintingIsFoundByName() {
+        fun side(n: Int, face: String, side: String, other: Int, type: String) = token(n, "MOM", name = "Incubator // Phyrexian", type = type,
+            colors = emptyList(), power = null, toughness = null, side = side).apply {
+            addProperty("faceName", face); add("otherFaceIds", strings(listOf(id(other))))
+            addProperty("layout", "token")
+        }
+        install(Triple("MOM", "2023-04-21", listOf(side(50, "Incubator", "a", 51, "Token Artifact — Incubator"),
+            side(51, "Phyrexian", "b", 50, "Token Artifact Creature — Phyrexian"), token(52, "MOM"))))
+        val phyrexian = DefinitionFace("back", "Phyrexian", typeLine = "Token Artifact Creature — Phyrexian", power = "0", toughness = "0")
+        val back = requireNotNull(repository.tokenOtherSide(id(50), phyrexian))
+        assertEquals(id(51), back.id)
+        assertEquals("b", back.side)
+        assertEquals(art(51), back.scryfallId)
+        assertNull(repository.tokenOtherSide(id(50), hare()), "no side of another name")
+        assertNull(repository.tokenOtherSide(id(52), phyrexian), "a printing of one face")
+        // The front is found by its face's name, though the printing's name is the whole card's
+        val incubator = DefinitionFace("front", "Incubator Token", typeLine = "Token Artifact — Incubator")
+        assertEquals(id(50), found(incubator))
     }
 }

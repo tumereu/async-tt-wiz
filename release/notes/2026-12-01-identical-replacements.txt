@@ -1,0 +1,1 @@
+3: Two copies of the same card no longer ask you which of their replacement effects applies first.

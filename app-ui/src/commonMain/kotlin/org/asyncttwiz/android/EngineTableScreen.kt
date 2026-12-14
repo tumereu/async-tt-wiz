@@ -130,6 +130,8 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
     // Stack animation (owner spec 2026-11-14): an entry stays on the Stack only as long as its own animation; while its target
     // arrows play (step 4) a newer board waits (never a take-back)
     val stackAnimation = routes.stackAnimation
+    // The screen's own scope: what it starts lives as long as the table (the Stack animation's settles, its fallback's arrows)
+    val scope = rememberCoroutineScope()
     // CMB-040 (owner, 2026-11-05): while waiting for the defender's blocks the attacker's lanes show the blocks placed to assume
     // HIS-112 (owner playtest 2026-11-14: a play flew to the middle and at the same time straight to the Stack): until a play
     // shown lands, its Stack entry isn't drawn anywhere (the Stack, its count) and nothing moves to the Stack for it; the
@@ -153,7 +155,20 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
             val steps = motion.skipToEnd(why)
             changes.stopMotion()
             stackAnimation.end("skipped by $why")
+            // The skip lands on the live board, taken as it is: what comes after it (the press's own result) animates from there.
+            // (A step ending only at its next frame used to hold one more frame of the board drawn, which did that by chance)
+            stackAnimation.drawn(live, instant = true)
             if (steps) AppLog.info("game", "Table skipped to the live board ${live.nodeId.take(8)} ($why)")
+            // TBL-200 (problem report MGUUWV: a skip left step 4 busy and the table on turn 7): a skip settles every animation
+            val busy = listOfNotNull("the board's steps".takeIf { motion.playing }, "the Stack entry's arrows".takeIf { stackAnimation.busy },
+                "the resolution beat".takeIf { stackAnimation.beatOwed })
+            if (busy.isNotEmpty()) {
+                AppLog.error("game", "Animation still busy after a skip ($why): ${busy.joinToString()}; forced to end")
+                org.asyncttwiz.protocol.Faults.report("EngineTable", "animation still busy after a skip", mapOf("busy" to busy.joinToString(),
+                    "why" to why, "motion" to motion.key(), "arrows" to "${stackAnimation.targeting?.entry?.take(24)} pending ${stackAnimation.pending?.take(24)}"))
+                motion.skipToEnd("still busy after a skip")
+                stackAnimation.forceEnd("still busy after a skip")
+            }
         }
         routes.showReady = { !stackAnimation.busy && !stackAnimation.beatOwed && motion.reachedEntries() }
         // HIS-112, STK-058, TBL-125 (owner playtest 2026-11-15: "'You may pay' was asked before the trigger had animated to
@@ -200,22 +215,11 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
     val moveMultiplier by rememberCardMovePreferences(accountId).multiplierState()
     // What the game waits for once an entry's arrows are drawn (the step 4 to step 5 log)
     val gameWaits = { stackWaitText(engine.observedShown, routes.viewPause) }
-    // A step 4 whose board never settles (nothing moved on it) still plays
-    stackAnimation.pending?.let { entry -> LaunchedEffect(entry) {
-        delay((2 * MAX_CARD_MOVE_DURATION_MILLIS / cardMoveMultiplier(moveMultiplier)).toLong() + 100)
-        if (stackAnimation.pending == entry) {
-            AppLog.info("game", "Stack entry ${entry.take(24)} step 4 begins without its board settling")
-            stackAnimation.settled(play, moveMultiplier, routes.viewPause, gameWaits)
-        }
-    } }
-    // TBL-150 (playtest Q): a resolution's beat whose board never settles in time (nothing moved on it) still plays
-    stackAnimation.beat?.takeIf { !it.done }?.let { b -> LaunchedEffect(b) {
-        delay(((2 * MAX_CARD_MOVE_DURATION_MILLIS + DEATH_MARK_MILLIS) / cardMoveMultiplier(moveMultiplier)).toLong() + 100)
-        if (!b.done) {
-            AppLog.info("game", "Resolution beat after ${b.entries.joinToString { it.take(24) }} begins without its board settling")
-            stackAnimation.beatThrough(b, moveMultiplier, routes.viewPause)
-        }
-    } }
+    // A step 4 whose board never settles (nothing moved on it) still plays, and so does a resolution's beat (TBL-150)
+    StackAnimationFallbacks(stackAnimation, scope, play, moveMultiplier, routes.viewPause, gameWaits)
+    // TBL-248: an animation that stops moving ends by itself (not in timeline mode: nothing plays there); never a take-back's steps,
+    // which wait the Rewind pause after each and play to their end (HIS-097, HIS-022)
+    AnimationWatchdogs(stackAnimation, motion.takeIf { !shown.takingBack }, routes.viewPause, enabled = reviewPlay == null) { why -> routes.skipView(why) }
     // HIS-113: a combat holds the view on the damage (owner 2026-11-25: not on the attackers) for the plays' time, once the table
     // shows it (owner playtest 2026-11-09: the damage right after it is dealt, before the creatures it destroys die); a held
     // finger pauses that time; the main button skips it (TRN-165); timeline mode ends it (EngineAsyncHost)
@@ -244,9 +248,10 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
     val branchRewound = shown.branchStop && !(shown.transition?.undone?.branch == true && motion.playing)
     val takingBack = shown.takingBack && reviewPlay == null && !branchRewound
     val rewindingBranch = takingBack && shown.transition?.undone?.branch == true && motion.playing
-    val scope = rememberCoroutineScope()
     SideEffect {
         if (reviewPlay != null) {
+            // TBL-249: no coin chips in timeline mode, nor later for the flips shown meanwhile
+            applied.coin = maxOf(applied.coin, shown.coins.lastOrNull()?.serial ?: 0L)
             // TRN-074: never a turn banner in timeline mode
             routes.banners.drop()
             shown.turnChange?.let { applied.turnChange = it.serial }
@@ -295,6 +300,9 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
                 applied.turnChange = change.serial
                 if (applied.drawn) routes.banners.post(change, shown.show)
             }
+            // TBL-249, HIS-283 (problem report FGB6Z9): the coins the shown events flipped, a chip each in the flipper's field, live
+            // and in catch-up playback in order, each once, also when boards came between two frames; none on opening the table
+            applied.coin = coinFlipsShown(shown.coins, applied.coin, changes, accountId, names, opened = !applied.drawn)
             applied.drawn = true
             // HIS-031 (playtest Q, owner 2026-11-29: every change is seen): the delta tags of each board the table now draws, so
             // a tag adding up pops with each change ("+1", "+2", "+3")
@@ -805,7 +813,9 @@ private class ReviewKept { var board: TableBoard? = null }
 
 /** What the engine table applied once: the last transition and the board reviewed; [drawn]: the table has drawn a live
  * board of this game (a transition applied later animates from it). */
-private class AppliedMarks { var transition = 0L; var reviewed: String? = null; var drawn = false; var turnChange = 0L; var cueWithheld = -1L }
+private class AppliedMarks { var transition = 0L; var reviewed: String? = null; var drawn = false; var turnChange = 0L; var cueWithheld = -1L
+    /** TBL-249: the serial of the last coin flip whose chip the table began ([coinFlipsShown]). */
+    var coin = 0L }
 
 /** Tests: what the engine table did with the boards it was given (main thread, after composition), with its player's
  * account id: each transition it applied, and whether it opened on it ([applied]'s `opened`: no board of the game drawn
@@ -817,7 +827,37 @@ object EngineTableProbe {
     @Volatile var flashed: ((me: String, changes: List<TableChange>) -> Unit)? = null
     /** HIS-031 (playtest Q): the delta tags as they are once a board the table draws brought their change (each popping). */
     @Volatile var tagged: ((me: String, tags: List<ActiveTableChange>) -> Unit)? = null
+    /** TBL-249: the coin chips the table began (their words as the chip says them). */
+    @Volatile var coins: ((me: String, chips: List<String>) -> Unit)? = null
 }
+
+/**
+ * TBL-249, HIS-283 (problem report FGB6Z9, owner 2026-12-12): the coin chips of the flips in [coins] after serial [taken], begun in
+ * [changes] once each; on the table's first board ([opened]) none, those flips were made before it opened. The serial taken now.
+ */
+internal fun coinFlipsShown(coins: List<ShownCoin>, taken: Long, changes: TableChanges, viewer: String, names: Map<String, String>,
+    opened: Boolean = false): Long {
+    val fresh = coins.filter { it.serial > taken }
+    if (fresh.isEmpty()) return taken
+    val last = fresh.last().serial
+    if (opened) {
+        AppLog.info("game", "Coin flips up to $last made before the table opened for ${viewer.take(8)}: no chip")
+        return last
+    }
+    // Flips the feed no longer holds (more than it keeps between two frames) can't be shown: said, not hidden
+    if (fresh.first().serial > taken + 1 && taken > 0) AppLog.warn("game", "Coin flips ${taken + 1} to ${fresh.first().serial - 1} " +
+        "left the feed before the table drew them: no chip for them")
+    val flips = fresh.map { it.flip }
+    changes.flipped(flips)
+    AppLog.info("game", "Coin chips begun for ${viewer.take(8)} (flips ${fresh.first().serial}..$last): " +
+        flips.joinToString { coinChipText(it, viewer, names) })
+    EngineTableProbe.coins?.invoke(viewer, flips.map { coinChipText(it, viewer, names) })
+    return last
+}
+
+/** TBL-249: a coin chip's words: who flipped ("You", the other player's name) and how it came out: "Bob lost", "You won". */
+fun coinChipText(flip: CoinFlip, viewer: String, names: Map<String, String>): String =
+    "${EngineEventText.coinFlipper(flip, viewer, names)} ${if (flip.won) "won" else "lost"}"
 
 /** HIS-112, HIS-031: the flashes of transition [t] kept until the special action shown of their card in [held] lands in it; the tags
  * that come board by board ([EngineGame.Transition.stepChanges]) are kept as their boards bring them, never also from [t]'s sums

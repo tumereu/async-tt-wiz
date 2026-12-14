@@ -29,9 +29,10 @@ class AbReviewTest {
     private fun hand(model: GameModel, player: PlayerId, name: String): ObjectId =
         model.engine.player(player).hand.first { model.engine.obj(it)?.definition?.faces?.first()?.name == name }
 
-    /** Bob's deck of [land]s and [spell]s, Alice's of Forests (she can cast nothing). */
-    private fun sim(spell: String, land: String = "Island") =
-        DeviceSim(EngineGames(3, List(40) { "Forest" } to (List(20) { land } + List(20) { spell })))
+    /** Bob's deck of [land]s and [spell]s, Alice's of Forests (she can cast nothing); [mixed]: of Forests and Plains, so a discard
+     * from her hand is a real choice (SYS-208: of a hand of Forests alone it is one answer, which Quick gives). */
+    private fun sim(spell: String, land: String = "Island", mixed: Boolean = false) =
+        DeviceSim(EngineGames(3, List(40) { if (mixed && it % 2 == 1) "Plains" else "Forest" } to (List(20) { land } + List(20) { spell })))
 
     private fun DeviceSim.atMain(p: PlayerId) = device(p).model.engine.let {
         it.turn.active == p && it.turn.step == TurnStep.PrecombatMain && it.stack.isEmpty() && it.priority.holder == p
@@ -121,7 +122,7 @@ class AbReviewTest {
     // and ignores the line the server goes on with
     @Test
     fun aDraftStartingWithTheAssumedInputAgreesWithTheServer() {
-        val sim = sim("Crow's Larceny", land = "Swamp")
+        val sim = sim("Crow's Larceny", land = "Swamp", mixed = true)
         sim.bobToMain()
         val alice = sim.alice; val bob = sim.bob
         val bobs = sim.device(bob)
@@ -252,11 +253,11 @@ class AbReviewTest {
         assertTrue(sim.leaks.isEmpty())
     }
 
-    // abreview #9 (I-D56 §5, §9): whether going on would show the assumer something can't be decided by a random result
-    // before it happens (a flip deciding a look would tell it, and a free undo would roll it again): an assumed pass
-    // whose outcome flips a coin isn't made; the device waits for the other player's real pass, without a button
+    // abreview #9 (I-D56 §5, §9), TRN-067 (owner report 2026-12-05): an assumed pass whose outcome flips a coin is made while
+    // "Reshuffle libraries on branch" is on: a branch works the flip out again (HIS-192), and undoing past it asks (HIS-087). That
+    // the hold-back can't be decided by the flip (a flip deciding a look) is AssumeRevealsTest.aFlipDecidingALookWaitsWhateverTheFlip
     @Test
-    fun anAssumptionWhoseOutcomeFlipsACoinIsAWait() {
+    fun anAssumptionWhoseOutcomeFlipsACoinIsMade() {
         val toss = Cards.invent("Review Toss", "{U}", "Instant", "Flip a coin. If you win the flip, you gain 6 life.")
         val sim = DeviceSim(EngineGames(4, List(40) { "Forest" } to (List(20) { "Island" } + List(20) { toss })))
         sim.bobToMain()
@@ -265,8 +266,12 @@ class AbReviewTest {
         assertIs<GameDevice.Acted.Sent>(bobs.act(Input.PlayLand(bob, hand(bobs.model, bob, "Island"))))
         assertIs<GameDevice.Acted.Sent>(bobs.act(Input.Cast(bob, hand(bobs.model, bob, toss))))
         sim.settle(only = listOf(bob))
-        assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.HiddenCards), bobs.status)
-        assertTrue(sim.server.state().engine.stack.isNotEmpty(), "the toss waits on the Stack for Alice's real pass")
+        assertTrue(bobs.status != GameDevice.Status.Waiting(GameDevice.Wait.HeldBack()), "${bobs.status}")
+        assertTrue(sim.server.state().engine.stack.isEmpty(), "the toss resolved on Bob's assumption of Alice's pass")
+        assertTrue(sim.server.line().any { e -> e.engine?.steps.orEmpty().any { (it.input as? Input.Answer)?.answer is arcanum.engine.decision.Answer.CoinFlip } })
+        // HIS-087, HIS-203 (owner 2026-12-05: a coin flip is like a draw): undoing his cast past the flip he saw asks Alice
+        val beforeCast = sim.server.line().first { e -> e.engine?.steps.orEmpty().any { it.input is Input.Cast } }.parentId
+        assertIs<GameDevice.Undo.Request>(bobs.undo(beforeCast))
     }
 
     // abreview #10: a refused submission hands back the state it worked on (the server keeps it warm instead of loading
@@ -330,7 +335,7 @@ class AbReviewTest {
     // see it; a choice from a card hidden from them gives no id the UI could show
     @Test
     fun theWaitingBarNamesOnlyACardTheViewerSees() {
-        val sim = sim("Crow's Larceny", land = "Swamp")
+        val sim = sim("Crow's Larceny", land = "Swamp", mixed = true)
         sim.bobToMain()
         val alice = sim.alice; val bob = sim.bob
         val bobs = sim.device(bob)

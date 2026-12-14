@@ -31,7 +31,9 @@ object NextStop {
         for (event in after) {
             val step = event.assumed
             val input = step?.input
-            if (input != null && step.assumedBy != player && aboutPlayer(model.engine, input, step.assumedBy, player) &&
+            // Macros (owner 2026-12-06, spec point 9): the other player's repeat plays back as one band, its assumed passes
+            // never a stop by the mode (the band's Stop here makes one on the device)
+            if (input != null && event.macro == null && step.assumedBy != player && aboutPlayer(model.engine, input, step.assumedBy, player) &&
                 stopsAt(model.engine, input, player, mode)) return Stop(at, event.id)
             model.apply(event)
             at = event.id
@@ -63,10 +65,14 @@ object NextStop {
 
     /**
      * Whether [player]'s playback stops at their assumed [input] on [state] in [mode] (I-D56 §7): assumed blocks and
-     * keeps always; an assumed pass with Full control always, with Normal at their pauses, with Auto-skip at the pauses
+     * keeps always; their remembered answer (Autoplay) only in Control; an assumed pass with Full control always, with Normal at their pauses, with Auto-skip at the pauses
      * where they could respond, judged with their own cards (their device's judgement: "Skip when I have no choice" on).
      */
     fun stopsAt(state: GameState, input: Input, player: PlayerId, mode: ResponseMode): Boolean {
+        // Autoplay (owner 2026-12-06, HIS-095): the player's remembered answer to a "you may" or the order of their triggers, given
+        // by the other player's device: a stop only in Control, where they may answer otherwise
+        if (input is Input.Answer && state.pending?.decision?.let { d -> d.id == input.decision && (d is arcanum.engine.decision.Decision.May ||
+                d is arcanum.engine.decision.Decision.OrderTriggers) } == true) return mode == ResponseMode.FullControl
         if (input !is Input.PassPriority) return true
         return when (mode) {
             ResponseMode.FullControl -> true
@@ -100,8 +106,8 @@ object Rewind {
      * players' passes count as their real input.
      */
     fun requestNeeded(model: GameModel, target: String, after: List<GameEvent>, player: PlayerId, others: List<String>,
-        passes: Boolean = false): String? =
-        judge(model, target, after, player, others, passes).reason
+        passes: Boolean = false, own: String? = null): String? =
+        judge(model, target, after, player, others, passes, own).reason
 
     /**
      * [requestNeeded] with its account ([Verdict.why]). A rewind of [player]'s inside their opening to before the other
@@ -109,14 +115,14 @@ object Rewind {
      * after it isn't taken back but made again on the point the rewind lands on (HIS-115).
      */
     fun judge(model: GameModel, target: String, after: List<GameEvent>, player: PlayerId, others: List<String>,
-        passes: Boolean = false): Verdict {
+        passes: Boolean = false, own: String? = null): Verdict {
         val at = if (model.engine.turn.number == 0) reapplies(model.copy(), after, player) else null
-        if (at == null) return judgeAll(model, target, after, player, others, passes)
+        if (at == null) return judgeAll(model, target, after, player, others, passes, own)
         val before = after.take(at)
         val ids = before.map { it.id }.toSet()
         // A local head on the line made again has seen everything before it
         val seen = others.map { if (it == target || it in ids) it else before.last().id }
-        val verdict = judgeAll(model, target, before, player, seen, passes)
+        val verdict = judgeAll(model, target, before, player, seen, passes, own)
         return Verdict(verdict.reason, verdict.why + "; the other player's line of ${after.size - at} event(s) after ${before.last().id.take(8)} " +
             "rests on their assumed keep about you: made again, not taken back (HIS-115)")
     }
@@ -166,15 +172,20 @@ object Rewind {
     class Reapplied(val standing: List<GameEvent>, val reapply: Reapply.Result, val base: String, val atBase: GameModel)
 
     private fun judgeAll(model: GameModel, target: String, after: List<GameEvent>, player: PlayerId, others: List<String>,
-        passes: Boolean): Verdict {
+        passes: Boolean, own: String?): Verdict {
         // The index in [after] of the last event another player has seen (−1: none)
         val seen = others.maxOfOrNull { head -> if (head == target) -1 else after.indexOfFirst { it.id == head } } ?: -1
+        // The index in [after] of the player's own local head (−1: at or before the target; unknown: everything confirmed)
+        val mine = if (own == null) after.size else if (own == target) -1 else after.indexOfFirst { it.id == own }
         val undone = mutableListOf<GameEvent>()
-        var own = 0
+        var ownCount = 0
         var assumedPasses = 0
         var othersPasses = 0
         var kept = 0
-        fun counts() = "yours $own (your assumed passes for them $assumedPasses), others' passes $othersPasses " +
+        var yoursAssumed = 0
+        var aboutYou = 0
+        fun counts() = "yours $ownCount (your assumed passes for them $assumedPasses, your passes they assumed for you $yoursAssumed), " +
+            "their unconfirmed assumptions about you $aboutYou, others' passes $othersPasses " +
             "(${if (passes) "counted: the game's setting" else "never counted"}), others' table-only kept $kept"
         fun request(reason: String, event: GameEvent, what: String) = Verdict(reason,
             "request ($reason) at ${event.id.take(8)} by ${event.author.take(8)}: $what; ${after.size} event(s) after ${target.take(8)}, before it ${counts()}")
@@ -188,17 +199,44 @@ object Rewind {
                     kept++
                     continue
                 }
+                // HIS-202 (owner 2026-12-05, Q C): their assumption about your own decision (your blocks, your keep) that you
+                // haven't confirmed is yours to answer: it never counts as their input
+                val about = event.assumed?.input?.takeIf { it !is Input.PassPriority }?.let { WhoActs.playerOf(model.engine, it) }
+                if (about == player && i > mine) {
+                    aboutYou++
+                    // What their device made after the guess in the same event is judged as ever
+                    val first = engine.steps.indexOfFirst { it.input != null }
+                    val after = engine.steps.drop(first + 1)
+                    if (after.any { it.input != null }) {
+                        val state = model.engine.deepCopy()
+                        engine.steps.take(first + 1).forEach { step -> step.changes.forEach { state.apply(it) } }
+                        othersInput(state, EnginePart(engine.timestampBefore, after))?.let {
+                            return request("otherPlayersInput", event, "their ${it.toString().substringBefore('(')} after their guess about you")
+                        }
+                        if (passes && after.any { (it.input as? Input.PassPriority)?.player.let { p -> p != null && p != player } })
+                            return request("otherPlayersPass", event, "their pass after their guess about you (the game's setting: passes need a request)")
+                    }
+                }
                 // Owner problem report VXSGKH: their passes (tapped, by their device, assumed and confirmed) never count
-                othersInput(model.engine, engine)?.let { return request("otherPlayersInput", event, "their ${it.toString().substringBefore('(')}") }
-                // N15 (owner 2026-11-19): unless the game's setting counts them as their input (LOB-135)
-                if (passes) return request("otherPlayersPass", event, "their pass (the game's setting: passes need a request)")
-                othersPasses++
+                else if (othersInput(model.engine, engine) != null) {
+                    val input = othersInput(model.engine, engine)
+                    return request("otherPlayersInput", event, "their ${input.toString().substringBefore('(')}")
+                }
+                // HIS-232: their assumption of your own pass (every pass in it yours) is your pass, not theirs
+                else if (engine.steps.mapNotNull { it.input }.all { it is Input.PassPriority && it.player == player }) {
+                    ownCount++
+                    yoursAssumed++
+                } else {
+                    // N15 (owner 2026-11-19): unless the game's setting counts them as their input (LOB-135)
+                    if (passes) return request("otherPlayersPass", event, "their pass (the game's setting: passes need a request)")
+                    othersPasses++
+                }
             } else {
                 // Your assumption of another player's real input (a block, a keep) is theirs once they have seen it
                 // (their pass too while the game's setting counts their passes, N15)
                 val assumed = engine?.steps?.firstNotNullOfOrNull { s -> s.input?.takeIf { s.assumedBy != null && (passes || it !is Input.PassPriority) } }
                 if (assumed != null && i <= seen) return request("confirmed", event, "your assumed ${assumed.toString().substringBefore('(')} for them, seen")
-                own++
+                ownCount++
                 if (event.assumed?.input is Input.PassPriority) assumedPasses++
             }
             if (engine != null) {
@@ -206,10 +244,13 @@ object Rewind {
                 // resolution another player's pass let through shows you
                 if (Host.revealed(model.engine, engine.changes, player, model.keptView(), null).isNotEmpty())
                     return request("shown", event, "it showed you a card")
-                // Also in an event that starts a line (a branch whose outcome flips a coin): every rewind starts a new
-                // line, so a free undo past a seen result would roll it again (§9, §10)
+                // A random result seen (a coin, a die, a random choice; any event that made one moved its line, a line's
+                // start included, and on a line resting on an assumption too): a rewind's new line may work it out again
+                // (HIS-192, while "Reshuffle libraries on undo" is on), so a free undo past it would roll it again (§9, §10).
+                // Owner 2026-12-05: a coin flip is like a draw from your library: undoing past it always asks
                 if (event.table.any { it is TableChange.LineMoved } && InformationRule.randomResult(event, model.engine))
-                    return request("random", event, "a random result")
+                    return request("random", event, "a random result (${randomKinds(event)}" +
+                        "${if (event.assumed != null || event.engine?.steps?.any { it.assumedBy != null } == true) ", on an assumption" else ""})")
             }
             model.apply(event)
             // A wait for the other player's decision whose source you can't see (§5's hidden-source tell)
@@ -220,6 +261,17 @@ object Rewind {
         }
         return Verdict(null, "free: ${after.size} event(s) after ${target.take(8)}: ${counts()}")
     }
+
+    /** For the undo's log: the kinds of random answers [event] made ("coin true, die [3]"). */
+    private fun randomKinds(event: GameEvent): String =
+        event.engine?.steps.orEmpty().mapNotNull { (it.input as? arcanum.engine.input.Input.Answer)?.answer }.mapNotNull { a ->
+            when (a) {
+                is arcanum.engine.decision.Answer.CoinFlip -> "coin ${if (a.won) "won" else "lost"}"
+                is arcanum.engine.decision.Answer.DieRolls -> "die ${a.results}"
+                is arcanum.engine.decision.Answer.RandomObjects -> "random pick ${a.chosen}"
+                else -> null
+            }
+        }.joinToString().ifEmpty { "random" }
 
     /**
      * The first input of another player's [engine] part, made on [before], that is neither a pass ([Input.PassPriority],
@@ -272,7 +324,8 @@ object Rewind {
      * while they still apply there. */
     fun standing(after: List<GameEvent>, player: PlayerId): List<GameEvent> =
         // TRN-065: an OK stood on the result the rewind takes back: it never stands
-        after.filter { it.author != player.value && it.engine == null && it.table.none { c -> c is TableChange.LineMoved || c is TableChange.ResultOk } }
+        // HIS-280: nor does a repeat's stop told on an event of its own
+        after.filter { it.author != player.value && it.engine == null && it.macro == null && it.table.none { c -> c is TableChange.LineMoved || c is TableChange.ResultOk } }
 
     /**
      * What a rewind by [player] to [target] adds (owner's rule 2026-11-04: an undo only pops events, it adds none of its

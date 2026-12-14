@@ -539,12 +539,13 @@ private const val FAN_QUICK_LOOK_GAP = 72f
  */
 @Composable
 fun DesktopQuickLook(play: TableBoard, viewer: String, item: TableItem, toolkit: TableToolkitController, tableWidth: Float,
-    tableHeight: Float) {
+    tableHeight: Float, names: Map<String, String>) {
     val id = item.cardId ?: return
-    val tiles = remember(IdentityKey(play.board), id, viewer) {
+    val tiles = remember(IdentityKey(play.board), id, viewer, names) {
         val inspection = toolkit.inspection(id) ?: return@remember emptyList()
         val card = org.asyncttwiz.protocol.CombatStackRules.inspection(play.board, inspection.cardId) ?: return@remember emptyList()
-        gameQuickLookTiles(play, viewer, inspection, card)
+        gameQuickLookTiles(play, viewer, inspection, card, names)
+            .also { AppLog.debug("inspect", "Quick look of $id by ${viewer.take(8)}: ${it.size} tiles, names: ${names.size}") }
     }
     if (tiles.isEmpty()) return
     val height = minOf(QUICK_LOOK_HEIGHT, tableHeight - 16f)

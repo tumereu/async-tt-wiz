@@ -56,7 +56,10 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
     fun other(p: PlayerId) = if (p == alice) bob else alice
 
     /** The server's players on Quick as each player's settings say (SYS-063), as the real server reads its seats. */
-    private fun syncQuick() { server.quick = settings.filterValues { it.mode == ResponseMode.AutoSkip }.keys }
+    private fun syncQuick() {
+        server.quick = settings.filterValues { it.mode == ResponseMode.AutoSkip }.keys
+        server.autoplay = Autoplays.counted(settings.mapValues { (_, s) -> s.mode to s.autoplay })
+    }
     fun device(p: PlayerId): GameDevice = devices.getValue(p)
 
     /** Starts the game (the server's own first event) and loads both devices. Each player plays on while the other is
@@ -81,7 +84,8 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
         val snapshot = EngineSnapshot(codec.encodeDefinitions(), "root", server.head, codec.encodeModel(server.state()),
             server.heads.mapKeys { it.key.value }, settings[p], server.request, server.lines,
             baseId.takeIf { after.isNotEmpty() }, if (after.isEmpty()) null else codec.encodeModel(server.stateAt(baseId)),
-            after.map(codec::encodeEvent), modes = modes(), assumes = assumes(), lineBranch = server.lineBranch)
+            after.map(codec::encodeEvent), modes = modes(), assumes = assumes(), lineBranch = server.lineBranch,
+            autoplays = settings.entries.associate { (p, s) -> p.value to s.autoplay })
         val (device, _) = GameDevice.load(snapshot, p) { "${p.value}-${++ids}" }
         device.assumeReveals(reveals)
         watch(device)
@@ -192,7 +196,8 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
 
     private fun broadcast(events: List<GameEvent>, target: String? = null, confirmed: String? = null, rewoundBy: String? = null) {
         val update = EngineUpdate(emptyList(), target, server.heads.mapKeys { it.key.value }, server.lines, server.request, confirmed,
-            rewoundBy = rewoundBy, modes = modes(), assumes = assumes(), lineBranch = server.lineBranch)
+            rewoundBy = rewoundBy, modes = modes(), assumes = assumes(), lineBranch = server.lineBranch,
+            autoplays = settings.entries.associate { (p, s) -> p.value to s.autoplay })
         for (q in listOf(alice, bob)) inbox.getValue(q) += Delivery.Revision(events, update)
     }
 
@@ -203,6 +208,9 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
     private fun assumes() = settings.entries.associate { (p, s) -> p.value to s.assume }
 
     private fun refuse(p: PlayerId, action: GameAction, reason: String) { inbox.getValue(p) += Delivery.Refusal(action, reason) }
+
+    /** [action], taken from [p]'s device's outbox by the test, handled by the server as [flush] does. */
+    fun handleFor(p: PlayerId, action: GameAction) = handle(p, action)
 
     private fun handle(p: PlayerId, action: GameAction) {
         when (action) {
@@ -218,15 +226,35 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
                 if (after == null || after.none { it.id == action.eventId }) refuse(p, action, "stale")
                 else { server.seen(p, action.eventId); broadcast(emptyList()) }
             }
-            is GameAction.EngineRewind -> when {
-                server.request != null -> refuse(p, action, "rewindRequested")
-                MainLine.after(server.history, server.head, action.target).isNullOrEmpty() -> refuse(p, action, "inapplicable")
-                server.rewindNeeds(p, action.target) != null -> refuse(p, action, "requestNeeded")
-                else -> rewind(p, action.target)
+            is GameAction.EngineRewind -> {
+                // HIS-210 (owner 2026-12-12), as the server: the other player's request not reached yet, past an assumption about p
+                val branch = server.request?.let { Acceptance.undoBranch(server.history, server.head, p, server.heads, it) }
+                when {
+                    server.request != null && branch == null -> refuse(p, action, "rewindRequested")
+                    MainLine.after(server.history, server.head, action.target).isNullOrEmpty() -> refuse(p, action, "inapplicable")
+                    server.rewindNeeds(p, action.target, before = branch?.id) != null -> refuse(p, action, "requestNeeded")
+                    else -> rewind(p, action.target)
+                }
             }
-            is GameAction.EngineRequestRewind ->
-                if (server.request != null || MainLine.after(server.history, server.head, action.target).isNullOrEmpty()) refuse(p, action, "inapplicable")
-                else { server.request = EngineRewindRequest(p.value, action.target, action.message); broadcast(emptyList()) }
+            is GameAction.EngineRequestRewind -> {
+                val open = server.request
+                val branch = open?.let { Acceptance.undoBranch(server.history, server.head, p, server.heads, it) }
+                when {
+                    open != null && branch == null -> refuse(p, action, "rewindRequested")
+                    MainLine.after(server.history, server.head, action.target).isNullOrEmpty() -> refuse(p, action, "inapplicable")
+                    branch != null -> {
+                        // As the server: the line from the assumption goes at once (a rewind to just before it by p), then p's request opens
+                        if (MainLine.after(server.history, branch.parentId, action.target).isNullOrEmpty()) refuse(p, action, "inapplicable")
+                        else {
+                            rewinds++
+                            val events = server.rewind(p, branch.parentId, branch = true)
+                            server.request = EngineRewindRequest(p.value, action.target, action.message)
+                            broadcast(events, target = branch.parentId, rewoundBy = p.value)
+                        }
+                    }
+                    else -> { server.request = EngineRewindRequest(p.value, action.target, action.message); broadcast(emptyList()) }
+                }
+            }
             is GameAction.EngineAnswerRewind -> {
                 val r = server.request
                 if (r == null || r.by == p.value) refuse(p, action, "inapplicable")
@@ -234,7 +262,9 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
                 else { server.request = null; broadcast(emptyList()) }
             }
             GameAction.EngineCancelRewind ->
-                if (server.request?.by != p.value) refuse(p, action, "accessDenied") else { server.request = null; broadcast(emptyList()) }
+                // As the server: nothing open is "inapplicable", another player's request "accessDenied"
+                if (server.request == null) refuse(p, action, "inapplicable")
+                else if (server.request?.by != p.value) refuse(p, action, "accessDenied") else { server.request = null; broadcast(emptyList()) }
             is GameAction.EngineSettings -> { settings[p] = action.settings; syncQuick(); broadcast(emptyList()) }
             else -> error("not an engine action: $action")
         }

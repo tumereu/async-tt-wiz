@@ -35,7 +35,7 @@ class SecretChoiceTest : E2e() {
 
     /** Every text Bob's table showed or would show of the events he was shown so far (the event chip's, the timeline's). */
     private fun bobsTexts(): List<String> = bob.shownTexts.toList() + bob.engine { device.session.events.toList() }
-        .map { EngineEventText.of(it, bob.shown.engine, bob.id, names()) }
+        .map { EngineEventText.of(it, bob.shown.engine, bob.id, names(), org.asyncttwiz.android.Departed.NONE) }
 
     // TBL-133, TBL-193, HIS-091, HIS-243, HIS-124, HIS-062, SYS-039 (owner 2026-11-16; CR 607.2d, CR 118.3): a secret choice shows only to its chooser until the rules reveal
     // it; the event that reveals it names it on both tables
@@ -110,7 +110,7 @@ class SecretChoiceTest : E2e() {
         // events shown together: here the ability resolving, as Alice's phone assumed his pass, HIS-076)
         val text = "${alice.name} activated Ember Lineup's ability targeting ${alice.name}'s Goblin Token · ${alice.name} revealed: Goblin"
         fun bobsTimeline() = bob.engine { device.session.events.toList() }.filter { EngineEventText.onTimeline(it, bob.id) }
-            .map { EngineEventText.timelineText(it, bob.shown.engine, bob.id, names()) }
+            .map { EngineEventText.timelineText(it, bob.shown.engine, bob.id, names(), org.asyncttwiz.android.Departed.NONE) }
         try {
             waitUntil("the reveal on Bob's timeline", along = listOf(alice)) {
                 text in bobsTimeline() && bob.state.player(alice.me).graveyard.any { cardName(bob.state, it) == "Ember Lineup" }
@@ -118,7 +118,7 @@ class SecretChoiceTest : E2e() {
         } catch (e: AssertionError) { throw AssertionError("Bob's timeline: ${bobsTimeline()}\n${e.message}", e) }
         assertEquals(1, bobsTexts().filter { "revealed" in it }.distinct().size, "named once: ${bobsTexts()}")
         // And on Alice's, in her words
-        assertTrue(alice.engine { device.session.events.toList() }.map { EngineEventText.of(it, alice.shown.engine, alice.id, names()) }
+        assertTrue(alice.engine { device.session.events.toList() }.map { EngineEventText.of(it, alice.shown.engine, alice.id, names(), org.asyncttwiz.android.Departed.NONE) }
             .contains("You activated Ember Lineup's ability targeting your Goblin Token · You revealed: Goblin"))
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal")
     }

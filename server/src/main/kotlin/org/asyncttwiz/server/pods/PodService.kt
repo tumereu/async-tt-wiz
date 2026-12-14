@@ -1579,7 +1579,7 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
         // A pod whose stored draft can't be read is left out; opening it fails on its own (SYS-052).
         val memberships = if (rows.isEmpty()) emptyMap() else sql.selectFrom(MEMBER).where(MEMBER.POD_ID.`in`(rows.map { it.id }))
             .orderBy(MEMBER.ACCOUNT_ID).fetch().groupBy { it.podId }
-        val invited = sql.select(INVITE.POD_ID, INVITE.INVITED_AT, POD.NAME, POD.CREATOR_ID, POD.SETTINGS).from(INVITE).join(POD).on(POD.ID.eq(INVITE.POD_ID))
+        val invited = sql.select(INVITE.POD_ID, INVITE.INVITED_AT, POD.NAME, POD.CREATOR_ID, POD.SETTINGS, POD.SOURCE_NAME).from(INVITE).join(POD).on(POD.ID.eq(INVITE.POD_ID))
             .where(INVITE.ACCOUNT_ID.eq(owner)).and(INVITE.STATE.eq("PENDING")).and(POD.PHASE.eq("SETUP"))
             .orderBy(INVITE.INVITED_AT.desc(), INVITE.POD_ID).fetch()
         val names = identities(sql, rows.map { it.creatorId } + memberships.values.flatten().map { it.accountId } +
@@ -1604,26 +1604,36 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
             // DRF-264, DRF-287: the invitation names the pod's mode, a Custom booster's passes and an Arena pod's format
             StoredData.orSkip("pod", it[INVITE.POD_ID]) {
                 val settings = json.decodeFromString<DraftSettings>(it[POD.SETTINGS]!!.data())
+                // DRF-012 (owner, 2026-12-04): and what it drafts
                 PodInvitation(it[INVITE.POD_ID].toString(), it[POD.NAME]!!, names.getValue(it[POD.CREATOR_ID]!!),
                     it[INVITE.INVITED_AT]!!.toInstant().toString(), settings.mode,
                     if (settings.mode == DraftMode.CUSTOM_BOOSTER) settings.passes else emptyList(),
-                    if (settings.mode == DraftMode.ARENA) ArenaFormat.of(settings) else null)
+                    if (settings.mode == DraftMode.ARENA) ArenaFormat.of(settings) else null,
+                    source = it[POD.SOURCE_NAME].orEmpty())
             }
         }
+        if (invited.isNotEmpty()) log("invitations of $owner: ${invitations.joinToString { "${it.podId} drafts '${it.source}'" }}")
         Result(200, json.encodeToString(PodList(pods, invitations)))
     }
 
     /** Booster cards are private; grid boards/log are public, but pools/builds remain caller-only.
      * Each stored part is decoded once, and every named account is looked up in one query. */
-    /** The pod's source as its detail tells it: a cube's name and size, or its set(s) and boosters (DRF-312: with card ratings). */
+    /** The pod's source as its detail tells it: a cube's name and size, or its set(s) and boosters (DRF-312: with card ratings);
+     * (owner, 2026-12-04) what it drafts in words and each pack's set's name. */
     private fun sourceView(row: PodRecord, cube: List<DraftCubeEntry> = source(row)): PodSource {
         val set = setSource(row)
         return if (set == null) PodSource(row.sourceName, cube.sumOf { it.quantity.toLong() },
-            maybeCopies = maybe(row).sumOf { it.quantity.toLong() }) else
+            maybeCopies = maybe(row).sumOf { it.quantity.toLong() }, label = row.sourceName.orEmpty()) else
             PodSource(kind = PodSourceKind.SET, setCode = set.first.setCode, setName = set.first.setName,
                 boosterKind = if (set.sets.any { it.recipe == null }) SetBoosterKind.APPROXIMATE else SetBoosterKind.RECIPE_BASED,
-                boosterName = set.first.recipe?.name, packSets = set.packs, botRatings = botRatings(set) != null)
+                boosterName = set.first.recipe?.name, packSets = set.packs, botRatings = botRatings(set) != null,
+                label = setLabel(set), packSetNames = set.packs.map { set.set(it).setName })
     }
+
+    /** Owner, 2026-12-04: what [set] drafts in words: its sets' names, distinct, in pack order, joined with ", " (as
+     * [storeSetSource] names the pod's source, which pod invitations tell). */
+    private fun setLabel(set: SetPackSources) = set.packs.distinct().joinToString(", ") { set.set(it).setName }
+
 
     private fun detail(sql: DSLContext, row: PodRecord, owner: UUID, status: Int = 200,
         members: List<org.asyncttwiz.server.generated.tables.records.PodMemberRecord> = members(sql, row.id)): Result {

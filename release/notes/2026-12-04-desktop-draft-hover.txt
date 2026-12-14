@@ -1,0 +1,1 @@
+3: Desktop draft: the card menu button is gone (click keeps, right-click burns), and hovering a card shows its rules reminders and other face instead of its picture.

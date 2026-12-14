@@ -72,6 +72,16 @@ class ShownWire(
     val requestHeld: Boolean = false,
     /** TRN-075: the device makes the player's next step itself (the app's `EngineGame.Shown.ownStepComes`). */
     val ownStepComes: Boolean = false,
+    /** TRN-119: where the device's own steps land (the app's `EngineGame.Shown.landing`). */
+    val landing: RestWire? = null,
+    /** TRN-119: where they land can't be foreseen (the app's `EngineGame.Shown.landingUnknown`). */
+    val landingUnknown: Boolean = false,
+    /** HIS-119, HIS-273: the player's entry passes (the app's `EngineGame.Shown.entries`). */
+    val entries: Map<String, org.asyncttwiz.protocol.game.EntryStep> = emptyMap(),
+    /** Macros: the recording, the own repeat and the other player's played back (the app's `EngineGame.Shown.macros`). */
+    val macros: org.asyncttwiz.protocol.game.MacroShown? = null,
+    /** TBL-249: the coins flipped in the events shown lately (the app's `EngineGame.Shown.coins`). */
+    val coins: List<CoinWire> = emptyList(),
 ) {
     companion object {
         fun encode(wire: ShownWire): String = EngineMessages.json.encodeToString(serializer(), wire)
@@ -84,7 +94,9 @@ class ShownWire(
  * its board, whole ([board]) when it is new, else null: the one sent last ([events]: those [status] refers to).
  */
 @Serializable
-class RestWire(val status: StatusWire, val board: LooseBoard? = null, val events: Map<String, JsonElement> = emptyMap())
+class RestWire(val status: StatusWire, val board: LooseBoard? = null, val events: Map<String, JsonElement> = emptyMap(),
+    /** DE-2: a reveal panel opens on the way there. */
+    val revealOnWay: Boolean = false)
 
 /**
  * A board the table draws ([number]: its values' number on the boundary, null for a board without engine state). [reuse]:
@@ -143,12 +155,17 @@ class TableChangeWire(val target: String, val kind: String, val color: CounterCo
 /** What an undo took back (the app's `EngineGame.Undone`): its state as the board [board] the page holds, or [state] whole. */
 @Serializable
 class UndoneWire(val by: String, val event: String? = null, val board: Long? = null, val state: JsonElement? = null, val branch: Boolean = false,
-    val libraries: List<String> = emptyList(), val requested: Boolean = false)
+    val libraries: List<String> = emptyList(), val requested: Boolean = false,
+    val entry: org.asyncttwiz.protocol.game.EntryStep? = null)
 
 /** A turn change (the app's `TurnChange`): whole when new, else [known]. */
 @Serializable
 class TurnChangeWire(val serial: Long, val known: Boolean = false, val player: String = "", val event: String = "", val at: Int = 0,
     val forward: List<String> = emptyList())
+
+/** TBL-249: a coin flipped in an event shown (the app's `ShownCoin`): the [serial]-th, [player] flipped and [won] or lost. */
+@Serializable
+class CoinWire(val serial: Long, val player: String, val won: Boolean)
 
 /** A take-back held for the player's tap (the app's `EngineGame.Held`). */
 @Serializable

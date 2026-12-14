@@ -2,6 +2,7 @@ package org.asyncttwiz.android
 
 import org.asyncttwiz.automatum.TokenArt
 import org.asyncttwiz.automatum.TokenArtQuery
+import org.asyncttwiz.automatum.TokenPicture
 import org.asyncttwiz.storage.CardCatalog
 import kotlin.concurrent.Volatile
 import org.asyncttwiz.appui.Synchronized
@@ -15,35 +16,47 @@ import org.asyncttwiz.appui.getOrPutConcurrently
  * (problem report VSVLSK), and the pictures found are named in [TokenPictures] for the log of their loading.
  */
 class CatalogTokenArt(private val repository: () -> CardCatalog) : TokenArt {
-    private val found = concurrentMapOf<Pair<String, TokenArtQuery>, String>()
+    private val found = concurrentMapOf<Pair<String, TokenArtQuery>, Pair<TokenPicture?, Unit>>()
     @Volatile private var withoutRecords = false
-    override fun find(token: TokenArtQuery): String? = try {
-        val catalog = repository()
-        val generation = catalog.tokenGeneration()
-        if (generation == null) {
-            if (!withoutRecords) AppLog.info("automatum", "Token picture of ${describe(token)}: no card records yet, the plain frame")
-            withoutRecords = true
+    override fun find(token: TokenArtQuery): TokenPicture? {
+        var generation: String? = null
+        return try {
+            val catalog = repository()
+            generation = catalog.tokenGeneration()
+            if (generation == null) {
+                if (!withoutRecords) AppLog.info("automatum", "Token picture of ${describe(token)}: no card records yet, the plain frame")
+                withoutRecords = true
+                null
+            } else {
+                withoutRecords = false
+                found.getOrPutConcurrently(generation to token) {
+                    // SYS-072: a later face of a double-faced token: its front printing's other side of its name first, else
+                    // the best token of its name on its own
+                    val side = token.otherSideOf?.let { catalog.tokenOtherSide(it, token.face) }
+                    val printing = side ?: catalog.tokenArt(token.face, token.sourceName, token.sourcePrintingId)
+                    val id = printing?.scryfallId.orEmpty()
+                    val sideName = printing?.side?.ifEmpty { "a" }
+                    AppLog.info("automatum", "Token picture of ${describe(token)}: " + when {
+                        printing == null -> "no matching token in the card records, the plain frame"
+                        id.isEmpty() -> "${printing.name} of ${printing.set} ${printing.number} has no picture, the plain frame"
+                        else -> "$id side $sideName (${printing.name} of ${printing.set} ${printing.number}" +
+                            (if (side != null) ", the other side of ${token.otherSideOf})" else ")")
+                    })
+                    if (id.isNotEmpty()) TokenPictures.found(id, token.face.name)
+                    // Owner rule (2026-11-19, N25; LOB-283): a picture missing once the card records answered is a fault, reported with what was asked
+                    else org.asyncttwiz.protocol.Faults.report("CatalogTokenArt", "token without a picture in the card records",
+                        mapOf("token" to describe(token), "typeLine" to token.face.typeLine, "found" to (printing?.let { "${it.name} ${it.set} ${it.number}" } ?: "none")))
+                    (if (printing != null && id.isNotEmpty()) TokenPicture(id, printing.side, printing.id) else null) to Unit
+                }.first
+            }
+        } catch (problem: Exception) {
+            if (problem is kotlin.coroutines.cancellation.CancellationException) throw problem
+            AppLog.warn("automatum", "Token picture lookup of ${describe(token)} failed: ${problem.message?.take(200)}")
+            // LOB-283: a lookup that failed once card records are installed is a fault; before them the token is looked up again
+            if (generation != null) org.asyncttwiz.protocol.Faults.report("CatalogTokenArt", "token picture lookup failed",
+                mapOf("token" to describe(token), "problem" to problem.toString().take(200)))
             null
-        } else {
-            withoutRecords = false
-            found.getOrPutConcurrently(generation to token) {
-                val printing = catalog.tokenArt(token.face, token.sourceName, token.sourcePrintingId)
-                val id = printing?.scryfallId.orEmpty()
-                AppLog.info("automatum", "Token picture of ${describe(token)}: " + when {
-                    printing == null -> "no matching token in the card records, the plain frame"
-                    id.isEmpty() -> "${printing.name} of ${printing.set} ${printing.number} has no picture, the plain frame"
-                    else -> "$id (${printing.name} of ${printing.set} ${printing.number})"
-                })
-                if (id.isNotEmpty()) TokenPictures.found(id, token.face.name)
-                // Owner rule (2026-11-19, N25): a picture missing once the card records answered is a fault, reported with what was asked
-                else org.asyncttwiz.protocol.Faults.report("CatalogTokenArt", "token without a picture in the card records",
-                    mapOf("token" to describe(token), "typeLine" to token.face.typeLine, "found" to (printing?.let { "${it.name} ${it.set} ${it.number}" } ?: "none")))
-                id
-            }.ifEmpty { null }
         }
-    } catch (problem: Exception) {
-        AppLog.warn("automatum", "Token picture lookup of ${describe(token)} failed: ${problem.message?.take(200)}")
-        null
     }
 
     /** Card records installed (once they are, for good: asked on the engine's ticks, this reads the device's records only
@@ -53,7 +66,8 @@ class CatalogTokenArt(private val repository: () -> CardCatalog) : TokenArt {
         .also { recordsSeen = it }
 
     private fun describe(token: TokenArtQuery) = token.face.name +
-        (token.sourceName?.let { " made by $it" } ?: "") + (token.sourcePrintingId?.let { " ($it)" } ?: "")
+        (token.sourceName?.let { " made by $it" } ?: "") + (token.sourcePrintingId?.let { " ($it)" } ?: "") +
+        (token.otherSideOf?.let { ", the other side of $it" } ?: "")
 }
 
 /** The token pictures found in this run ([CatalogTokenArt]), by picture id, with their tokens' names: their loading is

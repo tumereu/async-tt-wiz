@@ -1,0 +1,1 @@
+3: In a replay the game log names the other player's draws, and closing a replay takes you back to the match details you opened it from.

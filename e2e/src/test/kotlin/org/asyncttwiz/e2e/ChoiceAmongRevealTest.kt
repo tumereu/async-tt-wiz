@@ -20,13 +20,14 @@ import kotlin.test.assertTrue
  * Owner decision 2026-11-21: when an effect reveals, looks at or exiles cards and then asks its player to choose among them, that
  * player gets one panel, the choice, showing all the cards (those that can't be chosen dimmed under "Other cards"), instead of a reveal
  * panel and then the choice. "Important that these remain as reveals to the other player": Bob's table still stops at a reveal or a
- * face-up exile with its panel, and of a private look he sees nothing. Alice casts her free Ember Unveiling (reveal the top four, a
+ * face-up exile, its panel now the choice's (STK-244, owner 2026-12-06) with all the cards, and of a private look he sees nothing. Alice casts her free Ember Unveiling (reveal the top four, a
  * creature card among them to choose), Ember Glimpse (look at the top four, a creature card among them to reveal) or Ember Excavation
  * (exile the top three, choose one of them).
  */
 class ChoiceAmongRevealTest : E2e() {
     private val inChoice = hasAnyAncestor(hasContentDescription("Automatum choice"))
-    private val inReveal = hasAnyAncestor(hasContentDescription("Reveal"))
+    /** Inside Bob's panel of the reveal: a plain reveal's, or the choice's in its place (STK-244). */
+    private val inReveal = hasAnyAncestor(hasContentDescription("Reveal") or hasContentDescription("Choice"))
 
     /** A game where Alice holds [spell] and her top [n] cards hold an Ember Cub and a Mountain; both phones at her Main 1.
      * Bob holds Mountains and Storm Sparks, which he can't cast in her first turn, so his phone passes by itself; hers assumes his passes

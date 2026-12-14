@@ -66,7 +66,7 @@ class CardFaceInspectionTest {
                     // A new inspection per case, as each hold makes one.
                     androidx.compose.runtime.key(shown.value) {
                         GameplayCardInspection(tableBoard(p), v, ManualInspection(p.gameId, p.id, c.id,
-                            ManualDisclosure.permittedFaces(p, c, v, inspecting = true).map { it.faceId }), {})
+                            ManualDisclosure.permittedFaces(p, c, v, inspecting = true).map { it.faceId }), {}, emptyMap())
                     }
                 }
             }

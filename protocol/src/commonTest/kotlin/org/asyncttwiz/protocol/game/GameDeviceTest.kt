@@ -17,6 +17,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -368,6 +369,188 @@ class GameDeviceTest {
         assertNull(device.rest())
     }
 
+    /** Bob casts [spell] at Alice (after an Island): what [GameDevice.landing] foresees on his cast's own board, before his
+     * device folds in what follows it by itself (an own action's early board, SYS-025). */
+    private fun DeviceSim.landingOfCast(spell: String, landName: String = "Mountain"): GameDevice.Landing {
+        val bob = bob
+        val device = device(bob)
+        assertIs<GameDevice.Acted.Sent>(device.act(Input.PlayLand(bob, hand(device.model, bob, landName))))
+        var landing: GameDevice.Landing? = null
+        val cast = device.act(Input.Cast(bob, hand(device.model, bob, spell)), performed = { landing = device.landing() }) { m ->
+            val d = m.engine.pending?.decision
+            if (d == null || d is Decision.Random || d.player != bob) null
+            else Engine.options(m.engine, bob, EnginePreferences.of(m.engine)).filterIsInstance<Input.Answer>().let { answers ->
+                if (d is Decision.Targets) answers.first { (it.answer as Answer.Targets).chosen == listOf(TargetRef.Player(alice)) } else answers.first()
+            }
+        }
+        assertIs<GameDevice.Acted.Sent>(cast)
+        return assertNotNull(landing, "foreseen on the cast's own board")
+    }
+
+    // TRN-119 (owner 2026-12-04): on Bob's own cast his phone passes for him, assumes Alice's pass ("Always assume resolves") and
+    // the Spark resolves: the landing foreseen on the cast's own board is his main phase again, with the Stack empty, exactly where
+    // his device then stands
+    @Test
+    fun anOwnCastLandsWhereTheDevicesOwnStepsStop() {
+        val sim = DeviceSim(EngineGames(3, List(40) { "Forest" } to (List(20) { "Mountain" } + List(20) { "Storm Spark" })))
+        sim.bobToMain()
+        val landing = assertIs<GameDevice.Landing.At>(sim.landingOfCast("Storm Spark"))
+        val device = sim.device(sim.bob)
+        assertTrue(landing.steps >= 2, "his pass and Alice's assumed pass: ${landing.steps}")
+        assertEquals(GameDevice.Status.YourMove, landing.rest.status)
+        val there = landing.rest.model.engine
+        assertEquals(TurnStep.PrecombatMain, there.turn.step)
+        assertTrue(there.stack.isEmpty(), "the Spark resolved")
+        sim.settle(only = listOf(sim.bob))
+        assertEquals(GameDevice.Status.YourMove, device.status, "where his device stops")
+        assertEquals(device.model.engine.turn, there.turn)
+        assertEquals(device.model.engine.player(sim.alice).life, there.player(sim.alice).life)
+        assertTrue(device.session.events.none { it.id.contains(GameDevice.LANDING_EVENT) }, "nothing of the landing was made")
+    }
+
+    // TRN-119, TRN-070: with Alice holding an instant and only Normal assumptions, Bob's own cast lands at her wait, its Assume
+    // offered there
+    @Test
+    fun anOwnCastLandsAtTheOtherPlayersWaitWithItsAssume() {
+        val glimmer = arcanum.engine.cards.Cards.invent("Idle Glimmer", "{0}", "Instant", "Draw a card.")
+        val sim = DeviceSim(EngineGames(3, (List(10) { "Forest" } + List(30) { glimmer }) to (List(20) { "Mountain" } + List(20) { "Storm Spark" })))
+        sim.bobToMain()
+        val device = sim.device(sim.bob)
+        device.settings(device.settings.copy(assume = AssumeResolves.Normal))
+        val landing = assertIs<GameDevice.Landing.At>(sim.landingOfCast("Storm Spark"))
+        val wait = assertIs<GameDevice.Status.Waiting>(landing.rest.status)
+        assertEquals(GameDevice.Offer.AssumeResolves, wait.offer)
+        assertEquals(1, landing.rest.model.engine.stack.size, "the Spark waits on the Stack")
+        assertEquals(landing.rest.status, device.status, "where his device then waits")
+    }
+
+    // TRN-119, R1 (owner 2026-12-04): a random result on the way (a coin flip as the spell resolves) can't be foreseen
+    @Test
+    fun aRandomResultOnTheWayCantBeForeseen() {
+        val toss = arcanum.engine.cards.Cards.invent("Review Toss", "{U}", "Instant", "Flip a coin. If you win the flip, you gain 6 life.")
+        val sim = DeviceSim(EngineGames(3, List(40) { "Forest" } to (List(20) { "Island" } + List(20) { toss })))
+        sim.bobToMain()
+        val landing = assertIs<GameDevice.Landing.Unknown>(sim.landingOfCast("Review Toss", landName = "Island"))
+        assertTrue("random" in landing.why, landing.why)
+    }
+
+    // TRN-119, R1: past the cap of steps made by itself the landing can't be foreseen
+    @Test
+    fun pastTheCapTheLandingCantBeForeseen() {
+        val sim = DeviceSim(EngineGames(3, List(40) { "Forest" } to (List(20) { "Mountain" } + List(20) { "Storm Spark" })))
+        sim.bobToMain()
+        sim.device(sim.bob).landingStepCap = 1
+        val landing = assertIs<GameDevice.Landing.Unknown>(sim.landingOfCast("Storm Spark"))
+        assertTrue("more than 1 steps" in landing.why, landing.why)
+    }
+
+    // TRN-119, TRN-107, I-D56 §5 (review of fix/playtest-1204-f): once the landing assumed Alice's pass the line is tentative, as the
+    // device reads it before each step it makes. In Alice's turn Bob (Full control) has his Prying Gaze (Alice reveals her hand) and
+    // his Ember Glint on the Stack and holds Resolve: his chain passes, Alice's passes are assumed, the Glint resolves; then his own
+    // pass would resolve the Gaze and show him her hand, which the information rule holds back on a tentative line (LOB-135): his
+    // device stops there, and so does the landing, the Gaze still on the Stack
+    @Test
+    fun afterAnAssumptionTheInformationRuleJudgesEveryLaterStep() {
+        val look = arcanum.engine.cards.Cards.invent("Prying Gaze", "{0}", "Instant", "Target player reveals their hand.")
+        val glint = arcanum.engine.cards.Cards.invent("Ember Glint", "{0}", "Instant", "You gain 2 life.")
+        val sim = DeviceSim(EngineGames(3, List(40) { "Forest" } to (List(20) { look } + List(20) { glint })))
+        sim.start(sim.alice)
+        sim.keepWhileAway(sim.alice)
+        assertTrue(sim.atMain(sim.alice), "Alice at her main phase")
+        assertIs<GameDevice.Acted.Sent>(sim.device(sim.alice).act(Input.PassPriority(sim.alice)))
+        sim.settle(only = listOf(sim.alice))
+        val me = sim.bob
+        val device = sim.load(me)
+        device.settings(PlaySettings(mode = ResponseMode.FullControl, assume = AssumeResolves.Always))
+        device.play()
+        device.playToStop()
+        val s = device.model.engine
+        assertEquals(me, s.priority.holder, "Bob's priority in Alice's main phase: ${device.status}")
+        assertIs<GameDevice.Acted.Sent>(device.act(Input.Cast(me, hand(device.model, me, "Prying Gaze"))) { m ->
+            val d = m.engine.pending?.decision
+            if (d !is Decision.Targets || d.player != me) null
+            else Engine.options(m.engine, me, EnginePreferences.of(m.engine)).filterIsInstance<Input.Answer>()
+                .first { (it.answer as Answer.Targets).chosen == listOf(TargetRef.Player(sim.alice)) }
+        })
+        assertIs<GameDevice.Acted.Sent>(device.act(Input.Cast(me, hand(device.model, me, "Ember Glint"))))
+        assertEquals(2, device.model.engine.stack.size)
+        assertFalse(device.tentative(), "nothing assumed yet")
+        assertTrue(device.startChain(device.opponentInputs), "his Resolve chain")
+        val landing = assertIs<GameDevice.Landing.At>(device.landing())
+        val there = landing.rest.model.engine
+        assertEquals(1, there.stack.size, "the Glint resolved, the Gaze still on the Stack: ${landing.rest.status}, ${landing.steps} steps")
+        assertEquals(GameDevice.Status.YourMove, landing.rest.status, "his priority over it")
+    }
+
+    // TRN-119, TRN-071 (review of fix/playtest-1204-f): a landing at Alice's wait where assuming her pass would show Bob her hand
+    // shows that wait as the head does: its Assume greyed (hidden cards), never a live one
+    @Test
+    fun aLandingAtAWaitWhoseAssumeWouldShowHiddenCardsGreysIt() {
+        val glimmer = arcanum.engine.cards.Cards.invent("Idle Glimmer", "{0}", "Instant", "Draw a card.")
+        val exposure = arcanum.engine.cards.Cards.invent("Ember Exposure", "{0}", "Sorcery", "Target player reveals their hand.")
+        val sim = DeviceSim(EngineGames(3, (List(10) { "Forest" } + List(30) { glimmer }) to (List(20) { "Island" } + List(20) { exposure })))
+        sim.bobToMain()
+        val device = sim.device(sim.bob)
+        device.settings(device.settings.copy(assume = AssumeResolves.Normal))
+        val landing = assertIs<GameDevice.Landing.At>(sim.landingOfCast("Ember Exposure", landName = "Island"))
+        assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.HeldBack()), landing.rest.status)
+        sim.settle(only = listOf(sim.bob))
+        assertEquals(landing.rest.status, device.status, "as his device then waits")
+    }
+
+    // TRN-119, TRN-166, HIS-110 (DE-2; review of fix/playtest-1204-f): a reveal the device's own steps would make on the way (Bob's
+    // Augury resolving, Alice's top cards revealed) marks the landing, so the main button shows Skip rather than its press
+    @Test
+    fun aRevealOnTheLandingsWayMarksIt() {
+        val augury = arcanum.engine.cards.Cards.invent("Ember Augury", "{0}", "Sorcery", "Target player reveals the top two cards of their library.")
+        val sim = DeviceSim(EngineGames(3, List(40) { "Forest" } to (List(20) { "Island" } + List(20) { augury })))
+        sim.bobToMain()
+        // LOB-135: the game lets assumptions through that reveal library cards
+        sim.device(sim.bob).assumeReveals(org.asyncttwiz.protocol.AssumeReveals(library = true))
+        val landing = assertIs<GameDevice.Landing.At>(sim.landingOfCast("Ember Augury", landName = "Island"))
+        assertTrue(landing.rest.model.engine.stack.isEmpty(), "the Augury resolved in the landing: ${landing.rest.status}, ${landing.steps} steps")
+        assertTrue(landing.rest.revealOnWay, "a reveal on the way")
+    }
+
+    // TRN-119: the landing is worked out once per point: asking again at the same point does no engine work
+    @Test
+    fun theLandingIsWorkedOutOncePerPoint() {
+        val sim = DeviceSim(EngineGames(3, List(40) { "Forest" } to (List(20) { "Mountain" } + List(20) { "Storm Spark" })))
+        sim.bobToMain()
+        val device = sim.device(sim.bob)
+        val first = device.landing()
+        val worked = device.landingsWorkedOut
+        assertTrue(device.landing() === first, "the same landing")
+        assertEquals(worked, device.landingsWorkedOut, "nothing worked out again")
+        assertEquals(0, assertIs<GameDevice.Landing.At>(first).steps, "nothing made by itself at his main phase")
+    }
+
+    // TRN-164, TRN-119 (owner 2026-12-04): coming back to Bob's spell (his device waited for her: she was in Normal), now in
+    // Quick, Alice's view rests at the head, where her own pass by her mode comes first (nothing to press there): the landing
+    // past it is where her device then stops, the spell resolving
+    @Test
+    fun aRestPointWhereTheDeviceStepsOnByItselfHasALandingPastIt() {
+        val sim = spells("Glance Ahead")
+        sim.bobToMain(alwaysAssume = false)
+        sim.device(sim.alice).settings(PlaySettings(mode = ResponseMode.Normal))
+        sim.flush(sim.alice)
+        sim.deliver(sim.bob)
+        sim.bobCasts("Glance Ahead")
+        sim.settle(only = listOf(sim.bob))
+        assertIs<GameDevice.Status.Waiting>(sim.device(sim.bob).status, "his device waits for her")
+        val device = sim.load(sim.alice)
+        device.settings(PlaySettings(mode = ResponseMode.AutoSkip))
+        val rest = assertNotNull(device.rest(), "a rest point ahead")
+        assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.Sending), rest.status, "her own pass comes first there")
+        val landing = assertIs<GameDevice.Landing.At>(device.landing(rest))
+        assertTrue(landing.steps >= 1, "her pass")
+        val there = landing.rest.model.engine
+        assertTrue(there.stack.isEmpty() || there.pending?.decision?.player == sim.bob, "the spell resolved, or resolving with Bob's choice open")
+        assertIs<GameDevice.Status.Waiting>(landing.rest.status, "a wait for Bob")
+        assertTrue(landing.rest.status != GameDevice.Status.Waiting(GameDevice.Wait.Sending))
+        assertTrue(device.landing(rest) === landing, "once per rest point")
+    }
+
     /** The engine searches (layer computations, [EngineProbes.layersWorkedOut]) and points worked out while [ticks] run. */
     private fun searches(device: GameDevice, ticks: () -> Unit): Pair<Int, Int> {
         var layers = 0
@@ -482,7 +665,7 @@ class GameDeviceTest {
         sim.bobCasts("Cerebral Scan")
         sim.settle()
         val bob = sim.bob; val alice = sim.alice
-        assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.HiddenCards), sim.device(bob).status)
+        assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.HeldBack()), sim.device(bob).status)
         assertEquals(GameDevice.Acted.Refused("noOffer"), sim.device(bob).assume())
         // Alice catches up and passes for real: the spell resolves, Bob looks at her hand as the rules allow
         val device = sim.load(alice)
@@ -1255,6 +1438,217 @@ class GameDeviceTest {
         assertNull(Engine.result(sim.device(alice).model.engine))
         assertNull(Engine.result(sim.server.state().engine))
         assertTrue(sim.leaks.isEmpty())
+    }
+
+    /** Alice attacks with her Seer while Bob is away and assumes his "No blocks", passes on to the damage, and asks to undo
+     * to a point after the assumed blocks; Bob, back, is at his playback's stop at the assumed blocks with her request open.
+     * Her Seer and Bob's devices. */
+    private fun DeviceSim.requestAfterAssumedBlocks(): Pair<ObjectId, GameDevice> {
+        val aliceSeer = seersToCombat()
+        assertIs<GameDevice.Acted.Sent>(device(alice).assume())
+        settle(only = listOf(alice))
+        passToDamage()
+        val bobs = load(bob)
+        toAssumedBlocks(bobs)
+        settle(only = listOf(bob))
+        val line = server.line()
+        val assumed = line.indexOfFirst { it.assumed?.input is Input.DeclareBlockers }
+        assertTrue(assumed >= 0 && assumed + 2 < line.size, "events after the assumed blocks")
+        val target = line[assumed + 1].id
+        device(alice).requestUndo(target, "misclick")
+        settle()
+        assertEquals(target, server.request?.target)
+        assertEquals(target, bobs.request?.target, "Bob's device knows of the request")
+        assertIs<GameDevice.Status.Stopped>(bobs.status)
+        return aliceSeer to bobs
+    }
+
+    // HIS-210, HIS-251, HIS-187, HIS-097 (owner 2026-12-12, problem report FRY44N): assumptions are conditions. Bob's real
+    // blocks at his stop at Alice's assumed "No blocks" differ from it: a branch before the point her undo request was asked
+    // from, taken although it is open; that point never comes, so the request goes with the discarded line
+    @Test
+    fun differentBlocksAtTheAssumptionBranchPastAnUndoRequestAboutItsChain() {
+        val sim = seers()
+        val (aliceSeer, bobs) = sim.requestAfterAssumedBlocks()
+        val bob = sim.bob
+        assertFalse(bobs.requestReached(), "the request is ahead of Bob's view")
+        val bobSeer = bobs.model.engine.battlefield.first { bobs.model.engine.obj(it)?.controller == bob &&
+            bobs.model.engine.obj(it)?.definition?.faces?.first()?.name == "Elvish Seer" }
+        assertIs<GameDevice.Acted.Sent>(bobs.act(Input.DeclareBlockers(bob, listOf(Block(bobSeer, aliceSeer)))))
+        sim.settle()
+        assertEquals(1, sim.branches)
+        assertNull(sim.server.request, "the request went with the chain")
+        assertNull(bobs.request)
+        assertNull(sim.device(sim.alice).request)
+        val note = sim.device(sim.alice).notes().filterIsInstance<GameDevice.Note.Branched>().single()
+        assertEquals(Input.DeclareBlockers(bob, emptyList()), note.discarded.assumed?.input)
+        assertNull(Engine.result(sim.server.state().engine))
+        assertTrue(sim.leaks.isEmpty())
+    }
+
+    // HIS-210, HIS-251, HIS-187 (owner 2026-12-12, problem report FRY44N): the request is a move at the tip of Alice's line. At
+    // his stop before it Bob hasn't reached it: it doesn't hold him, and his same blocks confirm the assumption and are taken.
+    // He plays on, confirming what she assumed of him, to the point she asked from: there it holds him until it is answered
+    @Test
+    fun theSameAnswerBeforeAnUndoRequestsPointGoesOnTowardIt() {
+        val sim = seers()
+        val (_, bobs) = sim.requestAfterAssumedBlocks()
+        val bob = sim.bob
+        assertFalse(bobs.requestReached(), "the request is ahead of Bob's view")
+        val stop = assertIs<GameDevice.Status.Stopped>(bobs.status)
+        assertEquals(GameDevice.Acted.Confirmed, bobs.act(stop.assumed))
+        sim.settle()
+        var guard = 0
+        while (!bobs.requestReached() && guard++ < 20) {
+            bobs.playToStop()
+            (bobs.status as? GameDevice.Status.Stopped)?.let { assertEquals(GameDevice.Acted.Confirmed, bobs.act(it.assumed)) }
+            sim.settle()
+        }
+        assertEquals(0, sim.branches)
+        assertNotNull(sim.server.request, "the request stands")
+        assertTrue(bobs.requestReached(), "Bob reached the point Alice asked from")
+        assertFalse(bobs.session.behind)
+        assertEquals(sim.server.heads.getValue(sim.alice), bobs.session.localHead)
+        assertEquals(GameDevice.Acted.Refused(GameDevice.REWIND_REQUESTED), bobs.act(Input.PassPriority(bob)))
+        assertTrue(sim.leaks.isEmpty())
+    }
+
+    // HIS-210 (owner 2026-12-12): the server judges by the same point as the device: Bob's answers at the assumption before the
+    // point Alice asked from are taken (the same one confirms, the request standing; a different one is a branch past it);
+    // anything made from that point on, and Alice's own, are held back by the request
+    @Test
+    fun theServerHoldsBackOnlyFromTheUndoRequestsPointOn() {
+        val sim = seers()
+        val (aliceSeer, bobs) = sim.requestAfterAssumedBlocks()
+        val bob = sim.bob
+        val line = sim.server.line()
+        val assumed = line.first { it.assumed?.input is Input.DeclareBlockers }
+        val heads = sim.server.heads.toMap()
+        val request = sim.server.request!!
+        val bobSeer = bobs.model.engine.battlefield.first { bobs.model.engine.obj(it)?.controller == bob &&
+            bobs.model.engine.obj(it)?.definition?.faces?.first()?.name == "Elvish Seer" }
+        fun submission(input: Input, newLine: Boolean, parent: String = assumed.parentId) = Submission("s-${input.hashCode()}-$parent", parent,
+            (if (newLine) listOf(Act.NewLine(sim.server.lines + 1)) else emptyList()) + Act.Perform(input))
+        val blocks = submission(Input.DeclareBlockers(bob, listOf(Block(bobSeer, aliceSeer))), newLine = true)
+        val same = submission(Input.DeclareBlockers(bob, emptyList()), newLine = false)
+        assertTrue(Acceptance.beforeRequest(sim.server.history, sim.server.head, blocks, bob, heads, request))
+        assertTrue(Acceptance.beforeRequest(sim.server.history, sim.server.head, same, bob, heads, request))
+        val atPoint = submission(Input.PassPriority(bob), newLine = false, parent = heads.getValue(sim.alice))
+        assertFalse(Acceptance.beforeRequest(sim.server.history, sim.server.head, atPoint, bob, heads, request), "from the point on")
+        assertFalse(Acceptance.beforeRequest(sim.server.history, sim.server.head, same, sim.alice, heads, request), "the requester's own")
+        assertEquals("rewindRequested", sim.server.submit(atPoint, bob).exceptionOrNull()?.message)
+        assertIs<Acceptance.Confirmed>(sim.server.submit(same, bob).getOrThrow())
+        assertEquals(request, sim.server.request, "the request stands")
+    }
+
+    /** The point just before Alice's attack on [bobs]'s line: an undo back there takes her real input back. */
+    private fun DeviceSim.beforeAttack(bobs: GameDevice): String =
+        bobs.session.events.first { e -> e.author == alice.value && e.engine?.steps.orEmpty().any { it.input is Input.DeclareAttackers } }.parentId
+
+    // HIS-210, HIS-251, HIS-100 (owner 2026-12-12): Bob's own undo at his stop at Alice's assumed "No blocks", before he reached
+    // her request, is a move at his tip that differs from what she assumed: a branch. Needing her consent, his request is the one
+    // open: her line from the assumption goes at once with her request, her device rolls back to his point and, having reached
+    // it, has his request to answer. Denied, he is back at his blocks and her discarded moves stay discarded
+    @Test
+    fun anOwnUndoRequestBeforeReachingTheOthersRequestBranchesAndOpens() {
+        val sim = seers()
+        val (_, bobs) = sim.requestAfterAssumedBlocks()
+        val bob = sim.bob
+        val alices = sim.device(sim.alice)
+        val asked = sim.server.request!!
+        val branch = assertNotNull(bobs.ownUndoBranch(), "Bob's undo branches at Alice's assumed blocks")
+        assertIs<Input.DeclareBlockers>(branch.assumed?.input)
+        alices.notes()
+        val undo = assertIs<GameDevice.Undo.Request>(bobs.undo(sim.beforeAttack(bobs)), "back past Alice's attack: her consent")
+        assertNotNull(bobs.request, "nothing goes before his request is sent")
+        bobs.requestUndo(undo.target, "oops")
+        sim.settle()
+        val request = org.asyncttwiz.protocol.EngineRewindRequest(bob.value, undo.target, "oops")
+        assertEquals(request, sim.server.request, "Bob's request is the one open")
+        assertNotEquals(asked, alices.request)
+        assertEquals(request, alices.request)
+        assertTrue(sim.server.line().none { it.id == branch.id }, "Alice's line from the assumption went")
+        assertEquals(branch.parentId, sim.server.head)
+        assertTrue(sim.server.lineBranch, "a branch's line is due")
+        assertTrue(alices.requestReached(), "Alice's device rolled back to the point Bob asked from")
+        assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.Request), alices.status)
+        assertEquals(GameDevice.Status.Waiting(GameDevice.Wait.Request), bobs.status)
+        assertTrue(alices.notes().any { it is GameDevice.Note.TakenBack }, "Alice is told her moves were taken back")
+        alices.answerRequest(false)
+        sim.settle()
+        assertNull(sim.server.request)
+        assertNull(bobs.request)
+        assertEquals(branch.parentId, sim.server.head, "her discarded moves stay discarded")
+        assertFalse(bobs.session.behind)
+        assertNotEquals(GameDevice.Status.Waiting(GameDevice.Wait.Request), bobs.status)
+        assertEquals(arcanum.api.TurnStep.DeclareBlockers, bobs.model.engine.turn.step, "Bob is back at his blocks")
+        assertEquals(GameDevice.Status.YourMove, bobs.status)
+        assertTrue(sim.leaks.isEmpty())
+    }
+
+    // HIS-210 (owner 2026-12-12): accepted, Bob's request made that way takes the line back as any undo
+    @Test
+    fun anOwnUndoRequestThatBranchedPastTheOthersRequestIsAcceptedAsAny() {
+        val sim = seers()
+        val (_, bobs) = sim.requestAfterAssumedBlocks()
+        val alices = sim.device(sim.alice)
+        val undo = assertIs<GameDevice.Undo.Request>(bobs.undo(sim.beforeAttack(bobs)))
+        bobs.requestUndo(undo.target, "")
+        sim.settle()
+        alices.answerRequest(true)
+        sim.settle()
+        assertNull(sim.server.request)
+        assertEquals(undo.target, sim.server.line().last().id)
+        assertEquals(undo.target, bobs.session.tip)
+        assertTrue(sim.leaks.isEmpty())
+    }
+
+    // HIS-210 (owner 2026-12-12): Bob's own undo at his stop that needs no consent (his own events back to it, Alice's line from
+    // her assumption not judged: it goes anyway) simply happens, a branch: her line and request are gone
+    @Test
+    fun aFreeOwnUndoBeforeReachingTheOthersRequestBranches() {
+        val sim = seers()
+        val (_, bobs) = sim.requestAfterAssumedBlocks()
+        val bob = sim.bob
+        val branch = assertNotNull(bobs.ownUndoBranch())
+        val line = bobs.session.events
+        val shown = bobs.session.indexOf(bobs.session.localHead)!!
+        val target = (shown downTo 0).map { line[it].parentId }.firstOrNull { t ->
+            bobs.undoLine(t)?.isNotEmpty() == true && sim.server.rewindNeeds(bob, t, before = branch.id) == null
+        }
+        assertNotNull(target, "a free point of Bob's before the assumption")
+        assertEquals(GameDevice.Undo.Free(target), bobs.undo(target))
+        assertNull(bobs.request, "Alice's request goes with her line")
+        sim.settle()
+        assertEquals(1, sim.rewinds)
+        assertNull(sim.server.request)
+        assertNull(sim.device(sim.alice).request)
+        assertTrue(sim.server.line().none { it.id == branch.id })
+        assertEquals(target, bobs.session.tip)
+        assertTrue(sim.leaks.isEmpty())
+    }
+
+    // HIS-210 (problem report J6HPKA): Cancel request pressed twice while the first is on its way sends one cancel; a cancel the
+    // server finds nothing to cancel for (the request closed meanwhile) is quiet, no note
+    @Test
+    fun aSecondCancelOfAnUndoRequestIsQuiet() {
+        val sim = seers()
+        sim.requestAfterAssumedBlocks()
+        val alices = sim.device(sim.alice)
+        alices.notes()
+        alices.cancelRequest()
+        alices.cancelRequest()
+        val sent = alices.take(sim.now)
+        assertEquals(1, sent.count { it == org.asyncttwiz.protocol.GameAction.EngineCancelRewind }, "one cancel sent")
+        for (action in sent) sim.handleFor(sim.alice, action)
+        sim.settle()
+        assertNull(sim.server.request)
+        assertNull(alices.request)
+        alices.cancelRequest()
+        assertTrue(alices.take(sim.now).none { it == org.asyncttwiz.protocol.GameAction.EngineCancelRewind }, "nothing open: nothing sent")
+        // The other device's cancel crossed this one's: the server found nothing to cancel
+        alices.refused(org.asyncttwiz.protocol.GameAction.EngineCancelRewind, "inapplicable")
+        assertTrue(alices.notes().none { it is GameDevice.Note.Refused }, "a cancel that found nothing open is quiet")
     }
 
     // STK-053, STK-026 (owner, smoke 2026-11-04): Auto-skip never passes the player's own main phase, even with nothing

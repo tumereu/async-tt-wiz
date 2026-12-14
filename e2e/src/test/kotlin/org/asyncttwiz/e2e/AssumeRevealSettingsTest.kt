@@ -60,7 +60,7 @@ class AssumeRevealSettingsTest : E2e() {
         bothKeep(bobAway = true)
         castAtBob("Ember Exposure")
         waitUntil("Alice waiting for Bob: going on would show hidden cards") {
-            (alice.status as? GameDevice.Status.Waiting)?.reason == GameDevice.Wait.HiddenCards
+            (alice.status as? GameDevice.Status.Waiting)?.reason is GameDevice.Wait.HeldBack
         }
         waitUntil("the greyed Assume on the main button") { alice.shows(assume and isNotEnabled()) }
         run(skip = Duration.ofSeconds(2))

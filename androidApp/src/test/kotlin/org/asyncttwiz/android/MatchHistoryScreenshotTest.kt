@@ -14,6 +14,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -104,6 +106,24 @@ class MatchHistoryScreenshotTest {
         compose.onNodeWithText("Open deck").assertIsDisplayed()
         captureShot("$SCREENSHOTS/match-history/stats-details.png",
             "Tapping the agreed win against riley opens its details: reason, pod, play/draw, mulligans, final life, both decks and Open deck.")
+    }
+
+    // HIS-264, HIS-265 (owner, 2026-12-01): Watch replay from a match's details opens the replay over Stats, the details waiting under
+    // it; closing the replay shows the details it was opened from again
+    @Test fun closingAReplayReturnsToItsMatchDetails() {
+        history.stats = HistoryList(records.map { if (it.id == "r4") it.copy(replay = true) else it })
+        var replaying by androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent { ScreenTheme { NoRipples { StatsContent(history, alex.accountId, watchReplay = { replaying = true },
+            replaying = replaying, openDeck = null) } } }
+        compose.onNodeWithTag("match-r4").performScrollTo().performClick()
+        compose.onNodeWithTag("watch-replay").performClick()
+        compose.waitForIdle()
+        assertEquals(true, replaying, "the replay opened")
+        compose.onNodeWithTag("match-details").assertDoesNotExist()
+        replaying = false
+        compose.waitForIdle()
+        compose.onNodeWithTag("match-details").assertIsDisplayed()
+        compose.onNodeWithText("Agreed · “Infinite combo”").assertIsDisplayed()
     }
 
     // LOB-132, LOB-177, LOB-179: Graphs with one opponent chosen: tiles, record over time (both players), and the decks against theirs

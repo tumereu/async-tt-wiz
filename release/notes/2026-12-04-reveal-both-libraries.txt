@@ -1,0 +1,1 @@
+2: A card that reveals cards from both players' libraries no longer leaves the game stuck after the first OK.

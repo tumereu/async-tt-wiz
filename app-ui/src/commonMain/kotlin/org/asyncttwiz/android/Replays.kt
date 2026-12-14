@@ -111,11 +111,12 @@ class ReplayController(private val api: Lobbies, private val credential: () -> S
         return other
     }
 
-    /** HIS-265: closes the replay ([why] for the log), back to the screen it was opened from. */
+    /** HIS-265: closes the replay ([why] for the log), back to the match details it was opened from (the screen that opened
+     * it shows them again, owner 2026-12-01). */
     fun close(why: String) {
         val open = view ?: return
         epoch++
-        AppLog.info("replay", "Replay of match ${open.record.id} closed ($why), back to ${open.from}")
+        AppLog.info("replay", "Replay of match ${open.record.id} closed ($why), back to ${open.from}'s match details")
         open.game?.close()
         view = null
     }

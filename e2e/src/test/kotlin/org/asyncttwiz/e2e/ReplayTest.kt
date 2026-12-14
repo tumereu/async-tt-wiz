@@ -83,9 +83,10 @@ class ReplayTest : E2e() {
         // HIS-267: Swap sides
         alice.tagged("replay-swap").performClick()
         waitUntil("Bob's seat at the bottom") { replay.seat == bob.id }
-        // HIS-265: Back closes it to Stats
+        // HIS-265 (owner, 2026-12-01): Back closes it to the match details it was opened from, on Stats
         alice.activity.onBackPressedDispatcher.onBackPressed()
-        waitUntil("the replay closed, Stats shown") { alice.lobby.replays.view == null && alice.shows(hasTestTag("match-${record.id}")) }
+        waitUntil("the replay closed, its match details shown again") { alice.lobby.replays.view == null && alice.shows(hasTestTag("match-details")) &&
+            alice.shows(hasTestTag("watch-replay")) }
         assertNull(alice.lobby.replays.view)
     }
 }

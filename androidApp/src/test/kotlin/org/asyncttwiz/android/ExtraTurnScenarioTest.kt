@@ -91,9 +91,9 @@ class ExtraTurnScenarioTest {
         assertEquals(TurnStep.Cleanup to TurnStep.Untap, change.before.step to change.after.step)
         assertEquals(a, change.after.active)
         val state = alice.device.model.engine
-        val own = EngineEventText.of(begins, state, f.a, names)
+        val own = EngineEventText.of(begins, state, f.a, names, Departed.NONE)
         assertTrue(own.endsWith("Turn 2 → you"), own)
-        val other = EngineEventText.of(begins, state, f.b, names)
+        val other = EngineEventText.of(begins, state, f.b, names, Departed.NONE)
         assertTrue(other.endsWith("Turn 2 → Alice"), other)
     }
 }

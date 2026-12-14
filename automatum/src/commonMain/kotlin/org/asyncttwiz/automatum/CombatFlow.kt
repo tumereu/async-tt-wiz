@@ -123,7 +123,9 @@ data class PreviewDamage(val source: String, val target: MtgRef, val amount: Int
  * - [divisions]: the divisions asked on the way, with the shares taken.
  * - [assumed]: getting to the damage needs another choice (a trigger's target, a choice between replacement effects,
  *   a payment), taken here as the engine's suggestion or first listed answer (finalreview-combat #4): the damage
- *   depends on how it is answered.
+ *   depends on how it is answered. CMB-102 (problem report EZZ6PF): only a choice met before the last combat damage the
+ *   preview deals counts; one after all of it (a battle's defeat trigger, "deals combat damage to a player") can't change it.
+ * - [assumedChoices]: those choices, in the order met.
  */
 @kotlinx.serialization.Serializable
 data class DamagePreview(
@@ -132,6 +134,7 @@ data class DamagePreview(
     val dies: List<String>,
     val divisions: List<Pair<DamageDivision, @kotlinx.serialization.Serializable(with = RefAmounts::class) Map<MtgRef, Int>>>,
     val assumed: Boolean = false,
+    val assumedChoices: List<AssumedChoice> = emptyList(),
 ) {
     /** Damage per card id or account id. */
     val damage: Map<String, Int>
@@ -143,6 +146,16 @@ data class DamagePreview(
         is MtgRef.StackItem -> ref.id
     }
 }
+
+/**
+ * CMB-102: a decision the damage preview met before its combat damage and answered itself: its [kind] ([Decision.kind]), the
+ * [player] (account id) whose it is, the [source] it comes from by name (null without one), the [ability] word for what
+ * asks ("trigger", "ability", "spell"; null for none), the [question] in its own words (a "may"'s text, a choice's) and the
+ * [answer] taken, in words ("Yes", the names chosen).
+ */
+@kotlinx.serialization.Serializable
+data class AssumedChoice(val kind: String, val player: String, val source: String?, val ability: String?, val question: String,
+    val answer: String)
 
 /**
  * CMB-050 (owner playtest 2026-11-10): the combat damage dealt so far in the combat going on (the first-strike and regular
@@ -678,7 +691,11 @@ object CombatFlow {
         val dies = mutableListOf<String>()
         val asked = mutableListOf<Pair<DamageDivision, Map<MtgRef, Int>>>()
         val turn = s.turn.number
-        var assumed = false
+        // CMB-102: each decision answered here with the damage dealt by then; counted only when damage is dealt after it
+        val met = mutableListOf<Pair<AssumedChoice, Int>>()
+        fun assume(d: Decision, input: Input?) { met += choice(s, d, input) to dealt.size }
+        fun result() = DamagePreview(dealt, life, dies, asked, met.any { it.second < dealt.size },
+            met.filter { it.second < dealt.size }.map { it.first }).also { noteAssumed(call.gameId, met, dealt.size) }
         repeat(400) {
             val input: Input = when (val d = s.pending?.decision) {
                 is Decision.Divide -> {
@@ -687,8 +704,7 @@ object CombatFlow {
                         // Not a card's division: answered with its suggestion, like another decision on the way.
                         Faults.report("CombatFlow.preview", "division without a card source", mapOf("game" to call.gameId,
                             "source" to d.source.toString(), "player" to d.player.value))
-                        assumed = true
-                        Input.Answer(d.id, Answer.Division(d.suggested))
+                        Input.Answer(d.id, Answer.Division(d.suggested)).also { assume(d, it) }
                     } else {
                         val wanted = divisions[division.source]?.map { (ref, n) -> Share(ids.target(ref), n) }
                         val shares = wanted?.takeIf { w -> runCatching { Engine.perform(s, Input.Answer(d.id, Answer.Division(w)), EnginePreferences.of(s)) }.isSuccess } ?: d.suggested
@@ -708,11 +724,9 @@ object CombatFlow {
                     }
                 }
                 is Decision.Random, is Decision.NamedCard -> return null
-                is Decision.ManaPayment -> { assumed = true; Input.Answer(d.id, Answer.ManaPayment(d.suggestion)) }
-                else -> {
-                    assumed = true
-                    Engine.options(s, d.player, EnginePreferences.of(s)).filterIsInstance<Input.Answer>().firstOrNull() ?: return null
-                }
+                is Decision.ManaPayment -> Input.Answer(d.id, Answer.ManaPayment(d.suggestion)).also { assume(d, it) }
+                else -> (Engine.options(s, d.player, EnginePreferences.of(s)).filterIsInstance<Input.Answer>().firstOrNull() ?: return null)
+                    .also { assume(d, it) }
             }
             val outcome = try { Engine.perform(s, input, EnginePreferences.of(s)) } catch (_: IllegalArgumentException) { return null }
             var final = false
@@ -729,11 +743,67 @@ object CombatFlow {
                     else -> Unit
                 }
             }
-            if (final) return DamagePreview(dealt, life, dies, asked, assumed)
+            if (final) return result()
             // Combat is over (no damage dealt in the last step): the preview is what happened on the way
-            if (s.combat == null || s.turn.number != turn || s.turn.step !in COMBAT) return DamagePreview(dealt, life, dies, asked, assumed)
+            if (s.combat == null || s.turn.number != turn || s.turn.step !in COMBAT) return result()
         }
         return null
+    }
+
+    /** CMB-102: [d], about to be answered by [input] in the preview's state [s], in words. */
+    private fun choice(s: GameState, d: Decision, input: Input?): AssumedChoice {
+        val source = d.source?.let { src -> s.obj(src)?.let { o -> o.definition?.faces?.getOrNull(o.face)?.name }
+            ?: arcanum.engine.Inspect.lastKnown(s, src)?.characteristics?.name }
+        val top = s.stack.lastOrNull()?.let { s.stackItems[it] }
+        val ability = when {
+            d.source == null -> null
+            top != null && top.source == d.source && top.kind == arcanum.engine.state.StackItemKind.Triggered -> "trigger"
+            top != null && top.source == d.source && top.kind == arcanum.engine.state.StackItemKind.Activated -> "ability"
+            top != null && top.id == d.source -> "spell"
+            // Everyone passes in the preview: what is put on the Stack, its targets or modes chosen, is a trigger
+            d is Decision.Targets || d is Decision.Modes -> "trigger"
+            else -> null
+        }
+        fun named(refs: List<TargetRef>) = refs.joinToString { ref -> when (ref) {
+            is TargetRef.Player -> ref.id.value
+            is TargetRef.Object -> s.obj(ref.id)?.let { o -> o.definition?.faces?.getOrNull(o.face)?.name } ?: "a card"
+        } }
+        val question = when (d) {
+            is Decision.May -> d.text
+            is Decision.ChooseObjects -> d.text
+            is Decision.Targets -> "targets"
+            is Decision.ManaPayment -> "the payment"
+            is Decision.Divide -> "the division"
+            is Decision.ChooseReplacement -> "which replacement applies"
+            is Decision.LegendRule -> "which legend stays"
+            is Decision.OrderTriggers -> "the triggers' order"
+            else -> d.kind.lowercase()
+        }
+        val answer = when (val a = (input as? Input.Answer)?.answer) {
+            is Answer.YesNo -> if (a.yes) "Yes" else "No"
+            is Answer.Targets -> named(a.chosen).ifEmpty { "none" }
+            is Answer.Objects -> a.chosen.mapNotNull { id -> s.obj(id)?.let { o -> o.definition?.faces?.getOrNull(o.face)?.name } }.joinToString().ifEmpty { "none" }
+            null -> "none"
+            else -> "the suggested answer"
+        }
+        return AssumedChoice(d.kind, d.player.value, source, ability, question, answer)
+    }
+
+    /** The assumed choices logged lately, by game, board point and what was met: the preview runs again for every board. */
+    @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+    private val assumedLogged = kotlin.concurrent.atomics.AtomicReference(emptyList<String>())
+
+    /** CMB-102 (problem report EZZ6PF): one Automatum log line each time a preview's assumed decisions change. */
+    @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+    private fun noteAssumed(game: String, met: List<Pair<AssumedChoice, Int>>, dealt: Int) {
+        if (met.isEmpty()) return
+        val text = met.joinToString("; ") { (c, before) -> "${c.kind} of ${c.player.take(8)} from ${c.source} (${c.ability}): " +
+            "${c.question} → ${c.answer} (before damage: ${if (before < dealt) "yes" else "no"}, counted: ${if (before < dealt) "yes" else "no"})" }
+        val key = "$game/$text"
+        val logged = assumedLogged.load()
+        if (key in logged) return
+        assumedLogged.store((logged + key).takeLast(32))
+        AutomatumLog.flow(game, "combat", "damage preview assumes", text)
     }
 
     private val COMBAT = setOf(TurnStep.DeclareAttackers, TurnStep.DeclareBlockers, TurnStep.CombatDamage)

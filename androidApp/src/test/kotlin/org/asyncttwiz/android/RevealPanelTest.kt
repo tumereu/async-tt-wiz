@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.getOrNull
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
 import androidx.compose.ui.Modifier
@@ -339,6 +340,49 @@ class RevealPanelTest {
         compose.runOnIdle { assertNull(bob.shown?.reveal) }
     }
 
+    // HIS-110, HIS-233 (problem report E9UCDK): Alice's Rift Gamble exiles from both libraries in one event: Bob's playback stops there
+    // with the panel of one library; his OK on it opens the other library's panel straight after (the main button its OK, never a press
+    // over a panel the table hid), and his OK on that one lets playback go on
+    @Test fun eachPanelOfOneEventClosesByItsOwnOk() {
+        val g = EngineGameFixture(aliceCards = listOf(EngineGameFixture.Choices.GAMBLE, "Mountain"))
+        val alice = EngineGame(g.game.id, g.a, g.base, g.snapshot(otherKept = true)).apply { tick(1_000); keep(); tick(2_000) }
+        // LOB-152: the game's default assume reveal settings, so Bob's library holds back no assumed pass of his
+        alice.assumeReveals(org.asyncttwiz.protocol.AssumeReveals())
+        assertIs<GameDevice.Acted.Sent>(alice.send(cast(alice, EngineGameFixture.Choices.GAMBLE)))
+        alice.tick(4_000)
+        while (alice.shown?.reveal != null) alice.dismissReveal(alice.shown!!.reveal!!, 4_500)
+        alice.endTurn()
+        alice.tick(5_000)
+        val bob = EngineGame(g.game.id, g.b, g.base, g.behind(alice.device.session.pending, alice.device.model))
+        bob.startPlayback()
+        var guard = 0
+        while (bob.shown?.status is GameDevice.Status.Playing && bob.shown?.reveal == null && guard++ < 200) bob.step()
+        val first = assertNotNull(bob.shown?.reveal, "stopped at her Gamble")
+        assertEquals(2, bob.device.openReveals.size, "one panel per library")
+        val held = bob.device.session.localHead
+        render(bob, g.b)
+        val titles = listOf("Alice exiled", "from their library", "from your library")
+        fun title(): String? = compose.onAllNodes(hasAnyAncestor(hasContentDescription("Reveal")) and hasText(titles[0], substring = true))
+            .fetchSemanticsNodes().firstNotNullOfOrNull { n -> n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)?.joinToString("") { it.text } }
+        val firstTitle = assertNotNull(title(), "the first panel")
+        revealOk().performClick()
+        refresh()
+        val second = assertNotNull(bob.shown?.reveal, "the second panel's reveal still held")
+        assertEquals(first.event, second.event)
+        assertEquals(1, second.index)
+        val secondTitle = assertNotNull(title(), "the second panel opens straight after the first's OK")
+        assertTrue(firstTitle != secondTitle && listOf(firstTitle, secondTitle).any { it.endsWith(titles[1]) } &&
+            listOf(firstTitle, secondTitle).any { it.endsWith(titles[2]) }, "one per library: $firstTitle / $secondTitle")
+        revealOk().assertExists()
+        assertEquals(held, bob.device.session.localHead, "the table stays at the Gamble")
+        // TRN-063: a press within MainButtonGuard.MILLIS of the last is taken for a double tap's second
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainButtonGuard.MILLIS))
+        revealOk().performClick()
+        refresh()
+        compose.runOnIdle { assertNull(bob.shown?.reveal) }
+        assertNull(title(), "both panels closed")
+    }
+
     /** Alice (Bob kept and is away) casts [spell] from a deck of it, Mountains, Ash Pups and Ember Divinations: it resolves on his
      * assumed pass up to her choice among the top four cards, open on her phone. */
     private fun aliceChoosesAmong(spell: String): Pair<EngineGameFixture, EngineGame> {
@@ -378,8 +422,9 @@ class RevealPanelTest {
                 "showing all four: the Ash Pup to choose, and the cards she can't choose dimmed under \"Other cards\".")
     }
 
-    // STK-225, HIS-110, HIS-150: Bob catching up on the same Unveiling still gets the reveal stop and panel with all four cards
-    @Test fun theOtherPlayerStillGetsTheRevealOfAChoiceAmongRevealedCards() {
+    // STK-225, STK-244, HIS-110, HIS-150: Bob catching up on the same Unveiling gets the reveal stop with the choice's panel in the place
+    // of the reveal panel, titled by the reveal, with all four cards: the Ash Pup she could choose, the rest under "Other cards"
+    @Test fun theOtherPlayerGetsTheChoicesPanelOfAChoiceAmongRevealedCards() {
         val (g, alice) = aliceChoosesAmong(EngineGameFixture.Choices.UNVEILING)
         val bob = EngineGame(g.game.id, g.b, g.base, g.behind(alice.device.session.pending, alice.device.model))
         bob.startPlayback()
@@ -388,11 +433,14 @@ class RevealPanelTest {
         val reveal = assertNotNull(bob.shown?.reveal, "stopped at her reveal")
         assertEquals(4, reveal.cards.size)
         render(bob, g.b)
+        assertNotNull(reveal.choice, "the choice's panel")
         compose.onNodeWithText("Alice revealed · ${EngineGameFixture.Choices.UNVEILING}").assertExists()
+        compose.onNode(hasText("Other cards") and isHeading(), useUnmergedTree = true).assertExists()
         revealOk().assertExists()
         compose.onRoot().captureShot("$SCREENSHOTS/engine/choice-among-revealed-other.png",
-            "Bob catching up on the same turn: Alice's Ember Unveiling revealed her top four cards, so his playback stopped there with the " +
-                "reveal panel, \"Alice revealed · Ember Unveiling\", all four cards face up and OK on his main button; her choice among them is hers alone.")
+            "Bob catching up on the same turn: Alice's Ember Unveiling revealed her top four cards, so his playback stopped there with her " +
+                "choice's panel, \"Alice revealed · Ember Unveiling\": the Ash Pup she may put into her hand, the other cards dimmed under " +
+                "\"Other cards\", no answer bordered yet, and OK on his main button.")
     }
 
     /** STK-230: the text highlighted in the open panel, or null when nothing is. */
@@ -410,20 +458,27 @@ class RevealPanelTest {
         return bob
     }
 
-    // HIS-252, STK-230, HIS-150: Bob's reveal panel of Alice's Ember Unveiling shows the spell's whole text under its title, the sentence
-    // that revealed the cards shining as the target bar's phrase picked now does
+    // HIS-252, STK-230, HIS-150: Bob's reveal panel of Alice's Ember Lottery (a reveal with no choice among the cards: a choice's panel
+    // highlights its own clause, STK-244) shows the spell's whole text under its title, the sentence that revealed the cards shining as the
+    // target bar's phrase picked now does
     @Test fun theRevealPanelShowsItsSourcesTextWithTheRevealHighlighted() {
-        val (g, alice) = aliceChoosesAmong(EngineGameFixture.Choices.UNVEILING)
+        val g = EngineGameFixture(aliceCards = listOf(EngineGameFixture.Choices.LOTTERY) + List(4) { EngineGameFixture.Choices.PUP })
+        val alice = EngineGame(g.game.id, g.a, g.base, g.snapshot(otherKept = true)).apply { tick(1_000); keep(); tick(2_000) }
+        assertIs<GameDevice.Acted.Sent>(alice.send(cast(alice, EngineGameFixture.Choices.LOTTERY)))
+        alice.tick(3_000)
+        alice.shown?.reveal?.let { alice.dismissReveal(it, 3_500) }
+        alice.endTurn()
+        alice.tick(5_000)
         val bob = bobCatchesUp(g, alice)
-        assertNotNull(bob.shown?.reveal?.item, "the Unveiling's Stack item with the reveal")
+        assertNotNull(bob.shown?.reveal?.item, "the Lottery's Stack item with the reveal")
         render(bob, g.b)
-        compose.onNodeWithText("Alice revealed · ${EngineGameFixture.Choices.UNVEILING}").assertExists()
+        compose.onNodeWithText("Alice revealed · ${EngineGameFixture.Choices.LOTTERY}").assertExists()
         compose.onNodeWithContentDescription("Ability: ", substring = true).assertExists()
         assertEquals("Reveal the top four cards of your library.", highlighted())
         compose.onRoot().captureShot("$SCREENSHOTS/ability-highlight/reveal.png",
-            "Bob catching up on Alice's turn: her Ember Unveiling revealed her top four cards, and the reveal panel shows the Unveiling's " +
-                "whole text under \"Alice revealed · Ember Unveiling\" with \"Reveal the top four cards of your library.\" in violet on a " +
-                "softly pulsing light violet, over the four cards.")
+            "Bob catching up on Alice's turn: her Ember Lottery revealed her top four cards, and the reveal panel shows the Lottery's " +
+                "whole text under \"Alice revealed · Ember Lottery\" with \"Reveal the top four cards of your library.\" in violet on a " +
+                "softly pulsing light violet, over the four cards (the creature put onto the battlefield at random bordered in amber, STK-245).")
     }
 
     // HIS-252, STK-230, HIS-233: the panel of cards exiled from a library shows the Hedge Delve's whole text, its exiling sentence highlighted
@@ -495,5 +550,64 @@ class RevealPanelTest {
         revealOk().performClick()
         refresh()
         revealOk().assertDoesNotExist()
+    }
+    private val scoutGame = EngineGameFixture(aliceCards = listOf(EngineGameFixture.Choices.SCOUT, EngineGameFixture.Choices.INSIGHT),
+        aliceHand = listOf(EngineGameFixture.Choices.SCOUT))
+
+    /** Alice at her first main phase casts her Ember Scout; it enters and explores, its "Put it into your graveyard?" waiting. */
+    private fun aliceExplores(): EngineGame {
+        val g = scoutGame
+        val alice = EngineGame(g.game.id, g.a, g.base, g.snapshot(otherKept = true)).apply { tick(1_000); keep(); tick(2_000) }
+        assertIs<GameDevice.Acted.Sent>(alice.send(cast(alice, EngineGameFixture.Choices.SCOUT)))
+        alice.tick(3_000)
+        alice.tick(4_000)
+        val question = assertIs<Decision.May>(alice.device.model.engine.pending?.decision, "her explore's question waits")
+        assertEquals("Put it into your graveyard?", question.text)
+        return alice
+    }
+
+    /** The name of the card [id] on [game]'s board. */
+    private fun nameOf(game: EngineGame, id: arcanum.engine.state.CardId): String = game.play().board.cards.first { it.id == id.value }.let { c ->
+        game.play().definitions.first { it.digest == c.definition }.definition.faces.first().name
+    }
+
+    // HIS-282, HIS-110, HIS-153, HIS-150 (problem report SG6MC4, 2026-12-12: "explore doesnt show me what the card is"): Alice's Ember Scout
+    // explores a nonland card: her own reveal panel shows it while "Put it into your graveyard?" waits, before that choice's panel (after OK)
+    @Test fun anExploredCardIsRevealedToTheExplorerWhileItsQuestionWaits() {
+        val alice = aliceExplores()
+        val top = alice.device.model.engine.player(PlayerId(scoutGame.a)).library.first() as arcanum.engine.state.ObjectId.Card
+        val reveal = assertNotNull(alice.shown?.reveal, "her own panel while the question waits")
+        assertEquals(listOf(top.card), reveal.cards)
+        render(alice, scoutGame.a)
+        compose.onNodeWithText("You revealed · ${EngineGameFixture.Choices.SCOUT}").assertExists()
+        compose.onNode(hasContentDescription(nameOf(alice, top.card)) and hasAnyAncestor(hasContentDescription("Reveal"))).assertExists()
+        compose.onNodeWithText("Put it into your graveyard?", substring = true).assertDoesNotExist()
+        revealOk().assertExists()
+        captureShot("$SCREENSHOTS/engine/reveal-panel-explore.png", "Alice's Ember Scout entered and explored: her top card " +
+            "(${nameOf(alice, top.card)}) is revealed, so the panel above her hand says \"You revealed · Ember Scout\" with the card while her " +
+            "\"Put it into your graveyard?\" waits behind it, to open after her OK.")
+        revealOk().performClick()
+        refresh()
+        compose.onNodeWithText("Put it into your graveyard?", substring = true).assertExists()
+    }
+
+    // HIS-282, HIS-110, HIS-150: Bob, catching up, sees the card Alice's Ember Scout explored in his reveal panel while her question still waits
+    @Test fun anExploredCardIsRevealedToTheOtherPlayerWhileItsQuestionWaits() {
+        val g = scoutGame
+        val alice = aliceExplores()
+        val top = alice.device.model.engine.player(PlayerId(g.a)).library.first() as arcanum.engine.state.ObjectId.Card
+        val bob = EngineGame(g.game.id, g.b, g.base, g.behind(alice.device.session.pending, alice.device.model))
+        bob.startPlayback()
+        var guard = 0
+        while (bob.shown?.status is GameDevice.Status.Playing && bob.shown?.reveal == null && guard++ < 200) bob.step()
+        val his = assertNotNull(bob.shown?.reveal, "Bob's panel of the explored card")
+        assertEquals(listOf(top.card), his.cards)
+        assertIs<Decision.May>(bob.device.model.engine.pending?.decision, "her question still waits at his reveal")
+        render(bob, g.b)
+        compose.onNodeWithText("Alice revealed · ${EngineGameFixture.Choices.SCOUT}").assertExists()
+        compose.onNode(hasContentDescription(nameOf(bob, top.card)) and hasAnyAncestor(hasContentDescription("Reveal"))).assertExists()
+        captureShot("$SCREENSHOTS/engine/reveal-panel-explore-other.png", "Bob catching up on Alice's turn: her Ember Scout explored, and his " +
+            "playback stopped at the reveal of her top card (${nameOf(bob, top.card)}): \"Alice revealed · Ember Scout\" with the card, while " +
+            "her \"Put it into your graveyard?\" still waits.")
     }
 }

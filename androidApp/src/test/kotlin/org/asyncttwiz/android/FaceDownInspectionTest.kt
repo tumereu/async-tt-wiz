@@ -62,7 +62,7 @@ class FaceDownInspectionTest {
             val (play, card) = state(container.value)
             MaterialTheme {
                 GameplayCardInspection(tableBoard(play), viewer.value, ManualInspection(play.gameId, play.id, card.id,
-                    ManualDisclosure.permittedFaces(play, card, viewer.value, inspecting = true).map { it.faceId }), {})
+                    ManualDisclosure.permittedFaces(play, card, viewer.value, inspecting = true).map { it.faceId }), {}, emptyMap())
             }
         }
         compose.onNodeWithText("Face down").assertIsDisplayed()
@@ -94,7 +94,7 @@ class FaceDownInspectionTest {
             MaterialTheme {
                 GameplayCardInspection(tableBoard(play), viewer.value, ManualInspection(play.gameId, play.id, entry,
                     ManualDisclosure.permittedFaces(play, inspected, viewer.value, inspecting = true).map { it.faceId },
-                    stackEntryId = entry), {})
+                    stackEntryId = entry), {}, emptyMap())
             }
         }
         compose.onNodeWithText("Face down").assertIsDisplayed()

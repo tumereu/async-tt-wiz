@@ -156,7 +156,7 @@ class StatsDraftsScreenshotTest {
         compose.onNodeWithTag("stats-draft-d1").assertIsDisplayed()
     }
 
-    // LOB-281, DRF-211: a kept draft's history shows "Loading…" until it comes, and a failure offers Retry, as the pod's dialog does
+    // LOB-281, DRF-211, SYS-211: a kept draft's history shows the loading spinner until it comes, and a failure offers Retry, as the pod's dialog does
     @Test fun aKeptDraftLoadsAndOffersRetryOnAFailure() {
         history.stats = HistoryList(records)
         history.drafts = HistoryList(drafts)
@@ -166,7 +166,7 @@ class StatsDraftsScreenshotTest {
         compose.onNodeWithTag("stats-draft-d2").performClick()
         compose.waitForIdle()
         kotlin.test.assertEquals(true, history.draftRecords["d2"]?.loading)
-        compose.onNodeWithText("Loading…").assertIsDisplayed()
+        compose.onNodeWithTag(LOADING_SPINNER_TAG).assertIsDisplayed()
         compose.runOnIdle { history.draftRecords = mapOf("d2" to HistoryList(failed = true)) }
         compose.onNodeWithText("Couldn't load the draft history").assertIsDisplayed()
         compose.onNodeWithTag("pod-history-retry").assertIsDisplayed()
@@ -329,7 +329,7 @@ class StatsDraftsScreenshotTest {
             "those cards best first with their chips, alex's pick green with ✓ among them (choice: \"Best available\" for the top card).")
     }
 
-    // LOB-281: a kept Picks draft shows "Loading…" until it comes, and a failure offers Retry
+    // LOB-281, SYS-211: a kept Picks draft shows the loading spinner until it comes, and a failure offers Retry
     @Test fun aKeptPicksDraftLoadsAndOffersRetryOnAFailure() {
         history.stats = HistoryList(records)
         history.drafts = HistoryList(listOf(rotisserie))
@@ -338,14 +338,14 @@ class StatsDraftsScreenshotTest {
         compose.onNodeWithTag("stats-draft-d5").performClick()
         compose.waitForIdle()
         kotlin.test.assertEquals(true, history.draftRecords["d5"]?.loading)
-        compose.onNodeWithText("Loading…").assertIsDisplayed()
+        compose.onNodeWithTag(LOADING_SPINNER_TAG).assertIsDisplayed()
         compose.runOnIdle { history.draftRecords = mapOf("d5" to HistoryList(failed = true)) }
         compose.onNodeWithText("Couldn't load the picks").assertIsDisplayed()
         compose.onNodeWithTag("pod-picks-retry").assertIsDisplayed()
     }
 
     // LOB-281 (owner, 2026-11-30: "is there a reason not to just display a loader whilst waiting for them? i.e. not even show
-    // the picks at all before"): with the draft read but its card ratings still on their way the dialog shows only "Loading…",
+    // the picks at all before"): with the draft read but its card ratings still on their way the dialog shows only the spinner (SYS-211),
     // then the whole list at once with the ratings
     @Test fun aKeptDraftWaitsForItsCardRatings() {
         val waiting = mutableListOf<Runnable>()
@@ -357,11 +357,12 @@ class StatsDraftsScreenshotTest {
         show()
         compose.onNodeWithTag("stats-draft-d5").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Loading…").assertIsDisplayed()
+        compose.onNodeWithTag(LOADING_SPINNER_TAG).assertIsDisplayed()
         compose.onNodeWithTag("pod-your-picks").assertDoesNotExist()
         compose.onNodeWithText("riley (4)").assertDoesNotExist()
         captureShot("$SCREENSHOTS/stats/draft-loading-ratings.png", "Tapping Rotisserie night in Stats' Drafts tab while its card " +
-            "ratings are still being read on the phone: the Picks dialog shows only Loading…, no picks yet, though the draft itself is read.")
+            "ratings are still being read on the phone: the Picks dialog shows only the animated loading spinner (owner, 2026-12-01: a spinner, not " +
+            "static text), no picks yet, though the draft itself is read.")
         compose.runOnIdle { waiting.toList().also { waiting.clear() }.forEach(Runnable::run) }
         compose.waitForIdle()
         compose.onNodeWithTag("pod-your-picks").assertIsSelected()

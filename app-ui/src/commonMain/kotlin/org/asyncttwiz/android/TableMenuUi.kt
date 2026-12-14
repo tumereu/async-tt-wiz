@@ -46,6 +46,19 @@ fun menuIcon(name: String): ImageVector {
         n == "concede" -> Icons.Outlined.OutlinedFlag
         n == "send problem report" -> Icons.Outlined.BugReport
         n == "game settings" -> Icons.Outlined.Settings
+        n == "autoplay" -> Icons.Outlined.Autorenew
+        n == "clear answer" -> Icons.Outlined.DeleteOutline
+        // Macros (owner 2026-12-06)
+        n == "record macro" -> Icons.Outlined.FiberManualRecord
+        n == "macros" -> Icons.Outlined.Repeat
+        n == "stop recording" || n == "stop" -> Icons.Outlined.StopCircle
+        n == "delete macro" -> Icons.Outlined.DeleteOutline
+        n == "skip to end" -> Icons.Outlined.SkipNext
+        n == "skip 10" -> Icons.Outlined.FastForward
+        n == "stop here" -> Icons.Outlined.PanTool
+        n.startsWith("repeat ×") -> Icons.Outlined.Repeat
+        n == "decrease rounds" -> Icons.Outlined.Remove
+        n == "increase rounds" -> Icons.Outlined.Add
         n == "ready" -> Icons.Outlined.CheckCircleOutline
         // Automatum's quick actions (CMB-028, CMB-029, CMB-034, TRN-059): each its own icon, before the generic matches
         n == "pass" -> Icons.AutoMirrored.Outlined.ArrowForward

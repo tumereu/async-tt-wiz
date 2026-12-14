@@ -1,0 +1,1 @@
+2: You can assume past coin flips, die rolls and random choices (such as Mana Crypt's): if the game branches or you undo, they are rolled again, unless the game's reshuffle settings are off.

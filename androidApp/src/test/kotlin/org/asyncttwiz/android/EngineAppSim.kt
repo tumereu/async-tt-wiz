@@ -165,7 +165,7 @@ internal class EngineAppSim(val f: EngineGameFixture, private val worker: (Strin
             is GameAction.Submit -> try {
                 val oldHead = head
                 when (val result = Acceptance.accept(history, head, warm, action.submission, me, heads.mapKeys { PlayerId(it.key) },
-                    lines + 1, rewindOpen = request != null, ids = { DeviceRandom.uuid() })) {
+                    lines + 1, rewind = request, ids = { DeviceRandom.uuid() })) {
                     // HIS-115: as the server, the event and the other player's line made again after it
                     is Acceptance.Reapplied -> {
                         val event = result.event
@@ -212,7 +212,7 @@ internal class EngineAppSim(val f: EngineGameFixture, private val worker: (Strin
                 request != null -> refuse(p, action, "rewindRequested")
                 MainLine.after(history, head, action.target).isNullOrEmpty() -> refuse(p, action, "inapplicable")
                 Rewind.requestNeeded(history.stateAt(action.target), action.target, MainLine.after(history, head, action.target)!!, me,
-                    heads.filterKeys { it != p }.values.toList()) != null -> refuse(p, action, "requestNeeded")
+                    heads.filterKeys { it != p }.values.toList(), own = heads[p]) != null -> refuse(p, action, "requestNeeded")
                 else -> rewind(p, action.target)
             }
             is GameAction.EngineRequestRewind ->
@@ -225,7 +225,9 @@ internal class EngineAppSim(val f: EngineGameFixture, private val worker: (Strin
                 else { request = null; broadcast(emptyList(), p) }
             }
             GameAction.EngineCancelRewind ->
-                if (request?.by != p) refuse(p, action, "accessDenied") else { request = null; broadcast(emptyList(), p) }
+                // As the server: nothing open is "inapplicable", another player's request "accessDenied"
+                if (request == null) refuse(p, action, "inapplicable")
+                else if (request?.by != p) refuse(p, action, "accessDenied") else { request = null; broadcast(emptyList(), p) }
             is GameAction.EngineSettings -> settings[p] = action.settings
             else -> error("not an engine action: $action")
         }

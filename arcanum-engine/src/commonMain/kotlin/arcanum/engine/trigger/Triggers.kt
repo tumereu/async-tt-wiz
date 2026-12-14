@@ -104,7 +104,8 @@ internal object Triggers {
             val e = Evaluator(ViewBoard(state, now), Context(dt.controller, dt.source, dt.names))
             val instances = instancesOf(e, state, dt.trigger, change)
             if (instances.isNotEmpty()) {
-                val ability = Ability.Triggered(dt.trigger, dt.instructions)
+                // CR 603.7a: its text is the creating ability's words for it (the trigger order and the Stack show it)
+                val ability = Ability.Triggered(dt.trigger, dt.instructions, text = dt.text)
                 (if (dt.repeats) instances else instances.take(1)).forEach { instance ->
                     found += WaitingTrigger(dt.controller, ability, null, dt.source, dt.snapshots.firstOrNull { it.id == dt.source },
                         instance, delayedTrigger = dt.id, names = dt.names, snapshots = dt.snapshots, oneShot = dt.oneShot)
@@ -585,21 +586,23 @@ internal object Triggers {
     private fun divide(
         act: Act, t: WaitingTrigger, ability: Ability.Triggered, modes: List<Int>, targets: Map<String, List<TargetRef>>,
     ): List<arcanum.engine.state.DividedShare> {
-        val slots = ability.instructions.targets + modes.flatMap { ability.instructions.modes?.options?.getOrNull(it)?.instructions?.targets.orEmpty() }
-        if (slots.none { it.divided != null }) return emptyList()
+        // CR 700.2d: each slot under its key ("name@position" when an earlier chosen mode used the name), as the targets are kept
+        val slots = arcanum.engine.casting.Targets.slots(ability.instructions, modes)
+        if (slots.none { it.slot.divided != null }) return emptyList()
         val e = act.evaluator(arcanum.engine.query.Context(t.controller, t.source, t.names, event = t.event))
-        return slots.flatMap { slot ->
+        return slots.flatMap { slotOf ->
+            val slot = slotOf.slot
             val amount = slot.divided?.let { e.value(it) } ?: return@flatMap emptyList()
-            val chosen = targets[slot.name].orEmpty()
+            val chosen = targets[slotOf.key].orEmpty()
             when (chosen.size) {
                 0 -> emptyList()
-                1 -> listOf(arcanum.engine.state.DividedShare(slot.name, chosen.single(), amount))
+                1 -> listOf(arcanum.engine.state.DividedShare(slotOf.key, chosen.single(), amount))
                 else -> {
                     val shares = (act.ask { Decision.Divide(it, t.controller, t.source, amount, chosen, 1) } as Answer.Division).shares
                     require(shares.sumOf { it.amount } == amount && shares.all { it.amount >= 1 && it.target in chosen }) {
                         "Divide $amount among the targets, at least 1 each"
                     }
-                    shares.map { arcanum.engine.state.DividedShare(slot.name, it.target, it.amount) }
+                    shares.map { arcanum.engine.state.DividedShare(slotOf.key, it.target, it.amount) }
                 }
             }
         }

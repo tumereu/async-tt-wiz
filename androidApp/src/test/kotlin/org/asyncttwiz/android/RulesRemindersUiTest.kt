@@ -2,6 +2,9 @@ package org.asyncttwiz.android
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import arcanum.api.RulesGlossary
@@ -11,6 +14,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -74,6 +78,23 @@ class RulesRemindersUiTest {
         captureShot("$SCREENSHOTS/inspect/reminders-draft.png", "A draft card held to inspect it, scrolled down: under the Meadow " +
             "Sentinel's picture a dark panel with the chips Flying, Ward and Treasure, each with its plain-words explanation " +
             "under it, since a release closes this Inspect and nothing could tap them.")
+    }
+
+    // TBL-210 (owner, 2026-12-04): each chip is drawn as information: a small ⓘ before its word, on the word's line, in the game's
+    // chips and in the explained panel alike
+    @Test fun eachChipHasItsInfoIconBeforeTheWord() {
+        var explained by mutableStateOf(false)
+        compose.setContent { MaterialTheme { NoRipples { RulesReminders(cardReminders(card.definition), explained, interactive = !explained) } } }
+        for (each in listOf(false, true)) {
+            explained = each
+            compose.waitForIdle()
+            val words = chips().fetchSemanticsNodes().map { it.boundsInRoot }
+            val icons = compose.onAllNodesWithTag(RULES_REMINDER_ICON_TAG, useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
+            assertEquals(3, words.size)
+            assertEquals(words.size, icons.size, "one ⓘ per chip (explained: $each)")
+            for (word in words) assertTrue(icons.any { icon -> icon.right <= word.left + .5f && word.left - icon.right < 12f &&
+                icon.top < word.bottom && icon.bottom > word.top }, "an ⓘ right before $word (explained: $each): $icons")
+        }
     }
 
     // TBL-209: a card whose text explains its words with reminder text shows no chips

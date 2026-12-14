@@ -87,7 +87,7 @@ class StackClarityTest {
     }
 
     // STK-057, STK-130, STK-133, STK-018, STK-220 (test and screenshots only): Bob casts Cinder Charm choosing its second mode; at Alice's
-    // pause the line says the chosen mode, not the card's whole text, its "you" as Bob, and the Stack list's row shows it
+    // pause the line says the chosen mode, not the card's whole text, its "you" with Bob in brackets, and the Stack list's row shows it
     @Test fun anOpponentsModalSpellShowsItsChosenMode() {
         val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(bobCards = listOf(Choices.CHARM, "Mountain"))))
         kit.opening()
@@ -96,32 +96,64 @@ class StackClarityTest {
         kit.bobCasts(Choices.CHARM, free = true) { d -> if (d is arcanum.engine.decision.Decision.Modes) arcanum.engine.decision.Answer.Modes(listOf(1)) else null }
         toBobsEntry(kit) { s -> s.stackItems[s.stack.last()]?.kind == StackItemKind.Spell }
         render(kit)
-        compose.onNodeWithTag("stack-line").assert(hasContentDescription("Bob cast ${Choices.CHARM} · Bob gains 2 life"))
+        compose.onNodeWithTag("stack-line").assert(hasContentDescription("Bob cast ${Choices.CHARM} · you (Bob) gain 2 life"))
         captureShot("$SCREENSHOTS/stack/opponent-mode-line.png",
-            "Bob cast Cinder Charm choosing its second mode and Alice holds priority: the band under his hand says \"Bob cast Cinder Charm\" with \"Bob gains 2 life\" small under it, only the chosen mode, the card's \"you\" as Bob's name.")
+            "Bob cast Cinder Charm choosing its second mode and Alice holds priority: the band under his hand says \"Bob cast Cinder Charm\" with \"you (Bob) gain 2 life\" small under it, only the chosen mode, the card's \"you\" kept with Bob's name in brackets.")
         compose.onNodeWithContentDescription("Stack, 1 entries").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Mode: Bob gains 2 life.", substring = true).assertExists()
+        compose.onNodeWithText("Mode: You (Bob) gain 2 life.", substring = true).assertExists()
         captureShot("$SCREENSHOTS/stack/opponent-mode-list.png",
-            "Alice tapped the Stack holding Bob's Cinder Charm: its row shows the card's text, its \"you\" as Bob, and under it the chosen mode, \"Mode: Bob gains 2 life.\"")
+            "Alice tapped the Stack holding Bob's Cinder Charm: its row shows the card's text, its \"you\" with Bob in brackets, and under it the chosen mode, \"Mode: You (Bob) gain 2 life.\"")
     }
 
-    // STK-220, STK-057, STK-131 (owner 2026-11-19: "you" in the other player's line read as if it meant the viewer): Bob casts Ember Flare
-    // ("You gain 2 life."); at Alice's pause the band says "Bob gains 2 life", his name in his colour
-    @Test fun anOpponentsYouReadsAsTheirName() {
+    // STK-220, STK-057, STK-131 (owner 2026-11-19: "you" in the other player's line read as if it meant the viewer; owner 2026-12-01: the
+    // card's words kept): Bob casts Ember Flare ("You gain 2 life."); at Alice's pause the band says "you (Bob) gain 2 life", his name in his colour
+    @Test fun anOpponentsYouKeepsItsWordsWithTheirName() {
         val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(bobCards = listOf(Choices.FLARE, "Mountain"))))
         kit.opening()
         kit.playLand()
         kit.bobCasts(Choices.FLARE, free = true)
         toBobsEntry(kit) { s -> s.stackItems[s.stack.last()]?.kind == StackItemKind.Spell }
         render(kit)
-        compose.onNodeWithTag("stack-line").assert(hasContentDescription("Bob cast ${Choices.FLARE} · Bob gains 2 life"))
+        compose.onNodeWithTag("stack-line").assert(hasContentDescription("Bob cast ${Choices.FLARE} · you (Bob) gain 2 life"))
         captureShot("$SCREENSHOTS/stack/opponent-you-named.png",
-            "Bob cast Ember Flare (\"You gain 2 life.\") and Alice holds priority: the band under his hand says \"Bob cast Ember Flare\" with \"Bob gains 2 life\" small under it, the card's \"you\" as Bob's name in his red.")
+            "Bob cast Ember Flare (\"You gain 2 life.\") and Alice holds priority: the band under his hand says \"Bob cast Ember Flare\" with \"you (Bob) gain 2 life\" small under it, the card's \"you\" kept with Bob's name in brackets in his red.")
+    }
+
+    // STK-220, TBL-104 (fault NWYSEB: a panel's Inspect read "you (the other player)"): Bob's Ember Tollkeeper's enters trigger ("you
+    // may pay {1}") held from a panel, drawn by the table's Inspect host: its text names Bob, and no fault is reported
+    @Test fun aPanelsInspectOfTheOtherPlayersAbilityNamesThem() {
+        val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(bobCards = listOf(Choices.TOLLKEEPER, "Mountain"))))
+        kit.opening()
+        kit.playLand()
+        kit.bobCasts(Choices.TOLLKEEPER, free = true)
+        toBobsEntry(kit) { s -> s.stackItems[s.stack.last()]?.kind == StackItemKind.Spell }
+        // Alice lets the Tollkeeper resolve: its enters trigger goes on the Stack
+        assertTrue(kit.toolkit.automatumStep(TableActionIntent.Next(kit.scope)), "Resolve")
+        kit.playOn("Alice holding priority over Bob's trigger", rounds = 40) {
+            val s = kit.state()
+            s.stack.isNotEmpty() && s.priority.holder == kit.me && s.stackItems[s.stack.last()]?.kind == StackItemKind.Triggered
+        }
+        val play = kit.alice.play()
+        val top = org.asyncttwiz.protocol.CombatStackRules.stack(play.board).cards.first()
+        val card = requireNotNull(org.asyncttwiz.protocol.CombatStackRules.inspection(play.board, top))
+        val faces = play.definitions.first { it.digest == card.definition }.definition.faces.map { it.faceId }
+        val faults = mutableListOf<org.asyncttwiz.protocol.Fault>()
+        val sink = org.asyncttwiz.protocol.Faults.sink
+        org.asyncttwiz.protocol.Faults.sink = { faults += it }
+        try {
+            val host = InspectHost()
+            host.show(HostedInspection(play, kit.f.a, ManualInspection(play.gameId, play.playId, card.id, faces, explicit = true,
+                snapshot = card, stackEntryId = top), ChoiceInspector()))
+            compose.setContent { MaterialTheme { HostedInspectionView(host, names) } }
+            compose.waitForIdle()
+            compose.onNodeWithText("you (Bob) may pay", substring = true).assertExists()
+            assertEquals(emptyList(), faults.map { it.key })
+        } finally { org.asyncttwiz.protocol.Faults.sink = sink }
     }
 
     // STK-057, STK-130, STK-133, STK-018 (test and screenshots only): Bob casts Ember Burst with X = 1 at Alice; at her pause the line fills X in
-    // ("deals 1 damage to you") and the Stack list's row shows it with "X = 1"
+    // ("deals 1 damage to any target (Alice)") and the Stack list's row shows it with "X = 1"
     @Test fun anOpponentsXSpellShowsItsX() {
         val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(bobCards = listOf(Choices.BURST, "Mountain"))))
         kit.opening()
@@ -133,15 +165,15 @@ class StackClarityTest {
         } }
         toBobsEntry(kit) { s -> s.stackItems[s.stack.last()]?.kind == StackItemKind.Spell }
         render(kit)
-        compose.onNodeWithTag("stack-line").assert(hasContentDescription("Bob cast ${Choices.BURST} · deals 1 damage to you"))
+        compose.onNodeWithTag("stack-line").assert(hasContentDescription("Bob cast ${Choices.BURST} · deals 1 damage to any target (Alice)"))
         captureShot("$SCREENSHOTS/stack/opponent-x-line.png",
-            "Bob cast Ember Burst with X = 1 at Alice and she holds priority: the band under his hand says \"Bob cast Ember Burst\" with \"deals 1 damage to you\" small under it, X filled in.")
+            "Bob cast Ember Burst with X = 1 at Alice and she holds priority: the band under his hand says \"Bob cast Ember Burst\" with \"deals 1 damage to any target (Alice)\" small under it, X filled in, Alice named after the card's words.")
         compose.onNodeWithContentDescription("Stack, 1 entries").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Ember Burst deals 1 damage to you.").assertExists()
+        compose.onNodeWithText("Ember Burst deals 1 damage to any target (Alice).").assertExists()
         compose.onNodeWithText("X = 1").assertExists()
         captureShot("$SCREENSHOTS/stack/opponent-x-list.png",
-            "Alice tapped the Stack holding Bob's Ember Burst: its row shows \"Ember Burst deals 1 damage to you.\" with X filled in and \"X = 1\" under it.")
+            "Alice tapped the Stack holding Bob's Ember Burst: its row shows \"Ember Burst deals 1 damage to any target (Alice).\" with X filled in and \"X = 1\" under it.")
     }
 
     // STK-057, STK-129, STK-050, HIS-091, HIS-121 (owner playtest 2026-11-07, CR 702.29c): Bob cycles Shattered Reason; at Alice's pause the line

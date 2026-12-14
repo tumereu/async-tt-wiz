@@ -104,6 +104,24 @@ class RestrictionsTest {
         assertNull(restriction.madeBy)
     }
 
+    // CR 508.1d (owner, 2026-12-01: the card's words kept, the resolved player in brackets after them): khm's "attack a player
+    // other than you if able" keeps "you" and resolves it to the effect's controller; a host's names go in brackets, the same
+    // text whoever reads it; several players as "(Alice, Carol)"
+    @Test
+    fun attackingAPlayerOtherThanYouKeepsItsWordsAndResolvesThePlayer() = scenario(players = 3) {
+        bob.battlefield(cub)
+        effect(alice, Mechanic.MustAttack(playerOtherThan = arcanum.api.Players.You), on = listOf(cub), duration = Duration.UntilYourNextTurn)
+        val restriction = Inspect.restrictions(state, view(), card(cub)).single()
+        assertEquals(listOf(alice.id), restriction.players)
+        assertEquals("Attacks a player other than you if able", restriction.text)
+        val names = mapOf(alice.id to "Alice", bob.id to "Bob", carol.id to "Carol")
+        assertEquals("Attacks a player other than you (Alice) if able", restriction.named { names.getValue(it) })
+        assertEquals("Attacks a player other than you (Alice, Carol) if able",
+            Restrictions.text(Mechanic.MustAttack(playerOtherThan = arcanum.api.Players.You), listOf("Alice", "Carol")))
+        assertEquals("Attacks a player other than target player if able",
+            Restrictions.text(Mechanic.MustAttack(playerOtherThan = arcanum.api.Players.Target("player"))), "nobody resolved: no brackets")
+    }
+
     // CR 508.1d, 509.1c, 502.3, 101.2: the words of what an effect can say, a filter in plain words
     @Test
     fun theWordsOfRestrictionsAndRequirements() {

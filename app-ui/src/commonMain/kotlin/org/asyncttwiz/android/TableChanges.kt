@@ -46,8 +46,30 @@ class TableChanges(private val now: () -> Long = { nanoTime() / 1_000_000 }) {
         for (change in changes) active[change.key] = ActiveTableChange(change, time, ++serial)
     }
     fun expire(key: TableChangeKey, serial: Long) { if (active[key]?.serial == serial) active.remove(key) }
-    fun clear() { active.clear(); motionCursor = null; shuffledLibraries = emptySet() }
+
+    /** TBL-249 (problem report FGB6Z9, owner 2026-12-12): the coin chips showing, by the order they began. */
+    val coins = mutableStateMapOf<Long, ActiveCoinFlip>()
+
+    /** TBL-249: [flips] begin their chips now (once, as the events that made them are shown; a load shows none). */
+    fun flipped(flips: List<CoinFlip>) {
+        if (flips.isEmpty()) return
+        val time = now()
+        coins.entries.removeAll { time - it.value.started >= COIN_WINDOW_MS }
+        for (flip in flips) { val n = ++serial; coins[n] = ActiveCoinFlip(flip, time, n) }
+        // A fixed visible number, even when many coins are flipped at once
+        while (coins.size > MAX_COINS) coins.remove(coins.keys.min())
+    }
+    fun elapsed(started: Long): Long = (now() - started).coerceAtLeast(0)
+    fun expireCoin(serial: Long) { coins.remove(serial) }
+
+    fun clear() { active.clear(); coins.clear(); motionCursor = null; shuffledLibraries = emptySet() }
     companion object {
+        /** TBL-249: a coin chip shows fully for [COIN_HOLD_MS], then fades out until [COIN_WINDOW_MS]. */
+        const val COIN_HOLD_MS = 2_500L
+        const val COIN_WINDOW_MS = 3_000L
+        const val MAX_COINS = 32
+        /** TBL-249: a coin chip's opacity [elapsed] ms after it began. */
+        fun coinAlpha(elapsed: Float): Float = ((COIN_WINDOW_MS - elapsed) / (COIN_WINDOW_MS - COIN_HOLD_MS)).coerceIn(0f, 1f)
         const val HOLD_MS = 1_000L
         const val WINDOW_MS = 1_500L
         /** HIS-031 (playtest Q): a tag pops this long each time its value changes: it grows by [TAG_POP] and settles back. */
@@ -62,3 +84,6 @@ class TableChanges(private val now: () -> Long = { nanoTime() / 1_000_000 }) {
         }
     }
 }
+
+/** TBL-249: a coin chip showing: [flip] since [started] (the table's clock), the [serial]-th thing shown. */
+data class ActiveCoinFlip(val flip: CoinFlip, val started: Long, val serial: Long)

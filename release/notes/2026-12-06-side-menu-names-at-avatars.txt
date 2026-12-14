@@ -1,0 +1,1 @@
+3: In the side menu, each game's and pod's name now starts right above its avatars, with its dot in the margin.

@@ -1090,7 +1090,7 @@ internal object Effects {
             val quantityOnly = (effect.filter == ObjectFilter.Any || effect.filter == ObjectFilter.Category(arcanum.api.ObjectCategory.Card)) &&
                 effect.zones.all { it == Zone.Library || it == Zone.Hand }
             val chosen = act.chooseObjects(searcher, scope.self, options, if (quantityOnly) minOf(max, options.size) else 0, max,
-                arcanum.engine.decision.Texts.sentence(scope.cause.item?.ability, "search", "Search"))
+                arcanum.engine.decision.Texts.sentence(scope.cause.item, "search", "Search"))
             if (effect.differentNames) {
                 val names = chosen.map { e.characteristics(it)?.name }
                 require(names.distinct().size == names.size) { "The cards must have different names" }
@@ -1679,6 +1679,7 @@ internal object Effects {
             // a log the host may have trimmed
             snapshots = refs.mapNotNull { act.snapshot(it) ?: arcanum.engine.query.Lki.find(act.state, it) },
             oneShot = oneShot, laterTurn = laterTurn, inTurn = inTurn,
+            text = arcanum.engine.decision.Texts.delayedTrigger(scope.cause.item?.ability, trigger),
         )))
     }
 

@@ -42,7 +42,8 @@ internal object Knowledge {
      * [player] controls another player, also what that player may see of objects in the game (CR 724.4: not their cards
      * outside the game). */
     fun visible(state: GameState, view: View, player: PlayerId): Set<ObjectId> {
-        val own = ownVisible(state, view, player)
+        // CR 701.20a: cards the step waiting on the open decision revealed on its way to it (Pending.reveals), to everyone
+        val own = ownVisible(state, view, player) + state.pending?.revealedIds.orEmpty().filter { state.obj(it) != null }
         val controlled = arcanum.engine.turn.Control.controlledBy(state, player) ?: return own
         return own + ownVisible(state, view, controlled).filter { state.obj(it)?.zone != Zone.Outside }
     }
@@ -58,6 +59,12 @@ internal object Knowledge {
         val others = state.players.filter { it.id != player && !it.lost }.map { ownVisible(state, view, it.id) }
         return ownVisible(state, view, player).filter { id -> others.any { id !in it } }.toSet()
     }
+
+    /** The reveals ([GameEvent.Revealed]) [recorder] recorded since [mark]: those of a step about to be taken back as it stops for a
+     * decision, kept with it ([arcanum.engine.Pending.reveals]). */
+    fun revealsSince(recorder: arcanum.engine.change.Recorder, mark: Int): List<Change.Happened> =
+        recorder.changes.subList(mark.coerceAtMost(recorder.changes.size), recorder.changes.size)
+            .filterIsInstance<Change.Happened>().filter { it.event is GameEvent.Revealed }
 
     /** [arcanum.engine.Host.revealed]. */
     fun revealed(before: GameState, changes: List<Change>, viewer: PlayerId, beforeView: View? = null, afterView: View? = null): Set<CardId> {
@@ -77,6 +84,8 @@ internal object Knowledge {
                 is Change.Face -> see(plain.id)
                 is Change.ControlStart -> see(plain.id)
                 is Change.ObjectUpdated -> see(plain.after.id)
+                // CR 701.20a: revealed by the step that waits on the decision set
+                is Change.PendingSet -> plain.after?.revealedIds?.forEach { id -> state.obj(id)?.let { shown += it.card } }
                 else -> {}
             }
         }

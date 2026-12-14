@@ -26,10 +26,10 @@ class HandChoiceTest : E2e() {
     // ZON-001, ZON-127, STK-030, STK-044: the caster chooses from the revealed hand in her panel; the card picked is discarded
     @Test fun theCasterChoosesACardFromTheOtherPlayersHandToDiscard() {
         startGame(TestDeck("Extractions", listOf(TestCards.mountain to 20, TestCards.extraction to 20)),
-            TestDeck("Hounds", listOf(TestCards.mountain to 20, TestCards.hound to 20)),
-            // Two Hounds or more: with one nonland card in his hand there is nothing to choose, and the engine discards it
-            // without asking (a full run's deal of one Hound timed out waiting for her panel, 2026-11-18)
-            deal = { a, b -> "Ember Extraction" in hand(a) && hand(b).count { it == "Cinder Hound" } >= 2 && "Mountain" in hand(b) })
+            TestDeck("Hounds", listOf(TestCards.mountain to 20, TestCards.hound to 10, TestCards.cub to 10)),
+            // A Hound and a Cub: with one nonland card in his hand, or only identical Hounds (SYS-208: one answer, which Quick gives), there
+            // is nothing to choose (a full run's deal of one Hound timed out waiting for her panel, 2026-11-18)
+            deal = { a, b -> "Ember Extraction" in hand(a) && "Cinder Hound" in hand(b) && "Ember Cub" in hand(b) && "Mountain" in hand(b) })
         bothOpen()
         bothKeep(bobAway = false)
         val hand = bob.state.player(bob.me).hand.size
@@ -54,8 +54,8 @@ class HandChoiceTest : E2e() {
         assertEquals(hand - 1, bob.state.player(bob.me).hand.size, "one card fewer in his hand")
         for (player in listOf(alice, bob)) assertTrue(player.shows(hasContentDescription("${bob.name} graveyard, 1 cards")),
             "his graveyard pile on ${player.name}'s table: ${player.screen()}")
-        // Bob sees what happened: Alice choosing, then her choice, in his event text (his own hand's reveal opens no panel of
-        // his, HIS-110), and the Hound leaving his hand for his graveyard (above)
+        // Bob sees what happened: Alice choosing, then her choice, in his event text and in the choice's panel of his revealed hand
+        // (STK-244 in the place of the reveal, HIS-110; dismissed above), and the Hound leaving his hand for his graveyard (above)
         assertTrue(bob.shownTexts.any { it.startsWith("${alice.name} is choosing · Ember Extraction") }, "Bob told she chooses: ${bob.shownTexts}")
         assertTrue("${alice.name} chose" in bob.shownTexts, "Bob told she chose: ${bob.shownTexts}")
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal")

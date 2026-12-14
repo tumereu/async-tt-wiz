@@ -17,25 +17,54 @@ class CardAppearanceTest {
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
     @Before fun clear() { context.getSharedPreferences("card-appearance", Context.MODE_PRIVATE).edit().clear().commit() }
 
-    // TBL-034, TBL-035
+    // TBL-034, TBL-035 (owner, 2026-12-04): a fresh install starts with both customize switches on, Hand at 1.25× and Title at
+    // 0.75×; moving the main sliders keeps them; switching customize off shows the main sizes, on again starts every one there
     @Test fun defaultsPersistAcrossInstancesAndCustomizationStartsAtMaster() {
         val preferences = CardAppearancePreferences(AppPlatform.current)
-        for (area in CardArea.entries) assertEquals(1f, preferences.read().size(area))
-        for (part in CardTextScalePart.entries) assertEquals(1f, preferences.read().text(part))
-        assertFalse(preferences.read().customizeAreas)
-        assertFalse(preferences.read().customizeText)
+        assertTrue(preferences.read().customizeAreas)
+        assertTrue(preferences.read().customizeText)
+        for (area in CardArea.entries) assertEquals(if (area == CardArea.HAND) 1.25f else 1f, preferences.read().size(area))
+        for (part in CardTextScalePart.entries) assertEquals(if (part == CardTextScalePart.TITLE) .75f else 1f, preferences.read().text(part))
         preferences.setSize(1.4f); preferences.setText(1.2f)
-        preferences.customizeAreas(true); preferences.customizeText(true)
-        for (area in CardArea.entries) assertEquals(1.4f, preferences.read().size(area))
-        for (part in CardTextScalePart.entries) assertEquals(1.2f, preferences.read().text(part))
-        preferences.setSize(2f, CardArea.HAND); preferences.setText(.75f, CardTextScalePart.TITLE)
+        assertTrue(preferences.read().customizeAreas, "the main slider keeps the switch")
+        assertEquals(1.25f, preferences.read().size(CardArea.HAND))
+        assertEquals(1f, preferences.read().size(CardArea.STACK))
+        assertEquals(1.4f, preferences.read().battlefield)
+        assertEquals(.75f, preferences.read().text(CardTextScalePart.TITLE))
+        preferences.setSize(2f, CardArea.HAND); preferences.setText(.6f, CardTextScalePart.TITLE)
         val reopened = CardAppearancePreferences(AppPlatform.current)
         assertEquals(2f, reopened.read().size(CardArea.HAND))
-        assertEquals(1.4f, reopened.read().size(CardArea.STACK))
-        assertEquals(.75f, reopened.read().text(CardTextScalePart.TITLE))
+        assertEquals(1f, reopened.read().size(CardArea.STACK))
+        assertEquals(.6f, reopened.read().text(CardTextScalePart.TITLE))
         reopened.customizeAreas(false); reopened.customizeText(false)
         for (area in CardArea.entries) assertEquals(1.4f, reopened.read().size(area))
         for (part in CardTextScalePart.entries) assertEquals(1.2f, reopened.read().text(part))
+        reopened.customizeAreas(true); reopened.customizeText(true)
+        for (area in CardArea.entries) assertEquals(1.4f, reopened.read().size(area))
+        for (part in CardTextScalePart.entries) assertEquals(1.2f, reopened.read().text(part))
+    }
+
+    // TBL-034, TBL-035, TBL-247 (owner, 2026-12-04): the new defaults hold only for settings the player never changed: an empty store
+    // reads Hand 1.25×, Title 0.75× and mana costs on; a player who moved Card size keeps customize off and the hand at their size;
+    // one who switched the mana costs off keeps them off; moving Card size on an empty store keeps the hand at 1.25×
+    @Test fun theNewDefaultsHoldOnlyForSettingsNeverChanged() {
+        val store = context.getSharedPreferences("card-appearance", Context.MODE_PRIVATE)
+        val fresh = CardAppearancePreferences(AppPlatform.current).read()
+        assertEquals(1.25f, fresh.size(CardArea.HAND))
+        assertEquals(.75f, fresh.text(CardTextScalePart.TITLE))
+        assertTrue(fresh.manaCosts)
+        store.edit().putFloat("size", 1.5f).putBoolean("mana-costs", false).commit()
+        val changed = CardAppearancePreferences(AppPlatform.current).read()
+        assertFalse(changed.customizeAreas)
+        assertEquals(1.5f, changed.size(CardArea.HAND))
+        assertFalse(changed.manaCosts)
+        assertEquals(.75f, changed.text(CardTextScalePart.TITLE), "the text sizes untouched")
+        store.edit().clear().commit()
+        CardAppearancePreferences(AppPlatform.current).setSize(1.1f)
+        val moved = CardAppearancePreferences(AppPlatform.current).read()
+        assertTrue(moved.customizeAreas)
+        assertEquals(1.25f, moved.size(CardArea.HAND))
+        assertEquals(1.1f, moved.battlefield)
     }
 
     // TBL-036

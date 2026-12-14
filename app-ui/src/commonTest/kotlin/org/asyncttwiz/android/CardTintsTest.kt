@@ -33,6 +33,12 @@ class CardTintsTest {
         assertEquals(7, CardTints.all.toSet().size, "every tint its own")
     }
 
+    // TBL-245: a white card's tint is white, not cream that reads as gold on a phone (owner, 2026-12-01)
+    @Test fun whiteIsNotYellowish() {
+        val w = CardTints.White
+        assertTrue(maxOf(w.red, w.green, w.blue) - minOf(w.red, w.green, w.blue) <= 2f / 255f, "white's channels within 2 of each other")
+    }
+
     // TBL-246: a mana cost's symbols, the generic part one number, hybrid one symbol
     @Test fun aManaCostsSymbols() {
         assertEquals(listOf("2", "W/U", "X", "G"), manaCostTokens("{2}{W/U}{X}{G}"))

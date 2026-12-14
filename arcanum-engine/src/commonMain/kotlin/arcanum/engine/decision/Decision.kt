@@ -134,6 +134,10 @@ sealed interface Decision {
          * your library. You may put a creature card from among them into your hand."): the group's cards it can't choose,
          * shown to the chooser with [options] (a host draws them beside the options, not to be chosen). Empty otherwise. */
         val others: List<ObjectId> = emptyList(),
+        /** A choice "from among" a group of cards (as [others] says): [options] and [others] together are the whole group. When
+         * exactly one combination of them is legal the engine chooses it without asking (CR 609.3) and records
+         * [arcanum.engine.change.GameEvent.ChosenWithoutAsking] instead. */
+        val among: Boolean = false,
     ) : Decision
 
     /** Choose one of named [options] ("odd or even"). [text], when given, says what the choice is about where neither a

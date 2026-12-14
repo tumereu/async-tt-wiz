@@ -105,6 +105,36 @@ class GameDevice(
         assumes[opponent.value]?.takeIf { it != opponentAssume }?.let { remember("their Assume resolves now ${it::class.simpleName}"); opponentAssume = it }
     }
 
+    /** The other player's autoplay (owner 2026-12-06), as the server last said ([autoplays]): this device gives their
+     * remembered answers for them ([Autoplays.answer]) while they aren't in Control ([opponentMode]), never showing them. */
+    var opponentAutoplay: Autoplay = Autoplay()
+        private set
+
+    /** Each player's autoplay by account, as the server says it ([EngineSnapshot.autoplays], [EngineUpdate.autoplays]): the
+     * other player's is [opponentAutoplay]. */
+    fun autoplays(autoplays: Map<String, Autoplay>) {
+        autoplays[opponent.value]?.takeIf { it != opponentAutoplay }?.let {
+            for (line in Autoplays.changes(opponentAutoplay, it)) remember("their autoplay: $line")
+            opponentAutoplay = it
+            reveals.clear()
+        }
+        // The player's own, as remembered or cleared on another device of theirs (the server's is the one that counts). While
+        // a change of this device's own is on its way, an update made before the server took it still holds the list before
+        // it: that one is passed over (it would undo the change here until the server's answer came, merge gate 2026-12-06),
+        // and the update holding the list this device sent answers it
+        val own = autoplays[me.value] ?: return
+        val answered = autoplaySent.lastIndexOf(own)
+        if (answered >= 0) { repeat(answered + 1) { autoplaySent.removeAt(0) }; if (own == settings.autoplay) return }
+        else if (autoplaySent.isNotEmpty()) { if (own != settings.autoplay) remember("own autoplay from the server passed over: ${autoplaySent.size} change(s) of this device's on their way"); return }
+        if (own == settings.autoplay) return
+        for (line in Autoplays.changes(settings.autoplay, own)) remember("own autoplay from the server: $line").also { autoplayAnswers?.invoke("own autoplay from the server: $line") }
+        settings = settings.copy(autoplay = own)
+        reveals.clear()
+    }
+
+    /** The player's own autoplay lists this device sent and the server hasn't yet answered with, oldest first ([autoplays]). */
+    private val autoplaySent = mutableListOf<Autoplay>()
+
     /** The game's assume reveal settings (LOB-135), as the caller last said ([assumeReveals]): the cards the information
      * rule lets through, in this player's assumptions and own actions alike. Until told, nothing ([AssumeReveals.NONE]). */
     var assumeReveals: org.asyncttwiz.protocol.AssumeReveals = org.asyncttwiz.protocol.AssumeReveals.NONE
@@ -195,6 +225,10 @@ class GameDevice(
      * on Quick) and why, once per judgement. The host logs it. */
     var quickAnswers: ((line: String) -> Unit)? = null
 
+    /** Autoplay (owner 2026-12-06): told when this device gives a remembered answer (the player's own, or the other player's
+     * for them) or leaves one unused in Control, once per judgement. The host logs it. */
+    var autoplayAnswers: ((line: String) -> Unit)? = null
+
     /** The information rule's time so far, in nanoseconds, while [clock] is set (the caller takes differences). */
     var informationNanos: Long = 0L
         private set
@@ -234,7 +268,8 @@ class GameDevice(
     /** TRN-168: the turn of the End turn the other player's action ended, and that action's event: at the head the End turn
      * is over at once, but playback behind it still passes the player's priority at the points before it ([endTurnPasses]). */
     private var endTurnShown: Pair<Int, String>? = null
-    private val reveals = mutableMapOf<String, Boolean>()
+    /** What the information rule holds back of an input at a point ("tip:input"; null: nothing), worked out once. */
+    private val reveals = mutableMapOf<String, Held?>()
     private val retry = mutableListOf<Retry>()
     /** The player's own opening declarations (Keep, Mulligan, a bottom choice) the server took the other player's
      * declaration before (both declare at the same time, TRN-027): made again on it ([redeclare]). */
@@ -328,6 +363,26 @@ class GameDevice(
         data object Idle : Status
     }
 
+    /** What the information rule holds back (TRN-067, TRN-160, owner 2026-12-05): its texts say which. */
+    @kotlinx.serialization.Serializable sealed interface Held {
+        /** A card the player couldn't see. */
+        @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("cards") data object Cards : Held
+        /** A random result a branch wouldn't work out again (the game's "Reshuffle libraries on branch" off). */
+        @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("random") data object Random : Held
+        /** Both at once. */
+        @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("both") data object Both : Held
+
+        companion object {
+            /** What is held back with [cards] and [random], or null for nothing. */
+            fun of(cards: Boolean, random: Boolean): Held? = when {
+                cards && random -> Both
+                cards -> Cards
+                random -> Random
+                else -> null
+            }
+        }
+    }
+
     /** Why the device waits for the other player (the waiting bar, §14). */
     @kotlinx.serialization.Serializable sealed interface Wait {
         /** They may respond to [to], on top of the Stack (yours, or their own while they hold priority over it). */
@@ -343,8 +398,9 @@ class GameDevice(
         @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("choosing") data class Choosing(val source: ObjectId?) : Wait
         /** Their own main phase, or their declaration of attackers: their turn to act. */
         @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("their-turn") data object TheirTurn : Wait
-        /** Going on would show you hidden cards, or a random result (the information rule, §5). */
-        @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("hidden-cards") data object HiddenCards : Wait
+        /** Going on would show you what the information rule holds back (§5, TRN-067, TRN-160): [held] says what, hidden
+         * cards or a random result a branch wouldn't work out again (the game's "Reshuffle libraries on branch" off). */
+        @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("held-back") data class HeldBack(val held: Held = Held.Cards) : Wait
         /** Your own events wait for the server. */
         @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("sending") data object Sending : Wait
         /** An undo request is open. */
@@ -415,7 +471,7 @@ class GameDevice(
         }
         val s = model.engine
         Engine.result(s)?.let { return Status.Over(it, confirmable(), final(), ending(s, it), endedBy(), me in model.table.resultOks) }
-        if (request != null) return Status.Waiting(Wait.Request)
+        if (requestHolds) return Status.Waiting(Wait.Request)
         if (locked) return Status.Waiting(Wait.Suggestion)
         // Worked out once per point (the searches below don't run again while nothing they read changed)
         val key = pointKey()
@@ -573,7 +629,7 @@ class GameDevice(
         if (who == me || NextStop.declares(s, me)) {
             if (at == session.tip && held()) return false
             val input = own(s, m, at) ?: return m !== model && assumedByThem(s, m)
-            return reveals["$at:$input"] != true
+            return reveals["$at:$input"] == null
         }
         return when (val point = point(s, m)) {
             is Point.Automatic, is Point.Assume -> true
@@ -802,7 +858,48 @@ class GameDevice(
         val exiled: LibraryExile? = null,
         /** STK-181 (owner 2026-11-25): the spell or ability that made it, as it was on the Stack, for its text under the title;
          * null when none did (a cost) or it isn't known. */
-        val item: arcanum.engine.state.StackItem? = null)
+        val item: arcanum.engine.state.StackItem? = null,
+        /** ZON-127 (owner, 2026-12-01): not a reveal but [by] looking at [cards] in [HandLook.owner]'s hand ("Look at target
+         * player's hand."): shown to the looker and the hand's owner only; null otherwise. */
+        val looked: HandLook? = null,
+        /** HIS-110, HIS-233 (problem report E9UCDK, 2026-12-03): the reveal's place among the panels of its [event] that open,
+         * from 0 in the order they open: one event can hold several (Etali: one panel per library). */
+        val index: Int = 0,
+        /** STK-241 (owner, 2026-12-06): not a plain reveal but a choice from among a group of cards ([cards]: the whole group),
+         * shown to its chooser when they weren't asked it and to every other player who may see the cards; null otherwise. */
+        val choice: GroupChoice? = null,
+        /** STK-245 (owner, 2026-12-06): the cards of [cards] picked at random right after ("discard a card at random"), drawn with
+         * a border of their own; empty when none was. */
+        val random: List<arcanum.engine.state.CardId> = emptyList()) {
+        /** HIS-110 (E9UCDK): what tells this panel apart from every other: its [event] and [index] in it. */
+        val key: String get() = "$event#$index"
+    }
+
+    /**
+     * STK-241..STK-244 (owner, 2026-12-06, prod report 5HZ5J7): a choice from among a group of cards just revealed, looked at,
+     * exiled or milled ([Decision.ChooseObjects.among]) as a panel shows it ([Reveal.choice]): [chooser] chose among [options]
+     * (the group's other cards are the rest of [Reveal.cards]); [text], [min] and [max] are the choice as it was or would have been
+     * asked. [chosen] is the answer, null while it isn't made; [forced]: made without asking, the one legal combination
+     * (CR 609.3, [arcanum.engine.change.GameEvent.ChosenWithoutAsking]); [quick]: answered for the chooser (by Quick, SYS-063, on
+     * their device or the other player's); [decision]: the open decision whose answer a later event brings (an asked choice
+     * shown to another player before it is answered).
+     */
+    @kotlinx.serialization.Serializable data class GroupChoice(val chooser: PlayerId, val options: List<arcanum.engine.state.CardId>,
+        val text: String, val min: Int, val max: Int?, val chosen: List<arcanum.engine.state.CardId>? = null,
+        val forced: Boolean = false, val quick: Boolean = false, val decision: String? = null,
+        /** STK-244: shown in the place of a reveal of its cards (its panel is titled by that reveal, [Reveal.by] the revealing player). */
+        val merged: Boolean = false) {
+        /** How it was answered, in words for the log. */
+        val how: String get() = when {
+            chosen == null -> "not answered yet"
+            forced -> if (chosen.isEmpty()) "nothing could be chosen" else "the one legal combination, chosen without asking (CR 609.3)"
+            quick -> "answered for the chooser (Quick)"
+            else -> "answered by the chooser"
+        }
+    }
+
+    /** ZON-127 (owner, 2026-12-01): [Reveal.by] looked at cards in [owner]'s hand, privately ([Reveal.looked]). */
+    @kotlinx.serialization.Serializable data class HandLook(val owner: PlayerId)
 
     /**
      * HIS-233 (owner 2026-11-19, N18, problem report MDLPM7): cards exiled face up from [owner]'s library ("exile the top N",
@@ -818,21 +915,34 @@ class GameDevice(
      */
     @kotlinx.serialization.Serializable data class LeftPile(val from: arcanum.api.Zone, val to: arcanum.api.Zone, val owner: PlayerId)
 
-    /** HIS-110: the reveal panel open now (the oldest not dismissed), or null. */
-    val reveal: Reveal? get() { syncReveals(); return revealsOpen.firstOrNull() }
+    /** HIS-110: the reveal panel open now (the oldest not dismissed), or null. STK-244: a choice's with its answer once made. */
+    val reveal: Reveal? get() { syncReveals(); return revealsOpen.firstOrNull()?.let(::withAnswer) }
 
     /** HIS-110: every reveal not dismissed yet, oldest first (one panel each, in order). */
-    val openReveals: List<Reveal> get() { syncReveals(); return revealsOpen.toList() }
+    val openReveals: List<Reveal> get() { syncReveals(); return revealsOpen.map(::withAnswer) }
 
-    /** HIS-110: the player dismissed the open reveal panel (the one of [event] when given, else the oldest; when the other
-     * player's same event took the place of the player's own meanwhile, SYS-077, that one): the next one opens, or playback
-     * goes on. True when it was open. */
-    fun dismissReveal(event: String? = null): Boolean {
+    /** HIS-110: the player dismissed the open reveal panel (the one of [event] when given, the [index]th of its panels
+     * ([Reveal.index], problem report E9UCDK: an event can hold several), else the oldest; when the other player's same event
+     * took the place of the player's own meanwhile, SYS-077, that one): the next one opens, or playback goes on. True when it
+     * was open. */
+    fun dismissReveal(event: String? = null, index: Int = 0): Boolean {
         syncReveals()
         val ids = listOfNotNull(event, event?.let(::adoptedAs))
-        val index = if (event == null) 0.takeIf { revealsOpen.isNotEmpty() } else revealsOpen.indexOfFirst { it.event in ids }.takeIf { it >= 0 }
-        if (index == null) { remember("reveal dismissal in ${event ?: "the oldest"}: none open (${revealsOpen.size})"); return false }
-        remember("reveal dismissed in ${revealsOpen.removeAt(index).event}")
+        val at = if (event == null) 0.takeIf { revealsOpen.isNotEmpty() }
+            else revealsOpen.indexOfFirst { it.event in ids && it.index == index }.takeIf { it >= 0 }
+        if (at == null) {
+            remember("reveal dismissal in ${event ?: "the oldest"} (panel ${index + 1} of the event): none open, open ${revealsOpen.map { it.key }}")
+            return false
+        }
+        val gone = revealsOpen.removeAt(at)
+        // STK-244: a choice panel dismissed with its answer shown: the move that answer makes shows nothing more (HIS-114)
+        withAnswer(gone).choice?.takeIf { it.chosen != null }?.decision?.let { d ->
+            answersSeen += d
+            if (answersSeen.size > 32) answersSeen.remove(answersSeen.first())
+            remember("choice panel ${gone.key} dismissed with its answer shown (decision $d)")
+        }
+        remember("reveal dismissed in ${gone.event}, panel ${gone.index + 1} of the event; " +
+            "${revealsOpen.count { it.event == gone.event }} more of it open, ${revealsOpen.size} open in all")
         return true
     }
 
@@ -954,22 +1064,51 @@ class GameDevice(
         }
         for (e in fresh.asReversed()) {
             revealsSeen += e.id
-            for (r in revealsIn(e) { id -> stackItemOf(id, e, line) }) if (r.left != null) {
+            // HIS-110, HIS-233 (problem report E9UCDK): each panel of the event has its own place in it, so one OK closes one
+            var opened = 0
+            fun openPanel(r: Reveal) { revealsOpen += r.copy(index = opened++) }
+            val hands = { id: ObjectId -> model.engine.objects[id]?.takeIf { it.zone == arcanum.api.Zone.Hand }?.owner }
+            val plain = revealsIn(e, { id -> stackItemOf(id, e, line) }, hands)
+            // HIS-282 (problem report SG6MC4): a decision left open with the reveals its step made on the way to it
+            e.engine?.changes.orEmpty().forEach { c ->
+                val waits = (c as? arcanum.engine.change.Change.PendingSet)?.after?.takeIf { it.reveals.isNotEmpty() && it.decision.id != c.before?.decision?.id }
+                if (waits != null) remember("choice ${waits.decision.id.value} (${waits.decision.kind}) of ${waits.decision.player.value.take(8)} waits in " +
+                    "${e.id.take(8)} with its step's reveals ${waits.reveals.map { r -> (r.event as? arcanum.engine.change.GameEvent.Revealed)?.ids }} by " +
+                    "${waits.reveals.firstOrNull()?.by?.name}: those its question doesn't draw shown as reveals before it")
+            }
+            // STK-241..STK-245 (owner, 2026-12-06): the choices from among a group of cards in the event take the place of the reveal
+            // panels of their cards
+            val choices = choicesIn(e, line)
+            val placed = choicePanels(e, plain, choices)
+            for (r in placed) if (r.choice != null) {
+                openPanel(r)
+                remember("choice panel open (panel $opened of the event): ${choiceSaid(r)}")
+            } else if (r.looked != null) {
+                // ZON-127 (owner, 2026-12-01): a look at a hand shows to the looker (unless a choice of theirs shows those cards)
+                // and the hand's owner only
+                val what = "${r.by.value.take(8)} looked at ${r.looked.owner.value.take(8)}'s hand ${r.cards.map { it.value }} by ${r.sourceName ?: r.source?.value?.take(8)} in ${e.id}"
+                val seenIn = if (r.by == me) ownRevealSeen(line, e, r) else null
+                when {
+                    r.by != me && r.looked.owner != me -> remember("look at another player's hand, not this player's: $what")
+                    seenIn != null -> remember("own look shows nothing new, no panel: $what, $seenIn")
+                    else -> { openPanel(r); remember("hand look open: $what") }
+                }
+            } else if (r.left != null) {
                 // HIS-114: the other player's move out of a public pile into a zone hidden from this player
                 val what = "${r.by.value.take(8)} moved ${r.cards.map { it.value }} from ${r.left.owner.value.take(8)}'s ${r.left.from} to ${r.left.to} by ${r.sourceName} in ${e.id}"
                 if (r.by == me) remember("own pile move, nothing shown: $what")
                 else if (r.left.to == arcanum.api.Zone.Hand && r.left.owner == me) remember("pile move into this player's own hand, nothing shown: $what")
-                else { revealsOpen += r; remember("pile move open (left a public pile for a hidden zone): $what") }
+                else { openPanel(r); remember("pile move open (left a public pile for a hidden zone): $what") }
             } else {
                 val seenIn = if (r.by != me) null else ownRevealSeen(line, e, r)
                 if (seenIn == null) {
-                    revealsOpen += r
-                    remember("reveal open: ${r.by.value.take(8)} ${if (r.exiled != null) "exiled from ${r.exiled.owner.value.take(8)}'s library" else "revealed"} " +
+                    openPanel(r)
+                    remember("reveal open (panel $opened of the event): ${r.by.value.take(8)} ${if (r.exiled != null) "exiled from ${r.exiled.owner.value.take(8)}'s library" else "revealed"} " +
                         "${r.cards.map { it.value }} by ${r.sourceName} in ${e.id}")
                 } else remember("own ${if (r.exiled != null) "library exile" else "reveal"} in ${e.id} shows nothing new, no panel: ${r.cards.map { it.value }} by " +
                     "${r.sourceName}, $seenIn")
             }
-            if (showPlays) momentsIn(e, me).let { moments ->
+            if (showPlays && e.macro == null) momentsIn(e, me).let { moments ->
                 if (moments.isNotEmpty()) {
                     showsOpen += moments
                     remember("view holds open in ${e.id.take(8)}: ${moments.map { m -> when (m) {
@@ -1037,6 +1176,235 @@ class GameDevice(
         if (reveal.cards.any { it !in seen }) return null
         return if (choices.isEmpty()) "all seen before" else "shown in the choice ${choices.joinToString()}"
     }
+
+    // ---- Choices from among a group of cards (STK-241..STK-245)
+
+    /**
+     * STK-241..STK-245 (owner, 2026-12-06): a choice from among a group of cards found in an event by [choicesIn]: its [choice] (with
+     * the answer when the event holds it), the group's [cards] (the cards that could be chosen first), what made it ([source],
+     * [sourceName], [item]), whether the event [opened] it (made without asking, or its decision opened there; false: an asked one
+     * only answered there), whether this player [seen] every card of the group by the end of the event, and the cards of the group
+     * picked at [random] in the event after the choice.
+     */
+    private data class FoundChoice(val choice: GroupChoice, val cards: List<arcanum.engine.state.CardId>, val source: arcanum.engine.state.CardId?,
+        val sourceName: String?, val item: arcanum.engine.state.StackItem?, val opened: Boolean, val seen: Boolean,
+        val random: List<arcanum.engine.state.CardId>, val answeredBy: Answered?)
+
+    /** How an asked choice found answered in an event was answered: by the chooser's own tap, or for them ([quick]). */
+    private data class Answered(val quick: Boolean, val why: String)
+
+    /** STK-242: the events in which this device answered a question of its player's by itself (Quick, SYS-063), as a point of its
+     * own: the panel of a choice from among a group of cards answered so opens for the chooser. */
+    private val autoAnswered = LinkedHashSet<String>()
+
+    /** STK-244: the decisions whose answer this player saw in an open choice panel before they dismissed it: the pile move that
+     * answer makes then opens no panel of its own (HIS-114), the choice's panel having shown it. */
+    private val answersSeen = LinkedHashSet<String>()
+
+    private fun cardsOf(ids: Collection<ObjectId>): List<arcanum.engine.state.CardId> = ids.mapNotNull { (it as? ObjectId.Card)?.card }.distinct()
+
+    /** STK-245: the cards [step] picked at random from among more ("discard a card at random"); a random order of all of them (the
+     * rest put on the bottom in a random order) or a shuffle is no pick. */
+    private fun randomPicked(step: EngineStep): List<arcanum.engine.state.CardId> {
+        val a = step.input as? Input.Answer ?: return emptyList()
+        val chosen = (a.answer as? arcanum.engine.decision.Answer.RandomObjects)?.chosen ?: return emptyList()
+        val kind = (step.changes.firstNotNullOfOrNull { c ->
+            (c as? arcanum.engine.change.Change.PendingSet)?.before?.decision?.takeIf { it.id == a.decision }
+        } as? Decision.Random)?.what as? arcanum.engine.decision.RandomKind.Objects ?: return emptyList()
+        if (kind.library.isNotEmpty() || chosen.size >= kind.among.size) return emptyList()
+        return cardsOf(chosen)
+    }
+
+    /** STK-241: the choice from among a group of cards [d] is, or null. */
+    private fun groupChoice(d: Decision?): Decision.ChooseObjects? = (d as? Decision.ChooseObjects)?.takeIf { it.among }
+
+    /**
+     * STK-241..STK-245 (owner, 2026-12-06): the choices from among a group of cards in [event] on the shown [line], in order: each
+     * made without asking ([arcanum.engine.change.GameEvent.ChosenWithoutAsking]), each asked whose decision opened in it, each
+     * asked one opened before and answered in it; with the cards picked at random after each, and whether this player may see
+     * every card of its group ([FoundChoice.seen]: seen before the event or shown by it).
+     */
+    private fun choicesIn(event: GameEvent, line: List<GameEvent>): List<FoundChoice> {
+        val steps = event.engine?.steps.orEmpty()
+        val relevant = steps.any { step -> step.changes.any { c ->
+            ((c as? arcanum.engine.change.Change.Happened)?.event is arcanum.engine.change.GameEvent.ChosenWithoutAsking) ||
+                (c is arcanum.engine.change.Change.PendingSet && (groupChoice(c.after?.decision) != null || groupChoice(c.before?.decision) != null))
+        } }
+        if (!relevant) return emptyList()
+        val at = line.indexOfFirst { it.id == event.id }
+        if (at < 0) return emptyList()
+        val before = model.copy()
+        for (i in line.lastIndex downTo at) before.revert(line[i])
+        val stale = before.stale
+        val seen = if (stale) emptySet() else
+            cardsOf(Host.visible(before.engine, me)).toSet() + Host.revealed(before.engine, event.engine?.changes.orEmpty(), me)
+        val state = before.engine
+        val randoms = steps.mapIndexedNotNull { i, step -> randomPicked(step).takeIf { it.isNotEmpty() }?.let { i to it } }
+        fun randomAfter(i: Int, group: List<arcanum.engine.state.CardId>) = randoms.filter { it.first > i }.flatMap { it.second }.filter { it in group }.distinct()
+        val firstInput = steps.indexOfFirst { it.input != null }
+        val found = ArrayList<FoundChoice>()
+        for ((i, step) in steps.withIndex()) {
+            // An asked choice answered in this step
+            val input = step.input as? Input.Answer
+            val answered = input?.let { a -> step.changes.firstNotNullOfOrNull { c ->
+                (c as? arcanum.engine.change.Change.PendingSet)?.before?.decision?.takeIf { it.id == a.decision }
+            } }?.let(::groupChoice)
+            if (answered != null && input != null) {
+                val chosen = cardsOf((input.answer as? arcanum.engine.decision.Answer.Objects)?.chosen.orEmpty())
+                val how = when {
+                    i != firstInput -> Answered(true, "answered in the event after its first input (folded: Quick, SYS-063)")
+                    event.author != answered.player.value -> Answered(true, "answered by the other player's device (their Quick, SYS-063)")
+                    event.id in autoAnswered -> Answered(true, "answered by this device by itself (Quick, SYS-063)")
+                    else -> Answered(false, "the chooser's own answer")
+                }
+                val opened = found.indexOfFirst { it.choice.decision == answered.id.value && it.choice.chosen == null }
+                val group = cardsOf(answered.options + answered.others)
+                if (opened >= 0) found[opened] = found[opened].let { f ->
+                    f.copy(choice = f.choice.copy(chosen = chosen, quick = how.quick), random = randomAfter(i, group), answeredBy = how)
+                }
+                else found += FoundChoice(GroupChoice(answered.player, cardsOf(answered.options), answered.text, answered.min, answered.max,
+                    chosen, quick = how.quick, decision = answered.id.value), group, (answered.source as? ObjectId.Card)?.card, null,
+                    state.stack.lastOrNull()?.let { state.stackItems[it] }, opened = false, seen = group.all { it in seen },
+                    random = randomAfter(i, group), answeredBy = how)
+            }
+            for (c in step.changes) {
+                val forced = (c as? arcanum.engine.change.Change.Happened)?.event as? arcanum.engine.change.GameEvent.ChosenWithoutAsking
+                if (forced != null) {
+                    val group = cardsOf(forced.options + forced.others)
+                    found += FoundChoice(GroupChoice(forced.player, cardsOf(forced.options), forced.text, forced.chosen.size, forced.chosen.size,
+                        cardsOf(forced.chosen), forced = true), group, (c.by?.source as? ObjectId.Card)?.card, c.by?.name,
+                        c.by?.item?.let { stackItemOf(it, event, line) } ?: state.stack.lastOrNull()?.let { state.stackItems[it] },
+                        opened = true, seen = group.all { it in seen }, random = randomAfter(i, group), answeredBy = null)
+                }
+                val opening = (c as? arcanum.engine.change.Change.PendingSet)?.takeIf { it.before?.decision?.id != it.after?.decision?.id }
+                    ?.after?.decision?.let(::groupChoice)
+                if (opening != null) {
+                    val group = cardsOf(opening.options + opening.others)
+                    found += FoundChoice(GroupChoice(opening.player, cardsOf(opening.options), opening.text, opening.min, opening.max,
+                        decision = opening.id.value), group, (opening.source as? ObjectId.Card)?.card, null,
+                        state.stack.lastOrNull()?.let { state.stackItems[it] }, opened = true, seen = group.all { it in seen },
+                        random = emptyList(), answeredBy = null)
+                }
+                if (!stale) runCatching { state.apply(c) }
+            }
+        }
+        if (stale) remember("choices in ${event.id}: the state before it couldn't be worked out, nothing counted as seen")
+        return found
+    }
+
+    /**
+     * STK-241..STK-245 (owner, 2026-12-06): the panels [event] opens for this player, in order: its plain reveals ([plain]) with the
+     * choices from among a group of cards ([choices]) in the place of the reveals of their cards. The chooser gets their choice's
+     * panel when they weren't asked it (made without asking, or answered for them by Quick), never as well as the reveal of its
+     * cards (STK-225: their asked choice is their one panel for them); every other player who may see every card of the group gets
+     * it in the place of their reveal of those cards, the answer shown once it is made. A move out of a public pile that a choice
+     * panel showed as its answer opens no panel of its own (HIS-114). Plain reveals carry the cards picked at random after them.
+     */
+    private fun choicePanels(event: GameEvent, plain: List<Reveal>, choices: List<FoundChoice>): List<Reveal> {
+        val randoms = event.engine?.steps.orEmpty().flatMap(::randomPicked)
+        val reveals = plain.map { r -> r.copy(random = randoms.filter { it in r.cards }.distinct()) }.toMutableList()
+        if (choices.isEmpty()) return reveals
+        val out = ArrayList<Reveal>()
+        val placedAt = HashMap<Int, MutableList<Reveal>>()
+        val after = ArrayList<Reveal>()
+        val answeredHere = HashSet<arcanum.engine.state.CardId>()
+        for (c in choices) {
+            val group = c.cards.toSet()
+            val merged = reveals.withIndex().filter { (_, r) -> r.left == null && r.cards.isNotEmpty() && group.containsAll(r.cards) }
+            val mine = c.choice.chooser == me
+            val what = "${if (mine) "own" else "${c.choice.chooser.value.take(8)}'s"} choice in ${event.id} from among ${c.cards.map { it.value }} " +
+                "(${c.choice.options.size} could be chosen), ${c.choice.how}${c.answeredBy?.let { ": ${it.why}" } ?: ""}"
+            fun close() = merged.forEach { reveals[it.index] = it.value.copy(cards = emptyList()) }
+            // The resolution redone after an asked choice's answer (D29) shows or reveals its group's cards again: no news to a player
+            // who saw them in a panel of the choice (problem found by the e2e flow: a second look panel of the revealed hand)
+            if (!c.opened && (mine || c.seen) && merged.isNotEmpty()) {
+                close()
+                remember("$what: the reveals of its cards again in its answer's event closed: ${merged.map { it.value.cards.map { x -> x.value } }}")
+            }
+            when {
+                // STK-242: answered for the chooser after it was asked (Quick): their panel opens where the answer was made
+                mine && !c.opened && c.choice.quick -> Unit
+                mine && !c.opened -> { remember("$what: no panel, the chooser answered it in its own panel"); continue }
+                mine && (c.choice.forced || c.choice.quick) -> Unit
+                // STK-225: the chooser's asked choice is their one panel for its cards
+                mine -> { close(); remember("$what: no panel but the choice's own (STK-225); reveals of its cards closed: ${merged.map { it.value.cards.map { x -> x.value } }}"); continue }
+                // STK-244: the other players' panel opened where the choice was; an answer only fills it in
+                !c.opened -> continue
+                !c.seen -> { remember("$what: not every card of the group is this player's to see, no choice panel"); continue }
+            }
+            close()
+            c.choice.chosen?.let { answeredHere += it }
+            val base = merged.firstOrNull()?.value
+            val panel = Reveal(event.id, base?.by ?: c.choice.chooser, c.cards, base?.source ?: c.source, base?.sourceName ?: c.sourceName,
+                left = base?.left, exiled = base?.exiled, item = base?.item ?: c.item, looked = base?.looked, choice = c.choice.copy(merged = base != null),
+                random = c.random)
+            if (base != null) placedAt.getOrPut(merged.first().index) { ArrayList() } += panel else after += panel
+        }
+        for ((i, r) in reveals.withIndex()) {
+            placedAt[i]?.let { out += it }
+            if (r.cards.isEmpty()) continue
+            // HIS-114: the move a choice panel showed as its answer opens none of its own
+            val shownAnswer = r.left != null && (r.cards.all { it in answeredHere } || answeredHereBefore(r))
+            if (shownAnswer) { remember("pile move in ${event.id} of ${r.cards.map { it.value }}: a choice panel showed it as its answer, no panel"); continue }
+            out += r
+        }
+        return out + after
+    }
+
+    /** HIS-114, STK-244: whether [r]'s cards leaving a public pile are the answer a choice panel of this player's showed before they
+     * dismissed it ([answersSeen]). */
+    private fun answeredHereBefore(r: Reveal): Boolean {
+        if (answersSeen.isEmpty()) return false
+        val line = session.shownView()
+        val e = line.lastOrNull { it.id == r.event } ?: return false
+        return e.engine?.steps.orEmpty().any { step ->
+            val a = step.input as? Input.Answer ?: return@any false
+            a.decision.value in answersSeen && cardsOf((a.answer as? arcanum.engine.decision.Answer.Objects)?.chosen.orEmpty()).containsAll(r.cards)
+        }
+    }
+
+    /** STK-241..STK-245: what a choice panel [r] shows, for the device's record. */
+    private fun choiceSaid(r: Reveal): String {
+        val c = r.choice ?: return "no choice"
+        return "${c.chooser.value.take(8)}'s choice \"${c.text.take(80)}\" by ${r.sourceName ?: r.source?.value?.take(8)} in ${r.event}: " +
+            "could be chosen ${c.options.map { it.value }}, other cards ${(r.cards - c.options.toSet()).map { it.value }}, " +
+            "chosen ${c.chosen?.map { it.value } ?: "not yet"} (${c.how})" + (if (r.random.isEmpty()) "" else ", at random ${r.random.map { it.value }}") +
+            (if (c.chooser == me) ", this player's own" else ", shown to this player as another who may see the cards") +
+            (r.exiled?.let { ", in the place of the exile from ${it.owner.value.take(8)}'s library" } ?: r.looked?.let { ", in the place of the look at a hand" }
+                ?: if (r.by != c.chooser) ", in the place of ${r.by.value.take(8)}'s reveal" else "")
+    }
+
+    /** STK-244: [r] with its choice's answer once a later event brings it (an asked choice shown to another player): the answer and
+     * the cards picked at random right after it in that event; [r] itself otherwise. Worked out once per line ([answerKey]). */
+    private fun withAnswer(r: Reveal): Reveal {
+        val c = r.choice ?: return r
+        val decision = c.decision ?: return r
+        if (c.chosen != null) return r
+        val key = "${session.head}/${session.tip}/${r.key}"
+        answerCache[key]?.let { return it }
+        val later = (session.after(r.event) ?: session.pending.dropWhile { it.id != r.event }.drop(1)) +
+            (if (session.after(r.event) != null) session.pending else emptyList())
+        var answered = r
+        search@ for (e in later) {
+            val steps = e.engine?.steps.orEmpty()
+            for ((i, step) in steps.withIndex()) {
+                val a = step.input as? Input.Answer ?: continue
+                if (a.decision.value != decision) continue
+                val chosen = cardsOf((a.answer as? arcanum.engine.decision.Answer.Objects)?.chosen.orEmpty())
+                val random = steps.drop(i + 1).flatMap(::randomPicked).filter { it in r.cards }.distinct()
+                answered = r.copy(choice = c.copy(chosen = chosen, quick = e.author != c.chooser.value || i != steps.indexOfFirst { it.input != null } ||
+                    e.id in autoAnswered), random = random)
+                remember("choice panel ${r.key}: the answer came in ${e.id}${if (e in session.buffered) " (received, not shown yet)" else ""}: ${choiceSaid(answered)}")
+                break@search
+            }
+        }
+        if (answerCache.size > 16) answerCache.clear()
+        answerCache[key] = answered
+        return answered
+    }
+
+    /** [withAnswer]'s results by line and panel. */
+    private val answerCache = HashMap<String, Reveal>()
 
     // ---- Plays shown (HIS-112)
 
@@ -1206,6 +1574,9 @@ class GameDevice(
         val step = event.assumed ?: return null
         if (step.assumedBy == me || Acceptance.assumedAbout(step, event, players) != me) return null
         if (remaking.isNotEmpty() && event.id == lateAnswerAt()) return step.input
+        // Macros (owner 2026-12-06, spec point 9): the other player's repeat plays back as one band, stopping only where its Stop
+        // here asked (their point of yours there: acting at it shortens the repeat, a branch)
+        if (event.macro != null && event.author != me.value) return step.input.takeIf { event.id == stopHereAt }
         // TRN-017 (owner 2026-11-07): a Resolve chain presses Resolve there: the other player's assumption of that press
         // over the Stack shows (and so is confirmed) instead of stopping
         if (chain && !pausing && step.input is Input.PassPriority && s.stack.isNotEmpty()) return null
@@ -1215,7 +1586,29 @@ class GameDevice(
         // so is confirmed) instead of stopping, in every response mode, up to the other player's action that ended it
         // (TRN-168); a pause of the player's still stops
         if (step.input is Input.PassPriority && !(pausing && mode == ResponseMode.FullControl) && endTurnPasses(event, s)) return null
+        // HIS-198: after a free undo the device passes nothing for the player where they landed until they act, so the other
+        // player's assumption about them made there again stops whatever their mode
+        if (holdsAt(event.parentId)) {
+            if (heldStopTold != event.id) {
+                heldStopTold = event.id
+                remember("holding at ${holdAt?.take(8)}: their assumption ${event.id.take(8)} about you (${step.input}) stops whatever your mode (HIS-198)")
+            }
+            return step.input
+        }
         return step.input?.takeIf { NextStop.stopsAt(s, it, me, mode) }
+    }
+
+    /** The event whose stop at the undo's point [stopAt] last told the record of (once per event). */
+    private var heldStopTold: String? = null
+
+    /** Whether [at] is still a free undo's point ([holdAt]): it, or an event after it with only table-only events between
+     * them, on the line or pending (as [keeps] reads [keptAt]). */
+    private fun holdsAt(at: String): Boolean {
+        val hold = holdAt ?: return false
+        if (at == hold) return true
+        val after = (session.after(hold) ?: return false) + session.pending
+        val upTo = after.indexOfFirst { it.id == at }.takeIf { it >= 0 } ?: return false
+        return after.subList(0, upTo + 1).all { e -> e.engine?.steps.orEmpty().none { it.input != null } }
     }
 
     /** HIS-058, TRN-168: whether the End turn of [s]'s turn passes the player's priority at [event] in playback: going on, or
@@ -1238,7 +1631,10 @@ class GameDevice(
      * theirs, a kept stop, the late answer), or at the head their move, the wait for the other player ([point]) or nothing to
      * press ([Wait.Sending]: a step made by itself comes first, TRN-119; the result, [Status.Idle]). Engine thread.
      */
-    class Rest(val at: String, val status: Status, val model: GameModel)
+    class Rest(val at: String, val status: Status, val model: GameModel,
+        /** TRN-166, TRN-119 (owner 2026-12-04, DE-2): an event shown on the way there opens a reveal panel (HIS-110): the skip
+         * stops at it, so the main button shows Skip rather than the press here. */
+        val revealOnWay: Boolean = false)
 
     /**
      * TRN-163, TRN-164: where the view would come to rest ([Rest]) when it isn't the shown point: playback behind the head and
@@ -1265,14 +1661,18 @@ class GameDevice(
         if (stopAt(buffered.first()) != null) return null.also { restMemo = Triple(key, null, tip) }
         val m = model.copy()
         var at = tip
+        var reveal = false
         for (next in buffered) {
             val decision = stopAt(next, settings.mode, m.engine)
             val stop = if (pausing) stopAt(next, s = m.engine) else decision
-            if (stop != null) return Rest(at, Status.Stopped(next, stop, paused = decision == null), m).also { restMemo = Triple(key, it, tip) }
+            if (stop != null) return Rest(at, Status.Stopped(next, stop, paused = decision == null), m, reveal).also { restMemo = Triple(key, it, tip) }
             m.apply(next)
             at = next.id
+            // DE-2: a reveal of the other player's on the way (an own one may show nothing new: counted too, the skip then
+            // simply goes on)
+            if (!reveal) reveal = runCatching { revealsIn(next).any { it.by != me || it.looked != null } }.getOrDefault(false)
         }
-        return Rest(at, restAtHead(m), m).also { restMemo = Triple(key, it, tip) }
+        return Rest(at, restAtHead(m), m, reveal).also { restMemo = Triple(key, it, tip) }
     }
 
     /** [rest] worked out last: what it read besides the shown point, the rest point, and the shown point it was worked out at. */
@@ -1281,12 +1681,21 @@ class GameDevice(
     /** TRN-164: what the player is offered at the head reached ahead of the shown point, state [m] (the head's part of [status]). */
     private fun restAtHead(m: GameModel): Status {
         val s = m.engine
+        // TRN-119: a step made by itself comes first there (the player's own pass by their mode, an assumption): nothing to press
+        // there itself; what waits where those steps land is the landing's ([landing])
+        if (Engine.result(s) == null && request == null && m.table.suggestion == null && Attention.of(s) != null &&
+            runCatching { makesItself(m, session.head) }.getOrDefault(false)) return Status.Waiting(Wait.Sending)
+        return statusAt(m)
+    }
+
+    /** TRN-164, TRN-119: what the player is offered at a point ahead of the shown one, state [m], where nothing is made by itself
+     * next: the result, an open request or suggestion, their move, or the wait for the other player ([point]). */
+    private fun statusAt(m: GameModel): Status {
+        val s = m.engine
         if (Engine.result(s) != null) return Status.Idle
         if (request != null) return Status.Waiting(Wait.Request)
         if (m.table.suggestion != null) return Status.Waiting(Wait.Suggestion)
         val who = Attention.of(s) ?: return Status.Idle
-        // TRN-119: a step made by itself comes first there (the player's own pass by their mode, an assumption): nothing to press
-        if (runCatching { makesItself(m, session.head) }.getOrDefault(false)) return Status.Waiting(Wait.Sending)
         if (who == me || declares(s)) return Status.YourMove
         return when (val point = point(s, m)) {
             is Point.Wait -> Status.Waiting(point.reason, point.offer)
@@ -1323,6 +1732,164 @@ class GameDevice(
         return what
     }
 
+
+    // ---- Where the device's own steps land (TRN-119, owner 2026-12-04)
+
+    /**
+     * TRN-119, TRN-163, TRN-164 (owner 2026-12-04): where the steps this device would make by itself from a point land: the
+     * player's passes by their response mode, an End turn or a Resolve chain going on, automatic answers and assumptions of the
+     * other player's passes. [At]: the first point where nothing is made by itself, with what the player is offered there;
+     * [Unknown]: the device can't tell in advance (a random result on the way, the information rule holding a step back, the
+     * engine refusing one, the game ending, or more than [MAX_LANDING_STEPS] steps).
+     */
+    sealed interface Landing {
+        /** The landing [rest] after [steps] steps made by itself. */
+        class At(val rest: Rest, val steps: Int) : Landing
+        /** Can't be foreseen, for [why]. */
+        class Unknown(val why: String) : Landing
+    }
+
+    /**
+     * TRN-119: [Landing] from the head ([from] null: the shown point, the model the device stands on, a draft of the player's own
+     * action included) or from the rest point [from] ahead of it ([rest], playback behind). Only foreseen: nothing is made or sent,
+     * and the device's record is untouched. Worked out once per point (engine thread); each result is logged ([landingSaid]).
+     */
+    fun landing(from: Rest? = null): Landing {
+        val key = if (from == null && !session.drafting) pointKey() else null
+        landingMemo?.let { (k, f, was) -> if (from != null && f === from || key != null && k != null && f == null && key.same(k)) return was }
+        val start = clock?.invoke()
+        landingsWorkedOut++
+        val found = if (from != null) foresee(from.model, from.at, behind = true) else foresee(model, session.tip, behind = false)
+        if (from != null || key != null) landingMemo = Triple(key, from, found)
+        val ms = start?.let { s -> clock?.invoke()?.let { (it - s) / 1_000_000 } }
+        landingSaid?.invoke("Landing of the device's own steps from ${if (from != null) "the rest point ${from.at.take(8)}" else
+            "${session.tip.take(8)}${if (session.drafting) " (own action's draft)" else ""}"}: " + when (found) {
+            is Landing.At -> { val s = found.rest.model.engine
+                "${found.steps} steps, lands at turn ${s.turn.number} ${s.turn.step} (stack ${s.stack.size}, priority " +
+                    "${s.priority.holder?.value?.take(8)}, decision ${s.pending?.decision?.kind}), ${found.rest.status}" }
+            is Landing.Unknown -> "can't be foreseen: ${found.why}"
+        } + (ms?.let { ", $it ms" } ?: ""))
+        return found
+    }
+
+    /** The [landing] worked out last: its point (null when from a rest point or a draft), the rest point it began at, the result. */
+    private var landingMemo: Triple<PointKey?, Rest?, Landing>? = null
+
+    /** Tests and measurements: how many landings were worked out anew ([landing]). */
+    var landingsWorkedOut: Int = 0
+        private set
+
+    /** Tests: the steps a [landing] follows before it says it can't foresee it ([MAX_LANDING_STEPS]). */
+    var landingStepCap: Int = MAX_LANDING_STEPS
+
+    /** TRN-119: each [landing] worked out, in words (the host logs it). */
+    var landingSaid: ((line: String) -> Unit)? = null
+
+    /** Whether a [landing] is being worked out: what it would remember happened in no game ([remember]). */
+    private var simulating = false
+
+    /** [landing] from [start] at [startAt] (a copy is stepped on); [behind]: a rest point ahead of the shown one, where the other
+     * player's device's assumption of this player's pass counts too ([assumedByThem], as [makesItself] there). */
+    private fun foresee(start: GameModel, startAt: String, behind: Boolean): Landing {
+        val m = runCatching { start.copy() }.getOrElse { return Landing.Unknown("the state can't be copied: ${it.message}") }
+        var at = startAt
+        var chainOn = chain
+        // As the device reads it before each step it makes ([make], [act]): once a step assumed the other player's input, the
+        // line is tentative, and the information rule judges every later step, the player's own and automatic answers too
+        var tentative = tentative()
+        // DE-2: a reveal panel the steps on the way would open (the same filter as [rest]'s)
+        var reveal = false
+        simulating = true
+        try {
+            for (step in 0 until landingStepCap) {
+                fun land(status: Status = statusAt(m)) = Landing.At(Rest(at, status, m, reveal), step)
+                val s = m.engine
+                if (Engine.result(s) != null) return Landing.Unknown("the game ends")
+                if (s.pending?.decision is Decision.Random) return Landing.Unknown("a random result")
+                if (chainOn && chainEnds(s, m) != null) chainOn = false
+                val who = Attention.of(s) ?: return land()
+                var assumed = false
+                val mine = who == me || declares(s)
+                val input: Input = if (mine) {
+                    if (step == 0 && at == session.tip && held()) return land()
+                    own(s, m, at, chainOn) ?: (if (behind && assumedByThem(s, m)) Input.PassPriority(me) else null)
+                        ?: return land()
+                } else when (val point = point(s, m)) {
+                    is Point.Automatic -> point.input
+                    is Point.Assume -> point.input.also { assumed = true }
+                    is Point.Wait -> if (chainOn && point.offer == Offer.AssumeResolves && point.input != null) point.input.also { assumed = true }
+                        else return land(if (request != null || m.table.suggestion != null) statusAt(m) else waitShown(point, m))
+                }
+                // The device's own step at the head it already found the information rule holds back ([decideStep]): it stops there
+                if (mine && step == 0 && start === model && reveals["${session.tip}:$input"] != null) return land()
+                val before = if (assumed || tentative) informationRule { InformationRule.Before.of(m) } else null
+                val builder = EventBuilder(m, LANDING_EVENT, at, me.value)
+                try { builder.perform(input, assumedBy = if (assumed) me else null) }
+                catch (e: RuntimeException) { return Landing.Unknown("the engine refuses $input: ${e.message}") }
+                val held = before?.let { shownBy(it, builder, m) }
+                if (held != null) {
+                    builder.abandon()
+                    return when {
+                        // The player's own pass held back: their device stops before it, the player holding priority ([fold])
+                        mine -> land()
+                        // An assumption held back: the wait with its Assume greyed (TRN-071)
+                        assumed -> land(Status.Waiting(Wait.HeldBack(held)))
+                        // The other player's one answer held back: left to them, their choice awaited
+                        else -> land(Status.Waiting(Wait.Choosing(s.pending?.decision?.source?.takeIf { it in m.visible(me) })))
+                    }
+                }
+                if (!reveal) reveal = runCatching { revealsIn(builder.provisional()).any { it.by != me || it.looked != null } }.getOrDefault(false)
+                if (assumed) tentative = true
+                at = "$startAt$LANDING_EVENT${step + 1}"
+            }
+            return Landing.Unknown("more than $landingStepCap steps")
+        } catch (e: RuntimeException) {
+            return Landing.Unknown("failed: ${e.message}")
+        } finally { simulating = false }
+    }
+
+    /** Whether what [builder] made on [m] from [before] would show this player something the information rule holds back. */
+    private fun shownBy(before: InformationRule.Before, builder: EventBuilder, m: GameModel): Held? = informationRule {
+        held(InformationRule.revealing(before, builder.changes, me, m.view(), assumeReveals).isNotEmpty(), before, builder)
+    }
+
+    /**
+     * TRN-067, TRN-160 (owner 2026-12-05): what the information rule holds back of what [builder] made on [before], with
+     * [cards] (it shows a hidden card): a random result while the game's "Reshuffle libraries on branch" is off, any result
+     * players see ([InformationRule.holdsRandom]: a branch would give the same one); with it on none (a branch works it out
+     * again, HIS-192). Where some outcome of a random result would show a hidden card it counts as showing hidden cards
+     * ([InformationRule.otherOutcomes]), with the switch on or off: neither the hold-back nor its words ever tell how a coin
+     * will land; too many outcomes to try hold back as a random result (never a reason that isn't so). Null: nothing.
+     */
+    private fun held(cards: Boolean, before: InformationRule.Before, builder: EventBuilder): Held? {
+        val steps = builder.engineSteps
+        val outcomes = InformationRule.otherOutcomes(before, steps, me, assumeReveals, outcomeCap)
+        val random = outcomes is InformationRule.Outcomes.Unknown || InformationRule.holdsRandom(steps, before.state, me, assumeReveals)
+        return Held.of(cards || outcomes is InformationRule.Outcomes.Cards, random)
+    }
+
+    /** How many outcomes of one random result the information rule tries at most ([InformationRule.otherOutcomes]; tests lower it). */
+    var outcomeCap = InformationRule.OUTCOME_CAP
+
+    /**
+     * TRN-071: the status a landing at the other player's wait [point] (state [m]) shows: as [point] at the head, whose Assume is
+     * greyed where assuming their pass would show this player a hidden card, or a random result held back ([Wait.HeldBack], [revealing], [held]):
+     * probed here on a copy, the pass and the random answers after it.
+     */
+    private fun waitShown(point: Point.Wait, m: GameModel): Status {
+        val pass = point.input
+        if (point.offer != Offer.AssumeResolves || pass == null) return Status.Waiting(point.reason, point.offer)
+        val shows = runCatching {
+            val probe = m.copy()
+            val before = informationRule { InformationRule.Before.of(probe) }
+            val builder = EventBuilder(probe, LANDING_EVENT, LANDING_EVENT, me.value)
+            builder.perform(pass, assumedBy = me)
+            builder.answerRandoms()
+            shownBy(before, builder, probe)
+        }.getOrNull()
+        return if (shows != null) Status.Waiting(Wait.HeldBack(shows)) else Status.Waiting(point.reason, point.offer)
+    }
+
     // ---- The device's own steps
 
     /**
@@ -1332,6 +1899,7 @@ class GameDevice(
      */
     fun advance(now: Long) {
         this.now = now
+        macroBudget = MACRO_ROUNDS_PER_ADVANCE
         // HIS-095 (prod report 3UQ9DY): a pause of playback ends once nothing waits to be played back, however the head was
         // reached
         if (pausing && !session.behind) { pausing = false; remember("playback pause ended: nothing left to play back") }
@@ -1346,10 +1914,12 @@ class GameDevice(
     private fun steps() { repeat(MAX_AUTOMATIC_EVENTS) { if (!automaticStep()) return } }
 
     private fun automaticStep(): Boolean {
-        if (needsReload || holding || session.drafting || session.behind || request != null || locked || queuedUndo != null) return false
+        if (needsReload || holding || session.drafting || session.behind || requestHolds || locked || queuedUndo != null) return false
         // HIS-112: while a play is shown the board stays where it is: the device's own steps (its passes, its assumptions)
         // wait until it is done, so a spell shown isn't resolved under it by this device (the other player's device goes
         // on as ever)
+        // Macros (owner 2026-12-06): a repeat going on makes its rounds (view holds don't keep it: its events open none)
+        macroStep()?.let { return it }
         if (showHolds()) return false
         // Nothing to make here was already found at this point (no search again while it lasts)
         val key = pointKey()
@@ -1376,12 +1946,13 @@ class GameDevice(
 
     /** [ownStepHeld] without the view hold: worked out once per point. */
     private fun ownStepComes(): Boolean {
-        if (needsReload || holding || session.drafting || session.behind || request != null || locked || queuedUndo != null) return false
+        if (needsReload || holding || session.drafting || session.behind || requestHolds || locked || queuedUndo != null) return false
+        if (run != null) return true
         val key = pointKey()
         stepHeldAt?.let { (at, held) -> if (key.same(at)) return held }
         val s = model.engine
         val held = Engine.result(s) == null && Attention.of(s).let { who -> who != null && (who == me || declares(s)) } &&
-            !held() && ownAt(s, key)?.let { input -> reveals["${session.tip}:$input"] != true } == true
+            !held() && ownAt(s, key)?.let { input -> reveals["${session.tip}:$input"] == null } == true
         stepHeldAt = key to held
         return held
     }
@@ -1427,10 +1998,17 @@ class GameDevice(
         if (who == me || declares(s)) {
             if (held()) return false
             val input = ownAt(s) ?: return false
-            if (reveals["${session.tip}:$input"] == true) { endChain("press would show hidden cards"); return false }
+            if (reveals["${session.tip}:$input"] != null) { endChain("press would show hidden cards or a random result held back"); return false }
             if (input is Input.PassPriority && Stops.stop(s, input.player) && endTurn != s.turn.number) ownMainPass?.invoke("by itself")
             // Spec rule 6 (owner 2026-11-06): the device's own pass is exactly a press of Resolve or the step arrow
-            return (act(input, emptyList(), { null }, null, automatic = true) is Acted.Sent).also { made -> if (!made) endChain("press not made") }
+            return (act(input, emptyList(), { null }, null, automatic = true) is Acted.Sent).also { made ->
+                if (!made) endChain("press not made")
+                // STK-242: an answer the device gave by itself, so a choice from among a group of cards answered so opens its panel
+                else if (input is Input.Answer) {
+                    autoAnswered += session.tip
+                    if (autoAnswered.size > 64) autoAnswered.remove(autoAnswered.first())
+                }
+            }
         }
         return when (val point = point(s)) {
             is Point.Automatic -> {
@@ -1469,11 +2047,12 @@ class GameDevice(
 
     /** Why a Resolve chain going on ends on [s] at the head, or null: the Stack empty, a decision of the player's (not
      * answered by the engine itself), or the other player's reveal panel open (HIS-110). */
-    private fun chainEnds(s: GameState): String? {
+    private fun chainEnds(s: GameState, m: GameModel = model): String? {
         if (s.stack.isEmpty()) return "stack empty"
         if (reveal != null) return "reveal"
         val d = s.pending?.decision
-        if (d != null && d !is Decision.Random && Host.decider(s, d.player) == me && WhoActs.automaticAnswer(model, d) == null) return "decision"
+        if (d != null && d !is Decision.Random && Host.decider(s, d.player) == me && WhoActs.automaticAnswer(m, d) == null &&
+            ownAutoplay(m, d) == null) return "decision"
         return null
     }
 
@@ -1482,6 +2061,7 @@ class GameDevice(
      * other player's points are assumed, automatic or waited for as usual. */
     fun endTurn(now: Long) {
         endChain("end turn")
+        run?.let { endRun("you ended the turn", null) }
         endTurn = model.engine.turn.number
         endTurnAt = session.tip
         endTurnFirst = null
@@ -1554,19 +2134,19 @@ class GameDevice(
 
     /** The player's own input the device makes at the head by itself, or null (§6, §7). [m]: the state there (the shown
      * one, else the main line's head while playback is behind it, [settledAtHead]), [at] the event it is at. */
-    private fun own(s: GameState, m: GameModel = model, at: String = session.tip): Input? {
+    private fun own(s: GameState, m: GameModel = model, at: String = session.tip, chainOn: Boolean = chain): Input? {
         val d = s.pending?.decision
         if (d != null) {
             if (d is Decision.Random || Host.decider(s, d.player) != me) return null
             if (d is Decision.NamedCard) return namedCard(d)
-            return WhoActs.automaticAnswer(m, d) ?: oneAnswer(s, d, m)?.takeIf { !keeps(at) }
+            return WhoActs.automaticAnswer(m, d) ?: (ownAutoplay(m, d) ?: oneAnswer(s, d, m))?.takeIf { !keeps(at) }
         }
         val holder = s.priority.holder
         if (holder != null) {
             // An End turn going on passes whatever they could do: no search of their options
             if (endTurn == s.turn.number) return Input.PassPriority(holder)
             // TRN-017: so does a Resolve chain, over the Stack ([chainEnds] ends it once the Stack is empty)
-            if (chain) return Input.PassPriority(holder)
+            if (chainOn) return Input.PassPriority(holder)
             // The stop they stood at when they changed their mode waits for their answer ([keptAt])
             if (keeps(at)) return null
             // One search of the player's options answers both (the engine's own pass and their mode's)
@@ -1607,6 +2187,7 @@ class GameDevice(
      */
     private fun quickJudged(m: GameModel, d: Decision, whose: String, autotap: Boolean = false): Input.Answer? {
         val judged = WhoActs.quickJudged(m, d, autotap)
+        if (simulating) return judged.answer
         val line = "Quick ${if (judged.answer != null) "answers" else "leaves"} $whose ${d.kind} ${d.id.value}: ${judged.why}" +
             (judged.answer?.let { " (${it.answer})" } ?: "")
         if (line != quickSaid) {
@@ -1624,6 +2205,46 @@ class GameDevice(
      * one-answer questions (SYS-063). */
     private fun quickPlayers(): Set<PlayerId> = setOfNotNull(me.takeIf { settings.mode == ResponseMode.AutoSkip },
         opponent.takeIf { opponentMode == ResponseMode.AutoSkip })
+
+    /** Each player's autoplay as this device counts it (owner 2026-12-06: none of a player in Control, SYS-071): its own
+     * [PlaySettings.autoplay] and [opponentAutoplay]. */
+    private fun autoplayPlayers(): Map<PlayerId, Autoplay> =
+        Autoplays.counted(mapOf(me to (settings.mode to settings.autoplay), opponent to (opponentMode to opponentAutoplay)))
+
+    /** Autoplay (owner 2026-12-06): the player's own remembered answer to their [d] on [m], or null (none, or in Control). */
+    private fun ownAutoplay(m: GameModel, d: Decision): Input.Answer? = autoplayed(m, d, me, settings.mode, settings.autoplay, "the player's own")
+
+    /** Autoplay (owner 2026-12-06): the other player's remembered answer to their [d] on [m], which this device gives for them
+     * (their own answer, as the device running the step), or null (none, or they are in Control). */
+    private fun theirAutoplay(d: Decision, m: GameModel = model): Input.Answer? {
+        if (Host.decider(m.engine, d.player) != opponent) return null
+        return autoplayed(m, d, opponent, opponentMode, opponentAutoplay, "the other player's")
+    }
+
+    /** [Autoplays.answer] of [player]'s [autoplay] for [d] on [m] (none in Control), said once per judgement in the device's
+     * record and to [autoplayAnswers]: what was remembered and which question it answered, or why it stays unused. */
+    private fun autoplayed(m: GameModel, d: Decision, player: PlayerId, mode: ResponseMode, autoplay: Autoplay, whose: String): Input.Answer? {
+        if (d.player != player || (d !is Decision.May && d !is Decision.OrderTriggers) || autoplay.isEmpty) return null
+        val found = Autoplays.answer(m, d, autoplay)
+        if (found != null && mode == ResponseMode.FullControl) {
+            if (!simulating) autoplaySaid("Autoplay leaves $whose ${d.kind} ${d.id.value} to them: Control asks (remembered ${Autoplays.describe(found.second)})")
+            return null
+        }
+        if (found == null) return null
+        if (!simulating) autoplaySaid("Autoplay ${if (player == me) "answers" else "assumes"} $whose ${d.kind} ${d.id.value} on ${me.value.take(8)}'s device with ${found.first.answer}: " +
+            "remembered ${Autoplays.describe(found.second)}")
+        return found.first
+    }
+
+    /** The judgement [autoplaySaid] said last. */
+    private var autoplayLine: String? = null
+
+    private fun autoplaySaid(line: String) {
+        if (line == autoplayLine) return
+        autoplayLine = line
+        remember(line)
+        autoplayAnswers?.invoke(line)
+    }
 
     /**
      * STK-213 (owner 2026-11-19, item dea2ae3ac4): whether [player] cast a spell or activated an ability in the current step on
@@ -1659,8 +2280,13 @@ class GameDevice(
         val d = s.pending?.decision
         if (d != null) {
             if (d !is Decision.Random) WhoActs.automaticAnswer(m, d)?.let { return Point.Automatic(it) }
+            // Autoplay (owner 2026-12-06): their remembered answer, assumed for them while they aren't in Control (an assumption,
+            // so their playback in Control stops there and may branch, HIS-095), unless it would show what the information rule
+            // holds back
+            if (d !is Decision.Random) theirAutoplay(d, m)?.takeIf { assumable(it, m) && (m !== model || revealing(it) == null) }
+                ?.let { return Point.Assume(it) }
             // SYS-063 (owner 2026-11-19): their one-answer question while they are on Quick
-            if (d !is Decision.Random) theirOneAnswer(d, m)?.takeIf { m !== model || reveals["${session.tip}:$it"] != true }
+            if (d !is Decision.Random) theirOneAnswer(d, m)?.takeIf { m !== model || reveals["${session.tip}:$it"] == null }
                 ?.let { return Point.Automatic(it) }
             // TRN-027, HIS-096 (owner, 2026-11-15): the other player's opening keep is assumed only by a press of Assume keep
             // (never by the phone itself), once this player's own opening is done
@@ -1673,7 +2299,7 @@ class GameDevice(
             if (Stops.forcedPass(m, holder)) return Point.Automatic(Input.PassPriority(holder))
             val pass = Input.PassPriority(holder)
             if (Stops.stop(s, holder) || !assumable(pass, m)) return Point.Wait(Wait.TheirTurn)
-            if (m === model && revealing(pass)) return Point.Wait(Wait.HiddenCards)
+            if (m === model) revealing(pass)?.let { return Point.Wait(Wait.HeldBack(it)) }
             // HIS-096 (owner, 2026-11-05): never the other player's presence
             if (assumesAtOnce(s, holder, m)) return Point.Assume(pass)
             val top = s.stack.lastOrNull()
@@ -1717,13 +2343,13 @@ class GameDevice(
 
     /** Whether this player may assume [input] of the other player's here (§3: the server's own rules). */
     private fun assumable(input: Input, m: GameModel = model): Boolean =
-        try { WhoActs.kind(m, input, me, assumed = true) is WhoActs.Kind.Assumed } catch (_: Refusal) { false }
+        try { WhoActs.kind(m, input, me, assumed = true, autoplay = autoplayPlayers()) is WhoActs.Kind.Assumed } catch (_: Refusal) { false }
 
-    /** Whether assuming [input] at the tip would show this player a hidden card (§5): its whole outcome, up to the next
-     * decision. Worked out once per point (the probe is taken back). */
-    private fun revealing(input: Input): Boolean {
+    /** What assuming [input] at the tip would show this player that the information rule holds back (§5), or null: its
+     * whole outcome, up to the next decision. Worked out once per point (the probe is taken back). */
+    private fun revealing(input: Input): Held? {
         val key = "${session.tip}:$input"
-        reveals[key]?.let { return it }
+        if (key in reveals) return reveals[key]
         if (reveals.size > MAX_PROBES) reveals.clear()
         val shows = informationRule {
             val before = InformationRule.Before.of(model)
@@ -1734,7 +2360,7 @@ class GameDevice(
                 fold(builder, own = false)
                 shows(before, builder)
             } catch (_: RuntimeException) {
-                false
+                null
             } finally {
                 session.abandon()
             }
@@ -1785,7 +2411,7 @@ class GameDevice(
      * 2026-11-06); only who made it differs: its loss in a race goes quietly (SYS-012) and Undo goes back past it. */
     private fun act(input: Input, table: List<TableChange>, follow: (GameModel) -> Input?, replay: ArrayDeque<Input>?,
         performed: (() -> Unit)? = null, automatic: Boolean = false): Acted {
-        if (!automatic) endChain("own action")
+        if (!automatic) { endChain("own action"); run?.let { endRun("you acted", null) } }
         refusal(input)?.let { return Acted.Refused(it) }
         if (!session.behind) return make(input, assumed = false, follow = follow, table = table, player = !automatic, performed = performed)
         val stop = status as? Status.Stopped
@@ -1845,6 +2471,8 @@ class GameDevice(
     /** The player's next [input] after a confirmation: at the head, or at the next assumption about them (whatever
      * their mode: an answer that differs from it is a branch). */
     private fun goOn(input: Input, follow: (GameModel) -> Input?, replay: ArrayDeque<Input>?): Acted {
+        // HIS-210: the confirmation reached the point an open undo request was asked from: nothing more until it is answered
+        if (requestHolds) return Acted.Refused(REWIND_REQUESTED).also { remember("after the confirmation the undo request ${asked(request)} holds: $input not made") }
         if (!session.behind) return make(input, assumed = false, follow = follow, player = true)
         val assumed = assumedAboutMe(session.buffered.first()) ?: return Acted.Refused("playback")
         if (Acceptance.confirms(input, assumed)) return confirmThen(input, emptyList(), follow, replay)
@@ -1858,14 +2486,92 @@ class GameDevice(
         return step.input
     }
 
+    /**
+     * HIS-210, HIS-251 (owner 2026-12-12, problem report FRY44N): whether the open undo request holds this player now. The
+     * request is a move at the tip of the requester's line, asked from their local head: it holds the requester from the
+     * start, and the other player once their view has reached that point (everything before it shown, the assumed answers
+     * about them among it confirmed). Before it they go on as without it: playback runs, and their answer at a stop at an
+     * assumption about them is taken (the same answer moves them toward the request; a different one branches, and the
+     * request goes with the discarded line: the server's [Acceptance.beforeRequest]). The point unknown to this device: not
+     * reached while events are still to show or own events are on their way (a branch past it: the server's answer says
+     * whether the request still stands), else reached. The request dialog shows by the same rule. Logged on each change.
+     */
+    fun requestReached(): Boolean {
+        val r = request ?: return false.also { loggedReach = null }
+        val from = heads[PlayerId(r.by)]
+        val at = from?.let { session.indexOf(it) }
+        val seen = session.indexOf(session.localHead) ?: -1
+        val (reached, why) = when {
+            r.by == me.value -> true to "this player's own request"
+            from == null -> true to "the requester's head unknown"
+            at == null && (session.behind || session.pending.isNotEmpty()) -> false to
+                "the point ${from.take(8)} not on this device's line, ${session.buffered.size} event(s) to show, ${session.pending.size} own on their way"
+            at == null -> true to "the point ${from.take(8)} not on this device's line, everything shown"
+            at > seen -> false to "${at - seen} event(s) short of the point ${from.take(8)}"
+            else -> true to "the view at the point ${from.take(8)} or past it"
+        }
+        val key = "${r.by}/${r.target}/$from/$reached"
+        if (key != loggedReach) {
+            loggedReach = key
+            remember("undo request ${asked(r)} ${if (reached) "reached" else "not reached yet"}: $why (${where()})")
+        }
+        return reached
+    }
+
+    /** [requestReached]'s request and verdict as logged last. */
+    private var loggedReach: String? = null
+
+    /** An open undo request that holds this player now ([requestReached]); one not reached yet is invisible to their moves. */
+    private val requestHolds: Boolean get() = request != null && requestReached()
+
+    /**
+     * HIS-210 (owner 2026-12-12): where this player's own undo branches while the other player's open undo request is ahead
+     * of them: the first assumption about them still to show, when the point the request was asked from lies at or after it
+     * (the server's [Acceptance.undoBranch], by the same rule); null when it isn't so (no request, their own, reached, or not
+     * past such an assumption: the request holds their undo as ever). The undo is a move at their tip that differs from what
+     * the requester assumed: that line goes (with the request) whatever becomes of the undo, and whether the undo needs a
+     * request is judged without it ([undoLine]).
+     */
+    fun ownUndoBranch(): GameEvent? {
+        val r = request ?: return null
+        if (r.by == me.value || session.pending.isNotEmpty() || requestReached()) return null
+        val point = heads[PlayerId(r.by)] ?: return null
+        val buffered = session.buffered
+        val at = buffered.indexOfFirst { e -> assumedAboutMe(e) != null }
+        if (at < 0 || buffered.drop(at).none { it.id == point }) return null
+        return buffered[at]
+    }
+
+    /** Whether the open undo request holds this player's own undo back: it does unless the undo branches ([ownUndoBranch]). */
+    private fun requestHoldsUndo(): Boolean {
+        val r = request ?: return false
+        val branch = ownUndoBranch()
+        if (branch != null) remember("undo request ${asked(r)} not reached: this player's own undo branches at the assumption " +
+            "${branch.id.take(8)} about them (assumed ${branch.assumed?.input}), the line from it goes with the request (${where()})")
+        return branch == null
+    }
+
+    /**
+     * The main line's events after [target] that an undo to it takes back, as judged ([Rewind.judge]): [lineAfter], cut at
+     * the event where the undo branches past the other player's request ([ownUndoBranch]): that line goes anyway, so the
+     * requester's moves on it never make the undo a request (owner 2026-12-12: "we can accept bob losing their premoves").
+     */
+    fun undoLine(target: String): List<GameEvent>? {
+        val after = lineAfter(target) ?: return null
+        val branch = ownUndoBranch() ?: return after
+        val at = after.indexOfFirst { it.id == branch.id }
+        return if (at < 0) after else after.subList(0, at)
+    }
+
+    /** Why the player can't act now, or null. */
     private fun refusal(input: Input?): String? = when {
         needsReload -> "reload"
         holding && input !is Input.Concede -> "playback"
         session.drafting -> "drafting"
         input is Input.Concede -> null
-        request != null -> REWIND_REQUESTED
+        requestHolds -> REWIND_REQUESTED.also { remember("held back by the undo request ${asked(request)}: ${input ?: "a draft"} at ${where()}") }
         locked && input !is Input.AgreedResult -> "suggestion"
-        else -> null
+        else -> null.also { if (request != null) remember("undo request ${asked(request)} not reached: ${input ?: "a draft"} taken at ${where()}") }
     }
 
     /** The player's answer equal to the assumed input at their stop: sent (the server confirms it, I-D56 §8), and
@@ -1887,6 +2593,7 @@ class GameDevice(
      */
     fun begin(): EventBuilder? {
         endChain("own action")
+        run?.let { endRun("you acted", null) }
         if (refusal(null) != null) return null
         val stop = if (session.behind) status as? Status.Stopped ?: return null else null
         draftBefore = informationRule { if (tentative()) InformationRule.Before.of(model) else null }
@@ -1955,7 +2662,7 @@ class GameDevice(
         newLine: Int? = null, player: Boolean = false, performed: (() -> Unit)? = null, reapplies: Boolean = false): Acted {
         // The server's rules (§6): the player's own inputs (or engine-automatic answers), the other player's only assumed
         try {
-            val kind = WhoActs.kind(model, input, me, assumed, quickPlayers())
+            val kind = WhoActs.kind(model, input, me, assumed, quickPlayers(), autoplayPlayers())
             if (kind == WhoActs.Kind.Random) return Acted.Refused("Not the player's input")
         } catch (e: Refusal) { return Acted.Refused(e.reason) }
         val before = informationRule { if (assumed || tentative()) InformationRule.Before.of(model) else null }
@@ -1981,12 +2688,12 @@ class GameDevice(
         // SYS-025: what is made so far may be shown now, unless it alone would show this player something the information
         // rule holds back (then the whole event is refused, before anything shows). What follows by itself can't refuse
         // it by that rule any more: the player's own passes stop before one that would show something ([fold])
-        if (performed != null && (before == null || !shows(before, builder))) performed()
+        if (performed != null && (before == null || shows(before, builder) == null)) performed()
         return finish(builder, own = !assumed, before = before, player = player, press = press)
     }
 
     /** Folds what follows by itself into [builder]'s event and sends it, unless it would show this player a hidden card
-     * or a random result while [before] is given (the state before it: their line is tentative, or the event assumes):
+     * or a random result held back ([held]) while [before] is given (the state before it: their line is tentative, or the event assumes):
      * then the draft is taken back unsent (§5). [player]: made by the player's own action (a refusal is told). [press]:
      * the main button press leaving their main phase it records ([GameEvent.press]; an End turn's first pass records its own). */
     private fun finish(builder: EventBuilder, own: Boolean, before: InformationRule.Before?, player: Boolean = false,
@@ -1995,13 +2702,22 @@ class GameDevice(
         val madeSoFar = builder.inputs.size
         try { fold(builder, own, guard = before) } catch (e: RuntimeException) { abandon(); return Acted.Refused(e.message ?: "refusedByEngine") }
         // I-D56 §5: while the line is tentative (or this assumes), nothing may show this player a hidden card
-        if (before != null && shows(before, builder)) {
+        val held = before?.let { shows(it, builder) }
+        if (before != null && held != null) {
             val first = builder.inputs.firstOrNull()
             // Problem report KZBKLR: what the rule held back, for the refusal's log line
-            heldBack = heldBackOf(before, builder).also { remember("information rule held back $first: $it") }
+            heldBack = heldBackOf(before, builder).also { remember("information rule held back $first ($held): $it") }
             abandon()
-            reveals["${session.tip}:$first"] = true
-            return Acted.Refused(REVEALS_HIDDEN)
+            reveals["${session.tip}:$first"] = held
+            return Acted.Refused(refusalOf(held))
+        }
+        // TRN-067 (owner 2026-12-05): a random result let through on a tentative line, for the problem report
+        if (before != null) builder.engineSteps.let { steps ->
+            val answers = steps.mapNotNull { (it.input as? Input.Answer)?.takeIf { a -> a.answer is arcanum.engine.decision.Answer.CoinFlip ||
+                a.answer is arcanum.engine.decision.Answer.DieRolls || a.answer is arcanum.engine.decision.Answer.RandomObjects } }
+            if (answers.isNotEmpty() && InformationRule.randomResult(steps, before.state, me, assumeReveals))
+                remember("information rule let random results through on a tentative line (line ${model.table.line.number}, stream " +
+                    "${model.table.line.stream}): ${answers.joinToString { "${it.decision.value}=${it.answer}" }}; a branch works them out again")
         }
         openDraft = null; draftStop = null; draftBefore = null
         // Each event records the response mode it was made under; an assumption the other player's (owner 2026-11-06)
@@ -2032,8 +2748,8 @@ class GameDevice(
 
     /**
      * Whether what [builder] made on [before] would show this player something the information rule holds back (§5): a
-     * hidden card ([InformationRule.revealing]), or a random result (a coin flip deciding a look would tell the result
-     * before it happens if the wait were decided by it; so any outcome with a random result waits, decided without it).
+     * hidden card ([InformationRule.revealing]), or a random result while branches don't work them out again
+     * ([held]; any outcome of it that would show a hidden card too, so nothing tells the result before it happens).
      */
     /** What the information rule held back of the player's last action it refused ([REVEALS_HIDDEN]): the cards it would have
      * shown them, whether a random result, and the random decisions answered; null before any. For the refusal's log line. */
@@ -2042,16 +2758,21 @@ class GameDevice(
 
     private fun heldBackOf(before: InformationRule.Before, builder: EventBuilder): String = informationRule {
         val cards = InformationRule.revealing(before, builder.changes, me, model.view(), assumeReveals)
-        val random = InformationRule.randomResult(builder.engineSteps, before.state, me, assumeReveals)
+        val random = InformationRule.holdsRandom(builder.engineSteps, before.state, me, assumeReveals).let { held ->
+            if (held) "true (\"Reshuffle libraries on branch\" off)"
+            else when (val o = InformationRule.otherOutcomes(before, builder.engineSteps, me, assumeReveals, outcomeCap)) {
+                InformationRule.Outcomes.Nothing -> "false"
+                is InformationRule.Outcomes.Cards -> "an outcome shows cards: ${o.why}"
+                is InformationRule.Outcomes.Unknown -> "true (${o.why})"
+            } }
         val randoms = builder.engineSteps.mapNotNull { step -> (step.input as? Input.Answer)?.takeIf { it.answer is arcanum.engine.decision.Answer.RandomObjects ||
             it.answer is arcanum.engine.decision.Answer.CoinFlip || it.answer is arcanum.engine.decision.Answer.DieRolls }?.decision?.value }
         "cards ${cards.map { it.value }}, random result $random (random answers $randoms)"
     }
 
-    private fun shows(before: InformationRule.Before, builder: EventBuilder): Boolean = informationRule {
+    private fun shows(before: InformationRule.Before, builder: EventBuilder): Held? = informationRule {
         // The model is [before] with the builder's changes made (its builders are on it): its kept view is the after view
-        InformationRule.revealing(before, builder.changes, me, model.view(), assumeReveals).isNotEmpty() ||
-            InformationRule.randomResult(builder.engineSteps, before.state, me, assumeReveals)
+        held(InformationRule.revealing(before, builder.changes, me, model.view(), assumeReveals).isNotEmpty(), before, builder)
     }
 
     /**
@@ -2079,15 +2800,16 @@ class GameDevice(
                     return@repeat
                 }
                 val answer = WhoActs.automaticAnswer(model, d)
-                    ?: if (own && Host.decider(s, d.player) == me) oneAnswer(s, d) else null
+                    ?: if (own && Host.decider(s, d.player) == me) ownAutoplay(model, d) ?: oneAnswer(s, d) else null
                 if (answer == null) {
                     // SYS-063 (owner 2026-11-19): the other player's one-answer question while they are on Quick, unless what it
-                    // shows is what the information rule holds back on a tentative line
+                    // shows is what the information rule holds back on a tentative line (their remembered answer, Autoplay, is an
+                    // assumption: its own event, made at the next point)
                     val theirs = (if (Host.decider(s, d.player) == opponent) theirOneAnswer(d) else null) ?: return
                     val mark = builder.mark()
                     builder.perform(theirs)
                     builder.answerRandoms()
-                    if (guard != null && shows(guard, builder)) { builder.takeBack(mark); return }
+                    if (guard != null && shows(guard, builder) != null) { builder.takeBack(mark); return }
                     remember("answered ${opponent.value.take(8)}'s one-answer question for them in the event (their Quick, SYS-063): $theirs")
                     return@repeat
                 }
@@ -2119,7 +2841,7 @@ class GameDevice(
             val mark = builder.mark()
             builder.perform(Input.PassPriority(holder))
             builder.answerRandoms()
-            if (yields && guard != null && shows(guard, builder)) {
+            if (yields && guard != null && shows(guard, builder) != null) {
                 builder.takeBack(mark)
                 return
             }
@@ -2179,7 +2901,7 @@ class GameDevice(
         endChain("own action")
         if (needsReload) return Acted.Refused("reload")
         if (holding) return Acted.Refused("playback")
-        if (request != null) return Acted.Refused(REWIND_REQUESTED)
+        if (requestHolds) return Acted.Refused(REWIND_REQUESTED)
         if (locked && changes.any { it !is TableChange.Suggestion && it !is TableChange.ResultOk }) return Acted.Refused("suggestion")
         if (session.behind && changes.any { it is TableChange.AttackDraft || it is TableChange.BlockDraft }) return Acted.Kept
         if (session.behind && changes.any { it is TableChange.EarlyAnswered }) return Acted.Refused("behind")
@@ -2295,15 +3017,33 @@ class GameDevice(
      */
     fun settings(new: PlaySettings) {
         if (new == settings) return
+        sentSettings.addLast(new to settings)
+        if (new.autoplay != settings.autoplay) { autoplaySent += new.autoplay; while (autoplaySent.size > MAX_SENT_SETTINGS) autoplaySent.removeAt(0) }
+        while (sentSettings.size > MAX_SENT_SETTINGS) sentSettings.removeAt(0)
         if (new.mode != settings.mode) when (val now = status) {
             is Status.Stopped -> if (!now.paused) keptAt = session.tip
             Status.YourMove -> keptAt = session.tip
             else -> {}
         }
+        // Autoplay (owner 2026-12-06): what was remembered or cleared, for a report of this game
+        for (line in Autoplays.changes(settings.autoplay, new.autoplay)) remember("own autoplay: $line").also { autoplayAnswers?.invoke("own autoplay: $line") }
         settings = new
         reveals.clear()
         send(GameAction.EngineSettings(new))
     }
+
+    /**
+     * [change] made on the player's settings as they are now ([SettingsChange]): two quick changes never overwrite each
+     * other, whatever the table has shown meanwhile.
+     */
+    fun change(change: SettingsChange) {
+        val new = change.of(settings)
+        remember("settings change ${change::class.simpleName}${if (new == settings) ": nothing changes" else ""}")
+        settings(new)
+    }
+
+    /** The settings sent and not yet answered by a later change, each with the settings before it: a refused one is taken back. */
+    private val sentSettings = ArrayDeque<Pair<PlaySettings, PlaySettings>>()
 
     // ---- Undo and rewinds (§10)
 
@@ -2327,14 +3067,143 @@ class GameDevice(
      * leaving their own main phase ([undoPoint], HIS-101). */
     fun undoTarget(): String? {
         if (holding) return null
-        val shown = session.indexOf(session.localHead) ?: return null
-        return session.events.take(shown + 1).lastOrNull(::undoPoint)?.parentId
+        return aim()?.target
     }
+
+    /** The queued Undo's mark when it is worked out as the tap's own once the player's events are in ([tappedUndo]). */
+    private val AIM_QUEUED = "(the tap's own point)"
+
+    /** HIS-273: the turn-based actions Undo midway goes back before ([UndoEntries]): all of them. */
+    private val midway: Set<EntryStep> = setOf(EntryStep.Attackers, EntryStep.Blockers, EntryStep.Damage, EntryStep.Cleanup, EntryStep.Untap)
+
+    /** Where Undo goes now ([target]) and why ([why], for the record). */
+    private class Aim(val target: String, val why: String)
+
+    private var aimMemo: Pair<List<Any?>, Aim?>? = null
+    private var entriesMemo: Pair<List<Any?>, Map<String, EntryStep>>? = null
+    /** The fault of a midway undo without its entry, told once per point. */
+    private var aimFaultTold: List<Any?>? = null
+
+    /**
+     * HIS-084, HIS-273: Undo's target from the local head: the entry's parent when the player is midway through a turn-based
+     * action of theirs (the state at their local head awaits it, or their latest Undo point is part of it, [UndoEntries]);
+     * else just before their latest Undo point. Worked out once per point (it is published with every board); it records
+     * nothing itself.
+     */
+    private fun aim(): Aim? {
+        val decision = model.engine.pending?.decision?.id
+        val older = olderEvents
+        val key = listOf(session.localHead, session.head, session.tip, session.pending.size, decision, model.table.line.number,
+            older.size, older.firstOrNull()?.id)
+        aimMemo?.let { (k, a) -> if (k == key) return a }
+        val result = shownLine()?.let { shownEvents ->
+            // Fault SGR8DR: the entry of a midway undo may lie before the device's own line, in the older history it holds: the
+            // search runs over both (the plain point stays on the shown line)
+            val events = joined(older, shownEvents)
+            val shown = events.size - 1
+            val latest = shownEvents.indexOfLast(::undoPoint).let { if (it < 0) -1 else it + older.size }
+            val plain = events.getOrNull(latest)?.let { Aim(it.parentId, "your ${pointKind(it)}") }
+            // The state at the tip: the local head with the player's own events still on their way (their staging, their pass)
+            val awaited = UndoEntries.awaited(model.engine, me)?.takeIf { it in midway }
+            val grouped = events.getOrNull(latest)?.let { UndoEntries.groupOf(it, me, ::realInput) }?.takeIf { it in midway }
+            // Macros (owner 2026-12-06, spec point 8): Undo takes back a whole repeat as one step, to where it began
+            val repeat = events.getOrNull(latest)?.takeIf { it.author == me.value }?.macro
+            when {
+                repeat != null -> Aim(repeat.run, "your macro repeat after ${repeat.run.take(8)} (its round ${repeat.round} of ${repeat.rounds}, " +
+                    "${repeat.steps} steps): taken back whole")
+                awaited != null -> midwayAim(events, UndoEntries.runStart(events, shown, awaited, me, ::realInput, ::undoPoint, awaited = true), awaited, plain,
+                    "the state awaits your $awaited", key)
+                grouped != null -> midwayAim(events, UndoEntries.runStart(events, latest, grouped, me, ::realInput, ::undoPoint), grouped, plain,
+                    "your latest point ${events[latest].id.take(8)} is part of your $grouped", key)
+                else -> plain
+            }
+        }
+        aimMemo = key to result
+        return result
+    }
+
+    /** The line shown to the player: the main line up to their local head, then their own events on their way (a view). */
+    private fun shownLine(): List<GameEvent>? = session.shownView().takeIf { it.isNotEmpty() }
+
+    /** [a] then [b], as a view without a copy. */
+    private fun joined(a: List<GameEvent>, b: List<GameEvent>): List<GameEvent> = if (a.isEmpty()) b else object : AbstractList<GameEvent>() {
+        override val size: Int get() = a.size + b.size
+        override fun get(index: Int): GameEvent = if (index < a.size) a[index] else b[index - a.size]
+    }
+
+    /** The aim of a midway undo for [step] whose group starts at index [start] of [events] (none of it yet: past the end). */
+    private fun midwayAim(events: List<GameEvent>, start: Int, step: EntryStep, plain: Aim?, why: String, key: List<Any?>): Aim? {
+        val count = events.drop(start).groupingBy { e ->
+            val input = e.engine?.steps?.firstNotNullOfOrNull { it.input }
+            when {
+                UndoEntries.groupOf(e, me, ::realInput) == null -> "other"
+                input == null -> "staging"
+                input is Input.Answer -> "cost or choice answers"
+                else -> "declaration"
+            }
+        }.eachCount().filterKeys { it != "other" }
+        val goes = "midway ($why): ${count.entries.joinToString { "${it.value} ${it.key}" }.ifEmpty { "nothing made yet" }} go with it"
+        return when (val found = UndoEntries.entry(events, start, step, me, ::undoPoint)) {
+            is UndoEntries.Found.At -> Aim(found.entry.event.parentId, "${found.entry.kind}; $goes")
+            is UndoEntries.Found.None -> {
+                val fallback = events.getOrNull(start)?.let { Aim(it.parentId, "the start of your $step ${it.id.take(8)}") } ?: plain
+                if (aimFaultTold != key) {
+                    aimFaultTold = key
+                    if (found.fault) Faults.report("GameDevice", "undo midway without an entry", mapOf("step" to step.toString(), "why" to found.why,
+                        "fallback" to (fallback?.target ?: "none"), "local" to session.localHead))
+                    // Fault SGR8DR: no fault (the entry lies before the events held, or the pass was folded): Undo goes to the start
+                    // of the step's action
+                    else remember("undo midway for your $step found no entry in the ${events.size} event(s) searched (${olderEvents.size} " +
+                        "older, line from ${session.lineStart.take(8)}, local head ${session.localHead.take(8)}): ${found.why}; " +
+                        "goes to ${fallback?.target?.take(8) ?: "nothing"} instead (${fallback?.why ?: "no point of yours"})")
+                }
+                fallback?.let { Aim(it.target, "midway but no entry found: fell back to ${it.target.take(8)} (${it.why}), why: ${found.why}; $goes") }
+            }
+        }
+    }
+
+    /** What Undo point [e] is, for the record. */
+    private fun pointKind(e: GameEvent): String = if (assumedBlocks(e)) "assumed blocks ${e.id.take(8)} for " +
+        "${(e.assumed?.input as? Input.DeclareBlockers)?.player?.value?.take(8)}: back to placing them" else e.press?.let { "press $it ${e.id.take(8)}" }
+        ?: "action ${e.engine?.steps?.firstNotNullOfOrNull { it.input }?.toString()?.substringBefore('(') ?: "table-only"} ${e.id.take(8)}"
+
+    /** Where Undo goes for the player's own Undo point [event] on the line [line] (the queued and sent Undo, HIS-107): just
+     * before it, or, when it is part of a turn-based action of theirs, before its entry (HIS-273), with why. */
+    private fun targetFor(event: GameEvent, line: List<GameEvent>): Aim {
+        val step = UndoEntries.groupOf(event, me, ::realInput)?.takeIf { it in midway } ?: return Aim(event.parentId, "your ${pointKind(event)}")
+        val at = line.indexOfFirst { it.id == event.id }.takeIf { it >= 0 } ?: return Aim(event.parentId, "your ${pointKind(event)} (not on the line)")
+        return midwayAim(line, UndoEntries.runStart(line, at, step, me, ::realInput, ::undoPoint), step, Aim(event.parentId, "your ${pointKind(event)}"),
+            "your queued point ${event.id.take(8)} is part of your $step", listOf("queued", event.id)) ?: Aim(event.parentId, "your ${pointKind(event)}")
+    }
+
+    /** HIS-099, HIS-119: the passes on the shown line (older history included, the player's own events on their way too) that
+     * took the player into a step where their turn-based action followed ([UndoEntries.entriesOf]): timeline events of theirs,
+     * with its step. Worked out near what changed only (owner rule: games reach 10k+ events, [UndoEntries.Incremental]). */
+    fun entries(): Map<String, EntryStep> {
+        val key = listOf(olderEvents.size, olderEvents.firstOrNull()?.id, session.localHead, session.head, session.tip, session.pending.size,
+            model.engine.pending?.decision?.id, model.table.line.number)
+        entriesMemo?.let { (k, e) -> if (k == key) return e }
+        val line = joined(olderEvents, shownLine() ?: emptyList())
+        val result = entriesKept.of(line, me, ::realInput, ::undoPoint, midway, UndoEntries.awaited(model.engine, me))
+        entriesMemo = key to result
+        return result
+    }
+
+    /** [entries] worked out for the new events only. */
+    private val entriesKept = UndoEntries.Incremental()
 
     /** HIS-084, HIS-101: whether Undo goes back to just before [e]: one of the player's own real inputs, or their press
      * leaving their own main phase, as the record says ([GameEvent.press]). (A branch's note names only the real inputs,
      * HIS-097.) */
-    private fun undoPoint(e: GameEvent): Boolean = realInput(e) || (e.author == me.value && e.press != null)
+    private fun undoPoint(e: GameEvent): Boolean = realInput(e) || (e.author == me.value && e.press != null) || assumedBlocks(e)
+
+    /** HIS-276 (owner 2026-12-04): whether [e] is the player's own assumption of another player's blocks (Assume blockers): an
+     * Undo point of theirs, going back to placing them. */
+    private fun assumedBlocks(e: GameEvent): Boolean {
+        val step = e.assumed ?: return false
+        val input = step.input
+        return e.author == me.value && step.assumedBy == me && input is Input.DeclareBlockers && input.player != me
+    }
 
     /** Whether [e] is one of this player's own real inputs (an action of theirs, or a table-only event of theirs). A pass is
      * one only as the first of an End turn, as the record says ([GameEvent.press]). Other events made before this device
@@ -2363,10 +3232,14 @@ class GameDevice(
     /** Undo to [target] (by default [undoTarget]): sent when free, else [Undo.Request]. A free undo ends the player's
      * moves waiting to be made again after a lost race ([remake]) and table changes waiting to be re-made: they were made
      * on the line it takes back. */
-    fun undo(target: String? = undoTarget()): Undo {
+    fun undo(target: String? = undoTarget(), why: String? = null): Undo {
         val from = where()
+        // Macros (spec point 8): an Undo ends a repeat going on (the line it would go on from is taken back)
+        run?.let { r -> macroLog("Undo during the repeat after ${r.from.take(8)} at round ${r.round}/${r.rounds} (target ${target?.take(8)})"); endRun("you undid", null) }
+        recording?.let { macroLog("Undo during a recording begun after ${it.start.take(8)} (target ${target?.take(8)})") }
         undoWhy = null
-        return undoTo(target).also { remember("undo asked to $target from $from: $it") }
+        val aimed = why ?: aimMemo?.second?.takeIf { it.target == target }?.why ?: "a point the player chose in the Undo dialog"
+        return undoTo(target).also { remember("undo asked to $target ($aimed) from $from: $it") }
     }
 
     private fun undoTo(target: String?): Undo {
@@ -2375,15 +3248,21 @@ class GameDevice(
         // TRN-065: a final result ended the game: nothing goes back any more
         if (isFinal()) return Undo.Unavailable("final")
         if (target == null) return Undo.Unavailable("nothing")
-        if (request != null) return Undo.Unavailable(REWIND_REQUESTED)
+        if (requestHoldsUndo()) return Undo.Unavailable(REWIND_REQUESTED)
         if (session.drafting || session.pending.isNotEmpty()) return Undo.Unavailable("sending")
-        val after = lineAfter(target) ?: return Undo.Request(target, "unknown")
+        val after = undoLine(target) ?: return Undo.Request(target, "unknown")
         if (after.isEmpty()) return Undo.Unavailable("nothing")
         val at = (reach(target) as? Reach.State)?.model ?: return Undo.Request(target, "unknown")
         val verdict = judged(at, target, after)
         if (verdict.reason != null) return Undo.Request(target, verdict.reason)
         forgetRemakes()
         send(GameAction.EngineRewind(target))
+        // HIS-210 (owner 2026-12-12): a free undo past the other player's request not reached yet takes it away with the line
+        request?.takeIf { it.by != me.value }?.let { r ->
+            remember("undo to ${target.take(8)} is free and branches before the undo request ${asked(r)} was reached: the request goes with the " +
+                "line from ${ownUndoBranch()?.id?.take(8)} (${where()})")
+            request = null
+        }
         undoLocally(target)
         return Undo.Free(target)
     }
@@ -2397,10 +3276,23 @@ class GameDevice(
     /** [Rewind.judge] of undoing to [target] from [at] (the state there, used up) with the main line's events [after]
      * it, remembered ([undoWhy]); the other player's passes count while the game's setting says so (N15, LOB-135). */
     private fun judged(at: GameModel, target: String, after: List<GameEvent>): Rewind.Verdict =
-        Rewind.judge(at, target, after, me, heads.filterKeys { it != me }.values.toList(), assumeReveals.undoPastPasses).also {
+        Rewind.judge(at, target, after, me, heads.filterKeys { it != me }.values.toList(), assumeReveals.undoPastPasses, confirmedHead()).also {
             undoWhy = it.why
             remember("undo to $target judged: ${it.why}")
         }
+
+    /**
+     * HIS-202 (owner 2026-12-05, Q C): how far the player has confirmed the other player's assumptions about them, for judging
+     * an undo: the further of this device's local head and the one the server holds for the player (another device of
+     * theirs may have shown more), so this device never calls free what the server, judging from its own, refuses.
+     */
+    fun confirmedHead(): String {
+        val local = session.localHead
+        val server = heads[me] ?: return local
+        val l = session.indexOf(local) ?: return local
+        val r = session.indexOf(server) ?: return local
+        return if (r > l) server else local
+    }
 
     /**
      * SYS-025 (owner, 2026-11-08): the player's own free undo to [target], sent, shown at once as every own action is:
@@ -2444,10 +3336,18 @@ class GameDevice(
         endChain("undo")
         if (holding) return Undo.Unavailable("playback")
         if (isFinal()) return Undo.Unavailable("final")
-        if (request != null) return Undo.Unavailable(REWIND_REQUESTED)
+        if (requestHoldsUndo()) return Undo.Unavailable(REWIND_REQUESTED)
         if (session.drafting) return Undo.Unavailable("drafting")
         if (session.pending.isEmpty() && remaking.isEmpty()) return undo()
         sentUndo()?.let { return it }
+        // HIS-273: nothing of the player's on its way is an Undo point (their pass into a step where their turn-based action
+        // is asked, To blockers, say): where Undo goes is worked out as the tap's own ([aim]) once it is all in
+        if (remaking.isEmpty() && session.pending.none(::undoPoint)) {
+            remember("undo queued: worked out once the player's ${session.pending.size} event(s) on their way are in (none an Undo point)")
+            queuedUndo = AIM_QUEUED
+            settleQueuedUndo()
+            return Undo.Queued(AIM_QUEUED)
+        }
         val shown = session.indexOf(session.localHead) ?: -1
         val latest = session.pending.lastOrNull(::undoPoint)?.id ?: remaking.lastOrNull()?.event
             ?: session.events.take(shown + 1).lastOrNull(::undoPoint)?.id ?: return Undo.Unavailable("nothing")
@@ -2466,6 +3366,8 @@ class GameDevice(
     private fun sentUndo(): Undo? {
         if (remaking.isNotEmpty() || session.behind) return null
         val latest = session.pending.lastOrNull(::undoPoint) ?: return null
+        // HIS-273: part of a turn-based action of theirs: its entry is further back; the undo waits for it ([settleQueuedUndo])
+        if (UndoEntries.groupOf(latest, me, ::realInput) in midway) return null
         val target = latest.parentId
         if (target != session.localHead) return null
         val after = (lineAfter(target) ?: return null) + session.pending
@@ -2494,10 +3396,23 @@ class GameDevice(
             queuedUndo = null
             return
         }
-        if (session.pending.isNotEmpty() || session.drafting || request != null) return
+        if (session.pending.isNotEmpty() || session.drafting || request != null && ownUndoBranch() == null) return
         queuedUndo = null
-        val event = session.events.firstOrNull { it.id == id } ?: run { remember("undo queued: $id gone"); return }
-        when (val undo = undo(event.parentId)) {
+        if (id == AIM_QUEUED) {
+            val aim = aim()
+            remember("undo queued after the player's own steps goes to ${aim?.target}: ${aim?.why ?: "nothing to undo"}")
+            when (val undo = undo(aim?.target, aim?.why)) {
+                is Undo.Request -> note(Note.RequestNeeded(undo.target))
+                else -> remember("undo queued: $undo")
+            }
+            return
+        }
+        val line = session.events
+        val event = line.firstOrNull { it.id == id } ?: run { remember("undo queued: $id gone"); return }
+        // Fault SGR8DR: its entry may lie in the older history held
+        val aim = targetFor(event, joined(olderEvents, line))
+        remember("undo queued after $id goes to ${aim.target}: ${aim.why}")
+        when (val undo = undo(aim.target, aim.why)) {
             is Undo.Request -> note(Note.RequestNeeded(undo.target))
             else -> remember("undo queued: $undo")
         }
@@ -2532,7 +3447,9 @@ class GameDevice(
 
     /** Asks the other player to approve taking the line back to just after [target], with [message]. */
     fun requestUndo(target: String, message: String = "") {
-        remember("undo request asked to $target from ${where()}")
+        remember("undo request asked to $target from ${where()}" + (ownUndoBranch()?.let { b -> "; it branches before the open undo request " +
+            "${asked(request)} was reached: the line from the assumption ${b.id.take(8)} about this player (assumed ${b.assumed?.input}) goes with " +
+            "that request at once, and this one is open instead (HIS-210)" } ?: ""))
         send(GameAction.EngineRequestRewind(target, message))
     }
 
@@ -2542,11 +3459,21 @@ class GameDevice(
         send(GameAction.EngineAnswerRewind(accept))
     }
 
-    /** Takes the player's own open request back. */
+    /** Takes the player's own open request back: once; nothing when no request of theirs is open or their cancel of it is
+     * already on its way (problem report J6HPKA: a second tap while the first was on its way was refused as a fault). */
     fun cancelRequest() {
-        remember("undo request cancelled: ${asked(request)}")
+        val r = request
+        if (r == null || r.by != me.value || cancelling == r) {
+            remember("undo request cancel not sent: ${if (r == null || r.by != me.value) "no request of this player's open (${asked(r)})" else "its cancel is on its way"}")
+            return
+        }
+        cancelling = r
+        remember("undo request cancelled: ${asked(r)} at ${where()}")
         send(GameAction.EngineCancelRewind)
     }
+
+    /** The open request whose cancel this device sent ([cancelRequest]); forgotten when the request changes. */
+    private var cancelling: EngineRewindRequest? = null
 
     /** What the request dialog shows the player asked (§10): the board at the target when they have seen it, else at
      * their local head with [unseen] ("and actions you haven't seen yet"); never how many events go. */
@@ -2661,11 +3588,13 @@ class GameDevice(
         for (event in events) if (event.author == opponent.value && event.assumed == null) event.mode?.let { opponentMode = it }
         update?.modes?.let(::modes)
         update?.assumes?.let(::assumes)
+        update?.autoplays?.let(::autoplays)
         if (update != null) {
             for ((account, head) in update.localHeads) heads[PlayerId(account)] = head
             reportAgain()
             if (request != update.rewindRequest) remember("undo request now: ${asked(update.rewindRequest)} (was ${asked(request)})")
             request = update.rewindRequest
+            if (cancelling != request) cancelling = null
             // The server confirmed where this device branched: it can't follow (the rules agree, so only after a fault)
             if (update.confirmed?.let(session::supersedes) == true) { needsReload = true; remember("reload: ${update.confirmed} superseded") }
         }
@@ -2756,14 +3685,15 @@ class GameDevice(
             val keyNew = Host.loopKey(model.engine, me)
             for (p in pending) {
                 val (inputs, table) = made.getValue(p.id)
-                val carried = inputs.map { Reapply.carry(it, keyOld, madeOn.engine.pending?.decision?.id?.value, keyNew, model.engine.pending?.decision?.id?.value) }
-                if (carried.any { it == null } || keyOld != keyNew) {
-                    remember("re-apply: own move ${inputs.firstOrNull()} on its way no longer applies")
+                val carried = inputs.map { Reapply.carry(it, keyOld, madeOn.engine.pending?.decision, keyNew, model.engine.pending?.decision) }
+                if (carried.any { it.input == null } || keyOld != keyNew) {
+                    remember("re-apply: own move ${inputs.firstOrNull()} on its way no longer applies: " +
+                        (carried.firstNotNullOfOrNull { it.why } ?: "the position it was made on differs as this player could tell"))
                     note(Note.Refused("stale"))
                     break
                 }
                 lost += p.id
-                remaking += Lost(p.id, "", model.engine.deepCopy(), carried.filterNotNull(), table, first = false)
+                remaking += Lost(p.id, "", model.engine.deepCopy(), carried.mapNotNull { it.input }, table, first = false)
                 remember("re-apply: own move ${inputs.firstOrNull()} on its way made again on ${session.tip.take(8)}")
                 break
             }
@@ -2787,7 +3717,10 @@ class GameDevice(
                 if (refused is GameSession.Received.Applied) endTurnDropped(refused.dropped)
                 // "newLine": made on a point the other player's assumption about the player follows, without a new line
                 // (sent before it reached the device): lost in the same race, answered at that assumption ([remake])
-                val race = reason == "stale" || reason == "newLine"
+                // Autoplay (owner 2026-12-06): an assumption of the other player's remembered answer made on an old copy of
+                // their autoplay; the server's update brings the new one
+                if (reason == Authority.AUTOPLAY_CHANGED) remember("assumption of their remembered answer refused: their autoplay changed; waiting for the update")
+                val race = reason == "stale" || reason == "newLine" || reason == Authority.AUTOPLAY_CHANGED
                 val again = race &&
                     ((refused is GameSession.Received.Applied && (lostOpening(refused.dropped) ||
                         lostMoves(refused.dropped) { it == submission.id && mine || it in byPlayer })) ||
@@ -2809,6 +3742,24 @@ class GameDevice(
             // The player's seat isn't before it there. A refusal changes nothing on the server and brings no revision, so
             // sending it again by itself would only repeat at the speed of the network ([reportAgain] says when it goes again)
             is GameAction.EngineSeen -> if (reported == action.eventId) reportRefused = action.eventId
+            // A refused settings change is taken back on the device, so its later changes aren't made on it
+            is GameAction.EngineSettings -> {
+                val sent = sentSettings.lastOrNull { it.first == action.settings }
+                if (sent != null && settings == sent.first) {
+                    remember("settings refused ($reason): back to the settings before"); settings = sent.second
+                    for (line in Autoplays.changes(sent.first.autoplay, sent.second.autoplay)) autoplayAnswers?.invoke("own autoplay back after a refusal: $line")
+                }
+                sentSettings.removeAll { it.first == action.settings }
+                autoplaySent.remove(action.settings.autoplay)
+                note(Note.Refused(reason))
+            }
+            // J6HPKA: a cancel the server finds nothing to cancel for (the request was closed already: answered, cancelled from
+            // this device a moment before, or gone with a branch) did what it was for
+            GameAction.EngineCancelRewind -> {
+                cancelling = null
+                if (reason == "inapplicable") remember("undo request cancel found no request open: already closed, nothing to tell")
+                else note(Note.Refused(reason))
+            }
             else -> note(Note.Refused(reason))
         }
         settleQueuedUndo()
@@ -2880,7 +3831,7 @@ class GameDevice(
      * (made on it) are dropped with it.
      */
     private fun remake(): Boolean {
-        if (remaking.isEmpty() || needsReload || session.drafting || request != null || queuedUndo != null) return false
+        if (remaking.isEmpty() || needsReload || session.drafting || requestHolds || queuedUndo != null) return false
         val first = remaking.first()
         // Spec rule 6 (owner 2026-11-06): the event the server took instead is the other player's device assuming the
         // player's answer there (a press of Assume): the player is still at that decision, and the move is their answer to
@@ -3015,7 +3966,7 @@ class GameDevice(
      * the opening no longer asks it (or it is refused) it isn't taken, and the player is told (SYS-012's note).
      */
     private fun redeclare() {
-        if (redeclaring.isEmpty() || needsReload || session.drafting || request != null) return
+        if (redeclaring.isEmpty() || needsReload || session.drafting || requestHolds) return
         if (session.head == redeclareAfter) return
         while (session.behind && !catchUp && model.engine.turn.number == 0 && stopAt(session.buffered.first()) == null) session.showNext()
         if (session.behind && status !is Status.Stopped) return
@@ -3254,8 +4205,528 @@ class GameDevice(
     fun recentRecord(count: Int): List<String> = record.takeLast(count)
 
     private fun remember(entry: String) {
+        // TRN-119: what a landing's simulation would remember happened in no game (its own line says what it found)
+        if (simulating) return
         record.addLast(entry.take(MAX_ENTRY))
         while (record.size > MAX_RECORD) record.removeAt(0)
+    }
+
+    // ---- Macros (owner 2026-12-06, TBL-, TRN-, HIS- entries; docs/features/table.md "Macros")
+
+    /** A recording: begun after event [start] on [model] (a copy of the state there); [end]: the tip it was stopped at (the
+     * review), null while it goes on; [overrides]: the qualifiers the player chose on chips, by step and slot (−1: the answer). */
+    private class Recording(val start: String, val model: GameModel, var end: String? = null,
+        val overrides: LinkedHashMap<Pair<Int, Int>, Qualifier> = LinkedHashMap())
+
+    private var recording: Recording? = null
+    private var draftMemo: Pair<List<Any?>, List<MacroStep>>? = null
+
+    /**
+     * A repeat going on (spec points 6, 7): [macro] ×[rounds], begun after event [from] (every event it makes carries it as its
+     * mark's run, [MacroMark.run]: Undo goes back there, spec point 8). [round] is the round to make next, whole (a repeat never
+     * waits inside a round: owner, 2026-12-12); [at] the tip after the run's last event (what came after it is the other
+     * player's passes taking the place of its assumptions of them). [ahead]: the next round worked out already (as the run
+     * looked ahead to mark its stop), valid while the tip is [aheadAt].
+     */
+    private class Run(val macro: Macro, val rounds: Int, val from: String) {
+        var round = 1
+        var at: String = from
+        var events = 0
+        var ahead: Plan? = null
+        var aheadAt: String? = null
+        var started = 0L
+    }
+
+    private var run: Run? = null
+    /** How a repeat ended, for the own band until the player closes it. */
+    private var runEnded: MacroRunShown? = null
+    /** How many rounds of a repeat one [advance] still makes (the board is published between). */
+    private var macroBudget = 0
+    /** Spec point 9: the event playback stops before for the band's "Stop here" (the next point of the player's inside the
+     * other player's repeat), or null. */
+    private var stopHereAt: String? = null
+
+    /** Macros: told each macro line of the record (recording, qualifiers, each round tried, applied or stopped and why, skips,
+     * Stop here, an undo of a repeat). The host logs it. */
+    var macroSaid: ((line: String) -> Unit)? = null
+
+    private fun macroLog(line: String) {
+        remember("macro: $line")
+        macroSaid?.invoke(line)
+    }
+
+    /** Tests and measurements: how many events repeats made on this device. */
+    var macroEvents: Int = 0
+        private set
+
+    /** What the table shows of macros now ([MacroShown]), or null for nothing. */
+    fun macroShown(): MacroShown? {
+        val draft = recording?.let { rec -> draftSteps(rec)?.let { MacroDraft(it, rec.end != null) } }
+        val own = run?.let { MacroRunShown(it.macro.steps.size, it.rounds, it.round) } ?: runEnded
+        val playback = macroPlayback()
+        return if (draft == null && own == null && playback == null) null else MacroShown(draft, own, playback)
+    }
+
+    /** Spec point 9: the other player's repeat whose event playback shows next, or null. */
+    private fun macroPlayback(): MacroPlayback? {
+        if (!session.behind) return null
+        val next = session.buffered.first()
+        val mark = next.macro ?: return null
+        if (next.author == me.value) return null
+        val stopping = stopHereAt?.let { at -> session.buffered.any { it.id == at } } == true
+        return MacroPlayback(next.author, mark.steps, mark.rounds, mark.round, stopping)
+    }
+
+    /** The player's macro [command]: whether it did something (a refusal is logged with why). */
+    fun macro(command: MacroCommand): Boolean {
+        fun no(why: String): Boolean { macroLog("${command::class.simpleName} refused: $why"); return false }
+        when (command) {
+            MacroCommand.Record -> {
+                if (recording != null) return no("a recording goes on")
+                if (run != null) return no("a repeat goes on")
+                if (needsReload || holding || session.drafting || session.behind) return no("not at the head (${where()})")
+                recording = Recording(session.tip, model.copy())
+                draftMemo = null
+                macroLog("recording begins after ${session.tip.take(8)} (turn ${model.engine.turn.number} ${model.engine.turn.step}, ${where()})")
+            }
+            MacroCommand.StopRecording -> {
+                val rec = recording ?: return no("no recording")
+                if (rec.end != null) return no("already stopped")
+                rec.end = session.tip
+                draftMemo = null
+                val steps = draftSteps(rec)
+                if (steps.isNullOrEmpty()) {
+                    recording = null
+                    macroLog("recording stopped at ${session.tip.take(8)} with no steps of yours: dropped")
+                    return true
+                }
+                macroLog("recording stopped at ${session.tip.take(8)}: ${steps.size} steps: ${Macros.describe(Macro("draft", steps))}")
+            }
+            MacroCommand.CancelRecording -> {
+                recording ?: return no("no recording")
+                recording = null
+                draftMemo = null
+                macroLog("recording cancelled: nothing saved, what was played stays")
+            }
+            is MacroCommand.SetQualifier -> {
+                val rec = recording ?: return no("no recording")
+                val steps = draftSteps(rec) ?: return no("the recording is gone")
+                val step = steps.getOrNull(command.step) ?: return no("no step ${command.step}")
+                val allowed = if (command.slot < 0) step.answerChoices else step.slots.getOrNull(command.slot)?.choices.orEmpty()
+                if (command.qualifier !in allowed) return no("${Macros.label(command.qualifier)} isn't offered at step ${command.step + 1} slot ${command.slot}")
+                val was = if (command.slot < 0) step.answer else step.slots[command.slot].qualifier
+                rec.overrides[command.step to command.slot] = command.qualifier
+                draftMemo = null
+                macroLog("step ${command.step + 1} (${step.text}) ${if (command.slot < 0) "answer" else "slot ${command.slot} ${step.slots[command.slot].name}"}: " +
+                    "${was?.let(Macros::label)} → ${Macros.label(command.qualifier)}")
+            }
+            is MacroCommand.Repeat -> {
+                if (command.rounds !in 1..Macros.MAX_ROUNDS) return no("1 to ${Macros.MAX_ROUNDS} rounds")
+                val rec = recording ?: return no("no recording")
+                if (rec.end == null) return no("the recording goes on")
+                val steps = draftSteps(rec) ?: return no("the recording is gone")
+                val macro = Macro(ids(), steps)
+                Macros.problem(macro)?.let { return no(it) }
+                recording = null
+                draftMemo = null
+                change(SettingsChange.SaveMacro(macro))
+                macroLog("macro ${macro.id.take(8)} saved: ${Macros.describe(macro)}")
+                return startRun(macro, command.rounds)
+            }
+            is MacroCommand.RepeatSaved -> {
+                val macro = settings.macros.firstOrNull { it.id == command.id } ?: return no("no macro ${command.id}")
+                return startRun(macro, command.rounds)
+            }
+            is MacroCommand.Delete -> {
+                if (settings.macros.none { it.id == command.id }) return no("no macro ${command.id}")
+                change(SettingsChange.DeleteMacro(command.id))
+                macroLog("macro ${command.id.take(8)} deleted")
+            }
+            MacroCommand.StopRun -> {
+                if (run == null) {
+                    if (runEnded == null) return no("no repeat")
+                    runEnded = null
+                    return true
+                }
+                endRun("you stopped it", null)
+            }
+            MacroCommand.StopHere -> {
+                val mark = session.buffered.firstOrNull()?.macro ?: return no("no repeat played back")
+                val at = session.buffered.firstOrNull { e -> e.macro?.run == mark.run && assumedAboutMe(e) != null }
+                    ?: return no("no point of yours left in it")
+                stopHereAt = at.id
+                pausing = false
+                macroLog("Stop here in the other player's repeat after ${mark.run.take(8)} at round ${mark.round}/${mark.rounds}: " +
+                    "playback stops before ${at.id.take(8)} (round ${at.macro?.round}, their assumed ${at.assumed?.input})")
+            }
+            is MacroCommand.Skip -> return skipMacro(command.rounds)
+        }
+        return true
+    }
+
+    /** The recording's steps (with the chips' choices), worked out once per tip; null when its start left the line (an undo or a
+     * branch took it back: the recording is dropped). */
+    private fun draftSteps(rec: Recording): List<MacroStep>? {
+        val line = session.shownView()
+        val from = if (rec.start == session.lineStart) 0 else line.indexOfFirst { it.id == rec.start }.let { if (it < 0) -1 else it + 1 }
+        if (from < 0) {
+            macroLog("recording dropped: its start ${rec.start.take(8)} left the line (${where()})")
+            recording = null
+            draftMemo = null
+            return null
+        }
+        val end = rec.end
+        val to = if (end == null) line.size else if (end == rec.start) from else line.indexOfFirst { it.id == end }.let { if (it < 0) line.size else it + 1 }
+        val key = listOf(rec.start, line.getOrNull(to - 1)?.id, to - from, rec.overrides.toList(), end != null)
+        draftMemo?.let { (k, steps) -> if (k == key) return steps }
+        val steps = runCatching { Macros.record(rec.model.copy(), line.subList(from, to), me, marks = end != null) }
+            .getOrElse { e -> macroLog("recording couldn't be read: $e"); emptyList() }
+            .mapIndexed { i, step ->
+                val answer = rec.overrides[i to -1]?.takeIf { step.answer != null } ?: step.answer
+                step.copy(answer = answer, slots = step.slots.mapIndexed { j, slot -> rec.overrides[i to j]?.let { slot.copy(qualifier = it) } ?: slot })
+            }
+        draftMemo = key to steps
+        return steps
+    }
+
+    /** Starts repeating [macro] ×[rounds] at the head (spec point 6). */
+    private fun startRun(macro: Macro, rounds: Int): Boolean {
+        if (rounds !in 1..Macros.MAX_ROUNDS) { macroLog("repeat ×$rounds refused: 1 to ${Macros.MAX_ROUNDS} rounds"); return false }
+        if (run != null) { macroLog("repeat refused: one goes on"); return false }
+        if (needsReload || holding || session.drafting || session.behind || requestHolds) { macroLog("repeat refused: not at the head (${where()})"); return false }
+        endChain("macro")
+        holdAt = null
+        runEnded = null
+        run = Run(macro, rounds, session.tip).also { it.started = clock?.invoke() ?: 0L }
+        macroLog("repeat of ${macro.id.take(8)} ×$rounds begins after ${session.tip.take(8)} (turn ${model.engine.turn.number} ${model.engine.turn.step}): " +
+            Macros.describe(macro))
+        return true
+    }
+
+    /** Ends the repeat going on for [why]; [made]: the rounds it made (its last round's when null). */
+    private fun endRun(why: String, end: MacroEnd?) {
+        val r = run ?: return
+        run = null
+        val done = if (end == MacroEnd.Done) r.rounds else r.round - 1
+        val text = when (end) {
+            MacroEnd.Done -> "Repeated ${r.rounds} ${if (r.rounds == 1) "time" else "times"}"
+            else -> "Stopped after $done of ${r.rounds}: $why"
+        }
+        runEnded = MacroRunShown(r.macro.steps.size, r.rounds, done, ended = text)
+        val ms = clock?.invoke()?.let { (it - r.started) / 1_000_000 }
+        macroLog("repeat after ${r.from.take(8)} ends: $text; ${r.events} events made${ms?.let { ", $it ms" }.orEmpty()} (${where()})")
+    }
+
+    /**
+     * The repeat's next round at the head (spec points 6, 7), as one of the device's own steps: null when there is none now (no
+     * repeat: the device's usual steps go on), else whether it made one. Each round is worked out on a copy first and made whole
+     * only when every step works; the next one is worked out ahead, so the round before a stop carries the stop's reason. A
+     * repeat never waits inside a round (owner, 2026-12-12): where a round would, it stops before it ([plan]).
+     */
+    private fun macroStep(): Boolean? {
+        val r = run ?: return null
+        fun known(id: String) = session.knows(id) || session.pending.any { it.id == id }
+        if (!known(r.at)) {
+            // SYS-077: the other player's own same event took the place of the run's last one (their pass for its assumption of it)
+            val adoptedBy = adoptedAs(r.at)?.takeIf(::known)
+            if (adoptedBy == null) {
+                endRun("its rounds were taken back (an undo or the other player's answer)", null)
+                return null
+            }
+            macroLog("round ${r.round}/${r.rounds}: its last event ${r.at.take(8)} became the other player's same ${adoptedBy.take(8)} (SYS-077)")
+            r.at = adoptedBy
+        }
+        if (session.tip != r.at) {
+            // What came after its last event: the other player's passes taking the place of its assumptions of them (SYS-077)
+            val line = session.shownView()
+            val after = line.drop(line.indexOfFirst { it.id == r.at } + 1)
+            val acted = after.firstOrNull { e -> e.author == opponent.value && e.assumed == null &&
+                e.engine?.steps.orEmpty().any { s -> s.input != null && s.input !is Input.Answer && s.input !is Input.PassPriority } }
+            if (acted != null) {
+                endRun("the other player acted", null)
+                return null
+            }
+            macroLog("round ${r.round}/${r.rounds}: ${after.size} event(s) of passes or answers came after its last one: it goes on from them")
+            r.at = session.tip
+            r.ahead = null
+        }
+        if (macroBudget <= 0) return false
+        macroBudget--
+        val due = if (session.behind) null else Rewind.lineDue(model, lines)
+        val plan = r.ahead?.takeIf { r.aheadAt == session.tip && due == null }
+            ?: runCatching { plan(model.copy(), r.macro, due, tentative()) }.getOrElse { e ->
+                Faults.report("GameDevice", "macro round couldn't be worked out", mapOf("round" to "${r.round}/${r.rounds}", "error" to e.toString()))
+                endRun("its round couldn't be worked out ($e)", null)
+                return false
+            }
+        r.ahead = null
+        when (val end = plan.end) {
+            is RoundEnd.Stop -> {
+                macroLog("round ${r.round}/${r.rounds} stops before it is made: ${end.why} (worked out to step ${end.step + 1} of " +
+                    "${r.macro.steps.size}; nothing of it made)")
+                // HIS-280: the game log says why on an event of its own (no event of the repeat carries the stop: none was made, or
+                // the stop wasn't foreseen as the round before it was made)
+                val mark = MacroMark(r.from, r.macro.steps.size, r.rounds, r.round - 1, MacroEnd.Stopped(end.why))
+                makePlanned(Planned(assumed = false), mark)?.let { macroLog("the stop's own event couldn't be made: $it") }
+                endRun(end.why, MacroEnd.Stopped(end.why))
+                return false
+            }
+            RoundEnd.Done -> {
+                // The next round worked out ahead: a round that would differ is told on this round's last event (the game log)
+                val next = if (r.round < r.rounds) runCatching { plan(plan.model, r.macro, null, plan.tentative) }
+                    .onFailure { macroLog("round ${r.round + 1}/${r.rounds} couldn't be worked out ahead: $it") }.getOrNull() else null
+                val stopAhead = next?.end as? RoundEnd.Stop
+                val mark = when {
+                    r.round >= r.rounds -> MacroEnd.Done
+                    stopAhead != null -> MacroEnd.Stopped(stopAhead.why)
+                    else -> null
+                }
+                if (!apply(r, plan.events, mark)) return false
+                macroLog("round ${r.round}/${r.rounds}: ${plan.events.size} events (${plan.events.sumOf { it.inputs.size }} inputs) made; next " +
+                    when {
+                        next == null -> "none (the last)"
+                        stopAhead != null -> "round ${r.round + 1} would stop (worked out to step ${stopAhead.step + 1}): ${stopAhead.why}"
+                        else -> "fits"
+                    })
+                when (mark) {
+                    MacroEnd.Done -> { endRun("", MacroEnd.Done); return true }
+                    is MacroEnd.Stopped -> { r.round++; endRun(mark.reason, mark); return true }
+                    null -> {}
+                }
+                r.round++
+                r.at = session.tip
+                r.ahead = next
+                r.aheadAt = session.tip
+                return true
+            }
+        }
+    }
+
+    /** Makes [events] of the repeat [r] at the head (each as worked out: the engine is deterministic, the random answers the
+     * line's), [end] on the last; whether all were made (else the repeat ends). */
+    private fun apply(r: Run, events: List<Planned>, end: MacroEnd?): Boolean {
+        for ((i, planned) in events.withIndex()) {
+            val mark = MacroMark(r.from, r.macro.steps.size, r.rounds, r.round, end.takeIf { i == events.lastIndex })
+            val why = makePlanned(planned, mark)
+            if (why != null) {
+                macroLog("round ${r.round}/${r.rounds}: event ${i + 1} of ${events.size} (${planned.inputs}) couldn't be made: $why")
+                endRun("a step couldn't be made ($why)", null)
+                return false
+            }
+            r.events++
+            macroEvents++
+        }
+        return true
+    }
+
+    /** Makes [planned] as an event at the tip with [mark] and sends it; why not, or null. */
+    private fun makePlanned(planned: Planned, mark: MacroMark): String? {
+        val before = informationRule { if (planned.assumed || tentative()) InformationRule.Before.of(model) else null }
+        val builder = open()
+        try {
+            builder.answerRandoms()
+            for ((i, input) in planned.inputs.withIndex()) {
+                builder.perform(input, assumedBy = if (planned.assumed && i == 0) me else null)
+                builder.answerRandoms()
+            }
+        } catch (e: RuntimeException) {
+            session.abandon()
+            return "refused by the engine: ${e.message}"
+        }
+        if (before != null && shows(before, builder) != null) { session.abandon(); return "it would show a card held back" }
+        builder.mode = if (planned.assumed) opponentMode else settings.mode
+        builder.macro = mark
+        val event = session.sendEvent()
+        if (!planned.assumed) {
+            origins[event.id] = true
+            if (origins.size > MAX_ORIGINS) origins.remove(origins.keys.first())
+        }
+        send(GameAction.Submit(Submission.of(event)))
+        return null
+    }
+
+    /** One event of a round: its inputs in order (the line's random answers after each are made again with it); [assumed]: it
+     * begins with the other player's input, assumed by this player. */
+    private class Planned(val assumed: Boolean, val inputs: MutableList<Input> = mutableListOf())
+
+    /** How working a round out ended. */
+    private sealed interface RoundEnd {
+        data object Done : RoundEnd
+        /** The round can't be made as recorded, now or by waiting: the repeat stops before it (spec point 6; owner, 2026-12-12:
+         * a repeat runs deterministically, so where a round would wait it stops). [step]: the step it was worked out to. */
+        data class Stop(val why: String, val step: Int) : RoundEnd
+    }
+
+    /** A round worked out: its [events] up to [end], the state after them ([model]) and whether the line is tentative there. */
+    private class Plan(val events: List<Planned>, val end: RoundEnd, val model: GameModel, val tentative: Boolean)
+
+    /**
+     * Works out a round of [macro] on [m] (a copy, used up): the player's steps by their qualifiers ([Macros.resolve]); the other
+     * player's passes assumed wherever they may be (CR 732.2a, as premoves), forced passes made for them; engine-automatic
+     * answers and the line's random answers as ever. Each event checked by the information rule while the line is (or becomes)
+     * tentative. Anything the round would wait for stops it (owner, 2026-12-12: a macro automates the player's own actions):
+     * any question of the other player's (even one their remembered answers or Quick would answer), a pass of theirs that
+     * can't be assumed, a step the information rule holds back. [due]: the line the first event starts.
+     */
+    private fun plan(m: GameModel, macro: Macro, due: Int?, tentative0: Boolean): Plan {
+        val steps = macro.steps
+        var step = 0
+        val made = mutableListOf<MutableList<ObjectId>>()
+        val events = mutableListOf<Planned>()
+        var tentative = tentative0
+        var open: OpenEvent? = null
+        var line = due
+        var random = false
+        /** Ends the open event: built, or (the information rule holds it back) taken back whole, its steps with it. */
+        fun close(): Boolean {
+            val o = open ?: return true
+            open = null
+            if (o.before != null && shownBy(o.before, o.builder, m) != null) {
+                o.builder.abandon()
+                step = o.step
+                made.clear(); o.made.forEach { made += it.toMutableList() }
+                return false
+            }
+            o.builder.build()
+            events += o.planned
+            if (o.planned.assumed) tentative = true
+            return true
+        }
+        /** Where the round is, for a stop's reason: the step it would make next. */
+        fun at() = if (step < steps.size) "step ${step + 1}" else "after step ${steps.size}"
+        fun stop(why: String): Plan {
+            open?.builder?.abandon().also { open = null }
+            return Plan(events, RoundEnd.Stop(if (random) "$why (after a random result)" else why, step), m, tentative)
+        }
+        // TRN-067: the information rule holds a step back (the open event is taken back, [step] with it)
+        fun held() = stop("${at()}, it would show you a card the other player hasn't let you see yet")
+        fun done(): Plan = if (!close()) held() else Plan(events, RoundEnd.Done, m, tentative)
+        /** Begins an event ([assumed]: the other player's input first) after ending the open one; false when the information
+         * rule held that one back. */
+        fun begin(assumed: Boolean): OpenEvent? {
+            if (!close()) return null
+            // The state before the event, a new line's reorder included in what it judges (as the device's own events are, [make])
+            val before = if (assumed || tentative) informationRule { InformationRule.Before.of(m) } else null
+            val b = EventBuilder(m, "~macro", "~macro", me.value)
+            line?.let { b.startLine(it, assumeReveals.reshuffles(lineBranch)); line = null }
+            return OpenEvent(b, Planned(assumed), before, step, made.map { it.toList() }).also { open = it }
+        }
+        /** The open event to add the player's own or an automatic input to (a new one after an assumed input when [own]). */
+        fun ownEvent(own: Boolean): OpenEvent? = open?.takeIf { !own || !it.planned.assumed } ?: begin(false)
+        fun perform(o: OpenEvent, input: Input, assumed: Boolean): String? {
+            val b = o.builder
+            val mark = b.mark()
+            val from0 = b.engineSteps.size
+            try {
+                b.perform(input, assumedBy = if (assumed) me else null)
+                val k = b.engineSteps.size
+                b.answerRandoms()
+                if (b.engineSteps.size > k) random = true
+            } catch (e: RuntimeException) { b.takeBack(mark); return e.message ?: "refused" }
+            o.planned.inputs += input
+            made.lastOrNull()?.let { list -> Macros.newObjects(b.engineSteps.drop(from0).flatMap { it.changes }).forEach { if (it !in list) list += it } }
+            return null
+        }
+        /** The player's own step at their decision or priority: null to go on, else how the round ends. */
+        fun mine(): Plan? {
+            if (step >= steps.size) return done()
+            val s = steps[step]
+            when (val r = Macros.resolve(s, step, m, me, made)) {
+                is Macros.Resolution.Failed -> return stop("step ${step + 1}, ${r.why}")
+                is Macros.Resolution.Made -> {
+                    val o = ownEvent(own = true) ?: return held()
+                    made += mutableListOf<ObjectId>()
+                    perform(o, r.input, false)?.let { made.removeAt(made.lastIndex); return stop("step ${step + 1}, ${s.text.lowercase()} can't be done now") }
+                    step++
+                    return null
+                }
+            }
+        }
+        val cap = 64 + steps.size * 16
+        var n = 0
+        while (true) {
+            if (++n > cap) return stop("more than $cap inputs in one round")
+            val s = m.engine
+            if (Engine.result(s) != null) return if (step >= steps.size) done() else stop("the game ended")
+            val d = s.pending?.decision
+            if (d != null) {
+                if (d is Decision.Random) {
+                    val o = ownEvent(own = false) ?: return held()
+                    o.builder.answerRandoms()
+                    random = true
+                    continue
+                }
+                if (d is Decision.NamedCard) {
+                    val named = (if (Host.decider(s, d.player) == me) namedCard(d) else null)
+                        ?: return stop("${at()}, a card to name whose data isn't loaded")
+                    val o = ownEvent(own = true) ?: return held()
+                    perform(o, named, false)?.let { return stop(it) }
+                    continue
+                }
+                WhoActs.automaticAnswer(m, d)?.let { a ->
+                    val o = ownEvent(own = false) ?: return held()
+                    perform(o, a, false)?.let { return stop(it) }
+                    continue
+                }
+                if (Host.decider(s, d.player) == me) { mine()?.let { return it }; continue }
+                // Owner, 2026-12-12: the other player's decisions are left out of macros, so their question stops the round
+                return stop("${at()}, the other player would be asked a question")
+            }
+            val holder = s.priority.holder ?: return if (step >= steps.size) done() else stop("the game went on to " + s.turn.step.toString().replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase())
+            if (Host.decider(s, holder) == me) {
+                // The next step answers a question still to come over the Stack (the recorded round's pass here was made for the
+                // player by the other device's assumption of it, or folded in elsewhere): the player's pass lets it come
+                val awaits = step < steps.size && steps[step].input is Input.Answer && s.stack.isNotEmpty()
+                if (step < steps.size && (Stops.forcedPass(m, holder) || awaits)) {
+                    val o = ownEvent(own = true) ?: return held()
+                    perform(o, Input.PassPriority(holder), false)?.let { return stop(it) }
+                    continue
+                }
+                mine()?.let { return it }
+                continue
+            }
+            if (Stops.forcedPass(m, holder)) {
+                val o = ownEvent(own = false) ?: return held()
+                perform(o, Input.PassPriority(holder), false)?.let { return stop(it) }
+                continue
+            }
+            // CR 732.2a, I-D57: the other player's pass assumed, as a premove's
+            val pass = Input.PassPriority(holder)
+            if (!assumable(pass, m)) return stop("${at()}, the other player's pass can't be assumed there")
+            val o = begin(true) ?: return held()
+            perform(o, pass, true)?.let { return stop("their pass can't be assumed ($it)") }
+        }
+    }
+
+    /** The event a round being worked out has open: its [builder], what it makes ([planned]), the state before it when the
+     * information rule judges it ([before]), and the round's [step] and [made] when it began (taken back with it). */
+    private class OpenEvent(val builder: EventBuilder, val planned: Planned, val before: InformationRule.Before?, val step: Int,
+        val made: List<List<ObjectId>>)
+
+    /** Spec point 9: "Skip 10" ([rounds]) or "Skip to end" (null) of the other player's repeat played back: its events shown at
+     * once up to that round, a stop of the player's or a reveal panel. Personal: nothing is sent. */
+    private fun skipMacro(rounds: Int?): Boolean {
+        val mark = session.buffered.firstOrNull()?.macro ?: run { macroLog("skip refused: no repeat played back"); return false }
+        val until = rounds?.let { mark.round + it }
+        var shown = 0
+        syncReveals()
+        catchUp = false
+        while (session.behind && !needsReload && !holding && !session.drafting && session.pending.isEmpty() && revealsOpen.isEmpty()) {
+            val e = session.buffered.first()
+            val m = e.macro
+            if (m == null || m.run != mark.run || (until != null && m.round >= until)) break
+            if (stopAt(e) != null) break
+            session.showNext()
+            shown++
+            syncReveals()
+            showsOpen.clear()
+        }
+        showResultOks()
+        if (!session.behind) { pausing = false; catchUp = false }
+        macroLog("${if (rounds == null) "Skip to end" else "Skip $rounds"} of the repeat after ${mark.run.take(8)} from round ${mark.round}/${mark.rounds}: " +
+            "$shown events shown at once, now ${session.buffered.firstOrNull()?.macro?.let { "round ${it.round}" } ?: "past it"}" +
+            "${if (revealsOpen.isNotEmpty()) ", stopped at a reveal" else ""}; ${viewState()}")
+        return true
     }
 
     /** The device's reproduction bundle (I-D43) on the engine-state model, with [codec] (the game's definitions). */
@@ -3264,7 +4735,8 @@ class GameDevice(
         return GameRepro(me = me.value, definitions = codec.encodeDefinitions(), lineStart = session.lineStart,
             base = base?.let(codec::encodeModel), events = session.events.map(codec::encodeEvent),
             pending = session.pending.map(codec::encodeEvent), localHead = session.localHead,
-            localHeads = heads.mapKeys { it.key.value }, lines = lines, settings = settings, log = record.toList())
+            localHeads = heads.mapKeys { it.key.value }, lines = lines, settings = settings, log = record.toList(),
+            autoplays = mapOf(opponent.value to opponentAutoplay))
     }
 
     companion object {
@@ -3272,6 +4744,25 @@ class GameDevice(
         const val SEEN_EVERY_MS = 2_000L
         /** The refusal of an input that would show the player hidden cards while their line is tentative (§5). */
         const val REVEALS_HIDDEN = Authority.REVEALS_HIDDEN
+        /** The refusal of an input that would show the player a random result the information rule holds back (TRN-067: the
+         * game's "Reshuffle libraries on branch" off), or both that and hidden cards. */
+        const val REVEALS_RANDOM = "revealsRandom"
+        const val REVEALS_HIDDEN_OR_RANDOM = "revealsHiddenOrRandom"
+
+        /** The refusal of an input the information rule holds back for [held]. */
+        fun refusalOf(held: Held): String = when (held) {
+            Held.Cards -> REVEALS_HIDDEN
+            Held.Random -> REVEALS_RANDOM
+            Held.Both -> REVEALS_HIDDEN_OR_RANDOM
+        }
+
+        /** What the information rule held back of a refused input ([refusalOf]), or null for any other refusal. */
+        fun heldOf(refusal: String?): Held? = when (refusal) {
+            REVEALS_HIDDEN -> Held.Cards
+            REVEALS_RANDOM -> Held.Random
+            REVEALS_HIDDEN_OR_RANDOM -> Held.Both
+            else -> null
+        }
         const val REWIND_REQUESTED = "rewindRequested"
         /** The note of a draft the main line dropped under it (a branch, a rewind, another event at the head). */
         const val DRAFT_DROPPED = "draftDropped"
@@ -3289,10 +4780,18 @@ class GameDevice(
         const val KEPT_EVENTS = 64
         private const val MAX_ORIGINS = 256
         private const val MAX_AUTOMATIC_EVENTS = 200
+        /** Macros: the rounds of a repeat one [advance] makes at most (the board is published between, so its band counts on). */
+        const val MACRO_ROUNDS_PER_ADVANCE = 20
+        /** TRN-119 (owner 2026-12-04): how many steps made by itself a [landing] follows before it says it can't foresee it. */
+        const val MAX_LANDING_STEPS = 16
+        /** The id a [landing]'s points are named by after its first step (no event of the game: foreseen only). */
+        const val LANDING_EVENT = "~landing"
         private const val MAX_FOLDED = 500
         /** How many entries the device's record keeps (the bundle's [GameRepro.log]; a report's bound drops its oldest first). */
         const val MAX_RECORD = 4000
         private const val MAX_ENTRY = 300
+        /** The most settings changes [sentSettings] keeps to take back. */
+        private const val MAX_SENT_SETTINGS = 8
         private const val MAX_PROBES = 64
 
         /**
@@ -3407,11 +4906,18 @@ class GameDevice(
          * the card cast or the ability's source of the step's input (a cost). HIS-114: with them, in the same order, the
          * cards that left a public pile for a hidden zone ([leftPiles]), whoever moved them (the caller tells them apart).
          */
-        fun revealsIn(event: GameEvent, items: (ObjectId) -> arcanum.engine.state.StackItem? = { stackItemIn(event, it) }): List<Reveal> {
+        fun revealsIn(event: GameEvent, items: (ObjectId) -> arcanum.engine.state.StackItem? = { stackItemIn(event, it) },
+            /** ZON-127: whose hand the card is in (now), null when it is in none, for the looks at a hand ([handLooks]). */
+            handOwner: (ObjectId) -> PlayerId? = { null }): List<Reveal> {
             val all = event.engine?.steps.orEmpty().flatMap { step ->
+                // HIS-282 (problem report SG6MC4): the cards revealed by the step of a decision answered in this step: the step redone
+                // with its answer reveals them again, already shown where the decision opened
+                val carried = HashSet<ObjectId>()
                 step.changes.flatMap { change ->
                     if (change is arcanum.engine.change.Change.ZoneChange) leftPiles(event, step, change, items) + libraryExiles(event, step, change, items)
-                    else listOfNotNull(revealOf(event, step, change, items))
+                    else if (change is arcanum.engine.change.Change.PendingSet) pendingReveals(event, step, change, carried, items)
+                    else revealOf(event, step, change, items)?.takeIf { r -> !carriedReveal(change, carried) }?.let(::listOf)
+                        ?: listOfNotNull(handLook(event, step, change, handOwner))
                 }
             }
             // HIS-233: a card the event also revealed ("reveal cards until …, exile them") shows once, in its reveal
@@ -3451,6 +4957,64 @@ class GameDevice(
                     Reveal(event.id, key.first, moves.map { it.before.card }.distinct(), sourceOf(step, change.by), change.by?.name, exiled = LibraryExile(key.second),
                         item = change.by?.item?.let(items))
                 }
+        }
+
+        /**
+         * ZON-127 (owner, 2026-12-01: "Look at target player's hand" opened no panel): the look [change] of [step] in [event] is at
+         * cards in another player's hand, or null: a private [arcanum.engine.change.Change.Shown] to the looker of cards that were in
+         * a hand not theirs (in it still, [handOwner], or moved out of it by the event). What made it is the spell or ability that
+         * resolved in that step.
+         */
+        private fun handLook(event: GameEvent, step: EngineStep, change: arcanum.engine.change.Change, handOwner: (ObjectId) -> PlayerId?): Reveal? {
+            val shown = change as? arcanum.engine.change.Change.Shown ?: return null
+            val looker = shown.to ?: return null
+            val moved = event.engine?.changes.orEmpty().filterIsInstance<arcanum.engine.change.Change.ZoneChange>().flatMap { it.moves }
+                .filter { it.from == arcanum.api.Zone.Hand }.associate { it.before.id to it.before.owner }
+            val byOwner = shown.ids.mapNotNull { id -> (moved[id] ?: handOwner(id))?.takeIf { it != looker }?.let { it to id } }
+            val owner = byOwner.map { it.first }.distinct().singleOrNull() ?: return null
+            val cards = byOwner.mapNotNull { (it.second as? ObjectId.Card)?.card }.distinct()
+            if (cards.isEmpty()) return null
+            val item = step.changes.filterIsInstance<arcanum.engine.change.Change.StackItemRemoved>().lastOrNull()?.item
+            return Reveal(event.id, looker, cards, (item?.source as? ObjectId.Card)?.card, null, item = item, looked = HandLook(owner))
+        }
+
+        /**
+         * HIS-282 (problem report SG6MC4, 2026-12-12): the reveals the step waiting on the decision [change] opens made on its way to
+         * it ([arcanum.engine.Pending.reveals], CR 701.20a: "reveal the top card … you may put it into your graveyard"), shown
+         * where the decision opens, before its answer; those of a decision it answers or replaces are added to [carried].
+         */
+        private fun pendingReveals(event: GameEvent, step: EngineStep, change: arcanum.engine.change.Change.PendingSet, carried: MutableSet<ObjectId>,
+            items: (ObjectId) -> arcanum.engine.state.StackItem?): List<Reveal> {
+            val before = change.before
+            val after = change.after
+            if (before != null && before.decision.id != after?.decision?.id) carried += shownWhileWaiting(before).flatMap(::revealedIds)
+            if (after == null || after.decision.id == before?.decision?.id) return emptyList()
+            return shownWhileWaiting(after).mapNotNull { happened ->
+                if (carriedReveal(happened, carried)) null else revealOf(event, step, happened, items)
+            }.also { opened -> if (opened.isNotEmpty()) carried += shownWhileWaiting(after).flatMap(::revealedIds) }
+        }
+
+        /**
+         * HIS-282, STK-225, STK-229: the reveals of [pending]'s step that open panels while it waits: not those whose cards its question
+         * draws itself (a choice among the revealed cards, STK-241..STK-245; the face-up pile of a pile choice, STK-229): those show in
+         * the question's own panel, and the reveal made again with its answer shows as it did before.
+         */
+        private fun shownWhileWaiting(pending: arcanum.engine.Pending): List<arcanum.engine.change.Change.Happened> {
+            val drawn: Set<ObjectId> = when (val d = pending.decision) {
+                is Decision.ChooseObjects -> (d.options + d.others).toSet()
+                is Decision.ChooseOption -> d.piles?.let { it.first + if (it.secondFaceDown) emptyList() else it.second }.orEmpty().toSet()
+                else -> emptySet()
+            }
+            return pending.reveals.filter { r -> revealedIds(r).none { it in drawn } }
+        }
+
+        private fun revealedIds(change: arcanum.engine.change.Change.Happened): List<ObjectId> =
+            (change.event as? arcanum.engine.change.GameEvent.Revealed)?.ids.orEmpty()
+
+        /** HIS-282: [change] reveals only cards [carried] already showed (a waiting step's reveal, made again as it is redone). */
+        private fun carriedReveal(change: arcanum.engine.change.Change, carried: Set<ObjectId>): Boolean {
+            val ids = ((change as? arcanum.engine.change.Change.Happened)?.event as? arcanum.engine.change.GameEvent.Revealed)?.ids ?: return false
+            return ids.isNotEmpty() && carried.containsAll(ids)
         }
 
         /** HIS-110: the reveal [change] of [step] in [event] is, or null. */
@@ -3630,7 +5194,7 @@ class GameDevice(
             val local = heads[me]?.takeIf { it == baseId || events.any { e -> e.id == it } } ?: snapshot.headId
             fun device(session: GameSession) =
                 GameDevice(session, snapshot.settings ?: PlaySettings(), heads, snapshot.lines, snapshot.rewindRequest, ids)
-                    .also { it.modes(snapshot.modes); it.assumes(snapshot.assumes); it.older = OlderHistory(codec); it.rootId = snapshot.rootId
+                    .also { it.modes(snapshot.modes); it.assumes(snapshot.assumes); it.autoplays(snapshot.autoplays); it.older = OlderHistory(codec); it.rootId = snapshot.rootId
                         it.lineBranch = snapshot.lineBranch }
             val gone = if (takenBack) snapshot.takenBack.map(codec::decodeEvent) else emptyList()
             if (gone.isNotEmpty() && gone.first().parentId == local) {

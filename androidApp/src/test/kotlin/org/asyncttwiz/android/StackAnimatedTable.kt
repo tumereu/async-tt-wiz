@@ -21,6 +21,8 @@ internal fun StackAnimatedTable(kit: EngineTableKit, modifier: Modifier, landsca
     version: Int = 0,
     /** The table's flashes and card motion (on the test clock, given by the test); null: no board steps. */
     changes: TableChanges? = null,
+    /** Problem report MGUUWV: the fallbacks for a board that never settles, as [EngineTableScreen] has them (StackAnimationFallbacks). */
+    fallbacks: Boolean = false,
     runtime: (TableBoard) -> TableRuntimeHooks = { play ->
         TableRuntimeHooks(navigation = {}, chat = {}, undo = { kit.routes.undo() }, controlsConnected = true,
             waitingLine = kit.routes.waitingLine(play))
@@ -35,6 +37,7 @@ internal fun StackAnimatedTable(kit: EngineTableKit, modifier: Modifier, landsca
         else motion.board(shown.version, shown.transition, live, hold = animation.busy, plays = hidden, cards = heldCards)
     val play = animation.board(unhidden, hidden)
     val scope = rememberCoroutineScope()
+    if (fallbacks) StackAnimationFallbacks(animation, scope, play, 1f, kit.routes.viewPause) { "the test" }
     val applied = remember { longArrayOf(-1L) }
     val heldFlashes = remember { HashMap<String, List<TableChange>>() }
     SideEffect {

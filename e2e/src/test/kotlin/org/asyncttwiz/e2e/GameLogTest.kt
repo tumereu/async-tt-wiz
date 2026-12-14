@@ -3,7 +3,9 @@ package org.asyncttwiz.e2e
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import org.asyncttwiz.protocol.game.GameDevice
 import androidx.compose.ui.test.performMouseInput
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -124,6 +126,126 @@ class GameLogTest : E2e() {
         val glimmer = under(bob.gameLogRows(), "Idle Glimmer resolved")
         assertEquals(setOf("${alice.name} drew a card"), glimmer, "Bob reads only a count of Alice's draw: ${bob.gameLogRows()}")
         assertTrue(alice.leaks.leaks.isEmpty() && bob.leaks.leaks.isEmpty(), "${alice.leaks.leaks} ${bob.leaks.leaks}")
+    }
+
+    // HIS-244, HIS-062 (problem report CEAT8F: an old cast read "targeting a card" with a "target that is nowhere" fault): Alice makes an
+    // Elemental token with Ember Herald and Bob kills it with Ember Flick; turns later, opened again (its texts made anew), Bob's
+    // log still names the token as it was: "You cast Ember Flick targeting Alice's Elemental Token", and no fault is reported
+    @Test fun anOldTargetKeepsItsNameAfterTurns() {
+        startGame(TestDeck("Heralds", listOf(TestCards.mountain to 20, TestCards.herald to 20)),
+            TestDeck("Flicks", listOf(TestCards.mountain to 20, TestCards.flick to 20)),
+            deal = { a, b -> "Mountain" in hand(a) && "Ember Herald" in hand(a) && "Ember Flick" in hand(b) })
+        bothOpen()
+        bothKeep(bobAway = false)
+        alice.playFromHand("Mountain", this)
+        waitUntil("Alice's Mountain", along = listOf(bob)) { alice.field("Mountain").isNotEmpty() && alice.inOwnMain() }
+        alice.playFromHand("Ember Herald", this)
+        aliceResolves("Alice's Elemental token") { alice.field("Elemental Token").size == 1 }
+        alice.hold(requireNotNull(alice.stepArrow()))
+        bobPlaysToHisMain("Bob's Main 1 with Alice's token there") { bob.field("Elemental Token", alice.me).size == 1 }
+        val faultLine = "target that is nowhere"
+        val faultsBefore = org.asyncttwiz.android.AppLog.text().lines().count { faultLine in it }
+        bob.playFromHand("Ember Flick", this)
+        waitUntil("Bob's target bar") { bob.shows(androidx.compose.ui.test.hasText("Choose any target") and androidx.compose.ui.test.isHeading()) }
+        bob.battlefieldCard("Elemental Token", owner = alice).performClick()
+        waitUntil("the token gone", along = listOf(alice)) {
+            if (bob.stepArrow() == "Resolve") bob.once { bob.tap("Resolve") }
+            bob.field("Elemental Token", alice.me).isEmpty() && bob.state.stack.isEmpty() && bob.inOwnMain()
+        }
+        val flicked = bob.state.turn.number
+        // Two turn changes on: Bob ends his turn, Alice hers, back to Bob's next Main 1
+        waitUntil("Bob's game settled", along = listOf(alice)) { bob.settled(this) }
+        bob.hold(requireNotNull(bob.stepArrow()))
+        bobPlaysToHisMain("Bob's next turn") { bob.state.turn.number >= flicked + 2 }
+        waitUntil("Bob's game settled", along = listOf(alice)) { bob.settled(this) }
+        bob = restart(bob)
+        bob.openGame(game, this)
+        waitUntil("Bob's game settled after opening it again", along = listOf(alice)) { bob.settled(this) }
+        bob.openGameLog(this)
+        waitUntil("the Flick's target in Bob's log: ${bob.gameLogLines()}") {
+            "You cast Ember Flick targeting ${alice.name}'s Elemental Token" in bob.gameLogLines()
+        }
+        assertEquals(faultsBefore, org.asyncttwiz.android.AppLog.text().lines().count { faultLine in it }, "no fault reported")
+    }
+
+    // HIS-244 (fault PHKN2U: "Stack target without a name", the line reading "targeting a spell or ability"): as the CEAT8F case,
+    // with a target on the Stack: Alice (Control mode, STK-036) copies her Ember Herald's trigger with Ember Kindler, its target
+    // that trigger; turns later, opened again (its texts made anew, the engine having forgotten the trigger), Bob's log still
+    // names it by its source: "Alice activated Ember Kindler's ability targeting Ember Herald's ability", and no fault is reported
+    @Test fun anOldStackTargetKeepsItsNameAfterTurns() {
+        startGame(TestDeck("Kindled heralds", listOf(TestCards.mountain to 14, TestCards.herald to 13, TestCards.kindler to 13)),
+            aliceSettings = org.asyncttwiz.protocol.game.PlaySettings(mode = org.asyncttwiz.protocol.game.ResponseMode.FullControl),
+            deal = { a, b -> "Mountain" in hand(a) && "Ember Herald" in hand(a) && "Ember Kindler" in hand(a) && "Mountain" in hand(b) })
+        bothOpen()
+        alice.tap("Keep")
+        bob.tap("Keep")
+        fun top() = alice.state.let { s -> s.stack.lastOrNull()?.let { s.stackItems[it]?.kind } }
+        fun aliceToMain(what: String, done: () -> Boolean) = waitUntil(what, along = listOf(bob)) {
+            if (alice.state.pending == null && alice.state.priority.holder == alice.me && alice.status == GameDevice.Status.YourMove &&
+                alice.engine { device.session.pending.isEmpty() } && !(alice.inOwnMain() && alice.state.stack.isEmpty()))
+                alice.stepArrow()?.takeIf { it in listOf("Pass", "Next", "Resolve") }?.let { arrow -> alice.once { alice.tap(arrow) } }
+            done()
+        }
+        aliceToMain("Alice's Main 1") { alice.inOwnMain() }
+        alice.playFromHand("Mountain", this)
+        aliceToMain("Alice's Mountain") { alice.field("Mountain").isNotEmpty() && alice.inOwnMain() }
+        alice.playFromHand("Ember Kindler", this)
+        aliceToMain("the Kindler on Alice's battlefield") { alice.field("Ember Kindler").isNotEmpty() && alice.inOwnMain() && alice.state.stack.isEmpty() }
+        alice.playFromHand("Ember Herald", this)
+        waitUntil("the Herald's trigger on the Stack, Alice holding priority", along = listOf(bob)) {
+            if (top() == arcanum.engine.state.StackItemKind.Spell && alice.state.pending == null && alice.state.priority.holder == alice.me &&
+                alice.status == GameDevice.Status.YourMove && alice.stepArrow() == "Resolve") alice.once { alice.tap("Resolve") }
+            top() == arcanum.engine.state.StackItemKind.Triggered && alice.state.priority.holder == alice.me && alice.state.pending == null
+        }
+        waitUntil("the trigger's play landed on Alice's Stack") { alice.shown.show == null && alice.settled(this) }
+        alice.battlefieldCard("Ember Kindler").performClick()
+        waitUntil("the Kindler's ability on the Stack") {
+            if (alice.shows(hasContentDescription("Choose targets"))) alice.once {
+                if (alice.showsText("Top · Ember Herald's ability")) alice.text("Top · Ember Herald's ability").performClick()
+                else alice.nodes(hasContentDescription("Triggered ability, Ember Herald", substring = true)).onFirst().performClick()
+            }
+            top() == arcanum.engine.state.StackItemKind.Activated
+        }
+        aliceToMain("everything resolved: two Elemental tokens") {
+            if (alice.state.pending?.decision is arcanum.engine.decision.Decision.May) alice.once { alice.text("No").performClick() }
+            alice.field("Elemental Token").size == 2 && alice.state.stack.isEmpty() && alice.inOwnMain()
+        }
+        waitUntil("Alice's game settled") { alice.settled(this) }
+        val activated = alice.state.turn.number
+        alice.hold(requireNotNull(alice.stepArrow()))
+        val faultLine = "Stack target without a name"
+        val faultsBefore = org.asyncttwiz.android.AppLog.text().lines().count { faultLine in it }
+        // Two turn changes on: Bob's turn, then Alice's, back to Bob's next Main 1
+        bobPlaysToHisMain("Bob's Main 1") { bob.state.turn.number > activated }
+        // His Mountain played, he ends his turn with seven cards (no discard)
+        bob.playFromHand("Mountain", this)
+        waitUntil("Bob's Mountain", along = listOf(alice)) { bob.field("Mountain").isNotEmpty() && bob.inOwnMain() }
+        waitUntil("Bob's game settled", along = listOf(alice)) { bob.settled(this) }
+        bob.hold(requireNotNull(bob.stepArrow()))
+        bobPlaysToHisMain("Bob's next turn") { bob.state.turn.number >= activated + 3 }
+        waitUntil("Bob's game settled", along = listOf(alice)) { bob.settled(this) }
+        bob = restart(bob)
+        bob.openGame(game, this)
+        waitUntil("Bob's game settled after opening it again", along = listOf(alice)) { bob.settled(this) }
+        bob.openGameLog(this)
+        waitUntil("the Kindler's target in Bob's log: ${bob.gameLogLines()}") {
+            "${alice.name} activated Ember Kindler's ability targeting Ember Herald's ability" in bob.gameLogLines()
+        }
+        assertEquals(faultsBefore, org.asyncttwiz.android.AppLog.text().lines().count { faultLine in it }, "no fault reported")
+    }
+
+    /** Bob plays Alice's turn back and answers its stops (her pauses his phone was assumed to pass) up to his Main 1 (as
+     * StackClarityTest), until [done]. */
+    private fun bobPlaysToHisMain(what: String, done: () -> Boolean) = waitUntil(what, timeoutSeconds = 120, along = listOf(alice)) {
+        val inBobsMain = bob.state.turn.active == bob.me && bob.state.turn.step == arcanum.api.TurnStep.PrecombatMain
+        when (bob.status) {
+            org.asyncttwiz.protocol.game.GameDevice.Status.CatchUp -> bob.once { bob.tapToWatch() }
+            // The button may already show his Main 1 (a tap there would leave it): only a stop's answer is tapped
+            is org.asyncttwiz.protocol.game.GameDevice.Status.Stopped -> if (!inBobsMain) bob.stepArrow()?.takeIf { it != "To combat" }
+                ?.let { label -> bob.once { bob.tap(label) } }
+            else -> {}
+        }
+        bob.inOwnMain() && done()
     }
 
     /** Alice plays on to her Main 1 with an empty Stack, tapping Resolve where her phone stops. */

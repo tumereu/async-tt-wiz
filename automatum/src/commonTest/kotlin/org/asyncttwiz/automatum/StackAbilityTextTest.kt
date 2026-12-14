@@ -54,6 +54,24 @@ class StackAbilityTextTest {
         assertEquals("you gain 2 life", StackAbilityText.short("At the beginning of your upkeep, you gain two life.", triggered = true))
     }
 
+    // STK-130 (problem report, playtest 2026-12-04: a Saga's chapter III read "ill — Destroy …"): a chapter ability keeps
+    // its chapter numbers as printed (CR 714.2b), an all-capital X and a legendary's short name (CR 201.4b) keep their
+    // case, and a trigger's ability word goes with its condition (CR 207.2c)
+    @Test fun chapterNumbersXShortNamesAndAbilityWordsKeepTheirCase() {
+        assertEquals("III — Destroy target creature", StackAbilityText.short("III — Destroy target creature.", triggered = true))
+        assertEquals("I, II — Draw a card", StackAbilityText.short("I, II — Draw a card.", triggered = true))
+        assertEquals("I — Each opponent loses 1 life", StackAbilityText.short("I — Each opponent loses 1 life.", "Ember Chronicle", triggered = true))
+        assertEquals("X target creatures get -1/-1 until end of turn",
+            StackAbilityText.short("X target creatures get -1/-1 until end of turn."))
+        assertEquals("Gandalf deals 2 damage to any target",
+            StackAbilityText.short("Gandalf deals 2 damage to any target.", "Gandalf the Grey"))
+        assertEquals("you gain 1 life",
+            StackAbilityText.short("Landfall — Whenever a land you control enters, you gain 1 life.", triggered = true))
+        // A one-letter article still starts lower-case
+        assertEquals("a creature you control gets +1/+1 until end of turn",
+            StackAbilityText.short("A creature you control gets +1/+1 until end of turn."))
+    }
+
     // STK-046, STK-050, HIS-091, HIS-121 (owner playtest 2026-11-07, CR 702.29a, CR 702.29c): cycling a card with a "when you cycle"
     // trigger puts the cycling ability and on it the cycling trigger on the Stack, each named by its kind; the spell's own
     // effect reads short

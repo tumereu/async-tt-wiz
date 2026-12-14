@@ -34,7 +34,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
     /** Alice's deck made of these cards in turn instead (by name: [Choices]), each free, for Automatum's choice panels. */
     aliceCards: List<String> = emptyList(),
     /** Bob's deck made of these cards in turn instead (by name: [Choices], "Mountain" or "Storm Spark"). */
-    bobCards: List<String> = emptyList()) {
+    bobCards: List<String> = emptyList(),
+    /** Alice's opening hand: these cards (by name: [Choices], up to seven), placed where the start's shuffle deals them to her. */
+    aliceHand: List<String> = emptyList()) {
     private val f = TableStatesFixture
     private class Invented(face: DefinitionFace, oracle: OracleCard) {
         val submitted = CardDefinition(face.name, listOf(face)).let { SubmittedDefinition(DeckJson.digest(it), it) }
@@ -100,6 +102,14 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val BROODRAIDER = "Ember Broodraider"
         /** A free artifact whose ability's cost sacrifices another creature (D1: the creature picked on the table). */
         const val ALTAR = "Ember Altar"
+        /** Macros (owner 2026-12-06): an untapper on an artifact entering, with a sacrifice ability (the artifact loop). */
+        const val STATION = "Ember Station"
+        /** Macros: makes a Thopter whenever an artifact of yours goes to the graveyard. */
+        const val RECYCLER = "Ember Recycler"
+        /** Macros: returns an artifact card from the graveyard, for {1}. */
+        const val CRANE = "Ember Crane"
+        /** Macros: an artifact with nothing to do, recycled through the graveyard. */
+        const val KNICKKNACK = "Ember Knickknack"
         /** A free 1/1 creature with nothing to do: identical ones lie in one stack (TBL-053). */
         const val PUP = "Ash Pup"
         /** Free Equipment whose equip cost sacrifices a creature (STK-047, STK-142: which pick is which, the target or the sacrifice). */
@@ -125,6 +135,19 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val RECALL = "Hedge Recall"
         /** A free sorcery exiling the top two cards of its controller's library face up (HIS-233: shown as a reveal). */
         const val DELVE = "Hedge Delve"
+        /** HIS-110, HIS-233 (problem report E9UCDK): a free sorcery exiling from every library, Etali's way: two reveal panels in one event. */
+        const val SWEEP = "Rift Sweep"
+        /** HIS-233 (E9UCDK): a free sorcery exiling the top card of every library with no choice among them: one panel per library. */
+        const val GAMBLE = "Rift Gamble"
+        /** STK-241..STK-244 (prod report 5HZ5J7, Dread Fugue's wording): the caster chooses a nonland card with mana value 2 or less from
+         * the target opponent's revealed hand, which they discard. */
+        const val INQUISITION = "Ember Inquisition"
+        /** STK-245: a choice from the revealed hand, then a card discarded at random. */
+        const val TORMENT = "Ember Torment"
+        /** STK-242: a private look choosing two of the four cards (Quick answers two of four alike). */
+        const val SORTING = "Ember Sorting"
+        /** STK-245, HIS-252: a reveal and a card picked at random from among the cards, with no choice. */
+        const val LOTTERY = "Ember Lottery"
         /** STK-211: a free artifact whose mana ability's cost exiles a card of its controller's choosing from their graveyard. */
         const val URN = "Ash Urn"
         /** CMB-044, CMB-074: a free enchantment whose cost to attack its controller has an X the board defines (their enchantments). */
@@ -215,6 +238,12 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val DEFILER = "Vahor's Ember Defiler"
         /** A {1}{R} 2/2 creature: a red permanent spell the Defiler's cost may pay for. */
         const val WHELP = "Ember Whelp"
+        /** Autoplay (owner 2026-12-06): a free 1/1 with two enter triggers, "you gain 1 life" and "you may draw a card": their order
+         * to remember, then a "you may" to remember. */
+        const val TWIN = "Opal Twin"
+        /** HIS-282 (problem report SG6MC4): a free 1/1 that explores as it enters: its nonland top card revealed before "Put it into your
+         * graveyard?". */
+        const val SCOUT = "Ember Scout"
     }
     private val DEFILER_TEXT = "As an additional cost to cast red permanent spells, you may pay 2 life. Those spells cost {R} less to cast " +
         "if you paid life this way. This effect reduces only the amount of red mana you pay."
@@ -258,6 +287,11 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         Invented(DefinitionFace("penny", Choices.PENNY, typeLine = "Sorcery", manaCost = "{2}", rulesText = "Draw a card."),
             OracleCard(Choices.PENNY, "{2}", "Sorcery", "Draw a card.")),
         free("altar", Choices.ALTAR, "Artifact", "{T}, Sacrifice another creature: Each opponent loses 2 life and you gain 2 life."),
+        free("station", Choices.STATION, "Artifact", "{T}, Sacrifice an artifact: You gain 1 life.\nWhenever an artifact you control enters, you may untap this artifact."),
+        free("recycler", Choices.RECYCLER, "Artifact",
+            "Whenever an artifact you control is put into a graveyard from the battlefield, create a 1/1 colorless Thopter artifact creature token with flying."),
+        free("crane", Choices.CRANE, "Artifact", "{1}: Return target artifact card from your graveyard to the battlefield."),
+        free("knickknack", Choices.KNICKKNACK, "Artifact", ""),
         free("pup", Choices.PUP, "Creature — Elemental Dog", "", "1", "1"),
         free("hauberk", Choices.HAUBERK, "Artifact — Equipment", "Equipped creature gets +4/+2.\nEquip—Sacrifice a creature."),
         Invented(DefinitionFace("rebuke", Choices.REBUKE, typeLine = "Sorcery", manaCost = "{3}{R}", rulesText = REBUKE_TEXT),
@@ -276,6 +310,18 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("stone", Choices.STONE, "Artifact", "{T}: Add {C}."),
         free("recall", Choices.RECALL, "Sorcery", "Return target card from your graveyard to your hand."),
         free("delve", Choices.DELVE, "Sorcery", "Exile the top two cards of your library. Until the end of your next turn, you may play those cards."),
+        free("sweep", Choices.SWEEP, "Sorcery", "Each player exiles cards from the top of their library until they exile a nonland card. You may " +
+            "cast any number of spells from among the nonland cards exiled this way without paying their mana costs."),
+        free("gamble", Choices.GAMBLE, "Sorcery", "Each player exiles the top card of their library. Until end of turn, you may play the card " +
+            "you own exiled this way and each other card exiled this way with lesser mana value than it without paying their mana costs."),
+        free("inquisition", Choices.INQUISITION, "Sorcery", "Target opponent reveals their hand. You choose a nonland card from it with mana " +
+            "value 2 or less. That player discards that card."),
+        free("torment", Choices.TORMENT, "Sorcery", "Target opponent reveals their hand. You choose a card from it. That player discards that " +
+            "card, then discards a card at random."),
+        free("sorting", Choices.SORTING, "Sorcery", "Look at the top four cards of your library. Put two of them into your hand and the rest " +
+            "into your graveyard."),
+        free("lottery", Choices.LOTTERY, "Sorcery", "Reveal the top four cards of your library. Put a random creature card from among them onto " +
+            "the battlefield. Put the rest on the bottom of your library in a random order."),
         free("unveiling", Choices.UNVEILING, "Sorcery", "Reveal the top four cards of your library. You may put a creature card from among them " +
             "into your hand. Put the rest on the bottom of your library in a random order."),
         free("glimpse", Choices.GLIMPSE, "Sorcery", "Look at the top four cards of your library. You may reveal a creature card from among them " +
@@ -326,6 +372,10 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         Invented(DefinitionFace("whelp", Choices.WHELP, typeLine = "Creature — Elemental Dragon", manaCost = "{1}{R}", power = "2", toughness = "2"),
             OracleCard(Choices.WHELP, "{1}{R}", "Creature — Elemental Dragon", "", "2", "2")),
         free("lancer", Choices.LANCER, "Creature — Elemental Soldier", "When this creature enters, it deals 2 damage to target creature an opponent controls.", "1", "1"),
+        free("scout", Choices.SCOUT, "Creature — Merfolk Scout", "When this creature enters, it explores. (Reveal the top card of your library. " +
+            "Put that card into your hand if it's a land. Otherwise, put a +1/+1 counter on this creature, then put the card back or put it into " +
+            "your graveyard.)", "1", "1"),
+        free("twin", Choices.TWIN, "Creature — Elemental", "When this creature enters, you gain 1 life.\nWhen this creature enters, you may draw a card.", "1", "1"),
         free("tollkeeper", Choices.TOLLKEEPER, "Creature — Elemental", "When this creature enters, you may pay {1}. If you do, draw a card.", "1", "1"),
         Invented(DefinitionFace("broodraider", Choices.BROODRAIDER, typeLine = "Creature — Elemental Warrior", manaCost = "{2}{R}",
             rulesText = BROODRAIDER_TEXT, power = "2", toughness = "2"),
@@ -362,7 +412,13 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
     /** The player who doesn't start. */
     val other: String = if (startingPlayer == a) b else a
 
+    /** The deck places the start's shuffle deals Alice's opening hand from, by card. */
+    private val handPlaces: Map<Int, Invented> = if (aliceHand.isEmpty()) emptyMap() else
+        singleStreamOrder(LineRandom.secret(ByteArray(32) { 3 }), listOf(startingPlayer, if (startingPlayer == a) b else a).indexOf(a), 30)
+            .take(aliceHand.size).zip(aliceHand.map { choiceCards[it] ?: error("no card $it") }).toMap()
+
     private val decks = listOf(a, b).associateWith { p -> List(30) { i -> f.id("$p/card/$i") to when {
+        p == a && i in handPlaces -> handPlaces.getValue(i)
         aliceChoices.isNotEmpty() && p == a -> aliceChoices[i % aliceChoices.size]
         bobChoices.isNotEmpty() && p == b -> bobChoices[i % bobChoices.size]
         dungeons && p == a -> if (i % 3 == 0) mountain else map

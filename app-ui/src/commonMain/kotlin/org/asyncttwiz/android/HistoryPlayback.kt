@@ -309,7 +309,15 @@ class HistorySceneAnimation(initial: TableScene) {
                 // STK-006, STK-045 (owner playtest 2026-11-04): a spell's card no longer drawn where it was cast from (its
                 // hand) takes off as its entry; it isn't also left fading out there
                 val real = "card/${item.sourceId}"
-                if (real !in end && start[real]?.item?.projection == false) start = start - real
+                if (real !in end && start[real]?.item?.projection == false) {
+                    // TBL-125 (owner, 2026-12-01: your own sacrifice as a cost showed no death marker on your table): only a spell is
+                    // its card; an ability's source that left with its cost (sacrificed, exiled, returned, discarded) goes its own
+                    // way from where it was (a death's marker first when it died), as on the other player's table
+                    if (!item.vanishes) start = start - real
+                    else AppLog.info("game", "Ability entry ${item.cardId?.take(24)} arrives at ${shuffleCursor?.take(8)}: its source " +
+                        "${item.sourceId?.take(8)} left ${start[real]?.item?.zone} with its cost and moves on its own" +
+                        if (item.sourceId in dying) " (died: its death's marker first)" else "")
+                }
                 continue
             }
             val pile = destination.items.firstOrNull { it.kind == TableItemKind.PILE && arrival.item.cardId in it.cards } ?: continue
@@ -409,6 +417,22 @@ class HistorySceneAnimation(initial: TableScene) {
         }.mapTo(HashSet()) { it.item.animationId }
         if (dyingIds.isNotEmpty()) AppLog.info("game", "Death marker at ${shuffleCursor?.take(8)}: " +
             "${dyingIds.joinToString { it.removePrefix("card/").take(8) }} for ${deathMarkDuration()} ms before flying to the graveyard")
+        // TBL-125 (owner, 2026-12-01: a sacrifice paid as a cost showed no marker on its player's table): a death told that shows no
+        // marker says where its card was at the move's start and end
+        // TBL-125: every battlefield card that leaves it in this move, with whether it was told as a death (the log of a missing marker)
+        val leaving = start.values.filter { it.item.kind == TableItemKind.CARD && !it.item.projection && it.item.viewport != "combat" &&
+            it.item.zone == PlayZone.BATTLEFIELD && end[it.item.animationId].let { e -> e == null || e.item.zone != PlayZone.BATTLEFIELD } }
+        if (leaving.isNotEmpty() && !takenBack) AppLog.info("game", "Leaving the battlefield at ${shuffleCursor?.take(8)}: " + leaving.joinToString {
+            "${it.item.cardId?.take(8)} (${if (it.item.cardId in dying) "died, marked" else "no death told"})" })
+        val marked = dyingIds.mapNotNullTo(HashSet()) { start[it]?.item?.cardId }
+        // (a death still told on a later board, its card drawn only off the battlefield by then, e.g. a graveyard card in the hand
+        // row, ZON-079, is no missing marker)
+        val unmarked = dying.filter { id -> id !in marked && start.values.none { it.item.cardId == id && it.item.zone != PlayZone.BATTLEFIELD } }
+        fun at(items: Map<String, HistoryAnimatedItem>, id: String) = items.values.filter { it.item.cardId == id }
+            .joinToString("+") { "${it.item.zone}${if (it.item.projection) " projection" else ""}${if (it.item.viewport == "combat") " combat" else ""}" }
+            .ifEmpty { "nowhere drawn" }
+        if (unmarked.isNotEmpty() && !takenBack) AppLog.info("game", "Death without a marker at ${shuffleCursor?.take(8)}: " + unmarked.joinToString { id ->
+            "${id.take(8)} (from ${at(start, id)} to ${at(end, id)})" })
         // Rotation changes its endpoint AABB/anchor too; that alone is not a move. Any other
         // transition (including a move alongside a tap) keeps the longer scene duration.
         rotatingCardIds = end.values.mapNotNull { b ->

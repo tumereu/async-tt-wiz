@@ -160,6 +160,8 @@ object StackAbilityText {
     /** Target phrases replaced by markers while a text is shortened, then read back as [TargetedText.Part]s. */
     private class Marks(private val item: StackItem) {
         private val groups = mutableListOf<List<String>>()
+        /** Each marker's phrase as printed ("target player", "any target"). */
+        private val phrases = mutableListOf<String>()
 
         /** [text] with each of [spans] (by slot key) whose slot has targets chosen as a marker; spans of one phrase share it. */
         fun mark(text: String, spans: List<Pair<arcanum.api.TextSpan, String>>): String {
@@ -171,6 +173,7 @@ object StackAbilityText {
                 if (span.start < at) continue
                 out.appendRange(text, at, span.start).append(MARK_OPEN).append(groups.size).append(MARK_CLOSE)
                 groups += keys
+                phrases += text.substring(span.start, span.end)
                 at = span.end
             }
             return out.appendRange(text, at, text.length).toString()
@@ -184,7 +187,7 @@ object StackAbilityText {
             for (m in MARKER.findAll(marked)) {
                 if (m.range.first > at) parts += TargetedText.Part.Plain(marked.substring(at, m.range.first))
                 val keys = groups[m.groupValues[1].toInt()]
-                parts += TargetedText.Part.Targets(keys)
+                parts += TargetedText.Part.Targets(keys, phrases[m.groupValues[1].toInt()])
                 placed += keys
                 at = m.range.last + 1
             }
@@ -206,7 +209,7 @@ object StackAbilityText {
     }
 
     /** The whole text [effect] shortens: an ability's ([of]) or a spell's own; null for a permanent spell without one. */
-    private fun text(item: StackItem, rulesText: String?): String? = when (item.kind) {
+    fun text(item: StackItem, rulesText: String?): String? = when (item.kind) {
         StackItemKind.Activated, StackItemKind.Triggered -> of(item, rulesText)
         else -> (item.ability as? Ability.Spell)?.text
     }
@@ -218,13 +221,19 @@ object StackAbilityText {
     private val REMINDER_TEXT = Regex("\\(([^)]*)\\)")
     private val TRIGGER_WORDS = Regex("^(When|Whenever|At)\\b[^,]*,\\s*", RegexOption.IGNORE_CASE)
     private val X_WORD = Regex("\\bX\\b")
+    /** A Saga's chapter numbers in front of a chapter ability (CR 714.2b: "I, II — …"). */
+    private val CHAPTER = Regex("^[IVX]+(?:, [IVX]+)* — ")
+    /** An ability word (or flavor word) in front of a trigger condition (CR 207.2c: "Landfall — Whenever …"). */
+    private val ABILITY_WORD = Regex("^[^—]+ — (?=(When|Whenever|At)\\b)", RegexOption.IGNORE_CASE)
 
     /**
      * A short form of an effect's [text] (owner playtest 2026-11-07: "each opponent mills 14 cards"): on one line, without
      * reminder text (a bare keyword line reads as its reminder: "Cycling {R} ({R}, Discard this card: Draw a card.)" →
      * "draw a card"), without an [activated] ability's cost or a [triggered] ability's trigger condition, without the
      * [source]'s own name in front, numbers two to twenty as digits, X as [x] when known, a lower-case first word unless it
-     * begins a name, and no closing full stop.
+     * begins a name, is all capitals (X) or is the [source]'s first word (a legendary's short name), and no closing full
+     * stop. A Saga's chapter ability keeps its chapter numbers as printed ("III — Destroy target creature"); a trigger's
+     * ability word goes with its condition ("Landfall — Whenever …, you gain 1 life" → "you gain 1 life").
      */
     fun short(text: String, source: String? = null, x: Int? = null, activated: Boolean = false, triggered: Boolean = false): String {
         var t = text.lines().map { it.trim().removePrefix("•").trim() }.filter { it.isNotEmpty() }.joinToString(" ")
@@ -233,13 +242,20 @@ object StackAbilityText {
         val fromReminder = reminder != null && bare.none { it == '.' || it == ':' }
         t = if (fromReminder && reminder != null) reminder else bare
         if (activated || fromReminder) t.indexOf(':').takeIf { it >= 0 }?.let { t = t.substring(it + 1).trim() }
+        val chapter = CHAPTER.containsMatchIn(t)
+        if (triggered && !chapter) t = ABILITY_WORD.replace(t, "")
         if (triggered) t = TRIGGER_WORDS.replace(t, "")
         if (source != null && t.startsWith("$source ")) t = t.removePrefix("$source ")
         t = NUMBER_WORDS.replace(t) { (NUMBERS.indexOf(it.value) + 2).toString() }
         if (x != null) t = X_WORD.replace(t, x.toString())
         t = t.trim().removeSuffix(".").trim()
         val words = t.split(' ')
-        if (words[0].firstOrNull()?.isUpperCase() == true && words.getOrNull(1)?.firstOrNull()?.isUpperCase() != true)
+        // STK-130: an all-capital first word (a chapter number, X) and a legendary's short name (CR 201.4b) keep their case
+        val letters = words[0].filter { it.isLetter() }
+        val capitals = letters.isNotEmpty() && letters.all { it.isUpperCase() } && (letters.length > 1 || letters == "X" || letters == "I")
+        val shortName = source != null && words[0] == source.substringBefore(' ')
+        if (!chapter && !capitals && !shortName && words[0].firstOrNull()?.isUpperCase() == true &&
+            words.getOrNull(1)?.firstOrNull()?.isUpperCase() != true)
             t = t.replaceFirstChar { it.lowercase() }
         return t
     }
@@ -257,9 +273,12 @@ object StackAbilityText {
      * name would ("Speed's ability"); null for an item with a source or another origin, or a rule the glossary doesn't name
      * (logged as an error).
      */
-    fun ruleName(item: StackItem): String? {
-        if (item.source != null) return null
-        val rule = item.origin as? AbilityOrigin.Rule ?: return null
+    fun ruleName(item: StackItem): String? = ruleName(item.source, item.origin)
+
+    /** [ruleName] of an ability with [source] and [origin] (a trigger waiting to be put on the Stack, CR 603.3b). */
+    fun ruleName(source: arcanum.engine.state.ObjectId?, origin: AbilityOrigin?): String? {
+        if (source != null) return null
+        val rule = origin as? AbilityOrigin.Rule ?: return null
         return arcanum.api.RulesGlossary.state(rule.name)?.name
             ?: null.also { Faults.report("StackAbilityText", "rule ability without a glossary name", mapOf("rule" to rule.name)) }
     }
@@ -321,8 +340,9 @@ data class TargetedText(val parts: List<Part>, val unplaced: List<String>) {
     sealed interface Part {
         /** Text as printed (shortened, X filled in). */
         data class Plain(val text: String) : Part
-        /** The targets chosen for the slots [keys] (keys of the Stack item's targets), named together in this place. */
-        data class Targets(val keys: List<String>) : Part
+        /** The targets chosen for the slots [keys] (keys of the Stack item's targets), named together in this place, where the
+         * text printed [phrase] ("target player", "any target"). */
+        data class Targets(val keys: List<String>, val phrase: String = "") : Part
     }
 
     /** The text with each [Part.Targets] as [names] gives it. */

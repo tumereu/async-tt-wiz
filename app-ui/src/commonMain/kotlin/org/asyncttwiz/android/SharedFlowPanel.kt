@@ -597,7 +597,8 @@ private fun prompt(flows: SharedFlowController, flow: SharedShown, play: TableBo
     is Decision.May -> decision.text
     is Decision.ChooseObjects -> decision.text
     is Decision.Manual -> decision.text
-    is Decision.Targets -> "${sourceName(flows, flow, play, decision)}: ${targetPrompt(decision)}"
+    // STK-047 (owner rule, 2026-12-04): in the card's own words
+    is Decision.Targets -> "${sourceName(flows, flow, play, decision)}: ${targetPrompt(decision, flows.pickText(play)?.now)}"
     is Decision.OrderTriggers -> "the order of their triggers."
     is Decision.LegendRule -> "which ${decision.name} to keep."
     is Decision.ChooseReplacement -> "which replacement applies first."

@@ -1,0 +1,1 @@
+Prepare deck of a pod game whose sideboard limit is 15, scrolled to the Sideboard: its header reads "Sideboard · 16 / 15", the pod's limit after the count.

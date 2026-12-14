@@ -76,10 +76,74 @@ class EventTargetTextTest {
         StackItem(id, kind, bob, source, null, origin, targets = mapOf("target" to targets.toList()), timestamp = 30)
     private fun cast(vararg targets: TargetRef) = GameEvent("e", "p", "bob", EnginePart(0, listOf(
         EngineStep(Input.Cast(bob, ObjectId.Card(spark.card, 0)), listOf(Change.StackItemAdded(item(spark, StackItemKind.Spell, spark, *targets), null))))))
-    private fun text(event: GameEvent, viewer: String) = EngineEventText.of(event, state, viewer, names)
+    private fun text(event: GameEvent, viewer: String) = EngineEventText.of(event, state, viewer, names, Departed.NONE)
     private fun pieces(event: GameEvent, viewer: String) =
-        EngineEventText.pieces(text(event, viewer), EngineEventText.marks(event, state, viewer, names))
+        EngineEventText.pieces(text(event, viewer), EngineEventText.marks(event, state, viewer, names, Departed.NONE))
     private fun card(of: ObjectId) = TargetRef.Object(of)
+
+    // HIS-244, HIS-062 (problem report CEAT8F: an old cast read "targeting a card" with a "target that is nowhere" fault): a target
+    // older than the turns the engine keeps (no object, no last known information) reads as it left in a later loaded event:
+    // Bob's token where it was, by its name; Bob's card in his hand hidden from Alice, named to Bob; no fault
+    @Test fun aTargetGoneLongAgoReadsAsItLeftInALaterEvent() {
+        val token = id("bob.token")
+        val secret = id("bob.secret")
+        val tokenThere = GameObject(token, bob, bob, Zone.Battlefield, CardDefinition(Layout.Normal, listOf(FaceDefinition("Elemental Token"))),
+            token = true, timestamp = 40)
+        val tokenDead = tokenThere.copy(id = ObjectId.Card(token.card, 1), zone = Zone.Graveyard)
+        val secretInHand = card(secret, bob, Zone.Hand, "Ember Secret", 41)
+        val later = GameEvent("later", "p", "alice", EnginePart(0, listOf(EngineStep(null, listOf(
+            Change.ZoneChange(listOf(Move(tokenThere, tokenDead, 0, 0))), Change.Removed(listOf(arcanum.engine.change.Placed(tokenDead, 0))),
+            Change.ZoneChange(listOf(Move(secretInHand, secretInHand.copy(id = ObjectId.Card(secret.card, 1), zone = Zone.Graveyard), 0, 0))))))))
+        // Turn 5: the engine forgot turn 2's moves
+        val forgotten = GameState.of(players = listOf(PlayerState(alice, 20), PlayerState(bob, 20)), turn = TurnState(5, alice, TurnStep.PrecombatMain))
+        val departed = Departed.of(listOf(later))
+        val faults = mutableListOf<org.asyncttwiz.protocol.Fault>()
+        val sink = org.asyncttwiz.protocol.Faults.sink
+        org.asyncttwiz.protocol.Faults.sink = { faults += it }
+        try {
+            // (the spell's card is gone from this bare board too: "a card")
+            assertEquals("Bob cast a card targeting Bob's Elemental Token", EngineEventText.of(cast(TargetRef.Object(token)), forgotten, "alice", names, departed))
+            assertEquals("Bob cast a card targeting a card in Bob's hand", EngineEventText.of(cast(TargetRef.Object(secret)), forgotten, "alice", names, departed))
+            assertTrue(EngineEventText.of(cast(TargetRef.Object(secret)), forgotten, "bob", names, departed).endsWith("targeting Ember Secret in your hand"))
+            assertEquals(emptyList(), faults.map { it.key })
+            // Without the loaded events it is the reported stand-in
+            assertTrue(EngineEventText.of(cast(TargetRef.Object(token)), forgotten, "alice", names, Departed.NONE).endsWith("targeting a card"))
+            assertEquals(listOf("EngineEventText: target that is nowhere"), faults.map { it.key }.distinct())
+        } finally { org.asyncttwiz.protocol.Faults.sink = sink }
+    }
+
+    // HIS-244 (fault PHKN2U: "Stack target without a name"): Bob's activation copying a trigger of his targeted that trigger;
+    // two turns later the engine has forgotten the trigger (no Stack item, no recorded event), and the trigger's source has
+    // left too: the text names the trigger by its source as it was in the loaded events, no fault
+    @Test fun anAbilityTargetingATriggerGoneLongAgoNamesIt() {
+        val warden = id("bob.warden")
+        val wardenThere = card(warden, bob, Zone.Battlefield, "Ember Warden", 50)
+        val trigger = StackItem(ObjectId.StackItem("stack:trigger:184"), StackItemKind.Triggered, bob, warden, null,
+            AbilityOrigin.Printed(0, 0), timestamp = 51)
+        val copier = StackItem(ObjectId.StackItem("stack:activated:185"), StackItemKind.Activated, bob, herald, null,
+            AbilityOrigin.Printed(0, 0), targets = mapOf("target" to listOf(TargetRef.Object(trigger.id))), timestamp = 52)
+        val triggered = GameEvent("trig", "p", "bob", EnginePart(0, listOf(EngineStep(null, listOf(Change.StackItemAdded(trigger, 0))))))
+        val activated = GameEvent("act", "p", "bob", EnginePart(0, listOf(
+            EngineStep(Input.Activate(bob, herald, AbilityOrigin.Printed(0, 0)), listOf(Change.StackItemAdded(copier, 0))))))
+        val later = GameEvent("later", "p", "bob", EnginePart(0, listOf(EngineStep(null, listOf(
+            Change.StackItemRemoved(copier, 0), Change.StackItemRemoved(trigger, 0),
+            Change.ZoneChange(listOf(Move(wardenThere, wardenThere.copy(id = ObjectId.Card(warden.card, 1), zone = Zone.Exile), 0, 0))))))))
+        // Turn 5: the engine forgot turn 3's Stack; the warden's card has left the board this test keeps
+        val forgotten = GameState.of(players = listOf(PlayerState(alice, 20), PlayerState(bob, 20)),
+            objects = state.objects.filterKeys { it == herald }, battlefield = listOf(herald), turn = TurnState(5, alice, TurnStep.PrecombatMain))
+        val departed = Departed.of(listOf(triggered, activated, later))
+        val faults = mutableListOf<org.asyncttwiz.protocol.Fault>()
+        val sink = org.asyncttwiz.protocol.Faults.sink
+        org.asyncttwiz.protocol.Faults.sink = { faults += it }
+        try {
+            assertEquals("Bob activated Ember Herald's ability targeting Ember Warden's ability",
+                EngineEventText.of(activated, forgotten, "alice", names, departed))
+            assertEquals(emptyList(), faults.map { it.key })
+            // Without the loaded events it is the reported stand-in
+            assertTrue(EngineEventText.of(activated, forgotten, "alice", names, Departed.NONE).endsWith("targeting a spell or ability"))
+            assertEquals(listOf("EngineEventText: Stack target without a name"), faults.map { it.key }.distinct())
+        } finally { org.asyncttwiz.protocol.Faults.sink = sink }
+    }
 
     // HIS-243, HIS-244, HIS-240: a creature target by whose it is, for both players, in its controller's colour
     @Test fun aSpellNamesItsTarget() {
@@ -126,7 +190,7 @@ class EventTargetTextTest {
         val onStack = GameState.of(players = state.players, objects = state.objects, battlefield = state.battlefield,
             stack = listOf(spark, ability.id), stackItems = mapOf(ability.id to ability), turn = state.turn)
         assertEquals("You cast Storm Spark targeting Ember Herald's ability",
-            EngineEventText.of(cast(card(ability.id)), onStack, "bob", names))
+            EngineEventText.of(cast(card(ability.id)), onStack, "bob", names, Departed.NONE))
     }
 
     // HIS-245, HIS-091 (owner 2026-11-21): what was attacked: a player, a planeswalker, a battle, with how many each
@@ -153,7 +217,7 @@ class EventTargetTextTest {
         assertEquals("You cast Storm Spark targeting a card in Alice's library", text(cast(card(inLibrary)), "bob"))
         assertEquals("Bob cast Storm Spark targeting a card in your library", text(cast(card(inLibrary)), "alice"))
         for (target in listOf(hidden, inHand, inLibrary)) {
-            val marks = EngineEventText.marks(cast(card(target)), state, "bob", names)
+            val marks = EngineEventText.marks(cast(card(target)), state, "bob", names, Departed.NONE)
             assertTrue(marks.none { "Ember Lurker" in it.text || "Ember Secret" in it.text || "Ember Depths" in it.text }, "$marks")
             assertTrue(pieces(cast(card(target)), "bob").none { (text, _) -> "Ember" in text }, "${pieces(cast(card(target)), "bob")}")
         }

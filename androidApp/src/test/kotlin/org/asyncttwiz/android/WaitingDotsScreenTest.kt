@@ -154,7 +154,8 @@ class WaitingDotsScreenTest {
         dotIn("navigation-pod-p-build2", WaitingDot.Build)
         dotIn("navigation-game-g-wait", null)
         shot("side-menu-pod", "The side menu opened over Sealed league: Rochester Friday's row has a green dot for Alex's deck to build " +
-            "there, Sealed league (open) and Crackling Mist (Riley's move) have none.")
+            "there, Sealed league (open) and Crackling Mist (Riley's move) have none; each name on its own full-width line, the " +
+            "avatars under it.")
     }
 
     // LOB-269: the side menu in a game's table: your move in another game and an invitation red, the open game none; LOB-018:
@@ -246,7 +247,8 @@ class WaitingDotsScreenTest {
         assertTrue(compose.onNodeWithTag("navigation-pod-p-chat").getUnclippedBoundsInRoot().bottom <=
             compose.onNodeWithTag("navigation-game-g-quiet").getUnclippedBoundsInRoot().top, "the green rows before the rest")
         shot("unread-side-menu", "The side menu with the same unread messages: Cube night's and Crackling Mist's rows come first, each with " +
-            "a green dot and the chat bubble after its name (Cube night's longer waiting); Azure Spark has neither.")
+            "a green dot and the chat bubble after its name (Cube night's longer waiting); Azure Spark has neither; each name on " +
+            "its own full-width line, the avatars under it.")
         // Looking at Crackling Mist: its row has neither (its chat button shows them)
         compose.runOnIdle {
             fixtures.lobby.seed(fixtures.lobby.state.copy(selected = chattyGame.id))

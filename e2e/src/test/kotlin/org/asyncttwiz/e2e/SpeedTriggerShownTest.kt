@@ -49,7 +49,7 @@ class SpeedTriggerShownTest : E2e() {
 
     private fun E2ePlayer.speed(): Int = state.player(alice.me).statuses.filterIsInstance<PlayerStatus.Speed>().singleOrNull()?.value ?: 0
 
-    // STK-022, HIS-112, CR 702.179d: the speed increase shown in the middle of both tables is "Speed's ability"
+    // STK-022, HIS-112, CR 702.179d: the speed increase shown in the middle of both tables is named "Speed's …"
     @Test fun theSpeedIncreaseShownInTheMiddleIsNamedSpeed() {
         startGame(TestDeck.racers(), TestDeck.sparks(), aliceSettings = PlaySettings(assume = AssumeResolves.Always),
             deal = { a, _ -> listOf("Mountain", "Ember Racer", "Storm Spark").all { it in hand(a) } })
@@ -77,8 +77,10 @@ class SpeedTriggerShownTest : E2e() {
             }
         }
         val log = shown.toMap()
-        assertTrue(log[alice.name].orEmpty().any { "Speed's ability" in it }, "Alice's own trigger shown by its rule's name: $log")
-        assertTrue(log[bob.name].orEmpty().any { "Speed's ability" in it }, "Alice's trigger shown on Bob's table by its rule's name: $log")
+        // Alice's table shows her own trigger from a board its entry isn't on yet (named from the play itself), Bob's as its Stack
+        // line names it ("Speed's triggered ability · …", STK-057)
+        assertTrue(log[alice.name].orEmpty().any { it.startsWith("Speed's ") }, "Alice's own trigger shown by its rule's name: $log")
+        assertTrue(log[bob.name].orEmpty().any { it.startsWith("Speed's ") }, "Alice's trigger shown on Bob's table by its rule's name: $log")
         assertTrue(log.values.flatten().none { "Ability's ability" in it }, "no stand-in name: $log")
         assertEquals(emptyList(), faults.filter { it.key.startsWith("PlayShows") || it.key.startsWith("StackAbilit") }, "no stand-in reported")
         assertTrue(alice.leaks.leaks.isEmpty() && bob.leaks.leaks.isEmpty(), "${alice.leaks.leaks} ${bob.leaks.leaks}")

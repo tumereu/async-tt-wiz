@@ -112,8 +112,8 @@ class ZnrChunk07aEffectsTest {
         Keyword.Flying,
         Keyword.DoubleStrike,
         triggered(on(EventPattern.Damage(and(creature, you), RecipientFilter(players = PlayerFilter.Any), combat = true)),
-            doing(Effect.GainLife(Players.You, Value.EventAmount)),
-            doing(Effect.GainLife(Players.EventPlayer, Value.EventAmount))),
+            // CR 608.2f: one action on both players, who gain life simultaneously
+            doing(Effect.GainLife(Players.Each(PlayerFilter.Or(listOf(PlayerFilter.You, PlayerFilter.Is(Players.EventPlayer)))), Value.EventAmount))),
         triggered(stepBegins(TurnStep.End, PlayerFilter.You),
             doing(Effect.LoseGame(Players.Each(PlayerFilter.ThisTurn(EventPattern.Attack(ObjectFilter.Is(Objects.Self),
                 target = RecipientFilter(players = PlayerFilter.Any)))))),

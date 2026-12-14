@@ -310,7 +310,8 @@ class BroChunk01PowerstoneTest {
         triggered(entersSelf, createPowerstone()),
     )
 
-    // CR 111.2: the opponent's token is created under their control; CR 701.20a: reveal and put into your hand
+    // CR 111.2: the opponent's token is created under their control, at the same time as yours (one action, CR 608.2f); CR 701.20a: reveal
+    // and put into your hand
     @Test
     fun vaultSpider() = card(
         name = "Vault Spider",
@@ -324,7 +325,8 @@ class BroChunk01PowerstoneTest {
         pt = "2/4",
     ) parsesTo abilities(
         Keyword.Reach,
-        triggered(entersSelf, createPowerstone(), createPowerstone(players = Players.Target("opponent")), targets = listOf(targetOpponent)),
+        triggered(entersSelf, createPowerstone(players = Players.Each(PlayerFilter.Or(listOf(PlayerFilter.You, PlayerFilter.Is(Players.Target("opponent")))))),
+            targets = listOf(targetOpponent)),
         activated(manaCost("{7}"),
             doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(4), fromTop = true), Players.You, bind = "seen")),
             Step.Choose(Choice.Objects(artifact, n(0), n(1), from = Objects.Bound("seen")), bind = "chosen", chooser = Players.You),

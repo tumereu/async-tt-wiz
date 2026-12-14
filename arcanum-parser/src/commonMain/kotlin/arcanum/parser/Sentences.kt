@@ -4758,11 +4758,11 @@ internal class Sentences(
             if (context.it != Objects.Self && context.it != Objects.EventObject(EventRole.After)) return@let
             return effect(m.groupValues[1] + " this permanent" + m.groupValues[2], context)
         }
-        // znr chunk 07: Angel of Destiny: "you and that player each gain that much life." in a "deals combat damage to a player" trigger (you first,
-        // then the player dealt the damage: two life-gain events, one for each player, CR 608.2c, 120.3)
+        // znr chunk 07: Angel of Destiny: "you and that player each gain that much life." in a "deals combat damage to a player" trigger: one
+        // action on both players, who gain life simultaneously (CR 608.2f), not one after the other
         if (sentence.replaceFirstChar { it.uppercase() } == "You and that player each gain that much life." && context.event is EventPattern.Damage) {
             val much = context.thatMany() ?: return null
-            return listOf(Step.Do(Effect.GainLife(Players.You, much)), Step.Do(Effect.GainLife(Players.EventPlayer, much)))
+            return listOf(Step.Do(Effect.GainLife(Players.Each(PlayerFilter.Or(listOf(PlayerFilter.You, PlayerFilter.Is(Players.EventPlayer)))), much)))
         }
         // znr chunk 07: Angel of Destiny: "each player this creature attacked this turn loses the game." (a planeswalker or battle attacked isn't
         // its controller attacked, CR 506.3; CR 104.3e)
@@ -4868,9 +4868,11 @@ internal class Sentences(
         }
         Znr.ADDITIONAL_COMBAT_THEN_UNTAP_AT_ITS_BEGINNING.matchEntire(text)?.let {
             val yours = ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.You)))
-            return listOf(Step.Do(Effect.ExtraCombat()),
+            // CR 500.8, 603.7: "that combat" is the phase this adds, not whichever combat begins next (two such added in one main phase each
+            // untap at their own)
+            return listOf(Step.Do(Effect.ExtraCombat(mark = "combat")),
                 Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.BeginningOfCombat, PlayerFilter.Any)),
-                    Instructions(steps = listOf(Step.Do(Effect.Untap(Objects.Each(yours))))), duration = arcanum.api.Duration.EndOfTurn)))
+                    Instructions(steps = listOf(Step.Do(Effect.Untap(Objects.Each(yours))))), duration = arcanum.api.Duration.EndOfTurn, inPhase = "combat")))
         }
         return null
     }
@@ -38223,7 +38225,8 @@ internal class Sentences(
             val create = (effect("Create ${m.groupValues[1]}.", context)?.singleOrNull() as? Step.Do)?.effect as? Effect.CreateToken ?: return@let
             val opponent = ltrNewSlotName(context, "opponent")
             context.targets += TargetSlot(opponent, TargetKind.Players(PlayerFilter.Opponent), min = Value.Fixed(1), max = Value.Fixed(1))
-            return listOf(Step.Do(create), Step.Do(create.copy(controller = Players.Target(opponent))))
+            // CR 608.2f: one action on both players: the tokens are created simultaneously, one event
+            return listOf(Step.Do(create.copy(controller = Players.Each(PlayerFilter.Or(listOf(PlayerFilter.You, PlayerFilter.Is(Players.Target(opponent))))))))
         }
         // ltr chunk 05: "If the sacrificed creature was legendary, amass Orcs 2." (the cost's sacrificed object as it last existed, CR 608.2h)
         Ltr.IF_THE_SACRIFICED_WAS.matchEntire(sentence)?.let { m ->

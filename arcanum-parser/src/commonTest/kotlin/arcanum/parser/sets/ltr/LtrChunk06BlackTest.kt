@@ -115,7 +115,9 @@ class LtrChunk06BlackTest {
             III — Create three tapped 1/1 white Spirit creature tokens with flying.
         """,
     ) parsesTo abilities(
-        chapter(1, createFood(), doing(Effect.CreateToken(food, n(1), Players.Target("opponent"))), targets = listOf(targetOpponent)),
+        // CR 608.2f: one action on both players: the two Foods are created simultaneously
+        chapter(1, doing(Effect.CreateToken(food, n(1), Players.Each(PlayerFilter.Or(listOf(PlayerFilter.You, PlayerFilter.Is(Players.Target("opponent"))))))),
+            targets = listOf(targetOpponent)),
         chapter(2, loseLife(3, Players.Each(PlayerFilter.Opponent)), createTreasure()),
         chapter(3, doing(Effect.CreateToken(spiritFlyer, n(3), Players.You, tapped = true))),
     )

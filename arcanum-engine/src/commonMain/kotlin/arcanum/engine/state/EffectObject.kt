@@ -74,6 +74,8 @@ data class DelayedTrigger(
     val laterTurn: Boolean = false,
     /** dmr: triggers only during the turn of this name (TurnState.extraTurnKey). */
     val inTurn: String? = null,
+    /** znr: triggers only during the additional phase of this name (TurnState.phaseKey). */
+    val inPhase: String? = null,
     /** The words of the ability that created it which say this delayed trigger ("At the beginning of the next end step,
      * return that card …"), as its own text when it triggers (CR 603.7a); null when the creating ability has no text. */
     val text: String? = null,

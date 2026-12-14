@@ -775,7 +775,10 @@ private fun engineName(play: TableBoard, id: ObjectId): String? {
     if (item != null && (item.copyOf != null || item.kind is StackItemKind.SpellCopy)) play.engine?.state?.let { state ->
         return org.asyncttwiz.automatum.ShownNames.of(state, item) { it?.let { s -> sourceName(play, s) } } }
     val ability = item != null && (item.kind is StackItemKind.Activated || item.kind is StackItemKind.Triggered)
-    return sourceName(play, id)?.let { if (ability) "$it's ability" else it }
+    // STK-022 (owner playtest 2026-12-14): an ability the rules give a player, with no source, by its rule's name ("Speed's
+    // ability"), never "your spell"
+    val name = sourceName(play, id) ?: item?.let { org.asyncttwiz.automatum.StackAbilityText.ruleName(it) }
+    return name?.let { if (ability) "$it's ability" else it }
 }
 
 /** The name of engine object [id] (a Stack item's source) as the board's viewer may see it, or null. */

@@ -10,6 +10,10 @@ Changes the owner wants but that are not built yet. The feature catalog
 
 ## Ready to build
 
+Owner, 2026-12-14:
+
+- Companions (HIS-091, HIS-112): companions are not properly supported yet. When companion support is built, putting your companion into your hand (the special action of CR 702.139c) gets its own event text and play shown ("Bob put <card> into their hand"), instead of today's generic "Bob used <card>" play shown (which logs a fault, `PlayShows.special`) and "activated <card>'s ability" log line; `CastFlow.specialActionDone` has no companion case yet.
+
 After 0.3.5 (owner, 2026-11-27):
 
 - See a Stack entry's targets again (STK-018, STK-058, STK-126): holding an entry in the Stack list (on its text part, so holding its card still inspects it, TBL-104) fades the Stack list out while held and draws that entry's target arrows and highlights on the table, so any entry's targets can be looked up again, not only the top one's.

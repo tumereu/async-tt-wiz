@@ -52,6 +52,7 @@ import kotlinx.coroutines.launch
 import org.asyncttwiz.protocol.CardVisibility
 import org.asyncttwiz.protocol.CombatStackRules
 import org.asyncttwiz.protocol.PlayZone
+import org.asyncttwiz.protocol.PlayCard
 import org.asyncttwiz.protocol.game.GameDevice
 import org.asyncttwiz.storage.ArtworkReference
 import kotlin.concurrent.Volatile
@@ -104,7 +105,8 @@ object PlayShows {
                 PlayShown(caption.plain(), caption, own, face = face, covered = face == null, copy = true)
             } else {
                 val ability = effect?.let { StackAbilities.of(play, entry, viewer) }
-                    ?: StackAbilityShown(true, name ?: unnamed(visible, "Ability", show), "", copy = true)
+                    ?: StackAbilityShown(true, name ?: sourceless(card, show) ?: unnamed(visible, "Ability", show), "", copy = true)
+                logNamed(show, effect != null, card, visible, ability)
                 val source = choiceCard(play, viewer, "play-show/source", effect?.sourceId, visible, ability.source)
                 val caption = line ?: listOf(StackTextPiece(ability.name))
                 PlayShown(caption.plain(), caption, own, ability = ability, art = source.art, typeIcon = source.typeIcon, copy = true)
@@ -120,13 +122,42 @@ object PlayShows {
             GameDevice.PlayKind.Activated, GameDevice.PlayKind.Triggered -> {
                 val triggered = show.kind == GameDevice.PlayKind.Triggered
                 val ability = effect?.let { StackAbilities.of(play, entry, viewer) }
-                    ?: StackAbilityShown(triggered, name ?: unnamed(visible, "Ability", show), "")
+                    ?: StackAbilityShown(triggered, name ?: sourceless(card, show) ?: unnamed(visible, "Ability", show), "")
+                logNamed(show, effect != null, card, visible, ability)
                 val source = choiceCard(play, viewer, "play-show/source", effect?.sourceId ?: cardId, visible, ability.source)
                 val caption = line ?: listOf(StackTextPiece(ability.name))
                 PlayShown(caption.plain(), caption, own, ability = ability, art = source.art, typeIcon = source.typeIcon)
             }
             GameDevice.PlayKind.Special -> special(play, show, viewer, names)
         }
+    }
+
+    /**
+     * STK-022 (owner playtest 2026-12-14: speed's increase shown as "Ability's ability", unreported): the name of an ability
+     * [show] whose entry isn't on the board it is shown on, when it has no source card at all: nothing is hidden there, so it is
+     * named after the rule that gives it ("Speed", the play's [GameDevice.PlayShow.ability]), or a stand-in reported as a
+     * fault. Null when it has a source card ([card], or one [show] names), which is named as far as the viewer may see it.
+     */
+    private fun sourceless(card: PlayCard?, show: GameDevice.PlayShow): String? {
+        if (card != null || show.card != null) return null
+        return org.asyncttwiz.automatum.StackAbilityText.ruleName(null, show.ability)
+            ?: Faults.placeholder("PlayShows", "ability without a source or its rule's name", "Ability",
+                mapOf("entry" to show.entry.toString(), "kind" to show.kind.toString(), "origin" to show.ability.toString()))
+    }
+
+    /**
+     * Problem-report logging (owner playtest 2026-12-14): how the ability [show] was named when not from its entry on the board
+     * as the viewer sees it ([onBoard]): from its source card ([card], [visible] to the viewer or not), its rule, or a stand-in.
+     */
+    private fun logNamed(show: GameDevice.PlayShow, onBoard: Boolean, card: PlayCard?, visible: Boolean, ability: StackAbilityShown) {
+        val how = when {
+            onBoard && card != null && visible -> return
+            card != null -> if (visible) "its source card ${card.id.take(24)}" else "its source card ${card.id.take(24)}, hidden from the viewer"
+            show.card != null -> "its source card ${show.card?.value?.take(24)}, not on the board: a stand-in"
+            else -> "its rule ${show.ability ?: "(none: a stand-in)"}"
+        }
+        AppLog.info("game", "Play shown ${show.kind::class.simpleName} ${show.entry} named '${ability.name}' from $how " +
+            "(its entry ${if (onBoard) "on the board" else "not on the board shown"})")
     }
 
     /**

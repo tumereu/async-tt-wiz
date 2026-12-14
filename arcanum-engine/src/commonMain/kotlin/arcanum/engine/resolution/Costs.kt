@@ -107,7 +107,10 @@ internal object Costs {
                 val o = state.obj(id)!!
                 (if (part.kind == null) o.counters.sumOf { it.count } else o.counters(part.kind!!)) >= scope.value(part.amount)
             }
-            is CostPart.PutCounters, is CostPart.GetCounters -> true
+            // khm fixes: counters on the source itself go wherever it is ("you may put a voyage counter on it" of a card in exile, CR 122.1),
+            // and can't be put once it is gone (CR 400.7)
+            is CostPart.PutCounters -> part.on != CostObjects.Self || scope.self?.let { state.obj(it) } != null
+            is CostPart.GetCounters -> true
             is CostPart.Loyalty -> scope.value(part.amount) >= 0 ||
                 (scope.self?.let { state.obj(it)?.counters(CounterKind.Loyalty) } ?: 0) >= -scope.value(part.amount)
             is CostPart.Mill -> state.player(payer).library.size >= scope.value(part.count)
@@ -295,7 +298,8 @@ internal object Costs {
             }
             // msh: "Get five poison counters" (ward, CR 122.1)
             is CostPart.GetCounters -> Actions.putCounters(act, cause, TargetRef.Player(payer), part.kind, scope.value(part.amount), listOf(Meaning.Paid))
-            is CostPart.PutCounters -> choose(scope, payer, part.on, Zone.Battlefield, "put counters on").forEach { id ->
+            is CostPart.PutCounters -> (if (part.on == CostObjects.Self) listOfNotNull(scope.self?.takeIf { act.state.obj(it) != null })
+                else choose(scope, payer, part.on, Zone.Battlefield, "put counters on")).forEach { id ->
                 Actions.putCounters(act, cause, TargetRef.Object(id), part.kind, scope.value(part.amount), listOf(Meaning.Paid))
             }
             is CostPart.Loyalty -> scope.self?.let { id ->

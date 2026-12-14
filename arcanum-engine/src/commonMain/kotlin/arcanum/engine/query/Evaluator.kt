@@ -185,7 +185,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             ?: selfMemory(objects.name).takeIf { objects.name in arcanum.api.KeywordExpansions.COST_NAMES }
             // snc fixes: and, for a spell's own triggered ability while it is on the Stack ("When you cast this spell"), the spell's
             ?: ctx.self?.takeIf { objects.name in arcanum.api.KeywordExpansions.COST_NAMES }?.let { state.stackItems[it]?.names?.get(objects.name) })
-        is Objects.Remembered -> boundObjects(selfMemory(objects.key))
+        is Objects.Remembered -> boundObjects(if (objects.ofCreator) creatorMemory(objects.key) else selfMemory(objects.key))
         // inr chunk 05: an effect that outlasts its trigger finds the event's objects by name ("it doesn't untap during its controller's
         // next untap step" after an attack trigger)
         is Objects.EventObject -> ctx.event?.objects?.filter { it.role == objects.role }?.flatMap { it.ids }
@@ -197,7 +197,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         // isd: in a token's ability, the object that created it while it is still that object (CR 201.5a, 400.7)
         Objects.Creator -> listOfNotNull(ctx.self?.let { board.createdBy(it) }?.takeIf { state.obj(it) != null })
         // The source's new object after a zone change: bound by a flow that knows the move, else found in the log
-        Objects.SelfAfter -> ctx.names[SELF_AFTER]?.let { boundObjects(it) } ?: listOfNotNull(ctx.self?.let { board.readingLog(); Lki.newObject(state, it) })
+        // (only a source that has left has one: the log isn't read for one still there, so a view of "another creature" stays cached)
+        Objects.SelfAfter -> ctx.names[SELF_AFTER]?.let { boundObjects(it) }
+            ?: listOfNotNull(ctx.self?.takeIf { state.obj(it) == null }?.let { board.readingLog(); Lki.newObject(state, it) })
         Objects.Tested -> listOfNotNull(ctx.tested)
         // snc: the resolving activated ability, for what was spent to activate it (CR 602.2b)
         Objects.ThisAbility -> listOfNotNull(ctx.stackItem?.id)
@@ -278,7 +280,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     private fun could(filter: ObjectFilter, id: ObjectId, result: Boolean): Boolean = when (filter) {
         is ObjectFilter.And -> if (result) filter.all.all { could(it, id, true) } else filter.all.any { could(it, id, false) }
         is ObjectFilter.Or -> if (result) filter.any.any { could(it, id, true) } else filter.any.all { could(it, id, false) }
-        is ObjectFilter.Not -> could(filter.filter, id, !result)
+        is ObjectFilter.Not -> if (filter.filter == IS_SELF) matches(filter, id) == result else could(filter.filter, id, !result)
         ObjectFilter.Any, is ObjectFilter.Is, is ObjectFilter.Category, is ObjectFilter.ControlledBy, is ObjectFilter.OwnedBy,
         is ObjectFilter.InZone, is ObjectFilter.AbilityOf, is ObjectFilter.WasCast, is ObjectFilter.WasPaid,
         is ObjectFilter.HasStatus, ObjectFilter.SummoningSick, ObjectFilter.Paired, is ObjectFilter.HasCounter, is ObjectFilter.Targets,
@@ -309,6 +311,15 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         else {
             board.readingLog()
             (board.snapshot(self)?.linked?.takeIf { it.values.isNotEmpty() } ?: Lki.memory(state, self))?.get(key)
+        }
+    }
+
+    /** khm: what the object whose ability created the source (an emblem or token) keeps under [key]; after it left its zone, what it kept
+     * then (linked abilities on two objects, CR 607.1d). */
+    private fun creatorMemory(key: String): NamedValue? = ctx.self?.let { board.createdBy(it) }?.let { creator ->
+        state.obj(creator)?.linked?.get(key) ?: run {
+            board.readingLog()
+            (board.snapshot(creator)?.linked?.takeIf { it.values.isNotEmpty() } ?: Lki.memory(state, creator))?.get(key)
         }
     }
 
@@ -415,7 +426,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             ObjectFilter.Any -> true
             is ObjectFilter.And -> filter.all.all { matches(it, id) }
             is ObjectFilter.Or -> filter.any.any { matches(it, id) }
-            is ObjectFilter.Not -> !matches(filter.filter, id)
+            // "another" is neither the source nor the new object it became (CR 400.7, 603.10a): a dies trigger's "another creature card
+            // from your graveyard" never offers this card
+            is ObjectFilter.Not -> !matches(filter.filter, id) && !(filter.filter == IS_SELF && id in objects(Objects.SelfAfter))
             is ObjectFilter.Is -> id in objects(filter.objects)
             is ObjectFilter.Category -> when (filter.category) {
                 // dsk gaps: a copy of a card isn't a card (CR 109.1)
@@ -1202,6 +1215,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     companion object {
         /** Names flows bind for references the evaluator can't work out alone. */
         const val SELF_AFTER = "\$self-after"
+        private val IS_SELF: ObjectFilter = ObjectFilter.Is(Objects.Self)
         /** fin: the players of the event of the triggered ability that created an effect ([Players.EventPlayer] in it). */
         const val EVENT_PLAYERS = "\$event-players"
         /** inr: the objects of one role of the event of the triggered ability that created an effect ([Objects.EventObject] in it). */

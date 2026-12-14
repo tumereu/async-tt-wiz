@@ -31,6 +31,8 @@ internal class Batched(
     val scope: Scope, val moves: List<PlannedMove>, val postBind: String?, val noRegeneration: Boolean = false,
     val tokens: List<Actions.TokenRequest> = emptyList(), val tokenBind: String? = null, val attacking: arcanum.engine.state.TargetRef? = null,
     val attackChosen: Boolean = false,
+    /** khm fixes: the rest of the move's effect, once its objects have moved (and become these objects). */
+    val then: ((List<ObjectId>) -> Unit)? = null,
 )
 
 /**
@@ -218,6 +220,7 @@ internal object Steps {
         moving.forEach { b ->
             b.scope.bind(b.postBind, NamedValue.Objects(b.moves.mapNotNull { moved[it.id] }))
         }
+        moving.forEach { b -> b.then?.invoke(b.moves.mapNotNull { moved[it.id] }) }
     }
 
     /**
@@ -323,13 +326,30 @@ internal object Steps {
 
     /** A choice made during resolution (CR 608.2d): bound as [Step.Choose.bind], kept as card memory when [Step.Choose.remember]. */
     /** [sacrificing]: the chosen objects are sacrificed next, so one that can't be sacrificed isn't offered (CR 701.21a). */
+    /** khm: "choose 1, 2, or 3 at random": one of the numbers or options, picked by the host's randomness as a die's result is (D25), each
+     * equally likely; no die is rolled (CR 706), so nothing that counts rolls sees it. Null: nothing to pick from. */
+    private fun chosenAtRandom(act: Act, player: PlayerId, source: ObjectId?, choice: Choice, e: arcanum.engine.query.Evaluator): NamedValue? {
+        val options: List<NamedValue> = when (choice) {
+            is Choice.Number -> {
+                val min = e.value(choice.min)
+                val max = e.value(choice.max ?: error("A number chosen at random needs a greatest number"))
+                (min..max).map { NamedValue.Number(it) }
+            }
+            is Choice.Option -> choice.options.map { NamedValue.Option(it) }
+            else -> error("$choice can't be chosen at random")
+        }
+        if (options.isEmpty()) return null
+        val pick = (act.random(player, source, arcanum.engine.decision.RandomKind.Die(options.size, 1)) as arcanum.engine.decision.Answer.DieRolls).results.single()
+        return options[pick - 1]
+    }
+
     private fun choose(scope: Scope, step: Step.Choose, sacrificing: Boolean = false) {
         val act = scope.act
         // inr sweep: "an opponent chooses" with several opponents: the controller picks which one chooses (CR 102.3), not the first
         val chooser = scope.players(step.chooser).let { all -> act.choosePlayer(scope.you, scope.self, all) } ?: return
         val e = scope.eval()
         val source = scope.self
-        val value: NamedValue = when (val choice = step.choice) {
+        val value: NamedValue = if (step.atRandom) chosenAtRandom(act, chooser, source, step.choice, e) ?: return else when (val choice = step.choice) {
             is Choice.Color -> {
                 val among = choice.among?.flatMap { e.colors(it) }?.distinct() ?: Color.all
                 if (among.isEmpty()) return

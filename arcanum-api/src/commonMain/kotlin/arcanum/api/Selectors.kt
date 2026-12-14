@@ -15,8 +15,10 @@ sealed interface Objects {
     @Serializable @SerialName("target") data class Target(val slot: String) : Objects
     /** What an earlier step bound under [name] ("the exiled card", "that creature"). */
     @Serializable @SerialName("bound") data class Bound(val name: String) : Objects
-    /** Card memory kept on the source under [key] ("the exiled card" of an O-Ring, CR 607). */
-    @Serializable @SerialName("remembered") data class Remembered(val key: String) : Objects
+    /** Card memory kept on the source under [key] ("the exiled card" of an O-Ring, CR 607). [ofCreator]: the memory of the object whose
+     * ability created this emblem or token instead, as it last existed if it has left (khm: the emblem's "cards exiled with Tibalt, Cosmic
+     * Impostor" are the cards that Tibalt's abilities exiled, CR 607.1d, 607.2a). */
+    @Serializable @SerialName("remembered") data class Remembered(val key: String, val ofCreator: Boolean = false) : Objects
     /** An object of the triggering or replaced event ("it", "that creature"); [role] picks which one. In a trigger that
      * fires once for a batch ([Trigger.On.oneOrMore]) it is every object of the batch in that role ("those creatures"). */
     @Serializable @SerialName("event") data class EventObject(val role: EventRole) : Objects

@@ -3,6 +3,8 @@ package org.asyncttwiz.android
 import arcanum.engine.Host
 import arcanum.engine.change.Change
 import arcanum.engine.decision.Answer
+import arcanum.engine.decision.Decision
+import org.asyncttwiz.automatum.ObjectAnswers
 import arcanum.engine.input.Input
 import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
@@ -147,7 +149,8 @@ object EngineEventText {
             }
             is Input.Answer -> when (input.answer) {
                 Answer.Option("Keep") -> "${actor()} kept$assumed"
-                else -> "${answerer(step, input)?.let { who(PlayerId(it)) } ?: actor()} chose$assumed"
+                else -> answerText(event, input, step, state, viewer, names, departed, sight,
+                    answerer(step, input)?.let { who(PlayerId(it)) } ?: actor(), assumed).text
             }
             is Input.Concede -> "${who(input.player)} conceded"
             is Input.AgreedResult -> "The result was agreed"
@@ -163,6 +166,129 @@ object EngineEventText {
     private fun answerer(step: org.asyncttwiz.protocol.game.EngineStep?, input: Input.Answer): String? {
         if (step == null || step.assumedBy != null) return null
         return step.changes.firstNotNullOfOrNull { (it as? Change.PendingSet)?.before?.decision?.takeIf { d -> d.id == input.decision }?.player }?.value
+    }
+
+    /** An answer's words ([answerText]) and the names in them with whose they are, which colour them (HIS-240). */
+    private data class Answered(val text: String, val named: List<Named>)
+
+    /**
+     * HIS-288 (problem report 6QKG9L, owner 2026-12-14: choices are shown in the log): what [input] answered, by [who] (with
+     * [assumed] after the words that say it): "Bob paid 4 life", "Bob didn't pay {1}", "Bob chose yes · You may draw a card.",
+     * "Bob chose Pile 2", "Bob chose 3", "Bob chose X = 3", "Bob chose blue", "Bob chose Goblin", "Bob chose your Ember Cub",
+     * "Bob targeted your Ember Cub", "Bob kept Ember Cub", "Bob divided: 2 to your Ember Cub and 1 to you". A decision asked once
+     * per object ([ObjectAnswers]) names each object with its answer: while its step still asks, those this event answered
+     * ("Bob chose · Bob's Ember Cub: pay 4 life"); in the event that ends it, every object's ("You chose · Bob's Ember Cub: paid 4
+     * life · your Ember Sage: sacrificed"). A secret choice's answer is read only by its chooser (TBL-193); "<who> chose" without
+     * the decision in [step].
+     */
+    private fun answerText(event: GameEvent, input: Input.Answer, step: org.asyncttwiz.protocol.game.EngineStep?, state: GameState?,
+        viewer: String, names: Map<String, String>, departed: Departed, sight: Sight?, who: String, assumed: String): Answered {
+        val before = step?.changes?.firstNotNullOfOrNull { (it as? Change.PendingSet)?.before?.takeIf { p -> p.decision.id == input.decision } }
+            ?: return Answered("$who chose$assumed", emptyList())
+        val decision = before.decision
+        val seen = lazy { seen(state, viewer, sight) }
+        val named = ArrayList<Named>()
+        fun obj(id: ObjectId) = target(TargetRef.Object(id), state, viewer, names, decision.player, seen, departed, event.id).also { named += it }
+        fun objects(ids: List<ObjectId>) = if (ids.isEmpty()) "nothing" else listed(ids.map { obj(it).text })
+        val item = ObjectAnswers.item(before, state) ?: removedItem(event, before)
+        fun player(id: PlayerId) = target(TargetRef.Player(id), state, viewer, names, decision.player, seen, departed, event.id).also { named += it }.text
+        if (before.about.isNotEmpty()) return perObject(event, before, viewer, item, who, assumed, ::obj, ::player, named)
+        if (before.secret && decision.player.value != viewer) return Answered("$who chose$assumed", emptyList())
+        val secretly = if (before.secret) " (secret)" else ""
+        val text = when (val a = input.answer) {
+            is Answer.YesNo -> when {
+                decision is Decision.May && decision.cost != null ->
+                    "$who ${if (a.yes) "paid" else "didn't pay"} ${ObjectAnswers.costWords(decision.cost!!, item)}$assumed"
+                decision is Decision.May -> "$who chose ${if (a.yes) "yes" else "no"}$assumed · ${decision.text}"
+                else -> "$who chose ${if (a.yes) "yes" else "no"}$assumed"
+            }
+            is Answer.ManaPayment -> "$who paid ${(decision as? Decision.ManaPayment)?.cost ?: "mana"}$assumed"
+            is Answer.Targets -> if (a.chosen.isEmpty()) "$who chose no targets$assumed"
+                else "$who targeted ${listed(a.chosen.map { t -> target(t, state, viewer, names, decision.player, seen, departed, event.id).also { named += it }.text })}$assumed"
+            is Answer.Keep -> "$who kept ${obj(a.kept).text}$assumed"
+            is Answer.Order -> "$who ordered their triggers$assumed"
+            is Answer.Division -> "$who divided$assumed: " + listed(a.shares.map { s ->
+                "${s.amount} to ${target(s.target, state, viewer, names, decision.player, seen, departed, event.id).also { named += it }.text}" })
+            is Answer.Done -> "$who chose$assumed"
+            else -> "$who chose ${chosenWords(decision, a, ::objects, ::player)}$secretly$assumed"
+        }
+        return Answered(text, named)
+    }
+
+    /** HIS-288: an answer in a few words, as "<who> chose …" ends: an option, a number, a colour, a type, a name, a player, cards. */
+    private fun chosenWords(decision: Decision, answer: Answer, objects: (List<ObjectId>) -> String, player: (PlayerId) -> String): String = when (answer) {
+        is Answer.YesNo -> if (answer.yes) "yes" else "no"
+        is Answer.Objects -> objects(answer.chosen)
+        is Answer.RandomObjects -> objects(answer.chosen)
+        // STK-229: a pile by the name its panel gives it
+        is Answer.Option -> (decision as? Decision.ChooseOption)?.piles?.let { piles ->
+            when (answer.chosen) {
+                "first" -> if (piles.secondFaceDown) "the face-up pile" else "Pile 1"
+                "second" -> if (piles.secondFaceDown) "the face-down pile" else "Pile 2"
+                else -> null
+            }
+        } ?: answer.chosen
+        is Answer.Number -> (decision as? Decision.Announce)?.let { "${it.name} = ${answer.value}" } ?: "${answer.value}"
+        is Answer.ColorChoice -> answer.color.toString().lowercase()
+        is Answer.SubtypeChoice -> answer.subtype.name
+        is Answer.CardTypeChoice -> answer.cardType.toString().lowercase()
+        is Answer.CardName -> answer.name
+        is Answer.NamedCard -> answer.definition.faces.firstOrNull()?.name ?: "a card"
+        is Answer.Player -> player(answer.player)
+        is Answer.Modes -> (decision as? Decision.Modes)?.let { d -> answer.chosen.mapNotNull { i -> d.options.firstOrNull { it.index == i }?.text?.trim() } }
+            ?.takeIf { it.isNotEmpty() }?.joinToString(" · ") ?: "${answer.chosen.size} modes"
+        is Answer.Replacement -> (decision as? Decision.ChooseReplacement)?.options?.firstOrNull { it.index == answer.index }?.text ?: "a replacement"
+        is Answer.CoinFlip -> if (answer.won) "won" else "lost"
+        is Answer.DieRolls -> answer.results.joinToString(", ")
+        else -> "an answer"
+    }
+
+    /**
+     * HIS-289 (problem report 6QKG9L): the answers of a decision asked once per object ([before]'s, [ObjectAnswers]) in [event]: "<who>
+     * chose" with each object and its answer after " · ". While the step still asks, the answers made in this event, as chosen ("pay 4
+     * life", "don't pay"); in the event that ends it, every object's, as it came out ("paid 4 life", "sacrificed" for one sacrificed
+     * because nothing was paid, "didn't pay"). A secret one reads "a secret choice" to all but its chooser.
+     */
+    private fun perObject(event: GameEvent, first: arcanum.engine.Pending, viewer: String, item: StackItem?, who: String, assumed: String,
+        obj: (ObjectId) -> Named, player: (PlayerId) -> String, named: List<Named>): Answered {
+        val made = event.engine?.steps.orEmpty().mapNotNull { s ->
+            val answer = s.input as? Input.Answer ?: return@mapNotNull null
+            s.changes.firstNotNullOfOrNull { (it as? Change.PendingSet)?.before?.takeIf { p -> p.decision.id == answer.decision } }
+                ?.takeIf { it.about.isNotEmpty() }?.let { it to answer.answer }
+        }
+        val (last, answer) = made.lastOrNull() ?: (first to Answer.Done)
+        val entries = ObjectAnswers.answered(last, answer)
+        val after = event.engine?.changes.orEmpty().lastOrNull { it is Change.PendingSet }?.let { (it as Change.PendingSet).after }
+        val done = !ObjectAnswers.sameStep(last, after)
+        val secret = (last.answered.filter { it.secret }.map { it.decision.id } + listOfNotNull(last.decision.id.takeIf { last.secret })).toSet()
+        val shown = if (done) entries else entries.drop(first.answered.size)
+        val sacrificed = event.engine?.changes.orEmpty().filterIsInstance<Change.ZoneChange>().flatMap { it.moves }
+            .filter { arcanum.engine.change.Meaning.Sacrificed in it.meanings }.map { it.before.id }.toSet()
+        val parts = shown.map { e ->
+            val objects = listed(e.about.map { obj(it).text })
+            val a = e.answer ?: return@map "$objects: no answer yet"
+            val words = when {
+                e.decision.id in secret && e.decision.player.value != viewer -> "a secret choice"
+                e.decision is Decision.May && a is Answer.YesNo && (e.decision as Decision.May).cost != null -> {
+                    val cost = ObjectAnswers.costWords((e.decision as Decision.May).cost!!, item)
+                    when {
+                        a.yes -> if (done) "paid $cost" else "pay $cost"
+                        done && e.about.any { it in sacrificed } -> "sacrificed"
+                        done -> "didn't pay"
+                        else -> "don't pay"
+                    }
+                }
+                else -> chosenWords(e.decision, a, { ids -> if (ids.isEmpty()) "nothing" else listed(ids.map { obj(it).text }) }, player)
+            }
+            "$objects: $words"
+        }
+        return Answered("$who chose$assumed" + parts.joinToString("") { " · $it" }, named)
+    }
+
+    /** The Stack item [pending] was resolving as it left the Stack in [event] (its resolution ended there). */
+    private fun removedItem(event: GameEvent, pending: arcanum.engine.Pending): StackItem? {
+        val id = (pending.continuation as? arcanum.engine.decision.Continuation.Resolving)?.item ?: return null
+        return event.engine?.changes.orEmpty().filterIsInstance<Change.StackItemRemoved>().firstOrNull { it.item.id == id }?.item
     }
 
     /**
@@ -697,6 +823,9 @@ object EngineEventText {
             is Input.PlayLand -> card(input.card, input.player)
             is Input.Activate -> { card(input.source, input.player); targets(targets(activated(event, input), state, viewer, names, input.player, departed, sight, event.id)); choices() }
             is Input.DeclareAttackers -> targets(attacked(input, state, viewer, names, departed, sight, event.id).map { it.first })
+            // HIS-288: the cards and players an answer names
+            is Input.Answer -> targets(answerText(event, input, event.engine?.steps?.firstOrNull { it.input != null }, state, viewer, names,
+                departed, sight, "", "").named)
             else -> {}
         }
         val changes = event.engine?.changes.orEmpty()

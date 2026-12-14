@@ -164,6 +164,14 @@ internal object Steps {
         }
     }
 
+    /** Runs [block] with [Act.askingSecretly] set when [secret] (a "secretly choose", [Step.Choose.secret]). */
+    private inline fun <T> secretly(act: Act, secret: Boolean, block: () -> T): T {
+        if (!secret) return block()
+        val outer = act.askingSecretly
+        act.askingSecretly = true
+        try { return block() } finally { act.askingSecretly = outer }
+    }
+
     /** The memory key prefix of the names a [Choice.CardNameAmong] chose before (mh2). */
     private const val CHOSEN_NAMES = "\$chosen-names:"
 
@@ -254,7 +262,7 @@ internal object Steps {
             // objects or players, processed simultaneously: one damage event
             Effects.dealDamageTogether(scopes, damage)
         } else if (step.together) {
-            step.steps.forEachIndexed { i, s -> stepTogether(scope, scopes, s, sacrificedNext(step.steps, i)) }
+            step.steps.forEachIndexed { i, s -> stepTogether(scope, scopes, s, step.bind, sacrificedNext(step.steps, i)) }
         } else if (step.each is Each.Objects && scopes.size > 1 && step.steps.any(::casts)) {
             // rvr fixes, CR 608.2f: casting each of several objects ("for each card exiled this way, copy it, and you may cast the copy")
             // can't be done simultaneously: the resolving spell's controller chooses the order, one object at a time
@@ -264,13 +272,13 @@ internal object Steps {
                 val next = if (left.size == 1) left.single()
                     else left[ids.indexOf(scope.act.chooseObjects(scope.you, scope.self, ids, 1, 1, "Choose the next card (they're cast in the order you choose)").single())]
                 left -= next
-                run(scopes[next], step.steps)
+                askingFor(scopes[next], step.bind) { run(scopes[next], step.steps) }
             }
         } else if (step.steps.all { (it as? Step.Do)?.effect is arcanum.api.Effect.CreateToken }) {
             // CR 608.2f: "for each of them, create a token …": the tokens are created simultaneously, as one event
-            together(scope) { scopes.forEach { it.batch = scope.batch; run(it, step.steps); it.batch = null } }
+            together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, step.bind) { run(it, step.steps) }; it.batch = null } }
         } else {
-            scopes.forEach { run(it, step.steps) }
+            scopes.forEach { askingFor(it, step.bind) { run(it, step.steps) } }
         }
         // Names bound inside the loop become the group of all of them (CR 608.2c)
         var merged = outer
@@ -284,18 +292,33 @@ internal object Steps {
     /** One step of a "together" loop for every player's [scopes]. "Each player may search …, put them onto the
      * battlefield, then shuffle": each decides in turn order (CR 101.4), then those who do take the inner steps one by
      * one together, so the cards are put onto the battlefield before anyone shuffles. */
-    private fun stepTogether(scope: Scope, scopes: List<Scope>, s: Step, sacrificing: Boolean = false) {
+    private fun stepTogether(scope: Scope, scopes: List<Scope>, s: Step, bind: String, sacrificing: Boolean = false) {
         // ecl: "each opponent exiles cards … until …": a process each player repeats on their own, its moves done one by one (CR 608.2c)
-        if (s is Step.RepeatWhile) { scopes.forEach { run(it, listOf(s)) }; return }
+        if (s is Step.RepeatWhile) { scopes.forEach { askingFor(it, bind) { run(it, listOf(s)) } }; return }
         if (s is Step.May) {
             val doing = scopes.filter { sc ->
                 val player = sc.players(s.player).firstOrNull() ?: return@filter false
-                sc.act.yesNo(player, sc.self, mayText(sc, s))
+                askingFor(sc, bind) { sc.act.yesNo(player, sc.self, mayText(sc, s)) }
             }
-            s.steps.forEach { inner -> stepTogether(scope, doing, inner) }
+            s.steps.forEach { inner -> stepTogether(scope, doing, inner, bind) }
             return
         }
-        together(scope) { scopes.forEach { it.batch = scope.batch; run(it, s, sacrificing); it.batch = null } }
+        together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, bind) { run(it, s, sacrificing) }; it.batch = null } }
+    }
+
+    /**
+     * Problem report 6QKG9L (Killing Wave): runs [block] for the repetition of a "for each" step [sc] is, its object or player
+     * bound as [bind]: a decision [block] asks is asked for that repetition's objects ([arcanum.engine.Pending.about]: "For each
+     * creature, its controller sacrifices it unless they pay X life" asks about one creature at a time, CR 608.2c), an inner "for
+     * each" of objects for its own ([arcanum.engine.action.Act.askingAbout]). A repetition for a player names none: the decision's
+     * player is that player.
+     */
+    private fun <T> askingFor(sc: Scope, bind: String, block: () -> T): T {
+        val ids = (sc.names[bind] as? NamedValue.Objects)?.ids.orEmpty()
+        if (ids.isEmpty()) return block()
+        val outer = sc.act.askingAbout
+        sc.act.askingAbout = ids
+        try { return block() } finally { sc.act.askingAbout = outer }
     }
 
     /** Whether [step] casts something (a spell cast while another resolves, CR 608.2g). */
@@ -349,7 +372,8 @@ internal object Steps {
         val chooser = scope.players(step.chooser).let { all -> act.choosePlayer(scope.you, scope.self, all) } ?: return
         val e = scope.eval()
         val source = scope.self
-        val value: NamedValue = if (step.atRandom) chosenAtRandom(act, chooser, source, step.choice, e) ?: return else when (val choice = step.choice) {
+        // 6QKG9L: a secret choice's decision says so (Pending.secret), so a host shows its answer only to who knows it
+        val value: NamedValue = secretly(act, step.secret) { if (step.atRandom) chosenAtRandom(act, chooser, source, step.choice, e) ?: return else when (val choice = step.choice) {
             is Choice.Color -> {
                 val among = choice.among?.flatMap { e.colors(it) }?.distinct() ?: Color.all
                 if (among.isEmpty()) return
@@ -431,7 +455,7 @@ internal object Steps {
                 }
                 NamedValue.Name(name)
             }
-        }
+        } }
         scope.bind(step.bind, value)
         if (step.remember) {
             // mkm fix: a secret choice is marked known only to its chooser until revealed (Secrets)

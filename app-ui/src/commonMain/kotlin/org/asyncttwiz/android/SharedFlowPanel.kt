@@ -33,6 +33,7 @@ import arcanum.engine.state.StackItem
 import arcanum.engine.state.StackItemKind
 import kotlinx.coroutines.Dispatchers
 import org.asyncttwiz.automatum.Divisions
+import org.asyncttwiz.automatum.ObjectAnswers
 import org.asyncttwiz.automatum.SharedFlow
 import org.asyncttwiz.automatum.StepFlow
 import org.asyncttwiz.protocol.*
@@ -308,7 +309,10 @@ private fun DecisionPanel(flows: SharedFlowController, flow: SharedShown, play: 
         if (about.isNotEmpty() || item != null) AppLog.info("decision", "Choice ${decision.id.value} (${decision.kind}) about " +
             about.joinToString(prefix = "[", postfix = "]") { "${flows.atwCard(it) ?: it}${if (flows.shown(it)) "" else " (hidden)"}" } +
             " of item ${item?.id}: event ${item?.event?.objects.orEmpty().flatMap { it.ids }}, targets ${item?.targets?.values?.flatten()}, " +
-            "named by its resolution ${item?.let { SharedFlow.resolutionObjects(flow.state, it.id) }.orEmpty()}")
+            "named by its resolution ${item?.let { SharedFlow.resolutionObjects(flow.state, it.id) }.orEmpty()}" +
+            // 6QKG9L: a decision asked once per object (ObjectAnswers), with its step's earlier answers
+            ObjectAnswers.open(flow.state).takeIf { it.isNotEmpty() }?.let { entries -> ", asked once per object: " + entries.joinToString { e ->
+                "${e.about.map { flows.atwCard(it) ?: it }} ${e.answer ?: "open"}" } }.orEmpty())
     }
     DecisionPanelContent(flows, flows.hidden, flows::toggleHidden, play, names, decision, source,
         askedLine(flows, flow, play, decision, source), about, otherName.takeIf { forOther }, copy = forCopy(flow, decision))

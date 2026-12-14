@@ -25,8 +25,10 @@ import arcanum.engine.state.TargetRef
 import arcanum.engine.view.View
 
 /** Thrown when a step needs a decision it has no answer for yet: the step is taken back and redone from its start
- * once the decision is answered (D29, D31). */
-internal class NeedDecision(val decision: Decision) : Exception("Waiting for ${decision.kind}")
+ * once the decision is answered (D29, D31). [about]: the objects of the "for each" repetition asking it ([arcanum.engine.Pending.about]);
+ * [secret]: a secret choice ([arcanum.engine.Pending.secret]). */
+internal class NeedDecision(val decision: Decision, val about: List<ObjectId> = emptyList(), val secret: Boolean = false) :
+    Exception("Waiting for ${decision.kind}")
 
 /**
  * The answers given so far to the decisions of one step, handed out in the order the step asks (D29): a step asks the
@@ -43,10 +45,16 @@ internal class Asker(
     fun nextId(): DecisionId = DecisionId("$prefix.$used")
 
     fun ask(decision: (DecisionId) -> Decision): Answer {
-        val answer = answers.getOrNull(used) ?: throw NeedDecision(decision(DecisionId("$prefix.$used")))
+        val id = DecisionId("$prefix.$used")
+        val answer = answers.getOrNull(used) ?: throw NeedDecision(decision(id))
         used++
+        last = { decision(id) }
         return answer
     }
+
+    /** The decision the last answer handed out answered, made when asked for. */
+    var last: (() -> Decision)? = null
+        private set
 
     /** The answers not used (yet). */
     val unused: List<Answer> get() = answers.drop(used)
@@ -137,6 +145,32 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
      * ([arcanum.engine.setup.LeftPlayers]): a cost not paid, without asking; the next player, or a player the object's
      * controller chooses first, deciding it. */
     fun ask(decision: (DecisionId) -> Decision): Answer {
+        val about = askingAbout
+        val secret = askingSecretly
+        if (about.isEmpty() && !secret) return askOf(decision)
+        val answer = try {
+            askOf(decision)
+        } catch (n: NeedDecision) {
+            throw NeedDecision(n.decision, n.about.ifEmpty { about }, n.secret || secret)
+        }
+        if (about.isNotEmpty()) asker.last?.let { answeredFor += arcanum.engine.decision.AnsweredFor(about, it(), answer, secret) }
+        return answer
+    }
+
+    /** Whether a secret choice ("secretly choose", [arcanum.api.Step.Choose.secret]) is asking now: a decision asked meanwhile is
+     * one ([arcanum.engine.Pending.secret]). */
+    var askingSecretly: Boolean = false
+
+    /**
+     * Problem report 6QKG9L: the objects of the "for each" repetition asking now (CR 608.2c), its innermost one's; empty outside
+     * one. A decision asked meanwhile is asked about them ([arcanum.engine.Pending.about]) and, answered, listed in [answeredFor].
+     */
+    var askingAbout: List<ObjectId> = emptyList()
+
+    /** The decisions asked about objects ([askingAbout]) and answered so far by this step ([arcanum.engine.Pending.answered]). */
+    val answeredFor: MutableList<arcanum.engine.decision.AnsweredFor> = mutableListOf()
+
+    private fun askOf(decision: (DecisionId) -> Decision): Answer {
         if (state.players.none { it.lost }) return asker.ask(decision)
         val first = decision(asker.nextId())
         return when (val r = arcanum.engine.setup.LeftPlayers.redirect(state, first)) {

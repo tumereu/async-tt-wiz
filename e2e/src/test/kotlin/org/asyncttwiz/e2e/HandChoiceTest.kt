@@ -57,7 +57,8 @@ class HandChoiceTest : E2e() {
         // Bob sees what happened: Alice choosing, then her choice, in his event text and in the choice's panel of his revealed hand
         // (STK-244 in the place of the reveal, HIS-110; dismissed above), and the Hound leaving his hand for his graveyard (above)
         assertTrue(bob.shownTexts.any { it.startsWith("${alice.name} is choosing · Ember Extraction") }, "Bob told she chooses: ${bob.shownTexts}")
-        assertTrue("${alice.name} chose" in bob.shownTexts, "Bob told she chose: ${bob.shownTexts}")
+        // HIS-288: her answer names the card she chose
+        assertTrue(bob.shownTexts.any { it.startsWith("${alice.name} chose ") && "Cinder Hound" in it }, "Bob told what she chose: ${bob.shownTexts}")
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal")
     }
 }

@@ -526,6 +526,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         // LOB-089 (report KX8GYS): the log says what the player was shown
         play.engine?.state?.let { state ->
             gameLog.shown(state).forEach { AppLog.info("game", it) }
+            // HIS-288 (problem report 6QKG9L): the answers the board's last event gave, before the decision open next
+            line.lastOrNull()?.let { gameLog.answers(it, state) }?.let { AppLog.info("decision", it) }
             gameLog.decision(state)?.let { AppLog.info("decision", it) }
             // HIS-110: what a reveal panel shows reaches the report, once per panel
             device.reveal?.takeIf { it != loggedReveal }?.let { loggedReveal = it; AppLog.info("game", gameLog.reveal(state, it)) }

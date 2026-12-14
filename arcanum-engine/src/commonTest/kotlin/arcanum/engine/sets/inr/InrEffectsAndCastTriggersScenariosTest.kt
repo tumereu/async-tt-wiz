@@ -134,6 +134,46 @@ class InrEffectsAndCastTriggersScenariosTest {
         }
     }
 
+    // CR 608.2c, 101.4 (problem report 6QKG9L): each "unless they pay" is asked about one creature, in turn order, and says which
+    // (Pending.about), with the answers given for the creatures before it (Pending.answered): Alice's Shambler, then Bob's Cub and
+    // Stalker one at a time, then Carol's Elk; Bob pays for his Stalker only
+    @Test
+    fun tideAsksAboutOneCreatureAtATime() = scenario(players = 3) {
+        val carol = players[2]
+        alice.battlefield(shambler, "Swamp", "Swamp", "Swamp")
+        alice.hand(tide)
+        bob.battlefield(cub, stalker)
+        carol.battlefield(elk)
+        alice.casts(tide, x = 2)
+        resolveAll()
+        fun named(ids: List<arcanum.engine.state.ObjectId>): List<String?> = ids.map { state.obj(it)?.let(::nameOf) }
+        val asked = mutableListOf<String>()
+        listOf(false, false, true, false).forEach { yes ->
+            val pending = state.pending!!
+            val may = decision<Decision.May>()
+            asked += "${may.player.value}: ${named(pending.about)} after " +
+                pending.answered.map { "${it.decision.player.value} ${named(it.about)} ${(it.answer as Answer.YesNo).yes}" }
+            answer(Answer.YesNo(yes))
+        }
+        val a = alice.id.value
+        val b = bob.id.value
+        assertEquals(listOf(
+            "$a: [Marsh Shambler] after []",
+            "$b: [Thicket Cub] after [$a [Marsh Shambler] false]",
+            "$b: [Grove Stalker] after [$a [Marsh Shambler] false, $b [Thicket Cub] false]",
+            "${carol.id.value}: [Fen Elk] after [$a [Marsh Shambler] false, $b [Thicket Cub] false, $b [Grove Stalker] true]",
+        ), asked)
+        resolveAll()
+        assertNull(state.pending, "nothing more asked")
+        expect {
+            alice.graveyard has shambler
+            bob.graveyard has cub
+            bob.battlefield has stalker
+            carol.graveyard has elk
+            bob.life shouldBe 18
+        }
+    }
+
     // CR 700.3: Alice puts the Bear in one pile; Bob chooses the other pile and sacrifices everything in it, his land too
     @Test
     fun edictmistressSacrificesThePileItsTargetChooses() = scenario {

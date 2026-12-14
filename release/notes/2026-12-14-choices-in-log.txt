@@ -1,0 +1,1 @@
+2: The game log now says what each player chose, and when a spell asks about each creature in turn (pay life or sacrifice it), it names every creature with the answer given for it.

@@ -181,6 +181,15 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   each row `If(Compare(Bound("roll"), ...))`; "You may roll again." wraps roll and table in `Step.RepeatWhile` (CR 706.3c).
 - "Those creatures don't untap during their controllers' next untap steps" of a group: `ThroughNextStep(ControllerOf(group))`;
   the engine splits it into one effect per object, each ending at its own controller's step (CR 611.2, 502.3).
+- "Choose one. If this spell was kicked, choose any number instead." = modes with `maxIfCount` + `upToMaxIf`; "Choose one
+  that hasn't been chosen this turn" = `Modes.onlyUnchosenThisTurn`. "You may draw. If you do, discard" = `Step.Pay(steps,
+  payer)` with no cost. "the first time each turn" = `Trigger.On(..., nthThisTurn = 1)`.
+- A cost "Remove all <kind> counters from this" = `CostPart.RemoveCounters(bind = "removed")`, its "that much" =
+  `Value.Bound("removed")`. "Sacrifice N <plural>" binds `sacrificed` for a later "for each ... sacrificed this way".
+- "you and <player> each <verb>" is one `ForEach` over `Players.Each(Or(You, Is(<player>)))` (CR 608.2f), not two steps;
+  "each opponent <verb>s ..." over a bound set is `ForEach(together)` with `Players.Bound`, never `Players.Affected`.
+- "that combat" = `Effect.ExtraCombat(mark = name)` + `CreateDelayedTrigger(inPhase = name)` / `Duration.DuringPhase(name)`.
+- A `modify` hook in a rule file returns a new list, never `steps` itself (the caller clears it first).
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`) comes before the first move; afterwards only
@@ -263,6 +272,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   `Answer.SubtypeChoice`, `Answer.ColorChoice` likewise by hand. Untargeted "distribute N counters among" asks
   `Decision.Divide`: `playOut` takes the suggestion, answer by hand for another split. A player who lost takes their cards
   out of the game (CR 800.4a).
+- A refused mode of a `Decision.Modes` leaves it open: test it with `decision<Decision.Modes>().options[i].available`, not
+  `assertFails`. "Pay any amount of {R}" asks `decision<Decision.ChooseNumber>()`: `answer(Answer.Number(n))`, `paySuggested()`.
 - Day/night turns with `change(Change.GameStatusChanged(GameStatus.DayNight(night = true), GameStatus.DayNight(night =
   false)))` + `settle()`; it stays day into the next turn when the active player casts a spell (CR 732.2a). A refused X
   answer leaves `Decision.Announce` open (check `.min`); "pay ... any number of times" is `Answer.Number(n)`, then pay.

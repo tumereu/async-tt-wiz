@@ -21048,9 +21048,14 @@ internal class Sentences(
                 // bro chunk 05: in an attack trigger, the player this creature attacks (CR 506.2)
                 else -> Players.DefendingPlayerOf(Objects.Self)
             }
-            val library = if (players is Players.Each) Players.Affected else players
-            val size = Value.Count(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.Is(library)))))
-            return listOf(Step.Do(Effect.Mill(players, Value.Half(size, roundUp = m.groupValues[2] == "up"))))
+            // znr chunk 08: each opponent's own library, so a ForEach (each opponent mills at once, CR 101.4), not an unbound "affected" player
+            fun half(who: Players) = Value.Half(Value.Count(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Library),
+                ObjectFilter.OwnedBy(PlayerFilter.Is(who))))), roundUp = m.groupValues[2] == "up")
+            if (players is Players.Each) {
+                return listOf(Step.ForEach(arcanum.api.Each.Players(players), "opponent",
+                    listOf(Step.Do(Effect.Mill(Players.Bound("opponent"), half(Players.Bound("opponent"))))), together = true))
+            }
+            return listOf(Step.Do(Effect.Mill(players, half(players))))
         }
         // tmt chunk 04: "Draw cards equal to the difference." after "if you have fewer than four cards in hand" (CR 603.4)
         if (Tmt.DRAW_EQUAL_TO_DIFFERENCE.matches(sentence)) {

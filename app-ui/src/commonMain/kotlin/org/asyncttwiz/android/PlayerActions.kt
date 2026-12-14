@@ -13,16 +13,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.asyncttwiz.protocol.*
 
 /** LOB-139, TRN-030: what your own Life panel's quick messages do ([send], a plain chat message) and its Write button
@@ -32,21 +30,21 @@ data class TableQuickChat(val enabled: Boolean, val send: (String) -> Unit, val 
 val LocalTableQuickChat = compositionLocalOf<TableQuickChat?> { null }
 
 /**
- * The Life panel of [accountId] (TRN-030), opened by tapping their life square: their life, which only the rules
- * change (I-D52), and for the other player their presence line (TRN-043); your own has the quick messages and Write
- * (LOB-139).
+ * The Life panel of [accountId] (TRN-030), opened by tapping their life square. Life itself shows only on the square
+ * (only the rules change it, I-D52), so the panel holds what else there is: for the other player, titled with their
+ * name, their presence line (TRN-043); your own, titled "Quick messages", the quick messages and Write (LOB-139).
  */
 @Composable
 fun PlayerPanel(state: TableBoard, accountId: String, viewer: String, close: () -> Unit) {
     val player = state.board.players.singleOrNull { it.accountId == accountId } ?: return
     val own = player.accountId == viewer
     val quick = LocalTableQuickChat.current
-    InlinePopupPanel(close, title = "Life") {
-        // The life row sits on the panel edge nearest the life square: own panels open above it, the opponent's below.
-        if (!own) PlayerLifeRow(player)
+    val names = LocalPlayerNames.current
+    val title = if (own) "Quick messages"
+        else remember(names, accountId) { org.asyncttwiz.automatum.PlayerNames.of(names.orEmpty(), accountId, "The other player", "PlayerPanel") }
+    InlinePopupPanel(close, title = title) {
         if (!own) LocalOpponentPresence.current?.let { PlayerStatusLabel(rememberPresenceLine(it), dot = rememberPresenceDot(it)?.color) }
         if (own && quick != null) QuickMessages(quick, close)
-        if (own) PlayerLifeRow(player)
     }
 }
 
@@ -65,26 +63,6 @@ private fun QuickMessages(quick: TableQuickChat, close: () -> Unit) {
         // SYS-045: icon only, holding it names it; the last item of the chips' flow, as tall as they are
         RingPress(MenuControl("Write a message") { close(); quick.write() }, Modifier.size(40.dp), color) {
             Icon(Icons.Outlined.Edit, null, tint = color)
-        }
-    }
-}
-
-/** The life value with its heart; read only. */
-@Composable
-private fun PlayerLifeRow(player: PlayPlayer) {
-    val color = LocalInlinePopupColor.current
-    val shape = RoundedCornerShape(3.dp)
-    Row(Modifier.inlinePopupFocus().semantics(mergeDescendants = true) { contentDescription = "Life ${player.life}" },
-        horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Surface(Modifier.size(48.dp), color = Color.White,
-            shape = shape, border = BorderStroke(1.dp, color.copy(alpha = .5f)), shadowElevation = 3.dp) {
-            Box(Modifier.clearAndSetSemantics {}, contentAlignment = Alignment.Center) { MenuIcon("Life", tint = color) }
-        }
-        Surface(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp), color = Color.White,
-            shape = shape, border = BorderStroke(1.dp, color.copy(alpha = .5f)), shadowElevation = 3.dp) {
-            Box(Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-                Text(player.life, color = MenuInk, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            }
         }
     }
 }

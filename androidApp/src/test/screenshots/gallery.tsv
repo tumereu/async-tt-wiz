@@ -629,3 +629,4 @@ number	item	screenshot	catalog	decisions	sequence
 1021	The other player's explore: their revealed card shows in your panel while their question still waits	engine/reveal-panel-explore-other.png	HIS-282 HIS-110 HIS-150		Explore reveal
 1022	The other player's coin flip on your table: a red chip with a coin in their field, "Bob lost"	engine/coin-flip-lost.png	TBL-249		Coin flip
 1023	Your own coin flip fading out: a green chip with a coin in your field, "You won"	engine/coin-flip-won.png	TBL-249		Coin flip
+1024	The other player's Life panel: just their presence line, no life row	gameplay-player-actions-portrait.png	TRN-030 TRN-043

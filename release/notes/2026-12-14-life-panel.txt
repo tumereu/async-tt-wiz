@@ -1,0 +1,1 @@
+3: The panel that opens from a life square no longer repeats the life total: the other player's shows only when they were last online, yours only your quick messages.

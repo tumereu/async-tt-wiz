@@ -236,7 +236,24 @@ internal object Costs {
         val distinct: arcanum.api.Distinct? = null,
     )
 
-    fun objectChoice(snap: Snapshot, player: PlayerId, self: ObjectId?, part: CostPart, eval: Evaluator, tappedByCost: ObjectId? = null): ObjectChoice? {
+    // znr chunk 07b
+    /** Whether [player] can't sacrifice [id] toward a cost: it can't be sacrificed ([Mechanic.CantBeSacrificed], CR 701.21a), or, for the cost
+     * of a spell [player] casts or an ability they activate ([castOrActivate]; [manaAbility]: a mana ability), an effect bars it
+     * ([Mechanic.CantSacrificeToCastOrActivate], CR 601.2h, 602.2b). */
+    fun sacrificeBarred(snap: Snapshot, player: PlayerId, id: ObjectId, castOrActivate: Boolean, manaAbility: Boolean): Boolean {
+        if (snap.view[id]?.has { it is Mechanic.CantBeSacrificed } == true) return true
+        if (!castOrActivate) return false
+        val bars = snap.view.players[player]?.mechanics.orEmpty().mapNotNull { a ->
+            (a.mechanic as? Mechanic.CantSacrificeToCastOrActivate)?.takeIf { !manaAbility || !it.exceptManaAbilities }
+        }
+        if (bars.isEmpty()) return false
+        val eval = snap.evaluator(player)
+        return bars.any { eval.matches(it.permanents, id) }
+    }
+
+    /** [castOrActivate], [manaAbility]: the cost is of a spell cast or an ability activated (a mana ability), for [sacrificeBarred]. */
+    fun objectChoice(snap: Snapshot, player: PlayerId, self: ObjectId?, part: CostPart, eval: Evaluator, tappedByCost: ObjectId? = null,
+                     castOrActivate: Boolean = true, manaAbility: Boolean = false): ObjectChoice? {
         val what: CostObjects = when (part) {
             is CostPart.Sacrifice -> part.what
             is CostPart.TapObjects -> part.what
@@ -286,7 +303,7 @@ internal object Costs {
                 is CostPart.TapObjects -> s.obj(id)?.tapped == false && (choose.total?.property as? arcanum.api.NumericProperty.PowerFor)
                     ?.let { p -> snap.view[id]?.has { it is Mechanic.CantTapFor && it.keyword == p.keyword } } != true
                 is CostPart.UntapObjects -> s.obj(id)?.tapped == true
-                is CostPart.Sacrifice -> snap.view[id]?.has { it is Mechanic.CantBeSacrificed } != true
+                is CostPart.Sacrifice -> !sacrificeBarred(snap, player, id, castOrActivate, manaAbility) // znr chunk 07b
                 is CostPart.RemoveCounters -> (part.kind?.let { k -> s.obj(id)?.counters(k) ?: 0 } ?: s.obj(id)?.counters?.sumOf { it.count } ?: 0) > 0
                 else -> true
             }

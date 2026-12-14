@@ -19,7 +19,8 @@ internal object Mid {
     // mid chunk 02: "attach it to a player." (Curse of Leeches, as it transforms)
     val ATTACH_IT_TO_A_PLAYER = Regex("""[Aa]ttach (it|this permanent) to a player\.""")
     // mid chunk 02: "For each creature card exiled this way, each opponent loses 1 life and you gain 1 life."
-    val FOR_EACH_EXILED_THIS_WAY = Regex("""For each (.+?) exiled this way, (.+)""")
+    // znr chunk 07b: also "For each land sacrificed this way, draw a card."
+    val FOR_EACH_EXILED_THIS_WAY = Regex("""For each (.+?) (exiled|sacrificed) this way, (.+)""")
     // mid chunk 03: Sungold Sentinel, after "Choose a color."
     val SELF_GAINS_HEXPROOF_FROM_CHOSEN_AND_UNBLOCKABLE = Regex("""(This \w+) gains hexproof from that color until end of turn and can't be blocked by (\w+) of that color this turn\.""")
     // mid chunk 05: "enchanted player casts a spell other than the first spell they cast each turn or copies a spell" (Curse of Shaken Faith)

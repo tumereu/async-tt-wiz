@@ -239,7 +239,8 @@ internal object CombatRules {
                     is arcanum.api.CostPart.PayLife -> e.value(part.amount).let { n -> (life >= n).also { life -= n } }
                     arcanum.api.CostPart.TapSelf -> snap.state.obj(c.creature)?.tapped == false
                     arcanum.api.CostPart.UntapSelf -> snap.state.obj(c.creature)?.tapped == true
-                    else -> arcanum.engine.casting.Costs.objectChoice(snap, player, null, part, e, c.creature.takeIf { arcanum.api.CostPart.TapSelf in c.cost.parts })?.let { choice ->
+                    else -> arcanum.engine.casting.Costs.objectChoice(snap, player, null, part, e, c.creature.takeIf { arcanum.api.CostPart.TapSelf in c.cost.parts },
+                        castOrActivate = false /* znr chunk 07b: an attack or block cost, CR 508.1h */)?.let { choice ->
                         if (usesUp(part)) repeat(choice.min) { slots += choice.options }
                         choice.options.size >= choice.min
                     } ?: true

@@ -389,7 +389,10 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         val c = plain.view[itemId]?.characteristics ?: return null
         if (!c.isType(CardType.Enchantment) || c.subtypes.none { it.name == "Aura" }) return null
         val enchant = c.keywords.filterIsInstance<Keyword.Enchant>().firstOrNull() ?: return null
-        return TargetSlot(ENCHANT_SLOT, enchant.what, Value.Fixed(1), Value.Fixed(1))
+        // m21: "You can't choose an untapped creature as this spell's target as you cast it" (CR 601.2c)
+        val notChosen = snap0Abilities().flatMap { (it.ability as? Ability.Static)?.mechanics.orEmpty() }
+            .filterIsInstance<Mechanic.CantChooseAsTarget>().map { it.what }.let { if (it.isEmpty()) null else ObjectFilter.Or(it) }
+        return TargetSlot(ENCHANT_SLOT, enchant.what, Value.Fixed(1), Value.Fixed(1), notChosen = notChosen)
     }
 
     // ---- Costs

@@ -61,7 +61,10 @@ internal object Targets {
             is TargetKind.Players -> emptyList()
         }.map { TargetRef.Object(it) }
         val players = snap.state.players.filterNot { it.lost }.map { TargetRef.Player(it.id) }
-        return (objects + players).filter { isLegal(snap, eval, item, source, slot, it) }
+        // m21: "You can't choose an untapped creature as this spell's target as you cast it" (CR 601.2c): only as it is chosen, never as it resolves
+        val unchosen = slot.notChosen
+        return (objects + players).filter { isLegal(snap, eval, item, source, slot, it) &&
+            (unchosen == null || it !is TargetRef.Object || !eval.matches(unchosen, it.id)) }
     }
 
     /**

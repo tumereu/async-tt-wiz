@@ -398,6 +398,10 @@ data class TargetSlot(
      * opponent's choice"); with several such players the controller picks which one chooses (CR 601.2c; CR 801.5a's example).
      * Null: the controller chooses it. */
     val chosenBy: PlayerFilter? = null,
+    // m21
+    /** Objects matching this can't be chosen as the targets as they are chosen ("You can't choose an untapped creature as this
+     * spell's target as you cast it", CR 601.2c); not checked again as the spell resolves, when only [what] is (CR 608.2b). */
+    val notChosen: ObjectFilter? = null,
 )
 
 /** A piece of a printed text: the characters from [start] (inclusive) to [end] (exclusive), counted in UTF-16 code

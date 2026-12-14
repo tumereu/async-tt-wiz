@@ -630,8 +630,8 @@ number	item	screenshot	catalog	decisions	sequence
 1022	The other player's coin flip on your table: a red chip with a coin in their field, "Bob lost"	engine/coin-flip-lost.png	TBL-249		Coin flip
 1023	Your own coin flip fading out: a green chip with a coin in your field, "You won"	engine/coin-flip-won.png	TBL-249		Coin flip
 1024	The other player's Life panel: just their presence line, no life row	gameplay-player-actions-portrait.png	TRN-030 TRN-043
-1025	Keyword badges as icons: every keyword's own icon, one creature each, with Always	keyword-badges/icons.png	CMB-106 CMB-103 CMB-105		Keyword badges
-1026	Keyword badges Always, as words, on a busy board outside combat	keyword-badges/always-words.png	CMB-104 CMB-065		Keyword badges
-1027	The same busy board with keyword badges as icons	keyword-badges/always-icons.png	CMB-104 CMB-105 CMB-065		Keyword badges
-1028	Settings: Keyword badges and Badge style	keyword-badges/settings.png	CMB-104 CMB-105		Keyword badges
-1029	Desktop table: keyword badges Always, as icons	keyword-badges/desktop-icons.png	CMB-104 CMB-105 WEB-015		Keyword badges
+1031	Keyword badges as icons: every keyword's own icon, one creature each, with Always	keyword-badges/icons.png	CMB-106 CMB-103 CMB-105		Keyword badges
+1032	Keyword badges Always, as words, on a busy board outside combat	keyword-badges/always-words.png	CMB-104 CMB-065		Keyword badges
+1033	The same busy board with keyword badges as icons	keyword-badges/always-icons.png	CMB-104 CMB-105 CMB-065		Keyword badges
+1034	Settings: Keyword badges and Badge style	keyword-badges/settings.png	CMB-104 CMB-105		Keyword badges
+1035	Desktop table: keyword badges Always, as icons	keyword-badges/desktop-icons.png	CMB-104 CMB-105 WEB-015		Keyword badges

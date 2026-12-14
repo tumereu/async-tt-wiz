@@ -2529,6 +2529,11 @@ internal class Sentences(
         }
         // chunk 45
         if (line == "You can't spend mana to cast this spell.") return Ability.Static(listOf(Mechanic.CantSpendMana), affects = Affected.Objects(Objects.Self))
+        // m21 chunk 01: "You can't choose an untapped creature as this spell's target as you cast it." (CR 601.2c)
+        CANT_CHOOSE_AS_TARGET.matchEntire(line)?.let { m ->
+            val what = Filters.noun(m.groupValues[1]) ?: return null
+            return Ability.Static(listOf(Mechanic.CantChooseAsTarget(what)), affects = Affected.Objects(Objects.Self))
+        }
         // chunk 52: "If one or more -1/-1 counters would be put on a creature you control, that many -1/-1 counters minus one
         // are put on it instead." (CR 614.1a)
         COUNTERS_MINUS_ONE.matchEntire(line)?.takeIf { it.groupValues[1] == it.groupValues[3] }?.let { m ->
@@ -17895,6 +17900,7 @@ internal class Sentences(
         val ONCE_EACH_TURN_PLAY_FROM_ZONES = Regex("""Once during each of your turns, you may play an? (.+?)(?: you own)? from (outside the game|your graveyard)(?: or from (outside the game|your graveyard))?\.""")
         val ONCE_EACH_TURN_CAST_FROM_GRAVEYARD = Regex("""Once (during each of your turns|each turn), you may cast an? (.+) from (your graveyard|the top of your library)(?: if it shares a card type with a card exiled with (.+))?\.""")
         val CAST_FROM_GRAVEYARD_USING = Regex("""You may cast (.+) from your graveyard using its (\w+) ability\.""")
+        val CANT_CHOOSE_AS_TARGET = Regex("""You can't choose an? (.+) as this spell's target as you cast it\.""")
         val COLLECT_EVIDENCE = Regex("""Collect evidence (\d+)""")
         // chunk 46
         const val CHOSEN_TYPE = "type"

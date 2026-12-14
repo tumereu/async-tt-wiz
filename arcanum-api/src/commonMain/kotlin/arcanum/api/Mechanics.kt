@@ -174,6 +174,9 @@ sealed interface Mechanic {
     @Serializable @SerialName("ward-doesnt-trigger") data object WardDoesntTrigger : Mechanic
     /** What this Aura can target as a spell and be attached to (enchant, CR 702.5, 303.4). */
     @Serializable @SerialName("can-enchant") data class CanEnchant(val what: TargetKind) : KeywordOnly
+    /** m21: "You can't choose an untapped creature as this spell's target as you cast it": objects matching [what] can't be chosen
+     * as this spell's targets as it is cast (CR 601.2c); it stays a legal target if it later matches (CR 608.2b). */
+    @Serializable @SerialName("cant-choose-as-target") data class CantChooseAsTarget(val what: ObjectFilter) : Mechanic
     /** What this Equipment or Fortification can be attached to besides the default (CR 301.5). */
     @Serializable @SerialName("can-attach-to") data class CanAttachTo(val what: ObjectFilter) : Mechanic
 

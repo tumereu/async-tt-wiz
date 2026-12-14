@@ -158,7 +158,8 @@ internal object FraPhrases {
     // fra chunk 03: "creature that entered this turn", "creature that attacked this turn"
     // stx chunk 07: also "creature that entered the battlefield under your control this turn" (under your control as it entered)
     private val THAT_ENTERED_THIS_TURN = Regex("""(.+?) that entered (?:the battlefield (under your control) )?this turn""")
-    private val THAT_ATTACKED_THIS_TURN = Regex("""(.+?) that attacked this turn""")
+    // znr chunk 06: also "creature that blocked this turn"
+    private val THAT_ATTACKED_THIS_TURN = Regex("""(.+?) that (attacked|blocked) this turn""")
 
     private val WITH_MV_AT_MOST_VALUE = Regex("""(.+?) with mana value less than or equal to (the .+)""")
 
@@ -179,6 +180,9 @@ internal object FraPhrases {
             return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ThisTurn(EventPattern.ZoneChange(entered, to = Zone.Battlefield)))
         }
         THAT_ATTACKED_THIS_TURN.matchEntire(phrase)?.let { m ->
+            // znr chunk 06: the blocker of a block, not the attacker it blocked (CR 509.1a)
+            if (m.groupValues[2] == "blocked") return Filters.all(Filters.noun(m.groupValues[1]) ?: return null,
+                ObjectFilter.ThisTurn(EventPattern.Block(ObjectFilter.Any, ObjectFilter.Any), role = arcanum.api.EventRole.Object))
             return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ThisTurn(EventPattern.Attack(ObjectFilter.Any)))
         }
         return null

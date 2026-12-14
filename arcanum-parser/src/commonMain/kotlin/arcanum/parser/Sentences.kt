@@ -1103,7 +1103,9 @@ internal class Sentences(
                 Affected.Objects(Objects.Self), arcanum.api.Duration.Indefinitely)))
         }
         // dft chunk 12: "That player creates a Treasure token." (the player of the event)
-        Dft.THAT_PLAYER_CREATES.matchEntire(sentence)?.takeIf { context.event is EventPattern.Cast }?.let { m ->
+        // znr chunk 06: also "Whenever this creature deals combat damage to a player, that player creates …" (the player dealt the damage, CR 603.2)
+        Dft.THAT_PLAYER_CREATES.matchEntire(sentence)?.takeIf { context.event is EventPattern.Cast ||
+            (context.event as? EventPattern.Damage)?.let { it.to.players != null && it.to.objects == null } == true }?.let { m ->
             val (count, token) = Tokens.spec(m.groupValues[1]) ?: return null
             return listOf(Step.Do(Effect.CreateToken(token, Value.Fixed(count), Players.EventPlayer)))
         }
@@ -2638,6 +2640,15 @@ internal class Sentences(
             return Value.EventsThisTurn(EventPattern.Attack(ObjectFilter.Is(Objects.Affected)), arcanum.api.Measure.Events)
         // znr chunk 03: "creature in your party" (CR 700.8a)
         if (phrase == "creature in your party") return Value.PartySize(Players.You)
+        // znr chunk 06: "+1/+1 counter you've put on creatures under your control this turn" (each counter your spells and abilities put, on
+        // creatures you controlled then, entering with counters included, CR 122.6)
+        Znr.COUNTER_YOUVE_PUT_ON_THIS_TURN.matchEntire(phrase)?.let { m ->
+            val kind = Counters.kind(m.groupValues[1]) ?: return null
+            val under = phrase.contains(" under your control ")
+            val on = Filters.noun(m.groupValues[2]) ?: Filters.noun(m.groupValues[2].removeSuffix("s")) ?: return null
+            return Value.EventsThisTurn(EventPattern.CountersPut(if (under) Filters.all(on, ObjectFilter.ControlledBy(PlayerFilter.You)) else on, kind,
+                causedBy = ObjectFilter.ControlledBy(PlayerFilter.You)), Measure.Amount)
+        }
         // trk chunk 10: "dilemma you've faced this turn" (each time you faced one, CR 700.17)
         if (phrase == "dilemma you've faced this turn") return Value.EventsThisTurn(EventPattern.FaceDilemma(PlayerFilter.You), Measure.Events)
         // afr chunk 04: "card in your hand"
@@ -4685,6 +4696,13 @@ internal class Sentences(
             if (m.groupValues[1].isNotEmpty()) context.targets[context.targets.lastIndex] = context.targets.last().copy(min = Value.Fixed(0))
             return listOf(Step.Do(Effect.Move(target, Destination(Zone.Battlefield, controller = Players.You))))
         }
+        // znr chunk 06: Shadows' Verdict: "Exile all … from the battlefield and all … cards from all graveyards." (one move, all at once, CR 608.2c)
+        Znr.EXILE_ALL_FROM_BATTLEFIELD_AND_GRAVEYARDS.matchEntire(sentence)?.let { m ->
+            val permanents = Filters.noun(m.groupValues[1]) ?: return null
+            // "all creature and planeswalker cards": each card that is either (CR 205.2a)
+            val cards = Filters.noun(m.groupValues[2]) ?: Filters.noun(m.groupValues[2].replace(" and ", " or ").replace(" cards", " card")) ?: return null
+            return exile(Objects.Union(listOf(Objects.Each(permanents), Objects.Each(Filters.all(cards, ObjectFilter.InZone(Zone.Graveyard))))))
+        }
         Znr.GAIN_QUOTED_UNTIL_EOT.matchEntire(sentence)?.let { m ->
             val filter = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return@let
             val granted = Sentences(setOf("this creature")).line(m.groupValues[2].let { if (it.endsWith(".")) it else "$it." }) ?: return null
@@ -4766,7 +4784,7 @@ internal class Sentences(
     }
 
     /** znr: a sentence that changes the steps before it. */
-    private fun znrModify(sentence: String, steps: List<Step>, @Suppress("UNUSED_PARAMETER") context: Context): List<Step>? {
+    private fun znrModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
         // znr chunk 01: "If this spell was kicked, search your library for two basic land cards instead of one." after "Search your library for a
         // basic land card, reveal it, put it into your hand, then shuffle.": the same search for up to that many (CR 701.23d), the rest as written
         Znr.IF_SEARCH_FOR_N_INSTEAD_OF_ONE.matchEntire(sentence)?.let { m ->
@@ -4779,6 +4797,16 @@ internal class Sentences(
             val block = steps.subList(index, end).toList()
             val more = listOf(Step.Do(search.copy(max = Value.Fixed(n)))) + block.drop(1)
             return steps.take(index) + Step.If(condition, then = more, otherwise = block) + steps.drop(end)
+        }
+        // znr chunk 06: Shatterskull Smashing: "If X is 6 or more, Shatterskull Smashing deals twice X damage divided as you choose among them instead."
+        // after a divided damage: the amount divided as it is cast is twice X then (X is known then, CR 601.2d, 107.3a)
+        Znr.IF_DEALS_TWICE_DIVIDED_AMONG_THEM_INSTEAD.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            val deal = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return@let
+            if (deal.amount != Value.DividedShare) return@let
+            val slot = context.targets.lastOrNull()?.takeIf { it.divided != null && deal.to.objects == Objects.Target(it.name) } ?: return@let
+            val condition = Conditions.condition(m.groupValues[1], self) ?: return@let
+            context.targets[context.targets.lastIndex] = slot.copy(divided = Value.If(condition, Value.Times(slot.divided!!, 2), slot.divided!!))
+            return steps.toList()
         }
         // znr chunk 05: Drana: "The creature is a Vampire in addition to its other types." after returning that card to the battlefield (it is one as it
         // enters, CR 611.2e, 205.1b)
@@ -10115,7 +10143,8 @@ internal class Sentences(
             // afr chunk 09: "for each mana from a Treasure that was spent to cast this spell" (CR 601.2h, 106.3)
             val spent = Afr.MANA_FROM_SPENT_TO_CAST_THIS_SPELL.matchEntire(m.groupValues[4])?.let { s ->
                 Value.ManaSpent(of = Objects.Self, source = Filters.noun(s.groupValues[1]) ?: return null) }
-            val per = spent ?: amongCount(m.groupValues[4]) ?: Value.Count(Filters.objects(m.groupValues[4]) ?: return null)
+            // znr chunk 06: also "for each creature in your party" (a number, not objects, CR 700.8a)
+            val per = spent ?: amongCount(m.groupValues[4]) ?: Filters.objects(m.groupValues[4])?.let { Value.Count(it) } ?: perEach(m.groupValues[4]) ?: return null
             fun amount(n: Int): Value = when (n) { 0 -> Value.Fixed(0); 1 -> per; else -> Value.Times(per, n) }
             return listOf(Step.Do(Effect.ApplyMechanics(
                 listOf(Mechanic.ModifyPowerToughness(amount(m.groupValues[2].toInt()), amount(m.groupValues[3].toInt()))),
@@ -18590,7 +18619,8 @@ internal class Sentences(
             // neo chunk 10: "for each modified creature you controlled as you cast this spell" (counted as its casting finished, CR 601.2i)
             val asCast = Neo.YOU_CONTROLLED_AS_YOU_CAST.matchEntire(m.groupValues[4])
             val count = if (asCast != null) Value.AsCast(Value.Count(Filters.objects(asCast.groupValues[1] + " you control") ?: return null))
-                else Value.Count(Filters.objects(m.groupValues[4]) ?: return null)
+                // znr chunk 06: also "for each creature in your party" (a number, not objects, CR 700.8a)
+                else Filters.objects(m.groupValues[4])?.let { Value.Count(it) } ?: perEach(m.groupValues[4]) ?: return null
             fun times(n: Int) = if (n == 0) Value.Fixed(0) else if (n == 1) count else Value.Times(count, n)
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(times(m.groupValues[2].toInt()), times(m.groupValues[3].toInt()))),
                 Affected.Objects(it), arcanum.api.Duration.EndOfTurn)))
@@ -26088,7 +26118,8 @@ internal class Sentences(
     /** one: an optional cost on resolution about "it" ("you may remove two oil counters from it", "pay 2 life and exile it"). */
     private fun oneCostOnIt(action: String, context: Context): List<CostPart>? {
         // one chunk 10: "Remove two oil counters from it" where "it" is this object (all of them or none, CR 118.3)
-        REMOVE_COUNTERS_FROM_SELF.matchEntire(action)?.takeIf { it.groupValues[3] == "it" && context.it == Objects.Self }?.let { m ->
+        // znr chunk 06: also this object by name, "you may remove two +1/+1 counters from Verazol" in a cast trigger
+        REMOVE_COUNTERS_FROM_SELF.matchEntire(action)?.takeIf { it.groupValues[3] == "it" && context.it == Objects.Self || isSelf(it.groupValues[3]) }?.let { m ->
             val kind = Counters.kind(m.groupValues[2]) ?: return null
             return listOf(CostPart.RemoveCounters(kind, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null), from = CostObjects.Self))
         }
@@ -35908,7 +35939,10 @@ internal class Sentences(
             val amount = m.groupValues[2].toIntOrNull()?.let { Value.Fixed(it) } ?: Value.Announced(name = "X")
             // afr chunk 08: "among X target ..." is exactly X targets
             val count = Value.Announced(name = "X").takeIf { m.groupValues[3] == "X" }
-            context.targets += TargetSlot(name, TargetKind.Objects(Filters.noun(noun) ?: return null), min = count ?: Value.Fixed(0), max = count, divided = amount)
+                // znr chunk 06: "among up to two target …" (CR 601.2d: each target gets at least 1)
+                ?: m.groupValues[3].takeIf { it.startsWith("up to ") }?.let { Value.Fixed(Numbers.count(it.removePrefix("up to ")) ?: return null) }
+            context.targets += TargetSlot(name, TargetKind.Objects(Filters.noun(noun) ?: return null), min = Value.Fixed(0).takeIf { m.groupValues[3] != "X" } ?: count!!,
+                max = count, divided = amount)
             return listOf(Step.Do(Effect.DealDamage(Recipients(objects = Objects.Target(name)), Value.DividedShare, source)))
         }
         // tdm chunk 14: "each opponent loses half their life, rounded up" (CR 107.1a)
@@ -36198,6 +36232,8 @@ internal class Sentences(
             val kind = Counters.kind(m.groupValues[3]) ?: return@let
             // bro chunk 07: "for each {G}{G} spent to cast it" (that pair of one colour)
             val spent = if (m.groupValues[4] == "color of mana") Value.ManaSpent(distinctColors = true, of = Objects.Self)
+                // znr chunk 06: "for each mana spent to cast it" (all of it, the X part included, CR 601.2h, 107.3)
+                else if (m.groupValues[4] == "mana") Value.ManaSpent(of = Objects.Self)
                 else Bro.pairsSpent(m.groupValues[4], Objects.Self) ?: return@let
             return mh2SelfStatic(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
                 modify = listOf(Modification.EntersWithCounters(kind, if (n == 1) spent else Value.Times(spent, n)))))

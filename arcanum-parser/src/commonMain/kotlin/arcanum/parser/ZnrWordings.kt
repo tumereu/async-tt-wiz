@@ -60,6 +60,13 @@ internal object Znr {
     val THE_CREATURE_IS_SUBTYPE_IN_ADDITION = Regex("""The creature is an? ([A-Z]\w+) in addition to its other types\.""")
     // znr chunk 05: Kargan Intimidator: "Target creature becomes a Coward until end of turn."
     val TARGET_BECOMES_SUBTYPE_UNTIL_EOT = Regex("""[Tt]arget (.+?) becomes an? ([A-Z]\w+) until end of turn\.""")
+    // znr chunk 06: Shadows' Verdict: "Exile all creatures and planeswalkers with mana value 3 or less from the battlefield and all creature and
+    // planeswalker cards with mana value 3 or less from all graveyards."
+    val EXILE_ALL_FROM_BATTLEFIELD_AND_GRAVEYARDS = Regex("""Exile all (.+?) from the battlefield and all (.+?) from all graveyards\.""")
+    // znr chunk 06: Iridescent Hornbeetle: "for each +1/+1 counter you've put on creatures under your control this turn"
+    val COUNTER_YOUVE_PUT_ON_THIS_TURN = Regex("""(\S+) counter you've put on (.+?)(?: under your control)? this turn""")
+    // znr chunk 06: Shatterskull Smashing: "If X is 6 or more, Shatterskull Smashing deals twice X damage divided as you choose among them instead."
+    val IF_DEALS_TWICE_DIVIDED_AMONG_THEM_INSTEAD = Regex("""If (.+?), (.+?) deals twice X damage divided as you choose among them instead\.""")
     val DEALS_TO_EACH_OPPONENT_AND_PLANESWALKER_YOU_DONT_CONTROL = Regex("""(.+?) deals (\d+) damage to each opponent and each planeswalker you don't control\.""")
 }
 

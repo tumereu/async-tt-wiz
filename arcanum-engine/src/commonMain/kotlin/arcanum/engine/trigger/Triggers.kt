@@ -101,6 +101,7 @@ internal object Triggers {
         state.delayedTriggers.values.toList().forEach { dt ->
             if (dt.laterTurn && state.turn.number <= dt.createdTurn) return@forEach
             if (dt.inTurn != null && state.turn.extraTurnKey != dt.inTurn) return@forEach
+            if (dt.inPhase != null && state.turn.phaseKey != dt.inPhase) return@forEach
             val e = Evaluator(ViewBoard(state, now), Context(dt.controller, dt.source, dt.names))
             val instances = instancesOf(e, state, dt.trigger, change)
             if (instances.isNotEmpty()) {

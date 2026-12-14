@@ -90,6 +90,12 @@ class DurationTextTest {
             change = { it.setup.turn = it.turn.copy(extraTurnKey = "extra-1") }))
     }
 
+    // TBL-134, CR 500.8, 611.2a: "Only land creatures can attack during that combat phase" applies, and shows, only during that added combat
+    @Test fun duringANamedCombatPhase() {
+        assertEquals("Haste during that combat phase", line(Duration.DuringPhase("that combat"), bound = mapOf("that combat" to NamedValue.Name("phase-1")),
+            change = { it.setup.turn = it.turn.copy(phaseKey = "phase-1") }))
+    }
+
     // CR 611.2c: "until the end of their next turn", for the player named as the effect was created
     @Test fun untilTheEndOfANamedPlayersNextTurn() {
         assertEquals("Haste until the end of Bob's next turn",

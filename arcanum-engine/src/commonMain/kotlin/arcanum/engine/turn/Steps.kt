@@ -91,7 +91,8 @@ internal object Steps {
      */
     fun endTheTurn(recorder: Recorder): Progress {
         val s = recorder.state
-        recorder.record(Changes.step(s, s.turn.copy(endingTurn = false, extraSteps = emptyList(), extraPhases = emptyList(), resumeAt = null, lonePhase = false)))
+        recorder.record(Changes.step(s, s.turn.copy(endingTurn = false, extraSteps = emptyList(), extraPhases = emptyList(), extraPhaseKeys = emptyList(), phaseKey = null,
+            resumeAt = null, lonePhase = false)))
         recorder.state.combat?.let { recorder.record(Change.Combat(it, null, listOf(Meaning.CombatEnded))) }
         leave(recorder)
         begin(recorder, TurnStep.Cleanup)
@@ -118,11 +119,13 @@ internal object Steps {
         if (extra != null) {
             val resume = s.turn.resumeAt ?: nextStep(s)
             val lone = extra == TurnStep.Upkeep || extra == TurnStep.Draw
-            recorder.record(Changes.step(s, s.turn.copy(extraPhases = s.turn.extraPhases.drop(1), resumeAt = resume, lonePhase = lone)))
+            // znr: the phase beginning takes its name, if it has one (a delayed trigger "at the beginning of that combat" waits for it)
+            recorder.record(Changes.step(s, s.turn.copy(extraPhases = s.turn.extraPhases.drop(1), extraPhaseKeys = s.turn.extraPhaseKeys.drop(1),
+                phaseKey = s.turn.extraPhaseKeys.firstOrNull(), resumeAt = resume, lonePhase = lone)))
             return extra
         }
         val resume = s.turn.resumeAt ?: return null
-        recorder.record(Changes.step(s, s.turn.copy(resumeAt = null, lonePhase = false)))
+        recorder.record(Changes.step(s, s.turn.copy(resumeAt = null, lonePhase = false, phaseKey = null)))
         return resume
     }
 
@@ -472,7 +475,7 @@ internal object Steps {
             if (view[id]?.mechanics.orEmpty().any { it.mechanic == arcanum.api.Mechanic.DamageNotRemovedInCleanup }) return@forEach
             if (o.damage != 0 || o.deathtouchDamage) recorder.record(Change.DamageMarked(id, o.damage, 0, o.deathtouchDamage, false))
         }
-        endEffects(recorder) { d, _ -> d == Duration.EndOfTurn }
+        endEffects(recorder) { d, _ -> d == Duration.EndOfTurn || d is Duration.DuringPhase }
         endEffects(recorder, onlyController = s.turn.active, createdBefore = s.turn.number) { d, _ -> d == Duration.UntilEndOfYourNextTurn }
         // sos: "until the end of their next turn", for the player named as the effect was created
         recorder.state.effects.values.toList().filter { it.duration is Duration.UntilEndOfNextTurnOf && it.createdTurn < s.turn.number }.forEach { e ->

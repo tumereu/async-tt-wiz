@@ -381,4 +381,8 @@ sealed interface Duration {
     /** "During that turn, …" after taking an extra turn: applies only during the extra turn named [turn] ([Effect.ExtraTurn.mark]) and
      * ends as that turn ends (CR 500.7, 611.2a). */
     @Serializable @SerialName("during-turn") data class DuringTurn(val turn: String) : Duration
+    // znr
+    /** "During that combat phase": applies only during the additional phase named [phase] ([Effect.ExtraCombat.mark]) and ends with
+     * the turn (CR 500.8, 611.2a). */
+    @Serializable @SerialName("during-phase") data class DuringPhase(val phase: String) : Duration
 }

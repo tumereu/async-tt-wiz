@@ -218,9 +218,10 @@ class ZnrChunk02LandfallTest {
         static(Mechanic.ModifyPowerToughness(Value.EventsThisTurn(EventPattern.Attack(ObjectFilter.Is(Objects.Affected)), Measure.Events), n(0)),
             affects = Objects.Each(creatureYouControl)),
         triggered(landfall,
-            doing(Effect.ExtraCombat()),
+            // CR 500.8, 603.7: the untap waits for the combat this adds ("that combat"), named by the extra combat
+            doing(Effect.ExtraCombat(mark = "combat")),
             doing(Effect.CreateDelayedTrigger(on(EventPattern.StepBegins(TurnStep.BeginningOfCombat, PlayerFilter.Any)),
-                Instructions(steps = listOf(untapIt(Objects.Each(creatureYouControl)))), duration = Duration.EndOfTurn)),
+                Instructions(steps = listOf(untapIt(Objects.Each(creatureYouControl)))), duration = Duration.EndOfTurn, inPhase = "combat")),
             interveningIf = Condition.And(listOf(Condition.YourTurn, Condition.Or(listOf(Condition.StepIs(TurnStep.PrecombatMain), Condition.StepIs(TurnStep.PostcombatMain))))),
             abilityWord = landfallWord),
     )

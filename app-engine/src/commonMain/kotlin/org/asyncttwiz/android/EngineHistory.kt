@@ -206,7 +206,8 @@ object EngineEventText {
             is Answer.Targets -> if (a.chosen.isEmpty()) "$who chose no targets$assumed"
                 else "$who targeted ${listed(a.chosen.map { t -> target(t, state, viewer, names, decision.player, seen, departed, event.id).also { named += it }.text })}$assumed"
             is Answer.Keep -> "$who kept ${obj(a.kept).text}$assumed"
-            is Answer.Order -> "$who ordered their triggers$assumed"
+            // "You ordered your triggers" to their chooser, "Bob ordered their triggers" to everyone else
+            is Answer.Order -> "$who ordered ${if (who == "You") "your" else "their"} triggers$assumed"
             is Answer.Division -> "$who divided$assumed: " + listed(a.shares.map { s ->
                 "${s.amount} to ${target(s.target, state, viewer, names, decision.player, seen, departed, event.id).also { named += it }.text}" })
             is Answer.Done -> "$who chose$assumed"

@@ -125,6 +125,9 @@ class AnswerTextTest {
         assertEquals("Bob chose blue", one(Decision.ChooseColor(d, bob, wave, Color.all), Answer.ColorChoice(Color.Blue)))
         assertEquals("Bob chose you", one(Decision.ChoosePlayer(d, bob, wave, listOf(alice, bob)), Answer.Player(alice)))
         assertEquals("Bob chose Bob's Ember Cub", one(Decision.ChooseObjects(d, bob, wave, listOf(cub), 1, 1, "Choose a creature"), Answer.Objects(listOf(cub))))
+        val order = Decision.OrderTriggers(d, bob, null, emptyList())
+        assertEquals("Bob ordered their triggers", one(order, Answer.Order(emptyList())))
+        assertEquals("You ordered your triggers", one(order, Answer.Order(emptyList()), "bob"))
         // TBL-193: a secret choice's answer only to its chooser
         val secret = Decision.ChooseSubtype(d, bob, wave)
         assertEquals("Bob chose", one(secret, Answer.SubtypeChoice(Subtype("Goblin")), secret = true))

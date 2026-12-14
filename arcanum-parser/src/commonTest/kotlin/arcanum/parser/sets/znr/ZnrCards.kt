@@ -1,6 +1,8 @@
 package arcanum.parser.sets.znr
 
 import arcanum.api.Ability
+import arcanum.parser.cube.abilities
+import arcanum.parser.cube.card
 import arcanum.api.ActivationRules
 import arcanum.api.Affected
 import arcanum.api.AbilityLabel
@@ -247,3 +249,20 @@ val kicked: Condition = Condition.Paid(Keyword.Kicker.Kind, times = 1, of = Obje
 
 // ---- Mana (chunk 02)
 fun add(kind: arcanum.api.ManaKind): Step = Step.Do(Effect.AddMana(arcanum.api.ManaProduction(kind), Players.You))
+
+// ---- Pay-3-life back faces of modal double-faced cards (chunks 06, 07)
+/** "As this land enters, you may pay 3 life. If you don't, it enters tapped." and "{T}: Add {<color>}." (CR 614.12, 119.4) */
+fun payLifeLand(name: String, color: String) = card(
+    name = name,
+    cost = null,
+    type = "Land",
+    text = """
+        As this land enters, you may pay 3 life. If you don't, it enters tapped.
+        {T}: Add {$color}.
+    """,
+) to abilities(
+    static(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield), modify = listOf(arcanum.api.Modification.AsEnters(listOf(
+        Step.Pay(Cost(listOf(CostPart.PayLife(n(3)))), payer = Players.You, bind = "paid"),
+        Step.If(Condition.Not(Condition.Did("paid")), then = listOf(Step.Modify(arcanum.api.Modification.EntersTapped)))))))),
+    activated(cost(tap), add(arcanum.api.ManaKind.Fixed(ManaCost.parse("{$color}")!!))),
+)

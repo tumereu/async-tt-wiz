@@ -16,22 +16,6 @@ class ZnrChunk06EffectsAndPartyTest {
     private val kickedSpell: ObjectFilter = ObjectFilter.WasPaid(Keyword.Kicker.Kind, times = 1)
     private val entersEvent = EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield)
 
-    /** "As this land enters, you may pay 3 life. If you don't, it enters tapped." and "{T}: Add {<color>}." (CR 614.12, 119.4) */
-    private fun payLifeLand(name: String, color: String) = card(
-        name = name,
-        cost = null,
-        type = "Land",
-        text = """
-            As this land enters, you may pay 3 life. If you don't, it enters tapped.
-            {T}: Add {$color}.
-        """,
-    ) to abilities(
-        static(Mechanic.Replacement(entersEvent, modify = listOf(Modification.AsEnters(listOf(
-            Step.Pay(Cost(listOf(CostPart.PayLife(n(3)))), payer = Players.You, bind = "paid"),
-            Step.If(Condition.Not(Condition.Did("paid")), then = listOf(Step.Modify(Modification.EntersTapped)))))))),
-        activated(cost(tap), add(ManaKind.Fixed(ManaCost.parse("{$color}")!!))),
-    )
-
     // CR 601.2h, 107.3 (every mana spent to cast it, X included), 614.1c (enters with); 702.33d (a kicked spell), 118.3 (remove both or none),
     // 707.10, 707.10c (the copy, new targets)
     @Test

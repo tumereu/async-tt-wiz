@@ -67,6 +67,11 @@ internal object Znr {
     val COUNTER_YOUVE_PUT_ON_THIS_TURN = Regex("""(\S+) counter you've put on (.+?)(?: under your control)? this turn""")
     // znr chunk 06: Shatterskull Smashing: "If X is 6 or more, Shatterskull Smashing deals twice X damage divided as you choose among them instead."
     val IF_DEALS_TWICE_DIVIDED_AMONG_THEM_INSTEAD = Regex("""If (.+?), (.+?) deals twice X damage divided as you choose among them instead\.""")
+    // znr chunk 07
+    val EACH_PLAYER_SELF_ATTACKED_THIS_TURN_LOSES = Regex("""[Ee]ach player (.+?) attacked this turn loses the game\.""")
+    val RETURN_ANY_NUMBER_DIFFERENT_MANA_VALUES = Regex("""Return from your graveyard to the battlefield any number of target (.+?) that each have a different mana value (X|\d+) or less\.""")
+    val RETURN_UP_TO_N_TO_THEIR_OWNERS_HAND = Regex("""[Rr]eturn up to (\w+) (.+? you control) to their owner's hand\.""")
+    val IF_THAT_CARD_HAS_MV_ENTERS_WITH_ADDITIONAL = Regex("""(.+? onto the battlefield\.) If that card has mana value (\d+) or less, it enters with (\w+) additional (\S+) counters on it\. (.+)""")
     val DEALS_TO_EACH_OPPONENT_AND_PLANESWALKER_YOU_DONT_CONTROL = Regex("""(.+?) deals (\d+) damage to each opponent and each planeswalker you don't control\.""")
 }
 
@@ -75,13 +80,31 @@ internal object ZnrPhrases {
     fun value(text: String): arcanum.api.Value? = when (text) {
         // znr chunk 03: "the number of creatures in your party" (CR 700.8a)
         "the number of creatures in your party" -> arcanum.api.Value.PartySize(arcanum.api.Players.You)
-        else -> null
+        // znr chunk 07: "the number of card types among cards in your opponents' graveyards" (CR 205.2a)
+        else -> CARD_TYPES_AMONG_CARDS_IN.matchEntire(text)?.let { m ->
+            arcanum.api.Value.CountDistinct(Filters.objects(m.groupValues[1]) ?: return null, arcanum.api.SharedQuality.CardType)
+        }
     }
+
+    private val CARD_TYPES_AMONG_CARDS_IN = Regex("""the number of card types among (cards in your opponents' graveyards)""")
 
     fun condition(text: String): arcanum.api.Condition? = when (text) {
         // znr chunk 03: "you have a full party" (four creatures in your party, CR 700.8c)
         "you have a full party" -> arcanum.api.Condition.Compare(arcanum.api.Value.PartySize(arcanum.api.Players.You), arcanum.api.Comparison.AtLeast,
             arcanum.api.Value.Fixed(4))
-        else -> null
+        else -> thatPlayerHadAnotherEnter(text)
+    }
+
+    // znr chunk 07: "that player had another land enter the battlefield under their control this turn", in a trigger on an object entering: "another"
+    // is other than the event's object, "that player" the event's player (its controller, CR 603.4)
+    private val THAT_PLAYER_HAD_ANOTHER_ENTER = Regex("""that player had another (.+?) enter the battlefield under their control this turn""")
+
+    private fun thatPlayerHadAnotherEnter(text: String): arcanum.api.Condition? {
+        val m = THAT_PLAYER_HAD_ANOTHER_ENTER.matchEntire(text) ?: return null
+        val noun = Filters.noun(m.groupValues[1]) ?: return null
+        return arcanum.api.Condition.HappenedThisTurn(arcanum.api.EventPattern.ZoneChange(Filters.all(
+            arcanum.api.ObjectFilter.Not(arcanum.api.ObjectFilter.Is(arcanum.api.Objects.EventObject(arcanum.api.EventRole.After))), noun,
+            arcanum.api.ObjectFilter.ControlledBy(arcanum.api.PlayerFilter.Is(arcanum.api.Players.EventPlayer))), to = arcanum.api.Zone.Battlefield),
+            atLeast = 1, measure = arcanum.api.Measure.Objects)
     }
 }

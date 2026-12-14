@@ -4756,6 +4756,36 @@ internal class Sentences(
             if (context.it != Objects.Self && context.it != Objects.EventObject(EventRole.After)) return@let
             return effect(m.groupValues[1] + " this permanent" + m.groupValues[2], context)
         }
+        // znr chunk 07: Angel of Destiny: "you and that player each gain that much life." in a "deals combat damage to a player" trigger (you first,
+        // then the player dealt the damage: two life-gain events, one for each player, CR 608.2c, 120.3)
+        if (sentence.replaceFirstChar { it.uppercase() } == "You and that player each gain that much life." && context.event is EventPattern.Damage) {
+            val much = context.thatMany() ?: return null
+            return listOf(Step.Do(Effect.GainLife(Players.You, much)), Step.Do(Effect.GainLife(Players.EventPlayer, much)))
+        }
+        // znr chunk 07: Angel of Destiny: "each player this creature attacked this turn loses the game." (a planeswalker or battle attacked isn't
+        // its controller attacked, CR 506.3; CR 104.3e)
+        Znr.EACH_PLAYER_SELF_ATTACKED_THIS_TURN_LOSES.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
+            return listOf(Step.Do(Effect.LoseGame(Players.Each(PlayerFilter.ThisTurn(EventPattern.Attack(ObjectFilter.Is(Objects.Self),
+                target = RecipientFilter(players = PlayerFilter.Any)))))))
+        }
+        // znr chunk 07: Agadeem's Awakening: "Return from your graveyard to the battlefield any number of target creature cards that each have a
+        // different mana value X or less." (CR 601.2c, 115.1)
+        Znr.RETURN_ANY_NUMBER_DIFFERENT_MANA_VALUES.matchEntire(sentence)?.let { m ->
+            val noun = m.groupValues[1].removeSuffix("s")
+            val filter = Filters.all(Filters.noun("$noun with mana value ${m.groupValues[2]} or less") ?: return null, ObjectFilter.InZone(Zone.Graveyard),
+                ObjectFilter.OwnedBy(PlayerFilter.You))
+            val name = Filters.slotName(m.groupValues[1])
+            context.targets += TargetSlot(name, TargetKind.Objects(filter), min = Value.Fixed(0), max = null,
+                distinct = arcanum.api.SharedQuality.Number(arcanum.api.NumericProperty.ManaValue))
+            return listOf(Step.Do(Effect.Move(Objects.Target(name), Destination(Zone.Battlefield))))
+        }
+        // znr chunk 07: Kazandu Stomper: "return up to two lands you control to their owner's hand." (chosen as it resolves, not targeted)
+        Znr.RETURN_UP_TO_N_TO_THEIR_OWNERS_HAND.matchEntire(sentence)?.let { m ->
+            val n = Numbers.count(m.groupValues[1]) ?: return null
+            val filter = Filters.noun(m.groupValues[2]) ?: return null
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(0), Value.Fixed(n)), bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))))
+        }
         return null
     }
 
@@ -4773,6 +4803,21 @@ internal class Sentences(
             val spell = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
             return listOf(Step.If(condition, then = listOf(Step.Do(Effect.Counter(spell))) + then,
                 otherwise = unlessPays(Players.ControllerOf(spell), Cost.mana(cost), listOf(Step.Do(Effect.Counter(spell))))))
+        }
+        // znr chunk 07: Turntimber Symbiosis: "Look at the top seven cards of your library. You may put a creature card from among them onto the
+        // battlefield. If that card has mana value 3 or less, it enters with three additional +1/+1 counters on it. Put the rest …": the counters
+        // are a replacement on the chosen card's move, judged by the card's mana value (CR 614.1c, 122.6)
+        Znr.IF_THAT_CARD_HAS_MV_ENTERS_WITH_ADDITIONAL.matchEntire(text)?.let { m ->
+            val rest = instructions(m.groupValues[1] + " " + m.groupValues[5], event = context.event) ?: return null
+            if (rest.targets.isNotEmpty() || rest.modes != null) return null
+            val kind = Counters.kind(m.groupValues[4]) ?: return null
+            val n = Numbers.count(m.groupValues[3]) ?: return null
+            val index = rest.steps.indexOfFirst { ((it as? Step.Do)?.effect as? Effect.Move)?.let { mv -> mv.to.zone == Zone.Battlefield && mv.objects is Objects.Bound } == true }
+            if (index < 0 || rest.steps.count { ((it as? Step.Do)?.effect as? Effect.Move)?.to?.zone == Zone.Battlefield } != 1) return null
+            val move = (rest.steps[index] as Step.Do).effect as Effect.Move
+            val condition = arcanum.api.Condition.ObjectMatches(move.objects, ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost, Value.Fixed(m.groupValues[2].toInt())))
+            val more = Step.Do(move.copy(to = move.to.copy(counters = move.to.counters + arcanum.api.CountersToPut(kind, Value.Fixed(n)))))
+            return rest.steps.take(index) + Step.If(condition, then = listOf(more), otherwise = listOf(rest.steps[index])) + rest.steps.drop(index + 1)
         }
         Znr.ADDITIONAL_COMBAT_THEN_UNTAP_AT_ITS_BEGINNING.matchEntire(text)?.let {
             val yours = ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.You)))
@@ -6467,10 +6512,10 @@ internal class Sentences(
         // number of times chosen as it is paid, at most what can be paid (0: not paid); a reflexive trigger once for any number of payments
         // above 0, "that many" in it that number (CR 603.12, 603.12a)
         Mid.PAY_ANY_NUMBER_OF_TIMES_WHEN_YOU_PAY.matchEntire(text)?.let { m ->
-            val cost = ManaCost.parse(m.groupValues[1]) ?: return null
+            val cost = ManaCost.parse(m.groupValues[1].ifEmpty { m.groupValues[2] }) ?: return null
             val times = Value.Bound("times")
             seedThatMuch = times
-            val reflexive = try { instructions(m.groupValues[2].replaceFirstChar { it.uppercase() }, event = context.event) } finally { seedThatMuch = null } ?: return null
+            val reflexive = try { instructions(m.groupValues[3].replaceFirstChar { it.uppercase() }, event = context.event) } finally { seedThatMuch = null } ?: return null
             return listOf(Step.Pay(Cost(listOf(CostPart.Mana(cost, timesChosenAs = "times"))), payer = Players.You, mandatory = true, bind = "paid"),
                 Step.If(arcanum.api.Condition.Compare(times, arcanum.api.Comparison.AtLeast, Value.Fixed(1)), then = listOf(Step.Do(Effect.ReflexiveTrigger(reflexive)))))
         }
@@ -11751,7 +11796,8 @@ internal class Sentences(
         // gtc chunk 13: "it deals that much damage to any target." (this creature, the amount it was dealt)
         // mid chunk 09: also after "Remove any number of charge counters from this artifact:" (that many, the number removed, CR 601.2h)
         Gtc.DEALS_THAT_MUCH_DAMAGE.matchEntire(sentence)?.let { m ->
-            val removed = context.thatMuch?.takeIf { (it == Value.Announced("X") || it == Value.Bound("removed")) && context.event == null } // znr chunk 05: Bound
+            // znr chunk 07: also the number of times paid ("you may pay any amount of {R}. When you do, it deals that much damage …", in a trigger too)
+            val removed = context.thatMuch?.takeIf { (it == Value.Announced("X") || it == Value.Bound("removed")) && context.event == null || it == Value.Bound("times") } // znr chunk 05: Bound
             if (removed == null && (context.thatMuch != null || context.event !is EventPattern.Damage)) return@let
             val source = gtcSource(m.groupValues[1], context) ?: return null
             val to = gtcRecipients(m.groupValues[2], context) ?: return null
@@ -18904,9 +18950,16 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Draw(Players.You, Value.CountPlayers(HobPhrases.graveyardsWith(hobN(m.groupValues[1]) ?: return null)))))
         }
         // hob chunk 07: "you may have this creature's base power and toughness become 4/2 until end of turn." (layer 7b)
+        // znr chunk 07: "become 4/1 or 1/4 until end of turn": one of the two, chosen as it resolves (CR 608.2d)
         Hob.MAY_HAVE_BASE_PT_BECOME.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            return listOf(Step.May(listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[2].toInt()),
-                Value.Fixed(m.groupValues[3].toInt()))), hobSelfOnly, arcanum.api.Duration.EndOfTurn))), player = Players.You))
+            fun set(p: String, t: String) = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetPowerToughness(Value.Fixed(p.toInt()), Value.Fixed(t.toInt()))),
+                hobSelfOnly, arcanum.api.Duration.EndOfTurn))
+            val first = set(m.groupValues[2], m.groupValues[3])
+            if (m.groupValues[4].isEmpty()) return listOf(Step.May(listOf(first), player = Players.You))
+            val a = "${m.groupValues[2]}/${m.groupValues[3]}"
+            val b = "${m.groupValues[4]}/${m.groupValues[5]}"
+            return listOf(Step.May(listOf(Step.Choose(arcanum.api.Choice.Option(listOf(a, b)), bind = "pt", chooser = Players.You),
+                Step.If(arcanum.api.Condition.Chose("pt", a), then = listOf(first), otherwise = listOf(set(m.groupValues[4], m.groupValues[5])))), player = Players.You))
         }
         // hob chunk 07: "You may draw X cards, where X is the amount of mana spent to cast that spell. If you do, discard two cards."
         Hob.MAY_DRAW_X_IF_YOU_DO_DISCARD.matchEntire(sentence)?.let { m ->

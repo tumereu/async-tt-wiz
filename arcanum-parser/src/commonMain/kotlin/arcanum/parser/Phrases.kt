@@ -47,6 +47,7 @@ private val HALF_ROUNDED = Regex("""half (.+), rounded (up|down)""")
 private val TIMES = Regex("""(\w+) times (.+)""")
 // znr chunk 06
 private val PLUS_NUMBER = Regex("""(.+) plus (\w+)""")
+private val NUMBER_PLUS = Regex("""(\w+) plus (.+)""")
 
 internal object Filters {
     /**
@@ -2330,6 +2331,11 @@ internal object Values {
         PLUS_NUMBER.matchEntire(text)?.let { m ->
             val more = Numbers.count(m.groupValues[2]) ?: return@let
             value(m.groupValues[1], exiled, its)?.let { return Value.Sum(listOf(it, Value.Fixed(more))) }
+        }
+        // znr chunk 07: "three plus the number of creatures in your party"
+        NUMBER_PLUS.matchEntire(text)?.let { m ->
+            val more = Numbers.count(m.groupValues[1]) ?: return@let
+            value(m.groupValues[2], exiled, its)?.let { return Value.Sum(listOf(Value.Fixed(more), it)) }
         }
         // bro chunk 03: "three times this creature's power"
         TIMES.matchEntire(text)?.let { m -> value(m.groupValues[2], exiled, its)?.let { return Value.Times(it, Numbers.count(m.groupValues[1]) ?: return null) } }

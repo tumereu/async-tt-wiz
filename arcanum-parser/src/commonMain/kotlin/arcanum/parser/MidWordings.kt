@@ -74,7 +74,8 @@ internal object Mid {
     // mid chunk 09: Katilda: "one mana of any of this creature's colors"
     val MANA_OF_ANY_OF_SELF_COLORS = Regex("""(\w+) mana of any of (.+?)(?:'s)? colors""")
     // mid chunk 10: the Adversaries: "you may pay {2}{R} any number of times. When you pay this cost one or more times, …"
-    val PAY_ANY_NUMBER_OF_TIMES_WHEN_YOU_PAY = Regex("""[Yy]ou may pay ((?:\{[^}]+\})+) any number of times\. When you pay this cost one or more times, (.+)""")
+    // znr chunk 07: also "you may pay any amount of {R}. When you do, …" (paying {R} any number of times, 0 is not paying)
+    val PAY_ANY_NUMBER_OF_TIMES_WHEN_YOU_PAY = Regex("""[Yy]ou may pay (?:((?:\{[^}]+\})+) any number of times\. When you pay this cost one or more times|any amount of (\{[WUBRGC]\})\. When you do), (.+)""")
     // mid chunk 10: Primal Adversary: "up to that many target lands you control become 3/3 Wolf creatures with haste that are still lands."
     val BECOME_PT_CREATURES_THAT_ARE_STILL = Regex("""(.+?) become (\d+/\d+ (?:[A-Z][a-z]+ )*)creatures( with .+?)? that are still (\w+)\.""")
     // mid chunk 10: Gisa: "put all creature cards exiled with Gisa onto the battlefield under your control."

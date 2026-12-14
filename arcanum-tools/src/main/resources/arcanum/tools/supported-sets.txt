@@ -17,6 +17,7 @@ GTC Gatecrash
 HOB The Hobbit
 INR Innistrad Remastered
 ISD Innistrad
+KHM Kaldheim
 LCI The Lost Caverns of Ixalan
 LTR The Lord of the Rings: Tales of Middle-earth
 MH2 Modern Horizons 2

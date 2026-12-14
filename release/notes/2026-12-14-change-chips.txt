@@ -1,0 +1,1 @@
+2: The table now shows short fading labels when something changes on a card or a player: "Unlocked" when a Room's door opens (also when you cast it), new states like "Level 2" or "Monstrous", "Monarch" and "Initiative", "It became night", and +1/−1 on counters.

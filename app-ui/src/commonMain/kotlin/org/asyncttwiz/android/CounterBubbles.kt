@@ -38,4 +38,23 @@ object CounterBubbles {
         if (colours != null) return Look(colours.first, edgeOnColour, colours.second, counter.count.toString())
         return Look(Color.White, neutralEdge, darkInk, counter.count.toString())
     }
+
+    /** A bubble's height (face units: a card is 28 × 40) with the P/T & counters text [valueScale] times its size (TBL-035). */
+    fun height(valueScale: Float): Float = maxOf(7f, 5.5f * valueScale + 1.5f)
+
+    /**
+     * Where each of [bubbles] lies on a card (face units): left to right along the art's bottom ([artBottom]), a further row above
+     * when they don't fit; [textWidth] is a bubble's text's width in face units at the bubbles' text size (its height × 0.7).
+     * The table draws them there, and a counter's delta tag (HIS-285) stands on its bubble.
+     */
+    fun slots(bubbles: List<ShownCounter>, valueScale: Float, artBottom: Float, textWidth: (String) -> Float): List<TableBounds> {
+        val height = height(valueScale)
+        var left = 1.5f
+        var bottom = artBottom - 1f
+        return bubbles.map { counter ->
+            val width = maxOf(height, textWidth(look(counter).text) + 3f).coerceAtMost(24f)
+            if (left > 1.5f && left + width > 26.5f) { left = 1.5f; bottom -= height + .75f }
+            TableBounds(left, bottom - height, width, height).also { left += width + .75f }
+        }
+    }
 }

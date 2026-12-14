@@ -1,0 +1,132 @@
+@file:OptIn(arcanum.engine.state.ArcanumTestSetup::class)
+
+package org.asyncttwiz.android
+
+import arcanum.api.CounterKind
+import arcanum.api.Designation
+import arcanum.api.TurnStep
+import arcanum.engine.state.CounterEntry
+import arcanum.engine.state.GameState
+import arcanum.engine.state.GameStatus
+import arcanum.engine.state.PlayerId
+import arcanum.engine.state.PlayerState
+import arcanum.engine.state.PlayerStatus
+import arcanum.engine.state.TurnState
+import arcanum.engine.state.of
+import org.asyncttwiz.android.EngineChanges.CardFacts
+import org.asyncttwiz.android.EngineChanges.ChipFacts
+import org.asyncttwiz.appui.bigIntegerOf
+import org.asyncttwiz.automatum.ComputedCard
+import org.asyncttwiz.automatum.ShownCounter
+import org.asyncttwiz.protocol.BoardState
+import org.asyncttwiz.protocol.PlayCard
+import org.asyncttwiz.protocol.PlayContainer
+import org.asyncttwiz.protocol.PlayPlayer
+import org.asyncttwiz.protocol.PlayZone
+import org.asyncttwiz.protocol.TypedCounter
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * HIS-284, HIS-285, HIS-286 (owner, 2026-12-14; prod report 6Z2TFD: a Room cast as a door showed no unlock): the change chips between two
+ * boards: a card's state word in words, a player become the monarch or taken the initiative, day or night begun, and a counter's
+ * delta tag on a card's bubble or corner and on a player's counter chip.
+ */
+class ChangeChipsTest {
+    private val room = "alice.1"
+    private fun board(vararg cards: String, poison: Int = 0) = BoardState(
+        players = listOf(PlayPlayer("alice"), PlayPlayer("bob", typedCounters = if (poison == 0) emptyList()
+            else listOf(TypedCounter("poison", poison, 1)))),
+        cards = cards.map { PlayCard(it, "d", "alice", "bf-alice", "f", covered = false) },
+        containers = listOf(PlayContainer("bf-alice", PlayZone.BATTLEFIELD, "alice", cards.toList())),
+        turn = org.asyncttwiz.protocol.TurnState("alice"))
+    private fun card(vararg states: String, counters: Map<String, Int> = emptyMap(), primary: String? = null) =
+        CardFacts(states.toList(), counters, primary)
+    private fun one(n: Int) = listOf(bigIntegerOf(n.toLong()))
+
+    // HIS-284: a Room cast as a door enters with it unlocked ("Left unlocked", TBL-190): its chip says "Unlocked", in its controller's
+    // colour; the second door unlocked later says it again
+    @Test fun aRoomEnteringWithADoorUnlockedAndADoorUnlockedLaterSayUnlocked() {
+        val entered = EngineChanges.chips(board(), board(room), ChipFacts(), ChipFacts(mapOf(room to card("Left unlocked"))))
+        assertEquals(listOf(TableChange(TableChangeKey(room, TableChangeKind.TEXT_MARK), owner = "alice", text = "Unlocked")), entered)
+        val second = EngineChanges.chips(board(room), board(room), ChipFacts(mapOf(room to card("Left unlocked"))),
+            ChipFacts(mapOf(room to card("Unlocked"))))
+        assertEquals(listOf("Unlocked"), second.map { it.text })
+        assertEquals("Unlocked", ActiveTableChange(second.single(), 0, 1).tag)
+    }
+
+    // HIS-284, TBL-190: a new state word shows in its own words ("Level 3" after "Level 2", "Saddled"); a word gone shows nothing
+    @Test fun aNewStateWordShowsAndAGoneOneDoesNot() {
+        val leveled = EngineChanges.chips(board(room), board(room), ChipFacts(mapOf(room to card("Level 2"))),
+            ChipFacts(mapOf(room to card("Saddled", "Level 3"))))
+        assertEquals(listOf("Saddled, Level 3"), leveled.map { it.text })
+        assertEquals(emptyList(), EngineChanges.chips(board(room), board(room), ChipFacts(mapOf(room to card("Saddled"))),
+            ChipFacts(mapOf(room to card()))))
+    }
+
+    // HIS-286: becoming the monarch or taking the initiative, by the player's life square; day or night begun, in the table's centre
+    @Test fun theMonarchTheInitiativeAndDayOrNight() {
+        val chips = EngineChanges.chips(board(), board(), ChipFacts(designations = mapOf("alice" to setOf("Monarch"))),
+            ChipFacts(designations = mapOf("alice" to setOf("Monarch"), "bob" to setOf("Monarch", "Initiative")), dayNight = "Night"))
+        assertEquals(listOf(
+            TableChange(TableChangeKey("bob", TableChangeKind.PLAYER_STATE, name = "Monarch"), owner = "bob", text = "Monarch"),
+            TableChange(TableChangeKey("bob", TableChangeKind.PLAYER_STATE, name = "Initiative"), owner = "bob", text = "Initiative"),
+            TableChange(TableChangeKey("table", TableChangeKind.DAY_NIGHT), text = "It became night")), chips)
+        assertEquals(listOf("It became day"), EngineChanges.chips(board(), board(), ChipFacts(dayNight = "Night"), ChipFacts(dayNight = "Day"))
+            .map { it.text })
+    }
+
+    // HIS-284, HIS-286: the facts come from the engine's state: designations among the monarch and the initiative, day or
+    // night, the cards' worked-out states and counters (TBL-133, TBL-135, TBL-021)
+    @Test fun theFactsComeFromTheEngineState() {
+        val state = GameState.of(
+            players = listOf(PlayerState(PlayerId("alice"), 20, statuses = listOf(PlayerStatus.Designated(Designation.Monarch),
+                PlayerStatus.Designated(Designation.CitysBlessing))),
+                PlayerState(PlayerId("bob"), 20, counters = listOf(CounterEntry(CounterKind.Poison, 2, 1)),
+                    statuses = listOf(PlayerStatus.Designated(Designation.Initiative)))),
+            turn = TurnState(3, PlayerId("alice"), TurnStep.PrecombatMain), statuses = listOf(GameStatus.DayNight(night = false)))
+        val walker = ComputedCard(room, null, null, null, null, counters = listOf(ShownCounter(CounterKind.Loyalty, "loyalty", 4),
+            ShownCounter(CounterKind.Named("charge"), "charge", 1)), primary = ShownCounter(CounterKind.Loyalty, "loyalty", 4),
+            states = listOf("Left unlocked"))
+        assertEquals(ChipFacts(mapOf(room to card("Left unlocked", counters = mapOf("loyalty" to 4, "charge" to 1), primary = "loyalty")),
+            mapOf("alice" to setOf("Monarch"), "bob" to setOf("Initiative")), "Day"), EngineChanges.facts(listOf(walker), state))
+    }
+
+    // HIS-285: a counter changed on a card already on the battlefield: a tag on its bubble ("+1/+1" counters too, beside the P/T's own
+    // tag), the counter its corner shows (a planeswalker's loyalty) on the corner; none for a card entering with counters
+    @Test fun aCardsCountersTagTheirBubbleOrTheCorner() {
+        val chips = EngineChanges.chips(board(room), board(room),
+            ChipFacts(mapOf(room to card(counters = mapOf("loyalty" to 4, "+1/+1" to 1), primary = "loyalty"))),
+            ChipFacts(mapOf(room to card(counters = mapOf("loyalty" to 3, "+1/+1" to 2, "charge" to 1), primary = "loyalty"))))
+        assertEquals(listOf(
+            TableChange(TableChangeKey(room, TableChangeKind.CORNER), one(-1), owner = "alice"),
+            TableChange(TableChangeKey(room, TableChangeKind.COUNTER, name = "+1/+1"), one(1), owner = "alice"),
+            TableChange(TableChangeKey(room, TableChangeKind.COUNTER, name = "charge"), one(1), owner = "alice")), chips)
+        assertEquals(emptyList(), EngineChanges.chips(board(), board(room), ChipFacts(),
+            ChipFacts(mapOf(room to card(counters = mapOf("lore" to 1), primary = "lore")))))
+    }
+
+    // HIS-285: a player's counter changed (poison), tagged on its chip by the life square, as their life is
+    @Test fun aPlayersCounterTagsItsChip() {
+        assertEquals(listOf(TableChange(TableChangeKey("bob", TableChangeKind.PLAYER_COUNTER, name = "poison"), one(2), owner = "bob")),
+            EngineChanges.chips(board(poison = 1), board(poison = 3), ChipFacts(), ChipFacts()))
+        assertEquals(listOf(TableChange(TableChangeKey("bob", TableChangeKind.PLAYER_COUNTER, name = "poison"), one(-1), owner = "bob")),
+            EngineChanges.chips(board(poison = 1), board(), ChipFacts(), ChipFacts()))
+    }
+
+    // HIS-284, HIS-286, HIS-131: a take-back shows numbers going back but no chip in words
+    @Test fun aTakeBackShowsNoChipInWords() {
+        val chips = EngineChanges.chips(board(room), board(room),
+            ChipFacts(mapOf(room to card("Level 3", counters = mapOf("charge" to 2)))),
+            ChipFacts(mapOf(room to card("Level 2", counters = mapOf("charge" to 1))), mapOf("alice" to setOf("Monarch")), "Day"), words = false)
+        assertEquals(listOf(TableChangeKind.COUNTER), chips.map { it.key.kind })
+        assertTrue(chips.none { it.text != null })
+    }
+
+    // HIS-284, HIS-285, HIS-286: each chip shows as the table draws the step that brings it (TBL-125)
+    @Test fun theChipsComeStepByStep() {
+        for (kind in listOf(TableChangeKind.TEXT_MARK, TableChangeKind.PLAYER_STATE, TableChangeKind.DAY_NIGHT, TableChangeKind.COUNTER,
+                TableChangeKind.PLAYER_COUNTER)) assertTrue(kind in EngineChanges.STEPPED, "$kind")
+    }
+}

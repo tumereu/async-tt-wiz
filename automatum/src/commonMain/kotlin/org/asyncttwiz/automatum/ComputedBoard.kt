@@ -45,6 +45,7 @@ import org.asyncttwiz.protocol.SubmittedDefinition
  *   those it has only as every creature type (changeling, CR 702.73a) by name.
  * - [frame]: TBL-245: the faint colour its frame takes from its colours now ([CardFrames.tint]); null when not worked out.
  * - [manaCost]: TBL-246: its mana cost as its symbols' text ("{2}{W/U}"); null without one.
+ * - [wards]: CMB-103: each ward it has as its keyword badge says it: "Ward {2}" for a ward whose cost is mana, else "Ward".
  */
 @kotlinx.serialization.Serializable
 data class ComputedCard(
@@ -68,6 +69,7 @@ data class ComputedCard(
     val tags: List<String> = emptyList(),
     val frame: FrameTint? = null,
     val manaCost: String? = null,
+    val wards: List<String> = emptyList(),
 ) {
     /** The computed P/T as the corner shows it ("3/3"); for a permanent without P/T its primary counter's count (TBL-021:
      * "4" loyalty); null when it has neither. */
@@ -535,6 +537,8 @@ class ComputedBoard private constructor(
                     // TBL-245: an effect that changes its colours changes its frame's tint
                     frame = CardFrames.tint(chars),
                     manaCost = CardFrames.manaCost(chars),
+                    // CMB-103 (owner, 2026-12-14): a ward's badge carries its cost when that is mana ("Ward {2}")
+                    wards = chars.keywords.filterIsInstance<Keyword.Ward>().map { AtwTokens.text(it) ?: it.text }.distinct(),
                 )
             }
             val exile = board.containers.filter { it.zone == PlayZone.EXILE }.flatMap { it.cards }.toSet()

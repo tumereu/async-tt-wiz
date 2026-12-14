@@ -2,6 +2,8 @@ package org.asyncttwiz.android
 
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -46,6 +48,33 @@ fun CardSettings(preferences: CardAppearancePreferences = rememberCardAppearance
         // each layout
         FullPictureSwitch("Show mana costs", "Show the mana cost on your hand's cards and the cards of panels",
             MANA_COSTS_TAG, appearance.manaCosts) { preferences.manaCosts(it) }
+        // CMB-104, CMB-105 (owner, 2026-12-14): when creatures show their keyword badges, and how they look, for each layout
+        SettingChoices("Keyword badges", "When creatures show their keywords, such as flying, as violet badges above them",
+            KEYWORD_BADGES_TAG, KeywordBadgeShowing.all, appearance.keywordBadges, { it.id }, { it.label }, preferences::keywordBadges)
+        SettingChoices("Badge style", "Keyword badges as words, or as small icons that take less room",
+            BADGE_STYLE_TAG, BadgeStyle.all, appearance.badgeStyle, { it.id }, { it.label }, preferences::badgeStyle)
+    }
+}
+
+/** The test tags of the "Keyword badges" choices (CMB-104), each choice's "$KEYWORD_BADGES_TAG-<id>". */
+const val KEYWORD_BADGES_TAG = "keyword-badges"
+/** The test tags of the "Badge style" choices (CMB-105), each choice's "$BADGE_STYLE_TAG-<id>". */
+const val BADGE_STYLE_TAG = "badge-style"
+
+/** A setting of a few choices: its label and one-line explanation over one radio row for each of [options]. */
+@Composable
+private fun <T> SettingChoices(label: String, detail: String, tag: String, options: List<T>, current: T, id: (T) -> String,
+    name: (T) -> String, change: (T) -> Unit) {
+    Column(Modifier.fillMaxWidth().selectableGroup().testTag(tag)) {
+        SettingsLabel(label, detail, Modifier.padding(top = 12.dp, bottom = 4.dp))
+        for (option in options) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-${id(option)}")
+                .selectable(option == current, role = Role.RadioButton) { change(option) },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                RadioButton(option == current, onClick = null)
+                SettingsLabel(name(option), modifier = Modifier.weight(1f).padding(vertical = 4.dp))
+            }
+        }
     }
 }
 

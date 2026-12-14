@@ -114,6 +114,8 @@ class MkmFixesScenariosTest {
         alice.casts(lineup)
         pay()
         resolveAll()
+        // 6QKG9L: the open decision says it is a secret choice, so a host shows its answer to nobody else
+        assertTrue(state.pending!!.secret, "a secret choice: ${state.pending}")
         answer(Answer.SubtypeChoice(Subtype(type)))
         resolveAll()
         val o = state.objOrThrow(card(lineup))

@@ -138,6 +138,18 @@ data class PassCheck(val asSet: Boolean, val ownSkipOn: Boolean) {
 data class Pending(
     val decision: Decision, val continuation: Continuation,
     val reveals: List<arcanum.engine.change.Change.Happened> = emptyList(),
+    /** The objects [decision] is asked for when a "for each" step asks it once per object (CR 608.2c: "For each creature,
+     * its controller sacrifices it unless they pay X life" asks each creature's controller about that creature): the
+     * repetition's objects, of the innermost such step; empty when no "for each" of objects asks it. The [decision] itself
+     * doesn't name them, so a host shows them with it. */
+    val about: List<arcanum.engine.state.ObjectId> = emptyList(),
+    /** The decisions the same step asked once per object before [decision], answered, in the order asked
+     * ([arcanum.engine.decision.AnsweredFor]): with [about] and the answer to [decision], every object's answer once the step
+     * is done. */
+    val answered: List<arcanum.engine.decision.AnsweredFor> = emptyList(),
+    /** Whether [decision] is a secret choice ("secretly choose", [arcanum.api.Step.Choose.secret]): its answer is known only to
+     * its player until the rules reveal it, so a host shows it to nobody else. */
+    val secret: Boolean = false,
 ) {
     /** The objects [reveals] revealed, in order. */
     val revealedIds: List<arcanum.engine.state.ObjectId>

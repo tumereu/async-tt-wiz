@@ -152,6 +152,9 @@ object TestCards {
     val otherTwoTypes = card("Ox Human", "Creature — Ox Human", "{0}", power = "1", toughness = "1")
     val sameTwoTypes = card("Bear Elf", "Creature — Elf Bear", "{0}", power = "1", toughness = "1")
     val oneType = card("Lone Goat", "Creature — Goat", "{0}", power = "1", toughness = "1")
+    /** HIS-289 (problem report 6QKG9L, Killing Wave's wording with a fixed amount): a free sorcery asking each creature's controller
+     * about each creature in turn. */
+    val culling = card("Ember Culling", "Sorcery", "{0}", "For each creature, its controller sacrifices it unless they pay 2 life.")
     /** {5}, {1} less for each target. */
     val hush = card("Ember Hush", "Sorcery", "{5}", "This spell costs {1} less to cast for each target creature.\nTap up to five target creatures.")
     /** A rising cost per target, strive's template. */

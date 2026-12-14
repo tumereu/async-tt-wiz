@@ -240,6 +240,29 @@ class NeoChunk10EffectsAndTriggersScenariosTest {
         }
     }
 
+    // CR 608.2c (problem report 6QKG9L): each counter is chosen for one token, the choice saying which (Pending.about), and the first
+    // token's answer is kept while the second is asked (Pending.answered)
+    @Test
+    fun eldersAsksTheCounterOfOneTokenAtATime() = scenario {
+        alice.battlefield("Forest", "Forest", "Forest", "Forest", "Forest")
+        alice.hand(elders)
+        alice.casts(elders)
+        resolveAll()
+        val first = state.pending!!
+        assertTrue(first.decision is arcanum.engine.decision.Decision.ChooseOption, "a counter chosen: ${first.decision}")
+        assertEquals(1, first.about.size, "about one token")
+        assertEquals(emptyList(), first.answered)
+        answer(Answer.Option("reach"))
+        val second = state.pending!!
+        assertEquals(1, second.about.size, "about one token")
+        assertTrue(second.about != first.about, "the other token: ${first.about} then ${second.about}")
+        assertEquals(listOf(first.about to Answer.Option("reach")), second.answered.map { it.about to it.answer })
+        answer(Answer.Option("trample"))
+        resolveAll()
+        val spirits = tokens("Spirit Token")
+        assertEquals(setOf(first.about.single(), second.about.single()), spirits.toSet(), "the tokens the choices were about")
+    }
+
     // CR 406.3a-b: the face-down card is turned face up and cast free as an instant with mana value 2 or less
     @Test
     fun uncoverCastsACheapInstantFromFaceDownExile() = scenario {

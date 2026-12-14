@@ -83,7 +83,7 @@ class AutoplayFlowTest : E2e() {
         assertFalse(stopped, "no playback stop at the answer given for her")
         // STK-237, HIS-239: an event of its own in the game log: to Bob his assumption of her answer, to her her own
         bob.openGameLog(this)
-        waitUntil("Bob's log naming her answer") { bob.gameLogLines().any { "${alice.name} chose (assumed)" in it } }
+        waitUntil("Bob's log naming her answer") { bob.gameLogLines().any { "${alice.name} chose yes (assumed) · " in it } }
         alice.openGameLog(this)
         waitUntil("Alice's log naming her answer") { alice.gameLogLines().any { it.startsWith("You chose") } }
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")

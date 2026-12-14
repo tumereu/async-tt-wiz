@@ -75,10 +75,38 @@ class GameLog(gameId: String, private val me: PlayerId) {
                 if (piles.secondFaceDown) "face down ${piles.second}" else "${piles.second.map { if (d.player == me) "${name(state, it)} ($it)" else "$it" }}" }.orEmpty()
             else -> ""
         }
+        // 6QKG9L: a decision asked once per object ("for each creature … unless they pay"): the object it is about, and the answers
+        // its step was given before it for the other objects; a secret choice said so
+        val pending = state.pending!!
+        val about = pending.about.takeIf { it.isNotEmpty() }?.let { ids -> " about ${ids.map { "${name(state, it)} ($it)" }}" }.orEmpty() +
+            if (pending.secret) " (secret)" else ""
+        val earlier = pending.answered.takeIf { it.isNotEmpty() }?.let { list -> "; its step answered before: " + list.joinToString { a ->
+            "${a.decision.player.value.take(8)} about ${a.about.map { name(state, it) }}: ${a.answer.toString().take(80)}" } }.orEmpty()
         // D10: the object it asks about (a copy's new targets name the spell or ability it copies, CR 707.10c)
-        return "$game ${at(state)}: asks ${d.player.value.take(8)}: ${d.kind} ${d.id.value} $asked${d.source?.let { " (source $it)" }.orEmpty()}".take(MAX_DECISION)
+        return ("$game ${at(state)}: asks ${d.player.value.take(8)}: ${d.kind} ${d.id.value}$about $asked${d.source?.let { " (source $it)" }.orEmpty()}" +
+            earlier).take(MAX_DECISION)
     }
     private var loggedDecision: arcanum.engine.decision.DecisionId? = null
+
+    /**
+     * HIS-288, HIS-289 (problem report 6QKG9L): the answers [event] (the board's last one) gave, once per event: whose decision, what it
+     * was about (a decision asked once per object), whether secret, whether assumed, and the answer. Null when it gave none or was logged.
+     */
+    fun answers(event: org.asyncttwiz.protocol.game.GameEvent, state: GameState): String? {
+        if (event.id == loggedAnswers) return null
+        val answered = event.engine?.steps.orEmpty().mapNotNull { s ->
+            val a = s.input as? Input.Answer ?: return@mapNotNull null
+            val before = s.changes.firstNotNullOfOrNull { (it as? arcanum.engine.change.Change.PendingSet)?.before?.takeIf { p -> p.decision.id == a.decision } }
+            "${a.decision.value} (${before?.decision?.kind ?: "decision not in the event"} of ${before?.decision?.player?.value?.take(8)}" +
+                before?.about?.takeIf { it.isNotEmpty() }?.let { ids -> " about ${ids.map { "${name(state, it)} ($it)" }}" }.orEmpty() +
+                (if (before?.secret == true) ", secret" else "") + (s.assumedBy?.let { ", assumed by ${it.value.take(8)}" }.orEmpty()) +
+                "): ${a.answer.toString().take(200)}"
+        }
+        if (answered.isEmpty()) return null
+        loggedAnswers = event.id
+        return "$game ${at(state)}: event ${event.id.take(8)} by ${event.author.take(8)} answered ${answered.joinToString("; ")}".take(MAX_DECISION)
+    }
+    private var loggedAnswers: String? = null
 
     /** HIS-110: a reveal panel opening on [state], with the cards named as the panel shows them. */
     fun reveal(state: GameState, reveal: org.asyncttwiz.protocol.game.GameDevice.Reveal): String {
@@ -168,7 +196,7 @@ class GameLog(gameId: String, private val me: PlayerId) {
     }
 
     companion object {
-        private const val MAX_DECISION = 800
+        private const val MAX_DECISION = 1200
 
         /** What [Engine.options] lists now, for the report's last board; none when it can't be worked out. */
         fun options(state: GameState, me: PlayerId): List<Input> = runCatching { Engine.options(state, me, EnginePreferences.of(state)) }.getOrDefault(emptyList())

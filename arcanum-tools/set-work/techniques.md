@@ -86,6 +86,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   the chosen order, last wins. Player-bound results that outlast the resolution ("that opponent" after a control change, a
   permission only that player holds) bind the player with a one-player `ForEach(..., bind = ...)`, a single
   `ApplyMechanics` inside allowed (CR 608.2h).
+- An emblem or token that "remembers" its creator (CR 607.1d): `Objects.Remembered(key, ofCreator = true)`; the quoted text
+  is read with `Sentences(creator = <card names>)`. A cast from several zones for free is `Effect.Cast(Each(Or(zones) &
+  OwnedBy), upTo = 1, resultingSpell = ...)`, so face-down exiled cards are offered too.
 - Every copy keeps the original's targets ("Copy target ... spell", "copy it", "copy this spell", copies in delayed
   triggers and repeats); only a following "You may choose new targets" sets `newTargets` (CR 707.10, 707.10c).
 - "If ... would ... this turn, ... instead." or "Until end of turn, if ... instead." inside an effect is a replacement
@@ -114,7 +117,7 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - `And` filter order matters for equality: "another" (`Not(Is(Self))`) first, status words (attacking, tapped) before the
   type, then power, then control. Copy the order from the nearest test.
 - A tap or sacrifice cost "an untapped creature you control" = `CostObjects.Choose(creature, n)`: control and untapped are
-  implicit, not in the filter.
+  implicit, not in the filter; a source tapped by the same cost's {T} can't also be the tapped creature (`tappedByCost`).
 - Ability words: `abilityWord = "<word>"` on the static, spell or triggered ability; a condition on a trigger is
   `interveningIf` ("if you control ..."), a "while" on an attack trigger is `triggersOnlyIf`.
 - "you may <a choice you make>" (put counters on a creature you control) = `Choose` zero-or-one, not `May` + `Choose`;
@@ -201,6 +204,7 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Auto-answers: a cast's lone legal target, a lone sacrifice or discard choice, a scry of a one-card library and a cast
   with one possible payment ask nothing; add a second option to test the decision. An activated ability's targets and a
   trigger's "up to one" slot are asked even with one option: `Answer.Targets(decision<Decision.Targets>().options)`.
+  A `Choice.Objects` with fewer cards available than its minimum takes them all without asking (CR 609.3).
   Searches always ask `chooses(...)`. An optional "you may pay" asks `YesNo`, then `ManaPayment` even for one land.
 - A trigger with targets or a "may": `resolveAll()` after the cast, then `Answer.Targets`, `allPass()`, then
   `Answer.YesNo`; an empty optional slot is `Answer.Targets(emptyList())`. `resolve()` resolves one item, to act before a
@@ -234,6 +238,7 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Counters: proliferate is `decision<Decision.Targets>()` with slot "proliferate" (asks nothing when nothing has a
   counter); player counters at setup `bob.counters(CounterKind.Poison, 3)`; named kinds `CounterKind.Named("oil")`. A
   trigger's `Modes` decision is asked even when only one mode is available.
+  A Saga chapter with targets after `loreChapter`: `while (pending !is Decision.Targets) resolve()`.
 - First or double strike: `hits(...)` stops after the first damage step, `advanceTo(TurnStep.EndOfCombat)` for the
   second. A spell's divided amount has no suggestion: `answer(Answer.Division(listOf(Share(target(a), 2), ...)))`.
 - Objects that left are judged by last known information: a token "copy of it" copies the last known copiable values
@@ -253,7 +258,10 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - A step that runs without priority (untap-step choices, end-step triggers): loop `resolve()` while `pending == null`.
   After answering a resolving trigger, `while (state.stack.isNotEmpty() && pending == null) allPass()`: a plain `allPass()`
   on an empty Stack moves to the next step. Same-kind replacements ask `Decision.ChooseReplacement` (`Answer.Replacement(i)`).
-  Die results: `random(Answer.DieRolls(listOf(n)))` before the move, one value per die. A player who lost takes their cards
+  Die results: `random(Answer.DieRolls(listOf(n)))` before the move, one value per die; a `Step.Choose(atRandom = true)`
+  takes the same answer (no die event). `playOut` doesn't answer `Decision.ChooseCardType` (`Answer.CardTypeChoice`);
+  `Answer.SubtypeChoice`, `Answer.ColorChoice` likewise by hand. Untargeted "distribute N counters among" asks
+  `Decision.Divide`: `playOut` takes the suggestion, answer by hand for another split. A player who lost takes their cards
   out of the game (CR 800.4a).
 - Day/night turns with `change(Change.GameStatusChanged(GameStatus.DayNight(night = true), GameStatus.DayNight(night =
   false)))` + `settle()`; it stays day into the next turn when the active player casts a spell (CR 732.2a). A refused X
@@ -315,5 +323,6 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   `parsesTo`'s full expected and actual are in `arcanum-parser/build/test-results/jvmTest/TEST-*.xml`: diff them by tokens.
 - Sibling misreads: `<plan>/parser-base.snapshot` holds every card's model JSON (fifth tab column); a `python3 -I`
   scan of it finds every card with the same wrong shape in seconds, e.g. a `{"type":"bound","name":N}` with no binder
-  (`bind`, `*Bind`, `announced`) in the same card. Without Gradle, dump one card's model through jshell on
-  `arcanum-tools/build/explain-classpath.txt` (`p.parse(new arcanum.parser.OracleCard(...)).getAbilities()`).
+  (`bind`, `*Bind`, `announced`) in the same card. Without Gradle, dump one card's model in a second: a java single-file
+  source calling `arcanum.parser.OracleParser.INSTANCE.parse(new arcanum.parser.OracleCard(name, cost, type, text, p, t,
+  null, null, null))` and printing it, run with `java` from `arcanum-tools/build/explain-java.txt` on `explain-classpath.txt`.

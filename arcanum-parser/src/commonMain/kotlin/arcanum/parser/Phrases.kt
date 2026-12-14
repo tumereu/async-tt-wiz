@@ -45,6 +45,8 @@ internal object Numbers {
 /** Noun phrases naming objects and players ("nonbasic land", "a Mountain or Plains card", "creature you control"). */
 private val HALF_ROUNDED = Regex("""half (.+), rounded (up|down)""")
 private val TIMES = Regex("""(\w+) times (.+)""")
+// znr chunk 06
+private val PLUS_NUMBER = Regex("""(.+) plus (\w+)""")
 
 internal object Filters {
     /**
@@ -578,7 +580,7 @@ internal object Filters {
         // chunk 21: "permanent an opponent controls with mana value 2 or less": drop the "with" part first
         // blb chunk 06: "… that was dealt damage this turn" is not part of the name; blb chunk 10: nor statuses as alternatives
         // mom chunk 05: "planeswalker that was activated this turn or tapped creature" names both kinds ("permanent")
-        val core = (STATUS_ALTERNATIVES.matchEntire(phrase)?.groupValues?.get(2) ?: phrase).replace(" that was activated this turn", "").substringBefore(" that was ").substringBefore(" that targets ").substringBefore(" that crewed ").substringBefore(" that saddled ") /* tmt chunks 09, 14 */.substringBefore(" that dealt ").substringBefore(" that attacked ").substringBefore(" that isn't exactly ").substringBefore(" that's exactly ") /* mom chunk 01 */.substringBefore(" that entered ").substringBefore(" that has ") /* rvr chunk 05 */.replace(WITHOUT_A_COUNTER_SUFFIX, "") /* neo chunk 03 */.substringBefore(" without ").substringBefore(" with ").substringBefore(" other than ") /* lci chunk 04 */.substringBefore(" not named ") /* afr chunk 10 */
+        val core = (STATUS_ALTERNATIVES.matchEntire(phrase)?.groupValues?.get(2) ?: phrase).replace(" that was activated this turn", "").substringBefore(" that was ").substringBefore(" that targets ").substringBefore(" that crewed ").substringBefore(" that saddled ") /* tmt chunks 09, 14 */.substringBefore(" that dealt ").substringBefore(" that attacked ").replace(" that blocked this turn", "") /* znr chunk 06 */.substringBefore(" that isn't exactly ").substringBefore(" that's exactly ") /* mom chunk 01 */.substringBefore(" that entered ").substringBefore(" that has ") /* rvr chunk 05 */.replace(WITHOUT_A_COUNTER_SUFFIX, "") /* neo chunk 03 */.substringBefore(" without ").substringBefore(" with ").substringBefore(" other than ") /* lci chunk 04 */.substringBefore(" not named ") /* afr chunk 10 */
             .let { Mkm.OWNED_NOT_CONTROLLED.matchEntire(it)?.groupValues?.get(1) ?: it } // mkm chunk 01
             .let { CONTROLLED.matchEntire(it)?.groupValues?.get(1) ?: it }
             .substringBefore(" in your graveyard").substringBefore(" from a graveyard").substringBefore(" from your graveyard").substringBefore(" in a graveyard") // chunk 31, otj chunk 04, mkm chunk 09
@@ -779,7 +781,8 @@ internal object Filters {
     private val DEALT_DAMAGE_THIS_TURN = Regex("""(.+) that was dealt damage this turn""")
     // blb chunk 05
     private val WITH_ANY_COUNTERS = Regex("""(.+) with counters on (?:it|them)""")
-    private val EQUIPPED_PLURAL = Regex("""(equipped|enchanted) (creatures.*)""")
+    // znr chunk 06: also a creature type, "equipped Warriors you control"
+    private val EQUIPPED_PLURAL = Regex("""(equipped|enchanted) ((?:creatures|[A-Z][a-z]+s)\b.*)""")
     // chunk 40
     private val OTHER = Regex("""(?:an)?other (.+)""")
     /** Keywords with a cost, as a filter names them ("with disguise"). */
@@ -2187,8 +2190,16 @@ internal object Tokens {
         val m = COUNTED.matchEntire(text) ?: return null
         val count = Numbers.count(m.groupValues[1]) ?: return null
         val token = defined("a " + m.groupValues[2] + " token") ?: return null
+        // znr chunk 06: 'with "This token can't block" and "At the beginning of your upkeep, this token deals 1 damage to you."' (each its own
+        // ability, CR 111.4)
+        val quotedList = QUOTED_LIST.matchEntire(m.groupValues[3])?.let {
+            QUOTED_ITEM.findAll(m.groupValues[3]).toList().map { q ->
+                val line = q.groupValues[1].let { t -> if (t.endsWith(".")) t else "$t." }
+                Sentences(setOf("this token", "this creature")).line(line)?.takeIf { a -> a !is arcanum.api.Ability.Unparsed } ?: return null
+            }
+        }
         // chunk 26: 'with "This token can't be blocked."' (CR 111.4)
-        val quoted = QUOTED.matchEntire(m.groupValues[3])?.let { q ->
+        val quoted = quotedList ?: QUOTED.matchEntire(m.groupValues[3])?.let { q ->
             listOf(Sentences(setOf("this token", "this creature")).line(q.groupValues[1]) ?: return null)
         }
         // one chunk 09: 'with toxic 1 and "This token can't block."': keywords, then a quoted ability (where asked: one such token is read by
@@ -2227,6 +2238,9 @@ internal object Tokens {
     private val COUNTED = Regex("""(${Numbers.WORD_PATTERN}) ((?:\d+/\d+|X/X|X/\d+|\d+/X) .+? creature) tokens?(?: with (.+))?""")
     // chunk 26
     private val QUOTED = Regex(""""(.+)"""")
+    // znr chunk 06: two or more quoted abilities
+    private val QUOTED_LIST = Regex(""""[^"]+"(?:(?:,|,? and) "[^"]+")+""")
+    private val QUOTED_ITEM = Regex(""""([^"]+)"""")
     // one chunk 09
     private val KEYWORDS_AND_QUOTED = Regex("""([a-z][a-z0-9 ,]*?) and "(.+)"""")
     private val TOKEN = Regex("""an? (\d+/\d+|X/X|X/\d+|\d+/X) (\w+(?: and \w+)?) ([A-Z][A-Za-z ]+? creature) token""")
@@ -2312,6 +2326,11 @@ internal object Values {
         IsdPhrases.value(text)?.let { return it } // isd
         // inr chunk 08: "twice the number of Blood tokens you control"
         if (text.startsWith("twice ")) value(text.removePrefix("twice "), exiled, its)?.let { return Value.Times(it, 2) }
+        // znr chunk 06: "the number of cards in your hand plus one" (a sum, CR 107.1)
+        PLUS_NUMBER.matchEntire(text)?.let { m ->
+            val more = Numbers.count(m.groupValues[2]) ?: return@let
+            value(m.groupValues[1], exiled, its)?.let { return Value.Sum(listOf(it, Value.Fixed(more))) }
+        }
         // bro chunk 03: "three times this creature's power"
         TIMES.matchEntire(text)?.let { m -> value(m.groupValues[2], exiled, its)?.let { return Value.Times(it, Numbers.count(m.groupValues[1]) ?: return null) } }
         // mh3 chunk 06, isd chunk 06: "half the number of artifacts you control, rounded down" (CR 107.1a)

@@ -2,6 +2,7 @@ package org.asyncttwiz.e2e
 
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import org.asyncttwiz.android.ActiveTableChange
 import org.asyncttwiz.android.EngineTableProbe
 import org.asyncttwiz.android.PLAY_SHOW_TAG
 import org.asyncttwiz.android.PlayShowProbe
@@ -124,6 +125,49 @@ class RoomUnlockTest : E2e() {
             assertEquals(emptyList(), faults.filter { "without" in it.what || "placeholder" in it.what }, "no placeholder")
         } finally {
             PlayShowProbe.flight = null
+            EngineTableProbe.flashed = null
+        }
+    }
+
+    // HIS-284 (prod report 6Z2TFD, owner 2026-12-14: Bob cast a Room's door and saw no unlock): Alice casts her Room's Ember Foyer and
+    // the Room entering with that door unlocked shows "Unlocked" over it on both tables; unlocking Ember Vault later shows it again
+    // on both (on Bob's once the unlock's play shown lands in the Room)
+    @Test fun aRoomCastAsADoorShowsUnlockedOnBothTables() {
+        val chips = java.util.concurrent.ConcurrentHashMap<String, MutableList<String>>()
+        fun seen(me: String, changes: List<org.asyncttwiz.android.TableChange>) {
+            for (c in changes) if (c.key.kind == TableChangeKind.TEXT_MARK && c.text != null)
+                chips.getOrPut(me) { java.util.Collections.synchronizedList(ArrayList()) } += "${c.key.target} ${c.text}"
+        }
+        fun unlocked(who: String) = chips[who].orEmpty().toList().count { it.endsWith(" Unlocked") }
+        try {
+            startGame(TestDeck("Rooms", listOf(TestCards.mountain to 20, TestCards.foyer to 20)), TestDeck.glimmers(), deal = { a, _ ->
+                hand(a).any { it.startsWith("Ember Foyer") } && "Mountain" in hand(a)
+            })
+            EngineTableProbe.tagged = { me, tags -> seen(me, tags.map(ActiveTableChange::change)) }
+            EngineTableProbe.flashed = { me, changes -> seen(me, changes) }
+            bothOpen()
+            bothKeep(bobAway = false)
+            alice.playFromHand("Mountain", this)
+            waitUntil("the Mountain on the battlefield", along = listOf(bob)) { alice.field("Mountain").size == 1 && alice.inOwnMain() }
+            waitUntil("Alice's game settled") { alice.settled(this) }
+            val room = listOf("Ember Foyer // Ember Vault", "Ember Foyer").first { runCatching { alice.handCard(it) }.isSuccess }
+            alice.handCard(room).performClick()
+            waitUntil("the Room's chips: ${alice.screen()}") { alice.shows(hasContentDescription("Way Cast {R}")) }
+            alice.node(hasContentDescription("Way Cast {R}")).performClick()
+            waitUntil("the Foyer on the battlefield, its trigger resolved, Bob's table past it", along = listOf(bob)) {
+                roomsOnField() == 1 && alice.inOwnMain() && alice.state.stack.isEmpty() &&
+                    alice.engine { device.session.pending.isEmpty() } && bob.shown.show == null && bob.state.stack.isEmpty()
+            }
+            waitUntil("\"Unlocked\" over the Room on both tables: $chips", along = listOf(alice)) { unlocked(alice.id) == 1 && unlocked(bob.id) == 1 }
+            val card = chips.getValue(alice.id).first().substringBefore(' ')
+            assertEquals(listOf("$card Unlocked"), chips.getValue(bob.id).toList(), "the same Room on Bob's table")
+            waitUntil("Alice's game settled") { alice.settled(this) }
+            listOf("Ember Foyer", "Ember Foyer // Ember Vault").firstNotNullOf { runCatching { alice.battlefieldCard(it) }.getOrNull() }.performClick()
+            waitUntil("the Vault unlocked, \"Unlocked\" again on both tables: $chips", along = listOf(bob), timeoutSeconds = 60) {
+                alice.state.player(alice.me).life == 23 && unlocked(alice.id) == 2 && unlocked(bob.id) == 2
+            }
+        } finally {
+            EngineTableProbe.tagged = null
             EngineTableProbe.flashed = null
         }
     }

@@ -630,3 +630,9 @@ number	item	screenshot	catalog	decisions	sequence
 1022	The other player's coin flip on your table: a red chip with a coin in their field, "Bob lost"	engine/coin-flip-lost.png	TBL-249		Coin flip
 1023	Your own coin flip fading out: a green chip with a coin in your field, "You won"	engine/coin-flip-won.png	TBL-249		Coin flip
 1024	The other player's Life panel: just their presence line, no life row	gameplay-player-actions-portrait.png	TRN-030 TRN-043
+1025	A Room's door unlocked: "Unlocked" over the Room, fading	change-chips/unlocked.png	HIS-284		Change chips
+1026	A state word appearing: "Monstrous" over the creature	change-chips/state-word.png	HIS-284		Change chips
+1027	The other player became the monarch: "Monarch" on their crown chip	change-chips/monarch.png	HIS-286		Change chips
+1028	Night began: "It became night" in the table's centre	change-chips/night.png	HIS-286		Change chips
+1029	A second +1/+1 counter: "+1" on its bubble, "+1/+1" by the P/T	change-chips/card-counter.png	HIS-285 HIS-031		Change chips
+1030	The other player's poison 1 to 3: "+2" on their poison chip	change-chips/player-counter.png	HIS-285		Change chips

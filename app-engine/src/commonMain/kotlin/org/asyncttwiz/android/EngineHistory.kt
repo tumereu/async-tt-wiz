@@ -795,7 +795,80 @@ object EngineChanges {
     /** HIS-031 (playtest Q): the kinds of change whose delta tags add up and pop with each board that brings one
      * ([EngineGame.Transition.stepChanges]). */
     val STEPPED: Set<TableChangeKind> = setOf(TableChangeKind.LIFE, TableChangeKind.PLAYER_COUNTER, TableChangeKind.CORNER,
-        TableChangeKind.DIES)
+        TableChangeKind.DIES, TableChangeKind.COUNTER, TableChangeKind.TEXT_MARK, TableChangeKind.PLAYER_STATE, TableChangeKind.DAY_NIGHT)
+
+    /** HIS-284 (owner, 2026-12-14): the player states whose gaining shows a chip by the player's life square. */
+    val PLAYER_STATES: Set<String> = setOf("Monarch", "Initiative")
+
+    /**
+     * HIS-284, HIS-285: what the change chips compare between two boards besides the board itself: the battlefield cards the
+     * viewer sees ([cards]: their state words, TBL-190, their counters by name and the one their corner shows, TBL-021), each
+     * player's [designations] among [PLAYER_STATES] and the game's day or night ([dayNight]: "Day", "Night", null while neither).
+     */
+    data class ChipFacts(val cards: Map<String, CardFacts> = emptyMap(), val designations: Map<String, Set<String>> = emptyMap(),
+        val dayNight: String? = null)
+
+    /** A battlefield card's [states] (TBL-133's words), its [counters] by the name players read ("+1/+1", "lore") and the counter
+     * its corner shows ([primary], TBL-021), null for one whose corner is its P/T or nothing. */
+    data class CardFacts(val states: List<String> = emptyList(), val counters: Map<String, Int> = emptyMap(), val primary: String? = null)
+
+    /** HIS-284, HIS-285: [ChipFacts] of [board], from its computed values (null without them: nothing compared) and its engine state. */
+    fun facts(board: TableBoard): ChipFacts? {
+        val computed = board.values?.computed ?: return null
+        return facts(computed.cards.values, board.engine?.state)
+    }
+
+    /** [ChipFacts] of the battlefield's [cards] as worked out and of [state]'s players and day or night. */
+    fun facts(cards: Collection<org.asyncttwiz.automatum.ComputedCard>, state: GameState?): ChipFacts = ChipFacts(
+        cards.associate { c -> c.cardId to CardFacts(c.states, c.counters.associate { it.name to it.count }, c.primary?.name) },
+        state?.players.orEmpty().associate { p ->
+            p.id.value to org.asyncttwiz.automatum.PlayerStates.of(state!!, p.id.value).map { it.label }.filterTo(LinkedHashSet()) { it in PLAYER_STATES }
+        }.filterValues { it.isNotEmpty() },
+        state?.let { org.asyncttwiz.automatum.PlayerStates.dayOrNight(it)?.label })
+
+    /** HIS-284: a state word as its chip says it: a Room's doors (TBL-190: "Left unlocked", "Right unlocked") read "Unlocked". */
+    fun chipWord(word: String): String = if (word.endsWith("unlocked")) "Unlocked" else word
+
+    /**
+     * HIS-284, HIS-285 (owner, 2026-12-14; prod report 6Z2TFD: a Room cast as a door showed no unlock): the chips from [before] to
+     * [after] ([was] and [now] their facts): a card's counter changed by a number on its bubble (the counter its corner shows on
+     * its corner, as P/T's, [TableChangeKind.CORNER]), on a card already on the battlefield; a player's counter changed on its chip;
+     * and, with [words] (forward: never on a take-back), a card's new state words (one entering with them too: a Room cast as a door
+     * enters with it unlocked), a player become the monarch or taken the initiative, the day or night begun.
+     */
+    fun chips(before: org.asyncttwiz.protocol.BoardState, after: org.asyncttwiz.protocol.BoardState, was: ChipFacts, now: ChipFacts,
+        words: Boolean = true): List<TableChange> = buildList {
+        val controllers = after.containers.associate { it.id to it.accountId }
+        val owners = after.cards.associate { it.id to controllers[it.containerId] }
+        for ((card, facts) in now.cards) {
+            val old = was.cards[card]
+            if (old != null) for (name in (old.counters.keys + facts.counters.keys)) {
+                val delta = (facts.counters[name] ?: 0) - (old.counters[name] ?: 0)
+                if (delta == 0) continue
+                val kind = if (name == facts.primary) TableChangeKind.CORNER else TableChangeKind.COUNTER
+                add(TableChange(TableChangeKey(card, kind, name = name.takeIf { kind == TableChangeKind.COUNTER }),
+                    listOf(bigIntegerOf(delta.toLong())), owner = owners[card]))
+            }
+            if (!words) continue
+            val fresh = (facts.states - old?.states.orEmpty().toSet()).map(::chipWord).distinct()
+            if (fresh.isNotEmpty()) add(TableChange(TableChangeKey(card, TableChangeKind.TEXT_MARK), owner = owners[card],
+                text = fresh.joinToString(", ")))
+        }
+        for (p in after.players) {
+            val old = before.players.firstOrNull { it.accountId == p.accountId } ?: continue
+            val counts = p.typedCounters.associate { org.asyncttwiz.automatum.ComputedBoard.counterName(it.kind) to it.count }
+            val oldCounts = old.typedCounters.associate { org.asyncttwiz.automatum.ComputedBoard.counterName(it.kind) to it.count }
+            for (name in oldCounts.keys + counts.keys) {
+                val delta = (counts[name] ?: 0) - (oldCounts[name] ?: 0)
+                if (delta != 0) add(TableChange(TableChangeKey(p.accountId, TableChangeKind.PLAYER_COUNTER, name = name),
+                    listOf(bigIntegerOf(delta.toLong())), owner = p.accountId))
+            }
+            if (words) for (state in now.designations[p.accountId].orEmpty() - was.designations[p.accountId].orEmpty())
+                add(TableChange(TableChangeKey(p.accountId, TableChangeKind.PLAYER_STATE, name = state), owner = p.accountId, text = state))
+        }
+        if (words && now.dayNight != null && now.dayNight != was.dayNight)
+            add(TableChange(TableChangeKey("table", TableChangeKind.DAY_NIGHT), text = "It became ${now.dayNight.lowercase()}"))
+    }
 
     /** TBL-038 (playtest Q): the cards (ATW card ids) [change] puts into a graveyard from the battlefield (they die, CR 700.4:
      * destroyed, sacrificed, a creature with lethal damage or no toughness, a token too). */
@@ -831,7 +904,7 @@ object EngineChanges {
     }
 
     fun between(before: TableBoard, after: TableBoard, ptBefore: Map<String, Pair<Int, Int>>, ptAfter: Map<String, Pair<Int, Int>>,
-        events: List<GameEvent>): List<TableChange> = buildList {
+        events: List<GameEvent>, words: Boolean = true): List<TableChange> = buildList {
         for (p in after.board.players) {
             val old = before.board.players.firstOrNull { it.accountId == p.accountId }?.life?.toBigIntegerOrNull() ?: continue
             val new = p.life.toBigIntegerOrNull() ?: continue
@@ -862,6 +935,10 @@ object EngineChanges {
             if (beforeCards[card.id]?.containerId == card.containerId)
                 add(TableChange(TableChangeKey(card.id, TableChangeKind.UNLOCK), owner = card.controllerOf(after)))
         }
+        // HIS-284, HIS-285: counters, state words, the monarch and the initiative, day and night
+        val was = facts(before)
+        val now = facts(after)
+        if (was != null && now != null) addAll(chips(before.board, after.board, was, now, words))
     }.distinctBy { it.key }
 
     /** HIS-283, TBL-249 (problem report FGB6Z9): the coins [event] flipped, in order: who flipped (an account id) and whether they won. */

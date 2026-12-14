@@ -150,7 +150,8 @@ class TransitionWire(
 /** A change flash (the app's `TableChange`): its key, its deltas as decimal numbers, and what it links. */
 @Serializable
 class TableChangeWire(val target: String, val kind: String, val color: CounterColor? = null, val line: Int? = null,
-    val delta: List<String> = emptyList(), val owner: String? = null, val link: PlayLink? = null, val projectionLink: ProjectionLink? = null)
+    val delta: List<String> = emptyList(), val owner: String? = null, val link: PlayLink? = null, val projectionLink: ProjectionLink? = null,
+    val name: String? = null, val text: String? = null)
 
 /** What an undo took back (the app's `EngineGame.Undone`): its state as the board [board] the page holds, or [state] whole. */
 @Serializable

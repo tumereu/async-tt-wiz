@@ -94,7 +94,8 @@ class EachCreatureChoiceTest : E2e() {
                     asked += about
                     repeat(asked.size) { alice.tap("One more") }
                     waitUntil("$about: ${asked.size}") { alice.shows(androidx.compose.ui.test.hasContentDescription("Value ${asked.size}")) }
-                    alice.node(androidx.compose.ui.test.hasTestTag("main-button") or androidx.compose.ui.test.hasText("OK")).performClick()
+                    // The number's OK is on the main button (TRN-063)
+                    alice.node(androidx.compose.ui.test.hasTestTag("main-button")).performClick()
                 }
             }
             alice.state.stack.isEmpty() && alice.state.pending == null && asked.size == 2 && alice.engine { device.session.pending.isEmpty() }

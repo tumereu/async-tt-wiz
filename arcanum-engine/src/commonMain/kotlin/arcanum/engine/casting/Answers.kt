@@ -35,7 +35,7 @@ internal object Answers {
                 }
                 if (times < 0 || (!q.mechanic.repeatable && times > 1)) refuse("Not a number of times it can be paid")
                 // CR 601.2b, 601.2h: an optional cost that can't be paid now is only declined (Decision.May.payable)
-                if (times > 0 && !q.mechanic.repeatable && !payable(plan, q.mechanic.cost.parts)) refuse("That cost can't be paid now")
+                if (times > 0 && !q.mechanic.repeatable && !optionalPayable(plan, q.mechanic.cost.parts)) refuse("That cost can't be paid now")
                 // tdm: cast when only an instant could be, "as though it had flash if you [pay this cost]": it must be paid (CR 702.8a, 601.2b)
                 if (q.mechanic.flash && times == 0 && !plan.flashWithoutCost()) refuse("Cast as though it had flash only by paying that cost")
                 c.copy(costs = c.costs.with(q.key, NamedValue.Number(times)))
@@ -173,6 +173,12 @@ internal object Answers {
         is Question.Assist -> if (q.among.isEmpty()) Answer.Option(Plan.NOBODY) else null
         else -> null
     }
+
+    /** Whether the optional additional cost [parts] could be paid now ([payable]), as far as it is known before its own choices: a cost
+     * that asks a choice of its own ("choose a creature type and behold two creatures of that type", CR 601.2f) counts as payable, what
+     * it needs depending on that choice. */
+    fun optionalPayable(plan: Plan, parts: List<CostPart>): Boolean =
+        parts.any { it is CostPart.Choose || it is CostPart.ChoosePlayer } || payable(plan, parts)
 
     /** Whether cost [parts] could be paid: enough objects to choose, enough life (CR 119.4), energy, cards to mill,
      * counters to remove from the objects it names (CR 118.3). */

@@ -82,6 +82,8 @@ object Autoplays {
         if (model.engine.pending?.decision?.id != decision.id) return null
         return when (decision) {
             is Decision.May -> {
+                // Owner, 2026-12-15 (problem report 6QKG9L): a question asked once per object is answered for each object
+                if (perObject(model)) return null
                 val (ability, question) = mayKey(model, decision) ?: return null
                 val entry = autoplay.remembered.lastOrNull { it is Remembered.May && it.ability == ability && it.question == question }
                     as Remembered.May? ?: return null
@@ -109,6 +111,7 @@ object Autoplays {
      * may" of a spell or ability resolving (not one asked while casting), or triggers to order whose abilities are all known.
      */
     fun entry(model: GameModel, decision: Decision, answer: Answer): Remembered? = when {
+        perObject(model) -> null
         decision is Decision.May && answer is Answer.YesNo -> mayKey(model, decision)?.takeIf { (k, q) -> fits(k) && q.length <= Autoplay.MAX_TEXT }?.let { (ability, question) ->
             Remembered.May(ability, question, answer.yes, listOf(mayCard(model, decision)))
         }
@@ -122,6 +125,11 @@ object Autoplays {
         }
         else -> null
     }
+
+    /** Owner, 2026-12-15 (problem report 6QKG9L): whether the open decision on [model] is asked once per object ("For each creature, its
+     * controller sacrifices it unless they pay X life", [arcanum.engine.Pending.about]): its answer is about that object only, so it is
+     * neither remembered nor answered from a remembered one. */
+    private fun perObject(model: GameModel): Boolean = model.engine.pending?.about?.isNotEmpty() == true
 
     private fun fits(key: AbilityKey) = key.name.length <= Autoplay.MAX_TEXT && key.text.length <= Autoplay.MAX_TEXT
 

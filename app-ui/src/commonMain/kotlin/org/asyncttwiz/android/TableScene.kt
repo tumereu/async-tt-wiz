@@ -673,6 +673,8 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                 TableGlows.of(scene.battlefieldGroups, groupTaps, emptyMap(), castGlow).spread
             }
             PileChoiceGlow(scene, castGlow, rendered, spreadGroups)
+            // STK-255 (owner, 2026-12-15): the card a per-object question of the viewer's asks about now, and a panel row's card blinking
+            ObjectLocateGlow(scene, if (runtime.reviewing) emptySet() else toolkit?.flows?.perObjectGlow(play).orEmpty(), toolkit?.locate, rendered)
             // CMB-095 (owner playtest 2026-11-21): the declaring chip, drawn only
             DeclaringChip(scene, declaring, declaringLevel, desktopGeometry)
             TableSemanticsLayer(animation, targetScene, animationRevision) { semanticItems ->

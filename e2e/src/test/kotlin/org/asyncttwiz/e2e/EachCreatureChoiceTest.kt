@@ -2,6 +2,7 @@ package org.asyncttwiz.e2e
 
 import androidx.compose.ui.test.performClick
 import arcanum.engine.decision.Decision
+import org.asyncttwiz.android.PER_OBJECT_LATER
 import org.junit.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -59,6 +60,56 @@ class EachCreatureChoiceTest : E2e() {
             bob.gameLogLines().any { "${alice.name}'s $kept: paid 2 life" in it && "${alice.name}'s $lost: sacrificed" in it &&
                 it.startsWith("${alice.name} chose") }
         }
+        assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")
+    }
+
+    // STK-254, STK-256, STK-257 (owner, 2026-12-15): Alice's panel lists her two creatures, answered one at a time: the first asked now (no
+    // Remember), the second "Later"; once paid, the first row says "pay 2 life" while the second is asked. Bob's phone then shows one panel
+    // "Alice chose · Ember Culling" with both creatures and their answers, until his own OK
+    @Test fun theChooserAnswersOneAtATimeAndTheOtherSeesEveryAnswer() {
+        startGame(TestDeck("Cullings", listOf(TestCards.mountain to 14, TestCards.oneType to 9, TestCards.twoTypes to 9, TestCards.culling to 8)),
+            TestDeck.glimmers(), deal = { a, _ -> listOf("Lone Goat", "Elf Bear", "Ember Culling").all { it in hand(a) } })
+        bothOpen()
+        bothKeep(bobAway = false)
+        waitUntil("Alice's Main 1", along = listOf(bob)) { alice.inOwnMain() }
+        for (creature in listOf("Lone Goat", "Elf Bear")) {
+            alice.playFromHand(creature, this)
+            waitUntil("her $creature on the battlefield", along = listOf(bob)) {
+                if (alice.stepArrow() == "Resolve") alice.once { alice.tap("Resolve") }
+                alice.field(creature).isNotEmpty() && alice.state.stack.isEmpty() && alice.inOwnMain()
+            }
+        }
+        alice.playFromHand("Ember Culling", this)
+        val asked = mutableListOf<String>()
+        waitUntil("both questions answered, the Culling resolved", along = listOf(bob)) {
+            if (alice.stepArrow() == "Resolve" && alice.state.pending == null) alice.once { alice.tap("Resolve") }
+            val pending = alice.state.pending
+            if (pending?.decision is Decision.May && pending.decision.player == alice.me && alice.showsText("Yes") && alice.showsText("No")) {
+                val about = cardName(alice.state, pending.about.single()).toString()
+                if (about !in asked && alice.shows(androidx.compose.ui.test.hasContentDescription("$about, asked now"))) alice.once {
+                    assertFalse(alice.showsText("Remember"), "no Remember on a question asked for each creature: ${alice.screen()}")
+                    if (asked.isEmpty()) {
+                        assertTrue(alice.showsText(PER_OBJECT_LATER), "the other creature waits: ${alice.screen()}")
+                        asked += about
+                        alice.text("Yes").performClick()
+                    } else {
+                        assertTrue(alice.showsText("pay 2 life"), "the first creature's row says its answer: ${alice.screen()}")
+                        asked += about
+                        alice.text("No").performClick()
+                    }
+                }
+            }
+            alice.state.stack.isEmpty() && alice.state.pending == null && asked.size == 2 && alice.engine { device.session.pending.isEmpty() }
+        }
+        assertFalse(alice.showsRevealOk(), "Alice gave every answer: no panel of hers: ${alice.screen()}")
+        val title = "${alice.name} chose · Ember Culling"
+        waitUntil("Bob's panel of every creature's answer: ${bob.screen()}") {
+            if (bob.showsWatch()) bob.once { bob.tapToWatch() }
+            bob.showsText(title) && bob.showsText("paid 2 life") && bob.showsText("sacrificed") && bob.showsRevealOk()
+        }
+        assertTrue(bob.showsText(asked[0]) && bob.showsText(asked[1]), "both creatures in his panel: ${bob.screen()}")
+        bob.revealOk()
+        waitUntil("Bob's panel closed") { !bob.showsText(title) }
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")
     }
 }

@@ -52,6 +52,8 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
     private val automatumWork = automatumWork
     /** TRN-063 (owner playtest 2026-11-09): the open panel's go-on action, which the main button holds. */
     val mainSlot = MainSlot()
+    /** STK-255: a panel row's card blinking on the table. */
+    val locate = BoardLocate()
 
     /**
      * Runs [work] for the table's shown board as [automatumWork] says: off the main thread on [dispatcher] in the app

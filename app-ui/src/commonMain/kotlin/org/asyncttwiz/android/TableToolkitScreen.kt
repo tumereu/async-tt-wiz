@@ -81,7 +81,7 @@ fun TableToolkitScreen(toolkit: TableToolkitController, play: TableBoard, game: 
         combat = toolkit.combat.readyOrLast(play)) }
     // TBL-104: the panels' Inspect is drawn here, outside their layout
     val inspectHost = remember { InspectHost() }
-    CompositionLocalProvider(LocalInspectHost provides inspectHost, LocalMainSlot provides toolkit.mainSlot) {
+    CompositionLocalProvider(LocalInspectHost provides inspectHost, LocalMainSlot provides toolkit.mainSlot, LocalBoardLocate provides toolkit.locate) {
     // TBL-124: a battlefield card's ability chips when it has two or more abilities, one usable now
     PermanentAbilityChips(toolkit, play, scene, names)
     // WEB-027: on the desktop table, the hovered battlefield card's chips, faded

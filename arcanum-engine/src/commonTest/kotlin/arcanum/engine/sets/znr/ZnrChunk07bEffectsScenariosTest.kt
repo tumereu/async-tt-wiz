@@ -109,6 +109,39 @@ class ZnrChunk07bEffectsScenariosTest {
         expect { alice.battlefield has hound }
     }
 
+    // CR 601.2b, 601.2h: while Ghorvash (bob's) is out, alice's kicker that sacrifices a creature can't be paid: its question takes only "no"
+    // (Decision.May.payable), a yes is refused, and without Ghorvash the same question can be paid
+    @Test
+    fun ghorvashLeavesASacrificeKickerUnpayable() = scenario {
+        val culler = Cards.invent("Ghorvash Test Culler", "{B}", "Instant", """
+            Kicker—Sacrifice a creature. (You may sacrifice a creature in addition to any other costs as you cast this spell.)
+            Draw a card. If this spell was kicked, draw two cards instead.
+        """)
+        bob.battlefield(ghorvash)
+        alice.battlefield(hound, "Swamp")
+        alice.hand(culler)
+        alice.library("Island", "Island")
+        alice.casts(culler)
+        val kicker = decision<Decision.May>()
+        assertEquals(false, kicker.payable, "the kicker can't be paid: ${kicker.text}")
+        assertFails { answer(Answer.YesNo(true)) }
+        answer(Answer.YesNo(false))
+        expect { alice.battlefield has hound }
+    }
+
+    // CR 601.2b: the same kicker without Ghorvash can be paid
+    @Test
+    fun aSacrificeKickerIsPayableWithACreature() = scenario {
+        val culler = Cards.invent("Ghorvash Test Culler", "{B}", "Instant", """
+            Kicker—Sacrifice a creature. (You may sacrifice a creature in addition to any other costs as you cast this spell.)
+            Draw a card. If this spell was kicked, draw two cards instead.
+        """)
+        alice.battlefield(hound, "Swamp")
+        alice.hand(culler)
+        alice.casts(culler)
+        assertEquals(true, decision<Decision.May>().payable)
+    }
+
     // CR 605.1a: a mana ability's sacrifice is barred too (the artifact), a land's isn't (nonland permanents only)
     @Test
     fun ghorvashBarsAnArtifactsManaSacrificeButNotALands() = scenario {

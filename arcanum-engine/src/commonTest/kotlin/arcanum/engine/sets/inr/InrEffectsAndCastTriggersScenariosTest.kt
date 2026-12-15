@@ -136,7 +136,8 @@ class InrEffectsAndCastTriggersScenariosTest {
 
     // CR 608.2c, 101.4 (problem report 6QKG9L): each "unless they pay" is asked about one creature, in turn order, and says which
     // (Pending.about), with the answers given for the creatures before it (Pending.answered): Alice's Shambler, then Bob's Cub and
-    // Stalker one at a time, then Carol's Elk; Bob pays for his Stalker only
+    // Stalker one at a time, then Carol's Elk; Bob pays for his Stalker only. Each question also lists every creature of the step in that
+    // order (Pending.group), the same for all four
     @Test
     fun tideAsksAboutOneCreatureAtATime() = scenario(players = 3) {
         val carol = players[2]
@@ -148,8 +149,10 @@ class InrEffectsAndCastTriggersScenariosTest {
         resolveAll()
         fun named(ids: List<arcanum.engine.state.ObjectId>): List<String?> = ids.map { state.obj(it)?.let(::nameOf) }
         val asked = mutableListOf<String>()
+        val groups = mutableListOf<List<String?>>()
         listOf(false, false, true, false).forEach { yes ->
             val pending = state.pending!!
+            groups += named(pending.group.flatten())
             val may = decision<Decision.May>()
             asked += "${may.player.value}: ${named(pending.about)} after " +
                 pending.answered.map { "${it.decision.player.value} ${named(it.about)} ${(it.answer as Answer.YesNo).yes}" }
@@ -163,6 +166,7 @@ class InrEffectsAndCastTriggersScenariosTest {
             "$b: [Grove Stalker] after [$a [Marsh Shambler] false, $b [Thicket Cub] false]",
             "${carol.id.value}: [Fen Elk] after [$a [Marsh Shambler] false, $b [Thicket Cub] false, $b [Grove Stalker] true]",
         ), asked)
+        assertEquals<List<List<String?>>>(List(4) { listOf("Marsh Shambler", "Thicket Cub", "Grove Stalker", "Fen Elk") }, groups)
         resolveAll()
         assertNull(state.pending, "nothing more asked")
         expect {

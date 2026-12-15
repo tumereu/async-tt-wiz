@@ -217,7 +217,7 @@ object EngineEventText {
     }
 
     /** HIS-288: an answer in a few words, as "<who> chose …" ends: an option, a number, a colour, a type, a name, a player, cards. */
-    private fun chosenWords(decision: Decision, answer: Answer, objects: (List<ObjectId>) -> String, player: (PlayerId) -> String): String = when (answer) {
+    fun chosenWords(decision: Decision, answer: Answer, objects: (List<ObjectId>) -> String, player: (PlayerId) -> String): String = when (answer) {
         is Answer.YesNo -> if (answer.yes) "yes" else "no"
         is Answer.Objects -> objects(answer.chosen)
         is Answer.RandomObjects -> objects(answer.chosen)
@@ -268,22 +268,33 @@ object EngineEventText {
         val parts = shown.map { e ->
             val objects = listed(e.about.map { obj(it).text })
             val a = e.answer ?: return@map "$objects: no answer yet"
-            val words = when {
-                e.decision.id in secret && e.decision.player.value != viewer -> "a secret choice"
-                e.decision is Decision.May && a is Answer.YesNo && (e.decision as Decision.May).cost != null -> {
-                    val cost = ObjectAnswers.costWords((e.decision as Decision.May).cost!!, item)
-                    when {
-                        a.yes -> if (done) "paid $cost" else "pay $cost"
-                        done && e.about.any { it in sacrificed } -> "sacrificed"
-                        done -> "didn't pay"
-                        else -> "don't pay"
-                    }
-                }
-                else -> chosenWords(e.decision, a, { ids -> if (ids.isEmpty()) "nothing" else listed(ids.map { obj(it).text }) }, player)
-            }
+            val words = objectAnswerWords(e.decision, a, done, e.about.any { it in sacrificed },
+                e.decision.id in secret && e.decision.player.value != viewer, item,
+                { ids -> if (ids.isEmpty()) "nothing" else listed(ids.map { obj(it).text }) }, player)
             "$objects: $words"
         }
         return Answered("$who chose$assumed" + parts.joinToString("") { " · $it" }, named)
+    }
+
+    /**
+     * HIS-289, STK-254, STK-257: one object's answer to a question asked once per object, in a few words: a cost to pay while its step
+     * still asks ([done] false) as chosen ("pay 4 life", "don't pay"), once the step is done as it came out ("paid 4 life", "sacrificed"
+     * when the object was [sacrificed], "didn't pay"); any other answer as [chosenWords] says it; [hidden]: a secret choice the reader
+     * may not know, "a secret choice". [item]: the spell or ability that asks, for its announced X.
+     */
+    fun objectAnswerWords(decision: Decision, answer: Answer, done: Boolean, sacrificed: Boolean, hidden: Boolean, item: StackItem?,
+        objects: (List<ObjectId>) -> String, player: (PlayerId) -> String): String = when {
+        hidden -> "a secret choice"
+        decision is Decision.May && answer is Answer.YesNo && decision.cost != null -> {
+            val cost = ObjectAnswers.costWords(decision.cost!!, item)
+            when {
+                answer.yes -> if (done) "paid $cost" else "pay $cost"
+                done && sacrificed -> "sacrificed"
+                done -> "didn't pay"
+                else -> "don't pay"
+            }
+        }
+        else -> chosenWords(decision, answer, objects, player)
     }
 
     /** The Stack item [pending] was resolving as it left the Stack in [event] (its resolution ended there). */

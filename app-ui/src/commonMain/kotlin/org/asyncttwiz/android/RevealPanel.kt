@@ -110,9 +110,11 @@ private val LOOK_WORDS = Regex("\\blooks? at\\b", RegexOption.IGNORE_CASE)
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Reveal, name: String, ownerName: String, chooserName: String = name,
-    dismiss: () -> Unit) {
+    names: Map<String, String> = emptyMap(), dismiss: () -> Unit) {
     // STK-242, STK-244: a choice from among the cards shows as the choice's panel
     if (reveal.choice != null) return ChoiceRevealPanel(play, viewer, reveal, name, ownerName, chooserName, dismiss)
+    // STK-257: the answers of a question asked once per object show as theirs ([names]: the players' names, the reader "You")
+    if (reveal.answers != null) return PerObjectRevealPanel(play, viewer, reveal, names, dismiss)
     var hidden by remember(reveal) { mutableStateOf(false) }
     val inspector = remember(reveal) { ChoiceInspector() }
     val source = reveal.source?.let { choiceCard(play, viewer, "reveal-source/${it.value}", it.value, true, reveal.sourceName ?: "") }

@@ -190,14 +190,18 @@ internal object Steps {
     /** The prompt of an optional step (API review 3): its sentence of the resolving ability's printed text. */
     private fun mayText(scope: Scope, step: Step): String {
         val ability = scope.cause.item?.ability
-        if (!arcanum.engine.decision.Texts.printedMay(ability, step)) castText(scope, step)?.let { return it }
+        // A printed "you may cast" of an ability without text of its own (an overloaded spell's "each" version) names the card too, never
+        // the stand-in "You may: cast"
+        if (!arcanum.engine.decision.Texts.printedMay(ability, step) || arcanum.engine.decision.Texts.of(ability) == null)
+            castText(scope, step)?.let { return it }
         return arcanum.engine.decision.Texts.may(ability, step)
     }
 
     /** The question of a cast a keyword action offers (discover, CR 701.57a: "you may cast it without paying its mana cost"),
      * naming the card: the ability's own "you may" sentence asks something else. */
     private fun castText(scope: Scope, step: Step): String? {
-        val cast = ((step as? Step.Pay)?.steps?.singleOrNull() as? Step.Do)?.effect as? arcanum.api.Effect.Cast ?: return null
+        val inner = when (step) { is Step.Pay -> step.steps; is Step.May -> step.steps; else -> return null }
+        val cast = (inner.singleOrNull() as? Step.Do)?.effect as? arcanum.api.Effect.Cast ?: return null
         val e = scope.eval()
         val names = scope.objects(cast.objects).mapNotNull { e.characteristics(it)?.name }.ifEmpty { return null }
         return "Cast ${names.joinToString(" and ")}${if (cast.withoutPaying) " without paying its mana cost" else ""}?"
@@ -289,7 +293,8 @@ internal object Steps {
                 val next = if (left.size == 1) left.single()
                     else left[ids.indexOf(scope.act.chooseObjects(scope.you, scope.self, ids, 1, 1, "Choose the next card (they're cast in the order you choose)").single())]
                 left -= next
-                askingFor(scopes[next], step.bind, scopes) { run(scopes[next], step.steps) }
+                // Its order is chosen as it goes, so what comes after it isn't known: its question is about this object alone (STK-254)
+                askingFor(scopes[next], step.bind, listOf(scopes[next])) { run(scopes[next], step.steps) }
             }
         } else if (step.steps.all { (it as? Step.Do)?.effect is arcanum.api.Effect.CreateToken }) {
             // CR 608.2f: "for each of them, create a token …": the tokens are created simultaneously, as one event
@@ -443,7 +448,8 @@ internal object Steps {
                 val others = from.orEmpty().filter { it is ObjectId.Card && it !in options &&
                     act.state.obj(it)?.zone.let { z -> z != null && z != arcanum.api.Zone.Battlefield && z != arcanum.api.Zone.Stack } }.distinct()
                 val chosen = act.chooseObjects(chooser, source, options, most ?: e2.value(choice.min), most ?: choice.max?.let { e2.value(it) },
-                    arcanum.engine.decision.Texts.sentence(scope.cause.item, "choose", "Choose"), hidden, others, among = from != null)
+                    step.text ?: arcanum.engine.decision.Texts.sentence(scope.cause.item, "choose", "")
+                        .ifEmpty { arcanum.engine.decision.Texts.sentence(scope.cause.item, "may", "Choose") }, hidden, others, among = from != null)
                 oneEach?.let { stand -> require(stand(chosen) == chosen.size) { "Each chosen object must stand for a different one of those asked for" } }
                 // "with different powers": no two chosen share the quality (D32: a rule-breaking answer is refused)
                 choice.distinct?.let { quality ->

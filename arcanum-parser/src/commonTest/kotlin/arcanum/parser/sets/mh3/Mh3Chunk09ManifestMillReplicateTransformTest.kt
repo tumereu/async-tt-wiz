@@ -367,7 +367,8 @@ class Mh3Chunk09ManifestMillReplicateTransformTest {
                     ifThen(redOtherThanSelf, damage(count(creatureYouControl), toAny)))))))),
             loyalty(-4, Step.ForEach(Each.Players(Players.Each(PlayerFilter.Opponent)), "player", together = true,
                 steps = listOf(artifact, creature, enchantment, ObjectFilter.Type(CardType.Planeswalker)).zip(listOf("artifact", "creature", "enchantment", "planeswalker")).map { (type, word) ->
-                    Step.Choose(Choice.Objects(and(type, nonland, permanentFilter, theirs), n(1), n(1)), bind = "kept $word", chooser = Players.Bound("player"))
+                    Step.Choose(Choice.Objects(and(type, nonland, permanentFilter, theirs), n(1), n(1)), bind = "kept $word", chooser = Players.Bound("player"),
+                        text = "Choose ${if (word.first() in "aeiou") "an" else "a"} $word from among the nonland permanents you control.")
                 } + Step.Do(Effect.Sacrifice(Objects.Except(Objects.Each(and(nonland, permanentFilter, theirs)), Objects.Union(listOf("artifact", "creature", "enchantment", "planeswalker")
                     .map { Objects.Bound("kept $it") })))))),
         ),

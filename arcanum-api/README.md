@@ -14,7 +14,8 @@ The definition model (overview in `Definitions.kt`):
   face (never read by the rules; a copiable value, so copies carry it, CR 707.2).
 - `Ability`: `Spell`, `Activated`, `Triggered`, `Static` (the CR kinds), `Keyword`,
   `Unparsed`. Spell/activated/triggered carry `Instructions` (targets, modes,
-  `Step`s of one-shot `Effect`s); static abilities carry `Mechanic`s.
+  `Step`s of one-shot `Effect`s); static abilities carry `Mechanic`s. A `Step.Choose` may carry its question's own words
+  (`text`, "Choose an artifact you control.") when one sentence asks several choices at once.
 - `Effect` (one-shot, CR 610) vs `Mechanic` (continuous, CR 611): each mechanic
   states its layer and how duplicates combine (`Stacking`: redundant, additive,
   independent). `Effect.ApplyMechanics` creates a continuous effect with a

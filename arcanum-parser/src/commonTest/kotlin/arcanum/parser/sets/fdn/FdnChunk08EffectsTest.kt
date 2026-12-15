@@ -351,7 +351,8 @@ class FdnChunk08EffectsTest {
     private val keptOfEachType = listOf("artifact" to arcanum.api.CardType.Artifact, "battle" to arcanum.api.CardType.Battle,
         "creature" to arcanum.api.CardType.Creature, "enchantment" to arcanum.api.CardType.Enchantment, "land" to arcanum.api.CardType.Land,
         "planeswalker" to arcanum.api.CardType.Planeswalker).map { (name, type) ->
-        Step.Choose(Choice.Objects(and(ObjectFilter.Type(type), theirs), n(1), n(1)), bind = "kept $name", chooser = Players.Bound("player"))
+        Step.Choose(Choice.Objects(and(ObjectFilter.Type(type), theirs), n(1), n(1)), bind = "kept $name", chooser = Players.Bound("player"),
+            text = "Choose ${if (name.first() in "aeiou") "an" else "a"} $name you control.")
     }
 
     private val revival = CounterKind.Named("revival")

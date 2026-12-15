@@ -1,0 +1,1 @@
+3: The game log says more about choices: a "you may" that was declined, which pile was picked and what was in it, whether a card went to the top or the bottom of a library, choices made for a player automatically, and when an answer finished or countered a spell.

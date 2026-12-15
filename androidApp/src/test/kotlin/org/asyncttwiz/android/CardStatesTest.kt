@@ -193,6 +193,24 @@ class CardStatesTest {
         assertEquals(emptyList(), board(viewer = f.b, edit = secretly()).values!!.computed.cards.getValue(sentinel.id).states)
     }
 
+    // TBL-192 (owner, 2026-12-15): what was chosen for a permanent shows also when it is odd or even, a number or a player, each reader
+    // naming the player from their side ("you" for the chooser's own pick of themselves, Bob by name); a number the card noted (its "Note
+    // your life total") is no choice and shows nothing
+    @Test fun anOddOrEvenANumberAndAPlayerShowAsChosen() {
+        val edit: GameState.() -> Unit = {
+            mark(sentinel) { it.copy(linked = it.linked.with("quality", NamedValue.Option("odd")).with("number", NamedValue.Number(3))
+                .with("opponent", NamedValue.Players(listOf(PlayerId(f.b))))) }
+        }
+        assertEquals(listOf("Chosen: odd", "Chosen: 3", "Chosen: Bob"), changes(board(edit = edit), sentinel).map { it.text })
+        assertEquals(listOf("Chosen: odd", "Chosen: 3", "Chosen: you"), changes(board(viewer = f.b, edit = edit), sentinel, f.b).map { it.text })
+        val groups = gameInspectGroups(board(edit = edit), f.a, ManualInspection(f.game.id, f.initial.id, sentinel.id, listOf(sentinel.faceId)), sentinel, names)
+        compose.setContent { MaterialTheme { NoRipples { InspectContent(groups, ScrollState(0)) } } }
+        compose.waitForIdle()
+        captureShot("$SCREENSHOTS/states/chosen-odd-number-player.png",
+            "Alice holds her Meadow Sentinel, for which odd, the number 3 and Bob were chosen as it entered: the panel under the card lists " +
+                "\"Chosen: odd\", \"Chosen: 3\" and \"Chosen: Bob\".")
+    }
+
     // TBL-133, TBL-193 (owner 2026-11-16): the other player's Inspect of a card keeping a secret choice says one was made, not what
     @Test fun aSecretChoiceInTheOtherPlayersInspect() {
         val table = board(viewer = f.b, edit = secretly())

@@ -93,18 +93,39 @@ class ChangeChipsTest {
             mapOf("alice" to setOf("Monarch"), "bob" to setOf("Initiative")), "Day"), EngineChanges.facts(listOf(walker), state))
     }
 
-    // HIS-285: a counter changed on a card already on the battlefield: a tag on its bubble ("+1/+1" counters too, beside the P/T's own
-    // tag), the counter its corner shows (a planeswalker's loyalty) on the corner; none for a card entering with counters
+    // HIS-285: a counter changed on a card already on the battlefield: a chip at its bubble, the counter its corner shows (a
+    // planeswalker's loyalty) on the corner; none for a card entering with counters
     @Test fun aCardsCountersTagTheirBubbleOrTheCorner() {
         val chips = EngineChanges.chips(board(room), board(room),
-            ChipFacts(mapOf(room to card(counters = mapOf("loyalty" to 4, "+1/+1" to 1), primary = "loyalty"))),
-            ChipFacts(mapOf(room to card(counters = mapOf("loyalty" to 3, "+1/+1" to 2, "charge" to 1), primary = "loyalty"))))
+            ChipFacts(mapOf(room to card(counters = mapOf("loyalty" to 4), primary = "loyalty"))),
+            ChipFacts(mapOf(room to card(counters = mapOf("loyalty" to 3, "charge" to 1), primary = "loyalty"))))
         assertEquals(listOf(
             TableChange(TableChangeKey(room, TableChangeKind.CORNER), one(-1), owner = "alice"),
-            TableChange(TableChangeKey(room, TableChangeKind.COUNTER, name = "+1/+1"), one(1), owner = "alice"),
             TableChange(TableChangeKey(room, TableChangeKind.COUNTER, name = "charge"), one(1), owner = "alice")), chips)
         assertEquals(emptyList(), EngineChanges.chips(board(), board(room), ChipFacts(),
             ChipFacts(mapOf(room to card(counters = mapOf("lore" to 1), primary = "lore")))))
+    }
+
+    // HIS-285 (owner, 2026-12-15): a +1/+1 or -1/-1 counter changing a card's P/T shows only the P/T's own tag, none at its bubble;
+    // one that leaves the P/T as it was (on a card without P/T) still shows at its bubble
+    @Test fun aPowerToughnessCounterShowsOnlyThePowerToughnessTag() {
+        val was = ChipFacts(mapOf(room to card(counters = mapOf("+1/+1" to 1, "-1/-1" to 2, "charge" to 1))))
+        val now = ChipFacts(mapOf(room to card(counters = mapOf("+1/+1" to 2, "-1/-1" to 1, "charge" to 2))))
+        assertEquals(listOf(TableChange(TableChangeKey(room, TableChangeKind.COUNTER, name = "charge"), one(1), owner = "alice")),
+            EngineChanges.chips(board(room), board(room), was, now, powerToughness = setOf(room)))
+        assertEquals(listOf("+1/+1", "-1/-1", "charge"), EngineChanges.chips(board(room), board(room), was, now).map { it.key.name })
+    }
+
+    // HIS-285 (owner, 2026-12-15): a card's last counter of a kind removed (oil 1 to 0) still shows its chip, where its bubble was:
+    // it carries the card's bubbles before the change (without the one its corner shows)
+    @Test fun aLastCounterRemovedCarriesTheBubblesBefore() {
+        val chips = EngineChanges.chips(board(room), board(room),
+            ChipFacts(mapOf(room to card(counters = mapOf("loyalty" to 3, "charge" to 2, "oil" to 1), primary = "loyalty"))),
+            ChipFacts(mapOf(room to card(counters = mapOf("loyalty" to 3, "charge" to 1), primary = "loyalty"))))
+        assertEquals(listOf(
+            TableChange(TableChangeKey(room, TableChangeKind.COUNTER, name = "charge"), one(-1), owner = "alice"),
+            TableChange(TableChangeKey(room, TableChangeKind.COUNTER, name = "oil"), one(-1), owner = "alice",
+                bubblesBefore = listOf("charge" to 2, "oil" to 1))), chips)
     }
 
     // HIS-285: a player's counter changed (poison), tagged on its chip by the life square, as their life is

@@ -1,1 +1,1 @@
-Portrait table a moment after Alice's Meadow Sentinel got a second +1/+1 counter: "+1" stands on its green counter bubble, which flashes, and "+1/+1" beside its P/T, which flashes too.
+Portrait table a moment after Alice's Meadow Sentinel got a second +1/+1 counter: only "+1/+1" right of the card at its P/T's height, which flashes; no second chip for its green counter bubble.

@@ -99,7 +99,7 @@ and nobody goes back to the lobby until both have tapped its OK.
 - **TRN-034** Portrait: each player's row shows the life square and packed piles, the other player's also their hand's fan (ZON-001); the room beside them stays free. Your row has no margin above your life square and no room under it. (r64)
 - **TRN-035** Landscape (phone layout): each player's life square and piles sit in their bar row (TBL-009), the opponent's in the top bar and yours in the bottom bar, their emblems right after them. (r57)
 - **TRN-042** The opponent's life square has a small dot in its corner: green when they have this game open and touched it in the last 2 minutes, yellow when open but idle, grey when away. It is hidden while you are disconnected. (r29)
-- **TRN-043** The opponent's Life panel has an info line with the same dot: "Online", "Idle 7 min", "Last seen 12 min ago", "Last seen 3 h ago", "Last seen Oct 27" or "Not seen yet". (r29)
+- **TRN-043** The opponent's Life panel has an info line with the same dot: "Online", "Idle 7 min", "Last seen 12 min ago", "Last seen 3 h ago", "Last seen Oct 27" or "Not seen yet", which it also says while their presence isn't known yet, so the panel is never empty (owner, 2026-12-15). (r29)
 
 ## Player chips: states, emblems, dungeons
 

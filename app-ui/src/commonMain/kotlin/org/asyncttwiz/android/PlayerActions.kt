@@ -43,7 +43,10 @@ fun PlayerPanel(state: TableBoard, accountId: String, viewer: String, close: () 
     val title = if (own) "Quick messages"
         else remember(names, accountId) { org.asyncttwiz.automatum.PlayerNames.of(names.orEmpty(), accountId, "The other player", "PlayerPanel") }
     InlinePopupPanel(close, title = title) {
-        if (!own) LocalOpponentPresence.current?.let { PlayerStatusLabel(rememberPresenceLine(it), dot = rememberPresenceDot(it)?.color) }
+        // TRN-043 (owner, 2026-12-15): their presence not known yet reads "Not seen yet", so the panel is never empty
+        val presence = LocalOpponentPresence.current
+        if (!own && presence != null) PlayerStatusLabel(rememberPresenceLine(presence), dot = rememberPresenceDot(presence)?.color)
+        else if (!own) PlayerStatusLabel(PresenceText.NOT_SEEN, dot = PresenceDot.OFFLINE.color)
         if (own && quick != null) QuickMessages(quick, close)
     }
 }

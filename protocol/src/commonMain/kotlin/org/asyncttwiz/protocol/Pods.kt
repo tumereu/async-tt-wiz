@@ -133,7 +133,7 @@ import kotlinx.serialization.SerialName
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val setCode: String? = null,
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val packSets: List<String>? = null,
     /** DRF-342 (owner, 2026-12-14): the pod's match length ([BestOf.CHOICES]); fixed once the pod is made. */
-    val bestOf: Int = BestOf.DEFAULT)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val bestOf: Int = BestOf.DEFAULT)
 /** PUT /v1/pods/{id}. Omitted fields are unchanged; settings replace the complete settings object (a set pod's pack grid
  * is then resized to them). At most one of cubeId/setCode/packSets may be supplied, replacing the entire source snapshot
  * in setup. */

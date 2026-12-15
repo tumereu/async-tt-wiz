@@ -3543,9 +3543,12 @@ internal class Sentences(
             return arcanum.api.Trigger.On(EventPattern.CountersPut(filter, kind, causedBy = ObjectFilter.ControlledBy(PlayerFilter.You)), oneOrMore = true) to onlyIf
         }
         // blb chunk 07: "you attack with one or more Lizards": once per declaration of attackers with such creatures (CR 508.3d)
+        // m21 chunk 04b: "you attack with two or more creatures with flying": only a declaration with that many such attackers (CR 508.1, 603.2c)
         Blb.YOU_ATTACK_WITH_ONE_OR_MORE.matchEntire(events)?.let { m ->
-            val filter = Filters.noun(m.groupValues[1]) ?: return null
-            return arcanum.api.Trigger.On(EventPattern.Attack(Filters.all(filter, ObjectFilter.ControlledBy(PlayerFilter.You))), oneOrMore = true) to onlyIf
+            val n = Numbers.count(m.groupValues[1]) ?: return null
+            val filter = Filters.noun(m.groupValues[2]) ?: return null
+            return arcanum.api.Trigger.On(listOf(EventPattern.Attack(Filters.all(filter, ObjectFilter.ControlledBy(PlayerFilter.You)))), oneOrMore = true,
+                atLeast = n.takeIf { it > 1 }) to onlyIf
         }
         // blb chunk 03: "you sacrifice one or more Foods": once for the batch (only a permanent's controller sacrifices it)
         Blb.YOU_SACRIFICE_ONE_OR_MORE.matchEntire(events)?.let { m ->
@@ -17468,7 +17471,8 @@ internal class Sentences(
         val WHILE = Regex("""(.+) while (.+)""")
         // blb chunk 07
         val PAY_MANA_AND_LIFE = Regex("""[Pp]ay ((?:\{[^}]+\})+) and (\d+) life""")
-        val YOU_ATTACK_WITH_ONE_OR_MORE = Regex("""you attack with one or more (.+)""")
+        // m21 chunk 04b: also "two or more creatures with flying"
+        val YOU_ATTACK_WITH_ONE_OR_MORE = Regex("""you attack with (\w+) or more (.+)""")
         // lci chunk 05: also "If you do, it enters with a finality counter on it and is a Vampire in addition to its other types."
         val CAST_THIS_WAY_ENTERS_WITH = Regex("""If (?:you cast a spell this way, that creature|you do, it) enters with (a|an|one|two) (\S+) counters? on it(?: and is an? ([A-Z]\w+) in addition to its other types)?\.""")
         val ARE_IN_ADDITION = Regex("""(.+) (?:are|is) (?:an? )?([A-Za-z ]+?) in addition to (?:their|its) other types(?: and (?:have|has) "(.+?)\.?")?\.?""")
@@ -17560,7 +17564,8 @@ internal class Sentences(
         val ANY_COLOR = Regex("""(one) mana of any color|(\w+) mana of any one color""")
         val ENTERS_TAPPED = Regex("""(.+) enters tapped\.""")
         val WHENEVER = Regex("""(Whenever|When|At) (.+?), (.+)""")
-        val INTERVENING_IF = Regex("""if (.+?), (.+)""")
+        // m21 chunk 04b: not at the comma of "nonland, nontoken permanents" (a list of adjectives inside the condition)
+        val INTERVENING_IF = Regex("""if (.+?), (?!non)(.+)""")
         val COSTS_LESS_FOR_EACH = Regex("""This ability costs ((?:\{[^}]+\})+) less to activate for each (.+?)\.""")
         val DISCARD_COST = Regex("""Discard (.+)""")
         val THEN = Regex("""(.+?), then (.+)""")
@@ -24480,7 +24485,8 @@ internal class Sentences(
             val stillAttacking = arcanum.api.Condition.Compare(Value.Count(Objects.Where(Objects.EventObject(EventRole.Object), ObjectFilter.HasStatus(arcanum.api.Status.Attacking))),
                 arcanum.api.Comparison.AtLeast, Value.Fixed(n))
             return Ability.Triggered(arcanum.api.Trigger.On(listOf(event), oneOrMore = true, atLeast = n),
-                rest.copy(steps = listOf(Step.Do(Effect.LoseLife(Players.Active, Value.Fixed(m.groupValues[2].toInt())))) + rest.steps), interveningIf = stillAttacking)
+                rest.copy(steps = listOfNotNull(m.groupValues[2].takeIf { it.isNotEmpty() }?.let { Step.Do(Effect.LoseLife(Players.Active, Value.Fixed(it.toInt()))) }) +
+                    rest.steps), interveningIf = stillAttacking)
         }
         Mkm.TO_SOLVE.matchEntire(line)?.let { m ->
             val condition = Conditions.condition(m.groupValues[1].replaceFirstChar { it.lowercase() }, self) ?: return null

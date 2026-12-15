@@ -194,7 +194,8 @@ internal object FraPhrases {
         return null
     }
 
-    private val ACTIVATES_LOYALTY = Regex("""(you|an opponent) activates? a loyalty ability""")
+    // m21 chunk 04b: also "… of a Chandra planeswalker" (the ability's source)
+    private val ACTIVATES_LOYALTY = Regex("""(you|an opponent) activates? a loyalty ability(?: of (an? .+))?""")
     private val YOU_DISCARD_SELF = Regex("""you discard (.+)""")
     private val ATTACKS_A_PLAYER_ALONE = Regex("""(a creature you control) attacks a player alone""")
 
@@ -210,7 +211,8 @@ internal object FraPhrases {
         if (BEGINNING_OF_EACH_OPPONENTS_DRAW.matches(text)) return EventPattern.StepBegins(arcanum.api.TurnStep.Draw, PlayerFilter.Opponent)
         // fra chunk 05: "you activate a loyalty ability", "an opponent activates a loyalty ability" (CR 606)
         ACTIVATES_LOYALTY.matchEntire(text)?.let { m ->
-            return EventPattern.Activate(ObjectFilter.Any, by = if (m.groupValues[1] == "you") PlayerFilter.You else PlayerFilter.Opponent, kind = AbilityKind.Loyalty)
+            val source = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { Filters.noun(it.removeArticle()) ?: return null } ?: ObjectFilter.Any
+            return EventPattern.Activate(source, by = if (m.groupValues[1] == "you") PlayerFilter.You else PlayerFilter.Opponent, kind = AbilityKind.Loyalty)
         }
         // fra chunk 05: "you discard this card"
         YOU_DISCARD_SELF.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let {

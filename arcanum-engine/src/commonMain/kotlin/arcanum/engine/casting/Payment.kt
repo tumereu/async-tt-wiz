@@ -307,7 +307,7 @@ internal object Payment {
         val snap = recorder.snapshot()
         val inst = Legality.instance(snap, use.source, use.ability) ?: refuse("${use.source} has no ability ${use.ability.key}")
         val ability = inst.ability as Ability.Activated
-        val yields = Mana.yields(snap, player, use.source, ability)
+        val yields = Mana.yields(snap, player, use.source, ability, arcanum.engine.query.GrantedMemory.names(snap.state, use.source, inst.origin))
         yields.filter { it.choice }.forEach { y -> if (use.color == null || use.color !in y.colors) refuse("Choose a colour it can make") }
         ability.cost.parts.forEach { part ->
             when (part) {

@@ -61,7 +61,8 @@ internal object One {
     val ACTIVATE_LOYALTY_TWICE = Regex("""You may activate (?:the )?loyalty abilities of (.+?) twice this turn rather than only once\.""") // dmu chunk 04: "the"
     val RETURN_ONE_OF_THEM = Regex("""Return one of them to its owner's hand\.""")
     val CANT_ENTER_THE_BATTLEFIELD = Regex("""([A-Z].+? cards in .+?) can't enter the battlefield\.""")
-    val PLAYERS_CANT_CAST_FROM = Regex("""(Players|Your opponents) can't cast (.+?) from ((?:graveyards|exile|libraries)(?: or (?:graveyards|exile|libraries))?)\.""") // khm chunk 10: libraries
+    // iko chunk 05a: "from anywhere other than their hands"
+    val PLAYERS_CANT_CAST_FROM = Regex("""(Players|Your opponents) can't cast (.+?) from ((?:graveyards|exile|libraries)(?: or (?:graveyards|exile|libraries))?|anywhere other than their hands)\.""") // khm chunk 10: libraries
     val REVEAL_X_PLUS_CHOOSE_AND_OR_IF_X_BATTLEFIELD_OR_HAND = Regex(
         """Reveal the top X plus (\w+) cards of your library\. Choose (an? .+? card) and/or (an? .+? card) from among them\. Put those cards into your hand and the rest on the bottom of your library in a random order\. If X is (\d+) or more, instead put the chosen cards onto the battlefield or into your hand and the rest on the bottom of your library in a random order\.""")
     val ARE_TYPE_SAME_IS_TRUE_FOR_SPELLS_AND_CARDS = Regex(
@@ -148,6 +149,8 @@ internal object OnePhrases {
     /** A keyword named bare ("flying", "toxic": an amount keyword with any amount). */
     fun keywordKind(word: String): KeywordKind? = OracleParser.keyword(word.replaceFirstChar { it.uppercase() })?.kind
         ?: Filters.AMOUNT_KEYWORD_KINDS.firstOrNull { it.text.equals(word, ignoreCase = true) }
+        // iko chunk 05a: a keyword with a cost named alone ("if it has mutate": any mutate cost, CR 702.140)
+        ?: arcanum.api.KeywordKind.byId(word)?.takeIf { it.text.equals(word, ignoreCase = true) }
 
     fun condition(text: String, self: Set<String>): Condition? {
         DIFFERENT_NAMES_AMONG.matchEntire(text)?.takeIf { it.groupValues[2] == it.groupValues[4] }?.let { m ->

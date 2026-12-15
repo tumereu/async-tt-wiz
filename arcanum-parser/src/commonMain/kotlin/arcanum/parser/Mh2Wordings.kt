@@ -65,7 +65,8 @@ internal object Mh2 {
     val CARDS_IN_ALL_GRAVEYARDS = Regex("""(.+?) cards in all graveyards""")
     val THAT_PLAYER_DISCARDS_A_CARD = Regex("""[Tt]hat player discards a card\.""")
     val CREATE_NUMBER_EQUAL_TO_DEVOTION = Regex("""[Cc]reate a number of (.+? tokens?(?: with .+?)?) equal to your devotion to (\w+)\.""")
-    val ESCAPES_WITH_CHOICE_OF_COUNTERS = Regex("""(.+) escapes with your choice of an? (\S+) counter or an? (\S+) counter on it\.""")
+    // iko chunk 05a: also "This creature enters with your choice of a deathtouch counter or a lifelink counter on it."
+    val ESCAPES_WITH_CHOICE_OF_COUNTERS = Regex("""(.+) (escapes|enters) with your choice of an? ([a-z+/0-9]+(?: strike)?) counter or an? ([a-z+/0-9]+(?: strike)?) counter on it\.""")
     // mh2 chunk 07
     val SPELL_OTHER_THAN_FIRST_EACH_TURN = Regex("""you cast a spell( during your turn)? other than your first spell (?:each|that) turn""") // otj chunk 12: during your turn
     val EXILE_TOP_DURING_YOUR_NEXT_TURN_MAY_PLAY = Regex("""Exile the top card of your library\. During your next turn, you may play that card\.""")

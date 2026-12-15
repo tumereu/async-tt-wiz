@@ -1,5 +1,7 @@
 package arcanum.parser
 
+import arcanum.api.ObjectFilter
+
 /** Regular expressions of Ikoria: Lair of Behemoths (iko) wordings read in [Sentences]. */
 internal object Iko {
     // iko chunk 01: Yidaro, Wandering Monster: "When you cycle this card, shuffle it into your library from your graveyard. If you've cycled a card
@@ -25,4 +27,28 @@ internal object Iko {
     // for each 1 damage prevented this way."
     val NONCOMBAT_DAMAGE_WOULD_BE_DEALT = Regex("""^If (noncombat|combat) damage would be dealt to """)
     val PUT_COUNTER_FOR_EACH_DAMAGE_PREVENTED = Regex("""[Pp]ut an? (\S+) counter on (.+?) for each 1 damage prevented this way""")
+    // iko chunk 05a: Cunning Nightbonder
+    val COST_LESS_AND_CANT_BE_COUNTERED = Regex("""(?:(.+?) )?[Ss]pells((?: with| without) [a-z ]+?)? you cast cost ((?:\{[^}]+\})+) less to cast and can't be countered\.""")
+    // iko chunk 05a: Crystalline Giant
+    val CHOOSE_COUNTER_KIND_AT_RANDOM_IT_DOESNT_HAVE = Regex("""[Cc]hoose a kind of counter at random that (.+?) doesn't have on it from among (.+?)\. Put a counter of that kind on (.+?)\.""")
+    // iko chunk 05a: Titans' Nest
+    val ADD_MANA_ONLY_FOR_A_SPELL_THAT = Regex("""Add (.+)\. Spend this mana only to cast an? (spell (?:that's|with|without) .+)\.""")
+    // iko chunk 05a: Pollywog Symbiote
+    val EACH_SPELL_COSTS_LESS_IF_IT_HAS = Regex("""Each (.+?) spell you cast costs ((?:\{[^}]+\})+) less to cast if it has ([a-z]+)\.""")
+}
+
+/** iko: nouns of Ikoria wordings, tried first by [Filters]. */
+internal object IkoPhrases {
+    // iko chunk 05a: Titans' Nest: "a spell that's one or more colors without {X} in its mana cost" (CR 107.3, 202.1)
+    private val OR_ALTERNATIVE = Regex(""".+ or (?:an? )?\w+ (?:cards?|spells?|permanents?)""")
+    private val WITH_X_IN_MANA_COST = Regex("""(.+?) (with|without) \{X\} in (?:its|their) mana costs?""")
+
+    fun noun(phrase: String): ObjectFilter? {
+        // "a land card or an instant card with {X} …": the qualifier belongs to the last alternative only, read where "or" lists are
+        WITH_X_IN_MANA_COST.matchEntire(phrase)?.takeIf { !OR_ALTERNATIVE.matches(it.groupValues[1]) }?.let { m ->
+            val x = if (m.groupValues[2] == "with") ObjectFilter.XInManaCost else ObjectFilter.Not(ObjectFilter.XInManaCost)
+            return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, x)
+        }
+        return null
+    }
 }

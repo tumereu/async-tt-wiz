@@ -108,6 +108,7 @@ internal object Filters {
         IsdPhrases.noun(phrase)?.let { return it } // isd
         NeoPhrases.noun(phrase)?.let { return it } // neo
         KhmPhrases.noun(phrase)?.let { return it } // khm
+        IkoPhrases.noun(phrase)?.let { return it } // iko
         // fdn chunk 08: "Kithkin spells and Soldier spells you cast": a spell of either kind (CR 601.2f)
         Fdn.X_SPELLS_AND_Y_SPELLS.matchEntire(phrase)?.let { m ->
             return ObjectFilter.Or(listOf(noun("${m.groupValues[1]} spells${m.groupValues[3]}") ?: return null, noun("${m.groupValues[2]} spells${m.groupValues[3]}") ?: return null))
@@ -1949,8 +1950,9 @@ internal object Conditions {
             return Condition.PlayerExists(PlayerFilter.And(listOf(PlayerFilter.Opponent, PlayerFilter.Life(Comparison.AtMost, Value.Fixed(m.groupValues[1].toInt())))), atLeast = 1)
         }
         // chunk 47: "you control no creatures with decayed"
+        // iko chunk 05a: also "your opponents control no permanents with bounty counters on them" (none of them controls one)
         CONTROL_NONE.matchEntire(text)?.let { m ->
-            return Condition.Not(Condition.Exists(Filters.noun(m.groupValues[1] + " you control") ?: return null, atLeast = 1))
+            return Condition.Not(Condition.Exists(Filters.noun(m.groupValues[2] + " " + m.groupValues[1] + " control") ?: return null, atLeast = 1))
         }
         // chunk 25: "it wasn't the first land you played this turn": this turn's land plays include it (CR 305.2a)
         if (text == "it wasn't the first land you played this turn")
@@ -2178,7 +2180,7 @@ internal object Conditions {
     private val DIED_THIS_TURN = Regex("""(\w+) or more (.+) died this turn""")
     private val OPPONENT_LIFE_AT_MOST = Regex("""an opponent has (\d+) or less life""")
     // chunk 47
-    private val CONTROL_NONE = Regex("""you control no (.+)""")
+    private val CONTROL_NONE = Regex("""(you|your opponents) control no (.+)""")
     // chunk 52
     // chunk 36
     private val LEFT_YOUR_GRAVEYARD_THIS_TURN = Regex("""an? (.+) left your graveyard this turn""")

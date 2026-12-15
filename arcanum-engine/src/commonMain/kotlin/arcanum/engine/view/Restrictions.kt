@@ -114,6 +114,8 @@ internal object Restrictions {
         Mechanic.AssignsDamageByToughness -> "Deals combat damage equal to its toughness"
         Mechanic.AssignsDamageAsThoughUnblocked -> "May deal its combat damage as though it weren't blocked"
         Mechanic.AssignsNoCombatDamage -> "Deals no combat damage"
+        // CR 120.6, 704.5g
+        Mechanic.LethalDamageByPower -> "Lethal damage to it is determined by its power"
         // CR 502.3: untapping
         Mechanic.DoesntUntap -> "Doesn't untap"
         Mechanic.CantBecomeUntapped -> "Can't become untapped"

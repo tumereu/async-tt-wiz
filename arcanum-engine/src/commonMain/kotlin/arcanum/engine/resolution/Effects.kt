@@ -807,7 +807,7 @@ internal object Effects {
             dealtBefore[r.id] = before + part.amount
             val deathtouch = board.characteristics(part.source)?.keywords.orEmpty().any { it.kind == arcanum.api.Keyword.Deathtouch }
             val upTo = listOfNotNull(
-                if (!c.isType(CardType.Creature)) null else ((c.toughness ?: 0) - o.damage - before).coerceAtLeast(0).let { if (deathtouch) minOf(1, it) else it },
+                if (!c.isType(CardType.Creature)) null else ((view[r.id]?.lethalDamageMeasure ?: 0) - o.damage - before).coerceAtLeast(0).let { if (deathtouch) minOf(1, it) else it },
                 if (!c.isType(CardType.Planeswalker)) null else (o.counters(CounterKind.Loyalty) - before).coerceAtLeast(0),
                 if (!c.isType(CardType.Battle)) null else (o.counters(CounterKind.Defense) - before).coerceAtLeast(0),
             ).minOrNull() ?: return@flatMap listOf(part)

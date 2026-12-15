@@ -196,7 +196,7 @@ internal object Msh {
     val THOSE_CREATURES_GAIN = Regex("""[Tt]hose creatures gain (.+) until end of turn\.""")
     val GAIN_CONTROL_TOTAL_MANA_VALUE = Regex("""Gain control of up to (\w+) target (.+?) with total mana value (\d+) or less for as long as (.+?) remains on the battlefield\.""")
     val CHOOSE_ODD_OR_EVEN = Regex("""Choose odd or even\.""")
-    val DESTROY_EACH_OF_CHOSEN_QUALITY = Regex("""Destroy each (.+?) with mana value of the chosen quality\.""")
+    val DESTROY_EACH_OF_CHOSEN_QUALITY = Regex("""(Destroy|Exile) each (.+?) with mana value of the chosen quality\.""")
     val SEARCH_LIBRARY_AND_GRAVEYARD_X_COUNTERS = Regex("""Search your library and/or graveyard for an? (.+?) with mana value X or less and put it onto the battlefield with X additional (\S+) counters on it\. If X is (\d+) or greater, it gains (.+) until end of turn\. If you search your library this way, shuffle\.""")
     val RETURN_SELF_WITH_COUNTER_MAY_ATTACH = Regex("""Return this card from your graveyard to the battlefield with an? (\S+) counter on it\. Then you may attach an? (.+?) to it\.""")
     val EXILE_ALL_EACH_PLAYER_PUTS_RETURN = Regex("""Exile all (.+?)\. Each player may put any number of (.+?) from their hand onto the battlefield\. Then put all cards exiled this way into their owners' hands\. Exile (.+)\.""")

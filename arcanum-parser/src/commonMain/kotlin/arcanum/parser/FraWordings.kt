@@ -98,7 +98,8 @@ internal object Fra {
     // trk chunk 07: also "target opponent" and any copy exception ("except it has menace")
     val FOR_EACH_CREATURE_COPY_EXCEPT = Regex("""[Ff]or each creature target (player|opponent) controls, create a token that's a copy of that creature, except (.+)\.""")
     val HAS_KEYWORD_AND_QUOTED = Regex("""it has (\w+) and "(.+)"""")
-    val REVEAL_UNTIL = Regex("""Reveal cards from the top of your library until you reveal an? (.+?) card\.""")
+    // iko chunk 06a: Lukka: "..., then reveal cards ... until you reveal a creature card with greater mana value" (than the exiled one)
+    val REVEAL_UNTIL = Regex("""[Rr]eveal cards from the top of your library until you reveal an? (.+?) card( with greater mana value)?\.?""")
     // otj chunk 11: "each of two other target creatures"; mom chunk 12: "another target creature, planeswalker, or battle"
     val TARGET_DEALS_DAMAGE_EQUAL_TO_ITS = Regex("""Target (.+?) deals damage equal to its (power|loyalty) to (that permanent|(?:another )?target .+?|each of (\w+) (other )?target (.+?))\.""") // neo chunk 09: X, not other
     val TARGET_LOSES_ALL_ABILITIES = Regex("""Target (.+?) loses all abilities until end of turn\.""")

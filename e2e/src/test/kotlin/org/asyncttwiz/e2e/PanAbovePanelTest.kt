@@ -66,20 +66,29 @@ class PanAbovePanelTest : E2e() {
         println("PanAbovePanelTest: panel $panel, Alice's battlefield $before, the finger down at $start")
         fun panLines() = AppLog.text().lines().filter { "with a panel open over the table's bottom" in it }
         val earlier = panLines().size
-        alice.described("Shared table").performTouchInput {
-            down(start - table.topLeft)
-            repeat(30) { moveBy(Offset(0f, -table.height / 40f)) }
-            up()
+        // The pan's end as the log tells it: how far up the table may go with the panel, and where it settled
+        val end = Regex("up to (\\S+) with the panel .* settles at (\\S+)$")
+        fun lastEnd() = panLines().drop(earlier).lastOrNull { "Pan ends" in it }?.let { line ->
+            end.find(line)?.groupValues?.let { it[1].toFloat() to it[2].toFloat() } }
+        // Strokes up until the table settles at the furthest the panel lets it go (a tall panel may need more than one)
+        var strokes = 0
+        while (strokes < 4 && lastEnd()?.let { (most, at) -> at >= most - .5f } != true) {
+            alice.described("Shared table").performTouchInput {
+                down(start - table.topLeft)
+                repeat(30) { moveBy(Offset(0f, -table.height / 40f)) }
+                up()
+            }
+            run(skip = Duration.ofSeconds(2))
+            waitUntil("Alice's table settled") { alice.settled(this) }
+            strokes++
         }
-        run(skip = Duration.ofSeconds(2))
-        waitUntil("Alice's table settled") { alice.settled(this) }
-        // Where it shows (a tall panel may let it go up under the top bar, out of view), it ends above the panel; it moved up
+        val logged = panLines().drop(earlier)
+        assertTrue(logged.any { "Pan starts" in it } && lastEnd()?.let { (most, at) -> at >= most - .5f } == true,
+            "after $strokes strokes the table settled as far up as the panel lets it, as the app log says: $logged")
+        // Where it shows (a tall panel lets it go up under the top bar, out of view), it ends above the panel; it moved up
         val after = alice.battlefieldNodes(alice).filter { it.height > 0f }
         assertTrue(after.all { it.bottom <= panel.top + 1f }, "Alice's battlefield ends above the question panel's top (${panel.top}): $after")
         assertTrue(after.all { it.bottom < before.bottom - 20f }, "Alice's battlefield moved up from $before: $after")
-        val logged = panLines().drop(earlier)
-        assertTrue(logged.any { "Pan starts" in it } && logged.any { "Pan ends" in it && "settles at" in it },
-            "the pan's start and end with the panel's room in the app log: $logged")
     }
 
     // SYS-150, SYS-041, TBL-001 (owner-reported 2026-12-15): in portrait on the owner's phone's size, with the question open over

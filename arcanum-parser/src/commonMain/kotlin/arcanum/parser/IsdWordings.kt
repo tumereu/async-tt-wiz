@@ -25,7 +25,7 @@ internal object Isd {
     // isd chunk 06: Unbreathing Horde
     // dmr chunk 04: also "If damage would be dealt to this creature, prevent that damage. Remove a +1/+1 counter from this creature."
     // thb chunk 02: also "If damage would be dealt to Polukranos while it has a +1/+1 counter on it, prevent that damage and remove that many ..."
-    val WOULD_BE_DEALT_DAMAGE_PREVENT_AND = Regex("""If (?:(.+?) would be dealt damage|(?:damage would be dealt to|a source would deal damage to) (.+?))(?: while (?:it|this \w+|[A-Z][\w',-]*) has an? (\S+) counter on it)?, prevent that damage(?: and|\.) (.+)\.""") // m21 chunk 02: a source would deal
+    val WOULD_BE_DEALT_DAMAGE_PREVENT_AND = Regex("""If (?:(.+?) would be dealt damage|(?:damage would be dealt to|an? (source|creature) would deal (combat |)damage to) (.+?))(?: while (?:it|this \w+|[A-Z][\w',-]*) has an? (\S+) counter on it)?, prevent that damage(?: and|\.) (.+)\.""") // m21 chunk 02: a source would deal
     // isd chunk 06: Kessig Cagebreakers
     val CREATE_TAPPED_AND_ATTACKING_FOR_EACH = Regex("""[Cc]reate (an? .+? token) that's tapped and attacking for each (.+)\.""")
     val HAS_KEYWORD = Regex("""(it|this \w+) has ([a-z][a-z ]*)""")

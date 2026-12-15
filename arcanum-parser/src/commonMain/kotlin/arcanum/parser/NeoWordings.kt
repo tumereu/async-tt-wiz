@@ -111,6 +111,8 @@ internal object NeoPhrases {
     private val CARD_OTHER_THAN_A = Regex("""(cards?) other than an? (.+ card)""")
     // neo chunk 02: "creature dealt damage this turn by a source you controlled" (the creature was dealt it, CR 120.1; the source's controller then)
     private val DEALT_DAMAGE_THIS_TURN_BY = Regex("""(.+?) dealt damage this turn by an? (.+?) you controlled""")
+    // thb chunk 06: "creature dealt damage by this creature this turn" (this object dealt it, CR 120.1)
+    private val DEALT_DAMAGE_BY_THIS_THIS_TURN = Regex("""(.+?) dealt damage by this (?:creature|permanent) this turn""")
     // neo chunk 02: "creature cards in defending player's graveyard" (in an attack trigger, CR 506.2)
     private val IN_DEFENDING_PLAYERS_GRAVEYARD = Regex("""(.+?) in defending player's graveyard""")
     // neo chunk 02: "it has dealt 10 or more damage to that player this turn" (this object's damage to the trigger's player, added up)
@@ -154,6 +156,10 @@ internal object NeoPhrases {
             val dealtTo = Filters.noun(m.groupValues[1]) ?: return null
             val by = if (m.groupValues[2] == "source") ObjectFilter.ControlledBy(PlayerFilter.You) else Filters.noun("${m.groupValues[2]} you control") ?: return null
             return Filters.all(dealtTo, ObjectFilter.ThisTurn(EventPattern.Damage(by, RecipientFilter()), role = EventRole.Object))
+        }
+        DEALT_DAMAGE_BY_THIS_THIS_TURN.matchEntire(phrase)?.let { m ->
+            val dealtTo = Filters.noun(m.groupValues[1]) ?: return null
+            return Filters.all(dealtTo, ObjectFilter.ThisTurn(EventPattern.Damage(ObjectFilter.Is(arcanum.api.Objects.Self), RecipientFilter()), role = EventRole.Object))
         }
         IN_DEFENDING_PLAYERS_GRAVEYARD.matchEntire(phrase)?.let { m ->
             val cards = Filters.noun(m.groupValues[1]) ?: return null

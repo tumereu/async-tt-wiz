@@ -2393,6 +2393,8 @@ internal object Values {
             return Value.CountDistinct(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))), SharedQuality.CardType)
         // dsk chunk 04: "where X is its power" (this object's; lci fixes: or what [its] names)
         if (text == "its power") return Value.Of(arcanum.api.NumericProperty.Power, its, Combine.Single)
+        // thb chunk 06: "you gain life equal to its mana value" after a move of a target (what [its] names, as it last existed, CR 608.2h)
+        if (text == "its mana value" && its is Objects.Target) return Value.Of(arcanum.api.NumericProperty.ManaValue, its, Combine.Single)
         // stx chunk 05r: "that card's mana value" when [its] is the card a step bound ([Sentences] passes it only then, CR 400.7)
         Stx.THAT_CARDS_NUMBER.matchEntire(text)?.takeIf { its is Objects.Bound }?.let { m ->
             return Value.Of(Dmr.property(m.groupValues[1]), its, Combine.Single)

@@ -3616,8 +3616,10 @@ internal class Sentences(
         is EventPattern.Attach -> Objects.EventObject(arcanum.api.EventRole.To) // otj
         // isd chunk 04: "Whenever this creature blocks a creature / becomes blocked by a creature, destroy that creature": the other
         // combatant the trigger names (CR 509.3b, 509.3d); woe chunk 10: also "blocks or becomes blocked by a creature, … that creature"
-        is EventPattern.Block -> Objects.EventObject(if (event.perAttacker) EventRole.OtherCombatant else EventRole.Object)
-        is EventPattern.BecomesBlocked -> Objects.EventObject(if (event.perBlocker) EventRole.OtherCombatant else EventRole.Object)
+        // thb chunk 06: unless the trigger's subject is the indefinite one ("a creature with deathtouch blocks or becomes blocked by this
+        // creature"): then "that creature" is that subject, the event's object
+        is EventPattern.Block -> Objects.EventObject(if (event.perAttacker && event.attacker !is ObjectFilter.Is) EventRole.OtherCombatant else EventRole.Object)
+        is EventPattern.BecomesBlocked -> Objects.EventObject(if (event.perBlocker && event.blocker !is ObjectFilter.Is) EventRole.OtherCombatant else EventRole.Object)
         is EventPattern.Damage -> Objects.EventObject(damageThatRole(event))
         else -> Objects.EventObject(role = EventRole.Object)
     }
@@ -4693,6 +4695,7 @@ internal class Sentences(
         attempt(context) { znrEffect(sentence, context) }?.let { return it } // znr
         attempt(context) { m21Effect(sentence, context) }?.let { return it } // m21
         attempt(context) { ikoEffect(sentence, context) }?.let { return it } // iko
+        attempt(context) { thbEffect(sentence, context) }?.let { return it } // thb
         return null
     }
 
@@ -5209,8 +5212,34 @@ internal class Sentences(
         return null
     }
 
+    /** thb: single-sentence effects. */
+    private fun thbEffect(sentence: String, context: Context): List<Step>? {
+        // thb chunk 06: Wings of Hubris: "Equipped creature can't be blocked this turn." (the creature it is attached to as the ability resolves,
+        // last known information after the Equipment was sacrificed to activate it, CR 608.2h; named for a later "it", CR 603.7c)
+        Thb.ATTACHED_CANT_BE_BLOCKED_THIS_TURN.matchEntire(sentence)?.let { m ->
+            val name = m.groupValues[1].lowercase()
+            context.it = Objects.Bound(name)
+            return listOf(Step.Bind(Objects.AttachedTo(Objects.Self), name), Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantBeBlocked),
+                Affected.Objects(Objects.Bound(name)), arcanum.api.Duration.EndOfTurn)))
+        }
+        // thb chunk 06: Skophos Maze-Warden: "you may have this creature fight that creature." (the trigger's object, CR 701.14a)
+        Thb.MAY_HAVE_FIGHT_THAT_CREATURE.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
+            val that = context.that ?: return null
+            return listOf(Step.May(listOf(Step.Do(Effect.Fight(Objects.Self, that))), player = Players.You))
+        }
+        return null
+    }
+
     /** thb: trigger events. */
     private fun thbTrigger(text: String): Pair<arcanum.api.Trigger.On, arcanum.api.Condition?>? {
+        // thb chunk 06: Skophos Maze-Warden: "another creature becomes the target of an ability of a land you control named Labyrinth of Skophos"
+        // (an activated or triggered ability whose source is such a land, CR 115.10, 113.7)
+        Thb.BECOMES_TARGET_OF_ABILITY_OF.matchEntire(text)?.let { m ->
+            val subject = Events.subjectOf(m.groupValues[1], self) ?: return@let
+            val noun = Filters.noun(m.groupValues[2]) ?: return@let
+            val source = if (m.groupValues[3].isEmpty()) noun else Filters.all(noun, ObjectFilter.Named(m.groupValues[3]))
+            return arcanum.api.Trigger.On(EventPattern.BecomesTarget(subject, by = ObjectFilter.AbilityOf(source = source))) to null
+        }
         // thb chunk 03: Mischievous Chimera: "you cast your first spell during each opponent's turn" (the first spell you cast that turn, if it is
         // not your turn, CR 603.2; any other player's turn is an opponent's turn)
         if (text == "you cast your first spell during each opponent's turn")
@@ -10188,6 +10217,10 @@ internal class Sentences(
             // bro chunk 08: "you may gain 1 life for each …": read with its subject ("You gain …") when the bare verb doesn't read
             val steps = if (parts != null) null else (effect("$action.", context) ?: effect("You ${m.groupValues[1]}.", context) ?: return null).let { st ->
                 val move = ((st.singleOrNull() as? Step.Do)?.effect as? Effect.Move)?.takeIf { refersBack && it.to.zone == Zone.Exile && it.postBind == null }
+                // thb chunk 06: "you may put target enchantment card from your graveyard on top of your library. If you do, you gain life equal
+                // to its mana value.": "its" is the moved target, as it last existed (CR 608.2h)
+                ((st.singleOrNull() as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.postBind == null && it.objects is Objects.Target && move == null &&
+                    Thb.ITS_NUMBER.containsMatchIn(m.groupValues[2]) }?.let { context.it = it.objects; context.lastKnown = it.objects to it.objects }
                 if (move == null) st else { context.it = Objects.Bound("exiled"); listOf(Step.Do(move.copy(postBind = "exiled"))) }
             }
             // otj chunk 03: "you may sacrifice a creature …. If you do, draw X cards, …, where X is the sacrificed creature's power": the
@@ -25207,21 +25240,24 @@ internal class Sentences(
         // prevented, CR 615.5)
         Isd.WOULD_BE_DEALT_DAMAGE_PREVENT_AND.matchEntire(line)?.let { m ->
             // m21 chunk 02: also "If a source would deal damage to you, prevent that damage and put an incarnation counter on this enchantment."
-            val subject = m.groupValues[1].ifEmpty { m.groupValues[2] }
+            // thb chunk 06: also "If a creature would deal combat damage to this creature, prevent that damage and put a +1/+1 counter on this
+            // creature." (only a creature's combat damage, CR 510.2)
+            val subject = m.groupValues[1].ifEmpty { m.groupValues[4] }
             val recipient = when {
                 isSelf(subject) -> arcanum.api.RecipientFilter(objects = ObjectFilter.Is(Objects.Self))
                 subject == "you" -> arcanum.api.RecipientFilter(players = PlayerFilter.You)
                 else -> return@let
             }
-            val event = EventPattern.Damage(ObjectFilter.Any, recipient)
+            val source = if (m.groupValues[2] == "creature") ObjectFilter.Type(CardType.Creature) else ObjectFilter.Any
+            val event = EventPattern.Damage(source, recipient, combat = if (m.groupValues[3].isNotEmpty()) true else null)
             val context = Context().also { it.event = event; it.thatMuch = Value.EventAmount }
             // thb chunk 02: "... and remove that many +1/+1 counters from it": the damage that would have been dealt, as counters (CR 615.5, 122.1)
-            val removeThatMany = Thb.REMOVE_THAT_MANY_COUNTERS_FROM_IT.matchEntire(m.groupValues[4])?.let { Counters.kind(it.groupValues[1]) }
+            val removeThatMany = Thb.REMOVE_THAT_MANY_COUNTERS_FROM_IT.matchEntire(m.groupValues[6])?.let { Counters.kind(it.groupValues[1]) }
                 ?.let { listOf(Step.Do(Effect.RemoveCounters(Objects.Self, it, Value.EventAmount))) }
-            val rest = removeThatMany ?: effect(m.groupValues[4].replaceFirstChar { it.uppercase() }.replace(Regex(""" (?:from|on) it$"""), " from this permanent") + ".", context) ?: return@let
+            val rest = removeThatMany ?: effect(m.groupValues[6].replaceFirstChar { it.uppercase() }.replace(Regex(""" (?:from|on) it$"""), " from this permanent") + ".", context) ?: return@let
             // thb chunk 02: "... while it has a +1/+1 counter on it, ...": the shield works only then
-            val hasKind = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { Counters.kind(it) }
-            if (m.groupValues[3].isNotEmpty() && hasKind == null) return@let
+            val hasKind = m.groupValues[5].takeIf { it.isNotEmpty() }?.let { Counters.kind(it) }
+            if (m.groupValues[5].isNotEmpty() && hasKind == null) return@let
             val has = hasKind?.let { arcanum.api.Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(it, atLeast = 1)) }
             return Ability.Static(listOf(Mechanic.Prevention(event, additional = Instructions(steps = rest))), condition = has, affects = Affected.Objects(Objects.Self))
         }

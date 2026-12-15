@@ -20,6 +20,16 @@ internal object Thb {
     val WHEN_CAST_CHOSEN_NAME_FIRST_TIME = Regex("""When you cast a spell with the chosen name for the first time this turn, (.+)""")
     // thb chunk 03: Inspire Awe: "Prevent all combat damage that would be dealt this turn except combat damage that would be dealt by enchanted creatures and enchantment creatures."
     val PREVENT_COMBAT_DAMAGE_EXCEPT_BY = Regex("""Prevent all combat damage that would be dealt this turn except combat damage that would be dealt by (.+)\.""")
+    // thb chunk 06: Mirror Shield: "a creature with deathtouch blocks or becomes blocked by this creature" (the named creature last)
+    val A_BLOCKS_OR_BECOMES_BLOCKED_BY = Regex("""an? (.+?) blocks or becomes blocked by (.+)""")
+    // thb chunk 06: Wings of Hubris: "Equipped creature can't be blocked this turn." (in an ability of the Equipment)
+    val ATTACHED_CANT_BE_BLOCKED_THIS_TURN = Regex("""(Equipped|Enchanted) creature can't be blocked this turn\.""")
+    // thb chunk 06: Skophos Maze-Warden: "another creature becomes the target of an ability of a land you control named Labyrinth of Skophos"
+    val BECOMES_TARGET_OF_ABILITY_OF = Regex("""(.+?) becomes the target of an ability of an? (.+?)(?: named (.+))?""")
+    // thb chunk 06: Skophos Maze-Warden: "you may have this creature fight that creature."
+    val MAY_HAVE_FIGHT_THAT_CREATURE = Regex("""[Yy]ou may have (.+?) fight that creature\.""")
+    // thb chunk 06: Lagonna-Band Storyteller: "you gain life equal to its mana value" after "you may put target … card … on top of your library"
+    val ITS_NUMBER = Regex("""\bits (?:mana value|power|toughness)\b""")
     // thb chunk 04: Protean Thaumaturge: "you may have this creature become a copy of another target creature, except it has this ability."
     val MAY_BECOME_COPY_OF_ANOTHER_TARGET_EXCEPT = Regex("""[Yy]ou may have (.+?) become a copy of another target (\w+), except it (has .+)\.""")
 }

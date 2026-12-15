@@ -508,6 +508,11 @@ sealed interface Mechanic {
     /** "Permanents can't phase in": a game rule while it applies; phased-out permanents stay phased out, in untap steps and when an effect
      * would phase them in (CR 702.26c, 101.2). */
     @Serializable @SerialName("permanents-cant-phase-in") data object PermanentsCantPhaseIn : Mechanic
+    // m21 chunk 03b
+    /** The affected permanents can't phase in ("Until the end of your next turn, they can't phase in"): while it lasts, phased-out ones
+     * stay phased out, in their controllers' untap steps and when an effect would phase them in (CR 702.26a, 702.26c). Made by a resolving
+     * ability for the permanents it phased out, it names them, phased out as they are (CR 702.26e). */
+    @Serializable @SerialName("cant-phase-in") data object CantPhaseIn : Mechanic
     // inr chunk 09
     /** The affected permanents can't be sacrificed because of a spell or ability whose controller matches [controllers], seen
      * from this ability's controller (Sigarda, Host of Herons: "Spells and abilities your opponents control can't cause you to

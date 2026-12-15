@@ -201,7 +201,8 @@ internal object Eoe {
     val PUT_ONTO_BATTLEFIELD_TAPPED_ATTACKING = Regex("""[Pp]ut target (.+?) from (defending player's|a) graveyard onto the battlefield under your control( tapped and attacking)?\.""")
     val THEN_IF_POWER_DESTROY = Regex("""Then if that creature's power is (\d+) or less, destroy it\.""")
     val THEY_LOSE_LIFE = Regex("""[Tt]hey lose (\d+) life\.""")
-    val EACH_OPPONENT_DISCARDS_WHO_CANT_LOSES = Regex("""[Ee]ach opponent discards a card\. Each opponent who can't loses (\d+) life\.""")
+    // m21 chunk 03b: also "Each player discards a card. Each opponent who can't loses 3 life."
+    val EACH_OPPONENT_DISCARDS_WHO_CANT_LOSES = Regex("""[Ee]ach (opponent|player) discards a card\. Each opponent who can't loses (\d+) life\.""")
     val DESTROY_IF_NOT_DAMAGED_CONTROLLER_DRAWS = Regex("""[Dd]estroy (up to one (?:other )?target .+?)\. If that creature wasn't dealt damage this turn, its controller draws (\w+) cards\.""")
     val MILL_THEN_RETURN_FROM_GRAVEYARD = Regex("""[Mm]ill (\w+) cards, then return an? (.+?) from your graveyard to your hand\.""")
     val DRAW_ANOTHER_CARD = Regex("""[Dd]raw another card\.""")

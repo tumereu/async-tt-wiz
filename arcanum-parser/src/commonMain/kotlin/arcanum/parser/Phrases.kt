@@ -1839,7 +1839,8 @@ internal object Conditions {
         }
         // trk chunk 11: "a permanent was returned to your hand from the battlefield this turn" (a hand is its owner's, CR 400.3; looked back
         // at as it left, CR 603.10a)
-        if (text == "a permanent was returned to your hand from the battlefield this turn")
+        // m21 chunk 03b: also "… was put into your hand from the battlefield this turn" (the same move)
+        if (text == "a permanent was returned to your hand from the battlefield this turn" || text == "a permanent was put into your hand from the battlefield this turn")
             return Condition.HappenedThisTurn(EventPattern.ZoneChange(ObjectFilter.And(listOf(
                 ObjectFilter.Category(arcanum.api.ObjectCategory.Permanent), ObjectFilter.OwnedBy(PlayerFilter.You))), from = Zone.Battlefield, to = Zone.Hand),
                 atLeast = 1, measure = Measure.Events)

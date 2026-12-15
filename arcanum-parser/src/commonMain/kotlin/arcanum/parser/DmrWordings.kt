@@ -58,7 +58,8 @@ internal object Dmr {
     // dmr chunk 06: Umbilicus
     val RETURNS_A_PERMANENT_THEY_CONTROL = Regex("""(They|That player|Target player|Target opponent) returns? an? (.+?) they control to its owner's hand\.""")
     // dmr chunk 06: Congregate
-    val PLAYER_GAINS_LIFE_FOR_EACH = Regex("""(Target player|Target opponent|Each player|Each opponent) gains (\d+) life for each (.+)\.""")
+    // m21 chunk 03b: also "Target opponent loses 2 life for each creature card in their graveyard."
+    val PLAYER_GAINS_LIFE_FOR_EACH = Regex("""(Target player|Target opponent|Each player|Each opponent) (gains|loses) (\d+) life for each (.+)\.""")
     // dmr chunk 06: Crawlspace
     val NO_MORE_THAN_CAN_ATTACK_YOU = Regex("""No more than (\w+) creatures? can attack you each combat\.""")
     // dmr chunk 06: Sylvan Library

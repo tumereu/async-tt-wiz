@@ -161,8 +161,9 @@ internal object SosPhrases {
         if (text == "one or more cards were put into exile this turn")
             return Condition.HappenedThisTurn(EventPattern.ZoneChange(ObjectFilter.Category(ObjectCategory.Card), to = Zone.Exile), atLeast = 1, measure = Measure.Events)
         // sos chunk 08: "this spell was cast from anywhere other than your hand"
+        // m21 chunk 03b: cast, and not from the hand: a copy isn't cast (CR 707.10), as blb reads it
         if (text == "this spell was cast from anywhere other than your hand")
-            return Condition.Not(Condition.CastFrom(Zone.Hand, Objects.Self))
+            return Condition.And(listOf(Condition.CastFrom(null, Objects.Self), Condition.Not(Condition.CastFrom(Zone.Hand, Objects.Self))))
         // sos chunk 13: "creatures you control have total toughness 10 or greater"
         TOTAL_TOUGHNESS.matchEntire(text)?.let { m ->
             return Condition.Compare(Value.Of(NumericProperty.Toughness, Filters.objects(m.groupValues[1]) ?: return null, Combine.Total),

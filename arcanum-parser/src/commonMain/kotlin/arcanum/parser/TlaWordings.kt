@@ -88,7 +88,7 @@ internal object Tla {
     val FIRST_SPELL_DURING_YOUR_TURNS_COSTS_LESS = Regex("""The first (.+?) you cast during each of your turns costs ((?:\{[^}]+\})+) less to cast\.""")
     val DEALS_EXCESS_GAIN = Regex("""(.+) deals (\d+) damage to target (.+?)\. You gain life equal to the excess damage dealt this way\.""")
     val CHOOSE_TAP_MAY_SACRIFICE_STUN = Regex("""Choose target (.+?)\. Tap it, then you may sacrifice (an? .+?)\. If you do, put a stun counter on the chosen creature\.""")
-    val LOOK_PUT_ONE_EACH_IF = Regex("""Look at the top (\w+) cards of your library\. Put one of those cards into your hand and the rest on the bottom of your library in any order\. Put each of those cards into your hand instead if (.+)\.""")
+    val LOOK_PUT_ONE_EACH_IF = Regex("""Look at the top (\w+) cards of your library\. Put one of those cards into your hand and the rest on the bottom of your library in any order\. (?:Put each of those cards into your hand instead if (.+)|If (.+), put each of those cards into your hand instead)\.""")
     val RETURN_IF_CONTROLLED_DRAW = Regex("""Return target (.+?) to its owner's hand\. If you controlled that permanent, draw a card\.""")
     val TAP_UP_TO_X_DISTRIBUTE_STUN = Regex("""Tap up to X target (.+?), then distribute (\w+) stun counters among any number of (.+)\.""")
     val COPY_EXCEPT_NOT_LEGENDARY_PT_TYPE = Regex("""Create a token that's a copy of target (.+?), except (it's not legendary and )?it's an? (\d+)/(\d+) ([A-Z]\w+)( creature)? in addition to its other types\.""")

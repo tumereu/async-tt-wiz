@@ -1,0 +1,54 @@
+package arcanum.engine.action
+
+import arcanum.api.Zone
+import arcanum.engine.change.Change
+import arcanum.engine.change.Changes
+import arcanum.engine.change.Recorder
+import arcanum.engine.state.GameState
+import arcanum.engine.change.Meaning
+import arcanum.engine.state.ObjectId
+import arcanum.engine.state.ObjectStatus
+import arcanum.engine.state.StatusFlag
+import arcanum.engine.state.TargetRef
+import arcanum.engine.state.phasedOutIndirectly
+
+/** Phasing out and in of what is attached to a phasing permanent (CR 702.26g–h). */
+internal object Phasing {
+    /** The phased-in Auras, Equipment and Fortifications attached to [hosts], and to those in turn: they phase out with them, indirectly
+     * (CR 702.26g); one that would phase out both ways phases out only indirectly (CR 702.26h). */
+    fun attachedTo(state: GameState, hosts: Collection<ObjectId>): Set<ObjectId> {
+        val found = mutableSetOf<ObjectId>()
+        var frontier = hosts.toSet()
+        while (frontier.isNotEmpty()) {
+            frontier = state.battlefield.filter { id ->
+                val o = state.obj(id) ?: return@filter false
+                id !in found && !o.phasedOut && (o.attachedTo as? TargetRef.Object)?.id in frontier
+            }.toSet()
+            found += frontier
+        }
+        return found
+    }
+
+    /** [indirect] phase out with the permanents they are attached to (CR 702.26g). */
+    fun phaseOutIndirectly(recorder: Recorder, indirect: Collection<ObjectId>) = indirect.forEach { id ->
+        val o = recorder.state.obj(id)?.takeIf { !it.phasedOut && it.zone == Zone.Battlefield } ?: return@forEach
+        recorder.record(Change.Status(id, StatusFlag.PhasedOut, o.phasedOut, true, listOf(Meaning.PhasedOut)))
+        Changes.status(recorder.state, id, ObjectStatus.PhasedOutIndirectly.key, ObjectStatus.PhasedOutIndirectly)?.let(recorder::record)
+    }
+
+    /** What phased out indirectly with [hosts], now phasing in: it phases in along with them, still attached (CR 702.26g). */
+    fun phaseInAttached(recorder: Recorder, hosts: Collection<ObjectId>) {
+        var frontier = hosts.toSet()
+        while (frontier.isNotEmpty()) {
+            val s = recorder.state
+            frontier = s.battlefield.filter { id ->
+                val o = s.obj(id) ?: return@filter false
+                o.phasedOut && o.phasedOutIndirectly && (o.attachedTo as? TargetRef.Object)?.id in frontier
+            }.toSet()
+            frontier.forEach { id ->
+                recorder.record(Change.Status(id, StatusFlag.PhasedOut, true, false, listOf(Meaning.PhasedIn)))
+                Changes.status(recorder.state, id, ObjectStatus.PhasedOutIndirectly.key, null)?.let(recorder::record)
+            }
+        }
+    }
+}

@@ -64,6 +64,7 @@ class M21Chunk03bEffectsScenariosTest {
         bob.battlefield(ghoul, shambler)
         carol.battlefield(lurker)
         libraries()
+        carol.library("Island", "Island", "Island")
         alice.activates(tovan, ability = 2, target = "bob")
         allPass()
         assertTrue(state.obj(card(ghoul))!!.phasedOut)
@@ -75,6 +76,8 @@ class M21Chunk03bEffectsScenariosTest {
         assertTrue(state.obj(card(shambler))!!.phasedOut)
         // Alice's next turn ends; in Bob's untap step after it they phase in as usual
         advanceTo(TurnStep.PrecombatMain, turn = 5)
+        // Carol, with a library, is still in the game: the turns go round all three players
+        assertFalse(state.player(carol.id).lost)
         assertFalse(state.obj(card(ghoul))!!.phasedOut)
         assertFalse(state.obj(card(shambler))!!.phasedOut)
     }
@@ -86,12 +89,15 @@ class M21Chunk03bEffectsScenariosTest {
         bob.battlefield(ghoul, mantle)
         attach(mantle, ghoul)
         libraries()
+        carol.library("Island", "Island", "Island")
         alice.activates(tovan, ability = 2, target = "bob")
         allPass()
         assertTrue(state.obj(card(ghoul))!!.phasedOut)
         assertTrue(state.obj(card(mantle))!!.phasedOut)
         expect { bob.battlefield has mantle }
         advanceTo(TurnStep.PrecombatMain, turn = 5)
+        // Carol, with a library, is still in the game: the turns go round all three players
+        assertFalse(state.player(carol.id).lost)
         assertFalse(state.obj(card(ghoul))!!.phasedOut)
         assertFalse(state.obj(card(mantle))!!.phasedOut)
         expect {

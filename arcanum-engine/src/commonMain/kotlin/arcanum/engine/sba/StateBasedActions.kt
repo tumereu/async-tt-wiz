@@ -316,7 +316,8 @@ internal object StateBasedActions {
         }
         return mechanics.any { a ->
             val p = a.mechanic as? Mechanic.Protection ?: return@any false
-            arcanum.engine.query.Evaluator(board, Context(a.controller, a.source)).matches(p.from, attachment)
+            // m21 fixes: the protection's own names (a granted keyword reads its granter's choice, CR 607.2d)
+            arcanum.engine.query.Evaluator(board, Context(a.controller, a.source ?: (host as? TargetRef.Object)?.id, a.names)).matches(p.from, attachment)
         }
     }
 

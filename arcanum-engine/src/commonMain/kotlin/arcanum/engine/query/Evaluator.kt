@@ -79,7 +79,10 @@ internal interface Board {
     fun hasMechanic(id: ObjectId, mechanic: (arcanum.api.Mechanic) -> Boolean): Boolean = false
 
     /** dft: the rules that apply to [id] in the finished view (none part-way through the layers). */
-    fun mechanicsOf(id: ObjectId): List<arcanum.api.Mechanic> = emptyList()
+    fun mechanicsOf(id: ObjectId): List<arcanum.api.Mechanic> = appliedMechanicsOf(id).map { it.mechanic }
+
+    /** m21 fixes: [mechanicsOf] with where each comes from, for evaluating them as their source does. */
+    fun appliedMechanicsOf(id: ObjectId): List<arcanum.engine.view.AppliedMechanic> = emptyList()
 
     /** lci: its base power (CR 208.4b), its power after layer 7b; null when not worked out (then its power is read). */
     fun basePower(id: ObjectId): Int? = null
@@ -160,9 +163,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             a.hasSubtype(Subtype("Fortification")) -> h.isType(CardType.Land)
             else -> true
         }
-        val hostController = board.controller(host) ?: return legal
-        return legal && board.mechanicsOf(host).filterIsInstance<arcanum.api.Mechanic.Protection>().none {
-            Evaluator(board, Context(hostController, host)).matches(it.from, attachment)
+        // m21 fixes: each protection judged as its own ability sees it (its controller, source and names: a granted keyword reads its
+        // granter's choice, CR 607.2d), as targeting and state-based actions do
+        return legal && board.appliedMechanicsOf(host).none { applied ->
+            val p = applied.mechanic as? arcanum.api.Mechanic.Protection ?: return@none false
+            Evaluator(board, Context(applied.controller, applied.source ?: host, applied.names)).matches(p.from, attachment)
         }
     }
 
@@ -305,13 +310,17 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     /** What the source remembers (D41); after it left its zone, what it remembered then (its last known information,
      * kept by the Stack item or the log): a leaves-the-battlefield ability still finds the cards its linked ability
-     * exiled (CR 607.2a). */
-    private fun selfMemory(key: String): NamedValue? = ctx.enteringMemory?.get(key) ?: ctx.self?.let { self ->
-        val o = state.obj(self)
-        if (o != null) o.linked[key]
+     * exiled (CR 607.2a). An ability another object gave reads that object's memory first (m21 fixes: CR 607.1a, 607.2d, [GrantedMemory]). */
+    private fun selfMemory(key: String): NamedValue? = ctx.enteringMemory?.get(key)
+        ?: GrantedMemory.of(ctx.names)?.let { memoryOf(it, key) }
+        ?: ctx.self?.let { memoryOf(it, key) }
+
+    private fun memoryOf(id: ObjectId, key: String): NamedValue? {
+        val o = state.obj(id)
+        return if (o != null) o.linked[key]
         else {
             board.readingLog()
-            (board.snapshot(self)?.linked?.takeIf { it.values.isNotEmpty() } ?: Lki.memory(state, self))?.get(key)
+            (board.snapshot(id)?.linked?.takeIf { it.values.isNotEmpty() } ?: Lki.memory(state, id))?.get(key)
         }
     }
 
@@ -398,6 +407,23 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     }
 
     // ---- Object filters
+
+    /** thb chunk 08a: what effects that modify devotion add for [who] (CR 700.5a): the static abilities of permanents with
+     * [arcanum.api.Mechanic.DevotionIncrease], as the permanents are after copy, control and text-changing effects (read from the
+     * characteristics the layers have reached, never the finished view, so a God's "isn't a creature" can read it), each counted once
+     * for each of [who] it affects. */
+    private fun devotionIncrease(who: Set<PlayerId>): Int = state.battlefield.sumOf { id ->
+        characteristics(id)?.abilities.orEmpty().sumOf { inst ->
+            val static = inst.ability as? arcanum.api.Ability.Static
+            val amount = static?.mechanics?.filterIsInstance<arcanum.api.Mechanic.DevotionIncrease>()?.sumOf { it.amount } ?: 0
+            val affects = static?.affects as? arcanum.api.Affected.Players
+            val controller = controllerOf(id)
+            if (amount == 0 || affects == null || controller == null) 0 else {
+                val e = with(Context(controller, id))
+                if (static.condition?.let { e.holds(it) } == false) 0 else e.players(affects.players).count { it in who } * amount
+            }
+        }
+    }
 
     fun controllerOf(id: ObjectId): PlayerId? = board.controller(id)
 
@@ -894,7 +920,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val who = players(value.players).toSet()
             state.battlefield.filter { controllerOf(it) in who }.sumOf { id ->
                 characteristics(id)?.manaCost?.symbols.orEmpty().count { symbol -> symbolColors(symbol).any { it in value.colors } }
-            }
+            } + devotionIncrease(who)
         }
         // thb chunk 07a: devotion to a chosen colour (CR 700.5)
         is Value.DevotionTo -> {
@@ -902,7 +928,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val colors = value.colors.flatMap { colors(it) }.toSet()
             state.battlefield.filter { controllerOf(it) in who }.sumOf { id ->
                 characteristics(id)?.manaCost?.symbols.orEmpty().count { symbol -> symbolColors(symbol).any { it in colors } }
-            }
+            } + (if (colors.isEmpty()) 0 else devotionIncrease(who))
         }
         is Value.EventsThisTurn -> History.count(this, value.event, value.measure)
         is Value.StartingLife -> players(value.players).sumOf { state.player(it).startingLife }

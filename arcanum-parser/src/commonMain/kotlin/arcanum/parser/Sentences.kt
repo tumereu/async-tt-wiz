@@ -2328,9 +2328,11 @@ internal class Sentences(
                 condition = Conditions.condition(m.groupValues[1], self) ?: return null, affects = Affected.Objects(Objects.Self))
         }
         // chunk 35: "Anax's power is equal to your devotion to red." (a characteristic-defining ability, CR 604.3)
+        // thb chunk 07b: "Daxos's toughness is equal to your devotion to white."
         POWER_IS_EQUAL_TO.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            val value = selfValue(m.groupValues[2]) ?: return null
-            return Ability.Static(listOf(Mechanic.SetPowerToughness(value, null)), characteristicDefining = true, affects = Affected.Objects(Objects.Self))
+            val value = selfValue(m.groupValues[3]) ?: return null
+            val set = if (m.groupValues[2] == "power") Mechanic.SetPowerToughness(value, null) else Mechanic.SetPowerToughness(null, value)
+            return Ability.Static(listOf(set), characteristicDefining = true, affects = Affected.Objects(Objects.Self))
         }
         // chunk 36: "This creature attacks each combat if able." (a requirement, CR 508.1d)
         // afr chunk 08: "This creature attacks or blocks each combat if able." (CR 508.1d, 509.1c)
@@ -5429,10 +5431,23 @@ internal class Sentences(
 
     /** thb: whole static lines. */
     private fun thbStatic(line: String): Ability? {
+        // thb chunk 08a: Altar of the Pantheon: "Your devotion to each color and each combination of colors is increased by one." (CR 700.5a)
+        Thb.DEVOTION_INCREASED.matchEntire(line)?.let { m ->
+            return Ability.Static(listOf(Mechanic.DevotionIncrease(Numbers.count(m.groupValues[1]) ?: return@let)), affects = Affected.Players(Players.You))
+        }
         // thb chunk 06b: the Gods: "As long as your devotion to white and black is less than seven, Athreos isn't a creature." (it loses the
         // card type, layer 4, CR 613.1d; the condition comes from "As long as …")
         Thb.SELF_ISNT_A_CREATURE.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let {
             return Ability.Static(listOf(Mechanic.SetTypes(remove = listOf(CardType.Creature))), affects = Affected.Objects(Objects.Self))
+        }
+        // thb chunk 07b: Haktos: "As Haktos enters, choose 2, 3, or 4 at random." (a replacement, CR 614.12; nobody chooses, the number is
+        // remembered for "the chosen number", CR 607.2d)
+        Thb.AS_ENTERS_CHOOSE_AT_RANDOM.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val numbers = (m.groupValues[2].split(", ").filter { it.isNotEmpty() } + m.groupValues[3]).map { it.toInt() }
+            if (numbers != (numbers.first()..numbers.last()).toList()) return@let
+            return mh2SelfStatic(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield), modify = listOf(Modification.AsEnters(listOf(
+                Step.Choose(arcanum.api.Choice.Number(Value.Fixed(numbers.first()), Value.Fixed(numbers.last())), bind = "number", chooser = Players.You,
+                    remember = true, atRandom = true))))))
         }
         // thb chunk 07a: Ashiok's Erasure: "Your opponents can't cast spells with the same name as the exiled card." (the card its linked ability
         // exiled, CR 607.2a; none once that card leaves exile, CR 400.7)
@@ -5458,8 +5473,47 @@ internal class Sentences(
         return if (parts.size == 1) parts[0] else ObjectFilter.Or(parts)
     }
 
+    /** thb chunk 07b: a count word that may be X: "X" (the X announced as the spell was cast, CR 107.3a, or defined by "where X is",
+     * CR 107.3c), "twice X", "that many" (the number an earlier part of the ability defines) or a number word. */
+    private fun thbCount(word: String, context: Context): Value? = when {
+        word == "X" -> context.definedX ?: Value.Announced(name = "X")
+        word == "twice X" -> Value.Times(context.definedX ?: Value.Announced(name = "X"), 2)
+        word == "that many" -> context.thatMuch
+        else -> Numbers.count(word)?.let { Value.Fixed(it) }
+    }
+
     /** thb: single-sentence effects. */
     private fun thbEffect(sentence: String, context: Context): List<Step>? {
+        // thb chunk 08a: Nessian Boar: "that creature's controller draws a card." (the creature the trigger names: the blocker in a "becomes
+        // blocked by a creature" trigger, as it last existed if it left, CR 608.2h)
+        Thb.THAT_CREATURES_CONTROLLER_DRAWS.matchEntire(sentence)?.let { m ->
+            val that = context.that ?: return@let
+            return listOf(Step.Do(Effect.Draw(Players.ControllerOf(that), Value.Fixed(Numbers.count(m.groupValues[1]) ?: return@let))))
+        }
+        // thb chunk 08a: Altar of the Pantheon: "If you control a God, a Demigod, or a legendary enchantment, you gain 1 life." (a list of three or
+        // more: the comma after the condition is the one after the list; checked as it resolves)
+        Thb.IF_YOU_CONTROL_LIST.matchEntire(sentence)?.let { m ->
+            val condition = Conditions.condition(m.groupValues[1], self) ?: return@let
+            val then = attempt(context) { effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) } ?: return@let
+            return listOf(Step.If(condition, then = then))
+        }
+        // thb chunk 07b: Ashiok's Nightmare token: "each opponent exiles the top two cards of their library." (face up, CR 406.3)
+        Thb.EACH_EXILES_TOP_OF_LIBRARY.matchEntire(sentence)?.let { m ->
+            val players = Players.Each(if (m.groupValues[1] == "opponent") PlayerFilter.Opponent else PlayerFilter.Any)
+            val n = thbCount(m.groupValues[2], context) ?: return@let
+            context.them = Objects.Bound("exiled")
+            return listOf(Step.Do(Effect.Move(Objects.LibraryCards(players, n, fromTop = true), Destination(Zone.Exile), postBind = "exiled")))
+        }
+        // thb chunk 07b: Ashiok: "You may cast up to three spells from among face-up cards your opponents own from exile without paying their mana
+        // costs." (chosen and cast as it resolves, CR 608.2g; a face-down card isn't among them, CR 406.3; a land can't be cast, CR 305.9)
+        Thb.MAY_CAST_UP_TO_FROM_AMONG_EXILE_FREE.matchEntire(sentence)?.let { m ->
+            val n = Numbers.count(m.groupValues[1]) ?: return@let
+            val owner = when (m.groupValues[3]) { "your opponents" -> PlayerFilter.Opponent; "you" -> PlayerFilter.You; else -> return@let }
+            val cards = Filters.all(ObjectFilter.InZone(Zone.Exile), ObjectFilter.OwnedBy(owner),
+                *listOfNotNull(ObjectFilter.Not(ObjectFilter.HasStatus(arcanum.api.Status.FaceDown)).takeIf { m.groupValues[2].isNotEmpty() }).toTypedArray())
+            return listOf(Step.Do(Effect.Cast(Objects.Each(cards), PlayKind.Cast, withoutPaying = true, caster = Players.You,
+                resultingSpell = ObjectFilter.Not(ObjectFilter.Type(CardType.Land)), upTo = n)))
+        }
         // thb chunk 06: Wings of Hubris: "Equipped creature can't be blocked this turn." (the creature it is attached to as the ability resolves,
         // last known information after the Equipment was sacrificed to activate it, CR 608.2h; named for a later "it", CR 603.7c)
         Thb.ATTACHED_CANT_BE_BLOCKED_THIS_TURN.matchEntire(sentence)?.let { m ->
@@ -5536,6 +5590,15 @@ internal class Sentences(
 
     /** thb: a sentence that changes the steps before it. */
     private fun thbModify(sentence: String, steps: List<Step>, @Suppress("UNUSED_PARAMETER") context: Context): List<Step>? {
+        // thb chunk 08a: Wrap in Flames: "[deals 1 damage to each of up to three target creatures.] Those creatures can't block this turn." (the
+        // targets still legal as it resolves, CR 608.2b)
+        Thb.THOSE_CREATURES_THIS_TURN.matchEntire(sentence)?.let { m ->
+            val damage = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return@let
+            val targets = damage.to.objects as? Objects.Target ?: return@let
+            if (damage.to.players != null || damage.to.target != null) return@let
+            val mechanics = predicates(m.groupValues[1]) ?: return@let
+            return steps + Step.Do(Effect.ApplyMechanics(mechanics, Affected.Objects(targets), arcanum.api.Duration.EndOfTurn))
+        }
         // thb chunk 02: Kroxa: "[Each opponent discards a card], then each opponent who didn't discard a nonland card this way loses 3 life." (each
         // opponent's own discard is judged: one who had no card, or discarded a land, loses the life, CR 701.9b, 608.2c)
         Thb.EACH_OPPONENT_WHO_DIDNT_DISCARD_LOSES_LIFE.matchEntire(sentence)?.let { m ->
@@ -5545,11 +5608,37 @@ internal class Sentences(
             val who = PlayerFilter.And(listOf(PlayerFilter.Opponent, PlayerFilter.Where(arcanum.api.Condition.Compare(theirs, arcanum.api.Comparison.Less, Value.Fixed(1)))))
             return discarded.first + Step.Do(Effect.LoseLife(Players.Each(who), Value.Fixed(m.groupValues[2].toInt())))
         }
+        // thb chunk 07b: Ashiok: "[Return target nonland permanent to its owner's hand], then that player exiles a card from their hand." ("that
+        // player": the owner the permanent went back to, CR 608.2c)
+        if (Thb.THAT_PLAYER.containsMatchIn(sentence) && context.lastPlayer == null) {
+            val move = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move
+            val target = move?.takeIf { it.to.zone == Zone.Hand && it.to.controller == null }?.objects as? Objects.Target
+            if (target != null) {
+                context.lastPlayer = Players.OwnerOf(target)
+                val then = attempt(context) { effect(sentence.replaceFirstChar { it.uppercase() }, context) }
+                if (then != null) return steps + then
+                context.lastPlayer = null
+            }
+        }
         return null
     }
 
     /** thb: several sentences read as one. */
     private fun thbWhole(text: String, @Suppress("UNUSED_PARAMETER") context: Context): List<Step>? {
+        // thb chunk 08a: Allure of the Unknown: "Reveal the top six cards of your library. An opponent exiles a nonland card from among them, then you
+        // put the rest into your hand. That opponent may cast the exiled card without paying its mana cost." (you choose the opponent, who
+        // chooses the card; they cast it as this resolves, CR 608.2g, 601.2)
+        Thb.REVEAL_OPPONENT_EXILES_REST_TO_HAND_MAY_CAST.matchEntire(text)?.let { m ->
+            val n = Numbers.count(m.groupValues[1]) ?: return@let
+            val filter = Filters.noun(m.groupValues[2].removeArticle()) ?: return@let
+            val opponent = Players.Bound("opponent")
+            return listOf(Step.Do(Effect.Reveal(Objects.LibraryCards(Players.You, Value.Fixed(n), fromTop = true), bind = "revealed")),
+                Step.Choose(arcanum.api.Choice.Player(PlayerFilter.Opponent), bind = "opponent", chooser = Players.You),
+                Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(1), Value.Fixed(1), from = Objects.Bound("revealed")), bind = "chosen", chooser = opponent),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), postBind = "exiled")),
+                Step.Do(Effect.Move(Objects.Except(Objects.Bound("revealed"), Objects.Bound("exiled")), Destination(Zone.Hand))),
+                Step.May(listOf(Step.Do(Effect.Cast(Objects.Bound("exiled"), PlayKind.Cast, withoutPaying = true, caster = opponent))), player = opponent))
+        }
         // thb chunk 01: Heliod's Punishment: "Remove a task counter from <the Aura>. Then if it has no task counters on it, destroy <the Aura>." in the
         // ability the Aura grants: "it" is the Aura just named (CR 122.1, 113.10)
         Thb.REMOVE_COUNTER_THEN_IF_NONE_DESTROY.matchEntire(text)?.let { m ->
@@ -6850,12 +6939,17 @@ internal class Sentences(
             val move = (steps[index] as Step.Do).effect as Effect.Move
             val enchant = OracleParser.keyword(m.groupValues[1].replaceFirstChar { it.uppercase() }) as? arcanum.api.Keyword.Enchant ?: return@let
             val quoted = m.groupValues[2].replace(Khm.SINGLE_QUOTED) { q -> "\"${q.groupValues[1]}.\"" }
+                // thb chunk 08a: an ability ended by the comma before the closing quote ("… until end of turn,")
+                .let { if (it.last().isLetterOrDigit()) "$it." else it }
             // its printed words, single quotes and all (CR 113.1a)
             val granted = Sentences(self + setOf("this Aura")).line(quoted)?.takeIf { it !is Ability.Unparsed }
                 ?.let { with(OracleParser) { it.withText(m.groupValues[2]) } } ?: return@let
             val types = Mechanic.SetTypes(add = listOf(CardType.Enchantment), addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(Subtype("Aura"))),
                 replaceTypes = true, replaceSubtypes = true)
-            return steps.toMutableList().also { it[index] = Step.Do(move.copy(to = move.to.copy(entersAs = move.to.entersAs + types +
+            // thb chunk 08a: Bronzehide Lion: "…," and it loses all other abilities." (the loss first, the abilities this effect grants kept; one
+            // effect in layer 6, CR 613.1f, 613.7)
+            val loses = if (m.groupValues[3].isNotEmpty()) listOf(Mechanic.LoseAbilities()) else emptyList()
+            return steps.toMutableList().also { it[index] = Step.Do(move.copy(to = move.to.copy(entersAs = move.to.entersAs + types + loses +
                 Mechanic.GainAbilities(listOf(enchant, granted))))) }
         }
         // khm chunk 07: "you may cast a … spell from your hand … without paying its mana cost. If you don't, scry 1.": the otherwise of the cast
@@ -10162,12 +10256,22 @@ internal class Sentences(
         // chunk 21: "Destroy each nonland permanent with mana value equal to the number of charge counters on this artifact."
         DESTROY_EACH.matchEntire(sentence)?.let { m -> counterNoun(m.groupValues[1])?.let { return listOf(Step.Do(Effect.Destroy(Objects.Each(it)))) } }
         // chunk 21: "Exile target … until this artifact leaves the battlefield." (CR 610.3)
-        EXILE_TARGET_UNTIL_LEAVES.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[3]) }?.let { m ->
+        // thb chunk 08a: Grasping Giant: "exile that creature until this creature leaves the battlefield." (the creature the trigger names);
+        // Calix: "… until target enchantment you control leaves the battlefield." (a second target: if it has left as this resolves, nothing is
+        // exiled, CR 610.3a)
+        EXILE_TARGET_UNTIL_LEAVES.matchEntire(sentence)?.let { m ->
+            val until = m.groupValues[3]
+            val untilNoun = until.removePrefix("target ").takeIf { until.startsWith("target ") }?.let { Filters.noun(it) }
+            if (!isSelf(until) && untilNoun == null) return@let
             val noun = m.groupValues[2]
             // dmu chunk 06: "each …": every one when it resolves (CR 610.3)
-            val target = if (m.groupValues[1] == "each") Objects.Each(Filters.noun(noun) ?: return null)
-                else context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null)
-            return exileUntilLeaves(target)
+            val target = when (m.groupValues[1]) {
+                "each" -> Objects.Each(Filters.noun(noun) ?: return null)
+                "that" -> context.that?.takeIf { noun == "creature" } ?: return null
+                else -> context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null)
+            }
+            if (untilNoun == null) return exileUntilLeaves(target)
+            return exileUntilLeaves(target, context.target(Filters.slotName(until.removePrefix("target ")), untilNoun))
         }
         // chunk 21: "Exile target card from a graveyard."
         // rvr chunk 02: also "from your graveyard", and "each" (an overloaded spell, CR 702.96b)
@@ -10243,6 +10347,9 @@ internal class Sentences(
                 val amount = Values.value(m.groupValues[5]) ?: return null
                 return unlessPays(Players.ControllerOf(spell), Cost(listOf(CostPart.Mana(ManaCost.parse("{X}")!!, x = amount))), listOf(counter))
             }
+            // thb chunk 07b: Thassa's Intervention: "unless its controller pays twice {X}" (twice the X announced, CR 107.3a, 118.12)
+            if (m.groupValues[6].isNotEmpty())
+                return unlessPays(Players.ControllerOf(spell), Cost(listOf(CostPart.Mana(ManaCost.parse("{X}")!!, x = Value.Times(Value.Announced("X"), 2)))), listOf(counter))
             if (m.groupValues[3].isEmpty()) return listOf(counter)
             val cost = ManaCost.parse(m.groupValues[3]) ?: return null
             // set check (RTR, TDM): "unless its controller pays {X}" in a spell with {X} in its cost: the X announced as
@@ -11359,8 +11466,8 @@ internal class Sentences(
         EXILE_UP_TO_TARGET.matchEntire(sentence)?.let { m ->
             // woe chunk 09r: "exile up to X target creatures" (X of the spell, CR 107.3m)
             // mid chunk 10: also "exile up to that many target …" (the number an earlier part of the ability defines)
-            val n = if (m.groupValues[1] == "X") Value.Announced("X") else if (m.groupValues[1] == "that many") context.thatMuch ?: return null
-                else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
+            // thb chunk 07b: also "up to twice X"
+            val n = if (m.groupValues[1] == "X") Value.Announced("X") else thbCount(m.groupValues[1], context) ?: return null
             val noun = m.groupValues[3]
             val base = Filters.noun(noun) ?: return null
             // rvr chunk 01: "Exile target artifact or enchantment. … exile up to one other target artifact or enchantment": "other" after a
@@ -13602,9 +13709,9 @@ internal class Sentences(
 
     /** "Exile [target] until this … leaves the battlefield." (CR 610.3); otj chunk 08: remembered when the card speaks of the cards "exiled with"
      * it (CR 607.2a). */
-    private fun exileUntilLeaves(target: Objects): List<Step> =
-        if (!linkedExile) listOf(Step.Do(Effect.Move(target, Destination(Zone.Exile), untilLeaves = Objects.Self)))
-        else listOf(Step.Do(Effect.Move(target, Destination(Zone.Exile), untilLeaves = Objects.Self, postBind = "exiled"))) + remembered(Objects.Bound("exiled"))
+    private fun exileUntilLeaves(target: Objects, until: Objects = Objects.Self): List<Step> =
+        if (!linkedExile) listOf(Step.Do(Effect.Move(target, Destination(Zone.Exile), untilLeaves = until)))
+        else listOf(Step.Do(Effect.Move(target, Destination(Zone.Exile), untilLeaves = until, postBind = "exiled"))) + remembered(Objects.Bound("exiled"))
 
     /** chunks 30–33: effect wordings of creatures' enters (and leaves) abilities; null when none reads [sentence]. */
     private fun enters(sentence: String, context: Context): List<Step>? {
@@ -14848,7 +14955,8 @@ internal class Sentences(
         }
         // blb chunk 09: "Target opponent exiles a card from their hand." (that player chooses which)
         Blb.TARGET_PLAYER_EXILES_FROM_HAND.matchEntire(sentence)?.let { m ->
-            val player = playersIn("target " + m.groupValues[1], context) ?: return null
+            // thb chunk 07b: Ashiok: "then that player exiles a card from their hand" (the player named before: the returned permanent's owner)
+            val player = playersIn(m.groupValues[1].replaceFirstChar { it.lowercase() }, context) ?: return null
             // isd chunk 07: "exiles a card from their graveyard" ("If it's a creature card": the exiled card, CR 400.7)
             if (m.groupValues[2] == "graveyard") {
                 context.it = Objects.Bound("exiled")
@@ -14918,7 +15026,7 @@ internal class Sentences(
         // blb chunk 08: "You gain X life." (X defined by "where X is")
         Blb.GAINS_X_LIFE.matchEntire(sentence)?.let { m ->
             val players = playersIn(m.groupValues[1], context) ?: return null
-            return listOf(Step.Do(Effect.GainLife(players, Value.Announced(name = "X"))))
+            return listOf(Step.Do(Effect.GainLife(players, if (m.groupValues[2] == "X") Value.Announced(name = "X") else thbCount(m.groupValues[2], context) ?: return null)))
         }
         // blb chunk 08: "Fennick deals damage equal to the sacrificed creature's power to each opponent." / "Draw cards equal to the
         // sacrificed creature's power." (as it last existed, CR 608.2h)
@@ -15320,10 +15428,11 @@ internal class Sentences(
         }
         // blb chunk 02: "Destroy two target artifacts and/or enchantments."
         Blb.DESTROY_N_TARGETS.matchEntire(sentence)?.let { m ->
-            val n = Numbers.count(m.groupValues[1]) ?: return null
+            // thb chunk 07b: "Destroy X target artifacts and/or enchantments." (exactly X targets, CR 601.2c, 107.3a)
+            val n = thbCount(m.groupValues[1], context) ?: return null
             val noun = m.groupValues[2].replace(" and/or ", " or ")
             val name = context.name(Filters.slotName(noun))
-            context.targets += TargetSlot(name, TargetKind.Objects(Filters.noun(noun) ?: return null), min = Value.Fixed(n), max = Value.Fixed(n))
+            context.targets += TargetSlot(name, TargetKind.Objects(Filters.noun(noun) ?: return null), min = n, max = n)
             return listOf(Step.Do(Effect.Destroy(Objects.Target(name))))
         }
         // blb chunk 02: "Destroy all creatures." (CR 701.8)
@@ -15856,9 +15965,10 @@ internal class Sentences(
         if (sentence == "Exile all graveyards.") return listOf(Step.Do(Effect.Move(Objects.Each(ObjectFilter.InZone(Zone.Graveyard)), Destination(Zone.Exile))))
         // rtr chunk 05: "Exile target player's graveyard."
         // stx chunk 06: Go Blank: "Then exile that player's graveyard." (the target player named before)
-        if (sentence == "Exile target player's graveyard." || sentence.removePrefix("Then ") in setOf("exile that player's graveyard.", "Exile that player's graveyard.") &&
-            context.lastPlayer is Players.Target) {
-            val player = if (sentence.contains("target")) context.targetPlayer() else context.lastPlayer!!
+        // thb chunk 08a: also "Exile target opponent's graveyard."
+        if (sentence == "Exile target player's graveyard." || sentence == "Exile target opponent's graveyard." ||
+            sentence.removePrefix("Then ") in setOf("exile that player's graveyard.", "Exile that player's graveyard.") && context.lastPlayer is Players.Target) {
+            val player = if (sentence.contains("target opponent")) context.targetOpponent() else if (sentence.contains("target")) context.targetPlayer() else context.lastPlayer!!
             return listOf(Step.Do(Effect.Move(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(player)))),
                 Destination(Zone.Exile))))
         }
@@ -15991,7 +16101,8 @@ internal class Sentences(
             val filter = Filters.noun(m.groupValues[2]) ?: return null
             // trk chunk 11: "any number of": as many as the library has (CR 701.23d)
             val max = if (m.groupValues[1].isEmpty()) Value.Count(Objects.Each(Filters.all(filter, ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))))
-                else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
+                // thb chunk 07b: Nylea's Intervention: "up to X land cards" (CR 107.3a)
+                else thbCount(m.groupValues[1], context) ?: return null
             // stx chunk 05: Fervent Mastery: unrevealed ("Search your library for up to three cards, put them into your hand, shuffle, then discard
             // three cards at random."; a search for cards of no quality needn't reveal, CR 701.23b)
             val then = if (m.groupValues[4].isEmpty()) emptyList() else effect(m.groupValues[4].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
@@ -16062,7 +16173,8 @@ internal class Sentences(
         // rtr chunk 03: "[This] deals X damage to each creature without flying you don't control." (an overloaded spell)
         Rtr.SELF_DEALS_DAMAGE_TO_EACH.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             Filters.noun(m.groupValues[3])?.let { filter ->
-                val amount = if (m.groupValues[2] == "X") Value.Announced(name = "X") else Value.Fixed(m.groupValues[2].toInt())
+                // thb chunk 07b: Nylea's Intervention: "twice X"
+                val amount = if (m.groupValues[2] == "X") Value.Announced(name = "X") else thbCount(m.groupValues[2], context) ?: return null
                 return listOf(Step.Do(Effect.DealDamage(arcanum.api.Recipients(objects = Objects.Each(filter)), amount, Objects.Self)))
             }
         }
@@ -17835,7 +17947,7 @@ internal class Sentences(
         val DEALS_DAMAGE_EQUAL_TO_THAT_SPELLS_POWER = Regex("""(.+) deals damage equal to that spell's power to its controller\.""")
         val DEALS_TO_TARGET_AND_SAME_NAME = Regex("""(.+) deals (\d+) damage to target (\w+) and each other (\w+) with the same name as that \w+\.""")
         val MAY_CAST_SPELLS_FROM_AMONG_THEM = Regex("""You may cast (.+ spells with mana value X or less) from among them without paying their mana costs\.""")
-        val SELF_DEALS_DAMAGE_TO_EACH = Regex("""(.+) deals (X|\d+) damage to each (.+)\.""")
+        val SELF_DEALS_DAMAGE_TO_EACH = Regex("""(.+) deals (X|twice X|\d+) damage to each (.+)\.""") // thb chunk 07b: twice X
         val COUNTER_EACH = Regex("""Counter each (.+)\.""")
         val TAP_EACH = Regex("""Tap each (.+)\.""")
         val SPELLS_OF_TYPES = Regex("""^(\w+) and (\w+) spells""")
@@ -17937,7 +18049,7 @@ internal class Sentences(
         // one chunk 03: "enchanted creature gets an additional +1/+0 and has first strike" (in addition to its other bonus, CR 613.4c)
         val ATTACHED_GETS_HAS_LOSES = Regex("""(?:Equipped|Enchanted) creature gets (?:an additional )?([+-]\d+)/([+-]\d+)(?: and has ([a-z ,]+?))?(?: and loses ([a-z ,]+?))?\.""")
         val RETURN_COUNTED_FROM_GRAVEYARD = Regex("""[Rr]eturn (up to )?(two|three|four|five) target (.+?) from your graveyard to (your hand|the battlefield)\.""")
-        val DESTROY_N_TARGETS = Regex("""[Dd]estroy (two|three) target (.+)\.""")
+        val DESTROY_N_TARGETS = Regex("""[Dd]estroy (two|three|X) target (.+)\.""") // thb chunk 07b: X
         val DESTROY_ALL = Regex("""Destroy all (.+)\.""")
         // blb chunk 12
         val ENTERS_TAPPED_AS_IT_ENTERS = Regex("""(This \w+) enters tapped\. As it enters, (.+)""")
@@ -17999,7 +18111,7 @@ internal class Sentences(
         val MAY_CAST_TARGET_WITH_COUNTERS_MANA_VALUE = Regex("""You may cast target (.+?) with mana value equal to the number of (\S+) counters on (.+?) from your graveyard without paying its mana cost\.""")
         val RETURN_SELF_TAPPED_AND_ATTACKING = Regex("""Return (.+) from your graveyard to the battlefield tapped and attacking(?: with (a|an|one|two) (\S+) counters? on it)?\.""")
         val TARGET_PLAYER_DISCARDS = Regex("""Target (opponent|player) discards (a|one|two|three) cards?\.""")
-        val TARGET_PLAYER_EXILES_FROM_HAND = Regex("""Target (opponent|player) exiles a card from their (hand|graveyard)\.""") // isd chunk 07: graveyard
+        val TARGET_PLAYER_EXILES_FROM_HAND = Regex("""(Target opponent|Target player|[Tt]hat player) exiles a card from their (hand|graveyard)\.""") // isd chunk 07: graveyard; thb chunk 07b: that player
         val PUT_TARGET_FROM_GRAVEYARD_ON_BOTTOM = Regex("""Put target (.+) from your graveyard on the bottom of your library\.""")
         // blb chunk 08
         val IF_THAT_CREATURE_IS = Regex("""If that creature is (.+), ([a-z][^,]+)\.""")
@@ -18010,7 +18122,7 @@ internal class Sentences(
         // snc chunk 04: also "with equal or lesser power"
         val RETURN_ANOTHER_WITH_LESSER_MANA_VALUE = Regex("""[Rr]eturn (another target|target) (.+?) with (lesser|equal or lesser) (mana value|power) from your graveyard to the battlefield( tapped)?\.""")
         val EXILE_THEN_RETURN = Regex("""Exile target (.+?), then return it to the battlefield under its owner's control\.""")
-        val GAINS_X_LIFE = Regex("""(.+) gains? X life\.""")
+        val GAINS_X_LIFE = Regex("""(.+) gains? (X|twice X) life\.""") // thb chunk 07b: twice X
         val DEALS_SACRIFICED_POWER_TO_EACH_OPPONENT = Regex("""(.+) deals damage equal to the sacrificed creature's power to each opponent\.""")
         // afr chunk 08: also a name with a comma, a colour, and several quoted abilities ('create Icingdeath, Frost Tongue, a legendary white
         // Equipment artifact token with "…," "…," and equip {2}.')
@@ -18139,7 +18251,7 @@ internal class Sentences(
         val RETURN_TO_HAND_COST = Regex("""Return (.+) to (?:its|their) owners?'s? hands?""")
         val EXILE_FROM_HAND_COST = Regex("""Exile an? (.+) from your hand""")
         // dmr chunk 04: "… unless its controller pays {1} for each card in your graveyard" (CR 118.12a); mh3 chunk 01: "they" (the spell's controller)
-        val COUNTER_TARGET = Regex("""Counter (up to one )?target (.+?)(?: unless (?:its controller pays|they pay) (?:(\{.+?\})(?: for each (.+))?|mana equal to (.+)))?\.""")
+        val COUNTER_TARGET = Regex("""Counter (up to one )?target (.+?)(?: unless (?:its controller pays|they pay) (?:(\{.+?\})(?: for each (.+))?|mana equal to (.+)|twice (\{X\})))?\.""") // thb chunk 07b: twice {X}
         val COUNTERED_THIS_WAY = Regex("""If that spell is countered this way, (exile it|put it on top of its owner's library|put it into its owner's hand) instead of .+\.""")
         val NEXT_MAIN_PHASE_ADD_MANA_VALUE = Regex("""At the beginning of your next main phase, add an amount of \{C\} equal to that spell's mana value\.""")
         val yourHand = ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))
@@ -18538,7 +18650,7 @@ internal class Sentences(
         val REMOVE_COUNTERS_FROM_SELF = Regex("""Remove (a|an|one|two|three) (\S+) counters? from (.+)""")
         val WITH_MANA_VALUE_EQUAL_TO_COUNTERS = Regex("""(.+) with mana value equal to the number of (\S+) counters on (.+)""")
         // dmu chunk 06: also "Exile each nonland permanent with mana value 2 or less until …"
-        val EXILE_TARGET_UNTIL_LEAVES = Regex("""Exile (target|each) (.+) until (.+) leaves the battlefield\.""")
+        val EXILE_TARGET_UNTIL_LEAVES = Regex("""[Ee]xile (target|each|that) (.+) until (.+) leaves the battlefield\.""")
         val EXILE_TARGET_FROM_A_GRAVEYARD = Regex("""Exile (target|each) (.+) from (a|your) graveyard\.""")
         val YOU_MAY_PUT_FROM_HAND = Regex("""([Yy]ou|Target opponent|Target player|That player) may put an? (.+?) from (?:your|their) hand onto the battlefield( blocking that creature)?\.""") // mh3 chunk 01: another player
         val PUT_COUNTERS = Regex("""Put (a|an|one|two|three|four|five|six|seven|eight|nine|ten) (first strike|double strike|\S+) counters? on (.+)\.""")
@@ -18637,7 +18749,7 @@ internal class Sentences(
         val CREATE_AND = Regex("""Create (.+? tokens?) and (.+)\.""")
         val YOU_AND = Regex("""You (?!may )(.+?) and (.+)\.""")
         // chunk 35
-        val POWER_IS_EQUAL_TO = Regex("""(.+)'s power is equal to (.+)\.""")
+        val POWER_IS_EQUAL_TO = Regex("""(.+)'s (power|toughness) is equal to (.+)\.""") // thb chunk 07b: toughness
         val DEVOTION_TO = Regex("""your devotion to (\w+(?: and \w+)?)""")
         val CANT_BLOCK = Regex("""(.+) can't block\.""")
         val CREATE_FOR_EACH_COUNTER_ON_SELF = Regex("""Create (an? .+ token(?: with .+?)?) for each (?:(\S+) )?counter on (.+)\.""")
@@ -18664,7 +18776,7 @@ internal class Sentences(
         val IF_IT_ENTERED_UNDER_YOUR_CONTROL = Regex("""If it entered under your control, (.+)""")
         val PUT_ALL_EXILED_WITH_INTO_HANDS = Regex("""Put all cards exiled with (.+) into their owners' hands\.""")
         val SACRIFICE_A = Regex("""Sacrifice (another|an?) (.+)\.""")
-        val EXILE_UP_TO_TARGET = Regex("""Exile up to (that many|\w+) (other )?target (.+)\.""")
+        val EXILE_UP_TO_TARGET = Regex("""Exile up to (that many|twice X|\w+) (other )?target (.+)\.""") // thb chunk 07b: twice X
         val AT_BEGINNING_OF_NEXT_END_STEP = Regex("""At the beginning of the next end step, (.+)""")
         // mkm chunk 01: also with no "under … control" (the player who puts it there, CR 110.2a)
         val RETURN_IT_UNDER_OWNERS_CONTROL = Regex("""Return (?:that card|it) to the battlefield( tapped)?((?: and)? transformed)?(?: under (its owner's|your) control)?(?: with (\w+) (\S+) counters? on it)?\.""")
@@ -37982,7 +38094,9 @@ internal class Sentences(
     private fun ltrTarget(phrase: String, context: Context): Objects? {
         val m = Tla.TARGET_PHRASE.matchEntire(phrase) ?: return null
         val (min, max) = when (m.groupValues[1].trim()) {
-            "" -> 1 to 1; "up to one" -> 0 to 1; "up to two" -> 0 to 2; "any number of" -> 0 to null; "one or two" -> 1 to 2; else -> return null
+            "" -> 1 to 1; "any number of" -> 0 to null; "one or two" -> 1 to 2
+            // thb chunk 08a: "up to three target creatures" and more
+            else -> 0 to (Numbers.count(m.groupValues[1].trim().removePrefix("up to ")) ?: return null)
         }
         val noun = m.groupValues[3]
         val base = Filters.noun(noun) ?: return null

@@ -257,7 +257,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         modes = choices.modes,
         modesChooser = if (choices.names[MODES_ASKED] != null) modesChooser().takeIf { it != player } else null,
         announced = choices.announced,
-        names = publicNames(choices.names),
+        names = publicNames(choices.names).let { if (isSpell) it else it.with(arcanum.engine.query.GrantedMemory.names(base, sourceId, origin)) },
         snapshots = choices.snapshots,
         timestamp = base.nextTimestamp(),
         // dmu chunk 05: the optional costs chosen so far (CR 601.2b) are the spell's as it is paid for: mana restricted to "a kicked spell"
@@ -314,7 +314,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
 
     /** Names filters and values see: choices so far, announced values and targets by slot. */
     val names: Bindings = run {
-        var b = choices.names
+        // m21 fixes: a granted ability reads its granter's choices (CR 607.1a, 607.2d)
+        var b = if (isSpell) choices.names else choices.names.with(arcanum.engine.query.GrantedMemory.names(base, sourceId, origin))
         choices.announced.forEach { (k, v) -> b = b.with(k, NamedValue.Number(v)) }
         choices.targets.forEach { (k, v) -> b = b.with(k, NamedValue.Targets(v)) }
         b

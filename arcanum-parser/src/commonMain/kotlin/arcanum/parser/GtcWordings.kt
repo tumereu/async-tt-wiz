@@ -25,7 +25,7 @@ internal object Gtc {
     // vow chunk 08: also "Target creature doesn't untap during its controller's next untap step."
     val DOESNT_UNTAP_NEXT = Regex("""(That creature|That permanent|The chosen creature|It|Those creatures|They|[Tt]arget [a-z]+(?: [a-z]+)*?) (?:doesn't|don't) untap during (?:its|their) controller's next untap step\.""")
     val CONTROLLER_CREATES = Regex("""(?:That creature's|Its) controller creates (.+)\.""")
-    val MOVE_COUNTER = Regex("""Move (a|an|one|two) (?:(\S+) )?counters? from (.+) onto (.+)\.""") // mh3 chunk 11: "a counter" (any kind)
+    val MOVE_COUNTER = Regex("""Move (a|an|one|two|all) (?:(\S+) )?counters? from (.+) onto (.+)\.""") // mh3 chunk 11: "a counter" (any kind); iko chunk 05b: "all counters"
     val PUT_ON_TOP = Regex("""Put (target .+) on top of its owner's library\.""")
     val REVEAL_UNTIL_INTO_GRAVEYARD = Regex("""(Target player|target player|Each opponent|each opponent|That player|that player) reveals cards from the top of their library until they reveal (a|an|X|two|three|four|five) (.+?) cards?, then puts (?:those cards|all cards revealed this way) into their graveyard\.""")
     val ITS_CONTROLLER_LOSES = Regex("""Its controller loses (\d+) life\.""")

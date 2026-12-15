@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 246
+    const val VERSION: Int = 249
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -572,7 +572,9 @@ object OracleParser {
         }
         val sacrificed = reads(SACRIFICED)
         val exiled = reads("exiled")
-        if (!sacrificed && !exiled) return abilities
+        // iko chunk 05b: "the revealed card's power" names the card its additional cost reveals (CR 601.2h)
+        val revealed = reads("revealed")
+        if (!sacrificed && !exiled && !revealed) return abilities
         return abilities.map { ability ->
             val static = ability as? Ability.Static ?: return@map ability
             val additional = static.mechanics.singleOrNull() as? arcanum.api.Mechanic.AdditionalCost ?: return@map ability
@@ -584,6 +586,7 @@ object OracleParser {
             val named = when (val part = additional.cost.parts.singleOrNull()) {
                 is arcanum.api.CostPart.Sacrifice -> part.takeIf { sacrificed && it.preBind == null }?.copy(preBind = SACRIFICED)
                 is arcanum.api.CostPart.Exile -> part.takeIf { exiled && it.preBind == null && it.postBind == null && it.remember == null }?.copy(postBind = "exiled")
+                is arcanum.api.CostPart.Reveal -> part.takeIf { revealed && it.bind == null && it.what is arcanum.api.CostObjects.Choose }?.copy(bind = "revealed")
                 else -> null
             } ?: return@map ability
             static.copy(mechanics = listOf(additional.copy(cost = arcanum.api.Cost(listOf(named)))))

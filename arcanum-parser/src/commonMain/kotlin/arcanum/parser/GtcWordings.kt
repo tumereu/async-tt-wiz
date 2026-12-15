@@ -17,7 +17,8 @@ internal object Gtc {
     val REGENERATE = Regex("""Regenerate (.+)\.""")
     // m21 chunk 03b: also "… dealt this turn to Dogs you control" (the duration first)
     val PREVENT_ALL_DAMAGE_TO = Regex("""Prevent all (combat )?damage that would be dealt (?:to (.+?) this turn(?: by (.+))?|this turn to (.+))\.""")
-    val PREVENT_ALL_COMBAT_DAMAGE_BY = Regex("""Prevent all combat damage that would be dealt this turn by (.+)\.""")
+    // iko chunk 06b: also all damage, "Prevent all damage that would be dealt this turn by creatures your opponents control."
+    val PREVENT_ALL_COMBAT_DAMAGE_BY = Regex("""Prevent all (combat )?damage that would be dealt this turn by (.+)\.""")
     val RETURN_ALL_TO_HAND = Regex("""Return all (.+) to their owners?'s? hands?\.""")
     val EXILE_ALL = Regex("""Exile all (.+)\.""")
     val DRAW_CARDS_EQUAL_TO = Regex("""Draw cards equal to (.+)\.""")

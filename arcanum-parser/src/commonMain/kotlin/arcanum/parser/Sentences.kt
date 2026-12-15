@@ -92,6 +92,7 @@ internal class Sentences(
         neoMulti(line)?.let { return it } // neo
         afrMulti(line)?.let { return it } // afr
         thbMulti(line)?.let { return it } // thb
+        ikoMulti(line)?.let { return it } // iko
         // one chunk 07: "This creature has trample as long as it has two or fewer oil counters on it. Otherwise, it has hexproof." (two statics, the
         // second while the condition fails)
         One.HAS_AS_LONG_AS_OTHERWISE.matchEntire(line)?.let { m ->
@@ -3147,6 +3148,11 @@ internal class Sentences(
                 Filters.noun(Iko.ITS_A_TYPE.matchEntire(it.groupValues[1])!!.groupValues[1]) ?: return null)
             // snc chunk 08: "Whenever you cast a spell, if its mana value is equal to 1 plus the number of soul counters on this enchantment, …" (the
             // spell's, CR 603.4)
+            // iko chunk 05a: "Whenever you cast a creature spell, if it has mutate": the spell cast has the keyword (CR 603.4, 702.140a)
+            else if (trigger.events.singleOrNull() is EventPattern.Cast && One.IT_HAS_KEYWORD.matchEntire(it.groupValues[1])?.groupValues?.get(1)
+                    ?.let { k -> OnePhrases.keywordKind(k) } != null)
+                arcanum.api.Condition.ObjectMatches(that(trigger),
+                    ObjectFilter.HasKeyword(OnePhrases.keywordKind(One.IT_HAS_KEYWORD.matchEntire(it.groupValues[1])!!.groupValues[1])!!))
             else if (trigger.events.singleOrNull() is EventPattern.Cast && Snc.ITS_MANA_VALUE_IS_EQUAL_TO.matches(it.groupValues[1]))
                 Snc.ITS_MANA_VALUE_IS_EQUAL_TO.matchEntire(it.groupValues[1])!!.let { w ->
                     val counted = Snc.NUMBER_OF_COUNTERS_ON.matchEntire(w.groupValues[2])?.takeIf { c -> isSelf(c.groupValues[2]) }
@@ -4165,7 +4171,10 @@ internal class Sentences(
         if (text == "the number of cards in that creature's controller's hand") return Value.HandSize(Players.ControllerOf(Objects.Target("creature")))
         // stx chunk 08: Venerable Warsinger, "where X is the amount of damage this creature dealt to that player" in its own combat damage trigger
         // (the damage event that triggered it, CR 603.2c, 510.2)
-        if (event is EventPattern.Damage && Stx.DAMAGE_THIS_DEALT_TO_THAT_PLAYER.matchEntire(text)?.let { isSelf(it.groupValues[1]) } == true) return Value.EventAmount
+        // iko chunk 05b: Quartzwood Crasher, "the amount of damage those creatures dealt to that player" in a "one or more creatures … deal combat
+        // damage to a player" trigger: the batch's damage to that player (one batch per player, CR 603.2c)
+        if (event is EventPattern.Damage && Stx.DAMAGE_THIS_DEALT_TO_THAT_PLAYER.matchEntire(text)?.let { isSelf(it.groupValues[1]) || it.groupValues[1] == "those creatures" } == true)
+            return Value.EventAmount
         return null
     }
 
@@ -5114,8 +5123,50 @@ internal class Sentences(
         return null
     }
 
+    /** iko: lines that are more than one ability. */
+    private fun ikoMulti(line: String): List<Ability>? {
+        // iko chunk 05a: Cunning Nightbonder: "Spells with flash you cast cost {1} less to cast and can't be countered." (two statics of the same
+        // spells: a cost reduction, CR 601.2f, and "can't be countered", CR 101.2)
+        Iko.COST_LESS_AND_CANT_BE_COUNTERED.matchEntire(line)?.let { m ->
+            val kind = m.groupValues[1].lowercase().let { if (it.isEmpty()) "" else "$it " }
+            val spells = Filters.all(Filters.noun("${kind}spell${m.groupValues[2]}") ?: return@let, ObjectFilter.ControlledBy(PlayerFilter.You))
+            val mana = ManaCost.parse(m.groupValues[3]) ?: return@let
+            return listOf(Ability.Static(listOf(Mechanic.CostChange(spells, arcanum.api.CostChange.Less(mana, Value.Fixed(1)))), affects = Affected.Objects(Objects.Self)),
+                Ability.Static(listOf(Mechanic.CantBeCountered), affects = Affected.Objects(Objects.Each(spells))))
+        }
+        return null
+    }
+
     /** iko: static abilities. */
     private fun ikoStatic(line: String): Ability? {
+        // iko chunk 05b: Grimdancer: "This creature enters with your choice of two different counters on it from among menace, deathtouch, and
+        // lifelink." (chosen one at a time as the replacement applies, each unlike those chosen before, CR 614.1c, 614.12; keyword counters, CR 122.1b)
+        Iko.ENTERS_WITH_CHOICE_OF_DIFFERENT_COUNTERS.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val count = Numbers.count(m.groupValues[2])?.takeIf { it >= 2 } ?: return@let
+            val names = m.groupValues[3].split(LazyRegexes.OR_AND_LIST).map { it.trim() }
+            if (count > names.size) return@let
+            val kinds = names.map { Counters.kind(it) ?: return@let }
+            val binds = List(count) { if (it == 0) "counter" else "counter ${it + 1}" }
+            fun anyOf(all: List<arcanum.api.Condition>) = all.singleOrNull() ?: arcanum.api.Condition.Or(all)
+            val choices = binds.mapIndexed { i, bind ->
+                val earlier = binds.take(i)
+                val available = if (i == 0) null else names.map { n -> arcanum.api.Condition.Not(anyOf(earlier.map { arcanum.api.Condition.Chose(it, n) })) }
+                Step.Choose(arcanum.api.Choice.Option(names, available), bind = bind, chooser = Players.You)
+            }
+            val puts = names.zip(kinds).map { (name, kind) ->
+                Step.If(anyOf(binds.map { arcanum.api.Condition.Chose(it, name) }), then = listOf(Step.Modify(Modification.EntersWithCounters(kind, Value.Fixed(1)))))
+            }
+            return Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
+                modify = listOf(Modification.AsEnters(choices + puts)))), affects = Affected.Objects(Objects.Self))
+        }
+        // iko chunk 05a: Pollywog Symbiote: "Each creature spell you cast costs {1} less to cast if it has mutate." (the spell's keyword, cast with
+        // mutate or not, CR 702.140a, 601.2f)
+        Iko.EACH_SPELL_COSTS_LESS_IF_IT_HAS.matchEntire(line)?.let { m ->
+            val keyword = OnePhrases.keywordKind(m.groupValues[3]) ?: return null
+            val spells = Filters.all(Filters.noun(m.groupValues[1] + " spell") ?: return null, ObjectFilter.HasKeyword(keyword), ObjectFilter.ControlledBy(PlayerFilter.You))
+            return Ability.Static(listOf(Mechanic.CostChange(spells, arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[2]) ?: return null, Value.Fixed(1)))),
+                affects = Affected.Objects(Objects.Self))
+        }
         // iko chunk 03: Zirda: "Abilities you activate that aren't mana abilities cost {2} less to activate. This effect can't reduce the mana
         // in that cost to less than one mana." (the abilities' controller is who activates them, CR 602.2, 605.1a, 601.2f, 118.7)
         Iko.ABILITIES_YOU_ACTIVATE_COST_LESS.matchEntire(line)?.let { m ->
@@ -5146,6 +5197,58 @@ internal class Sentences(
 
     /** iko: wordings of several sentences read as a whole. */
     private fun ikoWhole(text: String, context: Context): List<Step>? {
+        // iko chunk 05a: Titans' Nest: "Add {C}. Spend this mana only to cast a spell that's one or more colors without {X} in its mana cost." (a
+        // spell with a quality after the noun, CR 106.6)
+        Iko.ADD_MANA_ONLY_FOR_A_SPELL_THAT.matchEntire(text)?.let { m ->
+            val kind = mana(m.groupValues[1]) ?: return@let
+            val spells = Filters.noun(m.groupValues[2]) ?: return@let
+            // the noun "spell" is already a spell (CR 112.1)
+            return listOf(Step.Do(Effect.AddMana(ManaProduction(kind, restriction = spells), players = Players.You)))
+        }
+        // iko chunk 05a: Crystalline Giant: "choose a kind of counter at random that this creature doesn't have on it from among flying, …, and
+        // +1/+1. Put a counter of that kind on this creature." (only the kinds it doesn't have can come up, each equally likely; with every kind
+        // on it nothing is chosen or put, CR 609.3; keyword counters, CR 122.1b)
+        Iko.CHOOSE_COUNTER_KIND_AT_RANDOM_IT_DOESNT_HAVE.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) && isSelf(it.groupValues[3]) }?.let { m ->
+            val names = m.groupValues[2].split(LazyRegexes.AND_LIST)
+            val kinds = names.map { Counters.kind(it) ?: return@let }
+            val available = kinds.map { arcanum.api.Condition.Not(arcanum.api.Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(it, 1))) }
+            return listOf(Step.Choose(arcanum.api.Choice.Option(names, available), bind = "kind", chooser = Players.You, atRandom = true)) +
+                names.zip(kinds).map { (name, kind) ->
+                    Step.If(arcanum.api.Condition.Chose("kind", name), then = listOf(Step.Do(Effect.PutCounters(Objects.Self, kind, Value.Fixed(1)))))
+                }
+        }
+        // iko chunk 04: Mythos of Snapdax: "Each player chooses …, then sacrifices the rest. If {B}{R} was spent to cast this spell, you choose the
+        // permanents for each player instead." (the same steps with you as the chooser of each player's permanents; checked as it resolves, CR 608.2c)
+        Iko.YOU_CHOOSE_FOR_EACH_PLAYER_INSTEAD.matchEntire(text)?.let { m ->
+            val condition = Conditions.condition(m.groupValues[2], self) ?: return@let
+            val steps = effect(m.groupValues[1] + ".", context) ?: return@let
+            val each = steps.singleOrNull() as? Step.ForEach ?: return@let
+            // A question in the chooser's words ("… you control.") becomes the card's "they control": you choose among another player's permanents
+            val instead = each.copy(steps = each.steps.map {
+                if (it is Step.Choose && it.chooser == Players.Bound(each.bind))
+                    it.copy(chooser = Players.You, text = it.text?.replace(" you control.", " they control."))
+                else it
+            })
+            if (instead == each) return@let
+            return listOf(Step.If(condition, then = listOf(instead), otherwise = steps))
+        }
+        // iko chunk 04: Ram Through: "Target creature you control deals damage equal to its power to target creature you don't control. If the
+        // creature you control has trample, excess damage is dealt to that creature's controller instead." (checked as it resolves; the damage
+        // beyond lethal goes to the damaged creature's controller in the same event, CR 120.4a)
+        Iko.IF_HAS_KEYWORD_EXCESS_TO_CONTROLLER.matchEntire(text)?.let { m ->
+            val keyword = OracleParser.keyword(m.groupValues[3]) ?: return@let
+            val targets = context.targets.size
+            val steps = effect(m.groupValues[1] + ".", context)
+            val damage = (steps?.singleOrNull() as? Step.Do)?.effect as? Effect.DealDamage
+            val subject = if (m.groupValues[2] == "it") damage?.source else context.slotFor(m.groupValues[2].removePrefix("the "))
+            val objects = damage?.to?.objects
+            if (damage == null || subject == null || objects == null || damage.to.players != null) {
+                while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex)
+                return@let
+            }
+            return listOf(Step.If(arcanum.api.Condition.ObjectMatches(subject, ObjectFilter.HasKeyword(keyword.kind)),
+                then = listOf(Step.Do(damage.copy(excessTo = Recipients(players = Players.ControllerOf(objects))))), otherwise = steps))
+        }
         // iko chunk 03: Yorion: "exile any number of other nonland permanents you own and control. Return those cards to the battlefield at the
         // beginning of the next end step." (chosen as it resolves; the exiled cards are new objects, CR 400.7, 603.7; under the control of the
         // player putting them there, CR 110.2a)
@@ -5361,6 +5464,8 @@ internal class Sentences(
         Stx.UNTIL_YOUR_NEXT_TURN_CANT_ATTACK_BLOCK_ACTIVATE.matchEntire(sentence)?.let { m ->
             val noun = m.groupValues[1]
             val objects = if (noun == "it") context.it ?: return null
+                // iko chunk 04: "those permanents": the targets of the sentence before (the ones still legal, CR 608.2b)
+                else if (noun.startsWith("those ")) context.targets.lastOrNull()?.let { Objects.Target(it.name) } ?: context.them ?: return null
                 else if (noun.startsWith("target ")) context.target(Filters.slotName(noun.removePrefix("target ")), Filters.noun(noun.removePrefix("target ")) ?: return null)
                 else return null
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantAttack(), Mechanic.CantBlock(ObjectFilter.Any), Mechanic.CantBeActivated(manaAbilities = true)),
@@ -11158,6 +11263,21 @@ internal class Sentences(
             val then = condition?.let { effect(m.groupValues[1] + ".", context) }
             if (condition != null && then != null) return listOf(Step.If(condition, then = then))
             while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex)
+            // iko chunk 04: Mythos of Nethroi: "Destroy target nonland permanent if it's a creature or if {G}{W} was spent to cast this spell."
+            // ("it" is the target the effect names, so the effect is read first; checked as it resolves, CR 608.2b)
+            if (condition == null && Iko.ITS_A_TYPE.containsMatchIn(m.groupValues[2])) {
+                val before = context.it
+                val effect = effect(m.groupValues[1] + ".", context)
+                val subject = context.targets.drop(targets).singleOrNull()?.let { Objects.Target(it.name) }
+                val parts = if (effect == null || subject == null) null else m.groupValues[2].split(" or if ").map { part ->
+                    Iko.ITS_A_TYPE.matchEntire(part)?.let { t -> Filters.noun(t.groupValues[1])?.let { arcanum.api.Condition.ObjectMatches(subject, it) } }
+                        ?: Conditions.condition(part, self)
+                }
+                if (effect != null && parts != null && null !in parts)
+                    return listOf(Step.If(parts.filterNotNull().singleOrNull() ?: arcanum.api.Condition.Or(parts.filterNotNull()), then = effect))
+                context.it = before
+                while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex)
+            }
         }
         // "[A], then [B].": tried last, after the wordings that contain ", then" themselves.
         THEN.matchEntire(sentence)?.let { m ->
@@ -11680,6 +11800,9 @@ internal class Sentences(
             val kind = if (m.groupValues[2].isEmpty()) null else Counters.kind(m.groupValues[2]) ?: return null
             val from = gtcSubject(m.groupValues[3], context) ?: return null
             val to = gtcSubject(m.groupValues[4], context) ?: return null
+            // iko chunk 05b: "Move all counters from The Ozolith onto target creature." (every counter of each kind on it, CR 122.1)
+            if (m.groupValues[1] == "all")
+                return listOf(Step.Do(Effect.MoveCounters(from, to, kind, Value.Of(arcanum.api.NumericProperty.Counters(kind), from, arcanum.api.Combine.Single))))
             return listOf(Step.Do(Effect.MoveCounters(from, to, kind, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null), inAll = kind == null)))
         }
         // gtc chunk 07: "Put target nonland permanent on top of its owner's library."
@@ -20290,8 +20413,10 @@ internal class Sentences(
             return ability.copy(rules = ability.rules.copy(minimumX = 1))
         }
         // "Whenever another creature you control dies, if it had counters on it, put its counters on this creature." (CR 603.10a)
-        Tla.DIES_IF_HAD_COUNTERS.matchEntire(line)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
-            val (trigger, onlyIf) = trigger("${m.groupValues[1]} dies") ?: return null
+        // iko chunk 05b: "Whenever a creature you control leaves the battlefield, if it had counters on it, put those counters on The Ozolith."
+        // (the counters it had as it last existed, wherever it went, CR 603.10a, 122.2)
+        Tla.DIES_IF_HAD_COUNTERS.matchEntire(line)?.takeIf { isSelf(it.groupValues[3]) }?.let { m ->
+            val (trigger, onlyIf) = trigger("${m.groupValues[1]} ${m.groupValues[2]}") ?: return null
             if (onlyIf != null) return null
             val died = Objects.EventObject(EventRole.Before)
             return Ability.Triggered(trigger, Instructions(steps = listOf(Step.Do(Effect.PutCountersOf(Objects.Self, of = died)))),
@@ -25266,7 +25391,9 @@ internal class Sentences(
         // the rest as part of the same effect, CR 615.5)
         // snc chunk 06: also "If damage would be dealt to you, prevent that damage and mill twice that many cards." ("that many": the damage
         // prevented, CR 615.5)
-        Isd.WOULD_BE_DEALT_DAMAGE_PREVENT_AND.matchEntire(line)?.let { m ->
+        // iko chunk 04: also "If noncombat damage would be dealt to this creature, …" (that kind of damage only, CR 120.2a-b)
+        val combatKind = Iko.NONCOMBAT_DAMAGE_WOULD_BE_DEALT.find(line)?.groupValues?.get(1)
+        Isd.WOULD_BE_DEALT_DAMAGE_PREVENT_AND.matchEntire(if (combatKind == null) line else line.replaceFirst("$combatKind damage would", "damage would"))?.let { m ->
             // m21 chunk 02: also "If a source would deal damage to you, prevent that damage and put an incarnation counter on this enchantment."
             // thb chunk 06: also "If a creature would deal combat damage to this creature, prevent that damage and put a +1/+1 counter on this
             // creature." (only a creature's combat damage, CR 510.2)
@@ -25277,17 +25404,24 @@ internal class Sentences(
                 else -> return@let
             }
             val source = if (m.groupValues[2] == "creature") ObjectFilter.Type(CardType.Creature) else ObjectFilter.Any
-            val event = EventPattern.Damage(source, recipient, combat = if (m.groupValues[3].isNotEmpty()) true else null)
+            val combat = combatKind?.let { it == "combat" } ?: if (m.groupValues[3].isNotEmpty()) true else null
+            val event = EventPattern.Damage(source, recipient, combat = combat)
             val context = Context().also { it.event = event; it.thatMuch = Value.EventAmount }
             // thb chunk 02: "... and remove that many +1/+1 counters from it": the damage that would have been dealt, as counters (CR 615.5, 122.1)
             val removeThatMany = Thb.REMOVE_THAT_MANY_COUNTERS_FROM_IT.matchEntire(m.groupValues[6])?.let { Counters.kind(it.groupValues[1]) }
                 ?.let { listOf(Step.Do(Effect.RemoveCounters(Objects.Self, it, Value.EventAmount))) }
-            val rest = removeThatMany ?: effect(m.groupValues[6].replaceFirstChar { it.uppercase() }.replace(Regex(""" (?:from|on) it$"""), " from this permanent") + ".", context) ?: return@let
+            // iko chunk 04: "Put a +1/+1 counter on this creature for each 1 damage prevented this way.": the damage actually prevented, none
+            // of damage that can't be prevented (CR 615.5, 615.12)
+            val preventedBind = "prevented"
+            val forEachPrevented = Iko.PUT_COUNTER_FOR_EACH_DAMAGE_PREVENTED.matchEntire(m.groupValues[6])?.takeIf { isSelf(it.groupValues[2]) }
+                ?.let { Counters.kind(it.groupValues[1]) }?.let { listOf(Step.Do(Effect.PutCounters(Objects.Self, it, Value.Bound(preventedBind)))) }
+            val rest = forEachPrevented ?: removeThatMany ?: effect(m.groupValues[6].replaceFirstChar { it.uppercase() }.replace(Regex(""" (?:from|on) it$"""), " from this permanent") + ".", context) ?: return@let
             // thb chunk 02: "... while it has a +1/+1 counter on it, ...": the shield works only then
             val hasKind = m.groupValues[5].takeIf { it.isNotEmpty() }?.let { Counters.kind(it) }
             if (m.groupValues[5].isNotEmpty() && hasKind == null) return@let
             val has = hasKind?.let { arcanum.api.Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(it, atLeast = 1)) }
-            return Ability.Static(listOf(Mechanic.Prevention(event, additional = Instructions(steps = rest))), condition = has, affects = Affected.Objects(Objects.Self))
+            return Ability.Static(listOf(Mechanic.Prevention(event, additional = Instructions(steps = rest), bind = forEachPrevented?.let { preventedBind })),
+                condition = has, affects = Affected.Objects(Objects.Self))
         }
         // isd chunk 06: "Creatures you control enter as a copy of this creature." (a replacement on how they enter, CR 614.1c, 707.9; not optional)
         Isd.ENTER_AS_COPY_OF_SELF.matchEntire(line)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
@@ -26110,8 +26244,13 @@ internal class Sentences(
         // one chunk 10: "Players can't cast noncreature spells from graveyards or exile." (the card is tested where it is, CR 601.3)
         One.PLAYERS_CANT_CAST_FROM.matchEntire(line)?.let { m ->
             val spells = Filters.noun(m.groupValues[2]) ?: return null
-            val zones = m.groupValues[3].split(" or ").map { ObjectFilter.InZone(when (it) { "exile" -> Zone.Exile; "libraries" -> Zone.Library; else -> Zone.Graveyard }) }
             val players = if (m.groupValues[1] == "Players") PlayerFilter.Any else PlayerFilter.Opponent
+            // iko chunk 05a: Drannith Magistrate: "from anywhere other than their hands" (tested as the spell, as Tla's "until your next turn"
+            // one: a card cast from anywhere but its owner's hand, CR 601.2a)
+            if (m.groupValues[3] == "anywhere other than their hands")
+                return Ability.Static(listOf(Mechanic.CantCast(if (m.groupValues[2] == "spells") ObjectFilter.Not(ObjectFilter.WasCast(Zone.Hand))
+                    else Filters.all(spells, ObjectFilter.Not(ObjectFilter.WasCast(Zone.Hand))))), affects = Affected.Players(Players.Each(players)))
+            val zones = m.groupValues[3].split(" or ").map { ObjectFilter.InZone(when (it) { "exile" -> Zone.Exile; "libraries" -> Zone.Library; else -> Zone.Graveyard }) }
             return Ability.Static(listOf(Mechanic.CantCast(Filters.all(spells, zones.singleOrNull() ?: ObjectFilter.Or(zones)))),
                 affects = Affected.Players(Players.Each(players)))
         }
@@ -36924,17 +37063,20 @@ internal class Sentences(
                 modify = listOf(Modification.EntersWithCounters(kind, if (per == 1) times else Value.Times(times, per)))))
         }
         // mh2 chunk 06: "This creature escapes with your choice of a +1/+1 counter or a flying counter on it." (only if it escaped, CR 702.138c)
+        // iko chunk 05a: "This creature enters with your choice of a deathtouch counter or a lifelink counter on it." (chosen as it enters, as the
+        // replacement applies, CR 614.1c, 614.12; whichever way it enters)
         Mh2.ESCAPES_WITH_CHOICE_OF_COUNTERS.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            val first = Counters.kind(m.groupValues[2]) ?: return@let
-            val second = Counters.kind(m.groupValues[3]) ?: return@let
-            val a = "a ${m.groupValues[2]} counter"
-            val b = "a ${m.groupValues[3]} counter"
+            val first = Counters.kind(m.groupValues[3]) ?: return@let
+            val second = Counters.kind(m.groupValues[4]) ?: return@let
+            val a = "${if (m.groupValues[3].first() in "aeiou") "an" else "a"} ${m.groupValues[3]} counter"
+            val b = "${if (m.groupValues[4].first() in "aeiou") "an" else "a"} ${m.groupValues[4]} counter"
             return Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield), modify = listOf(
                 Modification.AsEnters(listOf(
                     Step.Choose(arcanum.api.Choice.Option(listOf(a, b)), bind = "counter", chooser = Players.You),
                     Step.If(arcanum.api.Condition.Chose("counter", a), then = listOf(Step.Modify(Modification.EntersWithCounters(first, Value.Fixed(1)))),
                         otherwise = listOf(Step.Modify(Modification.EntersWithCounters(second, Value.Fixed(1)))))))))),
-                condition = arcanum.api.Condition.Paid(arcanum.api.Keyword.Escape.Kind, times = 1, of = Objects.Self), affects = Affected.Objects(Objects.Self))
+                condition = arcanum.api.Condition.Paid(arcanum.api.Keyword.Escape.Kind, times = 1, of = Objects.Self).takeIf { m.groupValues[2] == "escapes" },
+                affects = Affected.Objects(Objects.Self))
         }
         // mh2 chunk 05: "If a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it." (CR 614.1a,
         // 122.1)

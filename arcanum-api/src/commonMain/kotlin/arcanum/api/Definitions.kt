@@ -548,8 +548,10 @@ sealed interface Choice {
     ) : Choice
     /** [property] of the chosen objects added up, at most [atMost] ([Objects.totalAtMost]). */
     @Serializable data class TotalLimit(val property: NumericProperty, val atMost: Value)
-    /** Choose one of named options ("odd or even", "left or right"). */
-    @Serializable @SerialName("option") data class Option(val options: List<String>) : Choice
+    /** Choose one of named options ("odd or even", "left or right").
+     * iko: [available], one condition for each option, offers an option only while its condition holds as the choice is made ("choose a
+     * kind of counter at random that this creature doesn't have on it from among …"); with none available nothing is chosen (CR 609.3). */
+    @Serializable @SerialName("option") data class Option(val options: List<String>, val available: List<Condition>? = null) : Choice
     // mh2
     /** "Choose a card name … from among [names]": bound as the chosen name; with [unchosen] ("that hasn't been chosen"), not one
      * this object chose before for this choice (it keeps the names it chose as its memory, CR 607.2a). */

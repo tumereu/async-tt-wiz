@@ -10,6 +10,7 @@ import arcanum.api.CardType
 import arcanum.api.Color
 import arcanum.api.ColorRef
 import arcanum.api.Comparison
+import arcanum.api.Choice
 import arcanum.api.Combine
 import arcanum.api.Condition
 import arcanum.api.Cost
@@ -28,6 +29,7 @@ import arcanum.api.KeywordAction
 import arcanum.api.ManaCost
 import arcanum.api.Measure
 import arcanum.api.Mechanic
+import arcanum.api.Modification
 import arcanum.api.Mode
 import arcanum.api.Modes
 import arcanum.api.NumericProperty
@@ -273,3 +275,11 @@ fun eachOpponentSacrificesA(filter: ObjectFilter): Step = Step.ForEach(arcanum.a
         Step.Choose(arcanum.api.Choice.Objects(and(filter, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound("opponent")))), n(1), n(1)),
             bind = "sacrificed", chooser = Players.Bound("opponent")),
         Step.Do(Effect.Sacrifice(Objects.Bound("sacrificed")))))
+
+/** "This creature enters with your choice of a [first] or a [second] on it" (chosen as the replacement applies, CR 614.1c, 614.12). */
+fun entersWithChoiceOf(first: String, firstKind: CounterKind, second: String, secondKind: CounterKind) =
+    static(Mechanic.Replacement(EventPattern.ZoneChange(isSelf, to = Zone.Battlefield), modify = listOf(Modification.AsEnters(listOf(
+        Step.Choose(Choice.Option(listOf(first, second)), bind = "counter", chooser = Players.You),
+        Step.If(Condition.Chose("counter", first), then = listOf(Step.Modify(Modification.EntersWithCounters(firstKind, n(1)))),
+            otherwise = listOf(Step.Modify(Modification.EntersWithCounters(secondKind, n(1))))),
+    )))))

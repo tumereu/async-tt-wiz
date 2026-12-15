@@ -376,6 +376,11 @@ internal object Steps {
     /** [sacrificing]: the chosen objects are sacrificed next, so one that can't be sacrificed isn't offered (CR 701.21a). */
     /** khm: "choose 1, 2, or 3 at random": one of the numbers or options, picked by the host's randomness as a die's result is (D25), each
      * equally likely; no die is rolled (CR 706), so nothing that counts rolls sees it. Null: nothing to pick from. */
+    /** The options of [choice] that can be chosen now: those whose [Choice.Option.available] condition holds (iko: "a kind of counter
+     * … that this creature doesn't have on it"). */
+    private fun offered(choice: Choice.Option, e: arcanum.engine.query.Evaluator): List<String> =
+        choice.available?.let { conditions -> choice.options.filterIndexed { i, _ -> e.holds(conditions[i]) } } ?: choice.options
+
     private fun chosenAtRandom(act: Act, player: PlayerId, source: ObjectId?, choice: Choice, e: arcanum.engine.query.Evaluator): NamedValue? {
         val options: List<NamedValue> = when (choice) {
             is Choice.Number -> {
@@ -383,7 +388,7 @@ internal object Steps {
                 val max = e.value(choice.max ?: error("A number chosen at random needs a greatest number"))
                 (min..max).map { NamedValue.Number(it) }
             }
-            is Choice.Option -> choice.options.map { NamedValue.Option(it) }
+            is Choice.Option -> offered(choice, e).map { NamedValue.Option(it) }
             else -> error("$choice can't be chosen at random")
         }
         if (options.isEmpty()) return null
@@ -467,7 +472,7 @@ internal object Steps {
                 }
                 NamedValue.Objects(chosen)
             }
-            is Choice.Option -> NamedValue.Option(act.chooseOption(chooser, source, choice.options))
+            is Choice.Option -> NamedValue.Option(act.chooseOption(chooser, source, offered(choice, e).ifEmpty { return }))
             // mh2: "Choose a card name that hasn't been chosen from among …": the names chosen before are kept by the source
             is Choice.CardNameAmong -> {
                 val key = CHOSEN_NAMES + step.bind

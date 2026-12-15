@@ -27,7 +27,9 @@ import arcanum.engine.view.View
 /** Thrown when a step needs a decision it has no answer for yet: the step is taken back and redone from its start
  * once the decision is answered (D29, D31). [about]: the objects of the "for each" repetition asking it ([arcanum.engine.Pending.about]);
  * [secret]: a secret choice ([arcanum.engine.Pending.secret]). */
-internal class NeedDecision(val decision: Decision, val about: List<ObjectId> = emptyList(), val secret: Boolean = false) :
+internal class NeedDecision(val decision: Decision, val about: List<ObjectId> = emptyList(), val secret: Boolean = false,
+    /** The objects of every repetition of the step asking about [about] ([arcanum.engine.Pending.group]). */
+    val group: List<List<ObjectId>> = emptyList()) :
     Exception("Waiting for ${decision.kind}")
 
 /**
@@ -151,7 +153,8 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         val answer = try {
             askOf(decision)
         } catch (n: NeedDecision) {
-            throw NeedDecision(n.decision, n.about.ifEmpty { about }, n.secret || secret)
+            throw if (n.about.isNotEmpty()) NeedDecision(n.decision, n.about, n.secret || secret, n.group)
+                else NeedDecision(n.decision, about, n.secret || secret, askingGroup.takeIf { about.isNotEmpty() }.orEmpty())
         }
         if (about.isNotEmpty()) asker.last?.let { answeredFor += arcanum.engine.decision.AnsweredFor(about, it(), answer, secret) }
         return answer
@@ -166,6 +169,9 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
      * one. A decision asked meanwhile is asked about them ([arcanum.engine.Pending.about]) and, answered, listed in [answeredFor].
      */
     var askingAbout: List<ObjectId> = emptyList()
+
+    /** The objects of every repetition of the "for each" step [askingAbout] is one of, in its order ([arcanum.engine.Pending.group]). */
+    var askingGroup: List<List<ObjectId>> = emptyList()
 
     /** The decisions asked about objects ([askingAbout]) and answered so far by this step ([arcanum.engine.Pending.answered]). */
     val answeredFor: MutableList<arcanum.engine.decision.AnsweredFor> = mutableListOf()

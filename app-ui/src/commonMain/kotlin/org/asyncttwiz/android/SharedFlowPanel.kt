@@ -314,8 +314,15 @@ private fun DecisionPanel(flows: SharedFlowController, flow: SharedShown, play: 
             ObjectAnswers.open(flow.state).takeIf { it.isNotEmpty() }?.let { entries -> ", asked once per object: " + entries.joinToString { e ->
                 "${e.about.map { flows.atwCard(it) ?: it }} ${e.answer ?: "open"}" } }.orEmpty())
     }
+    // STK-254 (owner, 2026-12-15, problem report 6QKG9L): a question asked once per object lists the objects of the step its chooser
+    // answers for, one per row, answered one at a time
+    val chooser = remember(decision.id, flow.state) { PerObjectChooser.of(flow.state, decision.player, names) }
+    LaunchedEffect(decision.id, chooser) {
+        if (chooser != null) AppLog.info("decision", "Choice ${decision.id.value} asked once per object, rows of " +
+            "${decision.player.value.take(8)}: ${chooser.said}")
+    }
     DecisionPanelContent(flows, flows.hidden, flows::toggleHidden, play, names, decision, source,
-        askedLine(flows, flow, play, decision, source), about, otherName.takeIf { forOther }, copy = forCopy(flow, decision))
+        askedLine(flows, flow, play, decision, source), about, otherName.takeIf { forOther }, copy = forCopy(flow, decision), perObject = chooser)
 }
 
 /**
@@ -388,7 +395,7 @@ private fun askedLine(flows: FlowQuestions, flow: SharedShown, play: TableBoard,
 @Composable
 fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden: () -> Unit, play: TableBoard,
     names: Map<String, String>, decision: Decision, source: ChoiceCardData?, line: String?, about: List<ObjectId> = emptyList(),
-    forOther: String? = null, copy: Boolean = false) {
+    forOther: String? = null, copy: Boolean = false, perObject: PerObjectChooser? = null) {
     val viewer = LocalChoiceFrame.current.viewer
     val inspector = remember(decision.id) { ChoiceInspector() }
     // UI review round 2 N3: the choice's own buttons sit in the dock's bottom row beside the eye, as in the cast panel
@@ -423,7 +430,9 @@ fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden
             ", " + if (pileChoice && asked == null) "nothing highlighted: ${if (shownText == null) "no text shown" else
                 "no sentence or several of the text choose a pile, or it is the whole text"}" else askedLog(shownText, askedWords, asked))
     }
-    AutomatumDockPanel("Automatum choice", hidden, toggleHidden, "Automatum panel", buttons = { slot.buttons?.invoke(this) }) {
+    // STK-255: while a row's card blinks on the table the panel steps aside, as its eye hides it
+    val peeking = LocalBoardLocate.current?.peeking == true
+    AutomatumDockPanel("Automatum choice", hidden || peeking, toggleHidden, "Automatum panel", buttons = { slot.buttons?.invoke(this) }) {
         CompositionLocalProvider(LocalDockSlot provides slot) {
         // I-D47, STK-030: the title says only what the choice is ("Scry 2"); its source is the card at the right
         ChoiceHead(payment?.let(::choiceWhat) ?: choiceWhat(decision), source, inspector) {
@@ -432,8 +441,12 @@ fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden
             abilityText?.let { AskedText(it, asked.takeIf { _ -> it == shownText }, "Ability") }
             shownLine?.let { AskedText(it, asked.takeIf { _ -> abilityText == null && it == shownText }, "Question") }
         }
-        if (about.isNotEmpty()) AboutRow("About", about.map { AboutItem.Card(choiceCardOf(questions, play, viewer, it)) }, inspector)
-        (if (payment != null) payOrDecline(desktopLayout()) else choiceHint(decision, desktopLayout()))?.let { ChoiceHintText(it) }
+        // STK-254: the objects of a question asked once per object show in its rows, not as what it is about
+        val rowObjects = perObject?.rows?.flatMap { it.about }.orEmpty().toSet()
+        val aboutShown = about.filter { it !in rowObjects }
+        if (aboutShown.isNotEmpty()) AboutRow("About", aboutShown.map { AboutItem.Card(choiceCardOf(questions, play, viewer, it)) }, inspector)
+        (if (payment != null) payOrDecline(desktopLayout()) else if (perObject != null) perObjectHint(desktopLayout())
+            else choiceHint(decision, desktopLayout()))?.let { ChoiceHintText(it) }
         CompositionLocalProvider(LocalChoiceFrame provides LocalChoiceFrame.current.copy(headed = true, shownText = shownText)) {
             when {
                 decision is Decision.ManaPayment -> {
@@ -449,6 +462,7 @@ fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden
                         if (!onMain) ChoiceButton("Pay", Icons.Outlined.Check, enabled = questions.paid, primary = true) { questions.payMana() }
                     }
                 }
+                perObject != null -> PerObjectSection(questions, play, names, decision, perObject, inspector)
                 else -> OpenSection(questions, questions, play, names, decision)
             }
         }

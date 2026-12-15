@@ -650,3 +650,8 @@ number	item	screenshot	catalog	decisions	sequence
 1042	Stats: Graphs with one opponent chosen, without the grid of your decks against theirs	match-history/stats-graphs-opponent.png	LOB-179 LOB-132		Draft colours
 1043	A charge counter more: "+1" beside the Room at its bubbles' height, pointing at the bubble	change-chips/counter-beside.png	HIS-285		Change chips: counters
 1044	The last oil counter removed: "-1" beside the Room where its bubble was	change-chips/last-counter-removed.png	HIS-285		Change chips: counters
+1045	A question asked for each creature: your creatures one per row, the first asked	per-object/chooser-first.png	STK-254 STK-255 STK-256	May	Per-object choices
+1046	The first creature answered, the second asked	per-object/chooser-second.png	STK-254 STK-255	May	Per-object choices
+1047	A tap on a row: the panel steps aside and its card blinks on the battlefield	per-object/locate-blink.png	STK-255		Per-object choices
+1048	The panel hidden: the creature asked about framed on the battlefield	per-object/board-frame.png	STK-255		Per-object choices
+1049	The other player sees every creature's answer at once	per-object/other-player.png	STK-257 HIS-110		Per-object choices

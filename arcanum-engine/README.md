@@ -148,7 +148,8 @@ seeded random games of cube cards, failing on any open player decision without a
   cost a spell's additional or alternative cost ability states), so a host can show its phrase (`Cost.spans`).
   A decision a "for each" step asks once per object (CR 608.2c: "For each creature, its controller sacrifices it unless
   they pay X life") names that repetition's objects in `Pending.about`, and `Pending.answered` (`AnsweredFor`) lists
-  the per-object decisions its step answered before it, so a host shows every object's answer; `Pending.secret` marks
+  the per-object decisions its step answered before it, so a host shows every object's answer; `Pending.group` lists
+  the objects of every repetition of that step in its order, so a host can show those still to come; `Pending.secret` marks
   a secret choice ("secretly choose"), whose answer a host shows only to its chooser.
 - `view/` — `View`/`ObjectView`/`Characteristics` (`ObjectView.base`: the values after layer 1 only, to compare
   with), `AbilityOrigin` (an ability's path, D42/D44); `Explanation` (`Inspect.explain`, a host's Inspect): the values

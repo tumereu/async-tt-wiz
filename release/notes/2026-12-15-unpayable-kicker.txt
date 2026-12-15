@@ -1,0 +1,1 @@
+3: A kicker or other extra cost that can't be paid right now can no longer be chosen, instead of being refused afterwards.

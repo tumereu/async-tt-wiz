@@ -996,7 +996,7 @@ fun EngineAsyncHost(toolkit: TableToolkitController, routes: EngineTableRoutes, 
         RevealPanel(play, routes.viewer, reveal, if (reveal.by.value == routes.viewer) "You" else names[reveal.by.value] ?: opponent,
             (reveal.left?.owner ?: reveal.exiled?.owner ?: reveal.looked?.owner)?.let { names[it.value] } ?: opponent,
             // STK-244: the chooser of a choice's panel, by name
-            reveal.choice?.chooser?.let { if (it.value == routes.viewer) "You" else names[it.value] ?: opponent } ?: opponent) {
+            reveal.choice?.chooser?.let { if (it.value == routes.viewer) "You" else names[it.value] ?: opponent } ?: opponent, names) {
             AppLog.info("game", "Reveal OK pressed: ${reveal.by.value.take(8)} revealed ${reveal.cards.map { it.value }} in ${reveal.event}, " +
                 "panel ${reveal.index + 1} of the event" + (reveal.choice?.let { c -> ", a choice's panel (${c.chooser.value.take(8)}'s, ${c.how}, " +
                 "chosen ${c.chosen?.map { it.value } ?: "not yet"}): OK only acknowledges it" } ?: "") + "; the panel closes at once")

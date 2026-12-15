@@ -896,6 +896,14 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 characteristics(id)?.manaCost?.symbols.orEmpty().count { symbol -> symbolColors(symbol).any { it in value.colors } }
             }
         }
+        // thb chunk 07a: devotion to a chosen colour (CR 700.5)
+        is Value.DevotionTo -> {
+            val who = players(value.players).toSet()
+            val colors = value.colors.flatMap { colors(it) }.toSet()
+            state.battlefield.filter { controllerOf(it) in who }.sumOf { id ->
+                characteristics(id)?.manaCost?.symbols.orEmpty().count { symbol -> symbolColors(symbol).any { it in colors } }
+            }
+        }
         is Value.EventsThisTurn -> History.count(this, value.event, value.measure)
         is Value.StartingLife -> players(value.players).sumOf { state.player(it).startingLife }
         is Value.ManaSpent -> objects(value.of).sumOf { id ->

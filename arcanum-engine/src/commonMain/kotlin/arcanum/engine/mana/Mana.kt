@@ -266,6 +266,27 @@ internal object Mana {
         return Step.Do(add.copy(mana = add.mana.copy(kind = kind.copy(colors = among))))
     }
 
+    /** thb chunk 07a: what each of [colors] would make when [amount] reads a colour that is chosen as the mana is made and not chosen yet
+     * ("an amount of mana of that color equal to your devotion to that color", CR 605.3b, 700.5); null when it reads none. */
+    private fun perChosenColor(eval: Evaluator, amount: Value, colors: List<Color?>): Map<Color, Int>? {
+        val unbound = (amount as? Value.DevotionTo)?.colors.orEmpty().filterIsInstance<arcanum.api.ColorRef.Chosen>().map { it.name }
+            .filter { eval.ctx.names[it] == null }
+        if (unbound.isEmpty()) return null
+        return colors.filterNotNull().associateWith { c ->
+            eval.with(eval.ctx.copy(names = unbound.fold(eval.ctx.names) { b, n -> b.with(n, NamedValue.Colors(listOf(c))) })).value(amount)
+        }
+    }
+
+    /** thb chunk 07a: the colours the mana step of [ability] (one step, as [withChosenColors] gives it) offers when what it makes depends on the
+     * colour chosen (CR 605.3b: any of them may be chosen, even one that makes no mana); null when it doesn't. */
+    fun colorsChosenFirst(snap: Snapshot, player: PlayerId, id: ObjectId, ability: Ability.Activated, names: Bindings = Bindings.EMPTY): List<Color>? {
+        val eval = snap.evaluator(player, self = id, names = names)
+        val kind = ability.instructions.steps.firstNotNullOfOrNull { ((it as? Step.Do)?.effect as? Effect.AddMana)?.mana?.kind as? ManaKind.Choose } ?: return null
+        if (kind.combination) return null
+        val colors = kind.colors?.flatMap { eval.colors(it) }?.distinct() ?: Color.all
+        return perChosenColor(eval, kind.amount, colors)?.keys?.toList()
+    }
+
     fun yields(snap: Snapshot, player: PlayerId, id: ObjectId, ability: Ability.Activated, names: Bindings = Bindings.EMPTY): List<Yield> {
         val eval = snap.evaluator(player, self = id, names = names)
         val snow = snap.view[id]?.characteristics?.supertypes?.contains(Supertype.Snow) == true
@@ -333,9 +354,15 @@ internal object Mana {
                 }
             }
             is ManaKind.Choose -> {
-                val amount = eval.value(kind.amount)
                 val colors = kind.colors?.flatMap { eval.colors(it) }?.distinct() ?: Color.all
-                if (amount <= 0 || colors.isEmpty()) emptyList()
+                // thb chunk 07a: an amount read with the colour still to be chosen ("equal to your devotion to that color", CR 605.3b, 700.5):
+                // counted as the colours that make the most, each read with it chosen
+                val perColor = if (kind.combination) null else perChosenColor(eval, kind.amount, colors)
+                val best = perColor?.values?.maxOrNull()
+                val amount = best ?: eval.value(kind.amount)
+                if (perColor != null) { if (amount <= 0) emptyList() else perColor.filterValues { it == amount }.keys.toList().let { c ->
+                    listOf(Yield(c, amount, choice = c.size > 1, production, snow)) } }
+                else if (amount <= 0 || colors.isEmpty()) emptyList()
                 else listOf(Yield(colors, amount, choice = colors.size > 1, production, snow, combination = kind.combination && amount > 1 && colors.size > 1))
             }
             is ManaKind.AsCouldProduce -> {

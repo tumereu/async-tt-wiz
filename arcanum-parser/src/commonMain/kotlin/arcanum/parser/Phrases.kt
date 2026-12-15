@@ -108,6 +108,7 @@ internal object Filters {
         IsdPhrases.noun(phrase)?.let { return it } // isd
         NeoPhrases.noun(phrase)?.let { return it } // neo
         KhmPhrases.noun(phrase)?.let { return it } // khm
+        IkoPhrases.noun(phrase)?.let { return it } // iko
         // fdn chunk 08: "Kithkin spells and Soldier spells you cast": a spell of either kind (CR 601.2f)
         Fdn.X_SPELLS_AND_Y_SPELLS.matchEntire(phrase)?.let { m ->
             return ObjectFilter.Or(listOf(noun("${m.groupValues[1]} spells${m.groupValues[3]}") ?: return null, noun("${m.groupValues[2]} spells${m.groupValues[3]}") ?: return null))
@@ -1755,8 +1756,10 @@ internal object Conditions {
             return Condition.Not(Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(Counters.kind(m.groupValues[2]) ?: return null, atLeast = 1)))
         }
         HAS_N_OR_MORE_COUNTERS_ON.matchEntire(text)?.takeIf { it.groupValues[1] in self || it.groupValues[1].replaceFirstChar { c -> c.lowercase() } in self }?.let { m ->
-            val kind = if (m.groupValues[3].isEmpty()) null else Counters.kind(m.groupValues[3]) ?: return null
-            return Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(kind, atLeast = Numbers.count(m.groupValues[2]) ?: return null))
+            // iko chunk 05b: without a number the word before "counters" must be a kind ("has no counters" is not this)
+            val kind = if (m.groupValues[3].isEmpty()) null else Counters.kind(m.groupValues[3]) ?: if (m.groupValues[2].isEmpty()) return@let else return null
+            // iko chunk 05b: "The Ozolith has counters on it" (one or more, of any kind)
+            return Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(kind, atLeast = if (m.groupValues[2].isEmpty()) 1 else Numbers.count(m.groupValues[2]) ?: return null))
         }
         // dsk chunk 13: "you sacrificed one or more permanents this turn" (a sacrificed permanent is its controller's, CR 701.21a)
         if (text == "you sacrificed one or more permanents this turn")
@@ -1951,8 +1954,9 @@ internal object Conditions {
             return Condition.PlayerExists(PlayerFilter.And(listOf(PlayerFilter.Opponent, PlayerFilter.Life(Comparison.AtMost, Value.Fixed(m.groupValues[1].toInt())))), atLeast = 1)
         }
         // chunk 47: "you control no creatures with decayed"
+        // iko chunk 05a: also "your opponents control no permanents with bounty counters on them" (none of them controls one)
         CONTROL_NONE.matchEntire(text)?.let { m ->
-            return Condition.Not(Condition.Exists(Filters.noun(m.groupValues[1] + " you control") ?: return null, atLeast = 1))
+            return Condition.Not(Condition.Exists(Filters.noun(m.groupValues[2] + " " + m.groupValues[1] + " control") ?: return null, atLeast = 1))
         }
         // chunk 25: "it wasn't the first land you played this turn": this turn's land plays include it (CR 305.2a)
         if (text == "it wasn't the first land you played this turn")
@@ -2077,6 +2081,12 @@ internal object Conditions {
         if (text == "you turned a permanent face up this turn")
             return Condition.HappenedThisTurn(EventPattern.TurnedFaceUp(Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Permanent),
                 ObjectFilter.ControlledBy(PlayerFilter.You))), atLeast = 1, measure = Measure.Events)
+        // iko chunk 04: Of One Mind: "you control a Human creature and a non-Human creature" (a permanent of each kind)
+        CONTROL_A_AND_A.matchEntire(text)?.let { m ->
+            val first = Filters.noun(m.groupValues[1] + " you control")
+            val second = Filters.noun(m.groupValues[2] + " you control")
+            if (first != null && second != null) return Condition.And(listOf(Condition.Exists(first, atLeast = 1), Condition.Exists(second, atLeast = 1)))
+        }
         // dsk chunk 04: "you control a Glimmer creature", "you don't control a Glimmer creature"
         CONTROL_A_PHRASE.matchEntire(text)?.let { m ->
             val filter = Filters.noun(m.groupValues[3] + " you control") ?: return null
@@ -2110,7 +2120,7 @@ internal object Conditions {
     private val A_PLAYER_HAS_LIFE_OR_LESS = Regex("""a player has (\d+) or less life""")
     // dsk chunk 13
     // lci chunk 07: "three or more counters" (of any kinds together)
-    private val HAS_N_OR_MORE_COUNTERS_ON = Regex("""(.+) has (\w+) or more (?:(\S+) )?counters on (?:it|him|her)""")
+    private val HAS_N_OR_MORE_COUNTERS_ON = Regex("""(.+) has (?:(\w+) or more )?(?:(\S+) )?counters on (?:it|him|her)""") // iko chunk 05b: "has counters on it"
     private val HAS_NO_COUNTERS_ON = Regex("""(.+) has no (\S+) counters on (?:it|him|her)""")
     // znr chunk 05: also "you had another Cleric, Rogue, Warrior, or Wizard enter the battlefield under your control this turn" (not this object)
     private val ENTERED_UNDER_YOUR_CONTROL_THIS_TURN = Regex("""(?:you had )?(an?|another) (.+?) enter(?:ed)? the battlefield under your control this turn""")
@@ -2128,6 +2138,7 @@ internal object Conditions {
     // dsk chunk 08
     private val LIFE_MORE_THAN_STARTING = Regex("""(?:you have at least (\d+) life more than|your life total is at least (\d+) greater than) your starting life total""")
     // dsk chunk 04
+    private val CONTROL_A_AND_A = Regex("""you control an? (.+?) and an? (.+)""")
     private val CONTROL_A_PHRASE = Regex("""you (don't )?control (an?|another) (.+)""")
     private val ALL_EXILED_WITH_SHARE = Regex("""all cards exiled with (.+) share a (card type|color)""")
     private val EXILED_WITH_AT_LEAST = Regex("""there are (\w+) or more cards exiled with (.+)""")
@@ -2178,7 +2189,7 @@ internal object Conditions {
     private val DIED_THIS_TURN = Regex("""(\w+) or more (.+) died this turn""")
     private val OPPONENT_LIFE_AT_MOST = Regex("""an opponent has (\d+) or less life""")
     // chunk 47
-    private val CONTROL_NONE = Regex("""you control no (.+)""")
+    private val CONTROL_NONE = Regex("""(you|your opponents) control no (.+)""")
     // chunk 52
     // chunk 36
     private val LEFT_YOUR_GRAVEYARD_THIS_TURN = Regex("""an? (.+) left your graveyard this turn""")
@@ -2335,6 +2346,7 @@ internal object Values {
         MomPhrases.value(text)?.let { return it } // mom
         OtjPhrases.value(text)?.let { return it } // otj
         VowPhrases.value(text)?.let { return it } // vow
+        IkoPhrases.value(text)?.let { return it } // iko
         // mkm chunk 09: "the number of different color pairs among permanents you control that are exactly two colors" (CR 105.2)
         Mkm.NUMBER_OF_COLOR_PAIRS_AMONG.matchEntire(text)?.let { m ->
             return Value.CountDistinct(Filters.objects(m.groupValues[1]) ?: return null, arcanum.api.SharedQuality.ColorPair)
@@ -2435,6 +2447,8 @@ internal object Values {
             return Value.Count(Objects.Each(Filters.all(ObjectFilter.InZone(zone), ObjectFilter.OwnedBy(PlayerFilter.You))))
         }
         // thb chunk 06b: also two colours, "your devotion to white and black" (each mana symbol that is either, CR 700.5a)
+        // thb chunk 07a: Nyx Lotus, "your devotion to that color" (the colour chosen before, CR 700.5)
+        if (text == "your devotion to that color") return Value.DevotionTo(listOf(arcanum.api.ColorRef.Chosen("color")), players = Players.You)
         DEVOTION.matchEntire(text)?.let { m ->
             return Value.Devotion(listOfNotNull(COLORS[m.groupValues[1]], m.groupValues[2].takeIf { it.isNotEmpty() }?.let { COLORS[it] }), players = Players.You)
         }

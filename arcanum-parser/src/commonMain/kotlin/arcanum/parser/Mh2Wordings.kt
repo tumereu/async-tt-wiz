@@ -65,7 +65,8 @@ internal object Mh2 {
     val CARDS_IN_ALL_GRAVEYARDS = Regex("""(.+?) cards in all graveyards""")
     val THAT_PLAYER_DISCARDS_A_CARD = Regex("""[Tt]hat player discards a card\.""")
     val CREATE_NUMBER_EQUAL_TO_DEVOTION = Regex("""[Cc]reate a number of (.+? tokens?(?: with .+?)?) equal to your devotion to (\w+)\.""")
-    val ESCAPES_WITH_CHOICE_OF_COUNTERS = Regex("""(.+) escapes with your choice of an? (\S+) counter or an? (\S+) counter on it\.""")
+    // iko chunk 05a: also "This creature enters with your choice of a deathtouch counter or a lifelink counter on it."
+    val ESCAPES_WITH_CHOICE_OF_COUNTERS = Regex("""(.+) (escapes|enters) with your choice of an? ([a-z+/0-9]+(?: strike)?) counter or an? ([a-z+/0-9]+(?: strike)?) counter on it\.""")
     // mh2 chunk 07
     val SPELL_OTHER_THAN_FIRST_EACH_TURN = Regex("""you cast a spell( during your turn)? other than your first spell (?:each|that) turn""") // otj chunk 12: during your turn
     val EXILE_TOP_DURING_YOUR_NEXT_TURN_MAY_PLAY = Regex("""Exile the top card of your library\. During your next turn, you may play that card\.""")
@@ -149,7 +150,7 @@ internal object Mh2 {
     val YOU_DIDNT_CAST_IT_FROM_YOUR_HAND = Regex("""you didn't cast it from your hand""")
     val IT_GAINS_UNTIL_YOUR_NEXT_TURN = Regex("""[Ii]t gains ([a-z ]+) until your next turn\.""")
     val DESTROY_ALL_THREE_KINDS = Regex("""Destroy all (\w+)s, (\w+)s, and (\w+)s\.""")
-    val ADD_ONE_MANA_OF_ANY_TYPE_THAT_LAND_PRODUCED = Regex("""[Aa]dd one mana of any type that (?:land|artifact token) produced\.""") // otj chunk 06: "that artifact token"
+    val ADD_ONE_MANA_OF_ANY_TYPE_THAT_LAND_PRODUCED = Regex("""[Aa]dd one mana of any type that (?:land|artifact token|nonland permanent|permanent) produced\.""") // otj chunk 06: "that artifact token"; iko chunk 04: "that permanent"
     // woe chunk 08: also "… between 1 and 10"
     val AS_ENTERS_CHOOSE_A_NUMBER = Regex("""As (.+) enters, choose a number(?: between (\d+) and (\d+))?\.""")
     val SPELLS_WITH_MV_EQUAL_TO_CHOSEN_NUMBER_CANT_BE_CAST = Regex("""(\w+) spells with mana value equal to the chosen number can't be cast\.""")

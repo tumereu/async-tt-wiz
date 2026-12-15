@@ -55,8 +55,8 @@ internal sealed interface Prevention {
     /** All damage to [recipient], and a shield counter is removed from it once for the whole damage event (CR 122.1c, 615.1). */
     data class ShieldCounter(val recipient: arcanum.engine.state.TargetRef) : Prevention
 
-    /** All of the damage, or [each] of each such damage event; then its [additional] effect (CR 615.5). */
-    data class Amount(val each: arcanum.api.Value?, val additional: arcanum.api.Instructions? = null) : Prevention
+    /** All of the damage, or [each] of each such damage event; then its [additional] effect (CR 615.5), [bind] naming the damage it prevented. */
+    data class Amount(val each: arcanum.api.Value?, val additional: arcanum.api.Instructions? = null, val bind: String? = null) : Prevention
 
     /** Up to the amount left on a shield (CR 615.7, D26), used up as it prevents. */
     data class Shield(val effect: EffectId, val redirectTo: arcanum.api.Recipients? = null) : Prevention

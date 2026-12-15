@@ -869,7 +869,7 @@ internal object Actions {
             o.mechanics.mapIndexedNotNull { i, a ->
                 val p = a.mechanic as? Mechanic.Protection ?: return@mapIndexedNotNull null
                 Replacement(Mechanic.Replacement(anyDamage), a.controller, o.id, Bindings.EMPTY, null, own = false,
-                    key = "protection:${o.id}:$i", prevention = Prevention.Protection(p.from, TargetRef.Object(o.id)))
+                    key = "protection:${o.id}:$i", prevention = Prevention.Protection(p.from, TargetRef.Object(o.id), a.source ?: o.id, a.names))
             }
         } + view.objects.values.filter { o -> act.obj(o.id)?.counters.orEmpty().any { it.kind == CounterKind.Shield } }.map { o ->
             // snc: a shield counter prevents damage to its permanent (CR 122.1c)
@@ -880,7 +880,7 @@ internal object Actions {
             pv.mechanics.mapIndexedNotNull { i, a ->
                 val p = a.mechanic as? Mechanic.Protection ?: return@mapIndexedNotNull null
                 Replacement(Mechanic.Replacement(anyDamage), pv.id, null, Bindings.EMPTY, null, own = false,
-                    key = "protection:${pv.id}:$i", prevention = Prevention.Protection(p.from, TargetRef.Player(pv.id)))
+                    key = "protection:${pv.id}:$i", prevention = Prevention.Protection(p.from, TargetRef.Player(pv.id), a.source, a.names))
             }
         }
         val effects = view.game.rules.mapIndexedNotNull { i, applied ->

@@ -16,4 +16,10 @@ internal object M21 {
     val TOP_CARD_IS_HAS_ITS_ACTIVATED_ABILITIES = Regex("""As long as the top card of your library is an? (.+?), (.+) has all activated abilities of that card\.""")
     // m21 chunk 02: Teferi, Master of Time: "You may activate loyalty abilities of Teferi on any player's turn any time you could cast an instant."
     val MAY_ACTIVATE_OWN_LOYALTY_AT_INSTANT_SPEED = Regex("""You may activate loyalty abilities of (.+) on any player's turn any time you could cast an instant\.""")
+    // m21 chunk 03a: Gadrak: "for each nontoken creature that died this turn" (also "… that died under your control this turn")
+    val THAT_DIED_THIS_TURN = Regex("""(.+?) that died( under your control)? this turn""")
+    // m21 chunk 03a: Ugin, the Spirit Dragon: "Exile each permanent with mana value X or less that's one or more colors."
+    val EXILE_EACH = Regex("""Exile each (.+)\.""")
+    // m21 chunk 03a: Peer into the Abyss
+    val DRAWS_HALF_LIBRARY_LOSES_HALF_LIFE = Regex("""Target (player|opponent) draws cards equal to half the number of cards in their library and loses half their life\. Round (up|down) each time\.""")
 }

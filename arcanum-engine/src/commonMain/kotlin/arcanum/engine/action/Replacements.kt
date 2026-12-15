@@ -44,8 +44,13 @@ internal data class Replacement(
 
 /** What a prevention effect among the replacements of a damage event prevents (CR 615, 616.1). */
 internal sealed interface Prevention {
-    /** All damage to [recipient] from sources [from] matches (protection, CR 702.16e). */
-    data class Protection(val from: arcanum.api.ObjectFilter, val recipient: arcanum.engine.state.TargetRef) : Prevention
+    /** All damage to [recipient] from sources [from] matches (protection, CR 702.16e). [from] is judged as the protection's own ability sees it
+     * ([self]: the object whose ability gives it, its [names]: "the chosen name" of the permanent that grants it, CR 607.2d), as targeting,
+     * blocking and attaching judge it. */
+    data class Protection(
+        val from: arcanum.api.ObjectFilter, val recipient: arcanum.engine.state.TargetRef,
+        val self: arcanum.engine.state.ObjectId? = null, val names: arcanum.engine.state.Bindings = arcanum.engine.state.Bindings.EMPTY,
+    ) : Prevention
 
     /** All damage to [recipient], and a shield counter is removed from it once for the whole damage event (CR 122.1c, 615.1). */
     data class ShieldCounter(val recipient: arcanum.engine.state.TargetRef) : Prevention
@@ -117,7 +122,8 @@ internal object Replacements {
             // CR 702.16e: damage to the protected permanent from a source with the quality
             val hit = (change as? Change.Damage)?.dealt.orEmpty().any { d ->
                 d.recipient == protection.recipient &&
-                    e.with(Context(r.controller, (protection.recipient as? arcanum.engine.state.TargetRef.Object)?.id)).matches(protection.from, d.source)
+                    e.with(Context(r.controller, protection.self ?: (protection.recipient as? arcanum.engine.state.TargetRef.Object)?.id,
+                        protection.names)).matches(protection.from, d.source)
             }
             return if (hit) listOf(TriggerEvent()) else emptyList()
         }

@@ -64,7 +64,9 @@ const val GAME_END_OK_TAG = "game-end-ok"
  * [reason], how it ended in a few plain words ("Bob's life reached 0", "Bob conceded", "Agreed: Infinite combo"), empty
  * when nothing more can be said.
  */
-data class GameEndText(val title: String, val reason: String) {
+data class GameEndText(val title: String, val reason: String,
+    /** TRN-169 (owner, 2026-12-14): on the game that decided a pod game's match, "You won the match 2–1" ([PodBestOfText.result]). */
+    val match: String = "") {
     companion object {
         /** [winner] (null: a draw), how it [ending]ed, why each loser lost by the rules ([causes], by account); [names]:
          * the players' names by account. */
@@ -135,6 +137,8 @@ fun GameEndDialog(text: GameEndText, waiting: String? = null, enabled: Boolean =
                         Text(text.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MenuInk)
                         if (text.reason.isNotEmpty()) Text(text.reason, style = MaterialTheme.typography.bodyLarge, color = MenuInk,
                             textAlign = TextAlign.Center)
+                        if (text.match.isNotEmpty()) Text(text.match, Modifier.testTag("game-end-match"), style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold, color = MenuInk, textAlign = TextAlign.Center)
                         if (waiting != null) Text(waiting, style = MaterialTheme.typography.bodyMedium,
                             color = MenuInk.copy(alpha = .7f), textAlign = TextAlign.Center)
                 }

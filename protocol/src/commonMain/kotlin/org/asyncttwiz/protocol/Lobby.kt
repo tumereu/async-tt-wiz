@@ -28,7 +28,10 @@ import kotlinx.serialization.Serializable
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val deckSettings: DeckSettings = DeckSettings(),
     /** DRF-039 (owner, 2026-11-23): a pod game that carried on past its pod's cancelled draft: it keeps [podId], [podName]
      * and its pod deck, but no longer belongs to the pod (not in its Games tab, no Pod chat, its deck its own). Omitted when false. */
-    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val podOrphaned: Boolean = false)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val podOrphaned: Boolean = false,
+    /** DRF-342, LOB-284 (owner, 2026-12-14): a pod game's match: the pod's match length and the game's finished games. Null
+     * outside a pod and in a game a cancelled draft orphaned ([podOrphaned]); kept once its pod is gone (DRF-042). */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val podMatch: PodMatch? = null)
 
 /**
  * TRN-065 (owner 2026-11-09): how the last match ended, after a concession or an accepted suggestion, kept from its end until

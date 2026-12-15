@@ -1,0 +1,1 @@
+Bob conceded the third game of a best-of-3 pod match at 1–1: Alice's result dialog reads "You won", "Bob conceded" and under it "You won the match 2–1".

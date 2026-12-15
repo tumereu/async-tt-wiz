@@ -342,7 +342,9 @@ private fun NewPodScreen(controller: PodController) {
             if (support?.supported == false) Text(AUTOMATUM_SOURCE_BLOCKED, Modifier.testTag("automatum-blocked"),
                 color = MaterialTheme.colorScheme.error)
             // DRF-319 (owner 2026-11-26): the Game settings every game started from the pod begins with, at the form's end
-            PodGameSettingsCard(draft.settings.gameSettings, true) { value -> controller.newSettings { it.copy(gameSettings = value) } }
+            // DRF-342 (owner, 2026-12-14): the match length, chosen here only
+            PodGameSettingsCard(draft.settings.gameSettings, true, draft.bestOf, controller::newBestOf) { value ->
+                controller.newSettings { it.copy(gameSettings = value) } }
         }
         Button(controller::create, Modifier.fillMaxWidth().padding(horizontal = 8.dp), enabled = (draft.cubeId != null || draft.set != null) && draft.name.isNotBlank() &&
             draft.settings.let { it.validate(it.seats(2)) }.isEmpty() && state.pending == 0 && !state.uncertain && state.sourcePreview == null &&
@@ -467,7 +469,8 @@ private fun PodSetupScreen(controller: PodController, detail: PodDetail, account
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         // DRF-319 (owner 2026-11-26): the Game settings every game started from the pod begins with, at the screen's end
-        PodGameSettingsCard(settings.gameSettings, enabled) { value -> controller.editSettings { it.copy(gameSettings = value) } }
+        // DRF-342: the match length, fixed once the pod is made, greyed for everyone
+        PodGameSettingsCard(settings.gameSettings, enabled, detail.bestOf) { value -> controller.editSettings { it.copy(gameSettings = value) } }
     }
 }
 

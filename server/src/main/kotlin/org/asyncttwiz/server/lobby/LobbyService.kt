@@ -129,8 +129,10 @@ class LobbyService(private val runtime: ServiceRuntime) {
                 "coalesce(to_char(coalesce(s.next_stop_at, (SELECT e.created_at FROM engine_event e WHERE e.play_id = s.play_id " +
                 "AND e.id = s.local_head)) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), ''), ',' ORDER BY s.account_id) " +
                 "FROM engine_seat s WHERE s.play_id = {0})", String::class.java, DSL.`val`(play, UUID::class.java))
+        val match = if (game.podBestOf == null || game.podOrphaned == true) DSL.inline(null, String::class.java)
+            else podMatchField(DSL.`val`(game.id, UUID::class.java), DSL.`val`(game.podBestOf, Int::class.java), DSL.`val`(game.podOrphaned, Boolean::class.java))
         val identities = sql.select(INVITATION.STATE, inviter.USERNAME, recipient.USERNAME,
-            inviter.AVATAR_SCRYFALL_ID, inviter.AVATAR_FACE, recipient.AVATAR_SCRYFALL_ID, recipient.AVATAR_FACE, seats).from(INVITATION)
+            inviter.AVATAR_SCRYFALL_ID, inviter.AVATAR_FACE, recipient.AVATAR_SCRYFALL_ID, recipient.AVATAR_FACE, seats, match).from(INVITATION)
             .join(inviter).on(inviter.ID.eq(game.inviterId)).join(recipient).on(recipient.ID.eq(game.recipientId))
             .where(INVITATION.ID.eq(game.currentInvitation)).fetchSingle()
         val engine = identities.value8()?.split(",")?.map { it.split("|") }
@@ -147,7 +149,30 @@ class LobbyService(private val runtime: ServiceRuntime) {
             game.revision.toString(), game.currentPlay?.toString(),
             holder,
             activity ?: game.updatedAt!!.toInstant().toString(), game.podId?.toString(), game.podName, game.podInvitationHeld == true, assumeReveals(game),
-            resultNotice(game), org.asyncttwiz.server.decks.Lending.settings(game), game.podOrphaned == true)
+            resultNotice(game), org.asyncttwiz.server.decks.Lending.settings(game), game.podOrphaned == true, podMatch(game.id, identities.value9()))
+    }
+
+    /**
+     * DRF-342, LOB-284 (owner, 2026-12-14): a pod game's match in one value, "<best of>;<play>|<winner>,…": the match length
+     * it took from its pod ([bestOf]) and its finished games oldest first (a draw's winner empty), read from its match
+     * records; null outside a pod and in a game a cancelled draft orphaned ([orphaned]). Correlated on [game], so a list
+     * reads it in its own query.
+     */
+    private fun podMatchField(game: org.jooq.Field<UUID?>, bestOf: org.jooq.Field<Int?>, orphaned: org.jooq.Field<Boolean?>) =
+        DSL.field("(CASE WHEN {1} IS NOT NULL AND {2} IS NOT TRUE THEN {1}::text || ';' || coalesce((SELECT string_agg(m.play_id::text " +
+            "|| '|' || coalesce((SELECT pl -> 'account' ->> 'accountId' FROM jsonb_array_elements(m.record::jsonb -> 'players') pl " +
+            "WHERE pl ->> 'result' = 'WIN' LIMIT 1), ''), ',' ORDER BY m.ended_at, m.id) FROM match_record m WHERE m.game_id = {0} " +
+            "AND m.finished), '') END)", String::class.java, game, bestOf, orphaned)
+
+    /** [podMatchField]'s value as a [PodMatch]. */
+    private fun podMatch(game: UUID, value: String?): PodMatch? = value?.let {
+        StoredData.decode("pod match", game) {
+            val (bestOf, games) = it.split(";", limit = 2)
+            PodMatch(bestOf.toInt(), games.split(",").filter(String::isNotEmpty).map { entry ->
+                val (play, winner) = entry.split("|", limit = 2)
+                PodMatchGame(play, winner.ifEmpty { null })
+            })
+        }
     }
 
     /**
@@ -210,8 +235,9 @@ class LobbyService(private val runtime: ServiceRuntime) {
             "AND e.id = s.local_head)) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), ''), ',' ORDER BY s.account_id) " +
             "FROM engine_seat s WHERE s.play_id = {0}) END)", String::class.java, GAME.CURRENT_PLAY, GAME.LIFECYCLE)
         val ids = games.map { it.id }
+        val match = podMatchField(GAME.ID, GAME.POD_BEST_OF, GAME.POD_ORPHANED)
         val identities = sql.select(GAME.ID, INVITATION.STATE, inviter.USERNAME, recipient.USERNAME, inviter.AVATAR_SCRYFALL_ID,
-            inviter.AVATAR_FACE, recipient.AVATAR_SCRYFALL_ID, recipient.AVATAR_FACE, seats).from(GAME)
+            inviter.AVATAR_FACE, recipient.AVATAR_SCRYFALL_ID, recipient.AVATAR_FACE, seats, match).from(GAME)
             .join(INVITATION).on(INVITATION.ID.eq(GAME.CURRENT_INVITATION))
             .join(inviter).on(inviter.ID.eq(GAME.INVITER_ID)).join(recipient).on(recipient.ID.eq(GAME.RECIPIENT_ID))
             .where(GAME.ID.`in`(ids)).fetch().associateBy { it.get(GAME.ID) }
@@ -240,7 +266,7 @@ class LobbyService(private val runtime: ServiceRuntime) {
                 game.revision.toString(), game.currentPlay?.toString(),
                 holder,
                 activity ?: game.updatedAt!!.toInstant().toString(), game.podId?.toString(), game.podName, game.podInvitationHeld == true, assumeReveals(game),
-            resultNotice(game), org.asyncttwiz.server.decks.Lending.settings(game), game.podOrphaned == true)
+            resultNotice(game), org.asyncttwiz.server.decks.Lending.settings(game), game.podOrphaned == true, podMatch(game.id, row.value10()))
         } }
     }
 

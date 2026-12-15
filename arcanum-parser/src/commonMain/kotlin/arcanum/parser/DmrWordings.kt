@@ -68,7 +68,7 @@ internal object Dmr {
     val CYCLES_A_CARD = Regex("""(you|a player|an opponent) cycles? (a|another) card""")
     // dmr chunk 07
     val PREVENT_COMBAT_TO_AND_BY_THIS_TURN = Regex("""Prevent all combat damage that would be dealt to and dealt by (that creature|it|target creature) this turn\.""")
-    val TAKES_EXTRA_TURNS = Regex("""(Target player|Target opponent) takes (an|\w+) extra turns? after this one\.""")
+    val TAKES_EXTRA_TURNS = Regex("""(?:(Target player|Target opponent) takes|Take) (an|\w+) extra turns? after this one\.""") // m21 chunk 02: Take
     val OTHER_THAN_SELF = Regex("""(\w+) an? (.+?) other than (this \w+)""")
     val SEARCH_TARGET_PLAYERS_LIBRARY_EXILE = Regex("""Search target (player|opponent)'s library for (\w+) cards? and exile (?:them|it)\.""")
     val MAY_PUT_FROM_HAND_SHARING_WITH_EACH_TAPPED = Regex("""You may put an? (.+?) from your hand that shares an? (creature type|color|card type) with each (?:creature|permanent) tapped this way onto the battlefield\.""")

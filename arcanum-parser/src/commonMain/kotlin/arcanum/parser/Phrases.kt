@@ -454,8 +454,9 @@ internal object Filters {
                     *modifiers.map { word(it) ?: return null }.toTypedArray())
         }
         // otj chunk 01: "multicolored instant or sorcery": a leading colour word describes every card-type alternative (CR 105.2)
+        // m21 chunk 02: also before a plural noun: "red instant or sorcery cards" (from "red instant and/or sorcery cards")
         if (phrase.contains(" or ")) {
-            val list = phrase.split(LazyRegexes.OR_LIST).filter { it.isNotEmpty() }.map { it.removeArticle() }
+            val list = phrase.removeSuffix(" cards").split(LazyRegexes.OR_LIST).filter { it.isNotEmpty() }.map { it.removeArticle() }
             val first = list.first().split(' ')
             if (list.size > 1 && first.size == 2 && (first[0] == "multicolored" || first[0] == "monocolored" || first[0] in COLORS) && (listOf(first[1]) + list.drop(1)).all { it in CARD_TYPES })
                 return all(ObjectFilter.Or((listOf(first[1]) + list.drop(1)).map { word(it) ?: return null }), word(first[0]) ?: return null)

@@ -1,0 +1,19 @@
+package arcanum.parser
+
+/** Regular expressions of Core Set 2021 (m21) wordings read in [Sentences]. */
+internal object M21 {
+    // m21 chunk 02: Chandra, Flame's Catalyst: "Until end of turn, you may cast spells from your hand without paying their mana costs." (read as
+    // "… until end of turn.")
+    val MAY_CAST_FROM_HAND_FREE_UNTIL_EOT = Regex("""You may cast spells from your hand without paying their mana costs until end of turn\.""")
+    // m21 chunk 02: Kitesail Freebooter: "Exile that card until this creature leaves the battlefield." (after "You choose … from it.")
+    val EXILE_THAT_CARD_UNTIL_LEAVES = Regex("""Exile that card until (.+) leaves the battlefield\.""")
+    // m21 chunk 02: Chandra, Heart of Fire: "Search your graveyard and library for any number of red instant and/or sorcery cards, exile them, then
+    // shuffle."
+    val SEARCH_GRAVEYARD_AND_LIBRARY_ANY_EXILE = Regex("""Search your graveyard and library for any number of (.+?), exile them, then shuffle\.""")
+    // m21 chunk 02: Containment Priest: "If a nontoken creature would enter and it wasn't cast, exile it instead."
+    val WOULD_ENTER_NOT_CAST_EXILE_INSTEAD = Regex("""If an? (.+?) would enter and it wasn't cast, exile it instead\.""")
+    // m21 chunk 02: Conspicuous Snoop: "As long as the top card of your library is a Goblin card, this creature has all activated abilities of that card."
+    val TOP_CARD_IS_HAS_ITS_ACTIVATED_ABILITIES = Regex("""As long as the top card of your library is an? (.+?), (.+) has all activated abilities of that card\.""")
+    // m21 chunk 02: Teferi, Master of Time: "You may activate loyalty abilities of Teferi on any player's turn any time you could cast an instant."
+    val MAY_ACTIVATE_OWN_LOYALTY_AT_INSTANT_SPEED = Regex("""You may activate loyalty abilities of (.+) on any player's turn any time you could cast an instant\.""")
+}

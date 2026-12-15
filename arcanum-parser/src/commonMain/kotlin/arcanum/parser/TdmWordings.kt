@@ -45,7 +45,7 @@ internal object Tdm {
     // tdm chunk 05: "Target creature gets +1/-1 until end of turn. When it dies under your control this turn, draw two cards."
     val WHEN_IT_DIES_UNDER_YOUR_CONTROL_THIS_TURN = Regex("""When it dies under your control this turn, (.+)""")
     // tdm chunk 05: "target creature an opponent controls gets -2/-2 until end of turn and target creature you control gets +2/+2 until end of turn"
-    val TWO_TARGETS_GET = Regex("""[Tt]arget (.+?) gets ([+-]\d+)/([+-]\d+) until end of turn and target (.+?) gets ([+-]\d+)/([+-]\d+) until end of turn\.""")
+    val TWO_TARGETS_GET = Regex("""[Tt]arget (.+?) gets ([+-]\d+)/([+-]\d+) until end of turn and (?:target |(?=another target ))((?:another target )?.+?) gets ([+-]\d+)/([+-]\d+) until end of turn\.""") // m21 chunk 02: another
     // tdm chunk 05: "You may cast this card from your graveyard. If you do, it enters with a finality counter on it."
     val MAY_CAST_FROM_GRAVEYARD_ENTERS_WITH = Regex("""You may cast (.+?) from your graveyard\. If you do, (?:it|he|she|they) enters? with an? (\S+) counter on (?:it|him|her|them)\.""")
     // tdm chunk 05: "Target opponent exiles a creature they control and their graveyard."

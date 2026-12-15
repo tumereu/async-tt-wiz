@@ -62,6 +62,9 @@ internal object Bro {
         val color = arcanum.api.Color.of(each[0].single()) ?: return null
         return arcanum.api.Value.Half(arcanum.api.Value.ManaSpent(color = color, of = of), roundUp = false)
     }
+    // bro chunk 09: "That player shuffles, then draws a card for each card exiled from their hand this way."; m21 chunk 02: "… then creates a 2/2 black Zombie
+    // creature token for each …"
+    val SHUFFLES_THEN_FOR_EACH_EXILED_FROM_HAND = Regex("""That player shuffles, then (?:draws a card|creates (an? .+? tokens?)) for each card exiled from their hand this way\.""")
 }
 
 /** Conditions of The Brothers' War (BRO) wordings. */

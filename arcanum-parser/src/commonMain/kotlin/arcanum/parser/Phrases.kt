@@ -1232,8 +1232,8 @@ internal object Events {
         // chunk 50: "you cast a spell from anywhere other than your hand" (CR 601.2a: cast from where it was)
         YOU_CAST_NOT_FROM_HAND.matchEntire(text)?.let { m ->
             val notFromHand = ObjectFilter.Not(ObjectFilter.WasCast(Zone.Hand))
-            val spell = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { Filters.all(Filters.noun(it) ?: return null, notFromHand) } ?: notFromHand
-            return EventPattern.Cast(spell = spell, by = PlayerFilter.You)
+            val spell = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { Filters.all(Filters.noun(it) ?: return null, notFromHand) } ?: notFromHand
+            return EventPattern.Cast(spell = spell, by = if (m.groupValues[1] == "you") PlayerFilter.You else PlayerFilter.Opponent)
         }
         // chunk 36: "the beginning of each end step": every player's
         BEGINNING_OF_EACH.matchEntire(text)?.let { m -> return EventPattern.StepBegins(STEPS[m.groupValues[1]] ?: return null, whose = PlayerFilter.Any) }
@@ -1528,7 +1528,8 @@ internal object Events {
     // chunk 47
     private val PLAYER_SACRIFICES = Regex("""(a player|an opponent) sacrifices an? (.+)""")
     // chunk 50
-    private val YOU_CAST_NOT_FROM_HAND = Regex("""you cast an? (?:(.+) )?spell from anywhere other than your hand""")
+    // m21 chunk 04b: also "an opponent casts a spell from anywhere other than their hand"
+    private val YOU_CAST_NOT_FROM_HAND = Regex("""(you|an opponent) casts? an? (?:(.+) )?spell from anywhere other than (?:your|their) hand""")
     private val BEGINNING_OF_EACH = Regex("""the beginning of each (upkeep|end step)""")
     private val PUT_INTO_YOUR_GRAVEYARD_FROM_ANYWHERE = Regex("""(.+) (?:is|are) put into (your graveyard|graveyards) from anywhere""")
     // chunk 52
@@ -1595,6 +1596,12 @@ internal object Conditions {
         Mh2Phrases.condition(text, self)?.let { return it } // mh2
         DftPhrases.condition(text)?.let { return it } // dft
         ZnrPhrases.condition(text)?.let { return it } // znr
+        // m21 chunk 04b: "you control two or more nonland, nontoken permanents with the same name as one another": one of them shares a name with
+        // another (CR 201.2, 201.2a: an object doesn't share a name with itself)
+        M21.CONTROL_TWO_WITH_SAME_NAME.matchEntire(text)?.let { m ->
+            val yours = Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You))
+            return Condition.Exists(Filters.all(yours, ObjectFilter.SameNameAs(arcanum.api.Objects.Each(yours), other = true)), atLeast = 1)
+        }
         TdmPhrases.condition(text)?.let { return it } // tdm
         EoePhrases.condition(text, self)?.let { return it } // eoe
         FinPhrases.condition(text, self)?.let { return it } // fin

@@ -35,5 +35,7 @@ internal object M21 {
     // into your hand, then shuffle."
     val SEARCH_NAMED_AND_OR_NAMED_REVEAL_HAND = Regex("""Search your library for (a card named .+? and/or a card named .+?), reveal them, put them into your hand, then shuffle\.""")
     // m21 chunk 04a: Transmogrify: "That player puts that card onto the battlefield, then shuffles the rest into their library." (after revealing until)
+    // m21 chunk 04b: Chrome Replicator: "you control two or more nonland, nontoken permanents with the same name as one another"
+    val CONTROL_TWO_WITH_SAME_NAME = Regex("""you control two or more (.+?) with the same name as one another""")
     val PUTS_THAT_CARD_ONTO_BATTLEFIELD_SHUFFLES_REST = Regex("""That player puts that card onto the battlefield, then shuffles the rest into their library\.""")
 }

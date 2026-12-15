@@ -201,6 +201,6 @@ internal object Mkm {
     // the battlefield. If you search your library this way, shuffle."
     val MAY_SEARCH_ZONES_FOR_NAMED_PUT_ONTO_BATTLEFIELD = Regex("""[Yy]ou may search your ((?:\w+, )*\w+ and/or \w+) for (a card named .+?) and put (?:them|it) onto the battlefield\. If you search your library this way, shuffle\.""")
     // mkm chunk 10: "Whenever an opponent attacks with creatures, if two or more of those creatures are attacking you and/or planeswalkers you control, that
-    // opponent loses 3 life and you draw a card."
-    val OPPONENT_ATTACKS_WITH_N_ATTACKING_YOU = Regex("""Whenever an opponent attacks with creatures, if (\w+) or more of those creatures are attacking you and/or planeswalkers you control, that opponent loses (\d+) life and (.+)\.""")
+    // opponent loses 3 life and you draw a card."; m21 chunk 04b: also "…, draw a card." (no life loss)
+    val OPPONENT_ATTACKS_WITH_N_ATTACKING_YOU = Regex("""Whenever an opponent attacks with creatures, if (\w+) or more of those creatures are attacking you and/or planeswalkers you control, (?:that opponent loses (\d+) life and )?(.+)\.""")
 }

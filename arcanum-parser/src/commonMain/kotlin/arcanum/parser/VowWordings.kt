@@ -77,7 +77,7 @@ internal object Vow {
     // vow chunk 08: "it's a 0/0 Construct artifact in addition to its other types" (a copy exception: power and toughness, subtypes and card types)
     val COPY_EXCEPT_PT_SUBTYPE_TYPE_IN_ADDITION = Regex("""it's an? (\d+)/(\d+) ([A-Z]\w+(?: [A-Z]\w+)*) ([a-z]+(?: [a-z]+)*) in addition to its other types""")
     // vow chunk 08: 'it has "This token gets +1/+1 for each Construct you control."' (a copy exception: a quoted ability)
-    val COPY_EXCEPT_HAS_QUOTED = Regex("""(?:it )?has "(.+)"""")
+    val COPY_EXCEPT_HAS_QUOTED = Regex("""(?:it |the token )?has "(.+)"""") // iko chunk 04: also "the token has"
     // vow chunk 08: Cemetery Desecrator: "exile another card from a graveyard. When you do, choose one —" (after the trigger's comma)
     val EFFECT_WHEN_YOU_DO_CHOOSE = Regex("""([^.]+\.) When you do, (choose .+)""")
     // vow chunk 08: Cemetery Desecrator: "Remove X counters from target permanent, where X is …" (any kinds, the remover's choice)

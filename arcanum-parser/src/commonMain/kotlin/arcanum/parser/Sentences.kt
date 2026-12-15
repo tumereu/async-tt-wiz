@@ -3141,6 +3141,9 @@ internal class Sentences(
             // woe chunk 10: "When this creature enters, if it isn't a token, …" (the object of the event, CR 603.4, 111.1)
             else if (it.groupValues[1] == "it isn't a token")
                 arcanum.api.Condition.Not(arcanum.api.Condition.ObjectMatches(that(trigger), ObjectFilter.Category(arcanum.api.ObjectCategory.Token)))
+            // iko chunk 04: Mythos of Illuna's token: "When this token enters, if it's a creature, …" (a copy of a noncreature permanent isn't, CR 603.4)
+            else if (Iko.ITS_A_TYPE.matches(it.groupValues[1])) arcanum.api.Condition.ObjectMatches(that(trigger),
+                Filters.noun(Iko.ITS_A_TYPE.matchEntire(it.groupValues[1])!!.groupValues[1]) ?: return null)
             // snc chunk 08: "Whenever you cast a spell, if its mana value is equal to 1 plus the number of soul counters on this enchantment, …" (the
             // spell's, CR 603.4)
             else if (trigger.events.singleOrNull() is EventPattern.Cast && Snc.ITS_MANA_VALUE_IS_EQUAL_TO.matches(it.groupValues[1]))
@@ -5088,6 +5091,15 @@ internal class Sentences(
 
     /** iko: single sentences. */
     private fun ikoEffect(sentence: String, context: Context): List<Step>? {
+        // iko chunk 04: Death's Oasis: "Then return a creature card with lesser mana value than the creature that died from your graveyard to your
+        // hand." (not targeted: chosen as it resolves, one if there is one, CR 608.2d; the creature as it last existed, CR 603.10a)
+        Iko.RETURN_WITH_LESSER_MANA_VALUE_THAN_TO_HAND.matchEntire(sentence)?.let { m ->
+            val than = Values.value("the mana value of " + m.groupValues[2]) ?: return null
+            val filter = Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ManaValue(arcanum.api.Comparison.Less, than),
+                ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))))
+        }
         // iko chunk 02: Illuna, Apex of Wishes: "Put that card onto the battlefield or into your hand." (you choose as it resolves, CR 608.2d)
         if (Iko.PUT_IT_ONTO_BATTLEFIELD_OR_INTO_HAND.matches(sentence)) {
             val it = context.it ?: return null
@@ -14421,7 +14433,11 @@ internal class Sentences(
             // snc chunk 04: "When it connives this way" follows only that creature's connive
             if (m.groupValues[2].isNotEmpty() && first.none { ((it as? Step.Do)?.effect as? Effect.Action)?.action is arcanum.api.KeywordAction.Connive }) return@let
             announcedX = true
-            val reflexive = try { instructions(m.groupValues[3]) } finally { announcedX = false } ?: return@let
+            // iko chunk 04: "Return target creature card from your graveyard to the battlefield. When you do, it fights …": "it" is the permanent
+            // the action put onto the battlefield (CR 400.7, 603.12), not the spell
+            val entered = ((first.lastOrNull() as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.to.zone == Zone.Battlefield }
+                ?.let { move -> move.postBind?.let { Objects.Bound(it) } ?: move.objects }
+            val reflexive = try { instructions(m.groupValues[3], it = entered) } finally { announcedX = false } ?: return@let
             // CR 603.12, 107.1c: after "any number" (a choice that may be empty) the trigger needs the action to have happened to
             // something: zero chosen ("Tap any number of untapped creatures you control" tapping none) is no event, no trigger
             val anyNumber = first.filterIsInstance<Step.Choose>().lastOrNull { (it.choice as? arcanum.api.Choice.Objects)?.min == Value.Fixed(0) }
@@ -27528,7 +27544,11 @@ internal class Sentences(
             val exiledKey = exiledThisWay
             val lastKnown = exiledKey != null && " copy of that creature" in sentence && context.it == Objects.EventObject(arcanum.api.EventRole.After)
             val of = if (m.groupValues[2].isNotEmpty()) Objects.AttachedTo(Objects.Self)
-                else if (lastKnown) Objects.EventObject(arcanum.api.EventRole.Before) else context.it ?: return null
+                else if (lastKnown) Objects.EventObject(arcanum.api.EventRole.Before)
+                // iko chunk 04: Mythos of Illuna, "If {R}{G} was spent to cast this spell, instead create a token that's a copy of that permanent":
+                // the target an earlier sentence named (CR 608.2c)
+                else context.it ?: context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects && " copy of that " in sentence }?.let { Objects.Target(it.name) }
+                    ?: return null
             val keeps = exiledKey != null && "the exiled card" in m.groupValues[3]
             val except = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { copyExceptions(it, exiled = if (keeps) Objects.Remembered(exiledKey!!) else null) ?: return null }.orEmpty()
             val attacking = m.groupValues[1].isNotEmpty()

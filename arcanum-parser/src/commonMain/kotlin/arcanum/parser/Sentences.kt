@@ -11542,6 +11542,15 @@ internal class Sentences(
             return listOf(apply(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Not(ObjectFilter.Or(except)),
                 arcanum.api.RecipientFilter(), combat = true))), null))
         }
+        // thb chunk 04: Protean Thaumaturge: "you may have this creature become a copy of another target creature, except it has this ability." (the
+        // copy effect has no end, layer 1, CR 707.2; the exception keeps this ability, CR 707.9b; "another": not itself, CR 115.3)
+        Thb.MAY_BECOME_COPY_OF_ANOTHER_TARGET_EXCEPT.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val noun = m.groupValues[2]
+            val target = context.target(Filters.slotName(noun), Filters.noun("another $noun") ?: return null)
+            val except = gtcCopyExceptions("it ${m.groupValues[3]}") ?: return null
+            return listOf(Step.May(listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CopyOf(target, except)), Affected.Objects(Objects.Self),
+                arcanum.api.Duration.Indefinitely))), player = Players.You))
+        }
         // gtc chunk 10: "Prevent all combat damage that would be dealt this turn by creatures with no +1/+1 counters on them."
         Gtc.PREVENT_ALL_COMBAT_DAMAGE_BY.matchEntire(sentence)?.let { m ->
             val sources = Filters.noun(m.groupValues[1]) ?: return null

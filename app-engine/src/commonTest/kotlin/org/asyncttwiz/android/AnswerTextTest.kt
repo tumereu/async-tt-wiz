@@ -93,7 +93,7 @@ class AnswerTextTest {
         assertEquals("Bob chose · Bob's Ember Cub: don't pay", read(declined, "alice"))
     }
 
-    // HIS-289: Alice's answer for her Ember Sage ends the step: one line names every creature with how it came out, (HIS-288, owner
+    // HIS-289: Alice's answer for her Ember Sage ends the step: one line names every creature with how it came out, (HIS-290, owner
     // 2026-12-15) then that the spell resolved
     @Test fun theAnswerThatEndsTheStepNamesEveryObject() {
         val alices = Pending(may(1, alice), resolving, about = listOf(sage), answered = listOf(AnsweredFor(listOf(cub), may(0, bob), Answer.YesNo(true))))
@@ -166,7 +166,7 @@ class AnswerTextTest {
         assertEquals("You put Ember Cub on top of your library", read(fromHand, "bob"))
     }
 
-    // HIS-288 (owner, 2026-12-15): an answer that finishes a spell says it resolved and what it countered: Bob doesn't pay for Alice's
+    // HIS-290 (owner, 2026-12-15): an answer that finishes a spell says it resolved and what it countered: Bob doesn't pay for Alice's
     // "counter target spell unless its controller pays {2}"; his spell was countered, hers resolved
     @Test fun anAnswerSaysWhatItsResolutionEnded() {
         val sparkItem = StackItem(spark, StackItemKind.Spell, bob, spark, null, timestamp = 31)
@@ -179,7 +179,7 @@ class AnswerTextTest {
         assertEquals("Bob didn't pay {2} · Storm Spark was countered · Tide of Culling resolved", read(event, "alice"))
     }
 
-    // HIS-288 (owner, 2026-12-15): the answers an event holds after its acting input (engine-automatic, I-D56 §6) are said too: Bob's pass
+    // HIS-291 (owner, 2026-12-15): the answers an event holds after its acting input (engine-automatic, I-D56 §6) are said too: Bob's pass
     // resolves Alice's spell, which asked him a "you may pay" he couldn't pay (declined for him), and his trigger's only target was chosen
     @Test fun answersAfterTheActingInputAreSaid() {
         val pay = Decision.May(DecisionId("w/0.0"), bob, wave, "Pay {2}?", Cost(listOf(CostPart.Mana(arcanum.api.ManaCost.parse("{2}")!!))), payable = false)

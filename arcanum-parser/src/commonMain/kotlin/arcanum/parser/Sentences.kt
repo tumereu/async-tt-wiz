@@ -9106,9 +9106,11 @@ internal class Sentences(
             val who = if (m.groupValues[1] == "opponent") PlayerFilter.Opponent else PlayerFilter.Any
             val theirs = ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound("player")))
             val types = listOf(CardType.Artifact, CardType.Battle, CardType.Creature, CardType.Enchantment, CardType.Land, CardType.Planeswalker)
+            // Each of the six questions names its type, in the card's words from the chooser's side ("Choose an artifact you control.")
             val choices = types.map { type ->
+                val word = type.toString().lowercase()
                 Step.Choose(arcanum.api.Choice.Objects(Filters.all(ObjectFilter.Type(type), theirs), Value.Fixed(1), Value.Fixed(1)),
-                    bind = "kept ${type.toString().lowercase()}", chooser = Players.Bound("player"))
+                    bind = "kept $word", chooser = Players.Bound("player"), text = "Choose ${if (word.first() in "aeiou") "an" else "a"} $word you control.")
             }
             val rest = Objects.Except(Objects.Each(Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Permanent), theirs)),
                 Objects.Union(choices.map { Objects.Bound(it.bind) }))
@@ -28965,10 +28967,12 @@ internal class Sentences(
             val who = if (m.groupValues[1] == "opponent") PlayerFilter.Opponent else PlayerFilter.Any
             val theirs = ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound("player")))
             val among = Filters.noun(m.groupValues[3].removeSuffix("s")) ?: return@let
-            val types = m.groupValues[2].split(", and ", ", ").map { it.substringAfter(' ') }
-            val choices = types.map { type ->
+            val named = m.groupValues[2].split(", and ", ", ")
+            // Each question names its type, in the card's words from the chooser's side ("Choose an artifact from among the nonland
+            // permanents you control.")
+            val choices = named.map { it.substringAfter(' ') to it }.map { (type, said) ->
                 Step.Choose(arcanum.api.Choice.Objects(Filters.all(Filters.noun(type) ?: return@let, among, theirs), Value.Fixed(1), Value.Fixed(1)),
-                    bind = "kept $type", chooser = Players.Bound("player"))
+                    bind = "kept $type", chooser = Players.Bound("player"), text = "Choose $said from among the ${m.groupValues[3]} you control.")
             }
             val rest = Objects.Except(Objects.Each(Filters.all(among, theirs)), Objects.Union(choices.map { Objects.Bound(it.bind) }))
             return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(who)), "player", together = true, steps = choices + Step.Do(Effect.Sacrifice(rest))))

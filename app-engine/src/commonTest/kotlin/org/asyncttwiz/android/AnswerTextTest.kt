@@ -60,12 +60,14 @@ class AnswerTextTest {
     private val sageBefore = card(sage, alice, Zone.Battlefield, "Ember Sage", 3)
     private val sageGone = card(sageAfter, alice, Zone.Graveyard, "Ember Sage", 4)
     private val item = StackItem(wave, StackItemKind.Spell, alice, wave, null, announced = mapOf("X" to 4), timestamp = 30)
+    private val spark = id("bob.spark")
+    private val sparkGone = card(ObjectId.Card(spark.card, 1), bob, Zone.Graveyard, "Storm Spark", 7)
     private val sacrifice = Change.ZoneChange(listOf(Move(sageBefore, sageGone, 0, 0, meanings = listOf(Meaning.Sacrificed))))
 
     /** The board after Alice's Ember Sage was sacrificed to Alice's Tide of Culling (its X 4): Bob's Ember Cub stays. */
     private val state = GameState.of(
-        players = listOf(PlayerState(alice, 20, graveyard = listOf(sageAfter)), PlayerState(bob, 16)),
-        objects = listOf(card(wave, alice, Zone.Stack, "Tide of Culling", 1), card(cub, bob, Zone.Battlefield, "Ember Cub", 2), sageGone)
+        players = listOf(PlayerState(alice, 20, graveyard = listOf(sageAfter)), PlayerState(bob, 16, graveyard = listOf(sparkGone.id))),
+        objects = listOf(card(wave, alice, Zone.Stack, "Tide of Culling", 1), card(cub, bob, Zone.Battlefield, "Ember Cub", 2), sageGone, sparkGone)
             .associateBy { it.id },
         battlefield = listOf(cub), stack = listOf(wave), stackItems = mapOf(wave to item),
         turn = TurnState(3, alice, TurnStep.PrecombatMain), priority = PriorityState(alice),
@@ -91,12 +93,13 @@ class AnswerTextTest {
         assertEquals("Bob chose · Bob's Ember Cub: don't pay", read(declined, "alice"))
     }
 
-    // HIS-289: Alice's answer for her Ember Sage ends the step: one line names every creature with how it came out
+    // HIS-289: Alice's answer for her Ember Sage ends the step: one line names every creature with how it came out, (HIS-288, owner
+    // 2026-12-15) then that the spell resolved
     @Test fun theAnswerThatEndsTheStepNamesEveryObject() {
         val alices = Pending(may(1, alice), resolving, about = listOf(sage), answered = listOf(AnsweredFor(listOf(cub), may(0, bob), Answer.YesNo(true))))
         val event = event("alice", Answer.YesNo(false), alices, null, sacrifice, Change.StackItemRemoved(item, 0))
-        assertEquals("You chose · Bob's Ember Cub: paid 4 life · your Ember Sage: sacrificed", read(event, "alice"))
-        assertEquals("Alice chose · your Ember Cub: paid 4 life · Alice's Ember Sage: sacrificed", read(event, "bob"))
+        assertEquals("You chose · Bob's Ember Cub: paid 4 life · your Ember Sage: sacrificed · Tide of Culling resolved", read(event, "alice"))
+        assertEquals("Alice chose · your Ember Cub: paid 4 life · Alice's Ember Sage: sacrificed · Tide of Culling resolved", read(event, "bob"))
         // HIS-240: each object in its player's colour
         val marks = EngineEventText.marks(event, state, "bob", names, Departed.NONE)
         assertTrue(EventTextMark("your Ember Cub", "bob") in marks && EventTextMark("Alice's Ember Sage", "alice") in marks, "$marks")
@@ -118,8 +121,8 @@ class AnswerTextTest {
         assertEquals("Bob paid 4 life", one(Decision.May(d, bob, wave, text, Cost(listOf(CostPart.PayLife(Value.Fixed(4))))), Answer.YesNo(true)))
         assertEquals("Bob didn't pay {1}", one(Decision.May(d, bob, wave, "Pay {1}?", Cost(listOf(CostPart.Mana(arcanum.api.ManaCost.parse("{1}")!!)))), Answer.YesNo(false)))
         assertEquals("Bob chose yes · You may draw a card.", one(Decision.May(d, bob, wave, "You may draw a card."), Answer.YesNo(true)))
-        assertEquals("Bob chose Pile 2", one(Decision.ChooseOption(d, bob, wave, listOf("first", "second"),
-            piles = Decision.Piles(listOf(cub), emptyList())), Answer.Option("second")))
+        assertEquals("Bob chose Pile 2: Ember Cub", one(Decision.ChooseOption(d, bob, wave, listOf("first", "second"),
+            piles = Decision.Piles(emptyList(), listOf(cub))), Answer.Option("second")))
         assertEquals("Bob chose trample", one(Decision.ChooseOption(d, bob, wave, listOf("reach", "trample")), Answer.Option("trample")))
         assertEquals("Bob chose 3", one(Decision.ChooseNumber(d, bob, wave, 0, 5), Answer.Number(3)))
         assertEquals("Bob chose blue", one(Decision.ChooseColor(d, bob, wave, Color.all), Answer.ColorChoice(Color.Blue)))
@@ -132,5 +135,62 @@ class AnswerTextTest {
         val secret = Decision.ChooseSubtype(d, bob, wave)
         assertEquals("Bob chose", one(secret, Answer.SubtypeChoice(Subtype("Goblin")), secret = true))
         assertEquals("You chose Goblin (secret)", one(secret, Answer.SubtypeChoice(Subtype("Goblin")), "bob", secret = true))
+    }
+
+    // HIS-288 (owner, 2026-12-15): a "you may" declined reads in the card's words from the reader's side; a face-down pile by how many cards
+    @Test fun aDeclinedMayAndAFaceDownPile() {
+        fun one(decision: Decision, answer: Answer, viewer: String = "alice") =
+            read(event("bob", answer, Pending(decision, Continuation.StateBased()), null), viewer)
+        val d = DecisionId("d")
+        assertEquals("Bob didn't draw a card", one(Decision.May(d, bob, wave, "You may draw a card."), Answer.YesNo(false)))
+        assertEquals("You didn't draw a card", one(Decision.May(d, bob, wave, "You may draw a card."), Answer.YesNo(false), "bob"))
+        val graveyard = "When this creature enters, you may put a creature card you control into your graveyard."
+        assertEquals("Bob didn't put a creature card they control into their graveyard", one(Decision.May(d, bob, wave, graveyard), Answer.YesNo(false)))
+        assertEquals("You didn't put a creature card you control into your graveyard", one(Decision.May(d, bob, wave, graveyard), Answer.YesNo(false), "bob"))
+        assertEquals("Bob chose the face-down pile (2 cards)", one(Decision.ChooseOption(d, bob, wave, listOf("first", "second"),
+            piles = Decision.Piles(listOf(cub), listOf(sage, wave), secondFaceDown = true)), Answer.Option("second")))
+    }
+
+    // HIS-288 (owner, 2026-12-15), HIS-062: "its owner puts it on their choice of the top or bottom of their library" reads where the card went;
+    // one the reader couldn't see before (from Bob's hand) as "a card"
+    @Test fun theTopOrTheBottomOfALibrary() {
+        val place = Decision.ChooseOption(DecisionId("d"), bob, wave, listOf("top", "bottom"))
+        val cubCard = card(cub, bob, Zone.Battlefield, "Ember Cub", 2)
+        val inLibrary = card(ObjectId.Card(cub.card, 1), bob, Zone.Library, "Ember Cub", 5)
+        fun moved(from: GameObject) = Change.ZoneChange(listOf(Move(from, inLibrary, 0, 0)))
+        val fromField = event("bob", Answer.Option("bottom"), Pending(place, resolving), null, moved(cubCard))
+        assertEquals("Bob put Ember Cub on the bottom of their library", read(fromField, "alice"))
+        assertEquals("You put Ember Cub on the bottom of your library", read(fromField, "bob"))
+        val fromHand = event("bob", Answer.Option("top"), Pending(place, resolving), null, moved(cubCard.copy(zone = Zone.Hand)))
+        assertEquals("Bob put a card on top of their library", read(fromHand, "alice"))
+        assertEquals("You put Ember Cub on top of your library", read(fromHand, "bob"))
+    }
+
+    // HIS-288 (owner, 2026-12-15): an answer that finishes a spell says it resolved and what it countered: Bob doesn't pay for Alice's
+    // "counter target spell unless its controller pays {2}"; his spell was countered, hers resolved
+    @Test fun anAnswerSaysWhatItsResolutionEnded() {
+        val sparkItem = StackItem(spark, StackItemKind.Spell, bob, spark, null, timestamp = 31)
+        val sparkCard = card(spark, bob, Zone.Stack, "Storm Spark", 6)
+        val countered = Change.ZoneChange(listOf(Move(sparkCard, sparkGone, 0, 0,
+            meanings = listOf(Meaning.Countered))))
+        val pay = Decision.May(DecisionId("d"), bob, wave, "Pay {2}?", Cost(listOf(CostPart.Mana(arcanum.api.ManaCost.parse("{2}")!!))))
+        val event = event("bob", Answer.YesNo(false), Pending(pay, resolving), null, countered, Change.StackItemRemoved(sparkItem, 1),
+            Change.StackItemRemoved(item, 0))
+        assertEquals("Bob didn't pay {2} · Storm Spark was countered · Tide of Culling resolved", read(event, "alice"))
+    }
+
+    // HIS-288 (owner, 2026-12-15): the answers an event holds after its acting input (engine-automatic, I-D56 §6) are said too: Bob's pass
+    // resolves Alice's spell, which asked him a "you may pay" he couldn't pay (declined for him), and his trigger's only target was chosen
+    @Test fun answersAfterTheActingInputAreSaid() {
+        val pay = Decision.May(DecisionId("w/0.0"), bob, wave, "Pay {2}?", Cost(listOf(CostPart.Mana(arcanum.api.ManaCost.parse("{2}")!!))), payable = false)
+        val aim = Decision.Targets(DecisionId("t/0"), bob, cub, "target", listOf(arcanum.engine.state.TargetRef.Object(cub)), 1, 1)
+        val pass = EngineStep(Input.PassPriority(bob), emptyList())
+        val declined = EngineStep(Input.Answer(pay.id, Answer.YesNo(false)), listOf(Change.PendingSet(Pending(pay, resolving), null),
+            Change.StackItemRemoved(item, 0)))
+        val targeted = EngineStep(Input.Answer(aim.id, Answer.Targets(listOf(arcanum.engine.state.TargetRef.Object(cub)))),
+            listOf(Change.PendingSet(Pending(aim, Continuation.PlacingTriggers(emptyList())), null)))
+        val event = GameEvent("e", "p", "bob", EnginePart(0, listOf(pass, declined, targeted)))
+        assertEquals("Bob didn't pay {2} · Tide of Culling resolved · Bob targeted Bob's Ember Cub", read(event, "alice"))
+        assertEquals("You didn't pay {2} · Tide of Culling resolved · You targeted your Ember Cub", read(event, "bob"))
     }
 }

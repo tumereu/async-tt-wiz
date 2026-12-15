@@ -63,6 +63,52 @@ class EachCreatureChoiceTest : E2e() {
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")
     }
 
+    // STK-254 (owner, 2026-12-15): Alice's Ember Hoarder enters with three +1/+1 counters and she moves some onto her other creatures: how many
+    // is asked for one creature at a time in the rows, the first with its own number controls while the second waits "Later"; she moves one
+    // onto the first and two onto the second. HIS-289: the answer that ends it names both creatures with their numbers in the game log
+    @Test fun howManyCountersIsAskedOneCreatureAtATime() {
+        startGame(TestDeck("Hoarders", listOf(TestCards.mountain to 14, TestCards.oneType to 9, TestCards.twoTypes to 9, TestCards.hoarder to 8)),
+            TestDeck.glimmers(), deal = { a, _ -> listOf("Lone Goat", "Elf Bear", "Ember Hoarder").all { it in hand(a) } })
+        bothOpen()
+        bothKeep(bobAway = false)
+        waitUntil("Alice's Main 1", along = listOf(bob)) { alice.inOwnMain() }
+        for (creature in listOf("Lone Goat", "Elf Bear")) {
+            alice.playFromHand(creature, this)
+            waitUntil("her $creature on the battlefield", along = listOf(bob)) {
+                if (alice.stepArrow() == "Resolve") alice.once { alice.tap("Resolve") }
+                alice.field(creature).isNotEmpty() && alice.state.stack.isEmpty() && alice.inOwnMain()
+            }
+        }
+        alice.playFromHand("Ember Hoarder", this)
+        val asked = mutableListOf<String>()
+        waitUntil("both numbers answered, the trigger resolved", along = listOf(bob)) {
+            if (alice.stepArrow() == "Resolve" && alice.state.pending == null) alice.once { alice.tap("Resolve") }
+            val pending = alice.state.pending
+            val decision = pending?.decision
+            if (decision is Decision.May && decision.player == alice.me && alice.showsText("Yes")) alice.once { alice.text("Yes").performClick() }
+            if (decision is Decision.ChooseNumber && decision.player == alice.me) {
+                val about = cardName(alice.state, pending.about.single()).toString()
+                if (about !in asked && alice.shows(androidx.compose.ui.test.hasContentDescription("$about, asked now")) &&
+                    alice.shows(androidx.compose.ui.test.hasContentDescription("Value 0"))) alice.once {
+                    if (asked.isEmpty()) assertTrue(alice.showsText(PER_OBJECT_LATER), "the other creature waits: ${alice.screen()}")
+                    asked += about
+                    repeat(asked.size) { alice.tap("One more") }
+                    waitUntil("$about: ${asked.size}") { alice.shows(androidx.compose.ui.test.hasContentDescription("Value ${asked.size}")) }
+                    alice.node(androidx.compose.ui.test.hasTestTag("main-button") or androidx.compose.ui.test.hasText("OK")).performClick()
+                }
+            }
+            alice.state.stack.isEmpty() && alice.state.pending == null && asked.size == 2 && alice.engine { device.session.pending.isEmpty() }
+        }
+        fun moved(name: String) = alice.state.obj(alice.field(name).single())?.counters
+            ?.firstOrNull { it.kind == arcanum.api.CounterKind.PowerToughness(1, 1) }?.count ?: 0
+        assertTrue(moved(asked[0]) == 1 && moved(asked[1]) == 2, "one and two counters moved: ${alice.screen()}")
+        alice.openGameLog(this)
+        waitUntil("Alice's log naming each creature with its number: ${alice.gameLogLines()}") {
+            alice.gameLogLines().any { "your ${asked[0]}: 1" in it && "your ${asked[1]}: 2" in it && it.startsWith("You chose") }
+        }
+        assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")
+    }
+
     // STK-254, STK-256, STK-257 (owner, 2026-12-15): Alice's panel lists her two creatures, answered one at a time: the first asked now (no
     // Remember), the second "Later"; once paid, the first row says "pay 2 life" while the second is asked. Bob's phone then shows one panel
     // "Alice chose · Ember Culling" with both creatures and their answers, until his own OK

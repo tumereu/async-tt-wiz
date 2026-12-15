@@ -153,6 +153,59 @@ class PerObjectChoicePanelTest {
             "asked about is framed violet, the $first beside it.")
     }
 
+    /** Alice (Bob kept and is away) casts [spells] from her hand in order, each resolving, until a question of hers is open. */
+    private fun aliceCasts(hand: List<String>, spells: List<String>): Pair<EngineGameFixture, EngineGame> {
+        val g = EngineGameFixture(aliceCards = hand + "Mountain", bobCards = listOf("Mountain"), aliceHand = hand)
+        val alice = EngineGame(g.game.id, g.a, g.base, g.snapshot(otherKept = true)).apply { tick(1_000); keep(); tick(2_000) }
+        var now = 3_000L
+        for (spell in spells) {
+            assertIs<GameDevice.Acted.Sent>(alice.send(cast(alice, spell)))
+            alice.tick(now)
+            now += 1_000
+            var guard = 0
+            // A trigger of hers waits on the Stack: her pass resolves it
+            while (alice.device.model.engine.pending == null && alice.device.model.engine.stack.isNotEmpty() && guard++ < 5) {
+                alice.pass(); alice.tick(now); now += 1_000
+            }
+        }
+        return g to alice
+    }
+
+    // STK-254 (owner, 2026-12-15): Alice's Ember Hoarder enters with three +1/+1 counters and she moves some onto her other creatures: how
+    // many is asked for one creature at a time in the rows, the creature asked about with its number's own controls
+    @Test fun howManyCountersIsAskedForEachCreature() {
+        val c = EngineGameFixture.Choices
+        val (g, alice) = aliceCasts(listOf(c.GOAT, c.ELF_BEAR, c.HOARDER), listOf(c.GOAT, c.ELF_BEAR, c.HOARDER))
+        val may = assertIs<Decision.May>(alice.device.model.engine.pending?.decision, "the Hoarder's \"you may move\": ${alice.device.recentRecord(10)}")
+        assertIs<GameDevice.Acted.Sent>(alice.send(listOf(Input.Answer(may.id, Answer.YesNo(true)))))
+        alice.tick(20_000)
+        val pending = assertNotNull(alice.device.model.engine.pending, "the first number")
+        assertIs<Decision.ChooseNumber>(pending.decision)
+        val first = name(alice, pending.about.single())
+        val second = listOf(c.GOAT, c.ELF_BEAR).single { it != first }
+        render(g, alice, g.a)
+        compose.onNodeWithText(perObjectHint(false)).assertExists()
+        compose.onNodeWithContentDescription("$first, asked now", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText(PER_OBJECT_LATER, useUnmergedTree = true).assertExists()
+        captureShot("$SCREENSHOTS/per-object/number-first.png", "Alice's Ember Hoarder entered with three +1/+1 counters and she chose to move " +
+            "some: how many onto each other creature is asked one at a time, the $first's row highlighted with the number to choose, the " +
+            "$second waiting dimmed with \"Later\".")
+    }
+
+    // STK-260 (owner, 2026-12-15): Alice's Ember Reckoning, "Each player chooses a permanent they control of each permanent type and sacrifices
+    // the rest": with two creatures and two lands she is asked for a creature, then for a land, each question naming its type
+    @Test fun eachPermanentTypeIsAskedByName() {
+        val c = EngineGameFixture.Choices
+        val (g, alice) = aliceCasts(listOf(c.GOAT, c.ELF_BEAR, c.RECKONING), listOf(c.GOAT, c.ELF_BEAR, c.RECKONING))
+        val choose = assertIs<Decision.ChooseObjects>(alice.device.model.engine.pending?.decision, "the first type: ${alice.device.recentRecord(10)}")
+        assertEquals("Choose a creature you control.", choose.text)
+        render(g, alice, g.a)
+        compose.onNodeWithText("Choose a creature you control.", substring = true, useUnmergedTree = true).assertExists()
+        captureShot("$SCREENSHOTS/per-object/each-type-creature.png", "Alice cast her Ember Reckoning, \"Each player chooses a permanent " +
+            "they control of each permanent type and sacrifices the rest\": with her Lone Goat and Elf Bear she is asked \"Choose a creature " +
+            "you control.\" under the card's text, naming the type this question is for.")
+    }
+
     // STK-257, HIS-110 (problem report 6QKG9L): Alice pays for the first creature and not the second; Bob, catching up, gets one panel
     // "Alice chose · Ember Culling" with both creatures and their answers, all at once; Alice, who gave every answer, gets none
     @Test fun theOtherPlayerSeesEveryAnswer() {

@@ -118,6 +118,21 @@ object EngineEventText {
         fun actor(): String = step?.assumedBy?.let { by -> names.keys.firstOrNull { it != by.value }?.let { who(PlayerId(it)) } }
             ?: author()
         val input = step?.input
+        val text = firstInputText(event, input, step, state, viewer, names, departed, sight, ::who, ::author, ::actor, ::card, assumed)
+        // HIS-288 (owner, 2026-12-15): the answers after the acting input, and what an answer's resolution ended in
+        val (resolving, placing) = laterAnswers(event, state, viewer, names, departed, sight)
+        val resolved = event.engine?.changes.orEmpty().any { it is Change.StackItemRemoved }
+        val parts = when {
+            input is Input.PassPriority && resolved -> resolving + text + placing
+            input is Input.Answer -> listOf(text) + resolving + resolutionEnd(event, state, viewer, sight) + placing
+            else -> listOf(text) + resolving + placing
+        }
+        return parts.filter { it.isNotEmpty() }.joinToString(" · ")
+    }
+
+    private fun firstInputText(event: GameEvent, input: Input?, step: org.asyncttwiz.protocol.game.EngineStep?, state: GameState?, viewer: String,
+        names: Map<String, String>, departed: Departed, sight: Sight?, who: (PlayerId) -> String, author: () -> String, actor: () -> String,
+        card: (ObjectId?) -> String, assumed: String): String {
         return when (input) {
             null -> tableText(event, author())
             is Input.StartGame -> "The game began"
@@ -199,9 +214,17 @@ object EngineEventText {
             is Answer.YesNo -> when {
                 decision is Decision.May && decision.cost != null ->
                     "$who ${if (a.yes) "paid" else "didn't pay"} ${ObjectAnswers.costWords(decision.cost!!, item)}$assumed"
-                decision is Decision.May -> "$who chose ${if (a.yes) "yes" else "no"}$assumed · ${decision.text}"
+                // HIS-288 (owner, 2026-12-15): a "you may" declined in the card's words ("Bob didn't draw a card")
+                decision is Decision.May && !a.yes -> declined(decision.text, who == "You")?.let { "$who didn't $it$assumed" }
+                    ?: "$who chose no$assumed · ${decision.text}"
+                decision is Decision.May -> "$who chose yes$assumed · ${decision.text}"
                 else -> "$who chose ${if (a.yes) "yes" else "no"}$assumed"
             }
+            // HIS-288 (owner, 2026-12-15): the top or the bottom of a library by where the card went ("Bob put Ember Cub on the bottom of
+            // their library", a card the reader couldn't see as "a card"); a pile with its cards
+            is Answer.Option -> libraryPlace(event, step, decision, a.chosen, who, viewer, names)?.let { it + assumed }
+                ?: pileWords(event, decision, a.chosen, state, viewer, sight)?.let { "$who chose $it$secretly$assumed" }
+                ?: "$who chose ${chosenWords(decision, a, ::objects, ::player)}$secretly$assumed"
             is Answer.ManaPayment -> "$who paid ${(decision as? Decision.ManaPayment)?.cost ?: "mana"}$assumed"
             is Answer.Targets -> if (a.chosen.isEmpty()) "$who chose no targets$assumed"
                 else "$who targeted ${listed(a.chosen.map { t -> target(t, state, viewer, names, decision.player, seen, departed, event.id).also { named += it }.text })}$assumed"
@@ -214,6 +237,73 @@ object EngineEventText {
             else -> "$who chose ${chosenWords(decision, a, ::objects, ::player)}$secretly$assumed"
         }
         return Answered(text, named)
+    }
+
+    /**
+     * HIS-288 (owner, 2026-12-15): what a declined "you may" ([text], the card's sentence) would have done, from the reader's side, as
+     * "<who> didn't …" ends: "draw a card" of "You may draw a card.", "put it into their graveyard" of "… you may put it into your
+     * graveyard." for another player ([reader] false; "your" to the reader); null when the sentence says no "you may".
+     */
+    internal fun declined(text: String, reader: Boolean): String? {
+        val m = Regex("""(?:^|[,.;—]\s*)[Yy]ou may (.+)""").find(text.trim()) ?: return null
+        val rest = m.groupValues[1].substringBefore(". ").trim().removeSuffix(".").trim().takeIf { it.isNotEmpty() } ?: return null
+        if (reader) return rest
+        // Another player's: their words for "you" (the subject before control, own, cast…; else the object)
+        return rest.replace(Regex("""\byourself\b"""), "themselves").replace(Regex("""\byour\b"""), "their")
+            .replace(Regex("""\byou (control|own|cast|controlled|owned|do|did|don't|didn't|may|can|would|could|had|have)\b""")) { "they ${it.groupValues[1]}" }
+            .replace(Regex("""\byou\b"""), "them")
+    }
+
+    /**
+     * HIS-288 (owner, 2026-12-15): an answer putting a card on the top or the bottom of a library ("Its owner puts it on their choice of the
+     * top or bottom of their library"), by where [step] moved it: "Bob put Ember Cub on the bottom of their library", "You put Ember Cub on
+     * top of your library"; a card the reader couldn't see where it came from (a hand, a library) as "a card"; null for any other answer.
+     */
+    private fun libraryPlace(event: GameEvent, step: org.asyncttwiz.protocol.game.EngineStep?, decision: Decision, chosen: String, who: String,
+        viewer: String, names: Map<String, String>): String? {
+        if (decision !is Decision.ChooseOption || decision.options.none { "bottom" in it }) return null
+        val place = when {
+            "second from the top" in chosen -> "second from the top of"
+            "bottom" in chosen -> "on the bottom of"
+            "top" in chosen -> "on top of"
+            else -> return null
+        }
+        val move = (step ?: event.engine?.steps?.firstOrNull { it.input != null })?.changes.orEmpty().filterIsInstance<Change.ZoneChange>()
+            .flatMap { it.moves }.lastOrNull { it.to == arcanum.api.Zone.Library } ?: return null
+        val before = move.before
+        val open = !before.faceDown && (before.zone in setOf(arcanum.api.Zone.Battlefield, arcanum.api.Zone.Graveyard, arcanum.api.Zone.Stack,
+            arcanum.api.Zone.Exile) || before.owner.value == viewer)
+        val card = (move.seen?.characteristics?.name ?: before.definition?.faces?.getOrNull(before.face)?.name)?.takeIf { open } ?: "a card"
+        val owner = move.after.owner
+        val whose = when {
+            owner.value == viewer -> "your"
+            owner == decision.player -> "their"
+            else -> org.asyncttwiz.automatum.PlayerNames.of(names, owner.value, "the other player", "EngineEventText") + "'s"
+        }
+        // Once per event and reader: the texts are asked for again and again (the strip, the chip, the log)
+        if (firstReveal("place/${event.id}/$viewer")) AppLog.info("game", "Library place answered in ${event.id}: \"$chosen\" for " +
+            "${before.id} (${if (open) "seen" else "hidden"} by ${viewer.take(8)}) into the library of ${owner.value.take(8)}")
+        return "$who put $card $place $whose library"
+    }
+
+    /**
+     * HIS-288 (owner, 2026-12-15): a pile chosen ([Decision.ChooseOption.piles]) with what is in it, as every player saw it: "Pile 2: Ember
+     * Cub and Island" (the piles were shown to all); the face-down pile by how many cards it held, "the face-down pile (2 cards)", its
+     * cards hidden. Null for any other answer.
+     */
+    private fun pileWords(event: GameEvent, decision: Decision, chosen: String, state: GameState?, viewer: String, sight: Sight?): String? {
+        val piles = (decision as? Decision.ChooseOption)?.piles ?: return null
+        val pile = when (chosen) { "first" -> piles.first; "second" -> piles.second; else -> return null }
+        val label = when (chosen) {
+            "first" -> if (piles.secondFaceDown) "the face-up pile" else "Pile 1"
+            else -> if (piles.secondFaceDown) "the face-down pile" else "Pile 2"
+        }
+        if (pile.isEmpty()) return "$label (no cards)"
+        if (chosen == "second" && piles.secondFaceDown) return "$label (${pile.size} ${if (pile.size == 1) "card" else "cards"})"
+        val moves = event.engine?.changes.orEmpty().filterIsInstance<Change.ZoneChange>().flatMap { it.moves }.associateBy { it.before.id }
+        val cards = pile.map { id -> moves[id]?.before?.let { it.definition?.faces?.getOrNull(it.face)?.name }
+            ?: state?.obj(id)?.definition?.faces?.firstOrNull()?.name ?: name(id, state, viewer, sight) ?: "a card" }
+        return "$label: ${listed(cards)}"
     }
 
     /** HIS-288: an answer in a few words, as "<who> chose …" ends: an option, a number, a colour, a type, a name, a player, cards. */
@@ -749,32 +839,90 @@ object EngineEventText {
         }
     }
 
+    /** A Stack item as the log names it resolving ("Storm Spark", "Ember Herald's ability", "Copy of Storm Spark"). */
+    private fun itemName(item: StackItem, state: GameState?, viewer: String, sight: Sight?): String {
+        // STK-046: an ability resolving reads as its source's ability ("Ember Herald's ability resolved")
+        val ability = item.kind is StackItemKind.Activated || item.kind is StackItemKind.Triggered
+        // HIS-091 (owner playtest 2026-11-07): a keyword's ability or trigger by its kind ("Fractured Sanity's cycling
+        // trigger resolved")
+        val kind = org.asyncttwiz.automatum.StackAbilityText.kind(item)
+            ?.takeIf { it != "Activated ability" && it != "Triggered ability" }?.replaceFirstChar { it.lowercase() } ?: "ability"
+        // D7 (owner 2026-11-19): a copy by what it copies: "Copy of Storm Spark resolved", "Copy of Bre of Clan Stoutarm's
+        // triggered ability resolved"
+        if (item.copyOf != null || item.kind is StackItemKind.SpellCopy) {
+            val copy = state?.let { s -> org.asyncttwiz.automatum.ShownNames.of(s, item) { name(it, s, viewer, sight) } }
+            return copy?.replaceFirstChar { it.uppercase() } ?: "A copy"
+        }
+        val shown = when (val id = item.id) {
+            is ObjectId.Card -> name(id, state, viewer, sight)
+            else -> (item.snapshots.firstOrNull { it.id == item.source }?.characteristics?.name ?: name(item.source, state, viewer, sight)
+                ?: org.asyncttwiz.automatum.StackAbilityText.ruleName(item))
+                ?.let { if (ability) "$it's $kind" else it }
+        }
+        return shown ?: if (ability) "an ability" else "a spell"
+    }
+
+    /**
+     * HIS-288 (owner, 2026-12-15): what [event]'s answers ended, after them: the Stack items they countered ("Storm Spark was
+     * countered": a spell put into its graveyard as countered, or an ability removed by another's resolution) and the one whose
+     * resolution they finished ("Killing Wave resolved", leaving the Stack last, CR 608.2n), as a pass's resolution reads (HIS-101).
+     */
+    private fun resolutionEnd(event: GameEvent, state: GameState?, viewer: String, sight: Sight?): List<String> {
+        val changes = event.engine?.changes.orEmpty()
+        val removed = changes.filterIsInstance<Change.StackItemRemoved>().map { it.item }
+        if (removed.isEmpty()) return emptyList()
+        val countered = changes.filterIsInstance<Change.ZoneChange>().flatMap { it.moves }
+            .filter { arcanum.engine.change.Meaning.Countered in it.meanings }.mapTo(HashSet()) { it.before.id }
+        val last = removed.last()
+        return removed.dropLast(1).filter { it.id in countered || it.id !is ObjectId.Card }.map { "${itemName(it, state, viewer, sight)} was countered" } +
+            "${itemName(last, state, viewer, sight)} resolved"
+    }
+
+    /**
+     * HIS-288 (owner, 2026-12-15): the answers [event] holds after its acting input (engine-automatic answers any device gives, I-D56 §6: an
+     * unpayable "you may pay" declined, a trigger's only target; a Quick one-answer reply, SYS-063), each said as an answer of its own is
+     * ("Bob didn't pay {2}", "Bob targeted your Ember Cub"), in order; those [skipObjects] when the event's own answer already named every
+     * object of its step (HIS-289). Neither a random answer (said as a flip or roll, HIS-283) nor a mana payment (its "you may pay" says
+     * it), nor one made while casting or activating (its cast's line says those, HIS-243).
+     */
+    private fun laterAnswers(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>, departed: Departed,
+        sight: Sight?, named: MutableList<Named>? = null): Pair<List<String>, List<String>> {
+        val steps = event.engine?.steps.orEmpty()
+        val first = steps.indexOfFirst { it.input != null }
+        if (first < 0) return emptyList<String>() to emptyList()
+        var objectsSaid = steps[first].let { s -> (s.input as? Input.Answer)?.let { a -> beforeOf(s, a)?.about?.isNotEmpty() } } == true
+        val resolving = ArrayList<String>()
+        val placing = ArrayList<String>()
+        for (step in steps.drop(first + 1)) {
+            val input = step.input as? Input.Answer ?: continue
+            val before = beforeOf(step, input) ?: continue
+            if (before.decision is Decision.Random || before.decision is Decision.ManaPayment || input.answer == Answer.Option("Keep")) continue
+            if (before.continuation is arcanum.engine.decision.Continuation.Announcing) continue
+            if (before.about.isNotEmpty()) { if (objectsSaid) continue; objectsSaid = true }
+            val who = step.assumedBy?.let { by -> names.keys.firstOrNull { it != by.value } } ?: before.decision.player.value
+            val whoText = if (who == viewer) "You" else org.asyncttwiz.automatum.PlayerNames.of(names, who, "The other player", "EngineEventText")
+            val assumed = if (step.assumedBy?.value == viewer) " (assumed)" else ""
+            val answered = answerText(event, input, step, state, viewer, names, departed, sight, whoText, assumed)
+            named?.addAll(answered.named)
+            (if (before.continuation is arcanum.engine.decision.Continuation.PlacingTriggers) placing else resolving) += answered.text
+        }
+        if ((resolving.isNotEmpty() || placing.isNotEmpty()) && firstReveal("later/${event.id}/$viewer"))
+            AppLog.info("game", "Answers after the acting input of ${event.id} (${event.author.take(8)}), read by ${viewer.take(8)}: " +
+                (resolving + placing).joinToString(" | "))
+        return resolving to placing
+    }
+
+    /** The decision [answer] answered in [step], as it was open. */
+    private fun beforeOf(step: org.asyncttwiz.protocol.game.EngineStep, answer: Input.Answer): arcanum.engine.Pending? =
+        step.changes.firstNotNullOfOrNull { (it as? Change.PendingSet)?.before?.takeIf { p -> p.decision.id == answer.decision } }
+
     /** What a pass led to (the most telling of: a spell or ability resolved, a new turn, a new step). */
     private fun passOutcome(event: GameEvent, state: GameState?, viewer: String, names: Map<String, String>,
         sight: Sight? = null): String? {
         val changes = event.engine?.changes.orEmpty()
         // The spell or ability that resolved leaves the Stack last (CR 608.2n): what it countered left before it
         changes.lastOrNull { it is Change.StackItemRemoved }?.let { it as Change.StackItemRemoved }?.let { removed ->
-            val item = removed.item
-            // STK-046: an ability resolving reads as its source's ability ("Ember Herald's ability resolved")
-            val ability = item.kind is StackItemKind.Activated || item.kind is StackItemKind.Triggered
-            // HIS-091 (owner playtest 2026-11-07): a keyword's ability or trigger by its kind ("Fractured Sanity's cycling
-            // trigger resolved")
-            val kind = org.asyncttwiz.automatum.StackAbilityText.kind(item)
-                ?.takeIf { it != "Activated ability" && it != "Triggered ability" }?.replaceFirstChar { it.lowercase() } ?: "ability"
-            // D7 (owner 2026-11-19): a copy by what it copies: "Copy of Storm Spark resolved", "Copy of Bre of Clan Stoutarm's
-            // triggered ability resolved"
-            if (item.copyOf != null || item.kind is StackItemKind.SpellCopy) {
-                val copy = state?.let { s -> org.asyncttwiz.automatum.ShownNames.of(s, item) { name(it, s, viewer, sight) } }
-                return "${copy?.replaceFirstChar { it.uppercase() } ?: "A copy"} resolved"
-            }
-            val shown = when (val id = item.id) {
-                is ObjectId.Card -> name(id, state, viewer, sight)
-                else -> (item.snapshots.firstOrNull { it.id == item.source }?.characteristics?.name ?: name(item.source, state, viewer, sight)
-                    ?: org.asyncttwiz.automatum.StackAbilityText.ruleName(item))
-                    ?.let { if (ability) "$it's $kind" else it }
-            }
-            return "${shown ?: if (ability) "an ability" else "a spell"} resolved"
+            return "${itemName(removed.item, state, viewer, sight)} resolved"
         }
         val steps = changes.filterIsInstance<Change.Step>()
         val last = steps.lastOrNull()?.after ?: return null
@@ -840,8 +988,11 @@ object EngineEventText {
                 departed, sight, "", "").named)
             else -> {}
         }
+        // HIS-288 (owner, 2026-12-15): the cards and players the answers after the acting input name
+        ArrayList<Named>().also { later -> laterAnswers(event, state, viewer, names, departed, sight, later); targets(later) }
         val changes = event.engine?.changes.orEmpty()
-        changes.lastOrNull { it is Change.StackItemRemoved }?.let { (it as Change.StackItemRemoved).item }?.let { item ->
+        // What resolved, and (HIS-288, owner 2026-12-15) what an answer's resolution countered, by its controller
+        changes.filterIsInstance<Change.StackItemRemoved>().map { it.item }.forEach { item ->
             val shown = when (val id = item.id) {
                 is ObjectId.Card -> name(id, state, viewer, sight)
                 else -> item.snapshots.firstOrNull { it.id == item.source }?.characteristics?.name ?: name(item.source, state, viewer, sight)

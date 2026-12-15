@@ -150,7 +150,10 @@ seeded random games of cube cards, failing on any open player decision without a
   they pay X life") names that repetition's objects in `Pending.about`, and `Pending.answered` (`AnsweredFor`) lists
   the per-object decisions its step answered before it, so a host shows every object's answer; `Pending.group` lists
   the objects of every repetition of that step in its order, so a host can show those still to come; `Pending.secret` marks
-  a secret choice ("secretly choose"), whose answer a host shows only to its chooser.
+  a secret choice ("secretly choose"), whose answer a host shows only to its chooser. A repetition whose order is chosen as it
+  goes (each copy cast in turn, CR 608.2f) has only its own objects in `Pending.group`. A choice's question is its
+  `Step.Choose.text` when the definition gives one ("Choose an artifact you control." of "a permanent of each permanent
+  type"), else its ability's sentence saying "choose", else its "may" sentence.
 - `view/` — `View`/`ObjectView`/`Characteristics` (`ObjectView.base`: the values after layer 1 only, to compare
   with), `AbilityOrigin` (an ability's path, D42/D44); `Explanation` (`Inspect.explain`, a host's Inspect): the values
   after layer 1, then each continuous effect that changed the object in the order applied, with its layer, timestamp,

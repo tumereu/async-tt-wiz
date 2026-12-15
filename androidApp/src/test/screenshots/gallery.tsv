@@ -655,3 +655,6 @@ number	item	screenshot	catalog	decisions	sequence
 1047	A tap on a row: the panel steps aside and its card blinks on the battlefield	per-object/locate-blink.png	STK-255		Per-object choices
 1048	The panel hidden: the creature asked about framed on the battlefield	per-object/board-frame.png	STK-255		Per-object choices
 1049	The other player sees every creature's answer at once	per-object/other-player.png	STK-257 HIS-110		Per-object choices
+1050	How many counters to move, asked for each creature: the first asked, the other "Later"	per-object/number-first.png	STK-254	ChooseNumber	Per-object choices
+1051	A permanent of each type: the question names its type, "Choose a creature you control."	per-object/each-type-creature.png	STK-260	ChooseObjects	Per-object choices
+1052	Inspect of a card for which odd, a number and a player were chosen: "Chosen: odd", "Chosen: 3", "Chosen: Bob"	states/chosen-odd-number-player.png	TBL-192 TBL-104		

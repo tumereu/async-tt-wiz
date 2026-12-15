@@ -10332,8 +10332,11 @@ internal class Sentences(
         }
         UNTAP_ALL.matchEntire(sentence)?.let { m ->
             // otj chunk 02: "Untap all creatures target player controls."
-            val filter = m.groupValues[1].removeSuffix(" target player controls").takeIf { it != m.groupValues[1] }?.let { noun ->
-                Filters.all(Filters.noun(noun) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(context.targetPlayer())))
+            // thb chunk 05: "gain control of all creatures target opponent controls."
+            val whose = listOf(" target player controls", " target opponent controls").firstOrNull { m.groupValues[1].endsWith(it) }
+            val filter = whose?.let { suffix ->
+                val player = if (suffix.contains("opponent")) context.targetOpponent() else context.targetPlayer()
+                Filters.all(Filters.noun(m.groupValues[1].removeSuffix(suffix)) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))
             } ?: Filters.noun(m.groupValues[1]) ?: return null
             return listOf(Step.Do(Effect.Untap(Objects.Each(filter))))
         }
@@ -11808,8 +11811,11 @@ internal class Sentences(
         // gtc chunk 09: "gain control of all artifacts that player controls." (CR 613.1b)
         Gtc.GAIN_CONTROL_OF_ALL.matchEntire(sentence)?.let { m ->
             // mh3 chunk 11: "gain control of all creatures target player controls."
-            val filter = m.groupValues[1].removeSuffix(" target player controls").takeIf { it != m.groupValues[1] }?.let { noun ->
-                Filters.all(Filters.noun(noun) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(context.targetPlayer())))
+            // thb chunk 05: "gain control of all creatures target opponent controls."
+            val whose = listOf(" target player controls", " target opponent controls").firstOrNull { m.groupValues[1].endsWith(it) }
+            val filter = whose?.let { suffix ->
+                val player = if (suffix.contains("opponent")) context.targetOpponent() else context.targetPlayer()
+                Filters.all(Filters.noun(m.groupValues[1].removeSuffix(suffix)) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))
             } ?: Filters.noun(m.groupValues[1]) ?: return null
             return listOf(apply(listOf(Mechanic.ControlledBy(Players.You)), Objects.Each(filter), arcanum.api.Duration.Indefinitely))
         }

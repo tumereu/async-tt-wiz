@@ -1893,6 +1893,8 @@ internal object Conditions {
         }
         CARDS_IN_YOUR_GRAVEYARD.matchEntire(text)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
+            if (m.groupValues[2] == "a single") return Condition.PlayerExists(PlayerFilter.Where(Condition.Exists(ObjectFilter.And(listOf(
+                ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Tested)))), atLeast = n)), atLeast = 1)
             return Condition.Exists(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))), atLeast = n)
         }
         CONTROL_N_OR_MORE.matchEntire(text)?.let { m ->
@@ -2090,6 +2092,10 @@ internal object Conditions {
         NTH_RESOLUTION.matchEntire(text)?.let { m ->
             return Condition.Compare(Value.AbilityUsesThisTurn(resolved = true), Comparison.Equal, Value.Fixed(Numbers.ordinal(m.groupValues[1]) ?: return null))
         }
+        // thb chunk 06b: "your devotion to white and black is less than seven" (CR 700.5, checked continuously in a static, CR 611.3a)
+        Thb.DEVOTION_IS_LESS_THAN.matchEntire(text)?.let { m ->
+            return Condition.Compare(Values.value(m.groupValues[1]) ?: return@let, Comparison.Less, Value.Fixed(Numbers.count(m.groupValues[2]) ?: return@let))
+        }
         // dsk chunk 06: "[condition] or [condition]", when each part is one
         if (text.contains(" or ")) {
             val parts = text.split(" or ").map { condition(it, self) }
@@ -2148,7 +2154,8 @@ internal object Conditions {
         else -> null
     }
     // one chunk 09: also "you have nine or more cards in your graveyard"
-    private val CARDS_IN_YOUR_GRAVEYARD = Regex("""(?:there are|you have) (\w+) or more cards in your graveyard""")
+    // thb chunk 06b: also "there are ten or more cards in a single graveyard" (any one player's, CR 404.1)
+    private val CARDS_IN_YOUR_GRAVEYARD = Regex("""(?:there are|you have) (\w+) or more cards in (your|a single) graveyard""")
     private val CONTROL_N_OR_MORE = Regex("""you control (\w+) or more (\w+)""")
     private val CONTROL_N_WITH_DIFFERENT_NAMES = Regex("""you control (\w+) or more (.+) with different (names|powers)""")
     // chunk 26
@@ -2427,7 +2434,10 @@ internal object Values {
             val zone = when (m.groupValues[1]) { "library" -> Zone.Library; "hand" -> Zone.Hand; else -> Zone.Graveyard }
             return Value.Count(Objects.Each(Filters.all(ObjectFilter.InZone(zone), ObjectFilter.OwnedBy(PlayerFilter.You))))
         }
-        DEVOTION.matchEntire(text)?.let { m -> return Value.Devotion(listOf(COLORS[m.groupValues[1]] ?: return null), players = Players.You) }
+        // thb chunk 06b: also two colours, "your devotion to white and black" (each mana symbol that is either, CR 700.5a)
+        DEVOTION.matchEntire(text)?.let { m ->
+            return Value.Devotion(listOfNotNull(COLORS[m.groupValues[1]], m.groupValues[2].takeIf { it.isNotEmpty() }?.let { COLORS[it] }), players = Players.You)
+        }
         // rtr chunk 06: "the power of the creature that died" (as it last existed, CR 603.10a)
         // iko chunk 04: also its toughness or mana value ("with lesser mana value than the creature that died")
         if (text == "the power of the creature that died") return Value.Of(arcanum.api.NumericProperty.Power, Objects.EventObject(arcanum.api.EventRole.Before), Combine.Single)
@@ -2476,7 +2486,7 @@ internal object Values {
     // dsk chunk 02
     private val UNLOCKED_DOORS_AMONG = Regex("""the number of unlocked doors among (.+)""")
     private val CARDS_IN_YOUR_ZONE = Regex("""the number of cards in your (library|hand|graveyard)""")
-    private val DEVOTION = Regex("""your devotion to (white|blue|black|red|green)""")
+    private val DEVOTION = Regex("""your devotion to (white|blue|black|red|green)(?: and (white|blue|black|red|green))?""")
     private val NUMBER_OF = Regex("""the number of (.+)""")
     // blb chunk 09
     private val GREATEST_AMONG = Regex("""the greatest (mana value|power) among (.+)""")

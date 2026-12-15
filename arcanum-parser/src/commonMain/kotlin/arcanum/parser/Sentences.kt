@@ -1751,6 +1751,7 @@ internal class Sentences(
         znrStatic(line)?.let { return it } // znr
         m21Static(line)?.let { return it } // m21
         ikoStatic(line)?.let { return it } // iko
+        thbStatic(line)?.let { return it } // thb
         // dsk chunk 02: "You have no maximum hand size[ and don't lose the game for having 0 or less life]." (CR 402.2, 704.5a)
         NO_MAXIMUM_HAND_SIZE.matchEntire(line)?.let { m ->
             val noMax = line.startsWith("You have")
@@ -5210,6 +5211,29 @@ internal class Sentences(
             return listOf(entersWith.copy(condition = arcanum.api.Condition.Not(escapes.condition ?: return@let)), escapes)
         }
         return null
+    }
+
+    /** thb: whole static lines. */
+    private fun thbStatic(line: String): Ability? {
+        // thb chunk 06b: the Gods: "As long as your devotion to white and black is less than seven, Athreos isn't a creature." (it loses the
+        // card type, layer 4, CR 613.1d; the condition comes from "As long as …")
+        Thb.SELF_ISNT_A_CREATURE.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let {
+            return Ability.Static(listOf(Mechanic.SetTypes(remove = listOf(CardType.Creature))), affects = Affected.Objects(Objects.Self))
+        }
+        return null
+    }
+
+    /** thb chunk 06b: Karametra's Blessing: "it's an enchanted creature or enchantment creature": after an indefinite article, "enchanted"/"equipped" is
+     * any such object with an Aura/Equipment attached (CR 303.4, 301.5), not the one this object is attached to. */
+    private fun thbAnAttached(m: MatchResult): ObjectFilter? {
+        if (!Thb.IS_AN_ATTACHED.containsMatchIn(m.value)) return null
+        val parts = m.groupValues[2].split(" or ").map { part ->
+            Thb.ATTACHED_ADJECTIVE.matchEntire(part)?.let { a ->
+                Filters.all(Filters.noun(a.groupValues[2]) ?: return null,
+                    ObjectFilter.Attached(attachments = ObjectFilter.Sub(Subtype(if (a.groupValues[1] == "equipped") "Equipment" else "Aura"))))
+            } ?: Filters.noun(part) ?: return null
+        }
+        return if (parts.size == 1) parts[0] else ObjectFilter.Or(parts)
     }
 
     /** thb: single-sentence effects. */
@@ -9768,7 +9792,8 @@ internal class Sentences(
             context.it = Objects.Bound("exiled")
             return listOf(
                 Step.Do(Effect.Move(target, Destination(Zone.Exile), postBind = "exiled")),
-                Step.Do(Effect.Move(Objects.Bound("exiled"), Destination(Zone.Battlefield, controller = Players.OwnerOf(Objects.Bound("exiled"))))))
+                Step.Do(Effect.Move(Objects.Bound("exiled"), Destination(Zone.Battlefield,
+                    controller = if (m.groupValues[3] == "your") Players.You else Players.OwnerOf(Objects.Bound("exiled"))))))
         }
         TARGET_PLAYER_DRAWS.matchEntire(sentence)?.let { m ->
             val player = context.targetPlayer()
@@ -13239,7 +13264,7 @@ internal class Sentences(
         Blb.IT_IS.matchEntire(text)?.takeIf { it.groupValues[2] != "kicked" }?.let { m ->
             val it = named()?.let { o -> if (m.groupValues[1].startsWith("was")) lastKnown(o, context) else o } ?: return null
             // "it's attacking a battle" is read below (Mom.ITS_ATTACKING_A)
-            val filter = Filters.noun(m.groupValues[2]) ?: if (m.groupValues[1].isEmpty()) return@let else return null
+            val filter = Filters.noun(m.groupValues[2]) ?: thbAnAttached(m) ?: if (m.groupValues[1].isEmpty()) return@let else return null
             return arcanum.api.Condition.ObjectMatches(it, if (m.groupValues[1] != "isn't" && m.groupValues[1] != "wasn't") filter else ObjectFilter.Not(filter))
         }
         // vow chunk 01: "that creature has toughness 6 or greater" (as the ability resolves, CR 608.2h)
@@ -17345,8 +17370,10 @@ internal class Sentences(
             val name = Filters.slotName(noun)
             context.targets += TargetSlot(name, TargetKind.Objects(if (other) Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), filter) else filter),
                 min = Value.Fixed(0), max = Value.Fixed(1))
+            // thb chunk 06b: Thassa, Deep-Dwelling: also "under your control"
             return listOf(Step.Do(Effect.Move(Objects.Target(name), Destination(Zone.Exile), postBind = "exiled")),
-                Step.Do(Effect.Move(Objects.Bound("exiled"), Destination(Zone.Battlefield, controller = Players.OwnerOf(Objects.Bound("exiled"))))))
+                Step.Do(Effect.Move(Objects.Bound("exiled"), Destination(Zone.Battlefield,
+                    controller = if (m.groupValues[3] == "your") Players.You else Players.OwnerOf(Objects.Bound("exiled"))))))
         }
         return null
     }
@@ -17855,7 +17882,8 @@ internal class Sentences(
         val DISCARD = Regex("""[Dd]iscard (a|one|two|three|four|five|six|seven) cards?( at random)?\.""")
         val CREATE_TOKEN = Regex("""[Cc]reate (.+ tokens?(?: with .+)?(?: that(?:'s| are) tapped and attacking)?)\.""")
         val SELF_DEALS_DAMAGE_TO_EACH = Regex("""(.+?) deals (\d+) damage to (each .+)\.""")
-        val EXILE_THEN_RETURN = Regex("""Exile (another )?target (.+), then return (?:it|that card) to the battlefield under its owner's control\.""")
+        // thb chunk 06b: also "under your control"
+        val EXILE_THEN_RETURN = Regex("""Exile (another )?target (.+), then return (?:it|that card) to the battlefield under (its owner's|your) control\.""")
         val TARGET_PLAYER_DRAWS = Regex("""Target player draws (\w+) cards?(?:, then discards (\w+) cards?)?\.""")
         val TARGET_PLAYER_DISCARDS = Regex("""Target player discards (\w+) cards?\.""")
         // mkm chunk 01: also "Target opponent creates two 1/1 white Dog creature tokens."

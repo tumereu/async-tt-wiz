@@ -416,7 +416,12 @@ internal class Sentences(
             // dmu chunk 02: "III — Domain — [effect]": an ability word is kept on the chapter ability (CR 207.2c)
             val word = ABILITY_WORD.matchEntire(m.groupValues[2])?.groupValues?.get(1)?.takeIf { it.lowercase() in RulesWords.abilityWords }
             if (chapters.size == m.groupValues[1].split(", ").size)
-                return Ability.Triggered(arcanum.api.Trigger.Chapter(chapters), instructions(modeBody(m.groupValues[2])) ?: return null, abilityWord = word)
+                {
+                // thb chunk 03: "II — Choose a card name." is kept on the Saga for a later chapter's "the chosen name" (CR 607.2d)
+                val body = instructions(modeBody(m.groupValues[2])) ?: return null
+                return Ability.Triggered(arcanum.api.Trigger.Chapter(chapters), body.copy(steps = body.steps.map {
+                    if (it is Step.Choose && it.choice is arcanum.api.Choice.CardName && it.bind == CHOSEN_NAME) it.copy(remember = true) else it }), abilityWord = word)
+            }
         }
         // "Channel — [ability]": an ability word, no rules meaning (CR 207.2c). Keywords with a dash ("Ward—{2}") have
         // no spaces around it.
@@ -3414,6 +3419,7 @@ internal class Sentences(
         ltrTrigger(text)?.let { return it } // ltr
         mh2Trigger(text)?.let { return it } // mh2
         midTrigger(text)?.let { return it } // mid
+        thbTrigger(text)?.let { return it } // thb
         // afr chunk 09: "an opponent is dealt combat damage by one or more creatures you control" (once per player for the damage dealt at once,
         // CR 603.2c, 510.2)
         Afr.IS_DEALT_COMBAT_DAMAGE_BY_ONE_OR_MORE.matchEntire(text)?.let { m ->
@@ -5167,6 +5173,16 @@ internal class Sentences(
             val escapes = line("This creature escapes with ${m.groupValues[2]}.") as? Ability.Static ?: return@let
             return listOf(entersWith.copy(condition = arcanum.api.Condition.Not(escapes.condition ?: return@let)), escapes)
         }
+        return null
+    }
+
+    /** thb: trigger events. */
+    private fun thbTrigger(text: String): Pair<arcanum.api.Trigger.On, arcanum.api.Condition?>? {
+        // thb chunk 03: Mischievous Chimera: "you cast your first spell during each opponent's turn" (the first spell you cast that turn, if it is
+        // not your turn, CR 603.2; any other player's turn is an opponent's turn)
+        if (text == "you cast your first spell during each opponent's turn")
+            return arcanum.api.Trigger.On(listOf(EventPattern.Cast(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), PlayerFilter.You)), nthThisTurn = 1) to
+                arcanum.api.Condition.Not(arcanum.api.Condition.YourTurn)
         return null
     }
 
@@ -8512,6 +8528,14 @@ internal class Sentences(
                     Step.Do(Effect.RemoveCounters(Objects.Self, kind, Value.Of(arcanum.api.NumericProperty.Counters(kind), Objects.Self, arcanum.api.Combine.Single))),
                     Step.Do(Effect.DealDamage(arcanum.api.Recipients(players = Players.You), Value.Fixed(m.groupValues[3].toInt()), source = Objects.Self)))))
         }
+        // thb chunk 03: Medomai's Prophecy chapter III: "When you cast a spell with the chosen name for the first time this turn, [effect]" (a
+        // delayed trigger for this turn, CR 603.7b; once, since only the first cast of that name this turn counts; the name chosen by chapter II)
+        Thb.WHEN_CAST_CHOSEN_NAME_FIRST_TIME.matchEntire(sentence)?.let { m ->
+            val then = effect(m.groupValues[1].replaceFirstChar { it.uppercase() }.let { if (it.endsWith(".")) it else "$it." }, context) ?: return@let
+            return listOf(Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(listOf(EventPattern.Cast(
+                Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.RememberedName(CHOSEN_NAME)), PlayerFilter.You))),
+                Instructions(steps = then), duration = arcanum.api.Duration.EndOfTurn)))
+        }
         // dsk chunk 11: "When you next cast an instant or sorcery spell this turn, copy that spell." (a delayed trigger, once,
         // this turn, CR 603.7b)
         WHEN_YOU_NEXT_CAST.matchEntire(sentence)?.let { m ->
@@ -11489,6 +11513,13 @@ internal class Sentences(
                 else -> arcanum.api.RecipientFilter(objects = Filters.noun(who) ?: return null)
             }
             return listOf(apply(listOf(Mechanic.Prevention(EventPattern.Damage(sources, to, combat = if (m.groupValues[1].isEmpty()) null else true))), null))
+        }
+        // thb chunk 03: Inspire Awe: "Prevent all combat damage that would be dealt this turn except combat damage that would be dealt by enchanted
+        // creatures and enchantment creatures." (all combat damage but that of sources matching either, CR 615.1)
+        Thb.PREVENT_COMBAT_DAMAGE_EXCEPT_BY.matchEntire(sentence)?.let { m ->
+            val except = m.groupValues[1].split(" and ").map { Filters.noun(it) ?: return null }
+            return listOf(apply(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Not(ObjectFilter.Or(except)),
+                arcanum.api.RecipientFilter(), combat = true))), null))
         }
         // gtc chunk 10: "Prevent all combat damage that would be dealt this turn by creatures with no +1/+1 counters on them."
         Gtc.PREVENT_ALL_COMBAT_DAMAGE_BY.matchEntire(sentence)?.let { m ->

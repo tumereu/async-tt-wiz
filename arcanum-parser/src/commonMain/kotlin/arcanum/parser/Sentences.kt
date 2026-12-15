@@ -2652,6 +2652,13 @@ internal class Sentences(
             return Value.EventsThisTurn(EventPattern.Attack(ObjectFilter.Is(Objects.Affected)), arcanum.api.Measure.Events)
         // znr chunk 03: "creature in your party" (CR 700.8a)
         if (phrase == "creature in your party") return Value.PartySize(Players.You)
+        // m21 chunk 03a: "nontoken creature that died this turn" (each one put into a graveyard from the battlefield this turn, judged as it last
+        // existed there, CR 700.4, 603.10a)
+        M21.THAT_DIED_THIS_TURN.matchEntire(phrase)?.let { m ->
+            val noun = Filters.noun(m.groupValues[1]) ?: return null
+            val died = if (m.groupValues[2].isEmpty()) noun else Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.You))
+            return Value.EventsThisTurn(EventPattern.ZoneChange(died, from = Zone.Battlefield, to = Zone.Graveyard), arcanum.api.Measure.Objects)
+        }
         // znr chunk 06: "+1/+1 counter you've put on creatures under your control this turn" (each counter your spells and abilities put, on
         // creatures you controlled then, entering with counters included, CR 122.6)
         Znr.COUNTER_YOUVE_PUT_ON_THIS_TURN.matchEntire(phrase)?.let { m ->
@@ -4262,7 +4269,8 @@ internal class Sentences(
                 ?: tryWhole(::finWhole) /* fin */
                 ?: tryWhole(::broWhole) /* bro */
                 ?: tryWhole(::dmuWhole) /* dmu */
-                ?: tryWhole(::znrWhole) /* znr */ else null
+                ?: tryWhole(::znrWhole) /* znr */
+                ?: tryWhole(::m21Whole) /* m21 */ else null
             if (whole == null) while (context.targets.size > wholeFrom) context.targets.removeAt(context.targets.lastIndex)
             if (whole != null) steps += whole
             else {
@@ -4979,6 +4987,11 @@ internal class Sentences(
 
     /** m21: single sentences. */
     private fun m21Effect(sentence: String, context: Context): List<Step>? {
+        // m21 chunk 03a: Ugin, the Spirit Dragon: "Exile each permanent with mana value X or less that's one or more colors." (every one as it resolves,
+        // like "Exile all …", CR 406.2; permanents only: "Exile each … from your graveyard" is rvr's overloaded exile)
+        M21.EXILE_EACH.matchEntire(sentence)?.takeIf { !it.groupValues[1].contains(" from ") }?.let { m ->
+            return exile(Objects.Each(Filters.noun(m.groupValues[1]) ?: return null))
+        }
         // m21 chunk 02: Chandra, Flame's Catalyst: "Until end of turn, you may cast spells from your hand without paying their mana costs." (the
         // permission covers whatever is in your hand during the turn, cards drawn later too: not a layer effect, CR 611.2c, 118.9)
         if (M21.MAY_CAST_FROM_HAND_FREE_UNTIL_EOT.matches(sentence))
@@ -5004,8 +5017,25 @@ internal class Sentences(
         return null
     }
 
+    /** m21: wordings of several sentences read as a whole. */
+    private fun m21Whole(text: String, context: Context): List<Step>? {
+        // m21 chunk 03a: Peer into the Abyss: "Target player draws cards equal to half the number of cards in their library and loses half their life.
+        // Round up each time." (each half as that part happens: the life after the draw, CR 107.1a, 608.2c)
+        M21.DRAWS_HALF_LIBRARY_LOSES_HALF_LIFE.matchEntire(text)?.let { m ->
+            val player = if (m.groupValues[1] == "opponent") context.targetOpponent() else context.targetPlayer()
+            val roundUp = m.groupValues[2] == "up"
+            val library = Value.Count(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.Is(player)))))
+            return listOf(Step.Do(Effect.Draw(player, Value.Half(library, roundUp))), Step.Do(Effect.LoseLife(player, Value.Half(Value.LifeOf(player), roundUp))))
+        }
+        return null
+    }
+
     /** m21: whole static lines. */
     private fun m21Static(line: String): Ability? {
+        // m21 chunk 03a: Runed Halo: "You have protection from the chosen card name." (the name chosen as it entered; a player's protection, CR 702.16k)
+        if (line == "You have protection from the chosen card name.")
+            return Ability.Static(listOf(Mechanic.GainAbilities(listOf(arcanum.api.Keyword.Protection(ObjectFilter.RememberedName(CHOSEN_NAME))))),
+                affects = Affected.Players(Players.You))
         // m21 chunk 02: Containment Priest: "If a nontoken creature would enter and it wasn't cast, exile it instead." (from any zone; a permanent
         // spell that resolves was cast, CR 614.1c, 601.2)
         M21.WOULD_ENTER_NOT_CAST_EXILE_INSTEAD.matchEntire(line)?.let { m ->
@@ -9776,7 +9806,7 @@ internal class Sentences(
                 "any target" -> { context.anyTarget(); arcanum.api.Recipients(target = "any") }
                 "target opponent" -> arcanum.api.Recipients(players = context.targetOpponent())
                 "target player" -> arcanum.api.Recipients(players = context.targetPlayer())
-                else -> arcanum.api.Recipients(players = Filters.players(m.groupValues[3]) ?: return null)
+                else -> rtrTarget(m.groupValues[3].removePrefix("target "), context) ?: arcanum.api.Recipients(players = Filters.players(m.groupValues[3]) ?: return null)
             }
             return listOf(Step.Do(Effect.DealDamage(to, amount, source = source)))
         }
@@ -11731,10 +11761,13 @@ internal class Sentences(
                 Step.Do(Effect.Move(Objects.Except(seen, kept), rest)))
         }
         // gtc chunk 11: "This creature gains protection from the color of your choice until end of turn." (CR 702.16)
-        Gtc.SELF_GAINS_PROTECTION_OF_CHOICE.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
+        // m21 chunk 03a: also "It gains …" after an effect on a target: that target (CR 608.2c)
+        Gtc.SELF_GAINS_PROTECTION_OF_CHOICE.matchEntire(sentence)?.let { m ->
+            val objects = if (isSelf(m.groupValues[1])) Objects.Self else if (m.groupValues[1] == "It")
+                context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: context.it ?: return@let else return@let
             return listOf(Step.Choose(arcanum.api.Choice.Color(), bind = "color", chooser = Players.You),
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(arcanum.api.Keyword.Protection(ObjectFilter.OfColor(ColorRef.Chosen("color")))))),
-                    arcanum.api.Affected.Objects(Objects.Self), eot)))
+                    arcanum.api.Affected.Objects(objects), eot)))
         }
         // gtc chunk 11: "Return a card named Deathpact Angel from your graveyard to the battlefield." (not targeted)
         Gtc.RETURN_A_CARD_NAMED.matchEntire(sentence)?.let { m ->
@@ -17933,7 +17966,8 @@ internal class Sentences(
         val DRAW_FOR_EACH_COUNTER_ON = Regex("""Draw a card for each (\S+) counter on (.+)\.""")
         val CREATE_X_WHERE_SELF_POWER = Regex("""Create X (tapped )?(.+ tokens), where X is (.+)'s power\.""")
         // otj chunk 05: also "that creature's power" (the trigger event's object)
-        val DEALS_DAMAGE_EQUAL_TO_ITS_POWER = Regex("""(.+?) deals damage equal to (its|that creature's) power to (any target|each opponent|target opponent|target player)\.""") // otj chunk 11: target
+        // m21 chunk 03a: also "target player or planeswalker"
+        val DEALS_DAMAGE_EQUAL_TO_ITS_POWER = Regex("""(.+?) deals damage equal to (its|that creature's) power to (any target|each opponent|target opponent|target player|target (?:player|opponent) or (?:planeswalker|battle))\.""") // otj chunk 11: target
         val RETURN_TO_HAND_WITH_LESSER_MANA_VALUE = Regex("""Return to your hand target (.+?) in your graveyard with lesser mana value\.""")
         val EACH_PLAYER_MAY_SEARCH_UP_TO = Regex("""Each player may search their library for up to (\w+) (.+?), put them onto the battlefield, then shuffle\.""")
         const val WITH_MANA_VALUE_X = " with mana value X"
@@ -30433,9 +30467,11 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Mill(Players.Target(slot.name), Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))))
         }
         // sos chunk 05: "that creature's controller loses 3 life" (as it last existed if it has left, CR 608.2h)
+        // m21 chunk 03a: with no object target, the creature the trigger names ("Whenever this creature becomes blocked by a creature, that creature's
+        // controller loses 2 life", CR 509.3d, 608.2h)
         Sos.THAT_CREATURES_CONTROLLER_LOSES.matchEntire(sentence)?.let { m ->
-            val slot = context.targets.lastOrNull { it.what is TargetKind.Objects } ?: return null
-            return listOf(Step.Do(Effect.LoseLife(Players.ControllerOf(Objects.Target(slot.name)), Value.Fixed(m.groupValues[1].toInt()))))
+            val creature = context.targets.lastOrNull { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: context.that ?: return null
+            return listOf(Step.Do(Effect.LoseLife(Players.ControllerOf(creature), Value.Fixed(m.groupValues[1].toInt()))))
         }
         // sos chunk 01: "creatures you control get +1/+0 until end of turn for each color of mana spent to cast that spell"
         Sos.GROUP_GETS_FOR_EACH_COLOR_SPENT.matchEntire(sentence)?.let { m ->

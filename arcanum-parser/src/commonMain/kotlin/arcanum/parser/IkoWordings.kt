@@ -43,6 +43,9 @@ internal object Iko {
     val ENTERS_WITH_CHOICE_OF_DIFFERENT_COUNTERS = Regex("""(.+) enters with your choice of (\w+) different counters on it from among (.+)\.""")
     // iko chunk 06b: Swallow Whole: "Put a +1/+1 counter on the creature tapped to pay this spell's additional cost."
     val PUT_COUNTER_ON_TAPPED_FOR_ADDITIONAL_COST = Regex("""Put (a|an|one|two|three) (first strike|double strike|\S+) counters? on the (?:creature|permanent) tapped to pay this spell's additional cost\.""")
+    // iko chunk 06c
+    val DEFENDING_PLAYER_SACRIFICES = Regex("""[Dd]efending player sacrifices an? (.+?)(?: of their choice)?( that's blocking it)?\.""")
+    val SEARCH_DIFFERENT_NAMES_EXILE_OPPONENT_CHOOSES_CAST_OTHERS = Regex("""Search your library for up to (\w+) (.+?) cards with different names and exile them\. An opponent chooses (\w+) of those cards\. Shuffle (?:that card|those cards) into your library\. You may cast the other cards without paying their mana costs\.(?: (.+))?""")
     // iko chunk 06b: Vivien, Monsters' Advocate: "Put your choice of a reach counter, a vigilance counter, or a trample counter on it."
     val PUT_CHOICE_OF_COUNTERS_ON_IT = Regex("""[Pp]ut your choice of ((?:an? (?:first strike|double strike|\S+) counter, )*an? (?:first strike|double strike|\S+) counter,? or an? (?:first strike|double strike|\S+) counter) on it\.""")
 }

@@ -1023,7 +1023,11 @@ internal object Events {
         }
         // dsk chunk 08: "you cast an instant or sorcery spell that targets only a single creature you control", "you gain life",
         // "you lose life"
-        YOU_CAST_SPELL_THAT.matchEntire(text)?.let { m -> return EventPattern.Cast(Filters.noun(m.groupValues[1]) ?: return null, by = PlayerFilter.You) }
+        // iko chunk 06c: Slitherwisp: "you cast another spell that has flash" (not this card itself, CR 109.1)
+        YOU_CAST_SPELL_THAT.matchEntire(text)?.let { m ->
+            val spell = Filters.noun(m.groupValues[2]) ?: return null
+            return EventPattern.Cast(if (m.groupValues[1] == "another") Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), spell) else spell, by = PlayerFilter.You)
+        }
         // blb gaps 2: "you cast a creature spell with mana value 4 or greater" (the event's object is a spell: the filter names its kind)
         YOU_CAST_SPELL_WITH.matchEntire(text)?.let { m -> return EventPattern.Cast(Filters.spellKind(m.groupValues[1] + " " + m.groupValues[2]) ?: return null, by = PlayerFilter.You) }
         if (text == "you gain life") return EventPattern.GainLife(PlayerFilter.You)
@@ -1468,7 +1472,7 @@ internal object Events {
     private val IS_DEALT_DAMAGE = Regex("""(.+) is dealt (excess )?damage""") // khm chunk 11: Aegar, "is dealt excess damage" (CR 120.4a)
     private val A_SOURCE_DEALS_DAMAGE_TO = Regex("""a source deals damage to (.+)""")
     // dsk chunk 08
-    private val YOU_CAST_SPELL_THAT = Regex("""you cast an? ((?:.+ )?spell that(?: |'s ).+)""") // mom chunk 01: also "a spell that's exactly two colors"; woe chunk 10: "spell that's white, blue, black, or red"
+    private val YOU_CAST_SPELL_THAT = Regex("""you cast (an?|another) ((?:.+ )?spell that(?: |'s ).+)""") // mom chunk 01: also "a spell that's exactly two colors"; woe chunk 10: "spell that's white, blue, black, or red"
     // blb gaps 2
     private val YOU_CAST_SPELL_WITH = Regex("""you cast an? (.+) spell (with .+)""")
     // dsk chunk 07

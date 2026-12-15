@@ -30,7 +30,7 @@ class PodGameSettingsTest {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PodSettingsForm("Cube night", settings.value, PodSource("Runes", 540), 2, editable, {}, {}, { settings.value = it(settings.value) })
                 // As New pod and pod setup show it: after the form, at the screen's end
-                PodGameSettingsCard(settings.value.gameSettings, editable) { value -> settings.value = settings.value.copy(gameSettings = value) }
+                PodGameSettingsCard(settings.value.gameSettings, editable, BestOf.DEFAULT, if (editable) ({}) else null) { value -> settings.value = settings.value.copy(gameSettings = value) }
             }
         } } } }
     }
@@ -54,7 +54,7 @@ class PodGameSettingsTest {
         compose.onNodeWithTag("pod-game-settings").performScrollTo()
         captureShot("$SCREENSHOTS/non-gameplay/pod-game-settings.png",
             "Portrait New pod form for a Booster pod from the Runes cube, scrolled to its end: the Game settings card (choice: a card " +
-                "at the screen's end, after the members in setup, with this note) with the lobby's switches that apply to pod games, \"Allow assumes that reveal " +
+                "at the screen's end, after the members in setup, with this note), starting with the Match length (DRF-342), with the lobby's switches that apply to pod games, \"Allow assumes that reveal " +
                 "hands\" turned on and \"Reshuffle libraries on branch\" turned off by the creator, so \"Allow assumes that reveal the " +
                 "opponent's library\" shows off and greyed (LOB-152).")
         compose.onNodeWithTag("assume-library").assertIsOff().assertIsNotEnabled()

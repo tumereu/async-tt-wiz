@@ -1,0 +1,1 @@
+A pod game's lobby after three games (alex won one, riley one, one a draw): under its status line "Match (best of 3): You 1–1 riley"; its Game settings card starts with the pod's Match length, Best of 3, greyed.

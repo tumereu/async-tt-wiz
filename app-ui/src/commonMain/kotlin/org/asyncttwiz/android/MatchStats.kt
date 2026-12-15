@@ -42,8 +42,11 @@ object MatchStats {
      * "Deck"), each cell the record. */
     data class Grid(val rows: List<String>, val columns: List<String>, val cells: Map<Pair<String, String>, Record>)
 
-    /** A pod member's standing in the pod's matches. */
-    data class Standing(val account: AccountIdentity, val record: Record)
+    /** A pod member's standing in the pod's best-of matches (DRF-235): their [matches] won and lost, then the [games] that
+     * count in them; draws count for neither player. Reads "2–1 (5–3)". */
+    data class Standing(val account: AccountIdentity, val matches: Record, val games: Record) {
+        val text: String get() = "${matches.wins}–${matches.losses} (${games.wins}–${games.losses})"
+    }
 
     fun List<MatchRecord>.finished(me: String) = filter { it.finished && it.player(me) != null }.sortedBy { it.endedAt }
     private fun MatchRecord.result(me: String) = player(me)?.result
@@ -143,12 +146,31 @@ object MatchStats {
     fun longestMatch(records: List<MatchRecord>, me: String): Int? = records.finished(me).maxOfOrNull { it.turns }
 
 
-    /** A pod's standings: each member's W–L–D in the pod's finished matches, best record first (most wins, then fewest
-     * losses, then most draws, then by name); members who played none at 0–0–0. */
-    fun standings(records: List<MatchRecord>, members: List<AccountIdentity>): List<Standing> {
-        val finished = records.filter { it.finished }
-        return members.map { member -> Standing(member, finished.fold(Record()) { acc, r -> acc + r.player(member.accountId)?.result }) }
-            .sortedWith(compareByDescending<Standing> { it.record.wins }.thenBy { it.record.losses }
-                .thenByDescending { it.record.draws }.thenBy { it.account.username.lowercase() })
+    /**
+     * DRF-235 (owner, 2026-12-14): a pod's standings in its best-of-[bestOf] matches: each pod game's finished games (records)
+     * in the order they ended make one match ([BestOf.score]); a member's match wins and losses come from the decided
+     * matches, their game wins and losses from the games that count (up to the one that decided the match, in an open
+     * match all of them; draws for neither player; games after the match was decided not at all). Best first: most match
+     * wins, fewest match losses, most game wins, fewest game losses, then by name; members who played none at 0–0 (0–0).
+     */
+    fun standings(records: List<MatchRecord>, members: List<AccountIdentity>, bestOf: Int): List<Standing> {
+        val matches = records.filter { it.finished }.groupBy { it.gameId }.values.map { games ->
+            val ordered = games.sortedWith(compareBy<MatchRecord> { it.endedAt }.thenBy { it.id })
+            val winners = ordered.map { record -> record.players.firstOrNull { it.result == SuggestedResult.WIN }?.account?.accountId }
+            ordered to BestOf.score(bestOf, winners)
+        }
+        return members.map { member ->
+            val id = member.accountId
+            var won = Record()
+            var games = Record()
+            for ((ordered, score) in matches) {
+                val played = ordered.take(score.counted).filter { it.player(id) != null }
+                if (played.isEmpty()) continue
+                played.forEach { record -> record.player(id)?.result?.takeIf { it != SuggestedResult.DRAW }?.let { games += it } }
+                score.winner?.let { winner -> won += if (winner == id) SuggestedResult.WIN else SuggestedResult.LOSS }
+            }
+            Standing(member, won, games)
+        }.sortedWith(compareByDescending<Standing> { it.matches.wins }.thenBy { it.matches.losses }
+            .thenByDescending { it.games.wins }.thenBy { it.games.losses }.thenBy { it.account.username.lowercase() })
     }
 }

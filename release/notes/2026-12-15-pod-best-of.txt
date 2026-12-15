@@ -1,0 +1,1 @@
+2: Pods have a match length, best of 1, 3 or 5: the game lobby shows the match score, the result says who won the match, and Standings count matches with their games in brackets.

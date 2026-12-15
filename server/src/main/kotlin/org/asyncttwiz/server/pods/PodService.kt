@@ -254,6 +254,8 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
         business(principal, input.requestId, "createPod", DeckJson.canonicalElement(json.encodeToJsonElement(input))) { sql, owner, _ ->
             if (!validName(input.name)) return@business error(400, "invalid_name")
             if (input.settings?.let { it.validate(it.seats(2)) }?.isNotEmpty() == true) return@business error(400, "invalid_settings")
+            // DRF-342: best of 1, 3 or 5
+            if (!BestOf.valid(input.bestOf)) return@business error(400, "invalid_settings")
             if (listOfNotNull(input.cubeId, input.setCode, input.packSets).size != 1) return@business error(400, "invalid_source")
             val snapshot = input.cubeId?.let { cube ->
                 val catalog = ServerCatalogs.current() ?: return@business error(503, "catalog_unavailable")
@@ -270,7 +272,7 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
             val record = sql.newRecord(POD)
             sets?.let { storeSetSource(record, it.sources!!, it.support) }
             val row = sql.insertInto(POD).set(POD.ID, UUID.randomUUID()).set(POD.CREATOR_ID, owner)
-                .set(POD.NAME, input.name).set(POD.SETTINGS, encoded(settings))
+                .set(POD.NAME, input.name).set(POD.SETTINGS, encoded(settings)).set(POD.BEST_OF, input.bestOf)
                 .set(POD.SOURCE_NAME, snapshot?.name ?: record.sourceName)
                 .set(POD.SOURCE_SNAPSHOT, snapshot?.let { encoded(it.main) } ?: record.sourceSnapshot)
                 .set(POD.SOURCE_MAYBE, snapshot?.let { encodedMaybe(it.maybe) })
@@ -1023,6 +1025,8 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
             sql.insertInto(GAME).set(GAME.ID, game).set(GAME.GAME_NAME, gameName).set(GAME.INVITER_ID, owner)
                 .set(GAME.RECIPIENT_ID, UUID.fromString(input.opponentId)).set(GAME.PREPARATION_ROUND, UUID.randomUUID())
                 .set(GAME.CURRENT_INVITATION, invitation).set(GAME.POD_ID, row.id).set(GAME.POD_NAME, row.name)
+                // LOB-284: the pod's match length goes with the game, also once the pod is gone
+                .set(GAME.POD_BEST_OF, row.bestOf)
                 .set(GAME.POD_SIDEBOARD_LIMIT, settings(row).sideboardLimit).set(GAME.POD_INVITATION_HELD, held)
                 .set(GAME.ASSUME_LIBRARY_REVEALS, games.library).set(GAME.ASSUME_HAND_REVEALS, games.hands)
                 .set(GAME.UNDO_PAST_PASSES, games.undoPastPasses).set(GAME.RESHUFFLE_ON_UNDO, games.reshuffleOnUndo)
@@ -1695,7 +1699,7 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
             notes(sql, row, owner), limitedView, mine.deckCover,
             // DRF-119: why Build's Submit is still locked for the caller
             stored.wait(owner.toString()).takeIf { row.phase == "DRAFTING" && mine.submittedDeck == null },
-            choice(sql, row, owner, gridView, limitedView))
+            choice(sql, row, owner, gridView, limitedView), row.bestOf ?: BestOf.DEFAULT)
         return Result(status, json.encodeToString(result))
     }
 

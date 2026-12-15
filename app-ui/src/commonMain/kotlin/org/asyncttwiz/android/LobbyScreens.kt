@@ -218,6 +218,11 @@ fun WaitingLobby(controller: LobbyController, accountId: String, hamburger: (() 
                     Text("${game.opponent(accountId).username} hasn't seen the last game's result yet",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag("result-unseen"))
+                // LOB-284 (owner, 2026-12-14): a pod game's match score, a reminder only
+                game.podMatch?.let { match ->
+                    Text(PodBestOfText.lobby(match, accountId, game.opponent(accountId).accountId, gameNames(game)),
+                        Modifier.testTag("lobby-match-score"), style = MaterialTheme.typography.titleSmall)
+                }
                 val own: @Composable (Modifier) -> Unit = { modifier ->
                     OutlinedCard(modifier) { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         PlayerReadiness(if (game.inviter.accountId == accountId) game.inviter else game.recipient, ownPlayer?.ready == true)
@@ -297,7 +302,31 @@ fun WaitingLobby(controller: LobbyController, accountId: String, hamburger: (() 
             }
             if (own?.ready == true) ScreenOutlinedButton(onClick = controller::withdrawReady, enabled = enabled,
                 modifier = Modifier.fillMaxWidth(), content = readyContent)
-            else ScreenButton(onClick = controller::ready, enabled = enabled, modifier = Modifier.fillMaxWidth(), content = readyContent)
+            else {
+                // LOB-285 (owner, 2026-12-14): once a player has won the pod game's match, Ready asks first; another game stays
+                // playable, it only no longer counts
+                var question by remember(state.detail?.id) { mutableStateOf<String?>(null) }
+                ScreenButton(onClick = {
+                    val asked = state.detail?.let { game -> game.podMatch?.let { PodBestOfText.readyQuestion(it, accountId, gameNames(game)) } }
+                    if (asked == null) controller.ready()
+                    else {
+                        AppLog.info("lobby", "Ready in ${state.detail?.id?.take(8)} asks first: the match is decided (${state.detail?.podMatch})")
+                        question = asked
+                    }
+                }, enabled = enabled, modifier = Modifier.fillMaxWidth().testTag("lobby-ready"), content = readyContent)
+                question?.let { text ->
+                    ScreenDialog({ question = null }, Modifier.testTag("match-decided-dialog"), actions = {
+                        DialogCancelButton("Cancel", {
+                            AppLog.info("lobby", "Ready after the decided match cancelled")
+                            question = null
+                        })
+                        DialogMainButton("Ready", {
+                            AppLog.info("lobby", "Ready after the decided match confirmed")
+                            question = null; controller.ready()
+                        }, Modifier.testTag("match-decided-ready"))
+                    }) { Text(text, style = MaterialTheme.typography.bodyLarge) }
+                }
+            }
         }
         }
         }
@@ -311,7 +340,9 @@ fun WaitingLobby(controller: LobbyController, accountId: String, hamburger: (() 
         val names = mapOf(game.inviter.accountId to game.inviter.username, game.recipient.accountId to game.recipient.username)
         val owes = controller.resultUnseen(game)
         key(resultKey(game)) {
-            GameEndDialog(GameEndText.of(notice, accountId, names),
+            // TRN-169: on the game that decided a pod game's match, the line that says so
+            val match = game.podMatch?.let { m -> m.games.lastOrNull()?.let { last -> PodBestOfText.result(m, last.playId, last.winner, accountId, names) } }
+            GameEndDialog(GameEndText.of(notice, accountId, names).copy(match = match.orEmpty()),
                 waiting = if (owes) null else "Waiting for ${game.opponent(accountId).username} to acknowledge",
                 ok = if (owes) controller::acknowledgeResult else null)
         }

@@ -123,10 +123,13 @@ fun ReshuffleSwitches(reveals: AssumeReveals, enabled: Boolean, change: (AssumeR
  * changed by the pod's creator ([editable]); every game started from the pod begins with them.
  */
 @Composable
-fun PodGameSettingsCard(settings: AssumeReveals, editable: Boolean, change: (AssumeReveals) -> Unit) {
+fun PodGameSettingsCard(settings: AssumeReveals, editable: Boolean, bestOf: Int = org.asyncttwiz.protocol.BestOf.DEFAULT,
+    changeBestOf: ((Int) -> Unit)? = null, change: (AssumeReveals) -> Unit) {
     OutlinedCard(Modifier.fillMaxWidth().testTag("pod-game-settings")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(GameSettingsText.TITLE, style = MaterialTheme.typography.titleSmall)
+            // DRF-342 (owner, 2026-12-14): the pod's match length, chosen in New pod ([changeBestOf]), greyed once the pod is made
+            MatchLengthRow(bestOf, changeBestOf)
             GameRevealSwitches(settings, editable, change)
             ReshuffleSwitches(settings, editable, change)
             Text(GameSettingsText.POD_NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -232,6 +235,8 @@ fun GameSettingsCard(game: GameSummary, accountId: String, decks: DeckSettingsAc
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(GameSettingsText.TITLE, style = MaterialTheme.typography.titleSmall)
+            // DRF-342, LOB-284 (owner, 2026-12-14): a pod game's match length, the pod's, greyed: nobody changes it here
+            game.podMatch?.let { MatchLengthRow(it.bestOf, null, "lobby-match-length") }
             AssumeRevealSwitches(game, accountId, change, note = false)
             ReshuffleSwitches(game.assumeReveals, game.inviter.accountId == accountId && lobby, change)
             if (decks != null && game.podId == null) DeckSettingsGroup(game, accountId, decks, decksEnabled)

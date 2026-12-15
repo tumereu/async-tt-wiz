@@ -180,19 +180,19 @@ fun GameHistoryList(list: HistoryList<List<MatchRecord>>?, me: String, open: (Ma
     }
 }
 
-/** A pod's standings (§3.2): each member's W–L–D in this pod's matches, best record first. */
+/** A pod's standings (§3.2, DRF-235): each member's best-of matches won and lost, the games that count in brackets, best first. */
 @Composable
 fun PodStandings(standings: List<MatchStats.Standing>) {
     OutlinedCard(Modifier.fillMaxWidth().testTag("pod-standings")) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row { Text("Player", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-                Text("W–L–D", style = MaterialTheme.typography.labelMedium) }
+                Text(STANDINGS_HEADER, style = MaterialTheme.typography.labelMedium) }
             standings.forEachIndexed { index, standing ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${index + 1}.", Modifier.width(24.dp), style = MaterialTheme.typography.bodySmall)
                     Avatar(standing.account, size = 24.dp)
                     Text(standing.account.username, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(standing.record.text, fontWeight = FontWeight.SemiBold)
+                    Text(standing.text, Modifier.testTag("pod-standing-${standing.account.accountId}"), fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -218,13 +218,16 @@ fun podMatchStatus(record: MatchRecord): String = when {
     else -> record.players.firstOrNull { it.result == SuggestedResult.WIN }?.let { "${it.account.username} won" } ?: "Draw"
 }
 
+/** DRF-235: the Standings' header over its "2–1 (5–3)" column: matches won–lost, then games won–lost. */
+const val STANDINGS_HEADER = "Matches (games)"
+
 /** The pod's standings and matches under its members (DRF-121; spec §3.2). */
 @Composable
 fun PodMatchesSection(detail: PodDetail, matches: HistoryList<PodMatches>?) {
     val value = matches?.value ?: return
     Text("Standings", style = MaterialTheme.typography.titleMedium)
     // DRF-297, DRF-301: bots play no games, so they have no standing
-    PodStandings(MatchStats.standings(value.records, podPeople(detail)))
+    PodStandings(MatchStats.standings(value.records, podPeople(detail), detail.bestOf))
     Text("Matches", style = MaterialTheme.typography.titleMedium)
     if (value.records.isEmpty() && value.playing.isEmpty())
         Text("No matches yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

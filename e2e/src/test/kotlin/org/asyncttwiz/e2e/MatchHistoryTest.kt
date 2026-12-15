@@ -86,7 +86,7 @@ class MatchHistoryTest : E2e() {
     }
 
     // DRF-121, DRF-235, DRF-236, LOB-126: a pod match ends by Alice's concession; the pod's Games tab shows it in its matches, without decks,
-    // and in the standings (Bob 1–0–0 first, Alice 0–1–0)
+    // and in the standings of its best-of-3 matches (Bob 0–0 (1–0) first, Alice 0–0 (0–1): the match isn't decided yet)
     @Test fun aPodMatchShowsInThePodGamesTabWithoutDecks() {
         launchPlayers()
         val name = "E2E history ${UUID.randomUUID().toString().take(6)}"
@@ -107,6 +107,6 @@ class MatchHistoryTest : E2e() {
         }
         alice.text("${bob.name} won").performScrollTo()
         assertFalse(alice.showsText("$name pod deck", substring = true), "no deck names in the pod's matches")
-        waitUntil("the standings") { alice.showsText("1–0–0") && alice.showsText("0–1–0") }
+        waitUntil("the standings") { alice.showsText("0–0 (1–0)") && alice.showsText("0–0 (0–1)") }
     }
 }

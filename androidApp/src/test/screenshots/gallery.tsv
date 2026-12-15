@@ -641,3 +641,8 @@ number	item	screenshot	catalog	decisions	sequence
 1033	The same busy board with keyword badges as icons	keyword-badges/always-icons.png	CMB-104 CMB-105 CMB-065		Keyword badges
 1034	Settings: Keyword badges and Badge style	keyword-badges/settings.png	CMB-104 CMB-105		Keyword badges
 1035	Desktop table: keyword badges Always, as icons	keyword-badges/desktop-icons.png	CMB-104 CMB-105 WEB-015		Keyword badges
+1036	New pod's Match length: Best of 1, 3 or 5, Best of 5 chosen	pod-best-of/new-pod.png	DRF-342	setting fixed once the pod is made	Pod best-of
+1037	A pod game's lobby: the match score under its status line, the pod's Match length greyed in Game settings	pod-best-of/lobby-score.png	LOB-284 DRF-342	score line wording and place	Pod best-of
+1038	The deciding game's result dialog: "You won the match 2–1"	pod-best-of/result.png	TRN-169		Pod best-of
+1039	Ready once the match is won asks: play another game anyway?	pod-best-of/ready-question.png	LOB-285	question wording	Pod best-of
+1040	A best-of-3 pod's Standings: matches won–lost, games in brackets	pod-best-of/standings.png	DRF-235 DRF-343	header, tie order	Pod best-of

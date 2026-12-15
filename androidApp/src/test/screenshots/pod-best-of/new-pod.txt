@@ -1,0 +1,1 @@
+New pod's Game settings card starts with "Match length": Best of 1, Best of 3 and Best of 5 side by side; the creator tapped Best of 5, which is now marked (Best of 3 was at first).

@@ -41,8 +41,8 @@ class PodChallengeTest {
             cube = json.decodeFromString(CubeService(runtime).create(a, CreateCube(id(), "Cube",
                 cards.map { TestPrintings.entry(it, if (uniqueCards) 1 else 90) })).body)
         }
-        fun pod(three: Boolean = false, sideboardLimit: Int? = 1, gameSettings: AssumeReveals = AssumeReveals()): String {
-            val pod = json.decodeFromString<PodDetail>(pods.create(a, CreatePod(id(), "Surviving pod name", cube.cube.id)).body).id
+        fun pod(three: Boolean = false, sideboardLimit: Int? = 1, gameSettings: AssumeReveals = AssumeReveals(), bestOf: Int = BestOf.DEFAULT): String {
+            val pod = json.decodeFromString<PodDetail>(pods.create(a, CreatePod(id(), "Surviving pod name", cube.cube.id, bestOf = bestOf)).body).id
             for (member in if (three) listOf(b, c) else listOf(b)) {
                 assertEquals(200, pods.invite(a, pod, InviteToPod(id(), member.account.accountId)).status)
                 assertEquals(200, pods.invitation(member, pod, PodRequest(id()), true).status)
@@ -77,7 +77,7 @@ class PodChallengeTest {
         fun execute(action: GameAction): GameResult {
             val summary = games.head(who, game.id).summary
             val scope = if (action is GameAction.Submit) GameScope(game.id, playId = summary.playId)
-                else if (action is GameAction.SetAssumeReveals) GameScope(game.id)
+                else if (action is GameAction.SetAssumeReveals || action == GameAction.AcknowledgeResult) GameScope(game.id)
                 else GameScope(game.id, summary.preparationRound,
                     if (action in listOf(GameAction.AcceptInvitation, GameAction.DeclineInvitation, GameAction.Reinvite)) summary.invitationId else null)
             val command = GameCommand(UUID.randomUUID().toString(), scope, action, stream.streamId, stream.generation)
@@ -119,6 +119,47 @@ class PodChallengeTest {
         assertEquals(AssumeReveals(), f.games.head(f.b, game.id).summary.assumeReveals)
         assertEquals(settings, f.detail(f.a, pod).settings.gameSettings)
         assertEquals(settings, f.challenge(pod).assumeReveals)
+    }
+
+    // DRF-342 (owner, 2026-12-14): a pod's match length is chosen when it is made, best of 3 by default, only 1, 3 or 5
+    @Test fun `a pod's match length is chosen when it is made`() = fixture { f ->
+        for (bad in listOf(0, 2, 4, 7)) assertEquals(400, f.pods.create(f.a, CreatePod(id(), "Bad", f.cube.cube.id, bestOf = bad)).status, "best of $bad")
+        val plain = json.decodeFromString<PodDetail>(f.pods.create(f.a, CreatePod(id(), "Plain", f.cube.cube.id)).body)
+        assertEquals(3, plain.bestOf)
+        val five = json.decodeFromString<PodDetail>(f.pods.create(f.a, CreatePod(id(), "Long", f.cube.cube.id, bestOf = 5)).body)
+        assertEquals(5, five.bestOf)
+        assertEquals(200, f.pods.update(f.a, five.id, UpdatePod(id(), name = "Longer")).status)
+        assertEquals(5, f.detail(f.a, five.id).bestOf, "setup edits keep it")
+    }
+
+    // DRF-343, LOB-284, LOB-285 (owner, 2026-12-14): each pod game's summary carries the pod's match length and the game's
+    // finished games oldest first, in the game list too; a reminder only: Ready after the match was decided starts another game
+    @Test fun `a pod game's summary carries its match and more games stay playable`() = fixture { f ->
+        val pod = f.pod(bestOf = 1)
+        f.submit(f.a, pod); f.submit(f.b, pod)
+        val game = f.challenge(pod)
+        val alice = f.stream(f.a, game); val bob = f.stream(f.b, game)
+        bob.execute(GameAction.AcceptInvitation)
+        assertEquals(PodMatch(1), f.games.head(f.b, game.id).summary.podMatch)
+        fun play(conceder: AccountService.Principal, other: Stream): String {
+            assertEquals("accepted", alice.execute(GameAction.Ready).outcome); assertEquals("accepted", bob.execute(GameAction.Ready).outcome)
+            val play = f.games.head(f.a, game.id).summary.also { assertEquals(GameLifecycle.ACTIVE, it.lifecycle) }.playId!!
+            assertEquals("accepted", (if (conceder == f.a) alice else bob).execute(f.games.concession(conceder, game.id)).outcome)
+            assertEquals("accepted", other.execute(GameAction.AcknowledgeResult).outcome)
+            return play
+        }
+        val first = play(f.b, alice)
+        val decided = PodMatch(1, listOf(PodMatchGame(first, f.a.account.accountId)))
+        assertEquals(decided, f.games.head(f.b, game.id).summary.podMatch)
+        assertEquals(f.a.account.accountId, decided.score.winner)
+        // The match is won: another game still starts, and counts in its list after the first
+        val second = play(f.a, bob)
+        val both = PodMatch(1, listOf(PodMatchGame(first, f.a.account.accountId), PodMatchGame(second, f.b.account.accountId)))
+        assertEquals(both, f.games.head(f.a, game.id).summary.podMatch)
+        assertEquals(both, json.decodeFromString<GameList>(f.lobby.list(f.b, null, false).body).games.single { it.id == game.id }.podMatch)
+        // Another challenge is a match of its own
+        val other = f.challenge(pod, who = f.b, opponent = f.a)
+        assertEquals(PodMatch(1), other.podMatch)
     }
 
     // The wipe of the engine generalisation (V74): no pod row names a game or a play, so a pod whose games went still opens
@@ -566,6 +607,8 @@ class PodChallengeTest {
         // (owner, 2026-11-23) marked orphaned for both players' apps (out of the pod's Games tab, no Pod chat); the game in its
         // lobby is told at once with a revision
         for (game in listOf(finished, playing, lobbyGame)) assertTrue(f.games.head(f.b, game.id).summary.podOrphaned)
+        // LOB-284: an orphaned game has no match of the pod's
+        for (game in listOf(finished, playing, lobbyGame)) assertNull(f.games.head(f.b, game.id).summary.podMatch)
         assertTrue(f.games.revisions(f.a, lobbyGame.id, "0").revisions.last().summary.podOrphaned)
         assertTrue(json.decodeFromString<GameList>(f.lobby.list(f.b, null, false).body).games.filter { it.podId == pod }.all { it.podOrphaned })
         assertTrue(json.decodeFromString<GameList>(f.lobby.list(f.a, null, false).body).games.map { it.id }

@@ -13,4 +13,8 @@ internal object Iko {
     // iko chunk 03: Yorion, Sky Nomad
     val EXILE_ANY_NUMBER_RETURN_AT_NEXT_END = Regex("""[Ee]xile any number of (.+?)\. Return those cards to the battlefield at the beginning of the next end step\.""")
     val PUT_IT_ONTO_BATTLEFIELD_OR_INTO_HAND = Regex("""Put (?:it|that card) onto the battlefield or into your hand\.""")
+    // iko chunk 04: Death's Oasis: "Then return a creature card with lesser mana value than the creature that died from your graveyard to your hand."
+    val RETURN_WITH_LESSER_MANA_VALUE_THAN_TO_HAND = Regex("""(?:Then )?[Rr]eturn an? (.+?) with lesser mana value than (.+?) from your graveyard to your hand\.""")
+    // iko chunk 04: Mythos of Illuna: the intervening "if it's a creature"
+    val ITS_A_TYPE = Regex("""it's an? (artifact|creature|enchantment|land|planeswalker|battle)""")
 }

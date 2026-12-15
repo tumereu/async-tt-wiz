@@ -1825,11 +1825,13 @@ internal object Conditions {
         // mh3 chunk 01: "{C} was spent to cast it", "{C} wasn't spent to cast it" (colorless mana, CR 106.1b)
         MANA_WAS_SPENT.matchEntire(text)?.let { m ->
             val symbols = arcanum.api.ManaCost.parse(m.groupValues[1])?.symbols ?: return null
-            val spent = if (symbols.all { it == arcanum.api.ManaSymbol.Colorless }) Value.ManaSpent(colorless = true, of = Objects.Self) else {
-                val colors = symbols.map { (it as? arcanum.api.ManaSymbol.Colored)?.color ?: return null }.distinct()
-                Value.ManaSpent(color = colors.singleOrNull() ?: return null, of = Objects.Self)
+            // iko chunk 04: "{R}{G} was spent to cast this spell" (Mythos): at least that much of each colour named (CR 601.2h, 106.1)
+            val was = if (symbols.all { it == arcanum.api.ManaSymbol.Colorless })
+                Condition.Compare(Value.ManaSpent(colorless = true, of = Objects.Self), Comparison.AtLeast, Value.Fixed(symbols.size)) else {
+                val colors = symbols.map { (it as? arcanum.api.ManaSymbol.Colored)?.color ?: return null }
+                val each = colors.distinct().map { c -> Condition.Compare(Value.ManaSpent(color = c, of = Objects.Self), Comparison.AtLeast, Value.Fixed(colors.count { it == c })) }
+                each.singleOrNull() ?: Condition.And(each)
             }
-            val was = Condition.Compare(spent, Comparison.AtLeast, Value.Fixed(symbols.size))
             return if (m.groupValues[2] == "wasn't") Condition.Not(was) else was
         }
         // chunk 32: "you've discarded a card this turn"
@@ -2129,7 +2131,7 @@ internal object Conditions {
     private val CONTROL_AT_LEAST = Regex("""you control at least (\w+) (other )?(.+)""")
     private val SELF_IN_YOUR_GRAVEYARD = Regex("""(.+) is in your graveyard""")
     // chunk 32
-    private val MANA_WAS_SPENT = Regex("""((?:\{[WUBRGC]\})+) (was|wasn't) spent to cast it""")
+    private val MANA_WAS_SPENT = Regex("""((?:\{[WUBRGC]\})+) (was|wasn't) spent to cast (?:it|this spell)""")
     // chunk 33
     private val WAS_KICKED = Regex("""(.+) was kicked( twice)?""")
     private val WAS_FORETOLD = Regex("""(.+) was foretold""")
@@ -2425,7 +2427,10 @@ internal object Values {
         }
         DEVOTION.matchEntire(text)?.let { m -> return Value.Devotion(listOf(COLORS[m.groupValues[1]] ?: return null), players = Players.You) }
         // rtr chunk 06: "the power of the creature that died" (as it last existed, CR 603.10a)
+        // iko chunk 04: also its toughness or mana value ("with lesser mana value than the creature that died")
         if (text == "the power of the creature that died") return Value.Of(arcanum.api.NumericProperty.Power, Objects.EventObject(arcanum.api.EventRole.Before), Combine.Single)
+        if (text == "the toughness of the creature that died") return Value.Of(arcanum.api.NumericProperty.Toughness, Objects.EventObject(arcanum.api.EventRole.Before), Combine.Single)
+        if (text == "the mana value of the creature that died") return Value.Of(arcanum.api.NumericProperty.ManaValue, Objects.EventObject(arcanum.api.EventRole.Before), Combine.Single)
         // rtr chunk 06: "the sacrificed creature's toughness" (as it last existed, CR 608.2h)
         SACRIFICED_PROPERTY.matchEntire(text)?.let { m ->
             // inr chunk 09: also "mana value" (Eldritch Evolution)

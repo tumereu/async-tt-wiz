@@ -39,7 +39,7 @@ internal object Inr {
     // vow chunk 03: also "enchanted creature" / "equipped creature" (the object this Aura or Equipment is attached to)
     // neo chunk 10: also "that artifact"
     // afr fixes: also "a tapped and attacking token" (Delina, Wild Mage)
-    val CREATE_COPY_OF_THAT = Regex("""[Cc]reate a (tapped and attacking )?token that's a copy of (?:that card|that creature|that artifact|it|(enchanted creature|equipped creature))(?:, except (.+))?\.""")
+    val CREATE_COPY_OF_THAT = Regex("""[Cc]reate a (tapped and attacking )?token that's a copy of (?:that card|that creature|that artifact|that permanent|it|(enchanted creature|equipped creature))(?:, except (.+))?\.""")
     // inr chunk 07: Soul Separator: "Create a black Zombie creature token with power equal to that card's power and toughness equal to that card's
     // toughness." (values fixed as the token is created, CR 111.4)
     val CREATE_TOKEN_PT_EQUAL_TO_THAT_CARDS = Regex("""[Cc]reate an? (\w+(?: and \w+)? [A-Z][A-Za-z ]+? creature) token with power equal to that (?:card|creature)'s power and toughness equal to that (?:card|creature)'s toughness\.""")

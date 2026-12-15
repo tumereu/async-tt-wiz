@@ -1,6 +1,8 @@
 package arcanum.parser
 
 import arcanum.api.ObjectFilter
+import arcanum.api.Objects
+import arcanum.api.Value
 
 /** Regular expressions of Ikoria: Lair of Behemoths (iko) wordings read in [Sentences]. */
 internal object Iko {
@@ -35,6 +37,8 @@ internal object Iko {
     val ADD_MANA_ONLY_FOR_A_SPELL_THAT = Regex("""Add (.+)\. Spend this mana only to cast an? (spell (?:that's|with|without) .+)\.""")
     // iko chunk 05a: Pollywog Symbiote
     val EACH_SPELL_COSTS_LESS_IF_IT_HAS = Regex("""Each (.+?) spell you cast costs ((?:\{[^}]+\})+) less to cast if it has ([a-z]+)\.""")
+    // iko chunk 05b: Grimdancer
+    val ENTERS_WITH_CHOICE_OF_DIFFERENT_COUNTERS = Regex("""(.+) enters with your choice of (\w+) different counters on it from among (.+)\.""")
 }
 
 /** iko: nouns of Ikoria wordings, tried first by [Filters]. */
@@ -42,6 +46,14 @@ internal object IkoPhrases {
     // iko chunk 05a: Titans' Nest: "a spell that's one or more colors without {X} in its mana cost" (CR 107.3, 202.1)
     private val OR_ALTERNATIVE = Regex(""".+ or (?:an? )?\w+ (?:cards?|spells?|permanents?)""")
     private val WITH_X_IN_MANA_COST = Regex("""(.+?) (with|without) \{X\} in (?:its|their) mana costs?""")
+
+    // iko chunk 05b: Charge of the Forever-Beast: "the revealed card's power" (the card a cost or effect revealed, bound as "revealed")
+    private val REVEALED_CARDS_NUMBER = Regex("""the revealed card's (power|toughness|mana value)""")
+
+    /** "the revealed card's power": the card revealed before, as it is now (the spell's own additional cost names it, CR 601.2h). */
+    fun value(text: String): Value? = REVEALED_CARDS_NUMBER.matchEntire(text)?.let { m ->
+        Value.Of(Dmr.property(m.groupValues[1]), Objects.Bound("revealed"), arcanum.api.Combine.Single)
+    }
 
     fun noun(phrase: String): ObjectFilter? {
         // "a land card or an instant card with {X} …": the qualifier belongs to the last alternative only, read where "or" lists are

@@ -117,13 +117,6 @@ class IkoChunk05aCastCountersTest {
             kinds.map { (name, kind) -> ifThen(Condition.Chose("kind", name), counters(Objects.Self, 1, kind)) }
     }
 
-    private fun entersWithChoiceOf(first: String, firstKind: CounterKind, second: String, secondKind: CounterKind) =
-        static(Mechanic.Replacement(EventPattern.ZoneChange(isSelf, to = Zone.Battlefield), modify = listOf(Modification.AsEnters(listOf(
-            Step.Choose(Choice.Option(listOf(first, second)), bind = "counter", chooser = Players.You),
-            Step.If(Condition.Chose("counter", first), then = listOf(Step.Modify(Modification.EntersWithCounters(firstKind, n(1)))),
-                otherwise = listOf(Step.Modify(Modification.EntersWithCounters(secondKind, n(1))))),
-        )))))
-
     // CR 614.1c, 614.12 (the choice is made as the replacement applies, however it enters), 122.1b
     @Test
     fun spurNipper() = card(

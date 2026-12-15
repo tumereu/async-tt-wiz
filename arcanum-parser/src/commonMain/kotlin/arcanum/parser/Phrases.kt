@@ -1756,8 +1756,10 @@ internal object Conditions {
             return Condition.Not(Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(Counters.kind(m.groupValues[2]) ?: return null, atLeast = 1)))
         }
         HAS_N_OR_MORE_COUNTERS_ON.matchEntire(text)?.takeIf { it.groupValues[1] in self || it.groupValues[1].replaceFirstChar { c -> c.lowercase() } in self }?.let { m ->
-            val kind = if (m.groupValues[3].isEmpty()) null else Counters.kind(m.groupValues[3]) ?: return null
-            return Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(kind, atLeast = Numbers.count(m.groupValues[2]) ?: return null))
+            // iko chunk 05b: without a number the word before "counters" must be a kind ("has no counters" is not this)
+            val kind = if (m.groupValues[3].isEmpty()) null else Counters.kind(m.groupValues[3]) ?: if (m.groupValues[2].isEmpty()) return@let else return null
+            // iko chunk 05b: "The Ozolith has counters on it" (one or more, of any kind)
+            return Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(kind, atLeast = if (m.groupValues[2].isEmpty()) 1 else Numbers.count(m.groupValues[2]) ?: return null))
         }
         // dsk chunk 13: "you sacrificed one or more permanents this turn" (a sacrificed permanent is its controller's, CR 701.21a)
         if (text == "you sacrificed one or more permanents this turn")
@@ -2118,7 +2120,7 @@ internal object Conditions {
     private val A_PLAYER_HAS_LIFE_OR_LESS = Regex("""a player has (\d+) or less life""")
     // dsk chunk 13
     // lci chunk 07: "three or more counters" (of any kinds together)
-    private val HAS_N_OR_MORE_COUNTERS_ON = Regex("""(.+) has (\w+) or more (?:(\S+) )?counters on (?:it|him|her)""")
+    private val HAS_N_OR_MORE_COUNTERS_ON = Regex("""(.+) has (?:(\w+) or more )?(?:(\S+) )?counters on (?:it|him|her)""") // iko chunk 05b: "has counters on it"
     private val HAS_NO_COUNTERS_ON = Regex("""(.+) has no (\S+) counters on (?:it|him|her)""")
     // znr chunk 05: also "you had another Cleric, Rogue, Warrior, or Wizard enter the battlefield under your control this turn" (not this object)
     private val ENTERED_UNDER_YOUR_CONTROL_THIS_TURN = Regex("""(?:you had )?(an?|another) (.+?) enter(?:ed)? the battlefield under your control this turn""")
@@ -2344,6 +2346,7 @@ internal object Values {
         MomPhrases.value(text)?.let { return it } // mom
         OtjPhrases.value(text)?.let { return it } // otj
         VowPhrases.value(text)?.let { return it } // vow
+        IkoPhrases.value(text)?.let { return it } // iko
         // mkm chunk 09: "the number of different color pairs among permanents you control that are exactly two colors" (CR 105.2)
         Mkm.NUMBER_OF_COLOR_PAIRS_AMONG.matchEntire(text)?.let { m ->
             return Value.CountDistinct(Filters.objects(m.groupValues[1]) ?: return null, arcanum.api.SharedQuality.ColorPair)

@@ -4171,7 +4171,10 @@ internal class Sentences(
         if (text == "the number of cards in that creature's controller's hand") return Value.HandSize(Players.ControllerOf(Objects.Target("creature")))
         // stx chunk 08: Venerable Warsinger, "where X is the amount of damage this creature dealt to that player" in its own combat damage trigger
         // (the damage event that triggered it, CR 603.2c, 510.2)
-        if (event is EventPattern.Damage && Stx.DAMAGE_THIS_DEALT_TO_THAT_PLAYER.matchEntire(text)?.let { isSelf(it.groupValues[1]) } == true) return Value.EventAmount
+        // iko chunk 05b: Quartzwood Crasher, "the amount of damage those creatures dealt to that player" in a "one or more creatures … deal combat
+        // damage to a player" trigger: the batch's damage to that player (one batch per player, CR 603.2c)
+        if (event is EventPattern.Damage && Stx.DAMAGE_THIS_DEALT_TO_THAT_PLAYER.matchEntire(text)?.let { isSelf(it.groupValues[1]) || it.groupValues[1] == "those creatures" } == true)
+            return Value.EventAmount
         return null
     }
 
@@ -5136,6 +5139,26 @@ internal class Sentences(
 
     /** iko: static abilities. */
     private fun ikoStatic(line: String): Ability? {
+        // iko chunk 05b: Grimdancer: "This creature enters with your choice of two different counters on it from among menace, deathtouch, and
+        // lifelink." (chosen one at a time as the replacement applies, each unlike those chosen before, CR 614.1c, 614.12; keyword counters, CR 122.1b)
+        Iko.ENTERS_WITH_CHOICE_OF_DIFFERENT_COUNTERS.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val count = Numbers.count(m.groupValues[2])?.takeIf { it >= 2 } ?: return@let
+            val names = m.groupValues[3].split(LazyRegexes.OR_AND_LIST).map { it.trim() }
+            if (count > names.size) return@let
+            val kinds = names.map { Counters.kind(it) ?: return@let }
+            val binds = List(count) { if (it == 0) "counter" else "counter ${it + 1}" }
+            fun anyOf(all: List<arcanum.api.Condition>) = all.singleOrNull() ?: arcanum.api.Condition.Or(all)
+            val choices = binds.mapIndexed { i, bind ->
+                val earlier = binds.take(i)
+                val available = if (i == 0) null else names.map { n -> arcanum.api.Condition.Not(anyOf(earlier.map { arcanum.api.Condition.Chose(it, n) })) }
+                Step.Choose(arcanum.api.Choice.Option(names, available), bind = bind, chooser = Players.You)
+            }
+            val puts = names.zip(kinds).map { (name, kind) ->
+                Step.If(anyOf(binds.map { arcanum.api.Condition.Chose(it, name) }), then = listOf(Step.Modify(Modification.EntersWithCounters(kind, Value.Fixed(1)))))
+            }
+            return Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
+                modify = listOf(Modification.AsEnters(choices + puts)))), affects = Affected.Objects(Objects.Self))
+        }
         // iko chunk 05a: Pollywog Symbiote: "Each creature spell you cast costs {1} less to cast if it has mutate." (the spell's keyword, cast with
         // mutate or not, CR 702.140a, 601.2f)
         Iko.EACH_SPELL_COSTS_LESS_IF_IT_HAS.matchEntire(line)?.let { m ->
@@ -11777,6 +11800,9 @@ internal class Sentences(
             val kind = if (m.groupValues[2].isEmpty()) null else Counters.kind(m.groupValues[2]) ?: return null
             val from = gtcSubject(m.groupValues[3], context) ?: return null
             val to = gtcSubject(m.groupValues[4], context) ?: return null
+            // iko chunk 05b: "Move all counters from The Ozolith onto target creature." (every counter of each kind on it, CR 122.1)
+            if (m.groupValues[1] == "all")
+                return listOf(Step.Do(Effect.MoveCounters(from, to, kind, Value.Of(arcanum.api.NumericProperty.Counters(kind), from, arcanum.api.Combine.Single))))
             return listOf(Step.Do(Effect.MoveCounters(from, to, kind, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null), inAll = kind == null)))
         }
         // gtc chunk 07: "Put target nonland permanent on top of its owner's library."
@@ -20387,8 +20413,10 @@ internal class Sentences(
             return ability.copy(rules = ability.rules.copy(minimumX = 1))
         }
         // "Whenever another creature you control dies, if it had counters on it, put its counters on this creature." (CR 603.10a)
-        Tla.DIES_IF_HAD_COUNTERS.matchEntire(line)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
-            val (trigger, onlyIf) = trigger("${m.groupValues[1]} dies") ?: return null
+        // iko chunk 05b: "Whenever a creature you control leaves the battlefield, if it had counters on it, put those counters on The Ozolith."
+        // (the counters it had as it last existed, wherever it went, CR 603.10a, 122.2)
+        Tla.DIES_IF_HAD_COUNTERS.matchEntire(line)?.takeIf { isSelf(it.groupValues[3]) }?.let { m ->
+            val (trigger, onlyIf) = trigger("${m.groupValues[1]} ${m.groupValues[2]}") ?: return null
             if (onlyIf != null) return null
             val died = Objects.EventObject(EventRole.Before)
             return Ability.Triggered(trigger, Instructions(steps = listOf(Step.Do(Effect.PutCountersOf(Objects.Self, of = died)))),

@@ -122,7 +122,8 @@ internal object Tla {
     val ATTACK_A_PLAYER_WITH = Regex("""you attack a player( or planeswalker)? with one or more (.+)""")
     val OPPONENT_SEARCHES = Regex("""an opponent searches their library""")
     val MAY_CAST_FROM_AMONG_EXILED_WITH = Regex("""you may cast an? (.+?) spell from among cards you own exiled with (.+)\.""")
-    val DIES_IF_HAD_COUNTERS = Regex("""Whenever (.+) dies, if it had counters on it, put its counters on (.+)\.""")
+    // iko chunk 05b: also The Ozolith: "Whenever a creature you control leaves the battlefield, if it had counters on it, put those counters on …"
+    val DIES_IF_HAD_COUNTERS = Regex("""Whenever (.+) (dies|leaves the battlefield), if it had counters on it, put (?:its|those) counters on (.+)\.""")
     val LOSES_ALL_ABILITIES_DESTROY_THOSE = Regex("""Each (.+?) loses all abilities until end of turn\. Destroy those (\w+)\.""")
     val CHOOSE_WHEN_DIES_THIS_TURN = Regex("""Choose target (.+?)\. When that (\w+) dies this turn, (.+)""")
     val LOSE_KEYWORDS_UNTIL_EOT = Regex("""(.+?) lose ([a-z]+(?: and [a-z]+)?) until end of turn\.""")

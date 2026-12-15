@@ -92,7 +92,7 @@ sealed interface EventRole {
     /** In a zone change: the new object after the move (CR 400.7). */
     @Serializable @SerialName("after") data object After : EventRole
     /** The source of damage, or the spell or ability that targeted (for an ability, protection and hexproof-from look
-     * at the object that generated it, CR 113.7). */
+     * at the object that generated it, CR 113.7); in a draw, the spell or ability that caused it (iko). */
     @Serializable @SerialName("source") data object Source : EventRole
     /** In a block or becoming blocked: the creature on the other side ("destroy that creature" for "blocks or becomes
      * blocked by"); in an enlist: the creature enlisted. */

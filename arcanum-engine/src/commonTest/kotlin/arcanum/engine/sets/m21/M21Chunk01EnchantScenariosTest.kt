@@ -89,6 +89,36 @@ class M21Chunk01EnchantScenariosTest {
         assertTrue(options.none { it == TargetRef.Object(card(bear)) || it == TargetRef.Object(card(elf)) }, "Untapped creatures aren't offered: $options")
     }
 
+    private val lynx = Cards.invent("Core Lynx", "{1}{W}", "Creature — Cat", "", "2/1")
+    private val hound = Cards.invent("Core Hound", "{2}{G}", "Creature — Dog", "", "3/3")
+
+    // CR 601.2c, 613.1b: with three players, only tapped creatures of every player are offered; the caster takes the chosen
+    // creature of either opponent, and the other opponent's creatures stay theirs
+    @Test
+    fun grippingHoldWithThreePlayersOffersEachPlayersTappedCreatures() = scenario(players = 3) {
+        alice.battlefield("Island", "Island", "Island", "Island", "Island", bear)
+        bob.battlefield(ogre, tapped = true)
+        bob.battlefield(elf)
+        carol.battlefield(lynx, tapped = true)
+        carol.battlefield(hound)
+        alice.hand(hold)
+        alice.casts(hold)
+        val options = decision<Decision.Targets>().options
+        assertTrue(TargetRef.Object(card(ogre)) in options && TargetRef.Object(card(lynx)) in options,
+            "Both opponents' tapped creatures are offered: $options")
+        assertTrue(options.none { it in listOf(bear, elf, hound).map { c -> TargetRef.Object(card(c)) } },
+            "No untapped creature is offered: $options")
+        answer(Answer.Targets(listOf(TargetRef.Object(card(lynx)))))
+        playOut()
+        resolveAll()
+        expect {
+            lynx.controller shouldBe alice.id
+            hound.controller shouldBe carol.id
+            ogre.controller shouldBe bob.id
+            hold.zone shouldBe Zone.Battlefield
+        }
+    }
+
     // CR 613.1b, 303.4a: its controller controls the enchanted creature
     @Test
     fun grippingHoldTakesTheCreature() = scenario {

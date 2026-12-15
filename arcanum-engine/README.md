@@ -350,7 +350,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   their conditions; effect objects; rules that are not characteristics per object, player
   and game.
 - Done, the game flow: `options` (exact, see above); priority
-  (CR 117) and steps with their turn-based actions (untap with phasing and stun, the draw and
+  (CR 117) and steps with their turn-based actions (untap with phasing and stun; attached Auras and Equipment phase out and in
+  with their permanent, `ObjectStatus.PhasedOutIndirectly`, CR 702.26g; the draw and
   the first-turn skip flag `GameState.skipFirstDraw`, cleanup discard (through the event pipeline, so madness
   applies) and damage removal, another cleanup step after priority in one (CR 514.3a),
   durations ending, mana emptying), N players and extra turns; playing lands (extra land plays,

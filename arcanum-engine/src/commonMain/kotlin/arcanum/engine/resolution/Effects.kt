@@ -887,7 +887,7 @@ internal object Effects {
         val dest = effect.to
         val ids = scope.objects(effect.objects).filter { act.state.obj(it) != null }.distinct()
         if (effect.untilLeaves != null && scope.objects(effect.untilLeaves!!).none { act.state.obj(it)?.zone == Zone.Battlefield }) {
-            // CR 610.3c: if the object has already left the battlefield, nothing is exiled
+            // CR 610.3a, 610.3b: if the object has already left the battlefield, nothing is exiled
             return
         }
         scope.bind(effect.preBind, NamedValue.Objects(ids))

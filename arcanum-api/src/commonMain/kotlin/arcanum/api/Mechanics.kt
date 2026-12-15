@@ -516,6 +516,13 @@ sealed interface Mechanic {
      * stay phased out, in their controllers' untap steps and when an effect would phase them in (CR 702.26a, 702.26c). Made by a resolving
      * ability for the permanents it phased out, it names them, phased out as they are (CR 702.26e). */
     @Serializable @SerialName("cant-phase-in") data object CantPhaseIn : Mechanic
+    // thb chunk 08a
+    /** The affected players' devotion to each color and each combination of colors is increased by [amount] ("Your devotion to each color
+     * and each combination of colors is increased by one", CR 700.5a: counted with the effects that modify devotion, as the permanents are
+     * after copy, control and text-changing effects). */
+    @Serializable @SerialName("devotion-increase") data class DevotionIncrease(val amount: Int) : Mechanic {
+        override val stacking: Stacking get() = Stacking.Additive
+    }
     // inr chunk 09
     /** The affected permanents can't be sacrificed because of a spell or ability whose controller matches [controllers], seen
      * from this ability's controller (Sigarda, Host of Herons: "Spells and abilities your opponents control can't cause you to

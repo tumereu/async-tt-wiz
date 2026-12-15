@@ -408,6 +408,23 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     // ---- Object filters
 
+    /** thb chunk 08a: what effects that modify devotion add for [who] (CR 700.5a): the static abilities of permanents with
+     * [arcanum.api.Mechanic.DevotionIncrease], as the permanents are after copy, control and text-changing effects (read from the
+     * characteristics the layers have reached, never the finished view, so a God's "isn't a creature" can read it), each counted once
+     * for each of [who] it affects. */
+    private fun devotionIncrease(who: Set<PlayerId>): Int = state.battlefield.sumOf { id ->
+        characteristics(id)?.abilities.orEmpty().sumOf { inst ->
+            val static = inst.ability as? arcanum.api.Ability.Static
+            val amount = static?.mechanics?.filterIsInstance<arcanum.api.Mechanic.DevotionIncrease>()?.sumOf { it.amount } ?: 0
+            val affects = static?.affects as? arcanum.api.Affected.Players
+            val controller = controllerOf(id)
+            if (amount == 0 || affects == null || controller == null) 0 else {
+                val e = with(Context(controller, id))
+                if (static.condition?.let { e.holds(it) } == false) 0 else e.players(affects.players).count { it in who } * amount
+            }
+        }
+    }
+
     fun controllerOf(id: ObjectId): PlayerId? = board.controller(id)
 
     fun ownerOf(id: ObjectId): PlayerId? = state.obj(id)?.owner ?: state.stackItems[id]?.controller ?: lki(id)?.owner
@@ -903,7 +920,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val who = players(value.players).toSet()
             state.battlefield.filter { controllerOf(it) in who }.sumOf { id ->
                 characteristics(id)?.manaCost?.symbols.orEmpty().count { symbol -> symbolColors(symbol).any { it in value.colors } }
-            }
+            } + devotionIncrease(who)
         }
         // thb chunk 07a: devotion to a chosen colour (CR 700.5)
         is Value.DevotionTo -> {
@@ -911,7 +928,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val colors = value.colors.flatMap { colors(it) }.toSet()
             state.battlefield.filter { controllerOf(it) in who }.sumOf { id ->
                 characteristics(id)?.manaCost?.symbols.orEmpty().count { symbol -> symbolColors(symbol).any { it in colors } }
-            }
+            } + (if (colors.isEmpty()) 0 else devotionIncrease(who))
         }
         is Value.EventsThisTurn -> History.count(this, value.event, value.measure)
         is Value.StartingLife -> players(value.players).sumOf { state.player(it).startingLife }

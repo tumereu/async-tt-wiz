@@ -54,4 +54,23 @@ internal object Thb {
     val SPELLS_COST_AND_CANT_BE_COUNTERED = Regex("""(.+? spells(?: .+?)?|Spells(?: .+?)?) (cost \{\d+\} (?:more|less) to cast) and can't be countered\.""")
     // thb chunk 07a: Agonizing Remorse: "You choose a nonland card from it or a card from their graveyard." (after "Target opponent reveals their hand.")
     val YOU_CHOOSE_FROM_IT_OR_GRAVEYARD = Regex("""You choose (an? .+?) from it or (an? .+?) from their graveyard\.""")
+    // thb chunk 07b: Haktos: "As Haktos enters, choose 2, 3, or 4 at random."
+    val AS_ENTERS_CHOOSE_AT_RANDOM = Regex("""As (.+) enters, choose ((?:\d+, )+)or (\d+) at random\.""")
+    // thb chunk 07b: Ashiok's Nightmare token: "each opponent exiles the top two cards of their library."
+    val EACH_EXILES_TOP_OF_LIBRARY = Regex("""[Ee]ach (opponent|player) exiles the top (\w+) cards? of their library\.""")
+    // thb chunk 07b: Ashiok: "You may cast up to three spells from among face-up cards your opponents own from exile without paying their mana costs."
+    val MAY_CAST_UP_TO_FROM_AMONG_EXILE_FREE = Regex("""You may cast up to (\w+) spells from among (face-up )?cards (.+?) owns? from exile without paying their mana costs\.""")
+    // thb chunk 07b: Ashiok: "then that player exiles a card from their hand." after a return to its owner's hand
+    val THAT_PLAYER = Regex("""^[Tt]hat player """)
+    // thb chunk 08a: Wrap in Flames: "Those creatures can't block this turn." after damage to each of up to three target creatures
+    val THOSE_CREATURES_THIS_TURN = Regex("""Those creatures (can't .+?) this turn\.""")
+    // thb chunk 08a: Altar of the Pantheon: "Your devotion to each color and each combination of colors is increased by one."
+    val DEVOTION_INCREASED = Regex("""Your devotion to each color and each combination of colors is increased by (\w+)\.""")
+    // thb chunk 08a: Altar of the Pantheon: "If you control a God, a Demigod, or a legendary enchantment, you gain 1 life." (a list of three or more)
+    val IF_YOU_CONTROL_LIST = Regex("""If (you control an? [^,]+(?:, an? [^,]+)+,? or an? [^,]+), (.+)\.""")
+    // thb chunk 08a: Nessian Boar: "that creature's controller draws a card." (in a block trigger)
+    val THAT_CREATURES_CONTROLLER_DRAWS = Regex("""[Tt]hat creature's controller draws (a|\w+) cards?\.""")
+    // thb chunk 08a: Allure of the Unknown: "Reveal the top six cards of your library. An opponent exiles a nonland card from among them, then you put the rest
+    // into your hand. That opponent may cast the exiled card without paying its mana cost."
+    val REVEAL_OPPONENT_EXILES_REST_TO_HAND_MAY_CAST = Regex("""Reveal the top (\w+) cards of your library\. An opponent exiles (an? .+?) from among them, then you put the rest into your hand\. That opponent may cast the exiled card without paying its mana cost\.""")
 }

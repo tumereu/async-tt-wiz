@@ -105,7 +105,8 @@ internal object Khm {
     val COUNTER_THAT_SPELL_OR_ABILITY_UNLESS_PAYS = Regex("""[Cc]ounter that spell or ability unless its controller pays ((?:\{[^}]+\})+)\.""")
     // khm chunk 08: Old-Growth Troll: "It's an Aura enchantment with enchant Forest you control and "Enchanted Forest has '{T}: Add {G}{G}' and '…'"" after
     // returning it to the battlefield (CR 303.4f, 205.1a, 613.1d)
-    val ITS_AN_AURA_WITH_ENCHANT_AND_QUOTED = Regex("""[Ii]t's an Aura enchantment with (enchant .+?) and "(.+)"\.?""")
+    // thb chunk 08a: Bronzehide Lion: '… and "{G}{W}: Enchanted creature gains indestructible until end of turn," and it loses all other abilities.'
+    val ITS_AN_AURA_WITH_ENCHANT_AND_QUOTED = Regex("""[Ii]t's an Aura enchantment with (enchant .+?) and "(.+?),?"( and it loses all other abilities)?\.?""")
     val SINGLE_QUOTED = Regex("""'([^']+?)\.?'""")
     // khm chunk 08: Old-Growth Troll's "Enchanted Forest has "{T}: Add {G}{G}." and "…"" (two quoted abilities)
     val ENCHANTED_HAS_TWO_QUOTED = Regex("""Enchanted (land|Forest|Island|Swamp|Mountain|Plains) has "([^"]+)" and "([^"]+)"""")

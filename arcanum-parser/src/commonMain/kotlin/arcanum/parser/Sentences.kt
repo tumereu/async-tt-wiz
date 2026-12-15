@@ -5100,6 +5100,33 @@ internal class Sentences(
             return listOf(Ability.Static(gtcStaticPredicates(m.groupValues[1]) ?: return@let, affects = attached),
                 Ability.Static(listOf(Mechanic.LoseAbilities(), Mechanic.GainAbilities(listOf(granted))), affects = attached))
         }
+        // thb chunk 02: Pharika's Spawn: "This creature escapes with two +1/+1 counters on it. When it enters this way, [effect]" (escaped: CR 702.138c)
+        Thb.ESCAPES_WITH_THEN_WHEN_ENTERS_THIS_WAY.matchEntire(line)?.let { m ->
+            val first = line(m.groupValues[1]) as? Ability.Static ?: return@let
+            val second = line("When this creature enters, if it escaped, ${m.groupValues[2]}")?.takeIf { it !is Ability.Unparsed } ?: return@let
+            return listOf(first, second)
+        }
+        // thb chunk 02: Polukranos: "[Self] enters with six +1/+1 counters on it. It escapes with twelve +1/+1 counters on it instead." (one or the
+        // other: the second replaces the first when escaped, CR 702.138c, 614.1c)
+        Thb.ENTERS_WITH_ESCAPES_WITH_INSTEAD.matchEntire(line)?.let { m ->
+            val entersWith = line(m.groupValues[1]) as? Ability.Static ?: return@let
+            val escapes = line("This creature escapes with ${m.groupValues[2]}.") as? Ability.Static ?: return@let
+            return listOf(entersWith.copy(condition = arcanum.api.Condition.Not(escapes.condition ?: return@let)), escapes)
+        }
+        return null
+    }
+
+    /** thb: a sentence that changes the steps before it. */
+    private fun thbModify(sentence: String, steps: List<Step>, @Suppress("UNUSED_PARAMETER") context: Context): List<Step>? {
+        // thb chunk 02: Kroxa: "[Each opponent discards a card], then each opponent who didn't discard a nonland card this way loses 3 life." (each
+        // opponent's own discard is judged: one who had no card, or discarded a land, loses the life, CR 701.9b, 608.2c)
+        Thb.EACH_OPPONENT_WHO_DIDNT_DISCARD_LOSES_LIFE.matchEntire(sentence)?.let { m ->
+            val filter = Filters.noun(m.groupValues[1]) ?: return@let
+            val discarded = fraBindDiscard(steps) ?: return@let
+            val theirs = Value.Count(Objects.Where(Objects.Bound(discarded.second), Filters.all(filter, ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Tested)))))
+            val who = PlayerFilter.And(listOf(PlayerFilter.Opponent, PlayerFilter.Where(arcanum.api.Condition.Compare(theirs, arcanum.api.Comparison.Less, Value.Fixed(1)))))
+            return discarded.first + Step.Do(Effect.LoseLife(Players.Each(who), Value.Fixed(m.groupValues[2].toInt())))
+        }
         return null
     }
 
@@ -7162,6 +7189,7 @@ internal class Sentences(
         vowModify(sentence, steps, context)?.let { return it } // vow
         midModify(sentence, steps, context)?.let { return it } // mid
         znrModify(sentence, steps, context)?.let { return it } // znr
+        thbModify(sentence, steps, context)?.let { return it } // thb
         m21Modify(sentence, steps, context)?.let { return it } // m21
         // gtc chunk 06: "He's still a planeswalker." / "It's still a land." after it became a creature in addition to its types:
         // a reminder (CR 205.1b), nothing changes
@@ -17991,7 +18019,8 @@ internal class Sentences(
         val WHERE_X = Regex(""", where X is ((?:(?!, then )[^.])+)""")
         val WHERE_X_AS_RESOLVES = Regex("""(, where X is [^."]+?) as this ability resolves\.""")
         val HAS_KEYWORDS_AS_LONG_AS = Regex("""(.+) has ([a-z ,]+) as long as (.+)\.""")
-        val ESCAPES_WITH = Regex("""(.+) escapes with (a|an|one|two|three) (\S+) counters? on it\.""")
+        // thb chunk 02: any number word ("twelve")
+        val ESCAPES_WITH = Regex("""(.+) escapes with (\w+) (\S+) counters? on it\.""")
         val EXILE_FROM_GRAVEYARD_COST = Regex("""Exile (.+) from your graveyard""")
         val MILL = Regex("""Mill (\w+) cards?\.""")
         val LOSE_LIFE_AND_YOU_GAIN = Regex("""(Each opponent|Each player) loses (\d+) life(?: and you gain (\d+) life)?\.""")
@@ -25010,8 +25039,15 @@ internal class Sentences(
             }
             val event = EventPattern.Damage(ObjectFilter.Any, recipient)
             val context = Context().also { it.event = event; it.thatMuch = Value.EventAmount }
-            val rest = effect(m.groupValues[3].replaceFirstChar { it.uppercase() }.replace(Regex(""" (?:from|on) it$"""), " from this permanent") + ".", context) ?: return@let
-            return Ability.Static(listOf(Mechanic.Prevention(event, additional = Instructions(steps = rest))), affects = Affected.Objects(Objects.Self))
+            // thb chunk 02: "... and remove that many +1/+1 counters from it": the damage that would have been dealt, as counters (CR 615.5, 122.1)
+            val removeThatMany = Thb.REMOVE_THAT_MANY_COUNTERS_FROM_IT.matchEntire(m.groupValues[4])?.let { Counters.kind(it.groupValues[1]) }
+                ?.let { listOf(Step.Do(Effect.RemoveCounters(Objects.Self, it, Value.EventAmount))) }
+            val rest = removeThatMany ?: effect(m.groupValues[4].replaceFirstChar { it.uppercase() }.replace(Regex(""" (?:from|on) it$"""), " from this permanent") + ".", context) ?: return@let
+            // thb chunk 02: "... while it has a +1/+1 counter on it, ...": the shield works only then
+            val hasKind = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { Counters.kind(it) }
+            if (m.groupValues[3].isNotEmpty() && hasKind == null) return@let
+            val has = hasKind?.let { arcanum.api.Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(it, atLeast = 1)) }
+            return Ability.Static(listOf(Mechanic.Prevention(event, additional = Instructions(steps = rest))), condition = has, affects = Affected.Objects(Objects.Self))
         }
         // isd chunk 06: "Creatures you control enter as a copy of this creature." (a replacement on how they enter, CR 614.1c, 707.9; not optional)
         Isd.ENTER_AS_COPY_OF_SELF.matchEntire(line)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->

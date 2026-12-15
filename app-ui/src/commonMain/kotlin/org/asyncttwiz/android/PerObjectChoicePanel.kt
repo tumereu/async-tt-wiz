@@ -126,7 +126,8 @@ fun PerObjectRevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Re
     CompositionLocalProvider(LocalChoiceFrame provides ChoiceFrame(viewer)) {
         // TRN-063: its OK is the main button (its own button where there is none)
         val onMain = MainButtonAction(MainAction("OK", Icons.Outlined.Check, tooltip = "Close the panel") { dismiss() })
-        AutomatumDockPanel("Choices", hidden, { hidden = !hidden }, "choices panel", buttons = {
+        // STK-255: while a row's card blinks on the table the panel steps aside
+        AutomatumDockPanel("Choices", hidden || LocalBoardLocate.current?.peeking == true, { hidden = !hidden }, "choices panel", buttons = {
             if (!onMain) ChoiceButton("OK", Icons.Outlined.Check, Modifier.testTag(REVEAL_OK_TAG), primary = true, onClick = dismiss)
         }) {
             ChoiceHead(shown.title, source, inspector) {

@@ -29,10 +29,15 @@ class BoardLocate {
     var blinking: Pair<String, Int>? by mutableStateOf(null)
         private set
 
-    /** Blinks the card [cardId] on the table ([why]: what asked, for the log). */
+    /** Whether the panel the blink was asked from steps aside while the card blinks (the panel covers the player's own battlefield). */
+    var peeking: Boolean by mutableStateOf(false)
+        internal set
+
+    /** Blinks the card [cardId] on the table ([why]: what asked, for the log), the panel asking stepping aside meanwhile ([peeking]). */
     fun blink(cardId: String, why: String) {
         blinking = cardId to ((blinking?.second ?: 0) + 1)
-        AppLog.info("table", "Locate: $cardId blinks on the table ($why)")
+        peeking = true
+        AppLog.info("table", "Locate: $cardId blinks on the table ($why), the panel stepping aside meanwhile")
     }
 }
 
@@ -50,7 +55,7 @@ fun locateItems(scene: TableScene, cardId: String): List<String> =
 /**
  * STK-255 (owner, 2026-12-15): over the table, the cards a per-object question of the viewer's asks about now ([current], ATW card
  * ids: a steady violet frame with a light wash, so the object's equipment, auras and counters are seen with it), and the card a row's
- * tap asked to find ([locate]'s blink: a white and violet frame flashing three times). Drawn in a layer of its own; [frame] gives each
+ * tap asked to find ([locate]'s blink: a white and violet frame flashing three times, the panel stepping aside meanwhile). Drawn in a layer of its own; [frame] gives each
  * item's place as the table animates.
  */
 @Composable
@@ -62,14 +67,20 @@ fun ObjectLocateGlow(scene: TableScene, current: Set<String>, locate: BoardLocat
     LaunchedEffect(blinking) {
         if (blinking == null) return@LaunchedEffect
         if (blinkItems.isEmpty()) AppLog.info("table", "Locate: ${blinking.first} isn't drawn on the table now: nothing blinks")
-        flash.snapTo(0f)
-        flash.animateTo(0f, keyframes {
-            durationMillis = LOCATE_BLINK_MILLIS * 3
-            for (i in 0 until 3) {
-                1f at LOCATE_BLINK_MILLIS * i + LOCATE_BLINK_MILLIS / 3
-                0f at LOCATE_BLINK_MILLIS * (i + 1)
-            }
-        })
+        try {
+            flash.snapTo(0f)
+            // The panel fades aside first (its eye's 180 ms), then the card flashes three times
+            flash.animateTo(0f, keyframes {
+                durationMillis = LOCATE_ASIDE_MILLIS + LOCATE_BLINK_MILLIS * 3
+                0f at LOCATE_ASIDE_MILLIS
+                for (i in 0 until 3) {
+                    1f at LOCATE_ASIDE_MILLIS + LOCATE_BLINK_MILLIS * i + LOCATE_BLINK_MILLIS / 3
+                    0f at LOCATE_ASIDE_MILLIS + LOCATE_BLINK_MILLIS * (i + 1)
+                }
+            })
+        } finally {
+            locate?.peeking = false
+        }
     }
     if (currentItems.isEmpty() && blinkItems.isEmpty()) return
     val density = LocalDensity.current.density
@@ -93,6 +104,9 @@ fun ObjectLocateGlow(scene: TableScene, current: Set<String>, locate: BoardLocat
         }
     }
 }
+
+/** STK-255: how long the panel takes to step aside before the card flashes. */
+private const val LOCATE_ASIDE_MILLIS = 200
 
 /** STK-255: one of the locate blink's three flashes. */
 private const val LOCATE_BLINK_MILLIS = 360

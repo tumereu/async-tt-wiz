@@ -124,8 +124,8 @@ class PerObjectChoicePanelTest {
         compose.onNodeWithText(PER_OBJECT_LATER, useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Remember").assertDoesNotExist()
         captureShot("$SCREENSHOTS/per-object/chooser-first.png", "Alice cast her Ember Culling over her Lone Goat and Elf Bear: her panel " +
-            "lists both, one per row; the $first, asked now, is highlighted with No and Yes and framed violet on the battlefield, the $second " +
-            "waits dimmed with \"Later\"; there is no Remember switch.")
+            "lists both, one per row; the $first, asked now, is highlighted with No and Yes, the $second waits dimmed with \"Later\"; " +
+            "there is no Remember switch.")
         compose.onNodeWithText("Yes").performClick()
         compose.waitForIdle()
         alice.tick(10_000)
@@ -135,14 +135,22 @@ class PerObjectChoicePanelTest {
         compose.onNodeWithText("pay 2 life", useUnmergedTree = true).assertExists()
         compose.onNodeWithContentDescription("$second, asked now", useUnmergedTree = true).assertExists()
         captureShot("$SCREENSHOTS/per-object/chooser-second.png", "She paid for the $first: its row now says \"pay 2 life\", and the " +
-            "$second is asked, highlighted with No and Yes, and framed on the battlefield instead.")
+            "$second is asked, highlighted with No and Yes.")
+        // STK-255: a tap on the first row blinks the Goat's card on her battlefield, the panel stepping aside meanwhile
         compose.mainClock.autoAdvance = false
         compose.onNodeWithTag(perObjectRowTag(0), useUnmergedTree = true).performClick()
-        compose.mainClock.advanceTimeBy(140)
-        captureShot("$SCREENSHOTS/per-object/locate-blink.png", "A tap on the $first's row blinks its card on the battlefield (white and " +
-            "violet, three times), so she can see it there while the $second stays framed.")
+        compose.mainClock.advanceTimeBy(380)
+        captureShot("$SCREENSHOTS/per-object/locate-blink.png", "A tap on the $first's row: the panel steps aside and the $first's card " +
+            "blinks on Alice's battlefield in white and violet (three times), the $second asked now staying framed; the panel then comes back.")
+        compose.mainClock.advanceTimeBy(2_000)
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
+        compose.onNodeWithText("pay 2 life", useUnmergedTree = true).assertIsDisplayed()
+        // STK-255: the panel hidden with its eye (in portrait it covers her own battlefield), the creature asked about is framed there
+        compose.onNodeWithContentDescription("Hide Automatum panel").performClick()
+        compose.waitForIdle()
+        captureShot("$SCREENSHOTS/per-object/board-frame.png", "The panel hidden with its eye: on Alice's battlefield the $second " +
+            "asked about is framed violet, the $first beside it.")
     }
 
     // STK-257, HIS-110 (problem report 6QKG9L): Alice pays for the first creature and not the second; Bob, catching up, gets one panel

@@ -430,7 +430,9 @@ fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden
             ", " + if (pileChoice && asked == null) "nothing highlighted: ${if (shownText == null) "no text shown" else
                 "no sentence or several of the text choose a pile, or it is the whole text"}" else askedLog(shownText, askedWords, asked))
     }
-    AutomatumDockPanel("Automatum choice", hidden, toggleHidden, "Automatum panel", buttons = { slot.buttons?.invoke(this) }) {
+    // STK-255: while a row's card blinks on the table the panel steps aside, as its eye hides it
+    val peeking = LocalBoardLocate.current?.peeking == true
+    AutomatumDockPanel("Automatum choice", hidden || peeking, toggleHidden, "Automatum panel", buttons = { slot.buttons?.invoke(this) }) {
         CompositionLocalProvider(LocalDockSlot provides slot) {
         // I-D47, STK-030: the title says only what the choice is ("Scry 2"); its source is the card at the right
         ChoiceHead(payment?.let(::choiceWhat) ?: choiceWhat(decision), source, inspector) {

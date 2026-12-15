@@ -60,7 +60,7 @@ class M21SweepScenariosTest {
     private val landEdict = Cards.invent("Nameless Edict", "{2}{B}", "Sorcery",
         "Choose a land card name. Search target opponent's graveyard, hand, and library for any number of cards with that name and exile them. Then that player shuffles.")
     private val workshop = Cards.invent("Verdant Workshop", "{1}{G}", "Enchantment", "Green creature or artifact spells you cast cost {1} less to cast.")
-    private val lockbox = Cards.invent("Rusted Lockbox", "{2}", "Artifact", "")
+    private val lockbox = Cards.invent("Rustlatch Coffer", "{2}", "Artifact", "")
     private val ripple = Cards.invent("Searing Ripple", "{1}{R}", "Sorcery", "Searing Ripple deals 1 damage to each creature.")
     private val tinker = Cards.invent("Mossback Tinker", "{G}", "Creature — Elf", "{1}: This creature gets +1/+1 until end of turn.", "1/1")
 

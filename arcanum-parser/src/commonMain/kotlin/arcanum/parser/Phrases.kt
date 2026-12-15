@@ -417,7 +417,8 @@ internal object Filters {
         WITH_BASIC_LAND_TYPE.matchEntire(phrase)?.let { m ->
             return and(noun(m.groupValues[1]) ?: return null, ObjectFilter.Or(BASIC_LAND_TYPES.map { ObjectFilter.Sub(Subtype(it)) }))
         }
-        NAMED.matchEntire(phrase)?.let { m ->
+        // m21 chunk 04a: "a card named A and/or a card named B" is two names, never one
+        NAMED.matchEntire(phrase)?.takeIf { !it.groupValues[1].contains(" and/or a card named ") }?.let { m ->
             val zone = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { if (it == " in each graveyard") ObjectFilter.InZone(Zone.Graveyard) else return null }
             return listOfNotNull(ObjectFilter.Named(m.groupValues[1]), zone).let { it.singleOrNull() ?: all(*it.toTypedArray()) }
         }

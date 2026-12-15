@@ -36,7 +36,8 @@ internal object Hob {
     val PER_OPPONENT_EXILE_UNTIL_LEAVES = Regex("""For each opponent, exile up to one target (.+?) that player controls until (.+?) leaves the battlefield\.""")
     // woe chunk 05: any subject; otj chunk 12: signed, "an additional"
     val IT_GETS_FOR_EACH = Regex("""(It|.+?) gets (?:an additional )?([+-]\d+)/([+-]\d+) until end of turn for each (.+)\.""")
-    val TARGET_OPPONENT_SACRIFICES = Regex("""Target opponent sacrifices an? (.+?) of their choice\.""")
+    // m21 chunk 04a: also "a creature of their choice with flying"
+    val TARGET_OPPONENT_SACRIFICES = Regex("""Target opponent sacrifices an? (.+?) of their choice( with [^.]+)?\.""")
     val IF_THAT_CREATURE_IS_COUNTER_ON_IT = Regex("""If that creature is an? (.+?), put an? (\S+) counter on it\.""")
     // otj chunk 12: also "target opponent" and "lose first strike and double strike"
     val CREATURES_TARGET_PLAYER_CONTROLS_GET = Regex("""(Creatures) target (player|opponent) controls (?:get ([+-]\d+)/([+-]\d+)|lose (.+?)) until end of turn\.""")
@@ -120,7 +121,8 @@ internal object Hob {
     val ACTIVATE_ABILITY_OF = Regex("""you activate an ability of an? (.+)""")
 
     // hob chunk 10: black and red
-    val SACRIFICES_OF_THEIR_CHOICE = Regex("""(.+? sacrifices? an? .+?) of their choice\.""")
+    // m21 chunk 04a: also "… of their choice with flying" (the quality after the choice)
+    val SACRIFICES_OF_THEIR_CHOICE = Regex("""(.+? sacrifices? an? .+?) of their choice( with [^.]+)?\.""")
     val EXILE_UP_TO_ONE_FROM_OPPONENTS_GRAVEYARD = Regex("""[Ee]xile (up to one )?target card from (an opponent|defending player)'s graveyard\.""")
     val CHOOSE_ODD_OR_EVEN = Regex("""As (.+?) enters, choose (\w+) or (\w+)\.""")
     val OPPONENT_CASTS_CHOSEN_QUALITY = Regex("""an opponent casts a spell with mana value of the chosen quality""")

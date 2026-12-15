@@ -28,4 +28,12 @@ internal object M21 {
     val EACH_TARGET_PLAYER_CONTROLS_PHASES_OUT = Regex("""Each (.+?) target (player|opponent) controls phases out\.""")
     // m21 chunk 03b: Teferi, Timeless Voyager: "Until the end of your next turn, they can't phase in."
     val THEY_CANT_PHASE_IN_UNTIL = Regex("""(?:Until (.+?), they can't phase in|They can't phase in until (.+?))\.""")
+    // m21 chunk 04a: Basri's Aegis: "You may search your library and/or graveyard for a card named Basri, Devoted Paladin, reveal it, and put it into
+    // your hand." (the shuffle in the next sentence)
+    val SEARCH_LIBRARY_AND_OR_GRAVEYARD_REVEAL_HAND = Regex("""Search your library and/or graveyard for an? (.+?), reveal it, and put it into your hand\.""")
+    // m21 chunk 04a: Alpine Houndmaster: "search your library for a card named Alpine Watchdog and/or a card named Igneous Cur, reveal them, put them
+    // into your hand, then shuffle."
+    val SEARCH_NAMED_AND_OR_NAMED_REVEAL_HAND = Regex("""Search your library for (a card named .+? and/or a card named .+?), reveal them, put them into your hand, then shuffle\.""")
+    // m21 chunk 04a: Transmogrify: "That player puts that card onto the battlefield, then shuffles the rest into their library." (after revealing until)
+    val PUTS_THAT_CARD_ONTO_BATTLEFIELD_SHUFFLES_REST = Regex("""That player puts that card onto the battlefield, then shuffles the rest into their library\.""")
 }

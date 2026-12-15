@@ -22,4 +22,10 @@ internal object M21 {
     val EXILE_EACH = Regex("""Exile each (.+)\.""")
     // m21 chunk 03a: Peer into the Abyss
     val DRAWS_HALF_LIBRARY_LOSES_HALF_LIFE = Regex("""Target (player|opponent) draws cards equal to half the number of cards in their library and loses half their life\. Round (up|down) each time\.""")
+    // m21 chunk 03b: Liliana, Death Mage: "for each creature card in their graveyard" (the player the sentence names)
+    val IN_THEIR_ZONE = Regex("""(.+?) in their (graveyard|hand)""")
+    // m21 chunk 03b: Teferi, Timeless Voyager: "Each creature target opponent controls phases out."
+    val EACH_TARGET_PLAYER_CONTROLS_PHASES_OUT = Regex("""Each (.+?) target (player|opponent) controls phases out\.""")
+    // m21 chunk 03b: Teferi, Timeless Voyager: "Until the end of your next turn, they can't phase in."
+    val THEY_CANT_PHASE_IN_UNTIL = Regex("""(?:Until (.+?), they can't phase in|They can't phase in until (.+?))\.""")
 }

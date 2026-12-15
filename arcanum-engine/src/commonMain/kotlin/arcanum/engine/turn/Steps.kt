@@ -5,6 +5,7 @@ import arcanum.engine.state.deathtouchDamage
 import arcanum.engine.state.goadedBy
 import arcanum.engine.state.heldPhasedOut
 import arcanum.engine.state.heldPhasedOutWhile
+import arcanum.engine.state.phasedOutIndirectly
 import arcanum.api.CounterKind
 import arcanum.api.Duration
 import arcanum.api.Mechanic
@@ -317,19 +318,29 @@ internal object Steps {
         val snap = Snapshot(s)
         // CR 502.1, 702.26: phasing; trk: "Permanents can't phase in" (CR 101.2)
         val cantPhaseIn = snap.view.game.rules.any { it.mechanic == arcanum.api.Mechanic.PermanentsCantPhaseIn }
+        val phasedIn = mutableListOf<arcanum.engine.state.ObjectId>()
+        val phasedOut = mutableListOf<arcanum.engine.state.ObjectId>()
         s.battlefield.toList().forEach { id ->
             val o = s.obj(id) ?: return@forEach
             val controller = o.controller ?: o.owner
             // dmu: held out while a player controls an object (CR 611.2b, 702.26b)
             val heldWhile = o.heldPhasedOutWhile?.takeIf { h -> s.obj(h.source)?.let { it.zone == Zone.Battlefield && !it.phasedOut && snap.board.controller(h.source) == h.player } == true }
-            if (o.phasedOut && controller == active && !o.heldPhasedOut /* mh2 */ && heldWhile == null) {
+            // m21: one that phased out indirectly phases in with its permanent, not by itself (CR 702.26g)
+            if (o.phasedOut && controller == active && !o.heldPhasedOut /* mh2 */ && heldWhile == null && !o.phasedOutIndirectly &&
+                !arcanum.engine.resolution.Effects.cantPhaseIn(s, id) /* m21 */) {
                 if (cantPhaseIn) return@forEach
                 recorder.record(Change.Status(id, StatusFlag.PhasedOut, true, false, listOf(Meaning.PhasedIn)))
+                phasedIn += id
                 if (o.heldPhasedOutWhile != null) arcanum.engine.change.Changes.status(recorder.state, id, "held-phased-out-while", null)?.let(recorder::record)
             } else if (!o.phasedOut && snap.board.controller(id) == active && hasPhasing(snap, id)) {
-                recorder.record(Change.Status(id, StatusFlag.PhasedOut, false, true, listOf(Meaning.PhasedOut)))
+                phasedOut += id
             }
         }
+        // CR 702.26a: those with phasing phase out at the same time; m21: what is attached to them with them, indirectly (CR 702.26g-h)
+        val indirect = arcanum.engine.action.Phasing.attachedTo(recorder.state, phasedOut)
+        (phasedOut - indirect).forEach { recorder.record(Change.Status(it, StatusFlag.PhasedOut, false, true, listOf(Meaning.PhasedOut))) }
+        arcanum.engine.action.Phasing.phaseOutIndirectly(recorder, indirect)
+        arcanum.engine.action.Phasing.phaseInAttached(recorder, phasedIn)
         val after = Snapshot(recorder.state)
         val untapping = recorder.state.battlefield.toList().filter { id ->
             val o = recorder.state.obj(id) ?: return@filter false

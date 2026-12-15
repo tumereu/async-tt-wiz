@@ -278,7 +278,11 @@ internal object Effects {
                 // mh2: "until this enchantment leaves the battlefield": if it already left, nothing phases out (CR 610.3)
                 val until = effect.untilLeaves?.let { scope.objects(it) }
                 if (until != null && until.none { act.state.obj(it)?.zone == Zone.Battlefield }) { scope.bind(effect.bind, NamedValue.Objects(emptyList())); return }
-                val phased = onBattlefield(scope, effect.objects).filter { act.state.obj(it)?.phasedOut == false }
+                // m21: what is attached to them phases out with them, indirectly, also when it would phase out directly too (CR 702.26g-h)
+                val all = onBattlefield(scope, effect.objects).filter { act.state.obj(it)?.phasedOut == false }
+                val indirect = arcanum.engine.action.Phasing.attachedTo(act.state, all)
+                val phased = all - indirect
+                arcanum.engine.action.Phasing.phaseOutIndirectly(act.recorder, indirect)
                 phased.forEach {
                     Actions.tapStatus(act, it, StatusFlag.PhasedOut, true, listOf(Meaning.PhasedOut))
                     if (until != null) arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOut.key, arcanum.engine.state.ObjectStatus.HeldPhasedOut)?.let(act::record)
@@ -297,11 +301,16 @@ internal object Effects {
             }
             // mh2: phasing in (CR 702.26c)
             // trk: not while "Permanents can't phase in" applies (CR 101.2)
-            is Effect.PhaseIn -> scope.objects(effect.objects).filter { act.state.obj(it)?.phasedOut == true }
-                .takeIf { act.view().game.rules.none { it.mechanic == Mechanic.PermanentsCantPhaseIn } }.orEmpty().forEach {
-                Actions.tapStatus(act, it, StatusFlag.PhasedOut, false, listOf(Meaning.PhasedIn))
-                arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOut.key, null)?.let(act::record)
-                arcanum.engine.change.Changes.status(act.state, it, "held-phased-out-while", null)?.let(act::record)
+            // m21: nor while an effect says it can't phase in (CR 702.26a)
+            is Effect.PhaseIn -> scope.objects(effect.objects).filter { act.state.obj(it)?.phasedOut == true && !cantPhaseIn(act.state, it) }
+                .takeIf { act.view().game.rules.none { it.mechanic == Mechanic.PermanentsCantPhaseIn } }.orEmpty().also { phasing ->
+                phasing.forEach {
+                    Actions.tapStatus(act, it, StatusFlag.PhasedOut, false, listOf(Meaning.PhasedIn))
+                    arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOut.key, null)?.let(act::record)
+                    arcanum.engine.change.Changes.status(act.state, it, "held-phased-out-while", null)?.let(act::record)
+                }
+                // m21: what phased out with them phases in with them (CR 702.26g)
+                arcanum.engine.action.Phasing.phaseInAttached(act.recorder, phasing)
             }
             // A mark goes only where it can live (a warped or plotted card in exile, CR 702.185b, 702.170c; a suspected permanent, 701.60b)
             is Effect.Mark -> {
@@ -1569,6 +1578,13 @@ internal object Effects {
                 usesLeft = uses, amountLeft = amountLeft, names = names, copiedValues = copiedValues, usesPerEvent = perEvent && uses != null,
             )
         })
+    }
+
+    /** m21: an effect says [id] can't phase in ([Mechanic.CantPhaseIn]): the permanents it names, phased out as they are (CR 702.26a,
+     * 702.26c). */
+    fun cantPhaseIn(state: arcanum.engine.state.GameState, id: ObjectId): Boolean = state.effects.values.any { e ->
+        Mechanic.CantPhaseIn in e.mechanics && id in (e.locked ?: (e.affects as? Affected.Objects)?.let {
+            arcanum.engine.casting.Snapshot(state).evaluator(e.controller, e.source, e.names).objects(it.objects) }.orEmpty())
     }
 
     private const val LOCKED = "\$affected"

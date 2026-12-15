@@ -182,7 +182,9 @@ class SosChunk03ParadigmAndFlashbackTest {
     ) parsesTo abilities(
         spell(
             create(spirit, n(2)),
-            ifThen(not(Condition.CastFrom(Zone.Hand, Objects.Self)), counters(Objects.Each(and(sub("Spirit"), you)))),
+            // CR 707.10: a copy isn't cast, so it wasn't cast from anywhere
+            ifThen(Condition.And(listOf(Condition.CastFrom(null, Objects.Self), not(Condition.CastFrom(Zone.Hand, Objects.Self)))),
+                counters(Objects.Each(and(sub("Spirit"), you)))),
         ),
         Keyword.Flashback(manaCost("{4}{W}{W}")),
     )

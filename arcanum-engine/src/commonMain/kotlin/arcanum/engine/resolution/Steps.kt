@@ -289,13 +289,13 @@ internal object Steps {
                 val next = if (left.size == 1) left.single()
                     else left[ids.indexOf(scope.act.chooseObjects(scope.you, scope.self, ids, 1, 1, "Choose the next card (they're cast in the order you choose)").single())]
                 left -= next
-                askingFor(scopes[next], step.bind) { run(scopes[next], step.steps) }
+                askingFor(scopes[next], step.bind, scopes) { run(scopes[next], step.steps) }
             }
         } else if (step.steps.all { (it as? Step.Do)?.effect is arcanum.api.Effect.CreateToken }) {
             // CR 608.2f: "for each of them, create a token …": the tokens are created simultaneously, as one event
-            together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, step.bind) { run(it, step.steps) }; it.batch = null } }
+            together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, step.bind, scopes) { run(it, step.steps) }; it.batch = null } }
         } else {
-            scopes.forEach { askingFor(it, step.bind) { run(it, step.steps) } }
+            scopes.forEach { askingFor(it, step.bind, scopes) { run(it, step.steps) } }
         }
         // Names bound inside the loop become the group of all of them (CR 608.2c)
         var merged = outer
@@ -311,16 +311,16 @@ internal object Steps {
      * one together, so the cards are put onto the battlefield before anyone shuffles. */
     private fun stepTogether(scope: Scope, scopes: List<Scope>, s: Step, bind: String, sacrificing: Boolean = false) {
         // ecl: "each opponent exiles cards … until …": a process each player repeats on their own, its moves done one by one (CR 608.2c)
-        if (s is Step.RepeatWhile) { scopes.forEach { askingFor(it, bind) { run(it, listOf(s)) } }; return }
+        if (s is Step.RepeatWhile) { scopes.forEach { askingFor(it, bind, scopes) { run(it, listOf(s)) } }; return }
         if (s is Step.May) {
             val doing = scopes.filter { sc ->
                 val player = sc.players(s.player).firstOrNull() ?: return@filter false
-                askingFor(sc, bind) { sc.act.yesNo(player, sc.self, mayText(sc, s)) }
+                askingFor(sc, bind, scopes) { sc.act.yesNo(player, sc.self, mayText(sc, s)) }
             }
             s.steps.forEach { inner -> stepTogether(scope, doing, inner, bind) }
             return
         }
-        together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, bind) { run(it, s, sacrificing) }; it.batch = null } }
+        together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, bind, scopes) { run(it, s, sacrificing) }; it.batch = null } }
     }
 
     /**
@@ -328,14 +328,17 @@ internal object Steps {
      * bound as [bind]: a decision [block] asks is asked for that repetition's objects ([arcanum.engine.Pending.about]: "For each
      * creature, its controller sacrifices it unless they pay X life" asks about one creature at a time, CR 608.2c), an inner "for
      * each" of objects for its own ([arcanum.engine.action.Act.askingAbout]). A repetition for a player names none: the decision's
-     * player is that player.
+     * player is that player. [all]: every repetition of the step, in its order, whose objects are the group the decision is one of
+     * ([arcanum.engine.Pending.group]).
      */
-    private fun <T> askingFor(sc: Scope, bind: String, block: () -> T): T {
+    private fun <T> askingFor(sc: Scope, bind: String, all: List<Scope>, block: () -> T): T {
         val ids = (sc.names[bind] as? NamedValue.Objects)?.ids.orEmpty()
         if (ids.isEmpty()) return block()
         val outer = sc.act.askingAbout
+        val outerGroup = sc.act.askingGroup
         sc.act.askingAbout = ids
-        try { return block() } finally { sc.act.askingAbout = outer }
+        sc.act.askingGroup = all.map { (it.names[bind] as? NamedValue.Objects)?.ids.orEmpty() }.filter { it.isNotEmpty() }
+        try { return block() } finally { sc.act.askingAbout = outer; sc.act.askingGroup = outerGroup }
     }
 
     /** Whether [step] casts something (a spell cast while another resolves, CR 608.2g). */

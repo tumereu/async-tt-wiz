@@ -38,16 +38,7 @@ object ObjectAnswers {
 
     /** Whether [after] (the decision open next, or null) still asks in the same step as [before] once [before]'s decision is
      * answered: its earlier answers go on from [before]'s. */
-    fun sameStep(before: Pending, after: Pending?): Boolean {
-        if (after == null) return false
-        val n = before.answered.size
-        return after.answered.size > n && after.answered.take(n) == before.answered && sameFlow(before.continuation, after.continuation)
-    }
-
-    private fun sameFlow(a: Continuation, b: Continuation): Boolean = when (a) {
-        is Continuation.Resolving -> b is Continuation.Resolving && a.item == b.item && a.step == b.step
-        else -> a::class == b::class
-    }
+    fun sameStep(before: Pending, after: Pending?): Boolean = org.asyncttwiz.protocol.game.PerObjectSteps.sameStep(before, after)
 
     /** The Stack item [pending] resolves, when it resolves one: in [state], else as it left the Stack during its resolution. */
     fun item(pending: Pending, state: GameState?): StackItem? {

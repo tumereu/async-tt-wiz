@@ -181,6 +181,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val CART = "Ember Cart"
         /** TBL-117: a free artifact with a mana ability and another one: "{T}: Add {R}." and "{2}: You gain 1 life." */
         const val LANTERN = "Ember Lantern"
+        /** STK-254..STK-257 (problem report 6QKG9L, Killing Wave's wording): a free "For each creature, its controller sacrifices it unless
+         * they pay 2 life." sorcery: one question per creature. */
+        const val CULLING = "Ember Culling"
         /** STK-212 (problem report MDLPM7, Kirol, Attentive First-Year's wording): a free artifact copying a trigger of its controller's. */
         const val KINDLER = "Ember Kindler"
         /** HIS-112 (owner, 2026-11-20): a sorcery with plot {R} (CR 702.170a): plotting it is a special action, which doesn't use the
@@ -343,6 +346,7 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("elders", Choices.ELDERS, "Creature — Human Citizen", "Tap two untapped creatures you control: Add one mana of any color.", "1", "1"),
         free("fork", Choices.FORK, "Artifact", "{T}: Add {R} or {U}."),
         free("lantern", Choices.LANTERN, "Artifact", "{T}: Add {R}.\n{2}: You gain 1 life."),
+        free("culling", Choices.CULLING, "Sorcery", "For each creature, its controller sacrifices it unless they pay 2 life."),
         free("kindler", Choices.KINDLER, "Artifact", "{0}: Copy target triggered ability you control. You may choose new targets for the copy."),
         Invented(DefinitionFace("plotter", Choices.PLOTTER, typeLine = "Sorcery", manaCost = "{3}{R}",
             rulesText = "Ember Plotter deals 2 damage to any target.\nPlot {R}"),

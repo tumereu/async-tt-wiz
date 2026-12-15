@@ -375,6 +375,15 @@ class SharedFlowController(
     }
 
     /** STK-047: the table items picked so far for a decision that takes several, drawn as picked. */
+    /** STK-255 (owner, 2026-12-15): the cards the viewer's open question asked once per object is about now ([arcanum.engine.Pending.about]),
+     * framed on the table while it is asked. */
+    fun perObjectGlow(play: TableBoard): Set<String> {
+        val flow = view?.takeIf { it.board === play.board || it.state.pending?.decision == play.engine?.state?.pending?.decision } ?: return emptySet()
+        val pending = flow.state.pending ?: return emptySet()
+        if (pending.about.isEmpty() || pending.decision.player.value != viewer) return emptySet()
+        return pending.about.mapNotNullTo(HashSet()) { flow.atwCard(it) }
+    }
+
     fun pickedGlow(play: TableBoard): Set<String> {
         val flow = view ?: return emptySet()
         if (pick == null) return emptySet()

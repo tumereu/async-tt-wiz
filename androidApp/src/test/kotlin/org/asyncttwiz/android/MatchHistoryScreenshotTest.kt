@@ -127,17 +127,20 @@ class MatchHistoryScreenshotTest {
         compose.onNodeWithText("Agreed · “Infinite combo”").assertIsDisplayed()
     }
 
-    // LOB-132, LOB-177, LOB-179: Graphs with one opponent chosen: tiles, record over time (both players), and the decks against theirs
+    // LOB-132, LOB-177, LOB-179 (owner, 2026-12-14): Graphs with one opponent chosen: tiles, record over time (both players), your
+    // decks and your colours; no grid of your decks against theirs
     @Test @Config(qualifiers = "w412dp-h2400dp-port-mdpi") fun statsGraphsOneOpponent() {
         history.stats = HistoryList(records)
         history.choice = StatsChoice(opponent = riley.accountId, tab = StatsTab.Graphs)
         compose.setContent { ScreenTheme { StatsContent(history, alex.accountId) {} } }
-        compose.onNodeWithText("Your decks vs theirs").assertIsDisplayed()
+        compose.onNodeWithText("Your decks").assertIsDisplayed()
+        compose.onNodeWithText("Win % by your deck's colours").assertIsDisplayed()
+        compose.onNodeWithText("Your decks vs theirs").assertDoesNotExist()
         captureShot("$SCREENSHOTS/match-history/stats-graphs-opponent.png",
-            "The Graphs tab with riley chosen shows the tiles (3–1–1), both players' running wins and the decks against riley's.")
+            "The Graphs tab with riley chosen shows the tiles (3–1–1), both players' running wins, alex's decks and colours, and no grid of decks against riley's.")
     }
 
-    // LOB-132, LOB-177: Graphs with All: your running wins and losses; no deck grid
+    // LOB-132, LOB-177: Graphs with All: your running wins and losses
     @Test @Config(qualifiers = "w412dp-h2400dp-port-mdpi") fun statsGraphsAll() {
         history.stats = HistoryList(records)
         history.choice = StatsChoice(tab = StatsTab.Graphs)

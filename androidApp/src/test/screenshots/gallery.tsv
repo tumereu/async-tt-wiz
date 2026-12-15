@@ -646,3 +646,5 @@ number	item	screenshot	catalog	decisions	sequence
 1038	The deciding game's result dialog: "You won the match 2–1"	pod-best-of/result.png	TRN-169		Pod best-of
 1039	Ready once the match is won asks: play another game anyway?	pod-best-of/ready-question.png	LOB-285		Pod best-of
 1040	A best-of-3 pod's Standings: matches won–lost, games in brackets	pod-best-of/standings.png	DRF-235 DRF-343		Pod best-of
+1041	Stats: the Drafts tab starts with Picks by colour, each colour's share of your drafted cards and how many went to Main	stats/drafts-colours.png	LOB-286 LOB-287		Draft colours
+1042	Stats: Graphs with one opponent chosen, without the grid of your decks against theirs	match-history/stats-graphs-opponent.png	LOB-179 LOB-132		Draft colours

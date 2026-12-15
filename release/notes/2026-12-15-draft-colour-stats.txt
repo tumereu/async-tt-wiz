@@ -1,0 +1,1 @@
+2: Stats' Drafts tab now shows your picks by colour: how much of each colour you draft and how much of it makes your main deck. The grid of your decks against the opponent's is gone from Graphs.

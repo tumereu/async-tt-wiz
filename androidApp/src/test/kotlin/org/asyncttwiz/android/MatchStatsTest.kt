@@ -44,15 +44,9 @@ class MatchStatsTest {
         assertEquals("—", MatchStats.Rate(0, 0).text)
     }
 
-    // LOB-132, LOB-179, LOB-180: your decks, your decks vs theirs (hidden decks pooled as "Deck"), colours, extras
+    // LOB-132, LOB-179, LOB-180: your decks, colours, extras
     @Test fun decksColoursAndExtras() {
         assertEquals(listOf("Ember rush" to "3–1–0", "Quiet grove" to "1–0–1"), MatchStats.decks(records, me).map { it.name to it.record.text })
-        val grid = MatchStats.grid(MatchStats.with(records, me, riley.accountId), me)
-        assertEquals(listOf("Ember rush", "Quiet grove"), grid.rows)
-        assertEquals(listOf("Tide turners", "Deck"), grid.columns)
-        assertEquals("2–1–0", grid.cells["Ember rush" to "Tide turners"]!!.text)
-        assertEquals("1–0–0", grid.cells["Ember rush" to "Deck"]!!.text)
-        assertEquals("0–0–1", grid.cells["Quiet grove" to "Deck"]!!.text)
         assertEquals(listOf("R" to MatchStats.Rate(3, 4), "GW" to MatchStats.Rate(1, 2)), MatchStats.colors(records, me))
         assertEquals("{G}{W}", MatchStats.colorSymbols("GW"))
         assertEquals(MatchStats.Rate(2, 2), MatchStats.afterMulligan(records, me))

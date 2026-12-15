@@ -38,10 +38,6 @@ object MatchStats {
     /** A deck of the viewer's with its record. */
     data class DeckLine(val sourceId: String, val name: String, val cover: DeckCover?, val record: Record)
 
-    /** The viewer's decks against the opponent's: rows (the viewer's deck names), columns (theirs, hidden ones pooled as
-     * "Deck"), each cell the record. */
-    data class Grid(val rows: List<String>, val columns: List<String>, val cells: Map<Pair<String, String>, Record>)
-
     /** A pod member's standing in the pod's best-of matches (DRF-235): their [matches] won and lost, then the [games] that
      * count in them; draws count for neither player. Reads "2–1 (5–3)". */
     data class Standing(val account: AccountIdentity, val matches: Record, val games: Record) {
@@ -115,18 +111,6 @@ object MatchStats {
         .map { (source, played) -> played.last().third to DeckLine(source, played.last().first.name, played.last().first.cover,
             played.fold(Record()) { acc, (_, result, _) -> acc + result }) }
         .sortedWith(compareByDescending<Pair<String, DeckLine>> { it.first }.thenBy { it.second.name.lowercase() }).map { it.second }
-
-    /** The viewer's decks against the opponent's (their hidden decks pooled as "Deck"). */
-    fun grid(records: List<MatchRecord>, me: String): Grid {
-        val cells = mutableMapOf<Pair<String, String>, Record>()
-        for (r in records.finished(me)) {
-            val mine = r.player(me)?.deck?.name ?: "Deck"
-            val theirs = r.opponent(me)?.deck?.name ?: "Deck"
-            cells[mine to theirs] = (cells[mine to theirs] ?: Record()) + r.result(me)
-        }
-        return Grid(cells.keys.map { it.first }.distinct().sortedBy { it.lowercase() },
-            cells.keys.map { it.second }.distinct().sortedWith(compareBy<String> { it == "Deck" }.thenBy { it.lowercase() }), cells)
-    }
 
     /** [colors]' WUBRG letters as mana symbols for CardText ("GW" → "{G}{W}"), as Stats draws its pips (DRF-116). */
     fun colorSymbols(colors: String): String = colors.map { "{$it}" }.joinToString("")

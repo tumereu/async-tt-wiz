@@ -78,7 +78,7 @@ class FoundationDatabaseTest {
                     "engine_play", "engine_event", "engine_checkpoint", "engine_seat", "engine_async_round", "game_change",
                     "match_record", "deck_shown_to", "game_removed", "pod_chat", "pod_chat_read_cursor",
                     "activity_notice", "activity_notice_browser", "deck_category", "draft_record", "pod_draft_choice",
-                    "match_replay", "replay_event", "replay_checkpoint"), tables)
+                    "match_replay", "replay_event", "replay_checkpoint", "pod_deck_colours"), tables)
             }
             assertThrows(FlywayException::class.java) { flyway.clean() }
             assertEquals(91, epoch(db))

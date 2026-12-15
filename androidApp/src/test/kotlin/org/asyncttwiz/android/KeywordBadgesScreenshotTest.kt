@@ -207,10 +207,11 @@ class KeywordBadgesScreenshotTest {
         badges("first strike").assertCountEquals(1)
         assertEquals(2, compose.onAllNodesWithContentDescription("flying", useUnmergedTree = true).fetchSemanticsNodes().size, "Sky Raiders' top and Specter")
         captureShot("$SCREENSHOTS/keyword-badges/always-words.png",
-            "With Keyword badges Always and the default Words style, in Alice's main phase every creature on both battlefields, her tapped Blade Master and Bob's tapped Duel Fencer too, shows its keywords as violet word badges stacked above it (\"ward {2}\" with its cost as a symbol), her two Sky Raiders' badges on the top one of their group, her Ember Cub without keywords none.")
+            "With Keyword badges Always and the default Words style, in Alice's main phase every creature on both battlefields, her tapped Blade Master and Bob's tapped Duel Fencer too, shows its keywords as violet word badges stacked above it, each the keyword's icon followed by its word (\"ward {2}\" with its cost as a symbol), the badges on the tapped cards the same size as on the untapped ones, her two Sky Raiders' badges on the top one of their group, her Ember Cub without keywords none.")
     }
 
-    // CMB-104, CMB-105, CMB-065: the same board with Icons: the badges side by side in a compact row above each creature
+    // CMB-104, CMB-105, CMB-065: the same board with Icons: the badges side by side in a compact row above each creature, the same
+    // size on a tapped card (owner, 2026-12-15)
     @Test fun alwaysWithIconsOnABusyBoard() {
         settings(AppLayout.Phone).keywordBadges(KeywordBadgeShowing.Always)
         settings(AppLayout.Phone).badgeStyle(BadgeStyle.Icons)
@@ -218,7 +219,7 @@ class KeywordBadgesScreenshotTest {
         badges("double strike").assertCountEquals(1)
         badges("ward {2}").assertCountEquals(1)
         captureShot("$SCREENSHOTS/keyword-badges/always-icons.png",
-            "The same busy board with Badge style Icons: each creature's keywords as small violet icons side by side above it, a row no wider than the card (Blade Master's double strike, menace and vigilance; Iron Wall's reach, indestructible and defender).")
+            "The same busy board with Badge style Icons: each creature's keywords as small violet icons side by side above it, as many as fit the card's width and wrapping onto another row, the icons on the tapped Blade Master and Duel Fencer the same size as on the untapped cards (Blade Master's double strike, menace and vigilance; Iron Wall's reach, indestructible and defender).")
         // TBL-240: an icon badge takes no touch: holding it inspects its creature
         compose.mainClock.autoAdvance = false
         val badge = compose.onNodeWithContentDescription("double strike", useUnmergedTree = true)

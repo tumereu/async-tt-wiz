@@ -63,4 +63,41 @@ class KeywordBadgesTest {
         assertEquals(BadgeStyle.Icons, BadgeStyle.byId(BadgeStyle.Icons.id))
         assertEquals(BadgeStyle.DEFAULT, BadgeStyle.byId("unknown"))
     }
+
+    // CMB-065, CMB-105 (owner, 2026-12-15): a tapped card (drawn sideways, 42 × 30) has badges of the same size as an untapped one
+    // of the same size (30 × 42): the size comes from the card's own width, never from its drawn bounds
+    @Test fun tappedAndUntappedCardsHaveTheSameBadgeSize() {
+        val untapped = KeywordBadgeSize.cardWidth(30f, 42f)
+        val tapped = KeywordBadgeSize.cardWidth(42f, 30f)
+        assertEquals(30f, untapped)
+        assertEquals(untapped, tapped)
+        assertEquals(KeywordBadgeSize.scale(untapped), KeywordBadgeSize.scale(tapped))
+        for (words in listOf("flying", "first strike", "ward {2}", "indestructible"))
+            assertEquals(KeywordBadgeSize.wordText(words, untapped), KeywordBadgeSize.wordText(words, tapped), words)
+    }
+
+    // CMB-065 (owner, 2026-12-15): full size on a card 44 dp wide or wider, smaller with a smaller card; a word badge's words shrink
+    // further where they don't fit beside its icon, never below the smallest text
+    @Test fun badgesScaleWithTheCardsOwnWidth() {
+        assertEquals(1f, KeywordBadgeSize.scale(44f))
+        assertEquals(1f, KeywordBadgeSize.scale(80f))
+        assertEquals(.5f, KeywordBadgeSize.scale(22f))
+        assertEquals(.25f, KeywordBadgeSize.scale(4f))
+        assertEquals(KeywordBadgeSize.TEXT, KeywordBadgeSize.wordText("flying", 60f))
+        assertTrue(KeywordBadgeSize.wordText("indestructible", 30f) < KeywordBadgeSize.TEXT * KeywordBadgeSize.scale(30f), "shrunk to fit")
+        assertEquals(KeywordBadgeSize.MIN_TEXT, KeywordBadgeSize.wordText("indestructible", 4f), "then clipped")
+    }
+
+    // CMB-065 (owner, 2026-12-15): icon badges sit side by side as many as fit, wrapping onto more rows; at least one in a row
+    @Test fun iconBadgesWrapOntoRows() {
+        // Full size: 13 dp icons with 1 dp gaps, so three fit in 41 dp and four need 55
+        assertEquals(3, KeywordBadgeSize.iconsPerRow(41f, 44f))
+        assertEquals(3, KeywordBadgeSize.iconsPerRow(54f, 44f))
+        assertEquals(4, KeywordBadgeSize.iconsPerRow(55f, 44f))
+        assertEquals(listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7)), KeywordBadgeSize.iconRows(listOf(1, 2, 3, 4, 5, 6, 7), 44f, 44f))
+        assertEquals(1, KeywordBadgeSize.iconsPerRow(2f, 44f))
+        // A tapped card's icons are the same size as an untapped one's; its wider drawn width fits more of them side by side
+        assertEquals(3, KeywordBadgeSize.iconsPerRow(30f, KeywordBadgeSize.cardWidth(30f, 42f)))
+        assertEquals(4, KeywordBadgeSize.iconsPerRow(42f, KeywordBadgeSize.cardWidth(42f, 30f)))
+    }
 }

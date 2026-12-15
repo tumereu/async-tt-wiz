@@ -987,7 +987,7 @@ class CombatBandTest {
         val flying = compose.onNodeWithContentDescription("flying", useUnmergedTree = true)
         assertTrue(field.contains(flying.fetchSemanticsNode().boundsInRoot.center), "on Bob's battlefield")
         captureShot("$SCREENSHOTS/combat-band/opponent-badges.png",
-            "Alice declares attackers with her Ember Cub, nothing staged yet: Bob's Ember Skyguard shows violet \"flying\" and \"deathtouch\" badges and his Ember Thornwall \"reach\", \"first strike\" and \"vigilance\", above each card on his battlefield (choice: above the card, away from the combat band), so she can gauge his blockers.")
+            "Alice declares attackers with her Ember Cub, nothing staged yet: Bob's Ember Skyguard shows violet \"flying\" and \"deathtouch\" badges and his Ember Thornwall \"reach\", \"first strike\" and \"vigilance\", each badge the keyword's icon and then its word, above each card on his battlefield (choice: above the card, away from the combat band), so she can gauge his blockers.")
         compose.mainClock.autoAdvance = false
         flying.performTouchInput { down(center) }
         compose.waitForIdle(); compose.mainClock.advanceTimeBy(1_000)

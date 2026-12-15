@@ -112,6 +112,10 @@ sealed interface Value {
     /** How many spells [players] have cast this game, each counted as its casting finishes (CR 601.2i), copies not (CR 707.10):
      * "if this spell is the first spell you've cast this game" is [Condition.AsCast] of this being 1. */
     @Serializable @SerialName("spells-cast-this-game") data class SpellsCastThisGame(val players: Players) : Value
+    // iko
+    /** How many times [players] have cycled a card named [named] this game, each cycle counted as the card is discarded to pay the cost
+     * of a cycling or typecycling ability (CR 702.29c, 702.29f): "If you've cycled a card named Yidaro four or more times this game". */
+    @Serializable @SerialName("cycled-this-game") data class CycledThisGame(val players: Players, val named: String) : Value
     // neo
     /** [value] as this spell's casting finished (CR 601.2i): "for each modified creature you controlled as you cast this spell". It stays
      * fixed whatever happens later; a copy wasn't cast (CR 707.10), so for one it is 0. */
@@ -229,6 +233,11 @@ sealed interface NumericProperty {
     /** Its base power (CR 208.4b): its power after characteristic-defining abilities and effects that set power (layers 7a and
      * 7b), ignoring effects and counters that only modify it ("power greater than that creature's base power"). */
     @Serializable @SerialName("base-power") data object BasePower : NumericProperty
+    // iko
+    /** The number of times it has mutated (CR 702.140c-d): how many mutating creature spells have merged with it ("where X is the number
+     * of times this creature has mutated"); 0 for an object that isn't merged. The count isn't copiable: a copy of a merged permanent has
+     * mutated 0 times (CR 707.2). */
+    @Serializable @SerialName("times-mutated") data object TimesMutated : NumericProperty
 }
 
 /** How [Value.Of] turns the objects' numbers into one. */

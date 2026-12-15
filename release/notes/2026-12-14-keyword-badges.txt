@@ -1,1 +1,1 @@
-2: Keyword badges can now show on every creature at all times, and as small icons: see Settings → Table. Haste, hexproof, ward, indestructible and defender now have badges too.
+2: Keyword badges now show a small icon before the keyword, and can show on every creature at all times, or as icons alone: see Settings → Table. Haste, hexproof, ward, indestructible and defender now have badges too.

@@ -220,10 +220,8 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
         val gauged = real && (!leaving || badgeShowing != KeywordBadgeShowing.Always) && KeywordBadges.onBattlefield(badgeShowing,
             gauging, item.owner != viewer, computed.cards[card]?.cardTypes?.any { it.equals("Creature", ignoreCase = true) } == true,
             scene.groupOf(card)?.takeIf { it.key != scene.expandedGroup && it.members.size > 1 }?.let { it.top == card } != false)
-        // CMB-103: the keywords Automatum works out for it now; CMB-105: as words among its chips, or as a row of icons
+        // CMB-103: the keywords Automatum works out for it now; CMB-105: as word badges (icon and words), or as a row of icons
         val badges = if (attackerCopy || gauged) KeywordBadges.of(computed.cards[card]) else emptyList()
-        val icons = if (iconBadges) badges else emptyList()
-        if (!iconBadges) badges.forEach { chips += Triple(it.words, AutomatumViolet, it.words) }
         // CMB-035 (owner notes 2026-11-14): no chip saying whom it attacks or deals damage to: its lane shows it
         // CMB-036: a creature a staged attacker enlists
         if (real) enlistedBy[card]?.let { by -> chips += Triple("enlisted", AutomatumViolet, "Enlisted by ${combatName(play, by)}") }
@@ -241,15 +239,18 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
         }
         val dealt = if (copy || card !in inCombat) damage[card] else null
         val dying = (copy || card !in inCombat) && card in dies
-        if (chips.isEmpty() && icons.isEmpty() && actions.isEmpty() && dealt == null && !dying) continue
+        if (chips.isEmpty() && badges.isEmpty() && actions.isEmpty() && dealt == null && !dying) continue
         // Read only for a card that shows something here: where each card is drawn changes every frame of a play or a pan, and
         // reading it for every card recomposed this overlay with each (web frame rate, 2026-11-15)
         val b = bounds(item)
         // An attacker's badges sit on its side away from the arrows (below it in the attacker's view, above it mirrored),
         // stacked one per line no wider than the card, so neighbours' chips never run into each other (combat review #2)
         val below = attackerCopy && port != null && b.center.y > port.center.y
+        // CMB-065 (owner, 2026-12-15): keyword badges sized by the card's own (untapped) width, the same on a tapped card lying
+        // sideways; from its laid-out size, so a tap's turn doesn't change them on the way either
+        val own = KeywordBadgeSize.cardWidth(item.bounds.width, item.bounds.height)
         Box(Modifier.offset { IntOffset(b.x.dp.roundToPx(), b.y.dp.roundToPx()) }.size(b.width.dp, b.height.dp)) {
-            if (chips.isNotEmpty() || icons.isNotEmpty() || actions.isNotEmpty()) Box(Modifier.align(if (below) Alignment.BottomCenter else Alignment.TopCenter).fillMaxWidth().height(0.dp)) {
+            if (chips.isNotEmpty() || badges.isNotEmpty() || actions.isNotEmpty()) Box(Modifier.align(if (below) Alignment.BottomCenter else Alignment.TopCenter).fillMaxWidth().height(0.dp)) {
                 // TBL-240: the chips' room on the table (3 dp over the card's edge), for the touches that fall through them to the card
                 if (chipAreas != null) DisposableEffect(chipAreas, item.id) { onDispose { chipAreas.remove(item.id) } }
                 val local = LocalDensity.current.density
@@ -262,11 +263,12 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
                     verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     // CMB-036–CMB-038: the staging's own chips nearest the card, then the badges
                     if (below) for (chip in actions) StagingChipView(chip, b.width)
-                    // CMB-105, CMB-106: icon badges in a row (or more) where the keyword badges' words would be, nearest the card
-                    if (below && icons.isNotEmpty()) KeywordIconRow(icons, b.width, chipScale(b.width))
-                    // TBL-240 (owner 2026-11-25): a keyword badge takes no touch: a tap or a hold on it is the card's (holding inspects it)
+                    // CMB-105, CMB-106: the keyword badges nearest the card: word badges one per line (the first nearest the card),
+                    // or icon badges in a row (or more). TBL-240 (owner 2026-11-25): a keyword badge takes no touch: a tap or a hold
+                    // on it is the card's (holding inspects it)
+                    if (below) KeywordBadgesView(badges, iconBadges, b.width, own, nearestFirst = true)
                     for ((text, color, description) in (if (below) chips else chips.asReversed())) CombatChip(text, color, b.width, description)
-                    if (!below && icons.isNotEmpty()) KeywordIconRow(icons, b.width, chipScale(b.width))
+                    if (!below) KeywordBadgesView(badges, iconBadges, b.width, own, nearestFirst = false)
                     if (!below) for (chip in actions.asReversed()) StagingChipView(chip, b.width)
                 }
             }

@@ -1,14 +1,23 @@
 package org.asyncttwiz.android
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -21,7 +30,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.asyncttwiz.automatum.ComputedCard
 
 /** CMB-104 (owner, 2026-12-14): when battlefield creatures show their keyword badges (Settings → Table, "Keyword badges"). */
@@ -103,20 +116,115 @@ object KeywordBadges {
         creature && groupTop && (showing == KeywordBadgeShowing.Always || declaringAttackers && theirs)
 }
 
-/** CMB-106: an icon badge's side (dp) on a full-size card; smaller with a smaller card (CMB-065). */
-const val KEYWORD_ICON_SIZE = 13f
+/**
+ * CMB-065, CMB-105 (owner, 2026-12-15): how big keyword badges are drawn. Their size comes from the card's own size, its untapped
+ * width, never from its drawn bounds: a tapped card, lying sideways and so drawn wider, shows badges of the same size as an
+ * untapped card of the same size beside it. Full size from a card [FULL_CARD] dp wide; smaller with a smaller card.
+ */
+object KeywordBadgeSize {
+    /** The card width (dp) from which keyword badges show at their full size. */
+    const val FULL_CARD = 44f
+
+    /** A badge's height (dp) on a full-size card: an icon badge's side, a word badge's height. */
+    const val HEIGHT = 13f
+
+    /** A word badge's text (sp) on a full-size card. */
+    const val TEXT = 9f
+
+    /** The smallest text (sp) a word badge's words shrink to before they are clipped. */
+    const val MIN_TEXT = 3f
+
+    /** The gap (dp) between icon badges side by side and between their rows, on a full-size card. */
+    const val GAP = 1f
+
+    /** A word badge's room (dp) besides its words on a full-size card: its icon, a gap and the padding after the words. */
+    const val WORD_EXTRA = HEIGHT + 4f
+
+    /** The card's own (untapped) width of a card drawn [width] × [height] dp: its shorter side, as a tapped card lies sideways. */
+    fun cardWidth(width: Float, height: Float): Float = minOf(width, height)
+
+    /** How much keyword badges scale on a card [cardWidth] dp wide (untapped): 1 at full size, smaller with the card. */
+    fun scale(cardWidth: Float): Float = (cardWidth / FULL_CARD).coerceIn(.25f, 1f)
+
+    /** The gap (dp) between icon badges on a card [cardWidth] dp wide. */
+    fun gap(cardWidth: Float): Float = (GAP * scale(cardWidth)).coerceAtLeast(.5f)
+
+    /**
+     * The text size (sp) of [words] on a word badge of a card [cardWidth] dp wide (untapped): scaled with the card, and smaller
+     * still where the words don't fit the card's width beside the badge's icon, never below [MIN_TEXT] (then clipped).
+     */
+    fun wordText(words: String, cardWidth: Float): Float {
+        val z = scale(cardWidth)
+        val room = (cardWidth - WORD_EXTRA * z).coerceAtLeast(1f)
+        val natural = CombatStackPresentation.laneTextWidth(words, TEXT)
+        return if (natural * z <= room) TEXT * z else maxOf(MIN_TEXT, TEXT * room / natural)
+    }
+
+    /** How many icon badges of a card [cardWidth] dp wide (untapped) sit side by side in [room] dp: as many as fit, at least one. */
+    fun iconsPerRow(room: Float, cardWidth: Float): Int {
+        val side = HEIGHT * scale(cardWidth)
+        val gap = gap(cardWidth)
+        return ((room + gap) / (side + gap)).toInt().coerceAtLeast(1)
+    }
+
+    /** [badges] in rows of icon badges, each as many as fit [room] dp (CMB-065). */
+    fun <T> iconRows(badges: List<T>, room: Float, cardWidth: Float): List<List<T>> = badges.chunked(iconsPerRow(room, cardWidth))
+}
 
 /**
- * CMB-105, CMB-106 (owner, 2026-12-14): a creature's keyword badges as small icons, as many side by side as fit [width] dp (the
- * card's), wrapping onto more rows; [scale] as the card's other chips scale (CMB-065). Drawn only, so a touch is the card's (TBL-240).
+ * CMB-105, CMB-106 (owner, 2026-12-14): a creature's keyword badges as small icons, as many side by side as fit [room] dp (the
+ * card as drawn), wrapping onto more rows; their size from the card's own width [cardWidth] (untapped), the same tapped or not
+ * (CMB-065, owner, 2026-12-15). Drawn only, so a touch is the card's (TBL-240).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun KeywordIconRow(badges: List<KeywordBadge>, width: Float, scale: Float) {
-    val gap = (1f * scale).coerceAtLeast(.5f)
-    FlowRow(Modifier.widthIn(max = width.dp), horizontalArrangement = Arrangement.spacedBy(gap.dp, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(gap.dp)) {
-        for (badge in badges) KeywordIconBadge(badge, KEYWORD_ICON_SIZE * scale)
+fun KeywordIconRow(badges: List<KeywordBadge>, room: Float, cardWidth: Float) {
+    val gap = KeywordBadgeSize.gap(cardWidth)
+    val side = KeywordBadgeSize.HEIGHT * KeywordBadgeSize.scale(cardWidth)
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(gap.dp)) {
+        for (row in KeywordBadgeSize.iconRows(badges, room, cardWidth))
+            Row(horizontalArrangement = Arrangement.spacedBy(gap.dp)) { for (badge in row) KeywordIconBadge(badge, side) }
+    }
+}
+
+/**
+ * CMB-065, CMB-105 (owner, 2026-12-15): a creature's keyword [badges] in the viewer's style ([icons] or words), placed in the
+ * column of its chips: icon badges in rows as many as fit [room] dp (the card as drawn); word badges one per line, the first
+ * keyword nearest the card ([nearestFirst] when the column runs away from the card downward). Sized by [cardWidth], the card's
+ * own (untapped) width.
+ */
+@Composable
+fun KeywordBadgesView(badges: List<KeywordBadge>, icons: Boolean, room: Float, cardWidth: Float, nearestFirst: Boolean) {
+    if (badges.isEmpty()) return
+    if (icons) KeywordIconRow(badges, room, cardWidth)
+    else for (badge in if (nearestFirst) badges else badges.asReversed()) KeywordWordBadge(badge, cardWidth)
+}
+
+/**
+ * CMB-105 (owner, 2026-12-15): a keyword's word badge: its icon (CMB-106) and then its words ("ward {2}" with its cost as a
+ * symbol, TBL-159) on one violet badge, no wider than the card's own width [cardWidth] (untapped), its size from that width the
+ * same tapped or not (CMB-065); the words shrink further where they don't fit, then are clipped. Read aloud as its words; drawn
+ * only, so a touch is the card's (TBL-240).
+ */
+@Composable
+fun KeywordWordBadge(badge: KeywordBadge, cardWidth: Float) {
+    val z = KeywordBadgeSize.scale(cardWidth)
+    val height = KeywordBadgeSize.HEIGHT * z
+    val size = KeywordBadgeSize.wordText(badge.words, cardWidth)
+    val shape = RoundedCornerShape((6f * z).dp)
+    Row(Modifier.widthIn(max = cardWidth.dp).height(height.dp).semantics { contentDescription = badge.words }
+        .clip(shape).background(AutomatumViolet).padding(end = (3f * z).dp), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(height.dp)) {
+            val inset = this.size.minDimension * .13f
+            val inner = Size(this.size.width - 2 * inset, this.size.height - 2 * inset)
+            translate(inset, inset) { keywordGlyph(badge.keyword, inner, Color.White, AutomatumViolet) }
+        }
+        Spacer(Modifier.width((1f * z).dp))
+        val style = TextStyle(color = Color.White, fontSize = size.sp, fontWeight = FontWeight.Bold, lineHeight = (size + 2f).sp)
+        // At the smallest text the words may still not fit: laid out whole and clipped by the badge's edge (a text squeezed below
+        // its own width drew nothing at all)
+        val text = Modifier.weight(1f, fill = false).wrapContentWidth(Alignment.Start, unbounded = true)
+        if ('{' in badge.words) CardText(badge.words, text, style = style, maxLines = 1)
+        else Text(badge.words, text, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
     }
 }
 

@@ -5109,6 +5109,29 @@ internal class Sentences(
 
     /** iko: single sentences. */
     private fun ikoEffect(sentence: String, context: Context): List<Step>? {
+        // iko chunk 06b: Genesis Ultimatum: "Look at the top five cards …. Put any number of … and the rest into your hand." arrives as one sentence
+        // (see [sentences]) when more follow ("Exile Genesis Ultimatum.")
+        if (sentence.startsWith("Look at the top ") && sentence.contains(". ")) spmWhole(sentence, context)?.let { return it }
+        // iko chunk 06b: Swallow Whole: "Put a +1/+1 counter on the creature tapped to pay this spell's additional cost." (the object the cost
+        // tapped, bound as it was paid, CR 601.2h; [OracleParser] names the cost's tap part; gone from the battlefield, nothing, CR 400.7)
+        Iko.PUT_COUNTER_ON_TAPPED_FOR_ADDITIONAL_COST.matchEntire(sentence)?.let { m ->
+            val n = Numbers.count(m.groupValues[1]) ?: return null
+            return listOf(Step.Do(Effect.PutCounters(Objects.Bound(OracleParser.TAPPED_FOR_COST), Counters.kind(m.groupValues[2]) ?: return null, Value.Fixed(n))))
+        }
+        // iko chunk 06b: Vivien, Monsters' Advocate: "Create a 3/3 green Beast creature token. Put your choice of a reach counter, a vigilance
+        // counter, or a trample counter on it." (you choose one kind as it resolves, CR 608.2d; keyword counters, CR 122.1b)
+        Iko.PUT_CHOICE_OF_COUNTERS_ON_IT.matchEntire(sentence)?.let { m -> return ikoChoiceOfCounters(m.groupValues[1], context.it ?: return null) }
+        // iko chunk 06b: Vivien, Monsters' Advocate: "When you next cast a creature spell this turn, search your library for a creature card with
+        // lesser mana value, put it onto the battlefield, then shuffle." (lesser than the spell cast, its mana value on the Stack, CR 202.3)
+        Stx.SEARCH_LESSER_PUT_ONTO_BATTLEFIELD.matchEntire(sentence.replaceFirstChar { it.lowercase() })?.takeIf { context.event is EventPattern.Cast }?.let { s ->
+            val lesser = ObjectFilter.ManaValue(arcanum.api.Comparison.Less, Value.Of(arcanum.api.NumericProperty.ManaValue, Objects.EventObject(EventRole.Object),
+                arcanum.api.Combine.Single))
+            return listOf(
+                Step.Do(Effect.Search(Players.You, Filters.all(Filters.noun(s.groupValues[1]) ?: return null, lesser), max = Value.Fixed(1),
+                    zones = listOf(Zone.Library), bind = "found", searcher = Players.You)),
+                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield, tapped = s.groupValues[2].isNotEmpty()))),
+                Step.Do(Effect.Shuffle(Players.You)))
+        }
         // iko chunk 04: Death's Oasis: "Then return a creature card with lesser mana value than the creature that died from your graveyard to your
         // hand." (not targeted: chosen as it resolves, one if there is one, CR 608.2d; the creature as it last existed, CR 603.10a)
         Iko.RETURN_WITH_LESSER_MANA_VALUE_THAN_TO_HAND.matchEntire(sentence)?.let { m ->
@@ -5124,6 +5147,31 @@ internal class Sentences(
             return listOf(Step.Choose(arcanum.api.Choice.Option(listOf("battlefield", "hand")), bind = "destination", chooser = Players.You),
                 Step.If(arcanum.api.Condition.Chose("destination", "battlefield"), then = listOf(Step.Do(Effect.Move(it, Destination(Zone.Battlefield)))),
                     otherwise = listOf(Step.Do(Effect.Move(it, Destination(Zone.Hand))))))
+        }
+        return null
+    }
+
+    /** iko: "your choice of a reach counter, a vigilance counter, or a trample counter" put on [on]: you choose one kind as it resolves (CR 608.2d,
+     * keyword counters CR 122.1b). */
+    private fun ikoChoiceOfCounters(list: String, on: Objects): List<Step>? {
+        val names = list.split(LazyRegexes.OR_AND_LIST).map { it.trim().removePrefix("or ").trim() }.filter { it.isNotEmpty() }
+            .map { it.removePrefix("a ").removePrefix("an ").removeSuffix(" counter") }
+        val kinds = names.map { Counters.kind(it) ?: return null }
+        fun put(i: Int): Step = Step.Do(Effect.PutCounters(on, kinds[i], Value.Fixed(1)))
+        fun chain(i: Int): List<Step> = if (i == names.lastIndex) listOf(put(i))
+            else listOf(Step.If(arcanum.api.Condition.Chose("counter", names[i]), then = listOf(put(i)), otherwise = chain(i + 1)))
+        return listOf(Step.Choose(arcanum.api.Choice.Option(names), bind = "counter", chooser = Players.You)) + chain(0)
+    }
+
+    /** iko: sentences read with the steps before them. */
+    private fun ikoModify(sentence: String, steps: List<Step>): List<Step>? {
+        // iko chunk 06b: Vivien, Monsters' Advocate: "Create a 3/3 green Beast creature token. Put your choice of … counter on it." ("it" is the token
+        // just created, CR 608.2c)
+        Iko.PUT_CHOICE_OF_COUNTERS_ON_IT.matchEntire(sentence)?.let { m ->
+            val create = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.CreateToken ?: return null
+            if (create.count != Value.Fixed(1)) return null
+            val bind = create.bind ?: "token"
+            return steps.dropLast(1) + Step.Do(create.copy(bind = bind)) + (ikoChoiceOfCounters(m.groupValues[1], Objects.Bound(bind)) ?: return null)
         }
         return null
     }
@@ -5550,11 +5598,17 @@ internal class Sentences(
         // stx chunk 06: Detention Vortex: "Destroy this Aura." (this object, CR 701.8a)
         Stx.DESTROY_SELF.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { return listOf(Step.Do(Effect.Destroy(Objects.Self))) }
         // stx chunk 06: Shadrix Silverquill: "Target player puts a +1/+1 counter on each creature they control." (that player's creatures)
-        Stx.TARGET_PLAYER_PUTS_COUNTER_ON_EACH_THEY_CONTROL.matchEntire(sentence)?.let { m ->
-            val player = if (m.groupValues[1] == "opponent") context.targetOpponent() else context.targetPlayer()
+        // iko chunk 06b: Hunted Nightmare: "target opponent puts a deathtouch counter on a creature they control." (that player chooses one as it
+        // resolves, not a target, CR 608.2d; none when they control none, CR 609.3)
+        Stx.TARGET_PLAYER_PUTS_COUNTER_ON_EACH_THEY_CONTROL.matchEntire(sentence.replaceFirstChar { it.uppercase() })?.let { m ->
             val kind = Counters.kind(m.groupValues[2]) ?: return null
-            val each = Filters.all(Filters.noun(m.groupValues[3]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))
-            return listOf(Step.Do(Effect.PutCounters(Objects.Each(each), kind, Value.Fixed(1))))
+            val noun = Filters.noun(m.groupValues[4]) ?: return null
+            val player = if (m.groupValues[1] == "opponent") context.targetOpponent() else context.targetPlayer()
+            val theirs = Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))
+            if (m.groupValues[3] != "each") return listOf(
+                Step.Choose(arcanum.api.Choice.Objects(theirs, Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = player),
+                Step.Do(Effect.PutCounters(Objects.Bound("chosen"), kind, Value.Fixed(1))))
+            return listOf(Step.Do(Effect.PutCounters(Objects.Each(theirs), kind, Value.Fixed(1))))
         }
         // stx chunk 06: Academic Probation: "Opponents can't cast spells with the chosen name until your next turn." (the name chosen before, CR 611.2c)
         Stx.OPPONENTS_CANT_CAST_CHOSEN_NAME_UNTIL.matchEntire(sentence)?.let {
@@ -7530,6 +7584,7 @@ internal class Sentences(
         znrModify(sentence, steps, context)?.let { return it } // znr
         thbModify(sentence, steps, context)?.let { return it } // thb
         m21Modify(sentence, steps, context)?.let { return it } // m21
+        ikoModify(sentence, steps)?.let { return it } // iko
         // gtc chunk 06: "He's still a planeswalker." / "It's still a land." after it became a creature in addition to its types:
         // a reminder (CR 205.1b), nothing changes
         // gtc chunk 11: 'Create a 1/1 white and black Cleric creature token. It has "[ability]."' (CR 111.4: part of the token)
@@ -11825,9 +11880,12 @@ internal class Sentences(
                 arcanum.api.Duration.Indefinitely))), player = Players.You))
         }
         // gtc chunk 10: "Prevent all combat damage that would be dealt this turn by creatures with no +1/+1 counters on them."
+        // iko chunk 06b: Thwart the Enemy: "Prevent all damage that would be dealt this turn by creatures your opponents control." (any damage of
+        // a source matching as the damage would be dealt, CR 615.1a)
         Gtc.PREVENT_ALL_COMBAT_DAMAGE_BY.matchEntire(sentence)?.let { m ->
-            val sources = Filters.noun(m.groupValues[1]) ?: return null
-            return listOf(apply(listOf(Mechanic.Prevention(EventPattern.Damage(sources, arcanum.api.RecipientFilter(), combat = true))), null))
+            val sources = Filters.noun(m.groupValues[2]) ?: return null
+            val combat = if (m.groupValues[1].isEmpty()) null else true
+            return listOf(apply(listOf(Mechanic.Prevention(EventPattern.Damage(sources, arcanum.api.RecipientFilter(), combat = combat))), null))
         }
         // gtc chunk 07: "Return all attacking creatures to their owner's hand."
         Gtc.RETURN_ALL_TO_HAND.matchEntire(sentence)?.let { m ->
@@ -30899,8 +30957,9 @@ internal class Sentences(
         // library" / "… into your graveyard."
         Sos.LOOK_TOP_N_PUT_ONE_OTHER.matchEntire(text)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
-            val rest = if (m.groupValues[2] == "into your graveyard") Destination(Zone.Graveyard) else sosBottomAnyOrder
-            return sosLookPut(Value.Fixed(n), 1, rest)
+            val rest = if (m.groupValues[3] == "into your graveyard") Destination(Zone.Graveyard) else sosBottomAnyOrder
+            // iko chunk 06b: Dark Bargain: "Put two of them into your hand and the other into your graveyard."
+            return sosLookPut(Value.Fixed(n), Numbers.count(m.groupValues[2]) ?: return null, rest)
         }
         // sos chunk 06: "Look at the top five cards of your library. You may reveal up to two creature and/or land cards from among them, then
         // put the rest on the bottom of your library in a random order. Put all land cards revealed this way onto the battlefield tapped and
@@ -31960,28 +32019,45 @@ internal class Sentences(
             val looked = Objects.Bound("looked")
             val chosen = Objects.Bound("chosen")
             val put = if (second == null) chosen else Objects.Union(listOf(chosen, Objects.Bound("chosen second")))
+            // iko chunk 06b: Winota: "… onto the battlefield tapped and attacking. It gains indestructible until end of turn." (it attacks what its
+            // controller chooses, CR 508.4; "it" is the permanent the card became, CR 400.7)
+            val attacking = arcanum.api.AttackTarget.Chosen.takeIf { m.groupValues[7].isNotEmpty() }
+            val gains = m.groupValues[8].trim().takeIf { it.isNotEmpty() }?.let { s ->
+                val before = context.it
+                context.it = Objects.Bound("put")
+                val read = effect(s, context)
+                context.it = before
+                read ?: return null
+            }
             return listOfNotNull(
                 Step.Do(if (m.groupValues[1].startsWith("R", ignoreCase = true)) Effect.Reveal(cards, bind = "looked")
                     else Effect.LookAt(cards, bind = "looked", players = Players.You)),
                 Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(0), Value.Fixed(1), from = looked), bind = "chosen", chooser = Players.You),
                 second?.let { Step.Choose(arcanum.api.Choice.Objects(it, Value.Fixed(0), Value.Fixed(1), from = Objects.Except(looked, chosen)),
                     bind = "chosen second", chooser = Players.You) },
-                Step.Do(Effect.Move(put, Destination(Zone.Battlefield, tapped = m.groupValues[6].isNotEmpty()))),
-                Step.Do(Effect.Move(Objects.Except(looked, put), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))))
+                Step.Do(Effect.Move(put, Destination(Zone.Battlefield, tapped = m.groupValues[6].isNotEmpty(), attacking = attacking),
+                    postBind = "put".takeIf { gains != null })),
+            ) + gains.orEmpty() +
+                Step.Do(Effect.Move(Objects.Except(looked, put), Destination(Zone.Library, libraryPosition = -1, randomOrder = true)))
         }
         // lci chunk 11: "Whenever Gishath deals combat damage to a player, reveal that many cards from the top of your library. Put any number of
         // Dinosaur creature cards from among them onto the battlefield and the rest on the bottom of your library in a random order." (the damage
         // dealt; put onto the battlefield together, CR 701.20a)
+        // iko chunk 06b: Genesis Ultimatum: "Look at the top five cards …. Put any number of permanent cards from among them onto the battlefield
+        // and the rest into your hand." (looked at by you only, CR 701.16; "permanent cards": permanent types, CR 110.4b)
         Lci.REVEAL_PUT_ANY_NUMBER_ONTO_BATTLEFIELD.matchEntire(text)?.let { m ->
-            val seen = if (m.groupValues[2].isEmpty()) Value.Fixed(spmN(m.groupValues[1]) ?: return null)
+            val seen = if (m.groupValues[3].isEmpty()) Value.Fixed(spmN(m.groupValues[2]) ?: return null)
                 else Value.EventAmount.takeIf { context.event is EventPattern.Damage } ?: return null
-            val filter = Filters.noun(m.groupValues[3]) ?: return null
+            val filter = Filters.noun(m.groupValues[4]) ?: return null
             val revealed = Objects.Bound("revealed")
             val chosen = Objects.Bound("chosen")
-            return listOf(Step.Do(Effect.Reveal(Objects.LibraryCards(Players.You, seen, fromTop = true), bind = "revealed")),
+            val cards = Objects.LibraryCards(Players.You, seen, fromTop = true)
+            val rest = if (m.groupValues[5] == "into your hand") Destination(Zone.Hand) else Destination(Zone.Library, libraryPosition = -1, randomOrder = true)
+            return listOf(Step.Do(if (m.groupValues[1].startsWith("R", ignoreCase = true)) Effect.Reveal(cards, bind = "revealed")
+                    else Effect.LookAt(cards, bind = "revealed", players = Players.You)),
                 Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(0), null, from = revealed), bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Move(chosen, Destination(Zone.Battlefield))),
-                Step.Do(Effect.Move(Objects.Except(revealed, chosen), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))))
+                Step.Do(Effect.Move(Objects.Except(revealed, chosen), rest)))
         }
         // spm chunk 05: "look at that many cards from the top of your library. Put one of them into your hand and the rest into your
         // graveyard." (the damage dealt)

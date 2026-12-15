@@ -77,7 +77,7 @@ internal object Stx {
     // stx chunk 06: Rushed Rebirth
     val SEARCH_LESSER_PUT_ONTO_BATTLEFIELD = Regex("""search your library for an? (.+?) with lesser mana value, put it onto the battlefield( tapped)?, then shuffle\.""")
     // stx chunk 06: Shadrix Silverquill
-    val TARGET_PLAYER_PUTS_COUNTER_ON_EACH_THEY_CONTROL = Regex("""Target (player|opponent) puts an? (\S+) counter on each (.+?) they control\.""")
+    val TARGET_PLAYER_PUTS_COUNTER_ON_EACH_THEY_CONTROL = Regex("""Target (player|opponent) puts an? (first strike|double strike|\S+) counter on (each|an?) (.+?) they control\.""") // iko chunk 06b: "a"
     // stx chunk 06: Detention Vortex
     val DESTROY_SELF = Regex("""Destroy (.+?)\.""")
     // stx chunk 06: Academic Probation

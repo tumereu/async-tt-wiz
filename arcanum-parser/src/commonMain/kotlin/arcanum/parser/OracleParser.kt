@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 251
+    const val VERSION: Int = 252
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -574,7 +574,9 @@ object OracleParser {
         val exiled = reads("exiled")
         // iko chunk 05b: "the revealed card's power" names the card its additional cost reveals (CR 601.2h)
         val revealed = reads("revealed")
-        if (!sacrificed && !exiled && !revealed) return abilities
+        // iko chunk 06b: "the creature tapped to pay this spell's additional cost"
+        val tapped = reads(TAPPED_FOR_COST)
+        if (!sacrificed && !exiled && !revealed && !tapped) return abilities
         return abilities.map { ability ->
             val static = ability as? Ability.Static ?: return@map ability
             val additional = static.mechanics.singleOrNull() as? arcanum.api.Mechanic.AdditionalCost ?: return@map ability
@@ -587,6 +589,7 @@ object OracleParser {
                 is arcanum.api.CostPart.Sacrifice -> part.takeIf { sacrificed && it.preBind == null }?.copy(preBind = SACRIFICED)
                 is arcanum.api.CostPart.Exile -> part.takeIf { exiled && it.preBind == null && it.postBind == null && it.remember == null }?.copy(postBind = "exiled")
                 is arcanum.api.CostPart.Reveal -> part.takeIf { revealed && it.bind == null && it.what is arcanum.api.CostObjects.Choose }?.copy(bind = "revealed")
+                is arcanum.api.CostPart.TapObjects -> part.takeIf { tapped && it.bind == null }?.copy(bind = TAPPED_FOR_COST)
                 else -> null
             } ?: return@map ability
             static.copy(mechanics = listOf(additional.copy(cost = arcanum.api.Cost(listOf(named)))))
@@ -666,6 +669,10 @@ object OracleParser {
         }
     }
     private const val LINKED_EXILE = "linked-exiled"
+
+    /** iko chunk 06b: the name a spell's "tap an untapped creature you control" additional cost binds what it taps by, for "the creature tapped to
+     * pay this spell's additional cost" (CR 601.2h). */
+    internal const val TAPPED_FOR_COST = "tapped for cost"
 
     /** tdm: [ability] with each top-level "exile … until … leaves" kept as card memory (when nothing keeps it already). */
     private fun rememberUntilLeaves(ability: Ability): Ability {

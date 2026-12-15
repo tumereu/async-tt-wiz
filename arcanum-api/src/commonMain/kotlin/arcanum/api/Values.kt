@@ -112,6 +112,10 @@ sealed interface Value {
     /** How many spells [players] have cast this game, each counted as its casting finishes (CR 601.2i), copies not (CR 707.10):
      * "if this spell is the first spell you've cast this game" is [Condition.AsCast] of this being 1. */
     @Serializable @SerialName("spells-cast-this-game") data class SpellsCastThisGame(val players: Players) : Value
+    // iko
+    /** How many times [players] have cycled a card named [named] this game, each cycle counted as the card is discarded to pay the cost
+     * of a cycling or typecycling ability (CR 702.29c, 702.29f): "If you've cycled a card named Yidaro four or more times this game". */
+    @Serializable @SerialName("cycled-this-game") data class CycledThisGame(val players: Players, val named: String) : Value
     // neo
     /** [value] as this spell's casting finished (CR 601.2i): "for each modified creature you controlled as you cast this spell". It stays
      * fixed whatever happens later; a copy wasn't cast (CR 707.10), so for one it is 0. */

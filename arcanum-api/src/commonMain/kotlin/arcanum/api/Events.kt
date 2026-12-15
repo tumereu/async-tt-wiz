@@ -79,6 +79,11 @@ sealed interface EventPattern {
         val players: PlayerFilter,
         // dgm
         val exceptFirstIn: TurnStep? = null,
+        // iko
+        /** Only a draw caused by a spell or ability matching this ("If a cycling ability of another nonland card would cause you to draw a
+         * card", CR 614.1a); a draw of a game rule (the draw step, CR 504.1) has no such cause. The event's [EventRole.Source] is that
+         * spell or ability. */
+        val causedBy: ObjectFilter? = null,
     ) : EventPattern
     /** A player discards a card. Roles before (the card in hand, last known information) and after (the card in the
      * graveyard, or wherever a replacement put it). */

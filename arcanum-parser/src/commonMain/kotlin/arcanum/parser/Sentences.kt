@@ -1743,6 +1743,7 @@ internal class Sentences(
         stxStatic(line)?.let { return it } // stx
         znrStatic(line)?.let { return it } // znr
         m21Static(line)?.let { return it } // m21
+        ikoStatic(line)?.let { return it } // iko
         // dsk chunk 02: "You have no maximum hand size[ and don't lose the game for having 0 or less life]." (CR 402.2, 704.5a)
         NO_MAXIMUM_HAND_SIZE.matchEntire(line)?.let { m ->
             val noMax = line.startsWith("You have")
@@ -4276,7 +4277,8 @@ internal class Sentences(
                 ?: tryWhole(::broWhole) /* bro */
                 ?: tryWhole(::dmuWhole) /* dmu */
                 ?: tryWhole(::znrWhole) /* znr */
-                ?: tryWhole(::m21Whole) /* m21 */ else null
+                ?: tryWhole(::m21Whole) /* m21 */
+                ?: tryWhole(::ikoWhole) /* iko */ else null
             if (whole == null) while (context.targets.size > wholeFrom) context.targets.removeAt(context.targets.lastIndex)
             if (whole != null) steps += whole
             else {
@@ -4678,6 +4680,7 @@ internal class Sentences(
         attempt(context) { stxEffect(sentence, context) }?.let { return it } // stx
         attempt(context) { znrEffect(sentence, context) }?.let { return it } // znr
         attempt(context) { m21Effect(sentence, context) }?.let { return it } // m21
+        attempt(context) { ikoEffect(sentence, context) }?.let { return it } // iko
         return null
     }
 
@@ -5068,6 +5071,51 @@ internal class Sentences(
                 else -> return null
             }
             return steps + Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantPhaseIn), Affected.Objects(Objects.Bound(phase.bind!!)), duration))
+        }
+        return null
+    }
+
+    // ---- iko: Ikoria: Lair of Behemoths wordings (the set's parser tests, sets/iko/IkoChunk*Test.kt); regexes in [Iko]
+
+    /** iko: single sentences. */
+    @Suppress("UNUSED_PARAMETER")
+    private fun ikoEffect(sentence: String, context: Context): List<Step>? {
+        return null
+    }
+
+    /** iko: static abilities. */
+    private fun ikoStatic(line: String): Ability? {
+        // iko chunk 01: Unpredictable Cyclone: a replacement of the draw the cycling ability's effect would make (CR 614.1a, 702.29a); "the
+        // cycled card" is that ability's source as it last existed (CR 608.2h); the cast card is on the Stack, the rest go to the bottom
+        Iko.CYCLING_WOULD_DRAW_INSTEAD_EXILE_UNTIL_SHARES.matchEntire(line)?.let { m ->
+            val source = Filters.noun(m.groupValues[2])?.let { if (m.groupValues[1].isNotEmpty()) Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), it) else it }
+                ?: return null
+            val cause = ObjectFilter.AbilityOf(arcanum.api.AbilityKind.Activated, source = source, keyword = arcanum.api.Keyword.Cycling.Kind)
+            val exiled = Objects.Union(listOf(Objects.Bound("found"), Objects.Bound("rest")))
+            val steps = listOf(
+                Step.Bind(Objects.SourceOf(Objects.EventObject(EventRole.Source)), "cycled"),
+                Step.Do(Effect.RevealUntil(ObjectFilter.Shares(arcanum.api.SharedQuality.CardType, Objects.Bound("cycled")), Players.You, Value.Fixed(1),
+                    reveal = true, into = Zone.Exile, foundBind = "found", restBind = "rest")),
+                Step.May(listOf(Step.Do(Effect.Cast(Objects.Bound("found"), arcanum.api.PlayKind.Cast, withoutPaying = true, caster = Players.You))), Players.You),
+                Step.Do(Effect.Move(Objects.Where(exiled, ObjectFilter.InZone(Zone.Exile)), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))))
+            return Ability.Static(listOf(Mechanic.Replacement(EventPattern.Draw(PlayerFilter.You, causedBy = cause), instead = arcanum.api.Instructions(steps = steps))),
+                affects = Affected.Objects(Objects.Self))
+        }
+        return null
+    }
+
+    /** iko: wordings of several sentences read as a whole. */
+    private fun ikoWhole(text: String, context: Context): List<Step>? {
+        // iko chunk 01: Yidaro, Wandering Monster: in "When you cycle this card", "it" is this card where the cycling put it (the trigger's
+        // source, CR 702.29c), moved only while in the graveyard; the count includes this cycle (the card was discarded as the cost was paid)
+        Iko.CYCLED_SHUFFLE_OR_PUT_ONTO_BATTLEFIELD.matchEntire(text)?.let { m ->
+            val cycled = context.event as? EventPattern.Cycle ?: return null
+            if (cycled.cards != ObjectFilter.Is(Objects.Self)) return null
+            val times = Numbers.count(m.groupValues[2]) ?: return null
+            val it = Objects.Where(Objects.Self, ObjectFilter.InZone(Zone.Graveyard))
+            return listOf(Step.If(arcanum.api.Condition.Compare(Value.CycledThisGame(Players.You, m.groupValues[1]), arcanum.api.Comparison.AtLeast, Value.Fixed(times)),
+                then = listOf(Step.Do(Effect.Move(it, Destination(Zone.Battlefield)))),
+                otherwise = listOf(Step.Do(Effect.Move(it, Destination(Zone.Library))), Step.Do(Effect.Shuffle(Players.You)))))
         }
         return null
     }
@@ -9139,6 +9187,18 @@ internal class Sentences(
                 Step.Choose(arcanum.api.Choice.Objects(inHand, Value.Fixed(1), Value.Fixed(1), from = from), bind = "chosen", chooser = Players.You),
                 Step.Choose(arcanum.api.Choice.Objects(inGraveyard, Value.Fixed(1), Value.Fixed(1)), bind = "chosenFromGraveyard", chooser = Players.You))
         }
+        // iko chunk 01: "You choose a nonland card from that player's graveyard or hand and exile it." (after "Target opponent reveals their
+        // hand."; one card from either zone, the hand's among the revealed cards)
+        YOU_CHOOSE_FROM_GRAVEYARD_OR_HAND.matchEntire(sentence)?.let { m ->
+            val player = context.player ?: return null
+            val from = context.revealed ?: return null
+            val filter = Filters.noun(m.groupValues[1].removeArticle()) ?: return null
+            val graveyard = Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(player))))
+            if ("chosen" !in context.chosen) context.chosen += "chosen"
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(1), Value.Fixed(1), from = Objects.Union(listOf(graveyard, from))),
+                bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), postBind = "exiled")))
+        }
         // "You choose a nonland card from it[ with mana value 3 or less]." (someone else chooses: Choose + Discard(objects))
         YOU_CHOOSE_FROM_IT.matchEntire(sentence)?.let { m ->
             val from = context.revealed ?: return null
@@ -11617,6 +11677,12 @@ internal class Sentences(
             val duration = if (m.groupValues[4] == "combat") arcanum.api.Duration.EndOfCombat else eot
             // mkm chunk 10: "Target creature an opponent controls blocks that Wolf this combat if able." (the attacker of the event, named now)
             // afr chunk 10: "up to one target creature blocks it this combat if able." (the same, CR 509.1c)
+            // iko chunk 01: "Up to one other target creature blocks it this turn if able." after "Target creature gets …": "it" is that
+            // earlier target, not an attacker of an event (CR 509.1c)
+            if (m.groupValues[3] == " it" && mustAttack.isEmpty() && context.event !is EventPattern.Attack && objects is Objects.Target) {
+                val blocked = context.targets.lastOrNull { it.what is TargetKind.Objects && it.name != objects.slot } ?: return null
+                return listOf(apply(listOf(Mechanic.MustBlock(ObjectFilter.Is(Objects.Target(blocked.name)))), objects, duration))
+            }
             if (m.groupValues[3].isNotEmpty()) {
                 if (mustAttack.isNotEmpty() || context.event !is EventPattern.Attack) return null
                 return listOf(Step.Bind(Objects.EventObject(EventRole.Object), "attacker"),
@@ -12672,7 +12738,15 @@ internal class Sentences(
         text.startsWith("Up to one target ") || text.startsWith("up to one target ") || text.startsWith("Up to one other target ") ||
             text.startsWith("up to one other target ") -> {
             val noun = text.substringAfter("one target ").substringAfter("one other target ")
-            Filters.noun(noun)?.let { if (text.contains("one other target ")) Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), it) else it }?.let { filter ->
+            // iko chunk 01: "Target creature gets +7/+7 … Up to one other target creature blocks it": other than the earlier target (CR 115.3)
+            val earlier = context.targets.filter { it.what is TargetKind.Objects && it.name == Filters.slotName(noun) }.map { it.name }
+            if (text.contains("one other target ") && earlier.isNotEmpty()) Filters.noun(noun)?.let { filter ->
+                val name = "other " + Filters.slotName(noun)
+                if (context.targets.any { it.name == name }) return@let null
+                context.targets += TargetSlot(name, TargetKind.Objects(filter), min = Value.Fixed(0), max = Value.Fixed(1), distinctFrom = earlier)
+                Objects.Target(name)
+            }
+            else Filters.noun(noun)?.let { if (text.contains("one other target ")) Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), it) else it }?.let { filter ->
                 val name = Filters.slotName(noun).let { base -> if (context.targets.none { it.name == base }) base else return@let null } ?: return@let null
                 context.targets += TargetSlot(name, TargetKind.Objects(filter), min = Value.Fixed(0), max = Value.Fixed(1))
                 Objects.Target(name)
@@ -17271,7 +17345,8 @@ internal class Sentences(
         val LOSES_LIFE = Regex("""loses (\d+) life""")
         val MILLS = Regex("""mills (\w+) cards?""")
         val TAP_SELF = Regex("""Tap (.+)\.""")
-        val PUT_COUNTERS_ON_TARGET = Regex("""Put (X|\w+) (\S+) counters? on target (.+)\.""")
+        // iko chunk 01: these put-counter wordings also read two-word keyword counters ("a first strike counter", CR 122.1b)
+        val PUT_COUNTERS_ON_TARGET = Regex("""Put (X|\w+) (first strike|double strike|\S+) counters? on target (.+)\.""")
         val EXILE_TOP_CARDS = Regex("""Exile the top (X|\w+) cards of your library\.""")
         val SELF_DEALS_DAMAGE_TO_TARGET_PLAYER_OR_PLANESWALKER = Regex("""(.+) deals (X|\d+) damage to target ((?:player|opponent) or (?:planeswalker|battle))\.""")
         // isd chunk 06: also "They're black Zombies in addition to their other colors and types." (Grimoire of the Dead)
@@ -17427,7 +17502,7 @@ internal class Sentences(
         val DRAW_A_CARD_FOR_EACH = Regex("""(?:Then you d|You d|D)raw a card for each (.+)\.""") // vow chunk 08: "Then you draw …"
         val LOSES_X_LIFE = Regex("""(.+) loses? X life\.""")
         // lci: three; bro: "up to N" (not "up to N target")
-        val PUT_COUNTERS_ON_A = Regex("""Put (a|an|one|two|three) (\S+) counters? on (?:an? |up to (\w+) (?!(?:other )?target ))(.+)\.""")
+        val PUT_COUNTERS_ON_A = Regex("""Put (a|an|one|two|three) (first strike|double strike|\S+) counters? on (?:an? |up to (\w+) (?!(?:other )?target ))(.+)\.""")
         val IT_GAINS = Regex("""It gains ([a-z ,]+) until end of turn\.""")
         val CHOOSE_CARD_TYPE = Regex("""Choose (\w+) or (\w+)\.""")
         val DESTROY_ALL_OF_CHOSEN_TYPE = Regex("""Destroy all (.+) of the chosen type\.""")
@@ -17489,7 +17564,7 @@ internal class Sentences(
         val RETURN_UNDER_OWNERS_CONTROL_WITH_COUNTERS = Regex("""[Rr]eturn (?:that card|it) to the battlefield under its owner's control with (a|an|one|two|three) (\S+) counters? on it\.""")
         val TARGET_SACRIFICES_GREATEST = Regex("""Target (opponent|player) sacrifices an? (.+?) with the greatest (power|mana value) among (.+) they control\.""")
         val CHOOSE_TARGETS = Regex("""Choose target (.+?) and target (.+)\.""")
-        val PUT_COUNTERS_ON_THE = Regex("""Put (a|an|one|two|three) (\S+) counters? on the (?:chosen )?(.+)\.""")
+        val PUT_COUNTERS_ON_THE = Regex("""Put (a|an|one|two|three) (first strike|double strike|\S+) counters? on the (?:chosen )?(.+)\.""")
     }
 
     private companion object {
@@ -17559,7 +17634,7 @@ internal class Sentences(
         val ACTIVATE_ONLY_IF = Regex("""Activate only if (.+?)\.""")
         // snc chunk 07: also "Untap two tapped creatures you control" (Halo Fountain)
         val TAP_UNTAPPED = Regex("""(Tap|Untap) (an?|another|\w+) (untapped|tapped) (.+)""")
-        val PUT_COUNTER_ON_SELF = Regex("""Put (a|an|one|two|three) (\S+) counters? on (.+)""")
+        val PUT_COUNTER_ON_SELF = Regex("""Put (a|an|one|two|three) (first strike|double strike|\S+) counters? on (.+)""")
         val OTHERS_GET = Regex("""Other (.+) get ([+-]\d+)/([+-]\d+)\.""")
         val ANY_COLOR = Regex("""(one) mana of any color|(\w+) mana of any one color""")
         val ENTERS_TAPPED = Regex("""(.+) enters tapped\.""")
@@ -17624,7 +17699,7 @@ internal class Sentences(
         val HAVE_BASE_PT_EQUAL_TO_NUMBER = Regex("""(.+) have base power and toughness each equal to the number of (.+)\.""")
         val TRIGGERS_ADDITIONAL_TIME = Regex("""If a triggered ability of (?:an? |(?=another ))(.+?) triggers(?: while (.+?))?, that ability triggers an additional time\.""") // m21 chunk 02: another, while
         val TAP_TARGET = Regex("""Tap (?:up to (\w+) )?(another )?target (.+)\.""")
-        val PUT_COUNTERS_ON_UP_TO = Regex("""Put (a|an|one|two|three) (\S+) counters? on (?:each of )?up to (\w+) target (.+)\.""")
+        val PUT_COUNTERS_ON_UP_TO = Regex("""Put (a|an|one|two|three) (first strike|double strike|\S+) counters? on (?:each of )?up to (\w+) target (.+)\.""")
         val RETURN_UP_TO_TARGET_TO_HAND = Regex("""Return up to (\w+) target (.+) to (?:its|their) owners?'s? hands?\.""")
         val YOU_WIN_IF = Regex("""You win the game if (.+)\.""")
         val ADDITIONAL_CREATURE_TYPE = Regex("""it's an? (\w+) in addition to its other creature types""")
@@ -17850,7 +17925,7 @@ internal class Sentences(
         val REFERS_BACK = Regex("""\b(?:it|that card|that permanent|that creature)\b""")
         val THAT_CREATURES_CONTROLLER_MAY_DRAW = Regex("""That creature's controller may draw (a|one|two) cards?\.""")
         val DEALS_THAT_MUCH = Regex("""(.+?) deals that much damage to (.+)\.""")
-        val PUT_COUNTERS_ON_EACH = Regex("""Put (a|an|one|two|three) (\S+) counters? on each (.+)\.""")
+        val PUT_COUNTERS_ON_EACH = Regex("""Put (a|an|one|two|three) (first strike|double strike|\S+) counters? on each (.+)\.""")
         val EACH_GETS_UNTIL_EOT = Regex("""(?:Each (.+) gets|(.+) get) ([+-](?:\d+|X))/([+-](?:\d+|X)) until end of turn\.""")
         val GAIN_UNTIL_EOT = Regex("""(.+) gains? (.+) until end of turn\.""")
         val MAY_CAST_TARGET_FROM_GRAVEYARD = Regex("""You may cast target (.+?)( with mana value less than or equal to (.+)'s power)? from your graveyard( without paying its mana cost)?\.""")
@@ -17868,6 +17943,7 @@ internal class Sentences(
             Regex("""Tap all untapped (\w+) of the chosen type target player controls, or untap all tapped \1 of that type that player controls\.""")
         val TARGET_REVEALS_HAND = Regex("""Target (player|opponent) reveals their hand( and discards all cards with that name)?\.""")
         val YOU_CHOOSE_FROM_IT_AND_GRAVEYARD = Regex("""You choose (an? .+?) from it, then choose (an? .+?) from their graveyard\.""")
+        val YOU_CHOOSE_FROM_GRAVEYARD_OR_HAND = Regex("""You choose (an? .+?) from that player's graveyard or hand and exile it\.""")
         val YOU_CHOOSE_FROM_IT = Regex("""(?:You c|C)hoose (an? .+?) from it( with .+)?\.""")
         val TARGET_LOSES_YOU_GAIN = Regex("""Target (player|opponent) loses (\d+) life and you gain (\d+) life\.""")
         val PUT_INTO_LIBRARY_FROM_TOP = Regex("""Put target (.+) into its owner's library (second|third|fourth) from the top\.""")
@@ -17935,7 +18011,7 @@ internal class Sentences(
         val EXILE_TARGET_UNTIL_LEAVES = Regex("""Exile (target|each) (.+) until (.+) leaves the battlefield\.""")
         val EXILE_TARGET_FROM_A_GRAVEYARD = Regex("""Exile (target|each) (.+) from (a|your) graveyard\.""")
         val YOU_MAY_PUT_FROM_HAND = Regex("""([Yy]ou|Target opponent|Target player|That player) may put an? (.+?) from (?:your|their) hand onto the battlefield( blocking that creature)?\.""") // mh3 chunk 01: another player
-        val PUT_COUNTERS = Regex("""Put (a|an|one|two|three|four|five|six|seven|eight|nine|ten) (\S+) counters? on (.+)\.""")
+        val PUT_COUNTERS = Regex("""Put (a|an|one|two|three|four|five|six|seven|eight|nine|ten) (first strike|double strike|\S+) counters? on (.+)\.""")
         val WHEN_EXILED_THIS_WAY = Regex("""When an? (.+) is exiled this way, (.+)""")
         // afr chunk 11: also "Put target creature card with mana value X exiled with this creature into its owner's graveyard."
         val PUT_EXILED_WITH_INTO_GRAVEYARD = Regex("""Put (an?|target) (.+?) exiled with (.+) into its owner's graveyard\.""")

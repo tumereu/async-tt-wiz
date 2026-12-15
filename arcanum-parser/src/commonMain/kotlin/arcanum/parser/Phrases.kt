@@ -793,7 +793,8 @@ internal object Filters {
     private val KEYWORDS_NAMED_WITHOUT_COST: Map<String, arcanum.api.KeywordKind> = mapOf("disguise" to arcanum.api.Keyword.Disguise.Kind,
         "disturb" to arcanum.api.Keyword.Disturb.Kind, "flashback" to arcanum.api.Keyword.Flashback.Kind,
         "foretell" to arcanum.api.Keyword.Foretell.Kind, // khm chunk 10: "card with foretell" (CR 702.143a)
-        "kicker" to arcanum.api.Keyword.Kicker.Kind) // znr chunk 01: "card with a kicker ability" (CR 702.33a)
+        "kicker" to arcanum.api.Keyword.Kicker.Kind, // znr chunk 01: "card with a kicker ability" (CR 702.33a)
+        "cycling" to arcanum.api.Keyword.Cycling.Kind) // iko chunk 01: "card with a cycling ability" (typecycling too, CR 702.29f)
     private val OTHER_THAN_ATTACHED = Regex("""(.+) other than (?:enchanted|equipped) creature""")
     // chunk 42
     private val QUALIFIED_PERMANENT_CARD = Regex("""(.+) permanent cards?""")

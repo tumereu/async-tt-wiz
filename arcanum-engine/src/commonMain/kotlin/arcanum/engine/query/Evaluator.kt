@@ -836,6 +836,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         } ?: 0
         // trk: counted in each player's ledger as a cast finishes (casting.Payment)
         is Value.SpellsCastThisGame -> players(value.players).sumOf { state.ledgers[it]?.get(SPELLS_CAST) ?: 0 }
+        // iko: the player's ledger counts the cards of each name they cycled (CR 702.29c)
+        is Value.CycledThisGame -> players(value.players).sumOf { state.ledgers[it]?.get(cycledKey(value.named)) ?: 0 }
         // neo: counted as the spell's casting finished (casting.Payment); a copy wasn't cast (CR 707.10)
         is Value.AsCast -> ctx.self?.let { facts(it) }?.countedAsCast?.firstOrNull { it.value == value.value }?.amount ?: 0
         is Value.Announced -> (ctx.names[value.name] as? NamedValue.Number)?.value ?: ctx.stackItem?.announced?.get(value.name) ?: 0
@@ -1229,6 +1231,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         fun resolvedKey(name: String): String = "resolved:$name"
         /** The ledger key counting the extra turns a player has begun (CR 500.7). */
         const val EXTRA_TURN_BEGUN = "extra-turn-begun"
+        /** iko: the player ledger key counting the cards named [name] that player cycled this game ([Value.CycledThisGame]). */
+        fun cycledKey(name: String): String = "cycled:$name"
         /** trk: how many spells the player has cast this game ([Value.SpellsCastThisGame]). */
         const val SPELLS_CAST = "spells-cast"
 

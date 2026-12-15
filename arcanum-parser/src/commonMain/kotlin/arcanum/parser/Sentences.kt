@@ -4990,6 +4990,23 @@ internal class Sentences(
 
     /** m21: single sentences. */
     private fun m21Effect(sentence: String, context: Context): List<Step>? {
+        // m21 chunk 04a: Basri's Aegis: "Search your library and/or graveyard for a card named X, reveal it, and put it into your hand." (the zones
+        // chosen as it resolves; "If you search your library this way, shuffle." follows, CR 701.23a)
+        M21.SEARCH_LIBRARY_AND_OR_GRAVEYARD_REVEAL_HAND.matchEntire(sentence)?.let { m ->
+            val filter = Filters.noun(m.groupValues[1]) ?: return null
+            return listOf(Step.Do(Effect.Search(Players.You, filter, max = Value.Fixed(1), reveal = true, zones = listOf(Zone.Library, Zone.Graveyard), bind = "found",
+                    searcher = Players.You, zonesChosen = true)),
+                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Hand))))
+        }
+        // m21 chunk 04a: Alpine Houndmaster: "Search your library for a card named A and/or a card named B, reveal them, put them into your hand, then
+        // shuffle." (up to one of each name, CR 701.23d)
+        M21.SEARCH_NAMED_AND_OR_NAMED_REVEAL_HAND.matchEntire(sentence)?.let { m ->
+            val names = m.groupValues[1].split(" and/or ").map { it.removePrefix("a card named ").takeIf { n -> n != it } ?: return null }
+            return listOf(Step.Do(Effect.Search(Players.You, ObjectFilter.Or(names.map { ObjectFilter.Named(it) }), max = Value.Fixed(names.size), reveal = true,
+                    zones = listOf(Zone.Library), differentNames = true, bind = "found", searcher = Players.You)),
+                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Hand))),
+                Step.Do(Effect.Shuffle(Players.You)))
+        }
         // m21 chunk 03b: Teferi, Timeless Voyager: "Each creature target opponent controls phases out." (those it controls as it resolves, CR
         // 608.2h; named for a following "they", CR 702.26)
         M21.EACH_TARGET_PLAYER_CONTROLS_PHASES_OUT.matchEntire(sentence)?.let { m ->
@@ -5030,6 +5047,15 @@ internal class Sentences(
 
     /** m21: a sentence that changes the steps before it. */
     private fun m21Modify(sentence: String, steps: List<Step>, @Suppress("UNUSED_PARAMETER") context: Context): List<Step>? {
+        // m21 chunk 04a: Transmogrify: "That player puts that card onto the battlefield, then shuffles the rest into their library." after a player
+        // revealed until a card (that player puts it there, so it enters under their control, CR 110.2a; the rest into the library, CR 701.24)
+        if (M21.PUTS_THAT_CARD_ONTO_BATTLEFIELD_SHUFFLES_REST.matches(sentence)) {
+            val reveal = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.RevealUntil) ?: return null
+            val found = reveal.foundBind ?: return null
+            val rest = reveal.restBind ?: return null
+            return steps + Step.Do(Effect.Move(Objects.Bound(found), Destination(Zone.Battlefield, controller = reveal.library))) +
+                Step.Do(Effect.Move(Objects.Bound(rest), Destination(Zone.Library))) + Step.Do(Effect.Shuffle(reveal.library))
+        }
         // m21 chunk 03b: Teferi, Timeless Voyager: "Until the end of your next turn, they can't phase in." after they phased out (CR 702.26a, 611.2c)
         M21.THEY_CANT_PHASE_IN_UNTIL.matchEntire(sentence)?.let { m ->
             val phase = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.PhaseOut)?.takeIf { it.bind != null } ?: return null
@@ -5058,6 +5084,9 @@ internal class Sentences(
 
     /** m21: whole static lines. */
     private fun m21Static(line: String): Ability? {
+        // m21 chunk 04a: Chromatic Orrery: "You may spend mana as though it were mana of any color." (for everything you pay, colorless mana too, CR 609.4b)
+        if (line == "You may spend mana as though it were mana of any color.")
+            return Ability.Static(listOf(Mechanic.SpendManaAsAnyColor()), affects = Affected.Players(Players.You))
         // m21 chunk 03a: Runed Halo: "You have protection from the chosen card name." (the name chosen as it entered; a player's protection, CR 702.16k)
         if (line == "You have protection from the chosen card name.")
             return Ability.Static(listOf(Mechanic.GainAbilities(listOf(arcanum.api.Keyword.Protection(ObjectFilter.RememberedName(CHOSEN_NAME))))),
@@ -7496,6 +7525,14 @@ internal class Sentences(
             if (at < 0) return null
             val add = (steps[at] as Step.Do).effect as Effect.AddMana
             return steps.toMutableList().also { it[at] = Step.Do(add.copy(mana = add.mana.copy(keptUntil = arcanum.api.Duration.EndOfTurn))) }
+        }
+        // m21 chunk 04a: "If you search your library this way, shuffle." after "You may search your library and/or graveyard for …": the shuffle
+        // joins the optional steps (only when the library was searched, CR 701.23)
+        if (sentence == "If you search your library this way, shuffle.") (steps.lastOrNull() as? Step.May)?.let { may ->
+            val search = may.steps.mapNotNull { (it as? Step.Do)?.effect as? Effect.Search }.lastOrNull() ?: return@let
+            if (Zone.Library !in search.zones || search.zones.size < 2) return@let
+            return steps.dropLast(1) + may.copy(steps = may.steps + Step.If(arcanum.api.Condition.Searched(search.bind ?: return@let, Zone.Library),
+                then = listOf(Step.Do(Effect.Shuffle(search.library)))))
         }
         val last = steps.lastOrNull() as? Step.Do ?: return null
         val effect = last.effect
@@ -15309,8 +15346,9 @@ internal class Sentences(
             val target = context.targets.lastOrNull { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return null
             val player = Players.ControllerOf(target)
             val filter = Filters.noun(m.groupValues[1].removeArticle()) ?: return null
-            return listOf(
-                Step.Do(Effect.RevealUntil(filter, library = player, count = Value.Fixed(1), reveal = true, foundBind = "found", restBind = "rest")),
+            val reveal = Step.Do(Effect.RevealUntil(filter, library = player, count = Value.Fixed(1), reveal = true, foundBind = "found", restBind = "rest"))
+            if (m.groupValues[2].isEmpty()) return listOf(reveal)
+            return listOf(reveal,
                 Step.Do(Effect.Move(Objects.Union(listOf(Objects.Bound("rest"), Objects.Bound("found"))), Destination(Zone.Graveyard))))
         }
         // rtr chunk 05: "Return it to the battlefield under your control with an additional +1/+1 counter on it at the beginning of the
@@ -17145,7 +17183,8 @@ internal class Sentences(
         val COST_LESS_FOR_EACH_LIFE_LOST = Regex("""(.+ spells you cast|This spell) costs? (\{\d+\}) less to cast for each 1 life (your opponents have|you've) lost this turn\.""")
         val THAT_PLAYER = Regex("""That player (.+)\.""")
         val PUT_ON_TOP_OF_LIBRARY = Regex("""Put (it|target .+) on top of its owner's library\.""")
-        val ITS_CONTROLLER_REVEALS_UNTIL = Regex("""Its controller reveals cards from the top of their library until they reveal (an? .+), then puts those cards into their graveyard\.""")
+        // m21 chunk 04a: also "That creature's controller …", and without the graveyard tail (Transmogrify: the next sentence moves them)
+        val ITS_CONTROLLER_REVEALS_UNTIL = Regex("""(?:Its|That creature's) controller reveals cards from the top of their library until they reveal (an? .+?)(, then puts those cards into their graveyard)?\.""")
         val RETURN_IT_UNDER_YOUR_CONTROL_AT_NEXT_END_STEP = Regex("""Return it to the battlefield under your control with an additional (\S+) counter on it at the beginning of the next end step\.""")
         val PUT_THAT_MANY_COUNTERS_ON_IT = Regex("""Put that many (\S+) counters on it\.""")
         val IT_DEALS_DAMAGE_EQUAL_TO_ITS_POWER = Regex("""It deals damage equal to its power to target (.+)\.""")
@@ -18871,7 +18910,7 @@ internal class Sentences(
         // hob chunk 10: "Target opponent sacrifices a creature of their choice." (CR 701.21a)
         Hob.TARGET_OPPONENT_SACRIFICES.matchEntire(sentence)?.let { m ->
             val opponent = context.targetOpponent()
-            val filter = Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(opponent)))
+            val filter = Filters.all(Filters.noun(m.groupValues[1] + m.groupValues[2]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(opponent)))
             // fdn chunk 11b: "You gain life equal to that creature's toughness." in the next sentence is the sacrificed creature
             context.that = Objects.Bound("sacrificed")
             return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(1), Value.Fixed(1)), bind = "sacrificed", chooser = opponent),
@@ -19272,7 +19311,7 @@ internal class Sentences(
                     from = Zone.Stack, to = Zone.Graveyard), modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), null, arcanum.api.Duration.Indefinitely)))
         }
         // hob chunk 10: "Target opponent sacrifices a creature of their choice." (the new template for "sacrifices a creature")
-        Hob.SACRIFICES_OF_THEIR_CHOICE.matchEntire(sentence)?.let { m -> return effect(m.groupValues[1] + ".", context) }
+        Hob.SACRIFICES_OF_THEIR_CHOICE.matchEntire(sentence)?.let { m -> return effect(m.groupValues[1] + m.groupValues[2] + ".", context) }
         // hob chunk 10: "exile up to one target card from an opponent's graveyard."; lci chunk 11: "exile target card from …"
         // afr chunk 12: "Whenever this creature attacks, exile target card from defending player's graveyard." (the player it attacks, CR 506.2)
         Hob.EXILE_UP_TO_ONE_FROM_OPPONENTS_GRAVEYARD.matchEntire(sentence)?.let { m ->

@@ -32,4 +32,12 @@ internal object Thb {
     val ITS_NUMBER = Regex("""\bits (?:mana value|power|toughness)\b""")
     // thb chunk 04: Protean Thaumaturge: "you may have this creature become a copy of another target creature, except it has this ability."
     val MAY_BECOME_COPY_OF_ANOTHER_TARGET_EXCEPT = Regex("""[Yy]ou may have (.+?) become a copy of another target (\w+), except it (has .+)\.""")
+    // thb chunk 06b: the Gods: "your devotion to white and black is less than seven"
+    val DEVOTION_IS_LESS_THAN = Regex("""(your devotion to [a-z]+(?: and [a-z]+)?) is less than (\w+)""")
+    // thb chunk 06b: the Gods: "Athreos isn't a creature." (under "As long as …")
+    val SELF_ISNT_A_CREATURE = Regex("""(.+) isn't a creature\.""")
+    // thb chunk 06b: Karametra's Blessing: "If it's an enchanted creature or enchantment creature": "an enchanted creature" is any creature with an
+    // Aura attached, not the one this object enchants
+    val IS_AN_ATTACHED = Regex("""(?:'s|\bis|\bwas|\bisn't|\bwasn't) an (?:enchanted|equipped) """)
+    val ATTACHED_ADJECTIVE = Regex("""(enchanted|equipped) (.+)""")
 }

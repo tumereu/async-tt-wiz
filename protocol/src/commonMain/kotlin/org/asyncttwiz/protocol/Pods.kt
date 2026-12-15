@@ -111,6 +111,8 @@ import kotlinx.serialization.SerialName
     val draftWait: PodDraftWait? = null,
     /** Caller-only, while the pod drafts: their saved unconfirmed Grid, Rochester, Rotisserie or Winchester choice (DRF-069). */
     val draftChoice: DraftChoice? = null,
+    /** DRF-342 (owner, 2026-12-14): the pod's match length, best of 1, 3 or 5 ([BestOf]), chosen when the pod is made. */
+    val bestOf: Int = BestOf.DEFAULT,
 )
 /** A member's private deck notes and tally counters (W, U, B, R, G, C, gold, neutral) for one draft attempt. */
 @Serializable data class PodDeckNotes(val text: String = "", val counters: List<Int> = List(COUNTERS) { 0 }) {
@@ -129,7 +131,9 @@ import kotlinx.serialization.SerialName
     val mode: DraftMode = DraftMode.BOOSTER,
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val settings: DraftSettings? = null,
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val setCode: String? = null,
-    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val packSets: List<String>? = null)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val packSets: List<String>? = null,
+    /** DRF-342 (owner, 2026-12-14): the pod's match length ([BestOf.CHOICES]); fixed once the pod is made. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val bestOf: Int = BestOf.DEFAULT)
 /** PUT /v1/pods/{id}. Omitted fields are unchanged; settings replace the complete settings object (a set pod's pack grid
  * is then resized to them). At most one of cubeId/setCode/packSets may be supplied, replacing the entire source snapshot
  * in setup. */

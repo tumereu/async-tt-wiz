@@ -31,7 +31,9 @@ fun podDefaultTab(detail: PodDetail): PodTab = podDefaultTab(detail.phase, detai
 enum class PodConfirmation { DESTROY, LEAVE, CANCEL, SUBMIT, START }
 /** [packSets]: the pack grid read row by row (DRF-177), normalized; empty while every pack is [set]'s. */
 data class NewPodDraft(val name: String, val cubeId: String? = null, val mode: DraftMode = DraftMode.BOOSTER,
-    val set: PodSetChoice? = null, val settings: DraftSettings = DraftSettings(), val packSets: List<String> = emptyList()) {
+    val set: PodSetChoice? = null, val settings: DraftSettings = DraftSettings(), val packSets: List<String> = emptyList(),
+    /** DRF-342: the pod's match length, best of 3 unless chosen. */
+    val bestOf: Int = BestOf.DEFAULT) {
     /** Each pack's set, the grid read row by row (normalized); empty without a set. */
     val packs: List<String> get() = packSets.ifEmpty { listOfNotNull(set?.code) }
 }
@@ -328,6 +330,12 @@ class PodController(private val api: Pods, private val cubes: Cubes, private val
         loadCubes()
     }
     fun newName(name: String) { state = state.copy(creating = state.creating?.copy(name = name)) }
+    /** DRF-342 (owner, 2026-12-14): New pod's match length, best of 1, 3 or 5; fixed once the pod is made. */
+    fun newBestOf(bestOf: Int) {
+        if (!BestOf.valid(bestOf)) return
+        AppLog.info("pods", "New pod's match length: best of $bestOf")
+        state = state.copy(creating = state.creating?.copy(bestOf = bestOf))
+    }
     fun reroll() = newName(suggest())
     fun newCube(id: String) {
         setPicker.dismiss()
@@ -431,7 +439,7 @@ class PodController(private val api: Pods, private val cubes: Cubes, private val
         if (draft.settings.let { it.validate(it.seats(2)) }.isNotEmpty()) { state = state.copy(error = "Invalid settings."); return }
         val mixed = draft.packSets.takeIf { draft.cubeId == null && PodPackGrid.mixed(it) }
         val input = CreatePod(requestId(), draft.name, draft.cubeId, draft.mode, draft.settings,
-            setCode = draft.set?.code?.takeIf { mixed == null }, packSets = mixed)
+            setCode = draft.set?.code?.takeIf { mixed == null }, packSets = mixed, bestOf = draft.bestOf)
         enqueue(Write(null, select = true, createdFrom = draft, send = { api.create(it, input) }))
     }
     fun respond(id: String, accept: Boolean) {

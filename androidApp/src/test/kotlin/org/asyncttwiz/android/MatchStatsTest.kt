@@ -76,7 +76,8 @@ class MatchStatsTest {
         assertEquals(listOf("Ember rush", "Quiet grove"), MatchStats.decks(listOf(unfinished) + records, me).map { it.name })
     }
 
-    // DRF-121, DRF-235: a pod's standings: each member's W–L–D in the pod's finished matches, best first, members without one at 0–0–0
+    // DRF-121, DRF-235 (owner, 2026-12-14): a pod's standings: each member's matches won–lost with the games in brackets, best
+    // first, members without one at 0–0 (0–0); a draw counts for neither player, an Unfinished match not at all
     @Test fun podStandings() {
         val pod = listOf(
             MatchHistoryFixtures.record(10, riley, SuggestedResult.WIN, 8, 2),
@@ -84,9 +85,9 @@ class MatchStatsTest {
             MatchHistoryFixtures.record(12, morgan, SuggestedResult.LOSS, 8, 4),
             MatchHistoryFixtures.record(13, morgan, null, 3, 5))
         val sam = AccountIdentity("d", "sam")
-        val standings = MatchStats.standings(pod, listOf(sam, riley, alex, morgan))
-        assertEquals(listOf("morgan" to "1–0–0", "alex" to "1–1–1", "sam" to "0–0–0", "riley" to "0–1–1"),
-            standings.map { it.account.username to it.record.text })
+        val standings = MatchStats.standings(pod, listOf(sam, riley, alex, morgan), 1)
+        assertEquals(listOf("morgan" to "1–0 (1–0)", "alex" to "1–1 (1–1)", "sam" to "0–0 (0–0)", "riley" to "0–1 (0–1)"),
+            standings.map { it.account.username to it.text })
     }
 
     // LOB-130, LOB-176, LOB-131: how a match ended, in a row and in its details

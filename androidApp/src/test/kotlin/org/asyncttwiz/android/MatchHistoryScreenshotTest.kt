@@ -82,7 +82,8 @@ class MatchHistoryScreenshotTest {
         compose.onNodeWithText("riley vs morgan").assertIsDisplayed()
         compose.onNodeWithText("alex won").assertIsDisplayed()
         captureShot("$SCREENSHOTS/match-history/pod-games.png",
-            "A pod's Games tab shows its members, the standings (morgan 1–0–0 first) and its matches: one in play at turn 4 and two finished, without decks.")
+            "A best-of-3 pod's Games tab shows its members, the standings in matches and games (no match decided yet: morgan 0–0 (1–0) " +
+                "first) and its matches: one in play at turn 4 and two finished, without decks.")
     }
 
     // LOB-130, LOB-176: Stats' History with All chosen: every record newest first, the Unfinished one outlined

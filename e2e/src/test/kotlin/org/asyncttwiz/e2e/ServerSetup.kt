@@ -194,7 +194,7 @@ object ServerSetup {
      */
     fun draftingPod(a: TestAccount, b: TestAccount, name: String,
         cards: List<TestCard> = listOf(TestCards.mountain, TestCards.cub, TestCards.spark),
-        settings: DraftSettings = DraftSettings(packsPerPlayer = 3, cardsPerPack = 2)): String = runBlocking {
+        settings: DraftSettings = DraftSettings(packsPerPlayer = 3, cardsPerPack = 2), bestOf: Int = BestOf.DEFAULT): String = runBlocking {
         fun id() = UUID.randomUUID().toString()
         lobbyCall { it.add(a.token, AddContact(id(), b.id)) }
         val cube = DeckApi(origin, E2eHttp.client()).use { api ->
@@ -203,7 +203,7 @@ object ServerSetup {
             }))
         }
         org.asyncttwiz.android.PodApi(origin, E2eHttp.client()).use { api ->
-            val pod = api.create(a.token, CreatePod(id(), name, cube.cube.id)).id
+            val pod = api.create(a.token, CreatePod(id(), name, cube.cube.id, bestOf = bestOf)).id
             api.invite(a.token, pod, InviteToPod(id(), b.id))
             api.accept(b.token, pod, PodRequest(id()))
             api.update(a.token, pod, UpdatePod(id(), settings = settings))
@@ -391,8 +391,8 @@ object ServerSetup {
      * and submits; [a] challenges [b], who accepts. Returns the game, in its lobby (decks prepared from the pod decks).
      */
 
-    fun podGame(a: TestAccount, b: TestAccount, name: String, mainPlains: Int = 40): GameSummary = runBlocking {
-        val pod = draftedPod(a, b, "$name pod", mainPlains)
+    fun podGame(a: TestAccount, b: TestAccount, name: String, mainPlains: Int = 40, bestOf: Int = BestOf.DEFAULT): GameSummary = runBlocking {
+        val pod = draftedPod(a, b, "$name pod", mainPlains, bestOf = bestOf)
         for (who in listOf(a, b)) submitPodDeck(who, pod)
         val invitation = lobbyCall { it.challengeFromPod(a.token, pod, ChallengeFromPod(UUID.randomUUID().toString(), b.id, name)) }
         Socket(b).use { recipient -> recipient.execute(invitation, recipient.open(invitation), GameAction.AcceptInvitation) }
@@ -423,8 +423,8 @@ object ServerSetup {
      * Plains in Main), neither deck submitted yet ([submitPodDeck]). [cards], [settings]: as [draftingPod]. */
     fun draftedPod(a: TestAccount, b: TestAccount, name: String, mainPlains: Int = 40,
         cards: List<TestCard> = listOf(TestCards.mountain, TestCards.cub, TestCards.spark),
-        settings: DraftSettings = DraftSettings(packsPerPlayer = 3, cardsPerPack = 2)): String = runBlocking {
-        val pod = draftingPod(a, b, name, cards, settings)
+        settings: DraftSettings = DraftSettings(packsPerPlayer = 3, cardsPerPack = 2), bestOf: Int = BestOf.DEFAULT): String = runBlocking {
+        val pod = draftingPod(a, b, name, cards, settings, bestOf)
         finishDraft(a, b, pod, settings, mainPlains)
         pod
     }

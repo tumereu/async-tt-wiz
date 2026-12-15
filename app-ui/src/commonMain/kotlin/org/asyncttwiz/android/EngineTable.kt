@@ -1060,7 +1060,9 @@ fun EngineAsyncHost(toolkit: TableToolkitController, routes: EngineTableRoutes, 
         is GameDevice.Status.Over -> if (!(status.final && status.ownOk)) {
             val won = (status.result as? arcanum.engine.setup.GameResult.Won)?.winner?.value
             val causes = shown.engine.players.mapNotNull { p -> p.loss?.let { org.asyncttwiz.protocol.lossCause(it) }?.let { p.id.value to it } }.toMap()
-            val text = GameEndText.of(won, status.ending, causes, routes.viewer, names)
+            // TRN-169 (owner, 2026-12-14): the game that decided a pod game's match says so, before its record is written too
+            val match = summary.podMatch?.let { PodBestOfText.result(it, play.playId, won, routes.viewer, names) }
+            val text = GameEndText.of(won, status.ending, causes, routes.viewer, names).copy(match = match.orEmpty())
             val ended = status.final && status.endedBy == PlayerId(routes.viewer)
             GameEndDialog(text, if (status.ownOk || ended) "Waiting for $opponent to acknowledge" else null,
                 // An open undo request freezes the game (HIS-100): the answer comes first

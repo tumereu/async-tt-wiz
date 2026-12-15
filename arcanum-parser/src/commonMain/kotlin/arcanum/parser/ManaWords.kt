@@ -83,5 +83,5 @@ internal object ManaWords {
     /** The serial names of the mana kinds ([arcanum.api.ManaKind]). */
     private val KINDS = setOf("same-as-produced", "fixed", "choose", "as-could", "each-color-among")
     /** The JSON keys of [ManaProduction]'s riders (present only when not their defaults). */
-    private val RIDERS = listOf("restriction", "onlyCostsWithX", "spellGets", "keptUntil", "whenSpent")
+    private val RIDERS = listOf("restriction", "onlyCostsWithX", "notForGeneric", "spellGets", "keptUntil", "whenSpent")
 }

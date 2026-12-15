@@ -564,6 +564,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // otj: tapped this turn to pay a saddle cost of one of the Mounts (CR 702.171c)
             is ObjectFilter.SaddledThisTurn -> History.saddled(this, id, objects(filter.mounts).toSet())
             // blb gaps 2: "with {X} in its mana cost" (CR 107.3, 202.1); "the first instant spell you've cast this turn"
+            // iko chunk 03: a mana symbol more than once in its mana cost (CR 107.4, 202.1)
+            ObjectFilter.RepeatedManaSymbol -> c?.manaCost?.symbols.orEmpty().let { it.size != it.distinct().size }
             ObjectFilter.XInManaCost -> c?.manaCost?.symbols.orEmpty().any { it is arcanum.api.ManaSymbol.Variable && it.name == 'X' }
             is ObjectFilter.NthSpellThisTurn -> History.isNthSpell(this, filter, id)
             // CR 115.7: one target in all ("with a single target"), of [target] when given

@@ -636,8 +636,6 @@ number	item	screenshot	catalog	decisions	sequence
 1028	Night began: "It became night" in the table's centre	change-chips/night.png	HIS-286		Change chips
 1029	A second +1/+1 counter: only "+1/+1" by the P/T	change-chips/card-counter.png	HIS-285 HIS-031		Change chips
 1030	The other player's poison 1 to 3: "+2" left of their poison chip	change-chips/player-counter.png	HIS-285		Change chips
-1043	A charge counter more: "+1" beside the Room at its bubbles' height, pointing at the bubble	change-chips/counter-beside.png	HIS-285		Change chips
-1044	The last oil counter removed: "-1" beside the Room where its bubble was	change-chips/last-counter-removed.png	HIS-285		Change chips
 1031	Keyword badges as icons: every keyword's own icon, one creature each, with Always	keyword-badges/icons.png	CMB-106 CMB-103 CMB-105		Keyword badges
 1032	Keyword badges Always, as words, on a busy board outside combat	keyword-badges/always-words.png	CMB-104 CMB-065		Keyword badges
 1033	The same busy board with keyword badges as icons	keyword-badges/always-icons.png	CMB-104 CMB-105 CMB-065		Keyword badges
@@ -650,3 +648,5 @@ number	item	screenshot	catalog	decisions	sequence
 1040	A best-of-3 pod's Standings: matches won–lost, games in brackets	pod-best-of/standings.png	DRF-235 DRF-343		Pod best-of
 1041	Stats: the Drafts tab starts with Picks by colour, each colour's share of your drafted cards and how many went to Main	stats/drafts-colours.png	LOB-286 LOB-287		Draft colours
 1042	Stats: Graphs with one opponent chosen, without the grid of your decks against theirs	match-history/stats-graphs-opponent.png	LOB-179 LOB-132		Draft colours
+1043	A charge counter more: "+1" beside the Room at its bubbles' height, pointing at the bubble	change-chips/counter-beside.png	HIS-285		Change chips: counters
+1044	The last oil counter removed: "-1" beside the Room where its bubble was	change-chips/last-counter-removed.png	HIS-285		Change chips: counters

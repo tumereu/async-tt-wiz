@@ -76,6 +76,35 @@ class TableWorldTest {
         }
     }
 
+    // SYS-150, SYS-041, TBL-238 (owner-reported 2026-12-15): on the real table's layouts (portrait at the owner's phone's width and
+    // a wider one, landscape, landscape with large hand cards), a panel docked where every Automatum panel docks (on your hand row,
+    // [handRow]) lets your battlefield's bottom come up to the panel's top at every zoom; without it, zoomed in, it stays under it
+    @Test fun onTheRealLayoutsYourBattlefieldPansAboveAPanelOnYourHandRow() {
+        val play = TableFixture.play(board = 5, hand = 3)
+        val layouts = listOf(
+            "portrait 360" to { camera: TableCamera -> TablePresentation.scene(TableFixture.game, tableBoard(play), "a", 360f, 792f, false,
+                TableLayoutState(camera)) },
+            "portrait 412" to { camera: TableCamera -> TableFixture.scene(play, false, TableLayoutState(camera)) },
+            "landscape" to { camera: TableCamera -> TableFixture.scene(play, true, TableLayoutState(camera)) },
+            "landscape, large hand cards" to { camera: TableCamera -> largeHands(2f, camera) })
+        for ((layout, scene) in layouts) for (zoom in listOf(TablePresentation.MIN_ZOOM, 1f, 1.5f, 2f)) {
+            val laid = scene(TableCamera(zoom = zoom))
+            val world = assertNotNull(laid.world)
+            val viewer = if (layout.startsWith("landscape, large")) TableStatesFixture.a else "a"
+            val dock = assertNotNull(handRow(laid, viewer), layout).y
+            for (panel in listOf(60f, 220f)) {
+                val up = scene(world.withBottomInset(panel).clamp(TableCamera(0f, 1e6f, zoom)))
+                val own = up.fields.single { it.owner == viewer }.gridBounds
+                assertTrue(own.bottom <= dock - panel + .5f, "$layout at ${zoom}x: the battlefield's bottom ${own.bottom} above the " +
+                    "$panel dp panel on the hand row at $dock")
+            }
+            if (zoom >= 1.5f) {
+                val usual = scene(world.clamp(TableCamera(0f, 1e6f, zoom))).fields.single { it.owner == viewer }.gridBounds
+                assertTrue(usual.bottom > dock - 60f, "$layout at ${zoom}x: without a panel the bottom stays low: ${usual.bottom}")
+            }
+        }
+    }
+
     // TBL-005, TBL-238
     @Test fun backgroundBandsCoverViewportWidthEvenWhenAllocatedWorldIsOffscreen() {
         val scene = TableFixture.scene(ui = TableLayoutState(TableCamera(800f, 0f, .65f)))

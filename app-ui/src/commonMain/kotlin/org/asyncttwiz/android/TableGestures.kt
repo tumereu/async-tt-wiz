@@ -304,6 +304,7 @@ class TableGestureCoordinator(
             }
             // HIS-126: a pan or a drag isn't a hold: what the finger's touch paused goes on
             touched(false)
+            if (c.phase == Phase.PAN) panLog("starts", c.camera)
         }
         when (c.phase) {
             Phase.HAND_PAN -> c.viewport?.let { port ->
@@ -518,7 +519,20 @@ class TableGestureCoordinator(
         navigationCamera = null
         if (!navigated) return
         val target = world?.clamp(scene.camera) ?: return
+        panLog("ends", scene.camera, target)
         if (target != scene.camera) spring = SpringReturn(scene.camera, target)
+    }
+    /** SYS-150 (logging rule, owner-reported 2026-12-15): a pan's start and end with an Automatum panel open over the table's
+     * bottom: the panel's room, how far up the table may pan with it and without it, and where the pan settles. Once a pan each,
+     * never for its frames; nothing without a panel. */
+    private fun panLog(what: String, camera: TableCamera, settles: TableCamera? = null) {
+        val inset = panelInset()
+        if (inset <= 0f) return
+        val base = scene.world ?: return
+        val far = camera.copy(y = Float.MAX_VALUE / 4)
+        AppLog.info("table", "Pan $what with a panel open over the table's bottom: its room $inset dp; the camera at " +
+            "${camera.y} (zoom ${camera.zoom}), up to ${base.withBottomInset(inset).clamp(far).y} with the panel " +
+            "(${base.clamp(far).y} without)" + (settles?.let { " settles at ${it.y}" } ?: ""))
     }
     fun cancel() {
         if (capture?.phase == Phase.HOLD && holdInspects) emit(TableIntent.Peek(null))

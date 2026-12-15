@@ -121,10 +121,10 @@ class ChangeChipsScreenshotTest {
         compose.onRoot().captureShot("$SCREENSHOTS/change-chips/$name.png", caption)
     }
 
-    // HIS-284: a Room's door unlocked: "Unlocked" beside the Room
+    // HIS-284: a Room's door unlocked: "Unlocked" beside the Room, on its left as the Stack takes its right
     @Test fun unlocked() = shot(board(), board { mark(room) { it.copy(marks = listOf(ObjectMark.Unlocked(arcanum.api.Door.Left))) } },
         "unlocked", "Portrait table a moment after Alice's Room, Ember Foyer // Ember Vault, had its Ember Foyer door unlocked: a dark " +
-            "chip reading \"Unlocked\" right of the Room at its middle, its wedge pointing at the Room, fading out after a second.", listOf("TEXT_MARK Unlocked"))
+            "chip reading \"Unlocked\" left of the Room at its middle (the Stack takes its right), its wedge pointing at the Room, fading out after a second.", listOf("TEXT_MARK Unlocked"))
 
     // HIS-284, TBL-190: a state word appearing: "Monstrous" beside the River Adept
     @Test fun stateWord() = shot(board(), board { mark(river) { it.copy(marks = listOf(ObjectMark.Monstrous)) } },

@@ -8,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * HIS-284, HIS-285, HIS-286 (owner, 2026-12-14, 2026-12-15): where the table draws the change chips: beside what changed, a card's
@@ -66,6 +67,24 @@ class ChangeChipTargetsTest {
         val left = placeChangeChips(listOf(ask(edge, 120f)), area).single()
         assertEquals(edge.x - CHANGE_CHIP_GAP - CHANGE_CHIP_WEDGE - 30f, left.bounds.x)
         assertEquals(TablePoint(edge.x - CHANGE_CHIP_GAP, 120f), left.tip)
+    }
+
+    // HIS-284, HIS-285 (owner, 2026-12-15): a side where the chip or its wedge would cover one of the table's floating controls (the
+    // Stack) has no room: the chip lies on the card's left; where neither side is free, on its own side as before
+    @Test fun aCardsChipKeepsOffTheFloatingControls() {
+        val card = TableBounds(300f, 100f, 28f, 40f)
+        val stack = TableBounds(345f, 90f, 50f, 70f)
+        val place = placeChangeChips(listOf(ask(card, 120f)), area, listOf(stack)).single()
+        assertEquals(card.x - CHANGE_CHIP_GAP - CHANGE_CHIP_WEDGE - 30f, place.bounds.x)
+        assertEquals(TablePoint(card.x - CHANGE_CHIP_GAP, 120f), place.tip)
+        // Only the wedge would reach it
+        val near = TableBounds(card.right + 1f, 90f, 3f, 70f)
+        assertTrue(placeChangeChips(listOf(ask(card, 120f)), area, listOf(near)).single().bounds.right < card.x)
+        // Above or below the chip it is no obstacle
+        assertEquals(card.right + CHANGE_CHIP_GAP + CHANGE_CHIP_WEDGE,
+            placeChangeChips(listOf(ask(card, 120f)), area, listOf(TableBounds(345f, 140f, 50f, 70f))).single().bounds.x)
+        val both = listOf(stack, TableBounds(250f, 90f, 45f, 70f))
+        assertEquals(card.right + CHANGE_CHIP_GAP + CHANGE_CHIP_WEDGE, placeChangeChips(listOf(ask(card, 120f)), area, both).single().bounds.x)
     }
 
     // HIS-285, HIS-286 (owner, 2026-12-15): a player's chip lies left of their state chip, its wedge pointing right at it; on the

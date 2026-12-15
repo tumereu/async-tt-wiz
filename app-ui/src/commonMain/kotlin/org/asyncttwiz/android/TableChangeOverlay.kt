@@ -134,11 +134,12 @@ const val CHANGE_CHIP_PLAIN_GAP = 3f
 
 /**
  * HIS-031, HIS-284, HIS-285, HIS-286 (owner, 2026-12-15): where each of [asks] lies within [area] (the visible table): beside its
- * target on its own side when it fits there, else on the other side when it fits there; a group's chips take their heights from
- * the top down, each moved below an earlier one it would cover, the group moved up together when that leaves [area]. The wedge
- * points at the asked height, as far as the chip's own height reaches.
+ * target on its own side when it fits there, else on the other side when it fits there; a side where the chip or its wedge would
+ * cover one of the table's floating [controls] (the Stack, the day or night chip) has no room either. A group's chips take their
+ * heights from the top down, each moved below an earlier one it would cover, the group moved up together when that leaves [area].
+ * The wedge points at the asked height, as far as the chip's own height reaches.
  */
-fun placeChangeChips(asks: List<ChangeChipAsk>, area: TableBounds): List<ChangeChipPlace> {
+fun placeChangeChips(asks: List<ChangeChipAsk>, area: TableBounds, controls: List<TableBounds> = emptyList()): List<ChangeChipPlace> {
     fun fitX(x: Float, width: Float) = x.coerceIn(area.x, maxOf(area.x, area.right - width))
     fun fitY(y: Float, height: Float) = y.coerceIn(area.y, maxOf(area.y, area.bottom - height))
     val right = BooleanArray(asks.size)
@@ -151,8 +152,11 @@ fun placeChangeChips(asks: List<ChangeChipAsk>, area: TableBounds): List<ChangeC
                 val reach = if (ask.wedge) CHANGE_CHIP_GAP + CHANGE_CHIP_WEDGE else CHANGE_CHIP_PLAIN_GAP
                 val rightX = ask.target.right + reach
                 val leftX = ask.target.x - reach - ask.width
-                val rightFits = rightX + ask.width <= area.right
-                val leftFits = leftX >= area.x
+                // The chip with its wedge, from the target's edge out
+                fun free(x: Float, width: Float) = TableBounds(x, ask.y - ask.height / 2, width, ask.height)
+                    .let { span -> controls.none { it.intersection(span) != null } }
+                val rightFits = rightX + ask.width <= area.right && free(ask.target.right, rightX + ask.width - ask.target.right)
+                val leftFits = leftX >= area.x && free(leftX, ask.target.x - leftX)
                 right[i] = if (side == ChangeChipSide.Right) rightFits || !leftFits else !leftFits && rightFits
                 xs[i] = fitX(if (right[i]) rightX else leftX, ask.width)
                 tops[i] = ask.y - ask.height / 2
@@ -201,7 +205,7 @@ fun tableChangeDrawOrder(active: Collection<ActiveTableChange>): List<ActiveTabl
 /** Independent clocks per changed value. No input modifiers and no board/frame diff. */
 @Composable
 fun TableChangeOverlay(changes: TableChanges?, viewer: String, appearance: CardAppearance,
-    item: (String) -> TableItem?) {
+    item: (String) -> TableItem?, controls: List<TableBounds> = emptyList()) {
     if (changes == null) return
     val effects = tableChangeDrawOrder(changes.active.values).map { active ->
         key(active.change.key) { active to changeProgress(changes, active) }
@@ -209,7 +213,7 @@ fun TableChangeOverlay(changes: TableChanges?, viewer: String, appearance: CardA
     for ((active, progress) in effects) key(active.change.key) { TableElementChange(active, progress, viewer, appearance, item) }
     // All chips must be above ALL value flashes, not just their own. In particular a small card's P/T flash must never tint a
     // neighbouring counter's chip; and they are placed together, so a card's chips never cover each other.
-    TableChangeChips(effects, appearance, item)
+    TableChangeChips(effects, appearance, item, controls)
 }
 
 /** What a change points at on the screen (dp): its [shown] item ([bounds] its bounds), the changed value's [slot] there, unturned
@@ -354,7 +358,7 @@ private fun TableElementChange(active: ActiveTableChange, progress: State<Float>
  */
 @Composable
 private fun TableChangeChips(effects: List<Pair<ActiveTableChange, State<Float>>>, appearance: CardAppearance,
-    item: (String) -> TableItem?) {
+    item: (String) -> TableItem?, controls: List<TableBounds>) {
     if (effects.none { it.first.tag.isNotEmpty() }) return
     val paint = remember { NativeTextPaint().apply { isFakeBoldText = true } }
     Canvas(Modifier.fillMaxSize()) {
@@ -383,7 +387,7 @@ private fun TableChangeChips(effects: List<Pair<ActiveTableChange, State<Float>>
             shownChips += Triple(active, progress.value, textSize)
         }
         val area = TableBounds(2f, 48f, size.width / density - 4f, size.height / density - 50f)
-        placeChangeChips(asks, area).forEachIndexed { i, place ->
+        placeChangeChips(asks, area, controls).forEachIndexed { i, place ->
             val (active, t, textSize) = shownChips[i]
             changeChip(paint, active.tag, place, textSize, TableChanges.tagScale(t), tableChangeTagAlpha(t))
         }

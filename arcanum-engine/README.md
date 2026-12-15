@@ -330,7 +330,9 @@ the start; not casting and activating, which the player does themselves.
 
 Every answer, a player's or the host's, is checked against its decision before anything happens (`AnswerCheck`: kind,
 allowed values, counts, uniqueness, zones): a wrong one is refused with
-`IllegalArgumentException`.
+`IllegalArgumentException`. A card name is checked only as far as the engine can know cards it hasn't met: a basic land
+card's name is refused where the choice excludes it ("other than a basic land card name", "a nonland card name",
+CR 201.4a); other names a choice excludes are for the host's card catalog to keep out.
 
 ## Tracing
 

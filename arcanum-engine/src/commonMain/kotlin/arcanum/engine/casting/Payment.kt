@@ -883,7 +883,10 @@ internal object Payment {
             // CR 608.2h: what a sacrificed or discarded object could produce is read as it last existed, before paying
             val yields = if (add.mana.kind is arcanum.api.ManaKind.AsCouldProduce) Mana.yields(plan.snap, plan.player, plan.sourceId, one, plan.manaNames())
                 // one chunk 09: with the objects the cost bound ("an amount of {R} equal to the sacrificed artifact's mana value", CR 608.2h)
-                else Mana.yields(snap, plan.player, plan.sourceId, one, plan.names.with(bound))
+                // thb chunk 07a: and with the colour chosen for it under its choice step's name ("equal to your devotion to that color", CR 605.3b)
+                else Mana.yields(snap, plan.player, plan.sourceId, one, plan.names.with(if (colors.size != 1) bound else
+                    ability.instructions.steps.filterIsInstance<Step.Choose>().filter { it.choice is arcanum.api.Choice.Color }
+                        .fold(bound) { b, s -> b.with(s.bind, NamedValue.Colors(colors)) }))
             val combination = (add.mana.kind as? arcanum.api.ManaKind.Choose)?.combination == true
             // In any combination of colours: one mana of each colour chosen
             // snc fixes: the source as it produces the mana (CR 106.3)

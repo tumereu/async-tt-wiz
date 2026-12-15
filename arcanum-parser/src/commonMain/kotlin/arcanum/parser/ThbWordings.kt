@@ -20,4 +20,6 @@ internal object Thb {
     val WHEN_CAST_CHOSEN_NAME_FIRST_TIME = Regex("""When you cast a spell with the chosen name for the first time this turn, (.+)""")
     // thb chunk 03: Inspire Awe: "Prevent all combat damage that would be dealt this turn except combat damage that would be dealt by enchanted creatures and enchantment creatures."
     val PREVENT_COMBAT_DAMAGE_EXCEPT_BY = Regex("""Prevent all combat damage that would be dealt this turn except combat damage that would be dealt by (.+)\.""")
+    // thb chunk 04: Protean Thaumaturge: "you may have this creature become a copy of another target creature, except it has this ability."
+    val MAY_BECOME_COPY_OF_ANOTHER_TARGET_EXCEPT = Regex("""[Yy]ou may have (.+?) become a copy of another target (\w+), except it (has .+)\.""")
 }

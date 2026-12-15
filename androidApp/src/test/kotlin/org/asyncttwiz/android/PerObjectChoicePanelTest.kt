@@ -1,0 +1,180 @@
+package org.asyncttwiz.android
+
+import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.test.core.app.ApplicationProvider
+import arcanum.engine.Engine
+import arcanum.engine.Host
+import arcanum.engine.decision.Answer
+import arcanum.engine.decision.Decision
+import arcanum.engine.input.Input
+import arcanum.engine.state.PlayerId
+import org.asyncttwiz.protocol.game.GameDevice
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * STK-254..STK-257 (owner, 2026-12-15, problem report 6QKG9L): a question asked once per object on the table. Alice casts her two free
+ * creatures, a Lone Goat and an Elf Bear, then her Ember Culling ("For each creature, its controller sacrifices it unless they pay 2
+ * life"), Bob away: she answers for one creature at a time in rows, the one asked framed on the battlefield too; Bob, catching up, gets
+ * every creature's answer in one panel.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w412dp-h892dp-port-mdpi")
+class PerObjectChoicePanelTest {
+    @get:Rule val compose = createComposeRule()
+
+    @After fun forget() {
+        AutomatumBoards.reset()
+        ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("card-appearance", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    private val frame = mutableIntStateOf(0)
+    private fun refresh() { compose.runOnIdle { frame.intValue++ }; compose.waitForIdle() }
+
+    private fun render(g: EngineGameFixture, game: EngineGame, viewer: String) {
+        val names = mapOf(g.a to "Alice", g.b to "Bob")
+        val routes = EngineTableRoutes(viewer, { game }, {}, { game.play() }).apply { opponentName = names.getValue(if (viewer == g.a) g.b else g.a) }
+        val toolkit = TableToolkitController(viewer, { game.play() }, { routes.canAct() }, { action, _ -> routes.local(listOf(action)) },
+            playBatch = { actions, _ -> routes.local(actions) }, engine = routes)
+        compose.setContent {
+            MaterialTheme {
+                NoRipples {
+                    CompositionLocalProvider(LocalEngineRoutes provides routes) {
+                        key(frame.intValue) {
+                            Box(Modifier.fillMaxSize()) {
+                                TableSurface(g.game, game.play(), viewer, false, Modifier.fillMaxSize(), onIntent = toolkit::handle, toolkit = toolkit,
+                                    runtime = TableRuntimeHooks(navigation = {}, chat = {}, waitingLine = routes.waitingLine(game.play())))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    /** [game]'s player's cast of the hand card [name] with their own answers, as the cast panel makes it. */
+    private fun cast(game: EngineGame, name: String): List<Input> {
+        val me = PlayerId(game.me)
+        val card = game.device.model.engine.let { s -> s.player(me).hand.first { s.obj(it)?.definition?.faces?.first()?.name == name } }
+        val copy = game.device.model.engine.deepCopy()
+        val inputs = mutableListOf<Input>(Input.Cast(me, card))
+        var next: Input = inputs.first()
+        while (true) {
+            Engine.perform(copy, next, org.asyncttwiz.protocol.game.EnginePreferences.of(copy)).changes.forEach(copy::apply)
+            val d = copy.pending?.decision ?: break
+            if (d is Decision.Random || Host.decider(copy, d.player) != me) break
+            next = if (d is Decision.ManaPayment) Input.Answer(d.id, Answer.ManaPayment(d.suggestion))
+                else Engine.options(copy, me, org.asyncttwiz.protocol.game.EnginePreferences.of(copy)).filterIsInstance<Input.Answer>().first { it.decision == d.id }
+            inputs += next
+        }
+        return inputs
+    }
+
+    private fun name(game: EngineGame, id: arcanum.engine.state.ObjectId) = game.device.model.engine.obj(id)!!.definition.faces.first().name
+
+    /** Alice (Bob kept and is away) with her Goat and Bear on the battlefield, her Culling cast and asking about the first creature. */
+    private fun aliceCulls(): Pair<EngineGameFixture, EngineGame> {
+        val c = EngineGameFixture.Choices
+        val g = EngineGameFixture(aliceCards = listOf(c.GOAT, c.ELF_BEAR, c.CULLING, "Mountain"), bobCards = listOf("Mountain"),
+            aliceHand = listOf(c.GOAT, c.ELF_BEAR, c.CULLING))
+        val alice = EngineGame(g.game.id, g.a, g.base, g.snapshot(otherKept = true)).apply { tick(1_000); keep(); tick(2_000) }
+        var now = 3_000L
+        for (spell in listOf(c.GOAT, c.ELF_BEAR, c.CULLING)) {
+            assertIs<GameDevice.Acted.Sent>(alice.send(cast(alice, spell)))
+            alice.tick(now)
+            now += 1_000
+        }
+        val pending = assertNotNull(alice.device.model.engine.pending, "the Culling's first question: ${alice.device.recentRecord(10)}")
+        assertIs<Decision.May>(pending.decision)
+        assertEquals(1, pending.about.size)
+        return g to alice
+    }
+
+    // STK-254, STK-255, STK-256 (problem report 6QKG9L): Alice's panel lists her two creatures, the first asked with No and Yes (no Remember),
+    // the second "Later"; the first is framed on the battlefield. She pays for it: the first row says "pay 2 life", the second is asked
+    // and framed. A tap on the first row blinks its card on the battlefield
+    @Test fun theChooserAnswersOneCreatureAtATime() {
+        val (g, alice) = aliceCulls()
+        val first = name(alice, alice.device.model.engine.pending!!.about.single())
+        val second = listOf(EngineGameFixture.Choices.GOAT, EngineGameFixture.Choices.ELF_BEAR).single { it != first }
+        render(g, alice, g.a)
+        compose.onNodeWithText(perObjectHint(false)).assertExists()
+        compose.onNodeWithContentDescription("$first, asked now", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText(PER_OBJECT_LATER, useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Remember").assertDoesNotExist()
+        captureShot("$SCREENSHOTS/per-object/chooser-first.png", "Alice cast her Ember Culling over her Lone Goat and Elf Bear: her panel " +
+            "lists both, one per row; the $first, asked now, is highlighted with No and Yes and framed violet on the battlefield, the $second " +
+            "waits dimmed with \"Later\"; there is no Remember switch.")
+        compose.onNodeWithText("Yes").performClick()
+        compose.waitForIdle()
+        alice.tick(10_000)
+        refresh()
+        val pending = assertNotNull(alice.device.model.engine.pending, "the second question")
+        assertEquals(second, name(alice, pending.about.single()))
+        compose.onNodeWithText("pay 2 life", useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("$second, asked now", useUnmergedTree = true).assertExists()
+        captureShot("$SCREENSHOTS/per-object/chooser-second.png", "She paid for the $first: its row now says \"pay 2 life\", and the " +
+            "$second is asked, highlighted with No and Yes, and framed on the battlefield instead.")
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag(perObjectRowTag(0), useUnmergedTree = true).performClick()
+        compose.mainClock.advanceTimeBy(140)
+        captureShot("$SCREENSHOTS/per-object/locate-blink.png", "A tap on the $first's row blinks its card on the battlefield (white and " +
+            "violet, three times), so she can see it there while the $second stays framed.")
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+    }
+
+    // STK-257, HIS-110 (problem report 6QKG9L): Alice pays for the first creature and not the second; Bob, catching up, gets one panel
+    // "Alice chose · Ember Culling" with both creatures and their answers, all at once; Alice, who gave every answer, gets none
+    @Test fun theOtherPlayerSeesEveryAnswer() {
+        val (g, alice) = aliceCulls()
+        val first = name(alice, alice.device.model.engine.pending!!.about.single())
+        for ((i, yes) in listOf(true, false).withIndex()) {
+            val d = assertIs<Decision.May>(alice.device.model.engine.pending?.decision)
+            assertIs<GameDevice.Acted.Sent>(alice.send(listOf(Input.Answer(d.id, Answer.YesNo(yes)))))
+            alice.tick(10_000L + i * 1_000)
+        }
+        assertNull(alice.device.model.engine.pending)
+        assertNull(alice.shown?.reveal, "Alice gave every answer: no panel of hers")
+        alice.endTurn()
+        alice.tick(15_000)
+        val bob = EngineGame(g.game.id, g.b, g.base, g.behind(alice.device.session.pending, alice.device.model))
+        bob.startPlayback()
+        var guard = 0
+        while (bob.shown?.status is GameDevice.Status.Playing && bob.shown?.reveal == null && guard++ < 200) bob.step()
+        val panel = assertNotNull(bob.shown?.reveal, "Bob's panel")
+        assertEquals(2, assertNotNull(panel.answers).rows.size)
+        render(g, bob, g.b)
+        compose.onNodeWithText("Alice chose · ${EngineGameFixture.Choices.CULLING}").assertExists()
+        compose.onNodeWithText("paid 2 life", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("sacrificed", useUnmergedTree = true).assertExists()
+        assertTrue(compose.onAllNodesWithText(first, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        captureShot("$SCREENSHOTS/per-object/other-player.png", "Bob catching up: Alice's Ember Culling asked her about each of her " +
+            "creatures, and now his panel \"Alice chose · Ember Culling\" shows both at once, the $first \"paid 2 life\" and the other " +
+            "\"sacrificed\"; OK on his main button closes it, and a tap on a row blinks that card on the table.")
+        compose.onNode(hasTestTag("main-button") and hasContentDescription("OK")).performClick()
+        refresh()
+        compose.runOnIdle { assertNull(bob.shown?.reveal) }
+    }
+}

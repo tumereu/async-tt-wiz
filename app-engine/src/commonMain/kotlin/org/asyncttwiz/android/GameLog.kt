@@ -111,6 +111,13 @@ class GameLog(gameId: String, private val me: PlayerId) {
     /** HIS-110: a reveal panel opening on [state], with the cards named as the panel shows them. */
     fun reveal(state: GameState, reveal: org.asyncttwiz.protocol.game.GameDevice.Reveal): String {
         val cards = reveal.cards.map { c -> state.current(c)?.definition?.faces?.firstOrNull()?.name ?: "hidden card" }
+        // STK-257 (6QKG9L): every object's answer to a question asked once per object, as the panel words it
+        reveal.answers?.let { answers ->
+            val shown = PerObjectReveal.of(answers, me, emptyMap(), null, reveal.item, state)
+            return "$game ${at(state)}: per-object answers panel by ${answers.choosers.map { it.value.take(8) }} in ${reveal.event.take(8)}: " +
+                answers.rows.zip(shown.rows).joinToString("; ") { (r, s) -> "${r.cards.map { c -> state.current(c)?.definition?.faces?.firstOrNull()?.name ?: "hidden card" }} " +
+                    "(${r.decision.player.value.take(8)}${if (r.secret) ", secret" else ""}): ${s.words}" }
+        }
         // STK-241..STK-245: a choice from among the cards, how it was answered, and what was bordered
         reveal.choice?.let { c ->
             fun named(ids: List<arcanum.engine.state.CardId>) = ids.map { id -> state.current(id)?.definition?.faces?.firstOrNull()?.name ?: "hidden card" }

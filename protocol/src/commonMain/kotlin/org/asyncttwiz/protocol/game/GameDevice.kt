@@ -870,7 +870,10 @@ class GameDevice(
         val choice: GroupChoice? = null,
         /** STK-245 (owner, 2026-12-06): the cards of [cards] picked at random right after ("discard a card at random"), drawn with
          * a border of their own; empty when none was. */
-        val random: List<arcanum.engine.state.CardId> = emptyList()) {
+        val random: List<arcanum.engine.state.CardId> = emptyList(),
+        /** STK-257 (owner, 2026-12-15, problem report 6QKG9L): not a reveal but every object's answer to a question asked once per
+         * object, shown to each player who didn't answer them all ([cards]: the objects' cards, [by]: the first chooser); null otherwise. */
+        val answers: PerObjectAnswers? = null) {
         /** HIS-110 (E9UCDK): what tells this panel apart from every other: its [event] and [index] in it. */
         val key: String get() = "$event#$index"
     }
@@ -1108,6 +1111,15 @@ class GameDevice(
                 } else remember("own ${if (r.exiled != null) "library exile" else "reveal"} in ${e.id} shows nothing new, no panel: ${r.cards.map { it.value }} by " +
                     "${r.sourceName}, $seenIn")
             }
+            // STK-257 (owner, 2026-12-15, problem report 6QKG9L): a question asked once per object answered to its end: its answers in a
+            // panel of their own for every player who didn't give them all
+            for (ended in PerObjectSteps.endedIn(e)) {
+                val r = perObjectPanel(e, line, ended)
+                val rows = ended.answers.rows.joinToString { row -> "${row.decision.player.value.take(8)} about ${row.about}" +
+                    "${if (row.secret) " (secret)" else ""}: ${row.answer.toString().take(60)}${if (row.sacrificed) ", sacrificed" else ""}" }
+                if (ended.answers.rows.all { it.decision.player == me }) remember("per-object answers in ${e.id} all this player's own, no panel: $rows")
+                else { openPanel(r); remember("per-object answers open (panel $opened of the event) by ${r.sourceName ?: r.source?.value?.take(8)}: $rows") }
+            }
             if (showPlays && e.macro == null) momentsIn(e, me).let { moments ->
                 if (moments.isNotEmpty()) {
                     showsOpen += moments
@@ -1127,6 +1139,15 @@ class GameDevice(
                 })
             }
         }
+    }
+
+    /** STK-257: the panel of [ended]'s answers in [event] on the shown [line]: titled by its first chooser and the spell or ability that
+     * asked ([Reveal.item], its card the source). */
+    private fun perObjectPanel(event: GameEvent, line: List<GameEvent>, ended: PerObjectSteps.Ended): Reveal {
+        val item = ended.item?.let { stackItemOf(it, event, line) }
+        val source = item?.let { it.source?.takeIf { _ -> it.id is ObjectId.StackItem } ?: it.id }
+        return Reveal(event.id, ended.answers.rows.first().decision.player, ended.answers.rows.flatMap { it.cards }.distinct(),
+            (source as? ObjectId.Card)?.card, null, item = item, answers = ended.answers)
     }
 
     /**

@@ -34,6 +34,8 @@ internal object Answers {
                     else -> refuse("Expected yes or no, or a number")
                 }
                 if (times < 0 || (!q.mechanic.repeatable && times > 1)) refuse("Not a number of times it can be paid")
+                // CR 601.2b, 601.2h: an optional cost that can't be paid now is only declined (Decision.May.payable)
+                if (times > 0 && !q.mechanic.repeatable && !payable(plan, q.mechanic.cost.parts)) refuse("That cost can't be paid now")
                 // tdm: cast when only an instant could be, "as though it had flash if you [pay this cost]": it must be paid (CR 702.8a, 601.2b)
                 if (q.mechanic.flash && times == 0 && !plan.flashWithoutCost()) refuse("Cast as though it had flash only by paying that cost")
                 c.copy(costs = c.costs.with(q.key, NamedValue.Number(times)))

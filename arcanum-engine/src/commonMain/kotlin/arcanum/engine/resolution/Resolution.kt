@@ -143,7 +143,7 @@ internal object Resolution {
                 // CR 701.20a: what the step revealed before it stopped stays revealed while the decision waits
                 val reveals = arcanum.engine.action.Knowledge.revealsSince(recorder, mark)
                 recorder.rollback(mark)
-                return Progress.Waiting(Pending(n.decision, c, reveals, n.about, act.answeredFor.toList(), n.secret))
+                return Progress.Waiting(Pending(n.decision, c, reveals, n.about, act.answeredFor.toList(), n.secret, n.group))
             }
         }
     }

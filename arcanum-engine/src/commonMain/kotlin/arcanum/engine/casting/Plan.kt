@@ -1139,7 +1139,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             }, min, max, q.modes.repeatable, pawprintLimit = q.modes.pawprintLimit)
         }
         is Question.OptionalCost -> if (q.mechanic.repeatable) Decision.ChooseNumber(id, player, sourceId, 0, null)
-            else Decision.May(id, player, sourceId, "Pay the ${q.mechanic.keyword?.text ?: "optional"} cost?", q.mechanic.cost)
+            // CR 601.2b, 601.2h: a cost that can't be paid now (a kicker's sacrifice while sacrificing to cast is barred) can only be declined
+            else Decision.May(id, player, sourceId, "Pay the ${q.mechanic.keyword?.text ?: "optional"} cost?", q.mechanic.cost,
+                payable = Answers.payable(this, q.mechanic.cost.parts))
         is Question.Splice -> Decision.May(id, player, sourceId, "Splice ${q.splice.name} onto it?", q.splice.mechanic.cost)
         is Question.Announce -> Decision.Announce(id, player, sourceId, q.name, q.min)
         // dgm: "any target chosen at random": the host picks one of the legal targets (a die with a side for each)

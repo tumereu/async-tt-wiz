@@ -501,4 +501,24 @@ class EngineHandCastsTest {
         assertEquals("Cast with kicker, paying 2 life", HandCasts.chipName("Cast", listOf(kicker, life)))
         assertEquals("Cast with optional cost", HandCasts.chipName("Cast", listOf(cost(arcanum.api.CostPart.Sacrifice(arcanum.api.CostObjects.Self)))))
     }
+
+    // STK-258, CR 601.2b, 601.2h: while Bob's Ghorvash-like creature bars sacrificing nonland permanents to cast spells, Alice's kicker that
+    // sacrifices a creature can't be paid: asked in a cast begun from a menu, its Yes can't be given (the question isn't payable), and the
+    // kicker's extra chip is greyed
+    @Test fun aKickerThatCantBePaidIsOnlyDeclined() {
+        val ward = arcanum.engine.cards.Cards.invent("Rooted Test Warden", "{2}{G}{W}", "Creature — Elemental Boar",
+            "Players can't pay life or sacrifice nonland permanents to cast spells or activate abilities.", "4/4")
+        val culler = arcanum.engine.cards.Cards.invent("Test Culler's Bargain", "{0}", "Instant",
+            "Kicker—Sacrifice a creature. (You may sacrifice a creature in addition to any other costs as you cast this spell.)\n" +
+                "Draw a card. If this spell was kicked, draw two cards instead.")
+        table.put(table.bob, Zone.Battlefield, ward)
+        table.put(alice, Zone.Battlefield, arcanum.engine.cards.Cards.invent("Test Culler's Bear", "{1}{G}", "Creature — Bear", "", "2/2"))
+        table.put(alice, Zone.Library, "Mountain", "Mountain")
+        val (card) = table.put(alice, Zone.Hand, culler)
+        val state = table.state()
+        val flow = CastFlow.start(table.source(state), alice, HandPlays.of(state, alice, null).of(card).first(), CastFlow.Seeds(table::seed))
+        val kicker = assertIs<Decision.May>(flow.pending)
+        assertFalse(kicker.payable, "the kicker can't be paid: ${kicker.text}")
+        assertFalse(assertNotNull(options(card)).extras.single().affordable)
+    }
 }

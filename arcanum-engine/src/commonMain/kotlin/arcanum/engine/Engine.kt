@@ -150,6 +150,11 @@ data class Pending(
     /** Whether [decision] is a secret choice ("secretly choose", [arcanum.api.Step.Choose.secret]): its answer is known only to
      * its player until the rules reveal it, so a host shows it to nobody else. */
     val secret: Boolean = false,
+    /** The objects of every repetition of the "for each" step that asks [decision] about [about] (its innermost such step), in the
+     * order the step goes through them (CR 608.2c; "together", the controllers in turn order, CR 101.4): what the step will still
+     * ask about after [about], so a host can show those to come. A repetition may end up asking nothing (its object gone, its
+     * question not needed). Empty when [about] is. */
+    val group: List<List<arcanum.engine.state.ObjectId>> = emptyList(),
 ) {
     /** The objects [reveals] revealed, in order. */
     val revealedIds: List<arcanum.engine.state.ObjectId>

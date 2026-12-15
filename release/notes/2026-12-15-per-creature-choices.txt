@@ -1,0 +1,1 @@
+2: When a spell asks about each creature in turn (pay life or sacrifice it), you now see every one of your creatures it asks about, answer them one at a time with the one asked highlighted on the battlefield too, and the other player sees all the answers once they are given.

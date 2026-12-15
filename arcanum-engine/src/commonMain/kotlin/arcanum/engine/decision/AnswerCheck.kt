@@ -54,7 +54,13 @@ internal object AnswerCheck {
                 if (subtype.name.isBlank()) refuse("Name a subtype")
             }
             is Decision.ChooseCardType -> among(listOf(expect<Answer.CardTypeChoice>(decision, answer).cardType), decision.among, "a card type offered")
-            is Decision.ChooseCardName -> if (expect<Answer.CardName>(decision, answer).name.isBlank()) refuse("Name a card")
+            is Decision.ChooseCardName -> {
+                val name = expect<Answer.CardName>(decision, answer).name
+                if (name.isBlank()) refuse("Name a card")
+                // m21 sweep: CR 201.4a: a name with certain characteristics must be a card's with them; the basic land cards are a fixed list
+                // (CR 205.4c, 305.6), so the engine itself refuses one the filter excludes ("other than a basic land card name", "a nonland card name")
+                if (basicLand(name)?.let { matchesBasicLand(decision.filter, it) } == false) refuse("$name isn't a card name this choice allows")
+            }
             is Decision.ChoosePlayer -> among(listOf(expect<Answer.Player>(decision, answer).player), decision.options, "a player offered")
             is Decision.Divide -> {
                 val shares = expect<Answer.Division>(decision, answer).shares
@@ -86,6 +92,47 @@ internal object AnswerCheck {
         val e = arcanum.engine.casting.Snapshot(state).evaluator(decision.player)
         val sum = chosen.sumOf { e.property(total.property, it) }
         return if (total.exactly) sum == e.value(total.atLeast) else sum >= e.value(total.atLeast)
+    }
+
+    /** A basic land card (CR 205.4c): its name, its basic land type (none for Wastes, CR 305.6) and whether it's snow. */
+    private class BasicLand(val name: String, val type: String?, val snow: Boolean)
+
+    private val BASIC_LAND_TYPES = listOf("Plains", "Island", "Swamp", "Mountain", "Forest")
+
+    /** The basic land card named [name], if it is one: Plains, Island, Swamp, Mountain, Forest, Wastes and their Snow-Covered versions. */
+    private fun basicLand(name: String): BasicLand? {
+        val snow = name.startsWith("Snow-Covered ")
+        val base = name.removePrefix("Snow-Covered ")
+        return when (base) {
+            in BASIC_LAND_TYPES -> BasicLand(name, base, snow)
+            "Wastes" -> BasicLand(name, null, snow)
+            else -> null
+        }
+    }
+
+    /** Whether the basic land card [land] matches [filter] (CR 201.4a), as far as its printed characteristics tell: a basic land card is
+     * a colorless land card with mana value 0, supertype basic (and snow), and its basic land type; null where the filter asks anything else. */
+    private fun matchesBasicLand(filter: arcanum.api.ObjectFilter, land: BasicLand): Boolean? = when (filter) {
+        arcanum.api.ObjectFilter.Any -> true
+        is arcanum.api.ObjectFilter.And -> filter.all.map { matchesBasicLand(it, land) }.let { all -> if (false in all) false else if (null in all) null else true }
+        is arcanum.api.ObjectFilter.Or -> filter.any.map { matchesBasicLand(it, land) }.let { any -> if (true in any) true else if (null in any) null else false }
+        is arcanum.api.ObjectFilter.Not -> matchesBasicLand(filter.filter, land)?.not()
+        is arcanum.api.ObjectFilter.Type -> (filter.cardType as? arcanum.api.CardTypeRef.Literal)?.let { it.cardType == arcanum.api.CardType.Land }
+        is arcanum.api.ObjectFilter.Super -> when (filter.supertype) {
+            arcanum.api.Supertype.Basic -> true
+            arcanum.api.Supertype.Snow -> land.snow
+            else -> false
+        }
+        is arcanum.api.ObjectFilter.Sub -> (filter.subtype as? arcanum.api.SubtypeRef.Literal)?.let { it.subtype.name == land.type }
+        is arcanum.api.ObjectFilter.Category -> when (filter.category) {
+            arcanum.api.ObjectCategory.Card, arcanum.api.ObjectCategory.Permanent -> true
+            arcanum.api.ObjectCategory.Token, arcanum.api.ObjectCategory.Spell, arcanum.api.ObjectCategory.StackAbility -> false
+        }
+        is arcanum.api.ObjectFilter.Named -> filter.name == land.name
+        arcanum.api.ObjectFilter.Colorless -> true
+        is arcanum.api.ObjectFilter.OfColor -> (filter.color as? arcanum.api.ColorRef.Literal)?.let { false }
+        arcanum.api.ObjectFilter.Multicolored, arcanum.api.ObjectFilter.Monocolored -> false
+        else -> null
     }
 
     private fun random(decision: Decision.Random, answer: Answer) {

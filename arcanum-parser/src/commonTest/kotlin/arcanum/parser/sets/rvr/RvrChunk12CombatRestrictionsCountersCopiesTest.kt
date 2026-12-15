@@ -215,7 +215,7 @@ class RvrChunk12CombatRestrictionsCountersCopiesTest {
         """,
     ) parsesTo abilities(
         Keyword.Flying, Keyword.Vigilance,
-        static(Mechanic.CostChange(and(opponents, ObjectFilter.Targets(objects = Objects.Self)), CostChange.More(ManaCost.parse("{2}")!!, n(1)))),
+        static(Mechanic.CostChange(and(spellFilter, opponents, ObjectFilter.Targets(objects = Objects.Self)), CostChange.More(ManaCost.parse("{2}")!!, n(1)))),
     )
 
     // CR 701.6a (counter), 603.1

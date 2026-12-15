@@ -5100,6 +5100,15 @@ internal class Sentences(
 
     /** iko: static abilities. */
     private fun ikoStatic(line: String): Ability? {
+        // iko chunk 03: Zirda: "Abilities you activate that aren't mana abilities cost {2} less to activate. This effect can't reduce the mana
+        // in that cost to less than one mana." (the abilities' controller is who activates them, CR 602.2, 605.1a, 601.2f, 118.7)
+        Iko.ABILITIES_YOU_ACTIVATE_COST_LESS.matchEntire(line)?.let { m ->
+            val activated = ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated)
+            val what = Filters.all(if (m.groupValues[1].isEmpty()) activated else Filters.all(activated, ObjectFilter.Not(ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Mana))),
+                ObjectFilter.ControlledBy(PlayerFilter.You))
+            return Ability.Static(listOf(Mechanic.CostChange(what, arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[2]) ?: return null, Value.Fixed(1)),
+                minimum = if (m.groupValues[3].isEmpty()) 0 else 1)), affects = Affected.Objects(Objects.Self))
+        }
         // iko chunk 01: Unpredictable Cyclone: a replacement of the draw the cycling ability's effect would make (CR 614.1a, 702.29a); "the
         // cycled card" is that ability's source as it last existed (CR 608.2h); the cast card is on the Stack, the rest go to the bottom
         Iko.CYCLING_WOULD_DRAW_INSTEAD_EXILE_UNTIL_SHARES.matchEntire(line)?.let { m ->
@@ -5121,6 +5130,17 @@ internal class Sentences(
 
     /** iko: wordings of several sentences read as a whole. */
     private fun ikoWhole(text: String, context: Context): List<Step>? {
+        // iko chunk 03: Yorion: "exile any number of other nonland permanents you own and control. Return those cards to the battlefield at the
+        // beginning of the next end step." (chosen as it resolves; the exiled cards are new objects, CR 400.7, 603.7; under the control of the
+        // player putting them there, CR 110.2a)
+        Iko.EXILE_ANY_NUMBER_RETURN_AT_NEXT_END.matchEntire(text)?.let { m ->
+            val filter = Filters.noun(m.groupValues[1]) ?: return null
+            val exiled = Objects.Bound("exiled")
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(0), null), bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), postBind = "exiled")),
+                Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.End, PlayerFilter.Any)),
+                    Instructions(steps = listOf(Step.Do(Effect.Move(exiled, Destination(Zone.Battlefield))))))))
+        }
         // iko chunk 01: Yidaro, Wandering Monster: in "When you cycle this card", "it" is this card where the cycling put it (the trigger's
         // source, CR 702.29c), moved only while in the graveyard; the count includes this cycle (the card was discarded as the cost was paid)
         Iko.CYCLED_SHUFFLE_OR_PUT_ONTO_BATTLEFIELD.matchEntire(text)?.let { m ->
@@ -16451,6 +16471,11 @@ internal class Sentences(
             return steps.dropLast(1) + Step.Do(reveal.copy(foundBind = found, restBind = rest)) +
                 Step.Do(Effect.Move(Objects.Bound(found), Destination(Zone.Battlefield))) +
                 Step.Do(Effect.Move(Objects.Bound(rest), Destination(Zone.Library, libraryPosition = -1, randomOrder = true)))
+        }
+        // iko chunk 03: "This mana can't be spent to pay generic mana costs." (CR 106.6, 107.4b)
+        if (sentence == "This mana can't be spent to pay generic mana costs.") {
+            val add = ((last as? Step.Do)?.effect as? Effect.AddMana) ?: return null
+            return steps.dropLast(1) + Step.Do(add.copy(mana = add.mana.copy(notForGeneric = true)))
         }
         // fra chunk 03: "This mana can't be spent to cast spells from your hand." (CR 106.6)
         if (sentence == "This mana can't be spent to cast spells from your hand.") {
@@ -33266,10 +33291,15 @@ internal class Sentences(
         // fin chunk 05: "If a Wizard you control would deal damage to a permanent or player, it deals double that damage instead." (CR 614.1a)
         // khm chunk 08: "If a Giant source you control would deal damage to a permanent or player, it deals double that damage to that permanent
         // or player instead." (a source of that subtype: a permanent, spell or card, CR 609.7, 614.1a)
+        // iko chunk 03: also "If a source you control with an odd mana value would deal damage …"
         Fin.WOULD_DEAL_DAMAGE_DOUBLE.matchEntire(line)?.let { m ->
-            val sources = m.groupValues[1].removeSuffix(" source you control").takeIf { it != m.groupValues[1] }
-                ?.let { Filters.all(Filters.noun(it) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You)) }
-                ?: Filters.noun(m.groupValues[1]) ?: return null
+            val subject = " " + m.groupValues[1]
+            val sources = if (" source you control" !in subject) Filters.noun(m.groupValues[1]) ?: return null
+                else subject.replace(" source you control", " source").trim().let { rest ->
+                    val quality = if (rest == "source") null else rest.removeSuffix(" source").takeIf { it != rest } ?: rest
+                    if (quality == null) ObjectFilter.ControlledBy(PlayerFilter.You)
+                    else Filters.all(Filters.noun(quality) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You))
+                }
             return Ability.Static(listOf(Mechanic.Replacement(EventPattern.Damage(sources, RecipientFilter(objects = ObjectFilter.Category(arcanum.api.ObjectCategory.Permanent),
                 players = PlayerFilter.Any)), modify = listOf(Modification.MultiplyAmount(2)))), affects = arcanum.api.Affected.Objects(Objects.Self))
         }
@@ -35786,13 +35816,13 @@ internal class Sentences(
                 Value.CountDistinct(Objects.Target(m.groupValues[2] + "s"), arcanum.api.SharedQuality.CreatureType)))), affects = Affected.Objects(Objects.Self))
         }
         CostPerTargetWordings.OPPONENTS_SPELLS_TARGETING_THIS_COST_MORE.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            val what = ObjectFilter.And(listOf(ObjectFilter.ControlledBy(PlayerFilter.Opponent), ObjectFilter.Targets(objects = Objects.Self)))
+            val what = ObjectFilter.And(listOf(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.ControlledBy(PlayerFilter.Opponent), ObjectFilter.Targets(objects = Objects.Self)))
             return Ability.Static(listOf(Mechanic.CostChange(what, arcanum.api.CostChange.More(ManaCost.parse(m.groupValues[2]) ?: return null, Value.Fixed(1)))),
                 affects = Affected.Objects(Objects.Self))
         }
         // otj chunk 05: "Spells your opponents cast that target this creature cost an additional 3 life to cast." (CR 601.2f, 119.4)
         CostPerTargetWordings.OPPONENTS_SPELLS_TARGETING_THIS_COST_LIFE.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            val what = ObjectFilter.And(listOf(ObjectFilter.ControlledBy(PlayerFilter.Opponent), ObjectFilter.Targets(objects = Objects.Self)))
+            val what = ObjectFilter.And(listOf(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.ControlledBy(PlayerFilter.Opponent), ObjectFilter.Targets(objects = Objects.Self)))
             return Ability.Static(listOf(Mechanic.AdditionalCostOf(what, Cost(listOf(CostPart.PayLife(Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null)))))),
                 affects = Affected.Objects(Objects.Self))
         }

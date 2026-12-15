@@ -8,5 +8,9 @@ internal object Iko {
     // iko chunk 01: Unpredictable Cyclone
     val CYCLING_WOULD_DRAW_INSTEAD_EXILE_UNTIL_SHARES = Regex("""If a cycling ability of (another )?(.+?) would cause you to draw a card, instead exile cards from the top of your library until you exile a card that shares a card type with the cycled card\. You may cast that card without paying its mana cost\. Then put the exiled cards that weren't cast this way on the bottom of your library in a random order\.""")
     // iko chunk 02: Illuna, Apex of Wishes
+    // iko chunk 03: Zirda, the Dawnwaker
+    val ABILITIES_YOU_ACTIVATE_COST_LESS = Regex("""Abilities you activate( that aren't mana abilities)? cost (\{\d+\}) less to activate\.( This effect can't reduce the mana in that cost to less than one mana\.)?""")
+    // iko chunk 03: Yorion, Sky Nomad
+    val EXILE_ANY_NUMBER_RETURN_AT_NEXT_END = Regex("""[Ee]xile any number of (.+?)\. Return those cards to the battlefield at the beginning of the next end step\.""")
     val PUT_IT_ONTO_BATTLEFIELD_OR_INTO_HAND = Regex("""Put (?:it|that card) onto the battlefield or into your hand\.""")
 }

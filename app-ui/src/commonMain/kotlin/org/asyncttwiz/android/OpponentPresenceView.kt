@@ -19,6 +19,8 @@ enum class PresenceDot(val color: Color) {
 /** Dot colour and info line for the opponent's life square. Personal display only. */
 object PresenceText {
     const val IDLE_MILLIS = 120_000L
+    /** TRN-043: the line for a player never seen, also while their presence isn't known yet. */
+    const val NOT_SEEN = "Not seen yet"
 
     private fun elapsed(received: ReceivedPresence, now: Long) = (now - received.receivedAt).coerceAtLeast(0)
     private fun idleMillis(received: ReceivedPresence, now: Long) =
@@ -45,7 +47,7 @@ object PresenceText {
             PresenceDot.ONLINE -> "Online"
             PresenceDot.IDLE -> "Idle ${span(((idleMillis(received, now) ?: 0) / 1000).coerceAtLeast(60))}"
             PresenceDot.OFFLINE -> {
-                val seen = presence.lastSeenSeconds ?: return "Not seen yet"
+                val seen = presence.lastSeenSeconds ?: return NOT_SEEN
                 val seconds = seen + elapsed(received, now) / 1000
                 when {
                     seconds < 60 -> "Last seen just now"
@@ -91,5 +93,5 @@ fun rememberPresenceLine(received: ReceivedPresence): String {
     return PresenceText.line(received, maxOf(now, received.receivedAt), zonedNow(AppClock.clock()))
 }
 
-/** The opponent's presence for the table's player panels; null hides the line (unknown or old server). */
+/** The opponent's presence for the table's player panels; null while not known yet (TRN-043: "Not seen yet"). */
 val LocalOpponentPresence = compositionLocalOf<ReceivedPresence?> { null }

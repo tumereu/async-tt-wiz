@@ -154,8 +154,10 @@ internal object Filters {
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Blocking(Objects.Self))
         }
         // blb chunk 12: "other creature you control that's a token or a Rabbit"; rvr chunk 02: "card that's an instant or sorcery"
+        // iko chunk 03: also a list ("creature you control that's a Cat, Elemental, Nightmare, Dinosaur, or Beast")
         THATS_A_OR_A.matchEntire(phrase)?.let { m ->
-            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Or(listOf(noun(m.groupValues[2]) ?: return null, noun(m.groupValues[3]) ?: return null)))
+            val kinds = m.groupValues[2].split(LazyRegexes.OR_LIST).map { noun(it.removePrefix("an ").removePrefix("a ")) ?: return null }
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Or(kinds))
         }
         // blb chunk 11: "creature you control with toughness greater than its power"
         // bro chunk 09: "creature you control with power equal to its toughness"
@@ -369,6 +371,13 @@ internal object Filters {
             val comparison = if (m.groupValues[3] == "greater") Comparison.AtLeast else Comparison.AtMost
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Where(Condition.Compare(total, comparison, Value.Fixed(m.groupValues[2].toInt()))))
         }
+        // iko chunk 03: "creature card with an even mana value", "cards with odd mana values" (zero is even)
+        WITH_ODD_OR_EVEN_MANA_VALUE.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
+            val odd = Condition.Odd(Value.Of(arcanum.api.NumericProperty.ManaValue, Objects.Tested, Combine.Single))
+            val parity = ObjectFilter.Where(if (m.groupValues[2] == "odd") odd else Condition.Not(odd))
+            // "a source with an odd mana value": any object (CR 609.7)
+            return if (m.groupValues[1] == "source") parity else and(noun(m.groupValues[1]) ?: return null, parity)
+        }
         WITH_MANA_VALUE.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
             // mh3 chunk 01: "with mana value 4, 5, or 6": any of those; dmu chunk 04: "with mana value 1 or 2"
             if (m.groupValues[2].contains(" or ")) return and(noun(m.groupValues[1]) ?: return null, ObjectFilter.Or(m.groupValues[2].split(", ", "or ")
@@ -388,6 +397,10 @@ internal object Filters {
         STATUS_ALTERNATIVES.matchEntire(phrase)?.let { m ->
             val statuses = m.groupValues[1].split(LazyRegexes.OR_LIST).map { word(it) ?: return null }
             return all(ObjectFilter.Or(statuses), noun(m.groupValues[2]) ?: return null)
+        }
+        // iko chunk 03: "other nonland permanents you own and control" (CR 108.3, 108.4)
+        OWNED_AND_CONTROLLED.matchEntire(phrase)?.let { m ->
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.OwnedBy(PlayerFilter.You), ObjectFilter.ControlledBy(PlayerFilter.You))
         }
         // otj chunk 11: "creatures you control but don't own" (CR 108.3, 108.4)
         CONTROLLED_NOT_OWNED.matchEntire(phrase)?.let { m ->
@@ -699,6 +712,8 @@ internal object Filters {
     // chunk 26
     private val COLOR_ALTERNATIVES = Regex("""((?:white|blue|black|red|green)(?:, (?:white|blue|black|red|green))*,? or (?:white|blue|black|red|green)) (.+)""")
     // mh3 chunk 01: "4, 5, or 6"; dmu chunk 04: "1 or 2"
+    private val OWNED_AND_CONTROLLED = Regex("""(.+) you own and control""")
+    private val WITH_ODD_OR_EVEN_MANA_VALUE = Regex("""(.+) with (?:an )?(odd|even) mana values?""")
     private val WITH_MANA_VALUE = Regex("""(.+) with mana value (\d+|X|(?:\d+, )+or \d+|\d+ or \d+)( or less| or greater)?""")
     // blb gaps 2
     private val SPELLS_OF_TYPES_YOU_CAST = Regex("""(\w+) and (\w+) spells you cast""")
@@ -767,7 +782,7 @@ internal object Filters {
     private val THAT_ARE_EQUIPPED = Regex("""(.+) that (?:are|is) (equipped|enchanted|enchanted or equipped|equipped or enchanted)""")
     private val WITH_ATTACHED = Regex("""(.+?) with an? ([A-Z]\w+) attached to (?:it|them)""")
     private val SNC_BLOCKING_THIS_CREATURE = Regex("""(.+?) (?:that's )?blocking this creature""")
-    private val THATS_A_OR_A = Regex("""(.+) that's an? (\w+) or (?:an? )?(\w+)""")
+    private val THATS_A_OR_A = Regex("""(.+) that's an? ((?:\w+, (?:an? )?)*\w+,? or (?:an? )?\w+)""")
     // blb chunk 11
     // vow chunk 01: also "creatures that each have toughness greater than their power"
     private val TOUGHNESS_GREATER_THAN_POWER = Regex("""(.+) (?:with|that each have) (toughness greater than (?:its|their) power|power equal to its toughness)""")

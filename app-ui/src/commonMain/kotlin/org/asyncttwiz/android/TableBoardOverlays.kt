@@ -74,8 +74,9 @@ inline fun TableBoardOverlays(game: GameSummary, play: TableBoard, accountId: St
         // HIS-021, HIS-112, HIS-113: a held finger pausing what the view is waiting on
         ViewPausedIcon(LocalEngineRoutes.current?.viewPaused() == true, Modifier.offset(board.x.dp, board.y.dp).size(board.width.dp, board.height.dp))
     }
+    // HIS-284, HIS-285 (owner, 2026-12-15): the change chips keep off the table's floating controls
     TableChangeOverlay(runtime.changes, accountId, scene.appearance,
-        item = { id -> rendered.value.items[id] })
+        item = { id -> rendered.value.items[id] }, controls = scene.floatingControls)
     // TBL-249: the coin chips of the coins flipped in the events shown
     if (runtime.changes?.coins?.isNotEmpty() == true) CoinFlipChips(runtime.changes, accountId, scene, remember(game) { gameNames(game) })
     ResultActions.pendingPresentation(game, play, accountId)?.let { result ->

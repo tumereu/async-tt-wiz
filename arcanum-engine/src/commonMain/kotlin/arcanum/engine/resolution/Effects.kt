@@ -1494,7 +1494,7 @@ internal object Effects {
         val (then, snow) = producing(scope)
         val units = colors.map { ManaUnit(it, scope.self, snow = snow, sourceThen = then, restriction = production.restriction, spellGets = production.spellGets,
             keptUntil = production.keptUntil, whenSpent = production.whenSpent, spellGetsIf = production.spellGetsIf, spellGetsUntil = production.spellGetsUntil,
-            onlyCostsWithX = production.onlyCostsWithX, words = production.words) }
+            onlyCostsWithX = production.onlyCostsWithX, notForGeneric = production.notForGeneric, words = production.words) }
         act.record(Changes.manaPool(act.state, player, act.state.player(player).manaPool + units, listOf(Meaning.ManaAdded)))
     }
 

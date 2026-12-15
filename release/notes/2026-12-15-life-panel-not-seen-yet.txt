@@ -1,0 +1,1 @@
+3: Tapping the other player's life square before you have heard from them now says "Not seen yet" instead of showing an empty panel.

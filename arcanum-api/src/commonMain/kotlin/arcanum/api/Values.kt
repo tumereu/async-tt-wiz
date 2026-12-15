@@ -47,6 +47,9 @@ sealed interface Value {
     @Serializable @SerialName("hand-size") data class HandSize(val players: Players) : Value
     /** Devotion to [colors] (CR 700.5). */
     @Serializable @SerialName("devotion") data class Devotion(val colors: List<Color>, val players: Players) : Value
+    // thb chunk 07a
+    /** Devotion to the colours [colors] stand for as the value is read ("your devotion to that color" after "Choose a color.", CR 700.5). */
+    @Serializable @SerialName("devotion-to") data class DevotionTo(val colors: List<ColorRef>, val players: Players) : Value
     /** How many times [event] happened this turn ("the number of creatures that died this turn"). */
     @Serializable @SerialName("events-this-turn") data class EventsThisTurn(val event: EventPattern, val measure: Measure) : Value
     /** [players]'s starting life total (CR 103.4). */

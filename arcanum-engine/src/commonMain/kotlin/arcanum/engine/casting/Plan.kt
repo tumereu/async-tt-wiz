@@ -1096,7 +1096,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             if (choices.names[key] != null && !combination) return@forEachIndexed
             val yields = Mana.yields(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(Mana.withChosenColors(a, step)))), manaNames())
             if (combination && chosen.size >= yields.sumOf { it.amount }) return@forEachIndexed
-            val among = yields.flatMap { it.colors }.filterNotNull().distinct()
+            // thb chunk 07a: an amount that depends on the colour chosen: every colour is offered (CR 605.3b)
+            val among = Mana.colorsChosenFirst(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(Mana.withChosenColors(a, step)))),
+                manaNames()) ?: yields.flatMap { it.colors }.filterNotNull().distinct()
             if (among.size > 1) return Question.ManaColor(key, among)
         }
         return null

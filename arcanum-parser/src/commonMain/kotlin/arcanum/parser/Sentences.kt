@@ -3183,6 +3183,11 @@ internal class Sentences(
             else if (khmSourcesYouControlled(it.groupValues[1]) != null)
                 arcanum.api.Condition.ObjectMatches(that(trigger), ObjectFilter.ThisTurn(EventPattern.Damage(Filters.all(khmSourcesYouControlled(it.groupValues[1])!!,
                     ObjectFilter.ControlledBy(PlayerFilter.You)), RecipientFilter()), role = EventRole.Object))
+            // thb chunk 07a: Dawn Evangel, "if an Aura you controlled was attached to it": one attached to the trigger's object as it last existed,
+            // controlled by you then (CR 603.10a, 303.4)
+            else if (Thb.A_YOU_CONTROLLED_WAS_ATTACHED_TO_IT.matches(it.groupValues[1])) arcanum.api.Condition.ObjectMatches(that(trigger),
+                ObjectFilter.Attached(attachments = Filters.all(Filters.noun(Thb.A_YOU_CONTROLLED_WAS_ATTACHED_TO_IT.matchEntire(it.groupValues[1])!!.groupValues[1]) ?: return null,
+                    ObjectFilter.ControlledBy(PlayerFilter.You))))
             // khm chunk 11: Koll, "if it was enchanted or equipped": an Aura or Equipment attached to it as it last existed (CR 603.10a, 303.4, 301.5)
             else if (Khm.IT_WAS_ATTACHED.matches(it.groupValues[1])) arcanum.api.Condition.ObjectMatches(that(trigger),
                 ObjectFilter.Or(Khm.IT_WAS_ATTACHED.matchEntire(it.groupValues[1])!!.groupValues[1].split(" or ").map { word ->
@@ -5210,6 +5215,13 @@ internal class Sentences(
             val escapes = line("This creature escapes with ${m.groupValues[2]}.") as? Ability.Static ?: return@let
             return listOf(entersWith.copy(condition = arcanum.api.Condition.Not(escapes.condition ?: return@let)), escapes)
         }
+        // thb chunk 07a: Thryx: "Spells you cast with mana value 5 or greater cost {1} less to cast and can't be countered." (two statics on the same
+        // spells, CR 601.2f, 101.2)
+        Thb.SPELLS_COST_AND_CANT_BE_COUNTERED.matchEntire(line)?.let { m ->
+            val cost = line("${m.groupValues[1]} ${m.groupValues[2]}.") as? Ability.Static ?: return@let
+            val uncounterable = line("${m.groupValues[1]} can't be countered.") as? Ability.Static ?: return@let
+            return listOf(cost, uncounterable)
+        }
         return null
     }
 
@@ -5219,6 +5231,14 @@ internal class Sentences(
         // card type, layer 4, CR 613.1d; the condition comes from "As long as …")
         Thb.SELF_ISNT_A_CREATURE.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let {
             return Ability.Static(listOf(Mechanic.SetTypes(remove = listOf(CardType.Creature))), affects = Affected.Objects(Objects.Self))
+        }
+        // thb chunk 07a: Ashiok's Erasure: "Your opponents can't cast spells with the same name as the exiled card." (the card its linked ability
+        // exiled, CR 607.2a; none once that card leaves exile, CR 400.7)
+        Thb.CANT_CAST_SAME_NAME_AS_EXILED.matchEntire(line)?.let { m ->
+            val exiled = exiledCard ?: return@let
+            val players = if (m.groupValues[1] == "Players") PlayerFilter.Any else PlayerFilter.Opponent
+            return Ability.Static(listOf(Mechanic.CantCast(Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.SameNameAs(exiled)))),
+                affects = Affected.Players(Players.Each(players)))
         }
         return null
     }
@@ -5250,6 +5270,46 @@ internal class Sentences(
         Thb.MAY_HAVE_FIGHT_THAT_CREATURE.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
             val that = context.that ?: return null
             return listOf(Step.May(listOf(Step.Do(Effect.Fight(Objects.Self, that))), player = Players.You))
+        }
+        // thb chunk 07a: Flummoxed Cyclops: "this creature can't block this combat." (until the combat ends, CR 509.1b, 511.3)
+        Thb.CANT_THIS_COMBAT.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val mechanics = when (m.groupValues[2]) {
+                "block" -> listOf(Mechanic.CantBlock(ObjectFilter.Any))
+                "attack" -> listOf(Mechanic.CantAttack())
+                else -> listOf(Mechanic.CantAttack(), Mechanic.CantBlock(ObjectFilter.Any))
+            }
+            return listOf(Step.Do(Effect.ApplyMechanics(mechanics, Affected.Objects(Objects.Self), arcanum.api.Duration.EndOfCombat)))
+        }
+        // thb chunk 07a: Elspeth Conquers Death: "Noncreature spells your opponents cast cost {2} more to cast until your next turn." (the static
+        // wording's cost change as a rule change until your next turn, CR 611.2a, 601.2f)
+        Thb.SPELLS_COST_UNTIL_YOUR_NEXT_TURN.matchEntire(sentence)?.let { m ->
+            val static = line("${m.groupValues[1]}.") as? Ability.Static ?: return@let
+            if (static.condition != null || static.affects != Affected.Objects(Objects.Self) || static.mechanics.any { it !is Mechanic.CostChange }) return@let
+            return listOf(Step.Do(Effect.ApplyMechanics(static.mechanics, null, arcanum.api.Duration.UntilYourNextTurn)))
+        }
+        // thb chunk 07a: Elspeth Conquers Death: "Put a +1/+1 counter or a loyalty counter on it." (the controller chooses which kind as it
+        // resolves, CR 608.2d)
+        Thb.PUT_A_COUNTER_OR_A_COUNTER.matchEntire(sentence)?.let { m ->
+            val a = "a ${m.groupValues[1]} counter"
+            val b = "a ${m.groupValues[2]} counter"
+            // the same objects (one target slot, Dwarven Armorer's "on target creature"), only the kind differs
+            val first = effect("Put $a on ${m.groupValues[3]}.", context) ?: return@let
+            val put = ((first.singleOrNull() as? Step.Do)?.effect as? Effect.PutCounters) ?: return@let
+            val second = listOf(Step.Do(put.copy(kind = Counters.kind(m.groupValues[2]) ?: return@let)))
+            return listOf(Step.Choose(arcanum.api.Choice.Option(listOf(a, b)), bind = "counter", chooser = Players.You),
+                Step.If(arcanum.api.Condition.Chose("counter", a), then = first, otherwise = second))
+        }
+        // thb chunk 07a: Agonizing Remorse: "You choose a nonland card from it or a card from their graveyard." (after "Target opponent reveals their
+        // hand."; one card, from among the revealed cards or from that player's graveyard)
+        Thb.YOU_CHOOSE_FROM_IT_OR_GRAVEYARD.matchEntire(sentence)?.let { m ->
+            val player = context.player ?: return@let
+            val from = context.revealed ?: return@let
+            val inHand = Filters.all(ObjectFilter.InZone(Zone.Hand), Filters.noun(m.groupValues[1].removeArticle()) ?: return@let)
+            val inGraveyard = Filters.all(ObjectFilter.InZone(Zone.Graveyard), Filters.noun(m.groupValues[2].removeArticle()) ?: return@let)
+            val graveyard = Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(player))))
+            if ("chosen" !in context.chosen) context.chosen += "chosen"
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Or(listOf(inHand, inGraveyard)), Value.Fixed(1), Value.Fixed(1),
+                from = Objects.Union(listOf(from, graveyard))), bind = "chosen", chooser = Players.You))
         }
         return null
     }
@@ -28135,7 +28195,8 @@ internal class Sentences(
         // 7b and 6, CR 613.4b, 613.1f)
         Woe.UNTIL_EOT_BASE_PT_AND_GAINS.matchEntire(sentence)?.let { m ->
             val keywords = m.groupValues[4].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it.trim()) ?: return null }
-            val target = eoeTarget(m.groupValues[1], context) ?: return null
+            // thb chunk 07a: Taranika, "Until end of turn, that creature has …" after "untap another target creature you control" (that target)
+            val target = (if (m.groupValues[1] == "that creature") gtcSubject("That creature", context) else eoeTarget(m.groupValues[1], context)) ?: return null
             return listOf(eoeUntilEndOfTurn(target, Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt())),
                 Mechanic.GainAbilities(keywords)))
         }

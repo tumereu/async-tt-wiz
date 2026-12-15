@@ -2435,6 +2435,8 @@ internal object Values {
             return Value.Count(Objects.Each(Filters.all(ObjectFilter.InZone(zone), ObjectFilter.OwnedBy(PlayerFilter.You))))
         }
         // thb chunk 06b: also two colours, "your devotion to white and black" (each mana symbol that is either, CR 700.5a)
+        // thb chunk 07a: Nyx Lotus, "your devotion to that color" (the colour chosen before, CR 700.5)
+        if (text == "your devotion to that color") return Value.DevotionTo(listOf(arcanum.api.ColorRef.Chosen("color")), players = Players.You)
         DEVOTION.matchEntire(text)?.let { m ->
             return Value.Devotion(listOfNotNull(COLORS[m.groupValues[1]], m.groupValues[2].takeIf { it.isNotEmpty() }?.let { COLORS[it] }), players = Players.You)
         }

@@ -73,7 +73,7 @@ class ZnrChunk11CostsTest {
         Spells your opponents cast that target Charix Lookalike cost {2} more to cast.
         {3}: Charix Lookalike gets +X/-X until end of turn, where X is the number of Islands you control.
     """) parsesTo abilities(
-        static(Mechanic.CostChange(and(opponents, ObjectFilter.Targets(Objects.Self)), CostChange.More(ManaCost.parse("{2}")!!, n(1)))),
+        static(Mechanic.CostChange(and(spellFilter, opponents, ObjectFilter.Targets(Objects.Self)), CostChange.More(ManaCost.parse("{2}")!!, n(1)))),
         activated(cost(mana("{3}")), untilEndOfTurn(Objects.Self, Mechanic.ModifyPowerToughness(count(and(sub("Island"), you)),
             Value.Times(count(and(sub("Island"), you)), -1)))),
     )

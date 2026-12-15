@@ -5148,7 +5148,12 @@ internal class Sentences(
             val condition = Conditions.condition(m.groupValues[2], self) ?: return@let
             val steps = effect(m.groupValues[1] + ".", context) ?: return@let
             val each = steps.singleOrNull() as? Step.ForEach ?: return@let
-            val instead = each.copy(steps = each.steps.map { if (it is Step.Choose && it.chooser == Players.Bound(each.bind)) it.copy(chooser = Players.You) else it })
+            // A question in the chooser's words ("… you control.") becomes the card's "they control": you choose among another player's permanents
+            val instead = each.copy(steps = each.steps.map {
+                if (it is Step.Choose && it.chooser == Players.Bound(each.bind))
+                    it.copy(chooser = Players.You, text = it.text?.replace(" you control.", " they control."))
+                else it
+            })
             if (instead == each) return@let
             return listOf(Step.If(condition, then = listOf(instead), otherwise = steps))
         }

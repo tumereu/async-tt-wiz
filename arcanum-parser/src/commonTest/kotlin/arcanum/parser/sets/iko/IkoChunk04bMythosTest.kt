@@ -71,7 +71,9 @@ class IkoChunk04bMythosTest {
         val kinds = listOf(artifact, creature, enchantment, ObjectFilter.Type(CardType.Planeswalker)).zip(listOf("artifact", "creature", "enchantment", "planeswalker"))
         return Step.ForEach(Each.Players(Players.Each(PlayerFilter.Any)), "player", together = true,
             steps = kinds.map { (type, word) ->
-                Step.Choose(Choice.Objects(and(type, nonland, permanentFilter, theirs), n(1), n(1)), bind = "kept $word", chooser = chooser)
+                // The question in the chooser's words; when you choose for each player, the card's "they control" (whose permanents they are)
+                Step.Choose(Choice.Objects(and(type, nonland, permanentFilter, theirs), n(1), n(1)), bind = "kept $word", chooser = chooser,
+                    text = "Choose ${if (word.first() in "aeiou") "an" else "a"} $word from among the nonland permanents ${if (chooser == Players.You) "they" else "you"} control.")
             } + Step.Do(Effect.Sacrifice(Objects.Except(Objects.Each(and(nonland, permanentFilter, theirs)),
                 Objects.Union(kinds.map { Objects.Bound("kept ${it.second}") })))))
     }

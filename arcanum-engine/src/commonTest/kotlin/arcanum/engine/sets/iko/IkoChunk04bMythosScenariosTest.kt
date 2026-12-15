@@ -84,13 +84,17 @@ class IkoChunk04bMythosScenariosTest {
         alice.casts(reckoning)
         resolveAll()
         val choosers = mutableListOf<Any>()
+        val questions = mutableSetOf<String>()
         while (pending is Decision.ChooseObjects) {
             val d = pending as Decision.ChooseObjects
             choosers += d.player
+            questions += d.text
             if (card(ox) in d.options) alice.chooses(ox) else alice.chooses(scout)
         }
         resolveAll()
         assertEquals(listOf<Any>(alice.id, alice.id), choosers)
+        // The questions in the card's words: the permanents are another player's ("they control"), not the chooser's
+        assertEquals(setOf("Choose a creature from among the nonland permanents they control."), questions)
         expect {
             bob.battlefield.names.toSet() shouldBe setOf(ox, totem)
             carol.battlefield.names.toSet() shouldBe setOf(scout)

@@ -2,8 +2,8 @@ package arcanum.parser
 
 /** Wordings first met in Foundations (FDN). */
 internal object Fdn {
-    // chunk 11c
-    val COLOR_TYPE_OR_TYPE = Regex("""(white|blue|black|red|green) (instant|sorcery|creature|artifact|enchantment|land|planeswalker) or (instant|sorcery|creature|artifact|enchantment|land|planeswalker)( spell| card)?""")
+    // chunk 11c; m21 sweep: also plural "spells" and the words after it ("red instant or sorcery spells you cast"), which describe each kind too
+    val COLOR_TYPE_OR_TYPE = Regex("""(white|blue|black|red|green) (instant|sorcery|creature|artifact|enchantment|land|planeswalker) or (instant|sorcery|creature|artifact|enchantment|land|planeswalker)( spell| card| spells(?: .+)?)?""")
     val ADD_WHEN_THAT_MANA_SPENT = Regex("""(\{T\}: Add \{\w\}\.) When that mana is spent to cast an? (.+? spell), (.+)\.""")
     val YOU_PUT_COUNTERS_ON_SELF = Regex("""you put one or more (\S+) counters on (.+)""")
     val COUNTERS_ARE_PUT_ON = Regex("""one or more (\S+) counters are put on (.+)""")

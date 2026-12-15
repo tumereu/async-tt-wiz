@@ -91,6 +91,7 @@ internal class Sentences(
         khmMulti(line)?.let { return it } // khm
         neoMulti(line)?.let { return it } // neo
         afrMulti(line)?.let { return it } // afr
+        thbMulti(line)?.let { return it } // thb
         // one chunk 07: "This creature has trample as long as it has two or fewer oil counters on it. Otherwise, it has hexproof." (two statics, the
         // second while the condition fails)
         One.HAS_AS_LONG_AS_OTHERWISE.matchEntire(line)?.let { m ->
@@ -4278,6 +4279,7 @@ internal class Sentences(
                 ?: tryWhole(::dmuWhole) /* dmu */
                 ?: tryWhole(::znrWhole) /* znr */
                 ?: tryWhole(::m21Whole) /* m21 */
+                ?: tryWhole(::thbWhole) /* thb */
                 ?: tryWhole(::ikoWhole) /* iko */ else null
             if (whole == null) while (context.targets.size > wholeFrom) context.targets.removeAt(context.targets.lastIndex)
             if (whole != null) steps += whole
@@ -5129,6 +5131,41 @@ internal class Sentences(
             val roundUp = m.groupValues[2] == "up"
             val library = Value.Count(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.Is(player)))))
             return listOf(Step.Do(Effect.Draw(player, Value.Half(library, roundUp))), Step.Do(Effect.LoseLife(player, Value.Half(Value.LifeOf(player), roundUp))))
+        }
+        return null
+    }
+
+    // ---- thb: Theros Beyond Death wordings (the set's parser tests, sets/thb/ThbChunk*Test.kt); regexes in [Thb]
+
+    /** thb: a static line that is several abilities. */
+    private fun thbMulti(line: String): List<Ability>? {
+        // thb chunk 01: Heliod's Punishment: "Enchanted creature can't attack or block. It loses all abilities and has "[ability]"" (two statics on
+        // the attached creature; the loss comes before the gain, CR 613.1f, and the granted ability names the Aura, [Objects.Granter])
+        Thb.ATTACHED_CANT_THEN_LOSES_ABILITIES_HAS_QUOTED.matchEntire(line)?.let { m ->
+            val granted = Sentences(setOf("this creature", "this permanent")).also { it.granterName = this.self.firstOrNull { n -> n.first().isUpperCase() } }
+                .line(m.groupValues[2])?.takeIf { it !is Ability.Unparsed } ?: return@let
+            val attached = Affected.Objects(Objects.AttachedTo(Objects.Self))
+            return listOf(Ability.Static(gtcStaticPredicates(m.groupValues[1]) ?: return@let, affects = attached),
+                Ability.Static(listOf(Mechanic.LoseAbilities(), Mechanic.GainAbilities(listOf(granted))), affects = attached))
+        }
+        return null
+    }
+
+    /** thb: several sentences read as one. */
+    private fun thbWhole(text: String, @Suppress("UNUSED_PARAMETER") context: Context): List<Step>? {
+        // thb chunk 01: Heliod's Punishment: "Remove a task counter from <the Aura>. Then if it has no task counters on it, destroy <the Aura>." in the
+        // ability the Aura grants: "it" is the Aura just named (CR 122.1, 113.10)
+        Thb.REMOVE_COUNTER_THEN_IF_NONE_DESTROY.matchEntire(text)?.let { m ->
+            val aura = when {
+                granterName != null && m.groupValues[2] == granterName && m.groupValues[4] == granterName -> Objects.Granter
+                isSelf(m.groupValues[2]) && isSelf(m.groupValues[4]) -> Objects.Self
+                else -> return@let
+            }
+            val kind = Counters.kind(m.groupValues[1]) ?: return@let
+            if (m.groupValues[3] != m.groupValues[1]) return@let
+            return listOf(Step.Do(Effect.RemoveCounters(aura, kind, Value.Fixed(1))),
+                Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.ObjectMatches(aura, ObjectFilter.HasCounter(kind, atLeast = 1))),
+                    then = listOf(Step.Do(Effect.Destroy(aura)))))
         }
         return null
     }
@@ -14128,9 +14165,15 @@ internal class Sentences(
         }
         // blb chunk 11: "Double the number of +1/+1 counters on it." (CR 701.10e)
         // lci chunk 06: also on its name ("Double the number of time counters on The Millennium Calendar.")
-        Blb.DOUBLE_COUNTERS_ON_IT.matchEntire(sentence)?.takeIf { it.groupValues[2] == "it" || it.groupValues[2].startsWith("this ") || isSelf(it.groupValues[2]) }?.let { m ->
+        // thb chunk 01: also on the permanent this Aura or Equipment is attached to ("on enchanted creature")
+        Blb.DOUBLE_COUNTERS_ON_IT.matchEntire(sentence)?.takeIf { it.groupValues[2] == "it" || it.groupValues[2].startsWith("this ") || isSelf(it.groupValues[2]) ||
+            it.groupValues[2] == "enchanted creature" || it.groupValues[2] == "equipped creature" }?.let { m ->
             // fdn chunk 04: "on this creature" is this permanent whatever the trigger's event was about
-            val it = if (m.groupValues[2] != "it") Objects.Self else context.it ?: Objects.EventObject(EventRole.Object)
+            val it = when {
+                m.groupValues[2] == "enchanted creature" || m.groupValues[2] == "equipped creature" -> Objects.AttachedTo(of = Objects.Self)
+                m.groupValues[2] != "it" -> Objects.Self
+                else -> context.it ?: Objects.EventObject(EventRole.Object)
+            }
             return listOf(Step.Do(Effect.Action(arcanum.api.KeywordAction.Double(arcanum.api.Doubled.Counters(it, Counters.kind(m.groupValues[1]) ?: return null)))))
         }
         // blb chunk 11: "Tap up to one target creature and put three stun counters on it. If you control that creature, draw two
@@ -17900,7 +17943,7 @@ internal class Sentences(
         val IF_YOU_WOULD_DRAW = Regex("""If you would draw a card, (.+?) instead\.(?: (.+))?""")
         val DONT_UNTAP_PLURAL = Regex("""(.+) don't untap during their controllers' untap steps\.""")
         val EXTRA_LAND_PLAYS = Regex("""You may play (an additional land|any number of lands|\w+ additional lands) on each of your turns\.""")
-        val ENCHANTED_IS = Regex("""Enchanted \w+ is an? (.+?)(?: with (.+?))?( and it loses all other card types)?\.""")
+        val ENCHANTED_IS = Regex("""Enchanted \w+ is an? (.+?)(?: with (.+?))?( and (?:it )?loses all other card types)?\.""") // thb chunk 01: also "and loses all other card types"
         const val SACRIFICED = "sacrificed"
         val OTHERWISE = Regex("""(?:Otherwise|If it doesn't), (.+)""") // dmu chunk 04: "… if it has seven or more … counters on it. If it doesn't, scry 1."
         val IT_WORD = Regex("""\b[Ii]t\b""")

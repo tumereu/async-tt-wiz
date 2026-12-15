@@ -69,7 +69,7 @@ internal object Mh3 {
 
     // mh3 chunk 05: spells and their costs
     /** "Creature spells of the chosen type cost {2} less to cast.", "Colorless spells you cast with mana value 7 or greater cost {1} less …" */
-    val SPELLS_COST = Regex("""(.+? spells(?: .+?)?) cost (\{\d+\}) (more|less) to cast\.""")
+    val SPELLS_COST = Regex("""(.+? spells(?: .+?)?|Spells(?: .+?)?) cost (\{\d+\}) (more|less) to cast\.""")
     /** "this creature's power" (as the normalizer leaves it, the name or "this creature") */
     val SELF_POWER = Regex("""(.+)'s power""")
     /** "Enchantment spells you cast have affinity for Auras." (CR 702.41a) */

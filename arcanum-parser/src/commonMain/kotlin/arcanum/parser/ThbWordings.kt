@@ -40,4 +40,18 @@ internal object Thb {
     // Aura attached, not the one this object enchants
     val IS_AN_ATTACHED = Regex("""(?:'s|\bis|\bwas|\bisn't|\bwasn't) an (?:enchanted|equipped) """)
     val ATTACHED_ADJECTIVE = Regex("""(enchanted|equipped) (.+)""")
+    // thb chunk 07a: Dawn Evangel: "if an Aura you controlled was attached to it" (a dies trigger's object as it last existed)
+    val A_YOU_CONTROLLED_WAS_ATTACHED_TO_IT = Regex("""an? (.+?) you controlled was attached to it""")
+    // thb chunk 07a: Flummoxed Cyclops: "this creature can't block this combat."
+    val CANT_THIS_COMBAT = Regex("""(.+?) can't (block|attack|attack or block) this combat\.""")
+    // thb chunk 07a: Ashiok's Erasure: "Your opponents can't cast spells with the same name as the exiled card."
+    val CANT_CAST_SAME_NAME_AS_EXILED = Regex("""(Your opponents|Players) can't cast spells with the same name as the exiled card\.""")
+    // thb chunk 07a: Elspeth Conquers Death: "Noncreature spells your opponents cast cost {2} more to cast until your next turn."
+    val SPELLS_COST_UNTIL_YOUR_NEXT_TURN = Regex("""(.+? cost \{\d+\} (?:more|less) to cast) until your next turn\.""")
+    // thb chunk 07a: Elspeth Conquers Death: "Put a +1/+1 counter or a loyalty counter on it."
+    val PUT_A_COUNTER_OR_A_COUNTER = Regex("""Put an? (\S+) counter or an? (\S+) counter on (.+)\.""")
+    // thb chunk 07a: Thryx: "Spells you cast with mana value 5 or greater cost {1} less to cast and can't be countered."
+    val SPELLS_COST_AND_CANT_BE_COUNTERED = Regex("""(.+? spells(?: .+?)?|Spells(?: .+?)?) (cost \{\d+\} (?:more|less) to cast) and can't be countered\.""")
+    // thb chunk 07a: Agonizing Remorse: "You choose a nonland card from it or a card from their graveyard." (after "Target opponent reveals their hand.")
+    val YOU_CHOOSE_FROM_IT_OR_GRAVEYARD = Regex("""You choose (an? .+?) from it or (an? .+?) from their graveyard\.""")
 }

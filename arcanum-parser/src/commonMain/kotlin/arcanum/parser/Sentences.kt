@@ -5141,6 +5141,19 @@ internal class Sentences(
             return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))))
         }
+        // iko chunk 06c: Labyrinth Raptor: "defending player sacrifices a creature of their choice that's blocking it." in an attack or becomes-blocked
+        // trigger (the player the creature attacks, CR 506.2, 508.5; "blocking it": blocking the blocked creature, CR 509.1g; chosen as it
+        // resolves, none if no such creature is left, CR 701.21a, 609.3)
+        Iko.DEFENDING_PLAYER_SACRIFICES.matchEntire(sentence)?.let { m ->
+            val event = context.event
+            if (event !is EventPattern.BecomesBlocked && (event !is EventPattern.Attack || m.groupValues[2].isNotEmpty())) return@let
+            val defending = Players.DefendingPlayerOf(Objects.EventObject(EventRole.Object))
+            val noun = Filters.noun(m.groupValues[1]) ?: return@let
+            val blocking = if (m.groupValues[2].isEmpty()) emptyList() else listOf(ObjectFilter.Blocking(Objects.EventObject(EventRole.Object)))
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.all(*(listOf(noun) + blocking + ObjectFilter.ControlledBy(PlayerFilter.Is(defending))).toTypedArray()),
+                Value.Fixed(1), Value.Fixed(1)), bind = "sacrificed", chooser = defending),
+                Step.Do(Effect.Sacrifice(Objects.Bound("sacrificed"))))
+        }
         // iko chunk 02: Illuna, Apex of Wishes: "Put that card onto the battlefield or into your hand." (you choose as it resolves, CR 608.2d)
         if (Iko.PUT_IT_ONTO_BATTLEFIELD_OR_INTO_HAND.matches(sentence)) {
             val it = context.it ?: return null
@@ -5255,6 +5268,28 @@ internal class Sentences(
 
     /** iko: wordings of several sentences read as a whole. */
     private fun ikoWhole(text: String, context: Context): List<Step>? {
+        // iko chunk 06c: Emergent Ultimatum: "Search your library for up to three monocolored cards with different names and exile them. An opponent
+        // chooses one of those cards. Shuffle that card into your library. You may cast the other cards without paying their mana costs." (a search
+        // for cards of a stated quality may find fewer, CR 701.23b; the exiled cards are new objects, CR 400.7; with several opponents the
+        // controller picks which one chooses, CR 608.2d; the casts happen as it resolves, timing ignored, CR 608.2g, 118.9; a land can't be cast,
+        // CR 305.9) and the sentences after it ("Exile Emergent Ultimatum.")
+        Iko.SEARCH_DIFFERENT_NAMES_EXILE_OPPONENT_CHOOSES_CAST_OTHERS.matchEntire(text)?.let { m ->
+            val filter = Filters.noun(m.groupValues[2] + " card") ?: return@let
+            val most = Numbers.count(m.groupValues[1]) ?: return@let
+            val n = Numbers.count(m.groupValues[3]) ?: return@let
+            val rest = if (m.groupValues[4].isEmpty()) emptyList() else effect(m.groupValues[4], context) ?: return@let
+            val exiled = Objects.Bound("exiled")
+            return listOf(
+                Step.Do(Effect.Search(Players.You, filter, max = Value.Fixed(most), zones = listOf(Zone.Library), differentNames = true, bind = "found",
+                    searcher = Players.You)),
+                Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile), postBind = "exiled")),
+                Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(n), Value.Fixed(n), from = exiled), bind = "chosen", chooser = Players.Each(PlayerFilter.Opponent)),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Library))),
+                Step.Do(Effect.Shuffle(Players.You)),
+                Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Not(ObjectFilter.Type(CardType.Land)), Value.Fixed(0), null, from = Objects.Except(exiled, Objects.Bound("chosen"))),
+                    bind = "toCast", chooser = Players.You),
+                Step.Do(Effect.Cast(Objects.Bound("toCast"), PlayKind.Cast, withoutPaying = true, caster = Players.You))) + rest
+        }
         // iko chunk 06a: Lukka, Coppercoat Outcast: "Exile the top three cards of your library. Creature cards exiled this way gain "You may cast
         // this card from exile as long as you control a Lukka planeswalker."" (the cards' own permission while they stay exiled, their owner, you,
         // casts them, CR 113.6f, 109.5; the condition judged as each is cast; a card leaving exile is a new object, CR 400.7)
@@ -20477,18 +20512,22 @@ internal class Sentences(
         // woe chunk 10, lci chunk 04: "When you discard a card this way, …" (any card: it triggers whenever a card was discarded);
         // lci chunk 04: "When you discard a card this way, target player mills cards equal to its mana value." ("it" is the discarded card)
         // stx chunk 05r: Flamethrower Sonata: discard first, then draw; "an instant or sorcery card" (the discarded card's types, CR 603.12)
+        // iko chunk 06c: Narset of the Ancient Way: "Draw a card, then you may discard a card. When you discard a nonland card this way, Narset deals
+        // damage equal to that card's mana value to …" (an optional discard; nothing discarded, no trigger, CR 603.12)
         Tla.LOOT_WHEN_DISCARD_NONLAND.matchEntire(sentence)?.let { m ->
             val discarded = Objects.Bound("discarded")
-            val reflexive = instructions(m.groupValues[3], it = discarded) ?: return null
-            val condition = when (m.groupValues[2]) {
+            val reflexive = instructions(m.groupValues[4], it = discarded) ?: return null
+            val condition = when (m.groupValues[3]) {
                 "" -> arcanum.api.Condition.NonEmpty("discarded")
                 "nonland " -> arcanum.api.Condition.ObjectMatches(discarded, ObjectFilter.Not(ObjectFilter.Type(CardType.Land)))
-                else -> arcanum.api.Condition.ObjectMatches(discarded, Filters.noun(m.groupValues[2] + "card") ?: return null)
+                else -> arcanum.api.Condition.ObjectMatches(discarded, Filters.noun(m.groupValues[3] + "card") ?: return null)
             }
             val draw = Step.Do(Effect.Draw(Players.You, Value.Fixed(1)))
-            val discard = Step.Do(Effect.Discard(Players.You, Value.Fixed(1), ObjectFilter.Any, preBind = "discarded"))
-            return (if (m.groupValues[1].isEmpty()) listOf(draw, discard) else listOf(discard, draw)) +
-                Step.If(condition, then = listOf(Step.Do(Effect.ReflexiveTrigger(reflexive))))
+            val discard = if (m.groupValues[1].isEmpty()) Step.Do(Effect.Discard(Players.You, Value.Fixed(1), ObjectFilter.Any, preBind = "discarded"))
+                else Step.Pay(Cost(listOf(CostPart.Discard(CostObjects.Choose(ObjectFilter.Any, Value.Fixed(1)), postBind = "discarded"))), payer = Players.You, bind = "paid")
+            val did = if (m.groupValues[1].isEmpty()) condition else arcanum.api.Condition.And(listOf(arcanum.api.Condition.Did("paid"), condition))
+            return (if (m.groupValues[2].isEmpty()) listOf(draw, discard) else listOf(discard, draw)) +
+                Step.If(did, then = listOf(Step.Do(Effect.ReflexiveTrigger(reflexive))))
         }
         // "tap up to one target creature. It doesn't untap during its controller's untap step for as long as you control Ty Lee."
         Tla.TAP_DOESNT_UNTAP_AS_LONG_AS.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
@@ -32275,15 +32314,20 @@ internal class Sentences(
         }
         // spm chunk 05: "Return up to six target creature cards with different names from your graveyard to the battlefield." (CR 601.2c)
         // afr chunk 10: "Return X target cards with different mana values from your graveyard to your hand." (exactly X, as announced, CR 601.2b, c)
+        // iko chunk 06c: Eerie Ultimatum: "Return any number of permanent cards with different names from your graveyard to the battlefield." (not
+        // targeted: chosen as it resolves, CR 608.2d; a permanent card is a card of a permanent type, CR 110.4b)
         Spm.RETURN_UP_TO_DIFFERENT_NAMES.matchEntire(sentence)?.let { m ->
-            val noun = m.groupValues[3].removeSuffix("s")
+            val noun = m.groupValues[4].removeSuffix("s")
             val filter = Filters.all(Filters.noun(noun) ?: return null, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))
+            val distinct = if (m.groupValues[5] == "names") arcanum.api.SharedQuality.Name else arcanum.api.SharedQuality.Number(arcanum.api.NumericProperty.ManaValue)
+            val to = if (m.groupValues[6] == "your hand") Zone.Hand else Zone.Battlefield
+            if (m.groupValues[3].isNotEmpty())
+                return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(0), null, distinct = distinct), bind = "chosen", chooser = Players.You),
+                    Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(to))))
             val name = spmNewSlotName(context, Filters.slotName(noun))
             val slot = if (m.groupValues[1] == "X") TargetSlot(name, TargetKind.Objects(filter), min = Value.Announced("X"), max = Value.Announced("X"))
                 else spmSlot(name, filter, min = 0, max = spmN(m.groupValues[2]) ?: return null)
-            val distinct = if (m.groupValues[4] == "names") arcanum.api.SharedQuality.Name else arcanum.api.SharedQuality.Number(arcanum.api.NumericProperty.ManaValue)
             context.targets += slot.copy(distinct = distinct)
-            val to = if (m.groupValues[5] == "your hand") Zone.Hand else Zone.Battlefield
             return listOf(Step.Do(Effect.Move(Objects.Target(name), Destination(to))))
         }
         // spm chunk 05: "You may cast an artifact spell from your hand with mana value less than or equal to the number of ingenuity counters on
@@ -32654,10 +32698,15 @@ internal class Sentences(
                 Step.Do(Effect.RemoveCounters(target, null, Value.Bound("removed"))))
         }
         // ecl chunk 12: "Remove all counters from target creature."
+        // iko chunk 06c: Blitz Leech: also "Remove all counters from that creature." after a sentence that targeted it (that target, CR 608.2c)
         Ecl.REMOVE_ALL_COUNTERS_FROM.matchEntire(sentence)?.let { m ->
-            if (!m.groupValues[1].startsWith("target ")) return@let
-            val noun = m.groupValues[1].removePrefix("target ")
-            val target = context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null)
+            val subject = m.groupValues[1]
+            val target = if (subject == "that creature" || subject == "it") fraObjects(subject, context)?.takeIf { it is Objects.Target } ?: return@let
+                else {
+                    if (!subject.startsWith("target ")) return@let
+                    val noun = subject.removePrefix("target ")
+                    context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null)
+                }
             return listOf(Step.Do(Effect.RemoveCounters(target, null, Value.Of(arcanum.api.NumericProperty.Counters(null), target, arcanum.api.Combine.Single))))
         }
         // ecl chunk 10: "each creature target opponent controls loses all abilities, becomes a Coward in addition to its other types, and has

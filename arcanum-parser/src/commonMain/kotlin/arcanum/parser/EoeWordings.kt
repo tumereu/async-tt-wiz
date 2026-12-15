@@ -136,6 +136,13 @@ internal object EoePhrases {
             val other = Filters.noun(m.groupValues[2]) ?: return null
             return listOf(EventPattern.Block(subject, other, perAttacker = true), EventPattern.BecomesBlocked(subject, other, perBlocker = true))
         }
+        // thb chunk 06: "a creature with deathtouch blocks or becomes blocked by this creature" (once for each such creature that blocks it or
+        // that it blocks, CR 509.3b, 509.3d; the other creature is the event's object)
+        Thb.A_BLOCKS_OR_BECOMES_BLOCKED_BY.matchEntire(text)?.let { m ->
+            val named = Events.subjectOf(m.groupValues[2], self)?.takeIf { it is ObjectFilter.Is } ?: return@let
+            val other = Filters.noun(m.groupValues[1]) ?: return@let
+            return listOf(EventPattern.Block(other, named, perAttacker = true), EventPattern.BecomesBlocked(other, named, perBlocker = true))
+        }
         // eoe chunk 11: "this creature blocks a creature with flying": once for each such attacker it blocks (CR 509.3b)
         Eoe.BLOCKS_A.matchEntire(text)?.let { m ->
             val subject = Events.subjectOf(m.groupValues[1], self) ?: return@let

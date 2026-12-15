@@ -53,21 +53,30 @@ class PanAbovePanelTest : E2e() {
         waitUntil("Alice's table settled") { alice.settled(this) }
         val before = alice.battlefieldBounds(alice)
         assertTrue(before.bottom > panel.top + 20f, "the panel ($panel) covers the bottom of Alice's battlefield: $before")
-        // Right of the panel in landscape (at most 420 dp wide from the left), above it in portrait
-        val start = Offset(if (panel.right < table.right - 60f) (panel.right + table.right) / 2 - table.left else table.width / 2,
-            minOf(panel.top - 30f, table.height * .5f) - table.top)
+        // The finger goes down on the battlefields where the panel leaves them uncovered: in landscape right of the panel (at
+        // most 420 dp wide from the left, it may reach up to the top bar), at the middle of the battlefields; in portrait above
+        // the panel, between the top of the battlefields shown (Bob's) and the panel
+        val besidePanel = panel.right < table.right - 60f
+        val start = if (besidePanel) Offset((panel.right + table.right) / 2, (before.top + before.bottom) / 2)
+            else {
+                val top = alice.battlefieldNodes(bob).filter { it.height > 0f }.minOfOrNull { it.top } ?: before.top
+                assertTrue(panel.top - top > 20f, "some battlefield above the panel ($panel) to start a pan on: from $top")
+                Offset(table.center.x, (top + panel.top) / 2)
+            }
+        println("PanAbovePanelTest: panel $panel, Alice's battlefield $before, the finger down at $start")
         fun panLines() = AppLog.text().lines().filter { "with a panel open over the table's bottom" in it }
         val earlier = panLines().size
         alice.described("Shared table").performTouchInput {
-            down(start)
+            down(start - table.topLeft)
             repeat(30) { moveBy(Offset(0f, -table.height / 40f)) }
             up()
         }
         run(skip = Duration.ofSeconds(2))
         waitUntil("Alice's table settled") { alice.settled(this) }
-        val after = alice.battlefieldBounds(alice)
-        assertTrue(after.bottom <= panel.top + 1f && after.bottom >= panel.top - table.height * .03f,
-            "Alice's battlefield ends at (a few dp above) the question panel's top (${panel.top}): $after")
+        // Where it shows (a tall panel may let it go up under the top bar, out of view), it ends above the panel; it moved up
+        val after = alice.battlefieldNodes(alice).filter { it.height > 0f }
+        assertTrue(after.all { it.bottom <= panel.top + 1f }, "Alice's battlefield ends above the question panel's top (${panel.top}): $after")
+        assertTrue(after.all { it.bottom < before.bottom - 20f }, "Alice's battlefield moved up from $before: $after")
         val logged = panLines().drop(earlier)
         assertTrue(logged.any { "Pan starts" in it } && logged.any { "Pan ends" in it && "settles at" in it },
             "the pan's start and end with the panel's room in the app log: $logged")

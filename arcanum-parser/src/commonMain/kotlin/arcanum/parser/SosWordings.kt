@@ -230,6 +230,9 @@ internal object SosPhrases {
             return Value.EventsThisTurn(EventPattern.Attack(Filters.all(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.You))), Measure.Objects)
         // mid chunk 09: "the total amount of life your opponents lost this turn" (all of them added up, CR 119.3)
         if (text == "the total amount of life your opponents lost this turn") return Value.EventsThisTurn(EventPattern.LoseLife(PlayerFilter.Opponent), Measure.Amount)
+        // m21 chunk 02: "the total amount of noncombat damage dealt to your opponents this turn" (every source's, added up, CR 120.1)
+        if (text == "the total amount of noncombat damage dealt to your opponents this turn")
+            return Value.EventsThisTurn(EventPattern.Damage(ObjectFilter.Any, arcanum.api.RecipientFilter(players = PlayerFilter.Opponent), combat = false), Measure.Amount)
         // sos chunk 09: "the number of differently named lands you control"
         DIFFERENTLY_NAMED.matchEntire(text)?.let { m ->
             return Value.CountDistinct(Filters.objects(m.groupValues[1]) ?: return null, SharedQuality.Name)

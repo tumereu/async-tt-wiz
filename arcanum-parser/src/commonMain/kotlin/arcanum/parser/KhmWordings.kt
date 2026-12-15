@@ -82,7 +82,7 @@ internal object Khm {
     // khm chunk 06: King Narfi's Betrayal: "Then you may exile a creature or planeswalker card from each graveyard." (CR 404.1, 607.2a)
     val MAY_EXILE_CARD_FROM_EACH_GRAVEYARD = Regex("""(?:Then )?[Yy]ou may exile an? (.+? card) from each graveyard\.""")
     // khm chunk 06: King Narfi's Betrayal: "you may cast spells from among cards exiled with this Saga until end of turn." (CR 607.2a)
-    val MAY_CAST_SPELLS_FROM_AMONG_EXILED_WITH_UNTIL_EOT = Regex("""You may cast spells from among cards exiled with (.+?) until end of turn\.""")
+    val MAY_CAST_SPELLS_FROM_AMONG_EXILED_WITH_UNTIL_EOT = Regex("""You may cast (?:spells|an? (.+?) spell) from among cards exiled with (.+?)( without paying its mana cost)? until end of turn\.""") // m21 chunk 02: one spell, free
     // khm chunk 06: The Three Seasons: "Choose three cards in each graveyard. Their owners shuffle those cards into their libraries." (CR 400.3, 701.24a)
     // khm chunk 07
     val DEALS_DAMAGE_TO_TARGET_FOR_EACH = Regex("""(.+?) deals (\d+) damage to target (.+?) for each (.+)\.""")

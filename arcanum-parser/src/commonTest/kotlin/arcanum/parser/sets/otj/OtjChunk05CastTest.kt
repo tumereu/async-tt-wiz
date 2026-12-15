@@ -163,7 +163,7 @@ class OtjChunk05CastTest {
         """,
     ) parsesTo abilities(
         Keyword.Flying,
-        static(Mechanic.AdditionalCostOf(and(opponents, ObjectFilter.Targets(objects = Objects.Self)), Cost(listOf(CostPart.PayLife(n(3)))))),
+        static(Mechanic.AdditionalCostOf(and(spellFilter, opponents, ObjectFilter.Targets(objects = Objects.Self)), Cost(listOf(CostPart.PayLife(n(3)))))),
         triggered(enters(and(another, creature, you)),
             damage(Value.Of(NumericProperty.Power, Objects.EventObject(EventRole.After), Combine.Single), toAny), targets = listOf(anyTarget)),
     )

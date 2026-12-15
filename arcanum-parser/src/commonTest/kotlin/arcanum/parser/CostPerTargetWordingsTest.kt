@@ -7,6 +7,7 @@ import arcanum.api.CostChange
 import arcanum.api.Effect
 import arcanum.api.ManaCost
 import arcanum.api.Mechanic
+import arcanum.api.ObjectCategory
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.PlayerFilter
@@ -67,6 +68,6 @@ class CostPerTargetWordingsTest {
         pt = "1/1",
         text = "Spells your opponents cast that target this creature cost {2} more to cast.",
     ) parsesTo abilities(self(Mechanic.CostChange(
-        ObjectFilter.And(listOf(ObjectFilter.ControlledBy(PlayerFilter.Opponent), ObjectFilter.Targets(objects = Objects.Self))),
+        ObjectFilter.And(listOf(ObjectFilter.Category(ObjectCategory.Spell), ObjectFilter.ControlledBy(PlayerFilter.Opponent), ObjectFilter.Targets(objects = Objects.Self))),
         CostChange.More(ManaCost.parse("{2}")!!, Value.Fixed(1)))))
 }

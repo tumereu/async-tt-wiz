@@ -62,6 +62,8 @@ data class ManaUnit(
     val spellGetsUntil: Duration? = null,
     /** mh3 fixes: spent only on a cost that contains {X} ([arcanum.api.ManaProduction.onlyCostsWithX], CR 106.6). */
     val onlyCostsWithX: Boolean = false,
+    /** iko chunk 03: never pays generic mana ([arcanum.api.ManaProduction.notForGeneric], CR 106.6, 107.4b). */
+    val notForGeneric: Boolean = false,
     /** The printed words of its riders, from the ability that made it ([arcanum.api.ManaProduction.words]): what hosts show players
      * ("Spend this mana only to cast creature spells."); empty when it has none or the definition doesn't say them. */
     val words: List<String> = emptyList(),
@@ -70,9 +72,9 @@ data class ManaUnit(
      * is (or last existed). */
     val sourceThen: arcanum.engine.view.Characteristics? = null,
 ) {
-    /** It carries a rider ([restriction], [onlyCostsWithX], [spellGets], [keptUntil], [whenSpent]; CR 106.4, 106.6), which [words]
+    /** It carries a rider ([restriction], [onlyCostsWithX], [notForGeneric], [spellGets], [keptUntil], [whenSpent]; CR 106.4, 106.6), which [words]
      * should say. Snow isn't one: it is where the mana came from ([snow], CR 106.3). */
-    val hasRiders: Boolean get() = restriction != null || onlyCostsWithX || spellGets.isNotEmpty() || keptUntil != null || whenSpent != null
+    val hasRiders: Boolean get() = restriction != null || onlyCostsWithX || notForGeneric || spellGets.isNotEmpty() || keptUntil != null || whenSpent != null
 }
 
 /**

@@ -320,6 +320,12 @@ data class TableViewport(val id: String, val bounds: TableBounds, val contentWid
     val maxScrollY get() = (contentHeight - bounds.height).coerceAtLeast(0f)
 }
 const val WORLD_PAN_REGION = "world/camera"
+
+/** HIS-284, HIS-285 (owner, 2026-12-15): the controls floating over the table that the change chips keep off: the Stack with its
+ * count badge (STK-007) and the day or night chip (TRN-073). */
+val TableScene.floatingControls: List<TableBounds> get() = listOfNotNull(stackRegion, dayNightChip?.bounds) +
+    items.filter { it.zone == PlayZone.STACK && it.kind == TableItemKind.PILE }.mapNotNull { it.countBadge }
+
 data class TableScene(val items: List<TableItem>, val fields: List<TableField>,
     val viewports: List<TableViewport> = emptyList(), val cardWidth: Float = 28f, val cardHeight: Float = 40f,
     val footprint: Float = 56f, val camera: TableCamera = TableCamera(),

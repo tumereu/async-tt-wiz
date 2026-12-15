@@ -47,7 +47,8 @@ import kotlin.test.assertEquals
 /**
  * HIS-284, HIS-285, HIS-286 (owner, 2026-12-14; prod report 6Z2TFD: a Room cast as a door showed no unlock): the change chips as the
  * table draws them mid-animation, each worked out by the app from two boards of engine state (as a step the table draws brings it):
- * a Room's door unlocked, a state word, the monarch, night, a counter on a card and a player's poison.
+ * a Room's door unlocked, a state word, the monarch, night, a counter on a card and a player's poison. Owner, 2026-12-15: beside what
+ * changed with a wedge pointing at it, never over it.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -120,20 +121,20 @@ class ChangeChipsScreenshotTest {
         compose.onRoot().captureShot("$SCREENSHOTS/change-chips/$name.png", caption)
     }
 
-    // HIS-284: a Room's door unlocked: "Unlocked" over the Room
+    // HIS-284: a Room's door unlocked: "Unlocked" beside the Room, on its left as the Stack takes its right
     @Test fun unlocked() = shot(board(), board { mark(room) { it.copy(marks = listOf(ObjectMark.Unlocked(arcanum.api.Door.Left))) } },
         "unlocked", "Portrait table a moment after Alice's Room, Ember Foyer // Ember Vault, had its Ember Foyer door unlocked: a dark " +
-            "chip reading \"Unlocked\" over the Room's top, fading out after a second.", listOf("TEXT_MARK Unlocked"))
+            "chip reading \"Unlocked\" left of the Room at its middle (the Stack takes its right), its wedge pointing at the Room, fading out after a second.", listOf("TEXT_MARK Unlocked"))
 
-    // HIS-284, TBL-190: a state word appearing: "Monstrous" over the River Adept
+    // HIS-284, TBL-190: a state word appearing: "Monstrous" beside the River Adept
     @Test fun stateWord() = shot(board(), board { mark(river) { it.copy(marks = listOf(ObjectMark.Monstrous)) } },
-        "state-word", "Portrait table a moment after Alice's River Adept became monstrous: a dark chip reading \"Monstrous\" over its top, " +
-            "fading out after a second.", listOf("TEXT_MARK Monstrous"))
+        "state-word", "Portrait table a moment after Alice's River Adept became monstrous: a dark chip reading \"Monstrous\" right of " +
+            "it at its middle, its wedge pointing at the card, fading out after a second.", listOf("TEXT_MARK Monstrous"))
 
-    // HIS-286: the opponent became the monarch: "Monarch" on his new crown chip by his life square
+    // HIS-286: the opponent became the monarch: "Monarch" left of his new crown chip by his life square
     @Test fun monarch() = shot(board(), board { player(f.b) { it.copy(statuses = listOf(PlayerStatus.Designated(Designation.Monarch))) } },
-        "monarch", "Portrait table a moment after Bob became the monarch: a dark chip reading \"Monarch\" on his new crown chip by his " +
-            "life square at the top.", listOf("PLAYER_STATE Monarch"))
+        "monarch", "Portrait table a moment after Bob became the monarch: a dark chip reading \"Monarch\" left of his new crown chip " +
+            "by his life square at the top, its wedge pointing right at the crown.", listOf("PLAYER_STATE Monarch"))
 
     // HIS-286: night began: "It became night" in the table's centre
     @Test fun night() = shot(board { setup.statuses = listOf(GameStatus.DayNight(night = false)) },
@@ -141,17 +142,40 @@ class ChangeChipsScreenshotTest {
         "night", "Portrait table a moment after day turned to night: a dark chip reading \"It became night\" in the table's centre, the " +
             "moon chip above the Stack.", listOf("DAY_NIGHT It became night"))
 
-    // HIS-285, HIS-031: a second +1/+1 counter on the Sentinel: "+1" standing on its counter bubble, "+1/+1" by its P/T as before
+    // HIS-285, HIS-031 (owner, 2026-12-15): a second +1/+1 counter on the Sentinel: only "+1/+1" by its P/T, none at its bubble
     @Test fun cardCounter() {
         val more = play.copy(board = play.board.copy(cards = play.board.cards.map {
             if (it.id == sentinel.id) it.copy(typedCounters = listOf(TypedCounter("+1/+1", 2, 1))) else it }))
         shot(board(), board(more), "card-counter", "Portrait table a moment after Alice's Meadow Sentinel got a second +1/+1 counter: " +
-            "\"+1\" stands on its green counter bubble, which flashes, and \"+1/+1\" beside its P/T, which flashes too.",
-            listOf("CORNER +1/+1", "COUNTER +1"), shown = more)
+            "only \"+1/+1\" right of the card at its P/T's height, which flashes; no second chip for its green counter bubble.",
+            listOf("CORNER +1/+1"), shown = more)
     }
 
-    // HIS-285: the opponent's poison went from 1 to 3: "+2" on his poison chip by his life square
+    /** [play] with Alice's Room holding [counters] (name to count). */
+    private fun roomWith(vararg counters: Pair<String, Int>) = play.copy(board = play.board.copy(cards = play.board.cards.map {
+        if (it.id == room.id) it.copy(typedCounters = counters.map { (name, count) -> TypedCounter(name, count, 1) }) else it }))
+
+    // HIS-285 (owner, 2026-12-15): a charge counter more on the Room: "+1" right of the Room at its bubble's height, pointing at it
+    @Test fun counterBesideTheCard() {
+        val before = roomWith("charge" to 1, "oil" to 2)
+        val after = roomWith("charge" to 2, "oil" to 2)
+        shot(board(before), board(after), "counter-beside", "Portrait table a moment after Alice's Room, Ember Foyer // Ember Vault, " +
+            "got a second charge counter: \"+1\" right of the Room at the height of its counter bubbles, its wedge pointing at the " +
+            "charge bubble, which flashes.", listOf("COUNTER +1"), shown = after)
+    }
+
+    // HIS-285 (owner, 2026-12-15): the Room's last oil counter removed: its bubble is gone, but "-1" still shows right of the Room
+    // where the bubble was
+    @Test fun lastCounterRemoved() {
+        val before = roomWith("charge" to 1, "oil" to 1)
+        val after = roomWith("charge" to 1)
+        shot(board(before), board(after), "last-counter-removed", "Portrait table a moment after Alice's Room, Ember Foyer // Ember " +
+            "Vault, lost its last oil counter: its oil bubble is gone, and \"-1\" shows right of the Room at the height where that " +
+            "bubble was, its wedge pointing there.", listOf("COUNTER -1"), shown = after)
+    }
+
+    // HIS-285: the opponent's poison went from 1 to 3: "+2" left of his poison chip by his life square
     @Test fun playerCounter() = shot(board(poison = 1), board(poison = 3), "player-counter",
-        "Portrait table a moment after Bob got two more poison counters (1 to 3): \"+2\" on his poison chip by his life square, " +
-            "which flashes.", listOf("PLAYER_COUNTER +2"))
+        "Portrait table a moment after Bob got two more poison counters (1 to 3): \"+2\" left of his poison chip by his life " +
+            "square, its wedge pointing right at the chip, which flashes.", listOf("PLAYER_COUNTER +2"))
 }

@@ -86,7 +86,7 @@ private fun checkFace(printed: OracleCard, face: FaceDefinition, expected: List<
  */
 fun checkManaWords(printed: OracleCard, abilities: List<Ability>) {
     for (production in abilities.flatMap(::manaWords)) {
-        val riders = listOf("restriction", "onlyCostsWithX", "spellGets", "keptUntil", "whenSpent").filter { it in production }
+        val riders = listOf("restriction", "onlyCostsWithX", "notForGeneric", "spellGets", "keptUntil", "whenSpent").filter { it in production }
         val words = (production["words"] as? kotlinx.serialization.json.JsonArray)?.map { (it as kotlinx.serialization.json.JsonPrimitive).content }.orEmpty()
         if (riders.isEmpty()) {
             assertEquals(emptyList(), words, "${printed.name}: mana without riders has words")

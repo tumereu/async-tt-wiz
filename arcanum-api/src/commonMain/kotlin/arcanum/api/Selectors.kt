@@ -183,6 +183,10 @@ sealed interface ObjectFilter {
     /** Has an activated ability with the tap symbol in its cost (CR 107.5: "a creature that has an activated ability with {T} in its
      * cost"); mana abilities count (CR 605.1a). */
     @Serializable @SerialName("has-tap-ability") data object HasTapAbility : ObjectFilter
+    // iko chunk 03
+    /** Has more than one of the same mana symbol in its mana cost ({R}{R}, {W/U}{W/U}; CR 107.4, 202.1): what "no card has more than one of
+     * the same mana symbol in its mana cost" rules out (Jegantha's companion condition, CR 702.139a). */
+    @Serializable @SerialName("repeated-mana-symbol") data object RepeatedManaSymbol : ObjectFilter
     // trk
     /** Is affected by a rule equal to [mechanic] that an ability or effect gives it ("can't be beamed up", CR 702.196b). */
     @Serializable @SerialName("has-mechanic") data class HasMechanic(val mechanic: Mechanic) : ObjectFilter

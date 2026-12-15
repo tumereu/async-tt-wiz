@@ -277,15 +277,15 @@ internal object Mana {
         val instead = tappedForManaInstead(snap, player, id, ability, produced.sumOf { it.amount })
         val made = if (instead == null) produced
             else yieldsOf(snap, eval, (adds.firstOrNull()?.mana ?: arcanum.api.ManaProduction(ManaKind.Fixed(instead))).let {
-                arcanum.api.ManaProduction(ManaKind.Fixed(instead), restriction = it.restriction, words = restrictionWords(it)) }, snow, depth = 0)
+                arcanum.api.ManaProduction(ManaKind.Fixed(instead), restriction = it.restriction, notForGeneric = it.notForGeneric, words = restrictionWords(it)) }, snow, depth = 0)
         return made.map { if (factor == 1) it else it.copy(amount = it.amount * factor) }
     }
 
     /** The words of [production]'s restriction alone, for mana that keeps only that (CR 106.12: produced instead): all its words when
      * the restriction is its only rider, else its sentences that limit spending ("Spend this mana only …", "This mana can't be spent …"). */
     private fun restrictionWords(production: arcanum.api.ManaProduction): List<String> =
-        if (production.restriction == null) emptyList()
-        else if (production.copy(restriction = null, words = emptyList()).hasRiders) production.words.filter { it.startsWith("Spend") || it.contains("can't be spent") }
+        if (production.restriction == null && !production.notForGeneric) emptyList()
+        else if (production.copy(restriction = null, notForGeneric = false, words = emptyList()).hasRiders) production.words.filter { it.startsWith("Spend") || it.contains("can't be spent") }
         else production.words
 
     /** dmr fixes: the mana a replacement makes [id] produce instead of any other type and amount when tapped for [amount] mana with
@@ -366,7 +366,7 @@ internal object Mana {
             ManaUnit(c, source = source, snow = yield.snow, sourceThen = sourceThen, restriction = yield.production.restriction,
                 spellGets = yield.production.spellGets, keptUntil = yield.production.keptUntil, whenSpent = yield.production.whenSpent,
                 spellGetsIf = yield.production.spellGetsIf, spellGetsUntil = yield.production.spellGetsUntil, onlyCostsWithX = yield.production.onlyCostsWithX,
-                words = yield.production.words)
+                notForGeneric = yield.production.notForGeneric, words = yield.production.words)
         }
     }
 
@@ -737,7 +737,8 @@ internal object Mana {
     fun needs(cost: ManaCost, lifeFor: Set<Int> = emptySet()): List<Need> = cost.symbols.flatMapIndexed { i, s ->
         fun color(c: Color): (Payer) -> Boolean = { c in it.colors }
         val colorless: (Payer) -> Boolean = { null in it.colors }
-        val any: (Payer) -> Boolean = { true }
+        // iko chunk 03: mana that "can't be spent to pay generic mana costs" pays only the other symbols (CR 106.6, 107.4b)
+        val any: (Payer) -> Boolean = { it.unit?.notForGeneric != true }
         // mh3 fixes: a symbol paid with life (Phyrexian, or "you may pay 2 life rather than pay that mana", [lifeSymbols]) needs no mana
         if (i in lifeFor) return@flatMapIndexed listOf(Need(i, emptyList(), life = true, generic = false))
         when (s) {
@@ -1391,7 +1392,7 @@ internal object Mana {
         fun go(i: Int) {
             if (found.size >= limit) { stopped?.invoke(); return }
             if (i == needs.size) {
-                found.getOrPut(picked.map { "${it.colors}/${it.snow}" }.sorted()) { picked.toList() }
+                found.getOrPut(picked.map { "${it.colors}/${it.snow}/${it.unit?.notForGeneric == true}" }.sorted()) { picked.toList() }
                 return
             }
             for (alternative in needs[i].alternatives) {

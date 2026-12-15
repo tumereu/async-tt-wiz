@@ -967,6 +967,9 @@ object EngineChanges {
         }.filterValues { it.isNotEmpty() },
         state?.let { org.asyncttwiz.automatum.PlayerStates.dayOrNight(it)?.label })
 
+    /** HIS-285: a P/T counter's name as players read it ("+1/+1", "-1/-1", "+1/+0"). */
+    private val PT_COUNTER = Regex("[+-]\\d+/[+-]\\d+")
+
     /** HIS-284: a state word as its chip says it: a Room's doors (TBL-190: "Left unlocked", "Right unlocked") read "Unlocked". */
     fun chipWord(word: String): String = if (word.endsWith("unlocked")) "Unlocked" else word
 
@@ -975,10 +978,12 @@ object EngineChanges {
      * [after] ([was] and [now] their facts): a card's counter changed by a number on its bubble (the counter its corner shows on
      * its corner, as P/T's, [TableChangeKind.CORNER]), on a card already on the battlefield; a player's counter changed on its chip;
      * and, with [words] (forward: never on a take-back), a card's new state words (one entering with them too: a Room cast as a door
-     * enters with it unlocked), a player become the monarch or taken the initiative, the day or night begun.
+     * enters with it unlocked), a player become the monarch or taken the initiative, the day or night begun. HIS-285 (owner,
+     * 2026-12-15): a P/T counter ("+1/+1", "-1/-1") of a card in [powerToughness] (its P/T changed with it) shows only the P/T's own
+     * tag; a card's last counter of a kind removed carries its card's bubbles as they were ([TableChange.bubblesBefore]).
      */
     fun chips(before: org.asyncttwiz.protocol.BoardState, after: org.asyncttwiz.protocol.BoardState, was: ChipFacts, now: ChipFacts,
-        words: Boolean = true): List<TableChange> = buildList {
+        words: Boolean = true, powerToughness: Set<String> = emptySet()): List<TableChange> = buildList {
         val controllers = after.containers.associate { it.id to it.accountId }
         val owners = after.cards.associate { it.id to controllers[it.containerId] }
         for ((card, facts) in now.cards) {
@@ -987,8 +992,11 @@ object EngineChanges {
                 val delta = (facts.counters[name] ?: 0) - (old.counters[name] ?: 0)
                 if (delta == 0) continue
                 val kind = if (name == facts.primary) TableChangeKind.CORNER else TableChangeKind.COUNTER
+                if (kind == TableChangeKind.COUNTER && card in powerToughness && PT_COUNTER.matches(name)) continue
+                val gone = kind == TableChangeKind.COUNTER && (facts.counters[name] ?: 0) == 0
                 add(TableChange(TableChangeKey(card, kind, name = name.takeIf { kind == TableChangeKind.COUNTER }),
-                    listOf(bigIntegerOf(delta.toLong())), owner = owners[card]))
+                    listOf(bigIntegerOf(delta.toLong())), owner = owners[card],
+                    bubblesBefore = if (gone) old.counters.filter { it.key != old.primary }.toList() else null))
             }
             if (!words) continue
             val fresh = (facts.states - old?.states.orEmpty().toSet()).map(::chipWord).distinct()
@@ -1079,7 +1087,8 @@ object EngineChanges {
         // HIS-284, HIS-285: counters, state words, the monarch and the initiative, day and night
         val was = facts(before)
         val now = facts(after)
-        if (was != null && now != null) addAll(chips(before.board, after.board, was, now, words))
+        if (was != null && now != null) addAll(chips(before.board, after.board, was, now, words,
+            ptAfter.keys.filterTo(HashSet()) { ptBefore[it] != null && ptBefore[it] != ptAfter[it] }))
     }.distinctBy { it.key }
 
     /** HIS-283, TBL-249 (problem report FGB6Z9): the coins [event] flipped, in order: who flipped (an account id) and whether they won. */

@@ -42,7 +42,8 @@ internal object Gtc {
     val DEALS_DAMAGE_SAME_NAME = Regex("""(.+?) deals (\d+) damage to target (.+?) and each other (.+?) with the same name as that \w+\.""")
     val GAIN_CONTROL_OF_ALL = Regex("""Gain control of all (.+)\.""")
     // afr chunk 10: also "Up to one target creature blocks it this combat if able." (the attacker of the event)
-    val BLOCKS_IF_ABLE = Regex("""((?:[Uu]p to one )?[Tt]arget .+?|That creature) (blocks|attacks or blocks)( that \w+| it)? this (turn|combat) if able\.""")
+    // iko chunk 01: also "Up to one other target creature blocks it this turn if able."
+    val BLOCKS_IF_ABLE = Regex("""((?:[Uu]p to one (?:other )?)?[Tt]arget .+?|That creature) (blocks|attacks or blocks)( that \w+| it)? this (turn|combat) if able\.""")
     val PUT_COUNTER_AND_UNTAP = Regex("""Put an? (\S+) counter on (target .+?) and untap it\.""")
     val PUT_COUNTER_ON_ATTACHED = Regex("""Put an? (\S+) counter on (?:enchanted|equipped) creature\.""")
     val CHOOSE_TARGET = Regex("""Choose target (.+)\.""")

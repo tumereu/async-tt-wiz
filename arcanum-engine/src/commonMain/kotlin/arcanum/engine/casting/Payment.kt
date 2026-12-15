@@ -428,7 +428,14 @@ internal object Payment {
                 val cycled = part.what == CostObjects.Self && plan.keyword().let { it is Keyword.Cycling || it is Keyword.Typecycling }
                 // dft: the X of a cycling {X} cost, for "When you cycle this card, … X …" (CR 107.3a)
                 val costX = plan.item.announced["X"]?.takeIf { cycled }?.let { Meaning.CostX(it) }
+                // iko: counted per name for "if you've cycled a card named X N or more times this game" (CR 702.29c)
+                val cycledNames = if (!cycled) emptyList() else ids.flatMap { id -> eval.characteristics(id)?.name?.split(" // ").orEmpty() }
                 move(ids, Zone.Graveyard, listOf(Meaning.Discarded) + listOfNotNull(Meaning.Cycled.takeIf { cycled }, costX), part.preBind, part.postBind)
+                cycledNames.forEach { name ->
+                    val key = arcanum.engine.query.Evaluator.cycledKey(name)
+                    val before = recorder.state.ledgers[player]?.get(key) ?: 0
+                    recorder.record(Change.Ledger(player, key, before, before + 1))
+                }
             }
             is CostPart.Exile -> {
                 val ids = objects(part.what)

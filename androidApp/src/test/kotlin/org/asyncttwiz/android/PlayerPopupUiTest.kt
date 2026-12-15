@@ -24,7 +24,7 @@ class PlayerPopupUiTest {
     private val quickSent = mutableListOf<String>()
     private var writes = 0
 
-    private fun render(landscape: Boolean, empty: Boolean = false, quickEnabled: Boolean = true):
+    private fun render(landscape: Boolean, empty: Boolean = false, quickEnabled: Boolean = true, presence: Boolean = true):
         Triple<PlayState, TableToolkitController, List<PlayAction>> {
         val initial = TableFixture.play(library = 0)
         val play = initial.copy(board = initial.board.copy(players = initial.board.players.map {
@@ -37,7 +37,8 @@ class PlayerPopupUiTest {
             TableSurface(TableFixture.game, tableBoard(play), "a", landscape, Modifier.fillMaxSize(), connected = true,
                 onIntent = toolkit::handle, toolkit = toolkit,
                 runtime = TableRuntimeHooks(quickChat = TableQuickChat(quickEnabled, { quickSent += it }, { writes++ }),
-                    opponentPresence = ReceivedPresence(OpponentPresence(PresenceState.ONLINE, idleSeconds = 0), monotonicMillis())))
+                    opponentPresence = if (!presence) null
+                        else ReceivedPresence(OpponentPresence(PresenceState.ONLINE, idleSeconds = 0), monotonicMillis())))
         } }
         return Triple(play, toolkit, sent)
     }
@@ -82,6 +83,13 @@ class PlayerPopupUiTest {
     // TRN-030, TRN-035: no Counters button in the Life panel, even with every counter empty.
     @Test @Config(qualifiers = "w892dp-h412dp-land-mdpi") fun ownEmptyLandscapeLife() = life("a", true, empty = true)
     @Test @Config(qualifiers = "w892dp-h412dp-land-mdpi") fun opponentEmptyLandscapeLife() = life("b", true, empty = true)
+
+    // TRN-043 (owner, 2026-12-15): while the other player's presence isn't known yet their panel says "Not seen yet", never empty
+    @Test fun opponentLifeBeforeTheirPresenceIsKnown() {
+        val (play, _, _) = render(false, presence = false)
+        openLife(play, "b", false)
+        compose.onAllNodesWithText("Not seen yet").onFirst().assertIsDisplayed()
+    }
 
     // LOB-139, TRN-030: a quick message in your own Life panel goes with one tap as a plain chat message and closes the
     // panel

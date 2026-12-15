@@ -130,7 +130,7 @@ class RoomUnlockTest : E2e() {
     }
 
     // HIS-284 (prod report 6Z2TFD, owner 2026-12-14: Bob cast a Room's door and saw no unlock): Alice casts her Room's Ember Foyer and
-    // the Room entering with that door unlocked shows "Unlocked" over it on both tables; unlocking Ember Vault later shows it again
+    // the Room entering with that door unlocked shows "Unlocked" beside it on both tables; unlocking Ember Vault later shows it again
     // on both (on Bob's once the unlock's play shown lands in the Room)
     @Test fun aRoomCastAsADoorShowsUnlockedOnBothTables() {
         val chips = java.util.concurrent.ConcurrentHashMap<String, MutableList<String>>()
@@ -158,7 +158,7 @@ class RoomUnlockTest : E2e() {
                 roomsOnField() == 1 && alice.inOwnMain() && alice.state.stack.isEmpty() &&
                     alice.engine { device.session.pending.isEmpty() } && bob.shown.show == null && bob.state.stack.isEmpty()
             }
-            waitUntil("\"Unlocked\" over the Room on both tables: $chips", along = listOf(alice)) { unlocked(alice.id) == 1 && unlocked(bob.id) == 1 }
+            waitUntil("\"Unlocked\" beside the Room on both tables: $chips", along = listOf(alice)) { unlocked(alice.id) == 1 && unlocked(bob.id) == 1 }
             val card = chips.getValue(alice.id).first().substringBefore(' ')
             assertEquals(listOf("$card Unlocked"), chips.getValue(bob.id).toList(), "the same Room on Bob's table")
             waitUntil("Alice's game settled") { alice.settled(this) }

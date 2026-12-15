@@ -73,6 +73,9 @@ data class ObjectView(
     val name: String? get() = characteristics?.name
     val power: Int? get() = characteristics?.power
     val toughness: Int? get() = characteristics?.toughness
+    /** The number lethal damage is measured against (CR 120.6, 704.5g): its toughness, or its power under
+     * [Mechanic.LethalDamageByPower] ("lethal damage dealt to creatures you control is determined by their power"). */
+    val lethalDamageMeasure: Int? get() = if (has { it == Mechanic.LethalDamageByPower }) power else toughness
 
     fun has(mechanic: (Mechanic) -> Boolean): Boolean = mechanics.any { mechanic(it.mechanic) }
 }

@@ -136,8 +136,9 @@ internal object StateBasedActions {
                 when {
                     // CR 704.5f: toughness 0 or less: put into the graveyard (not destroyed)
                     toughness <= 0 -> toGraveyard += id
-                    // CR 704.5g, h: lethal damage, or any damage from a source with deathtouch: destroyed
-                    o.damage >= toughness || (o.deathtouchDamage && o.damage > 0) -> destroyed += id
+                    // CR 704.5g, h: lethal damage, or any damage from a source with deathtouch: destroyed; iko: lethal damage measured
+                    // against its power instead ([arcanum.api.Mechanic.LethalDamageByPower]), still only once damage is marked
+                    o.damage > 0 && o.damage >= (view[id]?.lethalDamageMeasure ?: toughness) || (o.deathtouchDamage && o.damage > 0) -> destroyed += id
                 }
             }
             // CR 704.5i: a planeswalker with 0 loyalty

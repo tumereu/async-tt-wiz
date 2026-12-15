@@ -752,7 +752,7 @@ internal object Actions {
                     val o = act.obj(r.id) ?: return@forEach
                     val c = view[r.id]?.characteristics
                     if (c?.isType(CardType.Creature) == true) {
-                        val lethal = (c.toughness ?: 0) - o.damage
+                        val lethal = (view[r.id]?.lethalDamageMeasure ?: 0) - o.damage // CR 120.4a, 120.10
                         val over = (d.amount - (if (Keyword.Deathtouch in keywords) minOf(1, lethal) else lethal).coerceAtLeast(0)).coerceAtLeast(0)
                         excess += over
                         excessTo[r] = (excessTo[r] ?: 0) + over

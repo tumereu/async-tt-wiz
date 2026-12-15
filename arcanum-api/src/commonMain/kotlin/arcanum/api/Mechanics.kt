@@ -242,6 +242,9 @@ sealed interface Mechanic {
     @Serializable @SerialName("must-be-blocked") data object MustBeBlocked : Mechanic
     /** Assigns combat damage equal to its toughness rather than its power (CR 510.1). */
     @Serializable @SerialName("damage-by-toughness") data object AssignsDamageByToughness : Mechanic
+    /** Lethal damage dealt to it is determined by its power rather than its toughness: it is destroyed once the damage marked on
+     * it is at least its power (CR 704.5g, 120.6), and so is lethal damage for trample and excess damage (CR 702.19b, 120.4a). */
+    @Serializable @SerialName("lethal-damage-by-power") data object LethalDamageByPower : Mechanic
     /** May assign its combat damage as though it weren't blocked (card text; no general rule). */
     @Serializable @SerialName("damage-as-unblocked") data object AssignsDamageAsThoughUnblocked : Mechanic
     /** Assigns no combat damage. */

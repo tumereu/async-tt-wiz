@@ -5144,6 +5144,11 @@ internal class Sentences(
 
     /** iko: static abilities. */
     private fun ikoStatic(line: String): Ability? {
+        // iko chunk 06a: Zilortha: "Lethal damage dealt to creatures you control is determined by their power rather than their toughness."
+        // (the state-based action, trample's assignment and excess damage, CR 704.5g, 702.19b, 120.4a)
+        Iko.LETHAL_DAMAGE_BY_POWER.matchEntire(line)?.let { m ->
+            return Ability.Static(listOf(Mechanic.LethalDamageByPower), affects = Affected.Objects(Filters.objects(m.groupValues[1]) ?: return null))
+        }
         // iko chunk 05b: Grimdancer: "This creature enters with your choice of two different counters on it from among menace, deathtouch, and
         // lifelink." (chosen one at a time as the replacement applies, each unlike those chosen before, CR 614.1c, 614.12; keyword counters, CR 122.1b)
         Iko.ENTERS_WITH_CHOICE_OF_DIFFERENT_COUNTERS.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
@@ -5202,6 +5207,17 @@ internal class Sentences(
 
     /** iko: wordings of several sentences read as a whole. */
     private fun ikoWhole(text: String, context: Context): List<Step>? {
+        // iko chunk 06a: Lukka, Coppercoat Outcast: "Exile the top three cards of your library. Creature cards exiled this way gain "You may cast
+        // this card from exile as long as you control a Lukka planeswalker."" (the cards' own permission while they stay exiled, their owner, you,
+        // casts them, CR 113.6f, 109.5; the condition judged as each is cast; a card leaving exile is a new object, CR 400.7)
+        Iko.EXILE_TOP_N_THOSE_GAIN_MAY_CAST_AS_LONG_AS.matchEntire(text)?.let { m ->
+            val n = Numbers.count(m.groupValues[1]) ?: return null
+            val kind = Filters.noun(m.groupValues[2].lowercase() + " card") ?: return null
+            val condition = Conditions.condition(m.groupValues[3], self) ?: return null
+            return listOf(Step.Do(Effect.Move(Objects.LibraryCards(Players.You, Value.Fixed(n), fromTop = true), Destination(Zone.Exile), postBind = "exiled")),
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, arcanum.api.PlayKind.Cast, holder = PlayerFilter.You, condition = condition)),
+                    Affected.Objects(Objects.Where(Objects.Bound("exiled"), kind)), arcanum.api.Duration.Indefinitely)))
+        }
         // iko chunk 05a: Titans' Nest: "Add {C}. Spend this mana only to cast a spell that's one or more colors without {X} in its mana cost." (a
         // spell with a quality after the noun, CR 106.6)
         Iko.ADD_MANA_ONLY_FOR_A_SPELL_THAT.matchEntire(text)?.let { m ->
@@ -5571,9 +5587,11 @@ internal class Sentences(
         // stx chunk 04: Tanazir Quandrix: "you may have the base power and toughness of other creatures you control become equal to Tanazir
         // Quandrix's power and toughness until end of turn." (layer 7b; the creatures and numbers fixed as it resolves, CR 613.4b, 611.2c, 608.2h)
         Stx.MAY_HAVE_BASE_PT_OF_BECOME_EQUAL.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
-            val creatures = Filters.objects(m.groupValues[1], self) ?: return null
             val power = Value.Of(arcanum.api.NumericProperty.Power, Objects.Self, arcanum.api.Combine.Single)
             val toughness = Value.Of(arcanum.api.NumericProperty.Toughness, Objects.Self, arcanum.api.Combine.Single)
+            // iko chunk 06a: Exuberant Wolfbear: "... of target Human you control become equal to this creature's ..." (targeted as it triggers, CR 603.3d)
+            val creatures = (if (m.groupValues[1].startsWith("target ")) spmTargetSubject(m.groupValues[1], context) else Filters.objects(m.groupValues[1], self))
+                ?: return null
             return listOf(Step.May(listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetPowerToughness(power, toughness)), Affected.Objects(creatures),
                 arcanum.api.Duration.EndOfTurn))), player = Players.You))
         }
@@ -17238,7 +17256,11 @@ internal class Sentences(
         // fra chunk 08: "Exile target creature or planeswalker you control. Reveal cards from the top of your library until you reveal a
         // creature or planeswalker card. Put that card onto the battlefield and the rest on the bottom of your library in a random order."
         Fra.REVEAL_UNTIL.matchEntire(sentence)?.let { m ->
-            val filter = Filters.noun(m.groupValues[1]) ?: return null
+            // iko chunk 06a: "with greater mana value": than the object exiled just before (its target), as it last existed (CR 608.2h)
+            val than = if (m.groupValues[2].isEmpty()) null
+                else context.it ?: context.targets.singleOrNull { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return null
+            val greater = than?.let { ObjectFilter.ManaValue(arcanum.api.Comparison.Greater, Value.Of(arcanum.api.NumericProperty.ManaValue, it, arcanum.api.Combine.Single)) }
+            val filter = (Filters.noun(m.groupValues[1]) ?: return null).let { if (greater == null) it else Filters.all(it, greater) }
             context.seen = "rest"
             return listOf(Step.Do(Effect.RevealUntil(filter, Players.You, Value.Fixed(1), reveal = true, foundBind = "found", restBind = "rest")))
         }
@@ -27753,14 +27775,18 @@ internal class Sentences(
         // source of its own damage, all dealt at once, CR 120.3)
         Inr.EACH_DEALS_POWER_TO_THAT.matchEntire(sentence)?.let { m ->
             val filter = Filters.noun(m.groupValues[1])
+            val opponents = m.groupValues[3] == "each opponent"
             val to = if (m.groupValues[3] == "that creature") context.targets.lastOrNull { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }
+                else if (opponents || filter == null) null
                 else m.groupValues[3].removePrefix("target ").let { noun -> Filters.noun(noun)?.let { context.target(Filters.slotName(noun), it) } }
-            if (filter != null && to != null) {
+            if (filter != null && (to != null || opponents)) {
                 val each = Objects.Bound("source")
                 val amount = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { Value.Fixed(it.toInt()) }
                     ?: Value.Of(arcanum.api.NumericProperty.Power, each, arcanum.api.Combine.Single)
+                // iko chunk 06a: "to each opponent": every creature to every opponent, one damage event (CR 120.3, 608.2f)
+                val recipients = if (opponents) arcanum.api.Recipients(players = Players.Each(PlayerFilter.Opponent)) else arcanum.api.Recipients(objects = to)
                 return listOf(Step.ForEach(arcanum.api.Each.Objects(Objects.Each(filter)), bind = "source", together = true, steps = listOf(
-                    Step.Do(Effect.DealDamage(arcanum.api.Recipients(objects = to), amount, each)))))
+                    Step.Do(Effect.DealDamage(recipients, amount, each)))))
             }
         }
         // inr chunk 08: "Exchange target opponent's life total with this creature's toughness." (CR 701.12g)
@@ -30469,7 +30495,9 @@ internal class Sentences(
             val quality = ObjectFilter.Where(arcanum.api.Condition.Or(listOf(
                 arcanum.api.Condition.And(listOf(arcanum.api.Condition.Chose("quality", "odd"), odd)),
                 arcanum.api.Condition.And(listOf(arcanum.api.Condition.Chose("quality", "even"), arcanum.api.Condition.Not(odd))))))
-            return listOf(Step.Do(Effect.Destroy(Objects.Each(Filters.all(Filters.noun(m.groupValues[1]) ?: return null, quality)))))
+            val each = Objects.Each(Filters.all(Filters.noun(m.groupValues[2]) ?: return null, quality))
+            // iko chunk 06a: "Exile each creature with mana value of the chosen quality."
+            return if (m.groupValues[1] == "Exile") exile(each) else listOf(Step.Do(Effect.Destroy(each)))
         }
         // msh chunk 10: '{2}: If this Equipment isn't a creature, it becomes a 0/0 Construct Hero artifact creature with flying and "This
         // creature gets +1/+1 for each artifact you control" until end of turn.'
@@ -34989,9 +35017,12 @@ internal class Sentences(
             return Ability.Activated(cost(m.groupValues[1]) ?: return null, Instructions(steps = listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetPowerToughness(value, null)),
                 arcanum.api.Affected.Objects(Objects.Self), arcanum.api.Duration.EndOfTurn)))), rules())
         }
-        // "This creature can't be blocked except by three or more creatures." (CR 509.1b)
-        Fin.CANT_BE_BLOCKED_EXCEPT_BY_N.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            return Ability.Static(listOf(Mechanic.MinimumBlockers(Numbers.count(m.groupValues[2]) ?: return null)), affects = arcanum.api.Affected.Objects(Objects.Self))
+        // "This creature can't be blocked except by three or more creatures." (CR 509.1b); iko chunk 06a: "Each creature you control with menace
+        // can't be blocked except by three or more creatures."
+        Fin.CANT_BE_BLOCKED_EXCEPT_BY_N.matchEntire(line)?.let { m ->
+            val who = if (isSelf(m.groupValues[1])) Objects.Self
+                else Filters.noun(m.groupValues[1].removePrefix("Each ").takeIf { it != m.groupValues[1] } ?: return@let)?.let { Objects.Each(it) } ?: return@let
+            return Ability.Static(listOf(Mechanic.MinimumBlockers(Numbers.count(m.groupValues[2]) ?: return null)), affects = arcanum.api.Affected.Objects(who))
         }
         // "When this Equipment enters, you may attach it to target creature you control. If you do, that creature gains first strike until end of turn and
         // must be blocked this turn if able."

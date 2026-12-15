@@ -28,7 +28,7 @@ internal object Isd {
     val WOULD_BE_DEALT_DAMAGE_PREVENT_AND = Regex("""If (?:(.+?) would be dealt damage|(?:damage would be dealt to|an? (source|creature) would deal (combat |)damage to) (.+?))(?: while (?:it|this \w+|[A-Z][\w',-]*) has an? (\S+) counter on it)?, prevent that damage(?: and|\.) (.+)\.""") // m21 chunk 02: a source would deal
     // isd chunk 06: Kessig Cagebreakers
     val CREATE_TAPPED_AND_ATTACKING_FOR_EACH = Regex("""[Cc]reate (an? .+? token) that's tapped and attacking for each (.+)\.""")
-    val HAS_KEYWORD = Regex("""(it|this \w+) has ([a-z][a-z ]*)""")
+    val HAS_KEYWORD = Regex("""(it|this \w+) (has|doesn't have) ([a-z][a-z ]*)""")
     // isd chunk 01: Memory's Journey
     val TARGET_PLAYER_SHUFFLES_UP_TO_FROM_GRAVEYARD = Regex("""Target player shuffles up to (\w+) target cards from their graveyard into their library\.""")
     // isd chunk 01: Divine Reckoning: "Each player chooses a creature they control. Destroy the rest." (the rest of that kind of permanent)
@@ -111,10 +111,11 @@ internal object IsdPhrases {
             return arcanum.api.Condition.Not(arcanum.api.Condition.ObjectMatches(arcanum.api.Objects.Self,
                 arcanum.api.ObjectFilter.ThisTurn(arcanum.api.EventPattern.Attack(arcanum.api.ObjectFilter.Is(arcanum.api.Objects.Self)))))
         }
-        // isd chunk 06: "it has defender", "this creature has flying" (CR 702.3)
+        // isd chunk 06: "it has defender", "this creature has flying" (CR 702.3); iko chunk 06a: "it doesn't have first strike"
         Isd.HAS_KEYWORD.matchEntire(text)?.takeIf { it.groupValues[1] == "it" || it.groupValues[1] in self }?.let { m ->
-            val keyword = OracleParser.keyword(m.groupValues[2]) ?: return null
-            return arcanum.api.Condition.ObjectMatches(arcanum.api.Objects.Self, arcanum.api.ObjectFilter.HasKeyword(keyword.kind))
+            val keyword = OracleParser.keyword(m.groupValues[3]) ?: return null
+            val has = arcanum.api.Condition.ObjectMatches(arcanum.api.Objects.Self, arcanum.api.ObjectFilter.HasKeyword(keyword.kind))
+            return if (m.groupValues[2] == "has") has else arcanum.api.Condition.Not(has)
         }
         return null
     }

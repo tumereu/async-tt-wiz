@@ -293,7 +293,8 @@ internal object Combat {
         val chars = snap.view[target]?.characteristics
         if (chars != null && chars.isType(CardType.Planeswalker) && !chars.isType(CardType.Creature))
             return ((snap.state.obj(target)?.counters(arcanum.api.CounterKind.Loyalty) ?: 0) - other).coerceAtLeast(0)
-        val remaining = ((chars?.toughness ?: 0) - (snap.state.obj(target)?.damage ?: 0) - other).coerceAtLeast(0)
+        // iko: under "lethal damage ... is determined by their power" the blocker's power (CR 702.19b, 120.6)
+        val remaining = ((snap.view[target]?.lethalDamageMeasure ?: 0) - (snap.state.obj(target)?.damage ?: 0) - other).coerceAtLeast(0)
         return if (remaining > 0 && has(snap, source, Mechanic.Deathtouch)) 1 else remaining
     }
 

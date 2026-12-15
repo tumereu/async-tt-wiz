@@ -139,7 +139,7 @@ internal object Fra {
     // otj chunk 10: "it becomes a copy of up to one other target creature until end of turn"
     // otj chunk 11: ", except he has hexproof"
     val BECOMES_COPY_OF_TARGET_UNTIL_EOT = Regex("""(.+?) becomes a copy of (up to one )?(other |another )?target (.+?) until end of turn(?:, except (?:it|he|she|they) (has .+))?\.""")
-    val PUT_COUNTERS_ON_IT = Regex("""Put (a|an|X|two|three) (\S+) counters? on (?:it|that creature)\.""")
+    val PUT_COUNTERS_ON_IT = Regex("""Put (a|an|X|two|three) (first strike|double strike|\S+) counters? on (?:it|that creature)\.""") // iko chunk 06b: two-word kinds
     val PUT_COUNTER_ON_EACH_OF_THOSE = Regex("""Put an? (\S+) counter on each of those creatures( you don't control| you control)?\.""")
     val IT_FIGHTS_TARGET = Regex("""It fights target (.+)\.""")
     val LOYALTY_AT_INSTANT_SPEED = Regex("""Until end of turn, you may activate loyalty abilities of (.+?) on any player's turn any time you could cast an instant\.""")

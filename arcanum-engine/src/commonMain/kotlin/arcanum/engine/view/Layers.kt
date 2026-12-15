@@ -537,7 +537,8 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 // afr chunk 09: an ability another effect or object grants (or an object grants itself) defines nothing: it applies in its
                 // ordinary layer by timestamp (CR 604.3a(2), (4))
                 cda = ability.characteristicDefining && instance.origin !is AbilityOrigin.FromEffect && instance.origin !is AbilityOrigin.FromAbility,
-                mechanics = ability.mechanics, you = you, self = id, names = Bindings.EMPTY,
+                // m21 fixes: a granted ability reads its granter's choices (CR 607.1a, 607.2d)
+                mechanics = ability.mechanics, you = you, self = id, names = arcanum.engine.query.GrantedMemory.names(state, id, instance.origin),
                 affects = ability.affects, locked = null, condition = ability.condition,
                 holder = id, instance = instance, effect = null,
             )

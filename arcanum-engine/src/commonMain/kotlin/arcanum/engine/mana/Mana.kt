@@ -151,7 +151,8 @@ internal object Mana {
         val instantOrSorcery = ov.characteristics?.let { it.isType(CardType.Instant) || it.isType(CardType.Sorcery) } == true
         if (o.zone !in Functioning.zones(ability, instantOrSorcery)) return "it doesn't work from ${o.zone} (CR 113.6)"
         val controller = snap.board.controller(id) ?: o.owner
-        val eval = snap.evaluator(controller, self = id)
+        // m21 fixes: a granted ability's condition reads its granter's choices (CR 607.1a, 607.2d)
+        val eval = snap.evaluator(controller, self = id, names = arcanum.engine.query.GrantedMemory.names(snap.state, id, instance.origin))
         if (!eval.matches(ability.rules.activatedBy, player)) return "$player may not activate it (CR 602.2)"
         if (ability.rules.condition?.let { eval.holds(it) } == false) return "its condition isn't met (CR 602.5b)"
         if (ov.has { it is Mechanic.CantBeActivated && (it.manaAbilities || !ability.isManaAbility()) }) return "an effect says it can't be activated (CR 602.5)"
@@ -475,7 +476,9 @@ internal object Mana {
     private fun sourcesOf(snap: Snapshot, player: PlayerId, id: ObjectId, inst: AbilityInstance, triggers: List<ManaTrigger>, reserved: Reserved,
         given: List<List<ObjectId>>? = null): List<Source> {
         val ability = inst.ability as Ability.Activated
-        val eval = snap.evaluator(player, self = id)
+        // m21 fixes: a granted mana ability reads its granter's choices (CR 607.1a, 607.2d)
+        val granted = arcanum.engine.query.GrantedMemory.names(snap.state, id, inst.origin)
+        val eval = snap.evaluator(player, self = id, names = granted)
         val you = snap.state.player(player)
         // CR 701.59a: collecting evidence as a cost is the exile it is (what the payment's activation asks, Costs.total)
         val parts = ability.cost.parts.map { p ->
@@ -594,7 +597,7 @@ internal object Mana {
         }
         return combos.flatMap { combo -> picked.map { combo to it } }.mapNotNull { (combo, choices) ->
             // An amount it announces: its colours are read with one mana (the search leaves it out: [Source.unknown])
-            var names = ability.instructions.announced.fold(Bindings.EMPTY) { b, name -> b.with(name, NamedValue.Number(1)) }
+            var names = ability.instructions.announced.fold(granted) { b, name -> b.with(name, NamedValue.Number(1)) }
             val taps = mutableSetOf<ObjectId>()
             val away = leaves.toMutableSet()
             combo.forEach { (part, ids) ->

@@ -69,7 +69,8 @@ internal object Mom {
     val IT_GAINS_QUOTED = Regex("""It gains "(.+)"\.?""")
     // mom chunk 07: Breach the Multiverse
     val FOR_EACH_PLAYER_CHOOSE_IN_THEIR_GRAVEYARD = Regex("""For each (player|opponent), choose an? (.+?) in that player's graveyard\.""")
-    val PUT_THOSE_CARDS_ONTO_BATTLEFIELD_UNDER_YOUR_CONTROL = Regex("""Put those cards onto the battlefield( tapped)? under your control\.""")
+    // iko chunk 02: also "Put those permanent cards onto the battlefield." (the cards found, put there by their owner, you)
+    val PUT_THOSE_CARDS_ONTO_BATTLEFIELD_UNDER_YOUR_CONTROL = Regex("""Put those (?:[a-z]+ )?cards onto the battlefield( tapped)?( under your control)?\.""")
     // mom chunk 07: Breach the Multiverse "each creature you control becomes a Phyrexian in addition to its other types" (no duration)
     val EACH_BECOMES_SUBTYPE_IN_ADDITION = Regex("""[Ee]ach (.+?) becomes an? ([A-Z][a-z]+) in addition to its other types\.""")
     // mom chunk 09: Holy Frazzle-Cannon "put a +1/+1 counter on that creature and each other creature you control that shares a creature type with it"

@@ -2382,6 +2382,8 @@ internal object Values {
         }
         // dsk chunk 03: "the number of counters on this creature" (every kind; as it last existed once it has left, CR 608.2h)
         if (text == "the number of counters on this creature") return Value.Of(arcanum.api.NumericProperty.Counters(null), Objects.Self, Combine.Single)
+        // iko chunk 02: "the number of times this creature has mutated" (CR 702.140c-d)
+        if (text == "the number of times this creature has mutated") return Value.Of(arcanum.api.NumericProperty.TimesMutated, Objects.Self, Combine.Single)
         // mh3 chunk 04: "the number of counters on permanents you control": every counter of every kind on those permanents added up
         Mh3.NUMBER_OF_COUNTERS_ON.matchEntire(text)?.let { m ->
             return Value.Of(arcanum.api.NumericProperty.Counters(null), Filters.objects(m.groupValues[1]) ?: return null, Combine.Total)

@@ -7,4 +7,6 @@ internal object Iko {
     val CYCLED_SHUFFLE_OR_PUT_ONTO_BATTLEFIELD = Regex("""Shuffle it into your library from your graveyard\. If you've cycled a card named (.+?) (\w+) or more times this game, put it onto the battlefield from your graveyard instead\.""")
     // iko chunk 01: Unpredictable Cyclone
     val CYCLING_WOULD_DRAW_INSTEAD_EXILE_UNTIL_SHARES = Regex("""If a cycling ability of (another )?(.+?) would cause you to draw a card, instead exile cards from the top of your library until you exile a card that shares a card type with the cycled card\. You may cast that card without paying its mana cost\. Then put the exiled cards that weren't cast this way on the bottom of your library in a random order\.""")
+    // iko chunk 02: Illuna, Apex of Wishes
+    val PUT_IT_ONTO_BATTLEFIELD_OR_INTO_HAND = Regex("""Put (?:it|that card) onto the battlefield or into your hand\.""")
 }

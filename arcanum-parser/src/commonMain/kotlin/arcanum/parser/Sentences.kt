@@ -5080,8 +5080,14 @@ internal class Sentences(
     // ---- iko: Ikoria: Lair of Behemoths wordings (the set's parser tests, sets/iko/IkoChunk*Test.kt); regexes in [Iko]
 
     /** iko: single sentences. */
-    @Suppress("UNUSED_PARAMETER")
     private fun ikoEffect(sentence: String, context: Context): List<Step>? {
+        // iko chunk 02: Illuna, Apex of Wishes: "Put that card onto the battlefield or into your hand." (you choose as it resolves, CR 608.2d)
+        if (Iko.PUT_IT_ONTO_BATTLEFIELD_OR_INTO_HAND.matches(sentence)) {
+            val it = context.it ?: return null
+            return listOf(Step.Choose(arcanum.api.Choice.Option(listOf("battlefield", "hand")), bind = "destination", chooser = Players.You),
+                Step.If(arcanum.api.Condition.Chose("destination", "battlefield"), then = listOf(Step.Do(Effect.Move(it, Destination(Zone.Battlefield)))),
+                    otherwise = listOf(Step.Do(Effect.Move(it, Destination(Zone.Hand))))))
+        }
         return null
     }
 
@@ -15056,11 +15062,15 @@ internal class Sentences(
         }
         // "Exile cards from the top of your library until you exile a nonland card." (each card exiled as it is turned over;
         // "that card" is the one found; trk chunk 08: exiled face up, not revealed, CR 406.3, 701.20a)
+        // iko chunk 02: "until you exile X permanent cards, where X is ..." (X of the "where" clause; "those permanent cards" are the found ones)
         BlbGaps2.EXILE_UNTIL.matchEntire(sentence)?.let { m ->
-            val filter = Filters.noun(m.groupValues[1].removeArticle()) ?: return null
+            val what = m.groupValues[1]
+            val counted = what.startsWith("X ") && context.definedX != null
+            val filter = Filters.noun(if (counted) what.removePrefix("X ") else what.removeArticle()) ?: return null
             context.it = Objects.Bound(FOUND)
-            return listOf(Step.Do(Effect.RevealUntil(filter, library = Players.You, count = Value.Fixed(1), reveal = false, into = Zone.Exile,
-                foundBind = FOUND, restBind = REST)))
+            if (counted) context.them = Objects.Bound(FOUND)
+            return listOf(Step.Do(Effect.RevealUntil(filter, library = Players.You, count = if (counted) context.definedX!! else Value.Fixed(1), reveal = false,
+                into = Zone.Exile, foundBind = FOUND, restBind = REST)))
         }
         // "You may cast that card by discarding a card rather than paying its mana cost." (an alternative cost, CR 118.9,
         // cast while the ability resolves, CR 608.2g)
@@ -26995,7 +27005,8 @@ internal class Sentences(
         }
         Mom.PUT_THOSE_CARDS_ONTO_BATTLEFIELD_UNDER_YOUR_CONTROL.matchEntire(sentence)?.let { m ->
             val those = context.it as? Objects.Bound ?: return null
-            return listOf(Step.Do(Effect.Move(those, Destination(Zone.Battlefield, tapped = m.groupValues[1].isNotEmpty(), controller = Players.You))))
+            return listOf(Step.Do(Effect.Move(those, Destination(Zone.Battlefield, tapped = m.groupValues[1].isNotEmpty(),
+                controller = if (m.groupValues[2].isNotEmpty()) Players.You else null))))
         }
         // mom chunk 07: a type change with no duration lasts indefinitely, on the objects that were affected as it resolved (CR 611.2c, 613.1d)
         Mom.EACH_BECOMES_SUBTYPE_IN_ADDITION.matchEntire(sentence)?.let { m ->
@@ -33658,12 +33669,14 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Move(Objects.Self, Destination(Zone.Battlefield, transformed = true))))
         }
         // fin chunk 04: "Return any number of target creature cards with total mana value 6 or less from your graveyard to the battlefield."
+        // iko chunk 02: or "with total power 10 or less" (each card's power in the graveyard, CR 208.1, 601.2c)
         Fin.RETURN_ANY_NUMBER_TOTAL.matchEntire(sentence)?.let { m ->
             val noun = m.groupValues[1]
             val filter = Filters.all(Filters.noun(noun) ?: return null, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))
             val name = Filters.slotName(noun)
+            val property = if (m.groupValues[2] == "power") arcanum.api.NumericProperty.Power else arcanum.api.NumericProperty.ManaValue
             context.targets += TargetSlot(name, TargetKind.Objects(filter), min = Value.Fixed(0), max = null,
-                totalAtMost = arcanum.api.Choice.TotalLimit(arcanum.api.NumericProperty.ManaValue, Value.Fixed(m.groupValues[2].toInt())))
+                totalAtMost = arcanum.api.Choice.TotalLimit(property, Value.Fixed(m.groupValues[3].toInt())))
             return listOf(Step.Do(Effect.Move(Objects.Target(name), Destination(Zone.Battlefield))))
         }
         // fin chunk 04: "Put up to one enchantment card milled this way into your hand." after milling (CR 701.17)

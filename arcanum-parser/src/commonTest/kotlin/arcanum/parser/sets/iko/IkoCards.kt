@@ -259,3 +259,17 @@ val youCycleThis: Trigger = on(EventPattern.Cycle(isSelf, PlayerFilter.You))
 val youCycleAnother: Trigger = on(EventPattern.Cycle(another, PlayerFilter.You))
 /** "{T}: Add {A}, {B}, or {C}." */
 fun tapForOneOf(vararg colors: Color): Ability = activated(cost(tap), add(arcanum.api.ManaKind.Choose(amount = n(1), colors = colors.map { ColorRef.Literal(it) })))
+
+// ---- Mutate (chunk 02)
+/** "Mutate [cost]" (CR 702.140a). */
+fun mutate(text: String): Keyword = Keyword.Mutate(manaCost(text))
+/** "Whenever this creature mutates" (CR 702.140d). */
+val wheneverThisMutates: Trigger = on(EventPattern.Mutates(isSelf))
+/** "the number of times this creature has mutated" (CR 702.140c-d). */
+val timesMutated: Value = Value.Of(NumericProperty.TimesMutated, Objects.Self, Combine.Single)
+/** "each opponent sacrifices a [filter] of their choice" (CR 701.21a): each chooses one they control, then all are sacrificed together. */
+fun eachOpponentSacrificesA(filter: ObjectFilter): Step = Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Opponent)), bind = "opponent",
+    together = true, steps = listOf(
+        Step.Choose(arcanum.api.Choice.Objects(and(filter, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound("opponent")))), n(1), n(1)),
+            bind = "sacrificed", chooser = Players.Bound("opponent")),
+        Step.Do(Effect.Sacrifice(Objects.Bound("sacrificed")))))

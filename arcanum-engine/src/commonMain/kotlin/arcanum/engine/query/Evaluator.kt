@@ -5,6 +5,7 @@ import arcanum.engine.state.dealtCombatDamage
 import arcanum.engine.state.dealtDamage
 import arcanum.engine.state.goadedBy
 import arcanum.engine.state.faceParts
+import arcanum.engine.state.mergedAbove
 import arcanum.engine.state.mergedBelow
 import arcanum.engine.state.prepareSpellOf
 import arcanum.engine.state.protector
@@ -976,6 +977,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             NumericProperty.CreatureTypes -> c?.let { if (it.allCreatureTypes) Subtypes.creatureTypeCount else creatureTypes(it).distinct().size } ?: 0
             // CR 709.5c
             NumericProperty.UnlockedDoors -> o?.marks.orEmpty().count { it is arcanum.api.ObjectMark.Unlocked }
+            // iko: each mutating spell that merged with it is one component above or below its own card (CR 702.140c-d, 731.2)
+            NumericProperty.TimesMutated -> o?.let { it.mergedAbove.size + it.mergedBelow.size } ?: 0
             // mom: coloured mana symbols in its mana cost, each counted once (CR 107.4, 202.1)
             NumericProperty.ColoredManaSymbols -> c?.manaCost?.symbols.orEmpty().count { s ->
                 s is arcanum.api.ManaSymbol.Colored || s is arcanum.api.ManaSymbol.Hybrid || s is arcanum.api.ManaSymbol.GenericHybrid ||

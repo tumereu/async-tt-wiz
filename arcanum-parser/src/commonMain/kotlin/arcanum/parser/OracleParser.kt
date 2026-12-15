@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 238
+    const val VERSION: Int = 239
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -1014,10 +1014,25 @@ object OracleParser {
     /** chunk 45: "Each permanent card in your starting deck has mana value 2 or less": every card of the deck is either not
      * such a card or has that mana value. */
     private fun companionCards(condition: String): arcanum.api.ObjectFilter? {
+        // iko chunk 03: "Your starting deck contains only cards with even mana values." / "… only cards with odd mana values and land cards."
+        STARTING_DECK_CONTAINS_ONLY.matchEntire(condition)?.let { m ->
+            val kinds = m.groupValues[1].split(" and ").map { Filters.noun(it) ?: return null }
+            return if (kinds.size == 1) kinds.single() else arcanum.api.ObjectFilter.Or(kinds)
+        }
+        // iko chunk 03: "No card in your starting deck has more than one of the same mana symbol in its mana cost."
+        if (condition == "No card in your starting deck has more than one of the same mana symbol in its mana cost.")
+            return arcanum.api.ObjectFilter.Not(arcanum.api.ObjectFilter.RepeatedManaSymbol)
         val m = EACH_CARD_IN_STARTING_DECK.matchEntire(condition) ?: return null
         val cards = Filters.noun(m.groupValues[1]) ?: return null
-        return arcanum.api.ObjectFilter.Or(listOf(arcanum.api.ObjectFilter.Not(cards),
-            arcanum.api.ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost, arcanum.api.Value.Fixed(m.groupValues[2].toInt()))))
+        val quality = when {
+            m.groupValues[2].isNotEmpty() -> arcanum.api.ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost, arcanum.api.Value.Fixed(m.groupValues[2].toInt()))
+            // iko chunk 03: "Each creature card in your starting deck is a Cat, Elemental, Nightmare, Dinosaur, or Beast card."
+            m.groupValues[3].isNotEmpty() -> m.groupValues[3].split(LazyRegexes.OR_LIST).map { Filters.noun(it) ?: return null }
+                .let { if (it.size == 1) it.single() else arcanum.api.ObjectFilter.Or(it) }
+            // iko chunk 03: "Each permanent card in your starting deck has an activated ability." (keyword ones too: equip, cycling, CR 602.1)
+            else -> arcanum.api.ObjectFilter.HasAbilityKind(arcanum.api.AbilityKind.Activated)
+        }
+        return arcanum.api.ObjectFilter.Or(listOf(arcanum.api.ObjectFilter.Not(cards), quality))
     }
 
     /** Longest names first, so "Double strike" or "Multikicker" is never read as a shorter name. */
@@ -1070,7 +1085,8 @@ object OracleParser {
     private val PROTOTYPE = Regex("""Prototype ((?:\{[^}]+\})+) — (\d+)/(\d+)""")
     private val BESTOW_COST = Regex("""Bestow—(.+?)\.?""")
     private val COMPANION = Regex("""Companion — (.+)""")
-    private val EACH_CARD_IN_STARTING_DECK = Regex("""Each (.+?) in your starting deck has mana value (\d+) or less\.""")
+    private val EACH_CARD_IN_STARTING_DECK = Regex("""Each (.+?) in your starting deck (?:has mana value (\d+) or less|is an? (.+?) card|(has an activated ability))\.""")
+    private val STARTING_DECK_CONTAINS_ONLY = Regex("""Your starting deck contains only (.+?)\.""")
     // chunk 50
     // isd chunk 06, otj chunk 12: also a creature type, "protection from Zombies", "protection from Coyotes" (CR 702.16a)
     // isd chunk 07: "protection from non-Human creatures"

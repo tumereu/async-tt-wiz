@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 249
+    const val VERSION: Int = 251
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -990,6 +990,10 @@ object OracleParser {
                 "everything" -> arcanum.api.ObjectFilter.Any
                 // dmr chunk 06: "protection from the chosen color" (the color chosen as this permanent entered, CR 607.2a)
                 "the chosen color" -> arcanum.api.ObjectFilter.OfColor(arcanum.api.ColorRef.Remembered("color"))
+                // thb chunk 07b: Haktos: "protection from each mana value other than the chosen number" (the number chosen as it entered, CR 607.2d;
+                // every object has a mana value, 0 for tokens and lands, CR 202.3)
+                "each mana value other than the chosen number" -> arcanum.api.ObjectFilter.Not(
+                    arcanum.api.ObjectFilter.ManaValue(arcanum.api.Comparison.Equal, arcanum.api.Value.Remembered("number")))
                 // mh3 chunk 11: "protection from spells and from permanents that were cast this turn" (either quality, CR 702.16a; a
                 // permanent was cast this turn when it entered this turn as a cast spell, CR 400.7d)
                 else -> quality.split(" and from ").map { q ->
@@ -1095,7 +1099,7 @@ object OracleParser {
     // isd chunk 07: "protection from non-Human creatures"
     // mh3 chunk 11: "protection from spells and from permanents that were cast this turn": one ability of either quality
     // khm chunk 10: also "protection from God creatures" (a creature type and a card type, CR 702.16a)
-    private val PROTECTION = Regex("""[Pp]rotection from ([A-Za-z]+(?: and from [a-z ]+)?|(?:non-)?[A-Z][a-z]+ [a-z]+|the chosen color)""")
+    private val PROTECTION = Regex("""[Pp]rotection from ([A-Za-z]+(?: and from [a-z ]+)?|(?:non-)?[A-Z][a-z]+ [a-z]+|the chosen color|each mana value other than the chosen number)""") // thb chunk 07b: each mana value other than …
     private val PROTECTION_LIST_ITEM = Regex("""(?:and )?from ([A-Za-z]+)""")
     // chunk 55
     private val LEVEL_PT = Regex("""(\d+)/(\d+)""")

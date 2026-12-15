@@ -5142,6 +5142,33 @@ internal class Sentences(
 
     /** iko: wordings of several sentences read as a whole. */
     private fun ikoWhole(text: String, context: Context): List<Step>? {
+        // iko chunk 04: Mythos of Snapdax: "Each player chooses …, then sacrifices the rest. If {B}{R} was spent to cast this spell, you choose the
+        // permanents for each player instead." (the same steps with you as the chooser of each player's permanents; checked as it resolves, CR 608.2c)
+        Iko.YOU_CHOOSE_FOR_EACH_PLAYER_INSTEAD.matchEntire(text)?.let { m ->
+            val condition = Conditions.condition(m.groupValues[2], self) ?: return@let
+            val steps = effect(m.groupValues[1] + ".", context) ?: return@let
+            val each = steps.singleOrNull() as? Step.ForEach ?: return@let
+            val instead = each.copy(steps = each.steps.map { if (it is Step.Choose && it.chooser == Players.Bound(each.bind)) it.copy(chooser = Players.You) else it })
+            if (instead == each) return@let
+            return listOf(Step.If(condition, then = listOf(instead), otherwise = steps))
+        }
+        // iko chunk 04: Ram Through: "Target creature you control deals damage equal to its power to target creature you don't control. If the
+        // creature you control has trample, excess damage is dealt to that creature's controller instead." (checked as it resolves; the damage
+        // beyond lethal goes to the damaged creature's controller in the same event, CR 120.4a)
+        Iko.IF_HAS_KEYWORD_EXCESS_TO_CONTROLLER.matchEntire(text)?.let { m ->
+            val keyword = OracleParser.keyword(m.groupValues[3]) ?: return@let
+            val targets = context.targets.size
+            val steps = effect(m.groupValues[1] + ".", context)
+            val damage = (steps?.singleOrNull() as? Step.Do)?.effect as? Effect.DealDamage
+            val subject = if (m.groupValues[2] == "it") damage?.source else context.slotFor(m.groupValues[2].removePrefix("the "))
+            val objects = damage?.to?.objects
+            if (damage == null || subject == null || objects == null || damage.to.players != null) {
+                while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex)
+                return@let
+            }
+            return listOf(Step.If(arcanum.api.Condition.ObjectMatches(subject, ObjectFilter.HasKeyword(keyword.kind)),
+                then = listOf(Step.Do(damage.copy(excessTo = Recipients(players = Players.ControllerOf(objects))))), otherwise = steps))
+        }
         // iko chunk 03: Yorion: "exile any number of other nonland permanents you own and control. Return those cards to the battlefield at the
         // beginning of the next end step." (chosen as it resolves; the exiled cards are new objects, CR 400.7, 603.7; under the control of the
         // player putting them there, CR 110.2a)
@@ -5308,6 +5335,8 @@ internal class Sentences(
         Stx.UNTIL_YOUR_NEXT_TURN_CANT_ATTACK_BLOCK_ACTIVATE.matchEntire(sentence)?.let { m ->
             val noun = m.groupValues[1]
             val objects = if (noun == "it") context.it ?: return null
+                // iko chunk 04: "those permanents": the targets of the sentence before (the ones still legal, CR 608.2b)
+                else if (noun.startsWith("those ")) context.targets.lastOrNull()?.let { Objects.Target(it.name) } ?: context.them ?: return null
                 else if (noun.startsWith("target ")) context.target(Filters.slotName(noun.removePrefix("target ")), Filters.noun(noun.removePrefix("target ")) ?: return null)
                 else return null
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantAttack(), Mechanic.CantBlock(ObjectFilter.Any), Mechanic.CantBeActivated(manaAbilities = true)),
@@ -11095,6 +11124,21 @@ internal class Sentences(
             val then = condition?.let { effect(m.groupValues[1] + ".", context) }
             if (condition != null && then != null) return listOf(Step.If(condition, then = then))
             while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex)
+            // iko chunk 04: Mythos of Nethroi: "Destroy target nonland permanent if it's a creature or if {G}{W} was spent to cast this spell."
+            // ("it" is the target the effect names, so the effect is read first; checked as it resolves, CR 608.2b)
+            if (condition == null && Iko.ITS_A_TYPE.containsMatchIn(m.groupValues[2])) {
+                val before = context.it
+                val effect = effect(m.groupValues[1] + ".", context)
+                val subject = context.targets.drop(targets).singleOrNull()?.let { Objects.Target(it.name) }
+                val parts = if (effect == null || subject == null) null else m.groupValues[2].split(" or if ").map { part ->
+                    Iko.ITS_A_TYPE.matchEntire(part)?.let { t -> Filters.noun(t.groupValues[1])?.let { arcanum.api.Condition.ObjectMatches(subject, it) } }
+                        ?: Conditions.condition(part, self)
+                }
+                if (effect != null && parts != null && null !in parts)
+                    return listOf(Step.If(parts.filterNotNull().singleOrNull() ?: arcanum.api.Condition.Or(parts.filterNotNull()), then = effect))
+                context.it = before
+                while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex)
+            }
         }
         // "[A], then [B].": tried last, after the wordings that contain ", then" themselves.
         THEN.matchEntire(sentence)?.let { m ->
@@ -25197,7 +25241,9 @@ internal class Sentences(
         // the rest as part of the same effect, CR 615.5)
         // snc chunk 06: also "If damage would be dealt to you, prevent that damage and mill twice that many cards." ("that many": the damage
         // prevented, CR 615.5)
-        Isd.WOULD_BE_DEALT_DAMAGE_PREVENT_AND.matchEntire(line)?.let { m ->
+        // iko chunk 04: also "If noncombat damage would be dealt to this creature, …" (that kind of damage only, CR 120.2a-b)
+        val combatKind = Iko.NONCOMBAT_DAMAGE_WOULD_BE_DEALT.find(line)?.groupValues?.get(1)
+        Isd.WOULD_BE_DEALT_DAMAGE_PREVENT_AND.matchEntire(if (combatKind == null) line else line.replaceFirst("$combatKind damage would", "damage would"))?.let { m ->
             // m21 chunk 02: also "If a source would deal damage to you, prevent that damage and put an incarnation counter on this enchantment."
             val subject = m.groupValues[1].ifEmpty { m.groupValues[2] }
             val recipient = when {
@@ -25205,17 +25251,23 @@ internal class Sentences(
                 subject == "you" -> arcanum.api.RecipientFilter(players = PlayerFilter.You)
                 else -> return@let
             }
-            val event = EventPattern.Damage(ObjectFilter.Any, recipient)
+            val event = EventPattern.Damage(ObjectFilter.Any, recipient, combat = combatKind?.let { it == "combat" })
             val context = Context().also { it.event = event; it.thatMuch = Value.EventAmount }
             // thb chunk 02: "... and remove that many +1/+1 counters from it": the damage that would have been dealt, as counters (CR 615.5, 122.1)
             val removeThatMany = Thb.REMOVE_THAT_MANY_COUNTERS_FROM_IT.matchEntire(m.groupValues[4])?.let { Counters.kind(it.groupValues[1]) }
                 ?.let { listOf(Step.Do(Effect.RemoveCounters(Objects.Self, it, Value.EventAmount))) }
-            val rest = removeThatMany ?: effect(m.groupValues[4].replaceFirstChar { it.uppercase() }.replace(Regex(""" (?:from|on) it$"""), " from this permanent") + ".", context) ?: return@let
+            // iko chunk 04: "Put a +1/+1 counter on this creature for each 1 damage prevented this way.": the damage actually prevented, none
+            // of damage that can't be prevented (CR 615.5, 615.12)
+            val preventedBind = "prevented"
+            val forEachPrevented = Iko.PUT_COUNTER_FOR_EACH_DAMAGE_PREVENTED.matchEntire(m.groupValues[4])?.takeIf { isSelf(it.groupValues[2]) }
+                ?.let { Counters.kind(it.groupValues[1]) }?.let { listOf(Step.Do(Effect.PutCounters(Objects.Self, it, Value.Bound(preventedBind)))) }
+            val rest = forEachPrevented ?: removeThatMany ?: effect(m.groupValues[4].replaceFirstChar { it.uppercase() }.replace(Regex(""" (?:from|on) it$"""), " from this permanent") + ".", context) ?: return@let
             // thb chunk 02: "... while it has a +1/+1 counter on it, ...": the shield works only then
             val hasKind = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { Counters.kind(it) }
             if (m.groupValues[3].isNotEmpty() && hasKind == null) return@let
             val has = hasKind?.let { arcanum.api.Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(it, atLeast = 1)) }
-            return Ability.Static(listOf(Mechanic.Prevention(event, additional = Instructions(steps = rest))), condition = has, affects = Affected.Objects(Objects.Self))
+            return Ability.Static(listOf(Mechanic.Prevention(event, additional = Instructions(steps = rest), bind = forEachPrevented?.let { preventedBind })),
+                condition = has, affects = Affected.Objects(Objects.Self))
         }
         // isd chunk 06: "Creatures you control enter as a copy of this creature." (a replacement on how they enter, CR 614.1c, 707.9; not optional)
         Isd.ENTER_AS_COPY_OF_SELF.matchEntire(line)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->

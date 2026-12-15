@@ -752,6 +752,10 @@ sealed interface Mechanic {
         // rvr
         /** On a shield with an amount ([Effect.PreventDamage.redirectTo]): the damage is dealt to these instead of prevented (CR 614.9). */
         val redirectTo: Recipients? = null,
+        // iko
+        /** Names the damage this effect actually prevented for [additional] ("put a +1/+1 counter on this creature for each 1 damage prevented
+         * this way", read with [Value.Bound]): none of damage that can't be prevented, whose additional effect still happens (CR 615.5, 615.12). */
+        val bind: String? = null,
     ) : Mechanic {
         override val stacking: Stacking get() = Stacking.Independent
     }

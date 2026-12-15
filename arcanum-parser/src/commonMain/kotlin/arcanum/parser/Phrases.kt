@@ -2075,6 +2075,12 @@ internal object Conditions {
         if (text == "you turned a permanent face up this turn")
             return Condition.HappenedThisTurn(EventPattern.TurnedFaceUp(Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Permanent),
                 ObjectFilter.ControlledBy(PlayerFilter.You))), atLeast = 1, measure = Measure.Events)
+        // iko chunk 04: Of One Mind: "you control a Human creature and a non-Human creature" (a permanent of each kind)
+        CONTROL_A_AND_A.matchEntire(text)?.let { m ->
+            val first = Filters.noun(m.groupValues[1] + " you control")
+            val second = Filters.noun(m.groupValues[2] + " you control")
+            if (first != null && second != null) return Condition.And(listOf(Condition.Exists(first, atLeast = 1), Condition.Exists(second, atLeast = 1)))
+        }
         // dsk chunk 04: "you control a Glimmer creature", "you don't control a Glimmer creature"
         CONTROL_A_PHRASE.matchEntire(text)?.let { m ->
             val filter = Filters.noun(m.groupValues[3] + " you control") ?: return null
@@ -2122,6 +2128,7 @@ internal object Conditions {
     // dsk chunk 08
     private val LIFE_MORE_THAN_STARTING = Regex("""(?:you have at least (\d+) life more than|your life total is at least (\d+) greater than) your starting life total""")
     // dsk chunk 04
+    private val CONTROL_A_AND_A = Regex("""you control an? (.+?) and an? (.+)""")
     private val CONTROL_A_PHRASE = Regex("""you (don't )?control (an?|another) (.+)""")
     private val ALL_EXILED_WITH_SHARE = Regex("""all cards exiled with (.+) share a (card type|color)""")
     private val EXILED_WITH_AT_LEAST = Regex("""there are (\w+) or more cards exiled with (.+)""")

@@ -17,4 +17,12 @@ internal object Iko {
     val RETURN_WITH_LESSER_MANA_VALUE_THAN_TO_HAND = Regex("""(?:Then )?[Rr]eturn an? (.+?) with lesser mana value than (.+?) from your graveyard to your hand\.""")
     // iko chunk 04: Mythos of Illuna: the intervening "if it's a creature"
     val ITS_A_TYPE = Regex("""it's an? (artifact|creature|enchantment|land|planeswalker|battle)""")
+    // iko chunk 04: Mythos of Snapdax: "<each player chooses …>. If {B}{R} was spent to cast this spell, you choose the permanents for each player instead."
+    val YOU_CHOOSE_FOR_EACH_PLAYER_INSTEAD = Regex("""(.+?)\. If (.+?), you choose the permanents for each player instead\.""")
+    // iko chunk 04: Ram Through: "<damage>. If the creature you control has trample, excess damage is dealt to that creature's controller instead."
+    val IF_HAS_KEYWORD_EXCESS_TO_CONTROLLER = Regex("""(.+?)\. If (the .+?|it) has ([a-z ]+), excess damage is dealt to that creature's controller instead\.""")
+    // iko chunk 04: Stormwild Capridor: "If noncombat damage would be dealt to this creature, prevent that damage. Put a +1/+1 counter on this creature
+    // for each 1 damage prevented this way."
+    val NONCOMBAT_DAMAGE_WOULD_BE_DEALT = Regex("""^If (noncombat|combat) damage would be dealt to """)
+    val PUT_COUNTER_FOR_EACH_DAMAGE_PREVENTED = Regex("""[Pp]ut an? (\S+) counter on (.+?) for each 1 damage prevented this way""")
 }

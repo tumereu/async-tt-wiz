@@ -887,7 +887,7 @@ internal object Actions {
             val m = applied.mechanic as? Mechanic.Prevention ?: return@mapIndexedNotNull null
             if (applied.effect != null && act.state.effects[applied.effect]?.amountLeft != null) return@mapIndexedNotNull null
             Replacement(Mechanic.Replacement(m.event), applied.controller, applied.source, applied.names, applied.effect, own = false,
-                key = "prevent:${applied.effect?.value ?: applied.source}:${applied.origin?.key}:$i", prevention = Prevention.Amount(m.each, m.additional),
+                key = "prevent:${applied.effect?.value ?: applied.source}:${applied.origin?.key}:$i", prevention = Prevention.Amount(m.each, m.additional, m.bind),
                 text = arcanum.engine.decision.Texts.of(null, applied.origin, applied.source?.let { view[it]?.characteristics }))
         }
         val shields = act.state.effects.values.filter { it.amountLeft != null }.sortedBy { it.timestamp }.mapNotNull { shield ->
@@ -925,10 +925,16 @@ internal object Actions {
             val once = "EventObject(" !in steps.toString()
             val first = !once || r.key !in prevented
             prevented[r.key] = (prevented[r.key] ?: 0) + d.amount
+            // iko chunk 04: the damage it actually prevents, none of damage that can't be prevented (CR 615.5, 615.12), named for "for each 1
+            // damage prevented this way"
+            val actually = if (cantBePrevented) 0 else p.each?.let { minOf(d.amount, Evaluator(act.board(), Context(r.controller, r.source, r.names)).value(it)) } ?: d.amount
+            val preventedKey = "${r.key}:prevented"
+            prevented[preventedKey] = (prevented[preventedKey] ?: 0) + actually
             if (first) afterwards += {
                 val c = Cause(r.controller, r.source, key = "prevented:${act.state.nextTimestamp()}")
                 val amount = if (once) prevented[r.key] ?: d.amount else d.amount
-                arcanum.engine.resolution.Steps.run(arcanum.engine.resolution.Scope(act, c, r.names, instance.copy(amount = amount)), steps)
+                val names = p.bind?.let { r.names.with(it, arcanum.engine.state.NamedValue.Number(if (once) prevented[preventedKey] ?: actually else actually)) } ?: r.names
+                arcanum.engine.resolution.Steps.run(arcanum.engine.resolution.Scope(act, c, names, instance.copy(amount = amount)), steps)
             }
         }
         if (p is Prevention.ShieldCounter) {

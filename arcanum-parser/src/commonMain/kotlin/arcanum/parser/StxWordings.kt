@@ -104,7 +104,8 @@ internal object Stx {
     val MAY_SACRIFICE_WHEN_YOU_DO_COPY_FOR_EACH = Regex("""As an additional cost to cast this spell, you may sacrifice one or more (.+?)s\. When you do, copy this spell for each (.+?) sacrificed this way\.""")
     // stx chunk 08: Strict Proctor
     val ENTERING_CAUSES_TRIGGER_COUNTER_UNLESS = Regex("""Whenever an? (.+?) entering causes a triggered ability to trigger, counter that ability unless its controller pays ((?:\{[^}]+\})+)\.""")
-    val UNTIL_YOUR_NEXT_TURN_CANT_ATTACK_BLOCK_ACTIVATE = Regex("""Until your next turn, (it|target .+?) can't attack or block, and its activated abilities can't be activated\.""")
+    // iko chunk 04: Mythos of Vadrok: "until your next turn, those permanents can't attack or block and their activated abilities can't be activated"
+    val UNTIL_YOUR_NEXT_TURN_CANT_ATTACK_BLOCK_ACTIVATE = Regex("""[Uu]ntil your next turn, (it|those permanents|those creatures|target .+?) can't attack or block,? and (?:its|their) activated abilities can't be activated\.""")
 }
 
 /** Conditions of Strixhaven: School of Mages (stx) wordings read in [Conditions]. */

@@ -43,13 +43,16 @@ class HistoryController(private val api: Lobbies, private val credential: () -> 
     /** LOB-280: the account's kept drafts (Stats' Drafts tab). */
     var drafts by mutableStateOf(HistoryList<List<DraftRecordSummary>>())
         public set // tests seed it
+    /** LOB-286: the account's submitted pod decks by colour, read with [drafts]. */
+    var draftDecks by mutableStateOf(emptyList<PodDeckColours>())
+        public set // tests seed it
     /** LOB-281: the kept drafts opened, by id, each with its draft history. */
     var draftRecords by mutableStateOf(mapOf<String, HistoryList<DraftRecord>>())
         public set // tests seed it
     @Volatile private var epoch = 0L
 
     fun clear() {
-        epoch++; stats = HistoryList(); games = emptyMap(); pods = emptyMap(); drafts = HistoryList(); draftRecords = emptyMap()
+        epoch++; stats = HistoryList(); games = emptyMap(); pods = emptyMap(); drafts = HistoryList(); draftDecks = emptyList(); draftRecords = emptyMap()
         choice = StatsChoice()
     }
     fun opponent(accountId: String?) { choice = choice.copy(opponent = accountId) }
@@ -62,11 +65,13 @@ class HistoryController(private val api: Lobbies, private val credential: () -> 
     fun loadDrafts() {
         AppLog.info("history", "Kept drafts read")
         drafts = drafts.copy(loading = true)
-        read({ api.drafts(it).drafts }) { result ->
+        read({ api.drafts(it) }) { result ->
             if (result == null) AppLog.info("history", "Kept drafts read failed; the earlier list stays")
-            else AppLog.info("history", "Kept drafts read: ${result.size} (${result.joinToString { "${it.id.take(8)} '${it.podName}' " +
-                "${it.settings.mode.name.lowercase()} ${it.source.setCode} ${it.finishedAt}" }})")
-            drafts = result?.let { HistoryList(it) } ?: drafts.copy(loading = false, failed = true)
+            else AppLog.info("history", "Kept drafts read: ${result.drafts.size} (${result.drafts.joinToString { "${it.id.take(8)} '${it.podName}' " +
+                "${it.settings.mode.name.lowercase()} ${it.source.setCode} ${it.finishedAt}" }}); ${result.decks.size} submitted decks by colour " +
+                "(${result.decks.joinToString { "${it.podId.take(8)} ${it.mode?.name?.lowercase()} main ${it.main} side ${it.side}" }})")
+            if (result != null) draftDecks = result.decks
+            drafts = result?.let { HistoryList(it.drafts) } ?: drafts.copy(loading = false, failed = true)
         }
     }
 

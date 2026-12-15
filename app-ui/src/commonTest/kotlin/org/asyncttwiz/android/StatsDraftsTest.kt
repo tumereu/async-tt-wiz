@@ -23,6 +23,32 @@ class StatsDraftsTest {
         assertEquals(emptyList(), statsDrafts(drafts, "dave"))
     }
 
+    // LOB-286, LOB-287 (owner, 2026-12-14): Picks by colour adds up the submitted decks: each colour's share of all drafted cards
+    // and of its own how many went to Main, whole percentages ("—" without any); Sealed pools don't count, and with an opponent
+    // chosen only the pods they were in; nothing without a deck to count
+    @Test fun picksByColourAddUpTheSubmittedDecks() {
+        fun deck(members: List<String>, main: List<Int>, side: List<Int>, mode: DraftMode? = DraftMode.BOOSTER) =
+            PodDeckColours("pod", mode, "2026-12-14T10:00:00Z", members, main, side)
+        val decks = listOf(
+            deck(listOf("alice", "bob"), listOf(10, 0, 0, 2, 0, 1, 2), listOf(2, 5, 0, 3, 0, 2, 3)),
+            deck(listOf("alice"), listOf(5, 0, 0, 0, 0, 0, 0), listOf(1, 3, 0, 0, 0, 1, 0), mode = null),
+            deck(listOf("alice", "bob"), listOf(0, 0, 9, 0, 0, 0, 0), listOf(0, 0, 9, 0, 0, 0, 0), mode = DraftMode.SEALED))
+        val all = statsDraftColours(decks, null)!!
+        assertEquals(STATS_DRAFT_COLOURS, all.map { it.name })
+        assertEquals(StatsDraftColour("White", 18, 15, 45, 83), all[0])
+        assertEquals(StatsDraftColour("Blue", 8, 0, 20, 0), all[1])
+        assertEquals(StatsDraftColour("Black", 0, 0, 0, null), all[2])
+        assertEquals(StatsDraftColour("Multicolour", 4, 1, 10, 25), all[5])
+        assertEquals(listOf("45%", "20%", "0%", "13%", "0%", "10%", "13%"), all.map { statsPercent(it.share) })
+        assertEquals("—", statsPercent(all[2].toMain))
+        val withBob = statsDraftColours(decks, "bob")!!
+        assertEquals(listOf(12, 5, 0, 5, 0, 3, 5), withBob.map { it.picks })
+        assertEquals(StatsDraftColour("White", 12, 10, 40, 83), withBob[0])
+        assertEquals(null, statsDraftColours(decks, "carol"))
+        assertEquals(null, statsDraftColours(decks.takeLast(1), null), "only a Sealed pool")
+        assertEquals(null, statsDraftColours(emptyList(), null))
+    }
+
     // LOB-280: a row's second line names the set, then the date (the set's code without a name)
     @Test fun aRowNamesItsSetAndDate() {
         assertEquals("Test Set · ${draftDate(draft("1", alice))}", statsDraftLine(draft("1", alice)))

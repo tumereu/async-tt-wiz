@@ -98,6 +98,26 @@ class StatsDraftsScreenshotTest {
             "newest first, each row the pod's name over its set and the date alex's own draft was done.")
     }
 
+    // LOB-286, LOB-287 (owner, 2026-12-14): the Drafts tab starts with Picks by colour: each colour's share of alex's drafted cards
+    // and how many of its own went to Main, added up over the submitted decks; the kept drafts follow
+    @Test fun draftsTabStartsWithPicksByColour() {
+        history.stats = HistoryList(records)
+        history.drafts = HistoryList(drafts)
+        history.draftDecks = listOf(
+            PodDeckColours("pod-1", DraftMode.BOOSTER, "2026-11-25T22:00:00Z", listOf(alex.accountId, riley.accountId),
+                listOf(9, 0, 0, 7, 0, 2, 4), listOf(3, 4, 2, 2, 1, 2, 2)),
+            PodDeckColours("pod-4", DraftMode.BOOSTER, "2026-10-30T20:00:00Z", listOf(morgan.accountId, alex.accountId),
+                listOf(0, 8, 6, 0, 0, 3, 5), listOf(2, 3, 2, 1, 4, 1, 2)))
+        history.choice = StatsChoice(tab = StatsTab.Drafts)
+        show()
+        compose.onNodeWithTag("stats-draft-colours").assertIsDisplayed()
+        compose.onNodeWithTag("stats-draft-colour-White").assertTextContains("19%").assertTextContains("64%")
+        compose.onNodeWithTag("stats-draft-colour-Colourless").assertTextContains("17%").assertTextContains("69%")
+        compose.onNodeWithText("Friday night draft").assertIsDisplayed()
+        captureShot("$SCREENSHOTS/stats/drafts-colours.png", "Stats' Drafts tab with All chosen starts with Picks by colour " +
+            "from alex's two submitted pod decks: each colour's share of the drafted cards and how many of its own went to Main.")
+    }
+
     // LOB-280: with an opponent chosen only the drafts they were in (choice)
     @Test fun anOpponentChipFiltersTheDrafts() {
         history.stats = HistoryList(records)

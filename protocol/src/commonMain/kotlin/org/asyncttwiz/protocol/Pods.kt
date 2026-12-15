@@ -184,8 +184,9 @@ import kotlinx.serialization.SerialName
  */
 @Serializable data class DraftRecordSummary(val id: String, val podId: String, val podName: String, val source: PodSource,
     val settings: DraftSettings, val finishedAt: String, val players: List<AccountIdentity> = emptyList())
-/** GET /v1/history/drafts: the caller's kept drafts (LOB-279), newest first, at most [DraftRecords.KEPT]. */
-@Serializable data class DraftRecordList(val drafts: List<DraftRecordSummary>)
+/** GET /v1/history/drafts: the caller's kept drafts (LOB-279), newest first, at most [DraftRecords.KEPT], and every pod deck they
+ * submitted by colour ([decks], LOB-286, newest first). */
+@Serializable data class DraftRecordList(val drafts: List<DraftRecordSummary>, val decks: List<PodDeckColours> = emptyList())
 /** One take of a kept Winston, Winchester, Grid, Rochester or Rotisserie draft as its drafter's Picks showed it (DRF-160):
  * [player]'s cards of the take, in order, a card the drafter never saw null (a card back). */
 @Serializable data class DraftRecordTake(val player: String, val cards: List<DraftCopy?>)

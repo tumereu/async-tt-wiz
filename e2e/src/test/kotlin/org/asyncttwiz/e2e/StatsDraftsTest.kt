@@ -68,6 +68,47 @@ class StatsDraftsTest : E2e() {
         waitUntil("back at the Drafts tab") { !alice.shows(hasTestTag("pod-history-dialog")) && alice.showsText(name) }
     }
 
+    // LOB-286, LOB-287, LOB-288 (owner, 2026-12-14): Alice drafts Test Set with a bot, submits her deck and deletes the pod; Stats'
+    // Drafts tab starts with Picks by colour, counting her whole pool of that deck
+    @Test fun aSubmittedDeckShowsInPicksByColour() {
+        launchPlayers()
+        val name = "E2E colours ${UUID.randomUUID().toString().take(6)}"
+        val pod = runBlocking {
+            org.asyncttwiz.android.PodApi(E2eStack.origin, E2eHttp.client()).use { api ->
+                api.create(alice.account.token, CreatePod(UUID.randomUUID().toString(), name, setCode = "TST",
+                    settings = DraftSettings(packsPerPlayer = 2, cardsPerPack = 4, bots = 1))).id
+            }
+        }
+        ServerSetup.startPod(alice.account, pod)
+        ServerSetup.pickUntil(listOf(alice.account), pod) { ServerSetup.pod(alice.account, pod).phase != PodPhase.DRAFTING }
+        val pool = ServerSetup.pod(alice.account, pod).draft!!.pool.size
+        runBlocking {
+            org.asyncttwiz.android.PodApi(E2eStack.origin, E2eHttp.client()).use { api ->
+                val attempt = api.detail(alice.account.token, pod).draftAttemptId!!
+                api.basics(alice.account.token, pod, SetPodBasics(UUID.randomUUID().toString(), attempt, PodDeckBasics(plains = 40)))
+            }
+        }
+        ServerSetup.submitPodDeck(alice.account, pod)
+        runBlocking {
+            org.asyncttwiz.android.PodApi(E2eStack.origin, E2eHttp.client()).use { api -> api.destroy(alice.account.token, pod, PodRequest(UUID.randomUUID().toString())) }
+        }
+
+        alice.auth.navigate(ShellDestination.MENU)
+        waitUntil("Alice's menu") { alice.shows(hasTestTag("menu-STATS")) }
+        alice.tagged("menu-STATS").performClick()
+        waitUntil("Alice's Stats") { alice.shows(hasTestTag("stats-drafts-tab")) }
+        alice.tagged("stats-drafts-tab").performClick()
+        waitUntil("Picks by colour with the deleted pod's deck") {
+            alice.lobby.history.draftDecks.any { it.podId == pod } && alice.shows(hasTestTag("stats-draft-colours")) &&
+                alice.shows(hasTestTag("stats-draft-colour-Colourless")) && alice.showsText("Picks by colour")
+        }
+        val deck = alice.lobby.history.draftDecks.single { it.podId == pod }
+        assertEquals(DraftMode.BOOSTER, deck.mode)
+        assertEquals(listOf(alice.account.id), deck.members)
+        assertEquals(pool, deck.main.sum() + deck.side.sum(), "her whole pool")
+        assertEquals(pool, deck.main.sum(), "every drafted card in Main")
+    }
+
     // LOB-279, LOB-281, DRF-160, DRF-315, DRF-316 (owner, 2026-11-27): Alice drafts a Test Set Rotisserie with a bot to its end and
     // deletes the pod; Stats' Drafts tab lists it too, and tapping it opens its Picks: the bot's chip and picks as the pod's Picks
     // showed them, with the card ratings and By rating (DRF-333, owner, 2026-11-30: after "Your picks", which opens first)

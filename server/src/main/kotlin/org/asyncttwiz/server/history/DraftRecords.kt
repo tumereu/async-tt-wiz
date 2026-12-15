@@ -64,11 +64,11 @@ internal object DraftRecords {
         log("draft ${row.value1()} of $account (attempt $attempt): takes ${stored.takes.size} -> ${takes.size} as the others drafted on")
     }
 
-    /** [viewer]'s kept drafts, newest first (GET /v1/history/drafts). */
+    /** [viewer]'s kept drafts, newest first, and their submitted pod decks by colour (LOB-286) (GET /v1/history/drafts). */
     fun list(sql: DSLContext, viewer: UUID): DraftRecordList {
         val stored = rows(sql, viewer, null)
         val names = accounts(sql, stored.flatMap { it.history.seating })
-        return DraftRecordList(stored.map { summary(it, names) })
+        return DraftRecordList(stored.map { summary(it, names) }, PodDeckColourRecords.list(sql, viewer))
     }
 
     /** [viewer]'s kept draft [id] with its draft history and its cards' definitions; null when they have no such draft. */

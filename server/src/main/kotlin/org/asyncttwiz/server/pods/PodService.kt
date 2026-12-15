@@ -961,10 +961,15 @@ class PodService @JvmOverloads constructor(private val runtime: ServiceRuntime, 
             sql.update(MEMBER).set(MEMBER.SUBMITTED_DECK, encoded(build)).where(MEMBER.POD_ID.eq(row.id)).and(MEMBER.ACCOUNT_ID.eq(owner)).execute()
             // LOB-052: the server's basics (none when its catalog lacks them: the draft deck is kept without them)
             val basics = ServerCatalogs.current()?.basics?.also { storeDefinitions(sql, it.values.toList()) }
-            DraftDeckStore.entries(build, pool, copies(row).associate { it.id to it.definition }, basics?.mapValues { it.value.digest }).let { entries ->
+            val digests = copies(row).associate { it.id to it.definition }
+            DraftDeckStore.entries(build, pool, digests, basics?.mapValues { it.value.digest }).let { entries ->
                 DraftDeckStore.save(sql, owner, row.id, row.name, member.deckName ?: "${row.name} draft", entries,
                     member.deckCover?.takeIf { it in coverChoices(row, build) })
             }
+            // LOB-286: its drafted cards by colour, Main or not, kept for Stats beyond the pod's life
+            org.asyncttwiz.server.history.PodDeckColourRecords.write(sql, owner, row.id,
+                checkNotNull(row.draftAttemptId) { "pod ${row.id} has no draft attempt" }, settings(row).mode,
+                members(sql, row.id).map { it.accountId }, build, pool, digests, java.time.OffsetDateTime.now())
             released += releaseChallenges(sql, row.id, owner)
             if (members(sql, row.id).all { it.submittedDeck != null }) {
                 // I-D57: one notice per thing that needs you: a member with a challenge of this pod queued (sent or received,

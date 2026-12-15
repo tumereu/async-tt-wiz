@@ -107,7 +107,7 @@ private fun StatsGraphs(records: List<MatchRecord>, me: String, opponent: Accoun
             "Average turns" to (summary.averageTurns?.let { formatIn(FormatLocale.Root, "%.1f", it) } ?: "—")))
         val running = remember(records) { MatchStats.running(records, me) }
         val (play, draw) = remember(records) { MatchStats.playDraw(records, me) }
-        val cards = listOfNotNull<@Composable () -> Unit>({
+        val cards = listOf<@Composable () -> Unit>({
         GraphCard("Record over time") {
             RunningChart(running, if (opponent == null) "Your wins" to "Your losses" else "You" to opponent.username)
         }
@@ -128,7 +128,7 @@ private fun StatsGraphs(records: List<MatchRecord>, me: String, opponent: Accoun
                 }
             }
         }
-        }, if (opponent != null) ({ GraphCard("Your decks vs theirs") { DeckGrid(remember(records) { MatchStats.grid(records, me) }) } }) else null, {
+        }, {
         GraphCard("Win % by your deck's colours") {
             for ((colors, rate) in MatchStats.colors(records, me)) BarRow((rate.percent ?: 0) / 100f, rate.barText()) {
                 if (colors == MatchStats.COLOURLESS) BarLabel(colors)
@@ -277,23 +277,6 @@ private fun RunningChart(points: List<Pair<Int, Int>>, names: Pair<String, Strin
             val dx = if (values.size > 1) size.width / (values.size - 1) else step
             for (i in 1 until values.size) drawLine(color, Offset((i - 1) * dx, y(values[i - 1])), Offset(i * dx, y(values[i])),
                 2.dp.toPx(), cap = StrokeCap.Round)
-        }
-    }
-}
-
-/** Your decks against theirs (one opponent): a W–L grid. */
-@Composable
-private fun DeckGrid(grid: MatchStats.Grid) {
-    Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row {
-            Spacer(Modifier.width(112.dp))
-            for (column in grid.columns) Text(column, Modifier.width(80.dp), style = MaterialTheme.typography.labelSmall, maxLines = 2,
-                overflow = TextOverflow.Ellipsis)
-        }
-        for (row in grid.rows) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(row, Modifier.width(112.dp), style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            for (column in grid.columns) Text(grid.cells[row to column]?.let { "${it.wins}–${it.losses}" } ?: "·",
-                Modifier.width(80.dp), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
         }
     }
 }

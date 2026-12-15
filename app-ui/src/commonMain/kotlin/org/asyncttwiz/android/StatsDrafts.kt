@@ -1,6 +1,8 @@
 package org.asyncttwiz.android
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -8,9 +10,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToLong
 import org.asyncttwiz.protocol.*
 
 /** LOB-280: the kept drafts [opponent] (an account id; null: All) was in, in their order. */
@@ -20,6 +25,37 @@ fun statsDrafts(drafts: List<DraftRecordSummary>, opponent: String?): List<Draft
 /** LOB-280: a kept draft's second line, its set's name and the date its drafter's own draft was done, "Test Set · 26 Nov 2026". */
 fun statsDraftLine(draft: DraftRecordSummary): String =
     listOfNotNull(draft.source.setName ?: draft.source.setCode, draftDate(draft).takeIf { it.isNotEmpty() }).joinToString(" · ")
+
+/** LOB-286: the colour groups' names, in [DraftColours] order. */
+val STATS_DRAFT_COLOURS = listOf("White", "Blue", "Black", "Red", "Green", "Multicolour", "Colourless")
+
+/** LOB-286: one colour group's line of "Picks by colour": [picks] of the drafted cards counted, [main] of them to Main; [share]
+ * its whole percentage of all of them, [toMain] of its own that went to Main (null: none to count). */
+data class StatsDraftColour(val name: String, val picks: Int, val main: Int, val share: Int?, val toMain: Int?)
+
+private fun percent(part: Int, whole: Int): Int? = if (whole == 0) null else (part * 100.0 / whole).roundToLong().toInt()
+
+/** LOB-286: a whole percentage as shown, "—" without one. */
+fun statsPercent(value: Int?): String = value?.let { "$it%" } ?: "—"
+
+/**
+ * LOB-286, LOB-287 (owner, 2026-12-14): "Picks by colour" of the submitted pod [decks] after a draft (not Sealed), the pods
+ * [opponent] (an account id; null: All) was in only: each colour group's share of the drafted cards and how many of its own
+ * went to Main; null without any such deck (nothing shown).
+ */
+fun statsDraftColours(decks: List<PodDeckColours>, opponent: String?): List<StatsDraftColour>? {
+    val counted = decks.filter { it.mode != DraftMode.SEALED && (opponent == null || opponent in it.members) }
+    if (counted.isEmpty()) return null
+    val main = IntArray(DraftColours.COUNT); val side = IntArray(DraftColours.COUNT)
+    for (deck in counted) for (group in 0 until DraftColours.COUNT) {
+        main[group] += deck.main.getOrElse(group) { 0 }; side[group] += deck.side.getOrElse(group) { 0 }
+    }
+    val all = main.sum() + side.sum()
+    return STATS_DRAFT_COLOURS.mapIndexed { group, name ->
+        val picks = main[group] + side[group]
+        StatsDraftColour(name, picks, main[group], percent(picks, all), percent(main[group], picks))
+    }
+}
 
 /**
  * LOB-280 (owner, 2026-11-26): Stats' Drafts tab: the drafts the server keeps for you (LOB-279), newest first, [opponent]'s
@@ -41,7 +77,15 @@ fun StatsDraftsTab(history: HistoryController, me: String, opponent: String?, fi
         return
     }
     val drafts = remember(all, opponent) { statsDrafts(all, opponent) }
+    val decks = history.draftDecks
+    val colours = remember(decks, opponent) { statsDraftColours(decks, opponent) }
+    LaunchedEffect(colours) {
+        AppLog.info("history", "Picks by colour (${opponent?.take(8) ?: "All"}): " + (colours?.joinToString { "${it.name} ${it.picks} " +
+            "(${statsPercent(it.share)}, ${it.main} to Main)" } ?: "none of ${decks.size} submitted decks counted"))
+    }
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp).testTag("stats-drafts"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // LOB-286: the colours first
+        colours?.let { StatsDraftColours(it) }
         if (drafts.isEmpty()) Text("No drafts yet. Drafts with card ratings show here once your own draft is done.",
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (draft in drafts) StatsDraftRow(draft) {
@@ -54,6 +98,38 @@ fun StatsDraftsTab(history: HistoryController, me: String, opponent: String?, fi
     }
     open?.let { draft -> StatsDraftHistory(draft, history.draftRecords[draft.id], me, filters, { history.loadDraft(draft.id) }) { open = null } }
 }
+
+/** LOB-286: "Picks by colour": a line per colour group, its share of the picks as a bar (the largest the full width) and a
+ * percentage, then its Main percentage, under the two columns' names. */
+@Composable
+private fun StatsDraftColours(colours: List<StatsDraftColour>) {
+    // The bars against the largest share, so the colours compare at a glance
+    val largest = (colours.maxOf { it.share ?: 0 }).coerceAtLeast(1)
+    OutlinedCard(Modifier.fillMaxWidth().testTag("stats-draft-colours")) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Picks by colour", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                for (column in listOf("Picks", "Main")) Text(column, Modifier.width(StatsColourValueWidth),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End)
+            }
+            for (colour in colours) Row(Modifier.fillMaxWidth().testTag("stats-draft-colour-${colour.name}").semantics(mergeDescendants = true) {},
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(colour.name, Modifier.width(88.dp), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                Box(Modifier.weight(1f).height(12.dp)) {
+                    val fraction = (colour.share ?: 0).toFloat() / largest
+                    if (fraction > 0f) Box(Modifier.fillMaxWidth(fraction.coerceIn(0.02f, 1f)).fillMaxHeight()
+                        .background(SeriesYou, RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)))
+                }
+                Text(statsPercent(colour.share), Modifier.width(StatsColourValueWidth), style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End)
+                Text(statsPercent(colour.toMain), Modifier.width(StatsColourValueWidth), style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.End)
+            }
+        }
+    }
+}
+
+private val StatsColourValueWidth = 44.dp
 
 /** LOB-280: one kept draft: the pod's name, then its set and date. */
 @Composable

@@ -1,1 +1,1 @@
-The Graphs tab with riley chosen shows the tiles (3–1–1), both players' running wins and the decks against riley's.
+The Graphs tab with riley chosen shows the tiles (3–1–1), both players' running wins, alex's decks and colours, and no grid of decks against riley's.

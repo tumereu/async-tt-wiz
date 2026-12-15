@@ -641,3 +641,5 @@ number	item	screenshot	catalog	decisions	sequence
 1033	The same busy board with keyword badges as icons	keyword-badges/always-icons.png	CMB-104 CMB-105 CMB-065		Keyword badges
 1034	Settings: Keyword badges and Badge style	keyword-badges/settings.png	CMB-104 CMB-105		Keyword badges
 1035	Desktop table: keyword badges Always, as icons	keyword-badges/desktop-icons.png	CMB-104 CMB-105 WEB-015		Keyword badges
+1041	Stats: the Drafts tab starts with Picks by colour, each colour's share of your drafted cards and how many went to Main	stats/drafts-colours.png	LOB-286 LOB-287		Draft colours
+1042	Stats: Graphs with one opponent chosen, without the grid of your decks against theirs	match-history/stats-graphs-opponent.png	LOB-179 LOB-132		Draft colours

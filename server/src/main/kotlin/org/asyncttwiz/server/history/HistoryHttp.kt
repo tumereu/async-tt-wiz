@@ -62,7 +62,8 @@ class HistoryHttp(private val runtime: ServiceRuntime) {
                     game -> json.encodeToString(MatchHistory(MatchRecords.forGame(sql, viewer, UUID.fromString(parts[3]))))
                     pod -> MatchRecords.forPod(sql, viewer, UUID.fromString(parts[3]))?.let { json.encodeToString(it) }
                     drafts -> DraftRecords.list(sql, viewer).let { list ->
-                        log("drafts of $viewer: ${list.drafts.size} kept (${list.drafts.joinToString { "${it.id} '${it.podName}'" }})")
+                        log("drafts of $viewer: ${list.drafts.size} kept (${list.drafts.joinToString { "${it.id} '${it.podName}'" }}); " +
+                            "${list.decks.size} submitted pod decks by colour")
                         json.encodeToString(list)
                     }
                     draft -> DraftRecords.read(sql, viewer, UUID.fromString(parts[4])).let { record ->

@@ -417,10 +417,11 @@ internal class Sentences(
             val word = ABILITY_WORD.matchEntire(m.groupValues[2])?.groupValues?.get(1)?.takeIf { it.lowercase() in RulesWords.abilityWords }
             if (chapters.size == m.groupValues[1].split(", ").size)
                 {
-                // thb chunk 03: "II — Choose a card name." is kept on the Saga for a later chapter's "the chosen name" (CR 607.2d)
+                // thb chunk 03: "II — Choose a card name." alone is kept on the Saga for a later chapter's "the chosen name" (CR 607.2d); with other
+                // effects in the chapter the name is only used by them
                 val body = instructions(modeBody(m.groupValues[2])) ?: return null
                 return Ability.Triggered(arcanum.api.Trigger.Chapter(chapters), body.copy(steps = body.steps.map {
-                    if (it is Step.Choose && it.choice is arcanum.api.Choice.CardName && it.bind == CHOSEN_NAME) it.copy(remember = true) else it }), abilityWord = word)
+                    if (body.steps.size == 1 && it is Step.Choose && it.choice is arcanum.api.Choice.CardName && it.bind == CHOSEN_NAME) it.copy(remember = true) else it }), abilityWord = word)
             }
         }
         // "Channel — [ability]": an ability word, no rules meaning (CR 207.2c). Keywords with a dash ("Ward—{2}") have

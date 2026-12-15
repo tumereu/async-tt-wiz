@@ -107,7 +107,9 @@ seeded random games of cube cards, failing on any open player decision without a
   life, counters, mana pool (each `ManaUnit` with its source, snow, riders and `words`, the printed words of its riders from the ability that
   made it, CR 106.6, for hosts to show; `hasRiders`); every card/token object by `ObjectId` (`Card(card, zoneChanges)`
   or `StackItem(id)`, D21/D35) with owner, controller, zone, face, status, counters, damage,
-  attachment, timestamp (D34), control start (CR 302.6), marks, linked-ability memory (`linked`, CR 607), how it was cast
+  attachment, timestamp (D34), control start (CR 302.6), marks, linked-ability memory (`linked`, CR 607; an ability another object
+  gave reads that object's memory first, so an Aura's "enchanted creature has protection from the chosen color" is the Aura's choice,
+  CR 607.1a, 607.2d), how it was cast
   (`cast: CastFacts?`, D22) and its statuses; every object has its definition (full information); Stack items with targets, modes, X,
   names and snapshots, and for a copy of a spell or ability what it was copied from (`StackItem.copyOf`, CR 707.10; it is put on
   the Stack with `Meaning.Copied`, and `GameEvent.Copied.by` names the copier); effect objects and delayed triggers (D19, D26); turn, step, priority; the game's statuses; the open `Pending`.

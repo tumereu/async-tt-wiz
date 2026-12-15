@@ -123,7 +123,7 @@ internal object Fra {
     val DRAW_FOR_EACH_COLOR_AMONG = Regex("""Draw a card for each (color|different mana value|different power) among (.+)\.""") // stx chunk 06: different power
     val PROLIFERATE_TIMES = Regex("""[Pp]roliferate (?:(\w+) times|(twice))\.""") // one chunk 01: Ezuri, "proliferate twice"
     val REMOVE_UP_TO_COUNTERS = Regex("""Remove up to (\w+) counters from (another )?target (.+)\.""")
-    val EXILE_UP_TO_ONE_THEN_RETURN = Regex("""Exile up to one (other )?target (.+?), then return that card to the battlefield under its owner's control\.""")
+    val EXILE_UP_TO_ONE_THEN_RETURN = Regex("""Exile up to one (other )?target (.+?), then return that card to the battlefield under (its owner's|your) control\.""")
     // stx chunk 07: also "gain control of", and a "with …" qualifier after "that player controls" (Tempted by the Oriq)
     val PER_OPPONENT = Regex("""(destroy|tap|exile|return|gain control of|put \w+ \S+ counters? on) (up to one )?target (.+?) that player controls( with [^.]+?)?( to its owner's hand)?\.""")
     val BEHOLD = Regex("""[Bb]ehold an? (.+)""")

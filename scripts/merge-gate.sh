@@ -165,6 +165,36 @@ PY
 
 slot=${ATW_GRADLE_SLOT:-$wt/arcanum-tools/set-work/bin/gradle-slot.sh}
 n=0
+# Over a long gate the gate's own Kotlin daemon can outgrow its 5 GB heap and spend its time collecting garbage: a
+# compile hung on it for 1h40m, another failed "GC overhead limit exceeded" (2026-12-15, three set lanes at once).
+gate_daemon() { pgrep -f -- '^[^ ]*/java .*-Datw.kotlin.daemon=merge-gate .*KotlinCompileDaemon'; }
+gate_daemon_bloated() { # resident past 6 GB: the 5 GB heap full, plus the JVM's own memory
+    local p kb
+    for p in $(gate_daemon); do
+        kb=$(ps -o rss= -p "$p" 2>/dev/null) && [ "${kb:-0}" -gt 6291456 ] && return 0
+    done
+    return 1
+}
+run_slot() { # run_slot <gradle arguments...>: the stage's build, into $out; a daemon that stays bloated for 3 minutes is
+    # stopped, so the build fails like a killed daemon and gets the out-of-memory retry instead of hanging
+    if gate_daemon_bloated; then
+        say "[$name] the gate's Kotlin daemon is past its heap: restarting it before the build"
+        gate_daemon | xargs -r kill
+        sleep 3
+    fi
+    (cd "$wt" && "$slot" "$@") >"$out" 2>&1 &
+    local pid=$! hot=0
+    while kill -0 "$pid" 2>/dev/null; do
+        sleep 10
+        if gate_daemon_bloated; then hot=$((hot + 1)); else hot=0; fi
+        if [ $hot -ge 18 ]; then
+            say "[$name] the gate's Kotlin daemon has been past its heap for 3 minutes: stopping it"
+            gate_daemon | xargs -r kill
+            hot=0
+        fi
+    done
+    wait "$pid"
+}
 stage() { # stage <name> <gradle arguments...>
     local name=$1; shift
     n=$((n + 1))
@@ -173,7 +203,7 @@ stage() { # stage <name> <gradle arguments...>
     # The gate compiles with a Kotlin daemon of its own: sharing the machine's daemon with workers' builds ran it out of
     # memory on the web build (2026-11-19), a failure that says nothing about the branch.
     set -- "-Pkotlin.daemon.jvmargs=-Xmx5g -Datw.kotlin.daemon=merge-gate" "$@"
-    (cd "$wt" && "$slot" "$@") >"$out" 2>&1
+    run_slot "$@"
     rc=$?
     # The kept worktree's Kotlin incremental caches can go stale after a large merge ("Incremental compilation failed");
     # that says nothing about the branch, so the caches are cleared and the stage runs once more, its time included.
@@ -181,9 +211,11 @@ stage() { # stage <name> <gradle arguments...>
         say "[$name] stale Kotlin build cache after $(( (SECONDS - t0) / 60 ))m $(( (SECONDS - t0) % 60 ))s: clearing build/kotlin and running the stage once more"
         mv "$out" "$out.stale-cache"
         find "$wt" -path '*/build/kotlin' -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +
-        (cd "$wt" && "$slot" "$@") >"$out" 2>&1
+        run_slot "$@"
         rc=$?
-    elif [ $rc != 0 ] && { [ $rc = 137 ] || [ $rc = 143 ] ||
+    fi
+    # Also after a stale-cache rerun: that rerun can be the one that runs out of memory (2026-12-15).
+    if [ $rc != 0 ] && { [ $rc = 137 ] || [ $rc = 143 ] ||
         grep -q -e 'Not enough memory to run compilation' -e 'Gradle build daemon disappeared unexpectedly' -e 'java.lang.OutOfMemoryError' "$out"; }; then
         # The compiler or the Gradle daemon ran out of memory or was killed (the machine busy with other builds): one more
         # run, its time included.
@@ -194,7 +226,7 @@ stage() { # stage <name> <gradle arguments...>
         # A compile killed halfway leaves the incremental caches broken: the retry then fails on "Unresolved reference"s
         # to classes that are there (2026-11-24), so they're cleared too.
         find "$wt" -path '*/build/kotlin' -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +
-        (cd "$wt" && "$slot" "$@") >"$out" 2>&1
+        run_slot "$@"
         rc=$?
     elif [ $rc != 0 ] && grep -q -e 'Timeout waiting to lock artifact cache' -e 'Timeout waiting to lock cache directory' \
         -e 'Timeout waiting to lock file hash cache' "$out"; then
@@ -209,7 +241,7 @@ stage() { # stage <name> <gradle arguments...>
             say "[$name] Gradle's shared cache was locked by another build (pid ${owner:-?}) after $(( (SECONDS - t0) / 60 ))m $(( (SECONDS - t0) % 60 ))s: running the stage again in 2 minutes (try $tries)"
             mv "$out" "$out.cache-locked-$tries"
             sleep 120
-            (cd "$wt" && "$slot" "$@") >"$out" 2>&1
+            run_slot "$@"
             rc=$?
         done
     fi

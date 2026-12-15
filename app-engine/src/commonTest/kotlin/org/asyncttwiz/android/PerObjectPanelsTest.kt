@@ -91,6 +91,18 @@ class PerObjectPanelsTest {
         assertEquals(PerObjectRow.Step.Answered("don't pay"), PerObjectChooser.of(state(pending(1, hound, alice, declined)), alice, names)!!.rows[0].step)
     }
 
+    // STK-259 (owner, 2026-12-15): a question whose objects come in an order chosen as it goes (each copy cast in turn) has only its own
+    // object in its group: the card asked now after those answered, nothing "Later"
+    @Test
+    fun anOrderChosenAsItGoesListsOnlyTheCardAskedNow() {
+        val answered = listOf(AnsweredFor(listOf(sage), may(0, alice), Answer.YesNo(true)))
+        val alone = pending(1, hound, alice, answered).copy(group = listOf(listOf(hound)))
+        val rows = assertEqualsNotNull(PerObjectChooser.of(state(alone), alice, names))
+        assertEquals(listOf(listOf(sage), listOf(hound)), rows.rows.map { it.about })
+        assertEquals(PerObjectRow.Step.Current, rows.rows.last().step)
+        assertEquals(emptyList(), rows.rows.filter { it.step == PerObjectRow.Step.Later })
+    }
+
     // STK-254: Bob asked about his Cub after Alice's two: only his own row, Alice's answers aren't his
     @Test
     fun anotherPlayersAnswersAreNotInTheChoosersRows() {

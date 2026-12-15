@@ -1,0 +1,1 @@
+2: More cards that ask about each creature or card in turn (moving counters onto creatures, a counter or an Equipment for each token, casting copies one by one) show which card each question is about, and keeping one permanent of each type asks for each type by name.

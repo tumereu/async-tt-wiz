@@ -9147,9 +9147,11 @@ internal class Sentences(
             val who = if (m.groupValues[1] == "opponent") PlayerFilter.Opponent else PlayerFilter.Any
             val theirs = ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound("player")))
             val types = listOf(CardType.Artifact, CardType.Battle, CardType.Creature, CardType.Enchantment, CardType.Land, CardType.Planeswalker)
+            // Each of the six questions names its type, in the card's words from the chooser's side ("Choose an artifact you control.")
             val choices = types.map { type ->
+                val word = type.toString().lowercase()
                 Step.Choose(arcanum.api.Choice.Objects(Filters.all(ObjectFilter.Type(type), theirs), Value.Fixed(1), Value.Fixed(1)),
-                    bind = "kept ${type.toString().lowercase()}", chooser = Players.Bound("player"))
+                    bind = "kept $word", chooser = Players.Bound("player"), text = "Choose ${if (word.first() in "aeiou") "an" else "a"} $word you control.")
             }
             val rest = Objects.Except(Objects.Each(Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Permanent), theirs)),
                 Objects.Union(choices.map { Objects.Bound(it.bind) }))
@@ -10361,8 +10363,11 @@ internal class Sentences(
         }
         UNTAP_ALL.matchEntire(sentence)?.let { m ->
             // otj chunk 02: "Untap all creatures target player controls."
-            val filter = m.groupValues[1].removeSuffix(" target player controls").takeIf { it != m.groupValues[1] }?.let { noun ->
-                Filters.all(Filters.noun(noun) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(context.targetPlayer())))
+            // thb chunk 05: "gain control of all creatures target opponent controls."
+            val whose = listOf(" target player controls", " target opponent controls").firstOrNull { m.groupValues[1].endsWith(it) }
+            val filter = whose?.let { suffix ->
+                val player = if (suffix.contains("opponent")) context.targetOpponent() else context.targetPlayer()
+                Filters.all(Filters.noun(m.groupValues[1].removeSuffix(suffix)) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))
             } ?: Filters.noun(m.groupValues[1]) ?: return null
             return listOf(Step.Do(Effect.Untap(Objects.Each(filter))))
         }
@@ -11852,8 +11857,11 @@ internal class Sentences(
         // gtc chunk 09: "gain control of all artifacts that player controls." (CR 613.1b)
         Gtc.GAIN_CONTROL_OF_ALL.matchEntire(sentence)?.let { m ->
             // mh3 chunk 11: "gain control of all creatures target player controls."
-            val filter = m.groupValues[1].removeSuffix(" target player controls").takeIf { it != m.groupValues[1] }?.let { noun ->
-                Filters.all(Filters.noun(noun) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(context.targetPlayer())))
+            // thb chunk 05: "gain control of all creatures target opponent controls."
+            val whose = listOf(" target player controls", " target opponent controls").firstOrNull { m.groupValues[1].endsWith(it) }
+            val filter = whose?.let { suffix ->
+                val player = if (suffix.contains("opponent")) context.targetOpponent() else context.targetPlayer()
+                Filters.all(Filters.noun(m.groupValues[1].removeSuffix(suffix)) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))
             } ?: Filters.noun(m.groupValues[1]) ?: return null
             return listOf(apply(listOf(Mechanic.ControlledBy(Players.You)), Objects.Each(filter), arcanum.api.Duration.Indefinitely))
         }
@@ -29037,10 +29045,12 @@ internal class Sentences(
             val who = if (m.groupValues[1] == "opponent") PlayerFilter.Opponent else PlayerFilter.Any
             val theirs = ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound("player")))
             val among = Filters.noun(m.groupValues[3].removeSuffix("s")) ?: return@let
-            val types = m.groupValues[2].split(", and ", ", ").map { it.substringAfter(' ') }
-            val choices = types.map { type ->
+            val named = m.groupValues[2].split(", and ", ", ")
+            // Each question names its type, in the card's words from the chooser's side ("Choose an artifact from among the nonland
+            // permanents you control.")
+            val choices = named.map { it.substringAfter(' ') to it }.map { (type, said) ->
                 Step.Choose(arcanum.api.Choice.Objects(Filters.all(Filters.noun(type) ?: return@let, among, theirs), Value.Fixed(1), Value.Fixed(1)),
-                    bind = "kept $type", chooser = Players.Bound("player"))
+                    bind = "kept $type", chooser = Players.Bound("player"), text = "Choose $said from among the ${m.groupValues[3]} you control.")
             }
             val rest = Objects.Except(Objects.Each(Filters.all(among, theirs)), Objects.Union(choices.map { Objects.Bound(it.bind) }))
             return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(who)), "player", together = true, steps = choices + Step.Do(Effect.Sacrifice(rest))))

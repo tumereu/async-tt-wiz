@@ -155,6 +155,10 @@ object TestCards {
     /** HIS-289 (problem report 6QKG9L, Killing Wave's wording with a fixed amount): a free sorcery asking each creature's controller
      * about each creature in turn. */
     val culling = card("Ember Culling", "Sorcery", "{0}", "For each creature, its controller sacrifices it unless they pay 2 life.")
+    /** STK-254 (owner, 2026-12-15; Remembered Ancient's wording on an enters trigger): a free creature entering with three +1/+1 counters
+     * that may move any number of them onto other creatures, how many asked once per creature. */
+    val hoarder = card("Ember Hoarder", "Creature — Elemental", "{0}", "This creature enters with three +1/+1 counters on it.\nWhen this " +
+        "creature enters, you may move any number of +1/+1 counters from this creature onto other creatures.", "0", "1")
     /** {5}, {1} less for each target. */
     val hush = card("Ember Hush", "Sorcery", "{5}", "This spell costs {1} less to cast for each target creature.\nTap up to five target creatures.")
     /** A rising cost per target, strive's template. */

@@ -1,0 +1,1 @@
+3: Holding a card also shows an odd or even, a number or a player chosen for it.

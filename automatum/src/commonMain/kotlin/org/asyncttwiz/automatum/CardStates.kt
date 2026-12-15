@@ -117,16 +117,38 @@ internal object CardStates {
         objectName: (arcanum.engine.state.ObjectId) -> String?): List<String> =
         o.linked.values.filterKeys { !it.startsWith("$") && !SecretChoices.isMarker(it) }.mapNotNull { (key, value) ->
             fun line(text: String) = (if (value is NamedValue.Name) "Named: " else "Chosen: ") + text
+            // TBL-192 (owner, 2026-12-15): a number noted by the card ("Note your life total") isn't a choice
+            if (value is NamedValue.Number && key in noted(o.definition)) return@mapNotNull null
             when {
-                !arcanum.engine.state.Secrets.isSecret(o, key) -> chosenValue(key, value, objectName)?.let(::line)
+                !arcanum.engine.state.Secrets.isSecret(o, key) -> chosenValue(key, value, objectName) { p ->
+                    if (p.value == viewer) "you" else PlayerNames.of(names, p.value, "the opponent", "CardStates") }?.let(::line)
                 !SecretChoices.knows(o, key, viewer) -> SecretChoices.HIDDEN
                 else -> SecretChoices.valueText(key, value, names, objectName)?.let { line(it) + " (secret)" }
             }
         }
 
-    /** [value], a chosen value kept under [key], in Inspect's words ("blue", "Goblin", "Ember Cub"), or null for a memory that
-     * isn't a choice to show. */
-    internal fun chosenValue(key: String, value: NamedValue, objectName: (arcanum.engine.state.ObjectId) -> String?): String? =
+    /** The keys [definition] notes values under itself ("Note your life total", [arcanum.api.Effect.Note]): memories, not choices. */
+    private fun noted(definition: arcanum.api.CardDefinition): Set<String> {
+        val found = HashSet<String>()
+        fun visit(e: kotlinx.serialization.json.JsonElement) {
+            when (e) {
+                is kotlinx.serialization.json.JsonObject -> {
+                    if ((e["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "note")
+                        (e["key"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.let(found::add)
+                    e.values.forEach(::visit)
+                }
+                is kotlinx.serialization.json.JsonArray -> e.forEach(::visit)
+                else -> {}
+            }
+        }
+        visit(kotlinx.serialization.json.Json.encodeToJsonElement(arcanum.api.CardDefinition.serializer(), definition))
+        return found
+    }
+
+    /** [value], a chosen value kept under [key], in Inspect's words ("blue", "Goblin", "Ember Cub"; TBL-192, owner 2026-12-15: "odd",
+     * "3", a player by [player]: "Bob", "you"), or null for a memory that isn't a choice to show. */
+    internal fun chosenValue(key: String, value: NamedValue, objectName: (arcanum.engine.state.ObjectId) -> String?,
+        player: ((arcanum.engine.state.PlayerId) -> String)? = null): String? =
         when (value) {
             is NamedValue.Objects -> if (!key.startsWith("chosen")) null
                 else value.ids.mapNotNull(objectName).takeIf { it.isNotEmpty() }?.joinToString(" and ")
@@ -136,6 +158,9 @@ internal object CardStates {
             is NamedValue.SubtypeValue -> value.subtype.name
             is NamedValue.CardTypeValue -> value.cardType.toString().lowercase()
             is NamedValue.Name -> value.name
+            is NamedValue.Option -> value.option
+            is NamedValue.Number -> value.value.toString()
+            is NamedValue.Players -> player?.let { name -> value.ids.map(name).takeIf { it.isNotEmpty() }?.joinToString(" and ") }
             else -> null
         }
 }

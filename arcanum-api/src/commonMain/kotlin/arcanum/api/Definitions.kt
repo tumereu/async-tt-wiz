@@ -482,10 +482,13 @@ sealed interface Step {
      * choose a colour"). [secret]: "secretly choose" (kept with [remember]): only the chooser knows it until it is revealed
      * ([CostPart.RevealChoice]); a host doesn't show it to anyone else (CR 702.106b names secret choices).
      * khm: [atRandom]: "choose 1, 2, or 3 at random": nobody chooses, the host's randomness picks one of a [Choice.Number]'s numbers or a
-     * [Choice.Option]'s options, each equally likely; it isn't a die roll (CR 706) nor a coin flip (CR 705). */
+     * [Choice.Option]'s options, each equally likely; it isn't a die roll (CR 706) nor a coin flip (CR 705).
+     * [text]: the question's own words, from the chooser's side, when one sentence of the card asks several choices at once ("Each
+     * opponent chooses a permanent they control of each permanent type": "Choose an artifact you control."); null: the resolving
+     * ability's sentence that says "choose" (with none, its "may" sentence) asks it. */
     @Serializable @SerialName("choose") data class Choose(
         val choice: Choice, val bind: String, val chooser: Players, val remember: Boolean = false, val secret: Boolean = false,
-        val atRandom: Boolean = false,
+        val atRandom: Boolean = false, val text: String? = null,
     ) : Step
     /** Part of the text the definition can't express. An engine doesn't carry it out: a card with one isn't fully supported. */
     @Serializable @SerialName("manual") data class Manual(val text: String) : Step

@@ -154,6 +154,10 @@ internal object Filters {
         SNC_BLOCKING_THIS_CREATURE.matchEntire(phrase)?.let { m ->
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Blocking(Objects.Self))
         }
+        // thb sweep: and the mirror, "creature blocked by this creature" (CR 509.1h)
+        THB_BLOCKED_BY_THIS_CREATURE.matchEntire(phrase)?.let { m ->
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.BlockedBy(Objects.Self))
+        }
         // blb chunk 12: "other creature you control that's a token or a Rabbit"; rvr chunk 02: "card that's an instant or sorcery"
         // iko chunk 03: also a list ("creature you control that's a Cat, Elemental, Nightmare, Dinosaur, or Beast")
         THATS_A_OR_A.matchEntire(phrase)?.let { m ->
@@ -798,6 +802,7 @@ internal object Filters {
     private val THAT_ARE_EQUIPPED = Regex("""(.+) that (?:are|is) (equipped|enchanted|enchanted or equipped|equipped or enchanted)""")
     private val WITH_ATTACHED = Regex("""(.+?) with an? ([A-Z]\w+) attached to (?:it|them)""")
     private val SNC_BLOCKING_THIS_CREATURE = Regex("""(.+?) (?:that's )?blocking this creature""")
+    private val THB_BLOCKED_BY_THIS_CREATURE = Regex("""(.+?) blocked by this creature""")
     private val THATS_A_OR_A = Regex("""(.+) that's an? ((?:\w+, (?:an? )?)*\w+,? or (?:an? )?\w+)""")
     // blb chunk 11
     // vow chunk 01: also "creatures that each have toughness greater than their power"

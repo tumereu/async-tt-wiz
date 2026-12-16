@@ -462,6 +462,19 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         }
     }
 
+    /** thb sweep: the attackers [blocker] was blocking this combat just before it was removed from combat (it left the battlefield, CR
+     * 506.4), from the log; empty when it wasn't blocking this combat. */
+    private fun attackersBlockedBefore(blocker: ObjectId): List<ObjectId> {
+        if (state.combat == null) return emptyList()
+        board.readingLog()
+        for (i in state.log.indices.reversed()) {
+            val change = state.log[i].change as? arcanum.engine.change.Change.Combat ?: continue
+            val before = change.before ?: return emptyList()
+            before.blockers.firstOrNull { it.id == blocker }?.let { return it.attackers }
+        }
+        return emptyList()
+    }
+
     fun controllerOf(id: ObjectId): PlayerId? = board.controller(id)
 
     fun ownerOf(id: ObjectId): PlayerId? = state.obj(id)?.owner ?: state.stackItems[id]?.controller ?: lki(id)?.owner
@@ -577,7 +590,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // (CR 509.1h); "each creature blocking it" of that creature is read from how it was blocked before it left (CR 608.2h)
             is ObjectFilter.Blocking -> objects(filter.objects).let { them -> state.combat?.blockers.orEmpty().any { b -> b.id == id &&
                 (b.attackers.any { it in them } || them.any { a -> state.combat?.attackers.orEmpty().none { it.id == a } && id in blockedBefore(a) }) } }
-            is ObjectFilter.BlockedBy -> objects(filter.objects).let { them -> state.combat?.blockers.orEmpty().any { b -> b.id in them && id in b.attackers } }
+            // thb sweep: a blocker that left the battlefield is removed from combat (CR 506.4), but the creatures it blocked stay blocked (CR
+            // 509.1h); "each creature blocked by it" of that blocker is read from what it blocked before it left (CR 608.2h)
+            is ObjectFilter.BlockedBy -> objects(filter.objects).let { them -> state.combat?.blockers.orEmpty().let { blockers -> blockers.any { b ->
+                b.id in them && id in b.attackers } || them.any { b -> blockers.none { it.id == b } && id in attackersBlockedBefore(b) } } }
             ObjectFilter.SummoningSick -> o != null && summoningSick(o, controllerOf(id))
             ObjectFilter.Paired -> arcanum.engine.soulbond.Soulbond.partner(state, id) != null
             is ObjectFilter.HasCounter -> counterList(id)?.let { counters ->

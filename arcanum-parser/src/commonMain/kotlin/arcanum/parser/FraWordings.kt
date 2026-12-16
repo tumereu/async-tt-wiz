@@ -60,7 +60,8 @@ internal object Fra {
     val ASSIGNS_BY_TOUGHNESS = Regex("""Each (.+?) assigns combat damage equal to its toughness rather than its power\.""")
     val POWER_NEGATIVE_ASSIGNS = Regex("""If (.+?)'s power is negative, (?:he|she|it) assigns combat damage as though (?:his|her|its) power were positive\.""")
     val NO_GRAVEYARD_FOR_ZERO_LOYALTY = Regex("""(.+?) aren't put into their owners' graveyards for having 0 loyalty\.""")
-    val ENTERING_DOESNT_TRIGGER = Regex("""(.+?) entering(?: the battlefield)? don't cause abilities(?: of (.+?))? to trigger\.""")
+    // eld chunk 05a: also "Creatures entering or dying don't cause abilities to trigger."
+    val ENTERING_DOESNT_TRIGGER = Regex("""(.+?) entering(?: the battlefield)?( or dying)? don't cause abilities(?: of (.+?))? to trigger\.""")
     val SPELLS_HAVE_KEYWORD = Regex("""(.+? spells you control) have ([a-z ]+)\.""")
     // afr chunk 08: also "Spells your opponents cast during your turn cost {1} more to cast."
     // khm chunk 08: also "Noncreature spells your opponents cast with mana value 4 or greater cost {2} more to cast." (the "with" after "cast")
@@ -114,7 +115,7 @@ internal object Fra {
     val IF_YOU_DONT = Regex("""If you don't, (.+)\.""")
     val COUNTER_FOR_EACH_DISCARDED_THIS_TURN = Regex("""Put an? (\S+) counter on that creature for each card you've discarded this turn\.""")
     val IF_THAT_LAND_IS_ADD = Regex("""If that land is an? (.+?), (add .+)\.""")
-    val DEALS_DAMAGE_TO_THAT_CREATURES_CONTROLLER = Regex("""(.+?) deals (\d+) damage to that (creature|permanent)'s controller\.""") // rvr chunk 04: permanent
+    val DEALS_DAMAGE_TO_THAT_CREATURES_CONTROLLER = Regex("""(.+?) deals (\d+) damage to that (creature|permanent|spell)'s controller\.""") // rvr chunk 04: permanent; eld chunk 05a: spell
     val DEALS_DAMAGE_TO_UP_TO_ONE_AND_PLAYER = Regex("""(.+?) deals (\d+) damage to up to one target (.+?) and (\d+) damage to target player\.""")
     // afr chunk 08: also a number, and "up to five Dragon cards not named Tiamat that each have different names"
     val SEARCH_UP_TO_X_DIFFERENT_NAMES = Regex("""[Ss]earch your library for up to (X|\w+) (.+?) (?:with|that each have) different names, reveal them, put them into your hand, then shuffle\.""")

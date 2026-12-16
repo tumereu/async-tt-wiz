@@ -5401,6 +5401,15 @@ internal class Sentences(
     // ---- thb: Theros Beyond Death wordings (the set's parser tests, sets/thb/ThbChunk*Test.kt); regexes in [Thb]
 
     /** thb: a static line that is several abilities. */
+    /** mh3 chunk 11, thb chunk 05: "<noun> target player controls" / "<noun> target opponent controls": the noun controlled by a new target
+     * player slot; null (no slot added) for any other phrase. thb chunk 09a: shared by "gain control of all …" and "tap all …". */
+    private fun nounOfTargetPlayer(phrase: String, context: Context): ObjectFilter? {
+        val suffix = listOf(" target player controls", " target opponent controls").firstOrNull { phrase.endsWith(it) } ?: return null
+        val noun = Filters.noun(phrase.removeSuffix(suffix)) ?: return null
+        val player = if (suffix.contains("opponent")) context.targetOpponent() else context.targetPlayer()
+        return Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))
+    }
+
     private fun thbMulti(line: String): List<Ability>? {
         // thb chunk 01: Heliod's Punishment: "Enchanted creature can't attack or block. It loses all abilities and has "[ability]"" (two statics on
         // the attached creature; the loss comes before the gain, CR 613.1f, and the granted ability names the Aura, [Objects.Granter])
@@ -5489,6 +5498,16 @@ internal class Sentences(
 
     /** thb: single-sentence effects. */
     private fun thbEffect(sentence: String, context: Context): List<Step>? {
+        // thb chunk 09a: Whirlwind Denial: "For each spell and ability your opponents control, counter it unless its controller pays {4}." (each
+        // one's controller decides for it, one at a time, CR 118.12, 701.6a)
+        Thb.FOR_EACH_SPELL_AND_ABILITY_COUNTER_UNLESS.matchEntire(sentence)?.let { m ->
+            val cost = ManaCost.parse(m.groupValues[2]) ?: return@let
+            val theirs = Filters.all(ObjectFilter.Or(listOf(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell),
+                ObjectFilter.Category(arcanum.api.ObjectCategory.StackAbility))), ObjectFilter.ControlledBy(PlayerFilter.Opponent))
+            val it = Objects.Bound("it")
+            return listOf(Step.ForEach(arcanum.api.Each.Objects(Objects.Each(theirs)), bind = "it",
+                steps = unlessPays(Players.ControllerOf(it), Cost(listOf(CostPart.Mana(cost))), listOf(Step.Do(Effect.Counter(it))))))
+        }
         // thb chunk 08a: Nessian Boar: "that creature's controller draws a card." (the creature the trigger names: the blocker in a "becomes
         // blocked by a creature" trigger, as it last existed if it left, CR 608.2h)
         Thb.THAT_CREATURES_CONTROLLER_DRAWS.matchEntire(sentence)?.let { m ->
@@ -5630,6 +5649,27 @@ internal class Sentences(
 
     /** thb: several sentences read as one. */
     private fun thbWhole(text: String, @Suppress("UNUSED_PARAMETER") context: Context): List<Step>? {
+        // thb chunk 09a: Storm Herald: "return any number of Aura cards from your graveyard to the battlefield attached to creatures you control. Exile
+        // those Auras at the beginning of your next end step. If those Auras would leave the battlefield, exile them instead of putting them anywhere
+        // else." (not targeted: the cards and, for each, a creature it can legally enchant are chosen as it resolves; they enter together, CR 303.4f,
+        // 608.2c; the end-step exile is a delayed trigger, CR 603.7; the replacement applies to the permanents they became, CR 400.7, 614.1a)
+        Thb.RETURN_ANY_NUMBER_ATTACHED_EXILE_AT_END.matchEntire(text)?.let { m ->
+            val cards = Filters.all(Filters.noun(m.groupValues[1] + " card") ?: return@let, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))
+            val hosts = Filters.noun(m.groupValues[2]) ?: return@let
+            val aura = Objects.Bound("aura")
+            val returned = Objects.Bound("returned")
+            val at = if (m.groupValues[3] == "your next end step") EventPattern.StepBegins(arcanum.api.TurnStep.End, PlayerFilter.You)
+                else EventPattern.StepBegins(arcanum.api.TurnStep.End, PlayerFilter.Any)
+            return listOf(
+                Step.Choose(arcanum.api.Choice.Objects(cards, Value.Fixed(0), null), bind = "chosen", chooser = Players.You),
+                Step.ForEach(arcanum.api.Each.Objects(Objects.Bound("chosen")), bind = "aura", together = true, steps = listOf(
+                    Step.Choose(arcanum.api.Choice.Objects(Filters.all(hosts, ObjectFilter.AttachableBy(aura)), Value.Fixed(1), Value.Fixed(1)), bind = "host", chooser = Players.You),
+                    Step.If(arcanum.api.Condition.NonEmpty("host"), then = listOf(Step.Do(Effect.Move(aura,
+                        Destination(Zone.Battlefield, attachedTo = Recipients(objects = Objects.Bound("host"))), postBind = "returned")))))),
+                Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(at), Instructions(steps = listOf(Step.Do(Effect.Move(returned, Destination(Zone.Exile))))))),
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(returned), from = Zone.Battlefield, notTo = Zone.Exile),
+                    modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), null, arcanum.api.Duration.Indefinitely)))
+        }
         // thb chunk 08a: Allure of the Unknown: "Reveal the top six cards of your library. An opponent exiles a nonland card from among them, then you
         // put the rest into your hand. That opponent may cast the exiled card without paying its mana cost." (you choose the opponent, who
         // chooses the card; they cast it as this resolves, CR 608.2g, 601.2)
@@ -12279,11 +12319,7 @@ internal class Sentences(
         Gtc.GAIN_CONTROL_OF_ALL.matchEntire(sentence)?.let { m ->
             // mh3 chunk 11: "gain control of all creatures target player controls."
             // thb chunk 05: "gain control of all creatures target opponent controls."
-            val whose = listOf(" target player controls", " target opponent controls").firstOrNull { m.groupValues[1].endsWith(it) }
-            val filter = whose?.let { suffix ->
-                val player = if (suffix.contains("opponent")) context.targetOpponent() else context.targetPlayer()
-                Filters.all(Filters.noun(m.groupValues[1].removeSuffix(suffix)) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(player)))
-            } ?: Filters.noun(m.groupValues[1]) ?: return null
+            val filter = nounOfTargetPlayer(m.groupValues[1], context) ?: Filters.noun(m.groupValues[1]) ?: return null
             return listOf(apply(listOf(Mechanic.ControlledBy(Players.You)), Objects.Each(filter), arcanum.api.Duration.Indefinitely))
         }
         // gtc chunk 09: "Target creature an opponent controls blocks this turn if able." (CR 509.1c)
@@ -16155,6 +16191,8 @@ internal class Sentences(
             val to = when (m.groupValues[1]) {
                 "to their owners' hands" -> Destination(Zone.Hand)
                 "to its owner's graveyard" -> Destination(Zone.Graveyard)
+                // thb chunk 09a: "put all cards exiled with it onto the battlefield": under the control of the player putting them (CR 110.2a)
+                "onto the battlefield" -> Destination(Zone.Battlefield)
                 else -> Destination(Zone.Battlefield, controller = Players.OwnerOf(cards))
             }
             return listOf(Step.Do(Effect.Move(cards, to)))
@@ -17943,7 +17981,7 @@ internal class Sentences(
         val ENCHANTED_BECOMES_TAPPED = Regex("""enchanted (?:land|creature|permanent) becomes tapped""")
         // mkm chunk 01: also without "you may" and with "up to X" (Aurelia's Vindicator)
         val EXILE_UP_TO_TARGETS_AND_OR_CARDS = Regex("""(You may e|E)xile (up to \w+) (other )?target (.+?) from the battlefield (?:and/)?or (.+?) from (?:graveyards|a graveyard)\.""")
-        val RETURN_THE_EXILED_CARDS = Regex("""(?:Return|Put) (?:the exiled cards?|all cards exiled with it) (to their owners' hands|to its owner's graveyard|(?:to|onto) the battlefield under (?:their|its) owner's control|(?:to|onto) the battlefield under their owners' control)\.""") // stx chunk 05r: to its owner's graveyard; inr chunk 08: card
+        val RETURN_THE_EXILED_CARDS = Regex("""(?:Return|Put) (?:the exiled cards?|all cards exiled with it) (to their owners' hands|to its owner's graveyard|(?:to|onto) the battlefield under (?:their|its) owner's control|(?:to|onto) the battlefield under their owners' control|onto the battlefield)\.""") // stx chunk 05r: to its owner's graveyard; inr chunk 08: card; thb chunk 09a: onto the battlefield (under your control)
         // rtr chunk 01
         val SACRIFICE_IT_UNLESS_YOU = Regex("""Sacrifice (it|this \w+) unless you (.+)\.""")
         val EXCHANGE_CONTROL_OF_SELF_AND_TARGET = Regex("""(You may )?[Ee]xchange control of (.+) and target (.+)\.""")
@@ -34342,7 +34380,10 @@ internal class Sentences(
                 arcanum.api.Duration.EndOfTurn)))
         }
         // fin chunk 04: "Tap all creatures your opponents control." (CR 701.26a)
-        Fin.TAP_ALL.matchEntire(sentence)?.let { m -> return listOf(Step.Do(Effect.Tap(Objects.Each(Filters.noun(m.groupValues[1]) ?: return null)))) }
+        // thb chunk 09a: "Tap all nonland permanents target opponent controls." (the target player's, CR 115.1)
+        Fin.TAP_ALL.matchEntire(sentence)?.let { m ->
+            return listOf(Step.Do(Effect.Tap(Objects.Each(nounOfTargetPlayer(m.groupValues[1], context) ?: Filters.noun(m.groupValues[1]) ?: return null))))
+        }
         // fin chunk 04: "Exile it, then return it to the battlefield transformed under its owner's control [with a finality counter on it]." about
         // this object (CR 701.27); "put it onto the battlefield" the same; a spell exiling itself as it resolves too (CR 608.2n)
         Fin.EXILE_SELF_THEN_RETURN.matchEntire(sentence)?.let { m ->
@@ -34583,12 +34624,12 @@ internal class Sentences(
             return listOf(Step.Do(Effect.ReflexiveTrigger(read)))
         }
         // fin chunk 13: "Search your library for up to two basic land cards and/or Town cards with different names, put them onto the battlefield tapped,
-        // then shuffle." (CR 701.23)
+        // then shuffle." (CR 701.23); thb chunk 09a: "… put them onto the battlefield, then shuffle." (untapped)
         Fin.SEARCH_UP_TO_DIFFERENT_NAMES.matchEntire(sentence)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
             val filter = Filters.noun(m.groupValues[2]) ?: return null
             return listOf(Step.Do(Effect.Search(Players.You, filter, max = Value.Fixed(n), reveal = false, zones = listOf(Zone.Library), differentNames = true,
-                bind = "found", searcher = Players.You)), Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield, tapped = true))),
+                bind = "found", searcher = Players.You)), Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield, tapped = m.groupValues[3].isNotEmpty()))),
                 Step.Do(Effect.Shuffle(Players.You)))
         }
         // fin chunk 13: "This enchantment becomes a 7/7 Beast creature in addition to its other types." (for good, CR 611.2a)
@@ -37951,10 +37992,14 @@ internal class Sentences(
             return effect("${m.groupValues[1]} with \"${m.groupValues[2]}\".", context)
         }
         // mh2 chunk 15: "that player sacrifices an artifact, creature, or land of their choice." at the beginning of each player's upkeep
-        Mh2.THAT_PLAYER_SACRIFICES_OF_THEIR_CHOICE.matchEntire(sentence)?.takeIf { context.event is EventPattern.StepBegins }?.let { m ->
+        // thb chunk 09a: in another trigger, the player named before or the event's player ("Whenever this creature deals combat damage to a
+        // player, that player sacrifices a creature of their choice.": the damaged player chooses, CR 701.21a)
+        Mh2.THAT_PLAYER_SACRIFICES_OF_THEIR_CHOICE.matchEntire(sentence)?.takeIf { context.event != null }?.let { m ->
             val noun = Filters.noun(m.groupValues[1]) ?: return@let
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Active))), Value.Fixed(1), Value.Fixed(1)),
-                bind = "sacrificed", chooser = Players.Active), Step.Do(Effect.Sacrifice(Objects.Bound("sacrificed"))))
+            val player = if (context.event is EventPattern.StepBegins) Players.Active
+                else (playersIn("that player", context) ?: return@let).also { context.lastPlayer = it }
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(player))), Value.Fixed(1), Value.Fixed(1)),
+                bind = "sacrificed", chooser = player), Step.Do(Effect.Sacrifice(Objects.Bound("sacrificed"))))
         }
         // mh2 chunk 16: "You may cast a creature spell from your graveyard this turn." (one spell, CR 601.2a)
         Mh2.MAY_CAST_A_SPELL_FROM_YOUR_GRAVEYARD_THIS_TURN.matchEntire(sentence)?.let { m ->

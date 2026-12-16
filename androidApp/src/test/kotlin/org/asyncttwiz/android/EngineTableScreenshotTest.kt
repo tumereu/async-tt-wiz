@@ -675,6 +675,29 @@ class EngineTableScreenshotTest {
     // HIS-083, HIS-099, HIS-207, HIS-235
     @Test fun undoDialogShowsTheBoardAboveTheTimelineStrip() = undoDialog(false, "rewind-dialog")
 
+    // HIS-209, HIS-107 (problem report JJY3ZY): the Undo dialog opened because an Undo of Alice's wasn't free after all (here opened
+    // as such a refusal opens it, at the point before Bob's latest action of his own) says why under "Undoing requires
+    // confirmation from Bob.": that action of his, in the timeline's words
+    @Test fun undoDialogOpenedByARefusedUndoSaysWhy() {
+        var chosen: UndoPoint? = null
+        aliceFewTurnsIn { routes ->
+            val game = routes.engine!!
+            val points = undoPoints(game.shown!!, game.timeline.events(game, names))
+            chosen = points.last { it.shown.author == f.b && !EngineEventText.pass(it.event) }
+            routes.rewind = EngineTableRoutes.RewindChoice(chosen!!.target, refused = true)
+        }
+        val point = chosen!!
+        compose.mainClock.advanceTimeBy(UNDO_PREVIEW_DELAY_MS + 100)
+        compose.waitUntil { compose.onAllNodesWithTag("undo-reason").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("undo-point").assertTextEquals(point.shown.description)
+        compose.onNodeWithText("Undoing requires confirmation from Bob.").assertExists()
+        compose.onNodeWithTag("undo-reason").assertTextEquals("After this point: ${point.shown.description.trimEnd('.')}.")
+        compose.onNodeWithText("Ask Bob").assertExists()
+        captureShot("$SCREENSHOTS/engine/rewind-dialog-refused.png",
+            "Alice's Undo wasn't free after all, so the Undo dialog opened at the point before \"${point.shown.description}\": under " +
+                "\"Undoing requires confirmation from Bob.\" a line says why, naming that action of Bob's, then the message field and Ask Bob.")
+    }
+
     // HIS-235, HIS-042 (owner 2026-11-26): with the game's "Reshuffle libraries on undo" off the same undo (taking back Alice's draw)
     // keeps the libraries' order: the dialog asking Bob says nothing of a reshuffle
     @Test fun undoDialogSaysNoReshuffleWhileTheUndoSwitchIsOff() {

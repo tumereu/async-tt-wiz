@@ -1,0 +1,1 @@
+Alice's Undo wasn't free after all, so the Undo dialog opened at the point before "Bob cast Ember Cub": under "Undoing requires confirmation from Bob." a line says why, naming that action of Bob's, then the message field and Ask Bob.

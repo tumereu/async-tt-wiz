@@ -13,14 +13,19 @@ class TableChanges(private val now: () -> Long = { nanoTime() / 1_000_000 }) {
     private var shuffledLibraries: Set<String> = emptySet()
     fun shuffles(cursor: String): Set<String> = if (animates(cursor)) shuffledLibraries else emptySet()
     fun animates(cursor: String): Boolean = motionCursor == cursor
+    /** What stopped the motion last, for [stillWhy]. */
+    private var stoppedBy: String? = null
+    /** TBL-040 (owner report, prod game bb8ece48): why a scene on [cursor] doesn't animate, for the app log. */
+    fun stillWhy(cursor: String): String = motionCursor?.let { "the motion is on another board (${it.take(8)}, not ${cursor.take(8)})" }
+        ?: "the motion was stopped by ${stoppedBy ?: "nothing yet (no transition given)"}"
 
     /** TRN-165: the main button skipped what plays: the next scene is drawn where it is, without moving (the flashes stay). */
-    fun stopMotion() { motionCursor = null }
+    fun stopMotion() { motionCursor = null; stoppedBy = "the main button's skip" }
     private var serial = 0L
     /** On engine state (I-D56 step D): [changes] the shown events made, worked out from the engine's own changes; the
      * board at [cursor] animates (its card motion, and the [shuffled] libraries); a [jump] (a load) clears instead. */
     fun applyEngine(cursor: String, jump: Boolean, changes: List<TableChange>, shuffled: Set<String>) {
-        if (jump) { clear(); motionCursor = null; return }
+        if (jump) { clear(); stoppedBy = "a jump to ${cursor.take(8)} (a load, a reload or a skip ahead)"; return }
         motionCursor = cursor
         shuffledLibraries = shuffled
         add(changes)
@@ -62,7 +67,7 @@ class TableChanges(private val now: () -> Long = { nanoTime() / 1_000_000 }) {
     fun elapsed(started: Long): Long = (now() - started).coerceAtLeast(0)
     fun expireCoin(serial: Long) { coins.remove(serial) }
 
-    fun clear() { active.clear(); coins.clear(); motionCursor = null; shuffledLibraries = emptySet() }
+    fun clear() { active.clear(); coins.clear(); motionCursor = null; stoppedBy = "a clear"; shuffledLibraries = emptySet() }
     companion object {
         /** TBL-249: a coin chip shows fully for [COIN_HOLD_MS], then fades out until [COIN_WINDOW_MS]. */
         const val COIN_HOLD_MS = 2_500L

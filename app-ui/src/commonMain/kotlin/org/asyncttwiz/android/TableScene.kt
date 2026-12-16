@@ -408,6 +408,8 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
         // CMB-001 (owner playtest 2026-11-16): whether the scene animated to last had the combat band open, for the log of
         // its opening and closing
         val bandShown = remember(animation) { booleanArrayOf(targetScene.combatPanel != null) }
+        // TBL-040: the scene animated to last, for the cards that leave their places in the next ([cardsLeft])
+        val drawnBefore = remember(animation) { arrayOf(targetScene) }
         LaunchedEffect(animation, play.nodeId, runtime.sceneVersion) {
             snapshotFlow { currentSceneNow.value }
                 .map { now -> laidBefore.next(now) }
@@ -428,6 +430,15 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                         bump()
                         val instant = step.navigation || !step.raiseOnly && rt.changes?.animates(play.nodeId) == false
                         val millis = (animation.durationMillis * rt.sceneTimeShare).toInt().coerceAtLeast(1)
+                        // TBL-040 (owner report, prod game bb8ece48: an exile with no animation): a scene whose cards left their
+                        // places drawn at once says why, once per scene
+                        val probe = TableProbes.sceneDrawn
+                        val left = if (instant && !step.cameraOnly || probe != null) cardsLeft(drawnBefore[0], target) else emptyList()
+                        drawnBefore[0] = target
+                        if (instant && left.isNotEmpty()) AppLog.info("table", "Scene at ${play.nodeId.take(8)} drawn at once for " +
+                            "${accountId.take(8)}: " + (if (step.navigation) "the layout or the table's size changed with it"
+                                else rt.changes?.stillWhy(play.nodeId) ?: "no motion") + "; left their places: ${left.joinToString { it.take(24) }}")
+                        if (left.isNotEmpty()) probe?.invoke(accountId, play.nodeId, if (instant) 0 else millis, left)
                         // CMB-001 (owner playtest 2026-11-16: the band closed at once for the attacker): how the band opens or
                         // closes reaches the app log, and why when it jumps
                         val bandOpen = target.combatPanel != null
@@ -865,9 +876,27 @@ object TableProbes {
     /** CMB-054, CMB-055, TBL-205: told each time a table's combat band begins to open ([open]) or close, with its account and how
      * long its animation is ([millis]; 0: at once). */
     @kotlin.concurrent.Volatile var bandMoved: ((me: String, open: Boolean, millis: Int) -> Unit)? = null
+    /** TBL-040: told each time a table's scene starts on a board where cards (Stack entries too) left their places, with its
+     * account, the board's node, how long its animation is ([millis]; 0: drawn at once) and the cards that left ([cardsLeft]). */
+    @kotlin.concurrent.Volatile var sceneDrawn: ((me: String, node: String, millis: Int, left: List<String>) -> Unit)? = null
     /** CMB-055: told each time what sat on a closing combat band begins to fade out where it was, with its account, how many
      * target chips fade and how long the fade is. */
     @kotlin.concurrent.Volatile var chipsFadeOut: ((me: String, chips: Int, millis: Int) -> Unit)? = null
+}
+
+/** TBL-040: the cards (Stack entries too) of [before] that [after] has in another zone or not at all: a card drawn as itself or in
+ * a pile, never its combat or projected copies. */
+internal fun cardsLeft(before: TableScene, after: TableScene): List<String> {
+    fun zones(scene: TableScene): Map<String, PlayZone?> {
+        val out = HashMap<String, PlayZone?>()
+        for (item in scene.items) when {
+            item.kind == TableItemKind.CARD -> if (!item.projection && item.viewport != "combat") item.cardId?.let { out[it] = item.zone }
+            else -> for (card in item.cards) out.getOrPut(card) { item.zone }
+        }
+        return out
+    }
+    val now = zones(after)
+    return zones(before).filter { (card, zone) -> card !in now || now[card] != zone }.keys.toList()
 }
 
 /**

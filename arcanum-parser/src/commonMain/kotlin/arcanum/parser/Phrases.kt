@@ -39,7 +39,10 @@ internal object Numbers {
     val WORD_PATTERN: String = WORDS.keys.sortedByDescending { it.length }.joinToString("|")
     private val ORDINALS = mapOf("first" to 1, "second" to 2, "third" to 3, "fourth" to 4, "fifth" to 5,
         // msh
-        "sixth" to 6, "seventh" to 7, "eighth" to 8, "ninth" to 9, "tenth" to 10)
+        "sixth" to 6, "seventh" to 7, "eighth" to 8, "ninth" to 9, "tenth" to 10,
+        // eld chunk 06b: "the twelfth hour counter"
+        "eleventh" to 11, "twelfth" to 12, "thirteenth" to 13, "fourteenth" to 14, "fifteenth" to 15, "sixteenth" to 16,
+        "seventeenth" to 17, "eighteenth" to 18, "nineteenth" to 19, "twentieth" to 20)
 }
 
 /** Noun phrases naming objects and players ("nonbasic land", "a Mountain or Plains card", "creature you control"). */
@@ -1457,6 +1460,8 @@ internal object Events {
         if (text == "equipped creature" || text == "enchanted creature") return ObjectFilter.Is(Objects.AttachedTo(of = Objects.Self))
         // CR 701.54e
         if (text == "your Ring-bearer" || text == "Your Ring-bearer") return MechanicWordings.yourRingBearer
+        // eld chunk 06b: "Whenever your commander enters or attacks" (CR 903.3)
+        if (text == "your commander" || text == "Your commander") return ObjectFilter.CommanderOf(PlayerFilter.You)
         // gtc chunk 08
         // rvr chunk 01: "enchanted Forest" (an Aura with "Enchant Forest")
         if (text == "enchanted land" || ENCHANTED_SUBTYPE.matches(text)) return ObjectFilter.Is(Objects.AttachedTo(of = Objects.Self))
@@ -1914,8 +1919,11 @@ internal object Conditions {
         if (text == "it's attacking") return Condition.ObjectMatches(Objects.Self, ObjectFilter.HasStatus(arcanum.api.Status.Attacking))
         CARD_TYPES_IN_GRAVEYARD.matchEntire(text)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
-            return Condition.Compare(Value.CountDistinct(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Graveyard),
-                ObjectFilter.OwnedBy(PlayerFilter.You)))), when (m.groupValues[2]) {
+            val graveyard = ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))
+            // eld chunk 06b: "among permanents you control and/or cards in your graveyard": both together (CR 205.2a)
+            val among = if (m.groupValues[3].isEmpty()) graveyard else ObjectFilter.Or(listOf(ObjectFilter.And(listOf(
+                ObjectFilter.Category(arcanum.api.ObjectCategory.Permanent), ObjectFilter.ControlledBy(PlayerFilter.You))), graveyard))
+            return Condition.Compare(Value.CountDistinct(Objects.Each(among), when (m.groupValues[2]) {
                     "card types" -> SharedQuality.CardType
                     "permanent types" -> SharedQuality.PermanentType
                     else -> SharedQuality.Number(arcanum.api.NumericProperty.ManaValue)
@@ -2138,6 +2146,9 @@ internal object Conditions {
         // fdn chunk 05: "your life total is greater than your starting life total" (CR 103.4)
         if (text == "your life total is greater than your starting life total")
             return Condition.Compare(Value.LifeOf(Players.You), Comparison.Greater, Value.StartingLife(Players.You))
+        // eld chunk 06b: "your life total is greater than or equal to your starting life total" (CR 103.4)
+        if (text == "your life total is greater than or equal to your starting life total")
+            return Condition.Compare(Value.LifeOf(Players.You), Comparison.AtLeast, Value.StartingLife(Players.You))
         // fdn chunk 05: "any player controls a black permanent": the permanent of anyone (CR 110.1)
         Fdn.ANY_PLAYER_CONTROLS.matchEntire(text)?.let { m ->
             return Condition.Exists(Filters.noun(m.groupValues[1]) ?: return null, atLeast = 1)
@@ -2224,7 +2235,8 @@ internal object Conditions {
     private val ESCAPED = Regex("""(.+) escaped""")
     // lci chunk 07: "permanent types" too (CR 110.4a)
     // snc chunk 06: "mana values" too (CR 202.3)
-    private val CARD_TYPES_IN_GRAVEYARD = Regex("""there are (\w+) or more (card types|permanent types|mana values) among cards in your graveyard""")
+    // eld chunk 06b: "… among permanents you control and/or cards in your graveyard"
+    private val CARD_TYPES_IN_GRAVEYARD = Regex("""there are (\w+) or more (card types|permanent types|mana values) among (permanents you control and/or )?cards in your graveyard""")
     private val SELF_IS_TAPPED = Regex("""(.+) is tapped""")
 
     /** The object of "[this] is tapped" / "is untapped": this object, or the creature it is attached to (rvr chunk 01). */

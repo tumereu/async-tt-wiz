@@ -657,6 +657,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.ExiledBy -> o?.zone == Zone.Exile && o.statuses.status<arcanum.engine.state.ObjectStatus.ExiledBy>()?.let { by ->
                 (!filter.byAbility || !by.spell) && matches(filter.players, by.player)
             } == true
+            // eld chunk 06b: the engine's games have no commanders (CR 903.3: a designation chosen before the game, not a characteristic)
+            is ObjectFilter.CommanderOf -> false
             // woe: an Adventure in its copiable values, used or not (CR 716.2a, b)
             ObjectFilter.HasAdventure -> arcanum.engine.view.Copiable(state).values(id)?.faceUp?.let { it.layout == arcanum.api.Layout.Adventure && it.faces.size > 1 } == true
             // spm: modified (CR 700.9): a counter on it, an Equipment attached, or an Aura its controller controls attached

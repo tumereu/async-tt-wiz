@@ -38605,8 +38605,10 @@ internal class Sentences(
         }
         // mh2 chunk 01: "You gain hexproof until your next turn." (CR 702.11c: hexproof for a player)
         Mh2.YOU_GAIN_HEXPROOF_UNTIL_YOUR_NEXT_TURN.matchEntire(sentence)?.let { m ->
-            val duration = if (m.groupValues[1] == "end of turn") arcanum.api.Duration.EndOfTurn else arcanum.api.Duration.UntilYourNextTurn
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent))),
+            val duration = if (m.groupValues[2] == "end of turn") arcanum.api.Duration.EndOfTurn else arcanum.api.Duration.UntilYourNextTurn
+            // mh1 chunk 01: shroud: no one can target the player (CR 702.18b)
+            val by = if (m.groupValues[1] == "shroud") ObjectFilter.Any else ObjectFilter.ControlledBy(PlayerFilter.Opponent)
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantBeTargeted(by = by)),
                 Affected.Players(Players.You), duration)))
         }
         // mh2 chunk 01: "put target card from an opponent's graveyard on the bottom of their library." (its owner's library, CR 401.4)

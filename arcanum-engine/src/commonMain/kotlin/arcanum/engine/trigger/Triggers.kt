@@ -257,7 +257,7 @@ internal object Triggers {
         val e = Evaluator(board, Context(s.controller, s.id))
         val seen = withoutMutedFor(state, board, now, change, s) ?: return emptyList()
         val seenWhole = withoutMutedFor(state, board, now, whole, s) ?: return emptyList()
-        val instances = instancesOf(e, board.state, s.ability.trigger, seen, seenWhole, door = (s.origin.root as? AbilityOrigin.Printed)?.face)
+        val instances = instancesOf(e, board.state, worksFrom(now, s), seen, seenWhole, door = (s.origin.root as? AbilityOrigin.Printed)?.face)
         if (instances.isEmpty()) return emptyList()
         val nowBoard = ViewBoard(state, now)
         val sourceSeen = if (lookBack) snapshot(board, s.id) else null
@@ -268,6 +268,20 @@ internal object Triggers {
         }.let { limited(state, s, it) }.map { instance ->
             WaitingTrigger(s.controller, s.ability, s.origin, s.id, sourceSeen ?: snapshot(nowBoard, s.id), instance, names = grantedNames(state, s.id, s.origin))
         }
+    }
+
+    /**
+     * The trigger of [s] with the cycling events that don't work where its object is now dropped (CR 113.6, 702.29c): "whenever you
+     * cycle this card or cycle another card while this enchantment is on the battlefield" sees this card cycled from wherever it winds
+     * up, but another card cycled only while the object is on the battlefield, not in a hand or graveyard.
+     */
+    private fun worksFrom(now: View, s: Source): Trigger {
+        val trigger = s.ability.trigger as? Trigger.On ?: return s.ability.trigger
+        if (s.ability.functionsIn != null || trigger.events.size < 2) return trigger
+        val o = now[s.id] ?: return trigger
+        val usual = if (o.characteristics?.isInstantOrSorcery() == true) setOf(Zone.Stack) else setOf(Zone.Battlefield)
+        val kept = trigger.events.filter { it !is arcanum.api.EventPattern.Cycle || o.zone in Functioning.eventZones(it, usual) }
+        return if (kept.size == trigger.events.size) trigger else trigger.copy(events = kept)
     }
 
     // gtc

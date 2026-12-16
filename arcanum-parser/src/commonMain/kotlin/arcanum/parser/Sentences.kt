@@ -37830,6 +37830,16 @@ internal class Sentences(
             return mh2SelfStatic(Mechanic.CostChange(ObjectFilter.Is(Objects.Self), arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[1]) ?: return@let,
                 Mh2Phrases.value("the number of basic land types among lands you control", null) ?: return@let)))
         }
+        // mh1 chunk 02: "This spell costs {1} less to cast for each creature type among creatures you control. This effect can't reduce
+        // the amount of mana this spell costs by more than {5}." The cap is on the reduction itself: {1} times at most 5 (CR 601.2f, 118.7)
+        Mh2.SPELL_COSTS_LESS_FOR_EACH_CREATURE_TYPE_MAX.matchEntire(line)?.let { m ->
+            val each = ManaCost.parse(m.groupValues[1]) ?: return@let
+            if (m.groupValues[1] != "{1}") return@let
+            val most = m.groupValues[2].toInt()
+            return mh2SelfStatic(Mechanic.CostChange(ObjectFilter.Is(Objects.Self), arcanum.api.CostChange.Less(each,
+                Value.Min(listOf(Value.CountDistinct(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.You)))),
+                    arcanum.api.SharedQuality.CreatureType), Value.Fixed(most))))))
+        }
         // mh2 chunk 13: "This creature doesn't untap during your untap step if it has a +1/+1 counter on it."
         Mh2.DOESNT_UNTAP_IF_HAS_COUNTER.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             return Ability.Static(listOf(Mechanic.DoesntUntap), affects = Affected.Objects(Objects.Self),

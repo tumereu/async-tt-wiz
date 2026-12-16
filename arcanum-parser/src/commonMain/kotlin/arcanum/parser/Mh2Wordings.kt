@@ -123,6 +123,8 @@ internal object Mh2 {
     val GETS_AND_HAS_PROTECTION_FROM_TWO = Regex("""(.+?) gets ([+-]\d+)/([+-]\d+) and has protection from (\w+) and from (\w+)\.""")
     val CREATE_CLUE_FOOD_TREASURE_INSTEAD_ONE_OF_EACH = Regex("""If you would create a Clue, Food, or Treasure token, instead create one of each\.""")
     val SPELL_COSTS_LESS_FOR_EACH_BASIC_LAND_TYPE = Regex("""This spell costs (\{\d+\}) less to cast for each basic land type among lands you control\.""")
+    // mh1 chunk 02
+    val SPELL_COSTS_LESS_FOR_EACH_CREATURE_TYPE_MAX = Regex("""This spell costs (\{\d+\}) less to cast for each creature type among creatures you control\. This effect can't reduce the amount of mana this spell costs by more than \{(\d+)\}\.""")
     val EACH_CREATURE_HAS_KEYWORD_IF_ITS_COLOR = Regex("""Each creature you control has (.+)\.""")
     val KEYWORD_IF_ITS_COLOR = Regex("""(?:and )?([a-z ]+) if it's (\w+)""")
     val EXILE_UP_TO_ONE_YOU_OWN_THEN_SEARCH_PUT_BOTH = Regex("""Exile up to one target (.+?) you own, then search your library for an? (.+?) card\. Put both cards onto the battlefield under your control, then shuffle\.""")

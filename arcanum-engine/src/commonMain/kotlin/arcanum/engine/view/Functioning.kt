@@ -76,28 +76,28 @@ object Functioning {
     private fun triggeredZones(ability: Ability.Triggered, usual: Set<Zone>): Set<Zone> {
         val trigger = ability.trigger as? Trigger.On ?: return usual
         // CR 113.6k: a trigger condition that can't trigger from the battlefield works where it can trigger from
-        val zones = trigger.events.map { event ->
-            when {
-                event is EventPattern.Cast && event.spell.isSelf() -> setOf(Zone.Stack)
-                event is EventPattern.Discard && event.cards.isSelf() -> setOf(Zone.Hand)
-                // CR 702.29c: "when you cycle this card" triggers from the zone the card winds up in
-                event is EventPattern.Cycle && event.cards.isSelf() -> EVERYWHERE
-                // rvr: "when this card is put into your graveyard from your library" doesn't look back (CR 603.10, 603.10a): it is checked on
-                // the card where it went, the graveyard (CR 113.6k)
-                event is EventPattern.ZoneChange && event.objects.isSelfMoving() && event.from == Zone.Library && event.to != null &&
-                    event.to != Zone.Battlefield -> setOf(event.to!!)
-                // "enters from your hand" is an enters ability: it works on the battlefield (CR 603.6a)
-                event is EventPattern.ZoneChange && event.objects.isSelfMoving() && event.from != null &&
-                    event.from != Zone.Battlefield && event.to != Zone.Battlefield -> setOf(event.from!!)
-                event is EventPattern.ZoneChange && event.objects.isSelfMoving() && event.from == null &&
-                    event.to != null && event.to != Zone.Battlefield -> EVERYWHERE
-                // "When this card becomes plotted": a mark that can't live on a permanent is gained where it lives (exile, CR 702.170c)
-                event is EventPattern.GotMark && event.objects.isSelf() && Zone.Battlefield !in MarkRules.of(event.mark).zones ->
-                    MarkRules.of(event.mark).zones
-                else -> usual
-            }
-        }
-        return zones.flatten().toSet()
+        return trigger.events.flatMapTo(mutableSetOf()) { eventZones(it, usual) }
+    }
+
+    /** The zones one event of a triggered ability's trigger makes it work in (CR 113.6k); [usual] when it works only where the object usually is. */
+    fun eventZones(event: EventPattern, usual: Set<Zone>): Set<Zone> = when {
+        event is EventPattern.Cast && event.spell.isSelf() -> setOf(Zone.Stack)
+        event is EventPattern.Discard && event.cards.isSelf() -> setOf(Zone.Hand)
+        // CR 702.29c: "when you cycle this card" triggers from the zone the card winds up in
+        event is EventPattern.Cycle && event.cards.isSelf() -> EVERYWHERE
+        // rvr: "when this card is put into your graveyard from your library" doesn't look back (CR 603.10, 603.10a): it is checked on
+        // the card where it went, the graveyard (CR 113.6k)
+        event is EventPattern.ZoneChange && event.objects.isSelfMoving() && event.from == Zone.Library && event.to != null &&
+            event.to != Zone.Battlefield -> setOf(event.to!!)
+        // "enters from your hand" is an enters ability: it works on the battlefield (CR 603.6a)
+        event is EventPattern.ZoneChange && event.objects.isSelfMoving() && event.from != null &&
+            event.from != Zone.Battlefield && event.to != Zone.Battlefield -> setOf(event.from!!)
+        event is EventPattern.ZoneChange && event.objects.isSelfMoving() && event.from == null &&
+            event.to != null && event.to != Zone.Battlefield -> EVERYWHERE
+        // "When this card becomes plotted": a mark that can't live on a permanent is gained where it lives (exile, CR 702.170c)
+        event is EventPattern.GotMark && event.objects.isSelf() && Zone.Battlefield !in MarkRules.of(event.mark).zones ->
+            MarkRules.of(event.mark).zones
+        else -> usual
     }
 
     private fun Ability.Static.selfOnly(): Boolean =

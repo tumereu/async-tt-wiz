@@ -18,7 +18,7 @@ internal object Mh2 {
     val THEN_ATTACH_SELF_TO_IT = Regex("""(.+), then attach (.+?) to it\.""")
     val IF_ITS_A_THEN = Regex("""If it's an? (.+?), (.+)""") // mom chunk 10: any effect on it
     // trk chunk 11: "until end of turn"
-    val YOU_GAIN_HEXPROOF_UNTIL_YOUR_NEXT_TURN = Regex("""You gain hexproof until (your next turn|end of turn)\.""")
+    val YOU_GAIN_HEXPROOF_UNTIL_YOUR_NEXT_TURN = Regex("""You gain (hexproof|shroud) until (your next turn|end of turn)\.""")
     val PUT_TARGET_CARD_FROM_OPPONENTS_GRAVEYARD_ON_BOTTOM = Regex("""[Pp]ut target card from an opponent's graveyard on the bottom of their library\.""")
     // mh2 chunk 02
     val REVEAL_SELF_FROM_HAND = Regex("""Reveal (.+) from your hand""")

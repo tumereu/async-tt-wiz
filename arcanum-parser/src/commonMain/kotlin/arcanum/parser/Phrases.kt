@@ -90,6 +90,12 @@ internal object Filters {
     private fun nounOf(phrase: String): ObjectFilter? {
         // CR 701.54e: "your Ring-bearer"
         if (phrase == "your Ring-bearer" || phrase == "Your Ring-bearer") return MechanicWordings.yourRingBearer
+        // m20 chunk 02a: Cerulean Drake: "spell that targets you", Hindering Light: "spell that targets you or a permanent you control" (one of its
+        // targets is you or such a permanent, CR 115.1); read before "or" splits the phrase
+        SPELL_THAT_TARGETS_YOU.matchEntire(phrase)?.let { m ->
+            val objects = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { arcanum.api.Objects.Each(noun(it) ?: return null) }
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Targets(objects = objects, players = arcanum.api.Players.You))
+        }
         LtrPhrases.noun(phrase)?.let { return it } // ltr
         Mh2Phrases.noun(phrase)?.let { return it } // mh2
         DftPhrases.noun(phrase)?.let { return it } // dft
@@ -715,6 +721,7 @@ internal object Filters {
     // trk chunk 11: also "cards named …"
     private val NAMED = Regex("""cards? named (.+?)( in each graveyard)?""")
     // dsk chunk 08
+    private val SPELL_THAT_TARGETS_YOU = Regex("""(.*?spells?) that targets? you(?: or (?:an? )?(.+))?""")
     private val SPELLS_THAT_TARGET = Regex("""((?:.+ )?[Ss]pells you cast) that target an? (.+)""")
     private val TARGETS_ONLY_A_SINGLE = Regex("""(.+ spell) that targets only a single (.+)""")
     // dsk chunk 07

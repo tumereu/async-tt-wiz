@@ -24,7 +24,7 @@ internal object Dmr {
     // dmr chunk 04: Orim's Thunder
     val THAT_PERMANENTS_PROPERTY = Regex("""that permanent's (mana value|power|toughness)""")
     // dmr chunk 04: Spiritmonger
-    val BECOMES_COLOR_OF_CHOICE = Regex("""(.+?) becomes the color of your choice until end of turn\.""")
+    val BECOMES_COLOR_OF_CHOICE = Regex("""(.+?) becomes the color( or colors)? of your choice until end of turn\.""") // m20: or colors
     // dmr chunk 04: Dragon Whelp
     val ACTIVATED_N_OR_MORE_TIMES = Regex("""this ability has been activated (\w+) or more times this turn""")
     // dmr chunk 04: Gemstone Mine

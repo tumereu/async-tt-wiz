@@ -412,7 +412,9 @@ internal object Steps {
             // rtr chunk 09: "choose two colors": different colours, one at a time
             is Choice.Colors -> {
                 val chosen = mutableListOf<Color>()
-                repeat(choice.count) { chosen += act.chooseColor(chooser, source, Color.all.filter { it !in chosen }) }
+                // m20 chunk 02b: "the color or colors of your choice": how many first, then each one
+                val count = if (choice.min < choice.count) act.chooseNumber(chooser, source, choice.min, choice.count) else choice.count
+                repeat(count) { chosen += act.chooseColor(chooser, source, Color.all.filter { it !in chosen }) }
                 NamedValue.Colors(chosen)
             }
             Choice.CreatureType -> NamedValue.SubtypeValue(act.chooseSubtype(chooser, source, null))

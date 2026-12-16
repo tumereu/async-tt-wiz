@@ -69,6 +69,27 @@ object CastScreen {
     fun refusal(state: GameState, input: Input, view: View? = null): String? = Perform.refusal(state, input, view)
 
     /**
+     * For a host's log when [refusal] says a player "can't cast it": each rule that prohibits [input]'s player casting its card now
+     * (CR 101.2), as "<source name> (<source id>)[, effect <id> <duration>], controlled by <player>: can't cast <the spells it names>", the card
+     * tested as the spell it would be cast from where it is (CR 601.2a, 601.3). Empty for any other input and when none does.
+     */
+    fun prohibitions(state: GameState, input: Input, view: View? = null): List<String> {
+        val cast = input as? Input.Cast ?: return emptyList()
+        val snap = Options.snapshot(state, view)
+        return arcanum.engine.casting.Legality.prohibitions(snap, cast.player, cast.card).map { applied ->
+            val effect = applied.effect?.let { state.effects[it] }
+            val source = effect?.source ?: applied.source
+            // A spell's effect names the spell, which has moved on since (a new object, CR 400.7): its card's name then
+            val card = (source as? arcanum.engine.state.ObjectId.Card)?.card
+            val now = source?.let { state.obj(it) } ?: card?.let { c -> state.objects.values.firstOrNull { (it.id as? arcanum.engine.state.ObjectId.Card)?.card == c } }
+            val name = source?.let { id -> snap.view[id]?.characteristics?.name } ?: now?.definition?.faces?.joinToString(" // ") { it.name }
+            val by = listOfNotNull(name, source?.let { "($it)" }).joinToString(" ").ifEmpty { "an unknown source" }
+            val lasting = effect?.let { ", effect ${it.id} ${it.duration}" }.orEmpty()
+            "$by$lasting, controlled by ${applied.controller}: can't cast ${(applied.mechanic as arcanum.api.Mechanic.CantCast).spells}"
+        }
+    }
+
+    /**
      * Why [Engine.options] doesn't list [input], a cast or an activation (special actions included), for a host that greys it
      * out: [refusal]'s reason when it can't be begun; else, tried on a copy of [state] (blocking: as long as one trial cast
      * of the options' search), what refuses it as it is begun, word for word (not enough legal targets, CR 601.2c; nothing

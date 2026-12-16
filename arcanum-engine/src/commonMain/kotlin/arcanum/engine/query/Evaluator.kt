@@ -123,6 +123,9 @@ internal data class Context(
      * (CR 601.2a): [ObjectFilter.WasCast] from their zone, a spell, controlled by [you]. For alternative costs given to
      * spells cast from a zone and to the next spells cast. */
     val prospectiveCast: Boolean = false,
+    /** SQNUTD fix: with [prospectiveCast], the player who would cast the card (CR 601.2a: the spell's controller), when it isn't
+     * [you] ("Your opponents can't cast spells …" is tested with "you" its controller on a card an opponent would cast). */
+    val caster: PlayerId? = null,
     /** mkm fix: the object an event of the history is read as, as it was at that event (CR 603.4: "if a face-down creature entered
      * … this turn" is about the creature as it entered, not as it is now): its statuses and, when it was face down then and isn't
      * now, its face-down characteristics (CR 708.2a). */
@@ -559,7 +562,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.Shares -> objects(filter.objects).filter { it != id }.let { others ->
                 if (filter.each) others.isNotEmpty() && others.all { shares(filter.quality, id, it) } else others.any { shares(filter.quality, id, it) } }
             // msh: a card tested as the spell it would be is controlled by the player who would cast it (CR 601.2a)
-            is ObjectFilter.ControlledBy -> (controllerOf(id) ?: prospectiveCastFrom(id)?.let { ctx.you })?.let { matches(filter.players, it) } ?: false
+            is ObjectFilter.ControlledBy -> (controllerOf(id) ?: prospectiveCastFrom(id)?.let { ctx.caster ?: ctx.you })?.let { matches(filter.players, it) } ?: false
             is ObjectFilter.OwnedBy -> ownerOf(id)?.let { matches(filter.players, it) } ?: false
             is ObjectFilter.ProtectedBy -> state.obj(id)?.protector?.let { matches(filter.players, it) } ?: false
             is ObjectFilter.InZone -> zoneOf(id) == filter.zone

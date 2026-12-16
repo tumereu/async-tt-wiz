@@ -2068,9 +2068,15 @@ internal object Conditions {
         // blb chunk 05: "that player has one or fewer cards in hand" (the event's player)
         THAT_PLAYER_HAS_CARDS.matchEntire(text)?.let { m ->
             // inr chunk 05: "that player has no cards in hand"
-            val most = if (m.groupValues[2].isNotEmpty()) 0 else Numbers.count(m.groupValues[1]) ?: return null
-            return Condition.Compare(Value.HandSize(Players.EventPlayer), Comparison.AtMost, Value.Fixed(most))
+            val most = if (m.groupValues[3].isNotEmpty()) 0 else Numbers.count(m.groupValues[2]) ?: return null
+            // eld chunk 05a: Reaper of Night: "Whenever this creature attacks, if defending player has two or fewer cards in hand" (the player
+            // this creature attacks, CR 508.5)
+            val player = if (m.groupValues[1] == "defending") Players.DefendingPlayerOf(Objects.Self) else Players.EventPlayer
+            return Condition.Compare(Value.HandSize(player), Comparison.AtMost, Value.Fixed(most))
         }
+        // eld chunk 05a: Robber of the Rich: "if defending player has more cards in hand than you" (CR 508.5)
+        if (text == "defending player has more cards in hand than you")
+            return Condition.Compare(Value.HandSize(Players.DefendingPlayerOf(Objects.Self)), Comparison.Greater, Value.HandSize(Players.You))
         // blb chunk 05: "you control a creature with power 4 or greater"
         // mh3 chunk 09: "you control a red permanent other than Ajani" (the card's own name, as "other than this planeswalker")
         CONTROL_A_OTHER_THAN_NAME.matchEntire(text)?.takeIf { it.groupValues[2] in self }?.let { m ->
@@ -2267,7 +2273,8 @@ internal object Conditions {
     // blb chunk 07
     private val LIFE_THIS_TURN = Regex("""(you|you've|an opponent) (gained|lost)(?: (or|and) (gained|lost))? life this turn""")
     // blb chunk 05
-    private val THAT_PLAYER_HAS_CARDS = Regex("""that player has (?:(\w+) or fewer|(no)) cards in hand""")
+    // eld chunk 05a: also "defending player has two or fewer cards in hand"
+    private val THAT_PLAYER_HAS_CARDS = Regex("""(that|defending) player has (?:(\w+) or fewer|(no)) cards in hand""")
     private val BLB_CONTROL_A_PHRASE = Regex("""you control an? (.+)""")
     private val CONTROL_A_OTHER_THAN_NAME = Regex("""you control an? (.+?) other than (.+)""")
     // blb chunk 03

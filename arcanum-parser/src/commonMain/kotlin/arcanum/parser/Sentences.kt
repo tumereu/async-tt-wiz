@@ -4761,6 +4761,33 @@ internal class Sentences(
 
     /** eld: single-sentence effects; regexes in [Eld]. */
     private fun eldEffect(sentence: String, context: Context): List<Step>? {
+        // eld chunk 05a: Robber of the Rich: "Whenever this creature attacks, …, exile the top card of their library." (the player this creature
+        // attacks, named by the trigger's "defending player", CR 508.5)
+        Eld.EXILE_TOP_OF_DEFENDING_LIBRARY.matches(sentence).takeIf { it }?.let {
+            if ((context.event as? EventPattern.Attack)?.attacker != ObjectFilter.Is(Objects.Self)) return null
+            context.it = Objects.Bound("exiled")
+            val exile = Step.Do(Effect.Move(Objects.LibraryCards(Players.DefendingPlayerOf(Objects.Self), Value.Fixed(1), fromTop = true), Destination(Zone.Exile),
+                postBind = "exiled"))
+            return if (linkedExile) listOf(exile, Step.Do(Effect.Remember(EXILED_WITH, Objects.Bound("exiled")))) else listOf(exile)
+        }
+        // eld chunk 05a: Blow Your House Down: "Destroy any of them that are Walls." (the targets of the sentence before that are Walls as it
+        // resolves, CR 608.2b)
+        Eld.DESTROY_ANY_OF_THEM_THAT_ARE.matchEntire(sentence)?.let { m ->
+            val slot = context.targets.lastOrNull { it.what is TargetKind.Objects } ?: return null
+            val noun = m.groupValues[1]
+            val filter = Filters.noun(noun) ?: Filters.noun(Filters.singular(noun)) ?: return null
+            return listOf(Step.Do(Effect.Destroy(Objects.Where(Objects.Target(slot.name), filter))))
+        }
+        // eld chunk 05a: Robber of the Rich: "During any turn you attacked with a Rogue, you may cast that card and you may spend mana as though it
+        // were mana of any color to cast that spell." (no end while it stays exiled, CR 400.7; usable only in a turn you declared a Rogue as an
+        // attacker, CR 508.1a; any colour, not colorless, CR 609.4b)
+        Eld.DURING_TURN_ATTACKED_WITH_MAY_CAST_SPEND.matchEntire(sentence)?.let { m ->
+            val card = context.it ?: return null
+            val attacked = arcanum.api.Condition.HappenedThisTurn(EventPattern.Attack(Filters.all(Filters.noun(m.groupValues[1]) ?: return null,
+                ObjectFilter.ControlledBy(PlayerFilter.You))), atLeast = 1, measure = arcanum.api.Measure.Events)
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You, condition = attacked,
+                manaAsAnyColorOnly = true)), Affected.Objects(card), arcanum.api.Duration.Indefinitely)))
+        }
         // eld chunk 04c: Specter's Shriek: "If you do, that player exiles that card." (the card you chose from the hand they revealed; bound for "If a
         // nonblack card is exiled this way", CR 608.2c)
         Eld.THAT_PLAYER_EXILES_THAT_CARD.matches(sentence).takeIf { it }?.let {
@@ -17467,8 +17494,11 @@ internal class Sentences(
         Fra.ENTERING_DOESNT_TRIGGER.matchEntire(line)?.let { m ->
             val types = m.groupValues[1].split(" and ").map { fraPlural(it) ?: return null }
             val filter = if (types.size == 1) types.single() else ObjectFilter.Or(types)
-            val sources = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { fraPlural(it) ?: return null }
-            return Ability.Static(listOf(Mechanic.EventDoesntTrigger(EventPattern.ZoneChange(filter, to = Zone.Battlefield), sources)), affects = selfOnly)
+            val sources = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { fraPlural(it) ?: return null }
+            // eld chunk 05a: Hushbringer: "Creatures entering or dying don't cause abilities to trigger." (two events, CR 603.2, 700.4)
+            val dying = if (m.groupValues[2].isEmpty()) emptyList()
+                else listOf(Mechanic.EventDoesntTrigger(EventPattern.ZoneChange(filter, from = Zone.Battlefield, to = Zone.Graveyard), sources))
+            return Ability.Static(listOf(Mechanic.EventDoesntTrigger(EventPattern.ZoneChange(filter, to = Zone.Battlefield), sources)) + dying, affects = selfOnly)
         }
         // fra chunk 10: "During combat, players can't cast spells or activate abilities that aren't mana abilities."
         if (line == "During combat, players can't cast spells or activate abilities that aren't mana abilities.") {
@@ -18083,6 +18113,16 @@ internal class Sentences(
         Fra.DEALS_DAMAGE_TO_THAT_CREATURES_CONTROLLER.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             // rvr chunk 04: Cindervines: "Destroy target artifact or enchantment. This enchantment deals 2 damage to that permanent's controller."
             // (the target's controller as it last existed, CR 608.2h)
+            // eld chunk 05a: Bonecrusher Giant: "Whenever this creature becomes the target of a spell, this creature deals 2 damage to that spell's
+            // controller." (the targeting spell, CR 115.10; its controller as it last existed if it has left the stack, CR 608.2h)
+            if (m.groupValues[3] == "spell") {
+                val spell = when (context.event) {
+                    is EventPattern.BecomesTarget -> Objects.EventObject(EventRole.Source)
+                    is EventPattern.Cast -> Objects.EventObject(EventRole.Object)
+                    else -> return@let
+                }
+                return listOf(Step.Do(Effect.DealDamage(Recipients(players = Players.ControllerOf(spell)), Value.Fixed(m.groupValues[2].toInt()), source = Objects.Self)))
+            }
             val target = context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects && it.min == Value.Fixed(1) }?.let { Objects.Target(it.name) }
             val that = context.that ?: (if (m.groupValues[3] == "permanent") target else null) ?: context.event?.let { Objects.EventObject(EventRole.Object) } ?: return@let
             return listOf(Step.Do(Effect.DealDamage(Recipients(players = Players.ControllerOf(that)), Value.Fixed(m.groupValues[2].toInt()), source = Objects.Self)))
@@ -35915,9 +35955,13 @@ internal class Sentences(
                 modify = listOf(Modification.EntersWithCounters(kind, entered)))), affects = Affected.Objects(Objects.Self))
         }
         // eoe chunk 11: "Combat damage can't be prevented." (CR 615.12)
-        if (Eoe.COMBAT_DAMAGE_CANT_BE_PREVENTED.matches(line)) return Ability.Static(listOf(Mechanic.DamageCantBePrevented(
-            EventPattern.Damage(ObjectFilter.Any, arcanum.api.RecipientFilter(objects = ObjectFilter.Any, players = PlayerFilter.Any), combat = true))),
-            affects = Affected.Objects(Objects.Self))
+        // eld chunk 05a: Questing Beast: "Combat damage that would be dealt by creatures you control can't be prevented." (only those sources')
+        Eoe.COMBAT_DAMAGE_CANT_BE_PREVENTED.matchEntire(line)?.let { m ->
+            val sources = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { fraPlural(it) ?: return null } ?: ObjectFilter.Any
+            return Ability.Static(listOf(Mechanic.DamageCantBePrevented(
+                EventPattern.Damage(sources, arcanum.api.RecipientFilter(objects = ObjectFilter.Any, players = PlayerFilter.Any), combat = true))),
+                affects = Affected.Objects(Objects.Self))
+        }
         // fdn chunk 07: "If an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that
         // permanent instead." (CR 614.1a; not counters put as a cost or by a turn-based action)
         Fdn.EFFECT_WOULD_PUT_COUNTERS_TWICE.matchEntire(line)?.let { m ->

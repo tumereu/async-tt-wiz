@@ -70,12 +70,15 @@ internal object Triggers {
         // before triggers are looked for (CR 702.195a, c): an event that completes the condition already sees it
         if (grantDesignations(recorder, now)) now = Engine.view(state)
         // fra: objects whose entering doesn't cause abilities to trigger (CR 603.2): the event without them
-        val change = withoutMuted(state, now, whole) ?: return
+        // eld chunk 05a: a move that looks back (a creature dying) is muted by the effects of just before it, so a creature dying with
+        // Hushbringer doesn't trigger abilities either (CR 603.10a)
+        val beforeView = before?.let { b -> lazy { viewBefore ?: Engine.view(b) } }
+        val change = withoutMuted(state, now, whole, beforeView) ?: return
         val found = mutableListOf<WaitingTrigger>()
         val seen = mutableSetOf<String>()
         // CR 603.10a: look back for leaving the battlefield and the other look-back events
         if (before != null) {
-            val then = viewBefore ?: Engine.view(before)
+            val then = beforeView!!.value
             sources(before, then).forEach { s ->
                 seen += "${s.id}/${s.origin.key}"
                 found += check(state, ViewBoard(before, then), now, change, s, lookBack = true)
@@ -410,8 +413,23 @@ internal object Triggers {
 
     /** fra: [change] without the parts [Mechanic.EventDoesntTrigger] mutes ("Artifacts and creatures entering the battlefield
      * don't cause abilities to trigger"); null when nothing of it is left. */
-    private fun withoutMuted(state: GameState, view: View, change: Change): Change? =
-        withoutMuted(state, view, change, view.game.rules.filter { val m = it.mechanic; m is Mechanic.EventDoesntTrigger && m.sources == null })
+    private fun withoutMuted(state: GameState, view: View, change: Change, viewBefore: Lazy<View>?): Change? {
+        fun muting(v: View) = v.game.rules.filter { val m = it.mechanic; m is Mechanic.EventDoesntTrigger && m.sources == null }
+        if (viewBefore == null || change !is Change.ZoneChange || change.moves.none { looksBack(it) }) return withoutMuted(state, view, change, muting(view))
+        // eld chunk 05a: "Creatures entering or dying don't cause abilities to trigger": a move that looks back is judged with the effects
+        // that existed just before it (CR 603.10a), the others with those of after it; the moved objects are judged as they last existed
+        // either way (EventMatcher)
+        val then = viewBefore.value
+        val (back, ahead) = change.moves.partition { looksBack(it) }
+        val keptBack = withoutMuted(state, view, change.copy(moves = back), muting(then)) as Change.ZoneChange?
+        val keptAhead = if (ahead.isEmpty()) null else withoutMuted(state, view, change.copy(moves = ahead), muting(view)) as Change.ZoneChange?
+        val kept = change.moves.filter { mv -> keptBack?.moves.orEmpty().contains(mv) || keptAhead?.moves.orEmpty().contains(mv) }
+        return when {
+            kept.size == change.moves.size -> change
+            kept.isEmpty() -> null
+            else -> change.copy(moves = kept)
+        }
+    }
 
     /** one chunk 08: [change] without the parts muted for [s]'s abilities alone ("Permanents entering don't cause abilities of permanents your
      * opponents control to trigger", CR 603.2), [s] as it is on [board]; null when nothing of it is left. */

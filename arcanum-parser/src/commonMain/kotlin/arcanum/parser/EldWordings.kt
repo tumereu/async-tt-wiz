@@ -29,5 +29,12 @@ internal object Eld {
     // characteristics." and its "• 3/1 Human Warrior with trample and haste." lines
     val CHOOSE_AT_RANDOM_CREATE_WITH_THOSE_CHARACTERISTICS = Regex("""(.+?), choose one at random\. Create an? ((?:white|blue|black|red|green|colorless)(?:(?:,| and|, and) (?:white|blue|black|red|green))*) creature token with those characteristics\.""")
     val CHARACTERISTICS_MODE = Regex("""(\d+/\d+) ([A-Z]\w*(?: [A-Z]\w*)*)( with .+)?""")
+    // eld chunk 05a: Robber of the Rich: "Whenever this creature attacks, if defending player has more cards in hand than you, exile the top card of
+    // their library. During any turn you attacked with a Rogue, you may cast that card and you may spend mana as though it were mana of any color to
+    // cast that spell."
+    val EXILE_TOP_OF_DEFENDING_LIBRARY = Regex("""[Ee]xile the top card of (?:their|defending player's) library\.""")
+    val DURING_TURN_ATTACKED_WITH_MAY_CAST_SPEND = Regex("""During any turn you attacked with an? (.+?), you may cast that card and you may spend mana as though it were mana of any color to cast that spell\.""")
+    // eld chunk 05a: Blow Your House Down: "Up to three target creatures can't block this turn. Destroy any of them that are Walls."
+    val DESTROY_ANY_OF_THEM_THAT_ARE = Regex("""Destroy any of them that are (.+)\.""")
     val THAT_PERMANENT = Regex("""\bthat (?:permanent|creature|artifact)\b""")
 }

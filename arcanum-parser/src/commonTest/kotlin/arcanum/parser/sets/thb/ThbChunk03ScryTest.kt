@@ -27,7 +27,8 @@ class ThbChunk03ScryTest {
         ),
     )
 
-    // CR 714.2 (a chapter ability), CR 603.7b (a delayed trigger for this turn), CR 607.2d (the name chosen by chapter II)
+    // CR 714.2 (a chapter ability), CR 603.7b (a delayed trigger for this turn; only the turn's first cast of that name), CR 607.2d (the name
+    // chosen by chapter II)
     @Test
     fun prophecyOfNames() = card(
         name = "Prophecy of Names",
@@ -44,7 +45,7 @@ class ThbChunk03ScryTest {
         chapter(1, scry2),
         chapter(2, Step.Choose(Choice.CardName(ObjectFilter.Any), bind = "name", remember = true, chooser = Players.You)),
         chapter(3, doing(Effect.CreateDelayedTrigger(
-            Trigger.On(EventPattern.Cast(and(spellFilter, ObjectFilter.RememberedName("name")), PlayerFilter.You)),
+            Trigger.On(listOf(EventPattern.Cast(and(spellFilter, ObjectFilter.RememberedName("name")), PlayerFilter.You)), nthThisTurn = 1),
             Instructions(steps = listOf(draw(2))), duration = Duration.EndOfTurn))),
         chapter(4, doing(Effect.LookAt(Objects.LibraryCards(Players.Each(PlayerFilter.Any), n(1), fromTop = true), Players.You))),
     )

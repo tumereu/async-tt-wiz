@@ -346,6 +346,7 @@ internal class ProposedBoard(private val base: Board, private val extra: Map<Obj
         extra[id]?.let { arcanum.engine.query.Lki.printed(it) } ?: base.characteristics(id)
 
     override fun controller(id: ObjectId): PlayerId? = extra[id]?.let { it.controller ?: it.owner } ?: base.controller(id)
+    override fun devotionAbilities(id: ObjectId): List<arcanum.engine.view.AbilityInstance>? = base.devotionAbilities(id)
 
     override fun snapshot(id: ObjectId): ObjectSnapshot? = extra[id]?.let {
         ObjectSnapshot(it.id, it.owner, it.controller, it.zone, arcanum.engine.query.Lki.printed(it), it.counters, token = it.token)

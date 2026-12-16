@@ -87,6 +87,11 @@ internal interface Board {
     /** lci: its base power (CR 208.4b), its power after layer 7b; null when not worked out (then its power is read). */
     fun basePower(id: ObjectId): Int? = null
 
+    /** thb fixes: the static abilities of [id] that modify devotion as they are after copy, control and text-changing effects (layers 1–3),
+     * for every count of devotion alike (CR 700.5a: before any other effect that modifies characteristics, so an ability-removing effect
+     * doesn't take them away); null while layer 3 isn't done yet: then read from its characteristics. */
+    fun devotionAbilities(id: ObjectId): List<arcanum.engine.view.AbilityInstance>? = null
+
     /** isd: the object whose ability created the token [id], from its copiable values (a copy of a token has the original's, CR 201.5a). */
     fun createdBy(id: ObjectId): ObjectId? = state.obj(id)?.let { o -> o.statuses.filterIsInstance<arcanum.engine.state.ObjectStatus.CreatedBy>().firstOrNull()?.source }
 }
@@ -413,11 +418,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     // ---- Object filters
 
     /** thb chunk 08a: what effects that modify devotion add for [who] (CR 700.5a): the static abilities of permanents with
-     * [arcanum.api.Mechanic.DevotionIncrease], as the permanents are after copy, control and text-changing effects (read from the
-     * characteristics the layers have reached, never the finished view, so a God's "isn't a creature" can read it), each counted once
-     * for each of [who] it affects. */
+     * [arcanum.api.Mechanic.DevotionIncrease], as the permanents are after copy, control and text-changing effects
+     * ([Board.devotionAbilities]: the same part-way through the layers, so a God's "isn't a creature" can read it, and in the finished
+     * view, where an ability-removing effect has applied since), each counted once for each of [who] it affects. */
     private fun devotionIncrease(who: Set<PlayerId>): Int = state.battlefield.sumOf { id ->
-        characteristics(id)?.abilities.orEmpty().sumOf { inst ->
+        (board.devotionAbilities(id) ?: characteristics(id)?.abilities.orEmpty()).sumOf { inst ->
             val static = inst.ability as? arcanum.api.Ability.Static
             val amount = static?.mechanics?.filterIsInstance<arcanum.api.Mechanic.DevotionIncrease>()?.sumOf { it.amount } ?: 0
             val affects = static?.affects as? arcanum.api.Affected.Players

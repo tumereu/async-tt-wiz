@@ -31,6 +31,9 @@ data class View(
     val players: Map<PlayerId, PlayerView>,
     /** The game as a whole: its statuses and the rules in force. */
     val game: GameView,
+    /** thb fixes: the static abilities that modify devotion of each object that has one, as they are after copy, control and
+     * text-changing effects (layers 1–3): devotion is worked out from them, not from the final abilities (CR 700.5a). */
+    val devotionAbilities: Map<ObjectId, List<AbilityInstance>> = emptyMap(),
 ) {
     operator fun get(id: ObjectId): ObjectView? = objects[id]
 }

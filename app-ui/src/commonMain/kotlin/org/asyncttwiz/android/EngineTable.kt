@@ -193,7 +193,10 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
     /** TBL-118 (owner 2026-11-19): why the last Undo couldn't do anything, in plain words. */
     var undoShakeReason by mutableStateOf<String?>(null); private set
 
-    data class RewindChoice(val target: String?)
+    data class RewindChoice(val target: String?,
+        /** HIS-107 (problem report JJY3ZY): opened because an Undo tapped wasn't free after all (the server refused it, or so it
+         * was judged once the action it waited for was in): the dialog says why at [target]. */
+        val refused: Boolean = false)
 
     /** TRN-075: bumped when the move passes to the player from the other player: the main button pulses once. */
     var moveCue by mutableIntStateOf(0)
@@ -1119,7 +1122,11 @@ fun EngineAsyncHost(toolkit: TableToolkitController, routes: EngineTableRoutes, 
                 is GameDevice.Note.TakenBack -> {}
                 // HIS-115 (owner, 2026-11-15): the other player's mulligan re-applied your turn, and it all stands
                 is GameDevice.Note.Stands -> if (note.mulligan) routes.tell("${names[note.by.value] ?: opponent} took a mulligan · your turn stands")
-                is GameDevice.Note.RequestNeeded -> routes.rewind = EngineTableRoutes.RewindChoice(note.target)
+                is GameDevice.Note.RequestNeeded -> {
+                    AppLog.info("undo", "Undo to ${note.target.take(8)} isn't free (the server refused it, or it waited for an action and " +
+                        "isn't free by now): the Undo dialog opens there, asking $opponent (HIS-107)")
+                    routes.rewind = EngineTableRoutes.RewindChoice(note.target, refused = true)
+                }
                 // SYS-012 (owner, 2026-11-08): any other refusal of your own action shakes what it was made on, never a
                 // silent snap back (problem report N7FU6Y); the board shows where the game is
                 is GameDevice.Note.Refused -> refusedText(note.reason)?.let(routes::tell) ?: run {
@@ -1450,7 +1457,8 @@ private fun EngineRewindDialog(routes: EngineTableRoutes, choice: EngineTableRou
     val twoColumns = landscape && screenHeightDp() < UNDO_TWO_COLUMNS_BELOW_DP
     val boardHeight = if (twoColumns) PREVIEW_HEIGHT_TWO_COLUMNS else if (landscape) PREVIEW_HEIGHT_LANDSCAPE else PREVIEW_HEIGHT
     ScreenDialog({ AppLog.info("undo", "Undo dialog dismissed"); routes.rewind = null }, title = "Undo", actions = {
-        DialogCancelButton("Cancel", { AppLog.info("undo", "Undo dialog cancelled"); routes.rewind = null })
+        DialogCancelButton("Cancel", { AppLog.info("undo", "Undo dialog cancelled" +
+            if (choice.refused) " (opened by the refused undo to ${choice.target?.take(8)})" else ""); routes.rewind = null })
         DialogMainButton(if (needsRequest == true) "Ask $opponent" else "Undo", {
             val t = target ?: return@DialogMainButton
             val text = message.trim()
@@ -1488,6 +1496,14 @@ private fun EngineRewindDialog(routes: EngineTableRoutes, choice: EngineTableRou
                 }
                 Text("Undoing requires confirmation from $opponent.",
                     style = MaterialTheme.typography.bodySmall)
+                // HIS-107, HIS-089 (problem report JJY3ZY): opened by an Undo that wasn't free after all, it says why at that point
+                current?.blockedBy?.takeIf { choice.refused && target == choice.target }?.let { block ->
+                    val why = remember(block, timeline) { undoReasonText(block.reason, block.author,
+                        timeline.lastOrNull { it.id == block.event }?.description, routes.viewer, opponent, names) }
+                    LaunchedEffect(why, target) { AppLog.info("undo", "Undo dialog of the refused undo to ${target?.take(8)} says why: $why " +
+                        "(${block.reason} at ${block.event.take(8)} by ${block.author.take(8)}; ${block.why})") }
+                    Text(why, Modifier.testTag("undo-reason"), style = MaterialTheme.typography.bodySmall)
+                }
                 ScreenTextField(message, { message = it.take(500) }, Modifier.fillMaxWidth().testTag("rewind-message"), placeholder = "Message (optional)",
                     keyboardOptions = MessageKeyboard)
             }

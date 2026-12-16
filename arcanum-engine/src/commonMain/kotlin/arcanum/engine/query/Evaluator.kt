@@ -418,6 +418,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         }
         // mom: the player protecting each battle (CR 310.8)
         is Players.ProtectorOf -> objects(players.battles).mapNotNull { state.obj(it)?.protector }.distinct()
+        // m20: the players attacked directly, not a planeswalker's controller or a battle's protector (CR 506.3)
+        is Players.AttackedBy -> objects(players.attackers).toSet().let { attackers ->
+            state.combat?.attackers.orEmpty().filter { it.id in attackers }.mapNotNull { (it.target as? TargetRef.Player)?.id }.distinct()
+        }
         Players.Holder -> listOfNotNull(ctx.holder)
         Players.Tested -> listOfNotNull(ctx.testedPlayer)
         Players.SlotPlayer -> listOfNotNull(ctx.slotPlayer)
@@ -812,6 +816,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             SharedQuality.ColorPair -> colorPair(ca) != null && colorPair(ca) == colorPair(cb) // mkm
             SharedQuality.PermanentType -> permanentTypes(ca).any { it in cb.types } // rvr, lci
             SharedQuality.LandType -> landTypes(ca).any { it in landTypes(cb) } // vow
+            SharedQuality.ManaCost -> manaCostKey(ca) != null && manaCostKey(ca) == manaCostKey(cb) // m20
         }
     }
 
@@ -835,6 +840,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 SharedQuality.ColorPair -> listOfNotNull(colorPair(c)) // mkm
                 SharedQuality.PermanentType -> permanentTypes(c) // rvr, lci
                 SharedQuality.LandType -> landTypes(c) // vow
+                SharedQuality.ManaCost -> listOfNotNull(manaCostKey(c)) // m20
                 SharedQuality.Controller -> listOfNotNull(board.controller(id)) // snc
             }
         }
@@ -846,6 +852,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     }
 
     /** Its names; none for a face-down permanent (CR 708.2a), so two face-down permanents never share a name (CR 201.2). */
+    /** m20: a mana cost as a whole, its symbols in any order (CR 202.1); null for no mana cost (CR 202.1b). */
+    private fun manaCostKey(c: Characteristics): List<String>? = c.manaCost?.symbols?.map { it.toString() }?.sorted()
+
     private fun names(c: Characteristics?): List<String> = c?.name?.split(" // ")?.filter { it.isNotEmpty() }.orEmpty()
 
     /** CR 709.4a: an object has the chosen name if one of its names is it. */
@@ -1210,6 +1219,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             SharedQuality.ColorPair -> cs.map { listOfNotNull(colorPair(it)) } // mkm
             SharedQuality.PermanentType -> cs.map { permanentTypes(it) } // rvr, lci
             SharedQuality.LandType -> cs.map { landTypes(it) } // vow
+            SharedQuality.ManaCost -> cs.map { listOfNotNull(manaCostKey(it)) } // m20
             SharedQuality.Controller -> ids.map { listOfNotNull(board.controller(it)) } // snc
             SharedQuality.CreatureType -> emptyList()
         }
@@ -1231,6 +1241,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             SharedQuality.ColorPair -> cs.mapNotNull { colorPair(it) }.distinct().size // mkm
             SharedQuality.PermanentType -> cs.flatMap { permanentTypes(it) }.distinct().size // rvr, lci
             SharedQuality.LandType -> cs.flatMap { landTypes(it) }.distinct().size // vow
+            SharedQuality.ManaCost -> cs.mapNotNull { manaCostKey(it) }.distinct().size // m20
             SharedQuality.Controller -> ids.mapNotNull { board.controller(it) }.distinct().size // snc
         }
     }

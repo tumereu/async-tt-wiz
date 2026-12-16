@@ -6134,10 +6134,13 @@ internal class Sentences(
         }
         // afr chunk 06: "Until end of turn, this creature has base power and toughness 5/3, gains trample, and is a Werewolf." (layers 7b, 6 and
         // 4; "is a Werewolf" replaces its creature types, CR 205.1a, 613.4b)
+        // eld chunk 04a: Oko, "Until end of turn, each creature you control has base power and toughness 10/10 and gains trample." (two parts;
+        // each creature you control as it resolves, CR 611.2c)
         Afr.UNTIL_EOT_BASE_PT_LIST.matchEntire(sentence)?.let { m ->
-            val objects = Objects.Self.takeIf { isSelf(m.groupValues[1]) } ?: return@let
+            val objects = Objects.Self.takeIf { isSelf(m.groupValues[1]) }
+                ?: m.groupValues[1].takeIf { it.startsWith("each ") }?.let { Filters.noun(it.removePrefix("each ")) }?.let { Objects.Each(it) } ?: return@let
             val mechanics = mutableListOf<Mechanic>(Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt())))
-            for (part in m.groupValues[4].split(Afr.LIST_SEPARATOR)) {
+            for (part in m.groupValues[4].ifEmpty { m.groupValues[5] }.split(Afr.LIST_SEPARATOR)) {
                 val subtypes = Afr.IS_SUBTYPES_PREDICATE.matchEntire(part)?.groupValues?.get(1)?.split(' ')
                 val mechanic: Mechanic = when {
                     part.startsWith("gains ") -> Mechanic.GainAbilities(mshKeywords(part.removePrefix("gains ")) ?: return@let)
@@ -7937,7 +7940,8 @@ internal class Sentences(
         // blb chunk 02: "If the gift was promised, instead [effect]." replaces the sentence before; each version's targets
         // are chosen only when it is the one that happens (CR 702.174m)
         // fdn chunk 05: "If this spell was kicked, instead [effect]." (CR 702.33d)
-        Blb.GIFT_INSTEAD.matchEntire(sentence)?.let { m ->
+        // eld chunk 04a: also "If at least seven red mana was spent to cast this spell, instead …" (adamant-like, settled as it was cast)
+        (Blb.GIFT_INSTEAD.matchEntire(sentence) ?: Eld.MANA_SPENT_INSTEAD.matchEntire(sentence))?.let { m ->
             val (targetsFrom, stepsFrom) = context.previous ?: return null
             // mkm chunk 03: "If evidence was collected, instead [effect]." (CR 701.59c)
             val promised = when (m.groupValues[1]) {
@@ -10698,7 +10702,16 @@ internal class Sentences(
                     Regex("""\bit\b""").containsMatchIn(m.groupValues[2]))) }
             val costParts = if (exiledPart == null) parts else { context.it = Objects.Bound("exiled"); listOf(exiledPart.copy(postBind = "exiled")) }
             // bro chunk 08: "you may gain 1 life for each …": read with its subject ("You gain …") when the bare verb doesn't read
-            val steps = if (parts != null) null else (effect("$action.", context) ?: effect("You ${m.groupValues[1]}.", context) ?: return null).let { st ->
+            // eld chunk 04a: "you may have it deal 2 damage to …", "you may have target … become …. If you do, …": what "you may have" reads,
+            // without its May (the Pay asks it, CR 608.2d)
+            // ("put four +1/+1 counters on it" after "have target … become": "it" is that one target)
+            val had = { if (!action.startsWith("Have ")) null else {
+                val before = context.targets.size
+                (effect("You may ${m.groupValues[1]}.", context)?.singleOrNull() as? Step.May)?.takeIf { it.player == Players.You }?.steps?.also {
+                    context.targets.drop(before).singleOrNull()?.takeIf { t -> t.what is TargetKind.Objects }?.let { t -> context.it = Objects.Target(t.name) }
+                }
+            } }
+            val steps = if (parts != null) null else (effect("$action.", context) ?: effect("You ${m.groupValues[1]}.", context) ?: had() ?: return null).let { st ->
                 val move = ((st.singleOrNull() as? Step.Do)?.effect as? Effect.Move)?.takeIf { refersBack && it.to.zone == Zone.Exile && it.postBind == null }
                 // thb chunk 06: "you may put target enchantment card from your graveyard on top of your library. If you do, you gain life equal
                 // to its mana value.": "its" is the moved target, as it last existed (CR 608.2h)
@@ -12327,6 +12340,14 @@ internal class Sentences(
         Gtc.DEALS_N_DAMAGE.matchEntire(sentence)?.let { m ->
             val source = gtcSource(m.groupValues[1], context) ?: return@let
             val amount = if (m.groupValues[2] == "X") Value.Announced("X") else Value.Fixed(m.groupValues[2].toInt())
+            // eld chunk 04a: Wicked Guardian, "it deal 2 damage to another creature you control": one creature, chosen as it resolves, not
+            // targeted (CR 608.2d), never each of them
+            Eld.A_NOUN.matchEntire(m.groupValues[3])?.let { a ->
+                val filter = Filters.noun(a.groupValues[2])?.let { if (a.groupValues[1] == "another") Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), it) else it }
+                    ?: return@let
+                return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = Players.You),
+                    Step.Do(Effect.DealDamage(Recipients(objects = Objects.Bound("chosen")), amount, source = source)))
+            }
             val targets = context.targets.size
             val to = gtcRecipients(m.groupValues[3], context) ?: run { while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex); return@let }
             return listOf(Step.Do(Effect.DealDamage(to, amount, source = source)))
@@ -13374,7 +13395,10 @@ internal class Sentences(
             Recipients(objects = Objects.Target(name))
         }
         // neo chunk 09: "each nonartifact creature target opponent controls" (the opponent a target, CR 115.1)
-        else -> (if (text.startsWith("each ") && text.endsWith(" target opponent controls")) Filters.noun(text.removePrefix("each ").removeSuffix(" target opponent controls"))
+        // eld chunk 04a: "each of those permanents and/or players" after damage divided among targets (the same targets, CR 115.1)
+        "each of those permanents and/or players" -> Recipients(target = context.targets.lastOrNull { it.what is TargetKind.Either }?.name ?: return null)
+        // eld chunk 04a: "a/another creature you control" is one object, not each of them ([Eld.A_NOUN] reads it as a choice)
+        else -> if (Eld.A_NOUN.matches(text)) null else (if (text.startsWith("each ") && text.endsWith(" target opponent controls")) Filters.noun(text.removePrefix("each ").removeSuffix(" target opponent controls"))
             ?.let { Objects.Each(Filters.all(it, ObjectFilter.ControlledBy(PlayerFilter.Is(context.targetOpponent())))) }
             // inr chunk 08: "each creature that player controls"
             else if (text.startsWith("each ")) Filters.noun(text.removePrefix("each "))?.let { Objects.Each(it) } else null)
@@ -16676,14 +16700,26 @@ internal class Sentences(
         // rtr chunk 05: "If a player does, tap this creature and put a +1/+1 counter on it." after "any opponent may sacrifice …"
         // vow chunk 01: "If no one does, transform this creature." (no player paid)
         Rtr.IF_A_PLAYER_DOES.matchEntire(sentence)?.let { m ->
+            // eld chunk 04a: Skullknocker Ogre, "that player discards a card at random. If the player does, they draw a card." (a card was
+            // discarded: none from an empty hand, CR 608.2c)
+            if (m.groupValues[1] == "the player" || m.groupValues[1] == "that player") {
+                val discard = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.Discard ?: return null
+                val bind = discard.postBind ?: "discarded"
+                val lastPlayer = context.lastPlayer
+                context.lastPlayer = discard.players
+                val then = try { effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) } finally { context.lastPlayer = lastPlayer } ?: return null
+                return steps.dropLast(1) + Step.Do(discard.copy(postBind = bind)) + Step.If(arcanum.api.Condition.NonEmpty(bind), then = then)
+            }
             val pay = steps.lastOrNull() as? Step.Pay ?: return null
-            val then = m.groupValues[2].split(" and ").map { part ->
+            fun read(parts: List<String>): List<Step>? = parts.map { part ->
                 val savedIt = context.it
                 context.it = Objects.Self
                 val read = effect(part.replaceFirstChar { it.uppercase() } + ".", context)
                 context.it = savedIt
                 read ?: return null
             }.flatten()
+            // eld chunk 04a: Clackbridge Troll, "If a player does, tap this creature, you gain 3 life, and you draw a card." (a list of three)
+            val then = read(m.groupValues[2].split(" and ")) ?: read(m.groupValues[2].split(Eld.INSTRUCTION_LIST)) ?: return null
             val did = arcanum.api.Condition.Did(pay.bind ?: return null)
             return steps + Step.If(if (m.groupValues[1] == "no one") arcanum.api.Condition.Not(did) else did, then = then)
         }
@@ -18086,7 +18122,7 @@ internal class Sentences(
         val TARGET_PLAYER_WHO_LOST_LIFE_LOSES = Regex("""Target player who lost life this turn loses (\d+) life\.""")
         val SEARCH_OPPONENTS_ZONES_FOR_NAME = Regex("""Search target opponent's graveyard, hand, and library for (?:any number of|up to (\w+)) cards with that name and exile them\.""")
         val ANY_OPPONENT_MAY_SACRIFICE = Regex("""(Any|Target) opponent may sacrifice an? (.+) of their choice\.""") // dmu chunk 04: target
-        val IF_A_PLAYER_DOES = Regex("""If (a player|no one) does, (.+)\.""")
+        val IF_A_PLAYER_DOES = Regex("""If (a player|no one|the player|that player) does, (.+)\.""") // eld chunk 04a: the/that player
         // rtr chunk 06
         val SELF_DEALS_TO_THAT_PLAYER = Regex("""(.+) deals (\d+) damage to that player\.""")
         val GAIN_LIFE_EQUAL_TO_THAT_CREATURES = Regex("""You gain life equal to that creature's (power|toughness)\.""")
@@ -26503,8 +26539,16 @@ internal class Sentences(
         Rvr.IF_CANT.matchEntire(sentence)?.let { m ->
             val sacrifice = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.Sacrifice ?: return@let
             val chosen = (sacrifice.objects as? Objects.Bound)?.name ?: return@let
-            if ((steps.getOrNull(steps.size - 2) as? Step.Choose)?.bind != chosen) return@let
-            val then = effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
+            val choose = steps.getOrNull(steps.size - 2) as? Step.Choose
+            if (choose?.bind != chosen) return@let
+            // eld chunk 04a: Doom Foretold, "If that player can't, they discard a card, they lose 2 life, you draw a card, …, then you sacrifice
+            // this enchantment.": "they" is the player who had to sacrifice; each instruction in order (CR 608.2c)
+            val lastPlayer = context.lastPlayer
+            context.lastPlayer = choose.chooser
+            val then = try {
+                effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".", context)
+                    ?: m.groupValues[1].split(Eld.INSTRUCTION_LIST).map { effect(it.replaceFirstChar { c -> c.uppercase() } + ".", context) ?: return null }.flatten()
+            } finally { context.lastPlayer = lastPlayer } ?: return null
             return steps + Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.NonEmpty(chosen)), then = then)
         }
         // rvr chunk 04: Plaguecrafter: "each player sacrifices a creature or planeswalker of their choice. Each player who can't discards a card."

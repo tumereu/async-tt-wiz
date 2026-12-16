@@ -63,7 +63,8 @@ internal object Tmt {
     val UNTIL_EOT_MAY_PLAY_EXILED_WITH = Regex("""until end of turn, you may play a card exiled with (.+)\.""")
     val VERB_ATTACHED = Regex("""(Exile) (?:enchanted|equipped) creature\.""")
     val RETURN_IT_TAPPED_UNDER_OWNER = Regex("""Return it to the battlefield tapped under its owner's control\.""")
-    val PUT_TARGET_FROM_GRAVEYARD_ON_TOP = Regex("""Put target (.+?) from your graveyard on top of your library\.""")
+    // eld chunk 06a: also "Put any number of target creature cards from your graveyard on top of your library."
+    val PUT_TARGET_FROM_GRAVEYARD_ON_TOP = Regex("""Put (any number of )?target (.+?) from your graveyard on top of your library\.""")
     val UP_TO_ONE_TARGET_GETS = Regex("""[Uu]p to one target (.+?) gets ([+-](?:X|\d+))/([+-](?:X|\d+)) until end of turn\.""")
     val PUT_COUNTERS_ON_UP_TO_ONE = Regex("""[Pp]ut (\w+) (\S+) counters? on up to one (other )?target (.+)\.""")
     val EXILE_THEN_COPY_IT = Regex("""Exile target (.+?)\. Create a token that's a copy of it, except it isn't legendary and is an? ([A-Z]\w+) in addition to its other types\.""")
@@ -105,7 +106,8 @@ internal object Tmt {
     val YOU_PUT_A_COUNTER_ON = Regex("""you put a counter on (.+)""")
     // khm chunk 09: also The Raven's Warning, "… on top of your library."
     // znr chunk 07b: also "you may reveal a card you own named <name> from outside the game and put it into your hand."
-    val FROM_OUTSIDE_THE_GAME = Regex("""[Yy]ou may (put|reveal) a card you own(?: named ([A-Z][^.]*?))? from outside the game (?:and put it )?(into your hand|on top of your library)\.""")
+    // eld chunk 06a: also a kind of card ("You may reveal a noncreature card you own from outside the game and put it into your hand.")
+    val FROM_OUTSIDE_THE_GAME = Regex("""[Yy]ou may (put|reveal) an? ((?:[\w-]+ )*?card) you own(?: named ([A-Z][^.]*?))? from outside the game (?:and put it )?(into your hand|on top of your library)\.""")
     val FIRST_COMBAT_PHASE = Regex("""it's the first combat phase of the turn""")
     val UNTAP_ONE_OR_TWO_ADDITIONAL_COMBAT = Regex("""[Uu]ntap one or two target (.+?)\. After this phase, there is an additional combat phase\.""")
     val REVEAL_UNTIL_TAPPED_ATTACKING = Regex("""[Rr]eveal cards from the top of your library until you reveal an? (.+?) card\. Put that card onto the battlefield tapped and attacking and the rest on the bottom of your library in a random order\.""")

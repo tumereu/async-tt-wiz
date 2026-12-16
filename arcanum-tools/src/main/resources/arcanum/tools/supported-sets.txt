@@ -15,6 +15,7 @@ FIN Final Fantasy
 FRA Reality Fracture
 GTC Gatecrash
 HOB The Hobbit
+IKO Ikoria: Lair of Behemoths
 INR Innistrad Remastered
 ISD Innistrad
 KHM Kaldheim

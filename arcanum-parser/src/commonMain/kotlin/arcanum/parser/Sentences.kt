@@ -2399,7 +2399,7 @@ internal class Sentences(
             // isd chunk 04: "As long as equipped creature is a Human, it gets an additional +1/+0.": "it" is the equipped creature;
             // "an additional" bonus is one more modification on top of the others (CR 613.4c)
             // snc chunk 04: "As long as enchanted creature is attacking alone, it can't be blocked.": likewise the enchanted creature
-            val attached = (Isd.ATTACHED_IS.matchEntire(text) ?: Snc.ATTACHED_IS_ATTACKING.matchEntire(text))?.groupValues?.get(1)
+            val attached = (Isd.ATTACHED_IS.matchEntire(text) ?: Snc.ATTACHED_IS_ATTACKING.matchEntire(text) ?: Iko.ATTACHED_HAS.matchEntire(text))?.groupValues?.get(1)
             val inner = condition?.let { static(when {
                 attached != null && rest.startsWith("It ") ->
                     attached.replaceFirstChar { c -> c.uppercase() } + " creature " + rest.removePrefix("It ").replace(Regex("""^gets an additional """), "gets ")
@@ -27548,6 +27548,10 @@ internal class Sentences(
         // mom chunk 06: "This creature assigns combat damage equal to its toughness rather than its power." (CR 510.1c)
         Mom.SELF_ASSIGNS_BY_TOUGHNESS.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let {
             return Ability.Static(listOf(Mechanic.AssignsDamageByToughness), affects = Affected.Objects(Objects.Self))
+        }
+        // iko chunk 10: "Enchanted creature assigns combat damage equal to its toughness rather than its power." (the creature an Aura or Equipment is attached to)
+        Mom.SELF_ASSIGNS_BY_TOUGHNESS.matchEntire(line)?.takeIf { Iko.ATTACHED_SUBJECT.matches(it.groupValues[1]) }?.let {
+            return Ability.Static(listOf(Mechanic.AssignsDamageByToughness), affects = Affected.Objects(Objects.AttachedTo(Objects.Self)))
         }
         // mom chunk 01: "For each non-Human creature you control, you may have that creature assign its combat damage as though it weren't
         // blocked." (each such creature's controller chooses as it assigns its damage, CR 510.1c)

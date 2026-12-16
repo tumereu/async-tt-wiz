@@ -6,6 +6,10 @@ import arcanum.api.Value
 
 /** Regular expressions of Ikoria: Lair of Behemoths (iko) wordings read in [Sentences]. */
 internal object Iko {
+    // iko chunk 10: Solid Footing: "As long as enchanted creature has vigilance, it assigns combat damage equal to its toughness rather than its
+    // power.": the condition's subject is the enchanted creature, so "it" is that creature, not the Aura (CR 303.4, 301.5)
+    val ATTACHED_SUBJECT = Regex("""(?:Equipped|Enchanted) (?:creature|permanent)""")
+    val ATTACHED_HAS = Regex("""(equipped|enchanted) (?:creature|permanent) has .+""")
     // iko chunk 01: Yidaro, Wandering Monster: "When you cycle this card, shuffle it into your library from your graveyard. If you've cycled a card
     // named Yidaro, Wandering Monster four or more times this game, put it onto the battlefield from your graveyard instead."
     val CYCLED_SHUFFLE_OR_PUT_ONTO_BATTLEFIELD = Regex("""Shuffle it into your library from your graveyard\. If you've cycled a card named (.+?) (\w+) or more times this game, put it onto the battlefield from your graveyard instead\.""")

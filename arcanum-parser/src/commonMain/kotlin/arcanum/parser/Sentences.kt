@@ -2766,6 +2766,8 @@ internal class Sentences(
         amongCount(phrase)?.let { return it }
         // chunk 52: "instant and sorcery card in your graveyard": each card that is either
         return (Filters.objects(phrase, self) ?: Filters.objects(phrase.replace(" and ", " or "), self))?.let { Value.Count(it) }
+            // mh1 chunk 05b: "card you've drawn this turn" (Fists of Flame's pump): the value phrase "the number of cards you've drawn this turn"
+            ?: mh3ForEachValue(phrase)
     }
 
     /** stx chunk 04: [steps] done once for each of [times]: a single token, draw, damage, life, mill, discard or counter instruction with a fixed
@@ -3927,6 +3929,8 @@ internal class Sentences(
         rtrCostPart(text)?.let { return it } // rtr
         gtcCostPart(text)?.let { return it } // gtc
         if (text == "{T}") return listOf(CostPart.TapSelf)
+        // mh1 chunk 05b: "{Q}", the untap symbol (CR 107.6)
+        if (text == "{Q}") return listOf(CostPart.UntapSelf)
         // chunk 26: "[+1]", "[−2]", "[0]" (CR 606.4)
         LOYALTY.matchEntire(text)?.let { m ->
             val n = m.groupValues[2].toInt()
@@ -10231,7 +10235,11 @@ internal class Sentences(
             context.player = player
             context.revealed = Objects.Bound("revealed")
             val steps = mutableListOf<Step>(Step.Do(Effect.Reveal(hand, bind = "revealed")))
-            if (m.groupValues[2].isNotEmpty()) {
+            // mh1 chunk 05b: "and discards all multicolored cards" (each revealed card of that kind, CR 701.9a, 105.4)
+            if (m.groupValues[3].isNotEmpty()) {
+                val kind = Filters.noun("${m.groupValues[3]} card") ?: return null
+                steps += Step.Do(Effect.Discard(player, objects = Objects.Where(Objects.Bound("revealed"), kind), count = Value.Fixed(1), filter = ObjectFilter.Any))
+            } else if (m.groupValues[2].isNotEmpty()) {
                 val name = context.cardName ?: return null
                 steps += Step.Do(Effect.Discard(player, objects = Objects.Where(Objects.Bound("revealed"), ObjectFilter.ChosenName(name)), count = Value.Fixed(1), filter = ObjectFilter.Any))
             }
@@ -17055,7 +17063,9 @@ internal class Sentences(
                 tail.startsWith(" and attacks this turn if able") -> { more += Mechanic.MustAttack(); tail = tail.removePrefix(" and attacks this turn if able") }
                 tail.startsWith(" for each ") -> {
                     val f = Rtr.FOR_EACH_PART.find(tail) ?: return null
-                    per = amongCount(f.groupValues[1]) ?: Value.Count(Filters.objects(f.groupValues[1]) ?: return null) // dmu chunk 02
+                    // mh1 chunk 05b: else what "for each" counts that isn't objects ("card you've drawn this turn")
+                    per = amongCount(f.groupValues[1]) ?: Filters.objects(f.groupValues[1])?.let { Value.Count(it) } // dmu chunk 02
+                        ?: perEach(f.groupValues[1]) ?: return null
                     tail = tail.removeRange(f.range)
                 }
                 tail.startsWith(" and gains ") -> {
@@ -17417,6 +17427,8 @@ internal class Sentences(
         Rtr.EXILE_TOP_CARDS.matchEntire(sentence)?.takeIf { it.groupValues[1] == "X" || remembersExile }?.let { m ->
             val count = if (m.groupValues[1] == "X") Value.Announced(name = "X") else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
             val cards = Objects.LibraryCards(Players.You, count, fromTop = true)
+            // mh1 chunk 05b: "them"/"those cards" afterwards are the exiled cards, linked or not ("You may cast up to two … from among them", CR 400.7)
+            context.them = Objects.Bound("exiled")
             return if (remembersExile) exile(cards)
                 else listOf(Step.Do(Effect.Move(cards, Destination(Zone.Exile), postBind = "exiled")))
         }
@@ -19337,7 +19349,8 @@ internal class Sentences(
         val CHOOSE_CARD_TYPE = Regex("""Choose ((?:\w+, )*\w+,? or \w+)\.""")
         val TAP_OR_UNTAP_ALL_OF_CHOSEN_TYPE =
             Regex("""Tap all untapped (\w+) of the chosen type target player controls, or untap all tapped \1 of that type that player controls\.""")
-        val TARGET_REVEALS_HAND = Regex("""Target (player|opponent) reveals their hand( and discards all cards with that name)?\.""")
+        // mh1 chunk 05b: also "and discards all colorless nonland cards" (group 3: the kind discarded)
+        val TARGET_REVEALS_HAND = Regex("""Target (player|opponent) reveals their hand( and discards all cards with that name| and discards all (.+?) cards)?\.""")
         val YOU_CHOOSE_FROM_IT_AND_GRAVEYARD = Regex("""You choose (an? .+?) from it, then choose (an? .+?) from their graveyard\.""")
         val YOU_CHOOSE_FROM_GRAVEYARD_OR_HAND = Regex("""You choose (an? .+?) from that player's graveyard or hand and exile it\.""")
         val YOU_CHOOSE_FROM_IT = Regex("""(?:You c|C)hoose (an? .+?) from it( with .+)?\.""")
@@ -23603,12 +23616,14 @@ internal class Sentences(
         // land card is no spell)
         Trk.MAY_CAST_ANY_NUMBER_FROM_AMONG_THEM.matchEntire(sentence)?.let { m ->
             val them = context.them as? Objects.Bound ?: return null
-            val kind = if (m.groupValues[1].isEmpty()) ObjectFilter.Not(ObjectFilter.Type(CardType.Land))
-                else Filters.noun(m.groupValues[1].replace(" and/or ", " or ").replace(" and ", " or ")) ?: return null
-            val most = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { context.value(it) ?: return null }
-                ?: m.groupValues[3].takeIf { it.isNotEmpty() }?.let { context.value(it) ?: return null }
+            // mh1 chunk 05b: "up to two …": at most that many chosen (CR 608.2g)
+            val upTo = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { Value.Fixed(Numbers.count(it) ?: return null) }
+            val kind = if (m.groupValues[2].isEmpty()) ObjectFilter.Not(ObjectFilter.Type(CardType.Land))
+                else Filters.noun(m.groupValues[2].replace(" and/or ", " or ").replace(" and ", " or ")) ?: return null
+            val most = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { context.value(it) ?: return null }
+                ?: m.groupValues[4].takeIf { it.isNotEmpty() }?.let { Numbers.count(it)?.let { n -> Value.Fixed(n) } ?: context.value(it) ?: return null }
             val filter = if (most == null) kind else Filters.all(kind, ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost, most))
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(0), null, from = them), bind = "toCast", chooser = Players.You),
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(0), upTo, from = them), bind = "toCast", chooser = Players.You),
                 Step.Do(Effect.Cast(Objects.Bound("toCast"), PlayKind.Cast, withoutPaying = true, caster = Players.You)))
         }
         // trk chunk 09: "All artifacts and creatures phase out." (CR 702.26)
@@ -38691,6 +38706,13 @@ internal class Sentences(
 
     /** mh2: sentences that change the steps before them. */
     private fun mh2Modify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        // mh1 chunk 05b: "Put the exiled cards not cast this way on the bottom of your library in a random order." after exiling cards and casting
+        // some of them: those still in exile (a cast card left it, CR 400.7)
+        if (sentence == "Put the exiled cards not cast this way on the bottom of your library in a random order.") {
+            val exiled = rtrExiledBind(steps) ?: return null
+            return steps + Step.Do(Effect.Move(Objects.Where(Objects.Bound(exiled), ObjectFilter.InZone(Zone.Exile)),
+                Destination(Zone.Library, libraryPosition = -1, randomOrder = true)))
+        }
         // mh1 chunk 04: "Counter target spell if its mana value is 2 or less. If this spell was kicked, counter that spell if its mana value is 4
         // or less instead.": the kicked version replaces the whole checked instruction before it (CR 702.33d, 608.2c)
         Mh2.IF_KICKED_INSTEAD.matchEntire(sentence)?.let { m ->
@@ -38735,6 +38757,29 @@ internal class Sentences(
 
     /** mh2: effect sentences. */
     private fun mh2Effect(sentence: String, context: Context): List<Step>? {
+        // mh1 chunk 05b: "Target opponent loses the game." (CR 104.3a)
+        Mh2.TARGET_PLAYER_LOSES_THE_GAME.matchEntire(sentence)?.let { m ->
+            return listOf(Step.Do(Effect.LoseGame(if (m.groupValues[1] == "player") context.targetPlayer() else context.targetOpponent())))
+        }
+        // mh1 chunk 05b: "Until end of turn, creatures you control get +2/+0 and gain all creature types." (the pump as read alone, plus every
+        // creature type, layer 4, CR 205.3m, 611.2c)
+        Mh2.UNTIL_EOT_GET_AND_GAIN_ALL_CREATURE_TYPES.matchEntire(sentence)?.let { m ->
+            val pump = effect("${m.groupValues[1].replaceFirstChar { it.uppercase() }} ${m.groupValues[2]} until end of turn.", context) ?: return null
+            val apply = (pump.singleOrNull() as? Step.Do)?.effect as? Effect.ApplyMechanics ?: return null
+            if (apply.duration != arcanum.api.Duration.EndOfTurn) return null
+            return listOf(Step.Do(apply.copy(mechanics = apply.mechanics + Mechanic.AllCreatureTypes)))
+        }
+        // mh1 chunk 05b: "Until end of turn, up to two target creatures each have base power and toughness 3/3, gain flying, and become blue
+        // Illusions in addition to their other colors and types." (layers 4, 5, 6, 7b; CR 105.3, 205.1b, 613.4b)
+        Mh2.UNTIL_EOT_EACH_HAVE_BASE_GAIN_BECOME_IN_ADDITION.matchEntire(sentence)?.let { m ->
+            val keywords = m.groupValues[4].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) ?: return null }
+            val color = Tokens.color(m.groupValues[5]) ?: return null
+            val subtype = m.groupValues[6].takeIf { it in RulesWords.subtypes } ?: return null
+            val targets = eoeTarget(m.groupValues[1], context) ?: return null
+            return listOf(mh2UntilEndOfTurn(targets, Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt())),
+                Mechanic.GainAbilities(keywords), Mechanic.SetColors(listOf(ColorRef.Literal(color)), add = true),
+                Mechanic.SetTypes(addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(Subtype(subtype))))))
+        }
         // mh1 chunk 04: "… instead it deals 10 damage to that permanent or player and the damage can't be prevented." (CR 615.12)
         Mh2.AND_THE_DAMAGE_CANT_BE_PREVENTED.matchEntire(sentence)?.let { m ->
             val steps = effect("${m.groupValues[1]}.", context) ?: return null

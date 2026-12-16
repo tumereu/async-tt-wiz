@@ -1,0 +1,27 @@
+package arcanum.parser
+
+/** Regular expressions of Core Set 2020 (m20) wordings read in [Sentences]. */
+internal object M20 {
+    // m20 chunk 02a: Gorging Vulture: "You gain 1 life for each creature card milled this way." after a mill (CR 701.17c)
+    val GAIN_LIFE_FOR_EACH_MILLED = Regex("""You gain (\d+) life for each (.+?) milled this way\.""")
+    // m20 chunk 02a: Blightbeetle: "Creatures your opponents control can't have +1/+1 counters put on them." (CR 122.1, 101.2)
+    val CANT_HAVE_COUNTERS_PUT_ON_THEM = Regex("""(.+?) can't have (?:(\S+) )?counters put on them\.""")
+    // m20 chunk 02a: Veil of Summer: "Spells you control can't be countered this turn." (CR 101.2, 611.2c)
+    val CANT_BE_COUNTERED_THIS_TURN = Regex("""(.+?) can't be countered this turn\.""")
+    // m20 chunk 02b: Diviner's Lockbox: "If that card has the chosen name" after "Choose a card name, then reveal the top card of your library."
+    val HAS_THE_CHOSEN_NAME = Regex("""(?:that card|it) has the chosen name""")
+    // m20 chunk 02b: Flood of Tears: "If you return four or more nontoken permanents you control this way, you may put ..." after a return to hand
+    val IF_YOU_RETURN_N_OR_MORE_THIS_WAY = Regex("""If you return (\w+) or more (.+?) this way, (.+)\.""")
+    // m20 chunk 02b: Kethis: 'Until end of turn, each legendary card in your graveyard gains "You may play this card from your graveyard."'
+    val UNTIL_EOT_EACH_CARD_IN_GRAVEYARD_GAINS = Regex("""Until end of turn, each (.+?) card in your graveyard gains "(.+?)"\.?""")
+    // m20 chunk 02b: Scheming Symmetry: "Choose two target players." / "Each of them searches their library for a card, then shuffles and puts
+    // that card on top."
+    val CHOOSE_N_TARGET_PLAYERS = Regex("""Choose (\w+) target players\.""")
+    val EACH_OF_THEM_SEARCHES_TOP = Regex("""Each of them searches their library for (.+?), then shuffles and puts (?:it|that card) on top\.""")
+    // m20 chunk 02b: Thunderkin Awakener: "choose target Elemental creature card in your graveyard with toughness less than this creature's
+    // toughness." / "Return that card to the battlefield tapped and attacking."
+    val CHOOSE_TARGET_WITH_NUMBER_THAN = Regex("""[Cc]hoose target (.+?) with (power|toughness|mana value) (less|greater) than (.+)\.""")
+    val RETURN_THAT_CARD_TAPPED_AND_ATTACKING = Regex("""Return that card to the battlefield tapped and attacking\.""")
+    // m20 chunk 02b: Mu Yanling: "gets -2/-0 and loses flying" as the predicates of "Up to one target creature ... until your next turn"
+    val GETS_AND_LOSES_KEYWORD = Regex("""gets \S+ and loses [a-z]+""")
+}

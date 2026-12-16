@@ -48,7 +48,9 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         // The flows' sessions run beside the game's device (the browser's engine worker), else here
         port = TableSharedPort(LocalSharedPort(viewer) { w, d -> automatumWork.run(w, d) }) { (engine as? EngineTableRoutes)?.engine },
         // CMB-098: the costs panel's payment is made on the table while it is open
-        costPanel = { combat.costPanelOpen(it) })
+        costPanel = { combat.costPanelOpen(it) },
+        // STK-261, STK-237, HIS-095 (problem report YHQ8WZ): the viewer's own question opens only where the game really rests on it
+        notAskedWhereItRests = { decision, play -> engine?.notAskedWhereItRests(decision, play) })
     private val automatumWork = automatumWork
     /** TRN-063 (owner playtest 2026-11-09): the open panel's go-on action, which the main button holds. */
     val mainSlot = MainSlot()

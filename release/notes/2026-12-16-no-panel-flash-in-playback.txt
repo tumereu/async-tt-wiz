@@ -1,0 +1,1 @@
+2: A question of yours that is already answered, by you or by Autoplay, no longer flashes its choice panel open while the game plays moves back.

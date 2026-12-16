@@ -131,6 +131,20 @@ class InrEquipEscalateMadnessScenariosTest {
         }
     }
 
+    // CR 608.2h, 508.1: the effect the attack trigger made keeps the attacker as its event's object, for a host to name
+    // whose untap step it waits for
+    @Test
+    fun theSpliceEffectKeepsTheAttackerAsItsEventObject() = scenario {
+        alice.battlefield(splice, squire)
+        attach(splice, squire)
+        advanceTo(TurnStep.DeclareAttackers)
+        alice.attacks(squire)
+        resolveAll()
+        val effect = state.effects.values.single { it.mechanics == listOf(arcanum.api.Mechanic.DoesntUntap) }
+        assertEquals(listOf(card(squire)), effect.eventObjects(arcanum.api.EventRole.Object))
+        assertEquals(listOf(bob.id), effect.eventPlayers)
+    }
+
     // CR 702.120a: three modes cost {1}{R}{R} plus {1} twice; the player discards two and draws two, the opponent takes 3
     @Test
     fun uprisingWithAllThreeModes() = scenario(players = 3) {

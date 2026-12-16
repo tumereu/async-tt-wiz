@@ -649,6 +649,9 @@ object TestCards {
 
     /** Autoplay (owner 2026-12-06): a free enchantment whose "you may" its owner answers in the other player's turn. */
     val watcher = card("Ember Watcher", "Enchantment", "{0}", "Whenever an opponent casts a spell, you may gain 1 life.")
+    /** Problem report YHQ8WZ: a free enchantment with two triggers on the other player's cast, their order asked in that player's event. */
+    val sentinel = card("Ember Sentinel", "Enchantment", "{0}", "Whenever an opponent casts a spell, you gain 1 life.\n" +
+        "Whenever an opponent casts a spell, each opponent loses 1 life.")
     /** Autoplay: a free creature with two different enter triggers to order. */
     val twinkin = card("Ember Twinkin", "Creature — Elemental", "{0}", "When this creature enters, you gain 1 life.\nWhen this creature enters, draw a card.", "1", "1")
     /** Autoplay: a free creature whose trigger joins another creature's enter triggers (a group's superset). */

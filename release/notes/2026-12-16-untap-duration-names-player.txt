@@ -1,0 +1,1 @@
+3: Holding a card now says whose untap step a "doesn't untap" effect from an attack waits for, instead of "its controller's".

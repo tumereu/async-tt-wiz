@@ -2,6 +2,7 @@ package arcanum.engine.state
 
 import arcanum.api.Affected
 import arcanum.api.Duration
+import arcanum.api.EventRole
 import arcanum.api.Instructions
 import arcanum.api.Mechanic
 import arcanum.api.Trigger
@@ -46,7 +47,27 @@ data class EffectObject(
     val names: Bindings = Bindings.EMPTY,
     /** For a copy effect ([Mechanic.CopyOf]): the copiable values fixed when it started, whole (CR 707.2b, 707.2c). */
     val copiedValues: CopiableValues? = null,
-)
+) {
+    /**
+     * The objects of [role] in the event of the triggered ability that created it ("it doesn't untap during its
+     * controller's next untap step" after an attack trigger: the attacker, [arcanum.api.Objects.EventObject]), fixed
+     * when it was created (CR 608.2h); empty when it wasn't created by a triggered ability or the event had none.
+     */
+    fun eventObjects(role: EventRole): List<ObjectId> = (names[eventObjectsName(role)] as? NamedValue.Objects)?.ids.orEmpty()
+
+    /** The players of the event of the triggered ability that created it ([arcanum.api.Players.EventPlayer]), fixed when
+     * it was created (CR 608.2h); empty when it wasn't created by a triggered ability or the event had none. */
+    val eventPlayers: List<PlayerId>
+        get() = (names[EVENT_PLAYERS] as? NamedValue.Players)?.ids.orEmpty()
+
+    companion object {
+        /** The name in [names] holding [eventPlayers]. */
+        const val EVENT_PLAYERS = "\$event-players"
+
+        /** The name in [names] holding [eventObjects] of [role]. */
+        fun eventObjectsName(role: EventRole): String = "\$event-objects:$role"
+    }
+}
 
 /**
  * A delayed triggered ability (CR 603.7), created by a resolving spell or ability: it triggers the next time its

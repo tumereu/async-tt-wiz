@@ -201,6 +201,28 @@ class QueuedUndoTest {
         assertEquals(GameDevice.Status.Reload, game.device.status, "her game loads again")
     }
 
+    // HIS-209, HIS-107, HIS-087 (problem report JJY3ZY): the Undo dialog's view of a point that needs Bob's approval says why: the
+    // first event after it that makes it a request, here his Storm Spark in response to her cast (what the dialog opened by a
+    // refused Undo names, once the game has loaded again)
+    @Test fun anUndoNeedingApprovalNamesTheEventThatMakesItOne() {
+        val game = aliceInMain()
+        val bob = sim.game(f.b)
+        game.send(spark(game.device.model.engine))
+        val cast = lastCast(game)
+        sim.flush(f.a)
+        sim.deliver(f.b); bob.playToStop(); bob.tick(sim.now)
+        bob.send(spark(bob.device.model.engine, bobId))
+        sim.flush(f.b)
+        aliceRoundTrip(game)
+        val preview = game.undoPreview(cast.parentId)
+        assertEquals(true, preview.needsRequest)
+        val blocked = assertNotNull(preview.blockedBy, "why the undo needs Bob")
+        assertEquals("otherPlayersInput", blocked.reason)
+        assertEquals(f.b, blocked.author)
+        assertTrue(sim.line().any { it.id == blocked.event && it.author == f.b && it.engine?.steps.orEmpty().any { s -> s.input is Input.Cast } },
+            "his Spark's event: ${blocked.why}")
+    }
+
     // HIS-107, HIS-201, SYS-077: the server took Bob's real pass (with an early answer of his in the same event: not the same event
     // as her assumption of his bare pass, owner 2026-11-07) before Alice's assumption of it and her land played on it; the
     // refusal comes first, so her land waits to be made again on his pass. Her Undo then takes the land back: it is not

@@ -2140,7 +2140,14 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val loading: Boolean = false,
         /** HIS-042 (owner 2026-11-19): the players (account ids) whose library cards the events undone touched: the undo
          * reshuffles their libraries' unknown parts, so the next cards drawn may change. */
-        val libraries: Set<String> = emptySet())
+        val libraries: Set<String> = emptySet(),
+        /** HIS-107 (problem report JJY3ZY): why it [needsRequest]: the first event after the point that makes it one, or null. */
+        val blockedBy: UndoBlock? = null)
+
+    /** HIS-107 (problem report JJY3ZY): why an undo needs the other player's approval: [reason] ([org.asyncttwiz.protocol.game.Rewind]'s
+     * code: "otherPlayersInput", "shown", "random", …) at the event [event] (its id) made by [author] (an account id); [why]: the
+     * judgement's account, for the log. */
+    class UndoBlock(val reason: String, val event: String, val author: String, val why: String)
 
     fun undoPreview(target: String): UndoPreview = answered { undoPreview(target, it) }
 
@@ -2149,7 +2156,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     fun undoPreview(target: String, done: (UndoPreview) -> Unit) = remote?.run {
         request("undoPreview", { org.asyncttwiz.automatum.boundary.DeviceRequest.UndoPreview(it, target) }) { result ->
             val p = result as? org.asyncttwiz.automatum.boundary.DeviceResult.Preview
-            val preview = if (p == null) UndoPreview(null, true) else UndoPreview(board(p.board), p.needsRequest, p.loading, p.libraries.toSet())
+            val preview = if (p == null) UndoPreview(null, true) else UndoPreview(board(p.board), p.needsRequest, p.loading, p.libraries.toSet(),
+                p.blockedBy?.let { UndoBlock(it.reason, it.event, it.author, it.why) })
             if (!preview.loading) done(preview)
             else loadFor(target) { started -> done(if (started) preview else UndoPreview(null, true)) }
         }
@@ -2171,11 +2179,13 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         }
         val others = device.localHeads.filterKeys { it != PlayerId(me) }.values.toList()
         // The request check plays the later events on its own copy; the board keeps the state at the point
-        val needs = if (after.isEmpty()) null
-            else org.asyncttwiz.protocol.game.Rewind.requestNeeded(at.copy(), target, after, PlayerId(me), others, device.assumeReveals.undoPastPasses, device.confirmedHead()) != null
+        val verdict = if (after.isEmpty()) null
+            else org.asyncttwiz.protocol.game.Rewind.judge(at.copy(), target, after, PlayerId(me), others, device.assumeReveals.undoPastPasses, device.confirmedHead())
+        val needs = verdict?.let { it.reason != null }
+        val blocked = verdict?.reason?.let { r -> verdict.at?.let { e -> UndoBlock(r, e.id, e.author, verdict.why) } }
         val board = runCatching { table(EngineProjection.project(base, at, me, target, null, null, tokenArt), at, target) }.getOrNull()
         val libraries = reshuffledBy(device.lineAfter(target) ?: after)
-        return UndoPreview(board, needs, libraries = libraries)
+        return UndoPreview(board, needs, libraries = libraries, blockedBy = blocked)
     }
 
     /**

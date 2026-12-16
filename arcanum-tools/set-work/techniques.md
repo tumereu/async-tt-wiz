@@ -190,6 +190,18 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   "each opponent <verb>s ..." over a bound set is `ForEach(together)` with `Players.Bound`, never `Players.Affected`.
 - "that combat" = `Effect.ExtraCombat(mark = name)` + `CreateDelayedTrigger(inPhase = name)` / `Duration.DuringPhase(name)`.
 - A `modify` hook in a rule file returns a new list, never `steps` itself (the caller clears it first).
+- "You can't choose X as this spell's target as you cast it" = `Mechanic.CantChooseAsTarget` (`TargetSlot.notChosen`). A
+  cost-change wording about spells that target this creature carries `Category(Spell)`: the engine applies cost filters to
+  abilities too, so without it an ability targeting the creature is taxed as well.
+- "they can't phase in" = `ApplyMechanics([Mechanic.CantPhaseIn], Bound("phased"), duration)` after a `PhaseOut` that binds
+  `phased`; attached Auras and Equipment phase with their permanent (CR 702.26g). "That player puts that card onto the
+  battlefield, then shuffles the rest" after a reveal-until reads the permanent's controller; "If you search your library
+  this way, shuffle." after a "You may search" sentence joins that May.
+- An ability another object grants reads that object's choices first (the `$memory-of` name in the granted ability's
+  names); test a grant with a granter whose choice differs from the creature's own. Protection "from the chosen name/color"
+  granted by another permanent judges damage with the granter's names, like targeting and blocking.
+- Subtype-aware wordings ("a <subtype> planeswalker") read only subtypes the parser knows: an invented subtype leaves the
+  sentence unread, so a test card uses a real one.
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`) comes before the first move; afterwards only
@@ -214,7 +226,7 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   with one possible payment ask nothing; add a second option to test the decision. An activated ability's targets and a
   trigger's "up to one" slot are asked even with one option: `Answer.Targets(decision<Decision.Targets>().options)`.
   A `Choice.Objects` with fewer cards available than its minimum takes them all without asking (CR 609.3).
-  Searches always ask `chooses(...)`. An optional "you may pay" asks `YesNo`, then `ManaPayment` even for one land.
+  Searches always ask `chooses(...)`. A "library and/or graveyard" search first asks `ChooseOption` with lowercase labels: `playOut(..., options = listOf("graveyard"))`. An optional "you may pay" asks `YesNo`, then `ManaPayment` even for one land.
 - A trigger with targets or a "may": `resolveAll()` after the cast, then `Answer.Targets`, `allPass()`, then
   `Answer.YesNo`; an empty optional slot is `Answer.Targets(emptyList())`. `resolve()` resolves one item, to act before a
   trigger resolves. Modes of a triggered ability with no legal target are unavailable (CR 700.2b).

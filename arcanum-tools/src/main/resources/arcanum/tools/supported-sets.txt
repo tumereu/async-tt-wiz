@@ -20,6 +20,7 @@ ISD Innistrad
 KHM Kaldheim
 LCI The Lost Caverns of Ixalan
 LTR The Lord of the Rings: Tales of Middle-earth
+M21 Core Set 2021
 MH2 Modern Horizons 2
 MH3 Modern Horizons 3
 MID Innistrad: Midnight Hunt

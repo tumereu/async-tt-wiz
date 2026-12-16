@@ -2157,8 +2157,9 @@ internal class Sentences(
                 modify = listOf(Modification.AsEnters(unlessPays(Players.You, Cost(listOf(CostPart.PayLife(Value.Fixed(m.groupValues[2].toInt())))),
                     listOf(Step.Modify(Modification.EntersTapped))))))), affects = Affected.Objects(Objects.Self))
         }
-        // chunk 26: 'Creature tokens you control have "[ability]"' (CR 113.10)
-        HAVE_QUOTED.matchEntire(line)?.let { m ->
+        // chunk 26: 'Creature tokens you control have "[ability]"' (CR 113.10); mh1 chunk 04: not 'As long as …, X have "…"' (read with
+        // its condition below)
+        HAVE_QUOTED.matchEntire(line)?.takeIf { !line.startsWith("As long as ") }?.let { m ->
             // chunk 55: a subtype keeps its capital ("Elves you control")
             val filter = Filters.noun(m.groupValues[1]) ?: Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return null
             val keywords = if (m.groupValues[2].isEmpty()) emptyList() else m.groupValues[2].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) ?: return null }
@@ -5794,8 +5795,10 @@ internal class Sentences(
             return listOf(Step.If(condition, then = then))
         }
         // thb chunk 07b: Ashiok's Nightmare token: "each opponent exiles the top two cards of their library." (face up, CR 406.3)
+        // mh1 chunk 04: "that player exiles the top two cards of their library." (the player named before, as in "that player mills")
         Thb.EACH_EXILES_TOP_OF_LIBRARY.matchEntire(sentence)?.let { m ->
-            val players = Players.Each(if (m.groupValues[1] == "opponent") PlayerFilter.Opponent else PlayerFilter.Any)
+            val players = if (m.groupValues[1].isEmpty()) playersIn("that player", context) ?: return@let
+                else Players.Each(if (m.groupValues[1] == "opponent") PlayerFilter.Opponent else PlayerFilter.Any)
             val n = thbCount(m.groupValues[2], context) ?: return@let
             context.them = Objects.Bound("exiled")
             return listOf(Step.Do(Effect.Move(Objects.LibraryCards(players, n, fromTop = true), Destination(Zone.Exile), postBind = "exiled")))
@@ -15859,9 +15862,12 @@ internal class Sentences(
             }
             // vow chunk 05: "you may spend mana as though it were mana of any color to cast that spell" (CR 609.4b); snc fixes: any colour, not
             // colorless (CR 106.1b)
-            val anyColor = m.groupValues[5].isNotEmpty()
+            val anyColor = m.groupValues[6].isNotEmpty()
+            // mh1 chunk 04: "you may play those cards without paying their mana costs" (CR 118.9)
+            val free = m.groupValues[5].isNotEmpty()
             if (m.groupValues[2] == "you") return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, how, holder = PlayerFilter.You,
-                manaAsAnyColorOnly = anyColor)), Affected.Objects(cards), duration)))
+                withoutPaying = free, manaAsAnyColorOnly = anyColor)), Affected.Objects(cards), duration)))
+            if (free) return null
             // vow chunk 05: "that creature's controller" (the event's creature, as it last existed if it left, CR 608.2h) is found as the ability
             // resolves and kept by name: the permission is theirs for its whole duration (CR 611.2c)
             val creature = context.that ?: return null
@@ -18778,7 +18784,7 @@ internal class Sentences(
         val ADD_EITHER_FOR_EACH = Regex("""Add \{([WUBRG])\} or \{([WUBRG])\} for each (.+)\.""")
         // vow chunk 05: "that creature's controller may play that card and they may spend mana as though it were mana of any color to cast that spell"
         // stx chunk 07: also "you may cast spells from among those exiled cards, and you may spend mana …" (Nassari)
-        val MAY_PLAY_THOSE = Regex("""(Until end of turn|Until the end of your next turn), (you|that creature's controller) may (?:play|(cast spells from among)) (those cards|those exiled cards|that card|them|it)(,? and (?:you|they) may spend mana as though it were mana of any color to cast (?:that spell|it|those spells))?\.""")
+        val MAY_PLAY_THOSE = Regex("""(Until end of turn|Until the end of your next turn), (you|that creature's controller) may (?:play|(cast spells from among)) (those cards|those exiled cards|that card|them|it)( without paying (?:their mana costs|its mana cost))?(,? and (?:you|they) may spend mana as though it were mana of any color to cast (?:that spell|it|those spells))?\.""")
         val DRAW_EQUAL_TO_COUNTERS = Regex("""Draw cards equal to the number of (\S+) counters on (.+)\.""")
         // blb chunk 03
         val YOU_SACRIFICE_ONE_OR_MORE = Regex("""you sacrifice one or more (.+)""")
@@ -38518,6 +38524,15 @@ internal class Sentences(
 
     /** mh2: sentences that change the steps before them. */
     private fun mh2Modify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        // mh1 chunk 04: "Counter target spell if its mana value is 2 or less. If this spell was kicked, counter that spell if its mana value is 4
+        // or less instead.": the kicked version replaces the whole checked instruction before it (CR 702.33d, 608.2c)
+        Mh2.IF_KICKED_INSTEAD.matchEntire(sentence)?.let { m ->
+            val last = (steps.lastOrNull() as? Step.If)?.takeIf { it.otherwise.isEmpty() && it.condition is arcanum.api.Condition.ObjectMatches } ?: return@let
+            val before = context.targets.size
+            val then = attempt(context) { effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".", context) } ?: return@let
+            if (context.targets.size != before) return null
+            return steps.dropLast(1) + Step.If(arcanum.api.Condition.Paid(arcanum.api.Keyword.Kicker.Kind, times = 1, of = Objects.Self), then = then, otherwise = listOf(last))
+        }
         // mh2 chunk 04: "Those creatures don't untap during their controller's next untap step." after tapping targets
         Mh2.THOSE_DONT_UNTAP_DURING_NEXT.matchEntire(sentence)?.let { m ->
             val tapped = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Tap)?.objects ?: return@let
@@ -38553,6 +38568,21 @@ internal class Sentences(
 
     /** mh2: effect sentences. */
     private fun mh2Effect(sentence: String, context: Context): List<Step>? {
+        // mh1 chunk 04: "… instead it deals 10 damage to that permanent or player and the damage can't be prevented." (CR 615.12)
+        Mh2.AND_THE_DAMAGE_CANT_BE_PREVENTED.matchEntire(sentence)?.let { m ->
+            val steps = effect("${m.groupValues[1]}.", context) ?: return null
+            val damage = (steps.singleOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return null
+            return listOf(Step.Do(damage.copy(cantBePrevented = true)))
+        }
+        // mh1 chunk 04: "You shuffle up to four cards from your graveyard into your library." (untargeted: chosen as it resolves, then the library
+        // is shuffled even when none is chosen, CR 608.2c, 701.24a)
+        Mh2.YOU_SHUFFLE_UP_TO_FROM_GRAVEYARD.matchEntire(sentence)?.let { m ->
+            val n = Numbers.count(m.groupValues[1]) ?: return null
+            val noun = Filters.noun(m.groupValues[2]) ?: return null
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.all(noun, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)),
+                Value.Fixed(0), Value.Fixed(n)), bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Library))), Step.Do(Effect.Shuffle(Players.You)))
+        }
         // mh2 chunk 05: "You gain life equal to the number of counters on it." (the last target, as it last existed, CR 608.2h)
         if (Mh2.GAIN_LIFE_EQUAL_TO_COUNTERS_ON_IT.matches(sentence)) {
             val it = context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return null
@@ -40160,15 +40190,23 @@ internal class Sentences(
         }
         // ltr chunk 02: "Draw a card if that creature's power is 2 or less." (checked as it resolves); lci chunk 03: "Then destroy all other
         // creatures if its power is exactly 20." (a permanent's ability with no target or other "it": its own power)
+        // mh1 chunk 04: "Target creature you control gets +2/+2 until end of turn if its power is 2.", "Counter target spell if its mana value is
+        // 2 or less.": "its" is the target the sentence names, judged as it resolves (CR 608.2c)
         Ltr.TRAILING_IF_POWER.matchEntire(sentence)?.let { m ->
-            val objects = context.targets.lastOrNull()?.let { Objects.Target(it.name) } ?: context.it ?: Objects.Self.takeIf { !isSpell } ?: return@let
-            val then = effect("${m.groupValues[1]}.", context) ?: return@let
+            val before = context.targets.size
+            val prior = context.targets.lastOrNull()?.let { Objects.Target(it.name) } ?: context.it ?: Objects.Self.takeIf { !isSpell }
+            val then = attempt(context) { effect("${m.groupValues[1]}.", context) } ?: return@let
+            val objects = context.targets.drop(before).lastOrNull()?.let { Objects.Target(it.name) } ?: prior ?: run {
+                while (context.targets.size > before) context.targets.removeAt(context.targets.lastIndex); return@let }
             val (comparison, n) = when {
                 m.groupValues[5].isNotEmpty() -> arcanum.api.Comparison.Equal to m.groupValues[5]
+                m.groupValues[6].isNotEmpty() -> arcanum.api.Comparison.Equal to m.groupValues[6]
                 m.groupValues[4] == "less" -> arcanum.api.Comparison.AtMost to m.groupValues[3]
                 else -> arcanum.api.Comparison.AtLeast to m.groupValues[3]
             }
-            return listOf(Step.If(arcanum.api.Condition.ObjectMatches(objects, ObjectFilter.Power(comparison, Value.Fixed(n.toInt()))), then = then))
+            val value = Value.Fixed(n.toInt())
+            val filter = if (m.groupValues[2].endsWith("mana value")) ObjectFilter.ManaValue(comparison, value) else ObjectFilter.Power(comparison, value)
+            return listOf(Step.If(arcanum.api.Condition.ObjectMatches(objects, filter), then = then))
         }
         // ltr chunk 01: "Put a card from your hand on the bottom of your library." (CR 401.4)
         if (Ltr.PUT_A_CARD_FROM_HAND_ON_BOTTOM.matches(sentence))

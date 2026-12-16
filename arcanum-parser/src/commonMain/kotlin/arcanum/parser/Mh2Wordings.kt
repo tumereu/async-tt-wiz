@@ -162,6 +162,10 @@ internal object Mh2 {
     // mh2 engine: "This spell has cascade as long as …"
     val THIS_SPELL_HAS_CASCADE_AS_LONG_AS = Regex("""This spell has cascade as long as (.+)\.""")
     // mh2 chunk 11
+    // mh1 chunk 04
+    val AND_THE_DAMAGE_CANT_BE_PREVENTED = Regex("""(.+? deals? .+?) and the damage can't be prevented\.""")
+    val YOU_SHUFFLE_UP_TO_FROM_GRAVEYARD = Regex("""You shuffle up to (\w+) (.+?) from your graveyard into your library\.""")
+    val IF_KICKED_INSTEAD = Regex("""If this spell was kicked, (.+) instead\.""")
     val CHOOSE_NAME_UNCHOSEN_COPY_MAY_CAST = Regex("""Choose a card name that hasn't been chosen from among (.+), and (.+?)\. Create a copy of the card with the chosen name\. You may cast the copy\.(?: \(You still pay its costs\.\))?""")
 }
 

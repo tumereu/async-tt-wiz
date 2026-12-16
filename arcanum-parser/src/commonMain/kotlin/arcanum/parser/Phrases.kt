@@ -875,6 +875,12 @@ internal object Events {
         YOU_CAST_OR_CYCLE.matchEntire(text)?.takeIf { subject(it.groupValues[1], self) == ObjectFilter.Is(Objects.Self) }?.let {
             return listOf(EventPattern.Cast(ObjectFilter.Is(Objects.Self), PlayerFilter.You), EventPattern.Cycle(ObjectFilter.Is(Objects.Self), PlayerFilter.You))
         }
+        // mh1 chunk 01: "you cycle this card or cycle another card while this enchantment is on the battlefield": the first part works from where the
+        // card winds up (CR 702.29c), the second only while this is on the battlefield (the engine drops it elsewhere, CR 113.6)
+        YOU_CYCLE_THIS_OR_ANOTHER_WHILE_ON_BATTLEFIELD.matchEntire(text)?.takeIf { subject(it.groupValues[1], self) == ObjectFilter.Is(Objects.Self) }?.let {
+            return listOf(EventPattern.Cycle(ObjectFilter.Is(Objects.Self), PlayerFilter.You),
+                EventPattern.Cycle(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), PlayerFilter.You))
+        }
         // blb chunk 03: "this artifact enters and when you sacrifice it" (only its controller sacrifices it, CR 701.21a)
         ENTERS_AND_WHEN_YOU_SACRIFICE_IT.matchEntire(text)?.let { m ->
             val subject = subject(m.groupValues[1], self) ?: return null
@@ -1628,6 +1634,8 @@ internal object Events {
     private val ENTERS_AND_WHEN_YOU_SACRIFICE_IT = Regex("""(.+) enters and when you sacrifice it""")
     // mh3 chunk 03
     private val YOU_CAST_OR_CYCLE = Regex("""you cast or cycle (.+)""")
+    // mh1 chunk 01
+    private val YOU_CYCLE_THIS_OR_ANOTHER_WHILE_ON_BATTLEFIELD = Regex("""you cycle this card or cycle another card while (.+) is on the battlefield""")
 }
 
 /** Conditions ("if you control seven or more lands with different names"). */

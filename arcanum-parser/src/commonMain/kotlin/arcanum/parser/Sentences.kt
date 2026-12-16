@@ -5295,6 +5295,16 @@ internal class Sentences(
 
     /** iko: wordings of several sentences read as a whole. */
     private fun ikoWhole(text: String, context: Context): List<Step>? {
+        // iko chunk 13: Offspring's Revenge, "Exile target … card from your graveyard. Create a token that's a copy of that card, except it's 1/1. It gains
+        // haste until your next turn." ("It" is the token, not the exiled card it copies: the latest object made, CR 608.2c, 707.9b)
+        Iko.EXILE_COPY_EXCEPT_PT_IT_GAINS_UNTIL_NEXT_TURN.matchEntire(text)?.let { m ->
+            val keyword = OracleParser.keyword(m.groupValues[4]) ?: return@let
+            val exile = effect(m.groupValues[1], context) ?: return@let
+            val copy = effect("Create a token that's a copy of that card, except it's ${m.groupValues[2]}/${m.groupValues[3]}.", context) ?: return@let
+            val create = ((copy.singleOrNull() as? Step.Do)?.effect as? Effect.CreateToken) ?: return@let
+            return exile + Step.Do(create.copy(bind = "token")) +
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(keyword))), Affected.Objects(Objects.Bound("token")), arcanum.api.Duration.UntilYourNextTurn))
+        }
         // iko chunk 06c: Emergent Ultimatum: "Search your library for up to three monocolored cards with different names and exile them. An opponent
         // chooses one of those cards. Shuffle that card into your library. You may cast the other cards without paying their mana costs." (a search
         // for cards of a stated quality may find fewer, CR 701.23b; the exiled cards are new objects, CR 400.7; with several opponents the

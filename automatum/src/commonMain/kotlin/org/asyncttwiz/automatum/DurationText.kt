@@ -38,7 +38,15 @@ internal class DurationText(
     fun of(effect: EffectObject, about: ObjectId? = null): String? = of(effect.duration, effect, about)
 
     /** [duration] of [effect] (null when not known: the generic words) as a phrase; null when it lasts indefinitely. */
-    fun of(duration: Duration, effect: EffectObject?, about: ObjectId? = null): String? = when (duration) {
+    fun of(duration: Duration, effect: EffectObject?, about: ObjectId? = null): String? {
+        current = duration
+        return phrase(duration, effect, about)
+    }
+
+    /** The duration [of] is working out, named in a placeholder's report. */
+    private var current: Duration? = null
+
+    private fun phrase(duration: Duration, effect: EffectObject?, about: ObjectId?): String? = when (duration) {
         Duration.EndOfTurn -> "until end of turn"
         Duration.EndOfCombat -> "until end of combat"
         Duration.UntilYourNextTurn -> "until ${possessive(effect?.controller, "its controller's", effect)} next turn"
@@ -68,7 +76,11 @@ internal class DurationText(
 
     /** [words] standing in for what [effect]'s data doesn't say ([what] it lacks): reported while the text is [shown]. */
     private fun generic(words: String, what: String, effect: EffectObject?): String =
-        if (!shown) words else Faults.placeholder("DurationText", what, words, mapOf("effect" to (effect?.id?.toString() ?: "none")))
+        if (!shown) words else Faults.placeholder("DurationText", what, words, mapOf(
+            "effect" to (effect?.id?.toString() ?: "none"),
+            "source" to (effect?.source?.let { "${name(it) ?: "?"} ($it)" } ?: "none"),
+            "duration" to current.toString(),
+        ))
 
     /** The condition of a "for as long as" duration, or null when it isn't one these words cover. */
     private fun condition(condition: Condition, effect: EffectObject, about: ObjectId?): String? = when (condition) {
@@ -143,6 +155,8 @@ internal class DurationText(
         is Objects.Bound -> bound(effect, objects.name)
         is Objects.Target -> bound(effect, objects.slot)
         is Objects.Union -> objects.parts.flatMap { objects(it, effect) }
+        // "it doesn't untap during its controller's next untap step" after an attack trigger: the attacker (CR 608.2h)
+        is Objects.EventObject -> effect.eventObjects(objects.role)
         else -> emptyList()
     }
 
@@ -154,6 +168,7 @@ internal class DurationText(
 
     private fun players(players: Players, effect: EffectObject): List<PlayerId> = when (players) {
         Players.You -> listOf(effect.controller)
+        Players.EventPlayer -> effect.eventPlayers
         is Players.Bound -> boundPlayers(effect, players.name)
         is Players.Target -> boundPlayers(effect, players.slot)
         is Players.OwnerOf -> objects(players.objects, effect).mapNotNull { latest(it)?.owner }.distinct()

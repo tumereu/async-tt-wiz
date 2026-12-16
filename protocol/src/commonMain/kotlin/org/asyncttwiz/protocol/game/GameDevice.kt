@@ -2255,8 +2255,10 @@ class GameDevice(
             return null
         }
         if (found == null) return null
+        // Problem report YHQ8WZ: where it was answered (the shown point or a board ahead of it, the turn and step)
         if (!simulating) autoplaySaid("Autoplay ${if (player == me) "answers" else "assumes"} $whose ${d.kind} ${d.id.value} on ${me.value.take(8)}'s device with ${found.first.answer}: " +
-            "remembered ${Autoplays.describe(found.second)}")
+            "remembered ${Autoplays.describe(found.second)}; on turn ${m.engine.turn.number} ${m.engine.turn.step} (stack ${m.engine.stack.size}), " +
+            if (m === model) "the shown point ${session.tip.take(8)}" else "a board ahead of the shown ${session.tip.take(8)}")
         return found.first
     }
 

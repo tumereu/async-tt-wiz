@@ -96,8 +96,9 @@ object NextStop {
  */
 object Rewind {
     /** Whether a rewind needs a request: [reason] (null: free), with [why], a compact account of the events after the
-     * target (whose, which counted and why) for the logs. */
-    data class Verdict(val reason: String?, val why: String)
+     * target (whose, which counted and why) for the logs; [at]: the event after the target that makes it a request (HIS-107:
+     * the Undo dialog names it), null when free. */
+    data class Verdict(val reason: String?, val why: String, val at: GameEvent? = null)
 
     /**
      * Why rewinding to the point after [target] needs the other player's approval, or null when it is free: [model] is
@@ -123,7 +124,7 @@ object Rewind {
         // A local head on the line made again has seen everything before it
         val seen = others.map { if (it == target || it in ids) it else before.last().id }
         val verdict = judgeAll(model, target, before, player, seen, passes, own)
-        return Verdict(verdict.reason, verdict.why + "; the other player's line of ${after.size - at} event(s) after ${before.last().id.take(8)} " +
+        return Verdict(verdict.reason, at = verdict.at, why = verdict.why + "; the other player's line of ${after.size - at} event(s) after ${before.last().id.take(8)} " +
             "rests on their assumed keep about you: made again, not taken back (HIS-115)")
     }
 
@@ -187,7 +188,7 @@ object Rewind {
         fun counts() = "yours $ownCount (your assumed passes for them $assumedPasses, your passes they assumed for you $yoursAssumed), " +
             "their unconfirmed assumptions about you $aboutYou, others' passes $othersPasses " +
             "(${if (passes) "counted: the game's setting" else "never counted"}), others' table-only kept $kept"
-        fun request(reason: String, event: GameEvent, what: String) = Verdict(reason,
+        fun request(reason: String, event: GameEvent, what: String) = Verdict(reason, at = event, why =
             "request ($reason) at ${event.id.take(8)} by ${event.author.take(8)}: $what; ${after.size} event(s) after ${target.take(8)}, before it ${counts()}")
         for ((i, event) in after.withIndex()) {
             val engine = event.engine

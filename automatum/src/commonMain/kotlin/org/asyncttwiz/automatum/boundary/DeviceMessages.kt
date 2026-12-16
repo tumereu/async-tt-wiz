@@ -182,7 +182,7 @@ sealed interface DeviceResult {
     @Serializable @SerialName("board") data class Board(val board: LooseBoard?) : DeviceResult
     /** [libraries]: the players (account ids) whose library cards the events undone touched (HIS-042: reshuffled). */
     @Serializable @SerialName("preview") data class Preview(val board: LooseBoard?, val needsRequest: Boolean?, val loading: Boolean,
-        val libraries: List<String> = emptyList()) : DeviceResult
+        val libraries: List<String> = emptyList(), val blockedBy: UndoBlockWire? = null) : DeviceResult
     @Serializable @SerialName("view") data class View(val message: String, val unseen: Boolean, val turn: TurnState,
         val board: LooseBoard?, val libraries: List<String> = emptyList()) : DeviceResult
     @Serializable @SerialName("view-none") data object NoView : DeviceResult
@@ -200,6 +200,11 @@ sealed interface DeviceResult {
     /** A hand card's cost chips ([DeviceRequest.Chips]); [held] false where the engine side no longer holds the board. */
     @Serializable @SerialName("chips") data class Chips(val chips: org.asyncttwiz.automatum.HandCastChips?, val held: Boolean = true) : DeviceResult
 }
+
+/** HIS-107 (problem report JJY3ZY): why an undo needs the other player's approval ([DeviceResult.Preview]): the reason's code at
+ * the event [event] made by [author], with the judgement's account [why]. */
+@Serializable
+data class UndoBlockWire(val reason: String, val event: String, val author: String, val why: String)
 
 /** A board sent outside a [ShownWire] (its own engine state, sent whole), with what the page lacks to read it. */
 @Serializable

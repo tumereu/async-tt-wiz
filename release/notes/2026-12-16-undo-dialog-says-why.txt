@@ -1,0 +1,1 @@
+2: When an Undo turns out to need the other player's approval, the Undo dialog now says why, naming what they did after that point.

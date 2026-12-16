@@ -2421,6 +2421,11 @@ internal class Sentences(
                 arcanum.api.Condition.Compare(Value.Count(Objects.AttachmentsOf(Objects.AttachedTo(Objects.Self), Filters.noun(m.groupValues[2]) ?: return@let null)),
                     arcanum.api.Comparison.AtLeast, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return@let null))
             }
+                // mh1 chunk 03: "another Aura is attached to enchanted creature" (an Aura other than this one, CR 303.4)
+                ?: Mh2.ANOTHER_ATTACHED_TO_ATTACHED.matchEntire(text)?.let { m ->
+                    arcanum.api.Condition.Compare(Value.Count(Objects.AttachmentsOf(Objects.AttachedTo(Objects.Self), Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)),
+                        ObjectFilter.Sub(Subtype(m.groupValues[1]))))), arcanum.api.Comparison.AtLeast, Value.Fixed(1))
+                }
                 // vow chunk 03: "This creature can't be blocked as long as it's attacking alone.", "Enchanted creature can't be blocked as long as
                 // it's attacking alone.": "it" is the subject of the ability
                 ?: Vow.ITS_AT_START.matchEntire(text)?.let { i -> Vow.SUBJECT_AT_START.find(rest)?.let { s ->
@@ -2434,6 +2439,7 @@ internal class Sentences(
             // iko sweep: whatever the condition says of the attached object ("is tapped", "is untapped", "is blocking"), "it" is that object
             val attached = Iko.ATTACHED_CONDITION.matchEntire(text)
             val attachedNoun = attached?.let { a -> a.groupValues[1].replaceFirstChar { c -> c.uppercase() } + " " + a.groupValues[2] }
+                ?: Mh2.ANOTHER_ATTACHED_TO_ATTACHED.matchEntire(text)?.let { a -> a.groupValues[2].replaceFirstChar { c -> c.uppercase() } + " " + a.groupValues[3] }
             val inner = condition?.let { static(when {
                 attachedNoun != null && rest.startsWith("It ") ->
                     attachedNoun + " " + rest.removePrefix("It ").replace(Regex("""^gets an additional """), "gets ")
@@ -16383,6 +16389,9 @@ internal class Sentences(
         }
         // rtr chunk 03: "Exile all graveyards." (every card in every graveyard)
         if (sentence == "Exile all graveyards.") return listOf(Step.Do(Effect.Move(Objects.Each(ObjectFilter.InZone(Zone.Graveyard)), Destination(Zone.Exile))))
+        // mh1 chunk 03: "Exile all opponents' graveyards." (every card in each opponent's graveyard, CR 404.1)
+        if (sentence == "Exile all opponents' graveyards.") return listOf(Step.Do(Effect.Move(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Graveyard),
+            ObjectFilter.OwnedBy(PlayerFilter.Opponent))), Destination(Zone.Exile))))
         // rtr chunk 05: "Exile target player's graveyard."
         // stx chunk 06: Go Blank: "Then exile that player's graveyard." (the target player named before)
         // thb chunk 08a: also "Exile target opponent's graveyard."
@@ -20687,6 +20696,12 @@ internal class Sentences(
             val target = context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null)
             return listOf(Step.Do(Effect.Move(Objects.Self, Destination(Zone.Battlefield, attachedTo = arcanum.api.Recipients(objects = target)))))
         }
+        // mh1 chunk 03: "When a Ninja you control enters, you may return this card from your graveyard to the battlefield attached to that
+        // creature." (the creature that entered; put there attached, not cast, so it doesn't target, CR 303.4f; stays put if it can't, 303.4g)
+        Mh2.RETURN_SELF_ATTACHED_TO_THAT_CREATURE.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) &&
+            (context.event as? EventPattern.ZoneChange)?.let { e -> e.to == Zone.Battlefield && e.objects != ObjectFilter.Is(Objects.Self) } == true }?.let {
+            return listOf(Step.Do(Effect.Move(Objects.Self, Destination(Zone.Battlefield, attachedTo = arcanum.api.Recipients(objects = Objects.EventObject(EventRole.After))))))
+        }
         // hob chunk 12: "return up to one other target permanent you control to its owner's hand. If you do, put a +1/+1 counter on this
         // creature." (only if a permanent was returned)
         Hob.RETURN_UP_TO_ONE_IF_YOU_DO_COUNTER.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[3]) }?.let { m ->
@@ -24421,7 +24436,7 @@ internal class Sentences(
         // otj chunk 11: "Destroy up to one target artifact, up to one target creature, and up to one target land." (a slot each, destroyed at
         // once, CR 115.1d, 701.8a)
         Otj.DESTROY_UP_TO_ONE_EACH.matchEntire(sentence)?.let { m ->
-            val slots = m.groupValues[1].split(", ").map { it.removePrefix("and ").removePrefix("up to one target ") }.map { noun ->
+            val slots = m.groupValues[1].split(Otj.UP_TO_ONE_EACH_SEPARATOR).map { it.removePrefix("up to one target ") }.map { noun ->
                 val filter = Filters.noun(noun) ?: return null
                 val name = Filters.slotName(noun).let { if (context.targets.any { t -> t.name == it }) nextTargetName(it, context.targets.map { t -> t.name }) else it }
                 context.targets += TargetSlot(name, TargetKind.Objects(filter), min = Value.Fixed(0), max = Value.Fixed(1))
@@ -33199,10 +33214,13 @@ internal class Sentences(
         // fdn chunk 02: "… is a black Skeleton creature with …", "… is a green and white Citizen creature with … 1/1 named [name]." ("creature" is
         // set as the card type, so the others go; a name set by an effect, CR 612.8; a creature type replacing the others, CR 205.1b)
         Ecl.ENCHANTED_LOSES_ALL_COLORED_BASE.matchEntire(line)?.let { m ->
-            val colors = m.groupValues[1].takeIf { it != "colorless" }?.split(" and ")?.map { ColorRef.Literal(Tokens.color(it) ?: return null) }.orEmpty()
+            // mh1 chunk 03: "… and is a Coward creature with base power and toughness 0/1." (no colour named: its colours stay, CR 105.3)
+            val colors = m.groupValues[1].takeIf { it.isNotEmpty() && it != "colorless" }?.split(" and ")?.map { ColorRef.Literal(Tokens.color(it) ?: return null) }.orEmpty()
             val subtype = m.groupValues[2].takeIf { it in RulesWords.subtypes } ?: return null
             val isCreature = m.groupValues[3].isNotEmpty()
-            return Ability.Static(listOfNotNull(m.groupValues[6].takeIf { it.isNotEmpty() }?.let { Mechanic.SetName(it) }) + listOf(Mechanic.LoseAbilities(), Mechanic.SetColors(colors),
+            if (m.groupValues[1].isEmpty() && !isCreature) return null
+            return Ability.Static(listOfNotNull(m.groupValues[6].takeIf { it.isNotEmpty() }?.let { Mechanic.SetName(it) }) + listOfNotNull(Mechanic.LoseAbilities(),
+                Mechanic.SetColors(colors).takeIf { m.groupValues[1].isNotEmpty() },
                 Mechanic.SetTypes(add = if (isCreature) listOf(CardType.Creature) else emptyList(), addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(Subtype(subtype))),
                     replaceTypes = isCreature, replaceSubtypes = true),
                 Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[4].toInt()), Value.Fixed(m.groupValues[5].toInt()))),
@@ -33794,7 +33812,7 @@ internal class Sentences(
         // ecl chunk 14: "Enchanted land is the chosen color." (layer 5)
         if (line == "Enchanted land is the chosen color.")
             return Ability.Static(listOf(Mechanic.SetColors(listOf(ColorRef.Remembered(CHOSEN_COLOR)))), affects = Affected.Objects(Objects.AttachedTo(Objects.Self)))
-        // ecl chunk 16: "Equipped creature gets +1/+1 and is all creature types."
+        // ecl chunk 16: "Equipped creature gets +1/+1 and is all creature types."; mh1 chunk 03: "… +3/+0 and is every creature type." (CR 205.3m)
         Ecl.EQUIPPED_GETS_AND_ALL_TYPES.matchEntire(line)?.let { m ->
             return Ability.Static(listOf(eclPt(m.groupValues[1].toInt(), m.groupValues[2].toInt()), Mechanic.AllCreatureTypes),
                 affects = Affected.Objects(Objects.AttachedTo(Objects.Self)))
@@ -38605,6 +38623,14 @@ internal class Sentences(
         // mh2 chunk 03: "Switch this creature's power and toughness until end of turn." (layer 7d, CR 613.4d)
         Mh2.SWITCH_PT_UNTIL_EOT.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
             return listOf(mh2UntilEndOfTurn(Objects.Self, Mechanic.SwitchPowerToughness))
+        }
+        // mh1 chunk 03: "Switch target creature's power and toughness until end of turn." (layer 7d, CR 613.4d)
+        Mh2.SWITCH_PT_UNTIL_EOT.matchEntire(sentence)?.takeIf { it.groupValues[1].startsWith("target ") }?.let { m ->
+            val noun = m.groupValues[1].removePrefix("target ")
+            val filter = Filters.noun(noun) ?: return@let
+            val name = mh2NewSlotName(context, Filters.slotName(noun))
+            context.targets += mh2Slot(name, filter)
+            return listOf(mh2UntilEndOfTurn(Objects.Target(name), Mechanic.SwitchPowerToughness))
         }
         // mh2 chunk 01: "create a 1/1 colorless Thopter artifact creature token with flying, then attach this Equipment to it." (CR 701.3a)
         Mh2.THEN_ATTACH_SELF_TO_IT.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->

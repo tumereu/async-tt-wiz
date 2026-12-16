@@ -81,7 +81,9 @@ internal object Otj {
     // otj chunk 11: Binding Negotiation: "Otherwise, you may put a face-up exiled card they own into their graveyard."
     val MAY_PUT_FACE_UP_EXILED_INTO_GRAVEYARD = Regex("""You may put an? face-up exiled (card|.+? card) they own into their graveyard\.""")
     // otj chunk 11: Boom Box
-    val DESTROY_UP_TO_ONE_EACH = Regex("""Destroy ((?:up to one target [^,]+, )+and up to one target [^,]+)\.""")
+    // mh1 chunk 03: also two without a comma, "destroy up to one target planeswalker and up to one target artifact"
+    val DESTROY_UP_TO_ONE_EACH = Regex("""[Dd]estroy ((?:up to one target [^,]+, )+and up to one target [^,]+|up to one target [^,]+? and up to one target [^,]+)\.""")
+    val UP_TO_ONE_EACH_SEPARATOR = Regex(""",? (?:and )?(?=up to one target )""")
     // otj chunk 11: Magebane Lizard
     val DEALS_DAMAGE_TO_THAT_PLAYER_EQUAL_TO = Regex("""(.+?) deals damage to that player equal to (.+)\.""")
     // otj chunk 11: Hollow Marauder, after "any number of target opponents each discard a card"

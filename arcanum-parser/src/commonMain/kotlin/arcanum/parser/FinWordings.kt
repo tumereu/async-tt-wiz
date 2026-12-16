@@ -15,7 +15,8 @@ internal object FinPhrases {
     private val TOTAL_MANA_VALUE_OF = Regex("""the total mana value of (.+)""")
 
     // fin chunk 05
-    private val MANA_SPENT = Regex("""(?:at least (\w+)|(\w+) or more) mana was spent to cast (?:it|that spell)""")
+    // eld chunk 01a: adamant, "at least three white mana", "at least three mana of the same color", "… to cast this spell"
+    private val MANA_SPENT = Regex("""(?:at least (\w+)|(\w+) or more) (?:(white|blue|black|red|green) )?mana( of the same color)? was spent to cast (it|that spell|this spell)""")
     private val IT_HAS_COUNTERS = Regex("""it has (\w+) or more (\S+) counters on it""")
     private val PLAYER_DEALT_COMBAT_DAMAGE = Regex("""a player was dealt (\d+) or more combat damage this turn""")
     private val DIED_UNDER_CONTROL = Regex("""an? (\w+) died under (an opponent's|your) control this turn""")
@@ -95,7 +96,13 @@ internal object FinPhrases {
         // fin chunk 05: "at least four mana was spent to cast it", "four or more mana was spent to cast that spell" (the spell cast, CR 601.2h)
         MANA_SPENT.matchEntire(text)?.let { m ->
             val n = Numbers.count(m.groupValues[1] + m.groupValues[2]) ?: return null
-            return Condition.Compare(Value.ManaSpent(of = Objects.EventObject(arcanum.api.EventRole.Object)), arcanum.api.Comparison.AtLeast, Value.Fixed(n))
+            // eld chunk 01a: "this spell" is the object itself (a permanent keeps what was spent on its spell, CR 400.7d)
+            val of = if (m.groupValues[5] == "this spell") Objects.Self else Objects.EventObject(arcanum.api.EventRole.Object)
+            fun atLeast(color: arcanum.api.Color?) = Condition.Compare(Value.ManaSpent(color = color, of = of), arcanum.api.Comparison.AtLeast, Value.Fixed(n))
+            // eld chunk 01a: adamant, mana of one colour (CR 106.1, 601.2h); "of the same color": that much of any one colour
+            if (m.groupValues[4].isNotEmpty()) return Condition.Or(arcanum.api.Color.all.map { atLeast(it) })
+            if (m.groupValues[3].isNotEmpty()) return atLeast(Tokens.color(m.groupValues[3]) ?: return null)
+            return atLeast(null)
         }
         // fin chunk 05: "it has three or more +1/+1 counters on it" (this object)
         IT_HAS_COUNTERS.matchEntire(text)?.let { m ->

@@ -25,7 +25,12 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   unclear are false alarms. Its rest is read sentence by sentence, every later sentence belongs to it, and after
   "create a ... token" a later "it" is the token (bound `token`, CR 608.2c).
 - A delayed trigger made by a triggered ability ("return it at the beginning of the next end step") has its own event:
-  bind the outer event's object first (`Step.Bind(EventObject(After), "<name>")`) and use `Bound` inside (CR 603.7c).
+  bind the outer event's object first (`Step.Bind(EventObject(After), "<name>")`) and use `Bound` inside (CR 603.7c);
+  a step-begins delayed trigger does it itself (`Sentences.delayedEventReferences`: the target named before, else a
+  `Step.Bind` of the event role), so a rule reading it needs no own bind.
+- "[A], then [B]" where A moves a target to exile, graveyard or battlefield binds the moved object (`Sentences.
+  movedTargetThen`): "it"/"that card" in B is it (CR 400.7j). "Its mana value" after "you may put target ... If you do"
+  is the target (CR 608.2h).
 - "That creature" after a sacrifice is the sacrifice's bound object, last known information (CR 608.2h). After "gain
   control of target X" it is that target; "sacrifice/exile it (that token) at the next end step" after creating a token is
   the token; in an attach trigger it is the creature attached to (`EventRole.To`), not whatever is attached at resolution.
@@ -200,6 +205,14 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - An ability another object grants reads that object's choices first (the `$memory-of` name in the granted ability's
   names); test a grant with a granter whose choice differs from the creature's own. Protection "from the chosen name/color"
   granted by another permanent judges damage with the granter's names, like targeting and blocking.
+- "enchanted/equipped X" beside or instead of a bare noun (indefinite: "an enchanted creature", "enchanted creatures or
+  artifacts") is any X with an Aura/Equipment attached; "this creature or enchanted creature" stays definite. A
+  host that left yields its last-known attachments (`Objects.AttachmentsOf`). "Each X's host choice" for several Auras =
+  `ForEach(together = true)` of a `Choose` over `AttachableBy(Bound(aura))` + `Move(attachedTo = ...)`.
+- Devotion: "your devotion to X" is `Value.DevotionTo`; a permanent that raises it is `Mechanic.DevotionIncrease`, read
+  from the abilities after layer 3 (`Board.devotionAbilities`, CR 700.5a). A mana ability whose amount names a colour
+  chosen by its own `Choose(Color)` step is `Mana.perChosenColor`. The cube check refuses a `Compare` of a `Count`:
+  use `Exists` ("cards in a single graveyard").
 - Subtype-aware wordings ("a <subtype> planeswalker") read only subtypes the parser knows: an invented subtype leaves the
   sentence unread, so a test card uses a real one.
 
@@ -219,8 +232,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   slots: `while (pending is Decision.Targets) answer(Answer.Targets(emptyList()))`, then pay.
 - Casting never throws for missing mana, and `Engine.options` lists unaffordable activations: test "can't pay" with
   `decision<Decision.ManaPayment>().suggestion` empty. A spell
-  with no legal target throws `IllegalArgumentException`, as does casting without permission or a failed activation
-  condition. A cost reduction shows in the lands tapped after the cast. Casting for a cost without X answers X = 0 by
+  with no legal target throws `IllegalArgumentException`, as does casting without permission, a failed activation
+  condition, or a cost with no object to sacrifice or discard. A cost reduction shows in the lands tapped after the cast. Casting for a cost without X answers X = 0 by
   itself (CR 107.3b): no `x`. Test a target limit through `decision<Decision.Targets>().max`, not by over-supplying targets.
 - Auto-answers: a cast's lone legal target, a lone sacrifice or discard choice, a scry of a one-card library and a cast
   with one possible payment ask nothing; add a second option to test the decision. An activated ability's targets and a
@@ -280,7 +293,7 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   After answering a resolving trigger, `while (state.stack.isNotEmpty() && pending == null) allPass()`: a plain `allPass()`
   on an empty Stack moves to the next step. Same-kind replacements ask `Decision.ChooseReplacement` (`Answer.Replacement(i)`).
   Die results: `random(Answer.DieRolls(listOf(n)))` before the move, one value per die; a `Step.Choose(atRandom = true)`
-  takes the same answer (no die event). `playOut` doesn't answer `Decision.ChooseCardType` (`Answer.CardTypeChoice`);
+  takes the same answer (no die event); for a `Choice.Number` `DieRolls(listOf(k))` is the k-th number of the range. `playOut` doesn't answer `Decision.ChooseCardType` (`Answer.CardTypeChoice`);
   `Answer.SubtypeChoice`, `Answer.ColorChoice` likewise by hand. Untargeted "distribute N counters among" asks
   `Decision.Divide`: `playOut` takes the suggestion, answer by hand for another split. A player who lost takes their cards
   out of the game (CR 800.4a).
@@ -348,4 +361,5 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   scan of it finds every card with the same wrong shape in seconds, e.g. a `{"type":"bound","name":N}` with no binder
   (`bind`, `*Bind`, `announced`) in the same card. Without Gradle, dump one card's model in a second: a java single-file
   source calling `arcanum.parser.OracleParser.INSTANCE.parse(new arcanum.parser.OracleCard(name, cost, type, text, p, t,
-  null, null, null))` and printing it, run with `java` from `arcanum-tools/build/explain-java.txt` on `explain-classpath.txt`.
+  null, null, null))` and printing it, run with `java` from `arcanum-tools/build/explain-java.txt` on `explain-classpath.txt`
+  with `arcanum-parser/build/classes/kotlin/jvm/main` in place of its parser jar (the jar is stale between explain runs).

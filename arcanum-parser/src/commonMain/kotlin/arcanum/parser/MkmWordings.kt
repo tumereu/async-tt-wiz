@@ -186,7 +186,8 @@ internal object Mkm {
     // mkm chunk 10: "Tolsimir attacked this combat"
     val ATTACKED_THIS_COMBAT = Regex("""(.+) attacked this combat""")
     // mkm chunk 10: "They are 5/5 Elemental creatures in addition to their other types." (the cards returned before)
-    val THEY_ARE_PT_CREATURES_IN_ADDITION = Regex("""They are (\d+)/(\d+) ((?:[A-Z]\w+ ?)+) creatures in addition to their other types\.""")
+    // eld chunk 06a: also "If X is 6 or more, those permanents are 4/4 creatures in addition to their other types." (no subtype)
+    val THEY_ARE_PT_CREATURES_IN_ADDITION = Regex("""(?:If X is (\d+) or more, (?=those ))?(?:They|those permanents) are (\d+)/(\d+) ((?:[A-Z]\w+ )*)creatures in addition to their other types\.""")
     // mkm chunk 10: "return it to the battlefield face down under its owner's control if it's a permanent card, then turn it face up"
     val RETURN_IT_FACE_DOWN_THEN_TURN_UP = Regex("""[Rr]eturn it to the battlefield face down under (its owner's|your) control(?: if it's an? (.+?))?(, then turn it face up)?\.""")
     // mkm chunk 10: "Look at the top six cards of your library. You may reveal a creature card from among them. If that card has mana value 2 or less,

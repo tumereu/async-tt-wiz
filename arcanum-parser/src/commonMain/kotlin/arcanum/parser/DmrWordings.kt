@@ -51,7 +51,8 @@ internal object Dmr {
     // dmr chunk 06: Gerrard's Verdict
     val GAIN_LIFE_FOR_EACH_DISCARDED = Regex("""You gain (\d+) life for each (.+?) discarded this way\.""")
     // dmr chunk 06: Chainer, Dementia Master; Dralnu's Crusade
-    val PUT_TARGET_FROM_A_GRAVEYARD = Regex("""Put target (.+?) from a graveyard onto the battlefield under your control\.""")
+    // eld chunk 06a: also "under its owner's control" (Kenrith, the Returned King)
+    val PUT_TARGET_FROM_A_GRAVEYARD = Regex("""Put target (.+?) from a graveyard onto the battlefield under (your|its owner's) control\.""")
     val IS_COLOR_AND_SUBTYPE_IN_ADDITION = Regex("""(That creature|It|All .+?) (?:is|are) (white|blue|black|red|green) and (?:is an?|are) ([A-Z]\w+?)s? in addition to (?:its|their) other creature types\.""")
     // dmr chunk 06: Life // Death
     val BECOME_PT_CREATURES_UNTIL_EOT = Regex("""(?:All )?(.+?) become (\d+)/(\d+) creatures until end of turn\.""")

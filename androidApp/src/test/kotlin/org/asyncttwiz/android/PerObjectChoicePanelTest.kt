@@ -91,6 +91,12 @@ class PerObjectChoicePanelTest {
         return inputs
     }
 
+    // STK-254: every row of the chooser's panel is as tall as the others, whether answered, asked or "Later", so answering doesn't move them
+    private fun assertRowsOneHeight(rows: Int) {
+        val heights = (0 until rows).map { compose.onNodeWithTag(perObjectRowTag(it), useUnmergedTree = true).getBoundsInRoot().let { b -> b.bottom - b.top } }
+        assertTrue(heights.distinct().size == 1, "row heights $heights")
+    }
+
     private fun name(game: EngineGame, id: arcanum.engine.state.ObjectId) = game.device.model.engine.obj(id)!!.definition.faces.first().name
 
     /** Alice (Bob kept and is away) with her Goat and Bear on the battlefield, her Culling cast and asking about the first creature. */
@@ -123,6 +129,7 @@ class PerObjectChoicePanelTest {
         compose.onNodeWithContentDescription("$first, asked now", useUnmergedTree = true).assertExists()
         compose.onNodeWithText(PER_OBJECT_LATER, useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Remember").assertDoesNotExist()
+        assertRowsOneHeight(2)
         captureShot("$SCREENSHOTS/per-object/chooser-first.png", "Alice cast her Ember Culling over her Lone Goat and Elf Bear: her panel " +
             "lists both, one per row; the $first, asked now, is highlighted with No and Yes, the $second waits dimmed with \"Later\"; " +
             "there is no Remember switch.")
@@ -134,6 +141,7 @@ class PerObjectChoicePanelTest {
         assertEquals(second, name(alice, pending.about.single()))
         compose.onNodeWithText("pay 2 life", useUnmergedTree = true).assertExists()
         compose.onNodeWithContentDescription("$second, asked now", useUnmergedTree = true).assertExists()
+        assertRowsOneHeight(2)
         captureShot("$SCREENSHOTS/per-object/chooser-second.png", "She paid for the $first: its row now says \"pay 2 life\", and the " +
             "$second is asked, highlighted with No and Yes.")
         // STK-255: a tap on the first row blinks the Goat's card on her battlefield, the panel stepping aside meanwhile
@@ -187,6 +195,7 @@ class PerObjectChoicePanelTest {
         compose.onNodeWithText(perObjectHint(false)).assertExists()
         compose.onNodeWithContentDescription("$first, asked now", useUnmergedTree = true).assertExists()
         compose.onNodeWithText(PER_OBJECT_LATER, useUnmergedTree = true).assertExists()
+        assertRowsOneHeight(2)
         captureShot("$SCREENSHOTS/per-object/number-first.png", "Alice's Ember Hoarder entered with three +1/+1 counters and she chose to move " +
             "some: how many onto each other creature is asked one at a time, the $first's row highlighted with the number to choose, the " +
             "$second waiting dimmed with \"Later\".")

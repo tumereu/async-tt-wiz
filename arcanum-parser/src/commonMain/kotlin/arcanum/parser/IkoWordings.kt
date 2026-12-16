@@ -9,7 +9,15 @@ internal object Iko {
     // iko chunk 10: Solid Footing: "As long as enchanted creature has vigilance, it assigns combat damage equal to its toughness rather than its
     // power.": the condition's subject is the enchanted creature, so "it" is that creature, not the Aura (CR 303.4, 301.5)
     val ATTACHED_SUBJECT = Regex("""(?:Equipped|Enchanted) (?:creature|permanent)""")
-    val ATTACHED_HAS = Regex("""(equipped|enchanted) (?:creature|permanent) has .+""")
+    // iko sweep: any condition about the attached object ("is tapped", "has a +1/+1 counter on it", "'s power is 4 or greater")
+    val ATTACHED_CONDITION = Regex("""(equipped|enchanted) (creature|permanent)\b.+""")
+    // iko sweep: "blocking it" and "it gets/deals … other …" in a trigger about another object (Sentences.itsOfTheTriggerObject)
+    val BLOCKING_IT = Regex("""\bblocking it\b""")
+    val IT_THEN_OTHER = Regex("""^[Ii]t (?:gets|deals)\b[^.]*\bother\b""")
+    // iko sweep: a reflexive trigger's text whose subject is "it" (Sentences, Blb.DO_THEN_WHEN_YOU_DO)
+    val IT_FIRST = Regex("""^[Ii]t\b""")
+    // iko sweep: a condition that begins with "it", "its" or "it's": after an attached subject, about the attached object
+    val IT_AT_START = Regex("""^it(?:s|'s)?\b""")
     // iko chunk 01: Yidaro, Wandering Monster: "When you cycle this card, shuffle it into your library from your graveyard. If you've cycled a card
     // named Yidaro, Wandering Monster four or more times this game, put it onto the battlefield from your graveyard instead."
     val CYCLED_SHUFFLE_OR_PUT_ONTO_BATTLEFIELD = Regex("""Shuffle it into your library from your graveyard\. If you've cycled a card named (.+?) (\w+) or more times this game, put it onto the battlefield from your graveyard instead\.""")

@@ -25,6 +25,23 @@ if ((suite && !filtered)); then
   exec 8>"$L/android-suite.lock"
   flock -n 8 || { echo "gradle-slot: waiting for another whole androidApp suite to finish" >&2; flock -w 10800 8 || { echo "No android-suite lock for 3 hours" >&2; exit 75; }; }
 fi
+# The shared Kotlin daemon (5 GB heap) outgrew its heap after hours of three set lanes' builds and failed compiles with
+# "GC overhead limit exceeded" (2026-12-16). Before a build, a bloated one (resident past 6 GB) is restarted, but only when
+# no other Gradle build outside the merge gate (which compiles with a daemon of its own) is running and could be using it.
+restart_bloated_kotlin_daemon() {
+  local p d kb
+  for p in $(pgrep -f -- 'gradle-wrapper\.jar'); do
+    d=$(readlink "/proc/$p/cwd" 2>/dev/null) || continue
+    [[ $d == */merge-gate-* ]] || return 0
+  done
+  for p in $(pgrep -f -- '^[^ ]*/java .*KotlinCompileDaemon'); do
+    ps -o args= -p "$p" 2>/dev/null | grep -q -- '-Datw.kotlin.daemon=merge-gate' && continue
+    kb=$(ps -o rss= -p "$p" 2>/dev/null) && [ "${kb:-0}" -gt 6291456 ] || continue
+    echo "gradle-slot: restarting the shared Kotlin daemon (pid $p, $((kb / 1048576)) GB resident, past its heap)" >&2
+    echo "$(date -Is) restarted the shared Kotlin daemon (pid $p, ${kb} kB): $PWD" >>"$L/slot-wait.log"
+    kill "$p"
+  done
+}
 while :; do
   for ((n = 1; n <= slots; n++)); do
     exec 9>"$L/heavy-$n.lock"
@@ -32,6 +49,7 @@ while :; do
       # waits over a minute go to slot-wait.log, so a coordinator can tell whether more slots or fewer workers would help
       ((SECONDS - begin > 60)) && echo "$(date -Is) waited $((SECONDS - begin))s for slot $n of $slots: $PWD" >>"$L/slot-wait.log"
       ((SECONDS - begin > 0)) && echo "gradle-slot: waited $((SECONDS - begin))s for a build slot" >&2
+      restart_bloated_kotlin_daemon
       ./scripts/gradle.sh "$@"; rc=$?; flock -u 9; ((suite && !filtered)) && flock -u 8; exit $rc
     fi
   done

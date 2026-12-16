@@ -567,7 +567,9 @@ internal object Filters {
         // one chunk 10: also "with mana value less than or equal to the mana value of the discarded card"; mh3 chunk 12: "… to your devotion to black"
         // neo chunk 09: "creature with mana value less than X" (X announced, CR 107.3a)
         GTC_WITH_POWER_AT_MOST_VALUE.matchEntire(phrase)?.let { m ->
-            val value = (if (m.groupValues[4] == "X") Value.Announced(name = "X") else Values.value(m.groupValues[4])) ?: return null
+            // eld chunk 04c: "its" in the number is the object the filter tests ("… less than or equal to the number of cards in its controller's
+            // graveyard")
+            val value = (if (m.groupValues[4] == "X") Value.Announced(name = "X") else Values.value(m.groupValues[4], its = Objects.Tested)) ?: return null
             val comparison = if (m.groupValues[3].isEmpty()) Comparison.Less else Comparison.AtMost
             return all(noun(m.groupValues[1]) ?: return null, when (m.groupValues[2]) {
                 "power" -> ObjectFilter.Power(comparison, value)
@@ -2499,9 +2501,11 @@ internal object Values {
             val died = if (m.groupValues[2].isEmpty()) filter else Filters.all(filter, ObjectFilter.ControlledBy(PlayerFilter.You))
             return Value.EventsThisTurn(EventPattern.ZoneChange(died, from = Zone.Battlefield, to = Zone.Graveyard), arcanum.api.Measure.Objects)
         }
+        // eld chunk 04c: also "the number of cards in its controller's graveyard" (the controller of what [its] names, CR 404.1)
         CARDS_IN_YOUR_ZONE.matchEntire(text)?.let { m ->
-            val zone = when (m.groupValues[1]) { "library" -> Zone.Library; "hand" -> Zone.Hand; else -> Zone.Graveyard }
-            return Value.Count(Objects.Each(Filters.all(ObjectFilter.InZone(zone), ObjectFilter.OwnedBy(PlayerFilter.You))))
+            val zone = when (m.groupValues[2]) { "library" -> Zone.Library; "hand" -> Zone.Hand; else -> Zone.Graveyard }
+            val owner = if (m.groupValues[1] == "your") PlayerFilter.You else PlayerFilter.Is(Players.ControllerOf(its))
+            return Value.Count(Objects.Each(Filters.all(ObjectFilter.InZone(zone), ObjectFilter.OwnedBy(owner))))
         }
         // thb chunk 06b: also two colours, "your devotion to white and black" (each mana symbol that is either, CR 700.5a)
         // thb chunk 07a: Nyx Lotus, "your devotion to that color" (the colour chosen before, CR 700.5)
@@ -2556,7 +2560,7 @@ internal object Values {
     private val SACRIFICED_TOTAL = Regex("""the total (power|toughness|mana value) of the sacrificed \w+""")
     // dsk chunk 02
     private val UNLOCKED_DOORS_AMONG = Regex("""the number of unlocked doors among (.+)""")
-    private val CARDS_IN_YOUR_ZONE = Regex("""the number of cards in your (library|hand|graveyard)""")
+    private val CARDS_IN_YOUR_ZONE = Regex("""the number of cards in (your|its controller's) (library|hand|graveyard)""")
     private val DEVOTION = Regex("""your devotion to (white|blue|black|red|green)(?: and (white|blue|black|red|green))?""")
     private val NUMBER_OF = Regex("""the number of (.+)""")
     // blb chunk 09

@@ -181,7 +181,22 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     /** [value] with [Objects.Tested] as [id]; a value that doesn't name it is read as it is. */
     private fun valueTesting(id: ObjectId, value: arcanum.api.Value): Int =
         if (ctx.tested == id || !namesTested(value)) value(value) else with(ctx.copy(tested = id)).value(value)
-    private fun namesTested(value: arcanum.api.Value): Boolean = value is arcanum.api.Value.Of && value.objects == arcanum.api.Objects.Tested
+    private fun namesTested(value: arcanum.api.Value): Boolean = value is arcanum.api.Value.Of && value.objects == arcanum.api.Objects.Tested ||
+        // eld chunk 04c: a count of objects of the tested object's controller or owner ("mana value less than or equal to the number of cards in its
+        // controller's graveyard": the graveyard of the object tested, CR 404.1)
+        value is arcanum.api.Value.Count && (value.objects as? Objects.Each)?.filter?.let(::filterNamesTested) == true
+
+    private fun filterNamesTested(filter: ObjectFilter): Boolean = when (filter) {
+        is ObjectFilter.And -> filter.all.any(::filterNamesTested)
+        is ObjectFilter.Or -> filter.any.any(::filterNamesTested)
+        is ObjectFilter.Not -> filterNamesTested(filter.filter)
+        is ObjectFilter.OwnedBy -> playerFilterNamesTested(filter.players)
+        is ObjectFilter.ControlledBy -> playerFilterNamesTested(filter.players)
+        else -> false
+    }
+
+    private fun playerFilterNamesTested(filter: arcanum.api.PlayerFilter): Boolean =
+        (filter as? arcanum.api.PlayerFilter.Is)?.players.let { it is Players.ControllerOf && it.objects == Objects.Tested || it is Players.OwnerOf && it.objects == Objects.Tested }
 
     // ---- Objects
 
@@ -349,6 +364,19 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             board.snapshot(self)?.statuses
         }
     }.orEmpty()
+
+    /** iko fixes: the creatures that blocked [id] this combat just before it was removed from combat (left the battlefield, CR 506.4), from
+     * the log; empty when it wasn't blocked this combat. */
+    private fun blockedBefore(id: ObjectId): List<ObjectId> {
+        if (state.combat == null) return emptyList()
+        board.readingLog()
+        for (i in state.log.indices.reversed()) {
+            val change = state.log[i].change as? arcanum.engine.change.Change.Combat ?: continue
+            val before = change.before ?: return emptyList()
+            before.blockers.filter { id in it.attackers }.takeIf { it.isNotEmpty() }?.let { blockers -> return blockers.map { it.id } }
+        }
+        return emptyList()
+    }
 
     /** dmu sweep: how [id] attacked this combat before it was removed from combat (left the battlefield, CR 506.4), from the log; null when it
      * didn't attack this combat. */
@@ -558,7 +586,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.CastMarked -> facts(id)?.marksAsCast?.contains(filter.mark) == true
             is ObjectFilter.HasStatus -> hasStatus(id, o, filter.status)
             // gtc chunk 07: the blocking relation of this combat (CR 509.1a, 509.1h)
-            is ObjectFilter.Blocking -> objects(filter.objects).let { them -> state.combat?.blockers.orEmpty().any { b -> b.id == id && b.attackers.any { it in them } } }
+            // iko fixes: a creature that left the battlefield is removed from combat (CR 506.4), but its blockers stay blocking creatures
+            // (CR 509.1h); "each creature blocking it" of that creature is read from how it was blocked before it left (CR 608.2h)
+            is ObjectFilter.Blocking -> objects(filter.objects).let { them -> state.combat?.blockers.orEmpty().any { b -> b.id == id &&
+                (b.attackers.any { it in them } || them.any { a -> state.combat?.attackers.orEmpty().none { it.id == a } && id in blockedBefore(a) }) } }
             // thb sweep: a blocker that left the battlefield is removed from combat (CR 506.4), but the creatures it blocked stay blocked (CR
             // 509.1h); "each creature blocked by it" of that blocker is read from what it blocked before it left (CR 608.2h)
             is ObjectFilter.BlockedBy -> objects(filter.objects).let { them -> state.combat?.blockers.orEmpty().let { blockers -> blockers.any { b ->

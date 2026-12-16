@@ -15,6 +15,8 @@ internal object Iko {
     val BLOCKING_IT = Regex("""\bblocking it\b""")
     val IT_THEN_OTHER = Regex("""^[Ii]t (?:gets|deals)\b[^.]*\bother\b""")
     // iko sweep: a reflexive trigger's text whose subject is "it" (Sentences, Blb.DO_THEN_WHEN_YOU_DO)
+    // iko fixes: Kusari-Gama: "this Equipment deals that much damage to each other creature …": "other" isn't about the Equipment (CR 608.2c)
+    val ATTACHMENT_THEN_OTHER_CREATURE = Regex("""^this (?:Equipment|Aura)\b[^.]*\beach other creature\b""", RegexOption.IGNORE_CASE)
     val IT_FIRST = Regex("""^[Ii]t\b""")
     // iko sweep: a condition that begins with "it", "its" or "it's": after an attached subject, about the attached object
     val IT_AT_START = Regex("""^it(?:s|'s)?\b""")

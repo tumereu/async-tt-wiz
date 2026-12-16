@@ -68,6 +68,7 @@ internal object EventMatcher {
                 val asOf = if (history && tested == m.after.id && m.to == Zone.Battlefield) back.with(back.ctx.copy(asOf = m.after)) else back
                 (pattern.from == null || m.from == pattern.from) && (pattern.to == null || m.to == pattern.to) &&
                     (pattern.notTo == null || m.to != pattern.notTo) &&
+                    (pattern.notFrom == null || m.from != pattern.notFrom) &&
                     (!pattern.resolving || Meaning.Resolved in m.meanings) &&
                     // lci: moved to pay that keyword's cost (CR 702.167a)
                     (pattern.forCost == null || m.meanings.any { it is Meaning.PaidFor && it.keyword == pattern.forCost }) &&

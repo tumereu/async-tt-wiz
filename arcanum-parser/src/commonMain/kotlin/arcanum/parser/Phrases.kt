@@ -959,6 +959,18 @@ internal object Events {
             val second = event(m.groupValues[2], self) ?: return null
             return listOf(EventPattern.ZoneChange(subject, from = Zone.Battlefield, to = Zone.Graveyard), second)
         }
+        // eld chunk 03: Syr Konrad, "another creature dies, or a creature card is put into a graveyard from anywhere other than the battlefield, or
+        // a creature card leaves your graveyard" (one ability, three events of their own subjects, CR 603.2)
+        if (", or " in text) {
+            val parts = text.split(", or ")
+            if (parts.size >= 3) return parts.flatMap { part -> events(part, self) ?: return null }
+        }
+        // eld chunk 03: "a creature card is put into a graveyard from anywhere other than the battlefield" (from any zone but the battlefield,
+        // a dying creature not included, CR 700.4)
+        PUT_INTO_GRAVEYARD_FROM_ANYWHERE_BUT_BATTLEFIELD.matchEntire(text)?.let { m ->
+            return listOf(EventPattern.ZoneChange(Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.Category(arcanum.api.ObjectCategory.Card)),
+                to = Zone.Graveyard, notFrom = Zone.Battlefield))
+        }
         return null
     }
 
@@ -1559,6 +1571,8 @@ internal object Events {
     private val YOU_SACRIFICE = Regex("""you sacrifice an? (.+)""")
     // chunk 35
     // rvr chunk 05
+    // eld chunk 03
+    private val PUT_INTO_GRAVEYARD_FROM_ANYWHERE_BUT_BATTLEFIELD = Regex("""an? (.+?) card is put into a graveyard from anywhere other than the battlefield""")
     private val DIES_OR_OTHER_EVENT = Regex("""(.+?) dies or (.+)""")
     private val DIES_OR_EXILED_FROM_BATTLEFIELD = Regex("""(.+) dies or is put into exile from the battlefield""")
     private val DIES_OR_PUT_INTO_GRAVEYARD = Regex("""(.+) dies or (.+) is put into a graveyard from the battlefield""")
@@ -2009,6 +2023,13 @@ internal object Conditions {
         (THERE_ARE_N_OR_MORE.matchEntire(text) ?: YOU_HAVE_N_OR_MORE_IN_GRAVEYARD.matchEntire(text))?.let { m ->
             return Condition.Exists(Filters.noun(m.groupValues[2]) ?: return null, atLeast = Numbers.count(m.groupValues[1]) ?: return null)
         }
+        // eld chunk 03: "its controller has seven or more cards in their graveyard" ("its": this object; a static of an Aura or Equipment moves it
+        // to the object it is attached to; the controller's own graveyard, CR 404.1)
+        ITS_CONTROLLER_HAS_N_IN_GRAVEYARD.matchEntire(text)?.let { m ->
+            val graveyard = Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Tested)))
+            return Condition.ObjectMatches(Objects.Self, ObjectFilter.ControlledBy(PlayerFilter.Where(Condition.Exists(graveyard,
+                atLeast = Numbers.count(m.groupValues[1]) ?: return null))))
+        }
         // chunk 36: "a card left your graveyard this turn"
         LEFT_YOUR_GRAVEYARD_THIS_TURN.matchEntire(text)?.let { m ->
             return Condition.HappenedThisTurn(EventPattern.ZoneChange(Filters.all(Filters.noun(m.groupValues[1]) ?: return null,
@@ -2209,6 +2230,8 @@ internal object Conditions {
     // chunk 42
     private val THERE_ARE_N_OR_MORE = Regex("""there are (\w+) or more (.+)""")
     private val YOU_HAVE_N_OR_MORE_IN_GRAVEYARD = Regex("""you have (\w+) or more (.+ in your graveyard)""")
+    // eld chunk 03
+    private val ITS_CONTROLLER_HAS_N_IN_GRAVEYARD = Regex("""its controller has (\w+) or more cards in their graveyard""")
     // dmu chunk 02
     private val BASIC_LAND_TYPES_AMONG = Regex("""there are (\w+)( or more)? basic land types among (.+)""")
     // chunk 45

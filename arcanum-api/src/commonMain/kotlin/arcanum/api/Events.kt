@@ -26,6 +26,10 @@ sealed interface EventPattern {
         /** Only a move made to pay the cost of an ability of this keyword ("is exiled from the battlefield while you're activating a craft
          * ability": exiled as one of its materials, CR 702.167a, 602.2b). */
         @Serializable(with = KeywordKindSerializer::class) val forCost: KeywordKind? = null,
+        // eld
+        /** Only a move from any zone but this one ("a creature card is put into a graveyard from anywhere other than the battlefield",
+         * CR 400.1). */
+        val notFrom: Zone? = null,
     ) : EventPattern
     /** A spell matching [spell] is cast by a player matching [by], from [from] when given ("whenever you cast a spell
      * from exile"). Role object = the spell; role targeted = the objects it targeted as it was cast. */

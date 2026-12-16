@@ -3,7 +3,8 @@ package arcanum.parser
 /** Wordings first met in Dominaria Remastered (DMR). */
 internal object Dmr {
     // dmr chunk 01: Veiled Serpent
-    val CANT_ATTACK_UNLESS_DEFENDER_CONTROLS = Regex("""(This \w+) can't attack unless defending player controls an? (.+)\.""")
+    // eld chunk 03: also "… unless defending player has seven or more cards in their graveyard"
+    val CANT_ATTACK_UNLESS_DEFENDER_CONTROLS = Regex("""(This \w+) can't attack unless defending player (?:controls an? (.+)|has (\w+) or more cards in their graveyard)\.""")
     val BECOMES_PT_CREATURE_WITH_QUOTED = Regex("""(.+?) becomes an? (\d+)/(\d+) ([A-Z]\w*(?: [A-Z]\w*)*) creature with "(.+)"\.?""")
     val SELF_IS_A = Regex("""(this \w+) is an? (\w+)""")
     // dmr fixes: Damping Sphere

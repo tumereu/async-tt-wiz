@@ -29,7 +29,18 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - "That creature" after a sacrifice is the sacrifice's bound object, last known information (CR 608.2h). After "gain
   control of target X" it is that target; "sacrifice/exile it (that token) at the next end step" after creating a token is
   the token; in an attach trigger it is the creature attached to (`EventRole.To`), not whatever is attached at resolution.
-  An intervening "if it has ..." after "another creature enters/attacks" is the event object, not this object.
+  An intervening "if it has ..." after "another creature enters/attacks" or in a cast trigger (the spell,
+  `EventObject(Object)`) is the event object, not this object. A "when you <action> this card" trigger's `Self` is the
+  card where the action put it (cycling: the graveyard card).
+- "choose a kind of counter ... that it doesn't have" and "N different counters from among a, b, and c": one `Choose` per
+  pick, later options `Choice.Option.available` only while unchosen (none left = nothing chosen); "your choice of a X
+  counter, a Y counter, or a Z counter" is a Choose Option + If chain. Keyword counters ("a first strike counter") read in
+  the put-counter regexes and count as the keyword for "each creature with <keyword>".
+- "for each 1 damage prevented this way" = `Mechanic.Prevention.bind` read as `Value.Bound` (0 for unpreventable damage, CR
+  615.12). "The revealed card's power" after a reveal cost = `Bound("revealed")`; "the creature tapped to pay this spell's
+  additional cost" binds `OracleParser.TAPPED_FOR_COST`.
+- A change to a shared rule's `context.it` or binds can silently break other sets' cards that use it (copy-with-exception
+  rules did): give a wording of one card its own rule in the set's whole hook, and run the full parser suite before merging.
 - Number readers in `Sentences` take the ability's context (`context.value(text)`, not `Values.value`). In a trigger about
   another object whose text never names this object, "its power/toughness/mana value" (where X and intervening ifs too)
   and "it deals damage" are the trigger's object, as it last existed if it left (`Sentences.itsOfTheTriggerObject`,
@@ -235,6 +246,7 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   cast now (free casts, permissions): `Engine.options(state, p.id).filterIsInstance<Input.Cast>()` lists payable ones.
 - `activates(name, ability = i)` counts activated abilities only, mana abilities included, from 0 (a planeswalker's
   loyalty abilities in printed order). A planeswalker needs `battlefield(x, counters = listOf(CounterKind.Loyalty to n))`;
+  a loyalty expectation is `name.counters(CounterKind.Loyalty)` (`.loyalty` is null on the battlefield view);
   a 0/0 X creature needs +1/+1 counters; a tap ability can't be activated twice a turn.
   Crew: `activates(vehicle, ability = <crew>, choosing = listOf(...))`, then `resolve()` puts a "becomes crewed" trigger
   on the Stack; reconfigure is #0 (attach, target) and #1 (unattach). A +1/+1 counter at setup makes a creature modified.

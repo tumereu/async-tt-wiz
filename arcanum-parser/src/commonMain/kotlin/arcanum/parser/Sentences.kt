@@ -1765,6 +1765,28 @@ internal class Sentences(
         m21Static(line)?.let { return it } // m21
         ikoStatic(line)?.let { return it } // iko
         thbStatic(line)?.let { return it } // thb
+        // eld chunk 04b: "You can cast spells only during your turn and you can cast no more than two spells each turn." (one prohibition, applying
+        // outside your turn or once you've cast that many spells this turn, CR 101.2)
+        Eld.CAST_LIMITS.matchEntire(line)?.let { m ->
+            val parts = listOf(m.groupValues[1], m.groupValues[2]).filter { it.isNotEmpty() }.map { part ->
+                if (part == "spells only during your turn") arcanum.api.Condition.Not(arcanum.api.Condition.YourTurn)
+                else arcanum.api.Condition.HappenedThisTurn(EventPattern.Cast(ObjectFilter.Any, PlayerFilter.You),
+                    atLeast = Numbers.count(Eld.NO_MORE_THAN_EACH_TURN.matchEntire(part)?.groupValues?.get(1) ?: return null) ?: return null,
+                    measure = arcanum.api.Measure.Events)
+            }
+            return Ability.Static(listOf(Mechanic.CantCast(ObjectFilter.Any)), affects = Affected.Players(Players.You),
+                condition = parts.singleOrNull() ?: arcanum.api.Condition.Or(parts))
+        }
+        // eld chunk 04b: "You may cast spells with mana value less than or equal to the number of lands you control without paying their mana
+        // costs." (no zone named: an alternative cost of nothing for the spells you cast from wherever you may cast them, CR 118.9, 601.2a;
+        // their mana value as the spells they would be)
+        Eld.MAY_CAST_WITHOUT_PAYING_THEIR.matchEntire(line)?.let { m ->
+            val mv = if (m.groupValues[1] == "spells") null else Fra.SPELLS_WITH_MV_AT_MOST.matchEntire(m.groupValues[1])?.let { v ->
+                ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost, Values.value(v.groupValues[1]) ?: return null)
+            } ?: return null
+            return Ability.Static(listOf(Mechanic.AlternativeCost(cost = Cost(emptyList()), withoutPaying = true)),
+                affects = Affected.Objects(Objects.Each(Filters.all(*listOfNotNull(mv, ObjectFilter.WasCast()).toTypedArray()))))
+        }
         // eld chunk 03: "Players have no maximum hand size." (every player, CR 402.2)
         if (line == "Players have no maximum hand size.") return Ability.Static(listOf(Mechanic.NoMaximumHandSize), affects = Affected.Players(Players.Each(PlayerFilter.Any)))
         // dsk chunk 02: "You have no maximum hand size[ and don't lose the game for having 0 or less life]." (CR 402.2, 704.5a)
@@ -4701,6 +4723,27 @@ internal class Sentences(
         attempt(context) { m21Effect(sentence, context) }?.let { return it } // m21
         attempt(context) { ikoEffect(sentence, context) }?.let { return it } // iko
         attempt(context) { thbEffect(sentence, context) }?.let { return it } // thb
+        attempt(context) { eldEffect(sentence, context) }?.let { return it } // eld
+        return null
+    }
+
+    /** eld: single-sentence effects; regexes in [Eld]. */
+    private fun eldEffect(sentence: String, context: Context): List<Step>? {
+        // eld chunk 04b: "Add one mana of any color in your commander's color identity." (none without a commander, CR 903.4f, 106.5)
+        Eld.ADD_MANA_COMMANDER_IDENTITY.matchEntire(sentence)?.let { m ->
+            val n = Numbers.count(m.groupValues[1]) ?: return null
+            return listOf(Step.Do(Effect.AddMana(arcanum.api.ManaProduction(arcanum.api.ManaKind.Choose(Value.Fixed(n),
+                colors = listOf(ColorRef.CommanderIdentity(Players.You)))), Players.You)))
+        }
+        // eld chunk 04b: "You can cast only one more spell this turn." (a prohibition once you've cast that many more spells than you had as it
+        // resolved, CR 101.2, 608.2h; spells cast before it don't count)
+        Eld.CAN_CAST_ONLY_N_MORE.matchEntire(sentence)?.let { m ->
+            val n = Numbers.count(m.groupValues[1]) ?: return null
+            val cast = Value.EventsThisTurn(EventPattern.Cast(ObjectFilter.Any, PlayerFilter.You), arcanum.api.Measure.Events)
+            val limit = arcanum.api.Condition.Compare(cast, arcanum.api.Comparison.AtLeast, Value.Sum(listOf(Value.AsResolved(cast), Value.Fixed(n))))
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantCast(ObjectFilter.Where(limit))), Affected.Players(Players.You),
+                arcanum.api.Duration.EndOfTurn)))
+        }
         return null
     }
 
@@ -12374,6 +12417,12 @@ internal class Sentences(
             // afr chunk 10: "up to one target creature blocks it this combat if able." (the same, CR 509.1c)
             // iko chunk 01: "Up to one other target creature blocks it this turn if able." after "Target creature gets …": "it" is that
             // earlier target, not an attacker of an event (CR 509.1c)
+            // eld chunk 04b: "Target creature blocks this creature this turn if able." (Maraleaf Rider's activated ability: the requirement is to block
+            // this object, the ability's source, CR 509.1c)
+            if (m.groupValues[3] == " this creature") {
+                if (mustAttack.isNotEmpty()) return null
+                return listOf(apply(listOf(Mechanic.MustBlock(ObjectFilter.Is(Objects.Self))), objects, duration))
+            }
             if (m.groupValues[3] == " it" && mustAttack.isEmpty() && context.event !is EventPattern.Attack && objects is Objects.Target) {
                 val blocked = context.targets.lastOrNull { it.what is TargetKind.Objects && it.name != objects.slot } ?: return null
                 return listOf(apply(listOf(Mechanic.MustBlock(ObjectFilter.Is(Objects.Target(blocked.name)))), objects, duration))
@@ -15711,8 +15760,11 @@ internal class Sentences(
         Mh3.MAY_CAST_REMAINS_EXILED_SPEND.matchEntire(sentence)?.let { m ->
             val card = context.it ?: return null
             val colorless = m.groupValues[1].startsWith("you may spend colorless")
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, manaAsAnyColor = !colorless, holder = PlayerFilter.You,
-                colorlessAsAnyColor = colorless)), Affected.Objects(card), arcanum.api.Duration.Indefinitely)))
+            // eld chunk 04b: Covetous Urge, "…, and you may spend mana as though it were mana of any color to cast that spell." (any colour,
+            // not colorless: {C} stays unpayable that way, CR 609.4b, 106.1b)
+            val anyColorOnly = m.groupValues[1].startsWith("you may spend mana")
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, manaAsAnyColor = !colorless && !anyColorOnly, holder = PlayerFilter.You,
+                colorlessAsAnyColor = colorless, manaAsAnyColorOnly = anyColorOnly)), Affected.Objects(card), arcanum.api.Duration.Indefinitely)))
         }
         // blb chunk 01: "Target Mouse you control gains your choice of double strike or trample until end of turn." (chosen as
         // it resolves, CR 608.2d)
@@ -37470,7 +37522,13 @@ internal class Sentences(
         // mh2 chunk 15: "If an opponent controls an Island and you control a Mountain, you may cast this spell without paying its mana cost." (an
         // alternative cost of nothing, CR 118.9)
         Mh2.IF_MAY_CAST_WITHOUT_PAYING.matchEntire(line)?.let { m ->
-            val parts = m.groupValues[1].split(" and ").map { Conditions.condition(it, self) ?: return@let }
+            // eld chunk 04b: "If this spell is the first spell you've cast this game, you may cast it without paying its mana cost." (Once Upon a
+            // Time): the alternative cost is chosen before the cast is counted (CR 601.2b, 601.2i), so it holds while you've cast no spell this game
+            val parts = m.groupValues[1].split(" and ").map {
+                if (it == "this spell is the first spell you've cast this game")
+                    arcanum.api.Condition.Compare(Value.SpellsCastThisGame(Players.You), arcanum.api.Comparison.Equal, Value.Fixed(0))
+                else Conditions.condition(it, self) ?: return@let
+            }
             return Ability.Static(listOf(Mechanic.MayPlay(Zone.Hand, PlayKind.Cast, withoutPaying = true, holder = PlayerFilter.You)), affects = Affected.Objects(Objects.Self),
                 condition = parts.singleOrNull() ?: arcanum.api.Condition.And(parts))
         }

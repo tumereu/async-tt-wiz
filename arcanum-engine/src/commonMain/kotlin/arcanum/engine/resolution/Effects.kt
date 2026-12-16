@@ -1599,7 +1599,25 @@ internal object Effects {
 
 
     /** Fixes a mechanic's numbers when they don't depend on each affected object (CR 608.2h, 611.2c). */
-    private fun fix(e: Evaluator, mechanic: Mechanic): Mechanic = when (mechanic) {
+    private fun fix(e: Evaluator, mechanic: Mechanic): Mechanic = fixOwn(e, fixAsResolved(e, mechanic))
+
+    /** eld chunk 04b: each [Value.AsResolved] in [mechanic] fixed now (CR 608.2h, 611.2c), the rest of the mechanic read as the game goes on. */
+    private fun fixAsResolved(e: Evaluator, mechanic: Mechanic): Mechanic {
+        if (!mechanic.toString().contains("AsResolved(")) return mechanic
+        val json = kotlinx.serialization.json.Json.encodeToJsonElement(Mechanic.serializer(), mechanic)
+        fun walk(el: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when (el) {
+            is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(el.map(::walk))
+            is kotlinx.serialization.json.JsonObject ->
+                if ((el["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "value-as-resolved") {
+                    val v = kotlinx.serialization.json.Json.decodeFromJsonElement(Value.serializer(), el)
+                    kotlinx.serialization.json.Json.encodeToJsonElement(Value.serializer(), Value.Fixed(e.value(v)))
+                } else kotlinx.serialization.json.JsonObject(el.mapValues { walk(it.value) })
+            else -> el
+        }
+        return kotlinx.serialization.json.Json.decodeFromJsonElement(Mechanic.serializer(), walk(json))
+    }
+
+    private fun fixOwn(e: Evaluator, mechanic: Mechanic): Mechanic = when (mechanic) {
         is Mechanic.ModifyPowerToughness -> Mechanic.ModifyPowerToughness(fixValue(e, mechanic.power), fixValue(e, mechanic.toughness))
         is Mechanic.SetPowerToughness -> Mechanic.SetPowerToughness(mechanic.power?.let { fixValue(e, it) }, mechanic.toughness?.let { fixValue(e, it) })
         // znr chunk 07b: "You may play X additional lands this turn": X as it resolves (CR 608.2h)

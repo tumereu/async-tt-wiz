@@ -362,6 +362,10 @@ sealed interface ColorRef {
     /** Each colour that isn't one of [of]'s ("two mana of any one color and two mana of any other color": a colour other than the one chosen,
      * CR 105.1); all five when [of] stands for none. */
     @Serializable @SerialName("other") data class Other(val of: ColorRef) : ColorRef
+    // eld chunk 04b
+    /** Each colour in the color identity of [players]'s commander ("one mana of any color in your commander's color identity", CR 903.4).
+     * A player without a commander has none: that part of the ability does nothing, and mana of such a colour is none (CR 903.4f, 106.5). */
+    @Serializable @SerialName("commander-identity") data class CommanderIdentity(val players: Players) : ColorRef
 }
 
 /** Object categories (CR 109.1, 110, 111, 112, 113). */

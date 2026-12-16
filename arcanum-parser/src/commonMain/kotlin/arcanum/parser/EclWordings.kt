@@ -118,7 +118,7 @@ internal object Ecl {
     // 08: "… and each creature and planeswalker they control."
     val DEALS_X_TO_EACH_OPPONENT_AND_THEIR_CREATURES = Regex("""(.+?) deals (X|\d+) damage to (each opponent|target opponent|target player) and each (creature and planeswalker|creature|planeswalker) (they|your opponents) control\.""")
     val IT_DEALS_POWER_TO_UP_TO_ONE = Regex("""It deals damage equal to its power to up to one target (.+?)\.""")
-    val GAIN_LIFE_EQUAL_TO = Regex("""[Yy]ou gain life equal to (.+)\.""")
+    val GAIN_LIFE_EQUAL_TO = Regex("""[Yy]ou (gain|lose) life equal to (.+)\.""") // eld chunk 05b: also "lose"
     val ENCHANTED_FIGHTS_UP_TO_ONE = Regex("""[Ee]nchanted creature fights up to one target (.+?)\.""")
     val UP_TO_X_TARGETS_GET_X = Regex("""[Uu]p to X target (.+?) get \+X/\+X until end of turn\.""")
     val CREATE_MUTAVAULT = Regex("""[Cc]reate a (tapped )?Mutavault token\.""")

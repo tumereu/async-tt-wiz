@@ -74,7 +74,7 @@ internal object Woe {
     // woe chunk 08: "Until end of turn, target creature you control has base power and toughness 4/4 and gains flying and hexproof." (layers 7b, 6)
     val UNTIL_EOT_BASE_PT_AND_GAINS = Regex("""Until end of turn, ((?:[Uu]p to one )?target .+?|that creature) has base power and toughness (\d+)/(\d+) and gains ([a-z ,]+)\.""")
     // woe chunk 09: "Other creatures you control that are enchanted by Auras you control have base power and toughness 4/4 and have flying."
-    val HAVE_BASE_PT_AND_HAVE = Regex("""(.+?) have base power and toughness (\d+)/(\d+) and have ([a-z ,]+)\.""")
+    val HAVE_BASE_PT_AND_HAVE = Regex("""(.+?) have base power and toughness (\d+)/(\d+)(?: and have ([a-z ,]+))?\.""") // eld chunk 05b: the "and have" part optional
     // woe chunk 09: "Other creatures you control get +1/+0 for each Aura and Equipment attached to Kellan." (counted continuously, layer 7c)
     val GET_FOR_EACH_ATTACHED_TO = Regex("""(.+?) gets? \+(\d+)/\+(\d+) for each (Aura and Equipment|Aura|Equipment) attached to (.+)\.""")
     // woe chunk 09: "you may exile one or more creature cards from your graveyard. When you do, each other creature gets -X/-X until end of turn,

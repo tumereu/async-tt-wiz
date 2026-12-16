@@ -37,4 +37,13 @@ internal object Eld {
     // eld chunk 05a: Blow Your House Down: "Up to three target creatures can't block this turn. Destroy any of them that are Walls."
     val DESTROY_ANY_OF_THEM_THAT_ARE = Regex("""Destroy any of them that are (.+)\.""")
     val THAT_PERMANENT = Regex("""\bthat (?:permanent|creature|artifact)\b""")
+    // eld chunk 05b: Wishful Merfolk: "becomes a Human" as one of several timed predicates ("loses defender and becomes a Human until end of turn")
+    val BECOMES_SUBTYPE = Regex("""becomes an? ([A-Z]\w+)""")
+    // eld chunk 05b: Witch's Vengeance: "Creatures of the creature type of your choice get -3/-3 until end of turn." (chosen as it resolves)
+    val OF_THE_CREATURE_TYPE_OF_YOUR_CHOICE = Regex("""(.+?) of the creature type of your choice (.+)""")
+    // eld chunk 05b: Yorvo: "Then if that creature's power is greater than Yorvo's power, …" (the creature that entered, compared as it resolves)
+    val THAT_CREATURES_NUMBER_THAN = Regex("""that creature's (power|toughness) is (greater|less) than (.+?)'s \1""")
+    // eld chunk 05b: Yorvo: "put another +1/+1 counter on Yorvo" (one more counter)
+    val PUT_ANOTHER_COUNTER = Regex("""[Pp]ut another (\S+ counter on .+)""")
+    val NAMES_IT = Regex("""\b(?:it|its|that)\b""")
 }

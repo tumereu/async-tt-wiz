@@ -66,7 +66,7 @@ internal object Ecl {
     // afr chunk 07r: any keyword, also one with a cost ("has ward {4}")
     val HEXPROOF_AS_LONG_AS_UNTAPPED = Regex("""(.+?) has ([a-z]+(?: \{[^}]+\})*) as long as it's untapped\.""")
     val EACH_BECOMES_COPY_OF_TARGET = Regex("""Each (.+?) becomes a copy of target (.+)\.""")
-    val ENCHANTED_LOSES_ALL_COLORED_BASE = Regex("""Enchanted creature loses all abilities and is an? (colorless|[a-z]+(?: and [a-z]+)*) ([A-Z]\w+)( creature)? with base power and toughness (\d+)/(\d+)(?: named (.+))?\.""")
+    val ENCHANTED_LOSES_ALL_COLORED_BASE = Regex("""Enchanted creature loses all abilities and is an? (?:(colorless|[a-z]+(?: and [a-z]+)*) )?([A-Z]\w+)( creature)? with base power and toughness (\d+)/(\d+)(?: named (.+))?\.""")
     val GAINS_ALL_CREATURE_TYPES = Regex("""(Up to one target creature|Target creature) gains all creature types\.""")
     val GETS_UNTIL_YOUR_NEXT_TURN = Regex("""Target creature gets ([+-]\d+)/([+-]\d+) until your next turn\.""")
     val NEXT_INSTANT_SORCERY_COPY = Regex("""When you next cast an instant or sorcery spell this turn, copy it\. You may choose new targets for the copy\.""")
@@ -108,7 +108,7 @@ internal object Ecl {
     val EACH_SPELL_YOU_CAST_HAS = Regex("""Each (\w+) spell you cast has (\w+)\.""")
     val HEXPROOF_FROM_EACH_OF_ITS_COLORS = Regex("""Each (.+?) has hexproof from each of its colors\.""")
     val TRIGGERS_ADDITIONAL_TIME = Regex("""If a triggered ability of (.+?) triggers, it triggers an additional time\.""")
-    val EQUIPPED_GETS_AND_ALL_TYPES = Regex("""Equipped creature gets \+(\d+)/\+(\d+) and is all creature types\.""")
+    val EQUIPPED_GETS_AND_ALL_TYPES = Regex("""Equipped creature gets \+(\d+)/\+(\d+) and is (?:all creature types|every creature type)\.""") // mh1 chunk 03: every
     val FIRST_TIME_TOKENS_COPIES_OF_EQUIPPED = Regex("""As long as (.+?) is attached to a creature, the first time you would create one or more tokens each turn, you may instead create that many tokens that are copies of equipped creature\.""")
     val ONCE_EACH_TURN_CAST_EXILED_WITH = Regex("""Once each turn, you may cast a spell with mana value less than or equal to the number of (.+?) you control from among cards exiled with (.+?) this turn without paying its mana cost\.""")
     val EXILE_UP_TO_ONE_UNTIL_LEAVES = Regex("""[Ee]xile up to one target (.+?) until (.+?) leaves the battlefield\.""")

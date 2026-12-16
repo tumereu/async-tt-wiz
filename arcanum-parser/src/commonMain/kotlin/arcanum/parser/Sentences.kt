@@ -3554,6 +3554,7 @@ internal class Sentences(
         mshTrigger(events)?.let { return it to onlyIf } // msh
         hobTrigger(events)?.let { return it to onlyIf } // hob
         fraTrigger(events)?.let { return it to onlyIf } // fra
+        m20Trigger(events)?.let { return it to onlyIf } // m20
         // stx chunk 08: Mila, "an opponent attacks one or more planeswalkers you control" (once for the declaration, CR 508.1b, 508.3d)
         if (events == "an opponent attacks one or more planeswalkers you control") return arcanum.api.Trigger.On(
             EventPattern.Attack(ObjectFilter.ControlledBy(PlayerFilter.Opponent), target = RecipientFilter(objects = Filters.all(ObjectFilter.Type(CardType.Planeswalker),
@@ -3823,9 +3824,15 @@ internal class Sentences(
         }
     }
 
+    private fun opponentControls(filter: ObjectFilter): Boolean =
+        filter == ObjectFilter.ControlledBy(PlayerFilter.Opponent) || (filter as? ObjectFilter.And)?.all?.contains(ObjectFilter.ControlledBy(PlayerFilter.Opponent)) == true
+
     /** isd sweep: "that player" of a zone change into a graveyard the trigger names by its owner ("an opponent's graveyard"): that
      * owner (CR 404.1), whoever controlled the card before; null where the event's player is meant. */
     private fun ownerNamedBy(event: EventPattern?): Players? {
+        // m20 chunk 03c: Leyline of Combustion: "becomes the target of a spell or ability an opponent controls, … to that player": the controller of
+        // that spell or ability, as it last existed (CR 115.10, 608.2h)
+        if (event is EventPattern.BecomesTarget && opponentControls(event.by)) return Players.ControllerOf(Objects.EventObject(EventRole.Source))
         val move = event as? EventPattern.ZoneChange ?: return null
         val filters = (move.objects as? ObjectFilter.And)?.all ?: listOf(move.objects)
         return if (filters.any { it is ObjectFilter.OwnedBy }) Players.OwnerOf(Objects.EventObject(EventRole.After)) else null
@@ -5703,6 +5710,42 @@ internal class Sentences(
                 Step.Choose(arcanum.api.Choice.Objects(second, min = Value.Fixed(1), max = Value.Fixed(1)), bind = "other", chooser = Players.You),
                 Step.Do(Effect.Move(Objects.Bound("other"), destination(m.groupValues[4]))))
         }
+        // m20 chunk 03c: Kaalia: "You may reveal an Angel card, a Demon card, and/or a Dragon card from among them and put them into your hand."
+        // after looking at the top cards: at most one card of each kind, each a different card (a card of two of the kinds counts as one of them)
+        M20.MAY_REVEAL_EACH_OF_FROM_AMONG.matchEntire(sentence)?.let { m ->
+            val seen = Objects.Bound(context.seen ?: return null)
+            val kinds = m.groupValues[1].split(", and/or ", ", ").map { Filters.noun(it.removeArticle()) ?: return null }
+            val binds = kinds.indices.map { "revealed ${it + 1}" }
+            context.picked = "revealed"
+            return kinds.mapIndexed { i, kind ->
+                val from = if (i == 0) seen else Objects.Except(seen, Objects.Union(binds.take(i).map { Objects.Bound(it) }))
+                Step.Choose(arcanum.api.Choice.Objects(kind, Value.Fixed(0), Value.Fixed(1), from = from), bind = binds[i], chooser = Players.You)
+            } + listOf(
+                Step.Bind(Objects.Union(binds.map { Objects.Bound(it) }), "revealed"),
+                Step.Do(Effect.Reveal(Objects.Bound("revealed"))),
+                Step.Do(Effect.Move(Objects.Bound("revealed"), Destination(Zone.Hand))))
+        }
+        // m20 chunk 03c: Legion's End: "Then that player reveals their hand and exiles all cards with that name from their hand and graveyard." after
+        // exiling the target creature: its controller and its name as it last existed (CR 608.2h, 201.2)
+        M20.THAT_PLAYER_REVEALS_EXILES_THAT_NAME.matchEntire(sentence)?.let {
+            val target = Objects.Target(context.targets.lastOrNull { it.what is TargetKind.Objects }?.name ?: return null)
+            val player = Players.ControllerOf(target)
+            return listOf(Step.Do(Effect.Reveal(Objects.Each(handOf(player)))),
+                Step.Do(Effect.Move(Objects.Each(Filters.all(ObjectFilter.SameNameAs(target),
+                    ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.InZone(Zone.Graveyard))), ObjectFilter.OwnedBy(PlayerFilter.Is(player)))),
+                    Destination(Zone.Exile))))
+        }
+        // m20 chunk 03c: Repeated Reverberation: "When you next cast an instant spell, cast a sorcery spell, or activate a loyalty ability this turn,
+        // copy that spell or ability twice.": one delayed trigger on any of the events, triggering once (CR 603.7c, 707.10)
+        M20.WHEN_YOU_NEXT_COPY_SPELL_OR_ABILITY.matchEntire(sentence)?.let { m ->
+            val events = m.groupValues[1].split(", or ", ", ").map { Events.event("you $it", self) ?: return null }
+            if (events.any { it !is EventPattern.Cast && it !is EventPattern.Activate }) return null
+            context.copied = true
+            val copy = Step.Do(Effect.CopySpell(Objects.EventObject(EventRole.Object), controller = Players.You, newTargets = false))
+            return listOf(Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(events),
+                Instructions(steps = listOf(if (m.groupValues[2].isEmpty()) copy else Step.Repeat(Value.Fixed(2), listOf(copy)))),
+                duration = arcanum.api.Duration.EndOfTurn)))
+        }
         // m20 chunk 03b: Atemsis: "you may reveal your hand." (the cards in it then are "revealed this way", CR 701.20a)
         if (M20.MAY_REVEAL_YOUR_HAND.matches(sentence)) {
             context.revealed = Objects.Bound("revealed")
@@ -5736,6 +5779,13 @@ internal class Sentences(
             return steps.toMutableList().also { it[index] = Step.Do(mill.copy(postBind = bind)) } +
                 Step.Do(Effect.GainLife(Players.You, if (n == 1) per else Value.Times(per, n)))
         }
+        // m20 chunk 03c: Dungeon Geists: "[tap target creature an opponent controls.] That creature doesn't untap during its controller's untap step for
+        // as long as you control this creature." (ends once you no longer control it or it leaves, CR 611.2b), as tla's "Tap up to one target …"
+        M20.DOESNT_UNTAP_AS_LONG_AS_YOU_CONTROL.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
+            val tapped = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Tap)?.objects as? Objects.Target ?: return null
+            return steps + Step.Do(Effect.ApplyMechanics(listOf(Mechanic.DoesntUntap), Affected.Objects(tapped),
+                arcanum.api.Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(Objects.Self, ObjectFilter.ControlledBy(PlayerFilter.You)))))
+        }
         // m20 chunk 03b: Atemsis: "If cards with at least six different mana values are revealed this way, that player loses the game." after a
         // reveal: each mana value once, a land's 0 included (CR 202.3); none revealed is none
         M20.IF_DIFFERENT_MANA_VALUES_REVEALED.matchEntire(sentence)?.let { m ->
@@ -5744,6 +5794,18 @@ internal class Sentences(
             val then = effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
             return steps + Step.If(arcanum.api.Condition.Compare(Value.CountDistinct(revealed, arcanum.api.SharedQuality.Number(arcanum.api.NumericProperty.ManaValue)),
                 arcanum.api.Comparison.AtLeast, Value.Fixed(n)), then = then)
+        }
+        return null
+    }
+
+    /** m20: trigger events. */
+    private fun m20Trigger(events: String): arcanum.api.Trigger.On? {
+        // m20 chunk 03c: Leyline of Combustion: "you and/or at least one permanent you control becomes the target of a spell or ability an opponent
+        // controls": once for each spell or ability, however many of them it targets (CR 603.2c, 115.10)
+        M20.YOU_AND_OR_AT_LEAST_ONE_BECOMES_TARGET.matchEntire(events)?.let { m ->
+            val one = Events.event("a ${m.groupValues[1]} becomes the target of ${m.groupValues[2]}", self) as? EventPattern.BecomesTarget ?: return null
+            if (one.players != null) return null
+            return arcanum.api.Trigger.On(listOf(one.copy(players = PlayerFilter.You)), oneOrMore = true)
         }
         return null
     }
@@ -13249,9 +13311,12 @@ internal class Sentences(
                 // woe chunk 04: "You may reveal up to two creature cards from among them." (where they go is a later sentence)
                 (if (m.groupValues[3].isEmpty()) emptyList() else listOf(Step.Do(Effect.Move(Objects.Bound("revealed"), Destination(Zone.Hand)))))
         }
-        if (sentence == "Put the rest on the bottom of your library in any order." && context.picked == "revealed") {
+        // m20 chunk 03c: Kaalia: also "in a random order" (CR 401.4)
+        if ((sentence == "Put the rest on the bottom of your library in any order." || sentence == "Put the rest on the bottom of your library in a random order.") &&
+            context.picked == "revealed") {
             val seen = Objects.Bound(context.seen ?: return null)
-            return listOf(Step.Do(Effect.Move(Objects.Except(seen, Objects.Bound("revealed")), Destination(Zone.Library, libraryPosition = -1))))
+            return listOf(Step.Do(Effect.Move(Objects.Except(seen, Objects.Bound("revealed")), Destination(Zone.Library, libraryPosition = -1,
+                randomOrder = sentence.endsWith("a random order.")))))
         }
         // dgm: "you may pay {3}. If you do, return this card to your hand." (CR 118.12)
         Gtc.MAY_PAY_MANA_IF_YOU_DO.matchEntire(sentence)?.let { m ->

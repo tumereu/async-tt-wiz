@@ -507,8 +507,9 @@ sealed interface Choice {
     @Serializable @SerialName("color") data class Color(val among: List<ColorRef>? = null) : Choice
     // rtr chunk 09
     /** Choose [count] different colours ("choose two colors"); the name holds all of them, so [ColorRef.Chosen] and
-     * [ColorRef.Remembered] stand for each of them ("one of the chosen colors"). */
-    @Serializable @SerialName("colors") data class Colors(val count: Int) : Choice
+     * [ColorRef.Remembered] stand for each of them ("one of the chosen colors"). m20 chunk 02b: with [min] below [count], the chooser first
+     * picks how many, from [min] to [count] ("the color or colors of your choice": one to five, CR 105.1). */
+    @Serializable @SerialName("colors") data class Colors(val count: Int, val min: Int = count) : Choice
     @Serializable @SerialName("creature-type") data object CreatureType : Choice
     // ltr chunk 10
     /** A creature type this choice of the same source hasn't chosen before, the source keeping the ones chosen ("Note a creature type that

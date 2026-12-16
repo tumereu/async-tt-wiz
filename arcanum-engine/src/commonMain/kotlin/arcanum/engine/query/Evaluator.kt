@@ -1318,9 +1318,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         const val SELF_AFTER = "\$self-after"
         private val IS_SELF: ObjectFilter = ObjectFilter.Is(Objects.Self)
         /** fin: the players of the event of the triggered ability that created an effect ([Players.EventPlayer] in it). */
-        const val EVENT_PLAYERS = "\$event-players"
+        const val EVENT_PLAYERS = arcanum.engine.state.EffectObject.EVENT_PLAYERS
         /** inr: the objects of one role of the event of the triggered ability that created an effect ([Objects.EventObject] in it). */
-        fun eventObjects(role: arcanum.api.EventRole): String = "\$event-objects:$role"
+        fun eventObjects(role: arcanum.api.EventRole): String = arcanum.engine.state.EffectObject.eventObjectsName(role)
         const val USES_ACTIVATED = "\$uses-activated"
         const val USES_RESOLVED = "\$uses-resolved"
         const val EXCESS_PREFIX = "\$excess:"

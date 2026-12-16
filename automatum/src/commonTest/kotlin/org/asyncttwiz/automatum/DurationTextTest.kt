@@ -6,6 +6,7 @@ import arcanum.api.Affected
 import arcanum.api.Condition
 import arcanum.api.CounterKind
 import arcanum.api.Duration
+import arcanum.api.EventRole
 import arcanum.api.Keyword
 import arcanum.api.Mechanic
 import arcanum.api.ObjectFilter
@@ -114,6 +115,21 @@ class DurationTextTest {
                 bound = mapOf("tapped" to NamedValue.Objects(listOf(table.obj(ogre))))))
     }
 
+    // TBL-104, TBL-134, CR 502.3, 608.2h (AXB2L2): "Whenever equipped creature attacks, it doesn't untap during its controller's next
+    // untap step" names the attacker's controller, read from the trigger's event kept in the effect; "that player" of the event too
+    @Test fun untilAfterTheNextUntapStepOfTheEventsObjectOrPlayer() {
+        val attacker = mapOf(EffectObject.eventObjectsName(EventRole.Object) to NamedValue.Objects(listOf(table.obj(ogre))))
+        val its = Duration.ThroughNextStep(TurnStep.Untap, Players.ControllerOf(Objects.EventObject(EventRole.Object)))
+        assertEquals(emptyList(), reported {
+            assertEquals("Haste until after Bob's next untap step", line(its, bound = attacker))
+            assertEquals("Haste until after your next untap step", line(its, bound = attacker, viewer = table.bob))
+        })
+        val player = mapOf(EffectObject.EVENT_PLAYERS to NamedValue.Players(listOf(PlayerId(table.bob))))
+        val that = Duration.ThroughNextStep(TurnStep.Untap, Players.EventPlayer)
+        assertEquals("Haste until after Bob's next untap step", line(that, bound = player))
+        assertEquals("Haste until after your next untap step", line(that, bound = player, viewer = table.bob))
+    }
+
     // CR 702.62a: a creature cast with suspend has haste until you lose control of it
     @Test fun asLongAsYouControlIt() {
         val played = mapOf("played" to NamedValue.Objects(listOf(table.obj(herald))))
@@ -166,5 +182,10 @@ class DurationTextTest {
         assertEquals("Ember Herald's condition holds", condition.single().details["shown"])
         assertEquals(emptyList(), reported { line(Duration.UntilEndOfYourNextTurn, controller = table.bob) }, "a named player is no stand-in")
         assertEquals(emptyList(), reported { board(Duration.AsLongAs(Condition.Not(Condition.IsNight))).withEffects })
+        // AXB2L2: the report names the effect's source card and the duration it couldn't word
+        val noPlayer = reported { line(Duration.ThroughNextStep(TurnStep.Untap, Players.ControllerOf(Objects.Bound("gone")))) }
+        assertEquals(listOf("DurationText: duration without its player"), noPlayer.map { it.key })
+        assertEquals("Ember Herald (${table.obj(herald)})", noPlayer.single().details["source"])
+        assertEquals(true, noPlayer.single().details["duration"]?.contains("ThroughNextStep"), noPlayer.single().details.toString())
     }
 }

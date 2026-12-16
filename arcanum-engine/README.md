@@ -112,7 +112,7 @@ seeded random games of cube cards, failing on any open player decision without a
   CR 607.1a, 607.2d), how it was cast
   (`cast: CastFacts?`, D22) and its statuses; every object has its definition (full information); Stack items with targets, modes, X,
   names and snapshots, and for a copy of a spell or ability what it was copied from (`StackItem.copyOf`, CR 707.10; it is put on
-  the Stack with `Meaning.Copied`, and `GameEvent.Copied.by` names the copier); effect objects and delayed triggers (D19, D26); turn, step, priority; the game's statuses; the open `Pending`.
+  the Stack with `Meaning.Copied`, and `GameEvent.Copied.by` names the copier); effect objects (an effect made by a triggered ability keeps its event's objects and players, `EffectObject.eventObjects(role)` and `eventPlayers`, CR 608.2h) and delayed triggers (D19, D26); turn, step, priority; the game's statuses; the open `Pending`.
   Statuses (`ObjectStatus`, `PlayerStatus`, `GameStatus`: sealed, serializable, one of each key per holder in key order, stored only
   when not at their default) hold the mechanics the engine codes by hand with their values (speed, the Ring, designations, day and
   night, a Class's level, a venture marker, goad, a battle's protector, merged components, soulbond pairs, …); each family changes

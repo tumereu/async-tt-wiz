@@ -2307,7 +2307,8 @@ internal class Sentences(
         SELF_GETS_AS_LONG_AS.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) || Rtr.ATTACHED_SUBJECT.matches(it.groupValues[1]) }?.let { m ->
             // eld chunk 03: "Enchanted creature gets -6/-0 as long as its controller has …": "its" is the enchanted creature (as afr chunk 04)
             val condition = Conditions.condition(m.groupValues[4], self)?.let { c ->
-                if (!isSelf(m.groupValues[1]) && m.groupValues[4].startsWith("its ")) aboutAttached(c) else c } ?: return null
+                // iko sweep: also "as long as it has a +1/+1 counter on it", "as long as it's equipped" (CR 303.4, 301.5)
+                if (!isSelf(m.groupValues[1]) && Iko.IT_AT_START.containsMatchIn(m.groupValues[4])) aboutAttached(c) else c } ?: return null
             return Ability.Static(listOf(Mechanic.ModifyPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt()))),
                 condition = condition, affects = Affected.Objects(if (isSelf(m.groupValues[1])) Objects.Self else Objects.AttachedTo(Objects.Self)))
         }
@@ -2390,7 +2391,8 @@ internal class Sentences(
             // equipped creature, so the count is of what is attached to it, CR 301.5)
             // afr chunk 04: "Equipped creature can't be blocked as long as its power is 3 or less.": "its" is the equipped creature
             val condition = conditionWithAnd(text)?.let { c ->
-                if (text.startsWith("its ") && Rtr.ATTACHED_SUBJECT.find(rest)?.range?.first == 0) aboutAttached(c) else c
+                // iko sweep: also "it has …", "it's equipped" after an attached subject (CR 303.4, 301.5)
+                if (Iko.IT_AT_START.containsMatchIn(text) && Rtr.ATTACHED_SUBJECT.find(rest)?.range?.first == 0) aboutAttached(c) else c
             } ?: Snc.ATTACHMENTS_ATTACHED_TO_IT.matchEntire(text)?.takeIf { rest.startsWith("Equipped ") || rest.startsWith("Enchanted ") }?.let { m ->
                 arcanum.api.Condition.Compare(Value.Count(Objects.AttachmentsOf(Objects.AttachedTo(Objects.Self), Filters.noun(m.groupValues[2]) ?: return@let null)),
                     arcanum.api.Comparison.AtLeast, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return@let null))
@@ -2405,10 +2407,13 @@ internal class Sentences(
             // isd chunk 04: "As long as equipped creature is a Human, it gets an additional +1/+0.": "it" is the equipped creature;
             // "an additional" bonus is one more modification on top of the others (CR 613.4c)
             // snc chunk 04: "As long as enchanted creature is attacking alone, it can't be blocked.": likewise the enchanted creature
-            val attached = (Isd.ATTACHED_IS.matchEntire(text) ?: Snc.ATTACHED_IS_ATTACKING.matchEntire(text) ?: Iko.ATTACHED_HAS.matchEntire(text))?.groupValues?.get(1)
+            // iko sweep: whatever the condition says of the attached object ("is tapped", "is untapped", "is blocking"), "it" is that object
+            val attached = Iko.ATTACHED_CONDITION.matchEntire(text)
+            val attachedNoun = attached?.let { a -> a.groupValues[1].replaceFirstChar { c -> c.uppercase() } + " " + a.groupValues[2] }
             val inner = condition?.let { static(when {
-                attached != null && rest.startsWith("It ") ->
-                    attached.replaceFirstChar { c -> c.uppercase() } + " creature " + rest.removePrefix("It ").replace(Regex("""^gets an additional """), "gets ")
+                attachedNoun != null && rest.startsWith("It ") ->
+                    attachedNoun + " " + rest.removePrefix("It ").replace(Regex("""^gets an additional """), "gets ")
+                attachedNoun != null && pronoun != null -> "$attachedNoun is " + rest.substring(pronoun.range.last + 1)
                 pronoun != null -> "This permanent is " + rest.substring(pronoun.range.last + 1)
                 rest.startsWith("It ") -> "This permanent " + rest.removePrefix("It ")
                 // dmr chunk 03: "White creatures get an additional +1/+1 as long as …": one more modification (CR 613.4c)
@@ -3684,7 +3689,10 @@ internal class Sentences(
         val itDeals = Otj.IT_DEALS.containsMatchIn(effect)
         // "defending player" in an attack trigger is the player the attacking creature attacks (CR 508.5)
         val defending = trigger.events.singleOrNull() is EventPattern.Attack && "defending player" in effect
-        if ('"' in effect || !(itDeals || defending || Otj.ITS_PROPERTY.containsMatchIn(effect))) return read
+        // iko sweep: "each creature blocking it" (CR 509.1h) and "it gets … for each other creature" are about "it", the trigger's object
+        val blockingIt = Iko.BLOCKING_IT.containsMatchIn(effect)
+        val itOther = Iko.IT_THEN_OTHER.containsMatchIn(effect)
+        if ('"' in effect || !(itDeals || defending || blockingIt || itOther || Otj.ITS_PROPERTY.containsMatchIn(effect))) return read
         if (self.any { name -> Regex("(?<!\\w)" + Regex.escape(name) + "(?!\\w)", RegexOption.IGNORE_CASE).containsMatchIn(effect) }) return read
         if (trigger.events.size != 1 || !triggerAboutOther(trigger.events.single())) return read
         val json = kotlinx.serialization.json.Json
@@ -3696,6 +3704,8 @@ internal class Sentences(
             json.encodeToJsonElement(Value.serializer(), Value.Of(p, Objects.Self, arcanum.api.Combine.Single)) to
                 json.encodeToJsonElement(Value.serializer(), Value.Of(p, that(trigger), arcanum.api.Combine.Single))
         }
+        val blockingSelf = json.encodeToJsonElement(ObjectFilter.serializer(), ObjectFilter.Blocking(Objects.Self))
+        val otherThanSelf = json.encodeToJsonElement(ObjectFilter.serializer(), ObjectFilter.Not(ObjectFilter.Is(Objects.Self)))
         val zero = Value.Fixed(0)
         val filterTypes = listOf(ObjectFilter.Power(arcanum.api.Comparison.AtLeast, zero), ObjectFilter.Toughness(arcanum.api.Comparison.AtLeast, zero),
             ObjectFilter.ManaValue(arcanum.api.Comparison.AtLeast, zero)).map { (json.encodeToJsonElement(ObjectFilter.serializer(), it) as kotlinx.serialization.json.JsonObject)["type"] }
@@ -3704,6 +3714,8 @@ internal class Sentences(
         fun replace(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when {
             values.containsKey(e) -> values.getValue(e)
             defending && e == defendingOfSelf -> json.encodeToJsonElement(Players.serializer(), Players.DefendingPlayerOf(that(trigger)))
+            blockingIt && e == blockingSelf -> json.encodeToJsonElement(ObjectFilter.serializer(), ObjectFilter.Blocking(that(trigger)))
+            itOther && e == otherThanSelf -> json.encodeToJsonElement(ObjectFilter.serializer(), ObjectFilter.Not(ObjectFilter.Is(that(trigger))))
             // "it deals damage …": the trigger's object is the source
             itDeals && e is kotlinx.serialization.json.JsonObject && e["source"] == selfJson && "amount" in e && "to" in e ->
                 kotlinx.serialization.json.JsonObject(e.mapValues { (k, v) -> if (k == "source") it else replace(v) })
@@ -15022,7 +15034,12 @@ internal class Sentences(
             // the action put onto the battlefield (CR 400.7, 603.12), not the spell
             val entered = ((first.lastOrNull() as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.to.zone == Zone.Battlefield }
                 ?.let { move -> move.postBind?.let { Objects.Bound(it) } ?: move.objects }
-            val reflexive = try { instructions(m.groupValues[3], it = entered) } finally { announcedX = false } ?: return@let
+            val read = try { instructions(m.groupValues[3], it = entered) } finally { announcedX = false } ?: return@let
+            // iko sweep: "When you do, it deals damage equal to its power …": the readers of "it deals" that don't see "it" read this object; with
+            // no word for this object in the reflexive text, "it" is the permanent put onto the battlefield (CR 400.7, 603.12)
+            val reflexive = if (entered != null && entered != Objects.Self && Iko.IT_FIRST.containsMatchIn(m.groupValues[3]) &&
+                self.none { name -> Regex("(?<!\\w)" + Regex.escape(name) + "(?!\\w)", RegexOption.IGNORE_CASE).containsMatchIn(m.groupValues[3]) })
+                read.copy(steps = read.steps.map { replaceObjects(it, Objects.Self, entered) }) else read
             // CR 603.12, 107.1c: after "any number" (a choice that may be empty) the trigger needs the action to have happened to
             // something: zero chosen ("Tap any number of untapped creatures you control" tapping none) is no event, no trigger
             val anyNumber = first.filterIsInstance<Step.Choose>().lastOrNull { (it.choice as? arcanum.api.Choice.Objects)?.min == Value.Fixed(0) }
@@ -27217,6 +27234,15 @@ internal class Sentences(
         // the permanent the card became (CR 400.7), which has haste for as long as it stays (CR 611.2a)
         Dmu.IT_GAINS.matchEntire(sentence)?.let { m ->
             if (" until " in m.groupValues[1]) return null
+            // iko sweep: "Create a token that's a copy of that card. It gains haste.": "it" is the one token just created (CR 608.2c, 611.2a), not the
+            // card it copies; so is a later "it" ("Exile it at the beginning of the next end step")
+            ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.CreateToken)?.takeIf { it.count == Value.Fixed(1) }?.let { create ->
+                val keywords = keywords(m.groupValues[1]) ?: return null
+                val name = create.bind ?: "token"
+                context.it = Objects.Bound(name)
+                return steps.dropLast(1) + Step.Do(create.copy(bind = name)) +
+                    Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(keywords)), Affected.Objects(Objects.Bound(name)), arcanum.api.Duration.Indefinitely))
+            }
             val move = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.to.zone == Zone.Battlefield } ?: return null
             val keywords = keywords(m.groupValues[1]) ?: return null
             val name = move.postBind ?: "returned"

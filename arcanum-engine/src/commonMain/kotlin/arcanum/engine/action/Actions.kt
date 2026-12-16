@@ -701,7 +701,8 @@ internal object Actions {
                 marked[r.id] = already + d.amount
                 when {
                     c.isType(CardType.Creature) -> {
-                        val lethal = ((c.toughness ?: 0) - already).coerceAtLeast(0)
+                        // iko sweep: lethal damage measured as for the damage itself (by power under LethalDamageByPower, CR 120.4a, 120.6)
+                        val lethal = ((view[r.id]?.lethalDamageMeasure ?: c.toughness ?: 0) - already).coerceAtLeast(0)
                         (d.amount - (if (deathtouch) minOf(1, lethal) else lethal)).coerceAtLeast(0)
                     }
                     c.isType(CardType.Planeswalker) -> (d.amount - (act.obj(r.id)?.counters(CounterKind.Loyalty) ?: 0)).coerceAtLeast(0)

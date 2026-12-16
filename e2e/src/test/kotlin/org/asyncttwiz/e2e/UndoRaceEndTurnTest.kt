@@ -43,9 +43,10 @@ class UndoRaceEndTurnTest : E2e() {
                 alice.engine { device.session.pending.isEmpty() }
         }
         // Alice's phone hears nothing more until it loads the game again after her Undo: a head her app asks for before (a
-        // list read showing the revisions it lacks) doesn't let them through
+        // list read showing the revisions it lacks) neither lets them through nor reaches it (her app would load the game
+        // from it, Bob's answer with it)
         val undone = java.util.concurrent.atomic.AtomicBoolean(false)
-        alice.connection.holdRevisions(anyHead = true) { undone.get() }
+        alice.connection.holdRevisions(anyHead = true, heads = true) { undone.get() }
         val before = serverGame()!!.headId
         fun bobsAnswers(events: List<org.asyncttwiz.protocol.game.GameEvent>) =
             events.count { e -> e.author == bob.id && e.engine?.steps.orEmpty().any { it.input is Input.Answer } }

@@ -4760,7 +4760,33 @@ internal class Sentences(
     }
 
     /** eld: single-sentence effects; regexes in [Eld]. */
+    /** eld chunk 05b: a condition comparing the creature a trigger is about with this object ("that creature's power is greater than Yorvo's
+     * power", judged as the ability resolves; the creature as it last existed if it has left, CR 608.2h). */
+    private fun eldCondition(text: String, context: Context): arcanum.api.Condition? {
+        Eld.THAT_CREATURES_NUMBER_THAN.matchEntire(text)?.takeIf { isSelf(it.groupValues[3]) }?.let { m ->
+            val event = context.event as? EventPattern.ZoneChange ?: return null
+            if (isSelfFilter(event.objects)) return null
+            val that = when {
+                event.to == Zone.Battlefield -> Objects.EventObject(EventRole.After)
+                event.from == Zone.Battlefield -> Objects.EventObject(EventRole.Before)
+                else -> return null
+            }
+            val property = if (m.groupValues[1] == "power") arcanum.api.NumericProperty.Power else arcanum.api.NumericProperty.Toughness
+            return arcanum.api.Condition.Compare(Value.Of(property, that, arcanum.api.Combine.Single),
+                if (m.groupValues[2] == "greater") arcanum.api.Comparison.Greater else arcanum.api.Comparison.Less,
+                Value.Of(property, Objects.Self, arcanum.api.Combine.Single))
+        }
+        return null
+    }
+
     private fun eldEffect(sentence: String, context: Context): List<Step>? {
+        // eld chunk 05b: Yorvo: "put another +1/+1 counter on Yorvo." (one more counter, read as "put a … counter")
+        Eld.PUT_ANOTHER_COUNTER.matchEntire(sentence)?.let { m -> return effect("Put a ${m.groupValues[1]}", context) }
+        // eld chunk 05b: Witch's Vengeance: "Creatures of the creature type of your choice get -3/-3 until end of turn." (a creature type chosen as
+        // it resolves, then the creatures of that type, CR 205.3m, 608.2c)
+        Eld.OF_THE_CREATURE_TYPE_OF_YOUR_CHOICE.matchEntire(sentence)?.let { m ->
+            return eclWhole3("Choose a creature type. ${m.groupValues[1]} of the chosen type ${m.groupValues[2]}", context)
+        }
         // eld chunk 05a: Robber of the Rich: "Whenever this creature attacks, …, exile the top card of their library." (the player this creature
         // attacks, named by the trigger's "defending player", CR 508.5)
         Eld.EXILE_TOP_OF_DEFENDING_LIBRARY.matches(sentence).takeIf { it }?.let {
@@ -9828,6 +9854,12 @@ internal class Sentences(
         if (Fdn.PUT_SELF_FROM_GRAVEYARD_ON_TOP.matches(sentence))
             return listOf(Step.Do(Effect.Move(Objects.Self, Destination(Zone.Library, libraryPosition = 0))))
         // "Draw two cards. Then discard a card …": a sentence that starts with "Then" follows the one before it.
+        // eld chunk 05b: Yorvo: "Then if that creature's power is greater than Yorvo's power, put another +1/+1 counter on Yorvo." (checked after
+        // the step before it, CR 608.2c)
+        Blb.THEN_IF.matchEntire(sentence)?.let { m ->
+            val condition = eldCondition(m.groupValues[1], context) ?: return@let
+            return listOf(Step.If(condition, then = effect(m.groupValues[2].replaceFirstChar { it.uppercase() }, context) ?: return null))
+        }
         if (sentence.startsWith("Then ")) return effect(sentence.removePrefix("Then ").replaceFirstChar { it.uppercase() }, context)
         MechanicWordings.effect(sentence)?.let { return it }
         attempt(context) { mechanicEffect(sentence, context) }?.let { return it }
@@ -13677,6 +13709,11 @@ internal class Sentences(
             return listOf(Mechanic.ModifyPowerToughness(xOrChange(m.groupValues[1]) ?: return null, xOrChange(m.groupValues[2]) ?: return null))
         }
         Gtc.CANT_BE_BLOCKED_BY.matchEntire(text)?.let { m -> return listOf(Mechanic.CantBeBlockedBy(Filters.noun(m.groupValues[1]) ?: return null)) }
+        // eld chunk 05b: Wishful Merfolk: "loses defender and becomes a Human until end of turn" (the new creature type replaces its creature types,
+        // CR 205.1b, layer 4)
+        Eld.BECOMES_SUBTYPE.matchEntire(text)?.takeIf { it.groupValues[1] in RulesWords.subtypes }?.let { m ->
+            return listOf(Mechanic.SetTypes(addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(Subtype(m.groupValues[1]))), replaceSubtypes = true))
+        }
         // isd chunk 06: "loses defender" (CR 613.1f)
         Isd.LOSES_KEYWORDS.matchEntire(text)?.let { m ->
             val keywords = m.groupValues[1].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) }
@@ -14856,8 +14893,11 @@ internal class Sentences(
         }
         // blb chunk 05: "Permanents you control with counters on them have ward {1}." (keywords with values, CR 613.1f)
         Blb.HAVE_KEYWORDS_WITH_VALUES.matchEntire(line)?.let { m ->
-            val filter = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return@let
-            val keywords = m.groupValues[2].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) ?: return@let }
+            // eld chunk 05b: also a subtype that keeps its capital ("Equipment you control")
+            val filter = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: Filters.noun(m.groupValues[1]) ?: return@let
+            // eld chunk 05b: "equip Knight {0}" reads as the keyword line "Equip Knight {0}"
+            val keywords = m.groupValues[2].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) ?: OracleParser.keyword(it.replaceFirstChar { c -> c.uppercase() })
+                ?: return@let }
             return Ability.Static(listOf(Mechanic.GainAbilities(keywords)), affects = Affected.Objects(Objects.Each(filter)))
         }
         // blb chunk 05: "If a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, it
@@ -18580,7 +18620,8 @@ internal class Sentences(
         val DEALS_TO_UP_TO_ONE_TARGET = Regex("""(.+) deals (\d+) damage to up to one target (.+)\.""")
         // blb chunk 05
         val SPELLS_YOU_CAST_COST = Regex("""(.+?) spells((?: with| without) [a-z ]+?)? you cast cost ((?:\{[^}]+\})+) (more|less) to cast\.""") // m21 chunk 02: with flying
-        val HAVE_KEYWORDS_WITH_VALUES = Regex("""(.+) have ([a-z ,]+\{[^}]+\}[a-z ,{}0-9]*)\.""")
+        // eld chunk 05b: also a quality ("Equipment you control have equip Knight {0}.", CR 702.6c)
+        val HAVE_KEYWORDS_WITH_VALUES = Regex("""(.+) have ([a-z ,]+(?:[A-Z]\w* )?\{[^}]+\}[a-z ,{}0-9]*)\.""")
         val DAMAGE_PLUS = Regex("""If (.+?) would deal (noncombat |combat |)damage to (an opponent or a permanent an opponent controls|a creature, battle, or opponent|a permanent or player), it deals that much damage plus (\d+|X) instead\.""")
         val RETURN_A_FROM_GRAVEYARD_WITH_COUNTER = Regex("""Return an? (.+) from your graveyard to the battlefield with (a|an|one|two) (\S+) counters? on it\.""")
         // woe chunk 09r: also "… to up to one target creature you don't control"
@@ -28703,11 +28744,12 @@ internal class Sentences(
         }
         // woe chunk 09: "Other creatures you control that are enchanted by Auras you control have base power and toughness 4/4 and have flying."
         // (layers 7b and 6, CR 613.4b, 613.1f)
+        // eld chunk 05b: Harmonious Archon: "Non-Archon creatures have base power and toughness 3/3." (no "and have" part)
         Woe.HAVE_BASE_PT_AND_HAVE.matchEntire(line)?.let { m ->
-            val affected = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return null
-            val keywords = m.groupValues[4].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it.trim()) ?: return null }
-            return Ability.Static(listOf(Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt())),
-                Mechanic.GainAbilities(keywords)), affects = Affected.Objects(Objects.Each(affected)))
+            val affected = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return@let
+            val keywords = m.groupValues[4].takeIf { it.isNotEmpty() }?.split(LazyRegexes.AND_LIST)?.map { OracleParser.keyword(it.trim()) ?: return@let }
+            return Ability.Static(listOfNotNull(Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt())),
+                keywords?.let { Mechanic.GainAbilities(it) }), affects = Affected.Objects(Objects.Each(affected)))
         }
         // woe chunk 09: "Other creatures you control get +1/+0 for each Aura and Equipment attached to Kellan." (layer 7c, counted continuously)
         // afr chunk 09: "Each creature you control gets +2/+0 for each Equipment attached to it." (each affected creature counts its own, CR 613.4c)
@@ -33874,8 +33916,11 @@ internal class Sentences(
             return listOf(Step.Do(Effect.DealDamage(Recipients(objects = Objects.Target(name)), Value.Of(arcanum.api.NumericProperty.Power, it, arcanum.api.Combine.Single), it)))
         }
         // ecl chunk 14: "you gain life equal to the number of colors among permanents you control."
-        Ecl.GAIN_LIFE_EQUAL_TO.matchEntire(sentence)?.let { m ->
-            return listOf(Step.Do(Effect.GainLife(Players.You, context.value(m.groupValues[1]) ?: return null)))
+        // eld chunk 05b: Castle Locthwain: "then you lose life equal to the number of cards in your hand" (counted as it resolves, after the draw); a
+        // loss naming "it" or "that" ("lose life equal to its power" after a reveal) is left to the rules that know what "it" is
+        Ecl.GAIN_LIFE_EQUAL_TO.matchEntire(sentence)?.takeIf { it.groupValues[1] == "gain" || !Eld.NAMES_IT.containsMatchIn(it.groupValues[2]) }?.let { m ->
+            val amount = context.value(m.groupValues[2]) ?: return@let
+            return listOf(Step.Do(if (m.groupValues[1] == "gain") Effect.GainLife(Players.You, amount) else Effect.LoseLife(Players.You, amount)))
         }
         // ecl chunk 14: "enchanted creature fights up to one target creature an opponent controls." (CR 701.14)
         Ecl.ENCHANTED_FIGHTS_UP_TO_ONE.matchEntire(sentence)?.let { m ->
@@ -34697,21 +34742,25 @@ internal class Sentences(
         }
         // fin chunk 02: "Exile up to two target cards from a single graveyard." (one owner, CR 115.1)
         // stx chunk 04: also an exact number ("Exile four target cards from a single graveyard.")
-        Fin.UP_TO_FROM_SINGLE_GRAVEYARD.matchEntire(sentence)?.let { m ->
+        // eld chunk 05b: Lochmere Serpent: "Exile five target cards from an opponent's graveyard." (two or more; all from that one opponent's
+        // graveyard, CR 115.1; one card is the hob rule's)
+        Fin.UP_TO_FROM_SINGLE_GRAVEYARD.matchEntire(sentence)?.takeIf { it.groupValues[5].isEmpty() || (Numbers.count(it.groupValues[3]) ?: 0) >= 2 }?.let { m ->
             val upTo = m.groupValues[2].isNotEmpty()
             val max = Numbers.count(m.groupValues[3]) ?: return null
             val noun = m.groupValues[4]
-            val filter = if (noun == "cards") ObjectFilter.InZone(Zone.Graveyard) else Filters.all(Filters.noun(noun) ?: return null, ObjectFilter.InZone(Zone.Graveyard))
+            val graveyard = if (m.groupValues[5].isEmpty()) ObjectFilter.InZone(Zone.Graveyard)
+                else Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Opponent))
+            val filter = if (noun == "cards") graveyard else Filters.all(Filters.noun(noun) ?: return null, graveyard)
             val name = Filters.slotName(noun)
             context.targets += TargetSlot(name, TargetKind.Objects(filter), min = Value.Fixed(if (upTo) 0 else max), max = Value.Fixed(max), sameOwner = true)
             // mkm chunk 10: "Put up to two target creature cards from a single graveyard onto the battlefield under your control." ("they" afterwards
             // are the permanents, CR 400.7)
             if (m.groupValues[1] == "Put") {
-                if (m.groupValues[5].isEmpty()) return null
+                if (m.groupValues[6].isEmpty()) return null
                 context.it = Objects.Bound("returned")
                 return listOf(Step.Do(Effect.Move(Objects.Target(name), Destination(Zone.Battlefield, controller = Players.You), postBind = "returned")))
             }
-            if (m.groupValues[5].isNotEmpty()) return null
+            if (m.groupValues[6].isNotEmpty()) return null
             // snc chunk 04: kept as "exiled with" this object when another ability counts them (CR 607.2a)
             if (remembersExile) return listOf(Step.Do(Effect.Move(Objects.Target(name), Destination(Zone.Exile), postBind = "exiled")),
                 Step.Do(Effect.Remember(EXILED_WITH, Objects.Bound("exiled"))))

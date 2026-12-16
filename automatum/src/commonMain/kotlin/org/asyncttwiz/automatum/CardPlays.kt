@@ -285,7 +285,22 @@ class CardPlays private constructor(
                 ?: (if (input is Input.Activate) CastScreen.leftOut(state, input, view, EnginePreferences.of(state)) else null)
                 ?: return CardPlay.Refusal.Other()
             val loyalty = (ability as? Ability.Activated)?.cost?.parts?.any { it is CostPart.Loyalty } == true
+            if (input is Input.Cast) castLogged(state, view, input, message)
             return if (input is Input.Activate) activation(message, loyalty).also { logged(state, input, message, it) } else legacy(message, loyalty)
+        }
+
+        /** Problem-report rule (SQNUTD): a cast a rule prohibits ("… can't cast it", CR 101.2), logged with each such rule's source and the
+         * spells it names ([CastScreen.prohibitions]), once per card and message like [logged]. */
+        @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
+        private fun castLogged(state: GameState, view: View, input: Input.Cast, message: String) {
+            if (!message.endsWith("can't cast it")) return
+            val key = "${input.card}|cast|$message"
+            val seen = loggedRefusals.load()
+            if (key in seen) return
+            loggedRefusals.store((seen + key).toList().takeLast(500).toSet())
+            val card = state.obj(input.card)?.let { o -> "${o.definition.faces.joinToString(" // ") { it.name }} in ${o.zone}" } ?: input.card.toString()
+            val by = runCatching { CastScreen.prohibitions(state, input, view) }.getOrElse { listOf("not worked out: ${it.message}") }
+            AutomatumLog.refusal("", "cast", "$card (${input.card}): engine \"${message.take(200)}\"; prohibited by ${by.joinToString("; ").ifEmpty { "no rule found" }}")
         }
 
         @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)

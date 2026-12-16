@@ -1,0 +1,1 @@
+2: Cards that stop your opponents casting spells from anywhere but their hand no longer stop them casting spells from their hand.

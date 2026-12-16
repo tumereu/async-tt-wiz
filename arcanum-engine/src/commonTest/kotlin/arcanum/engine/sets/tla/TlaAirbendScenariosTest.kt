@@ -13,6 +13,7 @@ import arcanum.engine.sets.tla.TlaExtras.quest
 import arcanum.engine.sets.tla.TlaExtras.zap
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /**
  * Avatar: The Last Airbender chunk 01 cards in play: airbend from triggers, modes, spells and an Equipment; casting airbended cards for {2};
@@ -105,13 +106,17 @@ class TlaAirbendScenariosTest {
         }
     }
 
-    /** Every creature but the chosen one is airbended; until your next turn the opponent can't cast from exile; the spell exiles itself. */
-    // CR 701.65a, 601.2a (casting bans), 101.2
+    /** Every creature but the chosen one is airbended; until your next turn the opponent can't cast from exile, but still casts from
+     * their hand (problem report SQNUTD: every spell was refused); the spell exiles itself; once your next turn has begun the airbended
+     * creature is cast again. */
+    // CR 701.65a, 601.2a, 601.3 (casting bans: a card is tested as the spell it would be, cast from where it is), 101.2, 611.2a
     @Test
     fun heraldsWrathLeavesOne() = scenario {
         alice.battlefield(bear, "Plains", "Plains", "Plains", "Plains")
         alice.hand(TlaSet.heraldsWrath)
+        alice.library(notes, notes)
         bob.battlefield(ogre, "Mountain", "Mountain")
+        bob.hand(zap)
         bob.library(notes, notes)
         alice.casts(TlaSet.heraldsWrath, target = bear)
         resolveAll()
@@ -121,7 +126,62 @@ class TlaAirbendScenariosTest {
             TlaSet.heraldsWrath.zone shouldBe Zone.Exile
         }
         advanceTo(TurnStep.PrecombatMain, turn = 2)
-        assertFailsWith<IllegalArgumentException> { bob.casts(ogre) }
+        assertTrue(assertFailsWith<IllegalArgumentException> { bob.casts(ogre) }.message.orEmpty().endsWith("can't cast it"))
+        // Problem-report rule: a host's log names the spell whose effect prohibits it, though the spell has moved on since (CR 400.7)
+        val why = arcanum.engine.CastScreen.prohibitions(state, arcanum.engine.input.Input.Cast(bob.id, card(ogre)))
+        assertTrue(why.size == 1 && why.single().startsWith("Herald's Wrath ("), "$why")
+        bob.casts(zap, target = "alice")
+        resolveAll()
+        expect {
+            alice.life shouldBe 18
+            ogre.zone shouldBe Zone.Exile
+        }
+        advanceTo(TurnStep.PrecombatMain, turn = 4)
+        bob.casts(ogre)
+        resolveAll()
+        expect { ogre.zone shouldBe Zone.Battlefield }
+    }
+
+    /** With three players, each opponent can't cast from exile until your next turn but casts from their hand; you cast your own
+     * airbended creature from exile at once. */
+    // CR 601.2a, 601.3, 101.2, 611.2a
+    @Test
+    fun heraldsWrathRestrictsEveryOpponentOnly() = scenario(players = 3) {
+        alice.battlefield(bear, TlaExtras.flier, "Plains", "Plains", "Plains", "Plains", "Plains", "Plains")
+        alice.hand(TlaSet.heraldsWrath)
+        alice.library(notes, notes)
+        bob.battlefield(ogre, "Mountain", "Mountain")
+        bob.hand(zap)
+        bob.library(notes, notes)
+        carol.battlefield(TlaExtras.brute, "Plains", "Forest", "Forest")
+        carol.hand(TlaExtras.lesson)
+        carol.library(notes, notes)
+        alice.casts(TlaSet.heraldsWrath, target = bear)
+        resolveAll()
+        expect {
+            TlaExtras.flier.zone shouldBe Zone.Exile
+            ogre.zone shouldBe Zone.Exile
+            TlaExtras.brute.zone shouldBe Zone.Exile
+        }
+        alice.casts(TlaExtras.flier)
+        resolveAll()
+        expect { TlaExtras.flier.zone shouldBe Zone.Battlefield }
+        advanceTo(TurnStep.PrecombatMain, turn = 2)
+        assertTrue(assertFailsWith<IllegalArgumentException> { bob.casts(ogre) }.message.orEmpty().endsWith("can't cast it"))
+        bob.casts(zap, target = "alice")
+        resolveAll()
+        advanceTo(TurnStep.PrecombatMain, turn = 3)
+        assertTrue(assertFailsWith<IllegalArgumentException> { carol.casts(TlaExtras.brute) }.message.orEmpty().endsWith("can't cast it"))
+        carol.casts(TlaExtras.lesson)
+        resolveAll()
+        expect {
+            alice.life shouldBe 18
+            carol.life shouldBe 21
+        }
+        advanceTo(TurnStep.PrecombatMain, turn = 5)
+        bob.casts(ogre)
+        resolveAll()
+        expect { ogre.zone shouldBe Zone.Battlefield }
     }
 
     /** The staff airbends as it enters; equipped, a creature gets +1/+1 and flying. */

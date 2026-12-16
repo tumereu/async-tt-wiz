@@ -3,6 +3,7 @@ package arcanum.engine.sets.iko
 import arcanum.api.CounterKind
 import arcanum.api.Keyword
 import arcanum.api.TurnStep
+import arcanum.engine.Engine
 import arcanum.engine.cards.Cards
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
@@ -11,6 +12,7 @@ import arcanum.engine.input.Input
 import arcanum.engine.scenario.scenario
 import arcanum.engine.sets.blb.resolveAll
 import kotlin.test.Test
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /** IKO chunk 05a: spells with flash cost less and can't be countered, mutate spells cost less and loot, colorless mana only for colored
@@ -49,6 +51,49 @@ class IkoChunk05aCastCountersScenariosTest {
     private val ox = Cards.invent("Iko5a Plow Ox", "{2}{W}", "Creature — Ox", "", "2/4")
 
     private val bounty = CounterKind.Named("bounty")
+
+    private val gatewarden = Cards.invent("Iko5a Gate Warden", "{1}{W}", "Creature — Human Wizard",
+        "Your opponents can't cast spells from anywhere other than their hands.", "1/3")
+    private val echo = Cards.invent("Iko5a Echo Insight", "{U}", "Instant", "Draw a card.\nFlashback {U}")
+    private val insight = Cards.invent("Iko5a Quick Insight", "{U}", "Instant", "Draw a card.")
+
+    // CR 601.2a, 601.3: each opponent's card is tested as the spell it would be, cast from where it is: from the graveyard
+    // (flashback, CR 702.34a) it is prohibited (CR 101.2), from their hand it isn't (problem report SQNUTD: every spell was refused);
+    // the warden's controller casts from the graveyard as before
+    @Test
+    fun gateWardenStopsOnlyOpponentsCastingFromOutsideTheirHands() = scenario(players = 3) {
+        alice.battlefield(gatewarden, "Island")
+        alice.graveyard(echo)
+        bob.battlefield("Island", "Island")
+        bob.graveyard(echo)
+        bob.hand(insight)
+        carol.battlefield("Island", "Island")
+        carol.graveyard(echo)
+        carol.hand(insight)
+        players.forEach { it.library("Island", "Island", "Island") }
+        val flashback = Engine.options(state, alice.id).filterIsInstance<Input.Cast>().single { it.card == card(echo, owner = alice) }
+        perform(flashback)
+        answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
+        resolveAll()
+        expect { alice.exile has echo }
+        for (opponent in listOf(bob, carol)) {
+            alice.passes()
+            if (opponent == carol) bob.passes()
+            // Their own card's flashback: the same way, with the permission of that card's own ability (CR 702.34a)
+            val own = card(echo, owner = opponent)
+            val cast = Input.Cast(opponent.id, own, flashback.way.copy(permission = flashback.way.permission?.copy(source = own)))
+            val refused = assertFailsWith<IllegalArgumentException> { perform(cast) }
+            assertTrue(refused.message.orEmpty().endsWith("can't cast it"), refused.message)
+            // Problem-report rule: what a host logs names the prohibiting rule's source and the spells it names
+            val why = arcanum.engine.CastScreen.prohibitions(state, cast)
+            assertTrue(why.size == 1 && "Iko5a Gate Warden" in why.single() && "WasCast" in why.single(), "$why")
+            assertTrue(arcanum.engine.CastScreen.prohibitions(state, Input.Cast(opponent.id, card(insight, owner = opponent))).isEmpty())
+            assertTrue(Engine.options(state, opponent.id).filterIsInstance<Input.Cast>().none { it.card == card(echo, owner = opponent) })
+            opponent.casts(insight)
+            resolveAll()
+            expect { opponent.graveyard has insight }
+        }
+    }
 
     // CR 601.2f, 702.8a: the spell with flash costs {1} less (one Island pays {1}{U}); CR 101.2: the counterspell can't counter it
     @Test

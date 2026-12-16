@@ -463,6 +463,9 @@ object TestCards {
     val urn = card("Ash Urn", "Artifact", "{0}", "{T}, Exile a card from your graveyard: Add one mana of any color.")
     /** HIS-233: a free sorcery exiling the top two cards of its controller's library face up (shown as a reveal). */
     val delve = card("Ember Delve", "Sorcery", "{0}", "Exile the top two cards of your library. Until the end of your next turn, you may play those cards.")
+    /** Problem report SQNUTD (Avatar's Wrath's wording): a free sorcery after which the other player still casts from their hand. */
+    val wardcall = card("Ember Wardcall", "Sorcery", "{0}",
+        "Until your next turn, your opponents can't cast spells from anywhere other than their hands.")
     /** ZON-079, ZON-105: a free sorcery with flashback {R}: from the graveyard it is cast from its owner's hand row. */
     val flare = card("Ember Flare", "Sorcery", "{0}",
         "You gain 2 life.\nFlashback {R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)")

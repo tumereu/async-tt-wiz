@@ -18,4 +18,16 @@ internal object Eld {
     // eld chunk 04b: Fires of Invention: "You may cast spells with mana value less than or equal to … without paying their mana costs." (from
     // any zone its controller may cast them from: an alternative cost, CR 118.9)
     val MAY_CAST_WITHOUT_PAYING_THEIR = Regex("""You may cast (spells(?: with .+?)?) without paying their mana costs\.""")
+    // eld chunk 04c: Specter's Shriek: "If you do, that player exiles that card." (the card chosen from the revealed hand)
+    val THAT_PLAYER_EXILES_THAT_CARD = Regex("""That player exiles (?:that card|it)\.""")
+    // eld chunk 04c: Memory Theft: "You may put a card that has an Adventure that player owns from exile into that player's graveyard."
+    val MAY_PUT_THAT_PLAYER_OWNS_FROM_EXILE_INTO_GRAVEYARD = Regex("""You may put an? (.+?) that player owns from exile into that player's graveyard\.""")
+    // eld chunk 04c: Opportunistic Dragon: "choose target Human or artifact an opponent controls. For as long as this creature remains on the
+    // battlefield, gain control of that permanent, it loses all abilities, and it can't attack or block."
+    val CHOOSE_TARGET_FOR_AS_LONG_AS_REMAINS = Regex("""Choose target (.+?)\. For as long as (.+?) remains on the battlefield, (.+)\.""")
+    // eld chunk 04c: Outlaws' Merriment: "At the beginning of your upkeep, choose one at random. Create a red and white creature token with those
+    // characteristics." and its "• 3/1 Human Warrior with trample and haste." lines
+    val CHOOSE_AT_RANDOM_CREATE_WITH_THOSE_CHARACTERISTICS = Regex("""(.+?), choose one at random\. Create an? ((?:white|blue|black|red|green|colorless)(?:(?:,| and|, and) (?:white|blue|black|red|green))*) creature token with those characteristics\.""")
+    val CHARACTERISTICS_MODE = Regex("""(\d+/\d+) ([A-Z]\w*(?: [A-Z]\w*)*)( with .+)?""")
+    val THAT_PERMANENT = Regex("""\bthat (?:permanent|creature|artifact)\b""")
 }

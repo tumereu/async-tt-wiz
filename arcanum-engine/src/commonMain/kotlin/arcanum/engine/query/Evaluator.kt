@@ -176,7 +176,22 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     /** [value] with [Objects.Tested] as [id]; a value that doesn't name it is read as it is. */
     private fun valueTesting(id: ObjectId, value: arcanum.api.Value): Int =
         if (ctx.tested == id || !namesTested(value)) value(value) else with(ctx.copy(tested = id)).value(value)
-    private fun namesTested(value: arcanum.api.Value): Boolean = value is arcanum.api.Value.Of && value.objects == arcanum.api.Objects.Tested
+    private fun namesTested(value: arcanum.api.Value): Boolean = value is arcanum.api.Value.Of && value.objects == arcanum.api.Objects.Tested ||
+        // eld chunk 04c: a count of objects of the tested object's controller or owner ("mana value less than or equal to the number of cards in its
+        // controller's graveyard": the graveyard of the object tested, CR 404.1)
+        value is arcanum.api.Value.Count && (value.objects as? Objects.Each)?.filter?.let(::filterNamesTested) == true
+
+    private fun filterNamesTested(filter: ObjectFilter): Boolean = when (filter) {
+        is ObjectFilter.And -> filter.all.any(::filterNamesTested)
+        is ObjectFilter.Or -> filter.any.any(::filterNamesTested)
+        is ObjectFilter.Not -> filterNamesTested(filter.filter)
+        is ObjectFilter.OwnedBy -> playerFilterNamesTested(filter.players)
+        is ObjectFilter.ControlledBy -> playerFilterNamesTested(filter.players)
+        else -> false
+    }
+
+    private fun playerFilterNamesTested(filter: arcanum.api.PlayerFilter): Boolean =
+        (filter as? arcanum.api.PlayerFilter.Is)?.players.let { it is Players.ControllerOf && it.objects == Objects.Tested || it is Players.OwnerOf && it.objects == Objects.Tested }
 
     // ---- Objects
 

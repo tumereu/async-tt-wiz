@@ -3687,14 +3687,28 @@ internal class Sentences(
 
     private fun <T> itsOfTheTriggerObject(serializer: kotlinx.serialization.KSerializer<T>, read: T, trigger: arcanum.api.Trigger.On, effect: String): T {
         val itDeals = Otj.IT_DEALS.containsMatchIn(effect)
-        // "defending player" in an attack trigger is the player the attacking creature attacks (CR 508.5)
-        val defending = trigger.events.singleOrNull() is EventPattern.Attack && "defending player" in effect
+        // "defending player" in an attack trigger is the player the attacking creature attacks (CR 508.5); iko fixes: so is it in a damage
+        // trigger on another creature dealing damage ("Whenever equipped creature deals damage to a blocking creature, … defending
+        // player"): the ability refers to that creature and a defending player, so it's the player that creature attacks, not one this
+        // Equipment would attack (CR 508.5)
+        val event = trigger.events.singleOrNull()
+        val defendingOf = when (event) {
+            is EventPattern.Attack -> that(trigger)
+            is EventPattern.Damage -> Objects.EventObject(EventRole.Source)
+            else -> null
+        }?.takeIf { "defending player" in effect }
         // iko sweep: "each creature blocking it" (CR 509.1h) and "it gets … for each other creature" are about "it", the trigger's object
         val blockingIt = Iko.BLOCKING_IT.containsMatchIn(effect)
         val itOther = Iko.IT_THEN_OTHER.containsMatchIn(effect)
-        if ('"' in effect || !(itDeals || defending || blockingIt || itOther || Otj.ITS_PROPERTY.containsMatchIn(effect))) return read
-        if (self.any { name -> Regex("(?<!\\w)" + Regex.escape(name) + "(?!\\w)", RegexOption.IGNORE_CASE).containsMatchIn(effect) }) return read
-        if (trigger.events.size != 1 || !triggerAboutOther(trigger.events.single())) return read
+        // iko fixes: "this Equipment deals that much damage to each other creature defending player controls": the Equipment (or Aura) isn't
+        // a creature, so "other" is other than the creature the trigger names, here the blocking creature dealt damage (CR 608.2c)
+        val attachmentOther = Iko.ATTACHMENT_THEN_OTHER_CREATURE.containsMatchIn(effect)
+        if ('"' in effect || !(itDeals || defendingOf != null || blockingIt || itOther || attachmentOther || Otj.ITS_PROPERTY.containsMatchIn(effect))) return read
+        if (trigger.events.size != 1 || !triggerAboutOther(event)) return read
+        // with this object named in the effect, its "its" and "it" are this object's; "defending player" and an attachment's "other" still
+        // aren't about this object
+        val selfNamed = self.any { name -> Regex("(?<!\\w)" + Regex.escape(name) + "(?!\\w)", RegexOption.IGNORE_CASE).containsMatchIn(effect) }
+        if (selfNamed && defendingOf == null && !attachmentOther) return read
         val json = kotlinx.serialization.json.Json
         val it = json.encodeToJsonElement(Objects.serializer(), that(trigger))
         val selfJson = json.encodeToJsonElement(Objects.serializer(), Objects.Self)
@@ -3712,8 +3726,12 @@ internal class Sentences(
         val objectIs = (json.encodeToJsonElement(arcanum.api.Condition.serializer(), arcanum.api.Condition.ObjectMatches(Objects.Self, ObjectFilter.Any))
             as kotlinx.serialization.json.JsonObject)["type"]
         fun replace(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when {
+            defendingOf != null && e == defendingOfSelf -> json.encodeToJsonElement(Players.serializer(), Players.DefendingPlayerOf(defendingOf))
+            attachmentOther && e == otherThanSelf -> json.encodeToJsonElement(ObjectFilter.serializer(), ObjectFilter.Not(ObjectFilter.Is(that(trigger))))
+            selfNamed && e is kotlinx.serialization.json.JsonObject -> kotlinx.serialization.json.JsonObject(e.mapValues { replace(it.value) })
+            selfNamed && e is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { replace(it) })
+            selfNamed -> e
             values.containsKey(e) -> values.getValue(e)
-            defending && e == defendingOfSelf -> json.encodeToJsonElement(Players.serializer(), Players.DefendingPlayerOf(that(trigger)))
             blockingIt && e == blockingSelf -> json.encodeToJsonElement(ObjectFilter.serializer(), ObjectFilter.Blocking(that(trigger)))
             itOther && e == otherThanSelf -> json.encodeToJsonElement(ObjectFilter.serializer(), ObjectFilter.Not(ObjectFilter.Is(that(trigger))))
             // "it deals damage …": the trigger's object is the source

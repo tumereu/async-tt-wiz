@@ -197,6 +197,10 @@ internal object Filters {
                 ObjectFilter.Not(ObjectFilter.SameNameAs(Objects.Each(noun(m.groupValues[2].removePrefix("another ")) ?: return null), other = true)))
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.SameNameAs(Objects.Each(noun(m.groupValues[2].removeArticle()) ?: return null))))
         }
+        // m20 chunk 03c: Pattern Matcher: "a card with the same name as another creature you control" (shares a name with one of them, CR 201.2)
+        SAME_NAME_AS_ONE.matchEntire(phrase)?.let { m ->
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.SameNameAs(Objects.Each(noun(m.groupValues[2].removeArticle()) ?: return null)))
+        }
         // vow chunk 09: "basic land card that doesn't share a land type with a land you control" (with none of them, CR 205.3i)
         // afr chunk 12: "creature spell that doesn't share a creature type with a creature you control or a creature card in your graveyard"
         // (CR 205.3d)
@@ -420,6 +424,10 @@ internal object Filters {
         // otj chunk 11: "creatures you control but don't own" (CR 108.3, 108.4)
         CONTROLLED_NOT_OWNED.matchEntire(phrase)?.let { m ->
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You), ObjectFilter.Not(ObjectFilter.OwnedBy(PlayerFilter.You)))
+        }
+        // m20 chunk 03c: Agent of Treachery: "permanents you don't own" (CR 108.3)
+        NOT_OWNED.matchEntire(phrase)?.let { m ->
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.OwnedBy(PlayerFilter.You)))
         }
         // mkm chunk 01: "permanent you own but don't control"
         Mkm.OWNED_NOT_CONTROLLED.matchEntire(phrase)?.let { m ->
@@ -754,6 +762,9 @@ internal object Filters {
     // dsk chunk 09
     private val OWNED = Regex("""(.+) you own""")
     private val CONTROLLED_NOT_OWNED = Regex("""(.+) you control but don't own""")
+    // m20 chunk 03c
+    private val NOT_OWNED = Regex("""(.+) you don't own""")
+    private val SAME_NAME_AS_ONE = Regex("""(.+?) with the same name as ((?:an?|another) .+)""")
     // dmu chunk 02: also "land cards that each have a basic land type"
     private val WITH_BASIC_LAND_TYPE = Regex("""(.+?) (?:with a|that (?:each )?ha(?:s|ve) a) basic land type""")
     private val COLORS = mapOf("white" to Color.White, "blue" to Color.Blue, "black" to Color.Black, "red" to Color.Red, "green" to Color.Green)

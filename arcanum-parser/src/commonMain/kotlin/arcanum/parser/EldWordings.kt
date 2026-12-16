@@ -46,4 +46,8 @@ internal object Eld {
     // eld chunk 05b: Yorvo: "put another +1/+1 counter on Yorvo" (one more counter)
     val PUT_ANOTHER_COUNTER = Regex("""[Pp]ut another (\S+ counter on .+)""")
     val NAMES_IT = Regex("""\b(?:it|its|that)\b""")
+    // eld chunk 06b: Happily Ever After: "if there are five colors among …, there are six or more card types among …, and your life total is …, you
+    // win the game" (an intervening if of several conditions, CR 603.4)
+    val INTERVENING_IF_LIST = Regex("""if ((?:[^,]+, )+and [^,]+), (?!non)(.+)""")
+    val LIST_COMMA = Regex(""", and |, """)
 }

@@ -2374,7 +2374,8 @@ internal class Sentences(
         // chunk 35: "Anax's power is equal to your devotion to red." (a characteristic-defining ability, CR 604.3)
         // thb chunk 07b: "Daxos's toughness is equal to your devotion to white."
         POWER_IS_EQUAL_TO.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            val value = selfValue(m.groupValues[3]) ?: return null
+            // eld chunk 06b: "Wintermoor Commander's toughness is equal to the number of Knights you control."
+            val value = selfValue(m.groupValues[3]) ?: Values.value(m.groupValues[3]) ?: return null
             val set = if (m.groupValues[2] == "power") Mechanic.SetPowerToughness(value, null) else Mechanic.SetPowerToughness(null, value)
             return Ability.Static(listOf(set), characteristicDefining = true, affects = Affected.Objects(Objects.Self))
         }
@@ -2786,6 +2787,9 @@ internal class Sentences(
         mshCondition(text)?.let { return it } // msh
         Conditions.condition(text, self)?.let { return it }
         rtrCondition(text)?.let { return it } // rtr
+        // eld chunk 06b: "A, B, and C" (Happily Ever After's three conditions, each its own)
+        if (text.contains(", and ")) text.split(Eld.LIST_COMMA).map { Conditions.condition(it, self) ?: rtrCondition(it) }
+            .takeIf { parts -> parts.all { it != null } }?.let { parts -> return arcanum.api.Condition.And(parts.filterNotNull()) }
         val parts = text.split(" and ").takeIf { it.size > 1 } ?: return null
         // otj chunk 05: each part also as the rtr conditions ("… and this creature doesn't have a flying counter on it")
         // khm chunk 17: "if you control no permanents other than this enchantment and have no cards in hand": the second part shares the subject "you"
@@ -3178,7 +3182,9 @@ internal class Sentences(
         if ((trigger.events.first() as? EventPattern.BecomesBlocked)?.perBlocker == true) rest = rest.replace("the blocking creature", "that creature")
         rest = thatSubtypeIsTheAttacker(split.first, trigger, rest)
         // khm chunk 11: Aegar, "if a Giant, Wizard, or spell you controlled dealt damage to it this turn, …" (commas inside the condition)
-        val conditional = Khm.IF_YOU_CONTROLLED_DEALT_DAMAGE_TO_IT_THIS_TURN.matchEntire(rest) ?: INTERVENING_IF.matchEntire(rest)
+        // eld chunk 06b: Happily Ever After, "if A, B, and C, …" (a list of conditions, each without commas)
+        val conditional = Khm.IF_YOU_CONTROLLED_DEALT_DAMAGE_TO_IT_THIS_TURN.matchEntire(rest)
+            ?: Eld.INTERVENING_IF_LIST.matchEntire(rest)?.takeIf { conditionWithAnd(it.groupValues[1]) != null } ?: INTERVENING_IF.matchEntire(rest)
         // dsk chunk 04: "if it had counters on it": the object of the event as it last existed (CR 603.10a)
         val interveningIf = conditional?.let {
             // tmt chunk 05: "if it had a counter on it"
@@ -32264,11 +32270,14 @@ internal class Sentences(
     /** sos: the triggers and activations of a few cards, read whole first. */
     private fun sosTriggered(line: String): Ability? {
         // sos chunk 05: "When you cast this spell, copy it if you gained life this turn. You may choose new targets for the copy." (CR 707.10)
+        // eld chunk 06b: "from your hand" (only a cast from there, CR 601.2a); "copy it if A, then copy it if B": each checked as the trigger
+        // resolves, in order (CR 608.2c, 707.10)
         Sos.WHEN_YOU_CAST_COPY_IF.matchEntire(line)?.let { m ->
-            val condition = Conditions.condition(m.groupValues[1], self) ?: return null
-            return Ability.Triggered(arcanum.api.Trigger.On(EventPattern.Cast(ObjectFilter.Is(Objects.Self), PlayerFilter.You)),
-                Instructions(steps = listOf(Step.If(condition, then = listOf(Step.Do(Effect.CopySpell(Objects.Self, Players.You, newTargets = true)))))),
-                functionsIn = listOf(Zone.Stack))
+            val copies = m.groupValues[2].split(Sos.THEN_COPY_IT_IF).map { condition ->
+                Step.If(Conditions.condition(condition, self) ?: return null, then = listOf(Step.Do(Effect.CopySpell(Objects.Self, Players.You, newTargets = true))))
+            }
+            return Ability.Triggered(arcanum.api.Trigger.On(EventPattern.Cast(ObjectFilter.Is(Objects.Self), PlayerFilter.You,
+                from = if (m.groupValues[1].isEmpty()) null else Zone.Hand)), Instructions(steps = copies), functionsIn = listOf(Zone.Stack))
         }
         // sos chunk 05: "When you cast this spell while you control a creature, you may copy this spell." (checked only as it triggers)
         Sos.WHEN_YOU_CAST_WHILE_MAY_COPY.matchEntire(line)?.let { m ->
@@ -37954,6 +37963,16 @@ internal class Sentences(
         Mh2.SPELL_COSTS_LESS_FOR_EACH_BASIC_LAND_TYPE.matchEntire(line)?.let { m ->
             return mh2SelfStatic(Mechanic.CostChange(ObjectFilter.Is(Objects.Self), arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[1]) ?: return@let,
                 Mh2Phrases.value("the number of basic land types among lands you control", null) ?: return@let)))
+        }
+        // mh1 chunk 02: "This spell costs {1} less to cast for each creature type among creatures you control. This effect can't reduce
+        // the amount of mana this spell costs by more than {5}." The cap is on the reduction itself: {1} times at most 5 (CR 601.2f, 118.7)
+        Mh2.SPELL_COSTS_LESS_FOR_EACH_CREATURE_TYPE_MAX.matchEntire(line)?.let { m ->
+            val each = ManaCost.parse(m.groupValues[1]) ?: return@let
+            if (m.groupValues[1] != "{1}") return@let
+            val most = m.groupValues[2].toInt()
+            return mh2SelfStatic(Mechanic.CostChange(ObjectFilter.Is(Objects.Self), arcanum.api.CostChange.Less(each,
+                Value.Min(listOf(Value.CountDistinct(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.You)))),
+                    arcanum.api.SharedQuality.CreatureType), Value.Fixed(most))))))
         }
         // mh2 chunk 13: "This creature doesn't untap during your untap step if it has a +1/+1 counter on it."
         Mh2.DOESNT_UNTAP_IF_HAS_COUNTER.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->

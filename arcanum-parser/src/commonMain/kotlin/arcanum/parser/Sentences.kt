@@ -2885,6 +2885,8 @@ internal class Sentences(
             "doesn't untap during its controller's untap step" -> Mechanic.DoesntUntap
             "loses all abilities" -> Mechanic.LoseAbilities() // dsk chunk 09
             "loses all other abilities" -> Mechanic.LoseAbilities() // mom chunk 08
+            // m20 chunk 01: "gets +0/+2 and assigns combat damage equal to its toughness rather than its power" (CR 510.1c)
+            "assigns combat damage equal to its toughness rather than its power" -> Mechanic.AssignsDamageByToughness
             "can attack as though it didn't have defender" -> Mechanic.CanAttackDespiteDefender // mom chunk 10 (CR 702.3b)
             else -> return null
         })
@@ -19254,7 +19256,7 @@ internal class Sentences(
         val AS_LONG_AS_LAST = Regex("""(.+) as long as (.+)\.""")
         // mom chunk 10: "can attack as though it didn't have defender"; "… and it can't be blocked" (the subject repeated); dmr: "doesn't"
         val SUBJECT_PREDICATES = Regex("""(.+?) ((?:gets?|has|have|can't|doesn't|can attack|attacks|loses) .+)\.""")
-        val PREDICATE_SPLIT = Regex(""",? and (?:it )?(?=(?:gets?|has|have|can't|doesn't|can attack|attacks|loses|is) )|, (?=(?:gets?|has|have|can't|doesn't|can attack|attacks|loses|is) )""")
+        val PREDICATE_SPLIT = Regex(""",? and (?:it )?(?=(?:gets?|has|have|can't|doesn't|can attack|attacks|assigns|loses|is) )|, (?=(?:gets?|has|have|can't|doesn't|can attack|attacks|assigns|loses|is) )""")
         val GETS_PT = Regex("""gets? ([+-]\d+)/([+-]\d+)(?: for each (.+))?""")
         val HAS_KEYWORDS = Regex("""(?:has|have) (.+)""")
         val MAY_PLAY_FROM_TOP = Regex("""[Yy]ou may (play|cast) (.+?) from the top of your library\.""")

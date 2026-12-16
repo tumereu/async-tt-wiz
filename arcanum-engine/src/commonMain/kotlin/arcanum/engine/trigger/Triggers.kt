@@ -171,7 +171,7 @@ internal object Triggers {
     // fra
     /**
      * A card's own "when you discard this card" works from the hand (CR 113.6k): found on the discarded card as it is now,
-     * its abilities that work only in the hand (those that work where it went were found with the other new objects).
+     * its abilities that work in the hand (those that work where it went were found with the other new objects).
      */
     private fun discardedFromHand(state: GameState, now: View, change: Change, seen: Set<String>): List<WaitingTrigger> =
         (change as? Change.ZoneChange)?.moves.orEmpty().filter { it.from == Zone.Hand && Meaning.Discarded in it.meanings }.flatMap { m ->
@@ -179,7 +179,10 @@ internal object Triggers {
             val c = o.characteristics ?: return@flatMap emptyList()
             c.abilities.flatMap { inst ->
                 val ability = inst.ability as? Ability.Triggered
-                if (ability == null || Functioning.zones(ability, c.isInstantOrSorcery()) != setOf(Zone.Hand) ||
+                // eld chunk 02: also an ability with other events ("When this creature dies and when you discard this card"): it works in the hand
+                // and wherever the card goes only when that zone is one of those it works in (found with the other new objects then)
+                val zones = ability?.let { Functioning.zones(it, c.isInstantOrSorcery()) }
+                if (ability == null || zones == null || Zone.Hand !in zones || m.to in zones ||
                     "${o.id}/${inst.origin.key}" in seen) emptyList()
                 // the event names the card as it was in the hand
                 else check(state, ViewBoard(state, now), now, change, Source(m.before.id, o.owner, ability, inst.origin), lookBack = false)

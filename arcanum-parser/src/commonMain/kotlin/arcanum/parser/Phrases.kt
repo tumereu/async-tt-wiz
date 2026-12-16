@@ -880,6 +880,8 @@ internal object Events {
         }
         // dsk chunk 01: "an enchantment you control enters and whenever you fully unlock a Room": one ability, two events
         if (text.contains(" and whenever ")) return text.split(" and whenever ").flatMap { events(it, self) ?: return null }
+        // eld chunk 02: "this creature dies and when you discard this card": one ability, two events ("When X and when Y")
+        if (text.contains(" and when ")) return text.split(" and when ").flatMap { events(it, self) ?: return null }
         ENTERS_OR_LEAVES.matchEntire(text)?.let { m ->
             val subject = subject(m.groupValues[1], self) ?: return null
             val second = if (m.groupValues[2] == "leaves the battlefield") EventPattern.ZoneChange(subject, from = Zone.Battlefield)
@@ -2371,6 +2373,8 @@ internal object Values {
         OtjPhrases.value(text)?.let { return it } // otj
         VowPhrases.value(text)?.let { return it } // vow
         IkoPhrases.value(text)?.let { return it } // iko
+        // eld chunk 02: "the number of opponents you have" (every opponent, CR 102.2)
+        if (text == "the number of opponents you have") return Value.CountPlayers(Players.Each(PlayerFilter.Opponent))
         // mkm chunk 09: "the number of different color pairs among permanents you control that are exactly two colors" (CR 105.2)
         Mkm.NUMBER_OF_COLOR_PAIRS_AMONG.matchEntire(text)?.let { m ->
             return Value.CountDistinct(Filters.objects(m.groupValues[1]) ?: return null, arcanum.api.SharedQuality.ColorPair)

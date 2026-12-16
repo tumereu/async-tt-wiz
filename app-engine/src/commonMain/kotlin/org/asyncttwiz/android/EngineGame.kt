@@ -763,12 +763,16 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         // TBL-125 (owner, 2026-12-01: your own sacrifice as a cost showed no death marker): what the action itself put into a
         // graveyard from the battlefield (a cost paid) shows its death's marker on this board, as on the other player's table
         val died = EngineChanges.died(last.board.board, play.board)
-        val transition = if (died.isEmpty()) last.transition else Transition(++transitions, play.nodeId, false,
+        // TBL-040, TRN-165 (owner report, prod game bb8ece48: a card exiled by the player's own answer jumped there): the board
+        // brings a transition of its own on its node, never a jump, so the table animates it from the board drawn whatever
+        // stopped the motion there (the main button's skip, a load's jump); the transition shown before was applied already
+        val transition = Transition(++transitions, play.nodeId, false,
             died.map { org.asyncttwiz.android.TableChange(org.asyncttwiz.android.TableChangeKey(it, TableChangeKind.DIES)) }, emptySet(),
-            emptyList(), emptyList()).also {
-            lastTransition = it
-            AppLog.info("game", "Own action's early board: death's marker for ${died.joinToString { id -> id.take(8) }} (transition ${it.serial})")
-        }
+            emptyList(), emptyList())
+        lastTransition = transition
+        if (died.isNotEmpty() || last.transition?.jump == true) AppLog.info("game", "Own action's early board: transition ${transition.serial}" +
+            (if (last.transition?.jump == true) " after the jump of ${last.transition?.serial}" else "") +
+            (if (died.isNotEmpty()) ", death's marker for ${died.joinToString { id -> id.take(8) }}" else ""))
         // Its computed values come with it; its plays right after it, before what follows the action ([playsOf])
         val shown = Shown(++published, play, last.status, last.locked, last.settings, last.opponent, last.behind, last.tip,
             last.localHead, last.drafting, last.request, last.indicator, last.undoTarget, last.line, last.held, transition,

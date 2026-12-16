@@ -68,4 +68,19 @@ class MainButtonSkipTest {
         assertFalse(changes.animates("e1"), "after the skip the scene is drawn at once")
         assertTrue(changes.active.containsKey(life.key), "the flash stays")
     }
+
+    // TBL-040, TRN-165 (owner report, prod game bb8ece48): a skip, or a load's jump, stops only what played then: a board brought
+    // later with a transition of its own on the same node (the player's own answer's early board) animates again
+    @Test fun aNewTransitionAfterASkipOrALoadAnimatesAgain() {
+        val changes = TableChanges { 0L }
+        changes.applyEngine("e1", jump = false, emptyList(), emptySet())
+        changes.stopMotion()
+        assertFalse(changes.animates("e1"), "skipped: drawn at once")
+        changes.applyEngine("e1", jump = false, emptyList(), emptySet())
+        assertTrue(changes.animates("e1"), "the next transition on the same node animates")
+        changes.applyEngine("e1", jump = true, emptyList(), emptySet())
+        assertFalse(changes.animates("e1"), "a load: drawn at once")
+        changes.applyEngine("e1", jump = false, emptyList(), emptySet())
+        assertTrue(changes.animates("e1"), "the next transition after the load animates")
+    }
 }

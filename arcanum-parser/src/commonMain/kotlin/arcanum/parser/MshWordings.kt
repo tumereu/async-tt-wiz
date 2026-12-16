@@ -49,7 +49,7 @@ internal object Msh {
     val ATTACKED_WITH_THIS_TURN = Regex("""you attacked with an? (.+) this turn""")
     val ENTERED_UNDER_YOUR_CONTROL_THIS_TURN = Regex("""(an?|another) (.+) entered the battlefield under your control this turn""") // mom: another
     val HAS_COUNTER_ON = Regex("""(.+) has an? (\S+) counter on (?:it|him|her|them)""")
-    val OPPONENT_HAS_CAST_THIS_TURN = Regex("""an opponent has cast a spell this turn""")
+    val OPPONENT_HAS_CAST_THIS_TURN = Regex("""an opponent has cast an? (?:(.+?) )?spell this turn""") // m20 chunk 02a: "a blue or black spell"
     val POWER_AT_MOST = Regex("""(?:its|his|her|(.+)'s) power is (\d+) or (less|greater)""")
     val IS_ATTACKING = Regex("""(?:it's|he's|she's|(.+) is) attacking""")
     val IS_EQUIPPED = Regex("""(?:it's|he's|she's|(.+) is) (equipped|enchanted|enchanted or equipped|equipped or enchanted)""") // dmr chunk 05: enchanted; khm chunk 10: either
@@ -247,8 +247,10 @@ internal object MshPhrases {
             return Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(Counters.kind(m.groupValues[2]) ?: return null, atLeast = 1))
         }
         // msh chunk 04: "an opponent has cast a spell this turn"
-        if (Msh.OPPONENT_HAS_CAST_THIS_TURN.matches(text))
-            return Condition.HappenedThisTurn(EventPattern.Cast(ObjectFilter.Any, PlayerFilter.Opponent), atLeast = 1, measure = Measure.Events)
+        Msh.OPPONENT_HAS_CAST_THIS_TURN.matchEntire(text)?.let { m ->
+            val kind = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { Filters.spellKind(it) ?: return null } ?: ObjectFilter.Any
+            return Condition.HappenedThisTurn(EventPattern.Cast(kind, PlayerFilter.Opponent), atLeast = 1, measure = Measure.Events)
+        }
         // msh chunk 04: "her power is 1 or less", "Kang's power is 4 or greater"
         Msh.POWER_AT_MOST.matchEntire(text)?.takeIf { it.groupValues[1].isEmpty() || isSelf(it.groupValues[1]) }?.let { m ->
             val comparison = if (m.groupValues[3] == "less") Comparison.AtMost else Comparison.AtLeast

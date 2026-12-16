@@ -63,7 +63,7 @@ internal object Tmt {
     val UNTIL_EOT_MAY_PLAY_EXILED_WITH = Regex("""until end of turn, you may play a card exiled with (.+)\.""")
     val VERB_ATTACHED = Regex("""(Exile) (?:enchanted|equipped) creature\.""")
     val RETURN_IT_TAPPED_UNDER_OWNER = Regex("""Return it to the battlefield tapped under its owner's control\.""")
-    val PUT_TARGET_FROM_GRAVEYARD_ON_TOP = Regex("""Put target (.+?) from your graveyard on top of your library\.""")
+    val PUT_TARGET_FROM_GRAVEYARD_ON_TOP = Regex("""Put (another )?target (.+?) from your graveyard on top of your library\.""") // m20: another
     val UP_TO_ONE_TARGET_GETS = Regex("""[Uu]p to one target (.+?) gets ([+-](?:X|\d+))/([+-](?:X|\d+)) until end of turn\.""")
     val PUT_COUNTERS_ON_UP_TO_ONE = Regex("""[Pp]ut (\w+) (\S+) counters? on up to one (other )?target (.+)\.""")
     val EXILE_THEN_COPY_IT = Regex("""Exile target (.+?)\. Create a token that's a copy of it, except it isn't legendary and is an? ([A-Z]\w+) in addition to its other types\.""")

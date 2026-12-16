@@ -493,7 +493,15 @@ internal object Filters {
         if (phrase.contains(" or ")) {
             val list = phrase.split(OR_LIST_NOT_COMPARISON).filter { it.isNotEmpty() }
             if (list.size < 2) return null
-            return ObjectFilter.Or(list.map { noun(it.removeArticle()) ?: return null })
+            // thb chunk 08b: "enchanted creature or enchantment creature": beside bare class nouns, "enchanted X" is any X with an Aura attached
+            // (CR 303.4), not the one this object enchants; "this creature or enchanted creature" and "equipped creature or a creature …" stay
+            val indefinite = list.any { Thb.ATTACHED_ADJECTIVE.matches(it) } && list.none { DEFINITE_OR_ARTICLE.containsMatchIn(it) }
+            return ObjectFilter.Or(list.map { alternative ->
+                Thb.ATTACHED_ADJECTIVE.matchEntire(alternative)?.takeIf { indefinite }?.let { a ->
+                    all(noun(a.groupValues[2]) ?: return null,
+                        ObjectFilter.Attached(attachments = ObjectFilter.Sub(Subtype(if (a.groupValues[1] == "equipped") "Equipment" else "Aura"))))
+                } ?: noun(alternative.removeArticle()) ?: return null
+            })
         }
         // blb chunk 08: "Rabbits, Bats, Birds, and Mice": a list of creature types is any of them (CR 205.3m)
         if (phrase.contains(", and ")) {
@@ -624,7 +632,9 @@ internal object Filters {
         word.first().isUpperCase() && word !in RulesWords.subtypes ->
             IRREGULAR_PLURALS[word] ?: word.removeSuffix("s").takeIf { word.endsWith("s") && it in RulesWords.subtypes }
                 // otj chunk 11: "Mercenaries"
-                ?: (word.removeSuffix("ies") + "y").takeIf { word.endsWith("ies") && it in RulesWords.subtypes } ?: word
+                ?: (word.removeSuffix("ies") + "y").takeIf { word.endsWith("ies") && it in RulesWords.subtypes }
+                // thb chunk 08b: "Octopuses"
+                ?: word.removeSuffix("es").takeIf { word.endsWith("es") && it in RulesWords.subtypes } ?: word
         else -> word
     }
 
@@ -732,6 +742,8 @@ internal object Filters {
     private val COLORS = mapOf("white" to Color.White, "blue" to Color.Blue, "black" to Color.Black, "red" to Color.Red, "green" to Color.Green)
     val BASIC_LAND_TYPES = listOf("Plains", "Island", "Swamp", "Mountain", "Forest")
     /** Plural creature types as printed ("Elves you control"); regular plurals are only read where the text needs them. */
+    // thb chunk 08b: an alternative that is definite or has an article
+    private val DEFINITE_OR_ARTICLE = Regex("""^(?:an?|this|that|the|its|their|another|each) """)
     private val IRREGULAR_PLURALS = mapOf("Elves" to "Elf", "Dwarves" to "Dwarf", "Wolves" to "Wolf", "Goblins" to "Goblin",
         "Zombies" to "Zombie", "Humans" to "Human", "Spirits" to "Spirit", "Merfolk" to "Merfolk", "Soldiers" to "Soldier",
         // blb chunk 04

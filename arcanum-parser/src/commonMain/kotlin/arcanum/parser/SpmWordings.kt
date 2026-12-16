@@ -16,7 +16,8 @@ internal object Spm {
     // spm chunk 01: web-slinging and mayhem (CR 702.188, 702.187)
     val SPELLS_HAVE_WEB_SLINGING = Regex("""Each (legendary) spell you cast that's one or more colors has web-slinging ((?:\{[^}]+\})+)\.""")
     val ENTERS_WITH_X_IF_WEB_SLINGING = Regex("""If (.+?) was cast using web-slinging, (?:he|she|it|they) enters? with X \+1/\+1 counters on (?:him|her|it|them), where X is the mana value of the returned creature\.""")
-    val CARDS_IN_GRAVEYARD_HAVE_MAYHEM = Regex("""Each (.+?) in your graveyard has mayhem\. The mayhem cost is equal to its mana cost\.""")
+    // thb chunk 08b: also escape, "The escape cost is equal to the card's mana cost plus exile three other cards from your graveyard."
+    val CARDS_IN_GRAVEYARD_HAVE_MAYHEM = Regex("""Each (.+?) in your graveyard has (mayhem|escape)\. The \2 cost is equal to (?:its|the card's) mana cost(?: plus (.+?))?\.""")
     // otj chunk 01: also "Spells your opponents cast from graveyards or from exile cost {2} more to cast."
     val SPELLS_CAST_FROM_COST_LESS = Regex(
         """Spells (you|your opponents) cast from (your graveyard|graveyards|your hand|exile)(?: or from (your graveyard|graveyards|your hand|exile))? cost ((?:\{[^}]+\})+) (less|more) to cast\.""")

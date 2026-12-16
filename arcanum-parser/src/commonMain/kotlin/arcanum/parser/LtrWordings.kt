@@ -155,7 +155,8 @@ internal object Ltr {
     // ltr chunk 13
     val ATTACH_UP_TO_ONE_THEN_AMASS_ATTACHED = Regex("""Attach (up to one target Equipment) to it\. Then amass (\w+) X(?:, where X is the number of Equipment attached to (.+?))?\.""")
     val IF_THAT_CREATURE_WAS_PUT_COUNTERS_INSTEAD = Regex("""If that creature was an? (.+?), put (\w+) (\S+) counters on (.+?) instead\.""")
-    val OPPONENT_SEPARATES_PILES = Regex("""Choose an opponent\. They look at the top (\w+) cards of your library and separate them into a face-down pile and a face-up pile\. Put one pile into your hand and the other into your graveyard\.(?: (.+))?""")
+    // thb chunk 08b: also "target opponent looks at the top three cards of your library and separates them into …" (Atris)
+    val OPPONENT_SEPARATES_PILES = Regex("""(?:Choose an opponent\. They look|([Tt]arget opponent) looks) at the top (\w+) cards of your library and separates? them into a face-down pile and a face-up pile\. Put one pile into your hand and the other into your graveyard\.(?: (.+))?""")
     val IF_THAT_CREATURE_HAS_POWER_IT_GAINS = Regex("""If that creature has power (\d+) or greater, it gains (.+) until end of turn\.""")
     val COPY_THAT_DIED_EXCEPT_FOOD = Regex("""Whenever (another creature) dealt damage this turn by an? (\w+) you controlled dies, create a token that's a copy of that creature, except it's a (\w+) artifact with "(.+?)," and it loses all other card types\.""")
     val TARGET_OPPONENT_REVEALS_UNTIL_UNDER_YOUR_CONTROL = Regex("""Target opponent reveals cards from the top of their library until they reveal an? (.+?) card\. Put that card onto the battlefield tapped under your control and the rest into their graveyard\.""")

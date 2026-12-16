@@ -563,13 +563,18 @@ internal class Sentences(
                     arcanum.api.Condition.HappenedThisTurn(activated, atLeast = 1, measure = Measure.Events)))))
         }
         // dft chunk 08: "Exhaust abilities of other permanents you control cost {2} less to activate." (CR 601.2f, 602.2b)
+        // thb chunk 08b: Eidolon of Obstruction, "Loyalty abilities of planeswalkers your opponents control cost {1} more to activate." (CR 606.3,
+        // 601.2f)
         Dft.LABEL_ABILITIES_OF_COST_LESS.matchEntire(line)?.let { m ->
-            val label = LABELS[m.groupValues[1].lowercase()] ?: return null
+            val word = m.groupValues[1].lowercase()
+            val label = if (word == "loyalty") null else LABELS[word] ?: return@let
             val of = m.groupValues[2]
-            val source = if (of.startsWith("other ")) Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), Filters.noun(of.removePrefix("other ")) ?: return null)
-                else Filters.noun(of) ?: return null
-            return Ability.Static(listOf(Mechanic.CostChange(ObjectFilter.AbilityOf(source = source, label = label),
-                arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[3]) ?: return null, Value.Fixed(1)))), affects = Affected.Objects(Objects.Self))
+            val source = if (of.startsWith("other ")) Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), Filters.noun(of.removePrefix("other ")) ?: return@let)
+                else Filters.noun(of) ?: return@let
+            val mana = ManaCost.parse(m.groupValues[3]) ?: return@let
+            val change = if (m.groupValues[4] == "less") arcanum.api.CostChange.Less(mana, Value.Fixed(1)) else arcanum.api.CostChange.More(mana, Value.Fixed(1))
+            return Ability.Static(listOf(Mechanic.CostChange(ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Loyalty.takeIf { label == null }, source = source,
+                label = label), change)), affects = Affected.Objects(Objects.Self))
         }
         // dft chunk 09: "This spell costs {2} less to cast if it targets a permanent with mana value 1." (CR 601.2f)
         Dft.COSTS_LESS_IF_TARGETS_MV.matchEntire(line)?.takeIf { isSpell }?.let { m ->
@@ -11884,6 +11889,7 @@ internal class Sentences(
         } ?: Gtc.GET_PT.matchEntire(part)?.let { m ->
             listOf(Mechanic.ModifyPowerToughness(ptChange(m.groupValues[1]) ?: return null, ptChange(m.groupValues[2]) ?: return null))
         } ?: Gtc.CANT_BE_BLOCKED_BY.matchEntire(part)?.let { m -> listOf(Mechanic.CantBeBlockedBy(Filters.noun(m.groupValues[1]) ?: return null)) }
+        ?: Gtc.CANT_BE_BLOCKED_EXCEPT_BY.matchEntire(part)?.let { m -> listOf(Mechanic.CanBeBlockedOnlyBy(Filters.noun(m.groupValues[1]) ?: return null)) }
         ?: when (part) {
             "attack each combat if able", "attacks each combat if able" -> listOf(Mechanic.MustAttack())
             "can't attack or block" -> listOf(Mechanic.CantAttack(), Mechanic.CantBlock(attackers = ObjectFilter.Any))
@@ -15735,7 +15741,12 @@ internal class Sentences(
             val affects = rtrSubject(m.groupValues[1]) ?: return@let
             val objects = (affects as? Affected.Objects)?.objects ?: return null
             // otj chunk 01: "This creature gets -1/-1 for each card in your hand." (the ability's controller's hand)
-            val per = Value.HandSize(if (m.groupValues[4] == "your") Players.You else Players.ControllerOf(objects))
+            // thb chunk 08b: "This creature gets -1/-1 for each card in your opponents' hands." (every opponent's hand together)
+            val per = Value.HandSize(when (m.groupValues[4]) {
+                "your" -> Players.You
+                "your opponents'" -> Players.Each(PlayerFilter.Opponent)
+                else -> Players.ControllerOf(objects)
+            })
             fun amount(n: Int) = when (n) { 0 -> Value.Fixed(0); 1 -> per; else -> Value.Times(per, n) }
             return Ability.Static(listOf(Mechanic.ModifyPowerToughness(amount(m.groupValues[2].toInt()), amount(m.groupValues[3].toInt()))), affects = affects)
         }
@@ -17967,7 +17978,8 @@ internal class Sentences(
         val SELF_HAS_NO_COUNTERS = Regex("""(.+) (?:has no (\S+) counters|doesn't have an? (\S+) counter) on it""")
         // rtr chunk 07
         // otj chunk 01: also "for each card in your hand"
-        val GETS_FOR_EACH_CARD_IN_CONTROLLERS_HAND = Regex("""(.+) gets ([+-]\d+)/([+-]\d+) for each card in (its controller's|your) hand\.""")
+        // thb chunk 08b: also "your opponents' hands"
+        val GETS_FOR_EACH_CARD_IN_CONTROLLERS_HAND = Regex("""(.+) gets ([+-]\d+)/([+-]\d+) for each card in (its controller's|your|your opponents') hands?\.""")
         val GETS_FOR_EACH_OF_ITS_COLORS = Regex("""(.+) gets ([+-]\d+)/([+-]\d+) for each of its colors\.""")
     }
 
@@ -27251,8 +27263,11 @@ internal class Sentences(
             return listOf(if (m.groupValues[1].isEmpty()) destroy else Step.May(listOf(destroy), player = Players.You))
         }
         One.ATTACKS_EACH_COMBAT_UNTIL_YOUR_NEXT_TURN.matchEntire(sentence)?.let { m ->
-            val target = spmTargetSubject(m.groupValues[1], context) ?: return null
-            val players = if (m.groupValues[2].isEmpty()) null else arcanum.api.Recipients(players = Players.Each(PlayerFilter.Any))
+            // thb chunk 08b: The Akroan War, "Until your next turn, creatures your opponents control attack each combat if able." (a rule change,
+            // not a change of characteristics: creatures that come under their control later are affected too, CR 611.2c, 508.1d)
+            val target = if (m.groupValues[2] == "attack") Objects.Each(Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return null)
+                else spmTargetSubject(m.groupValues[1], context) ?: return null
+            val players = if (m.groupValues[3].isEmpty()) null else arcanum.api.Recipients(players = Players.Each(PlayerFilter.Any))
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MustAttack(players)), Affected.Objects(target), arcanum.api.Duration.UntilYourNextTurn)))
         }
         // one chunk 06: Vraska, 'Target creature becomes a Treasure artifact with "{T}, Sacrifice this artifact: Add one mana of any color" and
@@ -27943,10 +27958,13 @@ internal class Sentences(
         }
         // inr chunk 08: "Each creature you control that's a Wolf or a Werewolf deals damage equal to its power to that creature." (each one the
         // source of its own damage, all dealt at once, CR 120.3)
-        Inr.EACH_DEALS_POWER_TO_THAT.matchEntire(sentence)?.let { m ->
+        // thb chunk 08b: "Each tapped creature deals damage to itself equal to its power." (each one its own source and recipient, all at once)
+        (Inr.EACH_DEALS_DAMAGE_TO_ITSELF_EQUAL_TO_POWER.matchEntire(sentence)?.let { Inr.EACH_DEALS_POWER_TO_THAT.matchEntire("Each ${it.groupValues[1]} deals damage equal to its power to itself.") }
+            ?: Inr.EACH_DEALS_POWER_TO_THAT.matchEntire(sentence))?.let { m ->
             val filter = Filters.noun(m.groupValues[1])
             val opponents = m.groupValues[3] == "each opponent"
-            val to = if (m.groupValues[3] == "that creature") context.targets.lastOrNull { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }
+            val to = if (m.groupValues[3] == "itself") Objects.Bound("source")
+                else if (m.groupValues[3] == "that creature") context.targets.lastOrNull { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }
                 else if (opponents || filter == null) null
                 else m.groupValues[3].removePrefix("target ").let { noun -> Filters.noun(noun)?.let { context.target(Filters.slotName(noun), it) } }
             if (filter != null && (to != null || opponents)) {
@@ -31697,9 +31715,15 @@ internal class Sentences(
                 affects = spmSelfOnly, condition = arcanum.api.Condition.Paid(arcanum.api.Keyword.WebSlinging.Kind, times = 1, of = Objects.Self))
         }
         // spm chunk 01: "Each nonland card in your graveyard has mayhem. The mayhem cost is equal to its mana cost." (CR 702.187b)
+        // thb chunk 08b: Underworld Breach, "Each nonland card in your graveyard has escape. The escape cost is equal to the card's mana cost plus
+        // exile three other cards from your graveyard." (CR 702.138a; the card's own mana cost, CR 118.9)
         Spm.CARDS_IN_GRAVEYARD_HAVE_MAYHEM.matchEntire(line)?.let { m ->
             val cards = Filters.noun(m.groupValues[1]) ?: return null
-            return Ability.Static(listOf(Mechanic.GainAbilities(listOf(arcanum.api.Keyword.Mayhem(Cost(listOf(CostPart.ItsManaCost)))))),
+            val plus = if (m.groupValues[3].isEmpty()) emptyList()
+                else Sentences(setOf("this card")).cost(m.groupValues[3].replaceFirstChar { it.uppercase() })?.parts ?: return null
+            val cost = Cost(listOf(CostPart.ItsManaCost) + plus)
+            val keyword = if (m.groupValues[2] == "escape") arcanum.api.Keyword.Escape(cost) else arcanum.api.Keyword.Mayhem(cost)
+            return Ability.Static(listOf(Mechanic.GainAbilities(listOf(keyword))),
                 affects = Affected.Objects(Objects.Each(Filters.all(cards, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))))
         }
         // spm chunk 01: "Spells you cast from your graveyard cost {2} less to cast." (CR 601.2f)
@@ -38441,12 +38465,19 @@ internal class Sentences(
         }
         // ltr chunk 13: "Choose an opponent. They look at the top four cards of your library and separate them into a face-down pile and a face-up pile.
         // Put one pile into your hand and the other into your graveyard." (CR 700.3)
+        // thb chunk 08b: Atris, "target opponent looks at … and separates them …" (the target separates, CR 115.1)
         Ltr.OPPONENT_SEPARATES_PILES.matchEntire(body)?.let { m ->
-            val n = Numbers.count(m.groupValues[1]) ?: return@let
+            val n = Numbers.count(m.groupValues[2]) ?: return@let
             val rest = mutableListOf<Step>()
-            if (m.groupValues[2].isNotEmpty()) for (r in sentences(m.groupValues[2])) rest += effect(r, context) ?: return@let
-            return listOf(Step.Choose(arcanum.api.Choice.Player(PlayerFilter.Opponent), bind = "opponent", chooser = Players.You),
-                Step.Do(Effect.SeparatePiles(Objects.LibraryCards(Players.You, Value.Fixed(n), fromTop = true), separator = Players.Bound("opponent"), chooser = Players.You,
+            if (m.groupValues[3].isNotEmpty()) for (r in sentences(m.groupValues[3])) rest += effect(r, context) ?: return@let
+            val targeted = m.groupValues[1].isNotEmpty()
+            val separator = if (targeted) {
+                val opponent = ltrNewSlotName(context, "opponent")
+                context.targets += TargetSlot(opponent, TargetKind.Players(PlayerFilter.Opponent), min = Value.Fixed(1), max = Value.Fixed(1))
+                Players.Target(opponent)
+            } else Players.Bound("opponent")
+            return listOfNotNull(Step.Choose(arcanum.api.Choice.Player(PlayerFilter.Opponent), bind = "opponent", chooser = Players.You).takeIf { !targeted },
+                Step.Do(Effect.SeparatePiles(Objects.LibraryCards(Players.You, Value.Fixed(n), fromTop = true), separator = separator, chooser = Players.You,
                     chosenBind = "chosen", otherBind = "other", faceDownPile = true)),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))), Step.Do(Effect.Move(Objects.Bound("other"), Destination(Zone.Graveyard)))) + rest
         }

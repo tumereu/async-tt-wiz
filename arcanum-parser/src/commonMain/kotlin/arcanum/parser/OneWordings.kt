@@ -77,7 +77,8 @@ internal object One {
     // one chunk 06: Jace, the Perfected Mind and Nahiri, the Unforgiving, "Until your next turn, up to one target creature gets -3/-0."
     val UNTIL_YOUR_NEXT_TURN_PREFIX = Regex("""Until your next turn, (.+)\.""")
     // one chunk 06: Nahiri, "up to one target creature attacks a player each combat if able" (as "Until your next turn, …" is reread)
-    val ATTACKS_EACH_COMBAT_UNTIL_YOUR_NEXT_TURN = Regex("""(.+?) attacks( a player)? each combat if able until your next turn\.""")
+    // thb chunk 08b: also "creatures your opponents control attack each combat if able" (every such creature, plural verb)
+    val ATTACKS_EACH_COMBAT_UNTIL_YOUR_NEXT_TURN = Regex("""(.+?) (attacks?)( a player)? each combat if able until your next turn\.""")
     // one chunk 06: Nahiri, the Unforgiving
     val EXILE_FROM_GRAVEYARD_COPY_HASTE_EXILE_AT_END = Regex(
         """Exile target (.+?) from your graveyard\. Create a token that's a copy of it\. That token gains (\w+)\. Exile it at the beginning of the next end step\.""")

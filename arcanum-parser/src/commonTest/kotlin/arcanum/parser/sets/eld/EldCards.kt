@@ -265,6 +265,8 @@ fun tapForOneOf(vararg colors: Color): Ability = activated(cost(tap), add(arcanu
 
 // ---- Adamant (chunk 01)
 val food: TokenSpec = TokenSpec.Predefined("Food")
+val aFood: ObjectFilter = sub("Food")
+val createFood: Step = create(food)
 /** "at least three [color] mana was spent to cast [of]" (adamant, CR 106.1, 601.2h; a permanent keeps it, CR 400.7d). */
 fun adamant(color: Color, of: Objects = Objects.Self): Condition = Condition.Compare(Value.ManaSpent(color = color, of = of), Comparison.AtLeast, n(3))
 /** "at least three mana of the same color was spent to cast [of]": three or more of any one colour. */

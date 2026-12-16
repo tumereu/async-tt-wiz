@@ -4291,51 +4291,7 @@ internal class Sentences(
         try {
             // hob: wordings of several sentences read as a whole (the hob rules see the ability's whole text first)
             val body = (if (whereX == null) text else text.removeRange(whereX.range)).trim()
-            val wholeFrom = context.targets.size
-            val capitalised = body.replaceFirstChar { it.uppercase() }
-            // bro chunk 01: a rule that fails gives back the targets it added, so the next rule's slot names don't count them
-            fun tryWhole(rule: (String, Context) -> List<Step>?): List<Step>? =
-                rule(capitalised, context) ?: null.also { while (context.targets.size > wholeFrom) context.targets.removeAt(context.targets.lastIndex) }
-            // eoe chunk 09: also a quoted ability's own period before the next sentence ('gains "…." That creature's controller …')
-            val whole = (if (body.contains(".\" ")) tryWhole(::eoeWhole) ?: tryWhole(::sncWhole) else null) // eoe; snc chunk 08: Exotic Pets
-                ?: (if (body.contains(". ")) tryWhole(::otjWhole) else null) // otj
-                ?: (if (body.contains(". ")) tryWhole(::neoWhole) else null) // neo
-                ?: tryWhole(::ltrWhole) // ltr
-                ?: tryWhole(::mh2Whole) // mh2
-                ?: if (body.contains(". ")) tryWhole(::dftWhole) // dft
-                ?: tryWhole(::mkmWhole) // mkm
-                ?: tryWhole(::khmWhole) // khm
-                ?: tryWhole(::eoeWhole) // eoe
-                ?: tryWhole(::midWhole) // mid
-                ?: tryWhole(::afrWhole) // afr
-                ?: tryWhole(::stxWhole) // stx
-                ?: tryWhole(::tdmWhole) // tdm
-                ?: tryWhole(::spmWhole) // spm
-                ?: tryWhole(::eclWhole) // ecl
-                ?: tryWhole(::tlaWhole) // tla
-                ?: tryWhole(::sosWhole) // sos
-                ?: tryWhole(::tmtWhole) // tmt
-                ?: tryWhole(::sncWhole) // snc
-                ?: tryWhole(::mshWhole)
-                ?: tryWhole(::trkWhole) // trk
-                ?: tryWhole(::woeWhole) // woe
-                ?: tryWhole(::fdnWhole) // fdn
-                ?: tryWhole(::rvrWhole) // rvr
-                ?: tryWhole(::inrWhole) // inr
-                ?: tryWhole(::mh3Whole) // mh3
-                ?: tryWhole(::momWhole) // mom
-                ?: tryWhole(::oneWhole) // one
-                ?: tryWhole(::isdWhole) // isd
-                ?: tryWhole(::dmrWhole) // dmr
-                ?: tryWhole(::hobEffect)
-                ?: tryWhole(::finWhole) /* fin */
-                ?: tryWhole(::broWhole) /* bro */
-                ?: tryWhole(::dmuWhole) /* dmu */
-                ?: tryWhole(::znrWhole) /* znr */
-                ?: tryWhole(::m21Whole) /* m21 */
-                ?: tryWhole(::thbWhole) /* thb */
-                ?: tryWhole(::ikoWhole) /* iko */ else null
-            if (whole == null) while (context.targets.size > wholeFrom) context.targets.removeAt(context.targets.lastIndex)
+            val whole = readWhole(body, context)
             if (whole != null) steps += whole
             else {
                 val all = sentences(if (whereX == null) text else text.removeRange(whereX.range))
@@ -14205,7 +14161,59 @@ internal class Sentences(
 
     /** The "If you do" part of "You may [cost]. If you do, [effect]", sentence by sentence (mkm chunk 16, sweep: "create a … token. Put a
      * +1/+1 counter on it." / "It gains haste until end of turn.": "it" is the token made, CR 608.2c). */
+    /** The wordings of several sentences that read as one whole (the sets' `*Whole` rules), or null; [body] is the text without "where X is". */
+    private fun readWhole(body: String, context: Context): List<Step>? {
+        val wholeFrom = context.targets.size
+        val capitalised = body.replaceFirstChar { it.uppercase() }
+        // bro chunk 01: a rule that fails gives back the targets it added, so the next rule's slot names don't count them
+        fun tryWhole(rule: (String, Context) -> List<Step>?): List<Step>? =
+            rule(capitalised, context) ?: null.also { while (context.targets.size > wholeFrom) context.targets.removeAt(context.targets.lastIndex) }
+        // eoe chunk 09: also a quoted ability's own period before the next sentence ('gains "…." That creature's controller …')
+        val whole = (if (body.contains(".\" ")) tryWhole(::eoeWhole) ?: tryWhole(::sncWhole) else null) // eoe; snc chunk 08: Exotic Pets
+            ?: (if (body.contains(". ")) tryWhole(::otjWhole) else null) // otj
+            ?: (if (body.contains(". ")) tryWhole(::neoWhole) else null) // neo
+            ?: tryWhole(::ltrWhole) // ltr
+            ?: tryWhole(::mh2Whole) // mh2
+            ?: if (body.contains(". ")) tryWhole(::dftWhole) // dft
+            ?: tryWhole(::mkmWhole) // mkm
+            ?: tryWhole(::khmWhole) // khm
+            ?: tryWhole(::eoeWhole) // eoe
+            ?: tryWhole(::midWhole) // mid
+            ?: tryWhole(::afrWhole) // afr
+            ?: tryWhole(::stxWhole) // stx
+            ?: tryWhole(::tdmWhole) // tdm
+            ?: tryWhole(::spmWhole) // spm
+            ?: tryWhole(::eclWhole) // ecl
+            ?: tryWhole(::tlaWhole) // tla
+            ?: tryWhole(::sosWhole) // sos
+            ?: tryWhole(::tmtWhole) // tmt
+            ?: tryWhole(::sncWhole) // snc
+            ?: tryWhole(::mshWhole)
+            ?: tryWhole(::trkWhole) // trk
+            ?: tryWhole(::woeWhole) // woe
+            ?: tryWhole(::fdnWhole) // fdn
+            ?: tryWhole(::rvrWhole) // rvr
+            ?: tryWhole(::inrWhole) // inr
+            ?: tryWhole(::mh3Whole) // mh3
+            ?: tryWhole(::momWhole) // mom
+            ?: tryWhole(::oneWhole) // one
+            ?: tryWhole(::isdWhole) // isd
+            ?: tryWhole(::dmrWhole) // dmr
+            ?: tryWhole(::hobEffect)
+            ?: tryWhole(::finWhole) /* fin */
+            ?: tryWhole(::broWhole) /* bro */
+            ?: tryWhole(::dmuWhole) /* dmu */
+            ?: tryWhole(::znrWhole) /* znr */
+            ?: tryWhole(::m21Whole) /* m21 */
+            ?: tryWhole(::thbWhole) /* thb */
+            ?: tryWhole(::ikoWhole) /* iko */ else null
+        if (whole == null) while (context.targets.size > wholeFrom) context.targets.removeAt(context.targets.lastIndex)
+        return whole
+    }
+
     private fun ifYouDo(text: String, context: Context): List<Step>? {
+        // eld chunk 02: several sentences that a rule reads as one whole ("If you do, look at …. You may reveal … Put the rest …")
+        if (text.contains(". ")) readWhole(text, context)?.let { return it }
         val then = mutableListOf<Step>()
         for (part in sentences(text.replaceFirstChar { it.uppercase() })) {
             // "it" after creating a token is that token ("Exile it at the beginning of the next end step.")
@@ -14257,6 +14265,9 @@ internal class Sentences(
                     (IT_WORD.containsMatchIn(sentence) && acc.lastOrNull()?.contains(" If you do, create ") == true) ||
                     // otj chunk 04: also after "You may pay {1}. If you do, look at the top two cards …"
                     (sentence.startsWith("Put ") && acc.lastOrNull()?.let { it.startsWith("Look at the top") || it.contains(". If you do, look at the top") } == true) ||
+                    // eld chunk 02: "You may pay {1}. If you do, look at the top two cards of your library. You may reveal a permanent card from
+                    // among them and put it into your hand. Put the rest on the bottom …": every sentence after the look belongs to the "If you do"
+                    (sentence.startsWith("You may reveal ") && acc.lastOrNull()?.contains(". If you do, look at the top") == true) ||
                     // chunk 47: a reflexive trigger ("When you do, …") runs to the end of the ability (CR 603.12)
                     acc.lastOrNull()?.contains(" When you do, ") == true) && acc.isNotEmpty())
                 acc[acc.size - 1] = acc.last() + " " + sentence

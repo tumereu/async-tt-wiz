@@ -121,7 +121,8 @@ internal object Msh {
 
     // msh chunk 08: green
     val IF_THAT_CREATURE_IS_COUNTERS_INSTEAD = Regex("""If that creature is (?:an? )?(.+?), put (\w+) \+1/\+1 counters on it instead\.""")
-    val UNTIL_EOT_SELF_BECOMES_SUBTYPES = Regex("""Until end of turn, (.+?) becomes an? ([A-Z]\w+(?: [A-Z]\w+)*) with base power and toughness (\d+)/(\d+) and gains (.+)\.""")
+    // mh1 chunk 05: also "… with base power and toughness 4/4, flying, and haste." (the keywords it has with it)
+    val UNTIL_EOT_SELF_BECOMES_SUBTYPES = Regex("""Until end of turn, (.+?) becomes an? ([A-Z]\w+(?: [A-Z]\w+)*) with base power and toughness (\d+)/(\d+)(?: and gains (.+)|((?:, [a-z ]+?)*,? and [a-z ]+))\.""")
     val ACTIVATE_AS_THOUGH_HASTE = Regex("""You may activate abilities of (.+) as though those creatures had haste\.""")
     val REMOVE_ANY_NUMBER_OF_COUNTERS = Regex("""Remove any number of (\S+) counters from (.+)""")
     val CHOOSE_TARGET_RETURN_TO_HAND = Regex("""Choose target (.+)\. Return it to your hand\.""")

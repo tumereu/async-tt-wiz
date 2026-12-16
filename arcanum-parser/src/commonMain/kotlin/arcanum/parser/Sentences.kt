@@ -12004,6 +12004,7 @@ internal class Sentences(
         // dsk chunk 04: "Draw a card if you control a Glimmer creature." (checked as it resolves)
         EFFECT_IF_CONDITION.matchEntire(sentence)?.let { m ->
             val condition = Conditions.condition(m.groupValues[2], self) ?: Fdn.IT_WAS_ATTACKING.matchEntire(m.groupValues[2])?.let { itCondition(m.groupValues[2], context) } // fdn
+                ?: Mh2.IT_EXPLOITED_THAT_CREATURE.matchEntire(m.groupValues[2])?.let { itCondition(m.groupValues[2], context) } // mh1
             val targets = context.targets.size
             val then = condition?.let { effect(m.groupValues[1] + ".", context) }
             if (condition != null && then != null) return listOf(Step.If(condition, then = then))
@@ -14119,6 +14120,15 @@ internal class Sentences(
 
     /** chunk 56: a condition about "it", the object an earlier sentence acted on ("it has no ice counters on it"). */
     private fun itCondition(text: String, context: Context): arcanum.api.Condition? {
+        // mh1 chunk 05: "It gains haste until end of turn if it exploited that creature." in "Whenever another creature you control dies": this
+        // creature's exploit ability sacrificed the creature that died (CR 702.110b), the creature as it last existed (CR 603.10a)
+        Mh2.IT_EXPLOITED_THAT_CREATURE.matchEntire(text)?.let {
+            if (context.it != Objects.Self) return@let
+            val dies = context.event as? EventPattern.ZoneChange ?: return@let
+            if (dies.from != Zone.Battlefield || dies.to != Zone.Graveyard) return@let
+            return arcanum.api.Condition.HappenedThisTurn(EventPattern.Exploits(ObjectFilter.Is(Objects.Self), ObjectFilter.Is(Objects.EventObject(EventRole.Before))),
+                atLeast = 1, measure = arcanum.api.Measure.Events)
+        }
         // neo chunk 07: "it has mana value less than the sacrificed permanent's mana value" ("it": the card just put onto the battlefield, compared as
         // the spell resolves; the sacrificed permanent as it last existed, CR 608.2h)
         Neo.IT_HAS_NUMBER_THAN.matchEntire(text)?.let { m ->
@@ -23828,7 +23838,7 @@ internal class Sentences(
         // (its creature types replaced, CR 205.1b)
         Msh.UNTIL_EOT_SELF_BECOMES_SUBTYPES.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             val subtypes = m.groupValues[2].split(' ').map { arcanum.api.SubtypeRef.Literal(Subtype(it.takeIf { s -> s in RulesWords.subtypes } ?: return null)) }
-            val keywords = mshKeywords(m.groupValues[5]) ?: return null
+            val keywords = mshKeywords(m.groupValues[5].ifEmpty { m.groupValues[6].removePrefix(", ").removePrefix(" and ") }) ?: return null
             return listOf(mshUntilEndOfTurn(Objects.Self, Mechanic.SetTypes(addSubtypes = subtypes, replaceSubtypes = true),
                 Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[3].toInt()), Value.Fixed(m.groupValues[4].toInt())), Mechanic.GainAbilities(keywords)))
         }
@@ -38571,6 +38581,25 @@ internal class Sentences(
                 Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.ObjectMatches(exiled, ObjectFilter.HasKeyword(arcanum.api.Keyword.Suspend.Kind))), then = listOf(
                     Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(arcanum.api.Keyword.Suspend(0, Cost(emptyList()))))),
                         Affected.Objects(exiled), arcanum.api.Duration.Indefinitely)))))
+        }
+        // mh1 chunk 05: "Exile target creature you don't control. For each creature exiled this way, its controller searches their library for a basic
+        // land card. Those players put those cards onto the battlefield tapped, then shuffle." (overloaded: "Exile each …"). Each exiled creature's
+        // last controller (CR 608.2h) searches once per such creature; the players search in turn order, then put the cards at once (CR 101.4)
+        Mh2.EXILE_EACH_EXILED_CONTROLLER_SEARCHES_THOSE_PLAYERS_PUT.matchEntire(text)?.let { m ->
+            val kind = Filters.noun(m.groupValues[2]) ?: return null
+            val found = Filters.noun(m.groupValues[3]) ?: return null
+            return attempt(context) {
+                val first = effect(m.groupValues[1], context) ?: return@attempt null
+                val move = ((first.lastOrNull() as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.to.zone == Zone.Exile && it.preBind == null && it.postBind == null }
+                    ?: return@attempt null
+                fun theirs(player: Players) = Objects.Where(Objects.Bound("exiled"), Filters.all(kind, ObjectFilter.ControlledBy(PlayerFilter.Is(player))))
+                val who = PlayerFilter.Where(arcanum.api.Condition.Compare(Value.Count(theirs(Players.Tested)), arcanum.api.Comparison.AtLeast, Value.Fixed(1)))
+                val player = Players.Bound("player")
+                first.dropLast(1) + Step.Do(move.copy(preBind = "exiled")) + Step.ForEach(arcanum.api.Each.Players(Players.Each(who)), "player", listOf(
+                    Step.Do(Effect.Search(player, found, max = Value.Count(theirs(player)), zones = listOf(Zone.Library), bind = "found", searcher = player)),
+                    Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield, tapped = m.groupValues[4].isNotEmpty(), controller = player))),
+                    Step.Do(Effect.Shuffle(player))), together = true)
+            }
         }
         // mh2 chunk 03: "Search target opponent's library for a creature card and put that card onto the battlefield under your control. Then
         // that player shuffles." (CR 701.23a)

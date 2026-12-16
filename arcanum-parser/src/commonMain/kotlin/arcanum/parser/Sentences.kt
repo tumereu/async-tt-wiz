@@ -5445,6 +5445,12 @@ internal class Sentences(
 
     /** thb: whole static lines. */
     private fun thbStatic(line: String): Ability? {
+        // thb chunk 09b: Alirios: "Alirios doesn't untap during your untap step if you control a Reflection." (checked as the untap step's
+        // untapping happens, CR 502.3; the "unless" form is hob's, the counter form mh2's)
+        Thb.SELF_DOESNT_UNTAP_IF.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val condition = Conditions.condition(m.groupValues[2], self) ?: return@let
+            return Ability.Static(listOf(Mechanic.DoesntUntap), affects = Affected.Objects(Objects.Self), condition = condition)
+        }
         // thb chunk 08a: Altar of the Pantheon: "Your devotion to each color and each combination of colors is increased by one." (CR 700.5a)
         Thb.DEVOTION_INCREASED.matchEntire(line)?.let { m ->
             return Ability.Static(listOf(Mechanic.DevotionIncrease(Numbers.count(m.groupValues[1]) ?: return@let)), affects = Affected.Players(Players.You))
@@ -5498,6 +5504,16 @@ internal class Sentences(
 
     /** thb: single-sentence effects. */
     private fun thbEffect(sentence: String, context: Context): List<Step>? {
+        // thb chunk 09b: Hateful Eidolon: "draw a card for each Aura you controlled that was attached to it." (after a creature died: what was
+        // attached to it as it last existed, each Aura as it last existed, CR 603.10a, 608.2h)
+        Thb.DRAW_FOR_EACH_THAT_WAS_ATTACHED_TO_IT.matchEntire(sentence)?.let { m ->
+            // "it" after a dies trigger is the card in the graveyard; what was attached is the creature's, as it last existed (CR 400.7)
+            val host = context.it?.let { if (it == Objects.EventObject(EventRole.After)) Objects.EventObject(EventRole.Before) else it } ?: return@let
+            val yours = m.groupValues[1].endsWith(" you controlled")
+            val noun = Filters.noun(m.groupValues[1].removeSuffix(" you controlled")) ?: return@let
+            val filter = if (yours) Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.You)) else noun
+            return listOf(Step.Do(Effect.Draw(Players.You, Value.Count(Objects.AttachmentsOf(host, filter)))))
+        }
         // thb chunk 09a: Whirlwind Denial: "For each spell and ability your opponents control, counter it unless its controller pays {4}." (each
         // one's controller decides for it, one at a time, CR 118.12, 701.6a)
         Thb.FOR_EACH_SPELL_AND_ABILITY_COUNTER_UNLESS.matchEntire(sentence)?.let { m ->
@@ -5614,6 +5630,13 @@ internal class Sentences(
 
     /** thb: a sentence that changes the steps before it. */
     private fun thbModify(sentence: String, steps: List<Step>, @Suppress("UNUSED_PARAMETER") context: Context): List<Step>? {
+        // thb chunk 09b: Entrancing Lyre: "[Tap target creature with power X or less.] It doesn't untap during its controller's untap step for as
+        // long as this artifact remains tapped." (ends once this leaves or untaps; does nothing if it is untapped as this resolves, CR 611.2b)
+        Thb.IT_DOESNT_UNTAP_AS_LONG_AS_REMAINS_TAPPED.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
+            val tapped = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Tap)?.objects as? Objects.Target ?: return@let
+            return steps + Step.Do(Effect.ApplyMechanics(listOf(Mechanic.DoesntUntap), Affected.Objects(tapped),
+                arcanum.api.Duration.AsLongAs(arcanum.api.Condition.ObjectMatches(Objects.Self, ObjectFilter.HasStatus(arcanum.api.Status.Tapped)))))
+        }
         // thb chunk 08a: Wrap in Flames: "[deals 1 damage to each of up to three target creatures.] Those creatures can't block this turn." (the
         // targets still legal as it resolves, CR 608.2b)
         Thb.THOSE_CREATURES_THIS_TURN.matchEntire(sentence)?.let { m ->

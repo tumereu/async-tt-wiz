@@ -222,10 +222,14 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 state.eventsOf(state.turn.number).filterIsInstance<arcanum.engine.change.Change.Attached>().filter { it.before in gone && it.after == null }
                     .map { it.id }.toSet()
             }
-            state.battlefield.filter { id ->
+            val there = state.battlefield.filter { id ->
                 val a = state.obj(id)?.attachedTo
                 ((a is TargetRef.Object && a.id in hosts) || (a == null && id in wereAttached)) && matches(objects.filter, id)
             }
+            // thb chunk 09b: and those that have left the battlefield since, as they last existed ("draw a card for each Aura you controlled
+            // that was attached to it" after it died: the Auras went to the graveyard too, CR 704.5m, 608.2h); nothing acts on those (CR 400.7)
+            val left = gone.flatMap { lki(it.id)?.attachments.orEmpty() }.filter { state.obj(it) == null && matches(objects.filter, it) }
+            (there + left).distinct()
         }
         is Objects.Each -> each(objects.filter)
         is Objects.LibraryCards -> players(objects.of).flatMap { p ->

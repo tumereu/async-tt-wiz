@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 271
+    const val VERSION: Int = 272
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -875,10 +875,12 @@ object OracleParser {
         ESCALATE_COST.matchEntire(part)?.let { m ->
             return Keyword.Escalate(Sentences(setOf("this card")).cost(m.groupValues[1]) ?: return null)
         }
-        // "Splice onto Arcane {1}{R}" (CR 702.47a): a quality, then a cost.
+        // "Splice onto Arcane {1}{R}" (CR 702.47a): a quality, then a cost; mh1 chunk 05: a spell kind, "Splice onto instant or sorcery {2}{U}"
         SPLICE.matchEntire(part)?.let { m ->
             val cost = ManaCost.parse(m.groupValues[2]) ?: return null
-            return Keyword.Splice(arcanum.api.ObjectFilter.Sub(arcanum.api.Subtype(m.groupValues[1])), Cost.mana(cost))
+            val onto = if (SPLICE_SUBTYPE.matches(m.groupValues[1])) arcanum.api.ObjectFilter.Sub(arcanum.api.Subtype(m.groupValues[1]))
+                else Filters.spellKind(m.groupValues[1]) ?: return null
+            return Keyword.Splice(onto, Cost.mana(cost))
         }
         // mh3 chunk 07: "Emerge from artifact {5}{B}{B}" (CR 702.119b): a permanent of that quality is sacrificed
         EMERGE_FROM.matchEntire(part)?.let { m ->
@@ -1080,7 +1082,8 @@ object OracleParser {
     // znr chunk 05: "{1}: Choose one that hasn't been chosen this turn —"
     private val CHOOSE = Regex("""Choose (one|two|three|four)( or more| or both)?(?: that hasn't been chosen(?: this turn)?)?(?: —|\. You may choose the same mode more than once\.)""")
     private val FLASHBACK_COST = Regex("""Flashback—(.+?)\.?""")
-    private val SPLICE = Regex("""Splice onto (\w+) (\{.+\})""")
+    private val SPLICE = Regex("""Splice onto (.+?) (\{.+\})""")
+    private val SPLICE_SUBTYPE = Regex("""[A-Z]\w*""")
     /** trk chunk 11: a reminder text broken over two lines ("(As this Saga enters and after your draw" / "step, add a lore counter. …)") is one
      * line, so the parenthesis is read as reminder text. */
     private fun joinBrokenReminders(text: String): String {

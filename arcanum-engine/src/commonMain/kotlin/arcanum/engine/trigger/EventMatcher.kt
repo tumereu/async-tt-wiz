@@ -158,7 +158,7 @@ internal object EventMatcher {
         is EventPattern.Sacrifice -> moves(change).filter { Meaning.Sacrificed in it.meanings && Evaluator(LastKnownBoard(e.board), e.ctx).matches(pattern.objects, it.before.id) }
             .map { m -> moveEvent(e, m, proposed, Zone.Battlefield, EventRole.Before) }
         // mh2: a creature sacrificed as an exploit ability of an object matching [exploiter] resolves (CR 702.110b)
-        is EventPattern.Exploits -> (change as? Change.ZoneChange)?.takeIf { c -> exploitedBy(e, c, pattern.exploiter) }?.let { c ->
+        is EventPattern.Exploits -> (change as? Change.ZoneChange)?.takeIf { c -> exploitedBy(e, c, pattern.exploiter, history) }?.let { c ->
             moves(c).filter { Meaning.Sacrificed in it.meanings && (pattern.exploited == null ||
                 Evaluator(LastKnownBoard(e.board), e.ctx).matches(pattern.exploited!!, it.before.id)) }.map { m ->
                 val event = moveEvent(e, m, proposed, Zone.Battlefield, EventRole.Before)
@@ -492,12 +492,15 @@ internal object EventMatcher {
 
     /** blb: whether counters were put by an effect of a spell or ability matching [filter] (its Stack item; "you put": one
      * you control). Counters with no cause (a cost, a rule) match no filter. */
-    /** mh2: [change] is made by an exploit triggered ability (CR 702.110a) whose source matches [exploiter]. */
-    private fun exploitedBy(e: Evaluator, change: Change.ZoneChange, exploiter: arcanum.api.ObjectFilter): Boolean {
+    /** mh2: [change] is made by an exploit triggered ability (CR 702.110a) whose source matches [exploiter]. mh1 chunk 05: in [history]
+     * ("if it exploited that creature" after the exploit ability resolved) the ability is read from the log as it was put on the Stack. */
+    private fun exploitedBy(e: Evaluator, change: Change.ZoneChange, exploiter: arcanum.api.ObjectFilter, history: Boolean): Boolean {
         val by = change.by ?: return false
         val item = by.item ?: return false
-        if (e.board.state.stackItems[item] == null) return false
-        if (!e.matches(arcanum.api.ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Triggered, keyword = arcanum.api.Keyword.Exploit), item)) return false
+        val stackItem = e.board.state.stackItems[item]
+            ?: (if (history) e.board.state.log.lastOrNull { (it.change as? Change.StackItemAdded)?.item?.id == item }?.let { (it.change as Change.StackItemAdded).item } else null)
+            ?: return false
+        if (!e.matchesAbility(arcanum.api.ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Triggered, keyword = arcanum.api.Keyword.Exploit), stackItem)) return false
         val source = by.source ?: return false
         return e.matches(exploiter, source) || e.board.state.obj(source) == null && exploiter == arcanum.api.ObjectFilter.Is(arcanum.api.Objects.Self) && source == e.ctx.self
     }

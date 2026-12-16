@@ -685,8 +685,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         }
     }
 
-    private fun matchesAbility(filter: ObjectFilter.AbilityOf, id: ObjectId): Boolean {
-        val item = state.stackItems[id] ?: return false
+    private fun matchesAbility(filter: ObjectFilter.AbilityOf, id: ObjectId): Boolean = matchesAbility(filter, state.stackItems[id] ?: return false)
+
+    /** Whether [item], on the Stack or one that has left it (a logged one, mh1 chunk 05), is an ability matching [filter]. */
+    internal fun matchesAbility(filter: ObjectFilter.AbilityOf, item: arcanum.engine.state.StackItem): Boolean {
         if (item.kind != StackItemKind.Activated && item.kind != StackItemKind.Triggered) return false
         val ability = item.ability
         val kindOk = when (filter.kind) {

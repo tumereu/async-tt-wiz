@@ -166,6 +166,9 @@ internal object Mh2 {
     val AND_THE_DAMAGE_CANT_BE_PREVENTED = Regex("""(.+? deals? .+?) and the damage can't be prevented\.""")
     val YOU_SHUFFLE_UP_TO_FROM_GRAVEYARD = Regex("""You shuffle up to (\w+) (.+?) from your graveyard into your library\.""")
     val IF_KICKED_INSTEAD = Regex("""If this spell was kicked, (.+) instead\.""")
+    // mh1 chunk 05
+    val EXILE_EACH_EXILED_CONTROLLER_SEARCHES_THOSE_PLAYERS_PUT = Regex("""(Exile .+?\.) For each (\w+) exiled this way, its controller searches their library for an? (.+?) card\. Those players put those cards onto the battlefield( tapped)?, then shuffle\.""")
+    val IT_EXPLOITED_THAT_CREATURE = Regex("""it exploited that creature""")
     val CHOOSE_NAME_UNCHOSEN_COPY_MAY_CAST = Regex("""Choose a card name that hasn't been chosen from among (.+), and (.+?)\. Create a copy of the card with the chosen name\. You may cast the copy\.(?: \(You still pay its costs\.\))?""")
 }
 

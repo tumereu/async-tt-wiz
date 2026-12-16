@@ -324,6 +324,10 @@ sealed interface ObjectFilter {
      * controller of the ability, as it exiled the card (CR 113.8, 109.5), the cost of an activated ability included; [byAbility] false
      * also counts spells ("exiled by a spell or ability you controlled"). A card exiled by no spell or ability (a rule) never matches. */
     @Serializable @SerialName("exiled-by") data class ExiledBy(val players: PlayerFilter, val byAbility: Boolean = true) : ObjectFilter
+    // eld
+    /** The card designated as the commander of a player matching [players], or the permanent or spell it is ("your commander", CR 903.3:
+     * the designation stays with the card in every zone). In a game without commanders nothing matches. */
+    @Serializable @SerialName("commander-of") data class CommanderOf(val players: PlayerFilter) : ObjectFilter
 }
 
 /** A subtype written out, or the one chosen under [Chosen.key] (a choice of this resolution or remembered on the source,

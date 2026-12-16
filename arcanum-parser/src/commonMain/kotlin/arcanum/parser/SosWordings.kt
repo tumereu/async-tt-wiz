@@ -51,7 +51,10 @@ internal object Sos {
 
     // sos chunk 05: infusion (an ability word)
     val LOOK_REVEAL_ONE_OR_IF_TWO = Regex("""Look at the top (\w+) cards of your library\. You may reveal an? (.+?) from among them and put it into your hand\. If (.+?), you may instead reveal (\w+) (.+?) from among them and put them into your hand\. Put the rest on the bottom of your library in a random order\.""")
-    val WHEN_YOU_CAST_COPY_IF = Regex("""When you cast this spell, copy it if (.+?)\. You may choose new targets for the copy\.""")
+    // eld chunk 06b: Banish into Fable, "When you cast this spell from your hand, copy it if you control an artifact, then copy it if you control an
+    // enchantment. You may choose new targets for the copies."
+    val WHEN_YOU_CAST_COPY_IF = Regex("""When you cast this spell( from your hand)?, copy it if (.+?)\. You may choose new targets for the cop(?:y|ies)\.""")
+    val THEN_COPY_IT_IF = Regex(""", then copy it if """)
     val WHEN_YOU_CAST_WHILE_MAY_COPY = Regex("""When you cast this spell while (.+?), you may copy this spell\.""")
     val TARGET_GETS_UNTIL_EOT_IF = Regex("""(.+) until end of turn if (.+)\.""")
     val PUT_COUNTERS_ON_IT_IF = Regex("""[Pp]ut (\w+) (\S+) counters? on it if (.+)\.""")

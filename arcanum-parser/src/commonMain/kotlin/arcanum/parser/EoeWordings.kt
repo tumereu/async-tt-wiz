@@ -29,7 +29,8 @@ internal object EoePhrases {
     private val CAST_ANOTHER_KIND = Regex("""you've cast another (.+?) spell this turn""")
     private val CAST_N_OR_MORE = Regex("""you've cast (\w+) or more (?:(.+?) )?spells this turn""")
     // eoe chunk 07: "you've gained 3 or more life this turn"; sos chunk 05 "you gained 2 or more ...", afr chunk 10 "you lost 2 or more ..."
-    private val GAINED_N_OR_MORE = Regex("""you(?:'ve)? (gained|lost) (\d+) or more life this turn""")
+    // m20 chunk 03b: also "a player lost 4 or more life this turn" (one player's own total), "an opponent …"
+    private val GAINED_N_OR_MORE = Regex("""(you(?:'ve)?|a player|an opponent) (gained|lost) (\d+) or more life this turn""")
     // eoe chunk 07: "your opponents control three or more creatures"
     private val OPPONENTS_CONTROL_N_OR_MORE = Regex("""your opponents control (\w+) or more (.+)""")
 
@@ -50,8 +51,12 @@ internal object EoePhrases {
         }
         GAINED_N_OR_MORE.matchEntire(text)?.let { m ->
             // counted by the life gained or lost (CR 119.9, 119.3)
-            val event = if (m.groupValues[1] == "gained") EventPattern.GainLife(PlayerFilter.You) else EventPattern.LoseLife(PlayerFilter.You)
-            return Condition.HappenedThisTurn(event, atLeast = m.groupValues[2].toInt(), measure = Measure.Amount)
+            fun happened(who: PlayerFilter) = Condition.HappenedThisTurn(
+                if (m.groupValues[2] == "gained") EventPattern.GainLife(who) else EventPattern.LoseLife(who), atLeast = m.groupValues[3].toInt(), measure = Measure.Amount)
+            if (m.groupValues[1].startsWith("you")) return happened(PlayerFilter.You)
+            // m20 chunk 03b: some one player's amount, never the players' amounts added up (CR 119.3)
+            val tested = PlayerFilter.Where(happened(PlayerFilter.Is(arcanum.api.Players.Tested)))
+            return Condition.PlayerExists(if (m.groupValues[1] == "a player") tested else PlayerFilter.And(listOf(PlayerFilter.Opponent, tested)), atLeast = 1)
         }
         OPPONENTS_CONTROL_N_OR_MORE.matchEntire(text)?.let { m ->
             // all opponents together (not per opponent)

@@ -34,4 +34,13 @@ internal object M20 {
     val EXILE_SELF_AND_EACH = Regex("""[Ee]xile (.+?) and each (.+)\.""")
     // m20 chunk 03a: Thought Distortion: "Exile all noncreature, nonland cards from that player's hand and graveyard."
     val EXILE_ALL_FROM_THAT_PLAYERS_HAND_AND_GRAVEYARD = Regex("""Exile all (.+?) cards from that player's hand and graveyard\.""")
+    // m20 chunk 03b: Loxodon Lifechanter: "you may have your life total become the total toughness of creatures you control."
+    val MAY_HAVE_LIFE_TOTAL_BECOME = Regex("""[Yy]ou may have your life total become (.+)\.""")
+    // m20 chunk 03b: Blood for Bones: "Return a creature card from your graveyard to the battlefield, then return another creature card from
+    // your graveyard to your hand."
+    val RETURN_A_THEN_ANOTHER_FROM_GRAVEYARD = Regex("""Return an? (.+?) card from your graveyard to (the battlefield|your hand), then return another (.+?) card from your graveyard to (the battlefield|your hand)\.""")
+    // m20 chunk 03b: Atemsis: "you may reveal your hand."
+    val MAY_REVEAL_YOUR_HAND = Regex("""[Yy]ou may reveal your hand\.""")
+    // m20 chunk 03b: Atemsis: "If cards with at least six different mana values are revealed this way, that player loses the game."
+    val IF_DIFFERENT_MANA_VALUES_REVEALED = Regex("""If cards with at least (\w+) different mana values are revealed this way, (.+)\.""")
 }

@@ -5686,6 +5686,28 @@ internal class Sentences(
             val spells = Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() })?.takeIf { it.toString().contains("Spell") } ?: return null
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantBeCountered), Affected.Objects(Objects.Each(spells)), arcanum.api.Duration.EndOfTurn)))
         }
+        // m20 chunk 03b: Loxodon Lifechanter: "you may have your life total become the total toughness of creatures you control." (the number
+        // as it resolves; gaining or losing the difference, CR 119.5)
+        M20.MAY_HAVE_LIFE_TOTAL_BECOME.matchEntire(sentence)?.let { m ->
+            return listOf(Step.May(listOf(Step.Do(Effect.SetLife(Players.You, context.value(m.groupValues[1]) ?: return null))), Players.You))
+        }
+        // m20 chunk 03b: Blood for Bones: "Return a creature card from your graveyard to the battlefield, then return another creature card from
+        // your graveyard to your hand." (no targets; each chosen as its part happens, the second not the first, CR 608.2c)
+        M20.RETURN_A_THEN_ANOTHER_FROM_GRAVEYARD.matchEntire(sentence)?.let { m ->
+            fun destination(text: String) = if (text == "your hand") Destination(Zone.Hand) else Destination(Zone.Battlefield)
+            val first = dftInYourGraveyard(Filters.noun(m.groupValues[1]) ?: return null)
+            val second = Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Bound("chosen"))), dftInYourGraveyard(Filters.noun(m.groupValues[3]) ?: return null))
+            return listOf(
+                Step.Choose(arcanum.api.Choice.Objects(first, min = Value.Fixed(1), max = Value.Fixed(1)), bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.Move(Objects.Bound("chosen"), destination(m.groupValues[2]))),
+                Step.Choose(arcanum.api.Choice.Objects(second, min = Value.Fixed(1), max = Value.Fixed(1)), bind = "other", chooser = Players.You),
+                Step.Do(Effect.Move(Objects.Bound("other"), destination(m.groupValues[4]))))
+        }
+        // m20 chunk 03b: Atemsis: "you may reveal your hand." (the cards in it then are "revealed this way", CR 701.20a)
+        if (M20.MAY_REVEAL_YOUR_HAND.matches(sentence)) {
+            context.revealed = Objects.Bound("revealed")
+            return listOf(Step.May(listOf(Step.Do(Effect.Reveal(Objects.Each(handOf(Players.You)), bind = "revealed"))), Players.You))
+        }
         return null
     }
 
@@ -5713,6 +5735,15 @@ internal class Sentences(
             val n = m.groupValues[1].toInt()
             return steps.toMutableList().also { it[index] = Step.Do(mill.copy(postBind = bind)) } +
                 Step.Do(Effect.GainLife(Players.You, if (n == 1) per else Value.Times(per, n)))
+        }
+        // m20 chunk 03b: Atemsis: "If cards with at least six different mana values are revealed this way, that player loses the game." after a
+        // reveal: each mana value once, a land's 0 included (CR 202.3); none revealed is none
+        M20.IF_DIFFERENT_MANA_VALUES_REVEALED.matchEntire(sentence)?.let { m ->
+            val revealed = context.revealed ?: return null
+            val n = Numbers.count(m.groupValues[1]) ?: return null
+            val then = effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
+            return steps + Step.If(arcanum.api.Condition.Compare(Value.CountDistinct(revealed, arcanum.api.SharedQuality.Number(arcanum.api.NumericProperty.ManaValue)),
+                arcanum.api.Comparison.AtLeast, Value.Fixed(n)), then = then)
         }
         return null
     }
@@ -8972,7 +9003,10 @@ internal class Sentences(
                 "" -> arcanum.api.Duration.Indefinitely
                 else -> arcanum.api.Duration.UntilEndOfYourNextTurn
             }
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, how, holder = PlayerFilter.You)),
+            // m20 chunk 03b: Golos: "You may play them this turn without paying their mana costs." (a land is played as usual, CR 305.1)
+            val free = m.groupValues[4].isNotEmpty()
+            if (free && m.groupValues[2] != "them") return null
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, how, withoutPaying = free, holder = PlayerFilter.You)),
                 arcanum.api.Affected.Objects(exiled), duration)))
         }
         // dsk chunk 02: "Mill four cards, then return up to two permanent cards from among them to your hand."
@@ -11714,7 +11748,9 @@ internal class Sentences(
         }
         // chunk 47: "Put that many +1/+1 counters on this creature." after discarding one or more cards: one per card
         // lci chunk 06: also after untapping one or more permanents: one per permanent
-        PUT_THAT_MANY_COUNTERS.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) && (context.event is EventPattern.Discard || context.event is EventPattern.Untap) }?.let { m ->
+        // m20 chunk 03b: Woodland Champion: also after one or more tokens entering: one per object that moved (CR 603.2c)
+        PUT_THAT_MANY_COUNTERS.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) && (context.event is EventPattern.Discard || context.event is EventPattern.Untap ||
+                context.event is EventPattern.ZoneChange && context.thatMuch == null) }?.let { m ->
             val kind = Counters.kind(m.groupValues[1]) ?: return null
             val role = if (context.event is EventPattern.Untap) arcanum.api.EventRole.Object else arcanum.api.EventRole.After
             return listOf(Step.Do(Effect.PutCounters(Objects.Self, kind, Value.Count(Objects.EventObject(role)))))
@@ -13097,6 +13133,7 @@ internal class Sentences(
             return Instructions(steps = steps).withX(Value.Of(arcanum.api.NumericProperty.ManaValue, spell, arcanum.api.Combine.Single)).steps
         }
         // gtc chunk 11: "Return target creature you control and all Auras you control attached to it to their owner's hand."
+        // m20 chunk 03b: Portal of Sanctuary: "… and each Aura attached to it to their owners' hands." (whoever controls them, CR 303.4)
         Gtc.RETURN_TARGET_AND_AURAS.matchEntire(sentence)?.let { m ->
             val target = context.target(Filters.slotName(m.groupValues[2]), Filters.noun(m.groupValues[1] + m.groupValues[2]) ?: return null)
             val auras = Objects.AttachmentsOf(target, Filters.noun(m.groupValues[3]) ?: return null)
@@ -14344,6 +14381,7 @@ internal class Sentences(
         }
 
         // chunk 32
+        // m20 chunk 03b: Yarok's Wavecrasher: also "return another creature you control to its owner's hand." (not this one)
         RETURN_YOURS_TO_HAND.matchEntire(sentence)?.let { m ->
             val filter = Filters.noun(m.groupValues[1]) ?: return null
             return listOf(
@@ -19157,7 +19195,7 @@ internal class Sentences(
         // mh3 chunk 09: "the amount of life you gained this turn"
         val DEALS_DAMAGE_EQUAL_TO = Regex("""(.+?) deals damage equal to (the number of .+?|the power of .+?|the amount of .+?|the (?:exiled card|sacrificed creature)'s (?:power|toughness|mana value)|that card's (?:power|toughness|mana value)) to (any target|target .+|each opponent|that creature|each \w+ and each \w+)\.""") // stx chunk 05r: that card's (the bound card); snc chunk 08: each creature and each planeswalker; isd chunk 07: the exiled card's (neo chunk 07: mana value); bro chunk 08: the sacrificed creature's; dmu chunk 06: that creature
         // dungeons: no duration ("You may play them."): for as long as they remain exiled
-        val YOU_MAY_PLAY_EXILED = Regex("""You may (play|cast) (it|them|that card)(?: (this turn|until the end of your next turn))?\.""") // dmu chunk 05: that card // inr chunk 08: cast
+        val YOU_MAY_PLAY_EXILED = Regex("""You may (play|cast) (it|them|that card)(?: (this turn|until the end of your next turn))?( without paying their mana costs)?\.""") // dmu chunk 05: that card // inr chunk 08: cast
         val MILL_THEN_RETURN_FROM_AMONG_THEM = Regex("""Mill (\w+) cards, then return up to (\w+) (.+) from among them to your hand\.""")
         val HIM_OR_HER = setOf("him", "her")
         val AMOUNT_OF_MANA_EQUAL_TO = Regex("""an amount of (\{[WUBRGC]\}) equal to (.+)""")
@@ -19334,7 +19372,7 @@ internal class Sentences(
         // chunk 32
         val HAVE_KEYWORDS = Regex("""(.+) have ([a-z ,]+)\.""")
         val MAY_PAY_TO_CAST = Regex("""As long as (.+), you may pay (\{.+\}) to cast this spell\.""")
-        val RETURN_YOURS_TO_HAND = Regex("""Return an? (.+ you control) to its owner's hand\.""")
+        val RETURN_YOURS_TO_HAND = Regex("""Return (?:an? |(?=another ))(.+ you control) to its owner's hand\.""") // m20 chunk 03b: another
         val TARGET_DEALS_DAMAGE_TO_ITSELF = Regex("""Target (.+) deals (\d+) damage to itself\.""")
         val UNTAP_ANOTHER_TARGET = Regex("""Untap (another )?target (.+)\.""")
         val GAIN_AND_GET = Regex("""(.+?) gains? (.+?) and gets? ([+-](?:\d+|X))/([+-](?:\d+|X)) until end of turn\.""")

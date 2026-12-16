@@ -142,7 +142,8 @@ internal object Tdm {
     // beginning of your next end step, sacrifice those tokens."
     val COPY_OF_EXILED_ATTACKING_EACH_OPPONENT = Regex("""[Ff]or each opponent, create a tapped token that's a copy of the exiled card attacking that opponent\. At the beginning of your next end step, sacrifice those tokens\.""")
     // tdm chunk 10: "put up to one target noncreature, nonland card from your graveyard on top of your library"
-    val PUT_UP_TO_ONE_FROM_GRAVEYARD_ON_TOP = Regex("""[Pp]ut up to one target (.+?) from your graveyard on top of your library\.""")
+    // eld chunk 01a: also "up to one other target card" after another target (CR 115.3)
+    val PUT_UP_TO_ONE_FROM_GRAVEYARD_ON_TOP = Regex("""[Pp]ut up to one (other )?target (.+?) from your graveyard on top of your library\.""")
     // tdm chunk 10: "you may discard your hand. If you do, draw cards equal to the number of spells you've cast this turn."
     val MAY_DISCARD_HAND_DRAW_EQUAL = Regex("""[Yy]ou may discard your hand\. If you do, draw cards equal to (.+)\.""")
     // tdm chunk 10: "If a creature you control that entered this turn would deal damage, it deals twice that much damage instead."

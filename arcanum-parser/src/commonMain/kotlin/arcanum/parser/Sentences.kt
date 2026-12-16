@@ -1637,7 +1637,14 @@ internal class Sentences(
         val m = IF_INSTEAD_ALL.matchEntire(line) ?: return null
         if (m.groupValues[1].isNotEmpty() && !RulesWords.isAbilityOrFlavorWord(m.groupValues[1])) return null
         val condition = Conditions.condition(m.groupValues[2], self) ?: return null
-        val replacement = instructions(m.groupValues[3].replaceFirstChar { it.uppercase() })?.takeIf { it.targets.isEmpty() } ?: return null
+        val body = m.groupValues[3].replaceFirstChar { it.uppercase() }
+        val slots = spell.instructions.targets.filter { it.what is arcanum.api.TargetKind.Objects }
+        val replacement = instructions(body)?.takeIf { it.targets.isEmpty() }
+            // eld chunk 01a: Once and Future, "instead return those cards to your hand and exile Once and Future": "those cards" are the
+            // spell's object targets, the same targets (CR 115.3)
+            ?: slots.takeIf { it.size >= 2 }?.let { s -> instructions(body, seedTargets = spell.instructions.targets,
+                them = Objects.Union(s.map { Objects.Target(it.name) }))?.takeIf { it.targets == spell.instructions.targets } }
+            ?: return null
         return spell.copy(abilityWord = m.groupValues[1].ifEmpty { null }, instructions = spell.instructions.copy(
             steps = listOf(Step.If(condition, then = replacement.steps, otherwise = spell.instructions.steps))))
     }
@@ -3247,6 +3254,9 @@ internal class Sentences(
                 else if (enters != null && enters.to == Zone.Battlefield && enters.objects != ObjectFilter.Is(Objects.Self) &&
                     conditional?.groupValues?.get(1)?.startsWith("it ") == true) c?.let(::rvrItEntered) else c
             }
+            // eld chunk 01a: "When this creature enters, if at least three mana of the same color was spent to cast it": "it" is the object
+            // that entered, not a spell cast (CR 603.4; the permanent keeps its spell's mana, 400.7d)
+            ?.let { c -> if (trigger.events.singleOrNull() is EventPattern.ZoneChange) eldSpentOn(c, that(trigger)) else c }
         // chunk 25: "it"/"them" in the effect: the event's object, or the objects the condition is about;
         // chunk 20: "that creature" is the event's object
         val about = (interveningIf as? arcanum.api.Condition.ObjectMatches)
@@ -3626,6 +3636,16 @@ internal class Sentences(
             steps = then))).toSet()
         for (i in from until before) if (context.targets[i].name in notInThen) context.targets[i] = context.targets[i].copy(onlyIf = arcanum.api.Condition.Not(condition))
         for (i in before until context.targets.size) context.targets[i] = context.targets[i].copy(onlyIf = condition)
+    }
+
+    /** eld chunk 01a: [c] with the mana spent to cast the event's object ([Value.ManaSpent] of [EventRole.Object]) read of [it] instead. */
+    private fun eldSpentOn(c: arcanum.api.Condition, it: Objects): arcanum.api.Condition = when (c) {
+        is arcanum.api.Condition.Compare -> (c.left as? Value.ManaSpent)?.takeIf { v -> v.of == Objects.EventObject(EventRole.Object) }
+            ?.let { v -> c.copy(left = v.copy(of = it)) } ?: c
+        is arcanum.api.Condition.Or -> arcanum.api.Condition.Or(c.any.map { x -> eldSpentOn(x, it) })
+        is arcanum.api.Condition.And -> arcanum.api.Condition.And(c.all.map { x -> eldSpentOn(x, it) })
+        is arcanum.api.Condition.Not -> arcanum.api.Condition.Not(eldSpentOn(c.condition, it))
+        else -> c
     }
 
     private fun that(trigger: arcanum.api.Trigger.On): Objects = when (val event = trigger.events.first()) {
@@ -10842,7 +10862,7 @@ internal class Sentences(
             // chunk 36: "that card"; chunk 47: "put that card into your hand" is "it"
             // chunk 50: in an activated ability, "it" is the source (no event, no target)
             val source = Objects.Self.takeIf { m.groupValues[1] == "it" && context.event == null && context.targets.isEmpty() && !isSpell }
-            if (m.groupValues[1] != "them") return listOf(Step.Do(Effect.Move(context.it ?: source ?: return null, Destination(zone))))
+            if (m.groupValues[1] != "them" && m.groupValues[1] != "those cards") return listOf(Step.Do(Effect.Move(context.it ?: source ?: return null, Destination(zone))))
             context.thatMuch = Value.Count(Objects.Bound("moved"))
             return listOf(Step.Do(Effect.Move(context.them ?: return null, Destination(zone), postBind = "moved")))
         }
@@ -18600,7 +18620,8 @@ internal class Sentences(
         val UNTAP_ALL = Regex("""Untap all (.+)\.""")
         // dmr chunk 07: also "If it isn't a land card, …"
         val IF_ITS_A = Regex("""If it(?:'s| (isn't)) an? (.+?), (.+)""")
-        val PUT_IT_INTO = Regex("""(?:Put|Return) (it|them|that card) (?:into|to) (?:your|its owner's|their owner's|their owners'|their) (hand|graveyard)s?\.""")
+        // eld chunk 01a: also "those cards" (as "them")
+        val PUT_IT_INTO = Regex("""(?:Put|Return) (it|them|that card|those cards) (?:into|to) (?:your|its owner's|their owner's|their owners'|their) (hand|graveyard)s?\.""")
         val ADD_AS_SACRIFICED_COULD = Regex("""Add one mana of any type the sacrificed \w+ could produce\.""")
         // chunk 26
         // inr chunk 01: also keywords before the quoted ability ("Creatures you control have haste and "{T}: …"")
@@ -37115,8 +37136,11 @@ internal class Sentences(
         }
         // tdm chunk 10: "put up to one target noncreature, nonland card from your graveyard on top of your library"
         Tdm.PUT_UP_TO_ONE_FROM_GRAVEYARD_ON_TOP.matchEntire(sentence)?.let { m ->
-            val name = Filters.slotName(m.groupValues[1])
-            context.targets += tdmSlot(name, tdmInGraveyard(Filters.noun(m.groupValues[1]) ?: return null), min = 0)
+            // eld chunk 01a: Once and Future, "up to one other target card from your graveyard": not an object an earlier target chose (CR 115.3)
+            val earlier = if (m.groupValues[1].isEmpty()) emptyList() else context.targets.filter { it.what is TargetKind.Objects }.map { it.name }
+                .ifEmpty { return null }
+            val name = (if (earlier.isEmpty()) "" else "other ") + Filters.slotName(m.groupValues[2])
+            context.targets += tdmSlot(name, tdmInGraveyard(Filters.noun(m.groupValues[2]) ?: return null), min = 0).copy(distinctFrom = earlier)
             return listOf(Step.Do(Effect.Move(Objects.Target(name), Destination(Zone.Library, libraryPosition = 0))))
         }
         // tdm chunk 10: "Return target permanent card from your graveyard to the battlefield with a hexproof counter and an indestructible counter on it."

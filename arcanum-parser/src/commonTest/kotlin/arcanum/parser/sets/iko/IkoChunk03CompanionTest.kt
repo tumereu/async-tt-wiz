@@ -8,6 +8,7 @@ import arcanum.api.Combine
 import arcanum.api.Comparison
 import arcanum.api.Condition
 import arcanum.api.CostChange
+import arcanum.api.DeckCondition
 import arcanum.api.Effect
 import arcanum.api.EventPattern
 import arcanum.api.Instructions
@@ -37,7 +38,7 @@ class IkoChunk03CompanionTest {
     private val odd: Condition = Condition.Odd(Value.Of(NumericProperty.ManaValue, Objects.Tested, Combine.Single))
     private val oddManaValue: ObjectFilter = ObjectFilter.Where(odd)
     private val evenManaValue: ObjectFilter = ObjectFilter.Where(Condition.Not(odd))
-    private fun companion(requirement: String, eachCard: ObjectFilter? = null) = Keyword.CompanionAbility(requirement, eachCard)
+    private fun companion(requirement: String, eachCard: ObjectFilter? = null, deck: DeckCondition? = null) = Keyword.CompanionAbility(requirement, eachCard, deck)
 
     // CR 702.139a: every card of the starting deck has an even mana value (zero is even); CR 701.17a: each player mills; CR 110.2a: put
     // onto the battlefield under your control, one if able (CR 609.3), from any player's milled cards (CR 400.7: the cards in graveyards)
@@ -114,7 +115,7 @@ class IkoChunk03CompanionTest {
             modify = listOf(Modification.MultiplyAmount(2)))),
     )
 
-    // CR 702.139a: a condition on the whole deck, kept as printed; CR 603.7: the exiled cards return at the next end step (CR 400.7: new
+    // CR 702.139a, 100.2a, b: a condition on the whole deck (twenty more than the minimum deck size); CR 603.7: the exiled cards return at the next end step (CR 400.7: new
     // objects), chosen as the ability resolves (not targeted, CR 115.1)
     @Test
     fun varnisCloudWanderer() = card(
@@ -128,7 +129,7 @@ class IkoChunk03CompanionTest {
             When Varnis enters, exile any number of other nonland permanents you own and control. Return those cards to the battlefield at the beginning of the next end step.
         """,
     ) parsesTo abilities(
-        companion("Your starting deck contains at least twenty cards more than the minimum deck size."),
+        companion("Your starting deck contains at least twenty cards more than the minimum deck size.", deck = DeckCondition.MoreThanMinimumSize(20)),
         Keyword.Flying,
         triggered(entersSelf,
             Step.Choose(Choice.Objects(and(another, nonland, permanentFilter, ObjectFilter.OwnedBy(PlayerFilter.You), you), n(0), null), bind = "chosen", chooser = Players.You),
@@ -175,7 +176,7 @@ class IkoChunk03CompanionTest {
         triggered(entersSelf, doing(Effect.Draw(Players.You, count(and(another, permanentFilter, you, manaValue(Comparison.AtLeast, 3)))))),
     )
 
-    // CR 702.139a: a condition on the whole deck (different names), kept as printed; CR 603.4: "if you cast it" is checked as it triggers and
+    // CR 702.139a, 201.2: a condition on the whole deck (different names); CR 603.4: "if you cast it" is checked as it triggers and
     // resolves; CR 707.10, 707.10c: the copy, new targets allowed
     @Test
     fun quilletTheSpellhound() = card(
@@ -189,7 +190,7 @@ class IkoChunk03CompanionTest {
             When Quillet enters, if you cast it, copy target instant or sorcery spell you control. You may choose new targets for the copy.
         """,
     ) parsesTo abilities(
-        companion("Each nonland card in your starting deck has a different name."),
+        companion("Each nonland card in your starting deck has a different name.", deck = DeckCondition.DifferentNames(nonland)),
         Keyword.Flash,
         triggered(entersSelf,
             doing(Effect.CopySpell(target("spell"), newTargets = true, controller = Players.You)),
@@ -197,7 +198,7 @@ class IkoChunk03CompanionTest {
             interveningIf = Condition.CastFrom(null, Objects.Self)),
     )
 
-    // CR 702.139a: a condition on the whole deck (a shared card type), kept as printed; CR 614.12, 607.2d: the card type chosen as it enters;
+    // CR 702.139a, 205.2a: a condition on the whole deck (one card type all its nonland cards share); CR 614.12, 607.2d: the card type chosen as it enters;
     // CR 601.2f: spells of that type cost {1} less
     @Test
     fun mossmawTheHoarder() = card(
@@ -211,7 +212,7 @@ class IkoChunk03CompanionTest {
             Spells you cast of the chosen type cost {1} less to cast.
         """,
     ) parsesTo abilities(
-        companion("Each nonland card in your starting deck shares a card type."),
+        companion("Each nonland card in your starting deck shares a card type.", deck = DeckCondition.ShareACardType(nonland)),
         static(Mechanic.Replacement(EventPattern.ZoneChange(isSelf, to = Zone.Battlefield), modify = listOf(Modification.AsEnters(listOf(
             Step.Choose(Choice.CardType(), bind = "type", chooser = Players.You, remember = true)))))),
         static(Mechanic.CostChange(and(spellFilter, you, ObjectFilter.Type(CardTypeRef.Remembered("type"))), CostChange.Less(ManaCost.parse("{1}")!!, n(1)))),

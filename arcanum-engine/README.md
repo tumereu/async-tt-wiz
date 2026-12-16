@@ -210,7 +210,8 @@ sideboard is outside the game (CR 103.2a), life is the starting life (CR 103.4),
 first draw in a two-player game (CR 103.8). `Input.StartGame(StartOptions(…))` then runs CR 103 as stages, each
 committed once done (D58) and redone with its answers when it waits (D29): the starting player (given, chosen by a given
 chooser, or chosen by a player a host-answered die roll picks, CR 103.1); companion reveals in turn order when the deck
-meets the condition (CR 103.2b); the host's shuffles (D25); opening hands; mulligans (CR 103.5: declarations in turn
+meets the condition (CR 103.2b; one counting from the format's minimum deck size needs `StartOptions.minimumDeckSize`,
+else it is left to the player); the host's shuffles (D25); opening hands; mulligans (CR 103.5: declarations in turn
 order, mulligans at once, then each puts as many cards on the bottom as mulligans taken, the first free in multiplayer,
 103.5c, or as `StartOptions.freeFirstMulligan` says; actions "any time you could mulligan", 103.5b, and starting hand sizes, 103.5a: see Status); opening-hand actions
 (CR 103.6a); turn 1 from its upkeep with priority.

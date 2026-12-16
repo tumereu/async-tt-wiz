@@ -1057,9 +1057,12 @@ sealed interface Keyword : Ability {
         companion object Kind : KeywordKind { override val id: String get() = "commander-ninjutsu"; override val text: String get() = "Commander ninjutsu"; override val rule: String get() = "702.49d" }
     }
     /** Companion — a deck-construction condition (CR 702.139): [eachCard] when it is "each card in your starting deck
-     * matches", otherwise [requirement] as printed. Outside the game, its owner may pay {3} to put it into their hand
-     * as a special action once per game, during their main phase with the Stack empty (CR 702.139a, 116.2g). */
-    @Serializable @SerialName("companion") data class CompanionAbility(val requirement: String, val eachCard: ObjectFilter? = null) : Keyword {
+     * matches", [deck] when it is a condition on the starting deck as a whole, otherwise [requirement] as printed. Outside the
+     * game, its owner may pay {3} to put it into their hand as a special action once per game, during their main phase with
+     * the Stack empty (CR 702.139a, 116.2g). */
+    @Serializable @SerialName("companion") data class CompanionAbility(
+        val requirement: String, val eachCard: ObjectFilter? = null, val deck: DeckCondition? = null,
+    ) : Keyword {
         override val kind: KeywordKind get() = Kind
         companion object Kind : KeywordKind { override val id: String get() = "companion"; override val text: String get() = "Companion"; override val rule: String get() = "702.139" }
     }
@@ -1093,6 +1096,20 @@ sealed interface Keyword : Ability {
         override val text: String get() = "Craft with $printed"
         companion object Kind : KeywordKind { override val id: String get() = "craft"; override val text: String get() = "Craft"; override val rule: String get() = "702.167" }
     }
+}
+
+/** A companion condition on the starting deck as a whole, not on each card alone (CR 702.139a, b). */
+@Serializable
+sealed interface DeckCondition {
+    /** "Your starting deck contains at least twenty cards more than the minimum deck size": at least [extra] cards more than
+     * the format's minimum deck size (CR 100.2a, b). */
+    @Serializable @SerialName("more-than-minimum-size") data class MoreThanMinimumSize(val extra: Int) : DeckCondition
+    /** "Each nonland card in your starting deck has a different name": no two of the cards matching [cards] have the same
+     * name (CR 201.2). */
+    @Serializable @SerialName("different-names") data class DifferentNames(val cards: ObjectFilter) : DeckCondition
+    /** "Each nonland card in your starting deck shares a card type": one card type that every card matching [cards] has
+     * (CR 205.2a). */
+    @Serializable @SerialName("share-a-card-type") data class ShareACardType(val cards: ObjectFilter) : DeckCondition
 }
 
 /** What a gift gives the chosen opponent (CR 702.174d–i). */

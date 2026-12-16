@@ -253,6 +253,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         /** HIS-282 (problem report SG6MC4): a free 1/1 that explores as it enters: its nonland top card revealed before "Put it into your
          * graveyard?". */
         const val SCOUT = "Ember Scout"
+        /** Problem report YHQ8WZ: a free enchantment with two triggers on the other player's cast, "you gain 1 life" and "each opponent
+         * loses 1 life": their order is asked in that player's event, and Autoplay may remember it. */
+        const val SENTINEL = "Ember Sentinel"
     }
     private val DEFILER_TEXT = "As an additional cost to cast red permanent spells, you may pay 2 life. Those spells cost {R} less to cast " +
         "if you paid life this way. This effect reduces only the amount of red mana you pay."
@@ -388,6 +391,7 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("scout", Choices.SCOUT, "Creature — Merfolk Scout", "When this creature enters, it explores. (Reveal the top card of your library. " +
             "Put that card into your hand if it's a land. Otherwise, put a +1/+1 counter on this creature, then put the card back or put it into " +
             "your graveyard.)", "1", "1"),
+        free("sentinel", Choices.SENTINEL, "Enchantment", "Whenever an opponent casts a spell, you gain 1 life.\nWhenever an opponent casts a spell, each opponent loses 1 life."),
         free("twin", Choices.TWIN, "Creature — Elemental", "When this creature enters, you gain 1 life.\nWhen this creature enters, you may draw a card.", "1", "1"),
         free("tollkeeper", Choices.TOLLKEEPER, "Creature — Elemental", "When this creature enters, you may pay {1}. If you do, draw a card.", "1", "1"),
         Invented(DefinitionFace("broodraider", Choices.BROODRAIDER, typeLine = "Creature — Elemental Warrior", manaCost = "{2}{R}",

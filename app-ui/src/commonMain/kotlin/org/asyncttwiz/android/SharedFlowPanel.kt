@@ -51,6 +51,16 @@ private fun ChoiceHoldLog(decision: String?, held: String?) {
     }
 }
 
+/** Problem report YHQ8WZ: the viewer's choice panel of [decision] opening and closing, with how long it was open, for the report. */
+@Composable
+private fun ChoicePanelLog(decision: String) {
+    DisposableEffect(decision) {
+        val opened = org.asyncttwiz.appui.nanoTime()
+        AppLog.info("decision", "Choice panel of $decision opens")
+        onDispose { AppLog.info("decision", "Choice panel of $decision closes after ${(org.asyncttwiz.appui.nanoTime() - opened) / 1_000_000} ms") }
+    }
+}
+
 /**
  * Automatum's shared flows on the table (integration spec §3 I2b, I-D11): by the Stack, in the cast panel's style,
  * - the player who decides an open choice of a resolution or a trigger: the choice, its prompt the card's sentence;
@@ -106,6 +116,9 @@ fun SharedFlowHost(toolkit: TableToolkitController, play: TableBoard, scene: Tab
     // STK-027 (owner playtest 2026-11-04 #5, #6): nothing covers the board while you hold priority with something on the
     // Stack: it shows on the Stack, Resolve sits under it and a response is cast the usual way
     if (decision == null && holder == viewer) return
+    // STK-261, STK-237, HIS-095 (problem report YHQ8WZ): the viewer's own question on a board playback passes by (answered by Autoplay or
+    // further along) opens nothing ([SharedFlowController.answering] says why, in the log)
+    if (decision != null && decision.player.value == viewer && flows.answering == null) return
     // CMB-033: a division of combat damage has a panel of its own; one made by itself shows nothing meanwhile
     val dialog = decision is Decision.Divide && flow.division != null
     // CMB-033 (owner, 2026-11-05): divisions open attached to the combat band, never above the hand
@@ -133,7 +146,9 @@ fun SharedFlowHost(toolkit: TableToolkitController, play: TableBoard, scene: Tab
     AboveHand(handRow(scene, viewer), place) {
         CompositionLocalProvider(LocalChoiceFrame provides ChoiceFrame(viewer)) {
         when {
-            decision != null && flows.answering != null -> when {
+            decision != null && flows.answering != null -> {
+                ChoicePanelLog("${decision::class.simpleName} ${decision.id.value} of ${decision.player.value.take(8)}")
+                when {
                 flows.targeting -> flows.pick?.let { pick ->
                     FlowTargetBar(flows, flow, play, pick, decisionSource(flows, flow, play, viewer, decision), names)
                 }
@@ -143,6 +158,7 @@ fun SharedFlowHost(toolkit: TableToolkitController, play: TableBoard, scene: Tab
                 }
                 else -> DecisionPanel(flows, flow, play, names, decision, forOther = decision.player.value != viewer,
                     otherName = name(decision.player.value))
+                }
             }
             // I-D56 §14: the waiting bar ([EngineAsyncHost]) says what the other player decides; nobody chooses or passes
             // for them (STK-031, STK-038 gone)

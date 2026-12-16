@@ -107,6 +107,11 @@ interface EngineRoutes {
      * panel opens (a play shown still flying or showing, the top entry's arrows, the board's steps up to it), or null. */
     fun choiceHeld(): String? = null
 
+    /** STK-261, STK-237, HIS-095 (problem report YHQ8WZ): why the viewer's own [decision], asked on [play], isn't theirs to answer on this
+     * table now: it isn't the very question asked where the game really rests (playback passes it by, a remembered answer or
+     * one given further along takes it); null when it is. */
+    fun notAskedWhereItRests(decision: arcanum.engine.decision.Decision, play: TableBoard): String? = null
+
     /** HIS-112: whether a play shows large in the middle of the table: the Stack line and the wait's words give way. */
     fun showing(): Boolean = false
 
@@ -325,6 +330,17 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
     var choiceHold: () -> String? = { null }
 
     override fun choiceHeld(): String? = choiceHold()
+
+    override fun notAskedWhereItRests(decision: arcanum.engine.decision.Decision, play: TableBoard): String? {
+        // The point the view comes to rest at ([real]): a stop in playback (an assumed answer in Control, STK-237) rests on its
+        // question; with no rest point or landing ahead, the live board
+        val real = real(play)
+        val there = real.board.engine?.state?.pending?.decision
+        if (there == decision) return null
+        val where = when { real.landing -> "where the device's own steps land"; real.rest -> "at the rest point ahead"; else -> "on the live board" }
+        return "status ${status()?.let { it::class.simpleName }}, the game rests $where (${real.status?.let { it::class.simpleName }}) " +
+            "asking ${there?.let { "${it::class.simpleName} ${it.id.value} of ${it.player.value.take(8)}" } ?: "nothing of anyone"}"
+    }
 
     /**
      * HIS-110 (owner, 2026-11-12: OK dismissed late): the reveals this table's OK dismissed whose dismissal the engine thread

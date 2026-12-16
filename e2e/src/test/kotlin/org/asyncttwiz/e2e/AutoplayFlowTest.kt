@@ -32,7 +32,8 @@ class AutoplayFlowTest : E2e() {
     // STK-232, STK-236, STK-237, STK-026, HIS-095 (Autoplay, owner 2026-12-06): Alice answers her Ember Watcher's "you may gain 1 life"
     // yes with Remember on in Bob's turn; Bob's phone learns it. Alice leaves; Bob casts again and his phone gives her remembered
     // yes for her: she gains the life, his game goes on to his main phase without waiting for her, and her catch-up playback on
-    // her return (Quick) doesn't stop at the answer given for her
+    // her return (Quick) doesn't stop at the answer given for her. Problem report YHQ8WZ (STK-237, HIS-095): nor does her panel
+    // flash open on the board asking it as playback draws it, in her catch-up or live with her at the table
     @Test fun theOtherPlayersPhoneGivesARememberedYesWhileTheyAreAway() {
         startGame(TestDeck("Watchers", listOf(TestCards.watcher to 40)), TestDeck("Pups", listOf(TestCards.pup to 40)))
         bothOpen()
@@ -76,16 +77,100 @@ class AutoplayFlowTest : E2e() {
         alice.back()
         var stopped = false
         everyRun += { if (alice.game?.shown?.status is GameDevice.Status.Stopped) stopped = true }
+        // YHQ8WZ: her "you may" panel (its Yes, its Remember switch) never opens on a board playback passes by
+        var panelSeen: String? = null
+        everyRun += {
+            if (panelSeen == null && (alice.shows(hasText("Yes")) || alice.showsControl("Remember")))
+                panelSeen = "at ${alice.game?.shown?.status}, her life ${alice.state.player(alice.me).life}"
+        }
         waitUntil("Alice caught up") {
             if (alice.showsWatch() && alice.game?.shown?.status == GameDevice.Status.CatchUp) alice.tapToWatch()
             alice.state.player(alice.me).life == 22 && alice.game?.shown?.behind == false
         }
         assertFalse(stopped, "no playback stop at the answer given for her")
+        assertEquals(null, panelSeen, "no panel of hers opened in her catch-up")
+        // YHQ8WZ, live: Bob casts again with Alice at the table; his phone gives her yes, her table plays it without her panel
+        bobCastsAPup(aliceAlong = true)
+        waitUntil("Alice's table at her third life gained", along = listOf(bob)) {
+            alice.state.player(alice.me).life == 23 && alice.game?.shown?.behind == false && bob.inOwnMain() && bob.state.stack.isEmpty()
+        }
+        assertFalse(stopped, "no playback stop at the answer given for her, live")
+        assertEquals(null, panelSeen, "no panel of hers opened live")
         // STK-237, HIS-239: an event of its own in the game log: to Bob his assumption of her answer, to her her own
         bob.openGameLog(this)
         waitUntil("Bob's log naming her answer") { bob.gameLogLines().any { "${alice.name} chose yes (assumed) · " in it } }
         alice.openGameLog(this)
         waitUntil("Alice's log naming her answer") { alice.gameLogLines().any { it.startsWith("You chose") } }
+        assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")
+    }
+
+    // STK-261, STK-237, STK-233, HIS-095 (problem report YHQ8WZ): Alice orders her Ember Sentinel's two triggers on Bob's cast with Remember on;
+    // Bob's phone learns it. On his next casts his phone gives her order for her in his event: her table plays it without her order
+    // panel opening (nor its Remember switch), live with her at the table and in her catch-up on her return
+    @Test fun aRememberedOrderGivenOnTheOtherPhoneOpensNoPanelInPlayback() {
+        startGame(TestDeck("Sentinels", listOf(TestCards.sentinel to 40)), TestDeck("Pups", listOf(TestCards.pup to 40)))
+        bothOpen()
+        bothKeep(bobAway = false)
+        alice.playFromHand("Ember Sentinel", this)
+        waitUntil("the Sentinel on Alice's battlefield", along = listOf(bob)) { alice.field("Ember Sentinel").isNotEmpty() && alice.inOwnMain() }
+        alice.hold("To combat")
+        waitUntil("Bob's Main 1", along = listOf(alice)) { bob.inOwnMain() && bob.state.turn.active == bob.me }
+        fun life() = alice.state.player(alice.me).life
+        /** Bob casts a Pup and presses Resolve until his Stack is empty (STK-213); [ordering]: Alice orders her triggers meanwhile. */
+        fun bobCastsAPup(aliceAlong: Boolean, ordering: Boolean = false) {
+            val before = bob.state.player(alice.me).life
+            bob.playFromHand("Ash Pup", this)
+            if (ordering) {
+                waitUntil("Alice asked the order of her Sentinel's triggers", along = listOf(bob)) { alice.shows(order) && alice.settled(this) }
+                alice.described("Remember").performClick()
+                waitUntil("Remember on") { alice.shows(androidx.compose.ui.test.hasContentDescription("Remember") and isOn()) }
+                alice.tapDecided { alice.text("OK").performClick() }
+            }
+            waitUntil("Bob's Stack resolved, his Main 1 again", along = if (aliceAlong) listOf(alice) else emptyList()) {
+                if (bob.stepArrow() == "Resolve" && bob.settled(this)) bob.once { bob.tap("Resolve") }
+                bob.state.player(alice.me).life == before + 1 && bob.state.stack.isEmpty() && bob.inOwnMain() &&
+                    bob.engine { device.session.pending.isEmpty() }
+            }
+        }
+        bobCastsAPup(aliceAlong = true, ordering = true)
+        waitUntil("her order remembered and Bob's phone told") {
+            alice.remembered().singleOrNull() is Remembered.Order && bob.engine { device.opponentAutoplay.remembered.size } == 1
+        }
+        waitUntil("all of Alice's on the server, her table caught up", along = listOf(bob)) {
+            alice.engine { device.session.pending.isEmpty() } && alice.game?.shown?.behind == false && life() == 21
+        }
+        // Her table's toolkit, as her table composes (what the panel, the hand's dimming and the main button's OK go by)
+        var toolkit: org.asyncttwiz.android.TableToolkitController? = null
+        org.asyncttwiz.android.TableProbes.composedWith = { me, inputs ->
+            if (me == alice.me.value) inputs.filterIsInstance<org.asyncttwiz.android.TableToolkitController>().firstOrNull()?.let { toolkit = it }
+        }
+        var panelSeen: String? = null
+        everyRun += {
+            val t = toolkit
+            val why = when {
+                alice.shows(order) || alice.showsControl("Remember") -> "her order panel"
+                t != null && t.flows.answering != null -> "her question answered on her table"
+                t != null && t.current()?.let(t::handDimmed) == true -> "her hand dimmed"
+                alice.stepArrow() == "OK" -> "the main button's OK"
+                else -> null
+            }
+            if (panelSeen == null && why != null) panelSeen = "$why at ${alice.game?.shown?.status}, her life ${life()}"
+        }
+        // Live: Alice at the table
+        bobCastsAPup(aliceAlong = true)
+        waitUntil("Alice's table caught up", along = listOf(bob)) { life() == 22 && alice.game?.shown?.behind == false }
+        assertEquals(null, panelSeen, "no order panel of hers opened live")
+        // Her catch-up on her return
+        away(alice, bob)
+        bobCastsAPup(aliceAlong = false)
+        alice.back()
+        waitUntil("Alice caught up") {
+            if (alice.showsWatch() && alice.game?.shown?.status == GameDevice.Status.CatchUp) alice.tapToWatch()
+            life() == 23 && alice.game?.shown?.behind == false
+        }
+        assertEquals(null, panelSeen, "no order panel of hers opened in her catch-up")
+        org.asyncttwiz.android.TableProbes.composedWith = null
+        assertEquals(3, alice.orders().size, "her three orders, two given for her")
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")
     }
 

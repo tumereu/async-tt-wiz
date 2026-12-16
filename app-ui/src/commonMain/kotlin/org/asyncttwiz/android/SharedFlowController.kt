@@ -65,6 +65,9 @@ class SharedFlowController(
     /** CMB-098: whether the viewer's costs panel is open on a board: the payment its declaration asks is then made on the table
      * ([declarationPayment]). */
     private val costPanel: (TableBoard) -> Boolean = { false },
+    /** STK-261, STK-237, HIS-095 (problem report YHQ8WZ): why the viewer's own decision on a board isn't theirs to answer on the table
+     * now ([EngineRoutes.notAskedWhereItRests]), or null. */
+    private val notAskedWhereItRests: (Decision, TableBoard) -> String? = { _, _ -> null },
 ) : FlowQuestions {
     /** The take-backs counted when the shown choice opened ([takeBacks]). */
     private var shownAt = 0L
@@ -171,8 +174,36 @@ class SharedFlowController(
         }
     }
 
-    /** The open decision, when the viewer answers it: theirs, or the other player's after "Choose for them". */
-    val answering: Decision? get() = view?.decision?.takeIf { it.player.value == viewer || choosingFor == it.id.value }
+    /**
+     * The open decision, when the viewer answers it: theirs, or the other player's after "Choose for them". STK-237, HIS-095
+     * (problem report YHQ8WZ): the viewer's own question only where the game really rests on it ([notAskedWhereItRests]): one
+     * that playback passes by (answered by Autoplay or further along already) opens no panel, dims no hand and gives the main
+     * button no OK; a stop at an assumed answer in Control rests on it.
+     */
+    val answering: Decision? get() {
+        val shown = view ?: return null
+        val decision = shown.decision ?: return null
+        if (choosingFor == decision.id.value) return decision
+        if (decision.player.value != viewer) return null
+        // The board's own question (the flow may have made engine-automatic answers on it), compared whole (STK-030)
+        val passing = notAskedWhereItRests(shown.play.engine?.state?.pending?.decision ?: decision, shown.play)
+        logRest(decision, passing)
+        return decision.takeIf { passing == null }
+    }
+
+    /** The viewer's own question and why it was held back ([answering]) as logged last. */
+    private var restLogged: Pair<String, String?>? = null
+
+    /** The report learns why the viewer's own question opens or is held back, once per change. */
+    private fun logRest(decision: Decision, passing: String?) {
+        val key = decision.id.value to passing
+        if (key == restLogged) return
+        val opening = restLogged?.first == decision.id.value || passing != null
+        restLogged = key
+        if (passing != null) AppLog.info("decision", "Own question ${decision::class.simpleName} ${decision.id.value} on a board playback passes " +
+            "by: no panel, no dimming, no OK (STK-237, HIS-095): $passing")
+        else if (opening) AppLog.info("decision", "Own question ${decision::class.simpleName} ${decision.id.value} is where the game rests now: it is answered here")
+    }
 
     /** The open decision the viewer answers when it is picked on the table: targets, or (D1) a choice of battlefield
      * permanents ([TablePick]). */

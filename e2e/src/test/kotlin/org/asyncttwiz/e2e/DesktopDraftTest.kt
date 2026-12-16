@@ -57,7 +57,10 @@ class DesktopDraftTest : E2e() {
         waitUntil("Alice's pick screen") { alice.shows(hasTestTag("pod-pick-card-$keyed")) }
         card(burned).performMouseInput { moveTo(center); press(androidx.compose.ui.test.MouseButton.Secondary); release(androidx.compose.ui.test.MouseButton.Secondary) }
         waitUntil("a right-click burned the first card") { marked(burned, "Burn") }
-        card(clicked).performMouseInput { click() }
+        // The mouse comes onto the card before it clicks, as a real one does: Compose's `click()` alone presses where the pointer was
+        // never seen to enter, and the card's hover record stays stale: the mouse coming back later brought it no Enter, so its
+        // quick look never came (full-verify 0.3.10, 0.3.9; WEB-117)
+        card(clicked).performMouseInput { moveTo(center); click() }
         waitUntil("a click kept the second") { marked(clicked, "Keep") }
         // WEB-044, WEB-094 (owner playtest 2026-11-15): the marks and the trays' chips half as large again as the phone's
         fun height(matcher: SemanticsMatcher) = alice.nodes(matcher).onFirst().fetchSemanticsNode().boundsInRoot.height

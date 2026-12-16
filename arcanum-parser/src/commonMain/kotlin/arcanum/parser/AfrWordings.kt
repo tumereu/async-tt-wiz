@@ -96,7 +96,8 @@ internal object Afr {
     // afr chunk 06: the predicate "is a Werewolf" ("…, gains trample, and is a Werewolf")
     val IS_SUBTYPES_PREDICATE = Regex("""is an? ((?:[A-Z]\w+ )*[A-Z]\w+)""")
     // afr chunk 06: "Until end of turn, this creature has base power and toughness 5/3, gains trample, and is a Werewolf."
-    val UNTIL_EOT_BASE_PT_LIST = Regex("""Until end of turn, (.+?) has base power and toughness (\d+)/(\d+), ([^.]+, and [^.]+)\.""")
+    // eld chunk 04a: also "… has base power and toughness 10/10 and gains trample." (two parts)
+    val UNTIL_EOT_BASE_PT_LIST = Regex("""Until end of turn, (.+?) has base power and toughness (\d+)/(\d+)(?:, ([^.]+, and [^.]+)| and ([^.]+))\.""")
     val LIST_SEPARATOR = Regex(""", (?:and )?""")
     // afr chunk 06: pack tactics, "you attacked with creatures with total power 6 or greater this combat"
     val ATTACKED_WITH_TOTAL_POWER = Regex("""you attacked with creatures with total power (\d+) or greater this combat""")

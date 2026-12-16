@@ -305,7 +305,8 @@ internal object Filters {
         }
         // blb chunk 05: "equipped creatures you control" (plural: every creature with an Equipment; "equipped creature" is the
         // one this Equipment is attached to, CR 301.5)
-        EQUIPPED_PLURAL.matchEntire(phrase)?.let { m ->
+        // thb chunk 12: "enchanted creatures or enchantment creatures" lists alternatives: "enchanted" belongs to the first one only
+        EQUIPPED_PLURAL.matchEntire(phrase)?.takeUnless { " or " in it.groupValues[2] && !CONTROLLED.containsMatchIn(it.groupValues[2]) }?.let { m ->
             val attachment = ObjectFilter.Sub(Subtype(if (m.groupValues[1] == "equipped") "Equipment" else "Aura"))
             return all(ObjectFilter.Attached(attachments = attachment), noun(m.groupValues[2]) ?: return null)
         }

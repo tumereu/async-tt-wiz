@@ -214,7 +214,12 @@ internal class WorkBoard(
 
     override fun basePower(id: ObjectId): Int? = basePowers[id]
 
-    fun copy(): WorkBoard = WorkBoard(state, LinkedHashMap(work), reads, creators).also { it.basePowers = basePowers }
+    /** thb fixes: the devotion-modifying abilities as layer 3 left them, once it is done (CR 700.5a). */
+    var devotionAbilities: Map<ObjectId, List<AbilityInstance>>? = null
+
+    override fun devotionAbilities(id: ObjectId): List<AbilityInstance>? = devotionAbilities?.let { it[id].orEmpty() }
+
+    fun copy(): WorkBoard = WorkBoard(state, LinkedHashMap(work), reads, creators).also { it.basePowers = basePowers; it.devotionAbilities = devotionAbilities }
 }
 
 /** A continuous effect (CR 611) while the layers are worked out. */
@@ -307,6 +312,11 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         if (traced.isNotEmpty()) base = traced.mapNotNull { id -> board.work[id]?.chars?.let { id to it } }.toMap()
         Layers.ORDER.forEach { layer ->
             runLayer(board, layer)
+            // thb fixes: devotion sees the permanents as they are after layers 1–3 (CR 700.5a)
+            if (layer == Layer.Text) board.devotionAbilities = board.work.mapNotNull { (id, p) ->
+                p.chars.abilities.filter { inst -> (inst.ability as? arcanum.api.Ability.Static)?.mechanics?.any { it is Mechanic.DevotionIncrease } == true }
+                    .takeIf { it.isNotEmpty() }?.let { id to it }
+            }.toMap()
             if (layer == Layer.Type) afterTypes(board)
             // lci: base power is the power after layer 7b (CR 208.4b, 613.4b); effects in 7c and later read it from here
             if (layer == Layer.PowerToughnessSet) board.basePowers = board.work.mapNotNull { (id, p) ->
@@ -880,7 +890,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             )
         }
         val players = state.players.associate { it.id to PlayerView(it.id, it.life, playerMechanics[it.id].orEmpty(), it.statuses) }
-        return playable(View(objects, players, GameView(state.statuses, rules)))
+        return playable(View(objects, players, GameView(state.statuses, rules), board.devotionAbilities.orEmpty()))
     }
 
     /**

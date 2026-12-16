@@ -5469,6 +5469,9 @@ internal class Sentences(
                 Ability.Static(listOf(Mechanic.LoseAbilities(), Mechanic.GainAbilities(listOf(granted))), affects = attached))
         }
         // thb chunk 02: Pharika's Spawn: "This creature escapes with two +1/+1 counters on it. When it enters this way, [effect]" (escaped: CR 702.138c)
+        // thb fixes: the trigger linked to "escapes with" (CR 702.138c, 603.11) is read as "When this creature enters, if it escaped" (CR 603.4):
+        // the same, since the replacement applies exactly when it escaped (also with no effect), "escaped" never changes for the permanent
+        // (still true as last known on resolution), and a permanent without the "escapes with" ability lacks the trigger too
         Thb.ESCAPES_WITH_THEN_WHEN_ENTERS_THIS_WAY.matchEntire(line)?.let { m ->
             val first = line(m.groupValues[1]) as? Ability.Static ?: return@let
             val second = line("When this creature enters, if it escaped, ${m.groupValues[2]}")?.takeIf { it !is Ability.Unparsed } ?: return@let
@@ -5562,15 +5565,16 @@ internal class Sentences(
             val filter = if (yours) Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.You)) else noun
             return listOf(Step.Do(Effect.Draw(Players.You, Value.Count(Objects.AttachmentsOf(host, filter)))))
         }
-        // thb chunk 09a: Whirlwind Denial: "For each spell and ability your opponents control, counter it unless its controller pays {4}." (each
-        // one's controller decides for it, one at a time, CR 118.12, 701.6a)
+        // thb chunk 09a: Whirlwind Denial: "For each spell and ability your opponents control, counter it unless its controller pays {4}." (CR
+        // 118.12a, 701.6a)
+        // thb fixes: the controllers choose whether to pay in turn order (APNAP), then the unpaid ones are countered at once (CR 101.4, 608.2e)
         Thb.FOR_EACH_SPELL_AND_ABILITY_COUNTER_UNLESS.matchEntire(sentence)?.let { m ->
             val cost = ManaCost.parse(m.groupValues[2]) ?: return@let
             val theirs = Filters.all(ObjectFilter.Or(listOf(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell),
                 ObjectFilter.Category(arcanum.api.ObjectCategory.StackAbility))), ObjectFilter.ControlledBy(PlayerFilter.Opponent))
             val it = Objects.Bound("it")
             return listOf(Step.ForEach(arcanum.api.Each.Objects(Objects.Each(theirs)), bind = "it",
-                steps = unlessPays(Players.ControllerOf(it), Cost(listOf(CostPart.Mana(cost))), listOf(Step.Do(Effect.Counter(it))))))
+                steps = unlessPays(Players.ControllerOf(it), Cost(listOf(CostPart.Mana(cost))), listOf(Step.Do(Effect.Counter(it)))), together = true))
         }
         // thb chunk 08a: Nessian Boar: "that creature's controller draws a card." (the creature the trigger names: the blocker in a "becomes
         // blocked by a creature" trigger, as it last existed if it left, CR 608.2h)
@@ -9102,11 +9106,13 @@ internal class Sentences(
                     Step.Do(Effect.DealDamage(arcanum.api.Recipients(players = Players.You), Value.Fixed(m.groupValues[3].toInt()), source = Objects.Self)))))
         }
         // thb chunk 03: Medomai's Prophecy chapter III: "When you cast a spell with the chosen name for the first time this turn, [effect]" (a
-        // delayed trigger for this turn, CR 603.7b; once, since only the first cast of that name this turn counts; the name chosen by chapter II)
+        // delayed trigger for this turn, CR 603.7b; the name chosen by chapter II)
+        // thb fixes: only the turn's first cast of that name counts (nthThisTurn = 1), so a cast earlier this turn, before the chapter, leaves
+        // none to reward (CR 603.7b, 603.2)
         Thb.WHEN_CAST_CHOSEN_NAME_FIRST_TIME.matchEntire(sentence)?.let { m ->
             val then = effect(m.groupValues[1].replaceFirstChar { it.uppercase() }.let { if (it.endsWith(".")) it else "$it." }, context) ?: return@let
             return listOf(Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(listOf(EventPattern.Cast(
-                Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.RememberedName(CHOSEN_NAME)), PlayerFilter.You))),
+                Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.RememberedName(CHOSEN_NAME)), PlayerFilter.You)), nthThisTurn = 1),
                 Instructions(steps = then), duration = arcanum.api.Duration.EndOfTurn)))
         }
         // dsk chunk 11: "When you next cast an instant or sorcery spell this turn, copy that spell." (a delayed trigger, once,
@@ -11690,8 +11696,13 @@ internal class Sentences(
         }
         // "[A], then [B].": tried last, after the wordings that contain ", then" themselves.
         THEN.matchEntire(sentence)?.let { m ->
+            val targetsBefore = context.targets.size
             // mkm chunk 02: "you gain 2 life, surveil 2, then investigate" (a list: "[A], [B], then [C]")
             val first = effect(m.groupValues[1] + ".", context) ?: listOfEffects(m.groupValues[1], context) ?: return null
+            // thb fixes: "Exile another target creature, then put a +1/+1 counter on it": a target the first part moves to a public zone is
+            // found there by the rest of the effect (CR 400.7j), so "it" is the card it became, not the target left behind nor a trigger's
+            // object (CR 608.2c); bound only when the second part names it
+            movedTargetThen(first, targetsBefore, m.groupValues[2], context)?.let { return it }
             // woe chunk 02: the second part may change the first ("return it to the battlefield …, then create a Role token attached to it")
             modify(m.groupValues[2].replaceFirstChar { it.uppercase() }, first, context)?.let { return it }
             // mom chunk 07: "Each opponent discards three cards, then mills three cards.": a half that is only a verb phrase keeps the subject
@@ -11729,6 +11740,29 @@ internal class Sentences(
                 at = sentence.indexOf(" and ", at + 5)
             }
         }
+        return null
+    }
+
+    /** thb fixes: "[move target X to a public zone], then [B]" where [B] says "it" or "that card": [first] with the moved card bound
+     * ("exiled"/"moved") and [B] read with "it" meaning that card (CR 400.7j, 608.2c); null when [first] doesn't end so (moving a target
+     * this sentence named) or [B] doesn't name it. */
+    private fun movedTargetThen(first: List<Step>, targetsBefore: Int, rest: String, context: Context): List<Step>? {
+        if (!Regex("""\b(it|that card)\b""").containsMatchIn(rest)) return null
+        val move = ((first.lastOrNull() as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.postBind == null && it.preBind == null } ?: return null
+        val slot = (move.objects as? Objects.Target)?.slot ?: return null
+        if (context.targets.drop(targetsBefore).none { it.name == slot }) return null
+        if (move.to.zone !in setOf(Zone.Exile, Zone.Graveyard, Zone.Battlefield)) return null
+        val name = if (move.to.zone == Zone.Exile) "exiled" else "moved"
+        val outerIt = context.it
+        val targets = context.targets.size
+        context.it = Objects.Bound(name)
+        val bound = first.dropLast(1) + Step.Do(move.copy(postBind = name))
+        val read = modify(rest.replaceFirstChar { it.uppercase() }, bound, context)
+            ?: effect(rest.replaceFirstChar { it.uppercase() }, context)?.let { bound + it }
+        val json = read?.let { kotlinx.serialization.json.Json.encodeToString(kotlinx.serialization.builtins.ListSerializer(Step.serializer()), it) }
+        if (read != null && json != null && json.contains("\"name\":\"$name\"")) return read
+        context.it = outerIt
+        while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex)
         return null
     }
 

@@ -25,6 +25,7 @@ internal class ViewBoard(override val state: GameState, val view: View) : Board 
     override fun hasMechanic(id: ObjectId, mechanic: (arcanum.api.Mechanic) -> Boolean): Boolean = view[id]?.has(mechanic) == true
     override fun appliedMechanicsOf(id: ObjectId): List<arcanum.engine.view.AppliedMechanic> = view[id]?.mechanics.orEmpty()
     override fun basePower(id: ObjectId): Int? = view[id]?.basePower
+    override fun devotionAbilities(id: ObjectId): List<arcanum.engine.view.AbilityInstance> = view.devotionAbilities[id].orEmpty()
 }
 
 /** Last known information (CR 608.2h, 603.10): what an object was as it left its zone, read from the tagged events

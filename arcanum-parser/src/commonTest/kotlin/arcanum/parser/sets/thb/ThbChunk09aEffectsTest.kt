@@ -91,8 +91,9 @@ class ThbChunk09aEffectsTest {
             shuffle),
     )
 
-    // CR 701.6a (counter), 118.12 (unless its controller pays: each controller decides for each of their spells and abilities); 115.1 (no
-    // targets); 113.1c (abilities on the Stack)
+    // CR 701.6a (counter), 118.12a (unless its controller pays: each controller decides for each of their spells and abilities); 101.4, 608.2e
+    // (together: the controllers decide in turn order, then the unpaid ones are countered at once); 115.1 (no targets); 113.1c (abilities on
+    // the Stack)
     @Test
     fun cycloneRefusal() = card(
         name = "Cyclone Refusal",
@@ -103,7 +104,7 @@ class ThbChunk09aEffectsTest {
         spell(Step.ForEach(Each.Objects(Objects.Each(and(or(spellFilter, ObjectFilter.Category(ObjectCategory.StackAbility)), opponents))), bind = "it",
             steps = listOf(
                 Step.Pay(manaCost("{4}"), payer = Players.ControllerOf(Objects.Bound("it")), bind = "paid"),
-                ifThen(Condition.Not(Condition.Did("paid")), Step.Do(Effect.Counter(Objects.Bound("it"))))))),
+                ifThen(Condition.Not(Condition.Did("paid")), Step.Do(Effect.Counter(Objects.Bound("it"))))), together = true)),
     )
 
     // CR 714.2b (chapter abilities); 115.1 (target opponent), 701.26a (tap); 502.3 + 611.2 (each tapped permanent skips its own controller's next

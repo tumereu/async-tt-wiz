@@ -422,7 +422,8 @@ internal class Sentences(
                 // effects in the chapter the name is only used by them
                 val body = instructions(modeBody(m.groupValues[2])) ?: return null
                 return Ability.Triggered(arcanum.api.Trigger.Chapter(chapters), body.copy(steps = body.steps.map {
-                    if (body.steps.size == 1 && it is Step.Choose && it.choice is arcanum.api.Choice.CardName && it.bind == CHOSEN_NAME) it.copy(remember = true) else it }), abilityWord = word)
+                    // thb sweep: so is any other lone choice ("I — Choose a creature type." for "creatures of the chosen type" in chapter II)
+                    if (body.steps.size == 1 && it is Step.Choose) it.copy(remember = true) else it }), abilityWord = word)
             }
         }
         // "Channel — [ability]": an ability word, no rules meaning (CR 207.2c). Keywords with a dash ("Ward—{2}") have
@@ -4376,8 +4377,8 @@ internal class Sentences(
                 }
             }
         } finally { announcedX = outerX }
-        val base = Instructions(targets = context.targets, steps = dropUnreadPutNames(localExileReturns(followTargetsToBattlefield(steps))),
-            replacements = context.replacements)
+        val base = Instructions(targets = context.targets, steps = delayedEventReferences(dropUnreadPutNames(localExileReturns(followTargetsToBattlefield(steps))),
+            context.targets), replacements = context.replacements)
         val result = if (itNumber != null) base.withX(itX ?: return null) else if (x == null) base else base.withX(x)
         // one fixes: a spell or activated ability has no event player: "that player" (read without context as the event's player, as in "where X
         // is the number of artifacts that player controls") is the player the instructions named before ("Choose target opponent.", CR 608.2c)
@@ -39919,6 +39920,41 @@ internal fun selfAfterInGraveyard(instructions: Instructions): Instructions {
     val before = json.encodeToJsonElement(Instructions.serializer(), instructions)
     val walked = walk(before)
     return if (walked == before) instructions else json.decodeFromJsonElement(Instructions.serializer(), walked)
+}
+
+/** thb sweep: "that creature" in a delayed trigger that waits for a step ("destroy that creature at end of combat", "sacrifice that creature at
+ * the beginning of the next end step"): that trigger has its own event, which names no object (CR 603.7c), so a reference to the creating
+ * trigger's event object read inside it means the object as the creating ability resolves: the object target named before, the nearer
+ * antecedent (CR 608.2c), else that event's object, named now ([Step.Bind] before the steps). [steps] unchanged when no such reference. */
+internal fun delayedEventReferences(steps: List<Step>, targets: List<TargetSlot>): List<Step> {
+    val json = kotlinx.serialization.json.Json
+    val target = targets.lastOrNull { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) }
+    val roles = linkedMapOf<kotlinx.serialization.json.JsonElement, String>()
+    fun eventName(role: kotlinx.serialization.json.JsonElement): String =
+        roles.getOrPut(role) { "event " + ((role as? kotlinx.serialization.json.JsonObject)?.get("type") as? kotlinx.serialization.json.JsonPrimitive)?.content }
+    fun replaceRefs(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when (e) {
+        is kotlinx.serialization.json.JsonObject -> if ((e["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "event" && e["role"] != null)
+            json.encodeToJsonElement(Objects.serializer(), target ?: Objects.Bound(eventName(e["role"]!!)))
+        else kotlinx.serialization.json.JsonObject(e.mapValues { replaceRefs(it.value) })
+        is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { replaceRefs(it) })
+        else -> e
+    }
+    fun walk(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when (e) {
+        is kotlinx.serialization.json.JsonObject -> {
+            val events = ((e["trigger"] as? kotlinx.serialization.json.JsonObject)?.get("events") as? kotlinx.serialization.json.JsonArray).orEmpty()
+            if ((e["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "delayed-trigger" && events.isNotEmpty() &&
+                events.all { ((it as? kotlinx.serialization.json.JsonObject)?.get("type") as? kotlinx.serialization.json.JsonPrimitive)?.content == "step-begins" })
+                kotlinx.serialization.json.JsonObject(e.mapValues { (k, v) -> if (k == "instructions") replaceRefs(v) else v })
+            else kotlinx.serialization.json.JsonObject(e.mapValues { walk(it.value) })
+        }
+        is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { walk(it) })
+        else -> e
+    }
+    val before = json.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(Step.serializer()), steps)
+    val walked = walk(before)
+    if (walked == before) return steps
+    val read = json.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(Step.serializer()), walked)
+    return roles.map { (role, name) -> Step.Bind(Objects.EventObject(json.decodeFromJsonElement(EventRole.serializer(), role)), name) }.filter { it !in read } + read
 }
 
 /** [step] with every [from] in it replaced by [to] (the JSON form, as [renameTargetSlot] walks it). */

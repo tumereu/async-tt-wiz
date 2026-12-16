@@ -268,15 +268,22 @@ internal object Mana {
     }
 
     /** thb chunk 07a: what each of [colors] would make when [amount] reads a colour that is chosen as the mana is made and not chosen yet
-     * ("an amount of mana of that color equal to your devotion to that color", CR 605.3b, 700.5); null when it reads none. */
-    private fun perChosenColor(eval: Evaluator, amount: Value, colors: List<Color?>): Map<Color, Int>? {
-        val unbound = (amount as? Value.DevotionTo)?.colors.orEmpty().filterIsInstance<arcanum.api.ColorRef.Chosen>().map { it.name }
-            .filter { eval.ctx.names[it] == null }
+     * ("an amount of mana of that color equal to your devotion to that color", CR 605.3b, 700.5); null when it reads none. thb sweep: any
+     * amount that reads it ("equal to the number of permanents you control of that color"), not only devotion. */
+    private fun perChosenColor(eval: Evaluator, kind: ManaKind.Choose, colors: List<Color?>): Map<Color, Int>? {
+        val amount = kind.amount
+        val read = kotlinx.serialization.json.Json.encodeToString(Value.serializer(), amount)
+        val unbound = CHOSEN_COLOR_IN_JSON.findAll(read).map { it.groupValues[1] }.distinct().filter { eval.ctx.names[it] == null }.toList()
         if (unbound.isEmpty()) return null
-        return colors.filterNotNull().associateWith { c ->
+        // the colours the mana is made in are the chosen one itself, not chosen yet: any colour may be chosen (CR 605.3b)
+        val among = colors.filterNotNull().ifEmpty { if (kind.colors.orEmpty().all { it is arcanum.api.ColorRef.Chosen && it.name in unbound }) Color.all else emptyList() }
+        return among.associateWith { c ->
             eval.with(eval.ctx.copy(names = unbound.fold(eval.ctx.names) { b, n -> b.with(n, NamedValue.Colors(listOf(c))) })).value(amount)
         }
     }
+
+    /** thb sweep: a chosen colour ([arcanum.api.ColorRef.Chosen]) in a value's JSON form: its name. */
+    private val CHOSEN_COLOR_IN_JSON = Regex(""""colors?":\[?\{"type":"chosen","name":"([^"]+)"\}""")
 
     /** thb chunk 07a: the colours the mana step of [ability] (one step, as [withChosenColors] gives it) offers when what it makes depends on the
      * colour chosen (CR 605.3b: any of them may be chosen, even one that makes no mana); null when it doesn't. */
@@ -285,7 +292,7 @@ internal object Mana {
         val kind = ability.instructions.steps.firstNotNullOfOrNull { ((it as? Step.Do)?.effect as? Effect.AddMana)?.mana?.kind as? ManaKind.Choose } ?: return null
         if (kind.combination) return null
         val colors = kind.colors?.flatMap { eval.colors(it) }?.distinct() ?: Color.all
-        return perChosenColor(eval, kind.amount, colors)?.keys?.toList()
+        return perChosenColor(eval, kind, colors)?.keys?.toList()
     }
 
     fun yields(snap: Snapshot, player: PlayerId, id: ObjectId, ability: Ability.Activated, names: Bindings = Bindings.EMPTY): List<Yield> {
@@ -358,7 +365,7 @@ internal object Mana {
                 val colors = kind.colors?.flatMap { eval.colors(it) }?.distinct() ?: Color.all
                 // thb chunk 07a: an amount read with the colour still to be chosen ("equal to your devotion to that color", CR 605.3b, 700.5):
                 // counted as the colours that make the most, each read with it chosen
-                val perColor = if (kind.combination) null else perChosenColor(eval, kind.amount, colors)
+                val perColor = if (kind.combination) null else perChosenColor(eval, kind, colors)
                 val best = perColor?.values?.maxOrNull()
                 val amount = best ?: eval.value(kind.amount)
                 if (perColor != null) { if (amount <= 0) emptyList() else perColor.filterValues { it == amount }.keys.toList().let { c ->

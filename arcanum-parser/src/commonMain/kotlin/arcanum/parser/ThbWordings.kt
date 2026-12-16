@@ -57,7 +57,7 @@ internal object Thb {
     // thb chunk 07b: Haktos: "As Haktos enters, choose 2, 3, or 4 at random."
     val AS_ENTERS_CHOOSE_AT_RANDOM = Regex("""As (.+) enters, choose ((?:\d+, )+)or (\d+) at random\.""")
     // thb chunk 07b: Ashiok's Nightmare token: "each opponent exiles the top two cards of their library."
-    val EACH_EXILES_TOP_OF_LIBRARY = Regex("""[Ee]ach (opponent|player) exiles the top (\w+) cards? of their library\.""")
+    val EACH_EXILES_TOP_OF_LIBRARY = Regex("""(?:[Ee]ach (opponent|player)|[Tt]hat player) exiles the top (\w+) cards? of their library\.""")
     // thb chunk 07b: Ashiok: "You may cast up to three spells from among face-up cards your opponents own from exile without paying their mana costs."
     val MAY_CAST_UP_TO_FROM_AMONG_EXILE_FREE = Regex("""You may cast up to (\w+) spells from among (face-up )?cards (.+?) owns? from exile without paying their mana costs\.""")
     // thb chunk 07b: Ashiok: "then that player exiles a card from their hand." after a return to its owner's hand

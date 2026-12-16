@@ -250,6 +250,10 @@ internal object Fin {
     val DAMAGE_TARGET_AND_X_TO_CONTROLLER = Regex("""(.+?) deals (\d+) damage to target creature and (X|\d+) damage to (?:that creature's|its) controller\.""") // inr chunk 08: N, its
     val ATTACH_UP_TO_ONE_TARGET_TO_TARGET = Regex("""Attach up to one target (.+?) to target (.+)\.""")
     // bro chunk 03: "Pay life equal to this creature's power"
+    // eld chunk 01b: Outmuscle: "Put a +1/+1 counter on target creature you control, then it fights target creature you don't control."
+    val COUNTER_THEN_IT_FIGHTS = Regex("""(Put an? \S+ counter on target .+?), then it fights (target .+?)\.?(?: \(.*\))?""")
+    // eld chunk 01b: Outmuscle's adamant line: "the creature you control gains indestructible until end of turn" (the earlier target you control)
+    val THE_CREATURE_YOU_CONTROL_GAINS = Regex("""[Tt]he creature you control (gains? .+)""")
     val PAY_LIFE_EQUAL_TO_POWER = Regex("""Pay life equal to ([A-Z].*?|this [a-z]+)'s power""")
     val WHENEVER_COPY_OF_IT_EQUIP_LESS = Regex("""Whenever (.+?), create a token that's a copy of it, except it has "This Equipment's equip abilities cost (\{\d+\}) less to activate\." Sacrifice that token at the beginning of the next (upkeep|end step)\.""")
     // fin chunk 13

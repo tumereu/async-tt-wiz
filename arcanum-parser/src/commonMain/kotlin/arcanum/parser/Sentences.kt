@@ -17754,6 +17754,30 @@ internal class Sentences(
             }
             return listOf(Step.Do(Effect.PutCounters(them, Counters.kind(m.groupValues[1]) ?: return null, Value.Fixed(1))))
         }
+        // eld chunk 01b: "Put a +1/+1 counter on target creature you control, then it fights target creature you don't control." (CR 701.14a:
+        // the first target fights the second; two sentences' worth: the counter, then "It fights …")
+        Fin.COUNTER_THEN_IT_FIGHTS.matchEntire(sentence)?.let { m ->
+            val targets = context.targets.size
+            val first = effect(m.groupValues[1] + ".", context)
+            val second = first?.let { effect("It fights ${m.groupValues[2]}.", context) }
+            if (first != null && second != null) return first + second
+            while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex)
+        }
+        // eld chunk 01b: "the creature you control gains …" after a spell that targeted a creature you control and then one you don't
+        // (CR 608.2c): "That creature" read as the target of that earlier slot, which is put last while the sentence is read
+        Fin.THE_CREATURE_YOU_CONTROL_GAINS.matchEntire(sentence)?.let { m ->
+            val at = context.targets.indexOfLast { slot ->
+                val filter = (slot.what as? TargetKind.Objects)?.filter as? ObjectFilter.And
+                filter != null && ObjectFilter.ControlledBy(PlayerFilter.You) in filter.all && ObjectFilter.Type(CardType.Creature) in filter.all
+            }
+            if (at < 0) return@let
+            val slot = context.targets.removeAt(at)
+            context.targets += slot
+            val read = effect("That creature ${m.groupValues[1]}", context)
+            context.targets.removeAt(context.targets.lastIndex)
+            context.targets.add(at, slot)
+            return read
+        }
         // fra chunk 06: "It fights target creature an opponent controls." after a counter on the target before
         Fra.IT_FIGHTS_TARGET.matchEntire(sentence)?.let { m ->
             // mom chunk 09: in a mode of a triggered ability ("When Kogla and Yidaro enters, choose one — • It fights …"), the trigger's object

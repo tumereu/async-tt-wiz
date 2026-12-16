@@ -73,4 +73,9 @@ internal object Thb {
     // thb chunk 08a: Allure of the Unknown: "Reveal the top six cards of your library. An opponent exiles a nonland card from among them, then you put the rest
     // into your hand. That opponent may cast the exiled card without paying its mana cost."
     val REVEAL_OPPONENT_EXILES_REST_TO_HAND_MAY_CAST = Regex("""Reveal the top (\w+) cards of your library\. An opponent exiles (an? .+?) from among them, then you put the rest into your hand\. That opponent may cast the exiled card without paying its mana cost\.""")
+    // thb chunk 09a: Storm Herald: "return any number of Aura cards from your graveyard to the battlefield attached to creatures you control. Exile those
+    // Auras at the beginning of your next end step. If those Auras would leave the battlefield, exile them instead of putting them anywhere else."
+    val RETURN_ANY_NUMBER_ATTACHED_EXILE_AT_END = Regex("""[Rr]eturn any number of (.+?) cards from your graveyard to the battlefield attached to (.+?)\. Exile those \w+ at the beginning of (your next end step|the next end step)\. If those \w+ would leave the battlefield, exile them instead of putting them anywhere else\.""")
+    // thb chunk 09a: Whirlwind Denial: "For each spell and ability your opponents control, counter it unless its controller pays {4}."
+    val FOR_EACH_SPELL_AND_ABILITY_COUNTER_UNLESS = Regex("""For each spell and ability (your opponents control|an opponent controls), counter it unless its controller pays (\{[^.]+\})\.""")
 }

@@ -169,6 +169,10 @@ internal object Mh2 {
     // mh1 chunk 05
     val EXILE_EACH_EXILED_CONTROLLER_SEARCHES_THOSE_PLAYERS_PUT = Regex("""(Exile .+?\.) For each (\w+) exiled this way, its controller searches their library for an? (.+?) card\. Those players put those cards onto the battlefield( tapped)?, then shuffle\.""")
     val IT_EXPLOITED_THAT_CREATURE = Regex("""it exploited that creature""")
+    // mh1 chunk 05b
+    val TARGET_PLAYER_LOSES_THE_GAME = Regex("""Target (player|opponent) loses the game\.""")
+    val UNTIL_EOT_GET_AND_GAIN_ALL_CREATURE_TYPES = Regex("""Until end of turn, (.+?) (gets? [+-]\d+/[+-]\d+) and gains? all creature types\.""")
+    val UNTIL_EOT_EACH_HAVE_BASE_GAIN_BECOME_IN_ADDITION = Regex("""Until end of turn, (up to \w+ target .+?) each have base power and toughness (\d+)/(\d+), gain ([a-z ,]+?), and become (\w+) ([A-Z]\w*?)s in addition to their other colors and types\.""")
     val CHOOSE_NAME_UNCHOSEN_COPY_MAY_CAST = Regex("""Choose a card name that hasn't been chosen from among (.+), and (.+?)\. Create a copy of the card with the chosen name\. You may cast the copy\.(?: \(You still pay its costs\.\))?""")
 }
 

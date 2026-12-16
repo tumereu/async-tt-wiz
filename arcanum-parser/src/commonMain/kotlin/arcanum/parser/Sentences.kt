@@ -3395,6 +3395,7 @@ internal class Sentences(
         mh3ModalTrigger(header, modeLines)?.let { return it } // mh3
         momModalTrigger(header, modeLines)?.let { return it } // mom
         vowModalTrigger(header, modeLines)?.let { return it } // vow
+        eldModalTrigger(header, modeLines)?.let { return it } // eld
         // neo chunk 02: a Saga's "I, II — Choose one —" with its modes: a modal chapter ability for each listed chapter (CR 715.2b, 700.2)
         CHAPTERS.matchEntire(header)?.let { c ->
             val numbers = c.groupValues[1].split(", ")
@@ -4759,6 +4760,21 @@ internal class Sentences(
 
     /** eld: single-sentence effects; regexes in [Eld]. */
     private fun eldEffect(sentence: String, context: Context): List<Step>? {
+        // eld chunk 04c: Specter's Shriek: "If you do, that player exiles that card." (the card you chose from the hand they revealed; bound for "If a
+        // nonblack card is exiled this way", CR 608.2c)
+        Eld.THAT_PLAYER_EXILES_THAT_CARD.matches(sentence).takeIf { it }?.let {
+            context.player ?: return null
+            val card = context.chosen.lastOrNull() ?: return null
+            return listOf(Step.Do(Effect.Move(Objects.Bound(card), Destination(Zone.Exile), postBind = "exiled")))
+        }
+        // eld chunk 04c: Memory Theft: "You may put a card that has an Adventure that player owns from exile into that player's graveyard." (any one
+        // such card or none, chosen as it resolves; it goes to its owner's graveyard, CR 404.1, 716.2a)
+        Eld.MAY_PUT_THAT_PLAYER_OWNS_FROM_EXILE_INTO_GRAVEYARD.matchEntire(sentence)?.let { m ->
+            val player = context.player ?: return null
+            val cards = Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.InZone(Zone.Exile), ObjectFilter.OwnedBy(PlayerFilter.Is(player)))
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(cards, Value.Fixed(0), Value.Fixed(1)), bind = "put", chooser = Players.You),
+                Step.Do(Effect.Move(Objects.Bound("put"), Destination(Zone.Graveyard))))
+        }
         // eld chunk 04b: "Add one mana of any color in your commander's color identity." (none without a commander, CR 903.4f, 106.5)
         Eld.ADD_MANA_COMMANDER_IDENTITY.matchEntire(sentence)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
@@ -5741,6 +5757,52 @@ internal class Sentences(
     }
 
     /** thb: several sentences read as one. */
+    /** eld: wordings of several sentences read as one; regexes in [Eld]. */
+    private fun eldWhole(text: String, context: Context): List<Step>? {
+        // eld chunk 04c: Opportunistic Dragon: "choose target Human or artifact an opponent controls. For as long as this creature remains on the
+        // battlefield, gain control of that permanent, it loses all abilities, and it can't attack or block." (each instruction about the target,
+        // all ending once this object leaves the battlefield, CR 611.2b; nothing at all if it has already left)
+        Eld.CHOOSE_TARGET_FOR_AS_LONG_AS_REMAINS.matchEntire(text)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            val target = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
+            context.it = target
+            val duration = arcanum.api.Duration.UntilLeaves(Objects.Self)
+            return m.groupValues[3].split(Eld.INSTRUCTION_LIST).flatMap { part ->
+                val about = part.replace(Eld.THAT_PERMANENT, "it")
+                val steps = effect(about.replaceFirstChar { it.uppercase() } + " until end of turn.", context) ?: return null
+                steps.map { step ->
+                    val apply = (step as? Step.Do)?.effect as? Effect.ApplyMechanics ?: return null
+                    if (apply.affects != arcanum.api.Affected.Objects(target)) return null
+                    Step.Do(apply.copy(duration = duration))
+                }
+            }
+        }
+        return null
+    }
+
+    /** eld: a modal-looking triggered ability whose option is picked at random. */
+    private fun eldModalTrigger(header: String, modeLines: List<String>): Ability? {
+        // eld chunk 04c: Outlaws' Merriment: "At the beginning of your upkeep, choose one at random. Create a red and white creature token with those
+        // characteristics." with lines "• 3/1 Human Warrior with trample and haste.": nobody chooses, one line is picked at random as it resolves
+        // and that token is created (Step.Choose atRandom, as "choose 1, 2, or 3 at random"; CR 111.1)
+        Eld.CHOOSE_AT_RANDOM_CREATE_WITH_THOSE_CHARACTERISTICS.matchEntire(header)?.let { c ->
+            if (modeLines.size < 2) return null
+            val read = modeLines.map { line ->
+                val body = if (line.endsWith(".") && !line.endsWith(".\"")) line.dropLast(1) else line
+                val mode = Eld.CHARACTERISTICS_MODE.matchEntire(body) ?: return null
+                val create = "create a ${mode.groupValues[1]} ${c.groupValues[2]} ${mode.groupValues[2]} creature token${mode.groupValues[3]}"
+                triggered("${c.groupValues[1]}, $create${if (create.endsWith("\"")) "" else "."}") as? Ability.Triggered ?: return null
+            }
+            val first = read.first()
+            if (read.any { it.trigger != first.trigger || it.triggersOnlyIf != first.triggersOnlyIf || it.instructions.targets.isNotEmpty() }) return null
+            return first.copy(instructions = Instructions(steps = listOf(
+                Step.Choose(arcanum.api.Choice.Option(modeLines), bind = "characteristics", chooser = Players.You, atRandom = true)) +
+                modeLines.zip(read).map { (line, ability) ->
+                    Step.If(arcanum.api.Condition.Chose("characteristics", line), then = ability.instructions.steps)
+                }))
+        }
+        return null
+    }
+
     private fun thbWhole(text: String, @Suppress("UNUSED_PARAMETER") context: Context): List<Step>? {
         // thb chunk 09a: Storm Herald: "return any number of Aura cards from your graveyard to the battlefield attached to creatures you control. Exile
         // those Auras at the beginning of your next end step. If those Auras would leave the battlefield, exile them instead of putting them anywhere
@@ -14365,7 +14427,8 @@ internal class Sentences(
             ?: tryWhole(::znrWhole) /* znr */
             ?: tryWhole(::m21Whole) /* m21 */
             ?: tryWhole(::thbWhole) /* thb */
-            ?: tryWhole(::ikoWhole) /* iko */ else null
+            ?: tryWhole(::ikoWhole) /* iko */
+            ?: tryWhole(::eldWhole) /* eld */ else null
         if (whole == null) while (context.targets.size > wholeFrom) context.targets.removeAt(context.targets.lastIndex)
         return whole
     }
@@ -14427,6 +14490,9 @@ internal class Sentences(
                     // eld chunk 02: "You may pay {1}. If you do, look at the top two cards of your library. You may reveal a permanent card from
                     // among them and put it into your hand. Put the rest on the bottom …": every sentence after the look belongs to the "If you do"
                     (sentence.startsWith("You may reveal ") && acc.lastOrNull()?.contains(". If you do, look at the top") == true) ||
+                    // eld chunk 04c: "You may choose …. If you do, that player exiles that card. If a nonblack card is exiled this way, …": only the
+                    // "If you do" exiles, so the sentence about what it exiled is part of it (CR 608.2c)
+                    (Afr.IF_EXILED_THIS_WAY.matches(sentence) && acc.lastOrNull()?.let { IF_YOU_DO_EXILES.containsMatchIn(it) } == true) ||
                     // chunk 47: a reflexive trigger ("When you do, …") runs to the end of the ability (CR 603.12)
                     acc.lastOrNull()?.contains(" When you do, ") == true) && acc.isNotEmpty())
                 acc[acc.size - 1] = acc.last() + " " + sentence
@@ -18735,6 +18801,7 @@ internal class Sentences(
         val RETURN_THAT_CARD_UNDER_CONTROL = Regex("""Return (that card|it) under (your|its owner's) control( tapped)?(?: with (an?|two|three) (\S+) counters? on it)?\.""")
         val THEY_MAY_PAY = Regex("""(They|That player) may (pay \d+ life|pay (?:\{[^}]+\})+)\.""") // stx chunk 07: mana
         val IF_THEY_DONT = Regex("""If they don't, (.+)""")
+        val IF_YOU_DO_EXILES = Regex("""\bIf you do, (?:[^.]* )?exiles? [^.]+\.$""")
         val YOU_MAY_CHOOSE_FROM_IT = Regex("""You may choose (an? .+?) from it\.""")
         val TARGET_PLAYER_SACRIFICES_OTHER_THAN = Regex("""Target player sacrifices an? (.+?) of their choice other than enchanted creature\.""")
         val EACH_SACRIFICES_THEN_SACRIFICES = Regex("""Each (player|opponent) sacrifices an? (.+?) of their choice, then sacrifices an? (.+?) of their choice\.""")

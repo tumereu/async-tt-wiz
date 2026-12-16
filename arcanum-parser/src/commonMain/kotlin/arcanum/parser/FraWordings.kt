@@ -170,7 +170,8 @@ internal object FraPhrases {
         // fra chunk 10: "spells with mana value less than or equal to the number of creatures you control"
         WITH_MV_AT_MOST_VALUE.matchEntire(phrase)?.let { m ->
             val base = Filters.noun(m.groupValues[1]) ?: Filters.noun(m.groupValues[1].removeSuffix("s")) ?: return null
-            return Filters.all(base, ObjectFilter.ManaValue(Comparison.AtMost, Values.value(m.groupValues[2]) ?: return null))
+            // eld chunk 04c: "its" in the number is the object tested ("… the number of cards in its controller's graveyard")
+            return Filters.all(base, ObjectFilter.ManaValue(Comparison.AtMost, Values.value(m.groupValues[2], its = arcanum.api.Objects.Tested) ?: return null))
         }
         THATS_COLOR_OR_COLOR.matchEntire(phrase)?.let { m ->
             val base = Filters.noun(m.groupValues[1]) ?: return null

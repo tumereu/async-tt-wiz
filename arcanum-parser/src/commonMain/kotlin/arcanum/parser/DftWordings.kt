@@ -70,7 +70,8 @@ internal object Dft {
     val ANY_NUMBER_OF_TARGET_PLAYERS_EACH_MILL = Regex("""[Aa]ny number of target players each mill (a|\w+) cards?(?: and lose (\w+) life)?\.""")
     val ANY_NUMBER_OF_TARGET_PLAYERS_EACH_MILL_GRAVEYARD = Regex("""Any number of target players each mill cards equal to the number of cards in their graveyard\.""")
     val AS_THOUGH_NOT_ACTIVATED = Regex("""During your turn, as long as you haven't activated an? (\w+) ability this turn, you may activate (\w+) abilities as though they haven't been activated\.""")
-    val LABEL_ABILITIES_OF_COST_LESS = Regex("""(\w+) abilities of (.+) cost (\{\d+\}) less to activate\.""")
+    // thb chunk 08b: also "Loyalty abilities of planeswalkers your opponents control cost {1} more to activate."
+    val LABEL_ABILITIES_OF_COST_LESS = Regex("""(\w+) abilities of (.+) cost (\{\d+\}) (less|more) to activate\.""")
     // inr chunk 09: tapped; mkm chunk 10: "up to X", "from your hand and/or graveyard"
     val PUT_ANY_NUMBER_FROM_HAND = Regex("""Put (?:any number of|up to (\w+)) (.+?) cards from your (hand|hand and/or graveyard) onto the battlefield( tapped)?\.""")
     val REVEAL_UNTIL_TWO_PUT_REST_BOTTOM = Regex("""Reveal cards from the top of your library until you reveal (\w+) (\w+) cards\. Put those \2 cards onto the battlefield( tapped)? and the rest on the bottom of your library in a random order\.(?: (.+))?""")

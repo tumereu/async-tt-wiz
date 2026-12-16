@@ -12,6 +12,8 @@ internal object Gtc {
     // lci chunk 04: also "gets an additional +2/+2" (one more modification of its own, CR 613.4c)
     val GET_PT = Regex("""gets? (?:an additional )?([+-](?:\d+|X))/([+-](?:\d+|X))""")
     val CANT_BE_BLOCKED_BY = Regex("""can't be blocked by (.+)""")
+    // thb chunk 08b: Serpent of Yawning Depths, "can't be blocked except by Krakens, Leviathans, Octopuses, and Serpents"
+    val CANT_BE_BLOCKED_EXCEPT_BY = Regex("""can't be blocked except by (.+)""")
 
     // one-shot effects
     val REGENERATE = Regex("""Regenerate (.+)\.""")

@@ -1453,7 +1453,15 @@ internal object Events {
         // chunk 40: "another nontoken creature you control"
         if (text.startsWith("another ")) return Filters.noun(text)
         // chunk 25: "a creature", "a land you control", "one or more creature cards"
-        ARTICLE_NOUN.matchEntire(text)?.let { m -> return Filters.noun(m.groupValues[1]) }
+        ARTICLE_NOUN.matchEntire(text)?.let { m ->
+            Filters.noun(m.groupValues[1])?.let { return it }
+            // thb chunk 09b: "an enchanted creature" (indefinite: any creature with an Aura attached, not the one this object enchants, CR 303.4)
+            Thb.ATTACHED_ADJECTIVE.matchEntire(m.groupValues[1])?.let { a ->
+                return Filters.all(Filters.noun(a.groupValues[2]) ?: return null,
+                    ObjectFilter.Attached(attachments = ObjectFilter.Sub(Subtype(if (a.groupValues[1] == "equipped") "Equipment" else "Aura"))))
+            }
+            return null
+        }
         // chunk 30: "another creature or artifact you control"
         ANOTHER.matchEntire(text)?.let { m ->
             return Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), Filters.noun(m.groupValues[1]) ?: return null)

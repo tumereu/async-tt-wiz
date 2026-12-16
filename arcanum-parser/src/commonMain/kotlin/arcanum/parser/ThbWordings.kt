@@ -78,4 +78,10 @@ internal object Thb {
     val RETURN_ANY_NUMBER_ATTACHED_EXILE_AT_END = Regex("""[Rr]eturn any number of (.+?) cards from your graveyard to the battlefield attached to (.+?)\. Exile those \w+ at the beginning of (your next end step|the next end step)\. If those \w+ would leave the battlefield, exile them instead of putting them anywhere else\.""")
     // thb chunk 09a: Whirlwind Denial: "For each spell and ability your opponents control, counter it unless its controller pays {4}."
     val FOR_EACH_SPELL_AND_ABILITY_COUNTER_UNLESS = Regex("""For each spell and ability (your opponents control|an opponent controls), counter it unless its controller pays (\{[^.]+\})\.""")
+    // thb chunk 09b: Hateful Eidolon: "draw a card for each Aura you controlled that was attached to it."
+    val DRAW_FOR_EACH_THAT_WAS_ATTACHED_TO_IT = Regex("""[Dd]raw a card for each (.+?) that (?:was|were) attached to it\.""")
+    // thb chunk 09b: Entrancing Lyre: "It doesn't untap during its controller's untap step for as long as this artifact remains tapped."
+    val IT_DOESNT_UNTAP_AS_LONG_AS_REMAINS_TAPPED = Regex("""It doesn't untap during its controller's untap step for as long as (.+) remains tapped\.""")
+    // thb chunk 09b: Alirios: "Alirios doesn't untap during your untap step if you control a Reflection."
+    val SELF_DOESNT_UNTAP_IF = Regex("""(.+?) doesn't untap during your untap step if (.+)\.""")
 }

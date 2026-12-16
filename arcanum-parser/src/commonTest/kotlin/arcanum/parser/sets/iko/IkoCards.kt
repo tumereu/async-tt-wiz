@@ -283,3 +283,7 @@ fun entersWithChoiceOf(first: String, firstKind: CounterKind, second: String, se
         Step.If(Condition.Chose("counter", first), then = listOf(Step.Modify(Modification.EntersWithCounters(firstKind, n(1)))),
             otherwise = listOf(Step.Modify(Modification.EntersWithCounters(secondKind, n(1))))),
     )))))
+
+/** "{T}: Add {a} or {b}." */
+fun addEither(a: String, b: String): Ability = activated(cost(tap), Step.Do(Effect.AddMana(arcanum.api.ManaProduction(arcanum.api.ManaKind.Choose(n(1),
+    colors = listOf(Color.of(a[0])!!, Color.of(b[0])!!).map { arcanum.api.ColorRef.Literal(it) })), Players.You)))

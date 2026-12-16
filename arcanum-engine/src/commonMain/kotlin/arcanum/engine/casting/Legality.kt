@@ -205,13 +205,23 @@ internal object Legality {
         return null
     }
 
-    /** rvr chunk 04: [Mechanic.CastOnlyAsSorcery] on [player] for this spell (CR 307.5). */
+    /** rvr chunk 04: [Mechanic.CastOnlyAsSorcery] on [player] for this spell (CR 307.5), the card tested as the spell it would be
+     * ([asProspectiveSpell]). */
     private fun onlyAsSorcery(snap: Snapshot, player: PlayerId, card: ObjectId): Boolean =
         snap.view.players[player]?.mechanics.orEmpty().any { applied ->
             val m = applied.mechanic as? Mechanic.CastOnlyAsSorcery ?: return@any false
-            snap.evaluator(applied.controller, self = applied.source, names = applied.names).let { e ->
-                e.with(e.ctx.copy(tested = card, affectedPlayer = player)).matches(asSpell(m.spells), card)
-            }
+            asProspectiveSpell(snap, applied, player, card).matches(asSpell(m.spells), card)
+        }
+
+    /**
+     * SQNUTD fix, CR 601.2a, 601.3: the evaluator for a rule [applied] on [player] about the spells they cast, testing [card] as the
+     * spell it would be if [player] cast it from where it is now: cast from its zone ("from anywhere other than their hands" holds
+     * for an exiled card, not for one in their hand) and controlled by [player], whoever controls the rule. A card already on the
+     * Stack (being cast) is read as it was cast.
+     */
+    private fun asProspectiveSpell(snap: Snapshot, applied: arcanum.engine.view.AppliedMechanic, player: PlayerId, card: ObjectId) =
+        snap.evaluator(applied.controller, self = applied.source, names = applied.names).let { e ->
+            e.with(e.ctx.copy(tested = card, affectedPlayer = player, prospectiveCast = true, caster = player))
         }
 
     /** rvr chunk 04: "The next sorcery spell you cast this turn can be cast as though it had flash": [Mechanic.InstantSpeed] of an effect
@@ -285,7 +295,7 @@ internal object Legality {
             val m = applied.mechanic as? Mechanic.CastAsThoughFlash ?: return@any false
             // blb backfill: the card is judged as the spell it would be ("noncreature spells", CR 601.3a)
             val e = snap.evaluator(applied.controller, self = applied.source, holder = player)
-            e.with(e.ctx.copy(prospectiveCast = true)).matches(m.spells, card)
+            e.with(e.ctx.copy(prospectiveCast = true, caster = player)).matches(m.spells, card)
         }
 
     /** "Cast this spell only …" (CR 601.3e): the card's own [Mechanic.CastRestriction]s; [timing] too unless an effect
@@ -375,12 +385,17 @@ internal object Legality {
 
     /** [Mechanic.CantCast] on [player] for this spell (CR 101.2). */
     private fun cantCastBy(snap: Snapshot, player: PlayerId, card: ObjectId): Boolean =
-        snap.view.players[player]?.mechanics.orEmpty().any { applied ->
-            val m = applied.mechanic as? Mechanic.CantCast ?: return@any false
-            snap.evaluator(applied.controller, self = applied.source, names = applied.names).let { e ->
-                e.with(e.ctx.copy(tested = card, affectedPlayer = player)).matches(asSpell(m.spells), card)
-            }
-        }
+        snap.view.players[player]?.mechanics.orEmpty().any { prohibits(snap, it, player, card) }
+
+    /** The [Mechanic.CantCast] rules on [player] that prohibit them casting [card] now (CR 101.2), for a host's log. */
+    internal fun prohibitions(snap: Snapshot, player: PlayerId, card: ObjectId): List<arcanum.engine.view.AppliedMechanic> =
+        snap.view.players[player]?.mechanics.orEmpty().filter { prohibits(snap, it, player, card) }
+
+    /** Whether [applied] is a [Mechanic.CantCast] whose spells include [card] as [player] would cast it (CR 601.2a, 601.3). */
+    private fun prohibits(snap: Snapshot, applied: arcanum.engine.view.AppliedMechanic, player: PlayerId, card: ObjectId): Boolean {
+        val m = applied.mechanic as? Mechanic.CantCast ?: return false
+        return asProspectiveSpell(snap, applied, player, card).matches(asSpell(m.spells), card)
+    }
 
     /** CR 601.3: the card is tested as the spell it would become: "noncreature spells" match a noncreature card. */
     private fun asSpell(filter: arcanum.api.ObjectFilter): arcanum.api.ObjectFilter = when (filter) {

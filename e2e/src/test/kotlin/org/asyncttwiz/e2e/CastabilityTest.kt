@@ -825,4 +825,23 @@ class CastabilityTest : E2e() {
         repeat(3) { run(skip = java.time.Duration.ofMillis(500)) }
         assertEquals(step, alice.state.turn.step, "she passes herself")
     }
+
+    // Problem report SQNUTD, CR 601.2a, 601.3, 101.2: after Alice's "until your next turn, your opponents can't cast spells from anywhere other
+    // than their hands" (Avatar's Wrath's wording), Bob still casts the spells in his hand (every spell was refused: "can't cast it")
+    @Test fun aBanOnCastingFromOutsideTheHandStillLetsTheOtherPlayerCastFromHand() {
+        start(deck(TestCards.wardcall to 20, TestCards.mountain to 20), mapOf("Ember Wardcall" to 1), bobHolds = mapOf("Idle Glimmer" to 1))
+        fun graveyard(player: E2ePlayer, name: String) = player.state.player(player.me).graveyard.count { cardName(player.state, it) == name }
+        alice.playFromHand("Ember Wardcall", this)
+        waitUntil("the Wardcall resolved, on the server", along = listOf(bob)) {
+            graveyard(alice, "Ember Wardcall") == 1 && alice.state.stack.isEmpty() && alice.inOwnMain() && alice.engine { device.session.pending.isEmpty() }
+        }
+        endsTurn(alice)
+        // His device stops where he could cast his instants (Alice's end step): he passes on to his Main 1
+        waitUntil("Bob's Main 1: ${bob.screen()}", along = listOf(alice)) { bob.inOwnMain() || run { bob.playAlong(); false } }
+        bob.playFromHand("Idle Glimmer", this)
+        waitUntil("Bob's Glimmer cast from his hand and resolved: ${bob.screen()}", along = listOf(alice)) {
+            graveyard(bob, "Idle Glimmer") == 1 && bob.state.stack.isEmpty() && bob.inOwnMain()
+        }
+        assertFalse(bob.refusalSeen, "no refusal: ${bob.shownTexts}")
+    }
 }

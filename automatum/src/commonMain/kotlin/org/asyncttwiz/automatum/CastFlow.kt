@@ -238,7 +238,13 @@ class CastFlow private constructor(
         internal fun replay(c: Context, begin: Input, answers: List<Answer>, strict: Boolean): CastFlow {
             val call = c.source.run(c.seeds.reader())
             val stackBefore = call.working.stack.size
-            call.perform(begin)
+            val before = call.working
+            try {
+                call.perform(begin)
+            } catch (problem: IllegalArgumentException) {
+                prohibited(c.source.gameId, before, begin, problem)
+                throw problem
+            }
             val given = mutableListOf<Answer>()
             val steps = mutableListOf<Pair<Decision, Answer>>()
             fun chosen() { if (c.extras != null) HandCasts.answerExtras(call, c.extras) }
@@ -257,6 +263,16 @@ class CastFlow private constructor(
                 chosen()
             }
             return CastFlow(c.source, c.player, begin, given, c.seeds, call, steps, stackBefore, c.extras)
+        }
+
+        /** Problem-report rule (SQNUTD): a cast refused because a rule says its player can't cast it ("… can't cast it", CR 101.2) is
+         * logged with each rule that does, its source card and the spells it names ([CastScreen.prohibitions]), as [state] was. */
+        internal fun prohibited(gameId: String, state: GameState, begin: Input, problem: IllegalArgumentException) {
+            if (begin !is Input.Cast || problem.message?.endsWith("can't cast it") != true) return
+            val by = runCatching { CastScreen.prohibitions(state, begin) }.getOrElse { listOf("not worked out: ${it.message}") }
+            val card = state.obj(begin.card)?.let { o -> "${o.definition.faces.joinToString(" // ") { it.name }} in ${o.zone}" }
+            AutomatumLog.refusal(gameId, "cast", "${problem.message} (${begin.card}${card?.let { ": $it" }.orEmpty()}); prohibited by " +
+                by.joinToString("; ").ifEmpty { "no rule found" })
         }
 
         /** What [Input.Cast] [way] says beside the plain cast: its face when the card has several to cast ("Reel // Rend

@@ -24,4 +24,14 @@ internal object M20 {
     val RETURN_THAT_CARD_TAPPED_AND_ATTACKING = Regex("""Return that card to the battlefield tapped and attacking\.""")
     // m20 chunk 02b: Mu Yanling: "gets -2/-0 and loses flying" as the predicates of "Up to one target creature ... until your next turn"
     val GETS_AND_LOSES_KEYWORD = Regex("""gets \S+ and loses [a-z]+""")
+    // m20 chunk 03a: Embodiment of Agonies: "for each different mana cost among nonland cards in your graveyard"
+    val DIFFERENT_MANA_COST_AMONG = Regex("""different mana cost among (.+)""")
+    // m20 chunk 03a: Angelic Guardian: "they gain indestructible until end of turn." in a "one or more creatures attack" trigger
+    val THEY_GAIN_UNTIL_EOT = Regex("""(?:They|Those creatures) gain (.+?) until end of turn\.""")
+    // m20 chunk 03a: Scorch Spitter: "it deals 1 damage to the player or planeswalker it's attacking." in an attack trigger
+    val DEALS_TO_PLAYER_OR_PLANESWALKER_ATTACKED = Regex("""(.+?) deals (\d+) damage to the player or planeswalker it's attacking\.""")
+    // m20 chunk 03a: Ajani, Strength of the Pride: "exile Ajani and each artifact and creature your opponents control."
+    val EXILE_SELF_AND_EACH = Regex("""[Ee]xile (.+?) and each (.+)\.""")
+    // m20 chunk 03a: Thought Distortion: "Exile all noncreature, nonland cards from that player's hand and graveyard."
+    val EXILE_ALL_FROM_THAT_PLAYERS_HAND_AND_GRAVEYARD = Regex("""Exile all (.+?) cards from that player's hand and graveyard\.""")
 }

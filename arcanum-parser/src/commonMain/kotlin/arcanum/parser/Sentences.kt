@@ -332,7 +332,7 @@ internal class Sentences(
     /** 'You get an emblem with "[quoted]"' (CR 114.2): the emblem's one ability, read with "this emblem" as its self and
      * keeping [quoted] as its printed text (an emblem has only its abilities, CR 114.3: the text is all a player can read
      * of it); null when the ability can't be read. */
-    private fun emblem(quoted: String): List<Step>? {
+    private fun emblem(quoted: String, players: Players = Players.You): List<Step>? {
         // bro chunk 05: 'with "[first]" and "[second]"': an emblem of several abilities (CR 114.3)
         val parts = quoted.split("\" and \"")
         if (parts.size > 1) {
@@ -340,13 +340,13 @@ internal class Sentences(
                 val ability = Sentences(setOf("this emblem"), creator = self).let { it.line(part) ?: it.line("$part.") } ?: return null
                 with(OracleParser) { ability.withText(part) }
             }
-            return listOf(Step.Do(Effect.CreateEmblem(abilities, players = Players.You)))
+            return listOf(Step.Do(Effect.CreateEmblem(abilities, players = players)))
         }
         // inr chunk 01: an ability quoted inside the quoted one is in single quotes; read it as a quoted ability (CR 113.1a)
         val inner = Regex(""" '(.+)'$""").find(quoted)?.takeIf { '"' !in quoted }
         val read = inner?.let { quoted.substring(0, it.range.first) + " \"" + it.groupValues[1] + "\"" } ?: quoted
         val ability = Sentences(setOf("this emblem"), creator = self).line(read) ?: return null
-        return listOf(Step.Do(Effect.CreateEmblem(listOf(with(OracleParser) { ability.withText(quoted) }), players = Players.You)))
+        return listOf(Step.Do(Effect.CreateEmblem(listOf(with(OracleParser) { ability.withText(quoted) }), players = players)))
     }
 
     /**
@@ -2716,6 +2716,11 @@ internal class Sentences(
             return Value.EventsThisTurn(EventPattern.Attack(ObjectFilter.Is(Objects.Affected)), arcanum.api.Measure.Events)
         // znr chunk 03: "creature in your party" (CR 700.8a)
         if (phrase == "creature in your party") return Value.PartySize(Players.You)
+        // m20 chunk 03a: Embodiment of Agonies: "different mana cost among nonland cards in your graveyard" (each mana cost once, a card with no
+        // mana cost brings none, CR 202.1, 202.1b)
+        M20.DIFFERENT_MANA_COST_AMONG.matchEntire(phrase)?.let { m ->
+            return Value.CountDistinct(Filters.objects(m.groupValues[1]) ?: return null, arcanum.api.SharedQuality.ManaCost)
+        }
         // m21 chunk 03a: "nontoken creature that died this turn" (each one put into a graveyard from the battlefield this turn, judged as it last
         // existed there, CR 700.4, 603.10a)
         M21.THAT_DIED_THIS_TURN.matchEntire(phrase)?.let { m ->
@@ -5642,6 +5647,31 @@ internal class Sentences(
         M20.RETURN_THAT_CARD_TAPPED_AND_ATTACKING.matchEntire(sentence)?.let {
             val card = context.it as? Objects.Target ?: return null
             return listOf(Step.Do(Effect.Move(card, Destination(Zone.Battlefield, tapped = true, attacking = arcanum.api.AttackTarget.Chosen))))
+        }
+        // m20 chunk 03a: Angelic Guardian: "they gain indestructible until end of turn." after "Whenever one or more creatures you control attack":
+        // the attackers of the batch (CR 508.3a, 611.2c), as dft's "those creatures get -1/-0"
+        M20.THEY_GAIN_UNTIL_EOT.matchEntire(sentence)?.takeIf { context.event is EventPattern.Attack }?.let { m ->
+            return listOf(dftUntilEndOfTurn(Objects.EventObject(EventRole.Object), listOf(Mechanic.GainAbilities(tdmKeywords(m.groupValues[1]) ?: return null))))
+        }
+        // m20 chunk 03a: Scorch Spitter: "it deals 1 damage to the player or planeswalker it's attacking." in an attack trigger: the attacker's
+        // player or planeswalker as the ability resolves (a battle it attacks is neither; one no longer attacking attacks nothing, CR 506.3, 506.4)
+        M20.DEALS_TO_PLAYER_OR_PLANESWALKER_ATTACKED.matchEntire(sentence)?.takeIf { context.event is EventPattern.Attack }?.let { m ->
+            val source = dftSubject(m.groupValues[1], context)?.takeIf { it !is Objects.Target } ?: return null
+            val attacker = Objects.EventObject(EventRole.Object)
+            return listOf(Step.Do(Effect.DealDamage(Recipients(players = Players.AttackedBy(attacker),
+                objects = Objects.Where(Objects.AttackedBy(attacker), ObjectFilter.Type(CardType.Planeswalker))), Value.Fixed(m.groupValues[2].toInt()), source)))
+        }
+        // m20 chunk 03a: Ajani, Strength of the Pride: "exile Ajani and each artifact and creature your opponents control." (one move, CR 406.2)
+        M20.EXILE_SELF_AND_EACH.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val each = Filters.noun(m.groupValues[2]) ?: return null
+            return listOf(Step.Do(Effect.Move(Objects.Union(listOf(Objects.Self, Objects.Each(each))), Destination(Zone.Exile))))
+        }
+        // m20 chunk 03a: Thought Distortion: "Exile all noncreature, nonland cards from that player's hand and graveyard." (the player named before)
+        M20.EXILE_ALL_FROM_THAT_PLAYERS_HAND_AND_GRAVEYARD.matchEntire(sentence)?.let { m ->
+            val player = context.targets.lastOrNull { it.what is TargetKind.Players }?.let { Players.Target(it.name) } ?: return null
+            val filter = Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.InZone(Zone.Graveyard))),
+                ObjectFilter.OwnedBy(PlayerFilter.Is(player)))
+            return listOf(Step.Do(Effect.Move(Objects.Each(filter), Destination(Zone.Exile))))
         }
         // m20 chunk 02a: Veil of Summer: "Spells you control can't be countered this turn." (not a change of characteristics: it applies to the
         // spells you control at any time this turn, cast before or after, CR 101.2, 611.2c)
@@ -11139,7 +11169,11 @@ internal class Sentences(
         if (sentence == "It phases out." && context.it == null)
             context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { return listOf(Step.Do(Effect.PhaseOut(Objects.Target(it.name)))) }
         // chunk 26: 'You get an emblem with "[ability]".' (CR 114.2)
-        EMBLEM.matchEntire(sentence)?.let { m -> return emblem(m.groupValues[1]) }
+        // m20 chunk 03a: Chandra, Awakened Inferno: 'Each opponent gets an emblem with "..."' (each its owner and controller, so its "you" is
+        // that opponent, CR 114.2)
+        EMBLEM.matchEntire(sentence)?.let { m ->
+            return emblem(m.groupValues[2], if (m.groupValues[1] == "You get") Players.You else Players.Each(PlayerFilter.Opponent))
+        }
         // chunk 26: "Target artifact you control becomes a copy of another target artifact or creature you control until end
         // of turn, except it's an artifact in addition to its other types." (CR 707.9b)
         BECOMES_COPY.matchEntire(sentence)?.let { m ->
@@ -19165,7 +19199,7 @@ internal class Sentences(
         val MAY_CAST_TARGET_FROM_GRAVEYARD = Regex("""You may cast target (.+?)( with mana value less than or equal to (.+)'s power)? from your graveyard( without paying its mana cost)?\.""")
         val PHASES_OUT = Regex("""(.+) phases out\.""")
         val PLAYERS_LOSE_LIFE = Regex("""(.+) loses? (\d+) life\.""")
-        val EMBLEM = Regex("""You get an emblem with "(.+)"\.""")
+        val EMBLEM = Regex("""(You get|Each opponent gets) an emblem with "(.+)"\.""") // m20 chunk 03a: each opponent
         // afr chunk 08: also with no duration ("Target artifact or creature becomes a copy of another target artifact or creature.")
         val BECOMES_COPY = Regex("""Target (.+?) becomes a copy of another target (.+?)( until end of turn)?(?:, except it's an? (\w+) in addition to its other types)?\.""")
         // chunk 13
@@ -34043,7 +34077,8 @@ internal class Sentences(
         // lci chunk 10: also a fixed amount ("Tectonic Hazard deals 1 damage to each opponent and each creature they control.")
         // mom chunk 02: "This Saga deals 3 damage to target opponent and each creature they control." (one damage event, CR 120.2)
         Ecl.DEALS_X_TO_EACH_OPPONENT_AND_THEIR_CREATURES.matchEntire(sentence)
-            ?.takeIf { isSelf(it.groupValues[1]) && (it.groupValues[5] == "they" || it.groupValues[3] == "each opponent") }?.let { m ->
+            ?.takeIf { isSelf(it.groupValues[1]) && (it.groupValues[5] == "they" || it.groupValues[3] == "each opponent" ||
+                it.groupValues[5] == "that player" && it.groupValues[3] != "each opponent") }?.let { m ->
             val amount = if (m.groupValues[2] == "X") Value.Announced(name = "X") else Value.Fixed(m.groupValues[2].toInt())
             val (players, controllers) = when (m.groupValues[3]) {
                 "each opponent" -> Players.Each(PlayerFilter.Opponent) to PlayerFilter.Opponent

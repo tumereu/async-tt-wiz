@@ -428,6 +428,10 @@ sealed interface SharedQuality {
     // vow
     /** Land types, basic or not (CR 205.3i: "a basic land card that doesn't share a land type with a land you control"). */
     @Serializable @SerialName("land-type") data object LandType : SharedQuality
+    // m20
+    /** Its mana cost as a whole, its symbols regardless of order (CR 202.1: "each different mana cost among nonland cards in your graveyard":
+     * {2}{B} and {1}{B}{B} differ); an object with no mana cost has none (CR 202.1b), while {0} is one. */
+    @Serializable @SerialName("mana-cost") data object ManaCost : SharedQuality
 }
 
 /** Which players something refers to, worked out when it is used. "You" is the controller of the spell or ability
@@ -471,6 +475,10 @@ sealed interface Players {
     /** The player chosen by a [CostPart.ChoosePlayer] cost of [of] ("the chosen player" of a gift, CR 702.174d), kept by
      * the permanent a spell becomes (CR 400.7d); none when it wasn't paid. */
     @Serializable @SerialName("chosen-as-cost") data class ChosenAsCost(val of: Objects) : Players
+    // m20
+    /** The players [attackers] are attacking directly ("the player or planeswalker it's attacking": a planeswalker's controller or a battle's
+     * protector isn't one, CR 506.3, 508.1b); none for an attacker that isn't attacking. */
+    @Serializable @SerialName("attacked-by") data class AttackedBy(val attackers: Objects) : Players
 }
 
 /** A test a player passes or not, relative to the ability's controller ("you", "an opponent"). */

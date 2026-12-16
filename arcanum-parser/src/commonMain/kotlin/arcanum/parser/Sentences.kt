@@ -1765,6 +1765,8 @@ internal class Sentences(
         m21Static(line)?.let { return it } // m21
         ikoStatic(line)?.let { return it } // iko
         thbStatic(line)?.let { return it } // thb
+        // eld chunk 03: "Players have no maximum hand size." (every player, CR 402.2)
+        if (line == "Players have no maximum hand size.") return Ability.Static(listOf(Mechanic.NoMaximumHandSize), affects = Affected.Players(Players.Each(PlayerFilter.Any)))
         // dsk chunk 02: "You have no maximum hand size[ and don't lose the game for having 0 or less life]." (CR 402.2, 704.5a)
         NO_MAXIMUM_HAND_SIZE.matchEntire(line)?.let { m ->
             val noMax = line.startsWith("You have")
@@ -1928,9 +1930,11 @@ internal class Sentences(
                 affects = Affected.Objects(Objects.Self), condition = Conditions.condition(m.groupValues[2], self) ?: return null)
         }
         // dsk chunk 07: "This creature can't attack or block unless …"
+        // eld chunk 03: also "This creature can't block unless you have four or more cards in hand." (CR 509.1b)
         CANT_ATTACK_OR_BLOCK_UNLESS.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            return Ability.Static(listOf(Mechanic.CantAttack(), Mechanic.CantBlock(ObjectFilter.Any)), affects = Affected.Objects(Objects.Self),
-                condition = arcanum.api.Condition.Not(Conditions.condition(m.groupValues[2], self) ?: return null))
+            val condition = Conditions.condition(m.groupValues[3], self) ?: return@let
+            val mechanics = if (m.groupValues[2] == "block") listOf(Mechanic.CantBlock(ObjectFilter.Any)) else listOf(Mechanic.CantAttack(), Mechanic.CantBlock(ObjectFilter.Any))
+            return Ability.Static(mechanics, affects = Affected.Objects(Objects.Self), condition = arcanum.api.Condition.Not(condition))
         }
         // dsk chunk 07: "Each opponent's maximum hand size is equal to seven minus the number of those card types." (after a
         // delirium condition: the card types among cards in your graveyard)
@@ -2301,7 +2305,9 @@ internal class Sentences(
         // chunk 42: "This creature gets +2/+2 as long as there are three or more land cards in your graveyard."
         // rvr chunk 01: also "Enchanted creature gets an additional +2/+0 as long as …"
         SELF_GETS_AS_LONG_AS.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) || Rtr.ATTACHED_SUBJECT.matches(it.groupValues[1]) }?.let { m ->
-            val condition = Conditions.condition(m.groupValues[4], self) ?: return null
+            // eld chunk 03: "Enchanted creature gets -6/-0 as long as its controller has …": "its" is the enchanted creature (as afr chunk 04)
+            val condition = Conditions.condition(m.groupValues[4], self)?.let { c ->
+                if (!isSelf(m.groupValues[1]) && m.groupValues[4].startsWith("its ")) aboutAttached(c) else c } ?: return null
             return Ability.Static(listOf(Mechanic.ModifyPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt()))),
                 condition = condition, affects = Affected.Objects(if (isSelf(m.groupValues[1])) Objects.Self else Objects.AttachedTo(Objects.Self)))
         }
@@ -3078,7 +3084,8 @@ internal class Sentences(
         var split = m.groupValues[2] to m.groupValues[3]
         var read = trigger(split.first)
         // woe chunk 10: "a spell that's white, blue, black, or red": a rest that goes on with the list ("blue, black, or red, …") belongs to the trigger
-        while (read == null || Woe.LIST_GOES_ON.containsMatchIn(split.second)) {
+        // eld chunk 03: "another creature dies, or a creature card is put into …, or …": a rest that begins with "or " is another event of the trigger
+        while (read == null || Woe.LIST_GOES_ON.containsMatchIn(split.second) || split.second.startsWith("or ")) {
             val next = split.second.indexOf(", ").takeIf { it >= 0 } ?: return null
             split = (split.first + ", " + split.second.substring(0, next)) to split.second.substring(next + 2)
             read = trigger(split.first)
@@ -10073,8 +10080,13 @@ internal class Sentences(
             if (m.groupValues[1] == "That player" && context.lastPlayer == null) return@let
             val players = playersIn(m.groupValues[1], context) ?: return null
             // woe chunk 01: "you draw an additional card" (one more card, in a draw-step trigger)
-            val n = if (m.groupValues[2] == "an additional") 1 else Numbers.count(m.groupValues[2]) ?: return null
-            val steps = mutableListOf<Step>(Step.Do(Effect.Draw(players, Value.Fixed(n))))
+            // eld chunk 03: "Each player draws X cards." (X of the cost or of "where X is", CR 107.3a, 107.3c)
+            val n = when (m.groupValues[2]) {
+                "an additional" -> Value.Fixed(1)
+                "X" -> context.definedX ?: mechanicCount("X") ?: return null
+                else -> Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null)
+            }
+            val steps = mutableListOf<Step>(Step.Do(Effect.Draw(players, n)))
             if (m.groupValues[3].isNotEmpty())
                 steps += Step.Do(Effect.Discard(players, Value.Fixed(Numbers.count(m.groupValues[3]) ?: return null), random = m.groupValues[4].isNotEmpty(), filter = ObjectFilter.Any))
             if (m.groupValues[5].isNotEmpty()) steps += Step.Do(Effect.LoseLife(players, Value.Fixed(m.groupValues[5].toInt())))
@@ -15081,7 +15093,15 @@ internal class Sentences(
         // blb chunk 08: "Draw a card if this is the second time this ability has resolved this turn.", "Create a 1/1 black Snail
         // creature token if you don't control a Snail." (checked as it resolves)
         Blb.TRAILING_IF.matchEntire(sentence)?.let { m ->
-            val condition = Mom.ITS_POWER_IS.matchEntire(m.groupValues[2])?.let { itCondition(m.groupValues[2], context) } // mom chunk 17
+            // eld chunk 03: Joust, "The creature you control gets +2/+1 until end of turn if it's a Knight." ("it": that target, checked as it
+            // resolves, CR 608.2b-c)
+            val slot = Blb.THE_SLOT_GETS.matchEntire(m.groupValues[1])
+            val itIs = if (slot == null) null else {
+                val subject = context.slotFor(slot.groupValues[1]) ?: return@let
+                val noun = Blb.ITS_A.matchEntire(m.groupValues[2])?.let { i -> Filters.noun(i.groupValues[1]) } ?: return@let
+                arcanum.api.Condition.ObjectMatches(subject, noun)
+            }
+            val condition = itIs ?: Mom.ITS_POWER_IS.matchEntire(m.groupValues[2])?.let { itCondition(m.groupValues[2], context) } // mom chunk 17
                 ?: Conditions.condition(m.groupValues[2], self)
                 ?: Znr.IT_HAS_COUNTER_ON_IT.matchEntire(m.groupValues[2])?.let { itCondition(m.groupValues[2], context) } // znr chunk 05
                 ?: return@let
@@ -18256,7 +18276,9 @@ internal class Sentences(
         val TARGET_GETS_X_SELF_POWER = Regex("""Target (.+) gets ([+-][\dX]+)/([+-][\dX]+) until end of turn, where X is (.+)'s power\.""")
         val YOU_MAY_CAST_AS_THOUGH_FLASH = Regex("""You may cast (.+) as though they had flash\.""")
         val DAMAGE_TO_ANY_PLUS = Regex("""If (.+?) would deal damage to a permanent or player, it deals that much damage plus (\d+) instead\.""")
-        val TRAILING_IF = Regex("""((?:Draw|Create|You gain|It gets) .+?) if (.+)\.""")
+        val THE_SLOT_GETS = Regex("""The ([^.]+?) gets .+""")
+        val ITS_A = Regex("""it's an? (.+)""")
+        val TRAILING_IF = Regex("""((?:Draw|Create|You gain|It gets|The [^.]+? gets) .+?) if (.+)\.""") // eld chunk 03: "The creature you control gets"
         // snc chunk 04: also "with equal or lesser power"
         val RETURN_ANOTHER_WITH_LESSER_MANA_VALUE = Regex("""[Rr]eturn (another target|target) (.+?) with (lesser|equal or lesser) (mana value|power) from your graveyard to the battlefield( tapped)?\.""")
         val EXILE_THEN_RETURN = Regex("""Exile target (.+?), then return it to the battlefield under its owner's control\.""")
@@ -18590,7 +18612,7 @@ internal class Sentences(
         // dsk chunk 07
         val WHILE = Regex("""(.+?) while (.+)""")
         val SELF_COSTS_LESS_AS_LONG_AS = Regex("""This spell costs ((?:\{[^}]+\})+) less to cast as long as (.+)\.""")
-        val CANT_ATTACK_OR_BLOCK_UNLESS = Regex("""(.+) can't attack or block unless (.+)\.""")
+        val CANT_ATTACK_OR_BLOCK_UNLESS = Regex("""(.+) can't (attack or block|block) unless (.+)\.""")
         val MAXIMUM_HAND_SIZE_MINUS_CARD_TYPES = Regex("""Each opponent's maximum hand size is equal to (\w+) minus the number of those card types\.""")
         val WOULD_DEAL_DOUBLE = Regex("""If a source you control would deal (noncombat |combat )?damage to (a permanent or player|an opponent or a permanent an opponent controls)(?: while (.+?))?, it deals (double|triple) that damage(?: to that (?:player or permanent|permanent or player))? instead\.""") // m21 chunk 02: permanent or player
         val ACTIVATE_ONLY_IF_AND_AS_SORCERY = Regex("""Activate only (?:if (.+?) and only as a sorcery|as a sorcery and only if (.+?))\.""")
@@ -25450,8 +25472,15 @@ internal class Sentences(
         // dmr chunk 01: "This creature can't attack unless defending player controls an Island." (CR 508.1c): it can't attack a player who controls no
         // such permanent, nor a planeswalker such a player controls (their defending player, CR 506.2)
         Dmr.CANT_ATTACK_UNLESS_DEFENDER_CONTROLS.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            val noun = Filters.noun(m.groupValues[2]) ?: m.groupValues[2].takeIf { it in RulesWords.subtypes }?.let { ObjectFilter.Sub(Subtype(it)) } ?: return@let
-            val without = PlayerFilter.Where(arcanum.api.Condition.Not(arcanum.api.Condition.Exists(Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Tested))), atLeast = 1)))
+            // eld chunk 03: "has seven or more cards in their graveyard" (that player's own graveyard, CR 404.1)
+            val has = if (m.groupValues[3].isNotEmpty())
+                arcanum.api.Condition.Exists(Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Tested))),
+                    atLeast = Numbers.count(m.groupValues[3]) ?: return@let)
+            else {
+                val noun = Filters.noun(m.groupValues[2]) ?: m.groupValues[2].takeIf { it in RulesWords.subtypes }?.let { ObjectFilter.Sub(Subtype(it)) } ?: return@let
+                arcanum.api.Condition.Exists(Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Tested))), atLeast = 1)
+            }
+            val without = PlayerFilter.Where(arcanum.api.Condition.Not(has))
             return Ability.Static(listOf(Mechanic.CantAttack(arcanum.api.Recipients(
                 // CR 506.2, 508.1b: the defending player of a creature attacking a battle is its protector
                 objects = Objects.Each(ObjectFilter.Or(listOf(Filters.all(ObjectFilter.Type(CardType.Planeswalker), ObjectFilter.ControlledBy(without)),
@@ -34636,6 +34665,12 @@ internal class Sentences(
         // fin chunk 09: "Each opponent mills cards equal to the number of cards in your hand."
         // stx chunk 04: Pestilent Cauldron: also any amount ("… equal to the amount of life you gained this turn"; each opponent mills it, CR 701.17a)
         Stx.EACH_OPPONENT_MILLS_EQUAL_TO.matchEntire(sentence)?.let { m ->
+            // eld chunk 03: "… equal to the number of cards in their hand" (each opponent's own hand, the mills at once, CR 701.17a, 608.2f)
+            if (m.groupValues[1] == "the number of cards in their hand") {
+                val player = Players.Bound("player")
+                return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Opponent)), bind = "player", together = true,
+                    steps = listOf(Step.Do(Effect.Mill(player, Value.HandSize(player))))))
+            }
             val amount = if (m.groupValues[1] == "the number of cards in your hand") Value.HandSize(Players.You) else context.value(m.groupValues[1]) ?: return null
             return listOf(Step.Do(Effect.Mill(Players.Each(PlayerFilter.Opponent), amount)))
         }

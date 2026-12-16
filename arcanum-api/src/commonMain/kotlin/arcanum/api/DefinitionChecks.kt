@@ -168,7 +168,7 @@ object DefinitionChecks {
                         found += "a count of matching objects compared with a number: use Exists"
                     if (left?.typeName() == "events-this-turn") found += "a count of this turn's events compared with a number: use HappenedThisTurn"
                 }
-                if ((type == "may-play" || type == "alternative-cost") && (element["cost"] as? JsonObject)?.let { (it["parts"] as? JsonArray)?.isEmpty() } == true)
+                if ((type == "may-play" || type == "alternative-cost") && !element.boolean("withoutPaying") && (element["cost"] as? JsonObject)?.let { (it["parts"] as? JsonArray)?.isEmpty() } == true)
                     found += "an empty cost: write \"without paying its mana cost\" as withoutPaying"
                 if ((type == "additional-cost" || type == "alternative-cost") && element["keyword"] != null)
                     found += "a keyword's cost comes from its keyword ability; write the keyword, not the cost"

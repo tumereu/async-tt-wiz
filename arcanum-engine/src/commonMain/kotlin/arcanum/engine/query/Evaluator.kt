@@ -817,6 +817,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is ColorRef.Of -> objects(ref.objects).flatMap { characteristics(it)?.colors.orEmpty() }.distinct()
         // khm chunk 09: "any other color" (CR 105.1)
         is ColorRef.Other -> colors(ref.of).let { not -> Color.all.filter { it !in not } }
+        // eld chunk 04b: this engine's games have no commanders, so a commander's color identity is undefined: no colour (CR 903.4f)
+        is ColorRef.CommanderIdentity -> emptyList()
     }
 
     fun subtypes(ref: SubtypeRef): List<Subtype> = when (ref) {
@@ -876,6 +878,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.Announced -> (ctx.names[value.name] as? NamedValue.Number)?.value ?: ctx.stackItem?.announced?.get(value.name) ?: 0
         is Value.Bound -> boundNumber(ctx.names[value.name])
         is Value.Remembered -> boundNumber(selfMemory(value.key))
+        // eld chunk 04b: outside an effect that fixed it (CR 608.2h), it is the value now
+        is Value.AsResolved -> value(value.value)
         // While it is being cast, the spell's X is the one announced so far (CR 601.2b, 601.2f)
         is Value.CastX -> objects(value.of).firstNotNullOfOrNull { id ->
             facts(id)?.x ?: ctx.stackItem?.takeIf { it.id == id }?.announced?.get("X")

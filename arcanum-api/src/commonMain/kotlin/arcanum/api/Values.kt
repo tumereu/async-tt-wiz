@@ -123,6 +123,11 @@ sealed interface Value {
     /** [value] as this spell's casting finished (CR 601.2i): "for each modified creature you controlled as you cast this spell". It stays
      * fixed whatever happens later; a copy wasn't cast (CR 707.10), so for one it is 0. */
     @Serializable @SerialName("value-as-cast") data class AsCast(val value: Value) : Value
+    // eld chunk 04b
+    /** [value] as the continuous effect holding it is created by a resolving spell or ability, then fixed (CR 608.2h, 611.2c), while the rest
+     * of the effect is read as the game goes on ("You can cast only one more spell this turn": spells cast after it resolves are counted
+     * against the number cast as it resolved). Read outside such an effect, it is [value] now. */
+    @Serializable @SerialName("value-as-resolved") data class AsResolved(val value: Value) : Value
     // tla
     /** The amount of unspent mana in the mana pools of [players] ("as long as you have six or more unspent mana", CR 106.4). */
     @Serializable @SerialName("mana-in-pool") data class ManaInPool(val players: Players) : Value

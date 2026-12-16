@@ -383,6 +383,11 @@ sealed interface Mechanic {
         /** Only mana whose source matches it may be spent on the cost when the spell is cast this way ("Spend only mana produced by
          * Treasures to cast it this way"): the source of each mana (CR 106.3) as it is now, or as it last existed once it has left. */
         val manaFrom: ObjectFilter? = null,
+        // eld chunk 04b
+        /** "You may cast spells … without paying their mana costs" with no zone named: the alternative cost is to pay nothing, [cost] empty
+         * (CR 118.9), for a spell cast from any zone its caster may cast it from, also under another permission (CR 601.2a); the spell was
+         * cast without paying its mana cost. */
+        val withoutPaying: Boolean = false,
     ) : Mechanic
     /** "As an additional cost to cast this spell, …" (CR 601.2f); [optional]/[repeatable] for kicker/multikicker;
      * [times] for a cost paid a computed number of times (escalate: once per mode beyond the first). */

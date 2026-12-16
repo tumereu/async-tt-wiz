@@ -16,7 +16,7 @@ internal object Mh3 {
     val CHOICE_PT_CREATURE_WITH = Regex("""an? (\d+)/(\d+) creature with (.+)""")
     /** "You may cast that card for as long as it remains exiled, and mana of any type can be spent to cast it." (blb), "…, and you may spend
      * colorless mana as though it were mana of any color to cast that spell." (CR 609.4b) */
-    val MAY_CAST_REMAINS_EXILED_SPEND = Regex("""You may cast that card for as long as it remains exiled, and (mana of any type can be spent to cast it|you may spend colorless mana as though it were mana of any color to cast that spell)\.""")
+    val MAY_CAST_REMAINS_EXILED_SPEND = Regex("""You may cast that card for as long as it remains exiled, and (mana of any type can be spent to cast it|you may spend (?:colorless )?mana as though it were mana of any color to cast that spell)\.""")
 
     // mh3 chunk 02: energy (CR 107.14, 122.1)
     /** "Pay {E}{E}", "Pay X {E}": paying energy counters (CR 107.14). */

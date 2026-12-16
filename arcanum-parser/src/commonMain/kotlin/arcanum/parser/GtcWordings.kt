@@ -5,7 +5,7 @@ internal object Gtc {
     // gtc chunk 01: "[subject] gain(s) …/get(s) …/can't … until end of turn and … this turn."
     val TIMED_PREDICATES = Regex("""(.+?) ((?:gains?|gets?|can't|can|loses?) .+ (?:until end of turn|this turn)(?: as though it didn't have defender)?)\.""")
     // dmu chunk 05: also a list ("gains haste, can attack as though it didn't have defender, and assigns combat damage …")
-    val PREDICATE_AND = Regex(""",? and (?=(?:gains?|gets?|can't|can|loses?|assigns) )|, (?=(?:gains?|gets?|can't|can|loses?|assigns) )""")
+    val PREDICATE_AND = Regex(""",? and (?=(?:gains?|gets?|can't|can|loses?|assigns|becomes) )|, (?=(?:gains?|gets?|can't|can|loses?|assigns|becomes) )""")
     val TIMING = Regex("""(.+?) (?:until end of turn|this turn)( as though it didn't have defender)?""")
     val GAIN_KEYWORDS = Regex("""gains? (.+)""")
     val LOSE_KEYWORD = Regex("""loses? ([a-z]+(?: [a-z]+)?)""") // mkm chunk 09

@@ -1,6 +1,7 @@
 package arcanum.engine.setup
 
 import arcanum.api.CardDefinition
+import arcanum.api.DeckCondition
 import arcanum.api.Keyword
 import arcanum.api.TurnStep
 import arcanum.api.Zone
@@ -74,6 +75,10 @@ data class StartOptions(
      * them (each draws only from their own library); only who decides knowing what differs.
      */
     val simultaneousMulligans: Boolean = false,
+    /** The format's minimum deck size (CR 100.2a: 60 in constructed play, 100.2b: 40 in limited play), which a companion condition
+     * may count from ("at least twenty cards more than the minimum deck size", CR 702.139a); null when the host doesn't say,
+     * and such a condition is then left to the player. */
+    val minimumDeckSize: Int? = null,
 )
 
 /** Where starting the game is ([Continuation.Setup]): each stage is done at once or waits for a decision. */
@@ -301,7 +306,7 @@ internal object Setup {
     /** Does [stage] and returns the next one; null once the first turn has begun. */
     private fun step(act: Act, stage: SetupStage, options: StartOptions): SetupStage? = when (stage) {
         SetupStage.StartingPlayer -> startingPlayer(act, options)
-        is SetupStage.RevealCompanion -> companion(act, stage.asked) ?: if (options.conspiracies) SetupStage.Conspiracies() else SetupStage.Shuffle
+        is SetupStage.RevealCompanion -> companion(act, stage.asked, options) ?: if (options.conspiracies) SetupStage.Conspiracies() else SetupStage.Shuffle
         is SetupStage.Conspiracies -> {
             val player = order(act.state).firstOrNull { it !in stage.asked }
             if (player == null) SetupStage.Shuffle
@@ -356,9 +361,9 @@ internal object Setup {
 
     // ---- CR 103.2b, 702.139a
 
-    private fun companion(act: Act, asked: List<PlayerId>): SetupStage? {
+    private fun companion(act: Act, asked: List<PlayerId>, options: StartOptions): SetupStage? {
         val player = order(act.state).firstOrNull { it !in asked } ?: return null
-        val candidates = companions(act, player)
+        val candidates = companions(act, player, options)
         // I-D18: whether a companion's condition is met is the player's to know; a player with no companion among their
         // cards outside the game (a sideboard, dungeons) isn't asked
         val hidden = act.hiddenDecides(player, act.state.player(player).outside) { companionAbility(act.state.obj(it)) != null }
@@ -372,21 +377,35 @@ internal object Setup {
     }
 
     /** The cards [player] owns outside the game with a companion ability whose condition their starting deck meets
-     * (CR 702.139a, b); a condition the engine can't read is left to the player. */
-    private fun companions(act: Act, player: PlayerId): List<ObjectId> {
+     * (CR 702.139a, b); a condition the engine can't read or tell (a minimum deck size not given) is left to the player. */
+    private fun companions(act: Act, player: PlayerId, options: StartOptions): List<ObjectId> {
         val all = act.state.player(player).outside
         val outside = all.filter { companionAbility(act.state.obj(it)) != null }
         if (outside.isEmpty()) return emptyList()
-        if (outside.any { companionAbility(act.state.obj(it))?.eachCard != null }) {
+        if (outside.any { companionAbility(act.state.obj(it))?.let { c -> c.eachCard != null || c.deck != null } == true }) {
             act.show(player, act.state.player(player).library)
         }
         val snap = Snapshot(act.state)
         val deck = act.state.player(player).library
         return outside.filter { id ->
-            val filter = companionAbility(act.state.obj(id))?.eachCard ?: return@filter true
+            val companion = companionAbility(act.state.obj(id)) ?: return@filter true
             val e = snap.evaluator(player, self = id)
-            deck.all { e.matches(filter, it) }
+            companion.eachCard?.let { filter -> deck.all { e.matches(filter, it) } } != false &&
+                companion.deck?.let { meets(it, deck, e, options.minimumDeckSize) } != false
         }
+    }
+
+    /** Whether [deck] meets a companion condition on the starting deck as a whole (CR 702.139a); null when it can't be told (the
+     * format's minimum deck size not given). */
+    private fun meets(condition: DeckCondition, deck: List<ObjectId>, e: Evaluator, minimumDeckSize: Int?): Boolean? = when (condition) {
+        // CR 100.2a, b
+        is DeckCondition.MoreThanMinimumSize -> minimumDeckSize?.let { deck.size >= it + condition.extra }
+        // CR 201.2: cards with the same name, a split card's full name included
+        is DeckCondition.DifferentNames -> deck.filter { e.matches(condition.cards, it) }.map { e.characteristics(it)?.name }
+            .let { names -> names.distinct().size == names.size }
+        // CR 205.2a: one card type that every one of them has (none or one card: met)
+        is DeckCondition.ShareACardType -> deck.filter { e.matches(condition.cards, it) }.map { e.characteristics(it)?.types.orEmpty().toSet() }
+            .let { types -> types.isEmpty() || types.reduce { a, b -> a intersect b }.isNotEmpty() }
     }
 
     private fun companionAbility(o: GameObject?): Keyword.CompanionAbility? =

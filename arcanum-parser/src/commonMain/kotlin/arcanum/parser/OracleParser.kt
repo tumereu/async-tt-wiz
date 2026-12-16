@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 259
+    const val VERSION: Int = 260
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -894,7 +894,7 @@ object OracleParser {
         }
         // chunk 45: "Companion — Each permanent card in your starting deck has mana value 2 or less." (CR 702.139a)
         COMPANION.matchEntire(part)?.let { m ->
-            return Keyword.CompanionAbility(m.groupValues[1], eachCard = companionCards(m.groupValues[1]))
+            return Keyword.CompanionAbility(m.groupValues[1], eachCard = companionCards(m.groupValues[1]), deck = companionDeck(m.groupValues[1]))
         }
         // blb chunk 02: "Gift a card", "Gift a tapped Fish" (CR 702.174d–i)
         GIFT.matchEntire(part)?.let { m ->
@@ -1056,6 +1056,18 @@ object OracleParser {
         return arcanum.api.ObjectFilter.Or(listOf(arcanum.api.ObjectFilter.Not(cards), quality))
     }
 
+    /** iko fixes: a companion condition on the starting deck as a whole (CR 702.139a): "Your starting deck contains at least twenty
+     * cards more than the minimum deck size.", "Each nonland card in your starting deck has a different name." / "… shares a card type." */
+    private fun companionDeck(condition: String): arcanum.api.DeckCondition? {
+        STARTING_DECK_MORE_THAN_MINIMUM.matchEntire(condition)?.let { m ->
+            return arcanum.api.DeckCondition.MoreThanMinimumSize(Numbers.count(m.groupValues[1]) ?: return null)
+        }
+        val m = EACH_CARD_IN_STARTING_DECK_TOGETHER.matchEntire(condition) ?: return null
+        val cards = Filters.noun(m.groupValues[1]) ?: return null
+        return if (m.groupValues[2] == "has a different name") arcanum.api.DeckCondition.DifferentNames(cards)
+            else arcanum.api.DeckCondition.ShareACardType(cards)
+    }
+
     /** Longest names first, so "Double strike" or "Multikicker" is never read as a shorter name. */
     private val KICKER_AND_OR = Regex("""Kicker ((?:\{[^}]+\})+) and/or ((?:\{[^}]+\})+)""")
     private val BY_LENGTH = KeywordSyntax.all.sortedByDescending { it.lowercase.length }
@@ -1108,6 +1120,8 @@ object OracleParser {
     private val COMPANION = Regex("""Companion — (.+)""")
     private val EACH_CARD_IN_STARTING_DECK = Regex("""Each (.+?) in your starting deck (?:has mana value (\d+) or less|is an? (.+?) card|(has an activated ability))\.""")
     private val STARTING_DECK_CONTAINS_ONLY = Regex("""Your starting deck contains only (.+?)\.""")
+    private val STARTING_DECK_MORE_THAN_MINIMUM = Regex("""Your starting deck contains at least (\w+) cards more than the minimum deck size\.""")
+    private val EACH_CARD_IN_STARTING_DECK_TOGETHER = Regex("""Each (.+?) in your starting deck (has a different name|shares a card type)\.""")
     // chunk 50
     // isd chunk 06, otj chunk 12: also a creature type, "protection from Zombies", "protection from Coyotes" (CR 702.16a)
     // isd chunk 07: "protection from non-Human creatures"

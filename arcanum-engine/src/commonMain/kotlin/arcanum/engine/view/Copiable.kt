@@ -412,8 +412,39 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
             abilities = face.abilities + Keyword.Enchant(arcanum.api.TargetKind.Objects(arcanum.api.ObjectFilter.Type(CardType.Creature))),
         )
 
-        /** CR 707.9: an exception becomes part of the copiable values. */
-        fun exceptions(face: FaceDefinition, except: List<CopyException>): FaceDefinition = except.fold(face) { f, e ->
+        /** CR 707.9: an exception becomes part of the copiable values; one that provides a characteristic leaves out the copied
+         * object's characteristic-defining abilities that define it (CR 707.9d). */
+        fun exceptions(face: FaceDefinition, except: List<CopyException>): FaceDefinition =
+            applied(withoutDefining(face, definedBy(except)), except)
+
+        /** The layers of the characteristics [except] provides (CR 707.9d): power and toughness, colours (with "in addition to its other
+         * colors" too: only types added "in addition to its other types" keep their defining abilities), subtypes when they are set. */
+        private fun definedBy(except: List<CopyException>): Set<arcanum.api.Layer> = except.flatMapTo(mutableSetOf()) { e ->
+            when (e) {
+                is CopyException.PowerToughness, CopyException.OwnPowerToughness -> listOf(arcanum.api.Layer.PowerToughnessDefining)
+                is CopyException.Colors -> listOf(arcanum.api.Layer.Color)
+                is CopyException.Types -> if (e.replaceSubtypes || e.replaceTypes) listOf(arcanum.api.Layer.Type) else emptyList()
+                else -> emptyList()
+            }
+        }
+
+        /** [face] without its characteristic-defining abilities (CR 604.3) that define a characteristic of [layers]; a defining keyword
+         * (changeling, devoid) by what it expands to. */
+        private fun withoutDefining(face: FaceDefinition, layers: Set<arcanum.api.Layer>): FaceDefinition {
+            if (layers.isEmpty()) return face
+            fun defines(a: Ability.Static) = a.characteristicDefining && a.mechanics.any { Layers.layerOf(it, true) in layers }
+            val kept = face.abilities.mapNotNull { a ->
+                when {
+                    a is Ability.Static && defines(a) -> a.mechanics.filterNot { Layers.layerOf(it, true) in layers }
+                        .takeIf { it.isNotEmpty() }?.let { a.copy(mechanics = it) }
+                    a is Keyword && KeywordExpansions.expand(a).orEmpty().any { it is Ability.Static && defines(it) } -> null
+                    else -> a
+                }
+            }
+            return if (kept == face.abilities) face else face.copy(abilities = kept)
+        }
+
+        private fun applied(face: FaceDefinition, except: List<CopyException>): FaceDefinition = except.fold(face) { f, e ->
             when (e) {
                 is CopyException.Name -> f.copy(name = e.name)
                 is CopyException.Types -> f.copy(

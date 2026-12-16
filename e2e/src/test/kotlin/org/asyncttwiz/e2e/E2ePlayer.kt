@@ -542,8 +542,14 @@ internal class HeadFirstConnection(private val real: org.asyncttwiz.android.Game
     private var anyHead = false
 
     /** From now, the game's revisions wait here until a head with engine state has been handed on ([anyHead]: any head,
-     * a summary head too, as the one of a play that has just ended), then follow it. */
-    @Synchronized fun holdRevisions(anyHead: Boolean = false) { holding = true; overtaken = false; this.anyHead = anyHead }
+     * a summary head too, as the one of a play that has just ended), then follow it. [releasing]: whether a head handed on now
+     * lets them follow (a head the app asks for by itself before, as when a list read shows the revisions it lacks, is
+     * handed on and the revisions keep waiting). */
+    @Synchronized fun holdRevisions(anyHead: Boolean = false, releasing: () -> Boolean = { true }) {
+        holding = true; overtaken = false; this.anyHead = anyHead; this.releasing = releasing
+    }
+
+    private var releasing: () -> Boolean = { true }
 
     private var holdAfter: ((org.asyncttwiz.protocol.GameRevision) -> Boolean)? = null
     private var listener: org.asyncttwiz.android.GameConnection.Listener? = null
@@ -575,7 +581,7 @@ internal class HeadFirstConnection(private val real: org.asyncttwiz.android.Game
                 if (message is org.asyncttwiz.protocol.GameRevision && holdAfter?.invoke(message) == true) {
                     holdAfter = null; holding = true; afterHeld = true
                 }
-                if (holding && !afterHeld && message is org.asyncttwiz.protocol.GameHead && (message.engine != null || anyHead)) {
+                if (holding && !afterHeld && message is org.asyncttwiz.protocol.GameHead && (message.engine != null || anyHead) && releasing()) {
                     holding = false
                     held.forEach(listener::message)
                     held.clear()

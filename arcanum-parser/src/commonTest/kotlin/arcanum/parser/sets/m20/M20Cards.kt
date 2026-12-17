@@ -251,3 +251,9 @@ fun add(kind: arcanum.api.ManaKind): Step = Step.Do(Effect.AddMana(arcanum.api.M
 fun entersWith(kind: CounterKind, amount: Value): Ability = static(Mechanic.Replacement(
     EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield), modify = listOf(arcanum.api.Modification.EntersWithCounters(kind, amount))))
 
+
+/** "{T}: Add {A} or {B}." */
+fun addEither(a: String, b: String): Ability = activated(cost(tap), Step.Do(Effect.AddMana(arcanum.api.ManaProduction(arcanum.api.ManaKind.Choose(n(1),
+    colors = listOf(Color.of(a[0])!!, Color.of(b[0])!!).map { arcanum.api.ColorRef.Literal(it) })), Players.You)))
+/** "creatures defending player controls" of an attacker (CR 508.5). */
+fun defendingOf(objects: Objects) = ObjectFilter.ControlledBy(PlayerFilter.Is(Players.DefendingPlayerOf(objects)))

@@ -226,6 +226,17 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   use `Exists` ("cards in a single graveyard").
 - Subtype-aware wordings ("a <subtype> planeswalker") read only subtypes the parser knows: an invented subtype leaves the
   sentence unread, so a test card uses a real one.
+- Untargeted "a/another <noun>" as the object of an instruction ("deal 2 damage to another creature you control",
+  "another creature you control gets +2/+2") = `Choose` one as it resolves + `Bound("chosen")`, never `Each` (CR 608.2d).
+- A leading modifier before an or-list of types (a colour, tapped/untapped, token/nontoken, snow, colorless,
+  attacking/blocking, a subtype such as "Adventure") applies to every type in the list; "legendary" so far only to the
+  first (a judgment call in the rulings register).
+- "Choose <card type> or <card type>. ... of the chosen type" = `Type(Chosen("type"))`, not a subtype (CR 205.2a).
+- In a filter's number ("with mana value less than or equal to its power") "its" is `Objects.Tested`; `Value.AsResolved`
+  inside an `ApplyMechanics` mechanic is fixed as the effect is created. "Cast it without paying its mana cost" with no
+  zone named = `AlternativeCost(Cost(empty), withoutPaying = true)` over `WasCast()`.
+- Adventure cards parse per face; "a creature spell that has an Adventure" = `ObjectFilter.HasAdventure`. "Your commander"
+  = `ObjectFilter.CommanderOf(You)` (matches nothing: no commanders).
 
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`) comes before the first move; afterwards only
@@ -346,6 +357,11 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - `castsWithoutCosts` skips target legality and doesn't use up "the next spell" effects: test those with `casts(name)`
   and `decision<Decision.Targets>().options`. Castability: `Engine.options(state, id).filterIsInstance<Input.Cast>()`
   (`casts` starts even an unaffordable cast). `paying = listOf("Island")` may pick another player's Island.
+
+- Effects that change how a dying object triggers (one that stops it, one that makes it trigger an additional time) are
+  judged with the board just before the deaths as well (CR 603.10a): a doubler dying in the same wrath still doubles.
+- Adamant and other mana-spent conditions follow exactly the lands put out: give exactly the lands the cost needs. An
+  order of several cards onto the top or bottom of a library is answered with `alice.chooses(top, next, ...)`.
 
 ## Test conventions
 - Tokens made by one effect (a `ForEach` of only `CreateToken`, a together batch, "each player creates") enter as one

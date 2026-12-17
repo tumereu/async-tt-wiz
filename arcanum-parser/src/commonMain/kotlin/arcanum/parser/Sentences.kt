@@ -17185,11 +17185,14 @@ internal class Sentences(
         // replacement for the rest of the turn, CR 614.1a)
         // znr chunk 05: also "If a permanent dealt damage this way would die …" (any permanent put into a graveyard from the battlefield dies, CR 700.4)
         val permanentDealt = sentence == "If a permanent dealt damage this way would die this turn, exile it instead."
+        // m20 fixes: "this way" is this damage only: the objects it was actually dealt to, after prevention and replacement (CR 608.2c, 120.1,
+        // 615.1a), not any the same source dealt damage to earlier in the turn
         if ((permanentDealt || sentence == "If a creature dealt damage this way would die this turn, exile it instead.") && last is Effect.DealDamage) {
-            val damaged = last.to.target?.let { Objects.Target(it) } ?: last.to.objects ?: return null
-            val kind = if (permanentDealt) emptyList() else listOf(ObjectFilter.Type(CardType.Creature))
-            return steps + Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(
-                EventPattern.ZoneChange(Filters.all(*(listOf(ObjectFilter.Is(damaged)) + kind + dealtDamageBySelfThisTurn).toTypedArray()), from = Zone.Battlefield, to = Zone.Graveyard),
+            if (last.to.target == null && last.to.objects == null) return null
+            val bind = last.postBind ?: "damaged"
+            val dealt = ObjectFilter.Is(Objects.Bound(bind))
+            return steps.dropLast(1) + Step.Do(last.copy(postBind = bind)) + Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(
+                EventPattern.ZoneChange(if (permanentDealt) dealt else Filters.all(dealt, ObjectFilter.Type(CardType.Creature)), from = Zone.Battlefield, to = Zone.Graveyard),
                 modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), null, arcanum.api.Duration.EndOfTurn))
         }
         // rtr chunk 05: "That creature is a black Zombie in addition to its other colors and types." after a delayed return to the

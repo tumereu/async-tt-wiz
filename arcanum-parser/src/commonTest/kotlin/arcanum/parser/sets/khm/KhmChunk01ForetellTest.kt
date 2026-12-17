@@ -202,11 +202,9 @@ class KhmChunk01ForetellTest {
             Foretell {R} $reminder
         """,
     ) parsesTo abilities(
-        spell(damage(2, toObjects(Objects.Each(creature))),
+        spell(doing(Effect.DealDamage(toObjects(Objects.Each(creature)), Value.Fixed(2), Objects.Self, postBind = "damaged")),
             doing(Effect.ApplyMechanics(listOf(Mechanic.Replacement(
-                EventPattern.ZoneChange(and(ObjectFilter.Is(Objects.Each(creature)), creature,
-                    ObjectFilter.ThisTurn(EventPattern.Damage(ObjectFilter.Is(Objects.Self), RecipientFilter()), role = EventRole.Object)),
-                    from = Zone.Battlefield, to = Zone.Graveyard),
+                EventPattern.ZoneChange(and(ObjectFilter.Is(Objects.Bound("damaged")), creature), from = Zone.Battlefield, to = Zone.Graveyard),
                 modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), null, Duration.EndOfTurn))),
         foretell("{R}"),
     )

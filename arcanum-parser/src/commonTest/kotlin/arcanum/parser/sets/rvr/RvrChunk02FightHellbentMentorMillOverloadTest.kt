@@ -71,11 +71,9 @@ class RvrChunk02FightHellbentMentorMillOverloadTest {
         """,
     ) parsesTo abilities(
         spell(
-            damage(Value.Announced(name = "X"), toAny),
+            Step.Do(Effect.DealDamage(toAny, Value.Announced(name = "X"), Objects.Self, postBind = "damaged")),
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(
-                EventPattern.ZoneChange(and(ObjectFilter.Is(target("any")), creature,
-                    ObjectFilter.ThisTurn(EventPattern.Damage(ObjectFilter.Is(Objects.Self), RecipientFilter()), role = arcanum.api.EventRole.Object)),
-                    from = Zone.Battlefield, to = Zone.Graveyard),
+                EventPattern.ZoneChange(and(ObjectFilter.Is(Objects.Bound("damaged")), creature), from = Zone.Battlefield, to = Zone.Graveyard),
                 modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), null, Duration.EndOfTurn)),
             targets = listOf(anyTarget),
             announced = listOf("X"),

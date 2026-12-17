@@ -103,12 +103,10 @@ class StxChunk12MechanicsTest {
     ) parsesTo abilities(
         additionalCost(CostPart.Exile(CostObjects.Choose(instantOrSorcery, count = n(1)), from = Zone.Graveyard, postBind = "exiled")),
         spell(
-            damage(Value.Of(NumericProperty.ManaValue, Objects.Bound("exiled"), Combine.Single), toObjects(Objects.Each(and(not(sub("Dragon")), creature)))),
+            Step.Do(Effect.DealDamage(toObjects(Objects.Each(and(not(sub("Dragon")), creature))),
+                Value.Of(NumericProperty.ManaValue, Objects.Bound("exiled"), Combine.Single), Objects.Self, postBind = "damaged")),
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(
-                EventPattern.ZoneChange(
-                    and(ObjectFilter.Is(Objects.Each(and(not(sub("Dragon")), creature))), creature,
-                        ObjectFilter.ThisTurn(EventPattern.Damage(ObjectFilter.Is(Objects.Self), RecipientFilter()), role = EventRole.Object)),
-                    from = Zone.Battlefield, to = Zone.Graveyard),
+                EventPattern.ZoneChange(and(ObjectFilter.Is(Objects.Bound("damaged")), creature), from = Zone.Battlefield, to = Zone.Graveyard),
                 modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), null, Duration.EndOfTurn)),
             move(Objects.Self, Zone.Exile)),
     )

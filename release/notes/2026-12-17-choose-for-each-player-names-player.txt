@@ -1,0 +1,1 @@
+3: When you choose permanents for each player, such as with Mythic Reckoning, the question now names whose permanents they are: "they (Bob) control".

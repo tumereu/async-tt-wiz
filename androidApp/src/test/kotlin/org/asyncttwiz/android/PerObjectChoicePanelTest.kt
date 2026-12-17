@@ -215,6 +215,22 @@ class PerObjectChoicePanelTest {
             "you control.\" under the card's text, naming the type this question is for.")
     }
 
+    // STK-260 (owner, 2026-12-17): Alice's Ember Upheaval with her Ember Stone, "If you control an artifact, you choose the permanents for each
+    // player instead": she chooses for each player, the question naming in brackets whose permanents "they" are
+    @Test fun choosingForEachPlayerNamesThePlayer() {
+        val c = EngineGameFixture.Choices
+        val (g, alice) = aliceCasts(listOf(c.GOAT, c.ELF_BEAR, c.STONE, c.UPHEAVAL), listOf(c.GOAT, c.ELF_BEAR, c.STONE, c.UPHEAVAL))
+        val choose = assertIs<Decision.ChooseObjects>(alice.device.model.engine.pending?.decision, "the creature: ${alice.device.recentRecord(10)}")
+        assertEquals("Choose a creature from among the nonland permanents they control.", choose.text)
+        assertEquals(listOf(PlayerId(g.a)), choose.they)
+        render(g, alice, g.a)
+        compose.onNodeWithText("Choose a creature from among the nonland permanents they (Alice) control.", substring = true, useUnmergedTree = true)
+            .assertExists()
+        captureShot("$SCREENSHOTS/per-object/each-player-named.png", "Alice cast her Ember Upheaval with her Ember Stone, so she chooses the " +
+            "permanents for each player: with her Lone Goat and Elf Bear she is asked \"Choose a creature from among the nonland permanents they " +
+            "(Alice) control.\", the player whose permanents they are named in brackets.")
+    }
+
     // STK-257, HIS-110 (problem report 6QKG9L): Alice pays for the first creature and not the second; Bob, catching up, gets one panel
     // "Alice chose · Ember Culling" with both creatures and their answers, all at once; Alice, who gave every answer, gets none
     @Test fun theOtherPlayerSeesEveryAnswer() {

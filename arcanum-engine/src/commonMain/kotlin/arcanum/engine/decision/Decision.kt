@@ -17,6 +17,9 @@ import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 
+/** [Decision.ChooseObjects.named]: the word its names go after. */
+private val THEY_WORD = Regex("""\b[Tt]hey\b""")
+
 /**
  * Names one decision; an [arcanum.engine.input.Input.Answer] quotes it. Serialised as the plain string. It depends only
  * on what is asked, of whom, and how many inputs the game has had before it on its line
@@ -138,7 +141,19 @@ sealed interface Decision {
          * exactly one combination of them is legal the engine chooses it without asking (CR 609.3) and records
          * [arcanum.engine.change.GameEvent.ChosenWithoutAsking] instead. */
         val among: Boolean = false,
-    ) : Decision
+        /** The players [text]'s "they" means when they aren't the chooser ([arcanum.api.Step.Choose.they]: "Choose a creature from among
+         * the nonland permanents they control." asked of you for each player in turn); [named] puts a host's names for them in brackets
+         * after it. Empty when its words name no other player. */
+        val they: List<PlayerId> = emptyList(),
+    ) : Decision {
+        /** [text] with [name]'s name for each of [they] in brackets after its first "they" ("… they (Bob) control."), the card's words
+         * kept; as [text] when [they] is empty or it has no "they". */
+        fun named(name: (PlayerId) -> String): String {
+            if (they.isEmpty()) return text
+            val word = THEY_WORD.find(text) ?: return text
+            return text.substring(0, word.range.last + 1) + " (" + they.joinToString { name(it) } + ")" + text.substring(word.range.last + 1)
+        }
+    }
 
     /** Choose one of named [options] ("odd or even"). [text], when given, says what the choice is about where neither a
      * source nor the options do: the engine's own questions, such as the loop choice ([LoopStop]), or how to pay a cost

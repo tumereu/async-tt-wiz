@@ -156,7 +156,9 @@ seeded random games of cube cards, failing on any open player decision without a
   a secret choice ("secretly choose"), whose answer a host shows only to its chooser. A repetition whose order is chosen as it
   goes (each copy cast in turn, CR 608.2f) has only its own objects in `Pending.group`. A choice's question is its
   `Step.Choose.text` when the definition gives one ("Choose an artifact you control." of "a permanent of each permanent
-  type"), else its ability's sentence saying "choose", else its "may" sentence.
+  type"), else its ability's sentence saying "choose", else its "may" sentence; `Decision.ChooseObjects.they` are the players
+  its "they" means when not the chooser (`Step.Choose.they`), and `named` puts a host's names for them in brackets after it
+  ("… the nonland permanents they (Bob) control.").
 - `view/` — `View`/`ObjectView`/`Characteristics` (`ObjectView.base`: the values after layer 1 only, to compare
   with), `AbilityOrigin` (an ability's path, D42/D44); `Explanation` (`Inspect.explain`, a host's Inspect): the values
   after layer 1, then each continuous effect that changed the object in the order applied, with its layer, timestamp,

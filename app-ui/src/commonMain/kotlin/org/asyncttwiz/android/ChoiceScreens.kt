@@ -171,6 +171,16 @@ data class ObjectsShape(
     }
 }
 
+/** STK-260 (owner, 2026-12-17): [d]'s question as players read it, the card's words kept and the player its "they" means named in
+ * brackets after it ("Choose a creature from among the nonland permanents they (Bob) control."), as STK-220 names a spell's "you". */
+fun questionText(d: Decision.ChooseObjects, names: Map<String, String>): String =
+    d.named { org.asyncttwiz.automatum.PlayerNames.of(names, it.value, "the other player", "ChoiceScreens") }
+
+/** STK-260 (owner, 2026-12-17): a choice's title ([choiceWhat]), except that a question naming another player ("… they (Bob) control.")
+ * is the title whole, however long: who the permanents are chosen for is said nowhere else. */
+fun choiceTitle(decision: Decision, names: Map<String, String>): String =
+    (decision as? Decision.ChooseObjects)?.takeIf { it.they.isNotEmpty() }?.let { questionText(it, names) } ?: choiceWhat(decision)
+
 /** What an open decision is, in a few words, for a choice's title (I-D47): "Scry 2", "Choose a colour", "Divide 3". */
 fun choiceWhat(decision: Decision): String = when (decision) {
     is Decision.Targets -> "Choose targets"

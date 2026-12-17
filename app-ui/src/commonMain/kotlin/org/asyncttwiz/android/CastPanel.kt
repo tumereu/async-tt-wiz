@@ -252,8 +252,10 @@ fun TablePickBar(pick: TablePick, line: String?, pieces: List<PickPiece>?, picke
     val decision = pick.decision
     val inspector = remember(decision.id) { ChoiceInspector() }
     val now = pieces?.firstOrNull { it.now }?.text
-    // STK-047 (owner rule, 2026-12-04): the title in the card's own words for the phrase picked now
-    val title = pick.title(now)
+    // STK-047 (owner rule, 2026-12-04): the title in the card's own words for the phrase picked now; STK-260: a question naming another
+    // player whole ("… they (Bob) control.")
+    val names = LocalPlayerNames.current.orEmpty()
+    val title = (decision as? Decision.ChooseObjects)?.takeIf { it.they.isNotEmpty() }?.let { questionText(it, names) } ?: pick.title(now)
     // STK-230 (problem report PKSNR3: the other player's modal spell asked with nothing highlighted): with no phrase picked now,
     // the clause the question asks shines in the whole text (a chosen mode's line)
     val asked = if (pieces.isNullOrEmpty()) line?.let { AskedPart.clauses(it, askedWords(decision)) } else null

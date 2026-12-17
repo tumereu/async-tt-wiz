@@ -35,4 +35,23 @@ class EldSweepTest {
             pump(Objects.Bound("chosen"), 2, 2),
         ),
     )
+
+    // ---- a leading modifier before an or-list of card types (chunk 13: "Adventure instant or sorcery"; the colours before it). Its
+    // siblings: a status, "token" and "snow" describe every alternative too, as "nontoken creature or planeswalker" already read
+
+    // CR 115.1, 110.5: a tapped artifact or a tapped creature, never an untapped creature
+    @Test
+    fun aStatusBeforeAnOrListDescribesEachCardType() = card(name = "Ambush at the Ford", cost = "{1}{W}", type = "Instant",
+        text = "Destroy target tapped artifact or creature.",
+    ) parsesTo abilities(
+        spell(destroy(target("permanent")), targets = listOf(slot("permanent", and(or(artifact, creature), tapped)))),
+    )
+
+    // CR 115.1, 111.1: a token artifact or a token creature, never a nontoken creature card's permanent
+    @Test
+    fun tokenBeforeAnOrListDescribesEachCardType() = card(name = "Unmake the Copies", cost = "{1}{U}", type = "Instant",
+        text = "Exile target token creature or artifact.",
+    ) parsesTo abilities(
+        spell(move(target("permanent"), Zone.Exile), targets = listOf(slot("permanent", and(or(creature, artifact), token)))),
+    )
 }

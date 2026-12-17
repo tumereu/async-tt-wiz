@@ -48,16 +48,16 @@ class KeywordBadgesTest {
         assertFalse(KeywordBadges.onBattlefield(always, true, true, creature = true, groupTop = false), "under a closed group's top")
     }
 
-    // CMB-104, CMB-105 (owner, 2026-12-14): "While declaring attackers" and "Words" by default, in both layouts
+    // CMB-104, CMB-105 (owner, 2026-12-14): "While declaring attackers" and "Icons and words" by default (named so, owner, 2026-12-17), in both layouts
     @Test fun theDefaults() {
         assertEquals(KeywordBadgeShowing.WhileDeclaringAttackers, KeywordBadgeShowing.DEFAULT)
-        assertEquals(BadgeStyle.Words, BadgeStyle.DEFAULT)
+        assertEquals(BadgeStyle.IconsAndWords, BadgeStyle.DEFAULT)
         for (appearance in listOf(CardAppearance(), PhoneCardAppearance, DesktopCardAppearance)) {
             assertEquals(KeywordBadgeShowing.WhileDeclaringAttackers, appearance.keywordBadges)
-            assertEquals(BadgeStyle.Words, appearance.badgeStyle)
+            assertEquals(BadgeStyle.IconsAndWords, appearance.badgeStyle)
         }
         assertEquals(listOf("While declaring attackers", "Always"), KeywordBadgeShowing.all.map { it.label })
-        assertEquals(listOf("Words", "Icons"), BadgeStyle.all.map { it.label })
+        assertEquals(listOf("Icons and words", "Icons"), BadgeStyle.all.map { it.label })
         assertEquals(KeywordBadgeShowing.Always, KeywordBadgeShowing.byId(KeywordBadgeShowing.Always.id))
         assertEquals(KeywordBadgeShowing.DEFAULT, KeywordBadgeShowing.byId(null))
         assertEquals(BadgeStyle.Icons, BadgeStyle.byId(BadgeStyle.Icons.id))

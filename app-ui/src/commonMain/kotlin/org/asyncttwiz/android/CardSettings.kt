@@ -51,7 +51,7 @@ fun CardSettings(preferences: CardAppearancePreferences = rememberCardAppearance
         // CMB-104, CMB-105 (owner, 2026-12-14): when creatures show their keyword badges, and how they look, for each layout
         SettingChoices("Keyword badges", "When creatures show their keywords, such as flying, as violet badges above them",
             KEYWORD_BADGES_TAG, KeywordBadgeShowing.all, appearance.keywordBadges, { it.id }, { it.label }, preferences::keywordBadges)
-        SettingChoices("Badge style", "Keyword badges as words, or as small icons that take less room",
+        SettingChoices("Badge style", "Keyword badges as icons and words, or as icons alone that take less room",
             BADGE_STYLE_TAG, BadgeStyle.all, appearance.badgeStyle, { it.id }, { it.label }, preferences::badgeStyle)
     }
 }

@@ -195,7 +195,7 @@ class KeywordBadgesScreenshotTest {
             "With Keyword badges Always and Badge style Icons, in Alice's main phase, her table zoomed in as far as a pinch goes and drawn at a phone's pixel density (xxhdpi), each creature with one keyword shows its icon badge above it: on Bob's side Gale Kestrel flying (wings), Thicket Spider reach (bow and arrow), Grim Marauder menace (two figures), Stampede Rhino trample (boot), Duel Fencer first strike (one sword), Twinblade Adept double strike (two swords), Venom Adder deathtouch (skull); on Alice's Dawn Acolyte lifelink (heart with a plus), Watchful Sentinel vigilance (eye), Ember Courier haste (bolt), Veiled Wisp hexproof (shield with a hexagon), Glasswing Sentry ward (shield with a wave), Adamant Golem indestructible (solid shield) and Rampart Wall defender (brick wall).")
     }
 
-    // CMB-104, CMB-103, CMB-065: Always with Words: every creature on both battlefields, tapped ones too, shows its keyword badges above
+    // CMB-104, CMB-103, CMB-065: Always with Icons and words: every creature on both battlefields, tapped ones too, shows its keyword badges above
     // it outside combat, one per line; a group of two alike on its top card only; the ward's cost as a symbol
     @Test fun alwaysWithWordsOnABusyBoard() {
         settings(AppLayout.Phone).keywordBadges(KeywordBadgeShowing.Always)
@@ -207,7 +207,7 @@ class KeywordBadgesScreenshotTest {
         badges("first strike").assertCountEquals(1)
         assertEquals(2, compose.onAllNodesWithContentDescription("flying", useUnmergedTree = true).fetchSemanticsNodes().size, "Sky Raiders' top and Specter")
         captureShot("$SCREENSHOTS/keyword-badges/always-words.png",
-            "With Keyword badges Always and the default Words style, in Alice's main phase every creature on both battlefields, her tapped Blade Master and Bob's tapped Duel Fencer too, shows its keywords as violet word badges stacked above it, each the keyword's icon followed by its word (\"ward {2}\" with its cost as a symbol), the badges on the tapped cards the same size as on the untapped ones, her two Sky Raiders' badges on the top one of their group, her Ember Cub without keywords none.")
+            "With Keyword badges Always and the default Icons and words style, in Alice's main phase every creature on both battlefields, her tapped Blade Master and Bob's tapped Duel Fencer too, shows its keywords as violet word badges stacked above it, each the keyword's icon followed by its word (\"ward {2}\" with its cost as a symbol), the badges on the tapped cards the same size as on the untapped ones, her two Sky Raiders' badges on the top one of their group, her Ember Cub without keywords none.")
     }
 
     // CMB-104, CMB-105, CMB-065: the same board with Icons: the badges side by side in a compact row above each creature, the same
@@ -239,7 +239,7 @@ class KeywordBadgesScreenshotTest {
         val preferences = settings(AppLayout.Phone)
         compose.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) { CardSettings(preferences) } } }
         compose.onNodeWithTag("$KEYWORD_BADGES_TAG-${KeywordBadgeShowing.WhileDeclaringAttackers.id}").performScrollTo().assertIsSelected()
-        compose.onNodeWithTag("$BADGE_STYLE_TAG-${BadgeStyle.Words.id}").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("$BADGE_STYLE_TAG-${BadgeStyle.IconsAndWords.id}").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("$KEYWORD_BADGES_TAG-${KeywordBadgeShowing.Always.id}").performScrollTo().performClick()
         compose.onNodeWithTag("$BADGE_STYLE_TAG-${BadgeStyle.Icons.id}").performScrollTo().performClick()
         compose.runOnIdle {
@@ -250,7 +250,7 @@ class KeywordBadgesScreenshotTest {
         compose.onNodeWithTag(KEYWORD_BADGES_TAG).performScrollTo()
         compose.waitForIdle()
         captureShot("$SCREENSHOTS/keyword-badges/settings.png",
-            "Settings → Table under \"Show mana costs\": \"Keyword badges\" (when creatures show their keywords as violet badges above them) set to Always instead of the default While declaring attackers, and \"Badge style\" (words, or small icons that take less room) set to Icons instead of the default Words.")
+            "Settings → Table under \"Show mana costs\": \"Keyword badges\" (when creatures show their keywords as violet badges above them) set to Always instead of the default While declaring attackers, and \"Badge style\" (icons and words, or icons alone that take less room) set to Icons instead of the default Icons and words.")
     }
 
     // CMB-104, CMB-105 (WEB-015): Always with Icons on the desktop table, its cards larger

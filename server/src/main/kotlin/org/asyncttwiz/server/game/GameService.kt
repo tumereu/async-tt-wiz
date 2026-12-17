@@ -799,7 +799,9 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
                 // Its first event starts the game. Not kept warm here: the transaction hasn't committed yet
                 run {
                     val now = java.time.OffsetDateTime.ofInstant(clock.instant(), java.time.ZoneOffset.UTC)
-                    engineGames.start(sql, UUID.fromString(play.id), seats, arcanum.engine.state.PlayerId(play.starter.accountId), account) { player ->
+                    // TRN-170: a pod game's decks are limited decks (draft, sealed, a cube)
+                    engineGames.start(sql, UUID.fromString(play.id), seats, arcanum.engine.state.PlayerId(play.starter.accountId), account,
+                        limited = summary.podId != null) { player ->
                         OpponentPresences.read(sql, game.id, player, now).state == PresenceState.ONLINE }
                 }
             }

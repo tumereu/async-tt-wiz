@@ -92,6 +92,7 @@ and nobody goes back to the lobby until both have tapped its OK.
 - **TRN-029** There is no Turn 0: both players mulligan during turn 1, while their opening status is set. (r25)
 - **TRN-062** The opening follows the game's rules (opening hand 7, the first mulligan free, London mulligans, CR 103.5), both players declaring at once. While you are "Mulliganing" your quick actions are "Mulligan" (TRN-125) and "Keep" (keeps the hand as it is); nothing else asks about it or covers the board. Your hand shows at full strength meanwhile, a tap on it doing nothing (ZON-137). (r76; owner, 2026-12-01)
 - **TRN-125** "Mulligan" is taken at once, without waiting for the other player's declaration: your hand goes back, your library is shuffled and a new opening hand is drawn. From the second mulligan on, the Keep / Bottom screen (STK-043) then opens at once for the cards it puts on the bottom, one more each time, and Mulligan and Keep are greyed until its OK, the main button (TRN-063), "Put the card on the bottom first." (r76)
+- **TRN-170** A companion in your sideboard can be revealed as the game starts only when your starting deck meets its condition (CR 702.139a). A condition counting from the minimum deck size counts from 40 in a pod game (draft, sealed, cube) and from 60 in any other game: "at least twenty cards more than the minimum deck size" needs 60 cards in a pod game, 80 in any other. (owner, 2026-12-17)
 
 ## Life and presence
 

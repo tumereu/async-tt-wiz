@@ -5767,6 +5767,16 @@ internal class Sentences(
 
     /** m20: sentences about the step before them. */
     private fun m20Modify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        // m20 chunk 11: Risen Reef: "If it's a land card, you may put it onto the battlefield tapped. If you don't put the card onto the
+        // battlefield, put it into your hand." The optional put becomes the payment "put", so a land that was put is not put into the hand too
+        // (CR 608.2c, 118.12)
+        if (sentence == "If you don't put the card onto the battlefield, put it into your hand.") {
+            val last = steps.lastOrNull() as? Step.If ?: return null
+            val may = last.then.singleOrNull() as? Step.May ?: return null
+            val card = context.it ?: return null
+            return steps.dropLast(1) + last.copy(then = listOf(Step.Pay(steps = may.steps, payer = may.player, bind = "put"))) +
+                Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did("put")), then = listOf(Step.Do(Effect.Move(card, Destination(Zone.Hand)))))
+        }
         // m20 chunk 02b: Flood of Tears: "Return all nonland permanents to their owners' hands. If you return four or more nontoken permanents you
         // control this way, you may put ...": the returned objects as they last existed on the battlefield (CR 608.2h), counted as it resolves
         M20.IF_YOU_RETURN_N_OR_MORE_THIS_WAY.matchEntire(sentence)?.let { m ->

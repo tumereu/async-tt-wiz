@@ -99,6 +99,8 @@ internal object Ecl {
     // isd chunk 01: also "Choose a permanent type." / "Choose a card type." (CR 205.2a, 110.4a)
     // khm chunk 07: also "choose a card type, then reveal the top two cards …" (the rest of the same sentence)
     val CHOOSE_A_CREATURE_TYPE_THEN = Regex("""[Cc]hoose a (creature|permanent|card) type(?:\. |, then )(.+)""")
+    // mh1 chunk 14: "Choose creature or land. Reveal the top four cards of your library. Put all cards of the chosen type …"
+    val CHOOSE_CARD_TYPES_THEN = Regex("""Choose ((?:\w+, )*\w+,? or \w+)\. (.+)""")
     val ADD_N_ANY_ONE_COLOR_SPEND_ONLY = Regex("""[Aa]dd (\w+) mana of any one color\. Spend this mana only to (.+)\.""")
     val IT_DEALS_INSTEAD_IF =Regex("""(It|.+?) deals (\d+) damage to that creature instead if (.+)\.""") // otj chunk 11: its name
     val GET_X_X_WHERE = Regex("""(.+?) get \+X/\+X, where X is (.+)\.""")

@@ -34022,7 +34022,12 @@ internal class Sentences(
     private fun eclWhole3(text: String, context: Context): List<Step>? {
         // ecl chunk 06: "Choose a creature type. Return all creature cards of the chosen type from your graveyard to the battlefield." (the type chosen
         // now, not one kept by the card)
-        Ecl.CHOOSE_A_CREATURE_TYPE_THEN.matchEntire(text)?.takeIf { it.groupValues[2].contains("the chosen type") }?.let { m ->
+        // mh1 chunk 14: also "Choose creature or land. Reveal … Put all cards of the chosen type …" (the card types listed, CR 205.2a)
+        val listedTypes = Ecl.CHOOSE_CARD_TYPES_THEN.matchEntire(text)?.takeIf { it.groupValues[2].contains("the chosen type") }?.let { m ->
+            m.groupValues[1].split(LazyRegexes.OR_LIST).map { Filters.CARD_TYPES[it] ?: return@let null }
+        }
+        (Ecl.CHOOSE_A_CREATURE_TYPE_THEN.matchEntire(text)?.takeIf { it.groupValues[2].contains("the chosen type") }
+            ?: listedTypes?.let { Ecl.CHOOSE_CARD_TYPES_THEN.matchEntire(text) })?.let { m ->
             val rest = mutableListOf<Step>()
             for (sentence in sentences(m.groupValues[2].replaceFirstChar { it.uppercase() })) rest += effect(sentence, context) ?: return null
             val json = kotlinx.serialization.json.Json
@@ -34030,7 +34035,9 @@ internal class Sentences(
             val filters = ObjectFilter.serializer()
             val remembered = json.encodeToString(filters, ObjectFilter.Sub(arcanum.api.SubtypeRef.Remembered("type")))
             // isd chunk 01: "Choose a permanent type." reads "of the chosen type" as that card type (CR 110.4a lists the permanent types)
-            val (choice, chosen) = when (m.groupValues[1]) {
+            val (choice, chosen) = if (listedTypes != null)
+                arcanum.api.Choice.CardType(listedTypes.filterNotNull()) to ObjectFilter.Type(arcanum.api.CardTypeRef.Chosen("type"))
+            else when (m.groupValues[1]) {
                 "creature" -> arcanum.api.Choice.CreatureType to ObjectFilter.Sub(arcanum.api.SubtypeRef.Chosen("type"))
                 "permanent" -> arcanum.api.Choice.CardType(listOf(CardType.Artifact, CardType.Battle, CardType.Creature, CardType.Enchantment,
                     CardType.Land, CardType.Planeswalker)) to ObjectFilter.Type(arcanum.api.CardTypeRef.Chosen("type"))

@@ -367,7 +367,14 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
         // (the camera is read only here). Composition reads it as it was when it last ran ([targetScene]), for everything but
         // where the battlefields' things are
         val camera = remember(layoutState) { derivedStateOf(structuralEqualityPolicy()) { layoutState.value.camera } }
-        val sceneNow = remember(game, IdentityKey(play), accountId, maxWidth, maxHeight, landscape, laid, placements, toolbarWidth, runtime.reviewing, runtime.timelineOpen, cardAppearance, computed, attackerSlots, handRow, desktop) {
+        // HIS-285 (owner, 2026-12-17): the players' counters fallen to 0 whose change shows keep their chip at 0 meanwhile
+        val changes = runtime.changes
+        val fallenCounters = remember(changes) { derivedStateOf(structuralEqualityPolicy()) {
+            changes?.active?.values.orEmpty().mapNotNull { a -> a.change.chipBefore?.let { at ->
+                a.change.key.name?.takeIf { a.change.key.kind == TableChangeKind.PLAYER_COUNTER }?.let { a.change.key.target to (at to it) } }
+            }.groupBy({ it.first }, { it.second })
+        } }.value
+        val sceneNow = remember(game, IdentityKey(play), accountId, maxWidth, maxHeight, landscape, laid, placements, toolbarWidth, runtime.reviewing, runtime.timelineOpen, cardAppearance, computed, attackerSlots, handRow, desktop, fallenCounters) {
             val inputs = Any()
             derivedStateOf {
                 val full = laid.copy(camera = camera.value)
@@ -375,7 +382,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                     TablePresentation.scene(game, play, accountId, maxWidth.value.coerceAtLeast(1f),
                         maxHeight.value.coerceAtLeast(1f), landscape, full, placements, toolbarWidth, runtime.reviewing, cardAppearance, logicalPositions,
                         computed, landscapeHome = true, timeline = runtime.timelineOpen, attackerSlots = attackerSlots, handRow = handRow,
-                        desktop = desktop).also { lastScene.scene = it }
+                        desktop = desktop, fallenCounters = fallenCounters).also { lastScene.scene = it }
                 } catch (failure: RuntimeException) {
                     Faults.report("TableScene", "table scene not built", mapOf("game" to game.id, "node" to play.nodeId,
                         "failure" to failure.stackTraceToString().take(4_000)))

@@ -19,10 +19,11 @@ data class TableChangeKey(val target: String, val kind: TableChangeKind, val col
     val line: Int? = null, val name: String? = null)
 /** [text] (HIS-284): a chip's words in place of a delta tag ("Unlocked", "Monarch", "It became night"). [bubblesBefore] (HIS-285,
  * owner 2026-12-15): a card's last counter of a kind removed: the card's counter bubbles before it (name and count, in order), so its
- * chip shows where that bubble was. */
+ * chip shows where that bubble was. [chipBefore] (HIS-285, owner 2026-12-17): a player's counter fallen to 0: where its chip was
+ * among the player's state chips before ([org.asyncttwiz.automatum.PlayerStates.of]), so it shows 0 there while its tag shows. */
 data class TableChange(val key: TableChangeKey, val delta: List<BigInteger> = emptyList(), val owner: String? = null,
     val link: PlayLink? = null, val projectionLink: ProjectionLink? = null, val text: String? = null,
-    val bubblesBefore: List<Pair<String, Int>>? = null)
+    val bubblesBefore: List<Pair<String, Int>>? = null, val chipBefore: Int? = null)
 data class ActiveTableChange(val change: TableChange, val started: Long, val serial: Long) {
     val tag: String get() = change.text ?: change.delta.joinToString("/") {
         when { it.signum() < 0 -> it.toString()

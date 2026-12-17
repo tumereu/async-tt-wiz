@@ -1,0 +1,1 @@
+A moment after Bob lost his last poison counter (1 to 0): his poison chip stays where it was showing 0, and "-1" lies left of it with its wedge pointing right at it, not on his life square's corner.

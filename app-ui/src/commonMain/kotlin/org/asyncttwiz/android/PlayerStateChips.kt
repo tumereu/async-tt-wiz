@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -57,9 +58,11 @@ import org.asyncttwiz.automatum.StateGlyph
 import org.asyncttwiz.automatum.StateIcon
 
 /** One state chip where it lies: [chip] by its label, or, for a "+N" chip ([hidden] not empty), the states it stands for;
- * ZON-136: the other player's playable chip with its cards ([playable], [OtherPlayableChip]). */
+ * ZON-136: the other player's playable chip with its cards ([playable], [OtherPlayableChip]). HIS-285 (owner, 2026-12-17): a
+ * player's counter fallen to 0 shown at 0 while its change [fading] shows, fading out with its tag. */
 data class PlacedStateChip(val label: String, val bounds: TableBounds, val chip: StateChip? = null,
-    val hidden: List<StateChip> = emptyList(), val playable: List<OtherPlayableChip.Shown> = emptyList())
+    val hidden: List<StateChip> = emptyList(), val playable: List<OtherPlayableChip.Shown> = emptyList(),
+    val fading: TableChangeKey? = null)
 
 /** Where a player's round chips lie (TRN-072, TRN-053, TRN-069): their states' ([states], the dungeon room first) and their
  * emblems' ([emblems], as [EmblemChips.shown] reads them). */
@@ -190,7 +193,13 @@ private fun StateChipView(placed: PlacedStateChip, held: ((Boolean) -> Unit)?) {
     val currentHeld by rememberUpdatedState(held)
     val b = placed.bounds
     val plus = placed.hidden.isNotEmpty()
-    Box(Modifier.offset { IntOffset(b.x.dp.roundToPx(), b.y.dp.roundToPx()) }.size(b.width.dp, b.height.dp).testTag(STATE_CHIP_TAG)
+    // HIS-285 (owner, 2026-12-17): a counter fallen to 0 shows 0 while its tag shows, fading out with it (read in drawing only)
+    val changes = LocalTableChanges.current
+    val fading = placed.fading?.let { key -> changes?.active?.get(key)?.let { changeProgress(changes, it) } }
+    val gone = placed.fading != null && changes != null && fading == null
+    Box(Modifier.offset { IntOffset(b.x.dp.roundToPx(), b.y.dp.roundToPx()) }
+        .let { m -> if (placed.fading == null) m else m.graphicsLayer { alpha = if (gone) 0f else fading?.let { tableChangeTagAlpha(it.value) } ?: 1f } }
+        .size(b.width.dp, b.height.dp).testTag(STATE_CHIP_TAG)
         .semantics { contentDescription = placed.chip?.label ?: placed.hidden.joinToString(", ") { it.label } }
         .clip(CircleShape).background(if (plus) Color.White else StateChipFill).border(1.5.dp, AutomatumViolet, CircleShape)
         .pointerInput(Unit) {

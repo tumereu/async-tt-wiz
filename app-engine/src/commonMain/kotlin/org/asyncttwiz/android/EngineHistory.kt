@@ -1131,10 +1131,13 @@ object EngineChanges {
      * and, with [words] (forward: never on a take-back), a card's new state words (one entering with them too: a Room cast as a door
      * enters with it unlocked), a player become the monarch or taken the initiative, the day or night begun. HIS-285 (owner,
      * 2026-12-15): a P/T counter ("+1/+1", "-1/-1") of a card in [powerToughness] (its P/T changed with it) shows only the P/T's own
-     * tag; a card's last counter of a kind removed carries its card's bubbles as they were ([TableChange.bubblesBefore]).
+     * tag; a card's last counter of a kind removed carries its card's bubbles as they were ([TableChange.bubblesBefore]). HIS-285
+     * (owner, 2026-12-17): a player's counter fallen to 0 carries where its chip was among [playerChips], each player's state chip
+     * labels before ([TableChange.chipBefore]).
      */
     fun chips(before: org.asyncttwiz.protocol.BoardState, after: org.asyncttwiz.protocol.BoardState, was: ChipFacts, now: ChipFacts,
-        words: Boolean = true, powerToughness: Set<String> = emptySet()): List<TableChange> = buildList {
+        words: Boolean = true, powerToughness: Set<String> = emptySet(),
+        playerChips: Map<String, List<String>> = emptyMap()): List<TableChange> = buildList {
         val controllers = after.containers.associate { it.id to it.accountId }
         val owners = after.cards.associate { it.id to controllers[it.containerId] }
         for ((card, facts) in now.cards) {
@@ -1160,8 +1163,12 @@ object EngineChanges {
             val oldCounts = old.typedCounters.associate { org.asyncttwiz.automatum.ComputedBoard.counterName(it.kind) to it.count }
             for (name in oldCounts.keys + counts.keys) {
                 val delta = (counts[name] ?: 0) - (oldCounts[name] ?: 0)
-                if (delta != 0) add(TableChange(TableChangeKey(p.accountId, TableChangeKind.PLAYER_COUNTER, name = name),
-                    listOf(bigIntegerOf(delta.toLong())), owner = p.accountId))
+                if (delta == 0) continue
+                val fallen = (counts[name] ?: 0) == 0
+                add(TableChange(TableChangeKey(p.accountId, TableChangeKind.PLAYER_COUNTER, name = name),
+                    listOf(bigIntegerOf(delta.toLong())), owner = p.accountId,
+                    chipBefore = if (!fallen) null else playerChips[p.accountId]?.indexOfFirst {
+                        org.asyncttwiz.automatum.PlayerStates.saysCounter(it, name) }?.takeIf { it >= 0 }))
             }
             if (words) for (state in now.designations[p.accountId].orEmpty() - was.designations[p.accountId].orEmpty())
                 add(TableChange(TableChangeKey(p.accountId, TableChangeKind.PLAYER_STATE, name = state), owner = p.accountId, text = state))
@@ -1238,8 +1245,11 @@ object EngineChanges {
         // HIS-284, HIS-285: counters, state words, the monarch and the initiative, day and night
         val was = facts(before)
         val now = facts(after)
+        // HIS-285 (owner, 2026-12-17): the players' state chips before, for a counter fallen to 0
+        val playerChips = before.engine?.state?.let { state -> before.board.players.associate { p ->
+            p.accountId to org.asyncttwiz.automatum.PlayerStates.of(state, p.accountId).map { it.label } } }.orEmpty()
         if (was != null && now != null) addAll(chips(before.board, after.board, was, now, words,
-            ptAfter.keys.filterTo(HashSet()) { ptBefore[it] != null && ptBefore[it] != ptAfter[it] }))
+            ptAfter.keys.filterTo(HashSet()) { ptBefore[it] != null && ptBefore[it] != ptAfter[it] }, playerChips))
     }.distinctBy { it.key }
 
     /** HIS-283, TBL-249 (problem report FGB6Z9): the coins [event] flipped, in order: who flipped (an account id) and whether they won. */

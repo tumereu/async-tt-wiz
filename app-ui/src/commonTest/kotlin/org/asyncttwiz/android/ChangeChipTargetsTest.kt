@@ -3,7 +3,10 @@ package org.asyncttwiz.android
 import arcanum.api.CounterKind
 import org.asyncttwiz.appui.BigInteger
 import org.asyncttwiz.automatum.ShownCounter
+import org.asyncttwiz.automatum.PlayerStates
 import org.asyncttwiz.automatum.StateChip
+import org.asyncttwiz.automatum.StateGlyph
+import org.asyncttwiz.automatum.StateIcon
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -33,6 +36,24 @@ class ChangeChipTargetsTest {
         for (kind in listOf(TableChangeKind.PLAYER_COUNTER, TableChangeKind.PLAYER_STATE))
             assertEquals(life, tableChangeTarget(TableChangeKey("bob", kind, name = "x"), items::get), "$kind")
         assertNull(tableChangeTarget(TableChangeKey("table", TableChangeKind.DAY_NIGHT), items::get))
+    }
+
+    // HIS-285 (owner, 2026-12-17): a player's counter fallen to 0 keeps its chip where it was, showing 0, while its change shows; the
+    // chip says the counter, so its tag lies left of it as any counter's (not on the life square's corner)
+    @Test fun aCounterFallenToZeroKeepsItsChipAtZero() {
+        val now = listOf(StateChip("Monarch", null), StateChip("Energy 2", null))
+        val shown = PlayerStates.withFallen(now, listOf(1 to "poison"))
+        assertEquals(listOf("Monarch", "Poison 0", "Energy 2"), shown.map { it.label })
+        assertEquals(StateGlyph.Icon(StateIcon.Poison, 0), shown[1].glyph)
+        assertEquals(PlayerStates.zeroLabel("poison"), shown[1].label)
+        assertEquals(now, PlayerStates.withFallen(now, emptyList()))
+        // A chip saying it now (the counter back above 0) stands; a place past the end is the end
+        assertEquals(listOf("Poison 1"), PlayerStates.withFallen(listOf(StateChip("Poison 1", null)), listOf(0 to "poison")).map { it.label })
+        // A counter without an icon of its own keeps letters, clear of another chip's
+        assertEquals(StateGlyph.Letters("Sh0"), PlayerStates.withFallen(listOf(StateChip("Strife 2", null, StateGlyph.Letters("S2"))),
+            listOf(5 to "shield")).last().glyph)
+        val zero = life.copy(stateChips = listOf(chip("Monarch", 50f), chip("Poison 0", 72f)))
+        assertEquals(TableBounds(72f, 10f, 20f, 20f), tableChangeChip(TableChangeKey("bob", TableChangeKind.PLAYER_COUNTER, name = "poison"), zero))
     }
 
     // HIS-285, TBL-135: a counter's chip points at its own bubble, where the table draws it (left to right along the art's bottom);

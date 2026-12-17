@@ -562,7 +562,10 @@ object TablePresentation {
         /** ZON-079 (owner, 2026-11-12): the cards from other zones the viewer's hand row shows at its right end ([HandRow.cards]). */
         handRow: List<HandRowCard> = emptyList(),
         /** WEB-015 to WEB-019: the desktop table's frame (with [landscape] true); null in the phone layout. */
-        desktop: DesktopFrame? = null): TableScene {
+        desktop: DesktopFrame? = null,
+        /** HIS-285 (owner, 2026-12-17): each player's counters fallen to 0 whose change shows (where the chip was before, the
+         * counter's name, [TableChange.chipBefore]): their chips show 0 there meanwhile. */
+        fallenCounters: Map<String, List<Pair<Int, String>>> = emptyMap()): TableScene {
         require(play.gameId == game.id && play.playId == game.playId)
         require(width > 0 && height > 0 && width.isFinite() && height.isFinite())
         val positions = logicalPositions + placements
@@ -639,7 +642,8 @@ object TablePresentation {
                     // ZON-136 (owner playtest 2026-11-19, N17): the other player's cards they may use from other zones, one chip
                     listOfNotNull(computed.othersPlayable[player.accountId]?.takeIf { player.accountId != viewer && it.isNotEmpty() }
                         ?.let { OtherPlayableChip.chip(name(player.accountId), it.size) }) +
-                    play.engine?.let { org.asyncttwiz.automatum.PlayerStates.of(it.state, player.accountId) }.orEmpty())
+                    org.asyncttwiz.automatum.PlayerStates.withFallen(play.engine?.let { org.asyncttwiz.automatum.PlayerStates.of(it.state,
+                        player.accountId) }.orEmpty(), fallenCounters[player.accountId].orEmpty()))
         }
         // WEB-016 (owner playtest 2026-11-15, owner notes 2026-11-16): on the desktop table each seat header is a box floating
         // over the battlefields, as wide as its contents (its life square, piles, the other player's hand's fan, chips): the
@@ -1075,7 +1079,13 @@ object TablePresentation {
                     items[items.lastIndex] = items.last().copy(cardTransform = face)
                 } }
             }
+            // HIS-285 (owner, 2026-12-17): a counter fallen to 0 fades out with its change
+            val fallen = fallenCounters[player.accountId].orEmpty().associate { (_, name) ->
+                org.asyncttwiz.automatum.PlayerStates.zeroLabel(name) to TableChangeKey(player.accountId, TableChangeKind.PLAYER_COUNTER, name = name) }
             val chips = PlayerChips.layout(stateChips, emblemTexts.size, chipsArea, fromRight = !landscape).let { row ->
+                if (fallen.isEmpty()) row else row.copy(states = row.states.map { placed ->
+                    fallen[placed.chip?.label]?.let { placed.copy(fading = it) } ?: placed })
+            }.let { row ->
                 // ZON-136: the playable chip carries its list, only what the viewer may know (OffZoneCards.playableBy)
                 val others = computed.othersPlayable[player.accountId].orEmpty()
                 if (others.isEmpty() || player.accountId == viewer) row else row.copy(states = row.states.map { placed ->

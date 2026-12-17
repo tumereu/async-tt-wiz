@@ -496,7 +496,10 @@ internal object Filters {
             val list = phrase.removeSuffix(" cards").split(LazyRegexes.OR_LIST).filter { it.isNotEmpty() }.map { it.removeArticle() }
             val first = list.first().split(' ')
             // eld chunk 13: also "Adventure instant or sorcery" (Adventure is a subtype of instant and sorcery cards only, CR 716.1): both alternatives are Adventures
-            if (list.size > 1 && first.size == 2 && (first[0] == "multicolored" || first[0] == "monocolored" || first[0] in COLORS || first[0] == "Adventure") && (listOf(first[1]) + list.drop(1)).all { it in CARD_TYPES })
+            // eld sweep: also a status, "token" or "snow" ("tapped artifact or creature", "snow artifact or creature"): like a colour, it
+            // describes every alternative, as "nontoken creature or planeswalker" already reads
+            if (list.size > 1 && first.size == 2 && (first[0] == "multicolored" || first[0] == "monocolored" || first[0] in COLORS || first[0] == "Adventure" ||
+                    first[0] in LEADING_OVER_OR) && (listOf(first[1]) + list.drop(1)).all { it in CARD_TYPES })
                 return all(ObjectFilter.Or((listOf(first[1]) + list.drop(1)).map { word(it) ?: return null }), word(first[0]) ?: return null)
         }
         // inr chunk 07: "Angel or Human creature card": the creature types are the alternatives, the rest describes both (CR 205.3m)
@@ -770,6 +773,8 @@ internal object Filters {
     // dmu chunk 02: also "land cards that each have a basic land type"
     private val WITH_BASIC_LAND_TYPE = Regex("""(.+?) (?:with a|that (?:each )?ha(?:s|ve) a) basic land type""")
     private val COLORS = mapOf("white" to Color.White, "blue" to Color.Blue, "black" to Color.Black, "red" to Color.Red, "green" to Color.Green)
+    /** eld sweep: words before an or-list of card types that describe every alternative ("tapped artifact or creature"). */
+    private val LEADING_OVER_OR = setOf("tapped", "untapped", "attacking", "blocking", "token", "snow")
     val BASIC_LAND_TYPES = listOf("Plains", "Island", "Swamp", "Mountain", "Forest")
     /** Plural creature types as printed ("Elves you control"); regular plurals are only read where the text needs them. */
     // thb chunk 08b: an alternative that is definite or has an article

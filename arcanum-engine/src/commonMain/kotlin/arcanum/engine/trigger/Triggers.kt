@@ -95,7 +95,7 @@ internal object Triggers {
             }
         found += discardedFromHand(state, now, change, seen)
         found += leftTheStack(state, now, change, seen)
-        found += additional(state, now, change, found)
+        found += additional(state, now, change, found, before?.let { b -> ViewBoard(b, beforeView!!.value) })
         // CR 727.2: the initiative's inherent triggered abilities
         found += arcanum.engine.dungeon.Dungeons.inherent(state, now, change)
         // CR 702.179d: speed's inherent triggered ability
@@ -493,14 +493,28 @@ internal object Triggers {
         }
     }
 
-    /** "Triggers an additional time" (CR 603.2d). */
-    private fun additional(state: GameState, view: View, change: Change, found: List<WaitingTrigger>): List<WaitingTrigger> =
-        view.game.rules.flatMap { applied ->
-            val m = applied.mechanic as? Mechanic.TriggersAdditionalTime ?: return@flatMap emptyList()
-            val e = Evaluator(ViewBoard(state, view), Context(applied.controller, applied.source, applied.names))
-            if (m.event != null && EventMatcher.instances(e, m.event!!, change).isEmpty()) return@flatMap emptyList()
-            found.filter { t -> t.delayedTrigger == null && t.source != null && e.matches(m.sources, t.source!!) }
+    /**
+     * "Triggers an additional time" (CR 603.2d). For a look-back event ([then] is the game just before it) the effects that existed then
+     * apply too, with the triggering sources judged as they were then (CR 603.10a): a creature dying together with "if a creature dying
+     * causes a triggered ability of a permanent you control to trigger" still has the abilities its death triggers, and those of
+     * permanents dying with it, trigger an additional time. An effect found both before and after the event applies once.
+     */
+    private fun additional(state: GameState, view: View, change: Change, found: List<WaitingTrigger>, then: ViewBoard? = null): List<WaitingTrigger> {
+        fun applying(board: ViewBoard): List<Pair<Any, List<WaitingTrigger>>> = board.view.game.rules.mapNotNull { applied ->
+            val m = applied.mechanic as? Mechanic.TriggersAdditionalTime ?: return@mapNotNull null
+            val e = Evaluator(board, Context(applied.controller, applied.source, applied.names))
+            if (m.event != null && EventMatcher.instances(e, m.event!!, change).isEmpty()) return@mapNotNull null
+            listOf(applied.source, applied.origin, applied.effect, m) to
+                found.filter { t -> t.delayedTrigger == null && t.source != null && e.matches(m.sources, t.source!!) }
         }
+        val now = applying(ViewBoard(state, view))
+        if (then == null) return now.flatMap { it.second }
+        val before = applying(then)
+        return (before.map { it.first } + now.map { it.first }).distinct().flatMap { key ->
+            val seen = before.filter { it.first == key }.flatMap { it.second }
+            seen + now.filter { it.first == key }.flatMap { it.second }.filter { t -> seen.none { it === t } }
+        }
+    }
 
     // ---- Putting triggered abilities on the Stack (CR 603.3)
 

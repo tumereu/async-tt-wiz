@@ -12535,6 +12535,14 @@ internal class Sentences(
             val mechanics = mutableListOf<Mechanic>()
             for (part in parts) mechanics += gtcPredicate(Gtc.TIMING.matchEntire(part)?.let { it.groupValues[1] + it.groupValues[2] } ?: part) ?: return@let
             val targets = context.targets.size
+            // eld sweep: "Another creature you control gains flying until end of turn": one object, chosen as it resolves, not targeted (CR
+            // 608.2d), never each of them (the sibling of [Eld.A_NOUN] in damage)
+            Eld.A_NOUN.matchEntire(m.groupValues[1].replaceFirstChar { it.lowercase() })?.let { a ->
+                val filter = Filters.noun(a.groupValues[2])?.let { if (a.groupValues[1] == "another") Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), it) else it }
+                    ?: return null
+                return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = Players.You),
+                    Step.Do(Effect.ApplyMechanics(mechanics, arcanum.api.Affected.Objects(Objects.Bound("chosen")), arcanum.api.Duration.EndOfTurn)))
+            }
             val objects = gtcSubject(m.groupValues[1], context)
             if (objects == null) { while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex); return@let }
             return listOf(Step.Do(Effect.ApplyMechanics(mechanics, arcanum.api.Affected.Objects(objects), arcanum.api.Duration.EndOfTurn)))

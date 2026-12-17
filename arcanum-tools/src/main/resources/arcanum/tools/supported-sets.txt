@@ -9,6 +9,7 @@ DMR Dominaria Remastered
 DMU Dominaria United
 DSK Duskmourn: House of Horror
 ECL Lorwyn Eclipsed
+ELD Throne of Eldraine
 EOE Edge of Eternities
 FDN Foundations
 FIN Final Fantasy

@@ -86,7 +86,8 @@ class GtcChunk13BorosTest {
         ),
     )
 
-    // CR 601.2d: divided as it is cast; the creatures and players dealt damage by this spell this turn are those it hurt
+    // CR 601.2d: divided as it is cast; the players dealt damage by this spell this turn are those it hurt
+    // m20 sweep: the creatures tapped are those this damage was actually dealt to (CR 608.2c, 120.1)
     @Test
     fun aurelissWrath() {
         val dealtBySelf = EventPattern.Damage(ObjectFilter.Is(Objects.Self), RecipientFilter())
@@ -97,8 +98,8 @@ class GtcChunk13BorosTest {
             text = "Aurelis's Wrath deals X damage divided as you choose among any number of targets. Tap each creature dealt damage this way. Players dealt damage this way can't cast noncreature spells this turn.",
         ) parsesTo abilities(
             spell(
-                Step.Do(Effect.DealDamage(Recipients(target = "any"), Value.DividedShare, source = Objects.Self)),
-                Step.Do(Effect.Tap(Objects.Each(ObjectFilter.And(listOf(creature, ObjectFilter.ThisTurn(dealtBySelf, role = EventRole.Object)))))),
+                Step.Do(Effect.DealDamage(Recipients(target = "any"), Value.DividedShare, source = Objects.Self, postBind = "damaged")),
+                Step.Do(Effect.Tap(Objects.Where(Objects.Bound("damaged"), creature))),
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantCast(ObjectFilter.And(listOf(ObjectFilter.Not(creature), ObjectFilter.Category(ObjectCategory.Spell))))),
                     Affected.Players(Players.Each(PlayerFilter.ThisTurn(dealtBySelf))), Duration.EndOfTurn)),
                 targets = listOf(anyTarget.copy(min = n(0), max = null, divided = Value.Announced("X"))),

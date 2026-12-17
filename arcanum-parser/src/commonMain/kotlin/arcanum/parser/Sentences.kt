@@ -14764,6 +14764,8 @@ internal class Sentences(
             ?: (if (body.contains(". ")) tryWhole(::neoWhole) else null) // neo
             ?: tryWhole(::ltrWhole) // ltr
             ?: tryWhole(::mh2Whole) // mh2
+            // eld fixes: this `if` holds every rule below it, up to the closing `else null`: they read only bodies of several sentences
+            // (a one-sentence wording goes in a sentence rule). Several of them misread one-sentence bodies when let run on those.
             ?: if (body.contains(". ")) tryWhole(::dftWhole) // dft
             ?: tryWhole(::mkmWhole) // mkm
             ?: tryWhole(::khmWhole) // khm

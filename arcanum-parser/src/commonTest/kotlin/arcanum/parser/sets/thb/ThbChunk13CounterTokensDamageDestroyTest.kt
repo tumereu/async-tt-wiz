@@ -187,11 +187,10 @@ class ThbChunk13CounterTokensDamageDestroyTest {
         name = "Hadal Fires", cost = "{1}{R}", type = "Sorcery",
         text = "Hadal Fires deals 1 damage to each creature and each planeswalker. If a permanent dealt damage this way would die this turn, exile it instead.",
     ) parsesTo abilities(
-        spell(damage(1, toObjects(Objects.Each(or(creature, ObjectFilter.Type(CardType.Planeswalker))))),
+        spell(doing(Effect.DealDamage(toObjects(Objects.Each(or(creature, ObjectFilter.Type(CardType.Planeswalker)))), Value.Fixed(1), Objects.Self,
+                postBind = "damaged")),
             doing(Effect.ApplyMechanics(listOf(Mechanic.Replacement(
-                EventPattern.ZoneChange(and(ObjectFilter.Is(Objects.Each(or(creature, ObjectFilter.Type(CardType.Planeswalker)))),
-                    ObjectFilter.ThisTurn(EventPattern.Damage(ObjectFilter.Is(Objects.Self), RecipientFilter()), role = EventRole.Object)),
-                    from = Zone.Battlefield, to = Zone.Graveyard),
+                EventPattern.ZoneChange(ObjectFilter.Is(Objects.Bound("damaged")), from = Zone.Battlefield, to = Zone.Graveyard),
                 modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), null, Duration.EndOfTurn))),
     )
 

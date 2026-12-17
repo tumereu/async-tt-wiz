@@ -111,9 +111,9 @@ class ZnrChunk05ConditionsAndPartyTest {
             text = "Shardfield Peril deals 1 damage to any target. If a permanent dealt damage this way would die this turn, exile it instead.",
         ) to abilities(
             spell(
-                damage(1, toAny),
+                Step.Do(Effect.DealDamage(toAny, Value.Fixed(1), Objects.Self, postBind = "damaged")),
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(EventPattern.ZoneChange(
-                    and(ObjectFilter.Is(target("any")), ObjectFilter.ThisTurn(EventPattern.Damage(ObjectFilter.Is(Objects.Self), RecipientFilter()), role = EventRole.Object)),
+                    ObjectFilter.Is(Objects.Bound("damaged")),
                     from = Zone.Battlefield, to = Zone.Graveyard), modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), null, Duration.EndOfTurn)),
                 targets = listOf(anyTarget),
             ),

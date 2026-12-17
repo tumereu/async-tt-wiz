@@ -163,15 +163,13 @@ class M20Chunk03aEffectsTest {
         loyalty(2, doing(Effect.CreateEmblem(listOf(triggered(stepBegins(TurnStep.Upkeep, PlayerFilter.You), damage(1, Recipients(players = Players.You)))),
             Players.Each(PlayerFilter.Opponent)))),
         loyalty(-3, damage(3, toObjects(Objects.Each(and(not(sub("Elemental")), creature))))),
-        // CR 107.3 (X announced, X loyalty removed), 700.4 (a planeswalker dies too), 614.1a (only one this ability dealt damage)
+        // CR 107.3 (X announced, X loyalty removed), 700.4 (a planeswalker dies too), 614.1a, 608.2c (only one this ability's damage was actually dealt to)
         Ability.Activated(cost(CostPart.Loyalty(Value.Times(Value.Announced("X"), -1))), Instructions(
             targets = listOf(slot("permanent", or(creature, planeswalker))),
             steps = listOf(
-                damage(Value.Announced("X"), toObjects(target("permanent"))),
+                Step.Do(Effect.DealDamage(toObjects(target("permanent")), Value.Announced("X"), Objects.Self, postBind = "damaged")),
                 doing(Effect.ApplyMechanics(listOf(Mechanic.Replacement(
-                    EventPattern.ZoneChange(and(ObjectFilter.Is(target("permanent")),
-                        ObjectFilter.ThisTurn(EventPattern.Damage(ObjectFilter.Is(Objects.Self), RecipientFilter()), role = EventRole.Object)),
-                        from = Zone.Battlefield, to = Zone.Graveyard),
+                    EventPattern.ZoneChange(ObjectFilter.Is(Objects.Bound("damaged")), from = Zone.Battlefield, to = Zone.Graveyard),
                     modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), null, Duration.EndOfTurn))),
             announced = listOf("X")), anyTime),
     )

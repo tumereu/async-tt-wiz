@@ -73,9 +73,9 @@ class RtrChunk09RedTest {
         text = "Obliterating Blaze deals 3 damage to any target. If a creature dealt damage this way would die this turn, exile it instead.",
     ) parsesTo abilities(
         spell(
-            damage(Recipients(target = "any"), 3),
+            Step.Do(Effect.DealDamage(Recipients(target = "any"), Value.Fixed(3), Objects.Self, postBind = "damaged")),
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(
-                EventPattern.ZoneChange(all(ObjectFilter.Is(target("any")), creature, ObjectFilter.ThisTurn(EventPattern.Damage(ObjectFilter.Is(Objects.Self), RecipientFilter()), role = EventRole.Object)), from = Zone.Battlefield, to = Zone.Graveyard),
+                EventPattern.ZoneChange(all(ObjectFilter.Is(Objects.Bound("damaged")), creature), from = Zone.Battlefield, to = Zone.Graveyard),
                 modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), null, Duration.EndOfTurn)),
             targets = listOf(anyTarget),
         ),

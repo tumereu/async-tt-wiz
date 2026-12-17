@@ -11935,7 +11935,7 @@ internal class Sentences(
             // afr chunk 07: "[Then] if you have fewer than three cards in hand, draw cards equal to the difference." (the amount it compares)
             val lastIf = tmtLastIf
             if (condition != null) tmtLastIf = condition
-            val then = try { condition?.let { effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) } } finally { tmtLastIf = lastIf }
+            val then = try { condition?.let { withItAsConditionSubject(condition, m.groupValues[2], context) { effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) } } } finally { tmtLastIf = lastIf }
             if (condition != null && then != null) {
                 // rvr fixes: a condition settled as the spell is cast ("If you cast this spell during your main phase, you may exile up to one
                 // other target …") decides whether the spell has the targets of its effect at all: the spell's text defines the number of targets
@@ -14215,6 +14215,18 @@ internal class Sentences(
         else it
 
     /** chunk 56: a condition about "it", the object an earlier sentence acted on ("it has no ice counters on it"). */
+    /**
+     * mh1 chunk 13: "Whenever a creature you control enters, … If this enchantment isn't a creature, it becomes a 3/3 Angel creature …": the "it"
+     * of "it becomes" is the object the condition is about (this permanent), not the trigger's other object.
+     */
+    private fun <T> withItAsConditionSubject(condition: arcanum.api.Condition, then: String, context: Context, read: () -> T): T {
+        val before = context.it
+        val subject = (condition as? arcanum.api.Condition.Not)?.condition ?: condition
+        if (!then.startsWith("it becomes ") || subject !is arcanum.api.Condition.ObjectMatches || subject.objects != Objects.Self) return read()
+        context.it = Objects.Self
+        try { return read() } finally { context.it = before }
+    }
+
     private fun itCondition(text: String, context: Context): arcanum.api.Condition? {
         // mh1 chunk 05: "It gains haste until end of turn if it exploited that creature." in "Whenever another creature you control dies": this
         // creature's exploit ability sacrificed the creature that died (CR 702.110b), the creature as it last existed (CR 603.10a)
@@ -32232,7 +32244,7 @@ internal class Sentences(
         // "If you gained life this turn, that creature's controller loses 3 life."
         Sos.IF_THEN.matchEntire(sentence)?.takeIf { !sentence.endsWith(" instead.") }?.let { m ->
             val condition = sosCondition(m.groupValues[1]) ?: return@let
-            val then = effect(sosSentence(m.groupValues[2].replace(" also ", " ")), context) ?: return@let
+            val then = withItAsConditionSubject(condition, m.groupValues[2], context) { effect(sosSentence(m.groupValues[2].replace(" also ", " ")), context) } ?: return@let
             return listOf(Step.If(condition, then = then))
         }
         // sos chunk 02: "add an amount of {R} equal to this creature's power"
@@ -32466,7 +32478,7 @@ internal class Sentences(
         // life this turn." with any condition the shared phrases read
         Sos.IF_THEN.matchEntire(sentence)?.takeIf { !sentence.endsWith(" instead.") }?.let { m ->
             val condition = Conditions.condition(m.groupValues[1], self) ?: return@let
-            val then = effect(sosSentence(m.groupValues[2]), context) ?: return@let
+            val then = withItAsConditionSubject(condition, m.groupValues[2], context) { effect(sosSentence(m.groupValues[2]), context) } ?: return@let
             return listOf(Step.If(condition, then = then))
         }
         Sos.UNLESS_CONDITION.matchEntire(sentence)?.takeIf { !it.groupValues[2].contains(" pays ") }?.let { m ->

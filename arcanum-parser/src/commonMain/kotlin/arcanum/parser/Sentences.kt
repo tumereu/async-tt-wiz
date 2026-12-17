@@ -3366,6 +3366,9 @@ internal class Sentences(
         if (trigger.events == listOf(EventPattern.TurnedFaceUp(ObjectFilter.Is(Objects.Self))) && !rest.contains("where X is"))
             instructions = instructions?.withX(Value.EventX)
         if (instructions == null) return null
+        // m20 sweep: "that player controls" of such a trigger too (Scalelord Reckoner: "destroy target nonland permanent that player controls")
+        val sourcePlayer = trigger.events.singleOrNull()?.let(::opponentSourcePlayer)
+        if (sourcePlayer != null) instructions = instructions.withThatPlayer(sourcePlayer)
         // chunk 25: "one or more [objects]" triggers once for the batch; "if this card is in your graveyard" states the
         // zone the ability works in (CR 113.6b)
         val oneOrMore = trigger.oneOrMore || m.groupValues[2].startsWith("one or more ")
@@ -3836,12 +3839,24 @@ internal class Sentences(
     private fun opponentControls(filter: ObjectFilter): Boolean =
         filter == ObjectFilter.ControlledBy(PlayerFilter.Opponent) || (filter as? ObjectFilter.And)?.all?.contains(ObjectFilter.ControlledBy(PlayerFilter.Opponent)) == true
 
+    /** m20 sweep: "that player" (and "that player controls") of a trigger that names its player only through "an opponent controls" on the spell
+     * or ability that targets, the source that deals damage to you, or the spell or ability that makes you discard: that object's controller, as
+     * it last existed (CR 115.10, 608.2h), where the event's own player is you; null where the event's player is meant. */
+    private fun opponentSourcePlayer(event: EventPattern?): Players? = when {
+        event is EventPattern.BecomesTarget && opponentControls(event.by) -> Players.ControllerOf(Objects.EventObject(EventRole.Source))
+        event is EventPattern.Damage && opponentControls(event.source) && event.to.players == PlayerFilter.You && event.to.objects == null ->
+            Players.ControllerOf(Objects.EventObject(EventRole.Source))
+        event is EventPattern.Discard && event.causedBy?.let(::opponentControls) == true && event.players == PlayerFilter.You ->
+            Players.ControllerOf(Objects.EventObject(EventRole.Source))
+        else -> null
+    }
+
     /** isd sweep: "that player" of a zone change into a graveyard the trigger names by its owner ("an opponent's graveyard"): that
      * owner (CR 404.1), whoever controlled the card before; null where the event's player is meant. */
     private fun ownerNamedBy(event: EventPattern?): Players? {
         // m20 chunk 03c: Leyline of Combustion: "becomes the target of a spell or ability an opponent controls, … to that player": the controller of
         // that spell or ability, as it last existed (CR 115.10, 608.2h)
-        if (event is EventPattern.BecomesTarget && opponentControls(event.by)) return Players.ControllerOf(Objects.EventObject(EventRole.Source))
+        opponentSourcePlayer(event)?.let { return it }
         val move = event as? EventPattern.ZoneChange ?: return null
         val filters = (move.objects as? ObjectFilter.And)?.all ?: listOf(move.objects)
         return if (filters.any { it is ObjectFilter.OwnedBy }) Players.OwnerOf(Objects.EventObject(EventRole.After)) else null
@@ -5772,12 +5787,30 @@ internal class Sentences(
         // m20 chunk 11: Risen Reef: "If it's a land card, you may put it onto the battlefield tapped. If you don't put the card onto the
         // battlefield, put it into your hand." The optional put becomes the payment "put", so a land that was put is not put into the hand too
         // (CR 608.2c, 118.12)
-        if (sentence == "If you don't put the card onto the battlefield, put it into your hand.") {
+        // m20 sweep: also "If you don't put it onto the battlefield, …" (Cosmic Rebirth: "If it has mana value 3 or less, you may put it onto the
+        // battlefield.")
+        if (sentence == "If you don't put the card onto the battlefield, put it into your hand." ||
+            sentence == "If you don't put it onto the battlefield, put it into your hand.") {
             val last = steps.lastOrNull() as? Step.If ?: return null
             val may = last.then.singleOrNull() as? Step.May ?: return null
             val card = context.it ?: return null
             return steps.dropLast(1) + last.copy(then = listOf(Step.Pay(steps = may.steps, payer = may.player, bind = "put"))) +
                 Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did("put")), then = listOf(Step.Do(Effect.Move(card, Destination(Zone.Hand)))))
+        }
+        // m20 sweep: Gisa's Favorite Shovel: "defending player sacrifices a creature of their choice. If they do, …": they did when something was
+        // sacrificed (a mandatory sacrifice is no payment, CR 701.21a, 608.2c)
+        (steps.lastOrNull() as? Step.Do)?.effect?.let { it as? Effect.Sacrifice }?.takeIf { sentence.startsWith("If they do, ") }?.let { sacrifice ->
+            val then = effect(sentence.removePrefix("If they do, ").replaceFirstChar { it.uppercase() }, context) ?: return null
+            val bind = sacrifice.postBind ?: "sacrificed"
+            return steps.dropLast(1) + Step.Do(sacrifice.copy(postBind = bind)) + Step.If(arcanum.api.Condition.NonEmpty(bind), then = then)
+        }
+        // m20 sweep: Fiend of the Shadows: "that player exiles a card from their hand. You may play that card for as long as it remains exiled.":
+        // the card that player exiled (CR 400.7, 608.2c)
+        if (sentence == "You may play that card for as long as it remains exiled.") {
+            val move = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move
+            if (move != null && move.to.zone == Zone.Exile && move.postBind == null) return steps.dropLast(1) + Step.Do(move.copy(postBind = "exiled")) +
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, arcanum.api.PlayKind.Play, holder = PlayerFilter.You)),
+                    arcanum.api.Affected.Objects(Objects.Bound("exiled")), arcanum.api.Duration.Indefinitely))
         }
         // m20 chunk 02b: Flood of Tears: "Return all nonland permanents to their owners' hands. If you return four or more nontoken permanents you
         // control this way, you may put ...": the returned objects as they last existed on the battlefield (CR 608.2h), counted as it resolves
@@ -8711,6 +8744,13 @@ internal class Sentences(
                 val bind = effect.postBind ?: "damaged"
                 return steps.dropLast(1) + Step.Do(effect.copy(postBind = bind)) + Step.Do(Effect.ApplyMechanics(listOf(dealtMechanic),
                     arcanum.api.Affected.Objects(Objects.Where(Objects.Bound(bind), ObjectFilter.Type(arcanum.api.CardType.Creature))), arcanum.api.Duration.EndOfTurn))
+            }
+            // m20 sweep: "Tap each creature dealt damage this way." (gtc's Aurelia's Fury) after the damage: the creatures this damage was actually
+            // dealt to, not every creature its source damaged this turn (a permanent's ability, CR 608.2c, 120.1)
+            if (sentence == "Tap each creature dealt damage this way.") {
+                val bind = effect.postBind ?: "damaged"
+                return steps.dropLast(1) + Step.Do(effect.copy(postBind = bind)) +
+                    Step.Do(Effect.Tap(Objects.Where(Objects.Bound(bind), ObjectFilter.Type(arcanum.api.CardType.Creature))))
             }
         }
         // chunk 14: "If this spell was cast from a graveyard, copy that spell twice instead." (CR 707.10)
@@ -29532,11 +29572,13 @@ internal class Sentences(
             return listOf(Step.Do(Effect.ApplyMechanics(mechanics, Affected.Objects(objects), arcanum.api.Duration.Indefinitely)))
         }
         // woe chunk 04: "If a permanent dealt damage by Torch the Tower would die this turn, exile it instead." (a later paragraph: the spell's
-        // object target; only a creature dies, CR 700.4; a replacement for the rest of the turn, CR 614.1a)
-        Woe.IF_DEALT_DAMAGE_BY_WOULD_DIE_EXILE.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
+        // object target; a replacement for the rest of the turn, CR 614.1a)
+        // m20 sweep: any permanent put into a graveyard from the battlefield dies, a planeswalker too, not only a creature (CR 700.4)
+        Woe.IF_DEALT_DAMAGE_BY_WOULD_DIE_EXILE.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
             val damaged = context.targets.lastOrNull { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: return null
+            val kind = if (m.groupValues[1] == "creature") listOf(ObjectFilter.Type(CardType.Creature)) else emptyList()
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(
-                EventPattern.ZoneChange(Filters.all(ObjectFilter.Is(damaged), ObjectFilter.Type(CardType.Creature), dealtDamageBySelfThisTurn), from = Zone.Battlefield, to = Zone.Graveyard),
+                EventPattern.ZoneChange(Filters.all(*(listOf(ObjectFilter.Is(damaged)) + kind + dealtDamageBySelfThisTurn).toTypedArray()), from = Zone.Battlefield, to = Zone.Graveyard),
                 modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), null, arcanum.api.Duration.EndOfTurn)))
         }
         // woe chunk 03: "Up to one target creature gets -X/-X until end of turn, where X is …"

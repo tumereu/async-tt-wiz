@@ -36,7 +36,7 @@ internal object Woe {
     val BECOMES_THATS_STILL = Regex("""(.+?) becomes (an? .+?) that's still an? (\w+)\.""")
     // woe chunk 04: "If a permanent dealt damage by Torch the Tower would die this turn, exile it instead." (a later paragraph about the
     // spell's target, CR 614.1a)
-    val IF_DEALT_DAMAGE_BY_WOULD_DIE_EXILE = Regex("""If a (?:creature|permanent) dealt damage by (.+?) would die this turn, exile it instead\.""")
+    val IF_DEALT_DAMAGE_BY_WOULD_DIE_EXILE = Regex("""If a (creature|permanent) dealt damage by (.+?) would die this turn, exile it instead\.""")
     // woe chunk 04: "Search your library for a card, exile it face down, then shuffle. If this spell was bargained, you may cast the exiled card
     // without paying its mana cost if that spell's mana value is 4 or less. Put the exiled card into your hand if it wasn't cast this way."
     val SEARCH_EXILE_FACE_DOWN_MAY_CAST_FREE_OR_HAND = Regex("""Search your library for (an? .+?), exile it face down, then shuffle\. If (.+?), you may cast the exiled card without paying its mana cost if that spell's mana value is (\d+) or less\. Put the exiled card into your hand if it wasn't cast this way\.""")

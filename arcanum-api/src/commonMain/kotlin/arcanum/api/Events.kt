@@ -96,7 +96,8 @@ sealed interface EventPattern {
         val causedBy: ObjectFilter? = null,
     ) : EventPattern
     /** A player discards a card. Roles before (the card in hand, last known information) and after (the card in the
-     * graveyard, or wherever a replacement put it). */
+     * graveyard, or wherever a replacement put it); source: the spell or ability whose effect made the player discard, if one did (m20 sweep,
+     * CR 115.10). */
     @Serializable @SerialName("discard") data class Discard(
         val cards: ObjectFilter, val players: PlayerFilter,
         // rtr chunk 06

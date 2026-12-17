@@ -57,6 +57,10 @@ sealed interface CostPart {
          * to as many times as they can pay it, and that number is bound to this name ("When you pay this cost one or more times, put
          * that many …", CR 603.12a, 118.3). [times] isn't used with it. */
         val timesChosenAs: String? = null,
+        // mh1 chunk 06a
+        /** "Spend only black mana on X" ("black and/or red"): each mana paid for its {X} must be of one of these colours (CR 107.3, 601.2h);
+         * null: any mana. */
+        val xColors: List<Color>? = null,
     ) : CostPart
     /** "Pay its mana cost" / a cost "equal to its mana cost" (the object's own mana cost). */
     @Serializable @SerialName("its-mana-cost") data object ItsManaCost : CostPart

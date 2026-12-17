@@ -2970,6 +2970,13 @@ internal class Sentences(
         // vow chunk 08: "Create a token that's a copy of the exiled card" after a cost that exiles a card: the card this activation exiled (CR 601.2h)
         if (Vow.CREATE_COPY_OF_THE_EXILED_CARD.containsMatchIn(text) && cost.parts.count { it is CostPart.Exile } == 1)
             cost = cost.copy(parts = cost.parts.map { if (it is CostPart.Exile && it.postBind == null) it.copy(postBind = "exiled") else it })
+        // mh1 chunk 06a: "Spend only black mana on X." (each mana paid for the cost's {X}, CR 107.3, 601.2h)
+        Mh2.SPEND_ONLY_COLOR_MANA_ON_X.find(text)?.let { m ->
+            val colors = m.groupValues.drop(1).filter { it.isNotEmpty() }.map { Tokens.color(it) ?: return null }
+            if (cost.parts.none { it is CostPart.Mana && it.cost.symbols.any { s -> s is arcanum.api.ManaSymbol.Variable && s.name == 'X' } }) return null
+            cost = Cost(cost.parts.map { if (it is CostPart.Mana && it.cost.symbols.any { s -> s is arcanum.api.ManaSymbol.Variable }) it.copy(xColors = colors) else it })
+            text = text.removeRange(m.range)
+        }
         var costChange: arcanum.api.CostChange? = null
         var condition: arcanum.api.Condition? = null
         var timing: arcanum.api.Timing = arcanum.api.Timing.Any
@@ -31486,8 +31493,10 @@ internal class Sentences(
         // msh chunk 09: "This Saga deals 2 damage to each non-Villain creature and each opponent."; trk chunk 02: "... and each player."
         Msh.DEALS_TO_EACH_AND_EACH_OPPONENT.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             val players = Players.Each(if (m.groupValues[4] == "player") PlayerFilter.Any else PlayerFilter.Opponent)
+            // mh1 chunk 06a: "{X}: This creature deals X damage to each creature and each player." (the X announced, CR 107.3a)
+            val amount = if (m.groupValues[2] != "X") Value.Fixed(m.groupValues[2].toInt()) else if (isSpell || announcedX) Value.Announced(name = "X") else return null
             return listOf(Step.Do(Effect.DealDamage(Recipients(objects = Objects.Each(Filters.noun(m.groupValues[3]) ?: return null), players = players),
-                Value.Fixed(m.groupValues[2].toInt()), Objects.Self)))
+                amount, Objects.Self)))
         }
         // msh chunk 09: "Create a Treasure token for each Villain you control."
         Msh.CREATE_TOKEN_FOR_EACH.matchEntire(sentence)?.let { m ->
@@ -38073,6 +38082,14 @@ internal class Sentences(
 
     /** mh2: static abilities. */
     private fun mh2Static(line: String): Ability? {
+        // mh1 chunk 06a: 'You get an emblem with "If you control a creature, damage that would reduce your life total to less than 1 reduces it to 1
+        // instead."' (only damage, all of one event together; the damage is still dealt, CR 120.3a, 614.1a)
+        Mh2.DAMAGE_WOULD_REDUCE_LIFE_BELOW_REDUCES_TO.matchEntire(line)?.let { m ->
+            val condition = if (m.groupValues[1].isEmpty()) null else Conditions.condition(m.groupValues[1], self) ?: return@let
+            val n = m.groupValues[2].toInt()
+            return Ability.Static(listOf(Mechanic.Replacement(EventPattern.LifeTotalReduced(PlayerFilter.You, toAtMost = n - 1, byDamage = true),
+                modify = listOf(Modification.ReduceLifeTo(n)))), affects = Affected.Objects(Objects.Self), condition = condition)
+        }
         // mh2 chunk 07: "This spell has cascade as long as there are four or more card types among cards in your graveyard." Cascade triggers as the
         // spell is cast (CR 702.85a), so the rule works on the Stack (CR 113.6b)
         Mh2.THIS_SPELL_HAS_CASCADE_AS_LONG_AS.matchEntire(line)?.let { m ->
@@ -38706,6 +38723,17 @@ internal class Sentences(
 
     /** mh2: sentences that change the steps before them. */
     private fun mh2Modify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        // mh1 chunk 06a: "For each nonland card discarded this way, create a 1/1 red Elemental creature token." after "discard two cards, then draw two
+        // cards" (the cards that discard put into the graveyard, CR 701.9a, 608.2c)
+        Mh2.FOR_EACH_DISCARDED_THIS_WAY.matchEntire(sentence)?.let { m ->
+            val at = steps.indexOfLast { it is Step.Do && it.effect is Effect.Discard }.takeIf { it >= 0 } ?: return@let
+            val discard = (steps[at] as Step.Do).effect as Effect.Discard
+            if (discard.postBind != null && discard.postBind != "discarded") return@let
+            val noun = m.groupValues[1]
+            val counted = if (noun == "card") Objects.Bound("discarded") else Objects.Where(Objects.Bound("discarded"), Filters.noun(noun) ?: return@let)
+            val then = attempt(context) { effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) } ?: return@let
+            return steps.toMutableList().also { it[at] = Step.Do(discard.copy(postBind = "discarded")) } + scaledByCount(Value.Count(counted), then)
+        }
         // mh1 chunk 05b: "Put the exiled cards not cast this way on the bottom of your library in a random order." after exiling cards and casting
         // some of them: those still in exile (a cast card left it, CR 400.7)
         if (sentence == "Put the exiled cards not cast this way on the bottom of your library in a random order.") {
@@ -38757,6 +38785,34 @@ internal class Sentences(
 
     /** mh2: effect sentences. */
     private fun mh2Effect(sentence: String, context: Context): List<Step>? {
+        // mh1 chunk 06a: "This creature gets +1/-1 or -1/+1 until end of turn." (the controller chooses one as it resolves, CR 608.2d)
+        Mh2.GETS_PT_OR_PT_UNTIL_EOT.matchEntire(sentence)?.let { m ->
+            val first = effect("${m.groupValues[1]} gets ${m.groupValues[2]} until end of turn.", context) ?: return@let
+            val apply = (first.singleOrNull() as? Step.Do)?.effect as? Effect.ApplyMechanics ?: return null
+            val pt = apply.mechanics.singleOrNull() as? Mechanic.ModifyPowerToughness ?: return null
+            val (power, toughness) = m.groupValues[3].split('/')
+            val second = listOf(Step.Do(apply.copy(mechanics = listOf(Mechanic.ModifyPowerToughness(ptChange(power) ?: return null, ptChange(toughness) ?: return null)))))
+            if (pt == (second.single().effect as Effect.ApplyMechanics).mechanics.single()) return null
+            return listOf(Step.Choose(arcanum.api.Choice.Option(listOf(m.groupValues[2], m.groupValues[3])), bind = "pt", chooser = Players.You),
+                Step.If(arcanum.api.Condition.Chose("pt", m.groupValues[2]), then = first, otherwise = second))
+        }
+        // mh1 chunk 06a: "you may discard any number of land cards." (chosen as it resolves, none allowed; "that many" later is the number
+        // discarded, CR 608.2c, 701.9a)
+        Mh2.YOU_MAY_DISCARD_ANY_NUMBER_OF.matchEntire(sentence)?.let { m ->
+            val noun = Filters.noun("${m.groupValues[1]} card") ?: return@let
+            context.thatMuch = Value.Count(Objects.Bound("discarded"))
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.all(noun, ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), Value.Fixed(0), null),
+                bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.Discard(Players.You, Value.Fixed(1), ObjectFilter.Any, objects = Objects.Bound("chosen"), postBind = "discarded")))
+        }
+        // mh1 chunk 06a: "put a verse counter on this enchantment, then it deals damage equal to the number of verse counters on it to target player
+        // or planeswalker." (this object, as it is when the damage is dealt, CR 608.2h)
+        Mh2.IT_DEALS_DAMAGE_EQUAL_TO_PLAYER_OR_PLANESWALKER.matchEntire(sentence)?.takeIf { context.it == Objects.Self }?.let { m ->
+            val counters = Snc.NUMBER_OF_COUNTERS_ON.matchEntire(m.groupValues[1])?.takeIf { it.groupValues[2] == "it" } ?: return@let
+            val kind = Counters.kind(counters.groupValues[1]) ?: return@let
+            val to = rtrTarget(m.groupValues[2], context) ?: return@let
+            return listOf(Step.Do(Effect.DealDamage(to, Value.Of(arcanum.api.NumericProperty.Counters(kind), Objects.Self, arcanum.api.Combine.Single), source = Objects.Self)))
+        }
         // mh1 chunk 05b: "Target opponent loses the game." (CR 104.3a)
         Mh2.TARGET_PLAYER_LOSES_THE_GAME.matchEntire(sentence)?.let { m ->
             return listOf(Step.Do(Effect.LoseGame(if (m.groupValues[1] == "player") context.targetPlayer() else context.targetOpponent())))
@@ -38819,8 +38875,16 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Discard(Players.Target(name), Value.Fixed(count), ObjectFilter.Any, random = true)))
         }
         // mh2 chunk 06: "that player discards a card." at the beginning of each player's upkeep: the player whose step it is
-        if (Mh2.THAT_PLAYER_DISCARDS_A_CARD.matches(sentence) && context.event is EventPattern.StepBegins)
-            return listOf(Step.Do(Effect.Discard(Players.Active, Value.Fixed(1), ObjectFilter.Any)))
+        // mh1 chunk 06a: "that player discards two cards." in a trigger on damage dealt to a player: that player (CR 120.3, 701.9)
+        Mh2.THAT_PLAYER_DISCARDS_A_CARD.matchEntire(sentence)?.let { m ->
+            val n = if (m.groupValues[1] == "a") 1 else Numbers.count(m.groupValues[1]) ?: return@let
+            val player = when (context.event) {
+                is EventPattern.StepBegins -> Players.Active
+                is EventPattern.Damage -> context.lastPlayer ?: Players.EventPlayer
+                else -> return@let
+            }
+            return listOf(Step.Do(Effect.Discard(player, Value.Fixed(n), ObjectFilter.Any)))
+        }
         // mh2 chunk 06: "create a number of 1/1 green Squirrel creature tokens equal to your devotion to black." (CR 700.5)
         Mh2.CREATE_NUMBER_EQUAL_TO_DEVOTION.matchEntire(sentence)?.let { m ->
             val color = Tokens.color(m.groupValues[2]) ?: return@let

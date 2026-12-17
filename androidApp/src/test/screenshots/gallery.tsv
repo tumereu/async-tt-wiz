@@ -663,3 +663,4 @@ number	item	screenshot	catalog	decisions	sequence
 1055	Poison 1 to 0: the chip stays showing 0, "-1" left of it pointing at it	change-chips/counter-to-zero-2.png	HIS-285		Change chips: counter to 0
 1056	The chip at 0 and its "-1" fading out together	change-chips/counter-to-zero-3.png	HIS-285		Change chips: counter to 0
 1057	The change shown: the poison chip gone	change-chips/counter-to-zero-4.png	HIS-285		Change chips: counter to 0
+1058	You choose for each player: the question names whose permanents, "they (Alice) control."	per-object/each-player-named.png	STK-260	ChooseObjects

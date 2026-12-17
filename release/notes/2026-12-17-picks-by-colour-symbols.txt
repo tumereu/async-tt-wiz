@@ -1,0 +1,1 @@
+3: Stats' Picks by colour shows each colour by its mana symbol, and a multicoloured card now counts in each of its colours instead of a separate Multicolour line.

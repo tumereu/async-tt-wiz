@@ -485,10 +485,13 @@ sealed interface Step {
      * [Choice.Option]'s options, each equally likely; it isn't a die roll (CR 706) nor a coin flip (CR 705).
      * [text]: the question's own words, from the chooser's side, when one sentence of the card asks several choices at once ("Each
      * opponent chooses a permanent they control of each permanent type": "Choose an artifact you control."); null: the resolving
-     * ability's sentence that says "choose" (with none, its "may" sentence) asks it. */
+     * ability's sentence that says "choose" (with none, its "may" sentence) asks it.
+     * [they]: the players [text]'s "they" means when they aren't the chooser (iko: "you choose the permanents for each player instead":
+     * "Choose a creature from among the nonland permanents they control." asked of you for each player in turn), so a host can name
+     * them (the engine's decision carries who they are); null: its words name no other player. */
     @Serializable @SerialName("choose") data class Choose(
         val choice: Choice, val bind: String, val chooser: Players, val remember: Boolean = false, val secret: Boolean = false,
-        val atRandom: Boolean = false, val text: String? = null,
+        val atRandom: Boolean = false, val text: String? = null, val they: Players? = null,
     ) : Step
     /** Part of the text the definition can't express. An engine doesn't carry it out: a card with one isn't fully supported. */
     @Serializable @SerialName("manual") data class Manual(val text: String) : Step

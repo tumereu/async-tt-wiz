@@ -68,17 +68,14 @@ class StatsDraftsTest : E2e() {
         waitUntil("back at the Drafts tab") { !alice.shows(hasTestTag("pod-history-dialog")) && alice.showsText(name) }
     }
 
-    // LOB-286, LOB-287, LOB-288 (owner, 2026-12-14): Alice drafts Test Set with a bot, submits her deck and deletes the pod; Stats'
-    // Drafts tab starts with Picks by colour, counting her whole pool of that deck
+    // LOB-286, LOB-287, LOB-288 (owner, 2026-12-14; 2026-12-17: a multicoloured card in each of its colours): Alice drafts a cube of
+    // Red Blue ({R}{U}) with a bot, submits her deck and deletes the pod; Stats' Drafts tab starts with Picks by colour, counting her
+    // whole pool of that deck, every card in both Red and Blue
     @Test fun aSubmittedDeckShowsInPicksByColour() {
         launchPlayers()
         val name = "E2E colours ${UUID.randomUUID().toString().take(6)}"
-        val pod = runBlocking {
-            org.asyncttwiz.android.PodApi(E2eStack.origin, E2eHttp.client()).use { api ->
-                api.create(alice.account.token, CreatePod(UUID.randomUUID().toString(), name, setCode = "TST",
-                    settings = DraftSettings(packsPerPlayer = 2, cardsPerPack = 4, bots = 1))).id
-            }
-        }
+        val pod = ServerSetup.setupPod(alice.account, name, listOf(TestCards.redBlue),
+            DraftSettings(packsPerPlayer = 2, cardsPerPack = 3, bots = 1))
         ServerSetup.startPod(alice.account, pod)
         ServerSetup.pickUntil(listOf(alice.account), pod) { ServerSetup.pod(alice.account, pod).phase != PodPhase.DRAFTING }
         val pool = ServerSetup.pod(alice.account, pod).draft!!.pool.size
@@ -105,8 +102,13 @@ class StatsDraftsTest : E2e() {
         val deck = alice.lobby.history.draftDecks.single { it.podId == pod }
         assertEquals(DraftMode.BOOSTER, deck.mode)
         assertEquals(listOf(alice.account.id), deck.members)
-        assertEquals(pool, deck.main.sum() + deck.side.sum(), "her whole pool")
-        assertEquals(pool, deck.main.sum(), "every drafted card in Main")
+        assertEquals(pool, deck.cards, "her whole pool")
+        assertEquals(listOf(0, pool, 0, pool, 0, 0), deck.main, "every drafted card in Main, in Blue and in Red")
+        assertEquals(listOf(0, 0, 0, 0, 0, 0), deck.side)
+        // Each of its colours shows every pick, all of them in Main; no other colour any
+        for (colour in listOf("Blue", "Red")) assertTrue(alice.shows(hasTestTag("stats-draft-colour-$colour") and
+            hasContentDescription("$colour: 100% of picks, 100% to Main")), alice.screen())
+        assertTrue(alice.shows(hasTestTag("stats-draft-colour-Green") and hasContentDescription("Green: 0% of picks, — to Main")), alice.screen())
     }
 
     // LOB-279, LOB-281, DRF-160, DRF-315, DRF-316 (owner, 2026-11-27): Alice drafts a Test Set Rotisserie with a bot to its end and

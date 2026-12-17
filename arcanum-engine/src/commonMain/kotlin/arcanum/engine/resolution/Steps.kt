@@ -456,7 +456,9 @@ internal object Steps {
                     act.state.obj(it)?.zone.let { z -> z != null && z != arcanum.api.Zone.Battlefield && z != arcanum.api.Zone.Stack } }.distinct()
                 val chosen = act.chooseObjects(chooser, source, options, most ?: e2.value(choice.min), most ?: choice.max?.let { e2.value(it) },
                     step.text ?: arcanum.engine.decision.Texts.sentence(scope.cause.item, "choose", "")
-                        .ifEmpty { arcanum.engine.decision.Texts.sentence(scope.cause.item, "may", "Choose") }, hidden, others, among = from != null)
+                        .ifEmpty { arcanum.engine.decision.Texts.sentence(scope.cause.item, "may", "Choose") }, hidden, others, among = from != null,
+                    // iko: "they" in the question's words is another player than the chooser (Mythic Reckoning's "you choose … for each player")
+                    they = step.they?.let { scope.players(it) }.orEmpty())
                 oneEach?.let { stand -> require(stand(chosen) == chosen.size) { "Each chosen object must stand for a different one of those asked for" } }
                 // "with different powers": no two chosen share the quality (D32: a rule-breaking answer is refused)
                 choice.distinct?.let { quality ->

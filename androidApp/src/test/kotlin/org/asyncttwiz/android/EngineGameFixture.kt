@@ -190,6 +190,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         /** STK-260 (owner, 2026-12-15; Morwen's ultimate's wording): a free "Each player chooses a permanent they control of each permanent
          * type and sacrifices the rest." sorcery: one question per type, each naming it. */
         const val RECKONING = "Ember Reckoning"
+        /** STK-260 (owner, 2026-12-17; Mythic Reckoning's wording, its condition "if you control an artifact"): a free sorcery where, with an
+         * artifact, you choose for each player: "Choose a creature from among the nonland permanents they (Alice) control." */
+        const val UPHEAVAL = "Ember Upheaval"
         /** STK-212 (problem report MDLPM7, Kirol, Attentive First-Year's wording): a free artifact copying a trigger of its controller's. */
         const val KINDLER = "Ember Kindler"
         /** HIS-112 (owner, 2026-11-20): a sorcery with plot {R} (CR 702.170a): plotting it is a special action, which doesn't use the
@@ -359,6 +362,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("hoarder", Choices.HOARDER, "Creature — Elemental", "This creature enters with three +1/+1 counters on it.\nWhen this creature " +
             "enters, you may move any number of +1/+1 counters from this creature onto other creatures.", "0", "1"),
         free("reckoning", Choices.RECKONING, "Sorcery", "Each player chooses a permanent they control of each permanent type and sacrifices the rest."),
+        free("upheaval", Choices.UPHEAVAL, "Sorcery", "Each player chooses an artifact, a creature, an enchantment, and a planeswalker from " +
+            "among the nonland permanents they control, then sacrifices the rest. If you control an artifact, you choose the permanents for each " +
+            "player instead."),
         free("kindler", Choices.KINDLER, "Artifact", "{0}: Copy target triggered ability you control. You may choose new targets for the copy."),
         Invented(DefinitionFace("plotter", Choices.PLOTTER, typeLine = "Sorcery", manaCost = "{3}{R}",
             rulesText = "Ember Plotter deals 2 damage to any target.\nPlot {R}"),

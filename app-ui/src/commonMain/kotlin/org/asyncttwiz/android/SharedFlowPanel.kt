@@ -181,7 +181,7 @@ fun SharedFlowHost(toolkit: TableToolkitController, play: TableBoard, scene: Tab
         val who = name(other)
         AlertDialog(onDismissRequest = { confirm = false },
             title = { Text("Choose for $who?") },
-            text = { Text("Automatum asks $who: ${prompt(flows, flow, play, decision)} You'll answer for them; " +
+            text = { Text("Automatum asks $who: ${prompt(flows, flow, play, decision, names)} You'll answer for them; " +
                 "cards only $who can see stay hidden from you.") },
             confirmButton = { TextButton({ confirm = false; flows.chooseFor(decision) }) { IconText(Icons.Outlined.SupervisorAccount, "Choose for them") } },
             dismissButton = { TextButton({ confirm = false }) { IconText(Icons.Outlined.Close, "Cancel") } })
@@ -451,7 +451,7 @@ fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden
     AutomatumDockPanel("Automatum choice", hidden || peeking, toggleHidden, "Automatum panel", buttons = { slot.buttons?.invoke(this) }) {
         CompositionLocalProvider(LocalDockSlot provides slot) {
         // I-D47, STK-030: the title says only what the choice is ("Scry 2"); its source is the card at the right
-        ChoiceHead(payment?.let(::choiceWhat) ?: choiceWhat(decision), source, inspector) {
+        ChoiceHead(payment?.let(::choiceWhat) ?: choiceTitle(decision, names), source, inspector) {
             if (forOther != null) Text("Choosing for $forOther", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = AutomatumViolet)
             if (words != null) ChoiceSourceName(words.name)
             abilityText?.let { AskedText(it, asked.takeIf { _ -> it == shownText }, "Ability") }
@@ -627,9 +627,10 @@ private fun hasOwnText(decision: Decision) =
         (decision is Decision.ChooseObjects && ObjectsShape.of(decision).search)
 
 /** What the decision asks, in a few words: the card's sentence when it has one. */
-private fun prompt(flows: SharedFlowController, flow: SharedShown, play: TableBoard, decision: Decision): String = when (decision) {
+private fun prompt(flows: SharedFlowController, flow: SharedShown, play: TableBoard, decision: Decision, names: Map<String, String>): String = when (decision) {
     is Decision.May -> decision.text
-    is Decision.ChooseObjects -> decision.text
+    // STK-260: the player its "they" means named
+    is Decision.ChooseObjects -> questionText(decision, names)
     is Decision.Manual -> decision.text
     // STK-047 (owner rule, 2026-12-04): in the card's own words
     is Decision.Targets -> "${sourceName(flows, flow, play, decision)}: ${targetPrompt(decision, flows.pickText(play)?.now)}"

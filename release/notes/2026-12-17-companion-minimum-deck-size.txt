@@ -1,0 +1,1 @@
+3: A companion that needs twenty cards more than the minimum deck size now checks your deck: 60 cards in pod games, 80 in other games.

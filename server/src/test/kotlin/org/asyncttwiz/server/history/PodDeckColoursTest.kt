@@ -22,7 +22,8 @@ import org.jooq.impl.DSL
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
-/** LOB-288 (owner, 2026-12-14): every submitted pod deck's drafted cards by colour, Main or not, kept for Stats beyond its pod. */
+/** LOB-288 (owner, 2026-12-14; 2026-12-17: a multicoloured card in each of its colours): every submitted pod deck's drafted cards by
+ * colour, Main or not, kept for Stats beyond its pod. */
 class PodDeckColoursTest {
     private val json = DeckJson.format
     private fun id() = UUID.randomUUID().toString()
@@ -90,7 +91,7 @@ class PodDeckColoursTest {
         Fixture(db).use(test)
     }
 
-    // LOB-288, LOB-287, LOB-182: Alice's submitted deck keeps her whole pool by colour group: her Main copies as Main, Side and Maybe as not;
+    // LOB-288, LOB-287, LOB-182: Alice's submitted deck keeps her whole pool by colour (a multicoloured card in each of its colours): her Main copies as Main, Side and Maybe as not;
     // the supplied basics don't count. It outlives the pod's deletion, and only she reads it
     @Test fun `a submitted pod deck is kept by colour and outlives its pod`() = fixture { f ->
         val pod = f.drafted("Colour night")
@@ -105,11 +106,13 @@ class PodDeckColoursTest {
         f.send(f.a, "POST", "/v1/pods/$pod/submit", SubmitPodDeck(id(), attempt))
         val build = f.pod(f.a, pod).deck!!
         val definitions = TestPrintings.supported().map(TestPrintings::definition).associateBy(DeckJson::digest)
-        val (main, side) = DraftColours.counts(build, pool.map { it.id }) { copy ->
-            definitions.getValue(pool.single { it.id == copy }.definition).let(DraftColours::group) }
-        assertEquals(pool.size - 2, main.sum()); assertEquals(2, side.sum())
+        val (main, side, cards) = DraftColours.counts(build, pool.map { it.id }) { copy ->
+            definitions.getValue(pool.single { it.id == copy }.definition).let(DraftColours::places) }
+        assertEquals(pool.size, cards)
+        val colours = pool.map { definitions.getValue(it.definition).let(DraftColours::places).size }
+        assertEquals(colours.sum(), main.sum() + side.sum(), "each card once in each of its colours")
         val kept = f.list(f.a).decks.single()
-        assertEquals(PodDeckColours(pod, DraftMode.BOOSTER, kept.submittedAt, listOf(f.a.account.accountId), main, side), kept)
+        assertEquals(PodDeckColours(pod, DraftMode.BOOSTER, kept.submittedAt, listOf(f.a.account.accountId), main, side, cards), kept)
         assertEquals(emptyList<PodDeckColours>(), f.list(f.b).decks, "only hers")
         // Deleted by hand: still kept
         f.send(f.a, "DELETE", "/v1/pods/$pod", PodRequest(id()))
@@ -162,17 +165,18 @@ class PodDeckColoursTest {
                 sql.execute("INSERT INTO draft_record VALUES ('${UUID.randomUUID()}', '$alice', '$gone', '$goneAttempt', now(), " +
                     "'{\"summary\":{\"settings\":{\"mode\":\"ARENA\"}},\"history\":{\"seating\":[\"$alice\",\"${PodBots.id(1)}\",\"$bob\"]}}')")
             }
-            FoundationMigrations.migrate(db.settings)
+            Flyway.configure().configuration(FoundationMigrations.flyway(db.settings).configuration).target("106").load().migrate()
             val rows = db.connection().use { connection -> DSL.using(connection, SQLDialect.POSTGRES).fetch(
                 "SELECT pod_id, draft_attempt_id, mode, members, main, side FROM pod_deck_colours WHERE account_id = '$alice'") }
                 .associate { row -> row.get(0, UUID::class.java) to listOf(row.get(1, UUID::class.java)?.toString(), row.get(2, String::class.java),
                     (row.get(3) as Array<*>).map { it.toString() }.toSet(), (row.get(4) as Array<*>).toList(), (row.get(5) as Array<*>).toList()) }
+            // V106's groups: 0 white … 4 green, 5 multicolour, 6 colourless
+            fun group(card: CardDefinition) = DraftColours.colours(card).let { if (it.length > 1) 5 else if (it.isEmpty()) 6 else DraftColours.ORDER.indexOf(it) }
             fun groups(vararg pairs: Pair<CardDefinition, Int>) = IntArray(7).also { counts ->
-                for ((card, n) in pairs) counts[DraftColours.group(card)] += n }.toList()
+                for ((card, n) in pairs) counts[group(card)] += n }.toList()
             assertEquals(listOf(attempt.toString(), "WINSTON", setOf(alice.toString(), bob.toString()),
                 groups(white to 1, split to 1, plains to 1), groups(blue to 1, gold to 1)), rows[pod])
-            assertEquals(listOf(0, 1, DraftColours.MULTICOLOUR, DraftColours.MULTICOLOUR, DraftColours.COLOURLESS),
-                listOf(white, blue, gold, split, plains).map(DraftColours::group))
+            assertEquals(listOf(0, 1, 5, 5, 6), listOf(white, blue, gold, split, plains).map(::group))
             assertEquals(listOf(goneAttempt.toString(), "ARENA", setOf(alice.toString(), bob.toString()),
                 groups(white to 2), groups(rock to 1, gold to 1)), rows[gone])
             val unknown = rows.getValue(older)
@@ -180,6 +184,28 @@ class PodDeckColoursTest {
             assertEquals(3, rows.size)
             assertEquals(0, db.connection().use { connection -> DSL.using(connection, SQLDialect.POSTGRES)
                 .fetchCount(DSL.table("pod_deck_colours"), DSL.field("account_id").eq(bob)) }, "Bob submitted nothing")
+
+            // LOB-288 (owner, 2026-12-17): V107 counts every kept deck again by colour, a multicoloured card in each of its colours: from
+            // its pod still there exactly, else from its draft deck (basic lands left out); a deck with neither left (here one kept by
+            // V106 whose pod and draft deck are both gone) keeps its one-colour and colourless counts, its multicoloured cards in cards only
+            val orphan = UUID.randomUUID()
+            db.connection().use { connection -> connection.createStatement().execute("INSERT INTO pod_deck_colours (account_id, " +
+                "draft_attempt_id, pod_id, mode, submitted_at, members, main, side) VALUES ('$alice', '${UUID.randomUUID()}', '$orphan', " +
+                "'BOOSTER', now(), '{$alice}', '{1,0,0,0,0,2,3}', '{0,1,0,0,0,0,1}')") }
+            FoundationMigrations.migrate(db.settings)
+            val recounted = db.connection().use { connection -> DSL.using(connection, SQLDialect.POSTGRES).fetch(
+                "SELECT pod_id, main, side, cards FROM pod_deck_colours WHERE account_id = '$alice'") }
+                .associate { row -> row.get(0, UUID::class.java) to listOf((row.get(1) as Array<*>).toList(), (row.get(2) as Array<*>).toList(),
+                    row.get(3, Int::class.java)) }
+            fun colours(vararg pairs: Pair<CardDefinition, Int>) = IntArray(DraftColours.COUNT).also { counts ->
+                for ((card, n) in pairs) for (place in DraftColours.places(card)) counts[place] += n }.toList()
+            // In the pod: white, the split card (red and blue) and the drafted Plains in Main; blue and the gold card (red and green) not
+            assertEquals(listOf(listOf(1, 1, 0, 1, 0, 1), listOf(0, 1, 0, 1, 1, 0), 5), recounted[pod])
+            assertEquals(listOf(colours(white to 1, split to 1, plains to 1), colours(blue to 1, gold to 1), 5), recounted[pod])
+            assertEquals(listOf(colours(white to 2), colours(rock to 1, gold to 1), 4), recounted[gone])
+            assertEquals(listOf(colours(white to 2), colours(rock to 1, gold to 1), 4), recounted[older])
+            assertEquals(listOf(listOf(1, 0, 0, 0, 0, 3), listOf(0, 1, 0, 0, 0, 1), 8), recounted[orphan])
+            assertEquals(4, recounted.size)
         }
     }
 }

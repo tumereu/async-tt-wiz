@@ -80,6 +80,20 @@ private const val MAX_TAKEN_BACK = 200
 /** How many of a play's duplicate submissions [EngineGames] keeps (the latest ones: a device's next submissions follow). */
 private const val MAX_ALIASES = 16
 
+/**
+ * How a game starts ([EngineGames.start]): [starter] first (I-D56), mulligans in any order, the first one free (TRN-062, TRN-027), and
+ * the format's minimum deck size, which a companion's condition may count from (CR 702.139a, TRN-170): [limited], a pod game (draft,
+ * sealed, a cube), counts from limited play's 40 (CR 100.2b), any other game from constructed play's 60 (CR 100.2a).
+ */
+internal fun startOptions(starter: PlayerId?, limited: Boolean): StartOptions =
+    StartOptions(startingPlayer = starter, simultaneousMulligans = true, freeFirstMulligan = true,
+        minimumDeckSize = if (limited) LIMITED_MINIMUM_DECK else CONSTRUCTED_MINIMUM_DECK)
+
+/** CR 100.2b: limited play's minimum deck size. */
+internal const val LIMITED_MINIMUM_DECK = 40
+/** CR 100.2a: constructed play's minimum deck size. */
+internal const val CONSTRUCTED_MINIMUM_DECK = 60
+
 internal class EngineGames(private val capacity: Int = warmCapacity()) {
     private val warm = object : LinkedHashMap<UUID, LiveState>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<UUID, LiveState>?) = size > capacity
@@ -242,9 +256,10 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
      * Starts [play]'s engine history from [seats] (account ids as players): the state before the game is the root's
      * checkpoint (every player's "Skip when I have no choice" off in the shared engine, [EnginePreferences], I-D56 §13; the game's random
      * secret in its table state, §9), and the first event, by [author], starts it ([Input.StartGame] with mulligans in
-     * any order and line 0's random answers). Both players' local heads are at it.
+     * any order and line 0's random answers). Both players' local heads are at it. [limited]: a pod game's decks, counted from
+     * limited play's minimum deck size ([startOptions]).
      */
-    fun start(sql: DSLContext, play: UUID, seats: List<Seat>, starter: PlayerId?, author: UUID, live: (UUID) -> Boolean): Outcome {
+    fun start(sql: DSLContext, play: UUID, seats: List<Seat>, starter: PlayerId?, author: UUID, limited: Boolean, live: (UUID) -> Boolean): Outcome {
         any = true
         val engine = Engine.newGame(seats)
         val initial = GameModel(engine, TableState(secret = LineRandom.secret(secret())))
@@ -252,8 +267,11 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         val store = EngineHistoryStore.create(sql, play, rootId, GameDefinitions.of(initial.engine), initial)
         val history = GameHistory(store, store.codec)
         val builder = EventBuilder(initial, UUID.randomUUID().toString(), rootId.toString(), author.toString())
-        // TRN-062: the game's rules give the first mulligan free (GameRules.STANDARD)
-        builder.perform(Input.StartGame(StartOptions(startingPlayer = starter, simultaneousMulligans = true, freeFirstMulligan = true)))
+        // TRN-062: the game's rules give the first mulligan free (GameRules.STANDARD); TRN-170: the format's minimum deck size
+        val options = startOptions(starter, limited)
+        org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info("Engine game {} starts: {} game, minimum deck size {} (companions), starter {}",
+            play, if (limited) "pod (limited)" else "constructed", options.minimumDeckSize, starter)
+        builder.perform(Input.StartGame(options))
         builder.answerRandoms()
         val event = builder.build()
         store.append(history, event, author, initial)

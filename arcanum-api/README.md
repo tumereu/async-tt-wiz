@@ -15,7 +15,8 @@ The definition model (overview in `Definitions.kt`):
 - `Ability`: `Spell`, `Activated`, `Triggered`, `Static` (the CR kinds), `Keyword`,
   `Unparsed`. Spell/activated/triggered carry `Instructions` (targets, modes,
   `Step`s of one-shot `Effect`s); static abilities carry `Mechanic`s. A `Step.Choose` may carry its question's own words
-  (`text`, "Choose an artifact you control.") when one sentence asks several choices at once.
+  (`text`, "Choose an artifact you control.") when one sentence asks several choices at once, and whom its "they" means
+  when not the chooser (`they`: "… the nonland permanents they control." asked of you for each player).
 - `Effect` (one-shot, CR 610) vs `Mechanic` (continuous, CR 611): each mechanic
   states its layer and how duplicates combine (`Stacking`: redundant, additive,
   independent). `Effect.ApplyMechanics` creates a continuous effect with a

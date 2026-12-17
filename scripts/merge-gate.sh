@@ -214,6 +214,16 @@ stage() { # stage <name> <gradle arguments...>
         run_slot "$@"
         rc=$?
     fi
+    # The kept worktree's androidApp can compile against stale app-ui output: "Unresolved reference" in its generated
+    # sources to app-ui classes that are there (2026-12-17, twice; clearing build/kotlin or the generated sources alone
+    # didn't help), so both modules' build folders are cleared and the stage runs once more, its time included.
+    if [ $rc != 0 ] && grep -q "^e: file://$wt/androidApp/build/generated/.*Unresolved reference" "$out"; then
+        say "[$name] androidApp compiled against stale app-ui output after $(( (SECONDS - t0) / 60 ))m $(( (SECONDS - t0) % 60 ))s: clearing app-ui/build and androidApp/build and running the stage once more"
+        mv "$out" "$out.stale-app-ui"
+        rm -rf "$wt/app-ui/build" "$wt/androidApp/build"
+        run_slot "$@"
+        rc=$?
+    fi
     # Also after a stale-cache rerun: that rerun can be the one that runs out of memory (2026-12-15).
     if [ $rc != 0 ] && { [ $rc = 137 ] || [ $rc = 143 ] ||
         grep -q -e 'Not enough memory to run compilation' -e 'Gradle build daemon disappeared unexpectedly' -e 'java.lang.OutOfMemoryError' "$out"; }; then

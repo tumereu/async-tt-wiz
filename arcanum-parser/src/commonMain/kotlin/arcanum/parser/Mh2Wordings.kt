@@ -182,6 +182,10 @@ internal object Mh2 {
     val SPEND_ONLY_COLOR_MANA_ON_X = Regex(""" Spend only (\w+)(?: and/or (\w+))? mana on X\.$""")
     val DAMAGE_WOULD_REDUCE_LIFE_BELOW_REDUCES_TO = Regex("""(?:If (.+?), )?[Dd]amage that would reduce your life total to less than (\d+) reduces it to \2 instead\.""")
     val IT_DEALS_DAMAGE_EQUAL_TO_PLAYER_OR_PLANESWALKER = Regex("""[Ii]t deals damage equal to (.+?) to target (player or planeswalker|opponent or planeswalker)\.""")
+    // mh1 chunk 06b
+    val WITH_MANA_VALUE_LESS_THAN_SELFS = Regex("""(.+) with mana value less than (or equal to )?(.+)'s (power|toughness)""")
+    val CAST_OR_ACTIVATE_IF_X_COPY = Regex("""Whenever you cast (an? .+? spell) or activate an ability, if that spell's mana cost or that ability's activation cost contains \{X\}, copy that spell or ability\.( You may choose new targets for the copy\.)?""")
+    val THAT_OBJECTS_CONTROLLER_MAY_PAY = Regex("""That (creature|permanent)'s controller may pay (\{.+\})\.""")
 }
 
 /** Values, conditions and nouns of Modern Horizons 2 (mh2) wordings. */

@@ -188,6 +188,10 @@ sealed interface Effect {
      * a card that needn't be in the game, so the host supplies it; made in exile and owned by [owner], named [bind] for "you may
      * cast the copy". Not cast, it ceases to exist (CR 704.5e). */
     @Serializable @SerialName("copy-named-card") data class CopyNamedCard(val name: String, val owner: Players, val bind: String) : Effect
+    // mh1 chunk 06b
+    /** "Double the value of X" of spells on the Stack (CR 107.3): each spell's X becomes twice its value, which its mana value (CR 202.3e)
+     * and the permanent it becomes (CR 107.3m) follow; the mana paid stays as it was. An object not on the Stack is left alone. */
+    @Serializable @SerialName("double-x") data class DoubleX(val objects: Objects) : Effect
     /** Copy a spell or ability on the Stack (CR 707.10); [newTargets] lets the copy's controller choose new ones. */
     @Serializable @SerialName("copy-spell") data class CopySpell(
         val objects: Objects, val controller: Players, val newTargets: Boolean, val bind: String? = null,

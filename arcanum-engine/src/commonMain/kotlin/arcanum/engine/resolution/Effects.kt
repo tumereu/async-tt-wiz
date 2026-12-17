@@ -325,6 +325,7 @@ internal object Effects {
             is Effect.CopySpell -> copySpell(scope, effect)
             is Effect.CopyCard -> copyCards(scope, effect)
             is Effect.CopyNamedCard -> copyNamedCard(scope, effect)
+            is Effect.DoubleX -> doubleX(scope, effect)
             is Effect.Counter -> counter(scope, scope.objects(effect.objects))
             is Effect.AddMana -> scope.players(effect.players).forEach { p -> addMana(scope, p, effect.mana) }
             is Effect.ApplyMechanics -> applyMechanics(scope, effect.mechanics, effect.affects, effect.duration, effect.uses, perEvent = effect.perEvent)
@@ -843,6 +844,18 @@ internal object Effects {
      * checked (CR 704.5e).
      */
     /** mh2: a copy of a card by name, made in exile from the card the host gives ([Decision.NamedCard]), everyone seeing it. */
+    /** mh1 chunk 06b: "double the value of X" of a spell on the Stack (CR 107.3): its announced X and the X of its cast facts, which its mana
+     * value (CR 202.3e) and the permanent it becomes (CR 107.3m) read; a spell without an X announced is left alone. */
+    private fun doubleX(scope: Scope, effect: Effect.DoubleX) {
+        val act = scope.act
+        scope.objects(effect.objects).forEach { id ->
+            val item = act.state.stackItems[id] ?: return@forEach
+            val x = item.announced["X"] ?: return@forEach
+            act.record(Change.StackItemUpdated(item, item.copy(announced = item.announced + ("X" to x * 2), cast = item.cast?.let { c -> c.copy(x = c.x?.times(2)) })))
+            act.state.obj(id)?.cast?.let { facts -> act.record(Change.CastFactsChanged(id, facts, facts.copy(x = (facts.x ?: x) * 2))) }
+        }
+    }
+
     private fun copyNamedCard(scope: Scope, effect: Effect.CopyNamedCard) {
         val act = scope.act
         val name = (scope.names[effect.name] as? NamedValue.Name)?.name ?: return scope.bind(effect.bind, NamedValue.Objects(emptyList()))

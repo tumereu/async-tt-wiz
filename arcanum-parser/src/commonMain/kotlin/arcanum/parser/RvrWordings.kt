@@ -60,7 +60,8 @@ internal object Rvr {
     // rvr chunk 05: Massacre Girl
     val EACH_OTHER_THAN = Regex("""(.*?\b)(each|all|Each|All) (.+?) other than (.+?) (gets?|gains?|loses?|has|have)\b(.*)""")
     // rvr chunk 05: Rakdos Guildmage
-    val TOKEN_AT_NEXT_END_STEP = Regex("""(Exile|Sacrifice) (it|them|that token|those tokens) at the beginning of the next end step\.""")
+    // mh1 chunk 06b: also "… at the beginning of your next upkeep." (Force of Rage)
+    val TOKEN_AT_NEXT_END_STEP = Regex("""(Exile|Sacrifice) (it|them|that token|those tokens) at the beginning of (the next end step|your next upkeep)\.""")
     // rvr chunk 05: Ghostway
     // dmu chunk 06: Golden Argosy, "Return them to the battlefield tapped …"
     val EXILE_EACH_RETURN_AT_NEXT_END = Regex("""Exile (each|all) (.+?)\. Return (?:those cards|them) to the battlefield( tapped)? under their owners?'s? control at the beginning of the next end step\.""")

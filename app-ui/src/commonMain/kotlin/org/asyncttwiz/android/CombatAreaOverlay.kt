@@ -247,7 +247,8 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
         // stacked one per line no wider than the card, so neighbours' chips never run into each other (combat review #2)
         val below = attackerCopy && port != null && b.center.y > port.center.y
         // CMB-065 (owner, 2026-12-15): keyword badges sized by the card's own (untapped) width, the same on a tapped card lying
-        // sideways; from its laid-out size, so a tap's turn doesn't change them on the way either
+        // sideways; from its laid-out size, so a tap's turn doesn't change them on the way either. Owner, 2026-12-17: the
+        // "attacking", "blocking" and "enlisted" chips too
         val own = KeywordBadgeSize.cardWidth(item.bounds.width, item.bounds.height)
         Box(Modifier.offset { IntOffset(b.x.dp.roundToPx(), b.y.dp.roundToPx()) }.size(b.width.dp, b.height.dp)) {
             if (chips.isNotEmpty() || badges.isNotEmpty() || actions.isNotEmpty()) Box(Modifier.align(if (below) Alignment.BottomCenter else Alignment.TopCenter).fillMaxWidth().height(0.dp)) {
@@ -267,7 +268,7 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
                     // or icon badges in a row (or more). TBL-240 (owner 2026-11-25): a keyword badge takes no touch: a tap or a hold
                     // on it is the card's (holding inspects it)
                     if (below) KeywordBadgesView(badges, iconBadges, b.width, own, nearestFirst = true)
-                    for ((text, color, description) in (if (below) chips else chips.asReversed())) CombatChip(text, color, b.width, description)
+                    for ((text, color, description) in (if (below) chips else chips.asReversed())) CombatChip(text, color, own, description)
                     if (!below) KeywordBadgesView(badges, iconBadges, b.width, own, nearestFirst = false)
                     if (!below) for (chip in actions.asReversed()) StagingChipView(chip, b.width)
                 }
@@ -708,16 +709,14 @@ private fun StagingChipView(chip: StagingChip, width: Float) {
     }
 }
 
-/** A tag of a combatant (CMB-029, CMB-035): one line, no wider than its card ([width] dp), its text made smaller to fit.
- * Drawn only, so taps reach the card beneath. */
+/** A tag of a combatant (CMB-029, CMB-035): one line, no wider than its card's own width ([width] dp, untapped: the same size on
+ * a tapped card lying sideways, CMB-065, owner 2026-12-17), its text made smaller to fit. Drawn only, so taps reach the card beneath. */
 @Composable
 private fun CombatChip(text: String, color: Color, width: Float, description: String) {
     // CMB-035 (owner notes 2026-11-14): readable at any zoom: below a full-size card the chip scales with the card, its text
     // shrinking further (then clipped) only when it still doesn't fit; never left out
     val z = chipScale(width)
-    val room = (width - 8f * z).coerceAtLeast(1f)
-    val natural = CombatStackPresentation.laneTextWidth(text, 9f)
-    val size = if (natural * z <= room) 9f * z else maxOf(MIN_CHIP_TEXT, 9f * room / natural)
+    val size = combatChipText(text, width)
     val shape = RoundedCornerShape((6f * z).dp)
     Box(Modifier.widthIn(max = width.dp).semantics { contentDescription = description }
         .background(color, shape).border((1.5f * z).dp, color, shape)) {
@@ -728,6 +727,15 @@ private fun CombatChip(text: String, color: Color, width: Float, description: St
             fontWeight = FontWeight.Bold, lineHeight = (size + 2f).sp, maxLines = 1, softWrap = false,
             overflow = androidx.compose.ui.text.style.TextOverflow.Clip)
     }
+}
+
+/** CMB-035, CMB-065: the text size (sp) of a combatant's chip saying [text] on a card [width] dp wide (its own width, untapped):
+ * scaled with the card, smaller still where it doesn't fit, never below [MIN_CHIP_TEXT] (then clipped); its line is 2 sp taller. */
+fun combatChipText(text: String, width: Float): Float {
+    val z = chipScale(width)
+    val room = (width - 8f * z).coerceAtLeast(1f)
+    val natural = CombatStackPresentation.laneTextWidth(text, 9f)
+    return if (natural * z <= room) 9f * z else maxOf(MIN_CHIP_TEXT, 9f * room / natural)
 }
 
 /** CMB-035 (owner notes 2026-11-14): the card width (dp) from which a combatant's chips show at their full size. */

@@ -1021,6 +1021,35 @@ class CombatBandTest {
             "Bob declares blockers with his table zoomed all the way out: Alice's attacking Ember Cub on her battlefield keeps its grey \"attacking\" chip, scaled down with the card, and nothing under its copy names whom it attacks.")
     }
 
+    // CMB-065 (owner, 2026-12-17): the "attacking" chip on Alice's tapped Cub, lying sideways and so drawn wider than tall, takes its
+    // size from the card's own (untapped) width, as keyword badges do: its line as tall as on an untapped card of that size, not
+    // the larger one its drawn width would give
+    @Test fun aTappedCombatantsChipIsSizedByItsUntappedWidth() {
+        val attacker = aliceDeclaring()
+        k.tap(k.item(attacker))
+        k.settle()
+        assertTrue(k.toolkit.automatumStep(TableActionIntent.Next(k.scope)), "Attack (1)")
+        k.playOn("Bob declaring blockers", bobActs = false) {
+            Engine.options(k.bob.device.model.engine, k.other, org.asyncttwiz.protocol.game.EnginePreferences.of(k.bob.device.model.engine)).any { it is Input.DeclareBlockers }
+        }
+        k.bobToolkit.combat.show(k.bob.play(), AutomatumBoards.combat(k.bob.play()))
+        fun card() = k.scene(k.f.b).items.first { it.sourceId == attacker && it.zone == org.asyncttwiz.protocol.PlayZone.BATTLEFIELD &&
+            it.viewport != "combat" && !it.projection }
+        // Zoomed so the card is 34 dp wide untapped: smaller than full size, its chip's words still fitting
+        val camera = k.bobToolkit.layoutState.value.camera
+        val start = card().bounds.let { KeywordBadgeSize.cardWidth(it.width, it.height) }
+        k.bobToolkit.layoutState.value = k.bobToolkit.layoutState.value.copy(camera = camera.copy(zoom = camera.zoom * 34f / start))
+        render(k.f.b)
+        val card = card()
+        assertTrue(card.bounds.width > card.bounds.height, "the attacker lies tapped: ${card.bounds}")
+        val own = KeywordBadgeSize.cardWidth(card.bounds.width, card.bounds.height)
+        fun line(width: Float) = combatChipText("attacking", width) + 2f
+        assertTrue(line(card.bounds.width) - line(own) > 1f, "the drawn width would give a larger chip: ${line(card.bounds.width)}")
+        val chip = compose.onNodeWithContentDescription("attacking", useUnmergedTree = true).fetchSemanticsNode()
+        val height = chip.boundsInRoot.height / compose.density.density
+        assertEquals(line(own), height, .75f, "the chip's height on a card $own dp wide untapped")
+    }
+
     // CMB-040, CMB-083, CMB-084, CMB-049 (owner, 2026-11-05): Bob is away when Alice attacks; while she waits for his blocks her table is at
     // once in assume mode on the lanes: she places his Cub as a blocker by taps, as he would, and the main button assumes
     // exactly that ("Assume no blockers" before, "Assume blockers" after); nothing is assumed before she presses it

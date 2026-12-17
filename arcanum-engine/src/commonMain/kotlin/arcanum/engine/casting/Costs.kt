@@ -69,9 +69,9 @@ internal object Costs {
         var waterbends = false
         var at: arcanum.engine.decision.CostPartAt? = null
         var hasX = false
-        fun withX(cost: ManaCost, x: Map<Char, Int>): ManaCost {
+        fun withX(cost: ManaCost, x: Map<Char, Int>, xColors: List<arcanum.api.Color>? = null): ManaCost {
             if (cost.symbols.any { it is ManaSymbol.Variable && it.name == 'X' }) hasX = true
-            return Costs.withX(cost, x)
+            return Costs.withX(cost, x, xColors)
         }
         fun add(key: String, part: CostPart) {
             when (part) {
@@ -86,7 +86,7 @@ internal object Costs {
                 is CostPart.Mana -> {
                     val times = part.times?.let { eval.value(it) } ?: 1
                     val partX = part.x?.let { mapOf('X' to eval.value(it)) } ?: x
-                    repeat(times.coerceAtLeast(0)) { symbols += withX(part.cost, partX).symbols }
+                    repeat(times.coerceAtLeast(0)) { symbols += withX(part.cost, partX, part.xColors).symbols }
                 }
                 // isd: an object with no mana cost makes a cost based on it unpayable (CR 118.6)
                 CostPart.ItsManaCost -> if (itsManaCost == null) unpayable = true else symbols += withX(itsManaCost, x).symbols
@@ -143,11 +143,17 @@ internal object Costs {
     /** blb: marks the keys of a forage's parts. */
     const val FORAGE = ".forage"
 
-    /** {X} replaced by its value; X of 0 adds nothing (CR 107.3). */
-    fun withX(cost: ManaCost, x: Map<Char, Int>): ManaCost = ManaCost(cost.symbols.flatMap { s ->
+    /** {X} replaced by its value; X of 0 adds nothing (CR 107.3). mh1 chunk 06a: with [xColors] ("Spend only black mana on X"), each of
+     * its mana is a symbol of those colours, {B} or {B/R} (CR 107.3, 601.2h). */
+    fun withX(cost: ManaCost, x: Map<Char, Int>, xColors: List<arcanum.api.Color>? = null): ManaCost = ManaCost(cost.symbols.flatMap { s ->
         if (s is ManaSymbol.Variable) {
             val v = x[s.name] ?: 0
-            if (v > 0) listOf(ManaSymbol.Generic(v)) else emptyList()
+            val one = when (xColors?.size) {
+                1 -> ManaSymbol.Colored(xColors[0])
+                2 -> ManaSymbol.Hybrid(xColors[0], xColors[1])
+                else -> null
+            }
+            if (v <= 0) emptyList() else if (one != null) List(v) { one } else listOf(ManaSymbol.Generic(v))
         } else listOf(s)
     })
 

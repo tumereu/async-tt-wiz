@@ -63,7 +63,7 @@ internal object Mh2 {
     val TARGET_OPPONENT_DISCARDS_AT_RANDOM = Regex("""[Tt]arget opponent discards (\w+) cards? at random\.""")
     val REVEALS_HAND_CHOOSE_CARD_DISCARDS_THEN_AT_RANDOM = Regex("""Target opponent reveals their hand\. You choose a card from it\. That player discards that card, then discards a card at random\.""")
     val CARDS_IN_ALL_GRAVEYARDS = Regex("""(.+?) cards in all graveyards""")
-    val THAT_PLAYER_DISCARDS_A_CARD = Regex("""[Tt]hat player discards a card\.""")
+    val THAT_PLAYER_DISCARDS_A_CARD = Regex("""[Tt]hat player discards (a|\w+) cards?\.""") // mh1 chunk 06a: "two cards"
     val CREATE_NUMBER_EQUAL_TO_DEVOTION = Regex("""[Cc]reate a number of (.+? tokens?(?: with .+?)?) equal to your devotion to (\w+)\.""")
     // iko chunk 05a: also "This creature enters with your choice of a deathtouch counter or a lifelink counter on it."
     val ESCAPES_WITH_CHOICE_OF_COUNTERS = Regex("""(.+) (escapes|enters) with your choice of an? ([a-z+/0-9]+(?: strike)?) counter or an? ([a-z+/0-9]+(?: strike)?) counter on it\.""")
@@ -174,6 +174,14 @@ internal object Mh2 {
     val UNTIL_EOT_GET_AND_GAIN_ALL_CREATURE_TYPES = Regex("""Until end of turn, (.+?) (gets? [+-]\d+/[+-]\d+) and gains? all creature types\.""")
     val UNTIL_EOT_EACH_HAVE_BASE_GAIN_BECOME_IN_ADDITION = Regex("""Until end of turn, (up to \w+ target .+?) each have base power and toughness (\d+)/(\d+), gain ([a-z ,]+?), and become (\w+) ([A-Z]\w*?)s in addition to their other colors and types\.""")
     val CHOOSE_NAME_UNCHOSEN_COPY_MAY_CAST = Regex("""Choose a card name that hasn't been chosen from among (.+), and (.+?)\. Create a copy of the card with the chosen name\. You may cast the copy\.(?: \(You still pay its costs\.\))?""")
+    // mh1 chunk 06a
+    val GETS_PT_OR_PT_UNTIL_EOT = Regex("""(.+?) gets ([+-]\d+/[+-]\d+) or ([+-]\d+/[+-]\d+) until end of turn\.""")
+    val YOU_MAY_DISCARD_ANY_NUMBER_OF = Regex("""[Yy]ou may discard any number of (.+?) cards\.""")
+    val FOR_EACH_DISCARDED_THIS_WAY = Regex("""For each (.+?) discarded this way, (.+)\.""")
+    val IS_THE_ONLY_CARD_IN_YOUR_GRAVEYARD = Regex("""(.+) is the only (.+?) card in your graveyard""")
+    val SPEND_ONLY_COLOR_MANA_ON_X = Regex(""" Spend only (\w+)(?: and/or (\w+))? mana on X\.$""")
+    val DAMAGE_WOULD_REDUCE_LIFE_BELOW_REDUCES_TO = Regex("""(?:If (.+?), )?[Dd]amage that would reduce your life total to less than (\d+) reduces it to \2 instead\.""")
+    val IT_DEALS_DAMAGE_EQUAL_TO_PLAYER_OR_PLANESWALKER = Regex("""[Ii]t deals damage equal to (.+?) to target (player or planeswalker|opponent or planeswalker)\.""")
 }
 
 /** Values, conditions and nouns of Modern Horizons 2 (mh2) wordings. */
@@ -194,6 +202,14 @@ internal object Mh2Phrases {
         // mh2 chunk 16: "you didn't cast it from your hand" (the creature that entered, CR 601.2a)
         if (Mh2.YOU_DIDNT_CAST_IT_FROM_YOUR_HAND.matches(text))
             return Condition.Not(Condition.CastFrom(Zone.Hand, Objects.EventObject(arcanum.api.EventRole.After)))
+        // mh1 chunk 06a: "this card is the only creature card in your graveyard": it is there and no other such card is (the zone it works in,
+        // CR 113.6b)
+        Mh2.IS_THE_ONLY_CARD_IN_YOUR_GRAVEYARD.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val noun = Filters.noun("${m.groupValues[2]} card") ?: return@let
+            val inYourGraveyard = listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))
+            return Condition.And(listOf(Condition.ObjectMatches(Objects.Self, Filters.all(noun, *inYourGraveyard.toTypedArray())),
+                Condition.Not(Condition.Exists(Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), noun, *inYourGraveyard.toTypedArray()), atLeast = 1))))
+        }
         // mh2 chunk 02: "Skyblade's Boon is on the battlefield or in your graveyard" (the zones it works in, CR 113.6b)
         Mh2.IS_ON_BATTLEFIELD_OR_IN_YOUR_GRAVEYARD.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) }?.let {
             return Condition.ObjectMatches(Objects.Self, ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Battlefield), ObjectFilter.InZone(Zone.Graveyard))))

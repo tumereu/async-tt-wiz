@@ -316,7 +316,7 @@ internal object Actions {
                 // Amounts, recipients and extra tokens don't apply to a zone change.
                 is Modification.MultiplyAmount, is Modification.DivideAmount, is Modification.AddAmount, is Modification.ChangeRecipient,
                 is Modification.AlsoCreate, is Modification.CreateInstead, is Modification.CreateInsteadChosen, Modification.HealsOtherDamage,
-                is Modification.RaiseAmountTo, is Modification.ProducesInstead -> move
+                is Modification.RaiseAmountTo, is Modification.ProducesInstead, is Modification.ReduceLifeTo -> move
                 // fin: "Lands you control enter untapped" (CR 614.1d), in the chosen order with "enters tapped" (CR 616.1e)
                 Modification.EntersUntapped -> if (move.to == Zone.Battlefield) move.copy(tapped = false) else move
                 // trk: "instead it enters tapped and attacking": its controller chooses what it attacks as it enters (CR 508.4)
@@ -782,7 +782,7 @@ internal object Actions {
                 lifelink[d.source] = controller to ((lifelink[d.source]?.second ?: 0) + d.amount)
             }
         }
-        lifeLosses.forEach { (player, losses) -> reduceLife(act, cause, player, losses) }
+        lifeLosses.forEach { (player, losses) -> reduceLife(act, cause, player, losses, byDamage = true) }
         lifelink.values.forEach { (player, amount) -> gainLife(act, cause, player, amount) }
         Replacements.addLinked(act, linked)
         afterwards.forEach { it() }
@@ -1007,21 +1007,31 @@ internal object Actions {
      * total would be reduced to 0 or less, instead …", CR 614.1a, [EventPattern.LifeTotalReduced]): then none of it is lost. Returns the
      * life lost.
      */
-    private fun reduceLife(act: Act, cause: Cause?, player: PlayerId, losses: List<LifeLoss>): Int {
+    private fun reduceLife(act: Act, cause: Cause?, player: PlayerId, losses: List<LifeLoss>, byDamage: Boolean = false): Int {
         val total = losses.sumOf { it.amount.coerceAtLeast(0) }
+        // mh1 chunk 06a: a replacement of a reduction by damage only ("damage that would reduce your life total …", CR 120.3a) leaves other
+        // losses alone
+        fun applies(r: Replacement) = (r.mechanic.event as? arcanum.api.EventPattern.LifeTotalReduced)?.let { !it.byDamage || byDamage } == true
         var replaced = false
-        if (total > 0 && Replacements.candidates(act, cause).any { it.mechanic.event is arcanum.api.EventPattern.LifeTotalReduced }) {
+        var final = total
+        if (total > 0 && Replacements.candidates(act, cause).any { applies(it) }) {
             val linked = mutableListOf<WaitingTrigger>()
-            replaced = Replacements.apply(act, cause, total, player, null,
+            val life = act.state.player(player).life
+            // mh1 chunk 06a: "… reduces it to 1 instead": the reduction leaves that much life (CR 614.1a)
+            val result = Replacements.apply(act, cause, total, player, null,
                 proposed = { n -> Changes.life(act.state, player, -n, listOf(Meaning.LifeLost)) },
-                modify = { n, _, _ -> n },
+                modify = { n, r, _ -> r.mechanic.modify.filterIsInstance<Modification.ReduceLifeTo>().fold(n) { a, m -> minOf(a, (life - m.life).coerceAtLeast(0)) } },
                 instead = { r, instance -> runInstead(act, r, instance) }, linked = linked,
-                skip = { r, _ -> r.mechanic.event !is arcanum.api.EventPattern.LifeTotalReduced }) == null
+                skip = { r, _ -> !applies(r) })
+            replaced = result == null
+            final = result ?: 0
             Replacements.addLinked(act, linked)
         }
-        if (!replaced) losses.forEach { if (it.amount > 0) act.record(Changes.life(act.state, player, -it.amount, it.meanings)) }
+        // mh1 chunk 06a: a smaller reduction takes off the last sources' losses first; each loss stays its own (CR 119.10)
+        var left = final
+        if (!replaced) losses.forEach { val amount = minOf(it.amount, left); if (amount > 0) { left -= amount; act.record(Changes.life(act.state, player, -amount, it.meanings)) } }
         losses.forEach { Replacements.addLinked(act, it.linked) }
-        return if (replaced) 0 else total
+        return if (replaced) 0 else final
     }
 
     /** mh3: [player] can't lose life (CR 119.8). */

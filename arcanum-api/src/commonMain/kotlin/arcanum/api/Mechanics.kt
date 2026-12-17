@@ -913,6 +913,10 @@ sealed interface Modification {
      * replacement's condition with [Value.EventAmount]). */
     @Serializable @SerialName("produces-instead") data class ProducesInstead(val mana: ManaCost) : Modification
     @Serializable @SerialName("add") data class AddAmount(val amount: Value) : Modification
+    // mh1 chunk 06a
+    /** On a [Mechanic.Replacement] of [EventPattern.LifeTotalReduced]: the reduction leaves the player at [life] instead ("damage that would
+     * reduce your life total to less than 1 reduces it to 1 instead", CR 614.1a); the damage is still dealt, only less life is lost (CR 120.3a). */
+    @Serializable @SerialName("reduce-life-to") data class ReduceLifeTo(val life: Int) : Modification
     /** "As ~ enters, …" (CR 614.12): [steps] happen as part of entering, not on the Stack: pay ("you may pay 2 life. If
      * you don't, it enters tapped"), choose ("choose a creature type"). Effects on [Objects.Self] apply to it as it
      * enters. */

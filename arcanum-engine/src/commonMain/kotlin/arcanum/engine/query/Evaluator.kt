@@ -656,6 +656,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // iko chunk 03: a mana symbol more than once in its mana cost (CR 107.4, 202.1)
             ObjectFilter.RepeatedManaSymbol -> c?.manaCost?.symbols.orEmpty().let { it.size != it.distinct().size }
             ObjectFilter.XInManaCost -> c?.manaCost?.symbols.orEmpty().any { it is arcanum.api.ManaSymbol.Variable && it.name == 'X' }
+            // mh1 chunk 06b: an activated ability on the Stack with {X} in its activation cost (CR 107.3a, 602.1a)
+            ObjectFilter.XInActivationCost -> (state.stackItems[id] ?: ctx.stackItem?.takeIf { it.id == id })?.takeIf { it.kind == arcanum.engine.state.StackItemKind.Activated }
+                ?.let { item -> (item.ability as? arcanum.api.Ability.Activated)?.cost?.parts.orEmpty().any { part ->
+                    part is arcanum.api.CostPart.Mana && part.cost.symbols.any { it is arcanum.api.ManaSymbol.Variable && it.name == 'X' } } } == true
             is ObjectFilter.NthSpellThisTurn -> History.isNthSpell(this, filter, id)
             // CR 115.7: one target in all ("with a single target"), of [target] when given
             // dft: no abilities at all (CR 113.1)

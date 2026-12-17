@@ -256,6 +256,10 @@ sealed interface ObjectFilter {
     // blb gaps 2
     /** Its mana cost has an {X} in it ("creature spells with {X} in their mana costs", CR 107.3, 202.1). */
     @Serializable @SerialName("x-in-mana-cost") data object XInManaCost : ObjectFilter
+    // mh1 chunk 06b
+    /** An activated ability on the Stack whose activation cost has an {X} in it ("that ability's activation cost contains {X}", CR 107.3a,
+     * 602.1a); never a spell, a triggered ability or a card. */
+    @Serializable @SerialName("x-in-activation-cost") data object XInActivationCost : ObjectFilter
     /** A spell that is the [n]th spell matching [spells] its caster cast this turn ("if it's the first instant spell …
      * you've cast this turn", CR 603.4): cast spells counted in order, as they were as cast (CR 601.2i); copies aren't
      * cast (CR 707.10). A spell that became this object (CR 400.7) is judged as this object, so "the first Otter spell other

@@ -77,7 +77,9 @@ internal object Snc {
     val WHEN_IT_DEALS_EXCESS_DESTROY = Regex("""When it deals excess damage this way, destroy target (.+?) with mana value less than or equal to that amount of excess damage\.""")
     // snc chunk 09: "Once during each of your turns, you may cast an instant or sorcery spell from your graveyard by sacrificing a creature in addition
     // to paying its other costs. If a spell cast this way would be put into your graveyard, exile it instead."
-    val ONCE_CAST_FROM_GRAVEYARD_BY_ADDITIONAL = Regex("""Once (during each of your turns|each turn), you may cast (an? .+?) from your graveyard by (removing|sacrificing|discarding|exiling|tapping|paying) (.+?) in addition to paying its other costs\.( If a spell cast this way would be put into your graveyard, exile it instead\.)?""")
+    // mh1 chunk 06b: also without the additional cost (Kess: "Once during each of your turns, you may cast an instant or sorcery spell from your
+    // graveyard. If a spell cast this way would be put into your graveyard, exile it instead.")
+    val ONCE_CAST_FROM_GRAVEYARD_BY_ADDITIONAL = Regex("""Once (during each of your turns|each turn), you may cast (an? .+?) from your graveyard(?: by (removing|sacrificing|discarding|exiling|tapping|paying) (.+?) in addition to paying its other costs)?\.( If a spell cast this way would be put into your graveyard, exile it instead\.)?""")
     // snc chunk 09: "Exile an instant or sorcery card at random from your graveyard. Then copy each card exiled with this enchantment. You may cast any
     // number of the copies without paying their mana costs."
     val EXILE_RANDOM_COPY_EACH_EXILED_WITH_CAST = Regex("""Exile an? (.+?) card at random from your graveyard\. Then copy each card exiled with (.+?)\. You may cast any number of the copies without paying their mana costs\.""")

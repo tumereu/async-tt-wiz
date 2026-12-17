@@ -1,1 +1,1 @@
-Stats' Drafts tab with All chosen starts with Picks by colour from alex's two submitted pod decks: each colour's share of the drafted cards and how many of its own went to Main.
+Stats' Drafts tab with All chosen starts with Picks by colour from alex's two submitted pod decks: each colour by its mana symbol, then colourless, with its share of the drafted cards (a multicoloured card in each of its colours) and how many of its own went to Main.

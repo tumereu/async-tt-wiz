@@ -495,7 +495,8 @@ internal object Filters {
         if (phrase.contains(" or ")) {
             val list = phrase.removeSuffix(" cards").split(LazyRegexes.OR_LIST).filter { it.isNotEmpty() }.map { it.removeArticle() }
             val first = list.first().split(' ')
-            if (list.size > 1 && first.size == 2 && (first[0] == "multicolored" || first[0] == "monocolored" || first[0] in COLORS) && (listOf(first[1]) + list.drop(1)).all { it in CARD_TYPES })
+            // eld chunk 13: also "Adventure instant or sorcery" (Adventure is a subtype of instant and sorcery cards only, CR 716.1): both alternatives are Adventures
+            if (list.size > 1 && first.size == 2 && (first[0] == "multicolored" || first[0] == "monocolored" || first[0] in COLORS || first[0] == "Adventure") && (listOf(first[1]) + list.drop(1)).all { it in CARD_TYPES })
                 return all(ObjectFilter.Or((listOf(first[1]) + list.drop(1)).map { word(it) ?: return null }), word(first[0]) ?: return null)
         }
         // inr chunk 07: "Angel or Human creature card": the creature types are the alternatives, the rest describes both (CR 205.3m)

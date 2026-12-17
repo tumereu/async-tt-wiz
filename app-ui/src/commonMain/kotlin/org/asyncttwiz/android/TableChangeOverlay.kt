@@ -29,8 +29,9 @@ import org.asyncttwiz.appui.toRadians
 
 val LocalTableChanges = staticCompositionLocalOf<TableChanges?> { null }
 
+/** [active]'s clock (0 to 1 over [TableChanges.WINDOW_MS]), expiring it at the end. */
 @Composable
-private fun changeProgress(changes: TableChanges, active: ActiveTableChange): State<Float> {
+internal fun changeProgress(changes: TableChanges, active: ActiveTableChange): State<Float> {
     val progress = remember(active.change.key) { Animatable(1f) }
     LaunchedEffect(active.serial) {
         progress.snapTo(0f)
@@ -84,13 +85,13 @@ fun tableChangeTarget(key: TableChangeKey, item: (String) -> TableItem?): TableI
 
 /**
  * HIS-285, HIS-286: where a player's change of [key] (a counter's, a state's) shows on their life item [life]: the round state chip
- * that says it ("Poison 3" for the counter "poison", "Monarch"), the "+N" chip standing for it when it is left out, else null (the
- * life square itself: the counter gone to 0).
+ * that says it ("Poison 3" for the counter "poison", "Monarch"; a counter fallen to 0 its chip at 0 while the change shows, owner
+ * 2026-12-17), the "+N" chip standing for it when it is left out, else null (the life square itself).
  */
 fun tableChangeChip(key: TableChangeKey, life: TableItem): TableBounds? {
     val name = key.name ?: return null
     fun says(chip: org.asyncttwiz.automatum.StateChip) = chip.label.equals(name, ignoreCase = true) ||
-        key.kind == TableChangeKind.PLAYER_COUNTER && chip.label.substringBeforeLast(' ').equals(name, ignoreCase = true)
+        key.kind == TableChangeKind.PLAYER_COUNTER && org.asyncttwiz.automatum.PlayerStates.saysCounter(chip.label, name)
     return (life.stateChips.firstOrNull { it.chip?.let(::says) == true } ?: life.stateChips.firstOrNull { it.hidden.any(::says) })?.bounds
 }
 

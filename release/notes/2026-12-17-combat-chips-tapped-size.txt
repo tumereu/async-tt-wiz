@@ -1,0 +1,1 @@
+3: The "attacking", "blocking" and "enlisted" chips on a tapped card are now the same size as on an untapped card, as keyword badges already were.

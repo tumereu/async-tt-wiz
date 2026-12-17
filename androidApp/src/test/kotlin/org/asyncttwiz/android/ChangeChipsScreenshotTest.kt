@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
+import androidx.compose.runtime.mutableStateOf
 import arcanum.api.CounterKind
 import arcanum.api.Designation
 import arcanum.api.ObjectMark
@@ -178,4 +180,43 @@ class ChangeChipsScreenshotTest {
     @Test fun playerCounter() = shot(board(poison = 1), board(poison = 3), "player-counter",
         "Portrait table a moment after Bob got two more poison counters (1 to 3): \"+2\" left of his poison chip by his life " +
             "square, its wedge pointing right at the chip, which flashes.", listOf("PLAYER_COUNTER +2"))
+
+    // HIS-285 (owner, 2026-12-17): the opponent's poison fell from 1 to 0: his poison chip stays where it was, showing 0, with "-1"
+    // left of it pointing at it (not on his life square's corner), fades out with the tag and is then gone
+    @Test fun playerCounterFallsToZero() {
+        val before = board(poison = 1)
+        val after = board()
+        val made = EngineChanges.between(before, after, EngineChanges.powerToughness(GameModel(before.engine!!.state, before.engine!!.table)),
+            EngineChanges.powerToughness(GameModel(after.engine!!.state, after.engine!!.table)), emptyList())
+        assertEquals(listOf("PLAYER_COUNTER -1 at 0"), made.map { "${it.key.kind} ${it.delta.single()} at ${it.chipBefore}" })
+        val changes = TableChanges { 0L }
+        val shown = mutableStateOf(before)
+        compose.setContent { MaterialTheme {
+            EngineFixtureTable(play, f.a) {
+                TableSurface(f.game, shown.value, f.a, false, Modifier.fillMaxSize(), connected = true, runtime = TableRuntimeHooks(changes = changes))
+            }
+        } }
+        compose.waitForIdle()
+        fun chip(label: String) = compose.onNodeWithContentDescription(label, useUnmergedTree = true)
+        chip("Poison 1").assertExists()
+        compose.onRoot().captureShot("$SCREENSHOTS/change-chips/counter-to-zero-1.png",
+            "Portrait table with Bob at one poison counter: his poison chip (a drop with 1) by his life square at the top.")
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { shown.value = after; changes.applyEngine("event", jump = false, made, emptySet()) }
+        repeat(3) { compose.mainClock.advanceTimeByFrame(); compose.waitForIdle() }
+        compose.mainClock.advanceTimeBy(300); compose.waitForIdle()
+        chip("Poison 0").assertExists()
+        compose.onRoot().captureShot("$SCREENSHOTS/change-chips/counter-to-zero-2.png",
+            "A moment after Bob lost his last poison counter (1 to 0): his poison chip stays where it was showing 0, and " +
+                "\"-1\" lies left of it with its wedge pointing right at it, not on his life square's corner.")
+        compose.mainClock.advanceTimeBy(950); compose.waitForIdle()
+        chip("Poison 0").assertExists()
+        compose.onRoot().captureShot("$SCREENSHOTS/change-chips/counter-to-zero-3.png",
+            "A second and a quarter after: the poison chip at 0 and its \"-1\" fade out together, partly faded.")
+        compose.mainClock.advanceTimeBy(500); compose.waitForIdle()
+        repeat(3) { compose.mainClock.advanceTimeByFrame(); compose.waitForIdle() }
+        chip("Poison 0").assertDoesNotExist()
+        compose.onRoot().captureShot("$SCREENSHOTS/change-chips/counter-to-zero-4.png",
+            "Once the change has shown (a second and a half): Bob's poison chip is gone, as is the \"-1\".")
+    }
 }

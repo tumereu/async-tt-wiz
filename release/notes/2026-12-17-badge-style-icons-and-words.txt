@@ -1,0 +1,1 @@
+3: The keyword badge style "Words" in Settings → Table is now called "Icons and words", as its badges show each keyword's icon followed by the word.

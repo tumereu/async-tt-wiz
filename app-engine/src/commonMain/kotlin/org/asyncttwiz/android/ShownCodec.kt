@@ -121,8 +121,7 @@ class ShownEncoder(val gameId: String, private val codec: EngineJson) {
         return org.asyncttwiz.automatum.boundary.RestWire(status, loose(landing.board), revealOnWay = landing.revealOnWay)
     }
 
-    private fun wire(c: TableChange) = TableChangeWire(c.key.target, c.key.kind.name, c.key.color, c.key.line, c.delta.map { it.toString() },
-        c.owner, c.link, c.projectionLink, c.key.name, c.text)
+    private fun wire(c: TableChange) = tableChangeWire(c)
 
     private fun transition(t: EngineGame.Transition): TransitionWire = TransitionWire(t.serial, false, t.cursor, t.jump,
         t.changes.map(::wire),
@@ -279,8 +278,7 @@ class ShownDecoder(private val gameId: String, private val codec: EngineJson, pr
         return Decoded(shown, notes)
     }
 
-    private fun change(c: TableChangeWire) = TableChange(TableChangeKey(c.target, TableChangeKind.valueOf(c.kind), c.color, c.line, c.name),
-        c.delta.map { org.asyncttwiz.appui.BigInteger(it) }, c.owner, c.link, c.projectionLink, c.text)
+    private fun change(c: TableChangeWire) = tableChange(c)
 
     private fun transition(t: TransitionWire): EngineGame.Transition = EngineGame.Transition(t.serial, t.cursor, t.jump,
         t.changes.map(::change),
@@ -382,3 +380,12 @@ class ShownDecoder(private val gameId: String, private val codec: EngineJson, pr
         while (boards.size > ShownEncoder.KEEP) boards.remove(boards.keys.first())
     }
 }
+
+/** A change flash as it crosses the engine boundary ([TableChangeWire]), whole: HIS-285's [TableChange.bubblesBefore] and
+ * [TableChange.chipBefore] too (the web page lost where a card's last counter's bubble was). */
+internal fun tableChangeWire(c: TableChange) = TableChangeWire(c.key.target, c.key.kind.name, c.key.color, c.key.line,
+    c.delta.map { it.toString() }, c.owner, c.link, c.projectionLink, c.key.name, c.text, c.bubblesBefore, c.chipBefore)
+
+/** [c] on the page: the [TableChange] [tableChangeWire] sent. */
+internal fun tableChange(c: TableChangeWire) = TableChange(TableChangeKey(c.target, TableChangeKind.valueOf(c.kind), c.color, c.line, c.name),
+    c.delta.map { org.asyncttwiz.appui.BigInteger(it) }, c.owner, c.link, c.projectionLink, c.text, c.bubblesBefore, c.chipBefore)

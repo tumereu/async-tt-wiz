@@ -107,6 +107,43 @@ object PlayerStates {
         return chip
     }
 
+    /** HIS-285: whether the chip [label] says the player's counter [name] ("Poison 3" says "poison"). */
+    fun saysCounter(label: String, name: String): Boolean = label.substringBeforeLast(' ').equals(name, ignoreCase = true)
+
+    /**
+     * HIS-285 (owner, 2026-12-17): [chips] with the chip of each of [fallen] counters (where its chip was among the chips before,
+     * its name) shown at 0 where it was, while its change shows, unless a chip says it now; in the order they were.
+     */
+    fun withFallen(chips: List<StateChip>, fallen: List<Pair<Int, String>>): List<StateChip> {
+        if (fallen.isEmpty()) return chips
+        val shown = chips.toMutableList()
+        for ((at, name) in fallen.sortedBy { it.first }) {
+            if (shown.any { saysCounter(it.label, name) }) continue
+            shown.add(at.coerceIn(0, shown.size), atZero(name, shown))
+        }
+        return shown
+    }
+
+    /** HIS-285: the label of the chip of the player's counter [name] at 0 ([withFallen]). */
+    fun zeroLabel(name: String): String = "${name.replaceFirstChar { it.uppercase() }} 0"
+
+    /** The chip of the player's counter [name] at 0, as [counter] draws it, its letters clear of those of the other [chips]. */
+    private fun atZero(name: String, chips: List<StateChip>): StateChip {
+        val icon = when (name.lowercase()) {
+            "poison" -> StateIcon.Poison
+            "energy" -> StateIcon.Energy
+            "rad" -> StateIcon.Rad
+            "experience" -> StateIcon.Experience
+            else -> null
+        }
+        if (icon != null) return chip(zeroLabel(name), name.lowercase(), icon, 0)
+        val taken = chips.mapNotNullTo(HashSet()) { (it.glyph as? StateGlyph.Letters)?.text?.trimEnd { c -> c.isDigit() } }
+        val title = name.replaceFirstChar { it.uppercase() }
+        val letter = title.take(1)
+        val letters = if (letter in taken) title.filter(Char::isLetter).take(2) else letter
+        return StateChip(zeroLabel(name), RulesGlossary.state(name.lowercase()), StateGlyph.Letters("${letters}0"))
+    }
+
     private fun chip(label: String, id: String, icon: StateIcon, level: Int? = null) =
         StateChip(label, RulesGlossary.state(id), StateGlyph.Icon(icon, level))
 

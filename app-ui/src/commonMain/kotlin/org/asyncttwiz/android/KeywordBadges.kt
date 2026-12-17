@@ -67,10 +67,10 @@ sealed interface BadgeStyle {
     val id: String
     val label: String
 
-    /** The keyword written out ("flying"), the default. */
-    data object Words : BadgeStyle {
+    /** The keyword's icon followed by the keyword written out ("flying"), the default ("Icons and words", owner, 2026-12-17). */
+    data object IconsAndWords : BadgeStyle {
         override val id get() = "words"
-        override val label get() = "Words"
+        override val label get() = "Icons and words"
     }
 
     /** One small icon for each keyword (CMB-106). */
@@ -80,8 +80,8 @@ sealed interface BadgeStyle {
     }
 
     companion object {
-        val all: List<BadgeStyle> get() = listOf(Words, Icons)
-        val DEFAULT: BadgeStyle get() = Words
+        val all: List<BadgeStyle> get() = listOf(IconsAndWords, Icons)
+        val DEFAULT: BadgeStyle get() = IconsAndWords
         fun byId(id: String?): BadgeStyle = all.firstOrNull { it.id == id } ?: DEFAULT
     }
 }

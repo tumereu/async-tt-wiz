@@ -136,6 +136,31 @@ class ChangeChipsTest {
             EngineChanges.chips(board(poison = 1), board(), ChipFacts(), ChipFacts()))
     }
 
+    // HIS-285 (owner, 2026-12-17): a player's counter fallen to 0 carries where its chip was among their state chips before, so its
+    // chip shows 0 there while the tag shows; a counter still above 0, or one whose chip wasn't shown, carries none
+    @Test fun aPlayersCounterFallenToZeroCarriesWhereItsChipWas() {
+        val before = mapOf("bob" to listOf("Monarch", "Poison 1"))
+        assertEquals(listOf(TableChange(TableChangeKey("bob", TableChangeKind.PLAYER_COUNTER, name = "poison"), one(-1), owner = "bob",
+            chipBefore = 1)), EngineChanges.chips(board(poison = 1), board(), ChipFacts(), ChipFacts(), playerChips = before))
+        assertEquals(listOf(null), EngineChanges.chips(board(poison = 3), board(poison = 1), ChipFacts(), ChipFacts(),
+            playerChips = mapOf("bob" to listOf("Poison 3"))).map { it.chipBefore })
+        assertEquals(listOf(null), EngineChanges.chips(board(poison = 1), board(), ChipFacts(), ChipFacts(),
+            playerChips = mapOf("bob" to listOf("Monarch"))).map { it.chipBefore })
+    }
+
+    // HIS-285 (owner, 2026-12-15, 2026-12-17): where a card's last counter's bubble was and a player's fallen counter's chip was cross
+    // the engine boundary to the web page whole
+    @Test fun whereWhatChangedWasCrossesTheBoundary() {
+        val changes = listOf(
+            TableChange(TableChangeKey(room, TableChangeKind.COUNTER, name = "oil"), one(-1), owner = "alice",
+                bubblesBefore = listOf("charge" to 2, "oil" to 1)),
+            TableChange(TableChangeKey("bob", TableChangeKind.PLAYER_COUNTER, name = "poison"), one(-1), owner = "bob", chipBefore = 1))
+        val json = kotlinx.serialization.json.Json
+        for (change in changes) assertEquals(change, tableChange(json.decodeFromString(
+            org.asyncttwiz.automatum.boundary.TableChangeWire.serializer(), json.encodeToString(
+                org.asyncttwiz.automatum.boundary.TableChangeWire.serializer(), tableChangeWire(change)))))
+    }
+
     // HIS-284, HIS-286, HIS-131: a take-back shows numbers going back but no chip in words
     @Test fun aTakeBackShowsNoChipInWords() {
         val chips = EngineChanges.chips(board(room), board(room),

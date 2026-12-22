@@ -19,12 +19,24 @@
 # gate, which runs them all on everything the chunks brought.
 # One gate at a time: it holds the merge lock ($ATW_LOCKS/master-merge.lock) from merging to moving master. If the
 # checkout that has master checked out has local changes in the merge's way, it retries for 30 minutes.
+# The merge train (owner 2026-12-22: with seven lanes merging, gates waited 30-90 minutes for the lock to run 12-20
+# minutes of checks): a gate queues its request ($ATW_LOCKS/merge-queue) before it waits for the lock, and the gate that
+# takes the lock serves its own request and every other one queued from this repository at once (unless its own is in
+# master already or conflicts with it: then it ends at once and the next gate serves them). It merges them one after
+# another (each its own merge commit; one that conflicts with those before it goes back to the queue to run alone), runs
+# once what each one's own merge calls for (the checks above, each distinct --extra once: one full gate among them
+# brings the jvm, android, web and e2e stages), and if all pass moves master to the last merge and writes each
+# request's result into the queue. A gate whose request another one served prints the lines written for it and
+# exits with its result, as if it had run alone. When the checks fail together, each request runs alone, as before the
+# train: the serving gate's own at once, every other one by its own gate. A request whose gate has stopped is dropped;
+# a gate killed while serving leaves the requests to their own gates, which wait on for the lock (the killed gate's
+# builds hold it until they end). Copies of this script from before the train only take the lock, and work alongside.
 # Environment: ATW_GATE_WORKTREE (default ~/projects/atw-wt/merge-gate-<repository folder>), ATW_GATE_LOGS (default
 # ~/projects/atw-cache/merge-gate; one folder per run), ATW_LOCKS (default ~/projects/atw-cache/locks), ATW_GRADLE_SLOT
 # (default arcanum-tools/set-work/bin/gradle-slot.sh: the machine-wide two heavy-build slots).
 # After moving master it pushes master to origin (never forced; a failed push is reported, master stays moved).
 # Exit 0 merged (or already in master); 2 usage or setup; 3 master or its checkout not ready; 4 conflict with master;
-# 5 a check failed.
+# 5 a check failed. The train's tests: scripts/merge-gate-test.sh.
 set -u
 usage() { sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
 
@@ -71,64 +83,174 @@ slug=$(printf '%s' "$tip" | tr -c 'A-Za-z0-9._-' '-')
 run=${ATW_GATE_LOGS:-$HOME/projects/atw-cache/merge-gate}/$(date +%Y%m%d-%H%M%S)-$slug
 mkdir -p "$run" "$locks" || exit 2
 log=$run/gate.log
-say() { echo "merge-gate: $*" | tee -a "$log"; }
+# The gate.log of each request this gate serves, its own first: what it says goes to all of them.
+L=("$log")
+say() { echo "merge-gate: $*" | tee -a "${L[@]}"; }
+tell() { # tell <the request's place in L> <line>: a line for that request's gate only
+    if [ "$1" = 0 ]; then echo "merge-gate: $2" | tee -a "$log"; else echo "merge-gate: $2" >>"${L[$1]}"; fi
+}
 begin=$SECONDS
 
-exec 7>"$locks/master-merge.lock"
+exec 7>"$locks/master-merge.lock" || exit 2
 say "waiting for the merge lock ($locks/master-merge.lock)"
-flock 7
-# The gate's own Kotlin daemon (see stage) holds its 5 GB heap until it idles out; left running beside the workers' builds
-# it filled the build slice's memory cap and stalled every build for an hour (2026-11-24), so it stops with the gate.
-trap "pgrep -f -- '^[^ ]*/java .*-Datw.kotlin.daemon=merge-gate .*KotlinCompileDaemon' | xargs -r kill" EXIT
+shown=$(wc -l <"$log")
+# The request, queued for whichever gate takes the lock first: a folder of plain files, written beside the queue and
+# moved in whole. This gate holds the lock on its alive file while it runs: a request whose alive file is free has no
+# gate waiting for it any more.
+queue=$locks/merge-queue
+req=$queue/$(date +%Y%m%d-%H%M%S-%N)-$$
+new=$queue/.${req##*/}
+{ mkdir -p "$new" && exec 6>"$new/alive" && flock -n 6; } || exit 2
+printf '%s\n' "$tip_sha" >"$new/tip"
+printf '%s\n' "$tip" >"$new/name"
+printf '%s\n' "$label" >"$new/label"
+printf '%s\n' "$common" >"$new/repository"
+printf '%s\n' "$log" >"$new/log"
+date +%s >"$new/start"
+[ -z "$light" ] || : >"$new/light"
+[ ${#extras[@]} = 0 ] || printf '%s\n' "${extras[@]}" >"$new/extras"
+# --light without --extra fails unless the merge is documentation only: such a request runs alone, as before the train.
+[ -z "$light" ] || [ ${#extras[@]} -gt 0 ] || : >"$new/alone"
+serving=; claimed=()
+finish() { # on every exit: the request leaves the queue; a serving gate hands back the requests it took and didn't finish
+    local dir
+    for dir in "${claimed[@]}"; do [ -e "$dir/result" ] || rm -f "$dir/claim"; done
+    rm -rf "$req"
+    # The gate's own Kotlin daemon (see stage) holds its 5 GB heap until it idles out; left running beside the workers'
+    # builds it filled the build slice's memory cap and stalled every build for an hour (2026-11-24), so it stops with
+    # the gate.
+    [ -z "$serving" ] || pgrep -f -- '^[^ ]*/java .*-Datw.kotlin.daemon=merge-gate .*KotlinCompileDaemon' | xargs -r kill
+}
+trap finish EXIT
+mv "$new" "$req" || { rm -rf "$new"; exit 2; }
+
+flush() { # onto this gate's output: the lines a gate serving its request wrote to its log since the last look
+    local lines; lines=$(wc -l <"$log")
+    [ "$lines" -le "$shown" ] || sed -n "$((shown + 1)),${lines}p" "$log"
+    shown=$lines
+}
+answered() { # when another gate has served the request: its lines, and its result as this gate's exit code
+    [ -e "$req/result" ] || return 1
+    flush
+    local rc; rc=$(sed -n 's/^rc=//p' "$req/result")
+    exit "${rc:-2}"
+}
+orphaned() { # when the gate serving the request has stopped without its result (killed): this gate runs it itself, once it
+    # has the lock (the stopped gate's builds can hold the lock until they end)
+    local server; server=$(cut -d' ' -f1 "$req/claim" 2>/dev/null)
+    [ -n "$server" ] && ! kill -0 "$server" 2>/dev/null && [ ! -e "$req/result" ] || return 0
+    rm -f "$req/claim"
+    say "the gate serving this request (pid $server) stopped before its end: this gate runs it itself"
+    shown=$(wc -l <"$log")
+}
+until flock -w 10 7; do
+    answered
+    flush
+    orphaned
+done
+answered
+flush
+orphaned
+# This gate has the lock: it serves its own request, and the others queued that can go with it.
+serving=1
+rm -f "$req/claim"
 base=$(git rev-parse refs/heads/master)
 if git merge-base --is-ancestor "$tip_sha" "$base"; then say "$tip is already in master"; exit 0; fi
 
-# The verify worktree: detached, kept between runs (its build outputs make the next run incremental).
-git worktree prune
-if [ ! -e "$wt/.git" ]; then
-    say "creating the verify worktree $wt"
-    git worktree add -q --detach "$wt" "$base" >>"$log" 2>&1 || { say "could not create $wt"; exit 2; }
-else
-    [ "$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" = "$common" ] ||
-        { say "$wt is not a worktree of this repository (set ATW_GATE_WORKTREE)"; exit 2; }
-    git -C "$wt" merge --abort >/dev/null 2>&1
-    { git -C "$wt" reset -q --hard && git -C "$wt" clean -qfd && git -C "$wt" checkout -q --detach "$base"; } >>"$log" 2>&1 ||
-        { say "could not reset $wt to master"; exit 2; }
-fi
+fresh() { # the verify worktree at master: detached, kept between runs (its build outputs make the next run incremental)
+    git worktree prune
+    if [ ! -e "$wt/.git" ]; then
+        say "creating the verify worktree $wt"
+        git worktree add -q --detach "$wt" "$base" >>"$log" 2>&1 || { say "could not create $wt"; exit 2; }
+    else
+        [ "$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" = "$common" ] ||
+            { say "$wt is not a worktree of this repository (set ATW_GATE_WORKTREE)"; exit 2; }
+        git -C "$wt" merge --abort >/dev/null 2>&1
+        { git -C "$wt" reset -q --hard && git -C "$wt" clean -qfd && git -C "$wt" checkout -q --detach "$base"; } >>"$log" 2>&1 ||
+            { say "could not reset $wt to master"; exit 2; }
+    fi
+}
 gallery=androidApp/src/test/screenshots/gallery.tsv
 backlog=docs/backlog.md
-if ! git -C "$wt" merge -q --no-ff --no-edit -m "$label" "$tip_sha" >>"$log" 2>&1; then
-    # Branches add gallery rows at the end, so they clash there; both sides' rows are kept, ordered by number, unless
-    # both used one number (a person picks then). Branches delete the backlog items they built, so neighbouring
-    # deletions clash; a line either side deleted goes, one either side added stays.
-    resolved() {
-        local file
-        for file in $(git -C "$wt" diff --name-only --diff-filter=U); do
-            case $file in
-                "$gallery") python3 "$wt/scripts/lib/gallery-merge.py" "$wt/$gallery" 2>>"$log" || return 1 ;;
-                "$backlog") git -C "$wt" checkout -q --conflict=diff3 -- "$backlog" &&
-                    python3 "$wt/scripts/lib/backlog-merge.py" "$wt/$backlog" 2>>"$log" || return 1 ;;
-                *) return 1 ;;
-            esac
-            git -C "$wt" add "$file" || return 1
-            say "resolved $file: $([ "$file" = "$gallery" ] && echo "both sides' rows kept, ordered by number" || echo "both sides' built items gone, new items kept")"
-        done
-    }
-    if ! { resolved && git -C "$wt" commit -q --no-edit >>"$log" 2>&1; }; then
-        say "conflict with master in: $(git -C "$wt" diff --name-only --diff-filter=U | tr '\n' ' ')"
-        tail -1 "$log" | grep '^gallery.tsv:' | sed 's/^/merge-gate: /'
-        git -C "$wt" merge --abort >/dev/null 2>&1
-        say "master untouched: merge master into $tip, resolve, and run the gate again"
-        exit 4
-    fi
-fi
-merge=$(git -C "$wt" rev-parse HEAD)
-say "testing $label: $(git rev-parse --short "$base") + $(git rev-parse --short "$tip_sha") = $(git rev-parse --short "$merge") in $wt"
-say "logs: $run"
+# Branches add gallery rows at the end, so they clash there; both sides' rows are kept, ordered by number, unless both
+# used one number (a person picks then). Branches delete the backlog items they built, so neighbouring deletions clash; a
+# line either side deleted goes, one either side added stays.
+resolved() {
+    local file
+    for file in $(git -C "$wt" diff --name-only --diff-filter=U); do
+        case $file in
+            "$gallery") python3 "$wt/scripts/lib/gallery-merge.py" "$wt/$gallery" 2>>"$log" || return 1 ;;
+            "$backlog") git -C "$wt" checkout -q --conflict=diff3 -- "$backlog" &&
+                python3 "$wt/scripts/lib/backlog-merge.py" "$wt/$backlog" 2>>"$log" || return 1 ;;
+            *) return 1 ;;
+        esac
+        git -C "$wt" add "$file" || return 1
+        say "resolved $file: $([ "$file" = "$gallery" ] && echo "both sides' rows kept, ordered by number" || echo "both sides' built items gone, new items kept")"
+    done
+}
+merged() { # merged <commit> <message>: the commit merged onto the verify worktree's HEAD; after a conflict the worktree
+    # is back where it was, $conflicts names the files and $clash says why gallery.tsv's rows couldn't be kept
+    conflicts=; clash=
+    git -C "$wt" merge -q --no-ff --no-edit -m "$2" "$1" >>"$log" 2>&1 && return 0
+    { resolved && git -C "$wt" commit -q --no-edit >>"$log" 2>&1; } && return 0
+    conflicts=$(git -C "$wt" diff --name-only --diff-filter=U | tr '\n' ' ')
+    clash=$(tail -1 "$log" | grep '^gallery.tsv:')
+    git -C "$wt" merge --abort >/dev/null 2>&1
+    return 1
+}
+own() { # this gate's own merge onto master in a fresh verify worktree, or exit 4
+    fresh
+    merged "$tip_sha" "$label" && return 0
+    say "conflict with master in: $conflicts"
+    [ -z "$clash" ] || say "$clash"
+    say "master untouched: merge master into $tip, resolve, and run the gate again"
+    exit 4
+}
+answer() { # answer <queued request> <exit code>: its gate shows its log's new lines and exits with the code
+    { printf 'rc=%s\nmaster=%s\n' "$2" "$(git rev-parse refs/heads/master)" >"$1/.result" && mv "$1/.result" "$1/result"; } 2>/dev/null
+}
 
-# What the merge changes on master, and which checks that calls for.
-mapfile -t changed < <(git diff --name-only "$base" "$merge")
-graph=$(python3 - "$wt/build.gradle.kts" "${changed[@]}" <<'PY'
+# The requests served: B their queue folders (this gate's own first), C the merge commits from master on (C[i+1] is
+# B[i]'s merge), L their logs.
+own
+B=("$req") C=("$base" "$(git -C "$wt" rev-parse HEAD)")
+# A request that runs alone takes no others along.
+for dir in "$queue"/*/; do
+    [ ! -e "$req/alone" ] || break
+    dir=${dir%/}
+    [ -d "$dir" ] && [ "$dir" != "$req" ] || continue
+    if flock -n "$dir/alive" true 2>/dev/null; then rm -rf "$dir"; continue; fi # its gate has stopped
+    [ ! -e "$dir/result" ] && [ ! -e "$dir/alone" ] && [ "$(cat "$dir/repository" 2>/dev/null)" = "$common" ] || continue
+    { printf '%s %s\n' $$ "$log" >"$dir/.claim" && mv "$dir/.claim" "$dir/claim"; } 2>/dev/null || continue
+    claimed+=("$dir")
+    its_tip=$(cat "$dir/tip") its_label=$(cat "$dir/label") its_log=$(cat "$dir/log")
+    if git merge-base --is-ancestor "$its_tip" "$base"; then
+        echo "merge-gate: $(cat "$dir/name") is already in master" >>"$its_log"
+        answer "$dir" 0
+    elif merged "$its_tip" "$its_label"; then
+        B+=("$dir") C+=("$(git -C "$wt" rev-parse HEAD)") L+=("$its_log")
+    else
+        line="$its_label conflicts with the merges before it in the gate of pid $$ (in: ${conflicts% }): back to the queue, to run alone"
+        say "$line"
+        echo "merge-gate: $line" >>"$its_log"
+        : >"$dir/alone"
+        rm -f "$dir/claim"
+    fi
+done
+merge=${C[-1]}
+testing() { # the merges being tested
+    local i last=$((${#B[@]} - 1))
+    [ $last = 0 ] || say "the gate of pid $$ serves the ${#B[@]} requests that were waiting for the lock: merged one after another, each its own merge commit, then checked together"
+    for i in "${!B[@]}"; do
+        say "testing $(cat "${B[$i]}/label"): $(git rev-parse --short "${C[$i]}") + $(git rev-parse --short "$(cat "${B[$i]}/tip")") = $(git rev-parse --short "${C[$((i + 1))]}")$([ "$i" = $last ] && echo " in $wt")"
+    done
+    say "logs: $run"
+}
+testing
+
+# Which modules a merge changes, and every module depending on them.
+graph_of() { # graph_of <changed paths...>: DOCS when they are documentation only, else the modules
+    python3 - "$wt/build.gradle.kts" "$@" <<'PY'
 import re, sys
 text = open(sys.argv[1]).read()
 block = text[text.index('tasks.register("verifyModuleBoundaries")'):]
@@ -161,7 +283,7 @@ while True:
     affected |= more
 print(" ".join(sorted(affected)))
 PY
-) || { say "could not read the module graph from build.gradle.kts"; exit 2; }
+}
 
 slot=${ATW_GRADLE_SLOT:-$wt/arcanum-tools/set-work/bin/gradle-slot.sh}
 n=0
@@ -196,7 +318,7 @@ run_slot() { # run_slot <gradle arguments...>: the stage's build, into $out; a d
     done
     wait "$pid"
 }
-stage() { # stage <name> <gradle arguments...>
+stage() { # stage <name> <gradle arguments...>: fails (after saying why) when the build fails
     local name=$1; shift
     n=$((n + 1))
     local out=$run/$n-$name.log t0=$SECONDS rc
@@ -264,69 +386,114 @@ stage() { # stage <name> <gradle arguments...>
         grep -E ' FAILED$|^e: ' "$out" | grep -v '^> Task' | head -40
         sed -n '/^\* What went wrong:/,/^\* Try:/p' "$out" | head -30
         [ "$name" = e2e ] && echo "e2e failure screens and app logs: $wt/e2e/build/e2e/failures/"
-    } | tee -a "$log"
+    } | tee -a "${L[@]}"
+    return 1
+}
+checks() { # what the merges call for: each request's checks as chosen for its own merge (see the top), each stage once;
+    # fails at the first failing stage
+    local i dir graph whose docs= full= modules= x m path class
+    local -a changed mine xs=() touched=() suites=() e2e=("${E2E_SMOKE[@]}") args=()
+    local -A have=()
+    for i in "${!B[@]}"; do
+        dir=${B[$i]}
+        mapfile -t changed < <(git diff --name-only "${C[$i]}" "${C[$((i + 1))]}")
+        graph=$(graph_of "${changed[@]}") || { say "could not read the module graph from build.gradle.kts"; exit 2; }
+        whose=; [ ${#B[@]} = 1 ] || whose="$(cat "$dir/label"): "
+        mine=(); [ ! -e "$dir/extras" ] || mapfile -t mine <"$dir/extras"
+        if [ "$graph" = DOCS ]; then
+            say "${whose}documentation only: the catalog check"
+            docs=1
+            continue
+        elif [ -e "$dir/light" ]; then
+            [ ${#mine[@]} -gt 0 ] || { say "--light needs at least one --extra check"; exit 2; }
+            say "${whose}light (a set's chunk): only the given checks; the set's close runs the full gate"
+        else
+            say "${whose}changed modules and their dependents: ${graph:-none}"
+            full=1 modules="$modules $graph"
+            touched+=("${changed[@]}")
+        fi
+        for x in "${mine[@]}"; do [ -n "${have[$x]:-}" ] || { have[$x]=1; xs+=("$x"); }; done
+    done
+    [ -z "$docs" ] || stage catalog checkFeatureCatalog || return 1
+    if [ -n "$full" ]; then
+        # shellcheck disable=SC2086 # the modules, one word each
+        for m in $(printf '%s\n' $modules | LC_ALL=C sort -u); do [ -z "${SUITE[$m]:-}" ] || suites+=("${SUITE[$m]}"); done
+        [ ${#suites[@]} = 0 ] || stage jvm -Parcanum.skipLongTests=true "${suites[@]}" || return 1
+    fi
+    for x in "${xs[@]}"; do
+        # shellcheck disable=SC2086 # one --extra holds several Gradle words
+        stage extra $x || return 1
+    done
+    [ -n "$full" ] || return 0
+    stage android :androidApp:compileDebugAndroidTestKotlin :androidApp:testDebugUnitTest || return 1
+    stage web :webApp:webDist || return 1
+    for path in "${touched[@]}"; do
+        [[ $path == e2e/src/test/kotlin/*Test.kt && -f $wt/$path ]] || continue
+        class=${path#e2e/src/test/kotlin/}; class=${class%.kt}; class=${class//\//.}
+        [[ " ${e2e[*]} " == *" $class "* ]] || e2e+=("$class")
+    done
+    for class in "${e2e[@]}"; do args+=(--tests "$class"); done
+    stage e2e :e2e:test "${args[@]}"
+}
+failed() { # this gate's own merge failed a check
     say "master untouched ($(git rev-parse --short "$base")); the merge stays checked out in $wt for a look"
     say "total $(( (SECONDS - begin) / 60 ))m $(( (SECONDS - begin) % 60 ))s"
     exit 5
 }
 
-if [ "$graph" = DOCS ]; then
-    say "documentation only: the catalog check"
-    stage catalog checkFeatureCatalog
-elif [ -n "$light" ]; then
-    [ ${#extras[@]} -gt 0 ] || { say "--light needs at least one --extra check"; exit 2; }
-    say "light (a set's chunk): only the given checks; the set's close runs the full gate"
-    for x in "${extras[@]}"; do
-        # shellcheck disable=SC2086 # one --extra holds several Gradle words
-        stage extra $x
-    done
-else
-    suites=()
-    for m in $graph; do [ -n "${SUITE[$m]:-}" ] && suites+=("${SUITE[$m]}"); done
-    say "changed modules and their dependents: ${graph:-none}"
-    [ ${#suites[@]} -gt 0 ] && stage jvm -Parcanum.skipLongTests=true "${suites[@]}"
-    for x in "${extras[@]}"; do
-        # shellcheck disable=SC2086 # one --extra holds several Gradle words
-        stage extra $x
-    done
-    stage android :androidApp:compileDebugAndroidTestKotlin :androidApp:testDebugUnitTest
-    stage web :webApp:webDist
-    e2e=("${E2E_SMOKE[@]}")
-    for path in "${changed[@]}"; do
-        [[ $path == e2e/src/test/kotlin/*Test.kt && -f $wt/$path ]] || continue
-        class=${path#e2e/src/test/kotlin/}; class=${class%.kt}; class=${class//\//.}
-        [[ " ${e2e[*]} " == *" $class "* ]] || e2e+=("$class")
-    done
-    args=(); for class in "${e2e[@]}"; do args+=(--tests "$class"); done
-    stage e2e :e2e:test "${args[@]}"
+if ! checks; then
+    [ ${#B[@]} -gt 1 ] || failed
+    # Which merge broke them is unknown: each request runs alone, as before the train.
+    say "the checks failed on the ${#B[@]} merges together: each request runs alone now, as before the train, the serving gate's (pid $$) first, the others each by its own gate"
+    for dir in "${B[@]:1}"; do : >"$dir/alone"; rm -f "$dir/claim"; done
+    B=("$req") L=("$log")
+    own
+    C=("$base" "$(git -C "$wt" rev-parse HEAD)")
+    merge=${C[-1]}
+    testing
+    checks || failed
 fi
 
 # Every check passed: master moves to exactly the tested commit, through the checkout that has master checked out (so
 # its files follow), or directly when none has.
-for _ in $(seq 1 60); do
-    if [ "$(git rev-parse refs/heads/master)" != "$base" ]; then
-        say "master moved during the checks without the gate (now $(git rev-parse --short refs/heads/master)): nothing merged; run the gate again"
-        exit 3
-    fi
-    holder=$(git worktree list --porcelain | awk '/^worktree /{w=substr($0, 10)} $0 == "branch refs/heads/master" {print w}')
-    if [ -z "$holder" ]; then
-        ATW_MERGE_GATE_SHA=$merge git update-ref -m "merge-gate: $label" refs/heads/master "$merge" "$base" >>"$log" 2>&1 && break
-    elif [ ! -e "$(git -C "$holder" rev-parse --git-path MERGE_HEAD)" ] &&
-         ATW_MERGE_GATE_SHA=$merge git -C "$holder" merge -q --ff-only "$merge" >>"$log" 2>&1; then
-        break
-    fi
-    say "the checkout of master (${holder:-none}) is not ready (a merge in progress, or local changes in the merge's way); retrying in 30 s"
-    sleep 30
-done
-if [ "$(git rev-parse refs/heads/master)" != "$merge" ]; then
+what=$label
+[ ${#B[@]} = 1 ] || what="$label and $((${#B[@]} - 1)) more"
+advance() {
+    local holder
+    for _ in $(seq 1 60); do
+        if [ "$(git rev-parse refs/heads/master)" != "$base" ]; then
+            say "master moved during the checks without the gate (now $(git rev-parse --short refs/heads/master)): nothing merged; run the gate again"
+            return 3
+        fi
+        holder=$(git worktree list --porcelain | awk '/^worktree /{w=substr($0, 10)} $0 == "branch refs/heads/master" {print w}')
+        if [ -z "$holder" ]; then
+            ATW_MERGE_GATE_SHA=$merge git update-ref -m "merge-gate: $what" refs/heads/master "$merge" "$base" >>"$log" 2>&1 && return 0
+        elif [ ! -e "$(git -C "$holder" rev-parse --git-path MERGE_HEAD)" ] &&
+             ATW_MERGE_GATE_SHA=$merge git -C "$holder" merge -q --ff-only "$merge" >>"$log" 2>&1; then
+            return 0
+        fi
+        say "the checkout of master (${holder:-none}) is not ready (a merge in progress, or local changes in the merge's way); retrying in 30 s"
+        sleep 30
+    done
+    [ "$(git rev-parse refs/heads/master)" = "$merge" ] && return 0
     say "gave up after 30 minutes: master untouched; the tested merge is $merge"
+    return 3
+}
+if ! advance; then
+    for dir in "${B[@]:1}"; do answer "$dir" 3; done
     exit 3
 fi
-say "master is now $(git rev-parse --short "$merge"): $label"
+for i in "${!B[@]}"; do tell "$i" "master is now $(git rev-parse --short "$merge"): $(cat "${B[$i]}/label")"; done
 # Origin is the backup (AGENTS.md: push after every commit)
 if git push --quiet origin refs/heads/master:refs/heads/master >>"$log" 2>&1; then
     say "pushed master to origin"
 else
     say "pushing master to origin failed (see $log); push it by hand: git push origin master"
 fi
-say "total $(( (SECONDS - begin) / 60 ))m $(( (SECONDS - begin) % 60 ))s"
+for i in "${!B[@]}"; do
+    [ "$i" = 0 ] && continue
+    took=$(( $(date +%s) - $(cat "${B[$i]}/start") ))
+    tell "$i" "total $((took / 60))m $((took % 60))s"
+    answer "${B[$i]}" 0
+done
+tell 0 "total $(( (SECONDS - begin) / 60 ))m $(( (SECONDS - begin) % 60 ))s"

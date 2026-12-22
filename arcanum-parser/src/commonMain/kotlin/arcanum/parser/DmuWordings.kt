@@ -26,7 +26,8 @@ internal object Dmu {
     val CHOOSE_UP_TO_X = Regex("""Choose up to X (.+)\.""")
     val THOSE_PHASE_OUT = Regex("""Those (?:permanents|creatures) phase out\.""")
     // dmu chunk 01: Pixie Illusionist
-    val BECOMES_BASIC_LAND_TYPE_OF_CHOICE = Regex("""Target (.+?) becomes the basic land type of your choice until end of turn\.""")
+    // dom chunk 03: also "… of your choice in addition to its other types until end of turn" (read from "Until end of turn, target land …")
+    val BECOMES_BASIC_LAND_TYPE_OF_CHOICE = Regex("""Target (.+?) becomes the basic land type of your choice( in addition to its other types)? until end of turn\.""")
     // dmu chunk 02: Nael, Avizoa Aeronaut; Shadow Prophecy; Slimefoot's Survey
     val LOOK_THEN_PUT = Regex("""(Look at the top \w+ cards of your library\.) (Put .+)""")
     // vow chunk 09: "of those cards"; stx chunk 07: "You may put any number of them into your hand and the rest into your graveyard."

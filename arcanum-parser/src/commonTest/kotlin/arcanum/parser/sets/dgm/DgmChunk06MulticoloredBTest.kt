@@ -353,7 +353,8 @@ class DgmChunk06MulticoloredBTest {
         )),
     )
 
-    // CR 606: loyalty abilities; CR 115.3: "another target permanent"; CR 705: coins, heads win (CR 500.7: extra turns)
+    // CR 606: loyalty abilities; CR 115.3: "another target permanent"; CR 705.2: coins that come up heads, a flip nobody wins or loses (CR 500.7:
+    // extra turns)
     @Test
     fun ralZarov() = card(
         name = "Ral Zarov",
@@ -373,7 +374,7 @@ class DgmChunk06MulticoloredBTest {
         Ability.Activated(costOf(CostPart.Loyalty(n(-2))), Instructions(targets = listOf(anyTarget),
             steps = listOf(Step.Do(Effect.DealDamage(Recipients(target = "any"), n(3), source = Objects.Self)))), rules = anyTime),
         Ability.Activated(costOf(CostPart.Loyalty(n(-7))), steps(Step.Repeat(n(5), listOf(
-            Step.Do(Effect.FlipCoin(Players.You, bind = "flip")),
+            Step.Do(Effect.FlipCoin(Players.You, bind = "flip", called = false)),
             Step.If(Condition.WonFlip("flip"), then = listOf(Step.Do(Effect.ExtraTurn(Players.You)))),
         ))), rules = anyTime),
     )

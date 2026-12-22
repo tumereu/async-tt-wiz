@@ -375,12 +375,12 @@ internal object Effects {
                     var won = 0
                     var lost = 0
                     repeat(scope.value(effect.count!!).coerceAtLeast(0)) {
-                        if (flipOne(scope, player)) won++ else lost++
+                        if (flipOne(scope, player, effect.called)) won++ else lost++
                     }
                     scope.bind(effect.bind, NamedValue.Flips(won, lost))
                     return
                 }
-                scope.bind(effect.bind, NamedValue.Flip(flipOne(scope, player)))
+                scope.bind(effect.bind, NamedValue.Flip(flipOne(scope, player, effect.called)))
             }
             is Effect.ExchangeControl -> exchangeControl(scope, effect)
             is Effect.MoveCounters -> {
@@ -691,17 +691,18 @@ internal object Effects {
         return owners.singleOrNull() ?: scope.actor
     }
 
-    private fun flipOne(scope: Scope, player: PlayerId): Boolean {
+    /** One coin flipped by [player]: whether it was won, or, not [called], whether it came up heads (nobody wins or loses such a flip, CR 705.2). */
+    private fun flipOne(scope: Scope, player: PlayerId, called: Boolean = true): Boolean {
         val act = scope.act
         // fin: "those coins come up heads and you win those flips": a replacement of the flip (CR 705.2, 614.1a)
         val linked = mutableListOf<arcanum.engine.decision.WaitingTrigger>()
         val wins = arcanum.engine.action.Replacements.apply(act, scope.cause, false, player, null,
-            proposed = { w -> if (w) null else Change.Happened(GameEvent.CoinFlipped(player, false)) },
+            proposed = { w -> if (w) null else Change.Happened(GameEvent.CoinFlipped(player, false, called)) },
             modify = { w, r, _ -> w || r.mechanic.modify.any { it == arcanum.api.Modification.WinFlips } },
             instead = { r, instance -> Actions.runInstead(act, r, instance) }, linked = linked) ?: false
         arcanum.engine.action.Replacements.addLinked(act, linked)
         val won = wins || (act.random(player, scope.self, RandomKind.CoinFlip) as Answer.CoinFlip).won
-        act.record(Change.Happened(GameEvent.CoinFlipped(player, won)))
+        act.record(Change.Happened(GameEvent.CoinFlipped(player, won, called)))
         return won
     }
 

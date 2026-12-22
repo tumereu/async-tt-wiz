@@ -492,8 +492,9 @@ sealed interface GameEvent {
     @Serializable @SerialName("chosen-without-asking") data class ChosenWithoutAsking(
         val player: PlayerId, val chosen: List<ObjectId>, val options: List<ObjectId>, val others: List<ObjectId>, val text: String,
     ) : GameEvent
-    /** [player] flipped a coin (CR 705). */
-    @Serializable @SerialName("coin") data class CoinFlipped(val player: PlayerId, val won: Boolean) : GameEvent
+    /** [player] flipped a coin (CR 705). dom chunk 03: [called] false: a flip that cares only whether the coin came up heads ([won]) or
+     * tails, which nobody wins or loses (CR 705.2). */
+    @Serializable @SerialName("coin") data class CoinFlipped(val player: PlayerId, val won: Boolean, val called: Boolean = true) : GameEvent
     /** [player] rolled dice with [sides] sides (CR 706): [results] are the natural results, [modifier] the roll's own modifier added to
      * each (afr: the result is natural + modifier, CR 706.2). */
     @Serializable @SerialName("die") data class DieRolled(val player: PlayerId, val sides: Int, val results: List<Int>, val modifier: Int = 0) : GameEvent

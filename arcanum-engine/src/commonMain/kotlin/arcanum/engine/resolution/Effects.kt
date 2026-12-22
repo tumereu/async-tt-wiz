@@ -179,6 +179,12 @@ internal object Effects {
                 // mh3 chunk 12: a player's counters ("… from another target permanent or opponent"), of a kind the effect's controller chooses
                 // when they have several (CR 122.1, 608.2d)
                 effect.players?.let { scope.players(it) }.orEmpty().distinct().forEach { p ->
+                    // m19: removing at least all of them ("Target opponent loses all counters") leaves nothing to choose (CR 608.2d)
+                    val matching = act.state.player(p).counters.filter { it.count > 0 && (effect.kind == null || it.kind == effect.kind) }
+                    if (matching.size > 1 && scope.value(effect.amount) >= matching.sumOf { it.count }) {
+                        matching.forEach { removed += Actions.removeCounters(act, TargetRef.Player(p), it.kind, it.count) }
+                        return@forEach
+                    }
                     repeat(scope.value(effect.amount)) {
                         val have = act.state.player(p).counters.filter { it.count > 0 && (effect.kind == null || it.kind == effect.kind) }.map { it.kind }
                         if (have.isEmpty()) return@forEach
@@ -939,6 +945,7 @@ internal object Effects {
                 attachTo = attachTo, transformed = dest.transformed, attacking = attacks, blocking = blocking,
                 randomOrder = dest.randomOrder && dest.zone == Zone.Library && ids.size > 1,
                 entersAs = if (dest.zone == Zone.Battlefield) dest.entersAs else emptyList(),
+                faceDownAs = dest.faceDownAs?.takeIf { dest.faceDown && dest.zone == Zone.Battlefield },
                 // lci: what the ability kept for the permanent ("the exiled cards used to craft it", CR 702.167c, 607.2a)
                 memory = if (dest.zone != Zone.Battlefield) arcanum.engine.state.Bindings.EMPTY
                     else arcanum.engine.state.Bindings(dest.keeps.mapNotNull { k -> scope.names[k]?.let { k to it } }.toMap()),

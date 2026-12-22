@@ -1031,6 +1031,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.FlipsLost -> when (val f = ctx.names[value.name]) { is NamedValue.Flip -> if (f.won) 0 else 1; is NamedValue.Flips -> f.lost; else -> 0 }
         is Value.Of -> combine(value.how, objects(value.objects).map { property(value.property, it) })
         is Value.PlayerCounters -> players(value.players).sumOf { state.player(it).counters(value.kind) }
+        // m19: "loses all counters" (CR 122.1)
+        is Value.AllPlayerCounters -> players(value.players).sumOf { p -> state.player(p).counters.sumOf { it.count } }
         is Value.LifeOf -> players(value.players).sumOf { state.player(it).life }
         is Value.HandSize -> players(value.players).sumOf { state.player(it).hand.size }
         // CR 700.5: mana symbols of those colours among the mana costs of permanents they control

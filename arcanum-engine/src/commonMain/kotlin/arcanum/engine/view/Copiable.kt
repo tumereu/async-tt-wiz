@@ -7,6 +7,7 @@ import arcanum.engine.state.createdBy
 import arcanum.engine.state.faceParts
 import arcanum.engine.state.mergedAbove
 import arcanum.engine.state.mergedBelow
+import arcanum.engine.state.status
 import arcanum.engine.state.turnedFaceUp
 import arcanum.api.Ability
 import arcanum.api.CardType
@@ -398,9 +399,11 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
         val FACE_DOWN_WARD = FACE_DOWN.copy(abilities = listOf(arcanum.api.Keyword.Ward(arcanum.api.Cost.mana(arcanum.api.ManaCost.parse("{2}")!!))))
 
         /** The face-down values of [o] (CR 708.2a): with ward {2} while it is cloaked, or face down since it was cast disguised (not
-         * once it has been turned face up: face down again, it is a plain 2/2). */
+         * once it has been turned face up: face down again, it is a plain 2/2); m19: the characteristics the instruction that put it
+         * onto the battlefield face down listed (CR 708.2), until it is turned face up. */
         fun faceDown(o: arcanum.engine.state.GameObject): FaceDefinition =
-            if (arcanum.api.ObjectMark.Cloaked in o.marks ||
+            o.statuses.status<arcanum.engine.state.ObjectStatus.FaceDownAs>()?.takeIf { !o.turnedFaceUp }?.face
+                ?: if (arcanum.api.ObjectMark.Cloaked in o.marks ||
                 (o.castOrNone.alternative?.keyword == arcanum.api.Keyword.Disguise.Kind && !o.turnedFaceUp)) FACE_DOWN_WARD
             else FACE_DOWN
 

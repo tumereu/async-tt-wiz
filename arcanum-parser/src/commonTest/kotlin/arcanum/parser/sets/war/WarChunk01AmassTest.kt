@@ -306,7 +306,7 @@ class WarChunk01AmassTest {
     ) parsesTo abilities(
         spell(
             amassZombies(1),
-            doing(Effect.ApplyMechanics(listOf(Mechanic.CantBeTargeted(by = opponents)), Affected.Players(Players.You), Duration.EndOfTurn)),
+            doing(Effect.ApplyMechanics(listOf(Mechanic.CantBeTargeted(by = opponents, hexproof = true)), Affected.Players(Players.You), Duration.EndOfTurn)),
             gains(Objects.Each(and(permanentFilter, you)), Keyword.Hexproof),
         ),
     )

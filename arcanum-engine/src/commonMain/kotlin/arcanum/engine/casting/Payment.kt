@@ -708,8 +708,13 @@ internal object Payment {
         NextSpells.useUp(recorder, id)
         arcanum.engine.prepare.Prepare.onCast(recorder, id) // fra: CR 723.3c
         spentOnSpells(recorder, plan.player, spent.size)
+        // CR 702.127a: an aftermath half cast from a graveyard is exiled whatever let it be cast from there
+        val aftermath = plan.castFrom == Zone.Graveyard && o.definition.faces.getOrNull(plan.way.face)?.abilities.orEmpty().any { it == Keyword.Aftermath }
+        if (aftermath) recorder.record(Changes.effect(recorder.state) { t -> leavesStackTo(id, plan.player, arcanum.api.Destination(Zone.Exile), null, t, s.turn.number) })
         plan.permission?.first?.let { permission ->
-            permission.then?.let { then -> recorder.record(Changes.effect(recorder.state) { t -> leavesStackTo(id, plan.player, then, permission.thenInsteadOf, t, s.turn.number) }) }
+            permission.then?.takeIf { !aftermath }?.let { then ->
+                recorder.record(Changes.effect(recorder.state) { t -> leavesStackTo(id, plan.player, then, permission.thenInsteadOf, t, s.turn.number) })
+            }
             if (permission.perTurn != null) countPermission(recorder, plan)
             permission.total?.let { total -> usePermission(recorder, plan, total) }
             // blb: what the permission gives a spell cast with it ("that creature enters with a finality counter", CR 400.7d)
@@ -773,10 +778,13 @@ internal object Payment {
     }
 
 
+    /** The effect object [leavesStackTo] makes for [spell]. */
+    internal fun leavesStackId(spell: ObjectId) = EffectId("cast:$spell")
+
     /** "If it would leave the Stack, put it [then] instead" (flashback, CR 702.34a): an effect object on the spell. */
     private fun leavesStackTo(spell: ObjectId, player: PlayerId, then: arcanum.api.Destination, insteadOf: Zone?, timestamp: Long, turn: Int) =
         EffectObject(
-            id = EffectId("cast:$spell"),
+            id = leavesStackId(spell),
             mechanics = listOf(Mechanic.Replacement(
                 EventPattern.ZoneChange(ObjectFilter.Is(Objects.Bound(SPELL)), from = Zone.Stack, to = insteadOf),
                 modify = listOf(Modification.ChangeDestination(then)),
@@ -803,6 +811,8 @@ internal object Payment {
         plan.alternative?.let { (_, m) -> return PaidCost(m.keyword, 1) }
         val (permission, origin) = plan.permission ?: return null
         if (permission.cost == null && !permission.withoutPaying) return null
+        // cr 02: cast by an effect for a keyword's cost (madness, CR 702.35a-b)
+        if (plan.byEffect) permission.viaAlternative?.let { return PaidCost(it, 1) }
         // A permission from a keyword (flashback, escape) names that keyword
         val root = (origin as? AbilityOrigin.Expansion)?.root
         val keyword = root?.let { r -> recorderKeyword(plan, r) }

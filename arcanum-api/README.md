@@ -252,6 +252,9 @@ The definition model (overview in `Definitions.kt`):
   you cast it"), which the engine turns into `TargetSlot.notChosen` on the Aura's enchant slot: objects matching it can't be chosen
   as the targets are chosen, and aren't checked again on resolution (CR 601.2c, 608.2b); `Mechanic.CantPhaseIn` ("they can't phase
   in", for the permanents an ability phased out, CR 702.26a, 702.26c).
+- Core Set 2019 (set `m19`): `Destination.faceDownAs` (face down with listed characteristics, CR 708.2), `CantBeTargeted.hexproof`
+  (a player's hexproof, which "as though they didn't have hexproof" lifts, CR 702.11c), `Value.AllPlayerCounters` ("Target opponent
+  loses all counters", CR 122.1); `DefinitionChecks` allows putting counters on another permanent as a permanent enters (CR 614.1c).
 
 `ExampleCardsTest` shows about twenty invented cards written in the model and their
 JSON. Decisions from the API reviews (D19–D49) are built here where they concern card

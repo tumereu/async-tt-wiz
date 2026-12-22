@@ -134,7 +134,7 @@ class FdnChunk10aGetHaveTest {
         """,
     ) parsesTo abilities(
         Keyword.Defender,
-        playerStatic(Mechanic.CantBeTargeted(by = opponents)),
+        playerStatic(Mechanic.CantBeTargeted(by = opponents, hexproof = true)),
         static(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Any, RecipientFilter(objects = and(another, creature, you)), combat = false))),
     )
 

@@ -779,7 +779,7 @@ internal object Filters {
     // trk chunk 11: also "cards named …"
     private val NAMED = Regex("""cards? named (.+?)( in each graveyard)?""")
     // dsk chunk 08
-    private val SPELL_THAT_TARGETS_YOU = Regex("""(.*?spells?) that targets? you(?: or (?:an? )?(.+))?""")
+    private val SPELL_THAT_TARGETS_YOU = Regex("""(.*?spells?(?: or abilit(?:y|ies))?) that targets? you(?: or (?:an? )?(.+))?""") // xln chunk 03: "spell or ability"
     private val SPELL_THAT_TARGETS_THIS = Regex("""(.*?spells?) that targets? this (?:creature|permanent)""")
     private val SPELLS_THAT_TARGET = Regex("""((?:.+ )?[Ss]pells you cast) that target an? (.+)""")
     private val TARGETS_ONLY_A_SINGLE = Regex("""(.+ spell) that targets only a single (.+)""")

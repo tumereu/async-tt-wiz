@@ -4912,6 +4912,7 @@ internal class Sentences(
         attempt(context) { m19Effect(sentence, context) }?.let { return it } // m19
         attempt(context) { warEffect(sentence, context) }?.let { return it } // war
         attempt(context) { grnEffect(sentence, context) }?.let { return it } // grn
+        attempt(context) { xlnEffect(sentence, context) }?.let { return it } // xln
         return null
     }
 
@@ -6366,14 +6367,76 @@ internal class Sentences(
         return null
     }
 
-    /** grn: whole static lines; regexes in [Grn]. */
+    /** xln: whole static lines; regexes in [Xln]. */
     private fun xlnStatic(line: String): Ability? {
+        // xln chunk 03: Ashes of the Abhorrent, "Players can't cast spells from graveyards or activate abilities of cards in graveyards." (one
+        // prohibition of each player: casting such spells, and activating any ability of such a source, mana abilities too, CR 101.2, 602.5)
+        Xln.CANT_CAST_OR_ACTIVATE_ABILITIES_OF.matchEntire(line)?.let { m ->
+            val cast = line("${m.groupValues[1]} can't cast ${m.groupValues[2]}.") as? Ability.Static ?: return@let
+            if (cast.mechanics.singleOrNull() !is Mechanic.CantCast || cast.condition != null) return@let
+            val sources = Filters.noun(m.groupValues[3]) ?: return@let
+            return cast.copy(mechanics = cast.mechanics + Mechanic.CantActivate(ObjectFilter.AbilityOf(source = sources)))
+        }
+        // xln chunk 03: Kopala, "Abilities your opponents activate that target a Merfolk you control cost {2} more to activate." (the ability's
+        // targets are chosen before its cost is determined, CR 601.2c, 601.2f, 602.2b; once however many it targets)
+        Xln.OPPONENTS_ABILITIES_TARGETING_COST_MORE.matchEntire(line)?.let { m ->
+            val targeted = if (isSelf(m.groupValues[1])) Objects.Self else Objects.Each(Filters.noun(m.groupValues[1].removeArticle()) ?: return@let)
+            val what = ObjectFilter.And(listOf(ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated), ObjectFilter.ControlledBy(PlayerFilter.Opponent),
+                ObjectFilter.Targets(objects = targeted)))
+            return Ability.Static(listOf(Mechanic.CostChange(what, arcanum.api.CostChange.More(ManaCost.parse(m.groupValues[2]) ?: return@let, Value.Fixed(1)))),
+                affects = Affected.Objects(Objects.Self))
+        }
         // xln chunk 02: Trove of Temptation, "Each opponent must attack you or a planeswalker you control with at least one creature each combat if
         // able." (one requirement on each opponent, obeyed by any one of their creatures attacking you or such a planeswalker, CR 508.1d)
         Xln.MUST_ATTACK_WITH_AT_LEAST_ONE_CREATURE.matchEntire(line)?.let { m ->
             val walkers = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { Filters.noun(it) ?: return null }
             return Ability.Static(listOf(Mechanic.MustAttackWithACreature(Recipients(objects = walkers?.let { Objects.Each(it) }, players = Players.You))),
                 affects = Affected.Players(Players.Each(PlayerFilter.Opponent)))
+        }
+        return null
+    }
+
+    /** xln: single-sentence effects; regexes in [Xln]. */
+    private fun xlnEffect(sentence: String, context: Context): List<Step>? {
+        // xln chunk 03: Primal Amulet, "Then if there are four or more charge counters on it, you may remove those counters and transform it." (checked
+        // as the ability resolves; "those counters" are every counter of that kind on it, "it" this object, CR 122.1, 608.2c)
+        Xln.IF_N_COUNTERS_REMOVE_THOSE_AND.matchEntire(sentence)?.takeIf { it.groupValues[3] == "it" || isSelf(it.groupValues[3]) }?.let { m ->
+            val kind = Counters.kind(m.groupValues[2]) ?: return@let
+            val n = Numbers.count(m.groupValues[1]) ?: return@let
+            context.it = Objects.Self
+            val rest = effect(m.groupValues[5].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
+            val all = Value.Of(arcanum.api.NumericProperty.Counters(kind), Objects.Self, arcanum.api.Combine.Single)
+            val steps = listOf(Step.Do(Effect.RemoveCounters(Objects.Self, kind, all))) + rest
+            return listOf(Step.If(arcanum.api.Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(kind, atLeast = n)),
+                then = if (m.groupValues[4].isEmpty()) steps else listOf(Step.May(steps, player = Players.You))))
+        }
+        // xln chunk 03: Spires of Orazca, "Untap target attacking creature an opponent controls and remove it from combat."; Stunning Strike, "tap
+        // enchanted creature and remove it from combat." ("it" is the creature tapped or untapped, CR 506.4)
+        Xln.TAP_AND_REMOVE_IT_FROM_COMBAT.matchEntire(sentence)?.let { m ->
+            val first = effect("${m.groupValues[1]} ${m.groupValues[2]}.", context) ?: return null
+            val it = when (val tapping = (first.singleOrNull() as? Step.Do)?.effect) {
+                is Effect.Tap -> tapping.objects
+                is Effect.Untap -> tapping.objects
+                else -> return null
+            }
+            context.it = it
+            return first + Step.Do(Effect.RemoveFromCombat(it))
+        }
+        return null
+    }
+
+    /** xln: sentences that change the steps before them; regexes in [Xln]. */
+    private fun xlnModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        // xln chunk 03: Rowdy Crew, "If two cards that share a card type are discarded this way, put two +1/+1 counters on this creature." after a
+        // discard: true when two of the cards that instruction discarded share one (CR 608.2c, 205.2a)
+        Xln.IF_TWO_DISCARDED_SHARE.matchEntire(sentence)?.let { m ->
+            val discard = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.Discard ?: return null
+            val quality = if (m.groupValues[1] == "color") arcanum.api.SharedQuality.Color else arcanum.api.SharedQuality.CardType
+            val bind = discard.postBind ?: "discarded"
+            val then = effect(m.groupValues[2].replaceFirstChar { it.uppercase() }, context) ?: return null
+            val discarded = Objects.Bound(bind)
+            val shared = arcanum.api.Condition.ObjectMatches(Objects.Where(discarded, ObjectFilter.Shares(quality, discarded)), ObjectFilter.Any)
+            return steps.dropLast(1) + Step.Do(discard.copy(postBind = bind)) + Step.If(shared, then = then)
         }
         return null
     }
@@ -8148,14 +8211,20 @@ internal class Sentences(
         // afr chunk 02: "If an instant card or a card with flash is exiled this way, they lose 1 life." after an exile: the card that got there
         // (CR 400.7, 608.2c)
         Afr.IF_EXILED_THIS_WAY.matchEntire(sentence)?.let { m ->
-            val index = steps.indexOfLast { ((it as? Step.Do)?.effect as? Effect.Move)?.to?.zone == Zone.Exile }.takeIf { it >= 0 } ?: return null
-            val move = (steps[index] as Step.Do).effect as Effect.Move
+            fun exiles(st: Step) = ((st as? Step.Do)?.effect as? Effect.Move)?.to?.zone == Zone.Exile
+            // xln chunk 03: Deathgorge Scavenger, "you may exile target card from a graveyard. If a creature card is exiled this way, …" (only when the
+            // exile was chosen: the result joins the May)
+            val may = (steps.lastOrNull() as? Step.May)?.takeIf { it.steps.any(::exiles) }
+            val inner = may?.steps ?: steps
+            val index = inner.indexOfLast(::exiles).takeIf { it >= 0 } ?: return null
+            val move = (inner[index] as Step.Do).effect as Effect.Move
             val bind = move.postBind ?: "exiled"
             val kind = Filters.noun(m.groupValues[1]) ?: return null
             val then = effect(m.groupValues[2].replaceFirstChar { it.uppercase() }, context) ?: return null
             val exiled = arcanum.api.Condition.Compare(Value.Count(Objects.Where(Objects.Bound(bind), Filters.all(kind, ObjectFilter.InZone(Zone.Exile)))),
                 arcanum.api.Comparison.AtLeast, Value.Fixed(1))
-            return steps.toMutableList().also { it[index] = Step.Do(move.copy(postBind = bind)) } + Step.If(exiled, then = then)
+            val result = inner.toMutableList().also { it[index] = Step.Do(move.copy(postBind = bind)) } + Step.If(exiled, then = then)
+            return if (may == null) result else steps.dropLast(1) + may.copy(steps = result)
         }
         // afr chunk 10: "If eight or more cards were returned to your hand this way, …" after a return to hand: the cards that got there (CR 400.7,
         // 608.2c; an illegal target isn't returned, CR 608.2b)
@@ -8858,6 +8927,7 @@ internal class Sentences(
         ikoModify(sentence, steps)?.let { return it } // iko
         warModify(sentence, steps)?.let { return it } // war
         grnModify(sentence, steps, context)?.let { return it } // grn
+        xlnModify(sentence, steps, context)?.let { return it } // xln
         // gtc chunk 06: "He's still a planeswalker." / "It's still a land." after it became a creature in addition to its types:
         // a reminder (CR 205.1b), nothing changes
         // gtc chunk 11: 'Create a 1/1 white and black Cleric creature token. It has "[ability]."' (CR 111.4: part of the token)
@@ -10790,8 +10860,9 @@ internal class Sentences(
                 Affected.Objects(Objects.Self), arcanum.api.Duration.EndOfTurn))), player = Players.You))
         }
         // fdn chunk 04: "you may have it fight target creature you don't control": the same fight, if its controller chooses it (CR 701.14)
+        // xln chunk 03: Atzocan Archer, "you may have it fight another target creature" (a creature other than this one, CR 701.14a)
         Fdn.MAY_HAVE_IT_FIGHT.matchEntire(sentence)?.let { m ->
-            return listOf(Step.May(effect("It fights target ${m.groupValues[1]}.", context) ?: return null, player = Players.You))
+            return listOf(Step.May(effect("It fights ${m.groupValues[1]}target ${m.groupValues[2]}.", context) ?: return null, player = Players.You))
         }
         // fdn chunk 04: "you may put this card from your graveyard on top of your library" (it works only there: CR 113.6m, see triggered)
         if (Fdn.PUT_SELF_FROM_GRAVEYARD_ON_TOP.matches(sentence))
@@ -14846,7 +14917,8 @@ internal class Sentences(
         return parts.flatMap { part ->
             // trk chunk 09: also "it isn't legendary"
             // dom chunk 02: and "the token isn't legendary"
-            if (part == "it's not legendary" || part == "it isn't legendary" || part == "the token isn't legendary")
+            // xln chunk 03: "Create two tokens that are copies of Jace, except they're not legendary."
+            if (part == "it's not legendary" || part == "it isn't legendary" || part == "the token isn't legendary" || part == "they're not legendary")
                 return@flatMap listOf(arcanum.api.CopyException.Types(removeSupertypes = listOf(Supertype.Legendary)))
             // znr chunk 01: "its starting loyalty is 1" (CR 707.9b, 306.5b)
             Znr.STARTING_LOYALTY_IS.matchEntire(part)?.let { return@flatMap listOf(arcanum.api.CopyException.Loyalty(Value.Fixed(it.groupValues[1].toInt()))) }
@@ -19239,8 +19311,9 @@ internal class Sentences(
         Fra.IT_FIGHTS_TARGET.matchEntire(sentence)?.let { m ->
             // mom chunk 09: in a mode of a triggered ability ("When Kogla and Yidaro enters, choose one — • It fights …"), the trigger's object
             val it = context.it ?: context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) } ?: context.that ?: return@let
-            val noun = m.groupValues[1]
-            val other = context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null)
+            val noun = m.groupValues[2]
+            // xln chunk 03: "It fights another target creature." (a creature other than this one, CR 701.14a)
+            val other = context.target(Filters.slotName(noun), Filters.noun(m.groupValues[1] + noun) ?: return null)
             return listOf(Step.Do(Effect.Fight(it, other)))
         }
         // fra chunk 05: "Jace's Machinations": "Until end of turn, you may activate loyalty abilities of Jace planeswalkers you control on
@@ -38199,8 +38272,10 @@ internal class Sentences(
             return Ability.Static(listOf(Mechanic.CostChange(ObjectFilter.Is(Objects.Self), arcanum.api.CostChange.More(ManaCost.parse(m.groupValues[1]) ?: return null,
                 Value.CountDistinct(Objects.Target(m.groupValues[2] + "s"), arcanum.api.SharedQuality.CreatureType)))), affects = Affected.Objects(Objects.Self))
         }
-        CostPerTargetWordings.OPPONENTS_SPELLS_TARGETING_THIS_COST_MORE.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            val what = ObjectFilter.And(listOf(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.ControlledBy(PlayerFilter.Opponent), ObjectFilter.Targets(objects = Objects.Self)))
+        // xln chunk 03: Kopala, "… that target a Merfolk you control …" (any one such permanent, once however many it targets)
+        CostPerTargetWordings.OPPONENTS_SPELLS_TARGETING_THIS_COST_MORE.matchEntire(line)?.let { m ->
+            val targeted = if (isSelf(m.groupValues[1])) Objects.Self else Objects.Each(Filters.noun(m.groupValues[1].removeArticle()) ?: return@let)
+            val what = ObjectFilter.And(listOf(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.ControlledBy(PlayerFilter.Opponent), ObjectFilter.Targets(objects = targeted)))
             return Ability.Static(listOf(Mechanic.CostChange(what, arcanum.api.CostChange.More(ManaCost.parse(m.groupValues[2]) ?: return null, Value.Fixed(1)))),
                 affects = Affected.Objects(Objects.Self))
         }

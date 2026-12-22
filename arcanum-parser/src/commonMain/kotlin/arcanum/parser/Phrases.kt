@@ -2371,9 +2371,12 @@ internal object Tokens {
             if (m.groupValues[2] !in arcanum.api.PredefinedTokens.names) return null
             return (Numbers.count(m.groupValues[1]) ?: return null) to TokenSpec.Predefined(m.groupValues[2])
         }
-        val m = COUNTED.matchEntire(text) ?: return null
+        // war chunk 02: "a 2/2 Citizen creature token that's all colors", "a 3/3 Kavu creature token with trample that's all colors": the
+        // colours follow the token, none precede its type (CR 105.1, 111.3)
+        val allColors = ALL_COLORS.find(text)
+        val m = COUNTED.matchEntire(allColors?.let { text.removeRange(it.range) } ?: text) ?: return null
         val count = Numbers.count(m.groupValues[1]) ?: return null
-        val token = defined("a " + m.groupValues[2] + " token") ?: return null
+        val token = defined("a " + m.groupValues[2] + " token", allColors = allColors != null) ?: return null
         // znr chunk 06: 'with "This token can't block" and "At the beginning of your upkeep, this token deals 1 damage to you."' (each its own
         // ability, CR 111.4)
         val quotedList = QUOTED_LIST.matchEntire(m.groupValues[3])?.let {
@@ -2396,10 +2399,15 @@ internal object Tokens {
         return count to token.copy(face = token.face.copy(abilities = keywords))
     }
 
-    fun defined(text: String): TokenSpec.Defined? {
-        val m = TOKEN.matchEntire(text) ?: return null
+    /** [allColors]: the token is "all colors" and no colour word precedes its type (CR 105.1). */
+    fun defined(text: String, allColors: Boolean = false): TokenSpec.Defined? {
+        val m = (if (allColors) UNCOLORED_TOKEN else TOKEN).matchEntire(text) ?: return null
         // chunk 26: "colorless" has no colour indicator colours (CR 105.2c)
-        val colors = if (m.groupValues[2] == "colorless") emptyList() else m.groupValues[2].split(" and ").map { COLORS[it] ?: return null }
+        val colors = when {
+            allColors -> Color.all
+            m.groupValues[2] == "colorless" -> emptyList()
+            else -> m.groupValues[2].split(" and ").map { COLORS[it] ?: return null }
+        }
         val types = mutableListOf<CardType>()
         val subtypes = mutableListOf<Subtype>()
         for (word in m.groupValues[3].split(' ')) {
@@ -2428,6 +2436,9 @@ internal object Tokens {
     // one chunk 09
     private val KEYWORDS_AND_QUOTED = Regex("""([a-z][a-z0-9 ,]*?) and "(.+)"""")
     private val TOKEN = Regex("""an? (\d+/\d+|X/X|X/\d+|\d+/X) (\w+(?: and \w+)?) ([A-Z][A-Za-z ]+? creature) token""")
+    // war chunk 02: [TOKEN] with no colour word (the empty second group keeps its groups' numbers)
+    private val UNCOLORED_TOKEN = Regex("""an? (\d+/\d+|X/X|X/\d+|\d+/X) ()([A-Z][A-Za-z ]+? creature) token""")
+    private val ALL_COLORS = Regex(""" that(?:'s| are) all colors$""")
     private val COLORS = mapOf("white" to Color.White, "blue" to Color.Blue, "black" to Color.Black, "red" to Color.Red, "green" to Color.Green)
 
     /** dsk chunk 13: a colour word ("red"). */

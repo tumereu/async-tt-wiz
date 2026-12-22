@@ -212,6 +212,7 @@ class EclChunk12BlackTest {
             doing(Effect.Shuffle(Players.Active))),
     )
 
+    // reaudit2: "during an opponent's turn": the active player is an opponent, not merely "not your turn" (CR 800.4j, 102.3)
     @Test
     fun nightTerrorSeeder() = card(
         name = "Night Terror Seeder",
@@ -226,7 +227,7 @@ class EclChunk12BlackTest {
         Keyword.Flying,
         Keyword.Lifelink,
         triggered(youCast(ObjectFilter.Any), counters(target("creature"), 1, m1m1), targets = listOf(slot("creature", creature, min = 0)),
-            triggersOnlyIf = Condition.Not(Condition.YourTurn)),
+            triggersOnlyIf = Condition.PlayerMatches(Players.Active, PlayerFilter.Opponent)),
     )
 
     // CR 603.10a: the counters as it last existed; CR 611.2e: it has no abilities as it enters

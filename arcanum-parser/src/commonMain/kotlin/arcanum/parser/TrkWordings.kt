@@ -27,6 +27,9 @@ internal object Trk {
     // trk chunk 06: "target opponent may have you draw a card." (then "If they don't, …")
     // snc chunk 08: also "defending player may have you draw a card." (in an attack trigger)
     val TARGET_OPPONENT_MAY_HAVE_YOU = Regex("""([Tt]arget opponent|[Dd]efending player) may have you (.+)\.""")
+    // grn chunk 03: "Target opponent may have Risk Factor deal 4 damage to them." (this object deals it to that player if they choose; then "If that
+    // player doesn't, …")
+    val TARGET_PLAYER_MAY_HAVE_SELF_DEAL_TO_THEM = Regex("""[Tt]arget (opponent|player) may have (it|this [a-z]+|[A-Z][^ ]*(?: [^ ]+)*?) deal (.+) to them\.""")
     // trk chunk 06: "If her power is 4 or greater, instead draw a card." (the sentence before happens only if the condition is false)
     val IF_INSTEAD = Regex("""If (.+?), instead (.+)\.""")
     // trk chunk 07: "draw a card for every five creature types among non-Borg creatures you control."

@@ -254,9 +254,9 @@ class MkmChunk03CollectEvidenceTest {
         activated(cost(CostPart.Action(KeywordAction.CollectEvidence(n(6)), remember = "exiled")),
             untilEndOfTurn(Objects.Self, Mechanic.SetTypes(add = listOf(CardType.Artifact, CardType.Creature)))),
         triggered(attacksSelf,
-            Step.Choose(Choice.Objects(and(or(instant, sorcery), inZone(Zone.Exile), ObjectFilter.Is(Objects.Remembered("exiled"))), n(0), n(1)),
-                bind = "toCast", chooser = Players.You),
-            doing(Effect.Cast(Objects.Bound("toCast"), PlayKind.Cast, bind = "cast", caster = Players.You)),
+            // reaudit fixes 12: the spell's types, judged on the face it is cast as (CR 601.3e)
+            doing(Effect.Cast(Objects.Where(Objects.Remembered("exiled"), inZone(Zone.Exile)), PlayKind.Cast, bind = "cast", caster = Players.You, upTo = 1,
+                resultingSpell = or(instant, sorcery))),
             doing(Effect.ApplyMechanics(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Bound("cast")), to = Zone.Graveyard),
                 modify = listOf(Modification.ChangeDestination(Destination(Zone.Library, libraryPosition = -1))))), null, Duration.Indefinitely))),
         Keyword.Crew(2),

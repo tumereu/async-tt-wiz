@@ -103,11 +103,12 @@ class MshChunk19ArtifactsTest {
         Keyword.Ward(manaCost("{2}")),
         triggered(youAttack,
             Step.Do(Effect.LookAt(Objects.LibraryCards(Players.You, n(6), fromTop = true), Players.You, bind = "seen")),
-            Step.Choose(Choice.Objects(and(nonland, ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost,
-                Value.Of(NumericProperty.Power, Objects.Each(and(attacking, creatureYouControl)), Combine.Greatest))), n(0), n(1), from = Objects.Bound("seen")),
-                bind = "chosen", chooser = Players.You),
-            Step.Do(Effect.Cast(Objects.Bound("chosen"), PlayKind.Cast, withoutPaying = true, caster = Players.You)),
-            Step.Do(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true)))),
+            // reaudit fixes 12: the spell's mana value, judged on the face it is cast as (CR 601.3e); the rest are the cards looked at still
+            // in the library (CR 400.7)
+            Step.Do(Effect.Cast(Objects.Bound("seen"), PlayKind.Cast, withoutPaying = true, caster = Players.You, upTo = 1,
+                resultingSpell = and(nonland, ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost,
+                    Value.Of(NumericProperty.Power, Objects.Each(and(attacking, creatureYouControl)), Combine.Greatest))))),
+            Step.Do(Effect.Move(Objects.Where(Objects.Bound("seen"), ObjectFilter.InZone(Zone.Library)), Destination(Zone.Library, libraryPosition = -1, randomOrder = true)))),
     )
 
     @Test

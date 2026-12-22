@@ -46,7 +46,8 @@ class FdnChunk10aGetHaveTest {
             targets = listOf(slot("creature", creature))),
     )
 
-    // CR 613.4c (layer 7c), 205.3m (subtypes), 702.2 (deathtouch)
+    // CR 613.4c (layer 7c), 205.3m (subtypes), 702.2 (deathtouch); reaudit2: one static ability over both groups, so a creature in both (a
+    // Skeleton Zombie) gets +1/+1 once (CR 604.2, 611.3a)
     @Test
     fun deathBaron() = card(
         name = "Crypt Overseer",
@@ -55,8 +56,7 @@ class FdnChunk10aGetHaveTest {
         pt = "2/2",
         text = "Skeletons you control and other Zombies you control get +1/+1 and have deathtouch. (Any amount of damage they deal to a creature is enough to destroy it.)",
     ) parsesTo abilities(
-        static(pt(1, 1), has(Keyword.Deathtouch), affects = Objects.Each(and(sub("Skeleton"), you))),
-        static(pt(1, 1), has(Keyword.Deathtouch), affects = Objects.Each(and(another, sub("Zombie"), you))),
+        static(pt(1, 1), has(Keyword.Deathtouch), affects = Objects.Each(or(and(sub("Skeleton"), you), and(another, sub("Zombie"), you)))),
     )
 
     // CR 614.12 (as it enters), 105.1 (colors), 613.4c, 106.1b (mana of the chosen color)

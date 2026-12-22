@@ -438,6 +438,10 @@ object DefinitionChecks {
 
     private fun checkRoles(trigger: JsonElement?, parts: List<JsonElement>, found: MutableList<String>) {
         val events = ((trigger as? JsonObject)?.get("events") as? JsonArray)?.mapNotNull { (it as? JsonObject)?.typeName() } ?: return
+        checkRoles(events, parts, found)
+    }
+
+    private fun checkRoles(events: List<String>, parts: List<JsonElement>, found: MutableList<String>) {
         val allowed = events.flatMap { roles[it] ?: setOf("object") }.toSet()
         val used = mutableSetOf<String>()
         fun visit(element: JsonElement) {
@@ -447,7 +451,11 @@ object DefinitionChecks {
                     if (element.typeName() == "event") used += element.typeOf("role") ?: "object"
                     // A nested delayed trigger, or abilities granted here, have their own events.
                     if (element.typeName() == "delayed-trigger") return
-                    element.forEach { (key, value) -> if (key != "abilities") visit(value) }
+                    // war chunk 03: so do a replacement's "instead" instructions, run with the event it replaces (CR 614.1a, 614.6): Feather's
+                    // "exile that card instead … as it resolves", given to the spell its trigger saw cast, moves the replaced event's card
+                    val replaced = if (element.typeName() == "replacement") (element["event"] as? JsonObject)?.typeName() else null
+                    if (replaced != null) element["instead"]?.let { checkRoles(listOf(replaced), listOf(it), found) }
+                    element.forEach { (key, value) -> if (key != "abilities" && (replaced == null || key != "instead")) visit(value) }
                 }
                 is JsonPrimitive -> Unit
             }

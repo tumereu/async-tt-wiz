@@ -86,6 +86,10 @@ internal object Dmr {
     val duringCombat: arcanum.api.Condition = arcanum.api.Condition.Or(listOf(arcanum.api.TurnStep.BeginningOfCombat, arcanum.api.TurnStep.DeclareAttackers,
         arcanum.api.TurnStep.DeclareBlockers, arcanum.api.TurnStep.CombatDamage, arcanum.api.TurnStep.EndOfCombat).map { arcanum.api.Condition.StepIs(it) })
 
+    /** reaudit2: "during an opponent's turn" / "during each opponent's turn": the active player is an opponent, not merely "not your turn":
+     * a turn that goes on after its player left the game has no active player (CR 800.4j), and a teammate isn't an opponent (CR 102.3). */
+    val duringAnOpponentsTurn: arcanum.api.Condition = arcanum.api.Condition.PlayerMatches(arcanum.api.Players.Active, arcanum.api.PlayerFilter.Opponent)
+
     /** "The player with the most life": each player whose life total equals the greatest life total (CR 119.1). */
     // dmr fixes: Arboria
     val CANT_ATTACK_A_PLAYER_UNLESS_LAST_TURN = Regex("""(.+?) can't attack a player unless that player (.+) during their last turn\.""")

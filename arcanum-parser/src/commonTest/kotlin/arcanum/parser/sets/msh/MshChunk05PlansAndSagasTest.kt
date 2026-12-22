@@ -44,6 +44,12 @@ import kotlin.test.Test
  * mana value (CR 601.2c) and a fight with up to one other target.
  */
 class MshChunk05PlansAndSagasTest {
+    /** reaudit2: "sacrifice it. When you do, …": the reflexive trigger only if the Plan was sacrificed (it may have left the battlefield or
+     * changed control first, CR 603.12, 701.21a). */
+    private fun sacrificeItWhenYouDo(reflexive: Step): Array<Step> = arrayOf(
+        Step.Do(Effect.Sacrifice(Objects.Self, postBind = "done this way", by = Players.You)),
+        Step.If(Condition.NonEmpty("done this way"), then = listOf(reflexive)))
+
     @Test
     fun politicalLandslide() = card(
         name = "Political Landslide",
@@ -70,8 +76,8 @@ class MshChunk05PlansAndSagasTest {
         """,
     ) parsesTo abilities(
         triggered(arcanum.api.Trigger.On(EventPattern.Tap(creatureYouControl), oneOrMore = true), draw(1), discard(1), planCounter),
-        triggered(nthPlanCounter(4), sacrificeIt, reflexive(move(target("cards"), Zone.Hand),
-            targets = listOf(slot("cards", inYourGraveyard(or(instant, sorcery)), min = 0, max = 2)))),
+        triggered(nthPlanCounter(4), *sacrificeItWhenYouDo(reflexive(move(target("cards"), Zone.Hand),
+            targets = listOf(slot("cards", inYourGraveyard(or(instant, sorcery)), min = 0, max = 2))))),
     )
 
     // CR 724: controlling another player's turn
@@ -86,8 +92,8 @@ class MshChunk05PlansAndSagasTest {
         """,
     ) parsesTo abilities(
         triggered(secondCardEachTurn, create(villain2), planCounter),
-        triggered(nthPlanCounter(7), sacrificeIt, reflexive(Step.Do(Effect.ControlNextTurn(Players.Target("opponent"), Players.You)),
-            targets = listOf(targetOpponent))),
+        triggered(nthPlanCounter(7), *sacrificeItWhenYouDo(reflexive(Step.Do(Effect.ControlNextTurn(Players.Target("opponent"), Players.You)),
+            targets = listOf(targetOpponent)))),
     )
 
     // CR 608.2g: casting spells from among the exiled cards while the ability resolves
@@ -102,12 +108,12 @@ class MshChunk05PlansAndSagasTest {
         """,
     ) parsesTo abilities(
         triggered(enters(and(villainFilter, you)), loseLife(1, Players.Each(PlayerFilter.Opponent)), gainLife(1), planCounter),
-        triggered(nthPlanCounter(5), sacrificeIt, reflexive(
+        triggered(nthPlanCounter(5), *sacrificeItWhenYouDo(reflexive(
             move(Objects.LibraryCards(Players.Target("opponent"), n(5), fromTop = true), Zone.Exile, postBind = "exiled"),
             Step.Choose(Choice.Objects(nonland, n(0), n(2), from = Objects.Bound("exiled")), bind = "chosen", chooser = Players.You),
             Step.ForEach(arcanum.api.Each.Objects(Objects.Bound("chosen")), "card", listOf(
                 Step.Do(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, withoutPaying = true, caster = Players.You)))),
-            targets = listOf(targetOpponent))),
+            targets = listOf(targetOpponent)))),
     )
 
     // creature cards put into your graveyard from anywhere: one trigger for the batch
@@ -139,8 +145,8 @@ class MshChunk05PlansAndSagasTest {
         """,
     ) parsesTo abilities(
         triggered(youCast(noncreatureSpell), createTreasure(tapped = true), planCounter),
-        triggered(nthPlanCounter(4), sacrificeIt, reflexive(damage(Value.DividedShare, toAny),
-            targets = listOf(anyTarget.copy(max = n(2), divided = n(7))))),
+        triggered(nthPlanCounter(4), *sacrificeItWhenYouDo(reflexive(damage(Value.DividedShare, toAny),
+            targets = listOf(anyTarget.copy(max = n(2), divided = n(7)))))),
     )
 
     // CR 207.2c: landfall; CR 122.1b: an indestructible counter
@@ -155,8 +161,8 @@ class MshChunk05PlansAndSagasTest {
         """,
     ) parsesTo abilities(
         triggered(landfall, counters(target("creature")), planCounter, targets = listOf(slot("creature", creatureYouControl)), abilityWord = "Landfall"),
-        triggered(nthPlanCounter(4), sacrificeIt, reflexive(counters(target("creature"), 1, CounterKind.Keyword(Keyword.Indestructible.kind)),
-            targets = listOf(slot("creature", creatureYouControl)))),
+        triggered(nthPlanCounter(4), *sacrificeItWhenYouDo(reflexive(counters(target("creature"), 1, CounterKind.Keyword(Keyword.Indestructible.kind)),
+            targets = listOf(slot("creature", creatureYouControl))))),
     )
 
     // "You may put … If you don't, draw a card": nothing chosen means not done

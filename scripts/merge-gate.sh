@@ -165,13 +165,14 @@ PY
 
 slot=${ATW_GRADLE_SLOT:-$wt/arcanum-tools/set-work/bin/gradle-slot.sh}
 n=0
-# Over a long gate the gate's own Kotlin daemon can outgrow its 5 GB heap and spend its time collecting garbage: a
-# compile hung on it for 1h40m, another failed "GC overhead limit exceeded" (2026-12-15, three set lanes at once).
+# Over a long gate the gate's own Kotlin daemon can outgrow its heap and spend its time collecting garbage: a
+# compile hung on it for 1h40m, another failed "GC overhead limit exceeded" (2026-12-15, three set lanes at once);
+# 5 GB ran out compiling the whole parser and engine test suites while set lanes built (2026-12-22), so 7 GB.
 gate_daemon() { pgrep -f -- '^[^ ]*/java .*-Datw.kotlin.daemon=merge-gate .*KotlinCompileDaemon'; }
-gate_daemon_bloated() { # resident past 6 GB: the 5 GB heap full, plus the JVM's own memory
+gate_daemon_bloated() { # resident past 8 GB: the 7 GB heap full, plus the JVM's own memory
     local p kb
     for p in $(gate_daemon); do
-        kb=$(ps -o rss= -p "$p" 2>/dev/null) && [ "${kb:-0}" -gt 6291456 ] && return 0
+        kb=$(ps -o rss= -p "$p" 2>/dev/null) && [ "${kb:-0}" -gt 8388608 ] && return 0
     done
     return 1
 }
@@ -202,7 +203,7 @@ stage() { # stage <name> <gradle arguments...>
     say "[$name] gradle $*"
     # The gate compiles with a Kotlin daemon of its own: sharing the machine's daemon with workers' builds ran it out of
     # memory on the web build (2026-11-19), a failure that says nothing about the branch.
-    set -- "-Pkotlin.daemon.jvmargs=-Xmx5g -Datw.kotlin.daemon=merge-gate" "$@"
+    set -- "-Pkotlin.daemon.jvmargs=-Xmx7g -Datw.kotlin.daemon=merge-gate" "$@"
     run_slot "$@"
     rc=$?
     # The kept worktree's Kotlin incremental caches can go stale after a large merge ("Incremental compilation failed");

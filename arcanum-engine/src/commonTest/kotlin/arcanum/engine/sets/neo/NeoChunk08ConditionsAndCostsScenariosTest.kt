@@ -303,8 +303,9 @@ class NeoChunk08ConditionsAndCostsScenariosTest {
         allPass()
         val options = (pending as Decision.ChooseObjects).options
         assertEquals(2, options.size)
-        alice.chooses(musing, drain)
-        if (pending is Decision.ChooseObjects) alice.chooses(musing, drain)
+        // reaudit fixes 12: one at a time, each within what the ones before left of the total (CR 601.3e, 608.2g)
+        alice.chooses(musing)
+        alice.chooses(drain)
         resolveAll()
         expect {
             alice.hand.size shouldBe 2

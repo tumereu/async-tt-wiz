@@ -117,6 +117,11 @@ sealed interface Effect {
      * control", CR 608.2d). */
     @Serializable @SerialName("put-counters") data class PutCounters(
         val objects: Objects, val kind: CounterKind, val amount: Value, val distributed: Boolean = false,
+        // reaudit2
+        /** Names the objects at least one counter was actually put on, not those it couldn't be put on (one that left its zone, or a
+         * "can't" or replacement that put none): "If you put +1/+1 counters on five Dragons this way", "put a +1/+1 counter on it. When you
+         * do" (CR 609.3, 603.12). */
+        val postBind: String? = null,
     ) : Effect
     /** Remove [amount] counters of [kind] (any kind when null) from each of [objects]; [bind] names the number removed ("Draw
      * that many cards", dgm); mh3: also from each of [players] ("remove a counter from another target permanent or opponent": a player's
@@ -401,11 +406,19 @@ sealed interface Effect {
         // neo fixes
         /** "You may cast a creature spell from among …": [caster] chooses up to this many of [objects] to cast, among those that would
          * become a spell matching [resultingSpell]; a card exiled face down is judged as the spell it would be, and is among them only
-         * if [caster] may look at it (CR 406.3b). Null: each of [objects] is cast. */
+         * if [caster] may look at it (CR 406.3b). Null: each of [objects] is cast, unless [anyNumber]. */
         val upTo: Int? = null,
         // stx
         /** "It costs {4} less to cast this way": a change to the total cost of the spell cast by this effect (CR 601.2f). */
         val costChange: CostChange? = null,
+        // reaudit fixes 12
+        /** "You may cast any number of spells … from among …": [caster] chooses any number of [objects] to cast, judged as [upTo] judges
+         * them; [upTo] isn't used (CR 608.2g). */
+        val anyNumber: Boolean = false,
+        /** "… spells with total mana value 6 or less": the spells cast have [Choice.TotalLimit.property] adding up to at most
+         * [Choice.TotalLimit.atMost], each spell's own on the Stack, the face or half it is cast as (CR 601.3e, 709.3a, 712.8c, 716.3a);
+         * [caster] then chooses and casts them one at a time, each within what is left (CR 608.2g). */
+        val totalAtMost: Choice.TotalLimit? = null,
     ) : Effect
     /** "When you do, …" (CR 603.12): a reflexive triggered ability, put on the Stack as its own item, targets chosen
      * then. Placed inside a [Step.If] on what was done. It triggers once per time the action is taken, but only once

@@ -165,9 +165,9 @@ class FraCardsScenariosTest {
         // targets: one of each type
         answer(Answer.Targets(listOf(target(shock), target(ox), target(study))))
         resolveStackFully()
-        alice.chooses("Wide Ox", "Deep Study")
-        // CR 608.2g: and the order to cast them in
-        alice.chooses("Wide Ox", "Deep Study")
+        // CR 608.2g: in the order chosen; reaudit fixes 12: one at a time, each within what the ones before left of the total (CR 601.3e)
+        alice.chooses("Wide Ox")
+        alice.chooses("Deep Study")
         resolveStackFully()
         expect {
             alice.hand.size shouldBe 2

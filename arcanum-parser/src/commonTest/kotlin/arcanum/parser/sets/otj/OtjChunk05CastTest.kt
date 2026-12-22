@@ -99,7 +99,8 @@ class OtjChunk05CastTest {
         triggered(yourEndStep, create(creatureToken("Spirit", listOf(Color.White), 2, 2, abilities = listOf(Keyword.Flying))), interveningIf = noSpellFromHand),
     )
 
-    // CR 601.2f, 118.7, 702.170a: plotting is the special action of plot
+    // CR 601.2f, 118.7, 702.170a: plotting is the special action of plot; reaudit2: "from your graveyard" is a card you own (CR 400.3), "from
+    // exile" any card cast from exile
     @Test
     fun docBrambleWilyHealer() = card(
         name = "Doc Bramble, Wily Healer",
@@ -111,7 +112,7 @@ class OtjChunk05CastTest {
             Plotting cards from your hand costs {2} less.
         """,
     ) parsesTo abilities(
-        static(Mechanic.CostChange(and(spellFilter, you, or(ObjectFilter.WasCast(Zone.Graveyard), ObjectFilter.WasCast(Zone.Exile))),
+        static(Mechanic.CostChange(and(spellFilter, you, or(and(ObjectFilter.WasCast(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)), ObjectFilter.WasCast(Zone.Exile))),
             CostChange.Less(ManaCost.parse("{2}")!!, n(1)))),
         static(Mechanic.CostChange(and(ObjectFilter.AbilityOf(source = ObjectFilter.InZone(Zone.Hand), keyword = Keyword.Plot.Kind), you),
             CostChange.Less(ManaCost.parse("{2}")!!, n(1)))),
@@ -201,10 +202,14 @@ class OtjChunk05CastTest {
         Keyword.Flying,
         Keyword.Lifelink,
         triggered(youCast(not(ObjectFilter.WasCast(Zone.Hand))),
-            Step.Choose(Choice.Objects(and(permanentCard, nonland,
-                ObjectFilter.ManaValue(Comparison.AtMost, Value.Of(NumericProperty.ManaValue, Objects.EventObject(EventRole.Object), Combine.Single)),
-                inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), n(0), n(1)), bind = "card", chooser = Players.You),
-            doing(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, withoutPaying = true, bind = "spell", caster = Players.You)),
+            // reaudit fixes 12: the spell's types and mana value, judged on the face it is cast as (CR 601.3e; a permanent spell is never a
+            // land, CR 110.4b)
+            doing(Effect.Cast(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))), PlayKind.Cast,
+                withoutPaying = true, bind = "spell", caster = Players.You, upTo = 1,
+                resultingSpell = and(ObjectFilter.Or(listOf(arcanum.api.CardType.Artifact, arcanum.api.CardType.Battle, arcanum.api.CardType.Creature,
+                    arcanum.api.CardType.Enchantment, arcanum.api.CardType.Planeswalker).map { ObjectFilter.Type(it) }),
+                    ObjectFilter.Category(arcanum.api.ObjectCategory.Spell),
+                    ObjectFilter.ManaValue(Comparison.AtMost, Value.Of(NumericProperty.ManaValue, Objects.EventObject(EventRole.Object), Combine.Single))))),
             ifThen(Condition.Not(Condition.NonEmpty("spell")),
                 Step.Choose(Choice.Objects(and(land, inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), n(0), n(1)), bind = "chosen", chooser = Players.You),
                 move(Objects.Bound("chosen"), Zone.Battlefield))),

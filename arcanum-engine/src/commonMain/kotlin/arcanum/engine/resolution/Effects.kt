@@ -1115,7 +1115,11 @@ internal object Effects {
         val searcher = scope.players(effect.searcher).firstOrNull() ?: scope.actor
         val found = mutableListOf<ObjectId>()
         scope.players(effect.library).forEach { owner ->
-            val zones = if (effect.zonesChosen) searchedZones(scope, searcher, effect.zones) else effect.zones
+            // war chunk 03: a library its searcher can't search (Ashiok, Dream Render) isn't searched; a graveyard or hand still is, and the
+            // instruction's other parts (a shuffle) still happen (CR 101.2, 609.3)
+            val allowed = effect.zones.filter { it != Zone.Library || !cantSearchLibrary(act, searcher, owner, scope.cause.controller) }
+            if (allowed.isEmpty()) return@forEach
+            val zones = if (effect.zonesChosen) searchedZones(scope, searcher, allowed) else allowed
             val cards = zones.flatMap { act.state.zone(it, owner) }
             act.show(searcher, cards)
             if (Zone.Library in zones) act.record(Change.Happened(GameEvent.Searched(searcher, owner)))
@@ -1146,6 +1150,14 @@ internal object Effects {
         if (effect.reveal && found.isNotEmpty()) act.record(Change.Happened(GameEvent.Revealed(searcher, found)))
         scope.bind(effect.bind, NamedValue.Objects(found))
     }
+
+    /** war chunk 03: whether [searcher] can't search [owner]'s library for a spell or ability [causer] controls ([Mechanic.CantSearchLibraries] on
+     * the searcher, CR 701.23, 101.2). */
+    private fun cantSearchLibrary(act: arcanum.engine.action.Act, searcher: PlayerId, owner: PlayerId, causer: PlayerId): Boolean =
+        act.view().players[searcher]?.mechanics.orEmpty().any { applied ->
+            val m = applied.mechanic as? Mechanic.CantSearchLibraries ?: return@any false
+            (!m.ownLibraryOnly || owner == searcher) && (!m.onlyCausedByThemselves || causer == searcher)
+        }
 
     /** "Put them back in any order" (CR 401.4): the chooser's order, first on top. */
     private fun reorder(scope: Scope, effect: Effect.Reorder) {
@@ -1216,16 +1228,19 @@ internal object Effects {
             val shares = (act.ask { id ->
                 arcanum.engine.decision.Decision.Divide(id, scope.you, scope.self, total, ids.map { TargetRef.Object(it) }, 1)
             } as Answer.Division).shares
-            shares.forEach { s -> Actions.putCounters(act, scope.cause, s.target, effect.kind, s.amount) }
+            val got = shares.filter { s -> Actions.putCounters(act, scope.cause, s.target, effect.kind, s.amount) > 0 }
+            scope.bind(effect.postBind, NamedValue.Objects(got.mapNotNull { (it.target as? TargetRef.Object)?.id }))
             return
         }
         // eoe: the amount is worked out once, before any counter is put ("put X +1/+1 counters on each creature you control, where X is
         // this creature's power", CR 608.2h), unless each object has its own divided share
         val once = if (divided.isEmpty()) scope.value(effect.amount) else null
-        ids.forEach { id ->
+        // reaudit2: the objects counters were actually put on ("If you put +1/+1 counters on five Dragons this way", CR 609.3, 603.12)
+        val got = ids.filter { id ->
             val share = divided.firstOrNull { it.target == TargetRef.Object(id) }?.amount
-            Actions.putCounters(act, scope.cause, TargetRef.Object(id), effect.kind, once ?: scope.eval(dividedShare = share).value(effect.amount))
+            Actions.putCounters(act, scope.cause, TargetRef.Object(id), effect.kind, once ?: scope.eval(dividedShare = share).value(effect.amount)) > 0
         }
+        scope.bind(effect.postBind, NamedValue.Objects(got))
     }
 
     // ---- Tokens, copies, emblems

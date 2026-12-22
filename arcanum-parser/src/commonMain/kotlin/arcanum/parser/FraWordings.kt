@@ -69,7 +69,7 @@ internal object Fra {
     val COSTS_X_LESS_WHERE = Regex("""(.+?) costs \{X\} less to cast, where X is (.+)\.""")
     val COSTS_LESS_IF = Regex("""(.+?) costs ((?:\{[^}]+\})+) less to cast if (.+?)\.""") // snc chunk 07: the condition without "if"
     val GETS_FOR_EVERY = Regex("""(.+?) gets \+(\d+)/\+(\d+) for every (\w+) (cards in your graveyard)\.""")
-    val COUNTERS_PLUS = Regex("""If one or more (\S+) counters would be put on (an? .+?), that many plus (\w+) (\S+) counters are put on (?:it|that permanent|that creature) instead\.""") // mom: "that permanent"
+    val COUNTERS_PLUS = Regex("""If one or more (\S+) counters would be put on (.+?), that many plus (\w+) (\S+) counters are put on (?:it|that permanent|that creature) instead\.""") // mom: "that permanent"
     // trk chunk 09: also any tokens ("If one or more tokens would be created under your control, that many 3/3 … tokens are created instead.")
     val TOKENS_CREATED_INSTEAD = Regex("""If one or more (?:(.+?) )?tokens would be created under your control, that many (.+? creature) tokens(?: with (.+))? are created instead\.""")
     val ENCHANTED_IS_CREATURE_WITH_BASE = Regex("""Enchanted (?:permanent|artifact) is an? (?:([A-Z][a-z]+(?: [A-Z][a-z]+)*) )?creature with base power and toughness (\d+)/(\d+) in addition to its other types\.""")

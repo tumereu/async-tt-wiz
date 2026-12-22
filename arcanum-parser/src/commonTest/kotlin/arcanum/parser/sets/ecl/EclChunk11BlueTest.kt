@@ -290,7 +290,9 @@ class EclChunk11BlueTest {
         """,
     ) parsesTo abilities(
         costsLess("{2}", n(1), condition = Condition.Exists(and(creature, attacking,
-            ObjectFilter.Where(Condition.PlayerMatches(Players.DefendingPlayerOf(Objects.Tested), PlayerFilter.You))), atLeast = 1)),
+            // reaudit: attacking you, not a planeswalker you control or a battle you protect (CR 506.3, 508.1b)
+            ObjectFilter.Where(Condition.PlayerMatches(Players.DefendingPlayerOf(Objects.Tested), PlayerFilter.You)),
+            ObjectFilter.Where(Condition.Compare(Value.Count(Objects.AttackedBy(Objects.Tested)), Comparison.Equal, n(0)))), atLeast = 1)),
         spell(*ownerChooses(target("permanent"), "top", 0, "bottom", -1).toTypedArray(), targets = listOf(slot("permanent", or(spellFilter, creature)))),
     )
 

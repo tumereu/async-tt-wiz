@@ -304,8 +304,9 @@ object OracleParser {
                     val m = PAWPRINT_MODE.matchEntire(modeLine)!!
                     sentences.instructions(m.groupValues[2])?.let { arcanum.api.Mode(it, text = modeLine, pawprints = m.groupValues[1].length / 3) }
                 }
+                // reaudit: "any number of modes" within the limit, none included (CR 700.2i, 107.1c)
                 result += if (limit != null && options.isNotEmpty() && options.all { it != null }) Ability.Spell(arcanum.api.Instructions(modes = arcanum.api.Modes(
-                    options.filterNotNull(), min = 1, max = limit, repeatable = true, pawprintLimit = limit, chooser = arcanum.api.Players.You)))
+                    options.filterNotNull(), min = 0, max = limit, repeatable = true, pawprintLimit = limit, chooser = arcanum.api.Players.You)))
                     else Ability.Unparsed(printed)
                 raws += printed
                 continue

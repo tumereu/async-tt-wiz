@@ -149,7 +149,8 @@ class EldChunk14CountersTokensDamageDestroyTest {
         """,
     ) parsesTo abilities(
         Keyword.Menace,
-        activated(cost(mana("{B/R}{B/R}{B/R}"), sacrificeA(and(another, or(creature, artifact)))), damage(2, toObjects(target("permanent"))),
+        // reaudit: "another" belongs to "creature" only, "an artifact" has its own article (CR 608.2c)
+        activated(cost(mana("{B/R}{B/R}{B/R}"), sacrificeA(or(and(another, creature), artifact))), damage(2, toObjects(target("permanent"))),
             targets = listOf(creatureOrPlaneswalkerSlot)),
     )
 

@@ -323,8 +323,10 @@ class LtrChunk08RedTest {
         activated(cost(mana("{2}{R}")),
             move(Objects.LibraryCards(Players.You, n(1), fromTop = true), Zone.Exile, postBind = "exiled"),
             doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("exiled")), Duration.EndOfTurn)),
-            doing(Effect.CreateDelayedTrigger(Trigger.On(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Bound("exiled")), from = Zone.Exile)),
-                Instructions(steps = listOf(damage(2, arcanum.api.Recipients(players = Players.Each(PlayerFilter.Any)))))))),
+            // reaudit: you casting or playing that card from exile this turn, once (CR 603.7b, glossary "Play")
+            doing(Effect.CreateDelayedTrigger(Trigger.On(listOf(EventPattern.Cast(ObjectFilter.Is(Objects.Bound("exiled")), PlayerFilter.You, from = Zone.Exile),
+                EventPattern.PlayLand(ObjectFilter.Is(Objects.Bound("exiled")), PlayerFilter.You, from = Zone.Exile))),
+                Instructions(steps = listOf(damage(2, arcanum.api.Recipients(players = Players.Each(PlayerFilter.Any))))), duration = Duration.EndOfTurn))),
     )
 
     // CR 702.41a: affinity for Humans; "if this creature attacked this turn", "If you do"

@@ -1,5 +1,6 @@
 package arcanum.parser.sets.mh2
 
+import arcanum.api.CardType
 import arcanum.api.Ability
 import arcanum.api.Choice
 import arcanum.api.Color
@@ -107,7 +108,12 @@ class Mh2Chunk15TimeshiftedTest {
         text = "{W}, Sacrifice this enchantment: Exile target creature that's attacking you or a planeswalker you control.",
     ) parsesTo abilities(
         activated(cost(mana("{W}"), sacrificeSelf), move(target("permanent"), Zone.Exile), targets = listOf(slot("permanent", and(creature, attacking,
-            ObjectFilter.Where(Condition.PlayerMatches(Players.DefendingPlayerOf(Objects.Tested), PlayerFilter.You)))))),
+            // reaudit: you (no planeswalker or battle attacked) or a planeswalker you control, never a battle you protect (CR 506.3, 508.1b)
+            ObjectFilter.Where(Condition.Or(listOf(
+                Condition.And(listOf(Condition.PlayerMatches(Players.DefendingPlayerOf(Objects.Tested), PlayerFilter.You),
+                    Condition.Compare(Value.Count(Objects.AttackedBy(Objects.Tested)), Comparison.Equal, n(0)))),
+                Condition.Compare(Value.Count(Objects.Where(Objects.AttackedBy(Objects.Tested), and(ObjectFilter.Type(CardType.Planeswalker), you))),
+                    Comparison.AtLeast, n(1))))))))),
     )
 
     @Test

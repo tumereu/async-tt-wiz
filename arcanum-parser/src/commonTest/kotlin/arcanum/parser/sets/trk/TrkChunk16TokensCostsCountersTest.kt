@@ -117,7 +117,9 @@ class TrkChunk16TokensCostsCountersTest {
         """,
     ) parsesTo abilities(
         costLess("{2}", n(1), Condition.Exists(and(creature, attacking,
-            ObjectFilter.Where(Condition.PlayerMatches(Players.DefendingPlayerOf(Objects.Tested), PlayerFilter.You))), atLeast = 1)),
+            // reaudit: attacking you, not a planeswalker you control or a battle you protect (CR 506.3, 508.1b)
+            ObjectFilter.Where(Condition.PlayerMatches(Players.DefendingPlayerOf(Objects.Tested), PlayerFilter.You)),
+            ObjectFilter.Where(Condition.Compare(Value.Count(Objects.AttackedBy(Objects.Tested)), Comparison.Equal, n(0)))), atLeast = 1)),
         spell(pump(Objects.Each(creatureYouControl), 2, 0)),
     )
 

@@ -227,7 +227,8 @@ class LtrChunk12MulticoloredTest {
         pt = "*/*",
     ) parsesTo abilities(
         Ability.Static(listOf(Mechanic.SetPowerToughness(count(and(land, you)), count(and(land, you)))), affects = Affected.Objects(Objects.Self), characteristicDefining = true),
-        triggered(attacksSelf, Step.Pay(cost(sacrificeA(and(another, or(creature, token)))), payer = Players.You, bind = "paid"),
+        // reaudit: "another" belongs to "creature" only; "a token" has its own article (rules of English, CR 608.2c)
+        triggered(attacksSelf, Step.Pay(cost(sacrificeA(or(and(another, creature), token))), payer = Players.You, bind = "paid"),
             Step.If(Condition.Did("paid"), then = listOf(doing(Effect.ReflexiveTrigger(Instructions(targets = listOf(slot("creature", creatureOpponentControls)),
                 steps = listOf(pump(target("creature"), -2, -2)))))))),
     )

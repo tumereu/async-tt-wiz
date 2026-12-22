@@ -206,7 +206,8 @@ class ThbChunk10ApplyTest {
         pt = "4/5",
         text = "{R}, Sacrifice another creature or an enchantment: This creature gets +1/+0 and gains menace until end of turn. (It can't be blocked except by two or more creatures.)",
     ) parsesTo abilities(
-        activated(cost(mana("{R}"), sacrificeA(and(another, or(creature, enchantment)))), pump(Objects.Self, 1, 0, has(Keyword.Menace))),
+        // reaudit: "another" belongs to "creature" only, "an enchantment" has its own article (CR 608.2c)
+        activated(cost(mana("{R}"), sacrificeA(or(and(another, creature), enchantment))), pump(Objects.Self, 1, 0, has(Keyword.Menace))),
     )
 
     // CR 701.21 (sacrifice), 603.2: any permanent you sacrifice; 702.7 (first strike)
@@ -222,7 +223,8 @@ class ThbChunk10ApplyTest {
         """,
     ) parsesTo abilities(
         triggered(on(EventPattern.Sacrifice(you)), pump(Objects.Self, 2, 0)),
-        activated(cost(mana("{2}"), sacrificeA(and(another, or(creature, enchantment)))), gains(Objects.Self, Keyword.FirstStrike)),
+        // reaudit: "another" belongs to "creature" only (CR 608.2c)
+        activated(cost(mana("{2}"), sacrificeA(or(and(another, creature), enchantment))), gains(Objects.Self, Keyword.FirstStrike)),
     )
 
     // CR 603.2 + 603.4 (intervening if), 507.1 (each combat), 702.19 (trample)

@@ -1,5 +1,6 @@
 package arcanum.parser.sets.ltr
 
+import arcanum.api.PlayerFilter
 import arcanum.api.Comparison
 import arcanum.api.Condition
 import arcanum.api.CostObjects
@@ -108,7 +109,7 @@ class LtrChunk02WhiteTest {
         pt = "1/1",
     ) parsesTo abilities(
         triggered(entersSelf, createFood()),
-        triggered(on(EventPattern.CreateToken(you)), counters(target("creature")), targets = listOf(slot("creature", and(another, creature, you)))),
+        triggered(on(EventPattern.CreateToken(ObjectFilter.OwnedBy(PlayerFilter.You))), counters(target("creature")), targets = listOf(slot("creature", and(another, creature, you)))),
     )
 
     // CR 201.5c (set check): a legendary card's shortened name is its name before " of " ("Marigold Thistle")
@@ -124,7 +125,7 @@ class LtrChunk02WhiteTest {
         pt = "1/1",
     ) parsesTo abilities(
         triggered(entersSelf, createFood()),
-        triggered(on(EventPattern.CreateToken(you)), counters(target("creature")), targets = listOf(slot("creature", and(another, creature, you)))),
+        triggered(on(EventPattern.CreateToken(ObjectFilter.OwnedBy(PlayerFilter.You))), counters(target("creature")), targets = listOf(slot("creature", and(another, creature, you)))),
     )
 
     // CR 400.7: the card the permanent became as it went to the graveyard this turn

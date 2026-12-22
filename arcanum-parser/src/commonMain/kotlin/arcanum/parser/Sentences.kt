@@ -3329,6 +3329,10 @@ internal class Sentences(
             .let { c ->
                 // tdm chunk 11: "Whenever a creature you control enters, if you cast it, …": it is the creature that entered (CR 603.4)
                 val enters = trigger.events.singleOrNull() as? EventPattern.ZoneChange
+                // rna chunk 04: "if you cast it during your main phase" is asked of this object's own spell (CR 400.7d): about any other object
+                // (another creature entering, a spell cast) it isn't read
+                if (c is arcanum.api.Condition.AsCast && conditional?.groupValues?.get(1)?.contains("cast it") == true &&
+                    trigger.events.any { (it as? EventPattern.ZoneChange)?.objects != ObjectFilter.Is(Objects.Self) }) return null
                 if (c == arcanum.api.Condition.CastFrom(null, Objects.Self) && enters != null && enters.to == Zone.Battlefield && enters.objects != ObjectFilter.Is(Objects.Self))
                     arcanum.api.Condition.CastFrom(null, Objects.EventObject(EventRole.After))
                 // rvr chunk 03: "if it entered from your graveyard or you cast it from your graveyard" when this or another creature enters:
@@ -8944,6 +8948,15 @@ internal class Sentences(
                     ?: Value.Announced(name = "X").takeIf { t.groupValues[1] == "X" } ?: return null
                 listOf(Step.Do(create.copy(count = count)))
             }
+            // rna chunk 04: Incubation Druid: "If this creature has a +1/+1 counter on it, add three mana of that type instead.": the same mana,
+            // another amount, read as the mana ability resolves (one instruction, so its type is still chosen as it's activated; CR 605.3b, 106.7)
+            Rna.ADD_N_MANA_OF_THAT_TYPE.matchEntire(m.groupValues[2])?.let { t ->
+                context.it = outerIt
+                val add = effect as? Effect.AddMana ?: return null
+                val kind = add.mana.kind as? ManaKind.AsCouldProduce ?: return null
+                val n = Numbers.count(t.groupValues[1]) ?: return null
+                return steps.dropLast(1) + Step.Do(add.copy(mana = add.mana.copy(kind = kind.copy(amount = Value.If(condition, Value.Fixed(n), kind.amount)))))
+            }
             val before = context.targets.size
             val then = try { more ?: effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) } finally { context.it = outerIt } ?: return null
             // dmu chunk 08: "Exile target artifact or enchantment. If this spell was kicked, exile target nonland permanent instead.": a target
@@ -11578,8 +11591,10 @@ internal class Sentences(
             context.thatMuch = Value.Count(Objects.Bound("moved"))
             return listOf(Step.Do(Effect.Move(context.them ?: return null, Destination(zone), postBind = "moved")))
         }
-        ADD_AS_SACRIFICED_COULD.matchEntire(sentence)?.let {
-            return listOf(Step.Do(Effect.AddMana(ManaProduction(ManaKind.AsCouldProduce(ObjectFilter.Is(Objects.Bound(SACRIFICED)), amount = Value.Fixed(1))), players = Players.You)))
+        // rna chunk 04: also "Add one mana of any type that a land you control could produce." (Incubation Druid; CR 106.7)
+        ADD_AS_SACRIFICED_COULD.matchEntire(sentence)?.let { m ->
+            val lands = if (m.groupValues[1].isEmpty()) ObjectFilter.Is(Objects.Bound(SACRIFICED)) else Filters.noun(m.groupValues[1].removeArticle()) ?: return null
+            return listOf(Step.Do(Effect.AddMana(ManaProduction(ManaKind.AsCouldProduce(lands, amount = Value.Fixed(1))), players = Players.You)))
         }
         // chunk 20: "It deals 2 damage to any target." before any target is named: "it" is the source itself.
         if (sentence.startsWith("It deals ") && context.targets.isEmpty()) effect("This card" + sentence.removePrefix("It"), context)?.let { return it }
@@ -19646,7 +19661,7 @@ internal class Sentences(
         val IF_ITS_A = Regex("""If it(?:'s| (isn't)) an? (.+?), (.+)""")
         // eld chunk 01a: also "those cards" (as "them")
         val PUT_IT_INTO = Regex("""(?:Put|Return) (it|them|that card|those cards) (?:into|to) (?:your|its owner's|their owner's|their owners'|their) (hand|graveyard)s?\.""")
-        val ADD_AS_SACRIFICED_COULD = Regex("""Add one mana of any type the sacrificed \w+ could produce\.""")
+        val ADD_AS_SACRIFICED_COULD = Regex("""Add one mana of any type (?:the sacrificed \w+|that (an? .+?)) could produce\.""")
         // chunk 26
         // inr chunk 01: also keywords before the quoted ability ("Creatures you control have haste and "{T}: …"")
         val HAVE_QUOTED = Regex("""(.+) have (?:([a-z ,]+?) and )?"(.+)"""")

@@ -11,4 +11,6 @@ internal object Rna {
     // rna chunk 01: Tithe Taker: "Spells your opponents cast cost {1} more to cast and abilities your opponents activate cost {1} more to activate
     // unless they're mana abilities." (one static ability with both cost changes)
     val CAST_AND_ACTIVATE_COSTS = Regex("""(.+? cost (?:\{[^}]+\})+ (?:more|less) to cast) and ((?:activated )?abilities .+ to activate(?: unless they're mana abilities)?)\.""")
+    // rna chunk 04: Incubation Druid: "add three mana of that type" after "Add one mana of any type that … could produce" (CR 106.7)
+    val ADD_N_MANA_OF_THAT_TYPE = Regex("""add (\w+) mana of that type""")
 }

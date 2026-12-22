@@ -687,7 +687,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                     filter.players?.let { p -> (targets[0] as? TargetRef.Player)?.id?.let { matches(p, it) } } == true)
             }
             // mh2: one of its mana abilities could add mana of that kind (CR 106.7)
-            is ObjectFilter.CouldProduce -> c != null && couldProduce(c, filter.mana)
+            is ObjectFilter.CouldProduce -> c != null && couldProduce(c, filter.mana, id)
             // mh2: its mana cost is exactly that (CR 202.1)
             is ObjectFilter.HasManaCost -> c?.manaCost == filter.cost
         }
@@ -912,7 +912,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     /** mh2: whether one of [c]'s mana abilities (those its basic land types give included, CR 305.6) adds mana of [mana]'s kind, one symbol:
      * a colour or colourless (CR 106.7). */
-    private fun couldProduce(c: Characteristics, mana: arcanum.api.ManaCost): Boolean {
+    /** [id]: the object [c] is, so that "any type that a land you control could produce" can read its controller's lands; null for a land
+     * that ability asks about, whose own such ability isn't followed further, as in [arcanum.engine.mana.Mana.yields] (CR 106.7). */
+    private fun couldProduce(c: Characteristics, mana: arcanum.api.ManaCost, id: ObjectId? = null): Boolean {
         val symbol = mana.symbols.singleOrNull() ?: return false
         val color = (symbol as? arcanum.api.ManaSymbol.Colored)?.color
         val colorless = symbol is arcanum.api.ManaSymbol.Colorless
@@ -927,7 +929,12 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                     }
                     is arcanum.api.ManaKind.Choose -> color != null && (kind.colors == null || kind.colors!!.flatMap { colors(it) }.contains(color))
                     is arcanum.api.ManaKind.EachColorAmong -> color != null
-                    is arcanum.api.ManaKind.AsCouldProduce, is arcanum.api.ManaKind.SameAsProduced -> false
+                    // rna chunk 04: "any type that a land you control could produce" (a Reflecting Pool): what those other lands could produce
+                    // (CR 106.7)
+                    is arcanum.api.ManaKind.AsCouldProduce -> id != null && controllerOf(id)?.let { you ->
+                        with(ctx.copy(you = you, self = id)).each(kind.filter).any { other -> other != id && characteristics(other)?.let { couldProduce(it, mana) } == true }
+                    } == true
+                    is arcanum.api.ManaKind.SameAsProduced -> false
                 }
             }
         }

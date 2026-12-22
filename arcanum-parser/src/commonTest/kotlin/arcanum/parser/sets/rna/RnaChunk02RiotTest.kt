@@ -37,7 +37,7 @@ class RnaChunk02RiotTest {
     ) parsesTo abilities(
         Keyword.Riot,
         Keyword.Trample,
-        playerStatic(Mechanic.CantBeTargeted(by = opponents), condition = Condition.YourTurn),
+        playerStatic(Mechanic.CantBeTargeted(by = opponents, hexproof = true), condition = Condition.YourTurn),
         static(has(Keyword.Hexproof), condition = Condition.YourTurn),
     )
 

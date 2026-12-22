@@ -325,7 +325,8 @@ sealed interface Mechanic {
         val then: Destination? = null, val thenInsteadOf: Zone? = null, val manaAsAnyColor: Boolean = false,
         /** Who may play them: [PlayerFilter.You], or "any player may cast" (Aluren). */
         val holder: PlayerFilter,
-        /** Only by its [viaAlternative] alternative cost ("cast it from your graveyard using its bestow ability"). */
+        /** Only by its [viaAlternative] alternative cost ("cast it from your graveyard using its bestow ability"). With a [cost], that is
+         * the keyword's (a card cast for its madness cost as an effect tells its owner they may, [Effect.Cast.keyword]). */
         @Serializable(with = KeywordKindSerializer::class) val viaAlternative: KeywordKind? = null,
         /** What a spell cast with this permission and the permanent it becomes get ("If you cast a spell this way, that
          * creature enters with a finality counter on it", CR 400.7d); [Objects.Affected] in them is that spell (as

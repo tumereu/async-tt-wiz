@@ -428,6 +428,10 @@ sealed interface Effect {
          * [Choice.TotalLimit.atMost], each spell's own on the Stack, the face or half it is cast as (CR 601.3e, 709.3a, 712.8c, 716.3a);
          * [caster] then chooses and casts them one at a time, each within what is left (CR 608.2g). */
         val totalAtMost: Choice.TotalLimit? = null,
+        // cr 02
+        /** The keyword whose cost [cost] is (madness, CR 702.35a-b; miracle, CR 702.94a): the spell was cast for that keyword's cost ("if
+         * this spell's madness cost was paid", [Condition.Paid]). */
+        @Serializable(with = KeywordKindSerializer::class) val keyword: KeywordKind? = null,
     ) : Effect
     /** "When you do, …" (CR 603.12): a reflexive triggered ability, put on the Stack as its own item, targets chosen
      * then. Placed inside a [Step.If] on what was done. It triggers once per time the action is taken, but only once

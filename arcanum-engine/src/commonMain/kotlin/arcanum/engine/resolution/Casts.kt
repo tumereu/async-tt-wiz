@@ -110,7 +110,7 @@ internal object Casts {
             else -> p
         } }) }
         return arcanum.engine.casting.Casting.castByEffect(act, caster, id, effect.withoutPaying, cost, effect.transformed, effect.manaAsAnyType,
-            effect.costChange, onlyFaces = faces)
+            effect.costChange, onlyFaces = faces, keyword = effect.keyword)
     }
 
     /** The faces [id] can be cast as by [caster] that would make a spell matching [given] ("if the resulting spell's mana value is less", "an

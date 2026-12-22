@@ -121,15 +121,20 @@ class EoeChunk02StationPlanetsTest {
             ),
         ),
         Keyword.Station,
-        station(12, Keyword.Flying, pt = "7/15"),
-        triggered(
-            attacksSelf,
-            doing(
-                Effect.Draw(
-                    players = Players.You,
-                    count = Value.Count(objects = Objects.Each(filter = and(ObjectFilter.Multicolored, permanentFilter, you))),
+        // reaudit2: the attack trigger is printed in the 12+ striation, part of the station symbol's ability (CR 722.2, 722.4)
+        station(
+            12,
+            Keyword.Flying,
+            triggered(
+                attacksSelf,
+                doing(
+                    Effect.Draw(
+                        players = Players.You,
+                        count = Value.Count(objects = Objects.Each(filter = and(ObjectFilter.Multicolored, permanentFilter, you))),
+                    ),
                 ),
             ),
+            pt = "7/15",
         ),
     )
 
@@ -220,15 +225,20 @@ class EoeChunk02StationPlanetsTest {
         """,
     ) parsesTo abilities(
         Keyword.Station,
-        station(7, Keyword.Flying, pt = "4/5"),
-        triggered(
-            attacksSelf,
-            Step.Choose(
-                choice = Choice.Objects(filter = and(creature, inZone(Zone.Hand), ownedByYou), min = n(0), max = n(1)),
-                bind = "chosen",
-                chooser = Players.You,
+        // reaudit2: the attack trigger is printed in the 7+ striation, part of the station symbol's ability (CR 722.2, 722.4)
+        station(
+            7,
+            Keyword.Flying,
+            triggered(
+                attacksSelf,
+                Step.Choose(
+                    choice = Choice.Objects(filter = and(creature, inZone(Zone.Hand), ownedByYou), min = n(0), max = n(1)),
+                    bind = "chosen",
+                    chooser = Players.You,
+                ),
+                doing(Effect.Move(objects = bound("chosen"), to = Destination(zone = Zone.Battlefield))),
             ),
-            doing(Effect.Move(objects = bound("chosen"), to = Destination(zone = Zone.Battlefield))),
+            pt = "4/5",
         ),
     )
 
@@ -251,8 +261,9 @@ class EoeChunk02StationPlanetsTest {
             targets = listOf(slot("creatures", and(not(sub("Spacecraft")), creature), min = 0, max = 2)),
         ),
         Keyword.Station,
-        station(9, Keyword.Flying, pt = "4/7"),
-        triggered(attacksSelf, doing(Effect.Mill(players = Players.DefendingPlayerOf(attackers = Objects.Self), count = n(4)))),
+        // reaudit2: the attack trigger is printed in the 9+ striation, part of the station symbol's ability (CR 722.2, 722.4)
+        station(9, Keyword.Flying, triggered(attacksSelf, doing(Effect.Mill(players = Players.DefendingPlayerOf(attackers = Objects.Self), count = n(4)))),
+            pt = "4/7"),
     )
 
     @Test

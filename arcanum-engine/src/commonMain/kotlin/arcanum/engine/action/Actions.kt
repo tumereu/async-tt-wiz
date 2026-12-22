@@ -120,8 +120,17 @@ internal object Actions {
         }
         // neo fixes: per-event shields applied to any object of this event, used up once when all are replaced (CR 614.1, 616.1)
         val eventUses = mutableSetOf<arcanum.engine.state.EffectId>()
+        // rna chunk 02: whether a static ability in force grants an ability that changes how its holder enters (CR 614.12)
+        val granting by lazy { grantsEntering(act.view()) }
         val replaced = planned.mapNotNull { pm ->
             val o = act.obj(pm.id) ?: return@mapNotNull null
+            // rna chunk 02: and the replacements of its entering that other objects' static abilities would grant it there (CR 614.12), worked
+            // out once for each way it may enter
+            val grantedFor = HashMap<List<Any?>, List<Replacement>>()
+            val granted = { m: PlannedMove ->
+                if (m.to != Zone.Battlefield || !granting) emptyList<Replacement>()
+                else grantedFor.getOrPut(listOf(m.controller, m.faceDown, m.transformed, m.copyOf)) { grantedEntering(act, o, m) }
+            }
             // mh3 chunk 09: entering transformed, it is checked as it will exist, back face up (CR 614.12, 712.11a): the back face's own "enters
             // with" replacements apply ("Ral enters with an additional loyalty counter …"), the front face's don't
             val back = if (pm.to == Zone.Battlefield && pm.transformed && o.face == 0 && (o.definition.layout == Layout.Transform || o.definition.layout is Layout.Meld))
@@ -145,9 +154,9 @@ internal object Actions {
                 // CR 701.19c: "can't be regenerated"
                 skip = { r, m -> isRegeneration(r) && (noRegeneration || act.view()[pm.id]?.has { it == Mechanic.CantBeRegenerated } == true) ||
                     (back != null || enteringFaceDown || m.copyOf != null) && r.source == pm.id && r.effect == null && !r.key.startsWith("back:") &&
-                    !r.key.startsWith("copy:") && selfEntering(r.mechanic.event) },
+                    !r.key.startsWith("copy:") && !r.key.startsWith(GRANTED) && selfEntering(r.mechanic.event) },
                 extra = backOwn + shieldCounterReplacement(act, pm),
-                more = { m -> copiedOwn(act, o, m) },
+                more = { m -> copiedOwn(act, o, m) + granted(m) },
                 eventUses = eventUses,
             )
         }
@@ -247,6 +256,57 @@ internal object Actions {
         val face = enteringFace(act, o, m)?.let { arcanum.engine.view.Copiable.exceptions(it, except) } ?: return emptyList()
         return ownEntering(face).mapIndexed { i, r ->
             Replacement(r, m.controller ?: o.owner, m.id, arcanum.engine.state.Bindings.EMPTY, null, own = false, key = "copy:${m.id}:$i/${r.hashCode()}")
+        }
+    }
+
+    /** Keys of [grantedEntering]'s replacements. */
+    private const val GRANTED = "granted:"
+
+    /** rna chunk 02: whether a static ability of an object where it works grants an ability that changes how its holder enters ("Nontoken
+     * creatures you control have riot"): only then is an entering object worked out as it will exist ([grantedEntering]). */
+    private fun grantsEntering(view: arcanum.engine.view.View): Boolean = view.objects.values.any { ov ->
+        ov.characteristics?.abilities.orEmpty().any { instance ->
+            val static = instance.ability as? arcanum.api.Ability.Static
+            static != null && (ov.zone == Zone.Battlefield || ov.zone == Zone.Command || static.functionsIn?.contains(ov.zone) == true) &&
+                static.mechanics.any { m -> m is Mechanic.GainAbilities && m.abilities.any(::changesEntering) }
+        }
+    }
+
+    private fun changesEntering(ability: arcanum.api.Ability): Boolean = when (ability) {
+        is Keyword -> arcanum.api.KeywordExpansions.expand(ability).orEmpty().any(::changesEntering)
+        is arcanum.api.Ability.Static -> ability.mechanics.any { it is Mechanic.Replacement && selfEntering(it.event) }
+        else -> false
+    }
+
+    /**
+     * rna chunk 02: entering, it is checked as it will exist (CR 614.12): the replacements of its entering that other objects' static
+     * abilities would grant it on the battlefield apply too ("Nontoken creatures you control have riot": a second riot on a creature with
+     * its own, each working separately, CR 702.136b). Its own ones are candidates already: they work wherever it is (CR 113.6h), and so
+     * are those it has now from an effect or ability that also gives them to the permanent it becomes (a spell that gained riot, CR
+     * 400.7d). Worked out on a copy of the game with it moved there under the player, face down, transformed or as the copy the move says
+     * by now.
+     */
+    private fun grantedEntering(act: Act, o: GameObject, m: PlannedMove): List<Replacement> {
+        val next = (m.id as? ObjectId.Card)?.next() ?: return emptyList()
+        val had = act.view().game.rules.filter { it.source == m.id }.mapNotNull { it.origin?.key }.toSet()
+        val scratch = act.state.deepCopy()
+        m.copyOf?.let { (of, except) ->
+            scratch.apply(Changes.effect(scratch) { ts -> lockedEffect("E$ts", listOf(Mechanic.CopyOf(Objects.Bound(COPIED), except)), next, m.controller, ts,
+                act, Bindings.EMPTY.with(COPIED, NamedValue.Objects(listOf(of))), copied = arcanum.engine.view.Copiable(scratch).forCopyEffect(of)) })
+        }
+        val zc = Changes.move(scratch, listOf(m.id), Zone.Battlefield, controller = m.controller, faceDown = m.faceDown, meanings = m.meanings)
+        val moved = zc.moves.single().let { mv ->
+            if (m.transformed && !m.faceDown && (o.definition.layout == Layout.Transform || o.definition.layout is Layout.Meld))
+                mv.copy(after = mv.after.copy(face = 1)) else mv
+        }
+        scratch.apply(Change.ZoneChange(listOf(moved)))
+        val id = moved.after.id
+        return arcanum.engine.Engine.view(scratch).game.rules.mapNotNull { applied ->
+            val r = applied.mechanic as? Mechanic.Replacement ?: return@mapNotNull null
+            val root = applied.origin?.root
+            if (applied.source != id || (root !is arcanum.engine.view.AbilityOrigin.FromAbility && root !is arcanum.engine.view.AbilityOrigin.FromEffect) ||
+                applied.origin?.key in had || !selfEntering(r.event) || r.instead != null || r.modify.any { it is Modification.EntersAsCopy }) return@mapNotNull null
+            Replacement(r, applied.controller, m.id, applied.names, null, own = false, key = "$GRANTED${m.id}:${applied.origin?.key}/${r.hashCode()}")
         }
     }
 

@@ -146,8 +146,11 @@ internal object Legality {
         // the face alone can't answer ("a spell with mana value less than or equal to …", ecl) is checked on the card
         (permission?.second?.mechanic as? Mechanic.MayPlay)?.resultingSpell?.let(::asResultingSpell)?.let { filter ->
             val applied = permission.second
-            val matches = faceMatches(filter, face)
-                ?: snap.evaluator(applied.controller, self = applied.source, names = applied.names, holder = player).matches(filter, card)
+            // reaudit fixes 02: a filter the face alone can't answer is judged on the spell this face would make (CR 601.3e)
+            val matches = faceMatches(filter, face) ?: asSpellMatches(snap.state, player, card, way.face) { board, spell ->
+                arcanum.engine.query.Evaluator(board, arcanum.engine.query.Context(applied.controller, self = applied.source, names = applied.names, holder = player))
+                    .matches(filter, spell)
+            }
             if (!matches) return "that permission doesn't let it be cast as ${face.name}"
         }
         // CR 702.127a: an aftermath half is cast only from a graveyard, and its permission is for that half only
@@ -243,6 +246,25 @@ internal object Legality {
         is ObjectFilter.Or -> ObjectFilter.Or(filter.any.map(::asResultingSpell))
         is ObjectFilter.Not -> ObjectFilter.Not(asResultingSpell(filter.filter))
         else -> filter
+    }
+
+    /**
+     * reaudit fixes 02: whether casting [card] as its [face] would make a spell [matches] accepts (CR 601.3e): only the characteristics it
+     * would have on the Stack count, an Adventure's (CR 716.3a), one half of a split card (CR 709.3a), the face of a modal double-faced
+     * card cast (CR 712.8c), with the continuous effects that would apply to it there (CR 601.3e). It is judged as a provisional spell of
+     * [player] on a copy of the game; a card exiled face down is cast face up (CR 601.2a, 708.2). [matches] judges the object on that board.
+     */
+    fun asSpellMatches(state: arcanum.engine.state.GameState, player: PlayerId, card: ObjectId, face: Int,
+                       matches: (arcanum.engine.query.ViewBoard, ObjectId) -> Boolean): Boolean {
+        val o = state.obj(card) ?: return false
+        if (o.zone == Zone.Stack) return matches(arcanum.engine.query.ViewBoard(state, arcanum.engine.Engine.view(state)), card)
+        val s = state.deepCopy()
+        if (o.faceDown) s.apply(arcanum.engine.change.Change.Status(card, arcanum.engine.state.StatusFlag.FaceDown, before = true, after = false))
+        s.apply(arcanum.engine.change.Changes.move(s, listOf(card), Zone.Stack, controller = player))
+        val spell = (card as? ObjectId.Card)?.next() ?: return false
+        val up = s.obj(spell)?.face ?: return false
+        if (up != face) s.apply(arcanum.engine.change.Change.Face(spell, up, face))
+        return matches(arcanum.engine.query.ViewBoard(s, arcanum.engine.Engine.view(s)), spell)
     }
 
     private fun faceMatches(filter: ObjectFilter, face: arcanum.api.FaceDefinition): Boolean? = when (filter) {

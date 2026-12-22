@@ -124,7 +124,8 @@ internal object MomPhrases {
     // mom chunk 03: The Argent Etchings "other permanents except for artifacts, lands, and Phyrexians"
     private val EXCEPT_FOR = Regex("""(.+?) except for (.+)""")
 
-    // mom chunk 05: Cut Short "planeswalker that was activated this turn" (one of its loyalty abilities was, CR 606.3)
+    // mom chunk 05: Cut Short "planeswalker that was activated this turn" (reaudit2: it was the source of any ability activated this turn,
+    // mana abilities and other non-loyalty abilities too, CR 700.10)
     private val WAS_ACTIVATED_THIS_TURN = Regex("""(.+?) that was activated this turn""")
 
     // mom chunk 05: "each creature that convoked it", "creatures that convoked this creature" (CR 702.51c)
@@ -173,7 +174,7 @@ internal object MomPhrases {
         }
         WAS_ACTIVATED_THIS_TURN.matchEntire(phrase)?.let { m ->
             return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ThisTurn(
-                EventPattern.Activate(ObjectFilter.Any, PlayerFilter.Any, kind = arcanum.api.AbilityKind.Loyalty), role = arcanum.api.EventRole.Source))
+                EventPattern.Activate(ObjectFilter.Any, PlayerFilter.Any, manaAbilities = true), role = arcanum.api.EventRole.Source))
         }
         EXCEPT_FOR.matchEntire(phrase)?.let { m ->
             // "artifacts, lands, and Phyrexians": an object of any of them is excepted

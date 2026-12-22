@@ -164,7 +164,8 @@ class MshChunk14RedTest {
         spell(damage(1, toObjects(target("creature"))), targets = listOf(slot("creature", creature)), announced = listOf("X")),
     )
 
-    // CR 603.12: the counter put, then the reflexive trigger; "any other target" (CR 115.4)
+    // CR 603.12: the counter put, then the reflexive trigger; "any other target" (CR 115.4); reaudit2: the reflexive trigger only if the counter
+    // was put (none on a creature that left the battlefield, CR 603.12, 609.3)
     @Test
     fun crimsonBrute() = card(
         name = "Crimson Brute",
@@ -179,8 +180,9 @@ class MshChunk14RedTest {
         Keyword.Reach,
         Keyword.Trample,
         triggered(on(EventPattern.Damage(ObjectFilter.Any, RecipientFilter(objects = ObjectFilter.Is(Objects.Self)), per = DamageOccurrence.Recipient)),
-            counters(Objects.EventObject(EventRole.Object)),
-            reflexive(damage(Value.Of(NumericProperty.Counters(p1p1), Objects.Self, Combine.Single), toAny), targets = listOf(anyOtherTarget)),
+            Step.Do(Effect.PutCounters(Objects.EventObject(EventRole.Object), p1p1, n(1), postBind = "done this way")),
+            Step.If(Condition.NonEmpty("done this way"), then = listOf(
+                reflexive(damage(Value.Of(NumericProperty.Counters(p1p1), Objects.Self, Combine.Single), toAny), targets = listOf(anyOtherTarget)))),
             abilityWord = "Enrage"),
     )
 

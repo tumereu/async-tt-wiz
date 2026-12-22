@@ -142,6 +142,6 @@ class EldChunk04bCastLimitsScenariosTest {
         alice.hand(tale, spark)
         alice.casts(spark, target = "bob")
         resolveStackFully()
-        assertTrue(Engine.options(state, alice.id).filterIsInstance<Input.Cast>().none { it.way.permission != null })
+        assertTrue(Engine.options(state, alice.id).filterIsInstance<Input.Cast>().none { it.way.permission != null || it.way.alternative != null })
     }
 }

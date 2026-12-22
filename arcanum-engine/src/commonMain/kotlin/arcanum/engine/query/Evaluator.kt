@@ -411,7 +411,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         // dmu chunk 04: "its controller" of an object that has left its zone is its last known controller (CR 608.2h)
         is Players.ControllerOf -> objects(players.objects).mapNotNull { controllerOf(it) ?: lki(it)?.controller }.distinct()
         is Players.OwnerOf -> objects(players.objects).mapNotNull { ownerOf(it) }.distinct()
-        Players.Active -> listOf(state.turn.active)
+        // reaudit2: a turn that goes on after its player left the game has no active player (CR 800.4j): "an opponent's turn" isn't one
+        Players.Active -> listOf(state.turn.active).filterNot { state.player(it).lost }
         is Players.DefendingPlayerOf -> {
             val attackers = objects(players.attackers)
             // dmu sweep: one no longer attacking names the player it attacked before it was removed from combat (CR 508.5)

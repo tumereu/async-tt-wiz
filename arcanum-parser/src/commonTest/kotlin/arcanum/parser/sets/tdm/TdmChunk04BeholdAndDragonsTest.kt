@@ -30,6 +30,8 @@ class TdmChunk04BeholdAndDragonsTest {
         ),
     )
 
+    // reaudit2: "If you put +1/+1 counters on five Dragons this way": the Dragons a counter was actually put on (one that can't have counters
+    // put on it isn't counted, CR 609.3); one Dragon given counters for two colours is one Dragon
     @Test
     fun summonTheElderWyrms() = card(
         name = "Summon the Elder Wyrms",
@@ -57,7 +59,7 @@ class TdmChunk04BeholdAndDragonsTest {
                         bind = "dragon-white",
                         chooser = Players.You,
                     ),
-                    doing(Effect.PutCounters(objects = bound("dragon-white"), kind = p1p1, amount = n(1))),
+                    doing(Effect.PutCounters(objects = bound("dragon-white"), kind = p1p1, amount = n(1), postBind = "dragon-white-got")),
                     Step.Choose(
                         choice = Choice.Objects(
                             filter = and(sub("Dragon"), you, ObjectFilter.OfColor(color = ColorRef.Literal(color = Color.Blue))),
@@ -67,7 +69,7 @@ class TdmChunk04BeholdAndDragonsTest {
                         bind = "dragon-blue",
                         chooser = Players.You,
                     ),
-                    doing(Effect.PutCounters(objects = bound("dragon-blue"), kind = p1p1, amount = n(1))),
+                    doing(Effect.PutCounters(objects = bound("dragon-blue"), kind = p1p1, amount = n(1), postBind = "dragon-blue-got")),
                     Step.Choose(
                         choice = Choice.Objects(
                             filter = and(sub("Dragon"), you, ObjectFilter.OfColor(color = ColorRef.Literal(color = Color.Black))),
@@ -77,7 +79,7 @@ class TdmChunk04BeholdAndDragonsTest {
                         bind = "dragon-black",
                         chooser = Players.You,
                     ),
-                    doing(Effect.PutCounters(objects = bound("dragon-black"), kind = p1p1, amount = n(1))),
+                    doing(Effect.PutCounters(objects = bound("dragon-black"), kind = p1p1, amount = n(1), postBind = "dragon-black-got")),
                     Step.Choose(
                         choice = Choice.Objects(
                             filter = and(sub("Dragon"), you, ObjectFilter.OfColor(color = ColorRef.Literal(color = Color.Red))),
@@ -87,7 +89,7 @@ class TdmChunk04BeholdAndDragonsTest {
                         bind = "dragon-red",
                         chooser = Players.You,
                     ),
-                    doing(Effect.PutCounters(objects = bound("dragon-red"), kind = p1p1, amount = n(1))),
+                    doing(Effect.PutCounters(objects = bound("dragon-red"), kind = p1p1, amount = n(1), postBind = "dragon-red-got")),
                     Step.Choose(
                         choice = Choice.Objects(
                             filter = and(sub("Dragon"), you, ObjectFilter.OfColor(color = ColorRef.Literal(color = Color.Green))),
@@ -97,17 +99,17 @@ class TdmChunk04BeholdAndDragonsTest {
                         bind = "dragon-green",
                         chooser = Players.You,
                     ),
-                    doing(Effect.PutCounters(objects = bound("dragon-green"), kind = p1p1, amount = n(1))),
+                    doing(Effect.PutCounters(objects = bound("dragon-green"), kind = p1p1, amount = n(1), postBind = "dragon-green-got")),
                     Step.If(
                         condition = Condition.Compare(
                             left = Value.Count(
                                 objects = Objects.Union(
                                     parts = listOf(
-                                        bound("dragon-white"),
-                                        bound("dragon-blue"),
-                                        bound("dragon-black"),
-                                        bound("dragon-red"),
-                                        bound("dragon-green"),
+                                        bound("dragon-white-got"),
+                                        bound("dragon-blue-got"),
+                                        bound("dragon-black-got"),
+                                        bound("dragon-red-got"),
+                                        bound("dragon-green-got"),
                                     ),
                                 ),
                             ),

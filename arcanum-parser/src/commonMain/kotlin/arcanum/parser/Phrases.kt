@@ -244,10 +244,12 @@ internal object Filters {
         if (phrase.endsWith(" that wasn't cast from its owner's hand"))
             return all(noun(phrase.removeSuffix(" that wasn't cast from its owner's hand")) ?: return null, ObjectFilter.Not(ObjectFilter.WasCast(Zone.Hand)))
         if (phrase.endsWith(" that wasn't cast")) return all(noun(phrase.removeSuffix(" that wasn't cast")) ?: return null, ObjectFilter.Not(ObjectFilter.WasCast()))
-        // mh3 chunk 05: "noncreature spells you cast from exile": cast from that zone (CR 601.2a)
+        // mh3 chunk 05: "noncreature spells you cast from exile": cast from that zone (CR 601.2a); reaudit2: "from your hand/graveyard" is a card
+        // you own (CR 400.3), not one cast from another player's hand or graveyard
         SPELLS_YOU_CAST_FROM.matchEntire(phrase)?.let { m ->
             val zone = when (m.groupValues[2]) { "exile" -> Zone.Exile; "your hand" -> Zone.Hand; else -> Zone.Graveyard }
-            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.WasCast(from = zone))
+            val owned = if (zone == Zone.Exile) null else ObjectFilter.OwnedBy(PlayerFilter.You)
+            return all(*listOfNotNull(noun(m.groupValues[1]) ?: return null, ObjectFilter.WasCast(from = zone), owned).toTypedArray())
         }
         // dsk chunk 01: "creature spells you cast": spells a player cast are spells they control (CR 112.2)
         SPELLS_YOU_CAST.matchEntire(phrase)?.let { m -> return all(noun(m.groupValues[1] + " spell") ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You)) }
@@ -799,8 +801,9 @@ internal object Filters {
     // dmu chunk 02: also "land cards that each have a basic land type"
     private val WITH_BASIC_LAND_TYPE = Regex("""(.+?) (?:with a|that (?:each )?ha(?:s|ve) a) basic land type""")
     private val COLORS = mapOf("white" to Color.White, "blue" to Color.Blue, "black" to Color.Black, "red" to Color.Red, "green" to Color.Green)
-    /** eld sweep: words before an or-list of card types that describe every alternative ("tapped artifact or creature"). */
-    private val LEADING_OVER_OR = setOf("tapped", "untapped", "attacking", "blocking", "token", "snow")
+    /** eld sweep: words before an or-list of card types that describe every alternative ("tapped artifact or creature"). mh1 sweep: also
+     * "legendary" ("a legendary creature or planeswalker" is a legendary creature or a legendary planeswalker, CR 205.4e) and "nonlegendary". */
+    private val LEADING_OVER_OR = setOf("tapped", "untapped", "attacking", "blocking", "token", "snow", "legendary", "nonlegendary")
     val BASIC_LAND_TYPES = listOf("Plains", "Island", "Swamp", "Mountain", "Forest")
     /** Plural creature types as printed ("Elves you control"); regular plurals are only read where the text needs them. */
     // thb chunk 08b: an alternative that is definite or has an article
@@ -2371,9 +2374,12 @@ internal object Tokens {
             if (m.groupValues[2] !in arcanum.api.PredefinedTokens.names) return null
             return (Numbers.count(m.groupValues[1]) ?: return null) to TokenSpec.Predefined(m.groupValues[2])
         }
-        val m = COUNTED.matchEntire(text) ?: return null
+        // war chunk 02: "a 2/2 Citizen creature token that's all colors", "a 3/3 Kavu creature token with trample that's all colors": the
+        // colours follow the token, none precede its type (CR 105.1, 111.3)
+        val allColors = ALL_COLORS.find(text)
+        val m = COUNTED.matchEntire(allColors?.let { text.removeRange(it.range) } ?: text) ?: return null
         val count = Numbers.count(m.groupValues[1]) ?: return null
-        val token = defined("a " + m.groupValues[2] + " token") ?: return null
+        val token = defined("a " + m.groupValues[2] + " token", allColors = allColors != null) ?: return null
         // znr chunk 06: 'with "This token can't block" and "At the beginning of your upkeep, this token deals 1 damage to you."' (each its own
         // ability, CR 111.4)
         val quotedList = QUOTED_LIST.matchEntire(m.groupValues[3])?.let {
@@ -2396,10 +2402,15 @@ internal object Tokens {
         return count to token.copy(face = token.face.copy(abilities = keywords))
     }
 
-    fun defined(text: String): TokenSpec.Defined? {
-        val m = TOKEN.matchEntire(text) ?: return null
+    /** [allColors]: the token is "all colors" and no colour word precedes its type (CR 105.1). */
+    fun defined(text: String, allColors: Boolean = false): TokenSpec.Defined? {
+        val m = (if (allColors) UNCOLORED_TOKEN else TOKEN).matchEntire(text) ?: return null
         // chunk 26: "colorless" has no colour indicator colours (CR 105.2c)
-        val colors = if (m.groupValues[2] == "colorless") emptyList() else m.groupValues[2].split(" and ").map { COLORS[it] ?: return null }
+        val colors = when {
+            allColors -> Color.all
+            m.groupValues[2] == "colorless" -> emptyList()
+            else -> m.groupValues[2].split(" and ").map { COLORS[it] ?: return null }
+        }
         val types = mutableListOf<CardType>()
         val subtypes = mutableListOf<Subtype>()
         for (word in m.groupValues[3].split(' ')) {
@@ -2428,6 +2439,9 @@ internal object Tokens {
     // one chunk 09
     private val KEYWORDS_AND_QUOTED = Regex("""([a-z][a-z0-9 ,]*?) and "(.+)"""")
     private val TOKEN = Regex("""an? (\d+/\d+|X/X|X/\d+|\d+/X) (\w+(?: and \w+)?) ([A-Z][A-Za-z ]+? creature) token""")
+    // war chunk 02: [TOKEN] with no colour word (the empty second group keeps its groups' numbers)
+    private val UNCOLORED_TOKEN = Regex("""an? (\d+/\d+|X/X|X/\d+|\d+/X) ()([A-Z][A-Za-z ]+? creature) token""")
+    private val ALL_COLORS = Regex(""" that(?:'s| are) all colors$""")
     private val COLORS = mapOf("white" to Color.White, "blue" to Color.Blue, "black" to Color.Black, "red" to Color.Red, "green" to Color.Green)
 
     /** dsk chunk 13: a colour word ("red"). */

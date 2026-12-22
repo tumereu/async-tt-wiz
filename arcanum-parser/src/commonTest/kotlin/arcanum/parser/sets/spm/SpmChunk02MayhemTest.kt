@@ -70,7 +70,8 @@ class SpmChunk02MayhemTest {
             Keyword.Menace,
             static(
                 Mechanic.CostChange(
-                    what = and(ObjectFilter.Category(ObjectCategory.Spell), you, ObjectFilter.WasCast(Zone.Graveyard)),
+                    // reaudit2: "from your graveyard" is a card you own (CR 400.3)
+                    what = and(ObjectFilter.Category(ObjectCategory.Spell), you, ObjectFilter.WasCast(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)),
                     change = CostChange.Less(mana = ManaCost.parse("{2}")!!, times = n(1)),
                 ),
             ),

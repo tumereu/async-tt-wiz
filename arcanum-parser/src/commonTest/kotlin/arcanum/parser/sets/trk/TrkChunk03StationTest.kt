@@ -297,10 +297,12 @@ class TrkChunk03StationTest {
     ) parsesTo abilities(
         triggered(entersSelf, Step.May(listOf(search(sub("Whale"), reveal = true), move(Objects.Bound("found"), Zone.Hand), shuffle), Players.You)),
         Keyword.Station,
-        station(8, Keyword.Flying, pt = "3/4"),
-        triggered(combatDamageToAPlayer, draw(1),
-            ifThen(Condition.And(listOf(Condition.Exists(and(sub("Whale"), you), atLeast = 1), Condition.Not(Condition.BegunExtraTurnThisGame(PlayerFilter.You)))),
-                doing(Effect.ExtraTurn(Players.You)))),
+        // reaudit2: the combat damage trigger is printed in the 8+ striation, part of the station symbol's ability (CR 722.2, 722.4)
+        station(8, Keyword.Flying,
+            triggered(combatDamageToAPlayer, draw(1),
+                ifThen(Condition.And(listOf(Condition.Exists(and(sub("Whale"), you), atLeast = 1), Condition.Not(Condition.BegunExtraTurnThisGame(PlayerFilter.You)))),
+                    doing(Effect.ExtraTurn(Players.You)))),
+            pt = "3/4"),
     )
 
     // CR 701.20 (reveal until), 400.7: the found cards are put onto the battlefield tapped, the rest on the bottom in a random order

@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 282
+    const val VERSION: Int = 283
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -147,6 +147,10 @@ object OracleParser {
      * ("this Equipment", "this Vehicle"). */
     private val NICKNAME = Regex(""" "[^"]+" """)
 
+    /** mh1 sweep: a choice among card types named without an article ("choose artifact, creature, or land", CR 205.2a). */
+    private val CHOOSE_LISTED_CARD_TYPES = Regex("""[Cc]hoose (?:(?:artifact|battle|creature|enchantment|instant|kindred|land|planeswalker|sorcery),? )+or """ +
+        """(?:artifact|battle|creature|enchantment|instant|kindred|land|planeswalker|sorcery)\b""")
+
     private fun selfNames(name: String, face: FaceDefinition): Set<String> =
         (setOf(name, name.substringBefore(',')) + face.types.map { "this " + it.toString().lowercase() } +
             listOf("this card", "this permanent", "this spell") +
@@ -187,7 +191,8 @@ object OracleParser {
         // mid chunk 08: also when the other face of a transforming card refers to them (CR 607.1b: both faces' abilities are printed on the object)
         val linkedExile = linkedElsewhere || self.any { text.contains("exiled with $it") } || text.contains("exiled with it ") || text.contains("exiled with it.")
         val sentences = Sentences(self, isSpell, linkedExile = linkedExile,
-            chosenCardType = text.contains("choose a card type")) // dmu chunk 06
+            // mh1 sweep: also card types listed ("choose artifact, creature, enchantment, instant, or sorcery", CR 205.2a)
+            chosenCardType = text.contains("choose a card type") || CHOOSE_LISTED_CARD_TYPES.containsMatchIn(text)) // dmu chunk 06
         // chunk 33: "the exiled card" in a later ability refers to the cards an earlier ability exiled (linked
         // abilities, CR 607.2a): hideaway's card, or the cards an exile instruction keeps as card memory.
         // dsk chunk 11: "the discarded card" is the card discarded to pay the additional cost
@@ -281,9 +286,15 @@ object OracleParser {
             }
             // eoe chunk 01: a station symbol and the abilities of its striation, "N+ | [abilities]" (CR 722.2a): "As long as this permanent
             // has N or more charge counters on it, it has [abilities]." Its P/T box is added by [parse]. An unread line stays printed text.
+            // reaudit2: the lines printed after it, up to the next station symbol, are abilities of its striation too (CR 722.2, 722.4: only an
+            // ability not preceded by a station symbol is treated normally); a striation with an unread line stays printed text as a whole.
             STATION_SYMBOL.matchEntire(line)?.let { m ->
-                result += stationSymbol(m.groupValues[1].toInt(), m.groupValues[2], sentences) ?: Ability.Unparsed(raw.trim())
-                raws += raw.trim()
+                val more = mutableListOf<String>()
+                while (i < lines.size && !STATION_SYMBOL.matches(REMINDER.replace(lines[i], "").trim())) more += lines[i++].trim()
+                val printed = (listOf(raw.trim()) + more).joinToString("\n")
+                val bodies = listOf(m.groupValues[2] to null) + more.map { plainNumbers(dotless(REMINDER.replace(it, "").trim(), self)) to it }
+                result += stationSymbol(m.groupValues[1].toInt(), bodies, sentences) ?: Ability.Unparsed(printed)
+                raws += printed
                 continue
             }
             // blb chunk 06: "Choose up to five {P} worth of modes. You may choose the same mode more than once." and its
@@ -728,10 +739,14 @@ object OracleParser {
         return Ability.Static(mechanics, condition = condition, affects = Affected.Objects(Objects.Self))
     }
 
-    /** eoe chunk 01: a station symbol's static ability (CR 722.2a) granting the abilities of its striation (the static keeps the printed
-     * line as its text); null when one can't be read. */
-    private fun stationSymbol(threshold: Int, body: String, sentences: Sentences): Ability? {
-        val granted = keywordLine(body) ?: sentences.multi(body) ?: listOf(sentences.line(body) ?: return null)
+    /** eoe chunk 01: a station symbol's static ability (CR 722.2a) granting the abilities of its striation, [bodies] one line each, read
+     * and, for a line of its own, as printed (its abilities keep that text, as a line of their own would; the static keeps the printed
+     * lines as its text); null when one can't be read. */
+    private fun stationSymbol(threshold: Int, bodies: List<Pair<String, String?>>, sentences: Sentences): Ability? {
+        val granted = bodies.flatMap { (body, printed) ->
+            val parsed = keywordLine(body) ?: sentences.multi(body) ?: listOf(sentences.line(body) ?: return null)
+            if (printed == null) parsed else parsed.map { it.withText(printed) }
+        }
         if (granted.any { it is Ability.Unparsed }) return null
         return Ability.Static(listOf(arcanum.api.Mechanic.GainAbilities(granted)), affects = Affected.Objects(Objects.Self),
             condition = stationed(threshold))
@@ -750,7 +765,9 @@ object OracleParser {
         val toughness = (face.toughness as? arcanum.api.PrintedNumber.Fixed)?.value ?: return face
         if (face.abilities.none { it == Keyword.Station }) return face
         val thresholds = face.abilities.mapNotNull { a -> a.stationThreshold() }
-        val threshold = STATION_CREATURE_AT.find(text)?.groupValues?.get(1)?.toInt() ?: thresholds.maxOrNull() ?: return face
+        // reaudit2: with no striation read, the P/T box is in one kept as printed text: still not the face's (CR 722.2b, 208.3)
+        val threshold = STATION_CREATURE_AT.find(text)?.groupValues?.get(1)?.toInt() ?: thresholds.maxOrNull()
+            ?: return face.copy(power = null, toughness = null)
         return face.copy(power = null, toughness = null, abilities = face.abilities.map { a ->
             if (a !is Ability.Static || a.stationThreshold() != threshold) a
             else a.copy(mechanics = listOf(arcanum.api.Mechanic.SetTypes(add = listOf(arcanum.api.CardType.Creature)),

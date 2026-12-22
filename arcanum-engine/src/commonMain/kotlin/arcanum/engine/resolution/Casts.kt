@@ -11,7 +11,6 @@ import arcanum.engine.action.Act
 import arcanum.engine.action.Actions
 import arcanum.engine.action.PlannedMove
 import arcanum.engine.action.Targeting
-import arcanum.engine.change.Change
 import arcanum.engine.change.Meaning
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
@@ -45,7 +44,7 @@ internal object Casts {
         val candidates = effect.upTo?.let { n ->
             val seen = arcanum.engine.action.Knowledge.visible(act.state, act.view(), caster)
             val castable = all.filter { id -> (act.state.obj(id)?.faceDown != true || id in seen) &&
-                (effect.resultingSpell == null || resultingSpellMatches(scope, effect.resultingSpell!!, id)) }
+                (effect.resultingSpell == null || matchingFaces(scope, effect.resultingSpell!!, id, caster).isNotEmpty()) }
             act.chooseObjects(caster, scope.self, castable, 0, n, "Choose a card to cast")
         } ?: all
         // CR 608.2g: a player told or allowed to cast more than one spell during a resolution casts them in the order of their choice
@@ -53,7 +52,9 @@ internal object Casts {
         for (id in ordered) {
             // woe chunk 04: a card that can't be cast this way isn't shown (a face-down card goes on hidden; showing it would also count as
             // something done for "if you don't cast it", CR 608.2c)
-            if (effect.resultingSpell != null && !resultingSpellMatches(scope, effect.resultingSpell!!, id)) continue
+            // reaudit fixes 02: only the faces that make such a spell may be cast (CR 601.3e, 709.3a, 712.8c, 716.3a)
+            val faces = effect.resultingSpell?.let { matchingFaces(scope, it, id, caster) }
+            if (faces != null && faces.isEmpty()) continue
             act.show(caster, listOf(id), public = true)
             val c = act.view()[id]?.characteristics ?: continue
             if (c.isType(CardType.Land)) {
@@ -80,20 +81,25 @@ internal object Casts {
                 else -> p
             } }) }
             arcanum.engine.casting.Casting.castByEffect(act, caster, id, effect.withoutPaying, cost, effect.transformed, effect.manaAsAnyType,
-                effect.costChange)?.let { cast += it }
+                effect.costChange, onlyFaces = faces)?.let { cast += it }
         }
         scope.bind(effect.bind, NamedValue.Objects(cast))
     }
 
-    /** Whether casting [id] would make a spell matching [filter] ("if that spell's mana value is 4 or less"): a card exiled face down is cast
-     * face up (CR 601.2a, 708.2: face down it has no mana cost), so it is judged face up. */
-    private fun resultingSpellMatches(scope: Scope, given: arcanum.api.ObjectFilter, id: ObjectId): Boolean {
+    /** The faces [id] can be cast as by [caster] that would make a spell matching [given] ("if the resulting spell's mana value is less", "an
+     * instant or sorcery spell with mana value less than or equal to that damage"): each judged with the characteristics it would have
+     * on the Stack, an Adventure, one half of a split card or the face of a modal double-faced card cast (reaudit fixes 02, CR 601.3e,
+     * 709.3a, 712.8c, 716.3a); a card exiled face down is cast face up (CR 601.2a, 708.2: face down it has no mana cost). */
+    private fun matchingFaces(scope: Scope, given: arcanum.api.ObjectFilter, id: ObjectId, caster: PlayerId): List<Int> {
         val act = scope.act
+        val o = act.state.obj(id) ?: return emptyList()
         val e = scope.eval()
         val filter = arcanum.engine.casting.Legality.asResultingSpell(given)
-        if (act.state.obj(id)?.faceDown != true) return e.matches(filter, id)
-        val faceUp = act.state.deepCopy().also { it.apply(Change.Status(id, arcanum.engine.state.StatusFlag.FaceDown, before = true, after = false)) }
-        return arcanum.engine.query.Evaluator(arcanum.engine.query.ViewBoard(faceUp, arcanum.engine.Engine.view(faceUp)), e.ctx).matches(filter, id)
+        return arcanum.engine.casting.Legality.castableFaces(o).filter { face ->
+            arcanum.engine.casting.Legality.asSpellMatches(act.state, caster, id, face) { board, spell ->
+                arcanum.engine.query.Evaluator(board, e.ctx).matches(filter, spell)
+            }
+        }
     }
 
     /**
@@ -136,7 +142,8 @@ internal object Casts {
             val printed = if (raised) m.maxIfCount ?: m.max else m.max
             // msh: "choose up to X": at most that many
             val max = m.maxCount?.let { minOf(printed, maxOf(m.min, ev.value(it))) } ?: printed
-            val min = if (raised && m.min == m.max && !m.upToMaxIf) max else m.min
+            // reaudit fixes 02: "choose any number instead" may be none (CR 107.1c)
+            val min = if (raised && m.minIfCount != null) m.minIfCount!! else if (raised && m.min == m.max && !m.upToMaxIf) max else m.min
             // CR 700.2e: another player may choose the modes ("an opponent chooses one —"); of several who could, the controller picks one
             val chooser = if (m.chooser == arcanum.api.Players.You) controller else ev.players(m.chooser).let { among ->
                 if (among.size > 1) (act.ask { Decision.ChoosePlayer(it, controller, source, among) } as Answer.Player).player.also { p ->

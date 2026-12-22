@@ -375,7 +375,8 @@ class Mh3Chunk12EffectsAndTriggersTest {
             abilityWord = "Magecraft"),
     )
 
-    // CR 603.12: a reflexive trigger; a counter of any kind from a permanent or from an opponent (CR 122.1)
+    // CR 603.12: a reflexive trigger; a counter of any kind from a permanent or from an opponent (CR 122.1); reaudit2: only if the +1/+1
+    // counter was put (CR 603.12, 609.3)
     @Test
     fun gravenSlith() = card(
         name = "Graven Slith",
@@ -389,10 +390,10 @@ class Mh3Chunk12EffectsAndTriggersTest {
     ) parsesTo abilities(
         Keyword.Menace,
         triggered(combatDamageToAPlayer,
-            counters(Objects.Self),
-            reflexive(
+            Step.Do(Effect.PutCounters(Objects.Self, p1p1, n(1), postBind = "done this way")),
+            Step.If(Condition.NonEmpty("done this way"), then = listOf(reflexive(
                 Step.May(listOf(Step.Do(Effect.RemoveCounters(target("target"), null, n(1), players = Players.Target("target")))), Players.You),
-                targets = listOf(TargetSlot("target", TargetKind.Either(and(another, permanentFilter), PlayerFilter.Opponent), min = n(1), max = n(1))))),
+                targets = listOf(TargetSlot("target", TargetKind.Either(and(another, permanentFilter), PlayerFilter.Opponent), min = n(1), max = n(1))))))),
     )
 
     // CR 603.1: two trigger conditions; the third card drawn each turn (CR 121.2); amass Zombies 3 (CR 701.47a)

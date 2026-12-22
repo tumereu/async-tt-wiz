@@ -201,7 +201,7 @@ class SosChunk11CastingAndCopyingTest {
         static(has(Keyword.Storm), affects = Objects.Each(yourInstantAndSorcerySpells)),
     )
 
-    // CR 702.85a: cascade triggers as the spell is cast
+    // CR 702.85a: cascade triggers as the spell is cast; reaudit2: "from your hand" is a card you own (CR 400.3)
     @Test
     fun tesseractTheTheorem() = card(
         name = "Tesseract, the Theorem",
@@ -217,7 +217,8 @@ class SosChunk11CastingAndCopyingTest {
         Keyword.Flying,
         Keyword.Trample,
         Keyword.Cascade,
-        static(has(Keyword.Cascade), affects = Objects.Each(and(yourInstantAndSorcerySpells, ObjectFilter.WasCast(from = Zone.Hand)))),
+        static(has(Keyword.Cascade), affects = Objects.Each(and(yourInstantAndSorcerySpells, ObjectFilter.WasCast(from = Zone.Hand),
+            ObjectFilter.OwnedBy(PlayerFilter.You)))),
     )
 
     // CR 702.153a: casualty is an optional additional cost of the spell

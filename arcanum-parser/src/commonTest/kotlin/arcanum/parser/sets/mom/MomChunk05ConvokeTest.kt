@@ -95,7 +95,8 @@ class MomChunk05ConvokeTest {
         ),
     )
 
-    // CR 606.3: a planeswalker one of whose loyalty abilities was activated this turn; CR 115.1: one target of either kind
+    // CR 700.10: a planeswalker "that was activated this turn" was the source of any ability activated this turn, a mana ability or another
+    // non-loyalty ability too (reaudit2: not only a loyalty ability, CR 606.3); CR 115.1: one target of either kind
     @Test
     fun cutShort() = card(
         name = "Abrupt Curtail",
@@ -108,7 +109,7 @@ class MomChunk05ConvokeTest {
     ) parsesTo abilities(
         Keyword.Convoke,
         spell(destroy(target("permanent")), targets = listOf(slot("permanent", or(
-            and(planeswalker, ObjectFilter.ThisTurn(EventPattern.Activate(ObjectFilter.Any, PlayerFilter.Any, kind = arcanum.api.AbilityKind.Loyalty),
+            and(planeswalker, ObjectFilter.ThisTurn(EventPattern.Activate(ObjectFilter.Any, PlayerFilter.Any, manaAbilities = true),
                 role = EventRole.Source)),
             and(tapped, creature),
         )))),

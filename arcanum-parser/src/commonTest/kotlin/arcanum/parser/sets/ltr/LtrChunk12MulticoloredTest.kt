@@ -275,7 +275,9 @@ class LtrChunk12MulticoloredTest {
             move(Objects.Bound("found"), Zone.Hand), shuffle),
     )
 
-    // CR 701.21a: each player sacrifices; you may return another permanent card if you did
+    // CR 701.21a: each player sacrifices; you may return another permanent card if you did; reaudit fixes 02: every player chooses in turn
+    // order, you included, then all sacrifice at once (CR 101.4); whether you sacrificed one reads them as they last existed (CR 608.2h), and
+    // "another" leaves out the card yours became (CR 400.7)
     @Test
     fun riseOfTheDarkLord() = card(
         name = "Rise of the Dark Lord",
@@ -283,12 +285,14 @@ class LtrChunk12MulticoloredTest {
         type = "Sorcery",
         text = "Each player sacrifices a creature of their choice. If you sacrificed a creature this way, you may return another permanent card from your graveyard to the battlefield.",
     ) parsesTo abilities(
-        spell(Step.Choose(Choice.Objects(creatureYouControl, n(1), n(1)), bind = "yours", chooser = Players.You),
-            doing(Effect.Sacrifice(Objects.Bound("yours"), postBind = "your card")),
-            Step.ForEach(Each.Players(Players.Each(PlayerFilter.Opponent)), "player", listOf(
-                Step.Choose(Choice.Objects(and(creature, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound("player")))), n(1), n(1)), bind = "theirs", chooser = Players.Bound("player")),
-                doing(Effect.Sacrifice(Objects.Bound("theirs")))), together = true),
-            Step.If(Condition.NonEmpty("yours"), then = listOf(
+        spell(
+            Step.ForEach(Each.Players(Players.Each(PlayerFilter.Any)), "player", listOf(
+                Step.Choose(Choice.Objects(and(creature, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound("player")))), n(1), n(1)), bind = "sacrificed",
+                    chooser = Players.Bound("player")),
+                doing(Effect.Sacrifice(Objects.Bound("sacrificed"), preBind = "sacrificed", postBind = "sacrificed card")),
+                Step.If(Condition.PlayerMatches(Players.Bound("player"), PlayerFilter.You), then = listOf(Step.Bind(Objects.Bound("sacrificed card"), "your card")))),
+                together = true),
+            Step.If(Condition.Compare(Value.Count(Objects.Where(Objects.Bound("sacrificed"), creatureYouControl)), Comparison.AtLeast, n(1)), then = listOf(
                 Step.Choose(Choice.Objects(and(permanentCard, inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You), not(ObjectFilter.Is(Objects.Bound("your card")))), n(0), n(1)),
                     bind = "returned", chooser = Players.You),
                 move(Objects.Bound("returned"), Zone.Battlefield)))),

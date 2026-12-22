@@ -134,10 +134,10 @@ class KhmChunk07ScryTreasureTest {
         text = "At the beginning of your upkeep, you may cast a permanent spell from your hand with mana value equal to 1 plus the greatest mana value among other permanents you control without paying its mana cost. If you don't, scry 1.",
     ) parsesTo abilities(
         triggered(stepBegins(TurnStep.Upkeep, PlayerFilter.You),
-            Step.Choose(Choice.Objects(and(permanentCard, ObjectFilter.ManaValue(Comparison.Equal, Value.Sum(listOf(n(1),
-                Value.Of(NumericProperty.ManaValue, Objects.Each(and(another, permanentFilter, you)), Combine.Greatest)))),
-                ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), n(0), n(1)), bind = "card", chooser = Players.You),
-            doing(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, withoutPaying = true, bind = "cast", caster = Players.You)),
+            // reaudit fixes 02: the spell's types and mana value, judged on the face it is cast as (CR 601.3e)
+            doing(Effect.Cast(Objects.Each(and(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))), PlayKind.Cast, withoutPaying = true,
+                bind = "cast", caster = Players.You, upTo = 1, resultingSpell = and(permanentCard, ObjectFilter.ManaValue(Comparison.Equal, Value.Sum(listOf(n(1),
+                    Value.Of(NumericProperty.ManaValue, Objects.Each(and(another, permanentFilter, you)), Combine.Greatest))))))),
             ifThen(Condition.Not(Condition.NonEmpty("cast")), scry(1))),
     )
 

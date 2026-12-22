@@ -8,6 +8,7 @@ import arcanum.api.TurnStep
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.scenario.scenario
+import arcanum.engine.sets.ltr.alternativeOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -240,13 +241,13 @@ class Mh2TimeshiftedScenariosTest {
         expect { alice.hand has p.elf }
     }
 
-    /** Free when an opponent controls an Island and Alice a Mountain. */
+    /** Free when an opponent controls an Island and Alice a Mountain: its own alternative cost (CR 118.9, 113.6d). */
     @Test
     fun moggScavengingFree() = scenario {
         alice.battlefield("Mountain", tapped = true)
         alice.hand(s.moggScavenging)
         bob.battlefield("Island", p.trinket)
-        alice.casts(s.moggScavenging, way = permitted(s.moggScavenging), target = p.trinket)
+        alice.casts(s.moggScavenging, way = alternativeOf(s.moggScavenging, null), target = p.trinket)
         playOut()
         expect { bob.graveyard has p.trinket }
     }

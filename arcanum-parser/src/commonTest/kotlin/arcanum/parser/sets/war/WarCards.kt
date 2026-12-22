@@ -265,3 +265,10 @@ fun amassZombies(count: Int): Step = amassZombies(n(count))
 /** Amass Zombies' reminder text for [count] ("a", "two", "X"): "(Put two +1/+1 counters on an Army you control. …)" */
 fun amassReminder(count: String): String = "(Put $count +1/+1 counter${if (count == "a") "" else "s"} on an Army you control. It's also a Zombie. " +
     "If you don't control an Army, create a 0/0 black Zombie Army creature token first.)"
+
+// ---- Proliferate
+/** "Proliferate." (CR 701.34a) */
+val proliferate: Step = Step.Do(Effect.Action(KeywordAction.Proliferate))
+/** Proliferate's reminder text. */
+const val proliferateReminder = "(Choose any number of permanents and/or players, then give each another counter of each kind already there.)"
+val planeswalker: ObjectFilter = ObjectFilter.Type(CardType.Planeswalker)

@@ -418,6 +418,7 @@ class EclChunk15MulticoloredTest {
         static(Mechanic.TriggersAdditionalTime(null, and(another, sub("Elemental"), you))),
     )
 
+    // reaudit2: "during an opponent's turn": the active player is an opponent, not merely "not your turn" (CR 800.4j, 102.3)
     @Test
     fun ravenousPageFlicker() = card(
         name = "Ravenous Page-Flicker",
@@ -431,7 +432,7 @@ class EclChunk15MulticoloredTest {
     ) parsesTo abilities(
         Keyword.Flying,
         triggered(youCast(ObjectFilter.Any), *mayPay(CostPart.PayLife(n(1)), then = listOf(draw(1))).toTypedArray(),
-            triggersOnlyIf = Condition.Not(Condition.YourTurn)),
+            triggersOnlyIf = Condition.PlayerMatches(Players.Active, PlayerFilter.Opponent)),
     )
 
     @Test

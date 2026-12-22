@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 280
+    const val VERSION: Int = 281
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -298,8 +298,9 @@ object OracleParser {
                     val m = PAWPRINT_MODE.matchEntire(modeLine)!!
                     sentences.instructions(m.groupValues[2])?.let { arcanum.api.Mode(it, text = modeLine, pawprints = m.groupValues[1].length / 3) }
                 }
+                // reaudit: "any number of modes" within the limit, none included (CR 700.2i, 107.1c)
                 result += if (limit != null && options.isNotEmpty() && options.all { it != null }) Ability.Spell(arcanum.api.Instructions(modes = arcanum.api.Modes(
-                    options.filterNotNull(), min = 1, max = limit, repeatable = true, pawprintLimit = limit, chooser = arcanum.api.Players.You)))
+                    options.filterNotNull(), min = 0, max = limit, repeatable = true, pawprintLimit = limit, chooser = arcanum.api.Players.You)))
                     else Ability.Unparsed(printed)
                 raws += printed
                 continue

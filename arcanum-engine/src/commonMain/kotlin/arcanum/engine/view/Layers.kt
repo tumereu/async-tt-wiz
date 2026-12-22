@@ -135,6 +135,10 @@ internal object Layers {
         is Duration.DuringTurn -> (effect.names[d.turn] as? arcanum.engine.state.NamedValue.Name)?.name.let { it != null && it == state.turn.extraTurnKey }
         // znr: "during that combat phase": only while the additional phase of that name is under way (CR 500.8, 611.2a)
         is Duration.DuringPhase -> (effect.names[d.phase] as? arcanum.engine.state.NamedValue.Name)?.name.let { it != null && it == state.turn.phaseKey }
+        // reaudit: "during your next turn": only in a later turn than the one it was made in, and only that player's (the effect ends with
+        // that turn, Steps.cleanup; CR 611.2a)
+        is Duration.DuringNextTurnOf -> effect.createdTurn < state.turn.number &&
+            state.turn.active in Evaluator(board, Context(effect.controller, effect.source, effect.names)).players(d.players)
         else -> true
     }
 

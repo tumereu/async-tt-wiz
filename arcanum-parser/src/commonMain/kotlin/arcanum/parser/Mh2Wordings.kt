@@ -234,11 +234,16 @@ internal object Mh2Phrases {
     }
 
     fun noun(phrase: String): ObjectFilter? {
-        // mh2 chunk 15: "creature that's attacking you or a planeswalker you control" (you are its defending player, CR 506.2)
+        // mh2 chunk 15: "creature that's attacking you or a planeswalker you control"; reaudit: you (no planeswalker or battle attacked) or a
+        // planeswalker you control, never a battle you protect, whose protector is also its defending player (CR 506.3, 508.1b, 508.5)
         Mh2.THATS_ATTACKING_YOU_OR_YOUR_PLANESWALKER.matchEntire(phrase)?.let { m ->
             val noun = Filters.noun(m.groupValues[1]) ?: return null
-            return Filters.all(noun, ObjectFilter.HasStatus(arcanum.api.Status.Attacking),
-                ObjectFilter.Where(Condition.PlayerMatches(Players.DefendingPlayerOf(Objects.Tested), PlayerFilter.You)))
+            val attacked = Objects.AttackedBy(Objects.Tested)
+            val yourPlaneswalker = Filters.all(ObjectFilter.Type(arcanum.api.CardType.Planeswalker), ObjectFilter.ControlledBy(PlayerFilter.You))
+            return Filters.all(noun, ObjectFilter.HasStatus(arcanum.api.Status.Attacking), ObjectFilter.Where(Condition.Or(listOf(
+                Condition.And(listOf(Condition.PlayerMatches(Players.DefendingPlayerOf(Objects.Tested), PlayerFilter.You),
+                    Condition.Compare(Value.Count(attacked), arcanum.api.Comparison.Equal, Value.Fixed(0)))),
+                Condition.Compare(Value.Count(Objects.Where(attacked, yourPlaneswalker)), arcanum.api.Comparison.AtLeast, Value.Fixed(1))))))
         }
         // mh2 chunk 14: "artifact card with mana cost {0} or {1}" (CR 202.1)
         Mh2.WITH_MANA_COST_OR.matchEntire(phrase)?.let { m ->

@@ -136,13 +136,13 @@ class EoeChunk10BlueMoreTest {
         Keyword.Enchant(what = TargetKind.Objects(filter = and(or(artifact, creature), you))),
         static(
             Mechanic.Replacement(
-                event = EventPattern.CreateToken(tokens = you),
+                event = EventPattern.CreateToken(tokens = ObjectFilter.OwnedBy(PlayerFilter.You)),
                 modify = listOf(Modification.CreateInstead(token = TokenSpec.CopyOf(objects = Objects.AttachedTo(of = Objects.Self)))),
                 optional = true,
             ),
             condition = Condition.Not(
                 condition = Condition.HappenedThisTurn(
-                    event = EventPattern.CreateToken(tokens = you),
+                    event = EventPattern.CreateToken(tokens = ObjectFilter.OwnedBy(PlayerFilter.You)),
                     atLeast = 1,
                     measure = Measure.Events,
                 ),

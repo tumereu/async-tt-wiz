@@ -233,10 +233,9 @@ internal object EclPhrases {
             val filter = Filters.noun(m.groupValues[1]) ?: return null
             return Condition.HappenedThisTurn(EventPattern.CountersPut(filter, null, causedBy = ObjectFilter.ControlledBy(PlayerFilter.You)), atLeast = 1, measure = Measure.Events)
         }
-        // ecl chunk 11: "a creature is attacking you"
-        if (text == "a creature is attacking you") return Condition.Exists(Filters.all(ObjectFilter.Type(CardType.Creature),
-            ObjectFilter.HasStatus(arcanum.api.Status.Attacking),
-            ObjectFilter.Where(Condition.PlayerMatches(Players.DefendingPlayerOf(Objects.Tested), PlayerFilter.You))), atLeast = 1)
+        // ecl chunk 11: "a creature is attacking you"; reaudit: you, not a planeswalker you control or a battle you protect (no object attacked;
+        // CR 506.3, 508.1b), as Boarded Window's "creatures attacking you"
+        if (text == "a creature is attacking you") return Condition.Exists(Filters.noun("creature attacking you") ?: return null, atLeast = 1)
         return null
     }
 

@@ -59,7 +59,8 @@ class BlbChunk06SeasonsAndModesTest {
     /** "Choose up to five {P} worth of modes. You may choose the same mode more than once." with [modes] (pawprints, steps). */
     private fun season(vararg modes: Pair<Int, Instructions>) = Ability.Spell(Instructions(modes = Modes(
         options = modes.map { (paws, instructions) -> Mode(instructions, pawprints = paws) },
-        min = 1,
+        // reaudit: "any number of modes" within the limit, none included (CR 700.2i, 107.1c)
+        min = 0,
         max = 5,
         repeatable = true,
         pawprintLimit = 5,

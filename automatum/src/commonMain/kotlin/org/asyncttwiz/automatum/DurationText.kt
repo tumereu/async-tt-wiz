@@ -71,6 +71,8 @@ internal class DurationText(
             "until the end of ${possessive(effect?.let { players(duration.players, it).singleOrNull() }, "that player's", effect)} next turn"
         is Duration.DuringTurn -> "during that extra turn"
         is Duration.DuringPhase -> "during that combat phase"
+        is Duration.DuringNextTurnOf ->
+            "during ${possessive(effect?.let { players(duration.players, it).singleOrNull() }, "that player's", effect)} next turn"
         Duration.Indefinitely -> null
     }
 

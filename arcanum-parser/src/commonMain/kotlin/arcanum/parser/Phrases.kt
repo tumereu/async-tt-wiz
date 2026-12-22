@@ -268,7 +268,20 @@ internal object Filters {
             return all(ObjectFilter.Not(ObjectFilter.Is(Objects.AttachedTo(of = Objects.Self))), noun(m.groupValues[1]) ?: return null)
         }
         // chunk 40: "another creature", "other Elves you control": any but this object
-        OTHER.matchEntire(phrase)?.let { m -> return all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), noun(m.groupValues[1]) ?: return null) }
+        OTHER.matchEntire(phrase)?.let { m ->
+            val rest = noun(m.groupValues[1]) ?: return null
+            // reaudit: "another creature or a token": the second alternative has its own article, so "another" belongs to the first
+            // only (rules of English, CR 608.2c): a token copy of the card may pick itself as "a token"
+            if (phrase.startsWith("another ") && ANOTHER_OR_ARTICLE.matches(phrase)) {
+                val alternatives = (rest as? ObjectFilter.Or)
+                    ?: ((rest as? ObjectFilter.And)?.all?.firstOrNull() as? ObjectFilter.Or)
+                if (alternatives != null) {
+                    val split = ObjectFilter.Or(listOf(all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), alternatives.any.first())) + alternatives.any.drop(1))
+                    return if (rest is ObjectFilter.And) ObjectFilter.And(listOf(split) + rest.all.drop(1)) else split
+                }
+            }
+            return all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), rest)
+        }
         // chunks 31, 42: "creature card in your graveyard", "instant or sorcery card in your graveyard"
         // otj chunk 04: "black card from your graveyard" (a target slot of "exile up to one target … from your graveyard")
         IN_YOUR_GRAVEYARD.matchEntire(phrase)?.let { m ->
@@ -852,6 +865,8 @@ internal object Filters {
     private val EQUIPPED_PLURAL = Regex("""(equipped|enchanted) ((?:creatures|[A-Z][a-z]+s)\b.*)""")
     // chunk 40
     private val OTHER = Regex("""(?:an)?other (.+)""")
+    // reaudit: "another creature or a token", "another creature or an artifact" (an article of its own on the second alternative)
+    private val ANOTHER_OR_ARTICLE = Regex("""another [^,]+? or an? .+""")
     /** Keywords with a cost, as a filter names them ("with disguise"). */
     // mid chunk 09: also "creature with disturb" (CR 702.146a), "card with flashback" (CR 702.34a)
     private val KEYWORDS_NAMED_WITHOUT_COST: Map<String, arcanum.api.KeywordKind> = mapOf("disguise" to arcanum.api.Keyword.Disguise.Kind,
@@ -2194,9 +2209,9 @@ internal object Conditions {
         }
         // dsk chunk 04: "you control a Glimmer creature", "you don't control a Glimmer creature"
         CONTROL_A_PHRASE.matchEntire(text)?.let { m ->
-            val filter = Filters.noun(m.groupValues[3] + " you control") ?: return null
-            // dsk chunk 09: "you control another creature with power 2 or less"
-            val exists = Condition.Exists(if (m.groupValues[2] == "another") Filters.all(ObjectFilter.Not(ObjectFilter.Is(Objects.Self)), filter) else filter, atLeast = 1)
+            // dsk chunk 09: "you control another creature with power 2 or less"; reaudit: "another Merfolk or an Island" as a noun reads it
+            val filter = Filters.noun((if (m.groupValues[2] == "another") "another " else "") + m.groupValues[3] + " you control") ?: return null
+            val exists = Condition.Exists(filter, atLeast = 1)
             return if (m.groupValues[1].isEmpty()) exists else Condition.Not(exists)
         }
         // dmr chunk 04: "this ability has been activated four or more times this turn" (counting this activation)

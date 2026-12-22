@@ -326,7 +326,8 @@ class AfrChunk03TreasureTest {
         """,
     ) parsesTo abilities(
         triggered(entersSelf, createTreasure()),
-        activated(cost(mana("{1}{B}"), sacrificeA(and(another, or(creature, sub("Treasure"))))), draw(1)),
+        // reaudit: "another" belongs to "creature" only, "a Treasure" has its own article (CR 608.2c)
+        activated(cost(mana("{1}{B}"), sacrificeA(or(and(another, creature), sub("Treasure")))), draw(1)),
     )
 
     // CR 107.3f, 601.2b (X announced, paid twice)

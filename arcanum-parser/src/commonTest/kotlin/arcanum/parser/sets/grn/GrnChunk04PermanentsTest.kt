@@ -116,6 +116,23 @@ class GrnChunk04PermanentsTest {
             .undergrowth(),
     )
 
+    // CR 610.3, 400.7: "that card" is the card the exile moved, a new object in exile, not this creature; CR 601.2a, 609.4b: it may be cast
+    // with mana of any type while it stays exiled (a card cast or returned is a new object again, so the permission ends)
+    @Test
+    fun mayCastThatCardOfAnEntersTrigger() = card(
+        name = "Ransom Warden",
+        cost = "{3}{U}{B}",
+        type = "Creature — Human Rogue",
+        pt = "2/4",
+        text = "When this creature enters, exile another target creature or artifact until this creature leaves the battlefield. You may cast that card for as long as it remains exiled, and mana of any type can be spent to cast that spell.",
+    ) parsesTo abilities(
+        triggered(entersSelf,
+            doing(Effect.Move(target("permanent"), Destination(Zone.Exile), untilLeaves = Objects.Self, postBind = "exiled")),
+            doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, manaAsAnyColor = true, holder = PlayerFilter.You)),
+                Affected.Objects(Objects.Bound("exiled")), Duration.Indefinitely)),
+            targets = listOf(slot("permanent", and(another, or(creature, artifact))))),
+    )
+
     // CR 603.4, 603.6a: "that creature" is the other creature entering or dying (its power as it last existed when it died, CR 603.10a),
     // compared with this one's on trigger and on resolution; CR 613.4c: trample while it has three counters
     @Test

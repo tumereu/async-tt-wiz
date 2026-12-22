@@ -21,8 +21,6 @@ internal object Grn {
     val LOSES_IF_OWNS_EXILED_WITH_COUNTERS = Regex("""That player loses the game if they own (\w+) or more exiled cards with (\S+) counters on them\.""")
     // grn chunk 04: Vraska, Regal Gorgon, "For each creature card in your graveyard, put a +1/+1 counter on each creature you control."
     val FOR_EACH_OBJECT = Regex("""For each (.+?), (.+)\.""")
-    // grn chunk 04: Mnemonic Betrayal, "Exile all opponents' graveyards." (every card in each opponent's graveyard, CR 404.1)
-    val EXILE_ALL_OPPONENTS_GRAVEYARDS = Regex("""Exile all opponents' graveyards\.""")
     // grn chunk 04: Mnemonic Betrayal, "You may cast spells from among those cards this turn, and mana of any type can be spent to cast them."
     val MAY_CAST_FROM_AMONG_THIS_TURN_ANY_MANA = Regex("""You may cast spells from among those cards this turn, and mana of any type can be spent to cast them\.""")
     // grn chunk 04: Mnemonic Betrayal, "At the beginning of the next end step, if any of those cards remain exiled, return them to their owners'

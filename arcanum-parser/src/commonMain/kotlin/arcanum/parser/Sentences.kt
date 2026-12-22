@@ -6128,20 +6128,6 @@ internal class Sentences(
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))),
                 Step.Do(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Graveyard))))
         }
-        // grn chunk 04: Mnemonic Betrayal, "Exile all opponents' graveyards." (the cards in each opponent's graveyard, CR 404.1); "those cards"
-        // next are the exiled ones
-        if (Grn.EXILE_ALL_OPPONENTS_GRAVEYARDS.matches(sentence)) {
-            context.them = Objects.Bound("exiled")
-            return listOf(Step.Do(Effect.Move(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Opponent))),
-                Destination(Zone.Exile), postBind = "exiled")))
-        }
-        // grn chunk 04: Mnemonic Betrayal, "You may cast spells from among those cards this turn, and mana of any type can be spent to cast them."
-        // (CR 601.2a, 609.4b; a land among them can't be cast, CR 305.9)
-        if (Grn.MAY_CAST_FROM_AMONG_THIS_TURN_ANY_MANA.matches(sentence)) {
-            val cards = context.them ?: return null
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, manaAsAnyColor = true, holder = PlayerFilter.You)),
-                Affected.Objects(cards), arcanum.api.Duration.EndOfTurn)))
-        }
         // grn chunk 04: Mnemonic Betrayal, "At the beginning of the next end step, if any of those cards remain exiled, return them to their owners'
         // graveyards." (a delayed trigger about the cards still in exile, CR 603.7c, 400.7, with an intervening "if", CR 603.4; each to its
         // owner's graveyard, CR 400.3)
@@ -6151,6 +6137,23 @@ internal class Sentences(
             return listOf(Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.End, PlayerFilter.Any)),
                 Instructions(steps = listOf(Step.Do(Effect.Move(Objects.Each(stillExiled), Destination(Zone.Graveyard))))),
                 interveningIf = arcanum.api.Condition.Exists(stillExiled, atLeast = 1))))
+        }
+        return null
+    }
+
+    /** grn: sentences about the step before them; regexes in [Grn]. */
+    private fun grnModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        // grn chunk 04: Mnemonic Betrayal, "You may cast spells from among those cards this turn, and mana of any type can be spent to cast them."
+        // after "Exile all opponents' graveyards.": those cards are the ones that exile moved, named only when a sentence refers to them (CR 400.7,
+        // 601.2a, 609.4b; a land among them can't be cast, CR 305.9)
+        if (Grn.MAY_CAST_FROM_AMONG_THIS_TURN_ANY_MANA.matches(sentence)) {
+            val exile = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move ?: return null
+            if (exile.to.zone != Zone.Exile) return null
+            val name = exile.postBind ?: "exiled"
+            context.them = Objects.Bound(name)
+            return steps.dropLast(1) + Step.Do(exile.copy(postBind = name)) + Step.Do(Effect.ApplyMechanics(
+                listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, manaAsAnyColor = true, holder = PlayerFilter.You)),
+                Affected.Objects(Objects.Bound(name)), arcanum.api.Duration.EndOfTurn))
         }
         return null
     }
@@ -8629,6 +8632,7 @@ internal class Sentences(
         m20Modify(sentence, steps, context)?.let { return it } // m20
         ikoModify(sentence, steps)?.let { return it } // iko
         warModify(sentence, steps)?.let { return it } // war
+        grnModify(sentence, steps, context)?.let { return it } // grn
         // gtc chunk 06: "He's still a planeswalker." / "It's still a land." after it became a creature in addition to its types:
         // a reminder (CR 205.1b), nothing changes
         // gtc chunk 11: 'Create a 1/1 white and black Cleric creature token. It has "[ability]."' (CR 111.4: part of the token)
@@ -16758,7 +16762,9 @@ internal class Sentences(
         // it." (CR 601.2a; D49: "for as long as it remains there" lasts indefinitely)
         // mh3 chunk 01: "…, and you may spend colorless mana as though it were mana of any color to cast that spell." (CR 609.4b)
         Mh3.MAY_CAST_REMAINS_EXILED_SPEND.matchEntire(sentence)?.let { m ->
-            val card = context.it ?: return null
+            // grn chunk 04: not the trigger's own object ("When this creature enters, exile another target creature or artifact until …. You may
+            // cast that card …": the exiled card, named by the exile before it, CR 400.7)
+            val card = context.it?.takeUnless { it is Objects.EventObject || it == Objects.Self } ?: return null
             val colorless = m.groupValues[1].startsWith("you may spend colorless")
             // eld chunk 04b: Covetous Urge, "…, and you may spend mana as though it were mana of any color to cast that spell." (any colour,
             // not colorless: {C} stays unpayable that way, CR 609.4b, 106.1b)
@@ -39827,8 +39833,8 @@ internal class Sentences(
                 Instructions(steps = listOf(ltrUntilEndOfTurn(Objects.EventObject(EventRole.OtherCombatant), Mechanic.LoseAbilities()))))
         }
         // ltr chunk 14: "If you would draw a card while you have no cards in hand, draw two cards instead." (CR 614.1a: a replacement applying only
-        // while the condition holds)
-        Ltr.WOULD_WHILE_YOU_HAVE.matchEntire(line)?.let { m ->
+        // while the condition holds); grn chunk 04: dgm's own rule reads "…, instead you draw two cards and you lose 1 life." (dgmStatic)
+        Ltr.WOULD_WHILE_YOU_HAVE.matchEntire(line)?.takeUnless { Gtc.WOULD_DRAW_WHILE_NO_CARDS.matches(line) }?.let { m ->
             val inner = line("If you would ${m.groupValues[1]}, ${m.groupValues[3]}.") as? Ability.Static ?: return@let
             if (inner.condition != null) return@let
             return inner.copy(condition = Conditions.condition(m.groupValues[2], self) ?: return@let)

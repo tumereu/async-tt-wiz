@@ -229,9 +229,10 @@ class NeoChunk08ConditionsAndCostsTest {
         text = "You may cast up to two instant and/or sorcery spells with total mana value 6 or less from your graveyard and/or hand without paying their mana costs. If those spells would be put into your graveyard, exile them instead. Exile Summon Catastrophe.",
     ) parsesTo abilities(
         spell(
-            Step.Choose(Choice.Objects(and(or(instant, sorcery), or(inZone(Zone.Graveyard), inZone(Zone.Hand)), ObjectFilter.OwnedBy(PlayerFilter.You)), n(0), n(2),
-                totalAtMost = Choice.TotalLimit(NumericProperty.ManaValue, n(6))), bind = "toCast", chooser = Players.You),
-            doing(Effect.Cast(Objects.Bound("toCast"), PlayKind.Cast, withoutPaying = true, bind = "cast", caster = Players.You)),
+            // reaudit fixes 12: the spells' types and total, each judged on the face it is cast as (CR 601.3e, 709.3a)
+            doing(Effect.Cast(Objects.Each(and(or(inZone(Zone.Graveyard), inZone(Zone.Hand)), ObjectFilter.OwnedBy(PlayerFilter.You))), PlayKind.Cast,
+                withoutPaying = true, bind = "cast", caster = Players.You, upTo = 2, resultingSpell = or(instant, sorcery),
+                totalAtMost = Choice.TotalLimit(NumericProperty.ManaValue, n(6)))),
             doing(Effect.ApplyMechanics(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Bound("cast")), to = Zone.Graveyard),
                 modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), null, Duration.Indefinitely)),
             move(Objects.Self, Zone.Exile),

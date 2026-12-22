@@ -86,9 +86,9 @@ class Mh1Chunk05bUntilEndOfTurnChoicesTest {
         spell(
             move(Objects.LibraryCards(Players.You, n(6), fromTop = true), Zone.Exile, postBind = "exiled"),
             doing(Effect.Remember("exiled", Objects.Bound("exiled"))),
-            Step.Choose(Choice.Objects(and(sorcery, manaValue(Comparison.AtMost, 3)), n(0), n(2), from = Objects.Bound("exiled")),
-                bind = "toCast", chooser = Players.You),
-            doing(Effect.Cast(Objects.Bound("toCast"), PlayKind.Cast, withoutPaying = true, caster = Players.You)),
+            // reaudit fixes 12: each spell's type and mana value, judged on the face it is cast as (CR 601.3e)
+            doing(Effect.Cast(Objects.Bound("exiled"), PlayKind.Cast, withoutPaying = true, caster = Players.You, upTo = 2,
+                resultingSpell = and(sorcery, manaValue(Comparison.AtMost, 3)))),
             doing(Effect.Move(Objects.Where(Objects.Bound("exiled"), inZone(Zone.Exile)),
                 Destination(Zone.Library, libraryPosition = -1, randomOrder = true))),
         ),

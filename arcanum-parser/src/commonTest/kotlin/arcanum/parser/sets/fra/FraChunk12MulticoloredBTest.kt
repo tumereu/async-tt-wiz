@@ -207,9 +207,9 @@ class FraChunk12MulticoloredBTest {
     ) parsesTo abilities(Keyword.Flying, triggered(entersSelf,
             Step.Do(Effect.Move(target("card"), Destination(Zone.Exile), postBind = "exiled")),
             Step.Do(Effect.CopyCard(Objects.Bound("exiled"), Players.You, bind = "copies")),
-            Step.Choose(Choice.Objects(ObjectFilter.Any, n(0), null, from = Objects.Bound("copies"),
-                totalAtMost = Choice.TotalLimit(NumericProperty.ManaValue, n(6))), bind = "toCast", chooser = Players.You),
-            Step.Do(Effect.Cast(Objects.Bound("toCast"), PlayKind.Cast, withoutPaying = true, caster = Players.You)),
+            // reaudit fixes 12: the total is the spells', each judged on the face it is cast as (CR 601.3e, 709.3a)
+            Step.Do(Effect.Cast(Objects.Bound("copies"), PlayKind.Cast, withoutPaying = true, caster = Players.You, anyNumber = true,
+                totalAtMost = Choice.TotalLimit(NumericProperty.ManaValue, n(6)))),
             targets = listOf(TargetSlot("card", TargetKind.Objects(and(nonland, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))), min = n(0), max = null,
                 onePer = SharedQuality.CardType)),
             interveningIf = Condition.CastFrom(null, Objects.Self)))

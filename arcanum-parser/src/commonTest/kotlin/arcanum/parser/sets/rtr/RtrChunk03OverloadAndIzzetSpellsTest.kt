@@ -257,9 +257,9 @@ class RtrChunk03OverloadAndIzzetSpellsTest {
     ) parsesTo abilities(
         Ability.Spell(Instructions(steps = listOf(
             Step.Do(Effect.Move(Objects.LibraryCards(Players.You, Value.Announced("X"), fromTop = true), Destination(Zone.Exile), postBind = "exiled")),
-            Step.ForEach(arcanum.api.Each.Objects(Objects.Where(Objects.Bound("exiled"),
-                all(ObjectFilter.Or(listOf(instant, sorcery)), ObjectFilter.ManaValue(Comparison.AtMost, Value.Announced("X"))))), bind = "card", steps = listOf(
-                Step.May(listOf(Step.Do(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, withoutPaying = true, caster = Players.You))), player = Players.You))),
+            // reaudit fixes 12: each spell's types and mana value, judged on the face it is cast as (CR 601.3e)
+            Step.Do(Effect.Cast(Objects.Bound("exiled"), PlayKind.Cast, withoutPaying = true, caster = Players.You, anyNumber = true,
+                resultingSpell = all(ObjectFilter.Or(listOf(instant, sorcery)), ObjectFilter.ManaValue(Comparison.AtMost, Value.Announced("X"))))),
             Step.Do(Effect.Move(Objects.Where(Objects.Bound("exiled"), ObjectFilter.InZone(Zone.Exile)), Destination(Zone.Graveyard))),
         ), announced = listOf("X"))),
     )

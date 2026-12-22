@@ -149,8 +149,9 @@ class RtrCardsScenariosTest {
         bob.battlefield(tinker)
         alice.castsWithoutCosts(hypothesis, x = 3)
         resolve()
-        // Tiny Zap (mana value 1) may be cast; Long Musing (mana value 4) can't
-        yes()
+        // Tiny Zap (mana value 1) may be cast; Long Musing (mana value 4) can't; reaudit fixes 12: chosen among the cards that would make
+        // such spells (CR 601.3e, 608.2g)
+        alice.chooses(zap)
         answer(Answer.Targets(listOf(target(tinker))))
         expect {
             stack.names shouldBe listOf(zap)

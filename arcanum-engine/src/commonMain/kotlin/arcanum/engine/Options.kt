@@ -659,11 +659,15 @@ internal object Options {
         val granted = Legality.permissions(snap, player, card, arcanum.api.PlayKind.Cast).map { it.first }
         val permissions = if (fromHand) listOf(null) + granted else granted
         val alternatives = listOf(null) + Legality.alternativeCosts(snap, card, player).map { it.first.origin }
+        // cr 03: both halves of a fuse card from the hand, as usual, under a permission to cast it from there or for an alternative cost
+        // (CR 702.102a)
+        val fused = if (fromHand && Legality.fusable(o)) permissions.flatMap { permission -> alternatives.map { alt -> CastWay(0, alt, permission, fused = true) } }
+            else emptyList()
         (Legality.castableFaces(o).flatMap { face ->
             permissions.flatMap { permission ->
                 alternatives.map { alt -> CastWay(face, alt, permission) }
             }
-        } + listOfNotNull(CastWay(fused = true).takeIf { fromHand })).filter { way -> Legality.cantCast(snap, player, card, way) == null }
+        } + fused).filter { way -> Legality.cantCast(snap, player, card, way) == null }
             .map { Input.Cast(player, card, it) }
     }
 

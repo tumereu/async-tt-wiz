@@ -43,9 +43,16 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
     private val memo = mutableMapOf<ObjectId, Worked?>()
 
     /** An object's whole copiable [values] and, of them, the [faces] whose characteristics it has now, before its doors lock. */
-    private class Worked(val values: CopiableValues, val faces: List<IndexedFace>) {
+    private class Worked(val values: CopiableValues, val faces: List<IndexedFace>, private val beforeBestow: List<IndexedFace>? = null) {
         fun map(change: (FaceDefinition) -> FaceDefinition) =
             Worked(values.mapFaces(change), faces.map { if (it.gained) it else it.copy(face = change(it.face)) })
+
+        /** cr 03, CR 702.103b, 707.2: a bestowed Aura spell or permanent: its characteristics are the Aura's, its copiable values the card's
+         * (the bestow change is a type-changing effect, not copied). */
+        fun withBestow() = Worked(values, faces.map { if (it.gained) it else it.copy(face = Copiable.bestowed(it.face)) }, faces)
+
+        /** Without the bestow change: what a copy of a bestowed Aura spell starts from (CR 702.103c: it is bestowed while it is itself). */
+        fun withoutBestow() = beforeBestow?.let { Worked(values, it) } ?: this
 
         /** With the exceptions of a copy effect (CR 707.9b). */
         fun except(except: List<CopyException>): Worked {
@@ -134,12 +141,15 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
         state.stackItems[id]?.kind?.let { kind ->
             // CR 707.10: a copy of a spell copies the original's copiable values
             if (kind is StackItemKind.SpellCopy) {
-                return (worked(kind.copied, visiting)
-                    ?: state.stackItems[id]?.snapshots?.firstOrNull { it.id == kind.copied }?.characteristics?.let { c ->
+                val original = worked(kind.copied, visiting)?.withoutBestow()
+                val copy = (original ?: state.stackItems[id]?.snapshots?.firstOrNull { it.id == kind.copied }?.characteristics?.let { c ->
                         Worked(kind.values ?: CopiableValues.of(c.asFace()), listOf(IndexedFace(0, c.asFace())))
                     })
                     // spm: its own exceptions (CR 707.9b)
                     ?.except(kind.except)
+                // cr 03, CR 702.103c, e: a copy of a bestowed Aura spell is a bestowed Aura spell until it ceases to be (its own cast facts)
+                val bestowed = original != null && state.stackItems[id]?.cast?.alternative?.keyword == arcanum.api.Keyword.Bestow.Kind
+                return if (bestowed) copy?.withBestow() else copy
             }
         }
         val o = state.obj(id) ?: return null
@@ -163,8 +173,8 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
             if (copied != null) worked = copied.except(copy.except)
         }
         if (mergeDue) worked = merged(o, worked)
-        // CR 702.103b: a bestowed spell or permanent is an Aura enchantment with enchant creature
-        if (o.bestowed) worked = worked.map(::bestowed)
+        // CR 702.103b: a bestowed spell or permanent is an Aura enchantment with enchant creature (cr 03: not a copiable value, CR 707.2)
+        if (o.bestowed) worked = worked.withBestow()
         return worked
     }
 
@@ -300,7 +310,8 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
     /** What copying the original gives [o] while the effect is read each time ([EffectObject.copiedValues] not fixed). */
     private fun copiedLive(effect: EffectObject, copy: Mechanic.CopyOf, o: GameObject, visiting: Set<ObjectId>): Worked? {
         val evaluator = Evaluator(PrintedBoard(state, this), Context(you = effect.controller, self = effect.source, names = effect.names))
-        val original = worked(evaluator.objects(copy.objects).firstOrNull() ?: return null, visiting) ?: return null
+        // cr 03: a bestowed Aura copied is the card it is (CR 702.103b, 707.2: the bestow change isn't copied)
+        val original = worked(evaluator.objects(copy.objects).firstOrNull() ?: return null, visiting)?.withoutBestow() ?: return null
         val values = copiedByEffect(original.values, o.flipped)
         // Halves, flip versions and what is in no face come from the values themselves; else it has what the original has
         val own = values.layout == Layout.Split || values.layout == Layout.Flip || values.gained.isNotEmpty() || values.faceParts.isNotEmpty()

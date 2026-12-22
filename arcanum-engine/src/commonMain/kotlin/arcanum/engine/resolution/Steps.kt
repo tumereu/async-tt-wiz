@@ -590,7 +590,13 @@ internal object Steps {
         scope.entering = when (modification) {
             Modification.EntersTapped -> m.copy(tapped = true)
             is Modification.EntersWithCounters -> if (!arcanum.engine.action.Actions.entersAs(scope.act, m, modification.ifEntersAs, scope.actor)) m
+                // cr 03, CR 122.6a: a player the effect names to put them ("That player may put …", tribute: a step acting for them) is their
+                // putter; otherwise the permanent's controller is
+                else if (scope.actor != scope.cause.controller && scope.actor != (m.controller ?: scope.act.state.obj(m.id)?.owner))
+                    m.copy(countersBy = m.countersBy + Triple(modification.kind, e.value(modification.amount), scope.actor))
                 else m.copy(counters = m.counters + (modification.kind to e.value(modification.amount)))
+            // cr 03: the marks it enters with ("tribute paid", CR 702.104b)
+            is Modification.EntersMarked -> if (m.to in arcanum.api.MarkRules.of(modification.mark).zones) m.copy(marks = m.marks + modification.mark) else m
             is Modification.EntersUnderControlOf -> m.copy(controller = e.players(modification.players).firstOrNull() ?: m.controller)
             is Modification.EntersWithAbilities -> m.copy(abilities = m.abilities + modification.abilities)
             // mh3: what it enters as, chosen as it enters ("it becomes your choice of a 3/3 creature with flying, …", CR 614.12)

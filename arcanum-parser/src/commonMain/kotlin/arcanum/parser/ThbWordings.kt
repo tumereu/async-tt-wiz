@@ -15,7 +15,8 @@ internal object Thb {
     // thb chunk 02: Polukranos: "Polukranos enters with six +1/+1 counters on it. It escapes with twelve +1/+1 counters on it instead."
     val ENTERS_WITH_ESCAPES_WITH_INSTEAD = Regex("""(.+? enters with \S+ \S+ counters? on it\.) It escapes with (\S+ \S+ counters? on it) instead\.""")
     // thb chunk 02: Polukranos: "prevent that damage and remove that many +1/+1 counters from it" (the tail of the prevention shield)
-    val REMOVE_THAT_MANY_COUNTERS_FROM_IT = Regex("""remove that many (\S+) counters from it""")
+    // war chunk 03: also "… from this creature" (Ugin's Conjurant)
+    val REMOVE_THAT_MANY_COUNTERS_FROM_IT = Regex("""remove that many (\S+) counters from (it|.+)""")
     // thb chunk 03: Medomai's Prophecy: "When you cast a spell with the chosen name for the first time this turn, draw two cards."
     val WHEN_CAST_CHOSEN_NAME_FIRST_TIME = Regex("""When you cast a spell with the chosen name for the first time this turn, (.+)""")
     // thb chunk 03: Inspire Awe: "Prevent all combat damage that would be dealt this turn except combat damage that would be dealt by enchanted creatures and enchantment creatures."

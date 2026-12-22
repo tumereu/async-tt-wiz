@@ -272,3 +272,16 @@ val proliferate: Step = Step.Do(Effect.Action(KeywordAction.Proliferate))
 /** Proliferate's reminder text. */
 const val proliferateReminder = "(Choose any number of permanents and/or players, then give each another counter of each kind already there.)"
 val planeswalker: ObjectFilter = ObjectFilter.Type(CardType.Planeswalker)
+
+// ---- Chunk 03
+/** Crew's reminder text for crew [n] (CR 702.122a). */
+fun crewReminder(n: Int): String =
+    "(Tap any number of creatures you control with total power $n or more: This Vehicle becomes an artifact creature until end of turn.)"
+/** "you don't control" (CR 109.4). */
+val notYours: ObjectFilter = ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFilter.You))
+/** Cards you own ("from the top of your library"). */
+val yours: ObjectFilter = ObjectFilter.OwnedBy(PlayerFilter.You)
+/** "pay life equal to its mana value rather than pay its mana cost" (CR 118.9). */
+val payLifeEqualToManaValue: Cost = Cost(listOf(CostPart.PayLife(Value.Of(NumericProperty.ManaValue, Objects.Affected, Combine.Single))))
+/** "your library has no cards in it" (CR 401.1). */
+val yourLibraryEmpty: Condition = Condition.Not(Condition.Exists(and(inZone(Zone.Library), yours), atLeast = 1))

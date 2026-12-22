@@ -23475,13 +23475,20 @@ internal class Sentences(
     private fun mshMulti(line: String): List<Ability>? {
         // msh chunk 04: "As long as Captain America has a shield counter on him, you and other Heroes you control have hexproof."
         // (a player with hexproof can't be the target of spells or abilities their opponents control, CR 702.11c)
-        Msh.AS_LONG_AS_YOU_AND_HAVE.matchEntire(line)?.let { m ->
-            val condition = Conditions.condition(m.groupValues[1], self) ?: Conditions.condition(ungendered(m.groupValues[1], self), self) ?: return null
-            val others = Filters.noun(m.groupValues[2]) ?: return null
+        // rna chunk 02: also "During your turn, you and this creature have hexproof." (this object, only during your turn, CR 702.11b) and
+        // "You and Humans you control have hexproof." (no condition)
+        Msh.YOU_AND_HAVE_HEXPROOF.matchEntire(line)?.let { m ->
+            val condition = when {
+                m.groups[1] != null -> Conditions.condition(m.groupValues[1], self) ?: Conditions.condition(ungendered(m.groupValues[1], self), self)
+                    ?: return null
+                m.groups[2] != null -> arcanum.api.Condition.YourTurn
+                else -> null
+            }
+            val others = if (isSelf(m.groupValues[3])) Objects.Self else Objects.Each(Filters.noun(m.groupValues[3]) ?: return null)
             return listOf(
                 Ability.Static(listOf(Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent))), affects = Affected.Players(Players.You),
                     condition = condition),
-                Ability.Static(listOf(Mechanic.GainAbilities(listOf(arcanum.api.Keyword.Hexproof))), affects = Affected.Objects(Objects.Each(others)),
+                Ability.Static(listOf(Mechanic.GainAbilities(listOf(arcanum.api.Keyword.Hexproof))), affects = Affected.Objects(others),
                     condition = condition))
         }
         return null

@@ -111,18 +111,25 @@ internal object Legality {
     }
 
     /** The permission [way] names, or the first that applies when it names none and the card isn't in its owner's hand (the first that
-     * lets the card be cast as [way] casts it, CR 601.3e). */
+     * lets the card be cast as [way] casts it, CR 601.3e, 118.9a). */
     fun permission(snap: Snapshot, player: PlayerId, card: ObjectId, way: CastWay, kind: PlayKind): Pair<Permission, AppliedMechanic>? {
         val all = permissions(snap, player, card, kind)
         if (way.permission != null) return all.firstOrNull { it.first == way.permission }
         // reaudit fixes 22: a permission for some spells only that doesn't let it be cast this way is passed over ([permitsSpell])
         if (all.size < 2) return all.firstOrNull()
         val alternative = alternative(snap, card, way, player)?.second
-        return all.firstOrNull { permitsSpell(snap, player, card, way.face, alternative, it.second, precise = true) } ?: all.firstOrNull()
+        return all.firstOrNull { !twoAlternativeCosts(it.second.mechanic as? Mechanic.MayPlay, alternative) &&
+            permitsSpell(snap, player, card, way.face, alternative, it.second, precise = true) } ?: all.firstOrNull()
     }
 
-    /** Why [player] can't begin to cast [card] [way] now, or null when they can (CR 601.3, 117.1a). Costs and targets
-     * are checked as the cast goes on. */
+    /** cr 02, CR 118.9a, 601.2b: whether casting with [permission] for [alternative] would apply two alternative costs to one spell: the
+     * permission's own (flashback, escape, "without paying its mana cost") and the announced one (morph's {3}, spectacle, "rather than
+     * pay this spell's mana cost"). Prototype is no alternative cost but another set of characteristics (CR 702.160a, 719.3a); a
+     * permission to cast by that very cost ([Mechanic.MayPlay.viaAlternative]) has none of its own. */
+    private fun twoAlternativeCosts(permission: Mechanic.MayPlay?, alternative: Mechanic.AlternativeCost?): Boolean =
+        permission != null && alternative != null && (permission.cost != null || permission.withoutPaying) &&
+            alternative.keyword != Keyword.Prototype.Kind && permission.viaAlternative?.let { it == alternative.keyword } != true
+
     // gtc
     /** Why [o] can't be cast fused (CR 702.102a): a split card with fuse, from its owner's hand, both halves at once. */
     private fun cantFuse(o: GameObject, way: CastWay, fromHand: Boolean, permitted: Boolean): String? {
@@ -133,6 +140,8 @@ internal object Legality {
         return null
     }
 
+    /** Why [player] can't begin to cast [card] [way] now, or null when they can (CR 601.3, 117.1a). Costs and targets
+     * are checked as the cast goes on. */
     fun cantCast(snap: Snapshot, player: PlayerId, card: ObjectId, way: CastWay): String? {
         val o = snap.state.obj(card) ?: return "no such card"
         if (way.face !in castableFaces(o)) return "face ${way.face} can't be cast"
@@ -165,6 +174,8 @@ internal object Legality {
         (permission?.second?.mechanic as? Mechanic.MayPlay)?.viaAlternative?.let { via ->
             if (alternative(snap, card, way, player)?.second?.keyword != via) return "only by its ${via.text.lowercase()} cost"
         }
+        if (twoAlternativeCosts(permission?.second?.mechanic as? Mechanic.MayPlay, alternative(snap, card, way, player)?.second))
+            return "only one alternative cost can be applied to a spell (CR 118.9a)"
         // msh: sneak (CR 702.190a): only during the caster's declare blockers step, then as though it had flash
         val during = alternative(snap, card, way, player)?.second?.duringYour
         if (during != null && (snap.state.turn.active != player || snap.state.turn.step != during)) return "only during your $during step (CR 702.190a)"
@@ -174,15 +185,25 @@ internal object Legality {
         val flash = chars?.hasKeyword(Keyword.Flash) == true || o.faceDown && face.abilities.any { it == Keyword.Flash } || ownConditionalFlash(snap, player, card)
         // A permission a mark gives may hold it to sorcery timing (a plotted card, CR 702.170d)
         val asSorcery = arcanum.engine.foretell.MarkCasts.asSorcery(permission?.second?.origin)
-        val instant = !asSorcery && during != null || !asSorcery && !faceDown &&
-            instantSpeed(snap, player, card, types, flash, alternative(snap, card, way, player)?.second)
-        if (!instant && !sorceryTiming(snap, player)) return "only as a sorcery: your main phase, empty Stack (CR 307.1)"
-        if (onlyAsSorcery(snap, player, card) && !sorceryTiming(snap, player)) return "$player can cast it only as a sorcery (CR 307.5)"
+        // cr 02, CR 702.37c, 708.4: what applies to casting a card face down applies to the face-down spell, not to the face-up card: rules
+        // and effects are tested on that spell, and the card's own text (its flash, "cast this spell only …") doesn't count
+        val asFaceDown by lazy { asCast(snap.state, player, card, way.face, faceDown = true, alternative(snap, card, way, player)?.second?.keyword)
+            ?.let { (state, spell) -> Snapshot(state) to spell } ?: (snap to card) }
+        val instant by lazy { !asSorcery && during != null || !asSorcery && (if (faceDown) faceDownAtInstantSpeed(snap, player, card, asFaceDown) else
+            instantSpeed(snap, player, card, types, flash, alternative(snap, card, way, player)?.second)) }
+        if (!sorceryTiming(snap, player)) {
+            if (!instant) return "only as a sorcery: your main phase, empty Stack (CR 307.1)"
+            if (if (faceDown) onlyAsSorcery(asFaceDown.first, player, asFaceDown.second) else onlyAsSorcery(snap, player, card))
+                return "$player can cast it only as a sorcery (CR 307.5)"
+        }
         legendarySpellWithoutLegend(snap, player, face, types)?.let { return it }
-        restriction(snap, player, card)?.let { return it }
+        if (!faceDown) restriction(snap, player, card)?.let { return it }
         // rvr sweep, CR 601.3a, 601.3e: cast prototyped or bestowed the spell has other characteristics (CR 719.3b, 702.103b): the
         // prohibition is tested on the spell as proposed ([prohibitedAsProposed]), not on the card as it is now
-        if (!changesCharacteristics(alternative(snap, card, way, player)?.second?.keyword) && cantCastBy(snap, player, card)) return "$player can't cast it"
+        if (faceDown) {
+            if (snap.view.players[player]?.mechanics.orEmpty().any { it.mechanic is Mechanic.CantCast } && cantCastBy(asFaceDown.first, player, asFaceDown.second))
+                return "$player can't cast it face down"
+        } else if (!changesCharacteristics(alternative(snap, card, way, player)?.second?.keyword) && cantCastBy(snap, player, card)) return "$player can't cast it"
         // A permission for some spells only ("it may not be cast as an Adventure this way", CR 716.4; "creature spells", "a permanent spell
         // with mana value 2 or less"): the spell this way of casting it makes (reaudit fixes 02, 22: CR 601.3e); last, as the dearest check
         permission?.second?.let { applied ->
@@ -293,18 +314,35 @@ internal object Legality {
      */
     fun asSpellMatches(state: arcanum.engine.state.GameState, player: PlayerId, card: ObjectId, face: Int, faceDown: Boolean = false,
                        alternative: arcanum.api.KeywordKind? = null, matches: (arcanum.engine.query.ViewBoard, ObjectId) -> Boolean): Boolean {
-        val o = state.obj(card) ?: return false
-        if (o.zone == Zone.Stack) return matches(arcanum.engine.query.ViewBoard(state, arcanum.engine.Engine.view(state)), card)
+        val (s, spell) = asCast(state, player, card, face, faceDown, alternative) ?: return false
+        return matches(arcanum.engine.query.ViewBoard(s, arcanum.engine.Engine.view(s)), spell)
+    }
+
+    /** The provisional board of [asSpellMatches] and the spell on it, cast from where [card] is (CR 601.2a); null when there is no card. */
+    private fun asCast(state: arcanum.engine.state.GameState, player: PlayerId, card: ObjectId, face: Int, faceDown: Boolean,
+                       alternative: arcanum.api.KeywordKind?): Pair<arcanum.engine.state.GameState, ObjectId>? {
+        val o = state.obj(card) ?: return null
+        if (o.zone == Zone.Stack) return state to card
         val s = state.deepCopy()
         if (o.faceDown && !faceDown) s.apply(arcanum.engine.change.Change.Status(card, arcanum.engine.state.StatusFlag.FaceDown, before = true, after = false))
         s.apply(arcanum.engine.change.Changes.move(s, listOf(card), Zone.Stack, controller = player, faceDown = faceDown))
-        val spell = (card as? ObjectId.Card)?.next() ?: return false
-        val up = s.obj(spell)?.face ?: return false
+        val spell = (card as? ObjectId.Card)?.next() ?: return null
+        val up = s.obj(spell)?.face ?: return null
         if (up != face && !faceDown) s.apply(arcanum.engine.change.Change.Face(spell, up, face))
-        if (alternative != null) s.obj(spell)?.let { moved ->
-            s._objects[spell] = moved.copy(cast = moved.castOrNone.copy(alternative = arcanum.engine.state.PaidCost(alternative, 1)))
+        s.obj(spell)?.let { moved ->
+            s._objects[spell] = moved.copy(cast = moved.castOrNone.copy(castFrom = o.zone,
+                alternative = alternative?.let { arcanum.engine.state.PaidCost(it, 1) } ?: moved.castOrNone.alternative))
         }
-        return matches(arcanum.engine.query.ViewBoard(s, arcanum.engine.Engine.view(s)), spell)
+        return s to spell
+    }
+
+    /** cr 02, CR 702.37c, 708.4, 601.3b: whether a face-down cast of [card] may be begun any time [player] could cast an instant: an effect
+     * gives the 2/2 creature spell [spell] flash or lets [player] cast it as though it had flash. The card's own flash doesn't count. An
+     * effect that lets [player] cast [card] itself so ("you may cast them as though they had flash") counts however it is cast. */
+    private fun faceDownAtInstantSpeed(snap: Snapshot, player: PlayerId, card: ObjectId, spell: Pair<Snapshot, ObjectId>): Boolean {
+        val (board, id) = spell
+        return board.view[id]?.characteristics?.hasKeyword(Keyword.Flash) == true || castsAsThoughFlash(board, player, id) || nextSpellFlash(board, player, id) ||
+            snap.view[card]?.mechanics.orEmpty().any { it.mechanic == Mechanic.InstantSpeed && it.source != card }
     }
 
     /**
@@ -446,6 +484,8 @@ internal object Legality {
     private fun flashLostAsProposed(plan: Plan): Boolean {
         if (plan.byEffect || plan.alternative?.second?.duringYour != null) return false
         val o = plan.snap.state.obj(plan.itemId) ?: return false
+        // CR 702.37c: a face-down spell wasn't begun by its card's own flash
+        if (o.faceDown) return false
         val own = o.definition.faces.flatMap { it.abilities }.filterIsInstance<Ability.Static>()
             .filter { it.condition != null && Mechanic.InstantSpeed in it.mechanics }
         if (own.isEmpty()) return false
@@ -629,7 +669,7 @@ internal object Legality {
         }
 
     /** A special action's condition that its object is face down (turning it face up, CR 702.37e, 702.168d). */
-    private val FACE_DOWN = arcanum.api.Condition.ObjectMatches(arcanum.api.Objects.Self, arcanum.api.ObjectFilter.HasStatus(arcanum.api.Status.FaceDown))
+    internal val FACE_DOWN = arcanum.api.Condition.ObjectMatches(arcanum.api.Objects.Self, arcanum.api.ObjectFilter.HasStatus(arcanum.api.Status.FaceDown))
 
     /** [cantUse]'s uses: an activated ability used as often as it may be each turn or at all (CR 602.5b), a special action
      * once each game used. */

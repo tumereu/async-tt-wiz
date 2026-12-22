@@ -387,17 +387,14 @@ internal object Resolution {
         Actions.move(act, null, listOf(PlannedMove(item.id, leavesTo(act, item), meanings = listOf(meaning))))
     }
 
-    /** Where a resolved or countered spell's card goes: its owner's graveyard, unless the permission it was cast with
-     * says otherwise (flashback: exile, CR 702.34a). */
+    /** Where a resolved or fizzled spell's card goes: its owner's graveyard, unless the permission it was cast with says it goes elsewhere
+     * whenever it leaves the Stack (flashback: exile, CR 702.34a); one it was cast without has no say (CR 702.138a). */
     private fun leavesTo(act: Act, item: StackItem): Zone {
         // fin: CR 725.1b: the spell that ended the turn is exiled as it leaves
         if (act.state.turn.endingTurn) return Zone.Exile
-        val o = act.state.obj(item.id) ?: return Zone.Graveyard
-        val from = o.castOrNone.castFrom ?: return Zone.Graveyard
-        val permissions = act.view()[item.id]?.characteristics?.abilities.orEmpty()
-            .flatMap { (it.ability as? Ability.Static)?.mechanics.orEmpty() }.filterIsInstance<Mechanic.MayPlay>()
-        val permission = permissions.firstOrNull { it.from == from && it.then != null } ?: return Zone.Graveyard
-        return if (permission.thenInsteadOf == null || permission.thenInsteadOf == Zone.Graveyard) permission.then!!.zone else Zone.Graveyard
+        val instead = act.state.effects[arcanum.engine.casting.Payment.leavesStackId(item.id)]?.mechanics.orEmpty().filterIsInstance<Mechanic.Replacement>()
+            .firstOrNull { (it.event as? arcanum.api.EventPattern.ZoneChange)?.to == null }
+        return instead?.modify.orEmpty().filterIsInstance<arcanum.api.Modification.ChangeDestination>().firstOrNull()?.to?.zone ?: Zone.Graveyard
     }
 
     private val PERMANENT_TYPES = listOf<CardType>(CardType.Artifact, CardType.Battle, CardType.Creature, CardType.Enchantment,

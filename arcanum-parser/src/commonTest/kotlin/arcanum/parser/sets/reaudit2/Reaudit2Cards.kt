@@ -257,3 +257,14 @@ fun addEither(a: String, b: String): Ability = activated(cost(tap), Step.Do(Effe
     colors = listOf(Color.of(a[0])!!, Color.of(b[0])!!).map { arcanum.api.ColorRef.Literal(it) })), Players.You)))
 /** "creatures defending player controls" of an attacker (CR 508.5). */
 fun defendingOf(objects: Objects) = ObjectFilter.ControlledBy(PlayerFilter.Is(Players.DefendingPlayerOf(objects)))
+
+// ---- Station (copied from EOE's)
+
+val charge: CounterKind = arcanum.api.KeywordExpansions.CHARGE
+/** A station symbol's static ability (CR 722.2a, b): with [threshold] or more charge counters it has [abilities] and, with a P/T box, is
+ * a creature with that base power and toughness. */
+fun station(threshold: Int, vararg abilities: Ability, pt: String? = null): Ability.Static {
+    val creature = pt?.split('/')?.let { (p, t) -> listOf(Mechanic.SetTypes(add = listOf(CardType.Creature)), Mechanic.SetPowerToughness(n(p.toInt()), n(t.toInt()))) }
+    return Ability.Static(creature.orEmpty() + Mechanic.GainAbilities(abilities.toList()), affects = Affected.Objects(Objects.Self),
+        condition = Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(charge, atLeast = threshold)))
+}

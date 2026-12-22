@@ -212,7 +212,7 @@ class BlbChunk09GraveyardAndThresholdTest {
             cost = Cost(listOf(CostPart.TapSelf)),
             instructions = steps(
                 // reaudit2: the reflexive trigger only if the coin counter was put (CR 603.12, 609.3)
-                Step.Do(Effect.PutCounters(Objects.Self, CounterKind.Named("coin"), n(1), postBind = "done this way")),
+                Step.Do(Effect.PutCounters(Objects.Self, CounterKind.Named("coin"), Value.Fixed(1), postBind = "done this way")),
                 Step.If(Condition.NonEmpty("done this way"), then = listOf(Step.Do(Effect.ReflexiveTrigger(Instructions(
                     targets = listOf(slot("card", ObjectFilter.And(listOf(instantOrSorcery, ObjectFilter.ManaValue(Comparison.Equal,
                         Value.Of(NumericProperty.Counters(CounterKind.Named("coin")), Objects.Self, Combine.Single))) + yourGraveyard))),

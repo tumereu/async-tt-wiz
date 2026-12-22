@@ -12560,6 +12560,7 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Mill(Players.You, if (sentence.startsWith("Mill twice")) Value.Times(amount, 2) else amount)))
         }
         // "Each opponent loses life equal to that card's mana value." (read as it last was, CR 608.2h)
+        // xln chunk 01: "You lose life equal to the card's mana value." (the card revealed and put into your hand)
         LOSE_LIFE_EQUAL_TO_THAT_CARDS_MANA_VALUE.matchEntire(sentence)?.let { m ->
             val card = context.it ?: return null
             // mom chunk 12: "Target opponent loses life equal to its mana value."
@@ -20174,7 +20175,7 @@ internal class Sentences(
         val AT_BEGINNING_OF_NEXT_END_STEP = Regex("""At the beginning of the next end step, (.+)""")
         // mkm chunk 01: also with no "under … control" (the player who puts it there, CR 110.2a)
         val RETURN_IT_UNDER_OWNERS_CONTROL = Regex("""Return (?:that card|it) to the battlefield( tapped)?((?: and)? transformed)?(?: under (its owner's|your) control)?(?: with (\w+) (\S+) counters? on it)?\.""")
-        val LOSE_LIFE_EQUAL_TO_THAT_CARDS_MANA_VALUE = Regex("""(.+) loses? life equal to (?:that card's|its) mana value\.""") // mom chunk 12: "its"
+        val LOSE_LIFE_EQUAL_TO_THAT_CARDS_MANA_VALUE = Regex("""(.+) loses? life equal to (?:that card's|the card's|its) mana value\.""") // mom chunk 12: "its"; xln chunk 01: "the card's"
         val UNLESS_CONDITION = Regex("""(.+) unless (.+)\.""")
         // chunk 45
         val AS_LONG_AS_FIRST = Regex("""As long as (.+?), (.+)""")

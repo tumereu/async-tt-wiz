@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 281
+    const val VERSION: Int = 282
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -147,6 +147,10 @@ object OracleParser {
      * ("this Equipment", "this Vehicle"). */
     private val NICKNAME = Regex(""" "[^"]+" """)
 
+    /** mh1 sweep: a choice among card types named without an article ("choose artifact, creature, or land", CR 205.2a). */
+    private val CHOOSE_LISTED_CARD_TYPES = Regex("""[Cc]hoose (?:(?:artifact|battle|creature|enchantment|instant|kindred|land|planeswalker|sorcery),? )+or """ +
+        """(?:artifact|battle|creature|enchantment|instant|kindred|land|planeswalker|sorcery)\b""")
+
     private fun selfNames(name: String, face: FaceDefinition): Set<String> =
         (setOf(name, name.substringBefore(',')) + face.types.map { "this " + it.toString().lowercase() } +
             listOf("this card", "this permanent", "this spell") +
@@ -187,7 +191,8 @@ object OracleParser {
         // mid chunk 08: also when the other face of a transforming card refers to them (CR 607.1b: both faces' abilities are printed on the object)
         val linkedExile = linkedElsewhere || self.any { text.contains("exiled with $it") } || text.contains("exiled with it ") || text.contains("exiled with it.")
         val sentences = Sentences(self, isSpell, linkedExile = linkedExile,
-            chosenCardType = text.contains("choose a card type")) // dmu chunk 06
+            // mh1 sweep: also card types listed ("choose artifact, creature, enchantment, instant, or sorcery", CR 205.2a)
+            chosenCardType = text.contains("choose a card type") || CHOOSE_LISTED_CARD_TYPES.containsMatchIn(text)) // dmu chunk 06
         // chunk 33: "the exiled card" in a later ability refers to the cards an earlier ability exiled (linked
         // abilities, CR 607.2a): hideaway's card, or the cards an exile instruction keeps as card memory.
         // dsk chunk 11: "the discarded card" is the card discarded to pay the additional cost

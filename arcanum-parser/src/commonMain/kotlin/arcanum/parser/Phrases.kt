@@ -786,8 +786,9 @@ internal object Filters {
     // dmu chunk 02: also "land cards that each have a basic land type"
     private val WITH_BASIC_LAND_TYPE = Regex("""(.+?) (?:with a|that (?:each )?ha(?:s|ve) a) basic land type""")
     private val COLORS = mapOf("white" to Color.White, "blue" to Color.Blue, "black" to Color.Black, "red" to Color.Red, "green" to Color.Green)
-    /** eld sweep: words before an or-list of card types that describe every alternative ("tapped artifact or creature"). */
-    private val LEADING_OVER_OR = setOf("tapped", "untapped", "attacking", "blocking", "token", "snow")
+    /** eld sweep: words before an or-list of card types that describe every alternative ("tapped artifact or creature"). mh1 sweep: also
+     * "legendary" ("a legendary creature or planeswalker" is a legendary creature or a legendary planeswalker, CR 205.4e) and "nonlegendary". */
+    private val LEADING_OVER_OR = setOf("tapped", "untapped", "attacking", "blocking", "token", "snow", "legendary", "nonlegendary")
     val BASIC_LAND_TYPES = listOf("Plains", "Island", "Swamp", "Mountain", "Forest")
     /** Plural creature types as printed ("Elves you control"); regular plurals are only read where the text needs them. */
     // thb chunk 08b: an alternative that is definite or has an article

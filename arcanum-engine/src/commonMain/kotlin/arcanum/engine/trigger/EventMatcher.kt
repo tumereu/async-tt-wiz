@@ -433,7 +433,8 @@ internal object EventMatcher {
             objects = listOf(
                 RoleObjects(EventRole.Object, listOf(if (objectRole == EventRole.Before) m.before.id else tested)),
                 RoleObjects(EventRole.Before, listOf(m.before.id)),
-                RoleObjects(EventRole.After, listOf(m.after.id)),
+                // cr 04, CR 713.8c, 731.3c: a merged or melded permanent's other cards too
+                RoleObjects(EventRole.After, listOf(m.after.id) + (if (m.from == Zone.Battlefield) m.parts.map { it.obj.id } else emptyList())),
             ),
             players = listOf(player),
         )

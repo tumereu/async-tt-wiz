@@ -595,7 +595,7 @@ object EngineEventText {
     /** Whether [viewer] may read the name of [o] as it was where it left (HIS-062): the battlefield and the Stack face up (or
      * theirs), a graveyard and exile face up, a hand only its owner's, a library never. */
     internal fun departedVisible(o: arcanum.engine.state.GameObject, viewer: String): Boolean = when (o.zone) {
-        arcanum.api.Zone.Battlefield, arcanum.api.Zone.Stack -> !o.faceDown || (o.controller ?: o.owner).value == viewer
+        arcanum.api.Zone.Battlefield, arcanum.api.Zone.Stack -> !o.faceDown || o.heldBy.value == viewer
         arcanum.api.Zone.Graveyard, arcanum.api.Zone.Exile -> !o.faceDown
         arcanum.api.Zone.Hand -> o.owner.value == viewer
         else -> false

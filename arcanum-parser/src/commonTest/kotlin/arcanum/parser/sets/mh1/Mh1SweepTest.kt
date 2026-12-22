@@ -52,6 +52,43 @@ class Mh1SweepTest {
         triggered(on(EventPattern.Attack(and(another, creature, you))), untapIt(Objects.Self), interveningIf = Condition.ObjectMatches(Objects.Self, tapped)),
     )
 
+    // CR 603.4, 608.2c: "its" names no object of its own: the condition and "it" are the attacking enchanted creature (Writ of Passage's wording)
+    @Test
+    fun itsPowerInAnAttackTriggerIsTheAttackersAndSoIsIt() = card(name = "Pathfinder's Charm", cost = "{U}", type = "Enchantment — Aura",
+        text = "Enchant creature\nWhenever enchanted creature attacks, if its power is 2 or less, it can't be blocked this turn.",
+    ) parsesTo abilities(
+        enchant(creature),
+        triggered(on(EventPattern.Attack(ObjectFilter.Is(enchanted))), untilEndOfTurn(Objects.EventObject(EventRole.Object), Mechanic.CantBeBlocked),
+            interveningIf = Condition.ObjectMatches(Objects.EventObject(EventRole.Object), ObjectFilter.Power(Comparison.AtMost, n(2)))),
+    )
+
+    // CR 603.4, 608.2c: likewise "its power" when another creature enters: the creature that entered gains haste, not this artifact
+    @Test
+    fun itsPowerInAnEntersTriggerIsTheEnteringCreaturesAndSoIsIt() = card(name = "Swiftblood Totem", cost = "{2}", type = "Artifact",
+        text = "Whenever another creature you control enters, if its power is 4 or greater, it gains haste until end of turn.",
+    ) parsesTo abilities(
+        triggered(enterCreatureYouControl, gains(Objects.EventObject(EventRole.After), Keyword.Haste),
+            interveningIf = Condition.ObjectMatches(Objects.EventObject(EventRole.After), ObjectFilter.Power(Comparison.AtLeast, n(4)))),
+    )
+
+    // CR 603.4, 608.2c: and the creature that entered deals the damage
+    @Test
+    fun itsPowerInAnEntersTriggerMakesItTheDamageSource() = card(name = "Bloodrush Totem", cost = "{2}", type = "Artifact",
+        text = "Whenever another creature you control enters, if its power is 4 or greater, it deals 1 damage to you.",
+    ) parsesTo abilities(
+        triggered(enterCreatureYouControl, damage(1, Recipients(players = Players.You), source = Objects.EventObject(EventRole.After)),
+            interveningIf = Condition.ObjectMatches(Objects.EventObject(EventRole.After), ObjectFilter.Power(Comparison.AtLeast, n(4)))),
+    )
+
+    // CR 608.2c: and as a sentence of its own: "its" and "it" are the creature that entered
+    @Test
+    fun itsPowerAsASentenceOfItsOwnIsTheEnteringCreatures() = card(name = "Quickblood Totem", cost = "{2}", type = "Artifact",
+        text = "Whenever another creature you control enters, you gain 1 life. If its power is 4 or greater, it gains haste until end of turn.",
+    ) parsesTo abilities(
+        triggered(enterCreatureYouControl, gainLife(1), ifThen(Condition.ObjectMatches(Objects.EventObject(EventRole.After), ObjectFilter.Power(Comparison.AtLeast, n(4))),
+            gains(Objects.EventObject(EventRole.After), Keyword.Haste))),
+    )
+
     // CR 603.4, 608.2c: this artifact deals the damage, not the creature that entered
     @Test
     fun anInterveningIfAboutThisArtifactNamesItForItDeals() = card(name = "Grudging Reliquary", cost = "{2}", type = "Artifact",

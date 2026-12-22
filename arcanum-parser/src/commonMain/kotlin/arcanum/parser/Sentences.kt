@@ -3335,8 +3335,12 @@ internal class Sentences(
         val about = (interveningIf as? arcanum.api.Condition.ObjectMatches)
         // trk chunk 03: "Whenever a creature dies, if this Spacecraft isn't a creature, put a charge counter on it": the trigger is about another
         // object and the condition names this one, so "it" is this permanent, not the event's object
-        // mh1 sweep: any trigger about another object ("Whenever another creature you control attacks, if this artifact is tapped, untap it")
-        val itIsSelf = (interveningIf as? arcanum.api.Condition.Not)?.condition.let { inner -> (inner ?: interveningIf) as? arcanum.api.Condition.ObjectMatches }
+        // mh1 sweep: in any trigger about another object ("Whenever another creature you control attacks, if this artifact is tapped, untap it"),
+        // but not when the condition's subject is "it" or "its" ("Whenever enchanted creature attacks, if its power is 2 or less, it can't be
+        // blocked …", "Whenever another creature you control enters, if its power is 4 or greater, it gains haste …"): that is the trigger's
+        // object, and so is the effect's "it" (CR 608.2c; the condition is read about this object first and moved to the trigger's object below)
+        val conditionAboutIt = conditional?.groupValues?.get(1)?.let { text -> CONDITION_ABOUT_IT.containsMatchIn(text) } == true
+        val itIsSelf = !conditionAboutIt && (interveningIf as? arcanum.api.Condition.Not)?.condition.let { inner -> (inner ?: interveningIf) as? arcanum.api.Condition.ObjectMatches }
             ?.objects == Objects.Self && trigger.events.all { e ->
             e is EventPattern.Cast || (e is EventPattern.ZoneChange && e.objects != ObjectFilter.Is(Objects.Self)) || triggerAboutOther(e)
         }
@@ -19482,6 +19486,8 @@ internal class Sentences(
         const val SACRIFICED = "sacrificed"
         val OTHERWISE = Regex("""(?:Otherwise|If it doesn't), (.+)""") // dmu chunk 04: "… if it has seven or more … counters on it. If it doesn't, scry 1."
         val IT_WORD = Regex("""\b[Ii]t\b""")
+        /** mh1 sweep: an intervening "if" whose subject is "it" or "its" ("if its power is 2 or less"). */
+        val CONDITION_ABOUT_IT = Regex("""^(?:it|its|it's)\b""", RegexOption.IGNORE_CASE)
         val UNTAP_TARGET = Regex("""Untap target (.+)\.""")
         val UNTAP_ALL = Regex("""Untap all (.+)\.""")
         // dmr chunk 07: also "If it isn't a land card, …"

@@ -1098,9 +1098,12 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             val yields = Mana.yields(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(Mana.withChosenColors(a, step)))), manaNames())
             if (combination && chosen.size >= yields.sumOf { it.amount }) return@forEachIndexed
             // thb chunk 07a: an amount that depends on the colour chosen: every colour is offered (CR 605.3b)
-            val among = Mana.colorsChosenFirst(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(Mana.withChosenColors(a, step)))),
+            val offered = Mana.colorsChosenFirst(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(Mana.withChosenColors(a, step)))),
                 manaNames()) ?: yields.flatMap { it.colors }.filterNotNull().distinct()
-            if (among.size > 1) return Question.ManaColor(key, among)
+            // war chunk 04: "two mana of different colors": a colour chosen for one of them isn't offered again (CR 106.1a)
+            val different = (add.mana.kind as? ManaKind.Choose)?.different == true
+            val among = if (different) offered - chosen.toSet() else offered
+            if (among.size > 1 || different && chosen.isNotEmpty() && among.size == 1) return Question.ManaColor(key, among)
         }
         return null
     }

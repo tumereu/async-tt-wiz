@@ -92,7 +92,9 @@ internal object Khm {
     val MAY_CAST_FROM_EXILE_OPPONENTS_OWN_WITH_COUNTERS_SNOW = Regex("""You may cast spells from among cards in exile your opponents own with (\S+) counters on them, and you may spend mana from snow sources as though it were mana of any color to cast those spells\.""")
     // khm chunk 08: Ascent of the Worthy: "Until your next turn, all damage that would be dealt to creatures you control is dealt to that creature instead."
     // (reread as "… instead until your next turn."; a redirection, CR 614.1a, 614.9)
-    val ALL_DAMAGE_DEALT_TO_IS_DEALT_TO_INSTEAD = Regex("""All damage that would be dealt to (.+?) is dealt to (.+?) instead (until your next turn|this turn)\.""")
+    // war chunk 04: Gideon's Sacrifice: "All damage that would be dealt this turn to you and permanents you control is dealt to the chosen permanent
+    // instead." (its "(if it's still on the battlefield)" is reminder text)
+    val ALL_DAMAGE_DEALT_TO_IS_DEALT_TO_INSTEAD = Regex("""All damage that would be dealt( this turn)? to (.+?) is dealt to (.+?) instead(?: (until your next turn|this turn))?\.""")
     // khm chunk 08: Shackles of Treachery's granted "Whenever this creature deals damage, destroy target Equipment attached to it." (CR 301.5)
     val DESTROY_TARGET_ATTACHED_TO_IT = Regex("""[Dd]estroy target (Equipment|Aura) attached to (it|this creature)\.""")
     // khm chunk 08: Karfell Harbinger: "Spend this mana only to foretell a card from your hand or cast an instant or sorcery spell." (CR 702.143a, 106.6)

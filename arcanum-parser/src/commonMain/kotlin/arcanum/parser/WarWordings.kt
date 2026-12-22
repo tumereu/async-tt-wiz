@@ -21,4 +21,24 @@ internal object War {
     val DURING_YOUR_TURN_TWO = Regex("""During your turn, (.+ and .+)\.""")
     // war chunk 03: Teferi's Time Twist: "If it enters as a creature, it enters with an additional +1/+1 counter on it."
     val IF_IT_ENTERS_AS_WITH_ADDITIONAL = Regex("""If it enters as an? (.+?), it enters with (an|\w+) additional (\S+) counters? on it\.""")
+    // war chunk 04: Firemind Vessel, Guild Globe, Interplanar Beacon: "two mana of different colors"
+    val MANA_OF_DIFFERENT_COLORS = Regex("""(\w+) mana of different colors""")
+    // war chunk 04: Awakening of Vitu-Ghazi: "It becomes a legendary 0/0 Elemental creature with haste named Vitu-Ghazi."
+    val BECOMES_LEGENDARY_NAMED = Regex("""(.+?) becomes an? legendary (.+?) named ([A-Z][^.]*)\.""")
+    // war chunk 04: Vivien, Champion of the Wilds: "For as long as it remains exiled, you may cast it if it's a creature spell."
+    val AS_LONG_AS_EXILED_MAY_CAST_IF = Regex("""For as long as (?:it|that card) remains exiled, you may cast it if it's an? (.+?) spell\.""")
+    // war chunk 04: Krenko, Tin Street Kingpin: "Krenko's power"
+    val NAMED_POWER_OR_TOUGHNESS = Regex("""(.+?)'s (power|toughness)""")
+    // war chunk 04: Command the Dreadhorde: "Choose any number of target creature and/or planeswalker cards in graveyards. Command the Dreadhorde deals
+    // damage to you equal to the total mana value of those cards. Put them onto the battlefield under your control."
+    val CHOOSE_IN_GRAVEYARDS_DAMAGE_TOTAL_PUT = Regex("""Choose any number of target (.+?) cards in graveyards\. (.+?) deals damage to you equal to the total mana value of those cards\. Put them onto the battlefield under your control\.""")
+    // war chunk 04: Deliver Unto Evil: "Choose up to four target cards in your graveyard. If you control a Bolas planeswalker, return those cards to your
+    // hand. Otherwise, an opponent chooses two of them. Leave the chosen cards in your graveyard and put the rest into your hand."
+    val CHOOSE_IF_RETURN_OTHERWISE_OPPONENT_CHOOSES = Regex("""Choose up to (\w+) target (.+?) in your graveyard\. If (.+?), return those cards to your hand\. Otherwise, an opponent chooses (\w+) of them\. Leave the chosen cards in your graveyard and put the rest into your hand\.""")
+    // war chunk 04: a counter holder named one at a time ("a creature you control", "another permanent you control"), not in the plural
+    val ONE_HOLDER = Regex("""^(?:a|an|another|target|that|each|enchanted|equipped)\b""")
+    // war chunk 04: Jiang Yanggu, Wildcrafter: 'Each creature you control with a +1/+1 counter on it has "{T}: Add one mana of any color."'
+    val EACH_HAS_QUOTED = Regex("""Each (.+?) has "(.+)"""")
+    // war chunk 04: Gideon's Sacrifice: "the chosen permanent"
+    val THE_CHOSEN = Regex("""[Tt]he chosen [a-z]+""")
 }

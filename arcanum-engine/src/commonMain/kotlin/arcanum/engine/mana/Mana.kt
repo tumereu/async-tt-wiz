@@ -94,8 +94,9 @@ internal object Mana {
     }
 
     /** [amount] mana, each one of [colors] (null: colourless); [choice]: the player picks one of [colors] for all of it, or with
-     * [combination] one for each. */
-    data class Yield(val colors: List<Color?>, val amount: Int, val choice: Boolean, val production: ManaProduction, val snow: Boolean, val combination: Boolean = false)
+     * [combination] one for each, with [different] no two alike (CR 106.1a). */
+    data class Yield(val colors: List<Color?>, val amount: Int, val choice: Boolean, val production: ManaProduction, val snow: Boolean, val combination: Boolean = false,
+        val different: Boolean = false)
 
     /** What the other costs of the cast use (CR 601.2g comes before 601.2h): the targets and the cost are locked by then. */
     data class Reserved(
@@ -371,7 +372,10 @@ internal object Mana {
                 if (perColor != null) { if (amount <= 0) emptyList() else perColor.filterValues { it == amount }.keys.toList().let { c ->
                     listOf(Yield(c, amount, choice = c.size > 1, production, snow)) } }
                 else if (amount <= 0 || colors.isEmpty()) emptyList()
-                else listOf(Yield(colors, amount, choice = colors.size > 1, production, snow, combination = kind.combination && amount > 1 && colors.size > 1))
+                // war chunk 04: "two mana of different colors": no more mana than colours to choose from (CR 106.1a, 609.3)
+                else (if (kind.different) minOf(amount, colors.size) else amount).let { n ->
+                    listOf(Yield(colors, n, choice = colors.size > 1, production, snow, combination = kind.combination && n > 1 && colors.size > 1,
+                        different = kind.different)) }
             }
             is ManaKind.AsCouldProduce -> {
                 val amount = eval.value(kind.amount)
@@ -1077,7 +1081,9 @@ internal object Mana {
         val combination = choosing.firstOrNull { it.combination } ?: return colors.map { Pick(s, it) }
         val each = combination.colors.filterNotNull()
         var ways: List<List<Color>> = listOf(emptyList())
-        repeat(minOf(combination.amount, MAX_COMBINED)) { ways = ways.flatMap { w -> each.filter { c -> w.isEmpty() || each.indexOf(c) >= each.indexOf(w.last()) }.map { w + it } } }
+        // war chunk 04: mana of different colours: each colour at most once (CR 106.1a)
+        repeat(minOf(combination.amount, MAX_COMBINED)) { ways = ways.flatMap { w -> each.filter { c -> w.isEmpty() || each.indexOf(c) > each.indexOf(w.last()) ||
+            !combination.different && c == w.last() }.map { w + it } } }
         return ways.map { Pick(s, it.first(), it) }
     }
 

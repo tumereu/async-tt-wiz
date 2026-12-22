@@ -1503,7 +1503,10 @@ internal object Effects {
             is ManaKind.Choose -> {
                 val among = kind.colors?.flatMap { e.colors(it) }?.distinct()?.ifEmpty { null } ?: Color.all
                 val amount = e.value(kind.amount)
-                if (kind.combination) List(amount) { act.chooseColor(player, scope.self, among) }
+                // war chunk 04: "two mana of different colors": each chosen among the colours not chosen yet (CR 106.1a)
+                if (kind.combination && kind.different) mutableListOf<Color>().also { chosen ->
+                    repeat(minOf(amount, among.size)) { chosen += act.chooseColor(player, scope.self, among - chosen.toSet()) } }
+                else if (kind.combination) List(amount) { act.chooseColor(player, scope.self, among) }
                 else act.chooseColor(player, scope.self, among).let { c -> List(amount) { c } }
             }
             is ManaKind.SameAsProduced, is ManaKind.AsCouldProduce -> {

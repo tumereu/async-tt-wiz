@@ -1423,6 +1423,8 @@ internal class Sentences(
             context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { return Objects.Target(it.name) }
         MechanicWordings.ALL_NOUN.matchEntire(subject)?.let { return Objects.Each(Filters.noun(it.groupValues[1]) ?: return null) }
         return tdmObjects(subject, context)
+            // war chunk 04: Gideon's Sacrifice: "the chosen permanent" after "Choose a creature or planeswalker you control." (what it bound)
+            ?: context.it?.takeIf { it == Objects.Bound("chosen") && War.THE_CHOSEN.matches(subject) }
     }
 
     /** dungeons: the dungeon cards' room effects (CR 309.4c) that no other rule reads; each falls through when it can't read. */
@@ -2769,6 +2771,12 @@ internal class Sentences(
         COUNTER_ON.matchEntire(phrase)?.takeIf { isSelf(it.groupValues[2]) || (itIsSelf && it.groupValues[2] == "it") }?.let { m ->
             return Value.Of(arcanum.api.NumericProperty.Counters(Counters.kind(m.groupValues[1]) ?: return null), Objects.Self, arcanum.api.Combine.Single)
         }
+        // war chunk 04: Bioessence Hydra: "loyalty counter on planeswalkers you control" (every counter of that kind on any of them, CR 122.1)
+        COUNTER_ON.matchEntire(phrase)?.takeIf { !isSelf(it.groupValues[2]) && it.groupValues[2] != "it" }?.let { m ->
+            val kind = Counters.kind(m.groupValues[1]) ?: return@let
+            val on = Filters.objects(m.groupValues[2], self)?.takeIf { it is Objects.Each } ?: return@let
+            return Value.Of(arcanum.api.NumericProperty.Counters(kind), on, arcanum.api.Combine.Total)
+        }
         // lci chunk 07: "creature that left the battlefield under your control this turn": each one (CR 400.7, 603.10a: as it last existed)
         Lci.THAT_LEFT_UNDER_YOUR_CONTROL.matchEntire(phrase)?.let { m ->
             return Value.EventsThisTurn(EventPattern.ZoneChange(Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You)),
@@ -3531,7 +3539,10 @@ internal class Sentences(
             // znr chunk 01: also "on a creature you control" (once for each creature, CR 122.6)
             val objects = if (isSelf(on)) ObjectFilter.Is(Objects.Self) else Filters.noun(on) ?: Filters.noun(on.removeArticle())
             val kind = Counters.kind(m.groupValues[1])
-            if (objects != null && kind != null) return arcanum.api.Trigger.On(EventPattern.CountersPut(objects, kind), oneOrMore = true) to null
+            // war chunk 04: on holders named in the plural ("on planeswalkers you control", "on one or more Humans you control") the counters
+            // put at once on several of them are one batch (CR 603.2c, 122.6); "on a creature you control" stays once for each creature
+            val across = !isSelf(on) && !War.ONE_HOLDER.containsMatchIn(on)
+            if (objects != null && kind != null) return arcanum.api.Trigger.On(listOf(EventPattern.CountersPut(objects, kind)), oneOrMore = true, acrossHolders = across) to null
         }
         // fdn chunk 11c: "a creature dealt damage by this creature this turn dies" (CR 603.10a: it looks back at the creature as it died)
         Fdn.DEALT_DAMAGE_BY_DIES.matchEntire(text)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
@@ -5807,6 +5818,18 @@ internal class Sentences(
 
     /** war: single-sentence effects; regexes in [War]. */
     private fun warEffect(sentence: String, context: Context): List<Step>? {
+        // war chunk 04: Awakening of Vitu-Ghazi: "It becomes a legendary 0/0 Elemental creature with haste named Vitu-Ghazi.": the sentence without
+        // "legendary" and the name as any becoming is read, plus the supertype (layer 4, CR 205.4) and the name it now has alone (layer 3,
+        // CR 612.8), for as long as that effect lasts
+        War.BECOMES_LEGENDARY_NAMED.matchEntire(sentence)?.let { m ->
+            val rest = m.groupValues[2]
+            val plain = effect("${m.groupValues[1]} becomes ${if (rest.first().lowercaseChar() in "aeiou") "an" else "a"} $rest.", context) ?: return null
+            val apply = (plain.singleOrNull() as? Step.Do)?.effect as? Effect.ApplyMechanics ?: return null
+            if (apply.mechanics.count { it is Mechanic.SetTypes } != 1 || apply.mechanics.any { it is Mechanic.SetName }) return null
+            return listOf(Step.Do(apply.copy(mechanics = apply.mechanics.map {
+                if (it is Mechanic.SetTypes) it.copy(addSupertypes = it.addSupertypes + arcanum.api.Supertype.Legendary) else it
+            } + Mechanic.SetName(m.groupValues[3]))))
+        }
         // war chunk 02: Roalesk: "proliferate, then proliferate again.": the same instruction followed twice, as "it explores, then it explores
         // again" (CR 608.2c, 701.34a); one with targets is left unread here (whether "again" chooses new ones isn't said)
         War.THEN_AGAIN.matchEntire(sentence)?.takeIf { it.groupValues[2].equals(it.groupValues[1], ignoreCase = true) }?.let { m ->
@@ -5831,6 +5854,40 @@ internal class Sentences(
         return null
     }
 
+    /** war: wordings of several sentences read as one; regexes in [War]. */
+    private fun warWhole(text: String, context: Context): List<Step>? {
+        // war chunk 04: Command the Dreadhorde: the damage is the total mana value of the targets still legal as it resolves (CR 608.2b, 202.3), dealt
+        // before they are put onto the battlefield (CR 608.2c); from any graveyard, under your control (CR 115.1, 110.2)
+        War.CHOOSE_IN_GRAVEYARDS_DAMAGE_TOTAL_PUT.matchEntire(text)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            val noun = Filters.noun("${m.groupValues[1]} card") ?: return null
+            val name = context.name("cards")
+            context.targets += TargetSlot(name, TargetKind.Objects(Filters.all(noun, ObjectFilter.InZone(Zone.Graveyard))), min = Value.Fixed(0), max = null)
+            val cards = Objects.Target(name)
+            return listOf(
+                Step.Do(Effect.DealDamage(arcanum.api.Recipients(players = Players.You), Value.Of(arcanum.api.NumericProperty.ManaValue, cards,
+                    arcanum.api.Combine.Total), Objects.Self)),
+                Step.Do(Effect.Move(cards, Destination(Zone.Battlefield, controller = Players.You))))
+        }
+        // war chunk 04: Deliver Unto Evil: with the condition, every target back to the hand; otherwise an opponent chooses that many of the targets
+        // still legal (with several opponents, the caster picks which one chooses; as many as there are when fewer, CR 608.2d, 609.3) and the rest
+        // return (CR 608.2b)
+        War.CHOOSE_IF_RETURN_OTHERWISE_OPPONENT_CHOOSES.matchEntire(text)?.let { m ->
+            val max = Numbers.count(m.groupValues[1]) ?: return null
+            val noun = Filters.noun(m.groupValues[2].replace(Regex("""\bcards\b"""), "card")) ?: return null
+            val condition = Conditions.condition(m.groupValues[3], self) ?: return null
+            val chosen = Numbers.count(m.groupValues[4]) ?: return null
+            val name = context.name("cards")
+            context.targets += TargetSlot(name, TargetKind.Objects(Filters.all(noun, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))),
+                min = Value.Fixed(0), max = Value.Fixed(max))
+            val cards = Objects.Target(name)
+            return listOf(Step.If(condition, then = listOf(Step.Do(Effect.Move(cards, Destination(Zone.Hand)))), otherwise = listOf(
+                Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(chosen), Value.Fixed(chosen), from = cards), bind = "chosen",
+                    chooser = Players.Each(PlayerFilter.Opponent)),
+                Step.Do(Effect.Move(Objects.Except(cards, Objects.Bound("chosen")), Destination(Zone.Hand))))))
+        }
+        return null
+    }
+
     /** war: whole static lines; regexes in [War]. */
     private fun warStatic(line: String): Ability? {
         // war chunk 03: Ashiok, Dream Render: "Spells and abilities your opponents control can't cause their controller to search their library."
@@ -5838,6 +5895,13 @@ internal class Sentences(
         if (War.OPPONENTS_CANT_CAUSE_OWN_SEARCH.matches(line))
             return Ability.Static(listOf(Mechanic.CantSearchLibraries(ownLibraryOnly = true, onlyCausedByThemselves = true)),
                 affects = Affected.Players(Players.Each(PlayerFilter.Opponent)))
+        // war chunk 04: Jiang Yanggu, Wildcrafter: 'Each creature you control with a +1/+1 counter on it has "{T}: Add one mana of any color."' (each
+        // such creature, as 'Creatures you control have "…"' is read; which creatures have it is checked continually, CR 613.1f, 611.3a)
+        War.EACH_HAS_QUOTED.matchEntire(line)?.takeIf { !it.groupValues[1].contains(" and ") }?.let { m ->
+            val filter = Filters.noun(m.groupValues[1]) ?: return null
+            val granted = Sentences(setOf("this creature", "this permanent", "this artifact")).line(m.groupValues[2]) ?: return null
+            return Ability.Static(listOf(Mechanic.GainAbilities(listOf(granted))), affects = Affected.Objects(Objects.Each(filter)))
+        }
         return null
     }
 
@@ -5874,6 +5938,15 @@ internal class Sentences(
 
     /** war: sentences that change the steps before them. */
     private fun warModify(sentence: String, steps: List<Step>): List<Step>? {
+        // war chunk 04: Vivien, Champion of the Wilds: "For as long as it remains exiled, you may cast it if it's a creature spell." after a card was
+        // exiled ("exiled"): only as a spell of that kind (CR 601.2a, 601.3); for as long as that object stays in exile (CR 400.7, 611.2b)
+        War.AS_LONG_AS_EXILED_MAY_CAST_IF.matchEntire(sentence)?.let { m ->
+            val exiled = steps.lastOrNull { ((it as? Step.Do)?.effect as? Effect.Move)?.let { e -> e.to.zone == Zone.Exile && e.postBind == "exiled" } == true }
+            if (exiled == null) return null
+            val kind = Filters.noun(m.groupValues[1]) ?: return null
+            return steps + Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, arcanum.api.PlayKind.Cast, resultingSpell = kind, holder = PlayerFilter.You)),
+                Affected.Objects(Objects.Bound("exiled")), arcanum.api.Duration.Indefinitely))
+        }
         // war chunk 03: Teferi's Time Twist: "If it enters as a creature, it enters with an additional +1/+1 counter on it." after "Return that card
         // to the battlefield … at the beginning of the next end step.": a replacement of the delayed trigger's own return, judged on the permanent
         // as it would enter (CR 614.1c, 614.12, 614.15)
@@ -7128,12 +7201,19 @@ internal class Sentences(
         }
         // khm chunk 08: "All damage that would be dealt to creatures you control is dealt to that creature instead until your next turn." (a
         // redirection lasting that long; which creatures are yours is checked as damage would be dealt, CR 614.1a, 614.9, 611.2c)
-        Khm.ALL_DAMAGE_DEALT_TO_IS_DEALT_TO_INSTEAD.matchEntire(sentence)?.let { m ->
-            val from = Filters.noun(m.groupValues[1]) ?: return@let
-            val to = mechanicObjects(m.groupValues[2], context) ?: return@let
-            val duration = if (m.groupValues[3] == "this turn") arcanum.api.Duration.EndOfTurn else arcanum.api.Duration.UntilYourNextTurn
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(EventPattern.Damage(ObjectFilter.Any, RecipientFilter(objects = from)),
-                modify = listOf(Modification.ChangeRecipient(arcanum.api.Recipients(objects = to))))), null, duration)))
+        // war chunk 04: Gideon's Sacrifice: "… dealt this turn to you and permanents you control …" (you too, CR 614.9; one duration said once)
+        Khm.ALL_DAMAGE_DEALT_TO_IS_DEALT_TO_INSTEAD.matchEntire(sentence)?.takeIf { it.groupValues[1].isEmpty() != it.groupValues[4].isEmpty() }?.let { m ->
+            val you = m.groupValues[2].startsWith("you and ")
+            val from = Filters.noun(m.groupValues[2].removePrefix("you and ")) ?: return@let
+            val to = mechanicObjects(m.groupValues[3], context) ?: return@let
+            val duration = if (m.groupValues[4] == "until your next turn") arcanum.api.Duration.UntilYourNextTurn else arcanum.api.Duration.EndOfTurn
+            // war chunk 04: Saving Grace: "… is dealt to enchanted creature instead": the creature the Aura enchants as the ability resolves,
+            // still after the Aura has left or moved (fixed then, CR 608.2h)
+            val fixed = (to as? Objects.AttachedTo)?.let { "redirectedTo" }
+            val apply = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Replacement(EventPattern.Damage(ObjectFilter.Any,
+                RecipientFilter(objects = from, players = PlayerFilter.You.takeIf { you })),
+                modify = listOf(Modification.ChangeRecipient(arcanum.api.Recipients(objects = fixed?.let { Objects.Bound(it) } ?: to))))), null, duration))
+            return if (fixed != null) listOf(Step.Bind(to, fixed), apply) else listOf(apply)
         }
         // khm chunk 07: "Niko Aris deals 2 damage to target tapped creature for each card you've drawn this turn." (one amount, the number counted
         // times N, CR 120.3)
@@ -9979,7 +10059,18 @@ internal class Sentences(
             val count = ITS_PROPERTY.matchEntire(m.groupValues[3])?.let { p ->
                 Value.Of(if (p.groupValues[1] == "power") arcanum.api.NumericProperty.Power else arcanum.api.NumericProperty.Toughness,
                     if (dies != null) Objects.EventObject(EventRole.Before) else context.it ?: return null, arcanum.api.Combine.Single)
-            } ?: context.value(m.groupValues[3], exiledCard) ?: return null
+            }
+                // war chunk 04: Krenko, Tin Street Kingpin: "equal to Krenko's power" (this object's as the step happens, after the counter the
+                // instruction before put, CR 608.2c; in its dies trigger as it last existed, CR 608.2h); another name's power is left to the
+                // rules below, as before
+                ?: War.NAMED_POWER_OR_TOUGHNESS.matchEntire(m.groupValues[3])?.let { p ->
+                    if (!isSelf(p.groupValues[1])) return@let null
+                    Value.Of(if (p.groupValues[2] == "power") arcanum.api.NumericProperty.Power else arcanum.api.NumericProperty.Toughness,
+                        if (dies != null) Objects.EventObject(EventRole.Before) else Objects.Self, arcanum.api.Combine.Single)
+                }
+                ?: context.value(m.groupValues[3], exiledCard)
+                ?: if (m.groupValues[3].startsWith("the number of ") || ITS_PROPERTY.matches(m.groupValues[3]) || m.groupValues[3] == "the difference") return null
+                    else return@let
             return listOf(Step.Do(Effect.CreateToken(token, count = count, tapped = m.groupValues[1].isNotEmpty(), controller = Players.You)))
         }
         // dsk chunk 07: "This creature deals that amount of damage to target creature that player controls."
@@ -10602,7 +10693,8 @@ internal class Sentences(
         // targets for the copy." turns new targets on (CR 707.10c, [otjModify])
         // stx chunk 06: Double Major: "Copy target creature spell you control, except it isn't legendary if the spell is legendary." (a nonlegendary
         // copy either way, CR 707.9b, 205.4)
-        COPY_TARGET.matchEntire(sentence)?.let { m ->
+        // war chunk 04: not "Copy target instant or sorcery spell, then return it to its owner's hand." (two parts, read by [THEN])
+        COPY_TARGET.matchEntire(sentence)?.takeIf { ", then " !in it.groupValues[1] }?.let { m ->
             val notLegendary = m.groupValues[1].endsWith(Stx.EXCEPT_NOT_LEGENDARY_IF_LEGENDARY)
             val noun = Filters.noun(m.groupValues[1].removeSuffix(Stx.EXCEPT_NOT_LEGENDARY_IF_LEGENDARY)) ?: return null
             context.copied = true
@@ -12065,6 +12157,11 @@ internal class Sentences(
             val kind = Counters.kind(m.groupValues[1]) ?: return null
             val role = if (context.event is EventPattern.Untap) arcanum.api.EventRole.Object else arcanum.api.EventRole.After
             return listOf(Step.Do(Effect.PutCounters(Objects.Self, kind, Value.Count(Objects.EventObject(role)))))
+        }
+        // war chunk 04: Bioessence Hydra: after "one or more loyalty counters are put on planeswalkers you control": as many counters as that
+        // event put (on all of them, a batch, CR 122.6, 603.2c)
+        PUT_THAT_MANY_COUNTERS.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) && context.event is EventPattern.CountersPut && context.thatMuch == null }?.let { m ->
+            return listOf(Step.Do(Effect.PutCounters(Objects.Self, Counters.kind(m.groupValues[1]) ?: return null, Value.EventAmount)))
         }
         // fdn chunk 10b: "You lose life equal to that permanent's mana value." (the target as it last existed, CR 608.2h)
         Fdn.YOU_LOSE_LIFE_EQUAL_TO_THAT.matchEntire(sentence)?.let { m ->
@@ -14966,6 +15063,10 @@ internal class Sentences(
             return ManaKind.Choose(Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null), listOf(ColorRef.Remembered(CHOSEN_COLOR)))
         }
         ANY_COMBINATION.matchEntire(text)?.let { m -> return ManaKind.Choose(Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null), combination = true) }
+        // war chunk 04: "two mana of different colors" (one colour for each mana, no two alike, CR 106.1a)
+        War.MANA_OF_DIFFERENT_COLORS.matchEntire(text)?.let { m ->
+            return ManaKind.Choose(Value.Fixed(Numbers.count(m.groupValues[1])?.takeIf { it in 2..5 } ?: return null), combination = true, different = true)
+        }
         // mid chunk 09: Katilda's grant "one mana of any of this creature's colors" (its colours as the ability resolves; a colorless one adds none,
         // CR 106.5, 105.2)
         Mid.MANA_OF_ANY_OF_SELF_COLORS.matchEntire(text)?.takeIf { isSelf(it.groupValues[2]) || it.groupValues[2] == "its" }?.let { m ->
@@ -15061,7 +15162,8 @@ internal class Sentences(
             ?: tryWhole(::m21Whole) /* m21 */
             ?: tryWhole(::thbWhole) /* thb */
             ?: tryWhole(::ikoWhole) /* iko */
-            ?: tryWhole(::eldWhole) /* eld */ else null
+            ?: tryWhole(::eldWhole) /* eld */
+            ?: tryWhole(::warWhole) /* war */ else null
         if (whole == null) while (context.targets.size > wholeFrom) context.targets.removeAt(context.targets.lastIndex)
         return whole
     }
@@ -15619,7 +15721,11 @@ internal class Sentences(
         }
         // blb chunk 11: "Return this creature to its owner's hand."; dmr chunk 02: "Return enchanted creature to its owner's hand."
         Blb.RETURN_TO_OWNERS_HAND.matchEntire(sentence)?.let { m ->
-            val what = if (isSelf(m.groupValues[1])) Objects.Self else attachedSubject(m.groupValues[1]) ?: return@let
+            // war chunk 04: Narset's Reversal: "Copy target instant or sorcery spell, then return it to its owner's hand.": "it" is the object the
+            // ability named last (a target before the object it acts on, CR 608.2c)
+            val it = if (m.groupValues[1] == "it") context.targets.lastOrNull()?.takeIf { t -> t.what is TargetKind.Objects }?.let { t -> Objects.Target(t.name) }
+                ?: context.it?.takeIf { o -> o != Objects.Self } else null
+            val what = it ?: if (isSelf(m.groupValues[1])) Objects.Self else attachedSubject(m.groupValues[1]) ?: return@let
             return listOf(Step.Do(Effect.Move(what, Destination(Zone.Hand))))
         }
         // blb chunk 11: "Return up to one target creature you control with lesser mana value to its owner's hand." (lesser
@@ -18928,6 +19034,9 @@ internal class Sentences(
     private fun fraPlural(phrase: String): ObjectFilter? {
         val lower = phrase.replaceFirstChar { it.lowercase() }.replace("instant and sorcery spells", "instant or sorcery spell")
         return Filters.noun(lower) ?: Filters.noun(lower.replaceFirst(LazyRegexes.PLURAL_FIRST_WORD, "$1"))
+            // war chunk 04: Dovin, Hand of Control: "Artifact, instant, and sorcery spells" (a spell of any of the listed types, as bro chunk 04's
+            // "… spells you cast this turn")
+            ?: lower.takeIf { it.contains(", ") && it.endsWith(" spells") }?.let { Filters.noun(it.removeSuffix(" spells").replace(", and ", ", or ") + " spell") }
     }
 
     /** fra: the objects a subject names: this object, "it", "target [noun]", "each [noun]". */
@@ -19549,7 +19658,8 @@ internal class Sentences(
         val WOULD_DEAL_DOUBLE = Regex("""If a source you control would deal (noncombat |combat )?damage to (a permanent or player|an opponent or a permanent an opponent controls)(?: while (.+?))?, it deals (double|triple) that damage(?: to that (?:player or permanent|permanent or player))? instead\.""") // m21 chunk 02: permanent or player
         val ACTIVATE_ONLY_IF_AND_AS_SORCERY = Regex("""Activate only (?:if (.+?) and only as a sorcery|as a sorcery and only if (.+?))\.""")
         // khm chunk 09: also "the difference" an earlier condition defines ([Context.difference])
-        val CREATE_A_NUMBER_EQUAL_TO = Regex("""[Cc]reate a number of (tapped )?(.+? tokens?(?: with .+?)?) equal to (the number of .+|its power|its toughness|the difference)\.""")
+        // war chunk 04: also "equal to Krenko's power" (this object named)
+        val CREATE_A_NUMBER_EQUAL_TO = Regex("""[Cc]reate a number of (tapped )?(.+? tokens?(?: with .+?)?) equal to (the number of .+|its power|its toughness|the difference|[^.]+?'s (?:power|toughness))\.""")
         val ITS_PROPERTY = Regex("""its (power|toughness)""")
         val DEALS_THAT_AMOUNT_TO_TARGET = Regex("""(.+?) deals that (?:amount of|much) damage to target (.+)\.""")
         val IF_ITS_A_YOU_MAY_PUT_ONTO_BATTLEFIELD = Regex("""If it's an? (.+?), you may put it onto the battlefield\.""")
@@ -20068,6 +20178,8 @@ internal class Sentences(
         } ?: (if (predicate == "can't attack") listOf(Mechanic.CantAttack()) else null) // dungeons
             // one chunk 10: "can't attack or block" (two rules)
             ?: predicates(predicate)?.takeIf { it.size == 1 || predicate == "can't attack or block" }
+            // war chunk 04: "gains reach and vigilance" (layer 6, CR 613.1f)
+            ?: predicate.takeIf { it.startsWith("gains ") }?.let { p -> keywords(p.removePrefix("gains "))?.let { listOf(Mechanic.GainAbilities(it)) } }
             // m20 chunk 02b: "loses flying" (one keyword, layer 6, CR 613.1f)
             ?: Gtc.LOSE_KEYWORD.matchEntire(predicate)?.let { gtcPredicate(predicate) } ?: return null
     }
@@ -20091,7 +20203,8 @@ internal class Sentences(
         // woe chunk 10: "Up to two target creatures can't block this turn.", "up to one other target creature has base power and toughness 3/3
         // until end of turn" (other: not this object, CR 115.3); mom chunk 01: also "another target creature"
         // m20 chunk 02b: "gets -2/-0 and loses flying" only after "Up to N target" (the targeted form is read elsewhere)
-        BlbGaps.TARGET_UNTIL.matchEntire(sentence)?.takeIf { m -> m.groupValues[1].isNotEmpty() || !M20.GETS_AND_LOSES_KEYWORD.matches(m.groupValues[5]) }?.let { m ->
+        BlbGaps.TARGET_UNTIL.matchEntire(sentence)?.takeIf { m -> m.groupValues[1].isNotEmpty() || !M20.GETS_AND_LOSES_KEYWORD.matches(m.groupValues[5]) }
+            ?.takeIf { m -> !m.groupValues[5].startsWith("gains ") || m.groupValues[6] == "until your next turn" }?.let { m ->
             val noun = m.groupValues[4]
             val kind = Filters.noun(noun) ?: Filters.noun(noun.replaceFirst(LazyRegexes.PLURAL_FIRST_WORD, "$1"))?.takeIf { m.groupValues[1].isNotEmpty() } ?: return@let
             val filter = if (m.groupValues[2].isEmpty() && m.groupValues[3].isEmpty()) kind else Filters.all(context.another(), kind)
@@ -20350,7 +20463,9 @@ internal class Sentences(
         val BASE_PT = Regex("""(?:also )?has base power and toughness (\d+)/(\d+)""")
         // dungeons: "can't attack" ("Target creature can't attack until your next turn.")
         // m20 chunk 02b: also "Up to one target creature gets -2/-0 and loses flying until your next turn." (Mu Yanling)
-        val TARGET_UNTIL = Regex("""(?:[Uu]p to (\w+) (?:(other) )?target|(Another )?[Tt]arget) (.+?) ((?:gets [+-]\d+/[+-]\d+ and )?(?:loses all abilities|can't be blocked|can't block|can't attack|has base power and toughness).*?|gets [+-]\d+/[+-]\d+ and loses [a-z]+) (until end of turn|until your next turn|this turn)\.""")
+        // war chunk 04: also "Up to one target creature gains reach and vigilance until your next turn." (Vivien, Champion of the Wilds, as "Until
+        // your next turn, …" is reread; "gains" only with that duration, the end-of-turn gains having rules of their own)
+        val TARGET_UNTIL = Regex("""(?:[Uu]p to (\w+) (?:(other) )?target|(Another )?[Tt]arget) (.+?) ((?:gets [+-]\d+/[+-]\d+ and )?(?:loses all abilities|can't be blocked|can't block|can't attack|has base power and toughness).*?|gets [+-]\d+/[+-]\d+ and loses [a-z]+|gains [a-z ,]+?) (until end of turn|until your next turn|this turn)\.""")
         // neo chunk 10: also "If it isn't a Vehicle, it has base power and toughness 4/4." (no end: for as long as the object stays, CR 611.2a)
         val IF_ITS_A_IT_ALSO = Regex("""If it(?:'s| (isn't)) an? (.+?), it (?:also )?(.+?)(?: (until end of turn|until your next turn))?\.""")
         val TYPE_FOR_AS_LONG_AS_COUNTER = Regex("""It's an? (\S+) in addition to its other types for as long as it has an? (\S+) counter on it\.""")
@@ -26589,11 +26704,14 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Draw(Players.You, Value.Fixed(1), postBind = "drawn")), Step.Do(Effect.Reveal(Objects.Bound("drawn"))))
         }
         // dmr chunk 07: "Prevent all combat damage that would be dealt to and dealt by that creature this turn." (two preventions, CR 615.1)
+        // war chunk 04: all damage, not only combat damage, and until your next turn (CR 615.1, 611.2b)
         Dmr.PREVENT_COMBAT_TO_AND_BY_THIS_TURN.matchEntire(sentence)?.let { m ->
-            val it = ObjectFilter.Is(gtcSubject(m.groupValues[1], context) ?: return null)
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Any, arcanum.api.RecipientFilter(objects = it), combat = true)),
-                Mechanic.Prevention(EventPattern.Damage(it, arcanum.api.RecipientFilter(objects = ObjectFilter.Any, players = PlayerFilter.Any), combat = true))),
-                null, arcanum.api.Duration.EndOfTurn)))
+            val it = ObjectFilter.Is(gtcSubject(m.groupValues[2], context) ?: return null)
+            val combat = true.takeIf { m.groupValues[1].isNotEmpty() }
+            val duration = if (m.groupValues[3] == "this turn") arcanum.api.Duration.EndOfTurn else arcanum.api.Duration.UntilYourNextTurn
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Any, arcanum.api.RecipientFilter(objects = it), combat = combat)),
+                Mechanic.Prevention(EventPattern.Damage(it, arcanum.api.RecipientFilter(objects = ObjectFilter.Any, players = PlayerFilter.Any), combat = combat))),
+                null, duration)))
         }
         // dmr chunk 06: "Put target creature card from a graveyard onto the battlefield under your control." ("that creature" afterwards is the
         // permanent it became, CR 400.7)
@@ -26934,6 +27052,12 @@ internal class Sentences(
                 return steps.dropLast(1) + changed
             }
             newTargets(steps)?.let { return it }
+            // war chunk 04: Narset's Reversal: "Copy target instant or sorcery spell, then return it to its owner's hand. You may choose new targets
+            // for the copy.": the copy made before the spell moved (CR 707.10c, 608.2c)
+            val move = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move
+            val copy = (steps.getOrNull(steps.size - 2) as? Step.Do)?.effect as? Effect.CopySpell
+            if (move != null && copy != null && !copy.newTargets && move.objects == copy.objects)
+                return steps.dropLast(2) + Step.Do(copy.copy(newTargets = true)) + steps.last()
         }
         // otj chunk 12: 'It's a Treasure artifact with "{T}, Sacrifice this artifact: Add one mana of any color," and it loses all other card
         // types.' after returning it to the battlefield: what it is as it enters (CR 611.2e); its card types and subtypes replaced (CR 205.1a)
@@ -30411,13 +30535,13 @@ internal class Sentences(
             val last = steps.lastOrNull() as? Step.Do ?: return null
             val look = last.effect as? Effect.LookAt ?: return null
             if (look.objects !is Objects.LibraryCards) return null
-            val kind = Counters.kind(m.groupValues[1]) ?: return null
+            val kind = if (m.groupValues[1].isEmpty()) null else Counters.kind(m.groupValues[1]) ?: return null
             val seen = look.bind ?: "seen"
             val exiled = Objects.Bound("exiled")
             return steps.dropLast(1) + Step.Do(look.copy(bind = seen)) +
                 Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(1), Value.Fixed(1), from = Objects.Bound(seen)), bind = "chosen", chooser = Players.You) +
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile, faceDown = true), postBind = "exiled")) +
-                Step.Do(Effect.PutCounters(exiled, kind, Value.Fixed(1))) +
+                listOfNotNull(kind?.let { Step.Do(Effect.PutCounters(exiled, it, Value.Fixed(1))) }) +
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(exiled)), Affected.Players(Players.You), arcanum.api.Duration.Indefinitely)) +
                 Step.Do(Effect.Move(Objects.Except(Objects.Bound(seen), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1)))
         }
@@ -37625,8 +37749,11 @@ internal class Sentences(
             return Ability.Static(listOf(Mechanic.CostChange(ObjectFilter.Is(Objects.Self), arcanum.api.CostChange.More(ManaCost.parse(m.groupValues[1]) ?: return null,
                 Value.CountDistinct(Objects.Target(m.groupValues[2] + "s"), arcanum.api.SharedQuality.CreatureType)))), affects = Affected.Objects(Objects.Self))
         }
-        CostPerTargetWordings.OPPONENTS_SPELLS_TARGETING_THIS_COST_MORE.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            val what = ObjectFilter.And(listOf(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.ControlledBy(PlayerFilter.Opponent), ObjectFilter.Targets(objects = Objects.Self)))
+        // war chunk 04: Kasmina, Enigmatic Mentor: "… that target a creature or planeswalker you control …" (any of its targets, CR 115.1, 601.2f)
+        CostPerTargetWordings.OPPONENTS_SPELLS_TARGETING_THIS_COST_MORE.matchEntire(line)?.let { m ->
+            val targeted = if (isSelf(m.groupValues[1])) Objects.Self
+                else Objects.Each(m.groupValues[1].takeIf { it.startsWith("a ") || it.startsWith("an ") }?.let { Filters.noun(it.removeArticle()) } ?: return@let)
+            val what = ObjectFilter.And(listOf(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.ControlledBy(PlayerFilter.Opponent), ObjectFilter.Targets(objects = targeted)))
             return Ability.Static(listOf(Mechanic.CostChange(what, arcanum.api.CostChange.More(ManaCost.parse(m.groupValues[2]) ?: return null, Value.Fixed(1)))),
                 affects = Affected.Objects(Objects.Self))
         }
@@ -37803,9 +37930,9 @@ internal class Sentences(
                 Step.If(arcanum.api.Condition.ObjectMatches(Objects.Bound("top"), filter), then = listOf(
                     Step.Pay(steps = listOf(Step.Do(Effect.Reveal(Objects.Bound("top"))), Step.Do(Effect.Move(Objects.Bound("top"), Destination(Zone.Hand)))),
                         payer = Players.You, bind = "kept"))),
-                Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did("kept")), listOf(
-                    Step.May(listOf(Step.Do(Effect.Move(Objects.Bound("top"),
-                        if (m.groupValues[2] == "into your graveyard") Destination(Zone.Graveyard) else Destination(Zone.Library, libraryPosition = -1)))), player = Players.You))))
+                Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did("kept")), listOf(Step.Do(Effect.Move(Objects.Bound("top"),
+                    if (m.groupValues[3] == "into your graveyard") Destination(Zone.Graveyard) else Destination(Zone.Library, libraryPosition = -1)))).let {
+                        if (m.groupValues[2].isEmpty()) it else listOf(Step.May(it, player = Players.You)) }))
         }
         // tdm chunk 08: "Return up to two target permanent cards from your graveyard to your hand. Target player shuffles up to four target cards from
         // their graveyard into their library. Exile Rite of Renewal."

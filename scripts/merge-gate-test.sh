@@ -5,7 +5,7 @@
 # Kotlin daemon is ever stopped); HOME, the locks, the logs and the verify worktree are the test's own, so the real gate,
 # its lock and the build slots are never touched. A stage takes about 10 s (the gate looks at a running build every 10 s),
 # about 3 minutes in all. A failed run keeps its folder (named at the end) for a look.
-#   scripts/merge-gate-test.sh [case...]    cases: two three conflict red crash old (default: all)
+#   scripts/merge-gate-test.sh [case...]    cases: two three conflict red crash stop old (default: all)
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 gate_script=$here/scripts/merge-gate.sh
@@ -168,7 +168,7 @@ case_conflict() { # two chunks changing one line: the second goes back to run al
     check "one exits 0, the other 4" eval 'exits $won 0 && exits $lost 4'
     check "only the first in master" eval 'in_master $won && ! in_master $lost && first_parents 1'
     check "the second sent back to run alone, then its own conflict with master" eval \
-        'said $lost "conflicts with the merges before it" && said $lost "conflict with master in: core/same.txt" &&
+        'said $lost "conflicts with master and the merges before it" && said $lost "conflict with master in: core/same.txt" &&
          tail -1 "$c/out/$lost" | grep -qx "merge-gate: master untouched: merge master into lane/$lost, resolve, and run the gate again"'
     check "one check run, on the first alone" stages "$won | :core:jvmTest"
     check "the first ends as alone, the queue empty" eval 'ends_merged $won && drained'
@@ -219,6 +219,30 @@ case_crash() { # the serving gate is killed mid-check: the other gate notices an
     check "it ends as alone; the killed gate's request dropped" eval 'ends_merged $kept && drained'
 }
 
+case_stop() { # a queued gate is stopped (TaskStop, Ctrl-C, a timeout) while its request is checked with another one:
+    # its merge never lands, as before the train
+    setup stop
+    lane p core/lane-p.txt
+    lane q core/lane-q.txt
+    echo 6 >"$SLOW"
+    hold
+    gate p --light --extra ":core:jvmTest"
+    gate q --light --extra ":core:jvmTest"
+    check "both queued" until_true 20 queued 2
+    let_go
+    check "the serving gate's check started" until_true 30 test -s "$STAGES"
+    taken=$(dirname "$(ls "$ATW_LOCKS"/merge-queue/*/claim 2>/dev/null | head -1)")
+    if [ "${taken##*-}" = "${pid[p]}" ]; then stopped=p kept=q; else stopped=q kept=p; fi
+    kill -TERM "${pid[$stopped]}"
+    rm -f "$SLOW"
+    await p q
+    check "the stopped gate ended by its signal, the serving one exits 0" eval 'exits $stopped 143 && exits $kept 0'
+    check "only the serving gate's branch in master, pushed" eval 'in_master $kept && ! in_master $stopped && first_parents 1 && pushed'
+    check "checked together, then merged again without the stopped one and checked again" lanes_tested "p q" "$kept"
+    check "the serving gate says the stopped one is left out" said "$kept" "lane/$stopped' is left out: its gate has stopped"
+    check "it ends as alone, the queue empty" eval 'ends_merged $kept && drained'
+}
+
 case_old() { # a gate from before the train takes the lock beside two queued ones
     setup old
     train=$(git -C "$here" log --format=%H -S merge-queue -- scripts/merge-gate.sh | tail -1)
@@ -243,9 +267,9 @@ case_old() { # a gate from before the train takes the lock beside two queued one
 }
 
 cases=("$@")
-[ $# -gt 0 ] || cases=(two three conflict red crash old)
+[ $# -gt 0 ] || cases=(two three conflict red crash stop old)
 for name in "${cases[@]}"; do
-    declare -F "case_$name" >/dev/null || { echo "no case $name (cases: two three conflict red crash old)" >&2; exit 2; }
+    declare -F "case_$name" >/dev/null || { echo "no case $name (cases: two three conflict red crash stop old)" >&2; exit 2; }
     "case_$name"
 done
 if [ $failures = 0 ]; then

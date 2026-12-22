@@ -28,8 +28,9 @@
 # brings the jvm, android, web and e2e stages), and if all pass moves master to the last merge and writes each
 # request's result into the queue. A gate whose request another one served prints the lines written for it and
 # exits with its result, as if it had run alone. When the checks fail together, each request runs alone, as before the
-# train: the serving gate's own at once, every other one by its own gate. A request whose gate has stopped is dropped;
-# a gate killed while serving leaves the requests to their own gates, which wait on for the lock (the killed gate's
+# train: the serving gate's own at once, every other one by its own gate. A request whose gate stops (TaskStop, Ctrl-C,
+# a timeout) before master moves never lands, as before the train: the others are merged and checked again without it.
+# A gate killed while serving leaves the requests to their own gates, which wait on for the lock (the killed gate's
 # builds hold it until they end). Copies of this script from before the train only take the lock, and work alongside.
 # Environment: ATW_GATE_WORKTREE (default ~/projects/atw-wt/merge-gate-<repository folder>), ATW_GATE_LOGS (default
 # ~/projects/atw-cache/merge-gate; one folder per run), ATW_LOCKS (default ~/projects/atw-cache/locks), ATW_GRADLE_SLOT
@@ -135,10 +136,14 @@ answered() { # when another gate has served the request: its lines, and its resu
     local rc; rc=$(sed -n 's/^rc=//p' "$req/result")
     exit "${rc:-2}"
 }
+waiting() { # waiting <queued request's folder>: its gate is still there (it holds the lock on the folder's alive file)
+    [ -d "$1" ] && ! flock -n "$1/alive" true 2>/dev/null
+}
 orphaned() { # when the gate serving the request has stopped without its result (killed): this gate runs it itself, once it
     # has the lock (the stopped gate's builds can hold the lock until they end)
-    local server; server=$(cut -d' ' -f1 "$req/claim" 2>/dev/null)
-    [ -n "$server" ] && ! kill -0 "$server" 2>/dev/null && [ ! -e "$req/result" ] || return 0
+    local server its
+    read -r server its 2>/dev/null <"$req/claim" || return 0
+    ! waiting "$its" && [ ! -e "$req/result" ] || return 0
     rm -f "$req/claim"
     say "the gate serving this request (pid $server) stopped before its end: this gate runs it itself"
     shown=$(wc -l <"$log")
@@ -210,43 +215,60 @@ answer() { # answer <queued request> <exit code>: its gate shows its log's new l
     { printf 'rc=%s\nmaster=%s\n' "$2" "$(git rev-parse refs/heads/master)" >"$1/.result" && mv "$1/.result" "$1/result"; } 2>/dev/null
 }
 
+back() { { : >"$1/alone"; rm -f "$1/claim"; } 2>/dev/null; } # back <queued request>: to the queue, to run alone
+
 # The requests served: B their queue folders (this gate's own first), C the merge commits from master on (C[i+1] is
-# B[i]'s merge), L their logs.
-own
-B=("$req") C=("$base" "$(git -C "$wt" rev-parse HEAD)")
-# A request that runs alone takes no others along.
-for dir in "$queue"/*/; do
-    [ ! -e "$req/alone" ] || break
-    dir=${dir%/}
-    [ -d "$dir" ] && [ "$dir" != "$req" ] || continue
-    if flock -n "$dir/alive" true 2>/dev/null; then rm -rf "$dir"; continue; fi # its gate has stopped
-    [ ! -e "$dir/result" ] && [ ! -e "$dir/alone" ] && [ "$(cat "$dir/repository" 2>/dev/null)" = "$common" ] || continue
-    { printf '%s %s\n' $$ "$log" >"$dir/.claim" && mv "$dir/.claim" "$dir/claim"; } 2>/dev/null || continue
-    claimed+=("$dir")
-    its_tip=$(cat "$dir/tip") its_label=$(cat "$dir/label") its_log=$(cat "$dir/log")
-    if git merge-base --is-ancestor "$its_tip" "$base"; then
-        echo "merge-gate: $(cat "$dir/name") is already in master" >>"$its_log"
-        answer "$dir" 0
-    elif merged "$its_tip" "$its_label"; then
-        B+=("$dir") C+=("$(git -C "$wt" rev-parse HEAD)") L+=("$its_log")
-    else
-        line="$its_label conflicts with the merges before it in the gate of pid $$ (in: ${conflicts% }): back to the queue, to run alone"
-        say "$line"
-        echo "merge-gate: $line" >>"$its_log"
-        : >"$dir/alone"
-        rm -f "$dir/claim"
-    fi
-done
-merge=${C[-1]}
+# B[i]'s merge), L their logs. What each one asks is read from its folder once, when it is picked up, into these maps by
+# folder: its gate can stop later and take the folder with it.
+declare -A tip_of msg_of log_of start_of extras_of light_of
+tip_of[$req]=$tip_sha msg_of[$req]=$label log_of[$req]=$log light_of[$req]=$light
+extras_of[$req]=$(printf '%s\n' "${extras[@]}")
+pickup() { # the other requests queued from this repository, into B (none when this one runs alone)
+    local dir
+    [ ! -e "$req/alone" ] || return 0
+    for dir in "$queue"/*/; do
+        dir=${dir%/}
+        [ -d "$dir" ] && [ "$dir" != "$req" ] || continue
+        waiting "$dir" || { rm -rf "$dir"; continue; } # its gate has stopped
+        [ ! -e "$dir/result" ] && [ ! -e "$dir/alone" ] && [ "$(cat "$dir/repository" 2>/dev/null)" = "$common" ] || continue
+        { printf '%s %s\n' $$ "$req" >"$dir/.claim" && mv "$dir/.claim" "$dir/claim"; } 2>/dev/null || continue
+        claimed+=("$dir")
+        { tip_of[$dir]=$(cat "$dir/tip") msg_of[$dir]=$(cat "$dir/label") log_of[$dir]=$(cat "$dir/log")
+          start_of[$dir]=$(cat "$dir/start") extras_of[$dir]=$(cat "$dir/extras") light_of[$dir]=$([ -e "$dir/light" ] && echo 1); } 2>/dev/null
+        # One whose gate stopped while it was read is left out.
+        [ -n "${tip_of[$dir]}" ] && [ -n "${msg_of[$dir]}" ] && [ -n "${log_of[$dir]}" ] && [ -n "${start_of[$dir]}" ] &&
+            waiting "$dir" || continue
+        if git merge-base --is-ancestor "${tip_of[$dir]}" "$base"; then
+            echo "merge-gate: $(cat "$dir/name" 2>/dev/null) is already in master" >>"${log_of[$dir]}"
+            answer "$dir" 0
+        else
+            B+=("$dir")
+        fi
+    done
+}
+logs() { local dir; L=(); for dir in "${B[@]}"; do L+=("${log_of[$dir]}"); done; }
+join() { # the others in B merged in turn onto this gate's own merge; one that conflicts goes back to the queue, to run alone
+    local dir rest=("${B[@]:1}")
+    B=("$req") C=("$base" "$(git -C "$wt" rev-parse HEAD)")
+    for dir in "${rest[@]}"; do
+        if merged "${tip_of[$dir]}" "${msg_of[$dir]}"; then
+            B+=("$dir") C+=("$(git -C "$wt" rev-parse HEAD)")
+        else
+            say "${msg_of[$dir]} conflicts with master and the merges before it (in: ${conflicts% }): back to the queue, to run alone"
+            back "$dir"
+        fi
+    done
+    logs
+    merge=${C[-1]}
+}
 testing() { # the merges being tested
     local i last=$((${#B[@]} - 1))
     [ $last = 0 ] || say "the gate of pid $$ serves the ${#B[@]} requests that were waiting for the lock: merged one after another, each its own merge commit, then checked together"
     for i in "${!B[@]}"; do
-        say "testing $(cat "${B[$i]}/label"): $(git rev-parse --short "${C[$i]}") + $(git rev-parse --short "$(cat "${B[$i]}/tip")") = $(git rev-parse --short "${C[$((i + 1))]}")$([ "$i" = $last ] && echo " in $wt")"
+        say "testing ${msg_of[${B[$i]}]}: $(git rev-parse --short "${C[$i]}") + $(git rev-parse --short "${tip_of[${B[$i]}]}") = $(git rev-parse --short "${C[$((i + 1))]}")$([ "$i" = $last ] && echo " in $wt")"
     done
     say "logs: $run"
 }
-testing
 
 # Which modules a merge changes, and every module depending on them.
 graph_of() { # graph_of <changed paths...>: DOCS when they are documentation only, else the modules
@@ -398,13 +420,13 @@ checks() { # what the merges call for: each request's checks as chosen for its o
         dir=${B[$i]}
         mapfile -t changed < <(git diff --name-only "${C[$i]}" "${C[$((i + 1))]}")
         graph=$(graph_of "${changed[@]}") || { say "could not read the module graph from build.gradle.kts"; exit 2; }
-        whose=; [ ${#B[@]} = 1 ] || whose="$(cat "$dir/label"): "
-        mine=(); [ ! -e "$dir/extras" ] || mapfile -t mine <"$dir/extras"
+        whose=; [ ${#B[@]} = 1 ] || whose="${msg_of[$dir]}: "
+        mine=(); [ -z "${extras_of[$dir]}" ] || mapfile -t mine <<<"${extras_of[$dir]}"
         if [ "$graph" = DOCS ]; then
             say "${whose}documentation only: the catalog check"
             docs=1
             continue
-        elif [ -e "$dir/light" ]; then
+        elif [ -n "${light_of[$dir]}" ]; then
             [ ${#mine[@]} -gt 0 ] || { say "--light needs at least one --extra check"; exit 2; }
             say "${whose}light (a set's chunk): only the given checks; the set's close runs the full gate"
         else
@@ -441,26 +463,14 @@ failed() { # this gate's own merge failed a check
     exit 5
 }
 
-if ! checks; then
-    [ ${#B[@]} -gt 1 ] || failed
-    # Which merge broke them is unknown: each request runs alone, as before the train.
-    say "the checks failed on the ${#B[@]} merges together: each request runs alone now, as before the train, the serving gate's (pid $$) first, the others each by its own gate"
-    for dir in "${B[@]:1}"; do : >"$dir/alone"; rm -f "$dir/claim"; done
-    B=("$req") L=("$log")
-    own
-    C=("$base" "$(git -C "$wt" rev-parse HEAD)")
-    merge=${C[-1]}
-    testing
-    checks || failed
-fi
-
 # Every check passed: master moves to exactly the tested commit, through the checkout that has master checked out (so
-# its files follow), or directly when none has.
-what=$label
-[ ${#B[@]} = 1 ] || what="$label and $((${#B[@]} - 1)) more"
+# its files follow), or directly when none has. Not while the gate of a request in the batch has stopped (TaskStop,
+# Ctrl-C, a timeout): its merge must not land, as before the train (9).
 advance() {
-    local holder
+    local holder dir what=$label
+    [ ${#B[@]} = 1 ] || what="$label and $((${#B[@]} - 1)) more"
     for _ in $(seq 1 60); do
+        for dir in "${B[@]:1}"; do waiting "$dir" || return 9; done
         if [ "$(git rev-parse refs/heads/master)" != "$base" ]; then
             say "master moved during the checks without the gate (now $(git rev-parse --short refs/heads/master)): nothing merged; run the gate again"
             return 3
@@ -479,11 +489,41 @@ advance() {
     say "gave up after 30 minutes: master untouched; the tested merge is $merge"
     return 3
 }
-if ! advance; then
-    for dir in "${B[@]:1}"; do answer "$dir" 3; done
-    exit 3
-fi
-for i in "${!B[@]}"; do tell "$i" "master is now $(git rev-parse --short "$merge"): $(cat "${B[$i]}/label")"; done
+
+own
+B=("$req")
+pickup
+logs
+join
+testing
+while :; do
+    if checks; then
+        advance
+        rc=$?
+        [ $rc = 0 ] && break
+        if [ $rc = 3 ]; then
+            for dir in "${B[@]:1}"; do answer "$dir" 3; done
+            exit 3
+        fi
+        # 9: the stopped gates' merges are left out; the others are merged again without them and checked again.
+        kept=("$req")
+        for dir in "${B[@]:1}"; do
+            if waiting "$dir"; then kept+=("$dir"); else say "${msg_of[$dir]} is left out: its gate has stopped; the others are merged again without it and checked again"; fi
+        done
+        B=("${kept[@]}")
+    else
+        [ ${#B[@]} -gt 1 ] || failed
+        # Which merge broke them is unknown: each request runs alone, as before the train.
+        say "the checks failed on the ${#B[@]} merges together: each request runs alone now, as before the train, the serving gate's (pid $$) first, the others each by its own gate"
+        for dir in "${B[@]:1}"; do back "$dir"; done
+        B=("$req")
+    fi
+    logs
+    own
+    join
+    testing
+done
+for i in "${!B[@]}"; do tell "$i" "master is now $(git rev-parse --short "$merge"): ${msg_of[${B[$i]}]}"; done
 # Origin is the backup (AGENTS.md: push after every commit)
 if git push --quiet origin refs/heads/master:refs/heads/master >>"$log" 2>&1; then
     say "pushed master to origin"
@@ -492,7 +532,7 @@ else
 fi
 for i in "${!B[@]}"; do
     [ "$i" = 0 ] && continue
-    took=$(( $(date +%s) - $(cat "${B[$i]}/start") ))
+    took=$(( $(date +%s) - ${start_of[${B[$i]}]} ))
     tell "$i" "total $((took / 60))m $((took % 60))s"
     answer "${B[$i]}" 0
 done

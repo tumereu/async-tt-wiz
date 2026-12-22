@@ -5776,7 +5776,7 @@ internal class Sentences(
         // players.": each in turn order searches their own library, shuffles it and puts the found card on top (CR 701.23, 701.24, 101.4)
         M20.EACH_OF_THEM_SEARCHES_TOP.matchEntire(sentence)?.let { m ->
             val slot = context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Players && it.max != Value.Fixed(1) } ?: return null
-            val filter = Filters.noun(m.groupValues[1].removeArticle().removeSuffix(" card").ifEmpty { "card" }) ?: return null
+            val filter = Filters.searchedCard(m.groupValues[1].removeArticle()) ?: return null
             val who = Players.Bound("player")
             return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Target(slot.name)), "player", listOf(
                 Step.Do(Effect.Search(who, filter, bind = "found", max = Value.Fixed(1), zones = listOf(Zone.Library), searcher = who)),
@@ -7385,14 +7385,14 @@ internal class Sentences(
             // khm chunk 11: Axgard Armory, "Search your library for an Aura card and/or an Equipment card": up to one of each, two searches
             // (finding nothing is allowed, CR 701.23b); "them" afterwards is both found cards
             Khm.CARD_AND_OR_CARD.matchEntire(m.groupValues[1])?.let { both ->
-                val first = Filters.noun(both.groupValues[1].removeSuffix(" card")) ?: return null
-                val second = Filters.noun(both.groupValues[2].removeSuffix(" card")) ?: return null
+                val first = Filters.searchedCard(both.groupValues[1]) ?: return null
+                val second = Filters.searchedCard(both.groupValues[2]) ?: return null
                 fun search(filter: ObjectFilter, bind: String) = Step.Do(Effect.Search(Players.You, filter, bind = bind, max = Value.Fixed(1),
                     zones = listOf(Zone.Library), searcher = Players.You))
                 context.them = Objects.Union(listOf(Objects.Bound("found"), Objects.Bound("found2")))
                 return listOf(search(first, "found"), search(second, "found2"))
             }
-            val filter = Filters.noun(m.groupValues[1].removeArticle().removeSuffix(" card")) ?: return null
+            val filter = Filters.searchedCard(m.groupValues[1].removeArticle()) ?: return null
             context.it = Objects.Bound("found")
             return listOf(Step.Do(Effect.Search(Players.You, filter, bind = "found", max = Value.Fixed(1), zones = listOf(Zone.Library), searcher = Players.You)))
         }
@@ -7820,7 +7820,7 @@ internal class Sentences(
         // khm chunk 02: "Target player searches their library for a card, then shuffles and puts that card on top." (that player searches,
         // shuffles and the found card goes on top of their library, CR 701.23, 701.24)
         Khm.TARGET_PLAYER_SEARCHES_TOP.matchEntire(sentence)?.let { m ->
-            val filter = Filters.noun(m.groupValues[1].removeArticle().removeSuffix(" card").ifEmpty { "card" }) ?: return null
+            val filter = Filters.searchedCard(m.groupValues[1].removeArticle()) ?: return null
             val who = context.targetPlayer()
             return listOf(
                 Step.Do(Effect.Search(who, filter, bind = "found", max = Value.Fixed(1), zones = listOf(Zone.Library), searcher = who)),
@@ -11454,7 +11454,7 @@ internal class Sentences(
             return listOf(Step.Do(if (m.groupValues[1].equals("scry", ignoreCase = true)) Effect.Scry(Players.You, n) else Effect.Surveil(Players.You, n)))
         }
         SEARCH_TO_TOP.matchEntire(sentence)?.let { m ->
-            val filter = Filters.noun(m.groupValues[1].removeArticle().removeSuffix(" card").ifEmpty { "card" }) ?: return null
+            val filter = Filters.searchedCard(m.groupValues[1].removeArticle()) ?: return null
             return listOf(
                 Step.Do(Effect.Search(Players.You, filter, reveal = m.groupValues[2].isNotEmpty(), bind = "found", max = Value.Fixed(1), zones = listOf(Zone.Library), searcher = Players.You)),
                 Step.Do(Effect.Shuffle(Players.You, except = Objects.Bound("found"))),
@@ -11478,9 +11478,9 @@ internal class Sentences(
                 val rest = (atMostThat.groupValues[1] + atMostThat.groupValues[2].takeIf { it.isNotEmpty() }?.let { " $it" }.orEmpty()).removeArticle()
                 Filters.all(Filters.noun(rest) ?: return null,
                     ObjectFilter.ManaValue(arcanum.api.Comparison.AtMost, Value.Of(arcanum.api.NumericProperty.ManaValue, that, arcanum.api.Combine.Single)))
-            } else if (sameName != null) Filters.all(Filters.noun(sameName.groupValues[1].removeArticle().removeSuffix(" card")) ?: return null,
+            } else if (sameName != null) Filters.all(Filters.searchedCard(sameName.groupValues[1].removeArticle()) ?: return null,
                     ObjectFilter.SameNameAs(context.it ?: return null))
-                else m.groupValues[1].let { if (it == "any card") "a card" else it }.removeArticle().removeSuffix(" card").let { Filters.noun(it) ?: mh2SelfNumberNoun(it) }
+                else m.groupValues[1].let { if (it == "any card") "a card" else it }.removeArticle().let { Filters.searchedCard(it) ?: mh2SelfNumberNoun(it.removeSuffix(" card")) }
                     ?: return null
             // chunks 32, 42: "reveal it, ", "into your graveyard", "onto the battlefield tapped"
             val to = when (m.groupValues[3]) {
@@ -15485,7 +15485,7 @@ internal class Sentences(
         }
         // fdn chunk 11b: Hoarding Dragon: "you may search your library for an artifact card, exile it, then shuffle." (CR 701.23, 406.1)
         Fdn.MAY_SEARCH_EXILE_SHUFFLE.matchEntire(sentence)?.let { m ->
-            val filter = Filters.noun(m.groupValues[1].removeArticle().removeSuffix(" card")) ?: return null
+            val filter = Filters.searchedCard(m.groupValues[1].removeArticle()) ?: return null
             return listOf(Step.May(player = Players.You, steps = listOf(
                 Step.Do(Effect.Search(Players.You, filter, bind = "found", searcher = Players.You, max = Value.Fixed(1), zones = listOf(Zone.Library))),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile), postBind = "exiled"))) + (if (exiledCard != null) listOf(Step.Do(Effect.Remember(EXILED_WITH, Objects.Bound("exiled")))) else emptyList()) +

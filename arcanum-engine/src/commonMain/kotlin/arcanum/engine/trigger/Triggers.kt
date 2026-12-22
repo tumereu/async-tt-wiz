@@ -271,16 +271,20 @@ internal object Triggers {
     }
 
     /**
-     * The trigger of [s] with the cycling events that don't work where its object is now dropped (CR 113.6, 702.29c): "whenever you
+     * The trigger of [s] with the events that don't work where its object is now dropped (CR 113.6, 113.6k, 702.29c): "whenever you
      * cycle this card or cycle another card while this enchantment is on the battlefield" sees this card cycled from wherever it winds
-     * up, but another card cycled only while the object is on the battlefield, not in a hand or graveyard.
+     * up, but another card cycled only while the object is on the battlefield, not in a hand or graveyard. mh1 sweep: so does every other
+     * trigger condition: "When you cast this spell and whenever another creature you control dies" sees a creature die only once the
+     * object is on the battlefield, not while it's a spell; "When you discard this card and whenever …" not while it's in the hand. An
+     * emblem's abilities work in the command zone (CR 113.6p).
      */
     private fun worksFrom(now: View, s: Source): Trigger {
         val trigger = s.ability.trigger as? Trigger.On ?: return s.ability.trigger
         if (s.ability.functionsIn != null || trigger.events.size < 2) return trigger
         val o = now[s.id] ?: return trigger
+        if (o.zone == Zone.Command) return trigger
         val usual = if (o.characteristics?.isInstantOrSorcery() == true) setOf(Zone.Stack) else setOf(Zone.Battlefield)
-        val kept = trigger.events.filter { it !is arcanum.api.EventPattern.Cycle || o.zone in Functioning.eventZones(it, usual) }
+        val kept = trigger.events.filter { o.zone in Functioning.eventZones(it, usual) }
         return if (kept.size == trigger.events.size) trigger else trigger.copy(events = kept)
     }
 

@@ -260,7 +260,8 @@ class RvrChunk05EffectsTest {
     )
 
     // CR 613.1f, 606.2: it has the loyalty abilities of the other planeswalkers; CR 101.4: each opponent chooses their own card;
-    // CR 104.3e: an effect says a player loses the game
+    // CR 104.3e: an effect says a player loses the game; CR 205.4e: "a legendary creature or planeswalker" is a legendary creature or a
+    // legendary planeswalker (mh1 sweep: this test read "legendary" as describing the creature only)
     @Test
     fun vorthraxDragonTyrant() = card(
         name = "Vorthrax, Dragon-Tyrant",
@@ -282,7 +283,7 @@ class RvrChunk05EffectsTest {
         ))),
         loyalty(-3, destroy(target("permanent")), targets = listOf(slot("permanent", or(creature, planeswalker)))),
         loyalty(-8, Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Opponent)), bind = "opponent", together = true, steps = listOf(
-            ifThen(arcanum.api.Condition.Not(arcanum.api.Condition.Exists(and(or(and(legendary, creature), planeswalker),
+            ifThen(arcanum.api.Condition.Not(arcanum.api.Condition.Exists(and(or(creature, planeswalker), legendary,
                 ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound("opponent")))), atLeast = 1)),
                 doing(Effect.LoseGame(Players.Bound("opponent")))),
         ))),

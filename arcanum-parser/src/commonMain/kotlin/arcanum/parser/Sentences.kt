@@ -2630,6 +2630,12 @@ internal class Sentences(
                     Step.Choose(arcanum.api.Choice.Color(), bind = CHOSEN_COLOR, remember = true, chooser = Players.You)
                 name != null && m.groupValues[2].isEmpty() -> Filters.noun(name.groupValues[1])?.let {
                     Step.Choose(arcanum.api.Choice.CardName(it), bind = CHOSEN_NAME, remember = true, chooser = Players.You) }
+                // mh1 sweep: "choose artifact, creature, enchantment, instant, or sorcery" (card types named without an article: one of those card
+                // types, not an object, CR 205.2a), kept as "the chosen type" (CR 607.2d)
+                m.groupValues[2].isEmpty() && " or " in m.groupValues[3] &&
+                    m.groupValues[3].split(LazyRegexes.OR_LIST).filter { it.isNotEmpty() }.all { it in Filters.CARD_TYPES } ->
+                    Step.Choose(arcanum.api.Choice.CardType(m.groupValues[3].split(LazyRegexes.OR_LIST).filter { it.isNotEmpty() }.map { Filters.CARD_TYPES.getValue(it) }),
+                        bind = CHOSEN_TYPE, remember = true, chooser = Players.You)
                 name == null -> Filters.noun(m.groupValues[3].removeArticle())?.let {
                     Step.Choose(arcanum.api.Choice.Objects(it, Value.Fixed(if (m.groupValues[2].isEmpty()) 1 else 0), Value.Fixed(1)), bind = CHOSEN, remember = true, chooser = Players.You) }
                 else -> null
@@ -3329,9 +3335,14 @@ internal class Sentences(
         val about = (interveningIf as? arcanum.api.Condition.ObjectMatches)
         // trk chunk 03: "Whenever a creature dies, if this Spacecraft isn't a creature, put a charge counter on it": the trigger is about another
         // object and the condition names this one, so "it" is this permanent, not the event's object
-        val itIsSelf = (interveningIf as? arcanum.api.Condition.Not)?.condition.let { inner -> (inner ?: interveningIf) as? arcanum.api.Condition.ObjectMatches }
+        // mh1 sweep: in any trigger about another object ("Whenever another creature you control attacks, if this artifact is tapped, untap it"),
+        // but not when the condition's subject is "it" or "its" ("Whenever enchanted creature attacks, if its power is 2 or less, it can't be
+        // blocked …", "Whenever another creature you control enters, if its power is 4 or greater, it gains haste …"): that is the trigger's
+        // object, and so is the effect's "it" (CR 608.2c; the condition is read about this object first and moved to the trigger's object below)
+        val conditionAboutIt = conditional?.groupValues?.get(1)?.let { text -> CONDITION_ABOUT_IT.containsMatchIn(text) } == true
+        val itIsSelf = !conditionAboutIt && (interveningIf as? arcanum.api.Condition.Not)?.condition.let { inner -> (inner ?: interveningIf) as? arcanum.api.Condition.ObjectMatches }
             ?.objects == Objects.Self && trigger.events.all { e ->
-            e is EventPattern.Cast || (e is EventPattern.ZoneChange && e.objects != ObjectFilter.Is(Objects.Self))
+            e is EventPattern.Cast || (e is EventPattern.ZoneChange && e.objects != ObjectFilter.Is(Objects.Self)) || triggerAboutOther(e)
         }
         triggerIt = itOf(trigger.events)
         // blb chunk 04: with an event that has no object ("whenever you expend 4"), "it" is this permanent
@@ -3352,7 +3363,8 @@ internal class Sentences(
                 it = Objects.Self.takeIf { itIsSelf } ?: about?.objects?.takeIf { it is Objects.AttachedTo })
         } finally { conditionAmount = null; conditionDifference = null }
         triggerIt = null
-        instructions = instructions?.let { itsOfTheTriggerObject(it, trigger, conditional?.groupValues?.get(2) ?: rest) }
+        // mh1 sweep: not when the condition names this object ("if this artifact is tapped, it deals 1 damage to you": this artifact's damage)
+        instructions = instructions?.let { if (itIsSelf) it else itsOfTheTriggerObject(it, trigger, conditional?.groupValues?.get(2) ?: rest) }
         // chunk 33: X in this permanent's enters trigger is the X chosen for the spell it was (CR 107.3m)
         if (trigger.events == listOf(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield)) && !rest.contains("where X is"))
             instructions = instructions?.withX(Value.CastX(of = Objects.Self))
@@ -13974,6 +13986,9 @@ internal class Sentences(
      * of "it deals damage" and for "its power" (CR 608.2h, 120.3); null when "it" is this object. */
     private fun otherEventObject(context: Context): Objects? {
         val event = context.event
+        // mh1 sweep: "it" made this object by a condition that names it ("Whenever another creature you control enters, if this artifact is
+        // tapped, it deals 1 damage to you": this artifact's damage, CR 608.2c)
+        if (context.it == Objects.Self) return null
         // mom sweep: after an earlier sentence, "it" is what that sentence left it as ("put a +1/+1 counter on Crossbones. He deals …");
         // otj sweep: in any trigger about another object ("Whenever equipped creature is dealt damage …"), the event's object unless "it" has
         // become this object since ("put a +1/+1 counter on this creature, then it deals damage …")
@@ -14347,12 +14362,13 @@ internal class Sentences(
 
     /**
      * mh1 chunk 13: "Whenever a creature you control enters, … If this enchantment isn't a creature, it becomes a 3/3 Angel creature …": the "it"
-     * of "it becomes" is the object the condition is about (this permanent), not the trigger's other object.
+     * of "it becomes" is the object the condition is about (this permanent), not the trigger's other object. mh1 sweep: so is any "it" there
+     * ("If this artifact is tapped, it deals 1 damage to you", "…, untap it", CR 608.2c).
      */
     private fun <T> withItAsConditionSubject(condition: arcanum.api.Condition, then: String, context: Context, read: () -> T): T {
         val before = context.it
         val subject = (condition as? arcanum.api.Condition.Not)?.condition ?: condition
-        if (!then.startsWith("it becomes ") || subject !is arcanum.api.Condition.ObjectMatches || subject.objects != Objects.Self) return read()
+        if (!IT_WORD.containsMatchIn(then) || subject !is arcanum.api.Condition.ObjectMatches || subject.objects != Objects.Self) return read()
         context.it = Objects.Self
         try { return read() } finally { context.it = before }
     }
@@ -19485,6 +19501,8 @@ internal class Sentences(
         const val SACRIFICED = "sacrificed"
         val OTHERWISE = Regex("""(?:Otherwise|If it doesn't), (.+)""") // dmu chunk 04: "… if it has seven or more … counters on it. If it doesn't, scry 1."
         val IT_WORD = Regex("""\b[Ii]t\b""")
+        /** mh1 sweep: an intervening "if" whose subject is "it" or "its" ("if its power is 2 or less"). */
+        val CONDITION_ABOUT_IT = Regex("""^(?:it|its|it's)\b""", RegexOption.IGNORE_CASE)
         val UNTAP_TARGET = Regex("""Untap target (.+)\.""")
         val UNTAP_ALL = Regex("""Untap all (.+)\.""")
         // dmr chunk 07: also "If it isn't a land card, …"

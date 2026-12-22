@@ -15184,6 +15184,21 @@ internal class Sentences(
         else -> Filters.players(phrase)
     }
 
+    /** reaudit2 fixes 05: "Each of them is a 1/1 Spirit in addition to its other types." (Ghost Vacuum), "That creature is black and is a
+     * Nightmare in addition to its other creature types." (Chainer) right after the instruction that put them onto the battlefield, [steps]
+     * ending with its move: they are that as they enter, not after (CR 611.2e). Null when [sentence] isn't one of those about what it moved. */
+    private fun enteringAs(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        val move = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.to.zone == Zone.Battlefield && it.postBind != null } ?: return null
+        val moved = Objects.Bound(move.postBind!!)
+        val mechanics = EACH_OF_THEM_IS_PT_SUBTYPE.matchEntire(sentence)?.takeIf { context.them == moved }?.let { m ->
+            val subtype = m.groupValues[3].takeIf { s -> s in RulesWords.subtypes } ?: return@let null
+            listOf(Mechanic.SetTypes(addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(Subtype(subtype)))),
+                Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[1].toInt()), Value.Fixed(m.groupValues[2].toInt())))
+        } ?: Dmr.IS_COLOR_AND_SUBTYPE_IN_ADDITION.matchEntire(sentence)?.takeIf { !it.groupValues[1].startsWith("All ") && context.it == moved }
+            ?.let { dmrColorAndSubtype(it) } ?: return null
+        return steps.dropLast(1) + Step.Do(move.copy(to = move.to.copy(entersAs = move.to.entersAs + mechanics)))
+    }
+
     /** blb chunk 02: [sentence] about what the step before moved ("return that card", "put into your graveyard this way"),
      * when the step before named nothing: the move names it ("exiled", "returned", "destroyed"), then the sentence is read
      * with "it"/"this way" meaning it. Null when that doesn't read either. */
@@ -15205,6 +15220,8 @@ internal class Sentences(
         // lci fixes: "its toughness" afterwards is the target as it last existed where it was (CR 608.2h)
         val moved = when (last) { is Effect.Move -> last.objects; is Effect.Destroy -> last.objects; else -> null }
         context.lastKnown = (moved as? Objects.Target)?.let { Objects.Bound(bound) to it }
+        // reaudit2 fixes 05: "That creature is black and is a Nightmare …" after putting a target onto the battlefield: as it enters (CR 611.2e)
+        enteringAs(sentence, steps.dropLast(1) + Step.Do(named), context)?.let { context.lastKnown = lastKnown; return it }
         val parsed = effect(sentence, context)
         context.lastKnown = lastKnown
         if (parsed == null) { context.it = it; context.thisWay = thisWay; return null }
@@ -32137,19 +32154,7 @@ internal class Sentences(
             return steps.take(at) + (if (atLeastX == null) entering else Step.If(arcanum.api.Condition.Compare(Value.Announced(name = "X"),
                 arcanum.api.Comparison.AtLeast, Value.Fixed(atLeastX)), then = listOf(entering), otherwise = listOf(Step.Do(move.copy(postBind = bind))))) + steps.drop(at + 1)
         }
-        // reaudit2 fixes 05: "Each of them is a 1/1 Spirit in addition to its other types." (Ghost Vacuum), "That creature is black and is a Nightmare
-        // in addition to its other creature types." (Chainer) right after the instruction that put them onto the battlefield: they are that as they
-        // enter, not after (CR 611.2e)
-        ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.to.zone == Zone.Battlefield && it.postBind != null }?.let { move ->
-            val moved = Objects.Bound(move.postBind!!)
-            val mechanics = EACH_OF_THEM_IS_PT_SUBTYPE.matchEntire(sentence)?.takeIf { context.them == moved }?.let { m ->
-                val subtype = m.groupValues[3].takeIf { s -> s in RulesWords.subtypes } ?: return@let null
-                listOf(Mechanic.SetTypes(addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(Subtype(subtype)))),
-                    Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[1].toInt()), Value.Fixed(m.groupValues[2].toInt())))
-            } ?: Dmr.IS_COLOR_AND_SUBTYPE_IN_ADDITION.matchEntire(sentence)?.takeIf { !it.groupValues[1].startsWith("All ") && context.it == moved }
-                ?.let { dmrColorAndSubtype(it) }
-            if (mechanics != null) return steps.dropLast(1) + Step.Do(move.copy(to = move.to.copy(entersAs = move.to.entersAs + mechanics)))
-        }
+        enteringAs(sentence, steps, context)?.let { return it } // reaudit2 fixes 05
         // fdn chunk 10a: the same after "Then you may have it become a 0/0 Elemental creature until end of turn."
         // woe chunk 05: the same after "…becomes a 2/1 … creature with "…"" (a reminder, CR 205.1b)
         if (sentence == "It's still a land." && ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.ApplyMechanics)?.mechanics?.any { it is Mechanic.SetTypes } == true)

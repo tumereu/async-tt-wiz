@@ -56,7 +56,12 @@ import kotlinx.serialization.json.Json
     /** I-D57: where the recipient would resume: the turn and step at their own local head, never the main line's head. */
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val resumeAt: ResumePoint? = null,
     /** I-D57: the recipient's own deck in this game. */
-    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val deckName: String? = null)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val deckName: String? = null,
+    /** LOB-289: the opponent pressed OK on the recipient's concession, so the result is final and both are back in the
+     * game's lobby; [gameOver] is then the recipient's loss (omitted when false). */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val concessionAccepted: Boolean = false,
+    /** LOB-290: the opponent is Ready in the game's lobby and waits for the recipient, who isn't (omitted when false). */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val lobbyWaiting: Boolean = false)
 
 /** A point of a game as a notification names it (I-D57): [turn] number (0: the opening, both players Mulliganing),
  * whether it is the recipient's own turn ([yours]) and the [step] (null in the opening). */

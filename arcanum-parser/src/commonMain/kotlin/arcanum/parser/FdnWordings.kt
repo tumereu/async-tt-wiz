@@ -93,7 +93,8 @@ internal object Fdn {
     val TWO_GROUPS_YOU_CONTROL_GET = Regex("""(.+? you control) and (other .+? you control) (get .+)""")
     val IT_HAS_AND_IS_IN_ADDITION = Regex("""It has ([a-z ,]+) and is an? ((?:[A-Z]\w+ ?)+) in addition to its other types\.""")
     // chunk 11a
-    val PUT_ALL_FROM_ALL_GRAVEYARDS_UNDER_YOUR_CONTROL = Regex("""Put all (.+?) from all graveyards onto the battlefield under your control\.""")
+    // m19 chunk 02: Liliana, the Necromancer: also "Put up to two creature cards from graveyards onto the battlefield under your control."
+    val PUT_ALL_FROM_ALL_GRAVEYARDS_UNDER_YOUR_CONTROL = Regex("""Put (all|up to \w+) (.+?) from (?:all )?graveyards onto the battlefield under your control\.""")
     val RETURN_ALL_TARGET_PLAYER_CONTROLS_TO_HAND = Regex("""Return all (.+?) target player controls to their owner's hand\.""")
     val PUT_COUNTER_FOR_EACH_COLOR_OF_THAT_SPELL = Regex("""[Pp]ut an? (\S+) counter on (.+?) for each of that spell's colors\.""")
     val REVEAL_X_PUT_ANY_NUMBER_MV_X_REST_GRAVEYARD = Regex("""Reveal the top X cards of your library\. You may put any number of (.+?) with mana value X or less from among them onto the battlefield\. Then put all cards revealed this way that weren't put onto the battlefield into your graveyard\.""")

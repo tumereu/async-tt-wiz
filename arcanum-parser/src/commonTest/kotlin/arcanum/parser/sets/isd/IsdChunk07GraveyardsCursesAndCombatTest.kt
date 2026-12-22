@@ -46,7 +46,7 @@ class IsdChunk07GraveyardsCursesAndCombatTest {
         """,
     ) parsesTo abilities(
         triggered(entersSelf, destroy(Objects.Each(and(sub("Curse"), ObjectFilter.Attached(toPlayers = Players.You))))),
-        playerStatic(Mechanic.CantBeTargeted(by = opponents)),
+        playerStatic(Mechanic.CantBeTargeted(by = opponents, hexproof = true)),
     )
 
     // CR 118.12: the counter unless paid; "that player" is the spell's controller, who discards either way (CR 608.2c)

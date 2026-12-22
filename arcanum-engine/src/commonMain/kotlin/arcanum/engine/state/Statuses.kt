@@ -101,6 +101,12 @@ sealed interface ObjectStatus {
      * it is a plain 2/2, not what the way it was cast face down gave it (a disguise's ward, CR 708.2a). */
     @Serializable @SerialName("turned-face-up") data object TurnedFaceUp : ObjectStatus { override val key: String get() = "turned-face-up" }
 
+    /** m19: put onto the battlefield face down with the characteristics the instruction listed ([arcanum.api.Destination.faceDownAs],
+     * "They're 5/5 artifact creatures."): its copiable values while it's face down and hasn't been turned face up (CR 708.2). */
+    @Serializable @SerialName("face-down-as") data class FaceDownAs(val face: arcanum.api.FaceDefinition) : ObjectStatus {
+        override val key: String get() = "face-down-as"
+    }
+
     /** The level a Class has gained (CR 717.2a), stored once it gains one; the view shows 1 for a Class on the battlefield without it. */
     @Serializable @SerialName("class-level") data class ClassLevel(val level: Int) : ObjectStatus { override val key: String get() = "class-level" }
 

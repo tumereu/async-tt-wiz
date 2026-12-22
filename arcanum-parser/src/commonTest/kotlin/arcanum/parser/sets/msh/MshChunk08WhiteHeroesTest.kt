@@ -98,7 +98,7 @@ class MshChunk08WhiteHeroesTest {
         Keyword.FirstStrike,
         static(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
             modify = listOf(Modification.EntersWithCounters(CounterKind.Shield, n(1))))),
-        playerStatic(Mechanic.CantBeTargeted(by = opponents), condition = shielded),
+        playerStatic(Mechanic.CantBeTargeted(by = opponents, hexproof = true), condition = shielded),
         static(has(Keyword.Hexproof), affects = Objects.Each(and(another, hero, you)), condition = shielded),
     )
 

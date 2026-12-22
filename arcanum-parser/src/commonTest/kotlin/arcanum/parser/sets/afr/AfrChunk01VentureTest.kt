@@ -165,7 +165,7 @@ class AfrChunk01VentureTest {
             Each opponent can't venture into the dungeon more than once each turn.
         """,
     ) parsesTo abilities(
-        playerStatic(Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent))),
+        playerStatic(Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent), hexproof = true)),
         playerStatic(Mechanic.CantDoKeywordAction(KeywordActionKind.Venture), players = Players.Each(PlayerFilter.Opponent),
             condition = Condition.HappenedThisTurn(EventPattern.KeywordActionDone(KeywordActionKind.Venture, PlayerFilter.Is(Players.Affected)),
                 atLeast = 1, measure = Measure.Events)),

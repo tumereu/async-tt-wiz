@@ -79,7 +79,8 @@ internal object Tdm {
     val EXILE_UNTIL_CAST_FREE_IF_OR_HAND = Regex("""[Ee]xile cards from the top of your library until you exile an? (.+?) card\. You may cast it without paying its mana cost if that spell's mana value is (\d+) or less\. If you don't, put that card into your hand\.""")
     // tdm chunk 07: "At the beginning of each combat, if …, this enchantment becomes a 3/3 Monk creature with haste in addition to its other types until
     // end of turn."
-    val BECOMES_PT_CREATURE_WITH_IN_ADDITION = Regex("""(.+?) becomes an? (\d+)/(\d+) ([A-Z]\w*(?: [A-Z]\w*)*) creature(?: with (.+?))? in addition to its other types until end of turn\.""")
+    // m19 chunk 01: also no creature type, and "until your next turn" (Tezzeret, Cruel Machinist)
+    val BECOMES_PT_CREATURE_WITH_IN_ADDITION = Regex("""(.+?) becomes an? (\d+)/(\d+) (?:([A-Z]\w*(?: [A-Z]\w*)*) )?creature(?: with (.+?))? in addition to its other types until (end of turn|your next turn)\.""")
     // tdm chunk 08: "Creatures with power less than this creature's power can't block it."
     val POWER_LESS_THAN_CANT_BLOCK = Regex("""Creatures with power less than (.+?)'s power can't block (?:it|him|her)\.""")
     // tdm chunk 08: "Put a +1/+1 counter on target creature you control, then it deals damage equal to its power to target creature an opponent

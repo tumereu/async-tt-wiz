@@ -467,8 +467,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
                 permission?.first?.withoutPaying == true -> null
                 // CR 702.37c, 708.4: a face-down spell costs {3}
                 choices.names[Casting.FACE_DOWN] != null -> Cost.mana(ManaCost.parse("{3}")!!)
-                alternative != null -> alternative.second.cost
+                // CR 118.9a, 702.160a: a permission with a cost goes with no other alternative cost, but its spell may be cast prototyped
                 permission?.first?.cost != null -> permission.first.cost
+                alternative != null -> alternative.second.cost
                 else -> plain.view[itemId]?.characteristics?.manaCost?.let { Cost.mana(it) }
                     ?: (if (snap0Face()?.manaCost != null) Cost.mana(snap0Face()!!.manaCost!!) else null)
             }

@@ -163,7 +163,7 @@ internal object Msh {
     val GAINS_QUOTED_UNTIL_EOT = Regex("""(.+?) gains "(.+)" until end of turn\.""")
     val DEALS_DAMAGE_EQUAL_TO_ANY_OTHER = Regex("""(.+?) deals damage equal to (.+?) to any other target\.?""")
     val COPY_IT_X_TIMES = Regex("""Copy it X times\. You may choose new targets for the copies\.""")
-    val CANT_BE_BLOCKED_EXCEPT_BY = Regex("""[Tt]arget (.+?) can't be blocked this turn except by (.+)\.""")
+    val CANT_BE_BLOCKED_EXCEPT_BY = Regex("""([Aa]nother )?[Tt]arget (.+?) can't be blocked this turn except by (.+)\.""") // m19 chunk 01: another
     val ATTACHED_GAINS = Regex("""(?:[Ee]nchanted|[Ee]quipped) creature gains (.+) until end of turn\.""")
     val EXILE_FROM_GRAVEYARD_PLAY_UNTIL_NEXT_TURN = Regex("""[Ee]xile target (.+?) from your graveyard\. Until the end of your next turn, you may play that card\.""")
     val DEALS_DAMAGE_EQUAL_SPELL_MANA_VALUE = Regex("""(.+?) deals damage equal to that spell's mana value to any target\.""")

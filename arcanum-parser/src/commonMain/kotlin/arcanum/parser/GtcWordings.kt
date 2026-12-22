@@ -154,7 +154,7 @@ internal object Gtc {
     val UNTIL_EOT_GAIN_QUOTED = Regex("""Until end of turn, (.+?) gain "(.+)"\.?""")
     val CREATE_TOKENS_LIST = Regex("""Create (an? .+ token(?: with [a-z ]+)?(?:,? (?:and )?an? .+ token(?: with [a-z ]+)?)+)\.""")
     val DOUBLE_COUNTERS_ON_TARGET = Regex("""Double the number of each kind of counter on target (.+)\.""")
-    val ALL_ABLE_TO_BLOCK_DO_SO = Regex("""All creatures able to block target (.+?) this turn do so\.""")
+    val ALL_ABLE_TO_BLOCK_DO_SO = Regex("""All creatures able to block (?:target (.+?)|(it)) this turn do so\.""") // m19 chunk 01: it
     val EACH_PLAYER_SACRIFICES_LIST = Regex("""Each player sacrifices (.+?) of their choice\.""")
     val PUT_X_COUNTERS_POWER_OF_EXILED = Regex("""Put X (\S+) counters on target (.+?), where X is the power of the card you exiled\.""")
     // grn chunk 03: also "… to target player." (Gravitic Punch; a player, opponent, or player-or-planeswalker/battle target as [gtcRecipients] reads it)

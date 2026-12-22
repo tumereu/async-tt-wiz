@@ -31,7 +31,9 @@ internal object Znr {
     // znr chunk 04: Relic Axe: "Equipped creature gets +1/+1. If it's a Warrior, it gets +2/+1 instead."
     val GETS_IF_ITS_A_IT_GETS_INSTEAD = Regex("""(.+?) (gets [^.]+)\. If it's an? ([^,.]+), it (gets [^.]+) instead\.""")
     // znr chunk 04: Lithoform Blight: 'Enchanted land loses all land types and abilities and has "{T}: Add {C}" and "{T}, Pay 1 life: Add one mana of any color."'
-    val ATTACHED_LOSES_LAND_TYPES_AND_ABILITIES_HAS = Regex("""(Enchanted|Equipped) (land|permanent) loses all land types and abilities and has ("[^"]+"(?:,? (?:and )?"[^"]+")*)\.?""")
+    // m19 chunk 01: Alpine Moon: 'Lands your opponents control with the chosen name lose all land types and abilities, and they gain "{T}: Add one
+    // mana of any color."'
+    val ATTACHED_LOSES_LAND_TYPES_AND_ABILITIES_HAS = Regex("""(?:(Enchanted|Equipped) (land|permanent) loses|(Lands .+?) lose) all land types and abilities(?: and has|, and they gain) ("[^"]+"(?:,? (?:and )?"[^"]+")*)\.?""")
     val QUOTED = Regex(""""([^"]+)"""")
     // znr chunk 04: Anticognition: "Counter target creature or planeswalker spell unless its controller pays {2}. If an opponent has eight or more
     // cards in their graveyard, instead counter that spell, then scry 2."

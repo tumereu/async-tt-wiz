@@ -43,6 +43,9 @@ sealed interface Value {
      * ("the greatest power among creatures you control", "their total power"). An empty group gives 0. */
     @Serializable @SerialName("of") data class Of(val property: NumericProperty, val objects: Objects, val how: Combine) : Value
     @Serializable @SerialName("player-counters") data class PlayerCounters(val players: Players, val kind: CounterKind) : Value
+    // m19
+    /** The number of counters of every kind [players] have together ("Target opponent loses all counters", CR 122.1). */
+    @Serializable @SerialName("all-player-counters") data class AllPlayerCounters(val players: Players) : Value
     @Serializable @SerialName("life") data class LifeOf(val players: Players) : Value
     @Serializable @SerialName("hand-size") data class HandSize(val players: Players) : Value
     /** Devotion to [colors] (CR 700.5). */

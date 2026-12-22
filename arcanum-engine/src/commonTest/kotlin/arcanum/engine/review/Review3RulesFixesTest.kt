@@ -56,7 +56,8 @@ class Review3RulesFixesTest {
     fun aCopyOfAFlashedBackSpellLeavesTheCardAlone() = scenario {
         alice.graveyard("Warden's Reclamation", "Tinkered Mite", "Gearwing Glider")
         alice.hand("Flash of Mirroring")
-        alice.castsWithoutCosts("Warden's Reclamation", target = "Tinkered Mite")
+        alice.battlefield("Plains", "Plains", "Plains", "Plains", "Plains")
+        alice.casts("Warden's Reclamation", target = "Tinkered Mite")
         alice.castsWithoutCosts("Flash of Mirroring", target = "Warden's Reclamation")
         resolve()
         if (pending is Decision.May) no()

@@ -64,7 +64,8 @@ internal object Lci {
     // trk chunk 12: also "they can't attack this turn" (no creature they control can attack, CR 508.1)
     val PLAYER_CANT_ATTACK_YOU_THIS_TURN = Regex("""([Tt]hey|[Tt]hat player) can't attack( you( or planeswalkers you control)?)? this turn\.""")
     val OPPONENT_WHO_ATTACKED_YOU_CANT_CAST = Regex("""Each opponent who attacked you( or a planeswalker you control)? this turn can't cast spells\.""")
-    val FOR_EACH_PLAYER_CHOOSE_UP_TO_ONE_TARGET = Regex("""[Ff]or each player, choose up to one (other )?target (.+?) that player controls\.""")
+    // m19 chunk 02: Vaevictis Asmadi: also "for each player, choose target permanent that player controls." (one each, if they control one)
+    val FOR_EACH_PLAYER_CHOOSE_UP_TO_ONE_TARGET = Regex("""[Ff]or each player, choose (up to one )?(other )?target (.+?) that player controls\.""")
     val CHOSEN_BECOME_ARTIFACTS_LOSE_OTHER_ABILITIES = Regex("""For as long as (.+?) remains on the battlefield, the chosen permanents become ([A-Z]\w+) artifacts with "(.+)" and lose all other abilities\.""")
     val FOR_EACH_POWER_GREATER_THAN_BASE_COUNTERS = Regex("""[Ff]or each (.+?) with power greater than that creature's base power, put a number of (\S+) counters on that creature equal to the difference\.""")
     // lci chunk 09
@@ -186,8 +187,11 @@ internal object LciPhrases {
             return EventPattern.Attack(Events.subjectOf(m.groupValues[1], self) ?: return null, target = RecipientFilter(players = mostLife))
         }
         // lci chunk 02: "you activate an ability that isn't a mana ability" (CR 605.1a, 602.2); stx: "an opponent activates ..."
-        if (text == "you activate an ability that isn't a mana ability") return EventPattern.Activate(ObjectFilter.Any, PlayerFilter.You)
-        if (text == "an opponent activates an ability that isn't a mana ability") return EventPattern.Activate(ObjectFilter.Any, PlayerFilter.Opponent)
+        // m19 chunk 02: Runic Armasaur: also "an ability of a creature or land that isn't a mana ability" (the source's kind)
+        M19.ACTIVATES_NON_MANA_ABILITY.matchEntire(text)?.let { m ->
+            val source = if (m.groupValues[2].isEmpty()) ObjectFilter.Any else Filters.abilitySource(m.groupValues[2].removePrefix("a ").removePrefix("an ")) ?: return null
+            return EventPattern.Activate(source, if (m.groupValues[1] == "you activate") PlayerFilter.You else PlayerFilter.Opponent)
+        }
         return null
     }
 

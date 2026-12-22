@@ -95,6 +95,12 @@ internal object Lki {
         return null
     }
 
+    /** cr 04: [newObject], with the other cards a merged or melded permanent became (CR 713.8c, 731.3c: an effect that finds it finds them all). */
+    fun newObjects(state: GameState, id: ObjectId): List<ObjectId> {
+        val now = newObject(state, id) ?: return emptyList()
+        return listOf(now) + move(state, id)?.parts.orEmpty().map { it.obj }.filter { state.obj(it.id)?.zone == it.zone }.map { it.id }
+    }
+
     /** What [id] remembered (D41) as it last existed, once it has left its zone. */
     fun memory(state: GameState, id: ObjectId): arcanum.engine.state.Bindings? {
         for (i in state.log.indices.reversed()) {

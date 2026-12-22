@@ -7,7 +7,9 @@ import kotlin.test.Test
 /** MH1 chunk 10: persist, proliferate, protection, rebound, scry, storm, suspend and threshold. Invented names, the real oracle text. */
 class Mh1Chunk10PersistProliferateProtectionReboundScryStormSuspendThresholdTest {
 
-    private val classLevel3to7 = Condition.And(listOf(Condition.ClassLevelAtLeast(3), Condition.Not(Condition.ClassLevelAtLeast(8))))
+    // CR 711.2, 711.7: level counters, not a Class's level
+    private fun levelCounters(n: Int) = Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(CounterKind.Level, atLeast = n))
+    private val levels3to7 = Condition.And(listOf(levelCounters(3), Condition.Not(levelCounters(8))))
     private val sevenInGraveyard = Condition.Exists(and(inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)), atLeast = 7)
 
     // CR 601.2b (additional cost), 702.79a (persist)
@@ -66,10 +68,10 @@ class Mh1Chunk10PersistProliferateProtectionReboundScryStormSuspendThresholdTest
         Keyword.LevelUp(manaCost("{1}")),
         Ability.Static(
             mechanics = listOf(Mechanic.SetPowerToughness(n(4), n(4)), Mechanic.GainAbilities(listOf(Keyword.Protection(instant)))),
-            condition = classLevel3to7, affects = Affected.Objects(Objects.Self)),
+            condition = levels3to7, affects = Affected.Objects(Objects.Self)),
         Ability.Static(
             mechanics = listOf(Mechanic.SetPowerToughness(n(6), n(6)), Mechanic.GainAbilities(listOf(Keyword.Protection(ObjectFilter.Any)))),
-            condition = Condition.ClassLevelAtLeast(8), affects = Affected.Objects(Objects.Self)),
+            condition = levelCounters(8), affects = Affected.Objects(Objects.Self)),
     )
 
     // CR 702.88a (rebound), 400.7 (the returned creature is a new object)

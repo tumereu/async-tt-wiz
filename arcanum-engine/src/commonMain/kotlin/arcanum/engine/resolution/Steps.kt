@@ -247,9 +247,9 @@ internal object Steps {
         if (moving.isEmpty()) return
         val moved = Actions.move(act, cause, moving.flatMap { it.moves }, noRegeneration = moving.any { it.noRegeneration })
         moving.forEach { b ->
-            b.scope.bind(b.postBind, NamedValue.Objects(b.moves.mapNotNull { moved[it.id] }))
+            b.scope.bind(b.postBind, NamedValue.Objects(b.moves.flatMap { moved.all(it.id) }))
         }
-        moving.forEach { b -> b.then?.invoke(b.moves.mapNotNull { moved[it.id] }) }
+        moving.forEach { b -> b.then?.invoke(b.moves.flatMap { moved.all(it.id) }) }
     }
 
     /**
@@ -266,7 +266,10 @@ internal object Steps {
                     val order = scope.act.state.playersFrom(scope.act.state.turn.active)
                     ids.sortedBy { id -> board.controller(id)?.let { order.indexOf(it) } ?: order.size }
                 }
-            }.map { NamedValue.Objects(listOf(it)) }
+            }.let { ids ->
+                // cr 04, CR 713.8c, e: the cards one merged or melded permanent became are one object that moved, the same done to each of them
+                if (each.objects is arcanum.api.Objects.Bound && step.steps.none(::casts)) arcanum.engine.query.Merges.units(scope.act.state, ids) else ids.map { listOf(it) }
+            }.map { NamedValue.Objects(it) }
             is Each.Players -> {
                 val players = scope.players(each.players)
                 val start = step.startingWith?.let { scope.players(it).firstOrNull() } ?: scope.act.state.turn.active

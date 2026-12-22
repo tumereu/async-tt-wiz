@@ -371,7 +371,7 @@ internal object Payment {
             // keeps what was seen of it as it left (CR 608.2h)
             val moved = Actions.move(act, cause, ids.map { PlannedMove(it, to, position, meanings = meanings) })
             preBind?.let { bound[it] = NamedValue.Objects(ids) }
-            val after = ids.mapNotNull { moved[it] }
+            val after = ids.flatMap { moved.all(it) }
             postBind?.let { bound[it] = NamedValue.Objects(after) }
             return after
         }

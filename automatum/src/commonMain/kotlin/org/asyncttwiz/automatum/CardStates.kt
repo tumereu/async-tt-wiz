@@ -39,7 +39,7 @@ internal object CardStates {
                 is ObjectStatus.MarksGained, ObjectStatus.TurnedFaceUp, is ObjectStatus.FaceDownAs, is ObjectStatus.PairedWith,
                 ObjectStatus.RevealedCompanion,
                 // ZON-079: shown by the card's place in its player's hand row
-                is ObjectStatus.Playable, is ObjectStatus.CreatedBy, is ObjectStatus.ExiledBy, is ObjectStatus.FaceParts -> Unit
+                is ObjectStatus.Playable, is ObjectStatus.ComponentOf, is ObjectStatus.CreatedBy, is ObjectStatus.ExiledBy, is ObjectStatus.FaceParts -> Unit
             }
         }
     }
@@ -107,7 +107,7 @@ internal object CardStates {
             else -> add(EffectChange(word))
         }
         shown.protector?.let { add(EffectChange("Protector: ${who(it.value)}")) }
-        if (!o.faceDown || o.controller?.value == viewer) chosen(o, viewer, names, objectName).forEach { add(EffectChange(it)) }
+        if (!o.faceDown || o.heldBy.value == viewer) chosen(o, viewer, names, objectName).forEach { add(EffectChange(it)) }
     }
 
     /** What was chosen for [o] and stays with it (CR 607.2d): a colour, a creature or card type, a card name, a permanent ("As

@@ -18,6 +18,7 @@ import org.asyncttwiz.server.generated.tables.ActivityPresence.ACTIVITY_PRESENCE
 import org.asyncttwiz.server.generated.tables.EngineSeat.ENGINE_SEAT
 import org.asyncttwiz.server.generated.tables.Game.GAME
 import org.asyncttwiz.server.generated.tables.GameChat.GAME_CHAT
+import org.asyncttwiz.server.generated.tables.MatchRecord.MATCH_RECORD
 import org.asyncttwiz.server.generated.tables.PodChat.POD_CHAT
 import org.asyncttwiz.server.generated.tables.PlayerPreparation.PLAYER_PREPARATION
 import org.asyncttwiz.server.generated.tables.GamePlay.GAME_PLAY
@@ -318,15 +319,18 @@ class ActivityService(private val runtime: ServiceRuntime, private val clock: Cl
         return refs.mapNotNull { ref -> texts[ref.message]?.let { ref.message to ChatNotice(it, (unread[ref.resource] ?: 1).coerceAtLeast(1)) } }.toMap()
     }
 
-    /** A game's notice for [owner] from their summary [row] (LOB-072, LOB-111, LOB-114, LOB-116), null when there is none to
-     * tell (the game left play, nobody to name); with [due] only once a push of it would be due (LOB-073). */
+    /** A game's notice for [owner] from their summary [row] (LOB-072, LOB-111, LOB-114, LOB-116, LOB-289, LOB-290), null when
+     * there is none to tell (the game left play, nobody to name, the other player no longer waiting in the lobby); with [due]
+     * only once a push of it would be due (LOB-073). */
     private fun readyHint(sql: DSLContext, owner: UUID, row: org.asyncttwiz.server.generated.tables.records.ActivitySummaryRecord,
         due: Boolean): ActivityHint? {
         // LOB-111: the game and, in the same query, the outcome of the result suggestion whose acceptance is this
         // activity (the play it ended records that request); null for any other activity.
-        val joined = sql.select(GAME.fields().toList() + outcome + suggestionAuthor + suggestionByRules + ENGINE_SEAT.RESUME_AT + ownDeckName)
+        val joined = sql.select(GAME.fields().toList() + outcome + suggestionAuthor + suggestionByRules + concededBy + ENGINE_SEAT.RESUME_AT +
+                ownDeckName + PLAYER_PREPARATION.READY)
             .from(GAME).leftJoin(GAME_PLAY)
             .on(GAME_PLAY.GAME_ID.eq(GAME.ID)).and(GAME_PLAY.ENDED_REQUEST_ID.eq(row.identity))
+            .leftJoin(MATCH_RECORD).on(MATCH_RECORD.PLAY_ID.eq(GAME_PLAY.ID))
             .leftJoin(ENGINE_SEAT).on(ENGINE_SEAT.PLAY_ID.eq(GAME.CURRENT_PLAY)).and(ENGINE_SEAT.ACCOUNT_ID.eq(owner))
             .leftJoin(PLAYER_PREPARATION).on(PLAYER_PREPARATION.GAME_ID.eq(GAME.ID)).and(PLAYER_PREPARATION.ACCOUNT_ID.eq(owner))
             .where(GAME.ID.eq(row.gameId)).fetchOne() ?: return null
@@ -339,6 +343,21 @@ class ActivityService(private val runtime: ServiceRuntime, private val clock: Cl
         val authorId = row.authorId ?: return null
         // CR 104.3a (I-D52): the accepter accepted their own loss: they conceded
         val conceded = gameOver != null && !byRules && joined[suggestionAuthor] == authorId.toString()
+        // LOB-289: the other player's OK on the recipient's own concession (the activity names the play it ended)
+        val concessionAccepted = gameOver != null && !byRules && joined[suggestionAuthor] == owner.toString() &&
+            joined[concededBy] == owner.toString()
+        // LOB-290: the other player readied in the lobby while the recipient isn't Ready; told only while that still holds
+        val lobbyWaiting = gameOver == null && gameRow.lifecycle == "LOBBY" && row.opponentReady == true
+        if (lobbyWaiting) {
+            val authorReady = sql.select(PLAYER_PREPARATION.READY).from(PLAYER_PREPARATION).where(PLAYER_PREPARATION.GAME_ID.eq(row.gameId))
+                .and(PLAYER_PREPARATION.ACCOUNT_ID.eq(authorId)).fetchOne(PLAYER_PREPARATION.READY)
+            val ownReady = joined[PLAYER_PREPARATION.READY]
+            if (authorReady != true || ownReady == true) {
+                log.info("Lobby wait notice {} of game {} for account {} not told: the other player {} Ready {}, the account Ready {}",
+                    row.activityId, row.gameId, owner, authorId, authorReady, ownReady)
+                return null
+            }
+        }
         val recipient = ActivityTiming.leases(sql, row.gameId, owner)
         // A push already sent for this activity decided it was due; a later actor input must not hide it.
         val pushed = row.pushedThrough!! >= row.activityId && !ActivityTiming.present(recipient, now())
@@ -348,9 +367,10 @@ class ActivityService(private val runtime: ServiceRuntime, private val clock: Cl
         return ActivityHint(row.activityId.toString(), ActivityKind.GAME, row.gameId.toString(), row.identity.toString(),
             authorId.toString(), GameNoticeContent(gameRow.gameName, opponent.username,
                 row.lastEventAt.toString(), row.yourMove!!, row.newMessage!!, gameOver = gameOver,
-                opponentReady = row.opponentReady!!, conceded = conceded, byRules = byRules && gameOver != null,
-                branched = row.branched!! && gameOver == null, resumeAt = resumePoint(joined[ENGINE_SEAT.RESUME_AT]),
-                deckName = joined[ownDeckName]))
+                opponentReady = row.opponentReady!! && !lobbyWaiting, conceded = conceded, byRules = byRules && gameOver != null,
+                branched = row.branched!! && gameOver == null,
+                resumeAt = if (lobbyWaiting) null else resumePoint(joined[ENGINE_SEAT.RESUME_AT]),
+                deckName = joined[ownDeckName], concessionAccepted = concessionAccepted, lobbyWaiting = lobbyWaiting))
     }
 
     /** The waiting reminders (LOB-075) of [owner] that [condition] chooses, newest first, while their stretch is unanswered. */
@@ -401,6 +421,8 @@ class ActivityService(private val runtime: ServiceRuntime, private val clock: Cl
     private val suggestionAuthor = DSL.field("({0})::jsonb -> 'board' -> 'resultSuggestion' ->> 'author'", String::class.java, GAME_PLAY.PAYLOAD)
     /** I-D53: whether it was the rules' result. */
     private val suggestionByRules = DSL.field("({0})::jsonb -> 'board' -> 'resultSuggestion' ->> 'byRules'", String::class.java, GAME_PLAY.PAYLOAD)
+    /** LOB-289: who conceded the match the ended play's record holds (null unless it ended by a concession). */
+    private val concededBy = DSL.field("({0})::jsonb -> 'ending' ->> 'by'", String::class.java, MATCH_RECORD.RECORD).`as`("conceded_by")
 
     /** The app's own fallback when push and the feed poll missed a game or a pod: games in play that wait for the account
      * and whose other player is idle by the rule that makes a push due ([ActivityTiming.due]). On engine state (I-D57) the
@@ -642,6 +664,19 @@ class ActivityService(private val runtime: ServiceRuntime, private val clock: Cl
             if (withdrawn.newMessage == true || withdrawn.branched == true) return
             sql.deleteFrom(PUSH).where(PUSH.GAME_ID.eq(game)).and(PUSH.KIND.eq("GAME"))
                 .and(PUSH.GENERATION.`in`(sql.select(INSTALL.GENERATION).from(INSTALL).where(INSTALL.ACCOUNT_ID.eq(owner)))).execute()
+        }
+
+        /**
+         * LOB-290: [owner]'s notice that the other player waits for them in [game]'s lobby no longer holds ([why]: that player
+         * is no longer Ready, or [owner]'s own Ready started the game): it is withdrawn as [waitWithdrawn] withdraws a wait.
+         * Nothing changes when [owner]'s game notice isn't such a wait.
+         */
+        fun lobbyWaitEnded(sql: DSLContext, owner: UUID, game: UUID, why: String) {
+            val waiting = sql.fetchExists(SUMMARY, SUMMARY.ACCOUNT_ID.eq(owner).and(SUMMARY.GAME_ID.eq(game))
+                .and(SUMMARY.KIND.eq("GAME")).and(SUMMARY.OPPONENT_READY.isTrue))
+            if (!waiting) return
+            waitWithdrawn(sql, owner, game)
+            log.info("Lobby wait notice of account {} in game {} withdrawn: {}", owner, game, why)
         }
 
         const val REMINDER_SECONDS = 300L

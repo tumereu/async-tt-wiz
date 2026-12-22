@@ -9,7 +9,7 @@ import kotlinx.serialization.Serializable
  */
 sealed class NotificationKind(val id: String, val label: String, val explanation: String) {
     /** A game waits for you (LOB-073): "Your move", "<opponent>'s move", "<opponent> is ready" (LOB-114), a game you are Ready
-     * for starting (LOB-077). */
+     * for starting (LOB-077), the opponent Ready in the lobby waiting for you (LOB-290). */
     data object YourMove : NotificationKind("your_move", "Your move", "When a game waits for you")
     /** "<opponent> is waiting for you" (LOB-075) and the app's own reminders of games and pods waiting for you (LOB-076). */
     data object Reminders : NotificationKind("reminders", "Reminders", "When a game or draft has waited for you a while")
@@ -19,7 +19,7 @@ sealed class NotificationKind(val id: String, val label: String, val explanation
     data object Invitations : NotificationKind("invitations", "Invitations", "Games, pods and challenges")
     /** The draft's notices: your pick, draft complete, decks ready, draft cancelled, auto-start off (DRF-136, DRF-137). */
     data object Draft : NotificationKind("draft", "Draft", "Picks, decks ready and other draft news")
-    /** A game's end (LOB-111), your later actions taken back (LOB-116), the cleanup's warnings (LOB-134), a pod destroyed or
+    /** A game's end (LOB-111) and your concession accepted (LOB-289), your later actions taken back (LOB-116), the cleanup's warnings (LOB-134), a pod destroyed or
      * you removed from one (DRF-137, DRF-308). */
     data object GameOver : NotificationKind("game_over", "Game over & warnings",
         "Results, actions taken back, removals")

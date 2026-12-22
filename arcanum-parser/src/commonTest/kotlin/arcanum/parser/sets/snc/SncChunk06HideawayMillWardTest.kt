@@ -274,7 +274,8 @@ class SncChunk06HideawayMillWardTest {
         pt = "3/3",
         text = "If you would create one or more tokens, you may instead create that many 2/2 green Cat creature tokens with haste or that many 3/1 green Dog creature tokens with vigilance.",
     ) parsesTo abilities(
-        static(Mechanic.Replacement(EventPattern.CreateToken(you), modify = listOf(Modification.CreateInsteadChosen(listOf(
+        // reaudit: "you would create": tokens you would own, their creator (CR 111.2)
+        static(Mechanic.Replacement(EventPattern.CreateToken(ObjectFilter.OwnedBy(PlayerFilter.You)), modify = listOf(Modification.CreateInsteadChosen(listOf(
             creatureToken("Cat", listOf(Color.Green), 2, 2, abilities = listOf(Keyword.Haste)),
             creatureToken("Dog", listOf(Color.Green), 3, 1, abilities = listOf(Keyword.Vigilance))))), optional = true)),
     )

@@ -327,7 +327,8 @@ class LtrChunk05BlackTest {
         pt = "2/3",
     ) parsesTo abilities(
         Keyword.Flying,
-        triggered(Trigger.On(listOf(EventPattern.CreateToken(you), EventPattern.Sacrifice(and(token, you)))), loseLife(1, Players.Each(PlayerFilter.Opponent))),
+        // reaudit: the token you create is one you own (CR 111.2)
+        triggered(Trigger.On(listOf(EventPattern.CreateToken(ObjectFilter.OwnedBy(PlayerFilter.You)), EventPattern.Sacrifice(and(token, you)))), loseLife(1, Players.Each(PlayerFilter.Opponent))),
     )
 
     @Test

@@ -162,7 +162,8 @@ class TlaChunk17MulticoloredTest {
         text = "Whenever another creature you control or a land you control is put into a graveyard from the battlefield, put a +1/+1 counter on target creature you control.",
         pt = "2/3",
     ) parsesTo abilities(
-        triggered(dies(and(another, or(and(creature, you), land), you)), counters(target("creature")), targets = listOf(slot("creature", creatureYouControl))),
+        // reaudit: "another" belongs to "creature you control" only, "a land you control" has its own article (CR 608.2c)
+        triggered(dies(and(or(and(another, creature, you), land), you)), counters(target("creature")), targets = listOf(slot("creature", creatureYouControl))),
     )
 
     @Test

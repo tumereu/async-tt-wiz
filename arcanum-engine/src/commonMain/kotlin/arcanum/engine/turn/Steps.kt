@@ -489,8 +489,13 @@ internal object Steps {
         endEffects(recorder) { d, _ -> d == Duration.EndOfTurn || d is Duration.DuringPhase }
         endEffects(recorder, onlyController = s.turn.active, createdBefore = s.turn.number) { d, _ -> d == Duration.UntilEndOfYourNextTurn }
         // sos: "until the end of their next turn", for the player named as the effect was created
-        recorder.state.effects.values.toList().filter { it.duration is Duration.UntilEndOfNextTurnOf && it.createdTurn < s.turn.number }.forEach { e ->
-            val players = Snapshot(recorder.state).evaluator(e.controller, e.source, e.names).players((e.duration as Duration.UntilEndOfNextTurnOf).players)
+        // reaudit: "during your next turn" ends as that turn does (CR 611.2a)
+        recorder.state.effects.values.toList().filter { (it.duration is Duration.UntilEndOfNextTurnOf || it.duration is Duration.DuringNextTurnOf) &&
+            it.createdTurn < s.turn.number }.forEach { e ->
+            val players = Snapshot(recorder.state).evaluator(e.controller, e.source, e.names).players(when (val d = e.duration) {
+                is Duration.DuringNextTurnOf -> d.players
+                else -> (d as Duration.UntilEndOfNextTurnOf).players
+            })
             if (s.turn.active in players) recorder.record(Change.EffectRemoved(e))
         }
         // vow: "during that turn" ends as that extra turn does (CR 500.7)

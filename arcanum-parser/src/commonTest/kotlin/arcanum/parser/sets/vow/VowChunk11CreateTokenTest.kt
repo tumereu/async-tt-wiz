@@ -38,7 +38,8 @@ class VowChunk11CreateTokenTest {
             instructions = Instructions(steps = listOf(create(blood))),
             perTurn = 1,
         ),
-        activated(cost(mana("{2}"), sacrificeA(and(not(ObjectFilter.Is(Objects.Self)), or(creature, bloodToken)))),
+        // reaudit: "another" belongs to "creature" only, "a Blood token" has its own article (CR 608.2c)
+        activated(cost(mana("{2}"), sacrificeA(or(and(not(ObjectFilter.Is(Objects.Self)), creature), bloodToken))),
             loseLife(2, Players.Each(PlayerFilter.Opponent)), gainLife(2)),
     )
 

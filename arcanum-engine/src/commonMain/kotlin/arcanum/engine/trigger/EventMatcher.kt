@@ -313,7 +313,8 @@ internal object EventMatcher {
                 if (pattern.natural == null) listOf(event) else List(rolled.results.count { r -> r == pattern.natural }) { event }
             }.orEmpty()
         is EventPattern.FlipCoin -> ((change as? Change.Happened)?.event as? GameEvent.CoinFlipped)
-            ?.takeIf { e.matches(pattern.players, it.player) && (!pattern.won || it.won) /* mh2 */ }?.let { listOf(TriggerEvent(players = listOf(it.player))) }.orEmpty()
+            // dom chunk 03: a flip that cares only about heads or tails is won by nobody (CR 705.2)
+            ?.takeIf { e.matches(pattern.players, it.player) && (!pattern.won || (it.won && it.called)) /* mh2 */ }?.let { listOf(TriggerEvent(players = listOf(it.player))) }.orEmpty()
         // CR 702.29c: the card discarded to pay a cycling cost, seen as it was in the hand
         is EventPattern.Cycle -> moves(change).filter {
             Meaning.Cycled in it.meanings && e.matches(pattern.players, it.before.owner) &&

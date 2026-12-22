@@ -309,7 +309,8 @@ class SosChunk12LibrariesAndHandsTest {
             targets = listOf(TargetSlot("players", TargetKind.Players(PlayerFilter.Any), min = n(0), max = null))),
         activated(cost(CostPart.Loyalty(n(-2))), move(target("card"), Zone.Battlefield),
             targets = listOf(slot("card", inYourGraveyard(creature, manaValue(Comparison.AtMost, 3))))),
-        activated(cost(CostPart.Loyalty(n(-7))), Step.Repeat(n(5), listOf(doing(Effect.FlipCoin(Players.You, bind = "flip")),
+        // CR 705.2: only heads or tails matters, so nobody wins or loses these flips
+        activated(cost(CostPart.Loyalty(n(-7))), Step.Repeat(n(5), listOf(doing(Effect.FlipCoin(Players.You, bind = "flip", called = false)),
             ifThen(Condition.WonFlip("flip"), doing(Effect.SkipNextTurn(Players.Target("opponent")))))), targets = listOf(targetOpponent)),
     )
 

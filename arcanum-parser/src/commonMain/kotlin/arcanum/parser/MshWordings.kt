@@ -152,7 +152,8 @@ internal object Msh {
     // khm chunk 08: also several subtypes ("That creature is an Angel Warrior in addition to its other types.")
     val IS_A_IN_ADDITION = Regex("""That creature is an? ((?:[A-Z]\w+ )*[A-Z]\w+) in addition to its other types\.""")
     val THE_NUMBER_ATTACHED_TO = Regex("""the number of (.+?) attached to (?:it|him|her|(.+))""")
-    val FIGHTS_UP_TO_ONE_OTHER = Regex("""(.+?) fights up to one other target (.+)\.""")
+    // dom chunk 03: also "it fights another target creature" (one target, required)
+    val FIGHTS_UP_TO_ONE_OTHER = Regex("""(.+?) fights (up to one other|another) target (.+)\.""")
     val THAT_PLAYER_DRAWS = Regex("""That player draws (a|\w+) cards?\.""")
     val RETURN_TAPPED_AND_ATTACKING_WITH_COUNTER = Regex("""[Rr]eturn target (.+?) to the battlefield tapped and attacking(?: with an? (\S+) counter on it)?\.""") // vow chunk 09: no counter
     // znr chunk 07b: also "target opponent", without "one plus", "You choose one of those cards."

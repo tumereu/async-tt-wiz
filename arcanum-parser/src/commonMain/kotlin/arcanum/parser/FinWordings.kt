@@ -203,7 +203,8 @@ internal object Fin {
     // fin chunk 06
     val COUNTER_ON_SELF_AND_IT = Regex("""Put an? (\S+) counter on (.+?) and it (.+)\.""")
     val SACRIFICE_SELF_AND_DEALS_THAT_MUCH = Regex("""Sacrifice (.+?) and it deals that much damage to each opponent\.""")
-    val ADD_X_ANY_COMBINATION = Regex("""Add (X|\w+) mana in any combination of \{([WUBRG])\} and/or \{([WUBRG])\}\.""")
+    // dom chunk 03: also "add that much mana in any combination of {R} and/or {G}"
+    val ADD_X_ANY_COMBINATION = Regex("""[Aa]dd (X|that much|\w+) mana in any combination of \{([WUBRG])\} and/or \{([WUBRG])\}\.""")
     // fin chunk 07
     val MAY_RETURN_TO_HAND = Regex("""You may return (another .+?) to its owner's hand\.""")
     // khm chunk 08: also "Attach any number of Equipment you control to it." (the creature chosen before)

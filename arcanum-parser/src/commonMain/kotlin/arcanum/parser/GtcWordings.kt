@@ -150,7 +150,8 @@ internal object Gtc {
     val FLIP_COINS_EXTRA_TURNS = Regex("""Flip (\w+) coins\. Take an extra turn after this one for each coin that comes up heads\.""")
     val CHOOSE_UP_TO_X_FROM_IT_EXILE = Regex("""You choose up to X (.+?) cards from it and exile them\.""")
     val FIGHTS_TARGET_AT_RANDOM = Regex("""(.+?) fights target (.+?) chosen at random\.""")
-    val UNTIL_EOT_GAIN_QUOTED = Regex("""Until end of turn, (.+?) gain "(.+)"\.?""")
+    // dom chunk 03: also "Until your next turn, creatures you control gain "{T}: Add one mana of any color.""
+    val UNTIL_EOT_GAIN_QUOTED = Regex("""Until (end of turn|your next turn), (.+?) gain "(.+)"\.?""")
     val CREATE_TOKENS_LIST = Regex("""Create (an? .+ token(?: with [a-z ]+)?(?:,? (?:and )?an? .+ token(?: with [a-z ]+)?)+)\.""")
     val DOUBLE_COUNTERS_ON_TARGET = Regex("""Double the number of each kind of counter on target (.+)\.""")
     val ALL_ABLE_TO_BLOCK_DO_SO = Regex("""All creatures able to block target (.+?) this turn do so\.""")

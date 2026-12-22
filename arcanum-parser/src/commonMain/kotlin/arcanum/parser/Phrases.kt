@@ -576,13 +576,15 @@ internal object Filters {
     private fun gtcNoun(phrase: String): ObjectFilter? {
         // gtc chunk 03: "artifacts and creatures your opponents control": each object of either type
         GTC_TYPES_AND.matchEntire(phrase)?.let { m ->
-            val leading = m.groupValues[1].split(", ").filter { it.isNotEmpty() }.map { CARD_TYPES[it.removeSuffix("s")] }
-            val a = CARD_TYPES[m.groupValues[2]]; val b = CARD_TYPES[m.groupValues[3]]
+            val leading = m.groupValues[2].split(", ").filter { it.isNotEmpty() }.map { CARD_TYPES[it.removeSuffix("s")] }
+            val a = CARD_TYPES[m.groupValues[3]]; val b = CARD_TYPES[m.groupValues[4]]
             // inr chunk 09: "creatures and nonbasic lands your opponents control" (the second type with a supertype negated)
-            val bFilter = b?.let { ObjectFilter.Type(it) } ?: m.groupValues[3].takeIf { it.startsWith("non") && ' ' in it }?.let { noun(it) }
+            val bFilter = b?.let { ObjectFilter.Type(it) } ?: m.groupValues[4].takeIf { it.startsWith("non") && ' ' in it }?.let { noun(it) }
             if (a != null && bFilter != null && leading.all { it != null }) {
-                val either = ObjectFilter.Or(leading.map { ObjectFilter.Type(it!!) } + listOf(ObjectFilter.Type(a), bFilter))
-                return if (m.groupValues[4].isEmpty()) either else all(either, noun("permanents" + m.groupValues[4])?.let { p ->
+                val types = ObjectFilter.Or(leading.map { ObjectFilter.Type(it!!) } + listOf(ObjectFilter.Type(a), bFilter))
+                // dom chunk 03: Mox Amber, "legendary creatures and planeswalkers you control" (legendary ones of each type, CR 205.4e)
+                val either = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { all(types, word(it) ?: return null) } ?: types
+                return if (m.groupValues[5].isEmpty()) either else all(either, noun("permanents" + m.groupValues[5])?.let { p ->
                     (p as? ObjectFilter.And)?.all?.firstOrNull { it is ObjectFilter.ControlledBy } } ?: return null)
             }
         }
@@ -639,7 +641,8 @@ internal object Filters {
     // gtc
     private val GTC_TYPE_AND_TYPE = Regex("""([a-z]+) and ([a-z]+)""")
     // one chunk 01: three or more ("artifacts, creatures, and planeswalkers you control")
-    private val GTC_TYPES_AND = Regex("""((?:[a-z]+s, )*)([a-z]+)s,? and ((?:non[a-z]+ )?[a-z]+)s(| you control| your opponents control| an opponent controls)""")
+    // dom chunk 03: a leading word describes every type of the list ("legendary creatures and planeswalkers you control", CR 205.4e) (group 1)
+    private val GTC_TYPES_AND = Regex("""(?:(legendary|nonlegendary|tapped|untapped|snow|attacking|blocking) )?((?:[a-z]+s, )*)([a-z]+)s,? and ((?:non[a-z]+ )?[a-z]+)s(| you control| your opponents control| an opponent controls)""")
     private val GTC_IN_OPPONENTS_GRAVEYARDS = Regex("""(?:(.+) )?cards? in your opponents' graveyards""")
     private val GTC_WITH_NO_COUNTERS = Regex("""(.+) with no (\S+) counters on (?:them|it)""")
     private val GTC_WITH_POWER_X = Regex("""(.+) with (power|toughness) X or less""")
@@ -648,7 +651,8 @@ internal object Filters {
     private val GTC_DEALT_DAMAGE_THIS_TURN = Regex("""(.+) that dealt damage this turn""")
     // afr chunk 08: also "Dragon card not named Tiamat" (a subtype's cards)
     private val AFR_NOT_NAMED = Regex("""((?:an? )?(?:other )?(?:[A-Z]\w+ )?(?:creatures?|permanents?|cards?)) not named ((?:(?! that ).)+)""")
-    private val GTC_NAMED = Regex("""((?:other )?(?:creatures?|permanents?)(?: you control)?) named (.+?)( you control)?""")
+    // dom chunk 03: also other card types ("artifact you control named Powerstone Shard")
+    private val GTC_NAMED = Regex("""((?:other )?(?:creatures?|permanents?|artifacts?|enchantments?|lands?|planeswalkers?)(?: you control)?) named (.+?)( you control)?""")
 
     /** "creature you control" → every such object; "card named [this card] in each graveyard". */
     fun objects(phrase: String, self: Set<String> = emptySet()): Objects? = MomPhrases.objects(phrase) ?: noun(phrase)?.let { Objects.Each(it) }
@@ -1751,6 +1755,7 @@ internal object Conditions {
         InrPhrases.condition(text, self)?.let { return it } // inr
         AfrPhrases.condition(text)?.let { return it } // afr
         StxPhrases.condition(text)?.let { return it } // stx
+        DomPhrases.condition(text, self)?.let { return it } // dom
         // vow chunk 06: "an Equipment named Groom's Finery is attached to a creature you control" (any such permanent, CR 201.2, 301.5)
         Vow.NAMED_IS_ATTACHED_TO.matchEntire(text)?.let { m ->
             val to = Filters.noun(m.groupValues[3]) ?: return@let

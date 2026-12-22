@@ -82,6 +82,8 @@ class EoeStationScenariosTest {
         }
     }
 
+    // reaudit2: the pump is printed in the 8+ striation, part of the station symbol's ability: without charge counters the Spacecraft has
+    // only station to activate (CR 722.2a, 722.4)
     @Test
     fun wreckageBeltGrinderShootsAndPumps() = scenario {
         alice.battlefield("Mountain", "Mountain", "Mountain", "Mountain", "Mountain", "Mountain", "Mountain")
@@ -90,9 +92,20 @@ class EoeStationScenariosTest {
         resolveAll()
         targets("bob")
         expect { bob.life shouldBe 17 }
+        kotlin.test.assertEquals(1, view()[card(EoeSet.wreckageBeltGrinder)]!!.characteristics!!.abilities.count { it.ability is arcanum.api.Ability.Activated })
+    }
+
+    // CR 722.2a, 722.2b: with 8 charge counters it is a 1/5 artifact creature with flying and the pump
+    @Test
+    fun wreckageBeltGrinderPumpsWhenStationed() = scenario {
+        alice.battlefield("Mountain", "Mountain")
+        alice.battlefield(EoeSet.wreckageBeltGrinder, counters = listOf(charge to 8))
         alice.activates(EoeSet.wreckageBeltGrinder, ability = 1)
         resolveAll()
-        expect { EoeSet.wreckageBeltGrinder.power shouldBe null }
+        expect {
+            EoeSet.wreckageBeltGrinder.power shouldBe 3
+            EoeSet.wreckageBeltGrinder hasKeyword Keyword.Flying
+        }
     }
 
     /** 1+: an opponent who discards loses 3 life; its attack makes each opponent discard, or lose 3 life without a card. */
@@ -183,7 +196,8 @@ class EoeStationScenariosTest {
         expect { giant.zone shouldBe Zone.Battlefield }
     }
 
-    /** Tutors a legendary creature; other tapped legendary creatures you control have indestructible. */
+    /** Tutors a legendary creature; other tapped legendary creatures you control have indestructible only at 7+ (reaudit2: that ability is
+     * printed in the 7+ striation, part of the station symbol's ability, CR 722.2a, 722.4). */
     @Test
     fun halcyonWingFindsALegend() = scenario {
         alice.battlefield("Plains", "Plains", "Plains")
@@ -195,8 +209,16 @@ class EoeStationScenariosTest {
         choose(EoeExtras.legend)
         expect {
             alice.hand has EoeExtras.legend
-            card(legend, 0) hasKeyword Keyword.Indestructible
+            card(legend, 0) lacksKeyword Keyword.Indestructible
         }
+    }
+
+    // CR 722.2a: with 7 charge counters, the tapped legendary creatures Alice controls have indestructible
+    @Test
+    fun halcyonWingStationedProtectsTappedLegends() = scenario {
+        alice.battlefield(EoeSet.theHalcyonWing, counters = listOf(charge to 7))
+        alice.battlefield(legend, tapped = true)
+        expect { card(legend, 0) hasKeyword Keyword.Indestructible }
     }
 
     @Test

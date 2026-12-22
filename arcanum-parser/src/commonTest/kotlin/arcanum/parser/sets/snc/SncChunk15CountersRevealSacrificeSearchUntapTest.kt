@@ -108,19 +108,21 @@ class SncChunk15CountersRevealSacrificeSearchUntapTest {
             ))),
     )
 
-    // CR 603.12 (the reflexive trigger), 701.21 (sacrifice), 701.23 (search), 614.1 (tapped), 119.3 (gain life)
+    // CR 603.12 (the reflexive trigger), 701.21 (sacrifice), 701.23 (search), 614.1 (tapped), 119.3 (gain life); reaudit2: the reflexive
+    // trigger only if the land was sacrificed (it may have left the battlefield or changed control first, CR 603.12, 701.21a)
     private fun fetchLand(name: String, text: String, vararg types: String) = card(
         name = name,
         cost = null,
         type = "Land",
         text = text,
     ) parsesTo abilities(
-        triggered(entersSelf, doing(Effect.Sacrifice(Objects.Self, by = Players.You)), reflexive(
-            search(and(ObjectFilter.Super(Supertype.Basic), or(*types.map(::sub).toTypedArray()))),
-            move(Objects.Bound("found"), Zone.Battlefield, tapped = true),
-            shuffle,
-            gainLife(1),
-        )),
+        triggered(entersSelf, doing(Effect.Sacrifice(Objects.Self, postBind = "done this way", by = Players.You)),
+            Step.If(Condition.NonEmpty("done this way"), then = listOf(reflexive(
+                search(and(ObjectFilter.Super(Supertype.Basic), or(*types.map(::sub).toTypedArray()))),
+                move(Objects.Bound("found"), Zone.Battlefield, tapped = true),
+                shuffle,
+                gainLife(1),
+            )))),
     )
 
     @Test

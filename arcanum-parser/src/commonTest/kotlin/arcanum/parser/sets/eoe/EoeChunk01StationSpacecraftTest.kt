@@ -67,8 +67,8 @@ class EoeChunk01StationSpacecraftTest {
     ) parsesTo abilities(
         triggered(entersSelf, doing(Effect.DealDamage(to = toAny, amount = n(3), source = Objects.Self)), targets = listOf(anyTarget)),
         Keyword.Station,
-        station(8, Keyword.Flying, pt = "1/5"),
-        activated(cost(mana("{1}{R}")), untilEndOfTurn(Objects.Self, pt(2, 0))),
+        // reaudit2: the pump is printed in the 8+ striation, part of the station symbol's ability (CR 722.2, 722.4)
+        station(8, Keyword.Flying, activated(cost(mana("{1}{R}")), untilEndOfTurn(Objects.Self, pt(2, 0))), pt = "1/5"),
     )
 
     @Test
@@ -92,27 +92,33 @@ class EoeChunk01StationSpacecraftTest {
                 doing(Effect.LoseLife(players = Players.EventPlayer, amount = n(3))),
             ),
         ),
-        station(8, Keyword.Flying, Keyword.Deathtouch, pt = "3/10"),
-        triggered(
-            attacksSelf,
-            Step.ForEach(
-                each = Each.Players(players = Players.Each(filter = PlayerFilter.Opponent)),
-                bind = "opponent",
-                steps = listOf(
-                    Step.If(
-                        condition = Condition.Compare(
-                            left = Value.HandSize(players = Players.Bound(name = "opponent")),
-                            comparison = Comparison.Equal,
-                            right = n(0),
-                        ),
-                        then = listOf(doing(Effect.LoseLife(players = Players.Bound(name = "opponent"), amount = n(3)))),
-                        otherwise = listOf(
-                            doing(Effect.Discard(players = Players.Bound(name = "opponent"), count = n(1), filter = ObjectFilter.Any)),
+        // reaudit2: the attack trigger is printed in the 8+ striation, part of the station symbol's ability (CR 722.2, 722.4)
+        station(
+            8,
+            Keyword.Flying,
+            Keyword.Deathtouch,
+            triggered(
+                attacksSelf,
+                Step.ForEach(
+                    each = Each.Players(players = Players.Each(filter = PlayerFilter.Opponent)),
+                    bind = "opponent",
+                    steps = listOf(
+                        Step.If(
+                            condition = Condition.Compare(
+                                left = Value.HandSize(players = Players.Bound(name = "opponent")),
+                                comparison = Comparison.Equal,
+                                right = n(0),
+                            ),
+                            then = listOf(doing(Effect.LoseLife(players = Players.Bound(name = "opponent"), amount = n(3)))),
+                            otherwise = listOf(
+                                doing(Effect.Discard(players = Players.Bound(name = "opponent"), count = n(1), filter = ObjectFilter.Any)),
+                            ),
                         ),
                     ),
+                    together = true,
                 ),
-                together = true,
             ),
+            pt = "3/10",
         ),
     )
 
@@ -272,10 +278,15 @@ class EoeChunk01StationSpacecraftTest {
             doing(Effect.Shuffle(library = Players.You)),
         ),
         Keyword.Station,
-        station(7, Keyword.Flying, pt = "5/5"),
-        static(
-            has(Keyword.Indestructible),
-            affects = Objects.Each(filter = and(not(isSelf), tapped, ObjectFilter.Super(supertype = Supertype.Legendary), creature, you)),
+        // reaudit2: the indestructible grant is printed in the 7+ striation, part of the station symbol's ability (CR 722.2, 722.4)
+        station(
+            7,
+            Keyword.Flying,
+            static(
+                has(Keyword.Indestructible),
+                affects = Objects.Each(filter = and(not(isSelf), tapped, ObjectFilter.Super(supertype = Supertype.Legendary), creature, you)),
+            ),
+            pt = "5/5",
         ),
     )
 

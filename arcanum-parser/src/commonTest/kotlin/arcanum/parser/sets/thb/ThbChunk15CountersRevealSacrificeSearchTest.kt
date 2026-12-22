@@ -167,7 +167,8 @@ class ThbChunk15CountersRevealSacrificeSearchTest {
                 shuffle)),
     )
 
-    // CR 701.23, 601.2f (cost reduction), 400.7
+    // CR 701.23, 601.2f (cost reduction), 400.7; reaudit2: "from your graveyard" is a card you own (a card is only ever in its owner's
+    // graveyard, CR 400.3), not one you cast from another player's graveyard
     @Test
     fun gravediggerLamia() = card(
         name = "Gravedigger Lamia", cost = "{4}{B}", type = "Enchantment Creature — Snake Lamia", pt = "4/4",
@@ -180,7 +181,7 @@ class ThbChunk15CountersRevealSacrificeSearchTest {
         Keyword.Lifelink,
         triggered(entersSelf, search(cardFilter), move(Objects.Bound("found"), Zone.Graveyard), shuffle),
         static(Mechanic.CostChange(
-            what = and(spellFilter, you, ObjectFilter.WasCast(Zone.Graveyard)),
+            what = and(spellFilter, you, ObjectFilter.WasCast(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)),
             change = CostChange.Less(mana = ManaCost.parse("{1}")!!, times = n(1)))),
     )
 

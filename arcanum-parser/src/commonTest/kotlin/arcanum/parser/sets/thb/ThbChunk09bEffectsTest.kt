@@ -9,7 +9,9 @@ import kotlin.test.Test
  * that died. The invented names carry the oracle text of the real cards. */
 class ThbChunk09bEffectsTest {
     private val firstSpellOnAnOpponentsTurn = Trigger.On(listOf(EventPattern.Cast(spellFilter, PlayerFilter.You)), nthThisTurn = 1)
-    private val notYourTurn = Condition.Not(Condition.YourTurn)
+    // reaudit2: "during each opponent's turn": the active player is an opponent, not merely "not your turn" (CR 800.4j: a turn going on after
+    // its player left the game has no active player; CR 102.3: a teammate is no opponent)
+    private val onAnOpponentsTurn = Condition.PlayerMatches(Players.Active, PlayerFilter.Opponent)
 
     // CR 502.3 + 701.26a (the untap step's choice); CR 611.2b (a "for as long as" effect: it ends once this artifact untaps or leaves, and
     // does nothing if this is already untapped as it resolves); CR 107.3a (X announced as the ability is activated)
@@ -62,7 +64,7 @@ class ThbChunk09bEffectsTest {
         pt = "3/3",
         text = "Whenever you cast your first spell during each opponent's turn, put a +1/+1 counter on this creature.",
     ) parsesTo abilities(
-        Ability.Triggered(firstSpellOnAnOpponentsTurn, Instructions(steps = listOf(counters(Objects.Self))), triggersOnlyIf = notYourTurn),
+        Ability.Triggered(firstSpellOnAnOpponentsTurn, Instructions(steps = listOf(counters(Objects.Self))), triggersOnlyIf = onAnOpponentsTurn),
     )
 
     // CR 603.2, 102.2; CR 115.4 (any target)
@@ -75,7 +77,7 @@ class ThbChunk09bEffectsTest {
         text = "Whenever you cast your first spell during each opponent's turn, this creature deals 1 damage to any target.",
     ) parsesTo abilities(
         Ability.Triggered(firstSpellOnAnOpponentsTurn, Instructions(targets = listOf(anyTarget), steps = listOf(damage(1, toAny))),
-            triggersOnlyIf = notYourTurn),
+            triggersOnlyIf = onAnOpponentsTurn),
     )
 
     // CR 603.2, 102.2; CR 701.26a (tap or untap: chosen as it resolves)
@@ -93,7 +95,7 @@ class ThbChunk09bEffectsTest {
                 Step.Choose(Choice.Option(listOf("tap", "untap")), bind = "tapOrUntap", chooser = Players.You),
                 Step.If(Condition.Chose("tapOrUntap", "tap"), then = listOf(tapIt(target("permanent"))), otherwise = listOf(untapIt(target("permanent")))),
             ), Players.You)),
-        ), triggersOnlyIf = notYourTurn),
+        ), triggersOnlyIf = onAnOpponentsTurn),
     )
 
     // CR 603.2, 102.2
@@ -105,7 +107,7 @@ class ThbChunk09bEffectsTest {
         pt = "2/2",
         text = "Whenever you cast your first spell during each opponent's turn, draw a card.",
     ) parsesTo abilities(
-        Ability.Triggered(firstSpellOnAnOpponentsTurn, Instructions(steps = listOf(draw(1))), triggersOnlyIf = notYourTurn),
+        Ability.Triggered(firstSpellOnAnOpponentsTurn, Instructions(steps = listOf(draw(1))), triggersOnlyIf = onAnOpponentsTurn),
     )
 
     // CR 303.4 ("an enchanted creature": any creature with an Aura attached); CR 603.10a (a dies trigger looks back: the creature as it

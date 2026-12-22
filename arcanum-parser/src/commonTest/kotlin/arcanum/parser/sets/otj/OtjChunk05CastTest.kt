@@ -99,7 +99,8 @@ class OtjChunk05CastTest {
         triggered(yourEndStep, create(creatureToken("Spirit", listOf(Color.White), 2, 2, abilities = listOf(Keyword.Flying))), interveningIf = noSpellFromHand),
     )
 
-    // CR 601.2f, 118.7, 702.170a: plotting is the special action of plot
+    // CR 601.2f, 118.7, 702.170a: plotting is the special action of plot; reaudit2: "from your graveyard" is a card you own (CR 400.3), "from
+    // exile" any card cast from exile
     @Test
     fun docBrambleWilyHealer() = card(
         name = "Doc Bramble, Wily Healer",
@@ -111,7 +112,7 @@ class OtjChunk05CastTest {
             Plotting cards from your hand costs {2} less.
         """,
     ) parsesTo abilities(
-        static(Mechanic.CostChange(and(spellFilter, you, or(ObjectFilter.WasCast(Zone.Graveyard), ObjectFilter.WasCast(Zone.Exile))),
+        static(Mechanic.CostChange(and(spellFilter, you, or(and(ObjectFilter.WasCast(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)), ObjectFilter.WasCast(Zone.Exile))),
             CostChange.Less(ManaCost.parse("{2}")!!, n(1)))),
         static(Mechanic.CostChange(and(ObjectFilter.AbilityOf(source = ObjectFilter.InZone(Zone.Hand), keyword = Keyword.Plot.Kind), you),
             CostChange.Less(ManaCost.parse("{2}")!!, n(1)))),

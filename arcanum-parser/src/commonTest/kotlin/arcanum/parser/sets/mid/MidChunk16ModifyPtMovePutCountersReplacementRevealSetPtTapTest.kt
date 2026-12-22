@@ -34,7 +34,7 @@ class MidChunk16ModifyPtMovePutCountersReplacementRevealSetPtTapTest {
         static(pt(1, 0), affects = Objects.Each(and(another, sub("Zombie"), you))),
     )
 
-    // CR 613.4c, 601.2f (cost reduction), 604.1
+    // CR 613.4c, 601.2f (cost reduction), 604.1; reaudit2: "from your graveyard" is a card you own (CR 400.3)
     @Test
     fun haughtyPhantom() = card(
         name = "Haughty Phantom", cost = "{2}{U}", type = "Creature — Spirit Knight", pt = "2/2",
@@ -47,7 +47,7 @@ class MidChunk16ModifyPtMovePutCountersReplacementRevealSetPtTapTest {
         Keyword.Flying,
         static(pt(1, 1), affects = Objects.Each(and(another, sub("Spirit"), you))),
         static(Mechanic.CostChange(
-            what = and(spellFilter, you, ObjectFilter.WasCast(Zone.Graveyard)),
+            what = and(spellFilter, you, ObjectFilter.WasCast(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)),
             change = CostChange.Less(mana = ManaCost.parse("{1}")!!, times = n(1)))),
     )
 

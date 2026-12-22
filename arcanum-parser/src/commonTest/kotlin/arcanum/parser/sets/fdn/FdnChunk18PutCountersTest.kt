@@ -87,7 +87,8 @@ class FdnChunk18PutCountersTest {
         triggered(Trigger.On(listOf(EventPattern.Attack(creatureYouControl)), oneOrMore = true, atLeast = 3), counters(target("creature")), targets = listOf(slot("creature", creatureYouControl))),
     )
 
-    // CR 603.2, 117.1a (cast any time with flash, during an opponent's turn), 122.1
+    // CR 603.2, 117.1a (cast any time with flash, during an opponent's turn), 122.1; reaudit2: "an opponent's turn" is a turn whose active
+    // player is an opponent: a turn going on after its player left the game has none (CR 800.4j), a teammate is no opponent (CR 102.3)
     @Test
     fun brineborneCutthroat() = card(
         name = "Tidebound Cutthroat",
@@ -100,7 +101,7 @@ class FdnChunk18PutCountersTest {
         """,
     ) parsesTo abilities(
         Keyword.Flash,
-        triggered(youCast(ObjectFilter.Any), counters(Objects.Self), triggersOnlyIf = Condition.Not(Condition.YourTurn)),
+        triggered(youCast(ObjectFilter.Any), counters(Objects.Self), triggersOnlyIf = Condition.PlayerMatches(Players.Active, PlayerFilter.Opponent)),
     )
 
     // CR 122.1, 702.9 (flying), 615.1 (prevention), 506.3 (combat damage): the prevention names the target creature

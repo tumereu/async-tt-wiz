@@ -1216,16 +1216,19 @@ internal object Effects {
             val shares = (act.ask { id ->
                 arcanum.engine.decision.Decision.Divide(id, scope.you, scope.self, total, ids.map { TargetRef.Object(it) }, 1)
             } as Answer.Division).shares
-            shares.forEach { s -> Actions.putCounters(act, scope.cause, s.target, effect.kind, s.amount) }
+            val got = shares.filter { s -> Actions.putCounters(act, scope.cause, s.target, effect.kind, s.amount) > 0 }
+            scope.bind(effect.postBind, NamedValue.Objects(got.mapNotNull { (it.target as? TargetRef.Object)?.id }))
             return
         }
         // eoe: the amount is worked out once, before any counter is put ("put X +1/+1 counters on each creature you control, where X is
         // this creature's power", CR 608.2h), unless each object has its own divided share
         val once = if (divided.isEmpty()) scope.value(effect.amount) else null
-        ids.forEach { id ->
+        // reaudit2: the objects counters were actually put on ("If you put +1/+1 counters on five Dragons this way", CR 609.3, 603.12)
+        val got = ids.filter { id ->
             val share = divided.firstOrNull { it.target == TargetRef.Object(id) }?.amount
-            Actions.putCounters(act, scope.cause, TargetRef.Object(id), effect.kind, once ?: scope.eval(dividedShare = share).value(effect.amount))
+            Actions.putCounters(act, scope.cause, TargetRef.Object(id), effect.kind, once ?: scope.eval(dividedShare = share).value(effect.amount)) > 0
         }
+        scope.bind(effect.postBind, NamedValue.Objects(got))
     }
 
     // ---- Tokens, copies, emblems

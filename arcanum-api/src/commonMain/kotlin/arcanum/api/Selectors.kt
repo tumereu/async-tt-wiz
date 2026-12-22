@@ -177,8 +177,9 @@ sealed interface ObjectFilter {
     @Serializable @SerialName("has-keyword") data class HasKeyword(
         @Serializable(with = KeywordKindSerializer::class) val keyword: KeywordKind,
     ) : ObjectFilter
-    /** Has at least one ability of [kind] ("creatures with activated abilities"). */
-    @Serializable @SerialName("has-ability-kind") data class HasAbilityKind(val kind: AbilityKind) : ObjectFilter
+    /** Has at least one ability of [kind] ("creatures with activated abilities"); with [except], one of [kind] that isn't also of
+     * [except] (rna: "a land with an activated ability that isn't a mana ability", CR 605.1a). */
+    @Serializable @SerialName("has-ability-kind") data class HasAbilityKind(val kind: AbilityKind, val except: AbilityKind? = null) : ObjectFilter
     // rvr
     /** Has an activated ability with the tap symbol in its cost (CR 107.5: "a creature that has an activated ability with {T} in its
      * cost"); mana abilities count (CR 605.1a). */

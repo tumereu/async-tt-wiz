@@ -10576,8 +10576,9 @@ internal class Sentences(
             return listOf(Step.Do(Effect.CreateToken(token.copy(face = token.face.copy(abilities = listOf(granted))), count = count, controller = Players.You)))
         }
         // chunk 14
-        // "[This] deals X damage divided as you choose among any number of targets." (CR 601.2d, 115.4)
-        DIVIDED_AMONG_ANY_NUMBER.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+        // "[This] deals X damage divided as you choose among any number of targets." (CR 601.2d, 115.4); dom chunk 01: also "it" naming this
+        // object ("If this spell was kicked, it deals 10 damage divided as you choose among any number of targets instead.")
+        DIVIDED_AMONG_ANY_NUMBER.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) || it.groupValues[1].lowercase() == "it" && tdmObjects("it", context) == Objects.Self }?.let { m ->
             val amount = if (m.groupValues[2] == "X") Value.Announced(name = "X") else Value.Fixed(m.groupValues[2].toInt())
             context.anyTarget()
             val slot = context.targets.removeAt(context.targets.lastIndex)
@@ -37114,8 +37115,10 @@ internal class Sentences(
             // mom chunk 08: "double its power until end of turn" (the object "it" names; this creature in its own trigger)
             val target = if (m.groupValues[3] == "this creature's") Objects.Self else if (m.groupValues[3] == "its") context.it ?: Objects.Self
                 else context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null)
+            // dom chunk 01: "double its power and toughness" is +X/+Y, its toughness as it resolves too (CR 701.10b)
+            val toughness = if (m.groupValues[4].isEmpty()) Value.Fixed(0) else Value.Of(arcanum.api.NumericProperty.Toughness, target, arcanum.api.Combine.Single)
             return listOf(eoeUntilEndOfTurn(target, Mechanic.ModifyPowerToughness(Value.Of(arcanum.api.NumericProperty.Power, target, arcanum.api.Combine.Single),
-                Value.Fixed(0))))
+                toughness)))
         }
         // "Return up to two target nonland permanent cards from your graveyard to your hand, then return up to two target land cards from your
         // graveyard to the battlefield tapped."

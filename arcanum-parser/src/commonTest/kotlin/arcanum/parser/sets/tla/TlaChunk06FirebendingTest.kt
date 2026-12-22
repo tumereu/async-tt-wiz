@@ -81,9 +81,9 @@ class TlaChunk06FirebendingTest {
             move(target("card"), Zone.Exile, postBind = "exiled"), doing(Effect.Remember("exiled", Objects.Bound("exiled"))),
             targets = listOf(slot("card", and(cardFilter, inZone(Zone.Graveyard))))),
         triggered(attacksSelf,
-            Step.Choose(Choice.Objects(and(ally, ObjectFilter.OwnedBy(PlayerFilter.You), inZone(Zone.Exile)), n(0), n(1), from = Objects.Remembered("exiled")),
-                bind = "card", chooser = Players.You),
-            doing(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, caster = Players.You))),
+            // reaudit fixes 12: the spell's subtype, judged on the face it is cast as (CR 601.3e)
+            doing(Effect.Cast(Objects.Where(Objects.Remembered("exiled"), and(ObjectFilter.OwnedBy(PlayerFilter.You), inZone(Zone.Exile))), PlayKind.Cast,
+                caster = Players.You, upTo = 1, resultingSpell = ally))),
     )
 
     // CR 702.189a, 702.122a

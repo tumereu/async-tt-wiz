@@ -64,9 +64,9 @@ class DmuChunk04MillReadAheadScryTest {
     ) parsesTo abilities(
         Keyword.ReadAhead,
         chapters(1, steps = listOf(
-            Step.Choose(Choice.Objects(and(or(instant, sorcery), or(manaValue(Comparison.Equal, 1), manaValue(Comparison.Equal, 2)), *inYourHand.toTypedArray()),
-                n(0), n(1)), bind = "card", chooser = Players.You),
-            doing(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, withoutPaying = true, caster = Players.You)))),
+            // reaudit fixes 12: the spell's types and mana value, judged on the face it is cast as (CR 601.3e)
+            doing(Effect.Cast(Objects.Each(and(*inYourHand.toTypedArray())), PlayKind.Cast, withoutPaying = true, caster = Players.You, upTo = 1,
+                resultingSpell = and(or(instant, sorcery), or(manaValue(Comparison.Equal, 1), manaValue(Comparison.Equal, 2))))))),
         chapters(2, steps = listOf(mill(4, Players.Target("player"))), targets = listOf(targetPlayer)),
         chapters(3, steps = listOf(
             doing(Effect.Move(target("card"), Destination(Zone.Exile), postBind = "exiled")),

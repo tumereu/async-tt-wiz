@@ -308,6 +308,15 @@ class ExampleCardsTest {
             Ability.Triggered(dies, Instructions(steps = listOf(Step.Do(Effect.Move(Objects.EventObject(role), Destination(Zone.Hand))))))))))
         assertEquals(emptyList(), DefinitionChecks.problems(onDeath(EventRole.After)))
         assertEquals(1, DefinitionChecks.problems(onDeath(EventRole.OtherCombatant)).size)
+        // CR 614.1a, 614.6: a replacement's "instead" instructions run with the event it replaces, not the trigger's: a cast trigger
+        // giving the spell "exile it instead of putting it into your graveyard as it resolves" reads that zone change's card
+        val cast = Trigger.On(EventPattern.Cast(ObjectFilter.Type(CardType.Instant), PlayerFilter.You))
+        fun onCast(role: EventRole) = CardDefinition(Layout.Normal, listOf(FaceDefinition("Echo Ward", abilities = listOf(
+            Ability.Triggered(cast, Instructions(steps = listOf(Step.Do(Effect.SpellGets(Objects.EventObject(EventRole.Object), listOf(
+                Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Affected), from = Zone.Stack, to = Zone.Graveyard, resolving = true),
+                    instead = Instructions(steps = listOf(Step.Do(Effect.Move(Objects.EventObject(role), Destination(Zone.Exile))))))))))))))))
+        assertEquals(emptyList(), DefinitionChecks.problems(onCast(EventRole.Before)))
+        assertEquals(1, DefinitionChecks.problems(onCast(EventRole.Targeted)).size)
     }
 
     // CR 115.1a, c, d: a target identifies something the spell or ability affects: a declared slot nothing reads is reported

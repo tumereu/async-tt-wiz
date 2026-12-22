@@ -2,8 +2,6 @@ package arcanum.parser
 
 /** Regular expressions of Core Set 2019 (m19) wordings read in [Sentences]. */
 internal object M19 {
-    // m19 chunk 01: Sigiled Sword of Valeron: "create a 2/2 white Knight creature token with vigilance that's attacking" (untapped, CR 508.4)
-    val THATS_ATTACKING = Regex(""" that(?:'s| are) attacking$""")
     // m19 chunk 01: Chromium, the Mutable: "becomes a Human with base power and toughness 1/1, loses all abilities, and gains hexproof"
     const val LOSES_ALL_ABILITIES_AND_GAINS = ", loses all abilities, and gains "
     // m19 chunk 01: Liliana, Untouched by Death: "You may cast Zombie spells from your graveyard this turn." (any number of them, CR 611.2c)

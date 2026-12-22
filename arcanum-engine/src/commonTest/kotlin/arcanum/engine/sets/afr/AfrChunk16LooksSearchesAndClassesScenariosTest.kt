@@ -57,7 +57,7 @@ class AfrChunk16LooksSearchesAndClassesScenariosTest {
         }
     }
 
-    // CR 509.3d (becomes blocked), 603.2
+    // CR 509.3c (becomes blocked), 603.2
     @Test
     fun blockedCreatureGoesBackToHand() = scenario {
         alice.battlefield(savant, bear)

@@ -539,6 +539,15 @@ sealed interface Mechanic {
     @Serializable @SerialName("cant-be-sacrificed-by") data class CantBeSacrificedBy(val controllers: PlayerFilter) : Mechanic
     /** The affected players can't draw more than [count] cards each turn. */
     @Serializable @SerialName("max-draws") data class MaxDrawsPerTurn(val count: Int) : Mechanic
+    // war chunk 03
+    /** The affected players can't search a library (CR 701.23, 101.2): such a search doesn't happen, so they see none of its cards, find
+     * nothing and it isn't searched for "whenever a player searches"; the rest of the instruction (a shuffle) still happens (CR 609.3).
+     * [ownLibraryOnly]: only their own library; [onlyCausedByThemselves]: only when the spell or ability making them search is one they
+     * control (Ashiok, Dream Render: "Spells and abilities your opponents control can't cause their controller to search their library"
+     * is both, on each opponent). */
+    @Serializable @SerialName("cant-search-libraries") data class CantSearchLibraries(
+        val ownLibraryOnly: Boolean = false, val onlyCausedByThemselves: Boolean = false,
+    ) : Mechanic
     /** [count] additional land plays each turn; null: any number (CR 305.2). znr chunk 07b: [amount] more, a number an effect fixes as it
      * resolves ("You may play X additional lands this turn", CR 608.2h). */
     @Serializable @SerialName("extra-land-plays") data class ExtraLandPlays(val count: Int?, val amount: Value? = null) : Mechanic {

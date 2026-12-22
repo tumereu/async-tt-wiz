@@ -141,9 +141,10 @@ class LtrChunk04BlueTest {
         text = "Return target spell or nonland permanent an opponent controls to its owner's hand. You may cast an instant or sorcery spell with equal or lesser mana value from your hand without paying its mana cost.",
     ) parsesTo abilities(
         spell(move(target("target"), Zone.Hand),
-            Step.Choose(Choice.Objects(and(or(instant, sorcery), ObjectFilter.ManaValue(Comparison.AtMost, Value.Of(NumericProperty.ManaValue, target("target"), Combine.Single)),
-                inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), n(0), n(1)), bind = "card", chooser = Players.You),
-            doing(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, withoutPaying = true, caster = Players.You)),
+            // reaudit fixes 12: the spell's types and mana value, judged on the face it is cast as (CR 601.3e)
+            doing(Effect.Cast(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))), PlayKind.Cast,
+                withoutPaying = true, caster = Players.You, upTo = 1,
+                resultingSpell = and(or(instant, sorcery), ObjectFilter.ManaValue(Comparison.AtMost, Value.Of(NumericProperty.ManaValue, target("target"), Combine.Single))))),
             targets = listOf(slot("target", or(and(spellFilter, opponents), and(nonland, permanentFilter, opponents))))),
     )
 

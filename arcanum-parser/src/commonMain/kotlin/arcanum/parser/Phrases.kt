@@ -1986,8 +1986,10 @@ internal object Conditions {
         // dmu chunk 06: "a player discarded a card this turn" (any player)
         if (text == "a player discarded a card this turn") return Condition.HappenedThisTurn(EventPattern.Discard(players = PlayerFilter.Any, cards = ObjectFilter.Any), atLeast = 1, measure = Measure.Events)
         // chunk 33: "it was kicked", "this creature was kicked" (CR 702.33d); dmu chunk 01: "it was kicked twice" (both of two kicker costs, CR 702.33b, d)
+        // dom chunk 01: "this creature wasn't kicked" (its spell's kicker not paid, judged on the permanent)
         WAS_KICKED.matchEntire(text)?.takeIf { it.groupValues[1] == "it" || it.groupValues[1] in self }?.let {
-            return Condition.Paid(arcanum.api.Keyword.Kicker.Kind, times = if (it.groupValues[2].isEmpty()) 1 else 2, of = Objects.Self)
+            val paid = Condition.Paid(arcanum.api.Keyword.Kicker.Kind, times = if (it.groupValues[3].isEmpty()) 1 else 2, of = Objects.Self)
+            return if (it.groupValues[2] == "wasn't") Condition.Not(paid) else paid
         }
         // khm chunk 01: "this spell was foretold": a foretold card before it was cast, whatever cost it was cast for (CR 702.143c)
         WAS_FORETOLD.matchEntire(text)?.takeIf { it.groupValues[1] == "it" || it.groupValues[1] in self }?.let {
@@ -2312,7 +2314,7 @@ internal object Conditions {
     // chunk 32
     private val MANA_WAS_SPENT = Regex("""((?:\{[WUBRGC]\})+) (was|wasn't) spent to cast (?:it|this spell)""")
     // chunk 33
-    private val WAS_KICKED = Regex("""(.+) was kicked( twice)?""")
+    private val WAS_KICKED = Regex("""(.+) (was|wasn't) kicked( twice)?""")
     private val WAS_FORETOLD = Regex("""(.+) was foretold""")
     private val ESCAPED = Regex("""(.+) escaped""")
     // lci chunk 07: "permanent types" too (CR 110.4a)

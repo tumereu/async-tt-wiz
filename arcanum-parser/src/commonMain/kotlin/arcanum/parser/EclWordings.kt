@@ -156,8 +156,9 @@ internal object Ecl {
     val BECOMES_SUBTYPES_BASE_PT = Regex("""(?:If (.+?) is an? ([A-Z]\w+), )?(.+?) becomes an? ((?:[A-Z]\w+ )*[A-Z]\w+) with base power and toughness (\d+)/(\d+)( and protection from each of your opponents| and gains [a-z, ]+)?\.""") // mkm chunk 03: "… and gains vigilance."
     val ADD_ANY_COLOR_BECOMES_THAT_COLOR = Regex("""Add one mana of any color\. (.+?) becomes that color until end of turn\.""")
     // otj chunk 01: also "exile that spell instead of … as it resolves. If you do, it becomes plotted." (Lilah)
+    // war chunk 03: also "… If you do, return it to your hand at the beginning of the next end step." (Feather)
     val EXILE_WITH_DREAM_COUNTER_INSTEAD = Regex(
-        """[Ee]xile that (?:card|spell)(?: with an? (\w+) counter on it)? instead of putting it into your graveyard as it resolves\.(?: If you do, it becomes (plotted)\.)?$""")
+        """[Ee]xile that (?:card|spell)(?: with an? (\w+) counter on it)? instead of putting it into your graveyard as it resolves\.(?: If you do, (?:it becomes (plotted)|(return it to your hand at the beginning of the next end step))\.)?$""")
     // neo fixes: also "a creature spell" (The Dragon-Kami Reborn's hatching counters)
     val MAY_CAST_FROM_EXILE_WITH_COUNTERS = Regex("""[Yy]ou may cast an? (?:(.+?) )?spell from among cards you own in exile with (\w+) counters on them without paying its mana cost\.""")
     // afr chunk 09: also "until that player has exiled cards with total mana value 20 or greater." alone

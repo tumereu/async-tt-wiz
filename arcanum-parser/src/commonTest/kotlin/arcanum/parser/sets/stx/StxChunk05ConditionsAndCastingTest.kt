@@ -286,9 +286,10 @@ class StxChunk05ConditionsAndCastingTest {
         Keyword.Haste,
         triggered(attacksSelf,
             doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(7), fromTop = true), Players.You, bind = "seen")),
-            Step.Choose(Choice.Objects(and(instantOrSorcery, ObjectFilter.ManaValue(Comparison.AtMost, power(Objects.Self))), n(0), n(1), from = Objects.Bound("seen")),
-                bind = "chosen", chooser = Players.You),
-            doing(Effect.Cast(Objects.Bound("chosen"), PlayKind.Cast, withoutPaying = true, caster = Players.You)),
-            doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true)))),
+            // reaudit fixes 12: the spell's types and mana value, judged on the face it is cast as (CR 601.3e); the rest are the cards looked at
+            // still in the library (CR 400.7)
+            doing(Effect.Cast(Objects.Bound("seen"), PlayKind.Cast, withoutPaying = true, caster = Players.You, upTo = 1,
+                resultingSpell = and(instantOrSorcery, ObjectFilter.ManaValue(Comparison.AtMost, power(Objects.Self))))),
+            doing(Effect.Move(Objects.Where(Objects.Bound("seen"), ObjectFilter.InZone(Zone.Library)), Destination(Zone.Library, libraryPosition = -1, randomOrder = true)))),
     )
 }

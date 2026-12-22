@@ -4,7 +4,9 @@
 # unless the current one is already of that commit, so set-tests.sh --full shows only this branch's changes.
 # Run from the set's worktree root. Exit 0 done or nothing to do; 2 not in the set's worktree or uncommitted changes;
 # 4 conflict with master (merge aborted: `git merge master`, resolve it, a parser VERSION conflict taking the higher
-# number plus one, commit, then run this again); 1 the snapshot failed.
+# number plus one, commit, then run this again); 1 the snapshot failed. A conflict only on the parser's VERSION line
+# (OracleParser.kt, the only conflicted file and that line its only conflict) is resolved so, without stopping
+# (scripts/lib/version-merge.py).
 #   sync-master.sh <CODE>
 set -u
 [ $# = 1 ] || { echo "Usage: sync-master.sh <CODE>" >&2; exit 2; }
@@ -17,9 +19,15 @@ if git merge-base --is-ancestor master HEAD; then
 else
   echo "Merging master ($(git rev-parse --short master)) into $branch"
   if ! git merge --no-edit master; then
-    git merge --abort
-    echo "Conflict with master: run 'git merge master', resolve it (a parser VERSION conflict takes the higher number plus one), commit, then run this again" >&2
-    exit 4
+    parser=arcanum-parser/src/commonMain/kotlin/arcanum/parser/OracleParser.kt
+    if [ "$(git diff --name-only --diff-filter=U)" = "$parser" ] &&
+      how=$(python3 "$T/../../../scripts/lib/version-merge.py" "$parser") && git add "$parser" && git commit -q --no-edit; then
+      echo "Resolved the parser's VERSION conflict with master: $how"
+    else
+      git merge --abort
+      echo "Conflict with master: run 'git merge master', resolve it (a parser VERSION conflict takes the higher number plus one), commit, then run this again" >&2
+      exit 4
+    fi
   fi
 fi
 # base-snapshot.sh records which commit a --from snapshot is of; retake it only when master differs from that.

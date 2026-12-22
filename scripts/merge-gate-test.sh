@@ -5,7 +5,10 @@
 # Kotlin daemon is ever stopped); HOME, the locks, the logs and the verify worktree are the test's own, so the real gate,
 # its lock and the build slots are never touched. A stage takes about 10 s (the gate looks at a running build every 10 s),
 # about 3 minutes in all. A failed run keeps its folder (named at the end) for a look.
-#   scripts/merge-gate-test.sh [case...]    cases: two three conflict red crash stop old (default: all)
+# The cases version, version_other and sync test the parser VERSION conflict's resolution, in the gate and in set work's
+# sync-master.sh (a set branch's worktree; its base snapshot is already master's, so no snapshot is taken).
+#   scripts/merge-gate-test.sh [case...]    cases: two three conflict red crash stop old version version_other sync
+#                                           (default: all)
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 gate_script=$here/scripts/merge-gate.sh
@@ -15,6 +18,12 @@ export GIT_CONFIG_NOSYSTEM=1
 failures=0
 declare -A pid rc
 
+parser=arcanum-parser/src/commonMain/kotlin/arcanum/parser/OracleParser.kt
+parser_kt() { # parser_kt <version> <other>: the parser's file with that VERSION and, well apart from it, another line
+    printf 'object OracleParser {\n    const val VERSION: Int = %s\n' "$1"
+    printf '    // line %s\n' 1 2 3 4 5 6 7 8
+    printf '    val other = "%s"\n}\n' "$2"
+}
 setup() { # setup <case>: the case's own folders, stubs and throwaway repository: master with the modules :core and
     # :app-ui (which depends on it), docs, an origin and the master hook; lanes are branched in the worktree work
     c=$root/$1
@@ -49,6 +58,7 @@ EOF
     echo core >"$c/repo/core/core.txt"
     echo shared >"$c/repo/core/same.txt"
     echo ui >"$c/repo/app-ui/ui.txt"
+    mkdir -p "$c/repo/$(dirname "$parser")" && parser_kt 10 base >"$c/repo/$parser"
     echo notes >"$c/repo/docs/notes.md"
     git -C "$c/repo" add -A && git -C "$c/repo" commit -q -m start && git -C "$c/repo" tag start
     git init -q --bare "$c/origin.git"
@@ -266,10 +276,82 @@ case_old() { # a gate from before the train takes the lock beside two queued one
     check "each ends as alone, the queue empty" eval 'ends_merged l && ends_merged m && ends_merged o && drained'
 }
 
+to_master() { # to_master <path=text>...: a commit on master in the main checkout (past its hook: only the gate moves it)
+    local f
+    for f in "$@"; do echo "${f#*=}" >"$c/repo/${f%%=*}"; done
+    git -C "$c/repo" add -A && ATW_MASTER_OVERRIDE=1 git -C "$c/repo" commit -qm master 2>/dev/null
+}
+version_is() { [ "$(git -C "$c/repo" show "master:$parser" | sed -n 's/.*VERSION: Int = //p')" = "$1" ]; }
+
+case_version() { # two chunks bumping the parser's VERSION, queued together: the second merge takes the higher plus one
+    setup version
+    lane v "$parser=$(parser_kt 11 base)" core/lane-v.txt
+    lane w "$parser=$(parser_kt 12 base)" core/lane-w.txt
+    hold
+    gate v --light --extra ":core:jvmTest"
+    gate w --light --extra ":core:jvmTest"
+    check "both queued" until_true 20 queued 2
+    let_go
+    await v w
+    check "both exit 0" eval 'exits v 0 && exits w 0'
+    check "both in master, one merge commit each, checked together" eval 'in_master v && in_master w && first_parents 2 && lanes_tested "v w"'
+    check "master's VERSION is 13, the rest of the file as both had it" eval 'version_is 13 && git -C "$c/repo" show "master:$parser" | grep -qx "    val other = \"base\""'
+    check "the serving gate says how VERSION was resolved" eval \
+        'cat "$c/out/v" "$c/out/w" | grep -q "merge-gate: resolved $parser: VERSION 1[12] and 1[12] -> 13"'
+    check "the queue empty, master pushed" eval 'drained && pushed'
+}
+
+case_version_other() { # the parser's VERSION and another line of it both clash: still a conflict with master
+    setup version_other
+    lane x "$parser=$(parser_kt 11 x)"
+    lane y "$parser=$(parser_kt 12 y)"
+    gate x --light --extra ":core:jvmTest"
+    await x
+    gate y --light --extra ":core:jvmTest"
+    await y
+    check "x exits 0, y 4" eval 'exits x 0 && exits y 4'
+    check "only x in master, VERSION 11" eval 'in_master x && ! in_master y && version_is 11'
+    check "y names the parser's conflict" said y "conflict with master in: $parser"
+    lane z "$parser=$(parser_kt 13 x)" core/same.txt="from z"
+    to_master "$parser=$(parser_kt 12 x)" core/same.txt="from master"
+    gate z --light --extra ":core:jvmTest"
+    await z
+    check "VERSION alone in the parser but another file clashing: 4, naming both" eval \
+        'exits z 4 && ! in_master z && said z "conflict with master in: $parser core/same.txt"'
+}
+
+case_sync() { # sync-master.sh merging master into a set branch: a VERSION-only clash is resolved, anything more stops
+    setup sync
+    local sync=$here/arcanum-tools/set-work/bin/sync-master.sh out=$c/out/sync f
+    set_branch() { # set_branch <code> <path=text>...: set/<code> off start in its own worktree, its base snapshot master's
+        local code=$1 f; shift
+        git -C "$c/repo" worktree add -q -b "set/$code" "$c/set-$code" start
+        for f in "$@"; do echo "${f#*=}" >"$c/set-$code/${f%%=*}"; done
+        git -C "$c/set-$code" add -A && git -C "$c/set-$code" commit -qm "set $code"
+        mkdir -p "$HOME/projects/atw-cache/set-plans/${code^^}"
+        git -C "$c/repo" rev-parse master >"$HOME/projects/atw-cache/set-plans/${code^^}/parser-base.ref"
+    }
+    sync_rc() { (cd "$c/set-$1" && "$sync" "${1^^}") >"$out-$1" 2>&1; echo $?; }
+    set_version() { [ "$(sed -n 's/.*VERSION: Int = //p' "$c/set-$1/$parser")" = "$2" ]; }
+    to_master "$parser=$(parser_kt 11 base)" core/same.txt="from master"
+    set_branch abc "$parser=$(parser_kt 14 base)" core/set-abc.txt=abc
+    check "VERSION only: merged with master, VERSION 15, said so" eval '[ "$(sync_rc abc)" = 0 ] && set_version abc 15 &&
+        git -C "$c/set-abc" merge-base --is-ancestor master HEAD && [ -z "$(git -C "$c/set-abc" status --porcelain)" ] &&
+        grep -qx "Resolved the parser.s VERSION conflict with master: VERSION 14 and 11 -> 15" "$out-abc"'
+    to_master "$parser=$(parser_kt 11 master)"
+    set_branch def "$parser=$(parser_kt 12 def)"
+    check "VERSION and another line of the parser: 4, the merge aborted" eval '[ "$(sync_rc def)" = 4 ] && set_version def 12 &&
+        ! git -C "$c/set-def" merge-base --is-ancestor master HEAD && [ -z "$(git -C "$c/set-def" status --porcelain)" ]'
+    set_branch ghi "$parser=$(parser_kt 12 base)" core/same.txt="from ghi"
+    check "VERSION and another file: 4, the merge aborted" eval '[ "$(sync_rc ghi)" = 4 ] && set_version ghi 12 &&
+        ! git -C "$c/set-ghi" merge-base --is-ancestor master HEAD && [ -z "$(git -C "$c/set-ghi" status --porcelain)" ]'
+}
+
+all=(two three conflict red crash stop old version version_other sync)
 cases=("$@")
-[ $# -gt 0 ] || cases=(two three conflict red crash stop old)
+[ $# -gt 0 ] || cases=("${all[@]}")
 for name in "${cases[@]}"; do
-    declare -F "case_$name" >/dev/null || { echo "no case $name (cases: two three conflict red crash stop old)" >&2; exit 2; }
+    declare -F "case_$name" >/dev/null || { echo "no case $name (cases: ${all[*]})" >&2; exit 2; }
     "case_$name"
 done
 if [ $failures = 0 ]; then

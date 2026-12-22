@@ -130,6 +130,11 @@ internal data class Context(
      * … this turn" is about the creature as it entered, not as it is now): its statuses and, when it was face down then and isn't
      * now, its face-down characteristics (CR 708.2a). */
     val asOf: GameObject? = null,
+    // reaudit2 fixes 05
+    /** The permanents that left the battlefield in the event a leaves-the-battlefield trigger is being matched against: still on
+     * it, as they last existed, since the game looks back at the objects as they were just before the event ("the greatest power
+     * among creatures that player controls" as creatures die at once, CR 603.10a). */
+    val lookedBack: List<ObjectId> = emptyList(),
     // trk fixes
     /** The object whose static ability gives the keyword a spell is being cast with ("each card in your graveyard has beam me up"):
      * [Objects.Granter] in that permission's cost (CR 702.196b). */
@@ -187,7 +192,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     private fun namesTested(value: arcanum.api.Value): Boolean = value is arcanum.api.Value.Of && value.objects == arcanum.api.Objects.Tested ||
         // eld chunk 04c: a count of objects of the tested object's controller or owner ("mana value less than or equal to the number of cards in its
         // controller's graveyard": the graveyard of the object tested, CR 404.1)
-        value is arcanum.api.Value.Count && (value.objects as? Objects.Each)?.filter?.let(::filterNamesTested) == true
+        value is arcanum.api.Value.Count && (value.objects as? Objects.Each)?.filter?.let(::filterNamesTested) == true ||
+        // reaudit2 fixes 05: the greatest of a value for the tested object's controller or owner ("the greatest power among creatures that
+        // player controls", the player being the tested creature's controller, CR 603.10a)
+        value is arcanum.api.Value.GreatestFor && playersNameTested(value.players)
 
     private fun filterNamesTested(filter: ObjectFilter): Boolean = when (filter) {
         is ObjectFilter.And -> filter.all.any(::filterNamesTested)
@@ -199,7 +207,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     }
 
     private fun playerFilterNamesTested(filter: arcanum.api.PlayerFilter): Boolean =
-        (filter as? arcanum.api.PlayerFilter.Is)?.players.let { it is Players.ControllerOf && it.objects == Objects.Tested || it is Players.OwnerOf && it.objects == Objects.Tested }
+        (filter as? arcanum.api.PlayerFilter.Is)?.players?.let(::playersNameTested) == true
+
+    private fun playersNameTested(players: Players): Boolean =
+        players is Players.ControllerOf && players.objects == Objects.Tested || players is Players.OwnerOf && players.objects == Objects.Tested
 
     // ---- Objects
 
@@ -293,7 +304,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         return zones.flatMap { zone ->
             when (zone) {
                 Zone.Stack -> state.stack
-                Zone.Battlefield -> state.battlefield.filter { state.obj(it)?.phasedOut != true }
+                Zone.Battlefield -> state.battlefield.filter { state.obj(it)?.phasedOut != true } + ctx.lookedBack
                 Zone.Exile -> state.exile
                 Zone.Command -> state.command
                 else -> state.players.flatMap { state.zone(zone, it.id) }

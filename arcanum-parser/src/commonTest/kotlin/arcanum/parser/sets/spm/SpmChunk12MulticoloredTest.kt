@@ -103,6 +103,8 @@ class SpmChunk12MulticoloredTest {
         ),
     )
 
+    // reaudit2 fixes 05: "creatures that player controls" are the dying creature's controller's, not every opponent's (they differ with 3+
+    // players): the greatest power among its controller's creatures, as they were just before it died (CR 603.10a)
     @Test
     fun krovakTheTracker() = card(
         name = "Krovak the Tracker",
@@ -122,7 +124,8 @@ class SpmChunk12MulticoloredTest {
                         opponents,
                         ObjectFilter.Power(
                             comparison = Comparison.AtLeast,
-                            value = Value.Of(property = NumericProperty.Power, objects = Objects.Each(and(creature, opponents)), how = Combine.Greatest),
+                            value = Value.GreatestFor(Players.ControllerOf(Objects.Tested), Value.Of(property = NumericProperty.Power,
+                                objects = Objects.Each(and(creature, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Tested)))), how = Combine.Greatest)),
                         ),
                     ),
                     from = Zone.Battlefield,

@@ -50,7 +50,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   another object whose text never names this object, "its power/toughness/mana value" (where X and intervening ifs too)
   and "it deals damage" are the trigger's object, as it last existed if it left (`Sentences.itsOfTheTriggerObject`,
   `otherEventObject`; CR 608.2c, 603.10a); after "put a +1/+1 counter on this creature" a later "it" is this creature
-  (`context.it = Self`). Right after a move or destroy of a target, "its <number>" is the target as it last existed
+  (`context.it = Self`), and so is "it" after a condition naming this object ("if this enchantment isn't a creature,
+  it ..."), unless the condition itself is about "it"/"its". Right after a move or destroy of a target, "its <number>" is the target as it last existed
   (CR 608.2h). In a self-enters/leaves trigger "that creature"/"its controller" after a target is the target
   (`Context.targetInSelfZoneChange`); a self-dies trigger's "X is its power" is `EventObject(Before)` and its "you may exile
   this card" the graveyard card (`SelfAfter`, CR 400.7), so a later "When you do" can happen.
@@ -116,6 +117,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - "permanent spell" and "permanent card" (in a graveyard, hand, library) mean permanent types (CR 110.4a-b), never
   `Category(Permanent)`, which matches only the battlefield: go through `Filters.noun`/`Filters.spellKind`.
 - Ability-word patterns accept digits ("Descend 4 — ..."); "<player> <keyword action>s" = `ForEach` over that player.
+- A trigger with several events ("when you cycle this card or cycle another card") works in each event's own zone
+  (`Functioning.eventZones`, CR 113.6): the self event from hand or stack, the other object's only on the battlefield.
 - A cost that exiles the card from the graveyard, or a graveyard-return activated ability, needs no `functionsIn`;
   "When you cast this spell" reads with `functionsIn = null`.
 - Number words: `Numbers.WORD_PATTERN` (a..twenty), never a hand-written "one|two|..." list. Any additional cost that
@@ -233,9 +236,11 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Untargeted "a/another <noun>" as the object of an instruction ("deal 2 damage to another creature you control",
   "another creature you control gets +2/+2") = `Choose` one as it resolves + `Bound("chosen")`, never `Each` (CR 608.2d).
 - A leading modifier before an or-list of types (a colour, tapped/untapped, token/nontoken, snow, colorless,
-  attacking/blocking, a subtype such as "Adventure") applies to every type in the list; "legendary" so far only to the
-  first (a judgment call in the rulings register).
-- "Choose <card type> or <card type>. ... of the chosen type" = `Type(Chosen("type"))`, not a subtype (CR 205.2a).
+  attacking/blocking, legendary/nonlegendary, a subtype such as "Adventure") applies to every alternative of the list,
+  card types and subtypes mixed or plural too ("attacking creature or Vehicle", CR 205.4e); one with its own article
+  ("or a Vehicle") stands alone.
+- "Choose <card type> or <card type>. ... of the chosen type" = `Type(Chosen("type"))`, not a subtype (CR 205.2a); "As
+  this enters, choose <card type list>" is `Choice.CardType`, never an object choice.
 - In a filter's number ("with mana value less than or equal to its power") "its" is `Objects.Tested`; `Value.AsResolved`
   inside an `ApplyMechanics` mechanic is fixed as the effect is created. "Cast it without paying its mana cost" with no
   zone named = `AlternativeCost(Cost(empty), withoutPaying = true)` over `WasCast()`.

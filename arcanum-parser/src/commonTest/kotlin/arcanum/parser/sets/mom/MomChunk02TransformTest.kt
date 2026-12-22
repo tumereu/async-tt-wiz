@@ -373,7 +373,7 @@ class MomChunk02TransformTest {
             chapter(2, createTreasure(n(3))),
             chapter(3,
                 doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, then = Destination(Zone.Exile), thenInsteadOf = Zone.Graveyard,
-                    holder = PlayerFilter.You)), Affected.Objects(Objects.Each(and(or(instant, sorcery), ObjectFilter.InZone(Zone.Graveyard)))),
+                    holder = PlayerFilter.You, resultingSpell = or(instant, sorcery))), Affected.Objects(Objects.Each(ObjectFilter.InZone(Zone.Graveyard))),
                     Duration.EndOfTurn)),
                 *exileAndReturnFrontFaceUp),
         ),

@@ -265,8 +265,8 @@ class TrkChunk08LandfallMillTreasureTest {
     ) parsesTo abilities(
         Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, perTurn = 1, holder = PlayerFilter.You, spellGets = listOf(
             Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Affected), to = Zone.Battlefield),
-                modify = listOf(Modification.EntersWithCounters(CounterKind.Finality, n(1))))))),
-            affects = Affected.Objects(Objects.Each(and(artifact, creature, inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+                modify = listOf(Modification.EntersWithCounters(CounterKind.Finality, n(1))))), resultingSpell = and(artifact, creature))),
+            affects = Affected.Objects(Objects.Each(and(inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))),
             condition = Condition.YourTurn),
     )
 

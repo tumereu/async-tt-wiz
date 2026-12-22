@@ -1872,6 +1872,11 @@ internal object Conditions {
         HAS_NO_COUNTERS_ON.matchEntire(text)?.takeIf { it.groupValues[1] in self || it.groupValues[1].replaceFirstChar { c -> c.lowercase() } in self }?.let { m ->
             return Condition.Not(Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(Counters.kind(m.groupValues[2]) ?: return null, atLeast = 1)))
         }
+        // grn chunk 04: "this creature has fewer than three +1/+1 counters on it" (this object)
+        HAS_FEWER_THAN_COUNTERS_ON.matchEntire(text)?.takeIf { it.groupValues[1] in self || it.groupValues[1].replaceFirstChar { c -> c.lowercase() } in self }?.let { m ->
+            val n = Numbers.count(m.groupValues[2]) ?: return null
+            return Condition.Not(Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(Counters.kind(m.groupValues[3]) ?: return null, atLeast = n)))
+        }
         HAS_N_OR_MORE_COUNTERS_ON.matchEntire(text)?.takeIf { it.groupValues[1] in self || it.groupValues[1].replaceFirstChar { c -> c.lowercase() } in self }?.let { m ->
             // iko chunk 05b: without a number the word before "counters" must be a kind ("has no counters" is not this)
             val kind = if (m.groupValues[3].isEmpty()) null else Counters.kind(m.groupValues[3]) ?: if (m.groupValues[2].isEmpty()) return@let else return null
@@ -1960,8 +1965,10 @@ internal object Conditions {
         // dmu chunk 06: "a player discarded a card this turn" (any player)
         if (text == "a player discarded a card this turn") return Condition.HappenedThisTurn(EventPattern.Discard(players = PlayerFilter.Any, cards = ObjectFilter.Any), atLeast = 1, measure = Measure.Events)
         // chunk 33: "it was kicked", "this creature was kicked" (CR 702.33d); dmu chunk 01: "it was kicked twice" (both of two kicker costs, CR 702.33b, d)
+        // dom chunk 01: "this creature wasn't kicked" (its spell's kicker not paid, judged on the permanent)
         WAS_KICKED.matchEntire(text)?.takeIf { it.groupValues[1] == "it" || it.groupValues[1] in self }?.let {
-            return Condition.Paid(arcanum.api.Keyword.Kicker.Kind, times = if (it.groupValues[2].isEmpty()) 1 else 2, of = Objects.Self)
+            val paid = Condition.Paid(arcanum.api.Keyword.Kicker.Kind, times = if (it.groupValues[3].isEmpty()) 1 else 2, of = Objects.Self)
+            return if (it.groupValues[2] == "wasn't") Condition.Not(paid) else paid
         }
         // khm chunk 01: "this spell was foretold": a foretold card before it was cast, whatever cost it was cast for (CR 702.143c)
         WAS_FORETOLD.matchEntire(text)?.takeIf { it.groupValues[1] == "it" || it.groupValues[1] in self }?.let {
@@ -2258,6 +2265,7 @@ internal object Conditions {
     // lci chunk 07: "three or more counters" (of any kinds together)
     private val HAS_N_OR_MORE_COUNTERS_ON = Regex("""(.+) has (?:(\w+) or more )?(?:(\S+) )?counters on (?:it|him|her)""") // iko chunk 05b: "has counters on it"
     private val HAS_NO_COUNTERS_ON = Regex("""(.+) has no (\S+) counters on (?:it|him|her)""")
+    private val HAS_FEWER_THAN_COUNTERS_ON = Regex("""(.+) has fewer than (\w+) (\S+) counters on (?:it|him|her)""")
     // znr chunk 05: also "you had another Cleric, Rogue, Warrior, or Wizard enter the battlefield under your control this turn" (not this object)
     private val ENTERED_UNDER_YOUR_CONTROL_THIS_TURN = Regex("""(?:you had )?(an?|another) (.+?) enter(?:ed)? the battlefield under your control this turn""")
     private val YOU_CONTROL_PRIME_NUMBER_OF = Regex("""you control a prime number of (.+)""")
@@ -2286,7 +2294,7 @@ internal object Conditions {
     // chunk 32
     private val MANA_WAS_SPENT = Regex("""((?:\{[WUBRGC]\})+) (was|wasn't) spent to cast (?:it|this spell)""")
     // chunk 33
-    private val WAS_KICKED = Regex("""(.+) was kicked( twice)?""")
+    private val WAS_KICKED = Regex("""(.+) (was|wasn't) kicked( twice)?""")
     private val WAS_FORETOLD = Regex("""(.+) was foretold""")
     private val ESCAPED = Regex("""(.+) escaped""")
     // lci chunk 07: "permanent types" too (CR 110.4a)

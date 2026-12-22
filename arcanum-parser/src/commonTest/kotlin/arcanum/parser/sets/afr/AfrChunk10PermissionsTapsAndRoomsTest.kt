@@ -279,6 +279,8 @@ class AfrChunk10PermissionsTapsAndRoomsTest {
 
     // CR 306.5b (loyalty), 613.1d (becomes a creature while it has seven or more), 702.7 / 702.4 / 702.20 (without any of these keywords),
     // 611.2b (until your next turn), 701.23 (library and/or graveyard)
+    // reaudit2 fixes 05: "he's a 7/7 Dragon God creature" (no "still a planeswalker") sets his card type and creature types: a creature, not a
+    // planeswalker (CR 205.1a, 205.1b)
     @Test
     fun elderOfLotusPetals() = card(
         name = "Elder of Lotus Petals",
@@ -294,7 +296,7 @@ class AfrChunk10PermissionsTapsAndRoomsTest {
         Ability.Static(
             mechanics = listOf(
                 Mechanic.SetTypes(add = listOf(CardType.Creature), addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(Subtype("Dragon")),
-                    arcanum.api.SubtypeRef.Literal(Subtype("God")))),
+                    arcanum.api.SubtypeRef.Literal(Subtype("God"))), replaceTypes = true, replaceSubtypes = true),
                 Mechanic.SetPowerToughness(n(7), n(7)),
                 Mechanic.GainAbilities(listOf(Keyword.Flying, Keyword.Indestructible)),
             ),

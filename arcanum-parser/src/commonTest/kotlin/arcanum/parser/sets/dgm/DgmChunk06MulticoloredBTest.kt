@@ -201,8 +201,9 @@ class DgmChunk06MulticoloredBTest {
         """,
     ) parsesTo abilities(
         Ability.Static(listOf(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true), reveal = true)), affects = Affected.Players(Players.You)),
-        Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You)),
-            affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(instantOrSorcery, ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))))),
+        // reaudit fixes 22, CR 601.3e: "instant and sorcery spells" is the spell's kind, judged as the face cast
+        Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, resultingSpell = instantOrSorcery)),
+            affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))))),
         Ability.Triggered(Trigger.On(EventPattern.Cast(ObjectFilter.And(listOf(instantOrSorcery, ObjectFilter.Category(ObjectCategory.Spell))), by = PlayerFilter.You, from = Zone.Library)),
             steps(Step.Do(Effect.CopySpell(Objects.EventObject(EventRole.Object), Players.You, newTargets = true)))),
     )

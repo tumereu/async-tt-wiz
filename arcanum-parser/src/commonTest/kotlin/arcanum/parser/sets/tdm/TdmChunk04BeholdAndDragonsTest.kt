@@ -254,8 +254,8 @@ class TdmChunk04BeholdAndDragonsTest {
         text = "You may cast Dragon spells without paying their mana costs.",
     ) parsesTo abilities(
         Ability.Static(
-            mechanics = listOf(Mechanic.MayPlay(from = Zone.Hand, how = PlayKind.Cast, withoutPaying = true, holder = PlayerFilter.You)),
-            affects = Affected.Objects(objects = Objects.Each(filter = and(sub("Dragon"), inZone(Zone.Hand), ownedByYou))),
+            mechanics = listOf(Mechanic.MayPlay(from = Zone.Hand, how = PlayKind.Cast, withoutPaying = true, holder = PlayerFilter.You, resultingSpell = sub("Dragon"))),
+            affects = Affected.Objects(objects = Objects.Each(filter = and(inZone(Zone.Hand), ownedByYou))),
         ),
     )
 

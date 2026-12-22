@@ -87,9 +87,11 @@ class FdnChunk07ConditionsTest {
         fromGraveyard(PlayKind.Cast, CardType.Planeswalker),
     )
 
+    // reaudit fixes 22: a cast permission's type is the spell's, judged as the face cast (CR 601.3e); the land permission is for land cards
     private fun fromGraveyard(how: PlayKind, type: CardType) = Ability.Static(
-        listOf(Mechanic.MayPlay(Zone.Graveyard, how = how, perTurn = 1, holder = PlayerFilter.You)),
-        affects = Affected.Objects(Objects.Each(and(ObjectFilter.Type(type), inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        listOf(Mechanic.MayPlay(Zone.Graveyard, how = how, perTurn = 1, holder = PlayerFilter.You, resultingSpell = ObjectFilter.Type(type).takeIf { how == PlayKind.Cast })),
+        affects = Affected.Objects(Objects.Each(if (how == PlayKind.Play) and(ObjectFilter.Type(type), inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))
+            else and(inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         condition = Condition.YourTurn,
     )
 

@@ -110,8 +110,8 @@ class M21Chunk02FightAndConditionsTest {
             """,
         ) parsesTo abilities(
             playerStatic(Mechanic.MayLookAt(top, reveal = true)),
-            static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You),
-                affects = Objects.Each(and(sub("Goblin"), inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+            static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, resultingSpell = sub("Goblin")),
+                affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
             static(Mechanic.GainAbilitiesOf(top), condition = Condition.ObjectMatches(top, sub("Goblin"))),
         )
     }
@@ -217,8 +217,9 @@ class M21Chunk02FightAndConditionsTest {
             doing(Effect.Remember("exiled", Objects.Bound("exiled"))),
         ),
         activated(cost(mana("{1}{W}"), tap),
-            doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, withoutPaying = true, holder = PlayerFilter.You, total = 1)),
-                Affected.Objects(Objects.Where(Objects.Remembered("exiled"), creature)), eot)),
+            // reaudit fixes 22, CR 601.3e: "a creature spell" is the spell's kind, on every card exiled with it
+            doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, withoutPaying = true, holder = PlayerFilter.You, total = 1,
+                resultingSpell = creature)), Affected.Objects(Objects.Remembered("exiled")), eot)),
         ),
     )
 

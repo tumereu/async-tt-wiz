@@ -127,8 +127,9 @@ class BlbChunk03ForageAndFoodTest {
                         modify = listOf(Modification.EntersWithCounters(CounterKind.Finality, one())),
                     )),
                     holder = PlayerFilter.You,
+                    resultingSpell = creature, // reaudit fixes 22, CR 601.3e: the spell's
                 )),
-                Affected.Objects(Objects.Each(ObjectFilter.And(listOf(creature) + yourGraveyard))),
+                Affected.Objects(Objects.Each(ObjectFilter.And(yourGraveyard))),
                 Duration.EndOfTurn,
             ))),
             rules = any,

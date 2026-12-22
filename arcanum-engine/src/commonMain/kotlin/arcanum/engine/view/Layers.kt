@@ -934,8 +934,13 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         val permitted = held.associate { o ->
             val definition = o.obj!!.definition
             val lands = definition.faces.isNotEmpty() && definition.faces.all { arcanum.api.CardType.Land in it.types }
+            val anyLand = definition.faces.any { arcanum.api.CardType.Land in it.types }
             o.id to players.associateWith { player ->
+                // reaudit fixes 22: a permission for some spells only names a card one of whose ways of casting may make such a spell (CR
+                // 601.3e); a play permission names a land with one whatever spells it is for
                 val kinds = arcanum.engine.casting.Legality.permissions(snap, player, o.id, arcanum.api.PlayKind.Cast)
+                    .filter { (_, applied) -> anyLand && (applied.mechanic as arcanum.api.Mechanic.MayPlay).how == arcanum.api.PlayKind.Play ||
+                        arcanum.engine.casting.Legality.permitsSomeSpell(snap, player, o.id, applied) }
                     .map { (it.second.mechanic as arcanum.api.Mechanic.MayPlay).how }
                 when {
                     arcanum.api.PlayKind.Play in kinds -> arcanum.api.PlayKind.Play

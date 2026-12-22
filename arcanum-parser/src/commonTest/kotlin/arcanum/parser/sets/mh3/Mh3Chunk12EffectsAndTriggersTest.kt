@@ -198,7 +198,8 @@ class Mh3Chunk12EffectsAndTriggersTest {
             interveningIf = Condition.HappenedThisTurn(EventPattern.GainLife(PlayerFilter.You), atLeast = 1, measure = arcanum.api.Measure.Events)),
     )
 
-    // CR 603.7c: the delayed trigger is about the cards still exiled (CR 400.7); one Spawn for each card put into the graveyard
+    // CR 603.7c: the delayed trigger is about the cards still exiled (CR 400.7), its "if" an intervening one (CR 603.4: it doesn't trigger
+    // when none remain); one Spawn for each card put into the graveyard
     @Test
     fun peekBeyondReason() = card(
         name = "Peek Beyond Reason",
@@ -210,11 +211,10 @@ class Mh3Chunk12EffectsAndTriggersTest {
             Step.Do(Effect.Move(Objects.LibraryCards(Players.You, n(3), fromTop = true), Destination(Zone.Exile), postBind = "exiled")),
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
                 arcanum.api.Affected.Objects(Objects.Bound("exiled")), Duration.EndOfTurn)),
-            delayed(on(EventPattern.StepBegins(TurnStep.End, PlayerFilter.Any)),
-                Step.If(Condition.Exists(and(ObjectFilter.Is(Objects.Bound("exiled")), inZone(Zone.Exile)), atLeast = 1), then = listOf(
-                    move(Objects.Each(and(ObjectFilter.Is(Objects.Bound("exiled")), inZone(Zone.Exile))), Zone.Graveyard, postBind = "put"),
-                    create(eldraziSpawn, count = Value.Count(Objects.Each(and(ObjectFilter.Is(Objects.Bound("put")), inZone(Zone.Graveyard))))),
-                ))),
+            Step.Do(Effect.CreateDelayedTrigger(on(EventPattern.StepBegins(TurnStep.End, PlayerFilter.Any)), Instructions(steps = listOf(
+                move(Objects.Each(and(ObjectFilter.Is(Objects.Bound("exiled")), inZone(Zone.Exile))), Zone.Graveyard, postBind = "put"),
+                create(eldraziSpawn, count = Value.Count(Objects.Each(and(ObjectFilter.Is(Objects.Bound("put")), inZone(Zone.Graveyard))))),
+            )), interveningIf = Condition.Exists(and(ObjectFilter.Is(Objects.Bound("exiled")), inZone(Zone.Exile)), atLeast = 1))),
         ),
     )
 
@@ -312,8 +312,8 @@ class Mh3Chunk12EffectsAndTriggersTest {
         """,
     ) parsesTo abilities(
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))),
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You),
-            affects = Objects.Each(and(creature, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, resultingSpell = creature),
+            affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         activated(cost(mana("{G}"), tap, arcanum.api.CostPart.TapObjects(arcanum.api.CostObjects.Choose(creature, n(2)))),
             Step.Choose(Choice.Objects(ObjectFilter.Any, n(1), n(1), from = Objects.Union(listOf(
                 Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))),

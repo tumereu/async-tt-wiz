@@ -47,8 +47,8 @@ class WoeChunk10EffectsAndTriggersTest {
         """,
     ) parsesTo abilities(
         Ability.Static(listOf(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))), affects = Affected.Players(Players.You)),
-        Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, perTurn = 1, holder = PlayerFilter.You)),
-            affects = Affected.Objects(Objects.Each(and(instantOrSorcery, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))))),
+        Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, perTurn = 1, holder = PlayerFilter.You, resultingSpell = instantOrSorcery)),
+            affects = Affected.Objects(Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))))),
     )
 
     // CR 615.1 (prevention of damage from creatures to you and to creatures you control), 611.2c

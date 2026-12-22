@@ -73,6 +73,10 @@ class Chunk45GraveyardCastingAndCantBlockTest {
         ObjectFilter.Type(CardType.Planeswalker),
     ))
 
+    /** "permanent spell" (CR 110.4b): no land */
+    private val permanentSpell = ObjectFilter.Or(listOf(CardType.Artifact, CardType.Battle, CardType.Creature, CardType.Enchantment,
+        CardType.Planeswalker).map { ObjectFilter.Type(it) })
+
     // ---- Can't block
 
     @Test
@@ -337,10 +341,10 @@ class Chunk45GraveyardCastingAndCantBlockTest {
                 perTurn = 1,
                 how = PlayKind.Cast,
                 holder = PlayerFilter.You,
+                // reaudit fixes 22, CR 601.3e: the spell's, judged as the face cast
+                resultingSpell = ObjectFilter.And(listOf(permanentSpell, ObjectFilter.ManaValue(Comparison.AtMost, Value.Fixed(2)))),
             )),
             affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(
-                permanentCard,
-                ObjectFilter.ManaValue(Comparison.AtMost, Value.Fixed(2)),
                 ObjectFilter.InZone(Zone.Graveyard),
                 ObjectFilter.OwnedBy(PlayerFilter.You),
             )))),
@@ -418,8 +422,10 @@ class Chunk45GraveyardCastingAndCantBlockTest {
                 topOnly = true,
                 how = PlayKind.Cast,
                 holder = PlayerFilter.You,
+                // reaudit fixes 22, CR 601.3e: the spell's, judged as the face cast
+                resultingSpell = creature,
             )),
-            affects = Affected.Objects(Objects.Each(yourCards(creature, Zone.Library))),
+            affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))))),
             condition = Condition.Compare(
                 left = Value.CountDistinct(Objects.Each(controlledByYou(creature)), SharedQuality.Number(NumericProperty.Power)),
                 comparison = Comparison.AtLeast,

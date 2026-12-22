@@ -385,8 +385,9 @@ class BlbChunk09GraveyardAndThresholdTest {
         """,
     ) parsesTo abilities(
         Ability.Static(
-            listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, additionalCost = Cost(listOf(CostPart.PayLife(one()))), holder = PlayerFilter.You)),
-            affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(instantOrSorcery) + yourGraveyard))),
+            listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, additionalCost = Cost(listOf(CostPart.PayLife(one()))), holder = PlayerFilter.You,
+                resultingSpell = instantOrSorcery)), // reaudit fixes 22, CR 601.3e: the spell's
+            affects = Affected.Objects(Objects.Each(ObjectFilter.And(yourGraveyard))),
             condition = Condition.YourTurn,
         ),
         Ability.Static(

@@ -317,12 +317,13 @@ class LciChunk05TransformTest {
             """,
         ) to abilities(
             addOne("{B}"),
+            // reaudit fixes 22, CR 601.3e: "a creature spell" is the spell's kind
             activated(cost(tap), doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, perTurn = 1, holder = PlayerFilter.You,
-                spellGets = listOf(
+                resultingSpell = creature, spellGets = listOf(
                     Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Affected), to = Zone.Battlefield),
                         modify = listOf(Modification.EntersWithCounters(CounterKind.Finality, n(1)))),
                     Mechanic.SetTypes(addSubtypes = listOf(SubtypeRef.Literal(Subtype("Vampire")))),
-                ))), Affected.Objects(Objects.Each(inYourGraveyard(creature))), Duration.EndOfTurn))),
+                ))), Affected.Objects(Objects.Each(inYourGraveyard())), Duration.EndOfTurn))),
         ),
     )
 

@@ -160,8 +160,8 @@ class SosChunk11CastingAndCopyingTest {
         pt = "5/7",
         text = "Once during each of your turns, you may cast an instant or sorcery spell from your hand without paying its mana cost.",
     ) parsesTo abilities(
-        Ability.Static(listOf(Mechanic.MayPlay(Zone.Hand, PlayKind.Cast, withoutPaying = true, perTurn = 1, holder = PlayerFilter.You)),
-            affects = Affected.Objects(Objects.Each(and(instantOrSorcery, inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))), condition = Condition.YourTurn),
+        Ability.Static(listOf(Mechanic.MayPlay(Zone.Hand, PlayKind.Cast, withoutPaying = true, perTurn = 1, holder = PlayerFilter.You, resultingSpell = instantOrSorcery)),
+            affects = Affected.Objects(Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))), condition = Condition.YourTurn),
     )
 
     // CR 702.94a: miracle works from the hand

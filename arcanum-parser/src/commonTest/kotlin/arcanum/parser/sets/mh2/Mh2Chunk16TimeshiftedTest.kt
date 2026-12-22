@@ -132,8 +132,9 @@ class Mh2Chunk16TimeshiftedTest {
         """,
         pt = "3/2",
     ) parsesTo abilities(
-        activated(cost(discardACard), doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, perTurn = 1, holder = PlayerFilter.You)),
-            Affected.Objects(Objects.Each(inYourGraveyard(creature))), Duration.EndOfTurn)), rules = anyTime.copy(perTurn = 1)),
+        // reaudit fixes 22, CR 601.3e: "a creature spell" is the spell's kind
+        activated(cost(discardACard), doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, perTurn = 1, holder = PlayerFilter.You,
+            resultingSpell = creature)), Affected.Objects(Objects.Each(inYourGraveyard())), Duration.EndOfTurn)), rules = anyTime.copy(perTurn = 1)),
         triggered(enters(and(nontoken, creature, you)),
             doing(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(Keyword.Haste))), Affected.Objects(enteredOne), Duration.UntilYourNextTurn)),
             interveningIf = Condition.Not(Condition.CastFrom(Zone.Hand, enteredOne))),

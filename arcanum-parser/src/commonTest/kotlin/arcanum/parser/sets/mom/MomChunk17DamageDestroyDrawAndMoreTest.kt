@@ -188,8 +188,8 @@ class MomChunk17DamageDestroyDrawAndMoreTest {
         Keyword.Flash,
         Keyword.Flying,
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))),
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You),
-            affects = Objects.Each(and(cardFilter, or(kw(Keyword.Flash), kw(Keyword.Flying)), inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, resultingSpell = or(kw(Keyword.Flash), kw(Keyword.Flying))),
+            affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
     )
 
     // CR 613.4c (+1/+1 to the other Knights only), 701.26 (tap)
@@ -305,9 +305,9 @@ class MomChunk17DamageDestroyDrawAndMoreTest {
         Keyword.Deathtouch,
         triggered(attacksSelf, Step.Pay(manaCost("{3}{B}"), payer = Players.You, bind = "paid"),
             Step.If(Condition.Did("paid"), then = listOf(reflexive(
-                move(target("card"), Zone.Battlefield, postBind = "returned"),
-                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(addSubtypes = listOf(SubtypeRef.Literal(Subtype("Phyrexian"))))),
-                    Affected.Objects(Objects.Bound("returned")), Duration.Indefinitely)),
+                // reaudit2 fixes 05: a Phyrexian as it enters, not after (CR 611.2e)
+                Step.Do(Effect.Move(target("card"), Destination(Zone.Battlefield, entersAs = listOf(Mechanic.SetTypes(addSubtypes = listOf(
+                    SubtypeRef.Literal(Subtype("Phyrexian")))))), postBind = "returned")),
                 targets = listOf(slot("card", inYourGraveyard(creature))))))),
     )
 

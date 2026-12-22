@@ -36,7 +36,8 @@ internal object Bro {
     // bro chunk 08
     val DEALS_TO_PLAYER_AND_EACH_CREATURE_THEY_CONTROL = Regex("""(.+?) deals (\d+) damage to (that player|target player|target opponent) and (\d+) damage to each creature (?:they control|that player controls)\.""")
     val DRAW_EQUAL_TO_PROPERTY_OF_TARGET = Regex("""Draw cards equal to the (mana value|power|toughness) of target (.+)\.""")
-    val CHOOSE_DISCARDED_BY_MANA_VALUES = Regex("""You may choose an? (.+?) card with mana value (\d+) you discarded this way, then do the same for (.+?) cards with mana values (\d+) and (\d+)\.""")
+    // grn chunk 04: also "Choose a creature card with mana value 1 in your graveyard, then do the same for creature cards with mana value 2 and 3."
+    val CHOOSE_DISCARDED_BY_MANA_VALUES = Regex("""(You may choose|Choose) an? (.+?) card with mana value (\d+) (you discarded this way|in your graveyard), then do the same for (.+?) cards with mana values? (\d+) and (\d+)\.""")
     val TWO_FACE_DOWN_PILES_OPPONENT_CHOOSES = Regex("""Exile the top (\w+) cards of your library in a face-down pile, then exile the top \1 cards of your library in another face-down pile\. Look at the cards in each pile, then turn a pile of your choice face up\. An opponent chooses one of those piles\. Put that pile into your hand and the other into your graveyard\.(?: (.+))?""")
     // stx chunk 07: also "If you don't, this land enters tapped." (the snarls)
     val AS_ENTERS_MAY_REVEAL_TAPPED_UNLESS = Regex("""As (.+?) enters, you may reveal an? (.+?) from your hand\. (?:(.+?) enters tapped unless you revealed an? (.+?) this way or (.+)|If you don't, (.+?) enters tapped)\.""")

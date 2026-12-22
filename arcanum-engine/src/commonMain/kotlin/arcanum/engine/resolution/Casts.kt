@@ -185,9 +185,14 @@ internal object Casts {
                     val pe = e.with(e.ctx.copy(slotPlayer = p))
                     val min = pe.value(slot.min)
                     val max = Targeting.maxTargets(slot, pe)
+                    // m19: "for each player, choose target permanent that player controls": a player with nothing to choose gets no target,
+                    // the others still do (CR 601.2c, 603.3d)
+                    if (options.isEmpty()) continue
                     if ((!Targeting.possible(slot, options, min, pe) || (max != null && min > max)) && required) return null
                     chosenAll += if (options.size <= min) options else Targeting.choose(act, controller, source, slot, options, min, max, pe)
                 }
+                // ... but with no target for any player, a required slot can't be chosen at all (CR 603.3d)
+                if (chosenAll.isEmpty() && required && e.value(slot.min) > 0) return null
                 if (chosenAll.isNotEmpty()) targets[slotOf.key] = chosenAll
                 continue
             }

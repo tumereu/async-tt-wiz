@@ -57,7 +57,8 @@ internal object Fra {
     val ANY_NUMBER_IN_DECK = Regex("""A deck can have any number of cards named (.+)\.""")
     val AS_LONG_AS_ATTACK_DESPITE_DEFENDER = Regex("""As long as (.+?), (.+?) can attack as though it didn't have defender\.""")
     val CAN_ATTACK_DESPITE_DEFENDER = Regex("""(.+?) can attack as though they didn't have defender\.""")
-    val ASSIGNS_BY_TOUGHNESS = Regex("""Each (.+?) assigns combat damage equal to its toughness rather than its power\.""")
+    // m19 chunk 02: Arcades, the Strategist: also "… and can attack as though it didn't have defender." (CR 702.3b)
+    val ASSIGNS_BY_TOUGHNESS = Regex("""Each (.+?) assigns combat damage equal to its toughness rather than its power( and can attack as though it didn't have defender)?\.""")
     val POWER_NEGATIVE_ASSIGNS = Regex("""If (.+?)'s power is negative, (?:he|she|it) assigns combat damage as though (?:his|her|its) power were positive\.""")
     val NO_GRAVEYARD_FOR_ZERO_LOYALTY = Regex("""(.+?) aren't put into their owners' graveyards for having 0 loyalty\.""")
     // eld chunk 05a: also "Creatures entering or dying don't cause abilities to trigger."

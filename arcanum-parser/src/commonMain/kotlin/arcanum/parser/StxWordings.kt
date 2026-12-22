@@ -46,7 +46,9 @@ internal object Stx {
     val COLOR_CREATURE_WITH_BASE = Regex("""an? (white|blue|black|red|green) ([A-Z]\w+) creature with base power and toughness (\d+)/(\d+)""")
     // stx chunk 05: Plargg, Dean of Chaos: "Reveal cards … until you reveal …. You may cast that card without paying its mana cost. Put all revealed
     // cards not cast this way on the bottom of your library in a random order."
-    val REVEAL_UNTIL_MAY_CAST_REST_BOTTOM = Regex("""(Reveal cards from the top of your library until you reveal .+?\.) You may cast that card without paying its mana cost\. Put all revealed cards not cast this way on the bottom of your library in a random order\.""")
+    // m19 chunk 02: Chaos Wand: also "Target opponent exiles cards from the top of their library until they exile …. You may cast that card without
+    // paying its mana cost. Then put the exiled cards that weren't cast this way on the bottom of that library in a random order."
+    val REVEAL_UNTIL_MAY_CAST_REST_BOTTOM = Regex("""(Reveal cards from the top of your library until you reveal .+?\.|Target opponent exiles cards from the top of their library until they exile .+?\.) You may cast that card without paying its mana cost\. (?:Put all revealed cards not cast this way on the bottom of your library|Then put the exiled cards that weren't cast this way on the bottom of that library) in a random order\.""")
     // stx chunk 05: Oriq Loremage: "Search your library for a card, put it into your graveyard, then shuffle. If it's an instant or sorcery card, …"
     val SEARCH_INTO_GRAVEYARD_IF_IT = Regex("""(Search your library for [^.]+?, put (?:it|that card) into your graveyard, then shuffle\.) (If it's [^.]+\.)""")
     // stx chunk 05: Containment Breach: "If its mana value is 2 or less, …" (about the object an earlier sentence acted on)

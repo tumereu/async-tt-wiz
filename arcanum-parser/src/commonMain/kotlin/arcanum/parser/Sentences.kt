@@ -8849,6 +8849,9 @@ internal class Sentences(
         /** Where [targets] stood as [sentence] began. */
         var sentenceTargetsFrom = 0
         var it: Objects? = null
+        /** grn chunk 01: the zone a rule chose "it" in ("choose an instant or sorcery card in your graveyard"), while "it" is still that
+         * object: a permission to play it ("You may cast it this turn.") is from there, not from exile (CR 601.2a). */
+        var itChosenIn: Pair<Objects, Zone>? = null
         var them: Objects? = null
         var thatMuch: Value? = null
         /** mid sweep: what "that many" / "that much" refers to: the amount an earlier part of these instructions defined ([thatMuch], the
@@ -9131,7 +9134,9 @@ internal class Sentences(
             // m20 chunk 03b: Golos: "You may play them this turn without paying their mana costs." (a land is played as usual, CR 305.1)
             val free = m.groupValues[4].isNotEmpty()
             if (free && m.groupValues[2] != "them") return null
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, how, withoutPaying = free, holder = PlayerFilter.You)),
+            // grn chunk 01: Mission Briefing: "choose an instant or sorcery card in your graveyard. You may cast it this turn." (where it was chosen)
+            val from = context.itChosenIn?.takeIf { it.first == exiled }?.second ?: Zone.Exile
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(from, how, withoutPaying = free, holder = PlayerFilter.You)),
                 arcanum.api.Affected.Objects(exiled), duration)))
         }
         // dsk chunk 02: "Mill four cards, then return up to two permanent cards from among them to your hand."
@@ -10010,6 +10015,37 @@ internal class Sentences(
         return rule() ?: null.also { while (context.targets.size > from) context.targets.removeAt(context.targets.lastIndex) }
     }
 
+    /** The one zone [filter] names ("card in your graveyard"), alone or among the parts of an "and"; null: none or several. */
+    private fun zoneNamed(filter: ObjectFilter): Zone? = when (filter) {
+        is ObjectFilter.InZone -> filter.zone
+        is ObjectFilter.And -> filter.all.mapNotNull { (it as? ObjectFilter.InZone)?.zone }.singleOrNull()
+        else -> null
+    }
+
+    /** "Each opponent sacrifices a creature or planeswalker with the greatest mana value among creatures and planeswalkers they control."
+     * Each opponent chooses, then all sacrifice at once (CR 101.4, 608.2e). mkm chunk 03: also "… with the greatest power among creatures
+     * they control." grn chunk 01: Dispersal: "Each opponent returns a nonland permanent they control with the greatest mana value among
+     * permanents they control to its owner's hand, then discards a card." Each chooses, all return at once, then each discards a card the
+     * same way, a returned card among those they may discard (CR 101.4, 608.2e, 701.9a). */
+    private fun eachOpponentGreatest(m: MatchResult): List<Step>? {
+        val returns = m.groupValues[1] == "returns"
+        if (returns != m.groupValues[5].isNotEmpty()) return null
+        val kind = Filters.noun(m.groupValues[2]) ?: return null
+        val among = Filters.noun(m.groupValues[4].replace(" and ", " or ")) ?: return null
+        val opponent = Players.Bound("opponent")
+        val theirs = ObjectFilter.ControlledBy(PlayerFilter.Is(opponent))
+        val power = m.groupValues[3] == "power"
+        val greatest = Value.Of(if (power) arcanum.api.NumericProperty.Power else arcanum.api.NumericProperty.ManaValue,
+            Objects.Each(Filters.all(among, theirs)), arcanum.api.Combine.Greatest)
+        val test = if (power) ObjectFilter.Power(arcanum.api.Comparison.Equal, greatest) else ObjectFilter.ManaValue(arcanum.api.Comparison.Equal, greatest)
+        val bind = if (returns) "returned" else "sacrificed"
+        val act = if (returns) Effect.Move(Objects.Bound(bind), Destination(Zone.Hand)) else Effect.Sacrifice(Objects.Bound(bind))
+        val discard = if (m.groupValues[6].isEmpty()) emptyList() else listOf(Step.Do(Effect.Discard(opponent, Value.Fixed(1), ObjectFilter.Any)))
+        return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Opponent)), bind = "opponent", together = true, steps = listOf(
+            Step.Choose(arcanum.api.Choice.Objects(Filters.all(kind, theirs, test), Value.Fixed(1), Value.Fixed(1)), bind = bind, chooser = opponent),
+            Step.Do(act)) + discard))
+    }
+
     private fun effectRules(sentence: String, context: Context): List<Step>? {
         attempt(context) { midEffect(sentence, context) }?.let { return it } // mid
         attempt(context) { dmrEarlyEffect(sentence, context) }?.let { return it } // dmr
@@ -10362,22 +10398,7 @@ internal class Sentences(
             val target = context.targets.lastOrNull()?.let { Objects.Target(it.name) } ?: return null
             return listOf(Step.Do(Effect.GainLife(Players.ControllerOf(target), Value.Fixed(m.groupValues[1].toInt()))))
         }
-        // "Each opponent sacrifices a creature or planeswalker with the greatest mana value among creatures and
-        // planeswalkers they control." Each opponent chooses, then all sacrifice at once (CR 101.4, 608.2e). mkm chunk 03: also
-        // "… with the greatest power among creatures they control."
-        EACH_OPPONENT_SACRIFICES_GREATEST.matchEntire(sentence)?.let { m ->
-            val kind = Filters.noun(m.groupValues[1]) ?: return null
-            val among = Filters.noun(m.groupValues[3].replace(" and ", " or ")) ?: return null
-            val theirs = ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound("opponent")))
-            val power = m.groupValues[2] == "power"
-            val greatest = Value.Of(if (power) arcanum.api.NumericProperty.Power else arcanum.api.NumericProperty.ManaValue,
-                Objects.Each(Filters.all(among, theirs)), arcanum.api.Combine.Greatest)
-            val test = if (power) ObjectFilter.Power(arcanum.api.Comparison.Equal, greatest) else ObjectFilter.ManaValue(arcanum.api.Comparison.Equal, greatest)
-            return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Opponent)), bind = "opponent", together = true, steps = listOf(
-                Step.Choose(arcanum.api.Choice.Objects(Filters.all(kind, theirs, test),
-                    Value.Fixed(1), Value.Fixed(1)), bind = "sacrificed", chooser = Players.Bound("opponent")),
-                Step.Do(Effect.Sacrifice(Objects.Bound("sacrificed"))))))
-        }
+        EACH_OPPONENT_GREATEST.matchEntire(sentence)?.let { return eachOpponentGreatest(it) }
         // CR 702.51c, 701.50
         if (sentence == "Each creature that convoked this spell connives.")
             return listOf(Step.Do(Effect.Action(arcanum.api.KeywordAction.Connive(Objects.PaidWith(arcanum.api.ManaPaymentWay.TapCreatures, of = Objects.Self), count = Value.Fixed(1)))))
@@ -15930,6 +15951,8 @@ internal class Sentences(
         Blb.CHOOSE_A.matchEntire(sentence)?.let { m ->
             val filter = Filters.noun(m.groupValues[1]) ?: return@let
             context.it = Objects.Bound("chosen")
+            // grn chunk 01: "choose an instant or sorcery card in your graveyard" (a later permission to cast it is from the graveyard)
+            context.itChosenIn = zoneNamed(filter)?.let { Objects.Bound("chosen") to it }
             return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = Players.You))
         }
         // blb chunk 06: "Create a token that's a copy of it." (CR 707.2)
@@ -19446,7 +19469,8 @@ internal class Sentences(
         val PUT_INTO_LIBRARY_FROM_TOP = Regex("""Put target (.+) into its owner's library (second|third|fourth) from the top\.""")
         val FROM_TOP = mapOf("second" to 1, "third" to 2, "fourth" to 3)
         val ITS_CONTROLLER_GAINS_N = Regex("""Its controller gains (\d+) life\.""")
-        val EACH_OPPONENT_SACRIFICES_GREATEST = Regex("""Each opponent sacrifices an? (.+?) with the greatest (mana value|power) among (.+?) (?:they control|that player controls)\.""") // stx chunk 01: "that player controls"
+        // stx chunk 01: "that player controls"; grn chunk 01: "returns a <noun> they control with ... to its owner's hand, then discards a card"
+        val EACH_OPPONENT_GREATEST = Regex("""Each opponent (sacrifices|returns) an? (.+?)(?: they control)? with the greatest (mana value|power) among (.+?) (?:they control|that player controls)( to its owner's hand)?(, then discards a card)?\.""")
         val DESTROY_UP_TO = Regex("""Destroy up to (\w+) (other )?target (.+)\.""") // snc chunk 08: "other"
         val CREATE_TOKENS_WITH_QUOTED = Regex("""Create (twice X|a|an|one|two|three|four|five) (\d+/\d+ .+? creature) tokens? with "(.+)"\.""")
         // chunk 14

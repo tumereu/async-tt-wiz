@@ -114,7 +114,7 @@ internal object Tdm {
     // tdm chunk 09: "Double the power and toughness of target creature you control until end of turn. Then it fights up to one target creature an
     // opponent controls."
     val DOUBLE_PT_THEN_FIGHTS = Regex("""Double the power and toughness of target (.+?) until end of turn\. Then it fights up to one target (.+)\.""")
-    val DOUBLE_PT_OF_EACH = Regex("""Double the power and toughness of each (.+?) until end of turn\.""")
+    val DOUBLE_PT_OF_EACH = Regex("""[Dd]ouble the power( and toughness)? of each (.+?) until end of turn\.""") // war chunk 05: also the power alone
     // tdm chunk 09: "draw a card and put two +1/+1 counters on Eshki Dragonclaw"
     val DRAW_AND_PUT_COUNTERS = Regex("""[Dd]raw a card and put (\w+) (\S+) counters on (.+)\.""")
     // tdm chunk 09: "copy the next spell you cast this turn when you cast it. You may choose new targets for the copy."

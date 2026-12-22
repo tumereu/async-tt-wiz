@@ -176,7 +176,7 @@ internal object Mh2 {
     val CHOOSE_NAME_UNCHOSEN_COPY_MAY_CAST = Regex("""Choose a card name that hasn't been chosen from among (.+), and (.+?)\. Create a copy of the card with the chosen name\. You may cast the copy\.(?: \(You still pay its costs\.\))?""")
     // mh1 chunk 06a
     val GETS_PT_OR_PT_UNTIL_EOT = Regex("""(.+?) gets ([+-]\d+/[+-]\d+) or ([+-]\d+/[+-]\d+) until end of turn\.""")
-    val YOU_MAY_DISCARD_ANY_NUMBER_OF = Regex("""[Yy]ou may discard any number of (.+?) cards\.""")
+    val YOU_MAY_DISCARD_ANY_NUMBER_OF = Regex("""[Yy]ou may discard any number of (?:(.+?) )?cards\.""") // war chunk 05: also any cards (Neheb)
     val FOR_EACH_DISCARDED_THIS_WAY = Regex("""For each (.+?) discarded this way, (.+)\.""")
     val IS_THE_ONLY_CARD_IN_YOUR_GRAVEYARD = Regex("""(.+) is the only (.+?) card in your graveyard""")
     val SPEND_ONLY_COLOR_MANA_ON_X = Regex(""" Spend only (\w+)(?: and/or (\w+))? mana on X\.$""")

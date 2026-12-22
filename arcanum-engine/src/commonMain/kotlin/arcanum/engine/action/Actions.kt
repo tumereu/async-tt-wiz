@@ -681,6 +681,16 @@ internal object Actions {
         }
     }
 
+    /** war chunk 05: whether [player] can't be made to discard cards by a spell or ability [by] controls ([Mechanic.CantBeMadeToDiscardBy], its
+     * players seen from the controller of the ability giving it, CR 701.9a, 101.2); null [by]: nothing causes it (CR 118.12). */
+    fun cantBeMadeToDiscard(act: Act, player: PlayerId, by: PlayerId?): Boolean {
+        if (by == null) return false
+        return act.view().players[player]?.mechanics.orEmpty().any { applied ->
+            val m = applied.mechanic as? Mechanic.CantBeMadeToDiscardBy ?: return@any false
+            act.evaluator(Context(you = applied.controller)).matches(m.controllers, by)
+        }
+    }
+
     /** Moves [ids] to their owners' [to] (CR 400.3). */
     fun moveTo(
         act: Act, cause: Cause?, ids: List<ObjectId>, to: Zone, meanings: List<Meaning> = emptyList(),

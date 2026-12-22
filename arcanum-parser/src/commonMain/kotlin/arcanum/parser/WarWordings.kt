@@ -41,4 +41,20 @@ internal object War {
     val EACH_HAS_QUOTED = Regex("""Each (.+?) has "(.+)"""")
     // war chunk 04: Gideon's Sacrifice: "the chosen permanent"
     val THE_CHOSEN = Regex("""[Tt]he chosen [a-z]+""")
+    // war chunk 05: Devouring Hellion, Rescuer Sphinx: "As this creature enters, you may <action>. If you do, it enters with <counters> on it."
+    val AS_ENTERS_MAY_IF_YOU_DO_ENTERS_WITH = Regex("""As (.+?) enters, you may (.+?)\. If you do, (.+?) enters with (an?|twice that many|that many|\w+) (\S+) counters? on it\.""")
+    // war chunk 05: Ugin, the Ineffable: "Exile the top card of your library face down and look at it."
+    val EXILE_TOP_FACE_DOWN_AND_LOOK = Regex("""Exile the top (?:card|(\w+) cards) of your library face down and look at (?:it|them)\.""")
+    // war chunk 05: Ugin, the Ineffable: "When that token leaves the battlefield, put the exiled card into your hand." after creating it
+    val WHEN_THAT_TOKEN_LEAVES = Regex("""When that token leaves the battlefield, (.+)""")
+    // war chunk 05: The Elderspell: "Put two loyalty counters on it for each planeswalker destroyed this way."
+    val FOR_EACH_DESTROYED_THIS_WAY = Regex("""(.+) for each (.+?) destroyed this way\.""")
+    // war chunk 05: Sarkhan the Masterless: "each planeswalker you control" as the subject of "becomes"
+    val EACH_SUBJECT = Regex("""[Ee]ach (.+)""")
+    // war chunk 05: Tamiyo, Collector of Tales: "cards with the chosen name" (a name chosen as the ability resolves)
+    val WITH_THE_CHOSEN_NAME = Regex("""(.+?) with the chosen name""")
+    // war chunk 05: Narset, Parter of Veils: "Each opponent can't draw more than one card each turn."
+    val CANT_DRAW_MORE_THAN_EACH_TURN = Regex("""(Each opponent|Each player|You) can't draw more than (\w+) cards? each turn\.""")
+    // war chunk 05: Tamiyo, Collector of Tales: "Spells and abilities your opponents control can't cause you to discard cards or sacrifice permanents."
+    val OPPONENTS_CANT_CAUSE_YOU_TO = Regex("""Spells and abilities your opponents control can't cause you to (discard cards|sacrifice permanents)(?: or (discard cards|sacrifice permanents))?\.""")
 }

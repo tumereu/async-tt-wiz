@@ -240,6 +240,12 @@ sealed interface Mechanic {
          * attacking a player who isn't one of these (a planeswalker or battle doesn't meet it, CR 508.1d). */
         val playerOtherThan: Players? = null,
     ) : Mechanic
+    // xln
+    /** A requirement on the players the static ability affects (Trove of Temptation, "Each opponent must attack you or a planeswalker you
+     * control with at least one creature each combat if able"): an affected player's declaration of attackers obeys it when at least one
+     * creature they control attacks one of [target]; their other creatures may attack anything or nothing (CR 508.1d). [target] reads "you"
+     * as the ability's controller. One requirement per instance, however many creatures attack. */
+    @Serializable @SerialName("must-attack-with-a-creature") data class MustAttackWithACreature(val target: Recipients) : Mechanic
     @Serializable @SerialName("must-block") data class MustBlock(val attackers: ObjectFilter) : Mechanic
     /** "Must be blocked if able": a requirement that at least one creature blocks it, when one can (CR 509.1c). */
     @Serializable @SerialName("must-be-blocked") data object MustBeBlocked : Mechanic

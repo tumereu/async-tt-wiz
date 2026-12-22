@@ -262,6 +262,11 @@ sealed interface Effect {
         /** Triggers only during the additional phase an [ExtraCombat] named [inPhase] ("At the beginning of that combat",
          * CR 500.8, 603.7), never if that phase doesn't happen. */
         val inPhase: String? = null,
+        // grn
+        /** An intervening "if" ("At the beginning of the next end step, if any of those cards remain exiled, …"): when its event
+         * happens it triggers only if this holds, and does nothing as it resolves unless it still does (CR 603.4); either way that
+         * event was its next one (CR 603.7b). */
+        val interveningIf: Condition? = null,
     ) : Effect
     /** Unattach [objects] from what they are attached to (CR 701.3d). */
     @Serializable @SerialName("unattach") data class Unattach(val objects: Objects) : Effect

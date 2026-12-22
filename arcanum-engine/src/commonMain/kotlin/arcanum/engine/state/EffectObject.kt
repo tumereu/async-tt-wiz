@@ -97,6 +97,8 @@ data class DelayedTrigger(
     val inTurn: String? = null,
     /** znr: triggers only during the additional phase of this name (TurnState.phaseKey). */
     val inPhase: String? = null,
+    /** grn: its intervening "if", checked when its event happens and again as it resolves (CR 603.4). */
+    val interveningIf: arcanum.api.Condition? = null,
     /** The words of the ability that created it which say this delayed trigger ("At the beginning of the next end step,
      * return that card …"), as its own text when it triggers (CR 603.7a); null when the creating ability has no text. */
     val text: String? = null,

@@ -55,7 +55,8 @@ object DefinitionChecks {
 
     /** Roles each event pattern has (by its JSON type); patterns not listed have only [EventRole.Object]. */
     private val roles: Map<String, Set<String>> = mapOf(
-        "zone-change" to setOf("before", "after"),
+        // grn chunk 04: the object the pattern tests, the new permanent or the one that left (CR 603.6a, 603.10a)
+        "zone-change" to setOf("object", "before", "after"),
         "damage" to setOf("object", "source"),
         "block" to setOf("object", "other-combatant"),
         "becomes-blocked" to setOf("object", "other-combatant"),
@@ -423,7 +424,10 @@ object DefinitionChecks {
                         when {
                             // Abilities granted by this one, and a created token's abilities, are their own scopes.
                             key == "abilities" && !root -> (value as? JsonArray)?.forEach { (it as? JsonObject)?.let(nested::add) }
-                            else -> visit(value, inMechanics = inMechanics || key == "mechanics" || key == "condition" && element.typeName() == "static")
+                            // grn chunk 04: what mana gives the spell it is spent on ([ManaProduction.spellGets]) are an effect's mechanics
+                            // on that spell and the permanent it becomes, its affected objects (CR 106.6)
+                            else -> visit(value, inMechanics = inMechanics || key == "mechanics" || key == "spellGets" ||
+                                key == "condition" && element.typeName() == "static")
                         }
                     }
                 }

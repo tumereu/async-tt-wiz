@@ -1789,6 +1789,7 @@ internal class Sentences(
         rnaStatic(line)?.let { return it } // rna
         warStatic(line)?.let { return it } // war
         grnStatic(line)?.let { return it } // grn
+        xlnStatic(line)?.let { return it } // xln
         // eld chunk 04b: "You can cast spells only during your turn and you can cast no more than two spells each turn." (one prohibition, applying
         // outside your turn or once you've cast that many spells this turn, CR 101.2)
         Eld.CAST_LIMITS.matchEntire(line)?.let { m ->
@@ -6366,6 +6367,17 @@ internal class Sentences(
     }
 
     /** grn: whole static lines; regexes in [Grn]. */
+    private fun xlnStatic(line: String): Ability? {
+        // xln chunk 02: Trove of Temptation, "Each opponent must attack you or a planeswalker you control with at least one creature each combat if
+        // able." (one requirement on each opponent, obeyed by any one of their creatures attacking you or such a planeswalker, CR 508.1d)
+        Xln.MUST_ATTACK_WITH_AT_LEAST_ONE_CREATURE.matchEntire(line)?.let { m ->
+            val walkers = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { Filters.noun(it) ?: return null }
+            return Ability.Static(listOf(Mechanic.MustAttackWithACreature(Recipients(objects = walkers?.let { Objects.Each(it) }, players = Players.You))),
+                affects = Affected.Players(Players.Each(PlayerFilter.Opponent)))
+        }
+        return null
+    }
+
     private fun grnStatic(line: String): Ability? {
         // grn chunk 04: Experimental Frenzy, "You can't play lands or cast spells from your hand." (CR 101.2, 305.2; a spell is tested as it is
         // cast, CR 601.2a)
@@ -14213,7 +14225,12 @@ internal class Sentences(
         // dgm: "that player's life total becomes 1. This creature assigns no combat damage this combat." (CR 119.5, 510.1)
         Gtc.LIFE_TOTAL_BECOMES.matchEntire(sentence)?.let { m ->
             // mid fixes: "Your life total becomes 3." (CR 119.5)
-            val who = if (m.groupValues[1] == "Your") Players.You else Players.EventPlayer
+            // xln chunk 02: Vraska, "Target player's life total becomes 1." (CR 115.1, 119.5)
+            val who = when (m.groupValues[1]) {
+                "Your" -> Players.You
+                "That player's" -> Players.EventPlayer
+                else -> playersIn(m.groupValues[1].removeSuffix("'s"), context) ?: return null
+            }
             return listOf(Step.Do(Effect.SetLife(who, Value.Fixed(m.groupValues[2].toInt()))))
         }
         Gtc.ASSIGNS_NO_COMBAT_DAMAGE.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {

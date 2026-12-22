@@ -264,3 +264,14 @@ fun defendingOf(objects: Objects) = ObjectFilter.ControlledBy(PlayerFilter.Is(Pl
 val raid: Condition = Condition.HappenedThisTurn(EventPattern.Attack(you), atLeast = 1, measure = Measure.Events)
 /** "At the beginning of your end step" (CR 513.1). */
 val yourEndStep: Trigger = stepBegins(TurnStep.End, PlayerFilter.You)
+
+// ---- Treasure (XLN chunk 02)
+
+val planeswalker: ObjectFilter = ObjectFilter.Type(CardType.Planeswalker)
+val treasures: ObjectFilter = sub("Treasure")
+/** "Whenever <filter> dies" (CR 700.4). */
+fun dies(filter: ObjectFilter): Trigger = on(EventPattern.ZoneChange(filter, from = Zone.Battlefield, to = Zone.Graveyard))
+/** "At the beginning of your upkeep" (CR 503.1). */
+val yourUpkeep: Trigger = stepBegins(TurnStep.Upkeep, PlayerFilter.You)
+/** "if you control N or more <filter>". */
+fun youControl(filter: ObjectFilter, atLeast: Int): Condition = Condition.Exists(and(filter, you), atLeast = atLeast)

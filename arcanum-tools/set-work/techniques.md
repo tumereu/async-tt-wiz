@@ -74,7 +74,11 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   it); in a block trigger it is `EventRole.OtherCombatant`. "Blocks a Y" triggers are `perAttacker`, "becomes blocked by a
   Y" `perBlocker` (CR 509.3b-c). "That player" of a permanent entering is its controller, of a card put into a graveyard
   that graveyard's owner (CR 110.2, 404.1). After "Choose target opponent." a later "that player controls" is the chosen
-  player; after "Exile target card from a graveyard." "it" is the target and "that player" its owner.
+  player; after "Exile target card from a graveyard." "it" is the target and "that player" its owner. "That player" in
+  a trigger on what a spell or ability "an opponent controls" did (targeted you, made you discard) is that source's
+  controller, `ControllerOf(EventObject(Source))`, not the event's player.
+- "If you don't ..."/"If they do ..."/"you may play that card" after an optional action needs that action recorded: make
+  it `Step.Pay(mandatory = false, bind = ...)` (or a bound May), never a bare May the later sentence can't see (CR 608.2c).
 - "this card from your graveyard" in an ability whose trigger or cost puts it there (dies, put into a graveyard from
   anywhere, discard, sacrifice) works outside the graveyard (CR 113.6m) and means the new object
   (`selfAfterInGraveyard`, CR 400.7); a leaves-the-battlefield trigger stays graveyard-only.
@@ -241,7 +245,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 ## Engine scenarios
 - All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`) comes before the first move; afterwards only
   `move(name, zone)`, which fires no triggers: kill a creature with a damage spell to see a dies trigger.
-- `turn(step = Upkeep)` fires no upkeep triggers: start in `PrecombatMain` and `advanceTo(Upkeep, turn = n)`. Going past
+- `turn(step = Upkeep)` or `turn(step = End)` fires none of that step's triggers: start in `PrecombatMain` and
+  `advanceTo(Upkeep, turn = n)` / `advanceTo(TurnStep.End)`. "In your opening hand": `table(cards(...))` + `startGame`. Going past
   turn 1 needs a library for each player who draws (an empty library loses the game).
 - Opponent's turn: `turn(number = 2, active = bob)`, or `priority = alice` to act in it. After any resolution the active
   player gets priority (CR 117.3b): on your turn `alice.passes()` before the opponent acts; with 3 players priority then
@@ -255,7 +260,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Casting never throws for missing mana, and `Engine.options` lists unaffordable activations: test "can't pay" with
   `decision<Decision.ManaPayment>().suggestion` empty. A spell
   with no legal target throws `IllegalArgumentException`, as does casting without permission, a failed activation
-  condition, or a cost with no object to sacrifice or discard. A cost reduction shows in the lands tapped after the cast. Casting for a cost without X answers X = 0 by
+  condition, or a cost with no object to sacrifice or discard; the refused cast or activation can leave its `Targets` or
+  `ManaPayment` open, so test one refusal per scenario. A cost reduction shows in the lands tapped after the cast. Casting for a cost without X answers X = 0 by
   itself (CR 107.3b): no `x`. Test a target limit through `decision<Decision.Targets>().max`, not by over-supplying targets.
 - Auto-answers: a cast's lone legal target, a lone sacrifice or discard choice, a scry of a one-card library and a cast
   with one possible payment ask nothing; add a second option to test the decision. An activated ability's targets and a

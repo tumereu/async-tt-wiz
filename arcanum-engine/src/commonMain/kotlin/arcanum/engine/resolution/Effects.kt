@@ -2099,20 +2099,29 @@ internal object Effects {
             }
             // CR 701.47a: put counters on an Army you control, or create a 0/0 Army token first
             is KeywordAction.Amass -> {
-                val e = scope.eval()
-                val armies = act.state.battlefield.filter { e.controllerOf(it) == scope.actor &&
-                    e.characteristics(it)?.hasSubtype(arcanum.api.Subtype("Army")) == true }
-                val army = if (armies.isEmpty()) Actions.createTokens(act, cause, arcanum.engine.state.CopiableValues.of(FaceDefinition("${action.subtype.name} Army Token",
+                // CR 701.47a: "If you don't control an Army creature, create a 0/0 black [subtype] Army creature token. Choose an Army
+                // creature you control." Only creatures count (a kindred Army isn't one), and the choice comes after the creation: a token
+                // created as something else instead (CR 614.1a) or not at all leaves nothing to choose, so no counters are put
+                fun armies(): List<ObjectId> {
+                    val e = scope.eval()
+                    return act.state.battlefield.filter { e.controllerOf(it) == scope.actor &&
+                        e.characteristics(it)?.let { c -> c.isType(CardType.Creature) && c.hasSubtype(arcanum.api.Subtype("Army")) } == true }
+                }
+                val count = scope.eval().value(action.count) // the action's number, fixed as it starts (CR 608.2h)
+                if (armies().isEmpty()) Actions.createTokens(act, cause, arcanum.engine.state.CopiableValues.of(FaceDefinition("${action.subtype.name} Army Token",
                     colorIndicator = listOf(Color.Black), types = listOf(CardType.Creature),
                     subtypes = listOf(action.subtype, arcanum.api.Subtype("Army")), power = arcanum.api.PrintedNumber.Fixed(0),
-                    toughness = arcanum.api.PrintedNumber.Fixed(0))), 1, scope.actor).first()
-                else act.chooseObjects(scope.actor, scope.self, armies, 1, 1, "Amass").first()
-                Actions.putCounters(act, cause, TargetRef.Object(army), CounterKind.PowerToughness(1, 1), e.value(action.count))
-                // hob: "If it isn't a [subtype], it becomes a [subtype] in addition to its other types" (for good)
-                if (act.state.obj(army)?.zone == Zone.Battlefield && scope.eval().characteristics(army)?.hasSubtype(action.subtype) != true)
-                    applyMechanics(scope, listOf(Mechanic.SetTypes(addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(action.subtype)))), null,
-                        Duration.Indefinitely, null, locked = listOf(army))
-                scope.bind(bind, NamedValue.Objects(listOf(army)))
+                    toughness = arcanum.api.PrintedNumber.Fixed(0))), 1, scope.actor)
+                val army = armies().takeIf { it.isNotEmpty() }?.let { act.chooseObjects(scope.actor, scope.self, it, 1, 1, "Amass").first() }
+                if (army != null) {
+                    Actions.putCounters(act, cause, TargetRef.Object(army), CounterKind.PowerToughness(1, 1), count)
+                    // hob: "If it isn't a [subtype], it becomes a [subtype] in addition to its other types" (for good)
+                    if (act.state.obj(army)?.zone == Zone.Battlefield && scope.eval().characteristics(army)?.hasSubtype(action.subtype) != true)
+                        applyMechanics(scope, listOf(Mechanic.SetTypes(addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(action.subtype)))), null,
+                            Duration.Indefinitely, null, locked = listOf(army))
+                }
+                // CR 701.47c: "the Army you amassed" is the chosen creature, whether or not it got counters
+                scope.bind(bind, NamedValue.Objects(listOfNotNull(army)))
             }
             // mom chunk 03: CR 701.53a: create an Incubator token (CR 111.10i) that enters with N +1/+1 counters on it
             is KeywordAction.Incubate -> {

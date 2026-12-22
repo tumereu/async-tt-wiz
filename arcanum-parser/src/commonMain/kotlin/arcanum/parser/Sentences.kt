@@ -12187,6 +12187,7 @@ internal class Sentences(
             while (at > 0) {
                 val targets = context.targets.size
                 val first = effect(sentence.substring(0, at) + ".", context)
+                val afterFirst = context.targets.size
                 // fdn chunk 10b: "Each opponent discards a card and loses 2 life.": a half that is only a verb phrase keeps the subject
                 val rest = sentence.substring(at + 5)
                 val subject = Fdn.PLAYER_SUBJECT.find(sentence)?.value?.takeIf { Fdn.VERB_PHRASE.containsMatchIn(rest) }
@@ -12199,6 +12200,12 @@ internal class Sentences(
                 // what the second half named itself ("exile the top card of your library": "that card" afterwards) stays
                 if (selfLast && context.it == Objects.Self) context.it = outer
                 if (first != null && second != null) return first + second
+                // war chunk 01: "… deals 4 damage to target creature and you gain life equal to the damage dealt this way.": a second half
+                // that changes the first, as after ", then" (CR 608.2c); tried only when it is no effect of its own
+                if (first != null && subject == null) {
+                    while (context.targets.size > afterFirst) context.targets.removeAt(context.targets.lastIndex)
+                    modify(rest.replaceFirstChar { it.uppercase() }, first, context)?.let { return it }
+                }
                 while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex)
                 at = sentence.indexOf(" and ", at + 5)
             }
@@ -13888,6 +13895,8 @@ internal class Sentences(
         // inr chunk 05: "Blazing Torch deals 2 damage to any target." in an ability the Equipment gives: the Equipment is the source,
         // as it last existed if it was sacrificed to pay for it (CR 113.10, 608.2h)
         granterName != null && text == granterName -> Objects.Granter
+        // war chunk 01: "the Army you amassed" / "the amassed Army": the Army the amass instruction chose, bound by it (CR 701.47c)
+        War.THE_AMASSED_ARMY.matches(text) -> Objects.Bound(LtrPhrases.AMASSED_ARMY)
         else -> null
     }
 
@@ -36913,10 +36922,14 @@ internal class Sentences(
         }
         // "it deals damage equal to its mana value to each creature." (in its own leaves-the-battlefield trigger: as it last existed, CR 603.10a)
         Eoe.IT_DEALS_DAMAGE_EQUAL_TO_ITS_TO_EACH.matchEntire(sentence)?.let { m ->
-            val property = if (m.groupValues[1] == "mana value") arcanum.api.NumericProperty.ManaValue else arcanum.api.NumericProperty.Power
-            val source = otherEventObject(context) ?: Objects.Self // mom sweep: in a trigger on another object, that object (CR 608.2h)
-            return listOf(Step.Do(Effect.DealDamage(Recipients(objects = Objects.Each(Filters.noun(m.groupValues[2]) ?: return null)),
-                Value.Of(property, source, arcanum.api.Combine.Single), source)))
+            val property = if (m.groupValues[2] == "mana value") arcanum.api.NumericProperty.ManaValue else arcanum.api.NumericProperty.Power
+            // war chunk 01: a named source ("the Army you amassed deals damage equal to its power to each non-Army creature": that Army's
+            // power, CR 701.47c), read by the damage sources' table; a name it doesn't know falls through
+            val named = m.groups[1]?.value
+            val source = if (named == null) otherEventObject(context) ?: Objects.Self // mom sweep: in a trigger on another object, that object (CR 608.2h)
+                else gtcSource(named, context) ?: return@let
+            val each = Filters.noun(m.groupValues[3]) ?: if (named == null) return null else return@let
+            return listOf(Step.Do(Effect.DealDamage(Recipients(objects = Objects.Each(each)), Value.Of(property, source, arcanum.api.Combine.Single), source)))
         }
         // "each opponent exiles a card from their hand and may play that card for as long as it remains exiled. Each spell cast this way costs
         // {1} more to cast. Each land played this way enters tapped." (each card's owner may play it, CR 601.2f, 614.1c)
@@ -39538,9 +39551,10 @@ internal class Sentences(
         return null
     }
 
-    /** ltr chunk 04: "the amassed Army" (CR 701.47c) names the Army the amass instruction chose: the amass step binds it. */
+    /** ltr chunk 04: "the amassed Army" (CR 701.47c) names the Army the amass instruction chose: the amass step binds it. war chunk 01:
+     * so does "the Army you amassed". */
     private fun ltrBindAmassedArmy(text: String, instructions: Instructions): Instructions {
-        if (!text.contains("the amassed Army")) return instructions
+        if (!War.THE_AMASSED_ARMY.containsMatchIn(text)) return instructions
         fun bind(step: Step): Step = when {
             step is Step.Do && step.effect is Effect.Action && (step.effect as Effect.Action).action is arcanum.api.KeywordAction.Amass &&
                 (step.effect as Effect.Action).bind == null -> Step.Do((step.effect as Effect.Action).copy(bind = LtrPhrases.AMASSED_ARMY))

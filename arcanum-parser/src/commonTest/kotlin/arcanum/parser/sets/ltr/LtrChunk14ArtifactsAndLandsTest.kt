@@ -86,7 +86,8 @@ class LtrChunk14ArtifactsAndLandsTest {
     ) parsesTo abilities(
         static(pt(3, 1), affects = Objects.AttachedTo(Objects.Self)),
         triggered(on(EventPattern.Attack(ObjectFilter.Is(Objects.AttachedTo(Objects.Self)))),
-            Step.If(Condition.ObjectMatches(Objects.AttachedTo(Objects.Self), legendary),
+            // reaudit: "that creature" is the attacker of the event, as it last existed if it left (CR 608.2h)
+            Step.If(Condition.ObjectMatches(Objects.EventObject(arcanum.api.EventRole.Object), legendary),
                 then = listOf(doing(Effect.CreateToken(spiritFlyer, n(2), Players.You, tapped = true, attacking = arcanum.api.AttackTarget.Chosen))),
                 otherwise = listOf(doing(Effect.CreateToken(spiritFlyer, n(2), Players.You, tapped = true))))),
         Keyword.Equip(manaCost("{2}")),

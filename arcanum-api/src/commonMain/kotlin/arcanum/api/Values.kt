@@ -402,4 +402,9 @@ sealed interface Duration {
     /** "During that combat phase": applies only during the additional phase named [phase] ([Effect.ExtraCombat.mark]) and ends with
      * the turn (CR 500.8, 611.2a). */
     @Serializable @SerialName("during-phase") data class DuringPhase(val phase: String) : Duration
+    // reaudit
+    /** "During your next turn, …": applies only during the first turn of [players] (one player, "you") that begins after the effect is
+     * created, and ends as that turn ends (CR 611.2a). The effect exists from the start, so nothing triggers or uses the Stack to begin
+     * it (no "at"/"when", CR 603.7). */
+    @Serializable @SerialName("during-next-turn-of") data class DuringNextTurnOf(val players: Players) : Duration
 }

@@ -299,6 +299,7 @@ internal object Eoe {
     val PROPERTY_OF_SACRIFICED = Regex("""the (mana value|power) of the sacrificed (\w+)""")
     val CARDS_AND_CARDS = Regex("""(.+?) cards and (.+?) cards""")
     val N_OR_FEWER_IN_HAND = Regex("""you have (\w+) or fewer cards in hand""")
-    val IT_DEALS_DAMAGE_EQUAL_TO_ITS_TO_EACH = Regex("""[Ii]t deals damage equal to its (mana value|power) to each (.+)\.""")
+    // war chunk 01: also a named source ("the Army you amassed deals damage equal to its power to each non-Army creature")
+    val IT_DEALS_DAMAGE_EQUAL_TO_ITS_TO_EACH = Regex("""(?:[Ii]t|(.+?)) deals damage equal to its (mana value|power) to each (.+)\.""")
     val WARPED_CARD_YOU_OWN_IN_EXILE = Regex("""warped (.+?) you own in exile""")
 }

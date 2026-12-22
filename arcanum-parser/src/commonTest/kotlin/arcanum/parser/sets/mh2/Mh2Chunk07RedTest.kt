@@ -306,9 +306,9 @@ class Mh2Chunk07RedTest {
     ) parsesTo abilities(
         spell(
             doing(Effect.Move(Objects.LibraryCards(Players.You, n(1), fromTop = true), Destination(Zone.Exile), postBind = "exiled")),
-            doing(Effect.CreateDelayedTrigger(stepBegins(TurnStep.Upkeep, PlayerFilter.You), Instructions(steps = listOf(
-                doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
-                    Affected.Objects(Objects.Bound("exiled")), Duration.EndOfTurn)))), laterTurn = true)),
+            // reaudit: an effect lasting during your next turn (CR 611.2a), not a delayed trigger at your upkeep (CR 603.7)
+            doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
+                Affected.Objects(Objects.Bound("exiled")), Duration.DuringNextTurnOf(Players.You))),
         ),
         Keyword.Storm,
     )

@@ -480,7 +480,7 @@ internal object Payment {
             is CostPart.PayLife -> {
                 // CR 119.4: a player can pay life only up to their life total
                 val n = eval.value(part.amount)
-                if (s.player(player).life < n) refuse("Not enough life to pay $n")
+                if (n > 0 && s.player(player).life < n) refuse("Not enough life to pay $n") // cr 05: 0 life can always be paid (CR 118.3b, 119.4b)
                 if (n > 0 && Actions.cantLoseLife(act, player)) refuse("Can't pay life (CR 119.8)") // mh3
                 if (n > 0 && plan.lifeBarred) refuse("Can't pay life to cast spells or activate this ability (CR 119.4)") // dmu fixes
                 if (n > 0) Actions.payLife(act, cause, player, n)

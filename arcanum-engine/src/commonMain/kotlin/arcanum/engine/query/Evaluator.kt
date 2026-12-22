@@ -695,7 +695,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 } == true
             }
             is ObjectFilter.SingleTarget -> {
-                val targets = state.stackItems[id]?.targets?.values?.flatten().orEmpty()
+                // cr 05: "targets only a single …" counts the different objects and players (CR 115.9c), "with a single target" each
+                // time one was chosen (CR 115.9a)
+                val targets = state.stackItems[id]?.targets?.values?.flatten().orEmpty().let { if (filter.distinct) it.distinct() else it }
                 targets.size == 1 && (filter.target.let { f -> f == null || (targets[0] as? TargetRef.Object)?.id?.let { matches(f, it) } == true } ||
                     // mh2: "a single permanent or player"
                     filter.players?.let { p -> (targets[0] as? TargetRef.Player)?.id?.let { matches(p, it) } } == true)

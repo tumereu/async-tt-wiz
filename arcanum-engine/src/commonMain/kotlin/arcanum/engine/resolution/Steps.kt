@@ -557,11 +557,13 @@ internal object Steps {
             if (!step.mandatory && !act.yesNo(payer, scope.self, mayText(scope, step))) PayOutcome.Declined
             else {
                 val mark = act.recorder.changes.size
+                val draws = act.drawsBegun
                 val chosenBefore = step.steps.filterIsInstance<Step.Choose>().associate { it.bind to scope.names[it.bind] }
                 withActor(scope, payer) { chosenCost(scope, step) { run(scope, step.steps) } }
                 // CR 608.2c: "if you do" asks whether the action was performed, not whether it was chosen: steps that made no
-                // event (what they move or sacrifice is gone, an empty library to draw from) and chose nothing weren't done
-                if (didSomething(act, mark) || choseSomething(scope, chosenBefore)) PayOutcome.Paid else PayOutcome.CouldNotPay
+                // event (what they move or sacrifice is gone) and chose nothing weren't done. cr 05: a draw is done once begun, from an
+                // empty library or replaced too (CR 121.3, 118.11, 118.12)
+                if (didSomething(act, mark) || choseSomething(scope, chosenBefore) || act.drawsBegun > draws) PayOutcome.Paid else PayOutcome.CouldNotPay
             }
         }
     }

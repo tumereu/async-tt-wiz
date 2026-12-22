@@ -247,6 +247,10 @@ sealed interface ObjectFilter {
         // mh2
         /** With [target]: the single target may also be a player matching this ("a spell that targets only a single permanent or player"). */
         val players: PlayerFilter? = null,
+        // cr 05
+        /** Counts the different objects and players targeted, however many times each was chosen ("a spell that targets only a single
+         * creature", CR 115.9c); false: each time a target was chosen counts ("a spell with a single target", CR 115.9a). */
+        val distinct: Boolean = false,
     ) : ObjectFilter
     // gtc chunk 07
     /** A blocking creature that blocks one of [objects] ("creatures blocking it", CR 509.1a). */

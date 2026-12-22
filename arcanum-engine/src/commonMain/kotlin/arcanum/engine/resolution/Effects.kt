@@ -1421,14 +1421,20 @@ internal object Effects {
                 for ((slot, chosen) in targets) {
                     val s = slots.firstOrNull { it.name == slot } ?: enchantSlotOf(act, id, slot) ?: continue
                     val names = now.entries.filter { it.key != slot }.fold(original.names) { b, (k, v) -> b.with(k, NamedValue.Targets(v)) }
-                    val options = Targeting.options(act, s, controller, original.source, names, chosen = now, self = copyId)
+                    val legal = Targeting.options(act, s, controller, original.source, names, chosen = now, self = copyId)
+                    // cr 05: any of them may stay, even illegal ones, unless a change made one so ("another target" now the same as the one it
+                    // differs from); the new ones legal (CR 707.10c, 115.7d)
+                    val taken = s.distinctFrom.flatMap { now[it].orEmpty() }
+                    val options = (chosen.filter { it !in taken } + legal).distinct()
+                    val e = act.evaluator(arcanum.engine.query.Context(controller, original.source, names, stackItem = original))
                     // Asked only when another target could be chosen (a single other legal target counts)
-                    now[slot] = if (options.all { it in chosen } || !act.yesNo(controller, asking, "Choose new targets for the copy?")) chosen
+                    now[slot] = if (legal.all { it in chosen } && taken.none { it in chosen } || !Targeting.possible(s, options, chosen.size, e) ||
+                        !act.yesNo(controller, asking, "Choose new targets for the copy?")) chosen
                         // mkm fixes: within the slot's limits on each other, as when first chosen (CR 707.10c, 601.2c)
-                        else Targeting.choose(act, controller, asking, s, options, chosen.size, chosen.size,
-                            act.evaluator(arcanum.engine.query.Context(controller, original.source, names, stackItem = original)))
+                        else Targeting.choose(act, controller, asking, s, options, chosen.size, chosen.size, e)
                 }
-                targets = now
+                // CR 115.7e: a choice leaving the final set illegal isn't made
+                if (finalRefusal(slots, now, act.evaluator(arcanum.engine.query.Context(controller, original.source, original.names, stackItem = original))) == null) targets = now
             }
             copies += addCopy(scope, id, original, copyId, ts, controller, targets, effect)
         }
@@ -1464,6 +1470,7 @@ internal object Effects {
             } else original.kind
             val snapshots = original.snapshots + listOfNotNull(act.snapshot(id) ?: arcanum.engine.query.Lki.find(act.state, id))
             val copy = original.copy(id = copyId, kind = kind, controller = controller, targets = targets, snapshots = snapshots, timestamp = ts,
+                divided = movedShares(original.divided, original.targets, targets), // cr 05: CR 115.7f, 707.10c
                 cast = if (kind is StackItemKind.SpellCopy) copiedFacts(original.cast ?: act.state.obj(id)?.cast) else null, copyOf = id)
             act.record(Change.StackItemAdded(copy, act.state.stack.size, listOf(arcanum.engine.change.Meaning.Copied)))
             act.record(Change.Happened(GameEvent.Copied(controller, copyId, scope.self)))
@@ -1835,7 +1842,9 @@ internal object Effects {
 
     private const val EXCHANGE = "\$new-controller"
 
-    /** CR 115.7: new targets for a spell or ability on the Stack. */
+    /** CR 115.7: new targets for a spell or ability on the Stack. cr 05: "change a target … to" one object changes one target only
+     * (115.7b), "change the target" each to another legal target or none (115.7a), "choose new targets" keeps any of them, even
+     * illegal ones (115.7d); only the final set is judged (115.7e), and a divided amount stays with the targets' places (115.7f). */
     private fun changeTargets(scope: Scope, effect: Effect.ChangeTargets) {
         val act = scope.act
         val chooser = scope.players(effect.chooser).firstOrNull() ?: scope.actor
@@ -1844,25 +1853,107 @@ internal object Effects {
             val instructions = arcanum.engine.action.Replacements.instructionsOf(item.ability) ?: return@forEach
             val slots = instructions.targets + item.modes.flatMap { m -> instructions.modes?.options?.getOrNull(m)?.instructions?.targets.orEmpty() }
             val fixed = effect.to?.let { scope.objects(it).firstOrNull() }
-            val targets = item.targets.mapValues { (slot, chosen) ->
-                val s = slots.firstOrNull { it.name == slot } ?: return@mapValues chosen
-                if (fixed != null) {
-                    val ref = TargetRef.Object(fixed)
-                    if (Targeting.legal(act, s, ref, item.controller, item.source, item.names)) listOf(ref) else chosen
-                } else {
-                    val legal = Targeting.options(act, s, item.controller, item.source, item.names, self = id)
-                    // mh2: "The new targets can't be you or a permanent you control"
-                    val options = effect.notTo?.let { not -> legal.filter { ref -> !excluded(scope, not, ref) } } ?: legal
-                    if (options.isEmpty() || (effect.optional && !act.yesNo(chooser, id, "Choose new targets?"))) chosen
-                    // mh2: "reselect the targets at random" (CR 115.7d): the host picks, a die with a side for each legal target
-                    else if (effect.atRandom) List(minOf(chosen.size, options.size)) { options[(act.random(chooser, id,
+            val e = act.evaluator(arcanum.engine.query.Context(item.controller, item.source, item.names, stackItem = item))
+            // mh2: "The new targets can't be you or a permanent you control"
+            fun allowed(refs: List<TargetRef>) = effect.notTo?.let { not -> refs.filter { ref -> !excluded(scope, not, ref) } } ?: refs
+            fun legal(s: arcanum.api.TargetSlot, now: Map<String, List<TargetRef>>) =
+                allowed(Targeting.options(act, s, item.controller, item.source, item.names, chosen = now, self = id))
+            val targets: Map<String, List<TargetRef>> = when {
+                fixed != null -> changeATargetTo(act, chooser, id, item, slots, TargetRef.Object(fixed), e)
+                // mh2: "reselect the targets at random" (CR 115.7d): the host picks, a die with a side for each legal target
+                effect.atRandom -> item.targets.mapValues { (slot, chosen) ->
+                    val s = slots.firstOrNull { it.name == slot } ?: return@mapValues chosen
+                    val options = legal(s, emptyMap())
+                    if (options.isEmpty()) chosen else List(minOf(chosen.size, options.size)) { options[(act.random(chooser, id,
                         arcanum.engine.decision.RandomKind.Die(options.size, 1)) as Answer.DieRolls).results.single() - 1] }.distinct()
-                    // mkm fixes: the new targets keep the slot's limits on each other (CR 115.7, 601.2c)
-                    else Targeting.choose(act, chooser, id, s, options, chosen.size, chosen.size,
-                        act.evaluator(arcanum.engine.query.Context(item.controller, item.source, item.names, stackItem = item)))
+                }
+                // CR 115.7d: any of the targets may stay, even illegal ones, unless a change would make one illegal ("another target" now the
+                // same as the one it differs from); the new ones legal, within the slot's limits on each other (mkm fixes, CR 601.2c)
+                effect.optional -> {
+                    val open = item.targets.any { (slot, chosen) -> slots.firstOrNull { it.name == slot }?.let { s -> legal(s, item.targets).any { it !in chosen } } == true }
+                    if (!open || !act.yesNo(chooser, id, "Choose new targets?")) item.targets
+                    else {
+                        val now = LinkedHashMap(item.targets)
+                        for ((slot, chosen) in item.targets) {
+                            val s = slots.firstOrNull { it.name == slot } ?: continue
+                            val taken = s.distinctFrom.flatMap { now[it].orEmpty() }
+                            val others = legal(s, now)
+                            // nothing else to choose there and nothing forcing a change: the slot's targets stay unasked
+                            if (taken.none { it in chosen } && others.all { it in chosen }) continue
+                            val options = (chosen.filter { it !in taken } + others).distinct()
+                            if (!Targeting.possible(s, options, chosen.size, e)) { now.clear(); break }
+                            now[slot] = Targeting.choose(act, chooser, id, s, options, chosen.size, chosen.size, e)
+                        }
+                        // a change that leaves the final set illegal isn't made (CR 115.7e)
+                        now.takeIf { it.isNotEmpty() && finalRefusal(slots, it, e) == null } ?: item.targets
+                    }
+                }
+                // CR 115.7a: each target to another legal target; if they can't all be changed, none is
+                else -> {
+                    val now = LinkedHashMap(item.targets)
+                    for ((slot, chosen) in item.targets) {
+                        val s = slots.firstOrNull { it.name == slot } ?: continue
+                        val options = legal(s, now).filter { it !in chosen }
+                        if (!Targeting.possible(s, options, chosen.size, e)) { now.clear(); break }
+                        now[slot] = Targeting.choose(act, chooser, id, s, options, chosen.size, chosen.size, e)
+                    }
+                    now.takeIf { it.isNotEmpty() && finalRefusal(slots, it, e) == null } ?: item.targets
                 }
             }
-            if (targets != item.targets) act.record(Change.StackItemUpdated(item, item.copy(targets = targets)))
+            if (targets != item.targets) {
+                act.record(Change.StackItemUpdated(item, item.copy(targets = targets, divided = movedShares(item.divided, item.targets, targets))))
+            }
+        }
+    }
+
+    /** The pseudo slot of the choice of which target "change a target … to" changes (CR 115.7b). */
+    const val CHANGED_TARGET_SLOT = "to change"
+
+    /** cr 05: "Change a target of target spell or ability to [fixed]" (CR 115.7b): one target, the [chooser]'s choice among those [fixed]
+     * may take (a legal target there, not already one, the final set legal, CR 115.7a, e); unchanged when none. */
+    private fun changeATargetTo(
+        act: arcanum.engine.action.Act, chooser: arcanum.engine.state.PlayerId, id: arcanum.engine.state.ObjectId, item: StackItem,
+        slots: List<arcanum.api.TargetSlot>, fixed: TargetRef, e: Evaluator,
+    ): Map<String, List<TargetRef>> {
+        fun replaced(slot: String, i: Int) = item.targets + (slot to item.targets[slot]!!.toMutableList().also { it[i] = fixed })
+        val places = item.targets.flatMap { (slot, chosen) ->
+            val s = slots.firstOrNull { it.name == slot }
+            if (s == null || fixed in chosen || (fixed as? TargetRef.Object)?.id == id ||
+                !Targeting.legal(act, s, fixed, item.controller, item.source, item.names, item)) emptyList()
+            else chosen.indices.filter { i -> finalRefusal(slots, replaced(slot, i), e) == null }.map { slot to it }
+        }
+        val refs = places.map { (slot, i) -> item.targets[slot]!![i] }.distinct()
+        val ref = if (refs.size <= 1) refs.firstOrNull() ?: return item.targets else act.chooseTargets(chooser, id, CHANGED_TARGET_SLOT, refs, 1, 1).single()
+        // The same object targeted in several places: the first of them (one change either way)
+        val (slot, i) = places.first { (slot, i) -> item.targets[slot]!![i] == ref }
+        return replaced(slot, i)
+    }
+
+    /** cr 05: why [targets] can't be a spell's targets after a change (CR 115.7e: only the final set is judged), or null: the same object
+     * twice for one word "target" (CR 115.3), "another target" the same as the one it differs from, a slot's limits on each other. */
+    private fun finalRefusal(slots: List<arcanum.api.TargetSlot>, targets: Map<String, List<TargetRef>>, e: Evaluator): String? {
+        targets.forEach { (slot, refs) ->
+            if (refs.distinct().size != refs.size) return "the same target twice (CR 115.3)"
+            val s = slots.firstOrNull { it.name == slot } ?: return@forEach
+            if (s.distinctFrom.any { other -> targets[other].orEmpty().any { it in refs } }) return "another target the same (CR 115.7e)"
+            Targeting.groupRefusal(s, refs, e)?.let { return it }
+        }
+        return null
+    }
+
+    /** cr 05: a divided amount after its targets changed (CR 115.7f, 707.10c): a target kept keeps its share, a new one takes the share of
+     * the one it replaced. */
+    internal fun movedShares(divided: List<arcanum.engine.state.DividedShare>, before: Map<String, List<TargetRef>>,
+                             after: Map<String, List<TargetRef>>): List<arcanum.engine.state.DividedShare> {
+        if (divided.isEmpty() || before == after) return divided
+        return divided.filter { it.slot !in after } + after.flatMap { (slot, refs) ->
+            val shares = divided.filter { it.slot == slot }
+            val old = before[slot].orEmpty()
+            val gone = old.filter { it !in refs }.iterator()
+            refs.mapNotNull { ref ->
+                val from = if (ref in old) ref else if (gone.hasNext()) gone.next() else return@mapNotNull null
+                shares.firstOrNull { it.target == from }?.let { arcanum.engine.state.DividedShare(slot, ref, it.amount) }
+            }
         }
     }
 

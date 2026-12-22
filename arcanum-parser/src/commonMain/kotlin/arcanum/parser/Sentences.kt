@@ -24382,7 +24382,7 @@ internal class Sentences(
         // inr chunk 09: "a player casts an instant or sorcery spell that targets only this creature" (CR 115.7)
         Inr.PLAYER_CASTS_SPELL_THAT_TARGETS_ONLY.matchEntire(events)?.takeIf { isSelf(it.groupValues[3]) }?.let { m ->
             return arcanum.api.Trigger.On(EventPattern.Cast(Filters.all(Filters.noun(m.groupValues[2] + " spell") ?: return null,
-                ObjectFilter.SingleTarget(ObjectFilter.Is(Objects.Self))), if (m.groupValues[1].isEmpty()) PlayerFilter.Any else PlayerFilter.You))
+                ObjectFilter.SingleTarget(ObjectFilter.Is(Objects.Self), distinct = true /* cr 05: CR 115.9c */)), if (m.groupValues[1].isEmpty()) PlayerFilter.Any else PlayerFilter.You))
         }
         // msh chunk 05: "a player casts a spell that targets Speedball"
         Msh.PLAYER_CASTS_SPELL_THAT_TARGETS.matchEntire(events)?.takeIf { isSelf(it.groupValues[1]) }?.let {
@@ -30190,7 +30190,7 @@ internal class Sentences(
         Woe.SPELL_TARGETING_SINGLE_DEALS_DAMAGE_TO_IT.matchEntire(line)?.let { m ->
             val spell = Filters.noun(m.groupValues[1].removeArticle()) ?: return null
             val single = Filters.noun(m.groupValues[2]) ?: return null
-            val event = EventPattern.Damage(Filters.all(spell, ObjectFilter.SingleTarget(single)), arcanum.api.RecipientFilter(objects = single))
+            val event = EventPattern.Damage(Filters.all(spell, ObjectFilter.SingleTarget(single, distinct = true /* cr 05: CR 115.9c */)), arcanum.api.RecipientFilter(objects = single))
             val trigger = arcanum.api.Trigger.On(event)
             val instructions = instructions(m.groupValues[3].replaceFirstChar { it.uppercase() }, event = event) ?: return null
             return Ability.Triggered(trigger, instructions, triggersOnlyIf = arcanum.api.Condition.ObjectMatches(Objects.EventObject(EventRole.Object),

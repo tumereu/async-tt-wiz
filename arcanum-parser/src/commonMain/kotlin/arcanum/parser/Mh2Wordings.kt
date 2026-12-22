@@ -265,7 +265,7 @@ internal object Mh2Phrases {
         // mh2 chunk 07: "spell that targets only a single permanent or player" (CR 115.7)
         if (Mh2.SPELL_THAT_TARGETS_ONLY_SINGLE_PERMANENT_OR_PLAYER.matches(phrase))
             return Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell),
-                ObjectFilter.SingleTarget(ObjectFilter.Category(arcanum.api.ObjectCategory.Permanent), players = PlayerFilter.Any))
+                ObjectFilter.SingleTarget(ObjectFilter.Category(arcanum.api.ObjectCategory.Permanent), players = PlayerFilter.Any, distinct = true)) // cr 05: CR 115.9c
         // mh2 chunk 06: "creature cards in all graveyards"
         Mh2.CARDS_IN_ALL_GRAVEYARDS.matchEntire(phrase)?.let { m ->
             return Filters.all(Filters.noun(m.groupValues[1] + " card") ?: return null, ObjectFilter.InZone(Zone.Graveyard))

@@ -127,7 +127,7 @@ internal object Dmu {
         CASTS_SPELL_TARGETING_ONLY_SINGLE.matchEntire(text)?.let { m ->
             val noun = Filters.noun(m.groupValues[2]) ?: return null
             val target = if (m.groupValues[3].isEmpty()) noun else if (m.groupValues[3] in self) Filters.all(noun, ObjectFilter.Not(ObjectFilter.Is(Objects.Self))) else return null
-            return EventPattern.Cast(Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.SingleTarget(target)),
+            return EventPattern.Cast(Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.SingleTarget(target, distinct = true /* cr 05: CR 115.9c */)),
                 by = if (m.groupValues[1] == "you cast") PlayerFilter.You else PlayerFilter.Any)
         }
         // "you cast a Dragon creature spell from your graveyard" (CR 601.2a: cast from that zone)

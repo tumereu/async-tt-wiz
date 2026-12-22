@@ -9,6 +9,8 @@ import arcanum.engine.state.GameObject
 import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
+import arcanum.engine.state.mergedAbove
+import arcanum.engine.state.mergedBelow
 import arcanum.engine.view.View
 
 /**
@@ -24,11 +26,12 @@ internal object Knowledge {
 
     /** Whether [player] may see what [o] is where it is: a public card, a card in their own hand or outside the game
      * (CR 402.3), a face-down permanent or spell they control (CR 708.5), a card they foretold (CR 702.143a); never a card in a
-     * library or otherwise exiled face down (CR 406.3: only where an ability lets them look, [lookable]). */
-    fun mayKnow(o: GameObject, player: PlayerId): Boolean = when {
+     * library or otherwise exiled face down (CR 406.3: only where an ability lets them look, [lookable]). [controller]: who controls it
+     * now, after control-changing effects (cr 04, CR 708.5), when a view says; else as last noticed. */
+    fun mayKnow(o: GameObject, player: PlayerId, controller: PlayerId = o.heldBy): Boolean = when {
         public(o) -> true
         o.zone == Zone.Hand || o.zone == Zone.Outside -> o.owner == player
-        o.faceDown && (o.zone == Zone.Battlefield || o.zone == Zone.Stack) -> (o.controller ?: o.owner) == player
+        o.faceDown && (o.zone == Zone.Battlefield || o.zone == Zone.Stack) -> controller == player
         // CR 702.106b: a face-down conspiracy in the command zone, its owner's
         o.faceDown && o.zone == Zone.Command -> o.owner == player
         // CR 702.143a: its owner may look at a foretold card
@@ -43,13 +46,18 @@ internal object Knowledge {
      * outside the game). */
     fun visible(state: GameState, view: View, player: PlayerId): Set<ObjectId> {
         // CR 701.20a: cards the step waiting on the open decision revealed on its way to it (Pending.reveals), to everyone
-        val own = ownVisible(state, view, player) + state.pending?.revealedIds.orEmpty().filter { state.obj(it) != null }
+        val own = ownVisible(state, view, player) + components(state) + state.pending?.revealedIds.orEmpty().filter { state.obj(it) != null }
         val controlled = arcanum.engine.turn.Control.controlledBy(state, player) ?: return own
         return own + ownVisible(state, view, controlled).filter { state.obj(it)?.zone != Zone.Outside }
     }
 
+    /** cr 04: a merged permanent's other cards are seen with it, each as the object it was as it merged ([arcanum.engine.state.MergedPart.id]):
+     * their owner orders them as they leave (CR 731.3a). */
+    private fun components(state: GameState): List<ObjectId> = state.battlefield.mapNotNull { state.obj(it) }.filter { it.merged && public(it) }
+        .flatMap { o -> (o.mergedAbove + o.mergedBelow).map { it.id } }
+
     private fun ownVisible(state: GameState, view: View, player: PlayerId): Set<ObjectId> =
-        state.objects.values.filter { mayKnow(it, player) }.map { it.id }.toSet() +
+        state.objects.values.filter { o -> mayKnow(o, player, view[o.id]?.controller?.takeIf { !o.phasedOut } ?: o.heldBy) }.map { it.id }.toSet() +
             lookable(state, view).filter { (_, looker) -> looker == null || looker == player }.map { it.first }
 
     /** Objects only [player] may see (I-D18): visible to them and not to some other player still in the game (their

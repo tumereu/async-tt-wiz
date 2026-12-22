@@ -59,9 +59,11 @@ val GameState.result: GameResult?
 internal object GameEnd {
     fun over(s: GameState): Boolean = s.result != null
 
-    /** The game ended (CR 104.1): nobody has priority any more; an open decision is dropped. */
+    /** The game ended (CR 104.1): nobody has priority any more; an open decision is dropped. What is still face down on the battlefield, the
+     * Stack and in the command zone is revealed to all players (cr 04, CR 708.9, 702.106e). */
     fun close(recorder: Recorder) {
         val s = recorder.state
+        s.players.forEach { revealFaceDown(recorder, it.id) }
         if (s.pending != null) recorder.record(Changes.pending(s, null))
         if (s.priority.holder != null || s.priority.passes != 0) recorder.record(Changes.priority(s, PriorityState(null), emptyList()))
     }
@@ -192,9 +194,7 @@ internal object GameEnd {
         }
         // CR 708.9: their face-down permanents and spells are revealed to all players; CR 702.106e: so are their face-down
         // conspiracies in the command zone
-        val faceDown = s.objects.values.filter { it.owner == player && it.faceDown && (it.zone == Zone.Battlefield || it.zone == Zone.Stack ||
-            it.zone == Zone.Command) }.map { it.id }
-        if (faceDown.isNotEmpty()) recorder.record(Change.Happened(GameEvent.Revealed(player, faceDown)))
+        revealFaceDown(recorder, player)
         // Every object they own leaves the game
         val owned = s.objects.values.filter { it.owner == player && it.zone != Zone.Outside }.map { it.id }
         removeSpells(recorder, owned)
@@ -230,6 +230,13 @@ internal object GameEnd {
             p.copy(passes = p.passes - if (player in passedBefore(s, holder, p.passes, player)) 1 else 0)
         }
         if (after != p) recorder.record(Changes.priority(s, after, if (after.holder != holder) listOf(Meaning.PriorityGranted) else emptyList()))
+    }
+
+    /** [owner]'s face-down permanents, spells and conspiracies are revealed to all players (CR 708.9, 702.106e). */
+    private fun revealFaceDown(recorder: Recorder, owner: PlayerId) {
+        val faceDown = recorder.state.objects.values.filter { it.owner == owner && it.faceDown && (it.zone == Zone.Battlefield ||
+            it.zone == Zone.Stack || it.zone == Zone.Command) }.map { it.id }
+        if (faceDown.isNotEmpty()) recorder.record(Change.Happened(GameEvent.Revealed(owner, faceDown)))
     }
 
     /** CR 727.4: when [player], leaving, has the initiative, the active player takes it at the same time; if the active player is

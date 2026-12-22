@@ -188,8 +188,8 @@ class MomChunk17DamageDestroyDrawAndMoreTest {
         Keyword.Flash,
         Keyword.Flying,
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))),
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You),
-            affects = Objects.Each(and(cardFilter, or(kw(Keyword.Flash), kw(Keyword.Flying)), inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, resultingSpell = or(kw(Keyword.Flash), kw(Keyword.Flying))),
+            affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
     )
 
     // CR 613.4c (+1/+1 to the other Knights only), 701.26 (tap)

@@ -127,8 +127,8 @@ class Mh1Chunk06bPaymentsRevealsAndGraveyardCastsTest {
     ) parsesTo abilities(
         Keyword.Flying,
         static(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, perTurn = 1, holder = PlayerFilter.You,
-            then = Destination(Zone.Exile), thenInsteadOf = Zone.Graveyard),
-            affects = Objects.Each(and(or(instant, sorcery), inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))),
+            then = Destination(Zone.Exile), thenInsteadOf = Zone.Graveyard, resultingSpell = or(instant, sorcery)),
+            affects = Objects.Each(and(inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))),
             condition = Condition.YourTurn),
     )
 

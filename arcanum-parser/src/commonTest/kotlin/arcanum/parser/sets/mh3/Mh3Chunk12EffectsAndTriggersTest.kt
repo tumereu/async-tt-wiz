@@ -312,8 +312,8 @@ class Mh3Chunk12EffectsAndTriggersTest {
         """,
     ) parsesTo abilities(
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))),
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You),
-            affects = Objects.Each(and(creature, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, resultingSpell = creature),
+            affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         activated(cost(mana("{G}"), tap, arcanum.api.CostPart.TapObjects(arcanum.api.CostObjects.Choose(creature, n(2)))),
             Step.Choose(Choice.Objects(ObjectFilter.Any, n(1), n(1), from = Objects.Union(listOf(
                 Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))),

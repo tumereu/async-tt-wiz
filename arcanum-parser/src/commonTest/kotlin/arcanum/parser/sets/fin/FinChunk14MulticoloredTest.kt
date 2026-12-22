@@ -201,10 +201,11 @@ class FinChunk14MulticoloredTest {
         """,
     ) parsesTo abilities(
         Keyword.Lifelink,
-        static(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, holder = PlayerFilter.You, additionalCost = cost(CostPart.PayLife(n(3))),
+        // reaudit fixes 22, CR 601.3e: "artifact spells" is the spell's kind
+        static(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, holder = PlayerFilter.You, additionalCost = cost(CostPart.PayLife(n(3))), resultingSpell = artifact,
             spellGets = listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Affected), to = Zone.Battlefield),
                 modify = listOf(Modification.EntersWithCounters(finality, n(1)))))),
-            affects = Objects.Each(inYourGraveyard(artifact))),
+            affects = Objects.Each(inYourGraveyard())),
     )
 
     /** "for each opponent, tap up to one target nonland permanent that opponent controls" (one slot per opponent, CR 115.1) */

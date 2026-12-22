@@ -108,7 +108,9 @@ class TmtChunk06ClassesAndSagasTest {
         level("{1}{B}", 2, static(pt(1, 0), has(Keyword.Menace), affects = Objects.Each(creatureYouControl))),
         level("{B}", 3,
             static(has(sneak("{3}{B}")), affects = yourGraveyardCreatures),
-            static(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, holder = PlayerFilter.You, viaAlternative = Keyword.Sneak.Kind), affects = yourGraveyardCreatures)),
+            // reaudit fixes 22, CR 601.3e: "creature spells" is the spell's kind
+            static(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, holder = PlayerFilter.You, viaAlternative = Keyword.Sneak.Kind, resultingSpell = creature),
+                affects = Objects.Each(and(inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))))),
     )
 
     @Test

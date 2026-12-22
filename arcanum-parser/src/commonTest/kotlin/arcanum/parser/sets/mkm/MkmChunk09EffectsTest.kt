@@ -285,8 +285,8 @@ class MkmChunk09EffectsTest {
         """,
     ) parsesTo abilities(
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))),
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, perTurn = 1, holder = PlayerFilter.You),
-            affects = Objects.Each(and(creature, power(arcanum.api.Comparison.AtMost, 2), inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, perTurn = 1, holder = PlayerFilter.You, resultingSpell = and(creature, power(arcanum.api.Comparison.AtMost, 2))),
+            affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
     )
 
     // CR 608.2e: you choose for each player, then the lands are destroyed at once; CR 608.2h: "its controller" as the land last existed

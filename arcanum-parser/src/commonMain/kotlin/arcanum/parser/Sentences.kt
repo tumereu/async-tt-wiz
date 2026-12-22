@@ -19499,7 +19499,7 @@ internal class Sentences(
         val LOOK_PUT_ONE_INTO_HAND_REST_GRAVEYARD = Regex("""Look at the top (\w+) cards of your library(?:\. Put one of (?:them|those cards)|, then put one of those cards) into your hand and the rest into your graveyard\.""") // snc chunk 08: "those cards"
         val RETURN_THAT_CARD_UNDER_CONTROL = Regex("""Return (that card|it) under (your|its owner's) control( tapped)?(?: with (an?|two|three) (\S+) counters? on it)?\.""")
         val THEY_MAY_PAY = Regex("""(They|That player) may (pay \d+ life|pay (?:\{[^}]+\})+)\.""") // stx chunk 07: mana
-        val IF_THEY_DONT = Regex("""If they don't, (.+)""")
+        val IF_THEY_DONT = Regex("""If (?:they don't|that player doesn't), (.+)""") // grn chunk 03: "If that player doesn't, you draw three cards."
         val IF_YOU_DO_EXILES = Regex("""\bIf you do, (?:[^.]* )?exiles? [^.]+\.$""")
         val YOU_MAY_CHOOSE_FROM_IT = Regex("""You may choose (an? .+?) from it\.""")
         val TARGET_PLAYER_SACRIFICES_OTHER_THAN = Regex("""Target player sacrifices an? (.+?) of their choice other than enchanted creature\.""")
@@ -24016,6 +24016,14 @@ internal class Sentences(
             val opponent = if (m.groupValues[1].startsWith("D")) playersIn("defending player", context)?.also { context.lastPlayer = it } ?: return null
                 else context.targetOpponent()
             return listOf(Step.Pay(steps = had, payer = opponent, bind = "paid"))
+        }
+        // grn chunk 03: "Target opponent may have Risk Factor deal 4 damage to them." (that player decides, CR 608.2d; this object deals the damage;
+        // "If that player doesn't, …" reads [Condition.Did] of it)
+        Trk.TARGET_PLAYER_MAY_HAVE_SELF_DEAL_TO_THEM.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            val player = if (m.groupValues[1] == "opponent") context.targetOpponent() else context.targetPlayer()
+            val subject = m.groupValues[2].replaceFirstChar { it.uppercase() }
+            val had = effect("$subject deals ${m.groupValues[3]} to that player.", context) ?: return null
+            return listOf(Step.Pay(steps = had, payer = player, bind = "paid"))
         }
         // trk chunk 02: "Choose another target creature you control. For as long as Lwaxana Troi remains tapped, if a triggered ability of that
         // creature triggers, that ability triggers an additional time." (CR 603.2d; ends once it untaps or leaves, CR 611.2b)

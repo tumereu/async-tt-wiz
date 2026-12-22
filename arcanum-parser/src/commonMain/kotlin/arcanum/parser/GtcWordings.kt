@@ -90,7 +90,8 @@ internal object Gtc {
     // afr chunk 11: also "… to their owner's hand and you lose that much life."
     val RETURN_A_CARD_EXILED_WITH = Regex("""Return (a card|all cards) exiled with (.+?) to (?:its|their) owner's hand( and you lose that much life)?\.""")
     // khm chunk 07: also "Put all cards of the chosen type revealed this way into your hand and the rest on the bottom of your library in any order."
-    val PUT_REVEALED_INTO_HAND_REST_GRAVEYARD = Regex("""Put all (.+?) revealed this way into your hand and the rest (into your graveyard|on the bottom of your library in any order)\.""")
+    // war chunk 05: also "from among them" (Tamiyo, Collector of Tales)
+    val PUT_REVEALED_INTO_HAND_REST_GRAVEYARD = Regex("""Put all (.+?) (?:revealed this way|from among them) into your hand and the rest (into your graveyard|on the bottom of your library in any order)\.""")
     val SELF_GAINS_PROTECTION_OF_CHOICE = Regex("""(.+) gains protection from the color of your choice until end of turn\.""")
     val IT_HAS_QUOTED = Regex("""It has "(.+)"\.?""")
     val RETURN_A_CARD_NAMED = Regex("""Return a card named (.+) from your graveyard to the battlefield\.""")

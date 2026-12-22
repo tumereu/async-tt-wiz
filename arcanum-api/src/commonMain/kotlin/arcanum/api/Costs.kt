@@ -228,7 +228,13 @@ sealed interface ManaKind {
     /** [amount] mana of one colour among [colors] (two or more, "the chosen color" through [ColorRef.Chosen], "a color
      * among exiled cards" through [ColorRef.Of]; all five when null). [combination]: any combination of those colours
      * instead of one colour. */
-    @Serializable @SerialName("choose") data class Choose(val amount: Value, val colors: List<ColorRef>? = null, val combination: Boolean = false) : ManaKind
+    @Serializable @SerialName("choose") data class Choose(
+        val amount: Value, val colors: List<ColorRef>? = null, val combination: Boolean = false,
+        // war
+        /** With [combination]: no two of the mana the same colour ("Add two mana of different colors", CR 106.1a); never more mana than
+         * colours to choose from. */
+        val different: Boolean = false,
+    ) : ManaKind
     /** [amount] mana of any colour/type a land matching [filter] could produce (Reflecting Pool style). */
     @Serializable @SerialName("as-could") data class AsCouldProduce(val filter: ObjectFilter, val amount: Value) : ManaKind
     // ecl

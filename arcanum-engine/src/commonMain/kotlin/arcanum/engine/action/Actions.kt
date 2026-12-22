@@ -487,7 +487,8 @@ internal object Actions {
         moves.filter { it.attacking != null && it.to == Zone.Battlefield }.forEach { m ->
             val combat = act.state.combat ?: return@forEach
             val after = all.first { it.before.id == m.id }.after.id
-            act.record(Change.Combat(combat, combat.copy(attackers = combat.attackers + arcanum.engine.state.Attacker(after, m.attacking!!))))
+            act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat,
+                listOf(arcanum.engine.combat.Combat.attacker(act.state, { o -> act.controllerOf(o) }, after, m.attacking!!)))))
         }
         act.record(Change.ZoneChange(all))
         // rvr: put onto the battlefield blocking an attacking creature (CR 509.4): blocking only if that creature still attacks and its
@@ -499,7 +500,7 @@ internal object Actions {
             val moved = all.first { it.before.id == m.id }.after
             val controller = m.controller ?: act.state.obj(m.id)?.owner
             val board = act.board()
-            if (controller == null || arcanum.engine.combat.Battles.defender(act.state, { board.controller(it) }, attacker.target) != controller) return@forEach
+            if (controller == null || (attacker.defender ?: arcanum.engine.combat.Battles.defender(act.state, { board.controller(it) }, attacker.target)) != controller) return@forEach
             act.record(Change.Combat(combat, combat.copy(
                 attackers = combat.attackers.map { if (it.id == attacker.id) it.copy(blocked = true) else it },
                 blockers = combat.blockers + arcanum.engine.state.Blocker(moved.id, listOf(attacker.id), controller))))
@@ -1277,7 +1278,8 @@ internal object Actions {
             val combat = act.state.combat ?: return@forEach
             if (combat.attackers.any { it.id == id }) return@forEach
             val to = arcanum.engine.resolution.Effects.chosenAttackTarget(act, act.controllerOf(id) ?: return@forEach, cause.source) ?: return@forEach
-            act.record(Change.Combat(combat, combat.copy(attackers = combat.attackers + arcanum.engine.state.Attacker(id, to))))
+            act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat,
+                listOf(arcanum.engine.combat.Combat.attacker(act.state, { o -> act.controllerOf(o) }, id, to)))))
         }
         return prepared.map { p -> p?.tokens.orEmpty().map { it.id } }
     }

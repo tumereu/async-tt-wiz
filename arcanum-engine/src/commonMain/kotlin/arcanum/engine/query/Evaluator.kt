@@ -417,8 +417,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val attackers = objects(players.attackers)
             // dmu sweep: one no longer attacking names the player it attacked before it was removed from combat (CR 508.5)
             // The controller of the planeswalker, or the protector of the battle (CR 506.2, 310.9d)
+            // reaudit cr 01: the one defending against it as it began attacking a planeswalker or battle, also once that was removed from
+            // combat (CR 802.2a)
             attackers.mapNotNull { id -> state.combat?.attackers?.firstOrNull { it.id == id } ?: attackedBefore(id) }
-                .mapNotNull { arcanum.engine.combat.Battles.defender(state, ::controllerOf, it.target) }.distinct()
+                .mapNotNull { it.defender ?: arcanum.engine.combat.Battles.defender(state, ::controllerOf, it.target) }.distinct()
         }
         // mom: the player protecting each battle (CR 310.8)
         is Players.ProtectorOf -> objects(players.battles).mapNotNull { state.obj(it)?.protector }.distinct()
@@ -546,7 +548,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // msh: the only creature declared as an attacker in this combat (CR 506.5)
             // mkm: declared as an attacker this combat, still attacking or not (CR 506.4)
             ObjectFilter.AttackedThisCombat -> state.combat != null && state.turn.step != arcanum.api.TurnStep.BeginningOfCombat && declaredThisCombat(id)
-            ObjectFilter.AttackingAlone -> state.combat?.attackers.orEmpty().any { it.id == id } && attackedAlone(id)
+            // reaudit cr 01: CR 506.5: attacking, and no other creature is, whatever was declared
+            ObjectFilter.AttackingAlone -> state.combat?.attackers.orEmpty().map { it.id } == listOf(id)
             // msh: a target of one of these spells or abilities (CR 115.1)
             is ObjectFilter.TargetedBy -> objects(filter.objects).any { item ->
                 state.stackItems[item]?.targets?.values.orEmpty().any { refs -> refs.any { it == TargetRef.Object(id) } }
@@ -1139,15 +1142,6 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         val declared = (events[at] as arcanum.engine.change.Change.Combat).after?.attackers.orEmpty()
         if (recorded.isEmpty() && declared.isNotEmpty()) { board.readingPowerToughness(); return declared.sumOf { board.characteristics(it.id)?.power ?: 0 } }
         return recorded.sumOf { it.power }
-    }
-
-    private fun attackedAlone(id: ObjectId): Boolean {
-        val declared = state.eventsOf(state.turn.number).lastOrNull { c ->
-            c is arcanum.engine.change.Change.Combat && arcanum.engine.change.Meaning.AttackersDeclared in c.meanings
-        } as? arcanum.engine.change.Change.Combat ?: return false
-        val before = declared.before?.attackers.orEmpty().map { it.id }.toSet()
-        val now = declared.after?.attackers.orEmpty().filter { it.id !in before }
-        return now.singleOrNull()?.id == id
     }
 
     /** Mana value; X counts its announced value on the Stack (CR 202.3e), also for a spell that has left the Stack and is

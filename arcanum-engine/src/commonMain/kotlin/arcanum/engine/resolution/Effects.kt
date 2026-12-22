@@ -283,8 +283,11 @@ internal object Effects {
                 val indirect = arcanum.engine.action.Phasing.attachedTo(act.state, all)
                 val phased = all - indirect
                 arcanum.engine.action.Phasing.phaseOutIndirectly(act.recorder, indirect)
+                // reaudit cr 01: each phases in during the untap step of the player who controls it now (CR 502.1, 702.26a)
+                val controllers = phased.associateWith { act.controllerOf(it) }
                 phased.forEach {
                     Actions.tapStatus(act, it, StatusFlag.PhasedOut, true, listOf(Meaning.PhasedOut))
+                    controllers[it]?.let { p -> arcanum.engine.action.Phasing.phasedOutUnder(act.recorder, it, p) }
                     if (until != null) arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOut.key, arcanum.engine.state.ObjectStatus.HeldPhasedOut)?.let(act::record)
                 }
                 // dmu: "It can't phase in for as long as you control this Saga" (CR 611.2b: if you no longer control it, the hold does nothing)
@@ -308,6 +311,7 @@ internal object Effects {
                     Actions.tapStatus(act, it, StatusFlag.PhasedOut, false, listOf(Meaning.PhasedIn))
                     arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOut.key, null)?.let(act::record)
                     arcanum.engine.change.Changes.status(act.state, it, "held-phased-out-while", null)?.let(act::record)
+                    arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.PhasedOutUnder.KEY, null)?.let(act::record)
                 }
                 // m21: what phased out with them phases in with them (CR 702.26g)
                 arcanum.engine.action.Phasing.phaseInAttached(act.recorder, phasing)
@@ -1280,10 +1284,10 @@ internal object Effects {
             val already = act.state.combat?.attackers.orEmpty().map { it.id }.toSet()
             val attackers = created.filter { it !in already }.mapNotNull { id ->
                 val to = attacking ?: chosenAttackTarget(act, act.controllerOf(id) ?: scope.actor, scope.self)
-                to?.let { arcanum.engine.state.Attacker(id, it) }
+                to?.let { arcanum.engine.combat.Combat.attacker(act.state, { o -> act.controllerOf(o) }, id, it) }
             }
             val combat = act.state.combat
-            if (combat != null && attackers.isNotEmpty()) act.record(Change.Combat(combat, combat.copy(attackers = combat.attackers + attackers)))
+            if (combat != null && attackers.isNotEmpty()) act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat, attackers)))
         }
         scope.bind(bind, NamedValue.Objects(created))
     }

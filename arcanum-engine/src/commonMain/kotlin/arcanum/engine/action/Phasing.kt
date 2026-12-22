@@ -29,6 +29,13 @@ internal object Phasing {
         return found
     }
 
+    // reaudit cr 01
+    /** [id] has just phased out directly under [player]'s control: it phases in during that player's untap step (CR 502.1, 702.26a). */
+    fun phasedOutUnder(recorder: Recorder, id: ObjectId, player: arcanum.engine.state.PlayerId) {
+        val status = ObjectStatus.PhasedOutUnder(player)
+        Changes.status(recorder.state, id, status.key, status)?.let(recorder::record)
+    }
+
     /** [indirect] phase out with the permanents they are attached to (CR 702.26g). */
     fun phaseOutIndirectly(recorder: Recorder, indirect: Collection<ObjectId>) = indirect.forEach { id ->
         val o = recorder.state.obj(id)?.takeIf { !it.phasedOut && it.zone == Zone.Battlefield } ?: return@forEach

@@ -9,6 +9,7 @@ import arcanum.api.Zone
 import arcanum.engine.casting.Snapshot
 import arcanum.engine.input.Attack
 import arcanum.engine.input.Block
+import arcanum.engine.state.Attacker
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
 import arcanum.engine.state.TargetRef
@@ -47,6 +48,11 @@ internal object CombatRules {
 
     /** The defending player of an attack on [target] (CR 506.2, 310.9d). */
     fun defenderOf(snap: Snapshot, target: TargetRef): PlayerId? = Battles.defender(snap.state, { snap.board.controller(it) }, target)
+
+    // reaudit cr 01
+    /** The defending player for [attack]: the one defending against it as it began attacking a planeswalker or battle, also after that
+     * was removed from combat (CR 506.4c, 802.2a), else the player it attacks. */
+    fun defenderOf(snap: Snapshot, attack: Attacker): PlayerId? = attack.defender ?: defenderOf(snap, attack.target)
 
     /** CR 508.1a, c: [id] could attack [target] (any target when null): an untapped creature [player] controls, not
      * summoning sick unless it has haste (CR 302.6), not restricted (defender, "can't attack"). */
@@ -115,8 +121,8 @@ internal object CombatRules {
     fun requiredAttack(snap: Snapshot, player: PlayerId): List<Attack> =
         attackRequirements(snap, player).takeIf { it.isNotEmpty() }?.let { mostObeyedAttack(snap, player, it).second }.orEmpty()
 
-    /** CR 508.1a–c: the restrictions; adding attackers never mends a broken one. */
-    private fun attackRestriction(snap: Snapshot, player: PlayerId, attacks: List<Attack>): String? {
+    /** CR 508.1a–c: the restrictions; adding attackers mends only "can't attack alone", checked only on a [whole] declaration. */
+    private fun attackRestriction(snap: Snapshot, player: PlayerId, attacks: List<Attack>, whole: Boolean = true): String? {
         if (attacks.map { it.attacker }.distinct().size != attacks.size) return "A creature attacks only once"
         attacks.forEach { a -> if (!canAttack(snap, player, a.attacker, a.target)) return "${a.attacker} can't attack ${a.target}" }
         enlistProblem(snap, player, attacks)?.let { return it }
@@ -128,7 +134,7 @@ internal object CombatRules {
         }
         // CR 508.1c: "can't attack alone"
         attacks.singleOrNull()?.let { a ->
-            if (mechanics(snap, a.attacker).any { it.mechanic == Mechanic.CantAttackAlone }) return "${a.attacker} can't attack alone"
+            if (whole && mechanics(snap, a.attacker).any { it.mechanic == Mechanic.CantAttackAlone }) return "${a.attacker} can't attack alone"
         }
         // dgm: CR 508.1c: "can only attack alone"
         if (attacks.size > 1) attacks.firstOrNull { a -> mechanics(snap, a.attacker).any { it.mechanic == Mechanic.CanOnlyAttackAlone } }?.let { a ->
@@ -291,14 +297,26 @@ internal object CombatRules {
             }
         }
 
+    /** Creatures that must attack choose among what they could attack; reaudit cr 01: when one of them can't attack alone, others join
+     * as its company (CR 508.1c example, 508.1d: declarations adding creatures without requirements count), as few as it needs. */
     private fun mostObeyedAttack(snap: Snapshot, player: PlayerId, requirements: List<AttackRequirement>): Pair<Int, List<Attack>> {
         val targets = attackTargets(snap, player)
-        val choices = requirements.map { it.creature }.distinct().map { id ->
-            // CR 508.1d: a cost to attack needn't be paid to obey a requirement
-            targets.filter { canAttack(snap, player, id, it) && attackCosts(snap, listOf(Attack(id, it))).isEmpty() }
-                .map { t -> Attack(id, t) to requirements.count { it.creature == id && it.obeyedBy(t) } }
+        val required = requirements.map { it.creature }.distinct()
+        // CR 508.1d: a cost to attack needn't be paid to obey a requirement
+        fun free(id: ObjectId) = targets.filter { canAttack(snap, player, id, it) && attackCosts(snap, listOf(Attack(id, it))).isEmpty() }
+        val alone = required.any { id -> mechanics(snap, id).any { it.mechanic == Mechanic.CantAttackAlone } }
+        val helpers = if (!alone) emptyList() else snap.state.battlefield.filter { it !in required && free(it).isNotEmpty() }
+        val choices = required.map { id -> free(id).map { t -> Attack(id, t) to requirements.count { it.creature == id && it.obeyedBy(t) } } } +
+            helpers.map { id -> free(id).map { t -> Attack(id, t) to 0 } }
+        val (most, found) = mostObeyed(choices, { attackRestriction(snap, player, it, whole = false) == null },
+            { attackRestriction(snap, player, it, whole = true) == null })
+        // The least company that still makes it legal
+        var least = found
+        helpers.forEach { h ->
+            val without = least.filter { it.attacker != h }
+            if (without.size < least.size && attackRestriction(snap, player, without) == null) least = without
         }
-        return mostObeyed(choices, { attackRestriction(snap, player, it) == null }, { true })
+        return most to least
     }
 
     /** Declarations searched for the most requirements before taking the best found (a guard against huge boards). */
@@ -344,8 +362,9 @@ internal object CombatRules {
         if (snap.view[blocker]?.characteristics?.isType(CardType.Battle) == true) return false
         val attack = snap.state.combat?.attackers?.firstOrNull { it.id == attacker } ?: return false
         if (!onBattlefield(snap, attacker)) return false
-        // CR 310.9c: only a battle's protector blocks the creatures attacking it
-        if (defenderOf(snap, attack.target) != player) return false
+        // CR 310.9c: only a battle's protector blocks the creatures attacking it; reaudit cr 01: one whose planeswalker or battle was removed
+        // from combat may still be blocked by the player defending against it (CR 506.4c, 802.2a)
+        if (defenderOf(snap, attack) != player) return false
         val blockerOk = mechanics(snap, blocker).none { applied ->
             val e = snap.evaluator(applied.controller, self = applied.source ?: blocker, names = applied.names)
             when (val m = applied.mechanic) {
@@ -474,7 +493,7 @@ internal object CombatRules {
      * battles (310.9d). */
     fun defendingPlayers(snap: Snapshot): List<PlayerId> {
         val combat = snap.state.combat ?: return emptyList()
-        val players = combat.attackers.mapNotNull { a -> defenderOf(snap, a.target) }.toSet()
+        val players = combat.attackers.mapNotNull { a -> defenderOf(snap, a) }.toSet()
         return snap.state.apnap().filter { it in players && !snap.state.player(it).lost }
     }
 }

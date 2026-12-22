@@ -276,28 +276,25 @@ class SpmChunk06CopiesAndElsewhereTest {
         ),
         activated(
             cost(tap),
-            Step.Choose(
-                choice = Choice.Objects(
-                    filter = and(
-                        artifact,
-                        inZone(Zone.Hand),
-                        ObjectFilter.OwnedBy(PlayerFilter.You),
-                        ObjectFilter.ManaValue(
-                            comparison = Comparison.AtMost,
-                            value = Value.Of(
-                                property = NumericProperty.Counters(CounterKind.Named("ingenuity")),
-                                objects = Objects.Self,
-                                how = Combine.Single,
-                            ),
+            // reaudit fixes 02: the spell's type and mana value, judged on the face it is cast as (CR 601.3e)
+            doing(Effect.Cast(
+                objects = Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))),
+                how = PlayKind.Cast,
+                withoutPaying = true,
+                caster = Players.You,
+                upTo = 1,
+                resultingSpell = and(
+                    artifact,
+                    ObjectFilter.ManaValue(
+                        comparison = Comparison.AtMost,
+                        value = Value.Of(
+                            property = NumericProperty.Counters(CounterKind.Named("ingenuity")),
+                            objects = Objects.Self,
+                            how = Combine.Single,
                         ),
                     ),
-                    min = n(0),
-                    max = n(1),
                 ),
-                bind = "chosen",
-                chooser = Players.You,
-            ),
-            doing(Effect.Cast(objects = Objects.Bound("chosen"), how = PlayKind.Cast, withoutPaying = true, caster = Players.You)),
+            )),
         ),
     )
 

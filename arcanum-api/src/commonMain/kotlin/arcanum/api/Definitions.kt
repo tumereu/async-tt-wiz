@@ -335,6 +335,10 @@ data class Modes(
     /** "You may choose two": no mode at all, or exactly [min] of them; a triggered ability with none chosen is removed from the
      * Stack (CR 700.2b, 603.3c). */
     val optional: Boolean = false,
+    // reaudit fixes 02
+    /** When [maxIf] holds, at least this many modes instead of [min]: "choose any number instead" is 0, as "any number" includes
+     * zero (CR 107.1c, 601.4); null: [min]. */
+    val minIfCount: Int? = null,
 )
 
 /** One mode. [extraCost] is paid for choosing it (spree, CR 702.172). A target slot of a mode not chosen is empty: the

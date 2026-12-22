@@ -109,9 +109,9 @@ class FinChunk15ArtifactsLandsAndMeldTest {
     ) parsesTo abilities(
         static(pt(3, 2), affects = equipped),
         triggered(on(EventPattern.Damage(ObjectFilter.Is(equipped), RecipientFilter(players = PlayerFilter.Any), combat = true)), draw(1),
-            Step.Choose(Choice.Objects(and(not(land), manaValue2(Value.EventAmount), inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), n(0), n(1)),
-                bind = "chosen", chooser = Players.You),
-            doing(Effect.Cast(Objects.Bound("chosen"), PlayKind.Cast, withoutPaying = true, caster = Players.You))),
+            // reaudit fixes 02: the spell's mana value, judged on the face it is cast as (CR 601.3e)
+            doing(Effect.Cast(Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))), PlayKind.Cast, withoutPaying = true, caster = Players.You, upTo = 1,
+                resultingSpell = manaValue2(Value.EventAmount)))),
         Keyword.Equip(manaCost("{2}")),
     )
 

@@ -551,6 +551,11 @@ data class Destination(
     /** Names bound earlier in the ability (by a cost's `remember` or a step) whose objects the permanent keeps as its card memory
      * under the same names as it enters ("the exiled cards used to craft it", CR 702.167c, 607.2a). */
     val keeps: List<String> = emptyList(),
+    // m19
+    /** With [faceDown] onto the battlefield: the characteristics the instruction lists for the face-down permanent ("They're 5/5
+     * artifact creatures."), its only ones and its copiable values while it stays face down (CR 708.2); null: a 2/2 creature with no
+     * text, name, subtypes or mana cost (CR 708.2a). */
+    val faceDownAs: FaceDefinition? = null,
 )
 
 /** [amount] counters of [kind]. */

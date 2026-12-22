@@ -72,8 +72,9 @@ internal object Targets {
      * spell or ability itself and, for "hexproof from", its source) and protection (CR 702.16b: against the spell or the
      * ability's source).
      */
-    /** [applied] comes from a hexproof keyword's expansion (CR 702.11). */
+    /** [applied] comes from a hexproof keyword's expansion (CR 702.11), or is a player's hexproof (702.11c, m19). */
     fun fromHexproof(view: arcanum.engine.view.View, applied: arcanum.engine.view.AppliedMechanic): Boolean {
+        if ((applied.mechanic as? Mechanic.CantBeTargeted)?.hexproof == true) return true
         val expansion = applied.origin as? arcanum.engine.view.AbilityOrigin.Expansion ?: return false
         val holder = applied.source ?: return false
         return view[holder]?.characteristics?.abilities.orEmpty().any {

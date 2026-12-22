@@ -349,6 +349,8 @@ class ExampleCardsTest {
                 Step.Choose(Choice.Color(), bind = "colour", chooser = Players.You), step))))), affects = Affected.Objects(Objects.Self))))))
         assertEquals(emptyList(), DefinitionChecks.problems(land(Step.Modify(Modification.EntersTapped))))
         assertEquals(1, DefinitionChecks.problems(land(Step.Do(Effect.Tap(Objects.Self)))).size)
+        // CR 614.1c: "As this creature enters, put a phylactery counter on an artifact you control" is part of the replacement (m19)
+        assertEquals(emptyList(), DefinitionChecks.problems(land(Step.Do(Effect.PutCounters(Objects.Self, CounterKind.Named("phylactery"), Value.Fixed(1))))))
         // CR 614.1c, 114.2: "As this enters, you get an emblem with …" is part of the replacement, alone too
         val emblem = Step.Do(Effect.CreateEmblem(emptyList(), Players.You))
         assertEquals(emptyList(), DefinitionChecks.problems(land(emblem)))

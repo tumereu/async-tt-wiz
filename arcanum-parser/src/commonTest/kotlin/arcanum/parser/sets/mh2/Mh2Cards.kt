@@ -269,7 +269,7 @@ fun equip(text: String): Keyword = Keyword.Equip(manaCost(text))
 /** "Whenever one or more +1/+1 counters are put on this creature" (once for the event, CR 122.6). */
 val countersPutOnSelf: Trigger = Trigger.On(EventPattern.CountersPut(isSelf, p1p1), oneOrMore = true)
 /** "you" as a player can't be the target of spells or abilities your opponents control: hexproof for players (CR 702.11c). */
-val playerHexproof: Mechanic = Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent))
+val playerHexproof: Mechanic = Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent), hexproof = true)
 /** "that creature", "it": the event's object (the creature a trigger is about). */
 val thatCreature: Objects = Objects.EventObject(arcanum.api.EventRole.Object)
 val nontoken: ObjectFilter = ObjectFilter.Not(token)

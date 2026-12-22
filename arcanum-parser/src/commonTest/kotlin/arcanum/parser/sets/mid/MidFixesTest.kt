@@ -26,7 +26,7 @@ class MidFixesTest {
         ) to abilities(
             Keyword.Flying,
             Keyword.DoubleStrike,
-            playerStatic(Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent))),
+            playerStatic(Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent), hexproof = true)),
             static(Mechanic.Replacement(EventPattern.LifeTotalReduced(PlayerFilter.You, 0), instead = Instructions(steps = listOf(
                 doing(Effect.Transform(Objects.Self, bind = "transformed")),
                 doing(Effect.SetLife(Players.You, n(3))),
@@ -47,7 +47,7 @@ class MidFixesTest {
             """,
         ) to abilities(
             Keyword.Flying,
-            playerStatic(Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent))),
+            playerStatic(Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent), hexproof = true)),
             static(Mechanic.SetPowerToughness(Value.LifeOf(Players.You), Value.LifeOf(Players.You)), characteristicDefining = true),
             triggered(attacksSelf, doing(Effect.SetLife(Players.You, Value.Times(Value.LifeOf(Players.You), 2)))),
         ),

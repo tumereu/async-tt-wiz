@@ -163,8 +163,11 @@ sealed interface Mechanic {
     /** Can't be the target of spells or abilities matching [by], matched against the spell or ability itself (its
      * controller is the ability's controller), whose source matches [fromSource] when given (the spell itself, or the
      * object an ability came from). Hexproof: by = controlled by an opponent (CR 702.11b); hexproof from a quality adds
-     * fromSource = that quality (702.11d); shroud: by = any (702.18a). */
-    @Serializable @SerialName("cant-be-targeted") data class CantBeTargeted(val by: ObjectFilter, val fromSource: ObjectFilter? = null) : Mechanic
+     * fromSource = that quality (702.11d); shroud: by = any (702.18a). [hexproof] (m19): a player's hexproof ("You have hexproof.", with
+     * [fromSource] hexproof from a quality; CR 702.11c, d), which [TargetableDespiteHexproof] lifts as it does an object's hexproof keyword. */
+    @Serializable @SerialName("cant-be-targeted") data class CantBeTargeted(
+        val by: ObjectFilter, val fromSource: ObjectFilter? = null, val hexproof: Boolean = false,
+    ) : Mechanic
     @Serializable @SerialName("phasing") data object Phasing : KeywordOnly
     /** The affected objects can be the targets of spells and abilities as though they didn't have hexproof (CR 702.11b): the
      * targeting restriction of their hexproof keywords doesn't apply; only for spells and abilities matching [by] when given

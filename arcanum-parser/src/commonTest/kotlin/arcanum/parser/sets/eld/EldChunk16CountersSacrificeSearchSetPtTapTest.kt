@@ -47,15 +47,17 @@ class EldChunk16CountersSacrificeSearchSetPtTapTest {
         triggered(youCast(and(creature, spellFilter, ObjectFilter.HasAdventure)), counters(Objects.Self)),
     )
 
-    // CR 716.2, 701.21a (sacrifice), 603.12 (reflexive trigger), 111.1 (tokens), 205.3m
+    // CR 716.2, 701.21a (sacrifice), 603.12 (reflexive trigger), 111.1 (tokens), 205.3m; reaudit2: the reflexive trigger only if it was
+    // sacrificed (CR 603.12)
     @Test
     fun flaxenIntruder() = cardFaces(Layout.Adventure,
         card(name = "Gloomy Intruder", cost = "{G}", type = "Creature — Human Berserker", pt = "1/2", text = """
             Whenever this creature deals combat damage to a player, you may sacrifice it. When you do, destroy target artifact or enchantment.
         """) to abilities(
             triggered(combatDamageToAPlayer,
-                Step.May(listOf(Step.Do(Effect.Sacrifice(Objects.Self, by = Players.You)),
-                    reflexive(destroy(target("permanent")), targets = listOf(slot("permanent", or(artifact, enchantment))))), Players.You)),
+                Step.May(listOf(Step.Do(Effect.Sacrifice(Objects.Self, postBind = "done this way", by = Players.You)),
+                    Step.If(Condition.NonEmpty("done this way"), then = listOf(
+                        reflexive(destroy(target("permanent")), targets = listOf(slot("permanent", or(artifact, enchantment))))))), Players.You)),
         ),
         card(name = "Welcome Hearth", cost = "{5}{G}{G}", type = "Sorcery — Adventure", text = "Create three 2/2 green Bear creature tokens.") to abilities(
             spell(create(creatureToken("Bear", listOf(Color.Green), 2, 2), n(3))),

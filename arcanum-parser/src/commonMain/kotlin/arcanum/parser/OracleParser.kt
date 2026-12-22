@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 281
+    const val VERSION: Int = 282
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -281,9 +281,15 @@ object OracleParser {
             }
             // eoe chunk 01: a station symbol and the abilities of its striation, "N+ | [abilities]" (CR 722.2a): "As long as this permanent
             // has N or more charge counters on it, it has [abilities]." Its P/T box is added by [parse]. An unread line stays printed text.
+            // reaudit2: the lines printed after it, up to the next station symbol, are abilities of its striation too (CR 722.2, 722.4: only an
+            // ability not preceded by a station symbol is treated normally); a striation with an unread line stays printed text as a whole.
             STATION_SYMBOL.matchEntire(line)?.let { m ->
-                result += stationSymbol(m.groupValues[1].toInt(), m.groupValues[2], sentences) ?: Ability.Unparsed(raw.trim())
-                raws += raw.trim()
+                val more = mutableListOf<String>()
+                while (i < lines.size && !STATION_SYMBOL.matches(REMINDER.replace(lines[i], "").trim())) more += lines[i++].trim()
+                val printed = (listOf(raw.trim()) + more).joinToString("\n")
+                val bodies = listOf(m.groupValues[2]) + more.map { plainNumbers(dotless(REMINDER.replace(it, "").trim(), self)) }
+                result += stationSymbol(m.groupValues[1].toInt(), bodies, sentences) ?: Ability.Unparsed(printed)
+                raws += printed
                 continue
             }
             // blb chunk 06: "Choose up to five {P} worth of modes. You may choose the same mode more than once." and its
@@ -727,10 +733,10 @@ object OracleParser {
         return Ability.Static(mechanics, condition = condition, affects = Affected.Objects(Objects.Self))
     }
 
-    /** eoe chunk 01: a station symbol's static ability (CR 722.2a) granting the abilities of its striation (the static keeps the printed
-     * line as its text); null when one can't be read. */
-    private fun stationSymbol(threshold: Int, body: String, sentences: Sentences): Ability? {
-        val granted = keywordLine(body) ?: sentences.multi(body) ?: listOf(sentences.line(body) ?: return null)
+    /** eoe chunk 01: a station symbol's static ability (CR 722.2a) granting the abilities of its striation, [bodies] one printed line each
+     * (the static keeps the printed lines as its text); null when one can't be read. */
+    private fun stationSymbol(threshold: Int, bodies: List<String>, sentences: Sentences): Ability? {
+        val granted = bodies.flatMap { body -> keywordLine(body) ?: sentences.multi(body) ?: listOf(sentences.line(body) ?: return null) }
         if (granted.any { it is Ability.Unparsed }) return null
         return Ability.Static(listOf(arcanum.api.Mechanic.GainAbilities(granted)), affects = Affected.Objects(Objects.Self),
             condition = stationed(threshold))

@@ -244,10 +244,12 @@ internal object Filters {
         if (phrase.endsWith(" that wasn't cast from its owner's hand"))
             return all(noun(phrase.removeSuffix(" that wasn't cast from its owner's hand")) ?: return null, ObjectFilter.Not(ObjectFilter.WasCast(Zone.Hand)))
         if (phrase.endsWith(" that wasn't cast")) return all(noun(phrase.removeSuffix(" that wasn't cast")) ?: return null, ObjectFilter.Not(ObjectFilter.WasCast()))
-        // mh3 chunk 05: "noncreature spells you cast from exile": cast from that zone (CR 601.2a)
+        // mh3 chunk 05: "noncreature spells you cast from exile": cast from that zone (CR 601.2a); reaudit2: "from your hand/graveyard" is a card
+        // you own (CR 400.3), not one cast from another player's hand or graveyard
         SPELLS_YOU_CAST_FROM.matchEntire(phrase)?.let { m ->
             val zone = when (m.groupValues[2]) { "exile" -> Zone.Exile; "your hand" -> Zone.Hand; else -> Zone.Graveyard }
-            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.WasCast(from = zone))
+            val owned = if (zone == Zone.Exile) null else ObjectFilter.OwnedBy(PlayerFilter.You)
+            return all(*listOfNotNull(noun(m.groupValues[1]) ?: return null, ObjectFilter.WasCast(from = zone), owned).toTypedArray())
         }
         // dsk chunk 01: "creature spells you cast": spells a player cast are spells they control (CR 112.2)
         SPELLS_YOU_CAST.matchEntire(phrase)?.let { m -> return all(noun(m.groupValues[1] + " spell") ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You)) }

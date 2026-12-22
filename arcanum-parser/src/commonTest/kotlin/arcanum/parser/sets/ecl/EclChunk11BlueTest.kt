@@ -347,6 +347,7 @@ class EclChunk11BlueTest {
     )
 
     // CR 603.2: "during an opponent's turn" is checked as it would trigger
+    // reaudit2: "during an opponent's turn": the active player is an opponent, not merely "not your turn" (CR 800.4j, 102.3)
     @Test
     fun uninvitedPixie() = card(
         name = "Uninvited Pixie",
@@ -359,7 +360,7 @@ class EclChunk11BlueTest {
         pt = "2/1",
     ) parsesTo abilities(
         Keyword.Flying,
-        triggered(youCast(ObjectFilter.Any), doing(Effect.Surveil(Players.You, n(2))), triggersOnlyIf = Condition.Not(Condition.YourTurn)),
+        triggered(youCast(ObjectFilter.Any), doing(Effect.Surveil(Players.You, n(2))), triggersOnlyIf = Condition.PlayerMatches(Players.Active, PlayerFilter.Opponent)),
     )
 
     // CR 400.7: the permanents returned, as cards in their owners' hands

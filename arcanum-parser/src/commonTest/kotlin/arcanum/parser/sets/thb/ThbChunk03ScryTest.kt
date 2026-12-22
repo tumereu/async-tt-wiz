@@ -51,6 +51,7 @@ class ThbChunk03ScryTest {
     )
 
     // CR 603.2 (the first spell you cast that turn), CR 102.2 (any turn that isn't yours is an opponent's)
+    // reaudit2: "during an opponent's turn": the active player is an opponent, not merely "not your turn" (CR 800.4j, 102.3)
     @Test
     fun mischievousKitten() = card(
         name = "Mischievous Kitten",
@@ -64,7 +65,7 @@ class ThbChunk03ScryTest {
     ) parsesTo abilities(
         Keyword.Flying,
         Ability.Triggered(Trigger.On(listOf(EventPattern.Cast(spellFilter, PlayerFilter.You)), nthThisTurn = 1),
-            Instructions(steps = listOf(damage(1, eachOpponent), scry(1))), triggersOnlyIf = Condition.Not(Condition.YourTurn)),
+            Instructions(steps = listOf(damage(1, eachOpponent), scry(1))), triggersOnlyIf = Condition.PlayerMatches(Players.Active, PlayerFilter.Opponent)),
     )
 
     @Test

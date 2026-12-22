@@ -117,6 +117,11 @@ sealed interface Effect {
      * control", CR 608.2d). */
     @Serializable @SerialName("put-counters") data class PutCounters(
         val objects: Objects, val kind: CounterKind, val amount: Value, val distributed: Boolean = false,
+        // reaudit2
+        /** Names the objects at least one counter was actually put on, not those it couldn't be put on (one that left its zone, or a
+         * "can't" or replacement that put none): "If you put +1/+1 counters on five Dragons this way", "put a +1/+1 counter on it. When you
+         * do" (CR 609.3, 603.12). */
+        val postBind: String? = null,
     ) : Effect
     /** Remove [amount] counters of [kind] (any kind when null) from each of [objects]; [bind] names the number removed ("Draw
      * that many cards", dgm); mh3: also from each of [players] ("remove a counter from another target permanent or opponent": a player's

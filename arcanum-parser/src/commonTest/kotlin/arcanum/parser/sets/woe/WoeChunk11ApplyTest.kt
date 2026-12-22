@@ -64,6 +64,7 @@ class WoeChunk11ApplyTest {
     )
 
     // CR 601.2 (cast), 603.2, 115.1b ("up to one" target: min 0), 205.3m, 702.9a
+    // reaudit2: "during an opponent's turn": the active player is an opponent, not merely "not your turn" (CR 800.4j, 102.3)
     @Test
     fun dreamWreckers() = card(
         name = "Dream Wreckers",
@@ -77,7 +78,7 @@ class WoeChunk11ApplyTest {
     ) parsesTo abilities(
         Keyword.Flying,
         triggered(youCast(ObjectFilter.Any), pump(target("creature"), -1, -1), targets = listOf(slot("creature", creatureOpponentControls, min = 0)),
-            triggersOnlyIf = Condition.Not(Condition.YourTurn)),
+            triggersOnlyIf = Condition.PlayerMatches(Players.Active, PlayerFilter.Opponent)),
     )
 
     // CR 701.12 (gain control until end of turn, 611.2b), 502.3 (untap), 702.10 (haste), 205.3i (Food), 602.2

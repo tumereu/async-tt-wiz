@@ -12,7 +12,8 @@
 #   web      :webApp:webDist, the deployable web client
 #   e2e      the e2e smoke set (E2E_SMOKE below) plus the e2e test classes the merge adds or changes
 # A conflict only in gallery.tsv (branches append rows there) is resolved by keeping both sides' rows ordered by number
-# (scripts/lib/gallery-merge.py), unless both sides used one number.
+# (scripts/lib/gallery-merge.py), unless both sides used one number; one only in docs/backlog.md by dropping what either
+# side deleted; one only on the parser's VERSION line (OracleParser.kt; lanes bump it) by taking the higher plus one.
 # A merge that changes only documentation (docs/, release/notes/, *.md) runs only checkFeatureCatalog.
 # --light (set work's chunk merges, owner 2026-11-23: a chunk adds cards, the app's 30 minutes of checks after each one
 # are too slow): only the --extra checks run, no jvm, android, web or e2e stage; the set's close merges with the full
@@ -39,6 +40,7 @@
 # Exit 0 merged (or already in master); 2 usage or setup; 3 master or its checkout not ready; 4 conflict with master;
 # 5 a check failed. The train's tests: scripts/merge-gate-test.sh.
 set -u
+gate_lib=$(cd "$(dirname "$0")" && pwd)/lib # this copy's helpers (version-merge.py), whatever the merge's tree holds
 usage() { sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
 
 # The e2e smoke set: the core loop, a combat with its close animation (CMB-001), undo, the catch-up and the rewind on
@@ -177,20 +179,27 @@ fresh() { # the verify worktree at master: detached, kept between runs (its buil
 }
 gallery=androidApp/src/test/screenshots/gallery.tsv
 backlog=docs/backlog.md
+parser=arcanum-parser/src/commonMain/kotlin/arcanum/parser/OracleParser.kt
 # Branches add gallery rows at the end, so they clash there; both sides' rows are kept, ordered by number, unless both
 # used one number (a person picks then). Branches delete the backlog items they built, so neighbouring deletions clash; a
-# line either side deleted goes, one either side added stays.
+# line either side deleted goes, one either side added stays. Lanes bump the parser's VERSION, so they clash on that line:
+# when it is the file's only conflict, VERSION becomes the higher of the two plus one (scripts/lib/version-merge.py).
+# A conflict in any other file (or anything else in these) leaves the merge for a person.
 resolved() {
-    local file
-    for file in $(git -C "$wt" diff --name-only --diff-filter=U); do
+    local file files how
+    files=$(git -C "$wt" diff --name-only --diff-filter=U)
+    for file in $files; do case $file in "$gallery"|"$backlog"|"$parser") ;; *) return 1 ;; esac; done
+    for file in $files; do
         case $file in
-            "$gallery") python3 "$wt/scripts/lib/gallery-merge.py" "$wt/$gallery" 2>>"$log" || return 1 ;;
+            "$gallery") python3 "$wt/scripts/lib/gallery-merge.py" "$wt/$gallery" 2>>"$log" || return 1
+                how="both sides' rows kept, ordered by number" ;;
             "$backlog") git -C "$wt" checkout -q --conflict=diff3 -- "$backlog" &&
-                python3 "$wt/scripts/lib/backlog-merge.py" "$wt/$backlog" 2>>"$log" || return 1 ;;
-            *) return 1 ;;
+                python3 "$wt/scripts/lib/backlog-merge.py" "$wt/$backlog" 2>>"$log" || return 1
+                how="both sides' built items gone, new items kept" ;;
+            "$parser") how=$(python3 "$gate_lib/version-merge.py" "$wt/$parser" 2>>"$log") || return 1 ;;
         esac
         git -C "$wt" add "$file" || return 1
-        say "resolved $file: $([ "$file" = "$gallery" ] && echo "both sides' rows kept, ordered by number" || echo "both sides' built items gone, new items kept")"
+        say "resolved $file: $how"
     done
 }
 merged() { # merged <commit> <message>: the commit merged onto the verify worktree's HEAD; after a conflict the worktree

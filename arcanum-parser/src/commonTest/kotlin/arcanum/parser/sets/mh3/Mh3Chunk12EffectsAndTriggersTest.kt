@@ -198,7 +198,8 @@ class Mh3Chunk12EffectsAndTriggersTest {
             interveningIf = Condition.HappenedThisTurn(EventPattern.GainLife(PlayerFilter.You), atLeast = 1, measure = arcanum.api.Measure.Events)),
     )
 
-    // CR 603.7c: the delayed trigger is about the cards still exiled (CR 400.7); one Spawn for each card put into the graveyard
+    // CR 603.7c: the delayed trigger is about the cards still exiled (CR 400.7), its "if" an intervening one (CR 603.4: it doesn't trigger
+    // when none remain); one Spawn for each card put into the graveyard
     @Test
     fun peekBeyondReason() = card(
         name = "Peek Beyond Reason",
@@ -210,11 +211,10 @@ class Mh3Chunk12EffectsAndTriggersTest {
             Step.Do(Effect.Move(Objects.LibraryCards(Players.You, n(3), fromTop = true), Destination(Zone.Exile), postBind = "exiled")),
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
                 arcanum.api.Affected.Objects(Objects.Bound("exiled")), Duration.EndOfTurn)),
-            delayed(on(EventPattern.StepBegins(TurnStep.End, PlayerFilter.Any)),
-                Step.If(Condition.Exists(and(ObjectFilter.Is(Objects.Bound("exiled")), inZone(Zone.Exile)), atLeast = 1), then = listOf(
-                    move(Objects.Each(and(ObjectFilter.Is(Objects.Bound("exiled")), inZone(Zone.Exile))), Zone.Graveyard, postBind = "put"),
-                    create(eldraziSpawn, count = Value.Count(Objects.Each(and(ObjectFilter.Is(Objects.Bound("put")), inZone(Zone.Graveyard))))),
-                ))),
+            Step.Do(Effect.CreateDelayedTrigger(on(EventPattern.StepBegins(TurnStep.End, PlayerFilter.Any)), Instructions(steps = listOf(
+                move(Objects.Each(and(ObjectFilter.Is(Objects.Bound("exiled")), inZone(Zone.Exile))), Zone.Graveyard, postBind = "put"),
+                create(eldraziSpawn, count = Value.Count(Objects.Each(and(ObjectFilter.Is(Objects.Bound("put")), inZone(Zone.Graveyard))))),
+            )), interveningIf = Condition.Exists(and(ObjectFilter.Is(Objects.Bound("exiled")), inZone(Zone.Exile)), atLeast = 1))),
         ),
     )
 

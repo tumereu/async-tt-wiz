@@ -13,7 +13,9 @@ import kotlinx.serialization.Serializable
 sealed interface EventPattern {
     /** An object matching [objects] moves from [from] to [to] (null = any zone). "Enters" = to battlefield; "dies" =
      * put into a graveyard from the battlefield (CR 700.4). Roles [EventRole.Before] (last known information) and
-     * [EventRole.After] (the new object). Trigger conditions look back in time for leaving the battlefield, sacrifice,
+     * [EventRole.After] (the new object); grn: [EventRole.Object], the object the pattern tests, which is the new permanent for a move onto the
+     * battlefield and the object as it last existed for any other move ("that creature" of "Whenever another creature you control enters or
+     * dies", one ability with both events, CR 603.6a, 603.10a). Trigger conditions look back in time for leaving the battlefield, sacrifice,
      * leaving a graveyard, and an object all players can see put into a hand or library (CR 603.10a). Playing a land
      * is also [PlayLand]. */
     @Serializable @SerialName("zone-change") data class ZoneChange(
@@ -302,7 +304,8 @@ sealed interface EventPattern {
      * object (the objects the action names, as they last existed if they have left, CR 701.44c, 701.50b); [Players.EventPlayer] is
      * who did it (a permanent's controller, for what a permanent does); for scry and surveil, the event's amount is the cards looked at, which a short library makes fewer than N ("where X is the number of cards looked at while scrying this way"); for discover, it is N ("discover again for the same value", CR 701.57a).
      * As a [Mechanic.Replacement]'s event, an action a player is about to do with no object: [Modification.MultiplyAmount] has it done that many
-     * times ("If you would proliferate, proliferate twice instead", CR 614.1a). */
+     * times ("If you would proliferate, proliferate twice instead", CR 614.1a); for surveil, [Modification.AddAmount] adds to the cards looked at
+     * ("You may look at an additional two cards each time you surveil", grn), each such effect once (CR 614.5). */
     @Serializable @SerialName("keyword-action-done") data class KeywordActionDone(
         val action: KeywordActionKind, val players: PlayerFilter? = null, val objects: ObjectFilter? = null,
         /** lci: the card the action revealed matches this (null: any or none): "Whenever a creature you control explores a land card" (CR 701.44a). */

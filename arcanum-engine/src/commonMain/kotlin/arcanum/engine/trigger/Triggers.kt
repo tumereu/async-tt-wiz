@@ -109,8 +109,13 @@ internal object Triggers {
             val instances = instancesOf(e, state, dt.trigger, change)
             if (instances.isNotEmpty()) {
                 // CR 603.7a: its text is the creating ability's words for it (the trigger order and the Stack show it)
-                val ability = Ability.Triggered(dt.trigger, dt.instructions, text = dt.text)
-                (if (dt.repeats) instances else instances.take(1)).forEach { instance ->
+                val ability = Ability.Triggered(dt.trigger, dt.instructions, text = dt.text, interveningIf = dt.interveningIf)
+                // grn chunk 04: CR 603.4: with an intervening "if" it triggers only if that holds now (checked again as it resolves); its
+                // event having happened, it is used up either way (CR 603.7b)
+                val holding = instances.filter { instance ->
+                    dt.interveningIf?.let { Evaluator(ViewBoard(state, now), Context(dt.controller, dt.source, dt.names, event = instance)).holds(it) } ?: true
+                }
+                (if (dt.repeats) holding else holding.take(1)).forEach { instance ->
                     found += WaitingTrigger(dt.controller, ability, null, dt.source, dt.snapshots.firstOrNull { it.id == dt.source },
                         instance, delayedTrigger = dt.id, names = dt.names, snapshots = dt.snapshots, oneShot = dt.oneShot)
                 }

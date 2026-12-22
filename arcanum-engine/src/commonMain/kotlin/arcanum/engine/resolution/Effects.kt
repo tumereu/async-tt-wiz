@@ -337,7 +337,7 @@ internal object Effects {
             }
             is Effect.CreateDelayedTrigger -> createDelayed(scope, effect.trigger, effect.instructions, effect.duration, effect.repeats, laterTurn = effect.laterTurn,
                 inTurn = effect.inTurn?.let { (scope.names.values[it] as? NamedValue.Name)?.name ?: return },
-                inPhase = effect.inPhase?.let { (scope.names.values[it] as? NamedValue.Name)?.name ?: return })
+                inPhase = effect.inPhase?.let { (scope.names.values[it] as? NamedValue.Name)?.name ?: return }, interveningIf = effect.interveningIf)
             is Effect.RollDie -> {
                 val player = scope.players(effect.players).firstOrNull() ?: scope.actor
                 // afr: "instead roll that many dice plus one and ignore the lowest roll", once for each such replacement (CR 614.1a, 706.6)
@@ -1068,8 +1068,9 @@ internal object Effects {
     }
 
     /** CR 701.25: look at the top N, put any number into the graveyard and the rest on top in any order. */
-    private fun surveil(scope: Scope, player: PlayerId, n: Int, bind: String?, onTop: String? = null) {
+    private fun surveil(scope: Scope, player: PlayerId, count: Int, bind: String?, onTop: String? = null) {
         val act = scope.act
+        val n = lookedAtCount(scope, KeywordActionKind.Surveil, player, count)
         val top = act.state.player(player).library.take(n)
         // CR 701.25c, d: surveilling 0 is no event; surveilling with no library is, the actions being impossible
         if (top.isEmpty()) {
@@ -1089,6 +1090,24 @@ internal object Effects {
         act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Surveil, player, amount = top.size)))
         scope.bind(bind, NamedValue.Objects(moved.values.toList()))
         scope.bind(onTop, NamedValue.Objects(ordered))
+    }
+
+    /**
+     * grn chunk 04: how many cards [player] looks at to [kind] (scry or surveil) [count], after replacements of that action that change the number
+     * ("You may look at an additional two cards each time you surveil": [arcanum.api.Modification.AddAmount], optional), each applying once
+     * (CR 614.5, 616.1). Doing it 0 times is no event to replace (CR 701.22c, 701.25c).
+     */
+    private fun lookedAtCount(scope: Scope, kind: KeywordActionKind, player: PlayerId, count: Int): Int {
+        val act = scope.act
+        if (count <= 0 || arcanum.engine.action.Replacements.candidates(act, scope.cause)
+                .none { (it.mechanic.event as? EventPattern.KeywordActionDone)?.action == kind }) return count
+        val linked = mutableListOf<arcanum.engine.decision.WaitingTrigger>()
+        val n = arcanum.engine.action.Replacements.apply(act, scope.cause, count, player, null,
+            proposed = { k -> if (k <= 0) null else Change.Happened(GameEvent.KeywordActionDone(kind, player, amount = k)) },
+            modify = { k, r, _ -> Actions.modifyAmount(act, k, r) },
+            instead = { r, instance -> Actions.runInstead(act, r, instance) }, linked = linked) ?: 0
+        arcanum.engine.action.Replacements.addLinked(act, linked)
+        return n.coerceAtLeast(0)
     }
 
     /** mh3 fixes: "Search your library and/or graveyard": [searcher] chooses which of [zones] to search, one or more (CR 701.23a). */
@@ -1744,7 +1763,7 @@ internal object Effects {
     private fun createDelayed(
         scope: Scope, trigger: Trigger, instructions: Instructions, duration: Duration?, repeats: Boolean,
         extra: Map<String, NamedValue> = emptyMap(), oneShot: Boolean = false, laterTurn: Boolean = false, inTurn: String? = null,
-        inPhase: String? = null,
+        inPhase: String? = null, interveningIf: arcanum.api.Condition? = null,
     ) {
         val act = scope.act
         val names = extra.entries.fold(scope.names) { n, (k, v) -> n.with(k, v) }
@@ -1765,7 +1784,7 @@ internal object Effects {
             // An object that already left (a countered spell) is kept as it last existed (CR 608.2h), not read later from
             // a log the host may have trimmed
             snapshots = refs.mapNotNull { act.snapshot(it) ?: arcanum.engine.query.Lki.find(act.state, it) },
-            oneShot = oneShot, laterTurn = laterTurn, inTurn = inTurn, inPhase = inPhase,
+            oneShot = oneShot, laterTurn = laterTurn, inTurn = inTurn, inPhase = inPhase, interveningIf = interveningIf,
             text = arcanum.engine.decision.Texts.delayedTrigger(scope.cause.item?.ability, trigger),
         )))
     }

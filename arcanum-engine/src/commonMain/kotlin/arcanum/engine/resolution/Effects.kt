@@ -1039,9 +1039,12 @@ internal object Effects {
     private fun discard(scope: Scope, effect: Effect.Discard) {
         val act = scope.act
         val discarded = mutableListOf<ObjectId>()
+        // war chunk 05: a player a spell or ability of this controller can't make discard keeps their cards (CR 701.9a, 101.2); an optional cost
+        // its payer chose to pay isn't caused by it (CR 118.12)
+        val shielded = { p: PlayerId -> Actions.cantBeMadeToDiscard(act, p, scope.sacrificeCausedBy) }
         if (effect.objects != null) {
-            discarded += scope.objects(effect.objects!!).filter { act.state.obj(it)?.zone == Zone.Hand }
-        } else scope.players(effect.players).forEach { p ->
+            discarded += scope.objects(effect.objects!!).filter { act.state.obj(it)?.let { o -> o.zone == Zone.Hand && !shielded(o.owner) } == true }
+        } else scope.players(effect.players).filterNot(shielded).forEach { p ->
             val hand = act.state.player(p).hand
             val n = scope.value(effect.count)
             discarded += if (effect.random) {
@@ -1536,7 +1539,10 @@ internal object Effects {
             is ManaKind.Choose -> {
                 val among = kind.colors?.flatMap { e.colors(it) }?.distinct()?.ifEmpty { null } ?: Color.all
                 val amount = e.value(kind.amount)
-                if (kind.combination) List(amount) { act.chooseColor(player, scope.self, among) }
+                // war chunk 04: "two mana of different colors": each chosen among the colours not chosen yet (CR 106.1a)
+                if (kind.combination && kind.different) mutableListOf<Color>().also { chosen ->
+                    repeat(minOf(amount, among.size)) { chosen += act.chooseColor(player, scope.self, among - chosen.toSet()) } }
+                else if (kind.combination) List(amount) { act.chooseColor(player, scope.self, among) }
                 else act.chooseColor(player, scope.self, among).let { c -> List(amount) { c } }
             }
             is ManaKind.SameAsProduced, is ManaKind.AsCouldProduce -> {

@@ -560,7 +560,7 @@ internal object Options {
                 if (player != s.turn.active) return emptyList()
                 val targets = CombatRules.attackTargets(snap, player)
                 // CR 508.1d: from the least that obeys the requirements (none without any), one more attacker, another
-                // target, or another attacker in place of one
+                // target, another attacker in place of one, or another target with another creature taking over the attack left
                 val base = CombatRules.requiredAttack(snap, player)
                 val retargeted = base.flatMap { a ->
                     targets.filter { it != a.target && CombatRules.canAttack(snap, player, a.attacker, it) }
@@ -574,7 +574,17 @@ internal object Options {
                 fun legal(d: List<Attack>) = CombatRules.illegalAttack(snap, player, d) == null && Banding.illegal(snap, d) == null &&
                     // rtr chunk 07: a declaration whose cost to attack can't be paid isn't made (CR 508.1d)
                     CombatRules.canPayToAttack(snap, player, d)
-                val plain = (listOf(base) + retargeted + others.map { base + it } + swapped).distinct().filter { legal(it) }
+                // xln: an attacker sent elsewhere while another creature takes over the attack it left, when that attack is what a
+                // requirement on the player needs (Trove of Temptation: any one creature may be the one attacking its controller)
+                val mended = base.flatMap { a ->
+                    targets.filter { it != a.target && CombatRules.canAttack(snap, player, a.attacker, it) }.mapNotNull { t ->
+                        val moved = base.map { if (it.attacker == a.attacker) Attack(a.attacker, t) else it }
+                        if (legal(moved)) return@mapNotNull null
+                        s.battlefield.filter { it != a.attacker && CombatRules.canAttack(snap, player, it, a.target) }
+                            .map { id -> moved.filter { it.attacker != id } + Attack(id, a.target) }.firstOrNull { legal(it) }
+                    }
+                }
+                val plain = (listOf(base) + retargeted + others.map { base + it } + swapped + mended).distinct().filter { legal(it) }
                 // The choices made with a declaration, each on one of them: optional costs to attack paid (CR 508.1g), creatures
                 // enlisted (CR 702.154a), an attacking band (CR 702.22c)
                 val extras = plain.flatMap { d -> listOfNotNull(paying(snap, d), enlisting(snap, player, d), banded(snap, d)) }

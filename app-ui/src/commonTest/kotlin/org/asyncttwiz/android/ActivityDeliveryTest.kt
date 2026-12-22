@@ -94,6 +94,33 @@ class ActivityDeliveryTest {
         assertFalse(posted.last().silent); assertEquals("game:game", posted.last().key)
     }
 
+    // LOB-289, LOB-290 (owner, 2026-12-22): your concession accepted, and the other player waiting for you in the lobby: their
+    // words, their kinds (Game over & warnings; Your move), and each alerts even when it replaces a notice still shown
+    @Test fun concessionAcceptedAndLobbyWaitNoticesReadAlertAndTakeTheirKinds() {
+        val content = GameNoticeContent("Friday", "Alex", "2026-12-22T12:00:00Z", false)
+        val accepted = content.copy(gameOver = SuggestedResult.LOSS, concessionAccepted = true)
+        assertEquals("Game over · Alex accepted your concession", gameNotificationText(accepted).text)
+        assertEquals("Friday · vs Alex", gameNotificationText(accepted).title)
+        val waiting = content.copy(yourMove = true, lobbyWaiting = true)
+        assertEquals("Alex is ready · waiting for you in the lobby", gameNotificationText(waiting).text)
+        assertEquals("Alex is ready · waiting for you in the lobby · new message", gameNotificationText(waiting.copy(newMessage = true)).text)
+        fun kind(notice: GameNoticeContent) = NotificationKind.of(ActivityHint("1", ActivityKind.GAME, "g", "i", notice = notice))
+        assertEquals(NotificationKind.GameOver, kind(accepted))
+        assertEquals(NotificationKind.YourMove, kind(waiting))
+
+        val store = Store(); val posted = mutableListOf<ActivityNotice>()
+        val delivery = ActivityDelivery(store, posted::add).also { it.bind(alice) }
+        val shown = content.copy(yourMove = true)
+        fun next(id: Long, notice: GameNoticeContent) = delivery.apply(alice, page(cursor = id.toString()).copy(
+            readyNotices = listOf(hint(id, "group-$id").copy(notice = notice)))) { true }
+        next(1, shown); next(2, shown)
+        assertTrue(posted.last().silent)
+        next(3, waiting)
+        assertFalse(posted.last().silent, "the lobby wait alerts")
+        next(4, accepted)
+        assertFalse(posted.last().silent, "so does the concession accepted")
+    }
+
     @Test fun pollPushOverlapRestartAndGroupExtensionUseOneReplacement() {
         val store = Store(); val posted = mutableListOf<ActivityNotice>()
         fun delivery() = ActivityDelivery(store) { notice ->

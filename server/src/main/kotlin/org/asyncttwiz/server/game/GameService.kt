@@ -347,9 +347,9 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
                 seated?.let { summary.copy(attentionHolder = it.moves.orEmpty().entries.firstOrNull { (_, move) -> move }?.key) } ?: summary
             }
             val play = if (summary.lifecycle == GameLifecycle.ACTIVE) PlayStore.read(sql, game.id) else null
+            val preparation = if (summary.lifecycle == GameLifecycle.LOBBY) PreparationStore.read(sql, summary) else null
             update = GameRevision(game.id.toString(), before.toString(), revision.toString(), command.requestId,
-                inbox.accountId.toString(), command.scope, summary,
-                if (summary.lifecycle == GameLifecycle.LOBBY) PreparationStore.read(sql, summary) else null,
+                inbox.accountId.toString(), command.scope, summary, preparation,
                 if (command.action !is GameAction.SendChat && command.action !is GameAction.SetAssumeReveals && engine == null) play else null,
                 insertedChat, engineEvent = engine?.events?.firstOrNull(), engine = engine?.update ?: seated)
             encodedUpdate = GameWire.encode(update)
@@ -371,7 +371,10 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
                 org.asyncttwiz.server.activity.ActivityService.resetReminders(sql, game.id)
                 org.asyncttwiz.server.activity.ActivityService.record(sql, opponent, ActivityKind.GAME,
                     game.id, uuid(play.id), inbox.accountId, yourMove = opponentMoves)
+                // LOB-290: this player's own notice that the other player waited for them in the lobby is answered
+                org.asyncttwiz.server.activity.ActivityService.lobbyWaitEnded(sql, inbox.accountId, game.id, "their Ready started the game")
             }
+            if (preparation != null) lobbyWait(sql, game.id, inbox.accountId, opponent, command, summary, preparation)
             // switchreview #3 (LOB-075, LOB-076), I-D57: a player the game waited for until now is no longer listed or
             // reminded: when their own move ended it (a confirmation, playback past their stop, an undo request, an action)
             // their stretch is answered (a wait of the other player's recorded below arms their reminder again, from its own
@@ -560,6 +563,30 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
         return null
     }
 
+    /**
+     * LOB-290 (owner, 2026-12-22): in the lobby, [actor]'s Ready while [opponent], who has joined the game, isn't Ready
+     * notifies [opponent] that [actor] waits for them there (a "your move" notice, no reminder); once [actor] is no longer
+     * Ready (withdrawn, cleared by a change) that notice is withdrawn. The Ready that starts the game notifies as LOB-077.
+     */
+    private fun lobbyWait(sql: DSLContext, game: UUID, actor: UUID, opponent: UUID, command: GameCommand, summary: GameSummary,
+        preparation: org.asyncttwiz.protocol.LobbyPreparation) {
+        val log = org.slf4j.LoggerFactory.getLogger(GameService::class.java)
+        val mine = preparation.players.singleOrNull { it.accountId == actor.toString() }?.ready == true
+        val theirs = preparation.players.singleOrNull { it.accountId == opponent.toString() }?.ready == true
+        if (command.action == GameAction.Ready && mine && !theirs) {
+            if (summary.invitationState != InvitationState.ACCEPTED) {
+                log.info("Lobby wait game={} account={}: Ready, but {} hasn't joined the game (invitation {}): no notice",
+                    game, actor, opponent, summary.invitationState)
+                return
+            }
+            org.asyncttwiz.server.activity.ActivityService.record(sql, opponent, ActivityKind.GAME, game, uuid(command.requestId), actor,
+                yourMove = true, opponentReady = true)
+            log.info("Lobby wait game={} account={}: Ready while {} isn't: {} notified that they are waited for", game, actor,
+                opponent, opponent)
+        } else if (!mine) org.asyncttwiz.server.activity.ActivityService.lobbyWaitEnded(sql, opponent, game,
+            "$actor no longer Ready after ${command.action.latencyType()}")
+    }
+
     /** TRN-065: the actor tapped OK on the last match's result: they no longer see it, and once neither does both players go
      * to the lobby and the next game may start ([StartRules.canStart]). Tapping it again (another device) changes nothing. */
     private fun applyAcknowledgement(sql: DSLContext, game: GameRecord, account: UUID): String? {
@@ -573,7 +600,30 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
         game.resultNotice = stored
         org.slf4j.LoggerFactory.getLogger(GameService::class.java).info("Result OK game={} account={} owed={} stillOwed={}{}",
             game.id, account, account.toString() in notice.unseen, unseen.size, if (unseen.isEmpty()) ": both to the lobby" else "")
+        val ending = notice.ending
+        if (unseen.isEmpty() && account.toString() in notice.unseen && ending is org.asyncttwiz.protocol.MatchEnding.Conceded &&
+            ending.by != account.toString()) concessionAccepted(sql, game, account, UUID.fromString(ending.by))
         return null
+    }
+
+    /**
+     * LOB-289 (owner, 2026-12-22): [account]'s OK on [conceder]'s concession made the result final, and both are in the lobby:
+     * [conceder], who waited at the table for it (TRN-064), hears that it was accepted. The notice names the request that
+     * ended the play, so it reads the result as the game-over notice does (LOB-111).
+     */
+    private fun concessionAccepted(sql: DSLContext, game: GameRecord, account: UUID, conceder: UUID) {
+        val log = org.slf4j.LoggerFactory.getLogger(GameService::class.java)
+        val gamePlay = org.asyncttwiz.server.generated.tables.GamePlay.GAME_PLAY
+        val matchRecord = org.asyncttwiz.server.generated.tables.MatchRecord.MATCH_RECORD
+        val ended = sql.select(gamePlay.ENDED_REQUEST_ID).from(gamePlay).join(matchRecord).on(matchRecord.PLAY_ID.eq(gamePlay.ID))
+            .where(gamePlay.GAME_ID.eq(game.id)).and(gamePlay.ENDED_REQUEST_ID.isNotNull)
+            .orderBy(matchRecord.ENDED_AT.desc()).limit(1).fetchOne(gamePlay.ENDED_REQUEST_ID)
+        if (ended == null) {
+            log.error("Concession accepted game={} by={} conceder={}: no ended play found, no notice", game.id, account, conceder)
+            return
+        }
+        org.asyncttwiz.server.activity.ActivityService.record(sql, conceder, ActivityKind.GAME, game.id, ended, account)
+        log.info("Concession accepted game={} by={}: conceder {} notified (the play ended by request {})", game.id, account, conceder, ended)
     }
 
     /** TRN-065, LOB-046 (owner 2026-11-09): while a player still has to tap OK on the last match's result nobody acts in the

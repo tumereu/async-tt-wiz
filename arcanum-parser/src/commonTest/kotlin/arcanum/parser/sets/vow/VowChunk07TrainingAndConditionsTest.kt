@@ -28,7 +28,7 @@ class VowChunk07TrainingAndConditionsTest {
         """,
     ) parsesTo abilities(
         Keyword.Training,
-        triggered(Trigger.On(EventPattern.CountersPut(and(sub("Human"), you), p1p1), oneOrMore = true), draw(1), perTurn = 1),
+        triggered(Trigger.On(listOf(EventPattern.CountersPut(and(sub("Human"), you), p1p1)), oneOrMore = true, acrossHolders = true), draw(1), perTurn = 1),
     )
 
     // CR 702.149c ("trains": a resolving training ability puts counters on it); CR 607.2a (the exiled cards are linked to the leaves trigger),

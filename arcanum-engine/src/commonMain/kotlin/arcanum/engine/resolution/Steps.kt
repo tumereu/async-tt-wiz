@@ -56,7 +56,7 @@ internal class Scope(
 
     /** znr fixes: the controller of the spell or ability causing a sacrifice now, for "spells and abilities your opponents control can't
      * cause you to sacrifice permanents" ([arcanum.engine.action.Actions.cantBeSacrificed]); null while a chosen cost is paid, which no
-     * spell or ability causes (CR 118.12, 701.21a). */
+     * spell or ability causes (CR 118.12, 701.21a). war chunk 05: likewise of a discard ([arcanum.engine.action.Actions.cantBeMadeToDiscard]). */
     val sacrificeCausedBy: PlayerId? get() = if (payingChosenCost) null else cause.controller
 
     val you: PlayerId get() = cause.controller

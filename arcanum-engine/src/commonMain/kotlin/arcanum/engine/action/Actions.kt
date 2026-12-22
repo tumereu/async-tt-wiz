@@ -87,6 +87,9 @@ internal data class PlannedMove(
     // mid chunk 10
     /** Objects keeping the object it becomes as card memory under each key ([Modification.ChangeDestination.remember], CR 607.2a). */
     val rememberedBy: List<Pair<ObjectId, String>> = emptyList(),
+    // m19
+    /** Onto the battlefield face down with these characteristics ([arcanum.api.Destination.faceDownAs], CR 708.2). */
+    val faceDownAs: arcanum.api.FaceDefinition? = null,
 )
 
 /**
@@ -401,6 +404,10 @@ internal object Actions {
                 var after = mv.after
                 if (m.memory.values.isNotEmpty()) after = after.copy(linked = m.memory)
                 protectors[m.id]?.let { if (toBattlefield) after = after.withStatus(arcanum.engine.state.ObjectStatus.Protector(it).key, arcanum.engine.state.ObjectStatus.Protector(it)) }
+                // m19: face down with the characteristics the instruction listed, as it enters (CR 708.2)
+                m.faceDownAs?.takeIf { toBattlefield && m.faceDown }?.let { face ->
+                    after = arcanum.engine.state.ObjectStatus.FaceDownAs(face).let { after.withStatus(it.key, it) }
+                }
                 if (toBattlefield && m.attachTo != null) after = after.copy(attachedTo = m.attachTo)
                 if (toBattlefield && m.transformed && (before.definition.layout == Layout.Transform || before.definition.layout is Layout.Meld)) after = after.copy(face = 1)
                 // CR 702.145b: at night a daybound card enters transformed

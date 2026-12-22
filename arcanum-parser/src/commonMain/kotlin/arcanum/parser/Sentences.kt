@@ -1191,14 +1191,15 @@ internal class Sentences(
         // dmu chunk 04: "Put up to two non-Saga permanent cards from your hand onto the battlefield."
         Dft.PUT_ANY_NUMBER_FROM_HAND.matchEntire(sentence)?.let { m ->
             val zone = if (m.groupValues[3] == "hand") ObjectFilter.InZone(Zone.Hand) else ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.InZone(Zone.Graveyard)))
-            val filter = Filters.all(Filters.noun(m.groupValues[2] + " card") ?: return null, zone, ObjectFilter.OwnedBy(PlayerFilter.You))
+            val noun = if (m.groupValues[2].isEmpty()) null else Filters.noun(m.groupValues[2] + " card") ?: return null
+            val filter = Filters.all(*listOfNotNull(noun, zone, ObjectFilter.OwnedBy(PlayerFilter.You)).toTypedArray())
             val max = when (val n = m.groupValues[1]) {
                 "" -> null
                 "X" -> if (isSpell || announcedX) Value.Announced(name = "X") else Value.CastX(of = Objects.Self)
                 else -> Value.Fixed(Numbers.count(n) ?: return null)
             }
             return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, min = Value.Fixed(0), max = max), bind = "chosen", chooser = Players.You),
-                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield, tapped = m.groupValues[4].isNotEmpty()))))
+                Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield, tapped = m.groupValues[4].isNotEmpty(), faceDown = m.groupValues[5].isNotEmpty()))))
         }
         // dft chunk 07: "It deals 2 damage to each player who doesn't have max speed." (speed below 4, none counting as 0, CR 702.179e, f)
         Dft.DEALS_TO_EACH_PLAYER_WITHOUT_MAX_SPEED.matchEntire(sentence)?.let { m ->
@@ -2281,7 +2282,7 @@ internal class Sentences(
         }
         // fdn chunk 10a: "You have hexproof." (CR 702.11c)
         if (Fdn.YOU_HAVE_HEXPROOF.matches(line))
-            return Ability.Static(listOf(Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent))), affects = Affected.Players(Players.You))
+            return Ability.Static(listOf(Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent), hexproof = true)), affects = Affected.Players(Players.You))
         // fdn chunk 10b: "Prevent all combat damage that would be dealt to and dealt by this creature." (CR 615.1): two preventions
         // isd chunk 03: also "… enchanted creature." (a rule of the Aura's about the creature it enchants, CR 303.4)
         // mid chunk 03: also "Prevent all combat damage that would be dealt by enchanted creature." (only the second prevention)
@@ -4817,6 +4818,7 @@ internal class Sentences(
         attempt(context) { thbEffect(sentence, context) }?.let { return it } // thb
         attempt(context) { eldEffect(sentence, context) }?.let { return it } // eld
         attempt(context) { m20Effect(sentence, context) }?.let { return it } // m20
+        attempt(context) { m19Effect(sentence, context) }?.let { return it } // m19
         return null
     }
 
@@ -5180,14 +5182,18 @@ internal class Sentences(
         }
         // znr chunk 04: 'Enchanted land loses all land types and abilities and has "{T}: Add {C}" and "{T}, Pay 1 life: Add one mana of any color."'
         // (layer 4: no land type, so no intrinsic mana ability, CR 305.6; layer 6: the granted abilities are kept, added after the loss, CR 613.1d, f)
+        // m19 chunk 01: Alpine Moon: 'Lands your opponents control with the chosen name lose all land types and abilities, and they gain "{T}: Add
+        // one mana of any color."' (every such land, as the game goes on, CR 611.3a)
         Znr.ATTACHED_LOSES_LAND_TYPES_AND_ABILITIES_HAS.matchEntire(line)?.let { m ->
-            val granter = Sentences(setOf("this ${m.groupValues[2]}", "this permanent")).also { it.granterName = self.firstOrNull { n -> n.first().isUpperCase() } }
-            val granted = Znr.QUOTED.findAll(m.groupValues[3]).toList().map { q ->
+            val affected = if (m.groupValues[1].isNotEmpty()) Objects.AttachedTo(Objects.Self)
+                else Objects.Each(Filters.noun(m.groupValues[3].replaceFirstChar { it.lowercase() }) ?: return@let)
+            val granter = Sentences(setOf("this ${m.groupValues[2].ifEmpty { "land" }}", "this permanent")).also { it.granterName = self.firstOrNull { n -> n.first().isUpperCase() } }
+            val granted = Znr.QUOTED.findAll(m.groupValues[4]).toList().map { q ->
                 val text = q.groupValues[1].let { if (it.endsWith(".")) it else "$it." }
                 granter.line(text)?.takeIf { it !is Ability.Unparsed } ?: return@let
             }
             return Ability.Static(listOf(Mechanic.LoseAllLandTypes, Mechanic.LoseAbilities(), Mechanic.GainAbilities(granted)),
-                affects = Affected.Objects(Objects.AttachedTo(Objects.Self)))
+                affects = Affected.Objects(affected))
         }
         // znr chunk 01: "If this creature was kicked, it enters with a +1/+1 counter on it for each nonbasic land your opponents control." (counted
         // as it enters, CR 614.1c, 702.33d)
@@ -5783,7 +5789,47 @@ internal class Sentences(
         return null
     }
 
+    /** m19: single-sentence effects; regexes in [M19]. */
+    private fun m19Effect(sentence: String, context: Context): List<Step>? {
+        // m19 chunk 01: Liliana, Untouched by Death: "You may cast Zombie spells from your graveyard this turn." Any number of them, and cards put
+        // into your graveyard later this turn too: the permission changes no characteristics (CR 611.2c, 601.2a)
+        M19.MAY_CAST_SPELLS_FROM_YOUR_GRAVEYARD_THIS_TURN.matchEntire(sentence)?.let { m ->
+            val noun = if (m.groupValues[1].isEmpty()) null else Filters.noun("${m.groupValues[1]} card") ?: return null
+            val cards = Filters.all(*listOfNotNull(noun, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)).toTypedArray())
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, holder = PlayerFilter.You)),
+                Affected.Objects(Objects.Each(cards)), arcanum.api.Duration.EndOfTurn)))
+        }
+        // m19 chunk 01: Detection Tower: "Until end of turn, your opponents and creatures your opponents control with hexproof can be the targets of
+        // spells and abilities you control as though they didn't have hexproof." Players can have hexproof too (CR 702.11c); creatures that gain
+        // hexproof or arrive later this turn are covered as well: the effect changes no characteristics (CR 702.11b, 611.2c)
+        M19.UNTIL_EOT_OPPONENTS_AND_TARGETABLE_DESPITE_HEXPROOF.matchEntire(sentence)?.let { m ->
+            val objects = Filters.noun(m.groupValues[1]) ?: return null
+            val mechanics = listOf<Mechanic>(Mechanic.TargetableDespiteHexproof(by = ObjectFilter.ControlledBy(PlayerFilter.You)))
+            return listOf(
+                Step.Do(Effect.ApplyMechanics(mechanics, Affected.Players(Players.Each(PlayerFilter.Opponent)), arcanum.api.Duration.EndOfTurn)),
+                Step.Do(Effect.ApplyMechanics(mechanics, Affected.Objects(Objects.Each(Filters.all(objects, ObjectFilter.HasKeyword(arcanum.api.Keyword.Hexproof)))),
+                    arcanum.api.Duration.EndOfTurn)))
+        }
+        return null
+    }
+
     /** m20: sentences about the step before them. */
+    private fun m19Modify(sentence: String, steps: List<Step>): List<Step>? {
+        // m19 chunk 01: Tezzeret, Cruel Machinist: "Put any number of cards from your hand onto the battlefield face down. They're 5/5 artifact
+        // creatures." The face-down permanents have only the characteristics listed (CR 708.2), not the 2/2 of 708.2a
+        M19.THEYRE_PT_CREATURES.matchEntire(sentence)?.let { m ->
+            val move = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move ?: return null
+            if (!move.to.faceDown || move.to.zone != Zone.Battlefield || move.to.faceDownAs != null) return null
+            val types = m.groupValues[3].split(' ').filter { it.isNotEmpty() }.map { type ->
+                when (type) { "artifact" -> CardType.Artifact; "enchantment" -> CardType.Enchantment; else -> return null }
+            } + CardType.Creature
+            val face = arcanum.api.FaceDefinition(name = "", types = types, power = arcanum.api.PrintedNumber.Fixed(m.groupValues[1].toInt()),
+                toughness = arcanum.api.PrintedNumber.Fixed(m.groupValues[2].toInt()))
+            return steps.dropLast(1) + Step.Do(move.copy(to = move.to.copy(faceDownAs = face)))
+        }
+        return null
+    }
+
     private fun m20Modify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
         // m20 chunk 11: Risen Reef: "If it's a land card, you may put it onto the battlefield tapped. If you don't put the card onto the
         // battlefield, put it into your hand." The optional put becomes the payment "put", so a land that was put is not put into the hand too
@@ -8298,6 +8344,7 @@ internal class Sentences(
         thbModify(sentence, steps, context)?.let { return it } // thb
         m21Modify(sentence, steps, context)?.let { return it } // m21
         m20Modify(sentence, steps, context)?.let { return it } // m20
+        m19Modify(sentence, steps)?.let { return it } // m19
         ikoModify(sentence, steps)?.let { return it } // iko
         // gtc chunk 06: "He's still a planeswalker." / "It's still a land." after it became a creature in addition to its types:
         // a reminder (CR 205.1b), nothing changes
@@ -11146,9 +11193,12 @@ internal class Sentences(
             // mom chunk 11: "a tapped and attacking X/X green Dinosaur creature token" (the same, written before the token)
             val attackingFirst = TAPPED_AND_ATTACKING_TOKENS.find(m.groupValues[1])
             val attacking = Blb.TAPPED_AND_ATTACKING.find(m.groupValues[1]) ?: attackingFirst
+            // m19 chunk 01: "… token with vigilance that's attacking" (attacking, not tapped; CR 508.4: its controller chooses what it attacks)
+            val untappedAttacking = if (attacking == null) M19.THATS_ATTACKING.find(m.groupValues[1]) else null
             val printed = when {
                 attackingFirst != null -> TAPPED_AND_ATTACKING_TOKENS.replaceFirst(m.groupValues[1], "$1 ")
                 attacking != null -> m.groupValues[1].removeRange(attacking.range)
+                untappedAttacking != null -> m.groupValues[1].removeRange(untappedAttacking.range)
                 else -> m.groupValues[1]
             }
             val tokens = TAPPED_TOKENS.replaceFirst(printed, "$1 ")
@@ -11158,7 +11208,7 @@ internal class Sentences(
             // "Create a … token with reach, then each opponent loses …" ("[A], then [B]")
             val (count, token) = Tokens.spec(if (x) "two " + tokens.removePrefix("X ") else tokens) ?: if (" and " in tokens || ", then " in tokens) return@let else return null
             return listOf(Step.Do(Effect.CreateToken(token, count = if (x) Value.Announced(name = "X") else Value.Fixed(count), tapped = tokens != printed || attacking != null, controller = Players.You,
-                attacking = attacking?.let { arcanum.api.AttackTarget.Chosen })))
+                attacking = (attacking ?: untappedAttacking)?.let { arcanum.api.AttackTarget.Chosen })))
         }
         THAT_PLAYER_MAY_SEARCH.matchEntire(sentence)?.let { m ->
             val player = context.lastTargetController() ?: return null
@@ -13735,8 +13785,10 @@ internal class Sentences(
         if (sentence == "That player adds one mana of any type that land produced.")
             return listOf(Step.Do(Effect.AddMana(ManaProduction(ManaKind.SameAsProduced(Value.Fixed(1))), Players.ControllerOf(Objects.EventObject(EventRole.Object)))))
         // dgm: "All creatures able to block target creature this turn do so." (CR 509.1c)
+        // m19 chunk 01: Declare Dominance: "All creatures able to block it this turn do so." after "Target creature gets +3/+3 until end of turn."
         Gtc.ALL_ABLE_TO_BLOCK_DO_SO.matchEntire(sentence)?.let { m ->
-            val target = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
+            val target = if (m.groupValues[2] == "it") context.it ?: lastTarget() ?: return null
+                else context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
             return listOf(apply(listOf(Mechanic.MustBlock(ObjectFilter.Is(target))), Objects.Each(ObjectFilter.Type(CardType.Creature))))
         }
         // dgm: "Each player sacrifices an artifact, a creature, an enchantment, a land, and a planeswalker of their choice." (one event; each
@@ -16141,7 +16193,8 @@ internal class Sentences(
             // otj chunk 12r: "it" as "that card"
             // stx chunk 07: "cast spells from among those exiled cards" (no lands, CR 305.9; spells only)
             val how = if (m.groupValues[3].isNotEmpty()) PlayKind.Cast else PlayKind.Play
-            if (how == PlayKind.Cast && !m.groupValues[4].startsWith("those")) return null
+            // m19 chunk 01: Apex of Power: "Exile the top seven cards of your library. Until end of turn, you may cast spells from among them."
+            if (how == PlayKind.Cast && !m.groupValues[4].startsWith("those") && m.groupValues[4] != "them") return null
             val cards = (if (m.groupValues[4] == "that card" || m.groupValues[4] == "it") context.it ?: context.them else context.them ?: context.it) ?: return null
             val duration = when (m.groupValues[1]) {
                 "Until end of turn" -> arcanum.api.Duration.EndOfTurn
@@ -16229,7 +16282,9 @@ internal class Sentences(
             val objects = Filters.noun(m.groupValues[1]) ?: return null
             val from = listOf(m.groupValues[2], m.groupValues[3]).filter { it.isNotEmpty() }.map { Filters.noun(it) ?: return null }
             val opponents = ObjectFilter.ControlledBy(PlayerFilter.Opponent)
-            val forYou = if (from.isEmpty()) listOf(Mechanic.CantBeTargeted(by = opponents)) else from.map { Mechanic.CantBeTargeted(by = opponents, fromSource = it) }
+            // m19 chunk 01: the player's hexproof is hexproof, lifted by "as though they didn't have hexproof" (CR 702.11c)
+            val forYou = if (from.isEmpty()) listOf(Mechanic.CantBeTargeted(by = opponents, hexproof = true))
+                else from.map { Mechanic.CantBeTargeted(by = opponents, fromSource = it, hexproof = true) }
             val keywords = if (from.isEmpty()) listOf(arcanum.api.Keyword.Hexproof) else from.map { arcanum.api.Keyword.HexproofFrom(it) }
             return listOf(
                 Step.Do(Effect.ApplyMechanics(forYou, Affected.Players(Players.You), arcanum.api.Duration.EndOfTurn)),
@@ -16417,9 +16472,9 @@ internal class Sentences(
         // blb chunk 01: "Target opponent loses 3 life unless they sacrifice a nonland permanent of their choice or discard a
         // card." (CR 118.12a: the player named before may pay one of the costs)
         Blb.UNLESS_THEY.matchEntire(sentence)?.let { m ->
-            val options = m.groupValues[2].split(" or ").map { option ->
-                Cost(costPart(option.removeSuffix(" of their choice").replaceFirstChar { it.uppercase() }) ?: return null)
-            }
+            // m19 chunk 01: Demanding Dragon: "… unless that player sacrifices a creature of their choice" (a verb after "that player" agrees
+            // with it)
+            val options = m.groupValues[2].split(" or ").map { option -> theirCost(option) ?: return null }
             val targets = context.targets.size
             val steps = effect(m.groupValues[1] + ".", context) ?: return null
             // fdn chunk 07: "that player loses 5 life unless they discard a card." after "Whenever an opponent casts a spell"
@@ -23396,7 +23451,7 @@ internal class Sentences(
             val condition = Conditions.condition(m.groupValues[1], self) ?: Conditions.condition(ungendered(m.groupValues[1], self), self) ?: return null
             val others = Filters.noun(m.groupValues[2]) ?: return null
             return listOf(
-                Ability.Static(listOf(Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent))), affects = Affected.Players(Players.You),
+                Ability.Static(listOf(Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent), hexproof = true)), affects = Affected.Players(Players.You),
                     condition = condition),
                 Ability.Static(listOf(Mechanic.GainAbilities(listOf(arcanum.api.Keyword.Hexproof))), affects = Affected.Objects(Objects.Each(others)),
                     condition = condition))
@@ -24055,9 +24110,15 @@ internal class Sentences(
         // (its creature types replaced, CR 205.1b)
         Msh.UNTIL_EOT_SELF_BECOMES_SUBTYPES.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             val subtypes = m.groupValues[2].split(' ').map { arcanum.api.SubtypeRef.Literal(Subtype(it.takeIf { s -> s in RulesWords.subtypes } ?: return null)) }
-            val keywords = mshKeywords(m.groupValues[5].ifEmpty { m.groupValues[6].removePrefix(", ").removePrefix(" and ") }) ?: return null
-            return listOf(mshUntilEndOfTurn(Objects.Self, Mechanic.SetTypes(addSubtypes = subtypes, replaceSubtypes = true),
-                Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[3].toInt()), Value.Fixed(m.groupValues[4].toInt())), Mechanic.GainAbilities(keywords)))
+            // m19 chunk 01: Chromium, the Mutable: "becomes a Human with base power and toughness 1/1, loses all abilities, and gains hexproof"
+            // (layer 6 in the order written: the loss, then the gain, CR 613.1f, 613.7)
+            val loses = m.groupValues[6].startsWith(M19.LOSES_ALL_ABILITIES_AND_GAINS)
+            val keywords = mshKeywords(m.groupValues[5].ifEmpty {
+                if (loses) m.groupValues[6].removePrefix(M19.LOSES_ALL_ABILITIES_AND_GAINS) else m.groupValues[6].removePrefix(", ").removePrefix(" and ")
+            }) ?: return null
+            return listOf(mshUntilEndOfTurn(Objects.Self, *listOfNotNull(Mechanic.SetTypes(addSubtypes = subtypes, replaceSubtypes = true),
+                Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[3].toInt()), Value.Fixed(m.groupValues[4].toInt())), Mechanic.LoseAbilities().takeIf { loses },
+                Mechanic.GainAbilities(keywords)).toTypedArray()))
         }
         // msh chunk 05: "For each nontoken creature you control, create a token that's a copy of that creature, except it isn't legendary."
         // (CR 707.9b)
@@ -31499,9 +31560,12 @@ internal class Sentences(
             return listOf(Step.Do(Effect.DealDamage(mshAnyOtherTarget(context), amount, Objects.Self)))
         }
         // msh chunk 07: "target creature with haste can't be blocked this turn except by creatures with haste" (CR 509.1b)
+        // m19 chunk 01: Departed Deckhand: "Another target creature you control can't be blocked this turn except by Spirits." (CR 509.1b)
         Msh.CANT_BE_BLOCKED_EXCEPT_BY.matchEntire(sentence)?.let { m ->
-            val target = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
-            return listOf(mshUntilEndOfTurn(target, Mechanic.CanBeBlockedOnlyBy(Filters.noun(m.groupValues[2]) ?: return null)))
+            val noun = Filters.noun(m.groupValues[2]) ?: return null
+            val blockers = Filters.noun(m.groupValues[3]) ?: return null
+            val target = context.target(Filters.slotName(m.groupValues[2]), if (m.groupValues[1].isEmpty()) noun else Filters.all(context.another(), noun))
+            return listOf(mshUntilEndOfTurn(target, Mechanic.CanBeBlockedOnlyBy(blockers)))
         }
         // msh chunk 06: "enchanted creature gains first strike until end of turn"
         Msh.ATTACHED_GAINS.matchEntire(sentence)?.let { m ->
@@ -38017,13 +38081,17 @@ internal class Sentences(
             return listOf(tdmUntilEndOfTurn(objects, Mechanic.SetTypes(addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(Subtype(subtype)))), Mechanic.GainAbilities(keywords)))
         }
         // tdm chunk 07: "this enchantment becomes a 3/3 Monk creature with haste in addition to its other types until end of turn" (CR 205.1b)
+        // m19 chunk 01: Tezzeret, Cruel Machinist: "target artifact you control becomes a 5/5 creature in addition to its other types until your next
+        // turn" (read from "Until your next turn, …"; no creature type, CR 611.2b)
         Tdm.BECOMES_PT_CREATURE_WITH_IN_ADDITION.matchEntire(sentence)?.let { m ->
             val objects = tdmObjects(m.groupValues[1], context) ?: return null
             val keywords = if (m.groupValues[5].isEmpty()) emptyList() else tdmKeywords(m.groupValues[5]) ?: return null
-            return listOf(tdmUntilEndOfTurn(objects, *listOfNotNull(
-                Mechanic.SetTypes(add = listOf(CardType.Creature), addSubtypes = m.groupValues[4].split(' ').map { arcanum.api.SubtypeRef.Literal(Subtype(it)) }),
+            val subtypes = m.groupValues[4].split(' ').filter { it.isNotEmpty() }.map { arcanum.api.SubtypeRef.Literal(Subtype(it)) }
+            val duration = if (m.groupValues[6] == "your next turn") arcanum.api.Duration.UntilYourNextTurn else arcanum.api.Duration.EndOfTurn
+            return listOf(Step.Do(Effect.ApplyMechanics(listOfNotNull(
+                Mechanic.SetTypes(add = listOf(CardType.Creature), addSubtypes = subtypes),
                 Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt())),
-                keywords.takeIf { it.isNotEmpty() }?.let { Mechanic.GainAbilities(it) }).toTypedArray()))
+                keywords.takeIf { it.isNotEmpty() }?.let { Mechanic.GainAbilities(it) }), Affected.Objects(objects), duration)))
         }
         // tdm chunk 08: "Put a +1/+1 counter on target creature you control, then it deals damage equal to its power to target creature an opponent
         // controls."
@@ -39278,7 +39346,7 @@ internal class Sentences(
             val duration = if (m.groupValues[2] == "end of turn") arcanum.api.Duration.EndOfTurn else arcanum.api.Duration.UntilYourNextTurn
             // mh1 chunk 01: shroud: no one can target the player (CR 702.18b)
             val by = if (m.groupValues[1] == "shroud") ObjectFilter.Any else ObjectFilter.ControlledBy(PlayerFilter.Opponent)
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantBeTargeted(by = by)),
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantBeTargeted(by = by, hexproof = m.groupValues[1] != "shroud")),
                 Affected.Players(Players.You), duration)))
         }
         // mh2 chunk 01: "put target card from an opponent's graveyard on the bottom of their library." (its owner's library, CR 401.4)

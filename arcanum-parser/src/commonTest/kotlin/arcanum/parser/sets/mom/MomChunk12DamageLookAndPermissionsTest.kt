@@ -141,7 +141,7 @@ class MomChunk12DamageLookAndPermissionsTest {
     ) parsesTo abilities(
         spell(
             // a player with hexproof can't be the target of opponents' spells or abilities (CR 702.11d)
-            doing(Effect.ApplyMechanics(listOf(Mechanic.CantBeTargeted(by = opponents)), Affected.Players(Players.You), Duration.EndOfTurn)),
+            doing(Effect.ApplyMechanics(listOf(Mechanic.CantBeTargeted(by = opponents, hexproof = true)), Affected.Players(Players.You), Duration.EndOfTurn)),
             gains(Objects.Each(and(permanentFilter, you)), Keyword.Hexproof),
             doing(Effect.ApplyMechanics(listOf(Mechanic.Prevention(EventPattern.Damage(
                 or(ObjectFilter.OfColor(Color.Black), ObjectFilter.OfColor(Color.Red)), RecipientFilter(objects = creatureYouControl)))), null, Duration.EndOfTurn)),

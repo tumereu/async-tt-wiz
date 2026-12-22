@@ -4816,6 +4816,7 @@ internal class Sentences(
         attempt(context) { thbEffect(sentence, context) }?.let { return it } // thb
         attempt(context) { eldEffect(sentence, context) }?.let { return it } // eld
         attempt(context) { m20Effect(sentence, context) }?.let { return it } // m20
+        attempt(context) { warEffect(sentence, context) }?.let { return it } // war
         return null
     }
 
@@ -5778,6 +5779,18 @@ internal class Sentences(
         if (M20.MAY_REVEAL_YOUR_HAND.matches(sentence)) {
             context.revealed = Objects.Bound("revealed")
             return listOf(Step.May(listOf(Step.Do(Effect.Reveal(Objects.Each(handOf(Players.You)), bind = "revealed"))), Players.You))
+        }
+        return null
+    }
+
+    /** war: single-sentence effects; regexes in [War]. */
+    private fun warEffect(sentence: String, context: Context): List<Step>? {
+        // war chunk 02: Roalesk: "proliferate, then proliferate again.": the same instruction followed twice, as "it explores, then it explores
+        // again" (CR 608.2c, 701.34a); one with targets is left unread here (whether "again" chooses new ones isn't said)
+        War.THEN_AGAIN.matchEntire(sentence)?.takeIf { it.groupValues[2].equals(it.groupValues[1], ignoreCase = true) }?.let { m ->
+            val targets = context.targets.size
+            val once = effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
+            return if (context.targets.size == targets) listOf(Step.Repeat(Value.Fixed(2), once)) else null
         }
         return null
     }
@@ -11502,8 +11515,9 @@ internal class Sentences(
                     min = Value.Fixed(0), max = Value.Fixed(1)), bind = "chosen", chooser = player ?: Players.You),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield, controller = player, blocking = blocking))))
         }
-        // chunk 21: "Put a charge counter on this artifact." / "Put a +1/+1 counter on target creature you control."
-        PUT_COUNTERS.matchEntire(sentence)?.let { m ->
+        // chunk 21: "Put a charge counter on this artifact." / "Put a +1/+1 counter on target creature you control."; war chunk 02: "Put a +1/+1
+        // counter on target creature, then proliferate." is left to "[A], then [B]" below
+        PUT_COUNTERS.matchEntire(sentence)?.takeIf { ", then " !in it.groupValues[3] }?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return null
             val kind = Counters.kind(m.groupValues[2]) ?: return null
             val on = m.groupValues[3]
@@ -19151,7 +19165,8 @@ internal class Sentences(
         val ADD_MANA_FOR_EACH = Regex("""Add (\{.\}) for each (.+)\.""")
         val DRAW = Regex("""Draw (a|one|two|three|four|five|six|seven) cards?\.""")
         val DISCARD = Regex("""[Dd]iscard (a|one|two|three|four|five|six|seven) cards?( at random)?\.""")
-        val CREATE_TOKEN = Regex("""[Cc]reate (.+ tokens?(?: with .+)?(?: that(?:'s| are) tapped and attacking)?)\.""")
+        // war chunk 02: "… token that's all colors" (read by [Tokens.spec])
+        val CREATE_TOKEN = Regex("""[Cc]reate (.+ tokens?(?: with .+)?(?: that(?:'s| are) (?:tapped and attacking|all colors))?)\.""")
         val SELF_DEALS_DAMAGE_TO_EACH = Regex("""(.+?) deals (\d+) damage to (each .+)\.""")
         // thb chunk 06b: also "under your control"
         val EXILE_THEN_RETURN = Regex("""Exile (another )?target (.+), then return (?:it|that card) to the battlefield under (its owner's|your) control\.""")

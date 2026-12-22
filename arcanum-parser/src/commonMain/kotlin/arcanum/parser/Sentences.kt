@@ -2892,10 +2892,12 @@ internal class Sentences(
     private fun predicates(text: String): List<Mechanic>? = predicateList(text)?.let { mechanics ->
         // mom chunk 08: "has defender, and loses all other abilities": the abilities this effect grants are kept, so they are added after
         // the loss (one effect in layer 6, CR 613.1f, 613.7)
-        if (!text.endsWith("loses all other abilities")) return@let mechanics
-        val lose = mechanics.last()
-        val firstGain = mechanics.indexOfFirst { it is Mechanic.GainAbilities }.takeIf { it >= 0 } ?: return@let mechanics
-        mechanics.dropLast(1).toMutableList().apply { add(firstGain, lose) }
+        // dom chunk 02: wherever the loss is listed ("has defender, loses all other abilities, and is a blue Wall …")
+        if (text.split(PREDICATE_SPLIT).none { it == "loses all other abilities" }) return@let mechanics
+        val lose = mechanics.indexOf(Mechanic.LoseAbilities())
+        val firstGain = mechanics.indexOfFirst { it is Mechanic.GainAbilities }
+        if (lose < 0 || firstGain < 0 || firstGain > lose) return@let mechanics
+        mechanics.toMutableList().apply { add(firstGain, removeAt(lose)) }
     }
 
     private fun predicateList(text: String): List<Mechanic>? = text.split(PREDICATE_SPLIT).flatMap { predicate ->
@@ -2956,6 +2958,8 @@ internal class Sentences(
             "doesn't untap during its controller's untap step" -> Mechanic.DoesntUntap
             "loses all abilities" -> Mechanic.LoseAbilities() // dsk chunk 09
             "loses all other abilities" -> Mechanic.LoseAbilities() // mom chunk 08
+            // dom chunk 02: "is legendary, gets +1/+1, and has flying" (layer 4, CR 205.4a, 613.1d)
+            "is legendary" -> Mechanic.SetTypes(addSupertypes = listOf(Supertype.Legendary))
             // m20 chunk 01: "gets +0/+2 and assigns combat damage equal to its toughness rather than its power" (CR 510.1c)
             "assigns combat damage equal to its toughness rather than its power" -> Mechanic.AssignsDamageByToughness
             "can attack as though it didn't have defender" -> Mechanic.CanAttackDespiteDefender // mom chunk 10 (CR 702.3b)
@@ -3331,7 +3335,7 @@ internal class Sentences(
                     ObjectFilter.Attached(attachments = ObjectFilter.Sub(Subtype(if (word == "equipped") "Equipment" else "Aura")))
                 }).let { or -> if (or.any.size == 1) or.any[0] else or })
             else if (IT_WAS_A.matches(it.groupValues[1])) IT_WAS_A.matchEntire(it.groupValues[1])!!.let { w ->
-                val matches = arcanum.api.Condition.ObjectMatches(that(trigger), Filters.noun(w.groupValues[2]) ?: return null)
+                val matches = arcanum.api.Condition.ObjectMatches(that(trigger), Filters.noun(w.groupValues[2].ifEmpty { w.groupValues[3] }) ?: return null)
                 if (w.groupValues[1] == "was") matches else arcanum.api.Condition.Not(matches)
             }
             // vow chunk 09: "Whenever you play a land or cast a spell, if it shares a card type with the exiled card, …": the land or spell (CR 603.4)
@@ -7488,12 +7492,15 @@ internal class Sentences(
             return Ability.Static(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You, snowAsAnyColor = true)), affects = Affected.Objects(
                 Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Exile), ObjectFilter.OwnedBy(PlayerFilter.Opponent), ObjectFilter.HasCounter(kind, 1)))))
         }
-        // khm chunk 08: Valkmira: prevent 1 of each damage an opponent's source would deal to you or your permanents (CR 615.1a, 615.7)
-        Khm.SOURCE_WOULD_DEAL_TO_YOU_OR_PERMANENT_PREVENT_N.matchEntire(line)?.let { m ->
-            val n = Numbers.count(m.groupValues[1]) ?: return null
-            return Ability.Static(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.ControlledBy(PlayerFilter.Opponent), RecipientFilter(objects = Filters.all(
-                ObjectFilter.Category(arcanum.api.ObjectCategory.Permanent), ObjectFilter.ControlledBy(PlayerFilter.You)), players = PlayerFilter.You)), each = Value.Fixed(n))),
-                affects = Affected.Objects(Objects.Self))
+        // khm chunk 08: Valkmira: prevent 1 of each damage an opponent's source would deal to you or your permanents (CR 615.1a, 615.10)
+        // dom chunk 02: Shield of the Realm, "If a source would deal damage to equipped creature, prevent 2 of that damage.": any source and
+        // recipient wording, that much of each such damage event (CR 615.10)
+        Khm.SOURCE_WOULD_DEAL_DAMAGE_PREVENT_N.matchEntire(line)?.let { m ->
+            val source = preventedDamageSource(m.groupValues[1].removeArticle()) ?: return@let
+            val recipient = preventedDamageRecipient(m.groupValues[3]) ?: return@let
+            val n = Numbers.count(m.groupValues[4]) ?: return@let
+            return Ability.Static(listOf(Mechanic.Prevention(EventPattern.Damage(source, recipient, combat = true.takeIf { m.groupValues[2].isNotEmpty() }),
+                each = Value.Fixed(n))), affects = Affected.Objects(Objects.Self))
         }
         // khm chunk 08: The World Tree: a quoted ability lands you control have while a condition holds (CR 611.3a, 613.1f)
         Khm.AS_LONG_AS_LANDS_HAVE_QUOTED.matchEntire(line)?.let { m ->
@@ -14820,7 +14827,9 @@ internal class Sentences(
         // dmu chunk 05: "it's not legendary and it's a 2/2 black Zombie in addition to its other colors and types" (CR 707.9b)
         return parts.flatMap { part ->
             // trk chunk 09: also "it isn't legendary"
-            if (part == "it's not legendary" || part == "it isn't legendary") return@flatMap listOf(arcanum.api.CopyException.Types(removeSupertypes = listOf(Supertype.Legendary)))
+            // dom chunk 02: and "the token isn't legendary"
+            if (part == "it's not legendary" || part == "it isn't legendary" || part == "the token isn't legendary")
+                return@flatMap listOf(arcanum.api.CopyException.Types(removeSupertypes = listOf(Supertype.Legendary)))
             // znr chunk 01: "its starting loyalty is 1" (CR 707.9b, 306.5b)
             Znr.STARTING_LOYALTY_IS.matchEntire(part)?.let { return@flatMap listOf(arcanum.api.CopyException.Loyalty(Value.Fixed(it.groupValues[1].toInt()))) }
             // mid chunk 08: "it's a legendary blue and black Zombie in addition to its other colors and types" (all added, CR 707.9b)
@@ -20011,7 +20020,8 @@ internal class Sentences(
         val SHUFFLE_SELF_AND_TARGET = Regex("""Shuffle (.+?) and target (.+) into their owners' libraries\.""")
         val ACTIVATE_ONLY_ONCE_EVER = Regex("""Activate only once\.""")
         // dsk chunk 08
-        val IT_WAS_A = Regex("""it (was|wasn't) an? (.+)""")
+        // dom chunk 02: also "it was historic" (CR 700.6)
+        val IT_WAS_A = Regex("""it (was|wasn't) (?:an? (.+)|(historic))""")
         val GAIN_THAT_MUCH_PLUS = Regex("""If you would gain life, you gain that much life plus (\d+) instead\.""")
         val WOULD_BE_PUT_INTO_GRAVEYARD_EXILE_INSTEAD = Regex("""If an? (.+?) would be put into (an opponent's|your) graveyard from anywhere, exile it instead\.""")
         val TARGET_LOSES_THAT_MUCH = Regex("""Target (player|opponent) loses that much life\.""")
@@ -20361,7 +20371,8 @@ internal class Sentences(
         val AS_LONG_AS_FIRST = Regex("""As long as (.+?), (.+)""")
         val AS_LONG_AS_LAST = Regex("""(.+) as long as (.+)\.""")
         // mom chunk 10: "can attack as though it didn't have defender"; "… and it can't be blocked" (the subject repeated); dmr: "doesn't"
-        val SUBJECT_PREDICATES = Regex("""(.+?) ((?:gets?|has|have|can't|doesn't|can attack|attacks|loses) .+)\.""")
+        // dom chunk 02: also led by "is legendary, " ("Enchanted creature is legendary, gets +1/+1, and has flying, vigilance, and lifelink.")
+        val SUBJECT_PREDICATES = Regex("""(.+?) ((?:gets?|has|have|can't|doesn't|can attack|attacks|loses) .+|is legendary, .+)\.""")
         val PREDICATE_SPLIT = Regex(""",? and (?:it )?(?=(?:gets?|has|have|can't|doesn't|can attack|attacks|assigns|loses|is) )|, (?=(?:gets?|has|have|can't|doesn't|can attack|attacks|assigns|loses|is) )""")
         val GETS_PT = Regex("""gets? ([+-]\d+)/([+-]\d+)(?: for each (.+))?""")
         val HAS_KEYWORDS = Regex("""(?:has|have) (.+)""")
@@ -27311,6 +27322,26 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Move(Objects.Target(name), Destination(Zone.Library))), Step.Do(Effect.Shuffle(player)))
         }
         return null
+    }
+
+    /** dom chunk 02: the source of "If <source> would deal damage to …" (article removed): "source", "source an opponent controls", "green source",
+     * "creature" (CR 120.1: any object that deals damage). */
+    private fun preventedDamageSource(noun: String): ObjectFilter? = when (noun) {
+        "source" -> ObjectFilter.Any
+        "source an opponent controls" -> ObjectFilter.ControlledBy(PlayerFilter.Opponent)
+        "source you control" -> ObjectFilter.ControlledBy(PlayerFilter.You)
+        else -> Filters.noun(noun.removeSuffix(" source"))
+    }
+
+    /** dom chunk 02: who "If … would deal damage to <recipient>" protects: "you", this object, the object it's attached to ("equipped creature"),
+     * "a Cleric creature you control", "you or a permanent you control". */
+    private fun preventedDamageRecipient(phrase: String): RecipientFilter? = when {
+        phrase == "you" -> RecipientFilter(players = PlayerFilter.You)
+        isSelf(phrase) -> RecipientFilter(objects = ObjectFilter.Is(Objects.Self))
+        phrase == "equipped creature" || phrase == "enchanted creature" -> RecipientFilter(objects = ObjectFilter.Is(Objects.AttachedTo(Objects.Self)))
+        else -> Filters.noun(phrase.removePrefix("you or ").removeArticle())?.let { objects ->
+            RecipientFilter(objects = objects, players = PlayerFilter.You.takeIf { phrase.startsWith("you or ") })
+        }
     }
 
     /** isd: static abilities. */

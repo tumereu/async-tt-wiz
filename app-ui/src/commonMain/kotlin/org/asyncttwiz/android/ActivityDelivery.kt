@@ -112,6 +112,7 @@ class ActivityDelivery(private val store: ActivityDeliveryStore, private val pos
                     !(hint.notice?.yourMove == true && previous.yourMove != true) && hint.notice?.reminder != true &&
                     hint.notice?.gameOver == null && // LOB-111: a game-over notice always alerts.
                     hint.notice?.opponentReady != true && // LOB-114: so does "<opponent> is ready".
+                    hint.notice?.lobbyWaiting != true && // LOB-290: and the opponent waiting for you in the lobby.
                     notices[key]?.silent != false
                 notices[key] = ActivityNotice(key, hint, silent)
             }

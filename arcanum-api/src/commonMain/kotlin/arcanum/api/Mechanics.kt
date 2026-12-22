@@ -163,8 +163,11 @@ sealed interface Mechanic {
     /** Can't be the target of spells or abilities matching [by], matched against the spell or ability itself (its
      * controller is the ability's controller), whose source matches [fromSource] when given (the spell itself, or the
      * object an ability came from). Hexproof: by = controlled by an opponent (CR 702.11b); hexproof from a quality adds
-     * fromSource = that quality (702.11d); shroud: by = any (702.18a). */
-    @Serializable @SerialName("cant-be-targeted") data class CantBeTargeted(val by: ObjectFilter, val fromSource: ObjectFilter? = null) : Mechanic
+     * fromSource = that quality (702.11d); shroud: by = any (702.18a). [hexproof] (m19): a player's hexproof ("You have hexproof.", with
+     * [fromSource] hexproof from a quality; CR 702.11c, d), which [TargetableDespiteHexproof] lifts as it does an object's hexproof keyword. */
+    @Serializable @SerialName("cant-be-targeted") data class CantBeTargeted(
+        val by: ObjectFilter, val fromSource: ObjectFilter? = null, val hexproof: Boolean = false,
+    ) : Mechanic
     @Serializable @SerialName("phasing") data object Phasing : KeywordOnly
     /** The affected objects can be the targets of spells and abilities as though they didn't have hexproof (CR 702.11b): the
      * targeting restriction of their hexproof keywords doesn't apply; only for spells and abilities matching [by] when given
@@ -237,6 +240,12 @@ sealed interface Mechanic {
          * attacking a player who isn't one of these (a planeswalker or battle doesn't meet it, CR 508.1d). */
         val playerOtherThan: Players? = null,
     ) : Mechanic
+    // xln
+    /** A requirement on the players the static ability affects (Trove of Temptation, "Each opponent must attack you or a planeswalker you
+     * control with at least one creature each combat if able"): an affected player's declaration of attackers obeys it when at least one
+     * creature they control attacks one of [target]; their other creatures may attack anything or nothing (CR 508.1d). [target] reads "you"
+     * as the ability's controller. One requirement per instance, however many creatures attack. */
+    @Serializable @SerialName("must-attack-with-a-creature") data class MustAttackWithACreature(val target: Recipients) : Mechanic
     @Serializable @SerialName("must-block") data class MustBlock(val attackers: ObjectFilter) : Mechanic
     /** "Must be blocked if able": a requirement that at least one creature blocks it, when one can (CR 509.1c). */
     @Serializable @SerialName("must-be-blocked") data object MustBeBlocked : Mechanic
@@ -325,7 +334,8 @@ sealed interface Mechanic {
         val then: Destination? = null, val thenInsteadOf: Zone? = null, val manaAsAnyColor: Boolean = false,
         /** Who may play them: [PlayerFilter.You], or "any player may cast" (Aluren). */
         val holder: PlayerFilter,
-        /** Only by its [viaAlternative] alternative cost ("cast it from your graveyard using its bestow ability"). */
+        /** Only by its [viaAlternative] alternative cost ("cast it from your graveyard using its bestow ability"). With a [cost], that is
+         * the keyword's (a card cast for its madness cost as an effect tells its owner they may, [Effect.Cast.keyword]). */
         @Serializable(with = KeywordKindSerializer::class) val viaAlternative: KeywordKind? = null,
         /** What a spell cast with this permission and the permanent it becomes get ("If you cast a spell this way, that
          * creature enters with a finality counter on it", CR 400.7d); [Objects.Affected] in them is that spell (as

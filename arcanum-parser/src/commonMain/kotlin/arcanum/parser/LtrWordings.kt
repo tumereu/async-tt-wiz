@@ -312,6 +312,10 @@ internal object LtrPhrases {
         Ltr.ATTACKED_THIS_TURN.matchEntire(text)?.takeIf { it.groupValues[1] == "this creature" }?.let {
             return arcanum.api.Condition.ObjectMatches(arcanum.api.Objects.Self, ObjectFilter.ThisTurn(EventPattern.Attack(ObjectFilter.Is(arcanum.api.Objects.Self))))
         }
+        // m19 chunk 02: Inferno Hellion: "this creature attacked or blocked this turn" (declared as an attacker or as a blocker, CR 508.1, 509.1)
+        if (text == "this creature attacked or blocked this turn") return arcanum.api.Condition.ObjectMatches(arcanum.api.Objects.Self, ObjectFilter.Or(listOf(
+            ObjectFilter.ThisTurn(EventPattern.Attack(ObjectFilter.Is(arcanum.api.Objects.Self))),
+            ObjectFilter.ThisTurn(EventPattern.Block(ObjectFilter.Is(arcanum.api.Objects.Self), ObjectFilter.Any), role = arcanum.api.EventRole.Object))))
         return null
     }
 

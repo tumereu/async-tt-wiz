@@ -47,6 +47,14 @@ internal class Snapshot(
 ) {
     val view: View by lazy { viewOf() }
     val board: ViewBoard by lazy { ViewBoard(state, view) }
+    private val faceUp = mutableMapOf<ObjectId, List<arcanum.engine.view.AbilityInstance>>()
+
+    /** The abilities face-down permanent [id] would have if it were face up now (CR 702.37e, 708.8). */
+    fun faceUpAbilities(id: ObjectId): List<arcanum.engine.view.AbilityInstance> = faceUp.getOrPut(id) {
+        val turned = state.deepCopy()
+        turned.apply(arcanum.engine.change.Change.Status(id, arcanum.engine.state.StatusFlag.FaceDown, before = true, after = false))
+        Layers.view(turned)[id]?.characteristics?.abilities.orEmpty()
+    }
 
     fun evaluator(
         you: PlayerId, self: ObjectId? = null, names: Bindings = Bindings.EMPTY, stackItem: StackItem? = null,

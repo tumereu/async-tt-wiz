@@ -1,0 +1,1 @@
+2: Rules fixes for flashback, madness, miracle, morph and disguise: a face-down spell is judged as the 2/2 it is, only one alternative cost is paid for a spell, and a flashback card is exiled only when it was cast with flashback or another way that says so.

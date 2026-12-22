@@ -1,26 +1,29 @@
 package org.asyncttwiz.protocol
 
 /**
- * A notification's words (LOB-072, LOB-111, LOB-114, LOB-116, LOB-134, DRF-136, DRF-137), shared by the Android app, which
+ * A notification's words (LOB-072, LOB-111, LOB-114, LOB-116, LOB-134, LOB-289, LOB-290, DRF-136, DRF-137), shared by the Android app, which
  * posts its notifications itself, and the server, which sends a browser's ready-made (WEB-052).
  */
 object ActivityTexts {
     /** A game notification's title: "<game> · vs <opponent>". */
     fun gameTitle(content: GameNoticeContent) = "${content.gameName} · vs ${content.opponentName}"
 
-    /** A game notification's text: whose move it is (or the game's end, a reminder, a branch), where you would resume
-     * (I-D57) and " · new message" after unread chat. */
+    /** A game notification's text: whose move it is (or the game's end, a reminder, a branch, the opponent waiting in the
+     * lobby), where you would resume (I-D57) and " · new message" after unread chat. */
     fun gameText(content: GameNoticeContent): String =
         (content.gameOver?.let { if (content.byRules) "Game over · ${byRulesResult(it)}" // I-D53
             else if (content.conceded) "Game over · ${content.opponentName} conceded"
+            else if (content.concessionAccepted) "Game over · ${content.opponentName} accepted your concession" // LOB-289
             else "Game over · ${content.opponentName} accepted ${gameOverResult(it)}" }
-            ?: ((if (content.reminder) "${content.opponentName} is waiting for you"
+            // LOB-290: the lobby has no point to resume at
+            ?: (if (content.lobbyWaiting) "${content.opponentName} is ready · waiting for you in the lobby"
+            else ((if (content.reminder) "${content.opponentName} is waiting for you"
             else if (content.opponentReady) "${content.opponentName} is ready" // LOB-114
             else if (content.branched) "${content.opponentName} responded differently · your later actions were taken back" // LOB-116
             else if (content.yourMove) "Your move"
             else "${content.opponentName}'s move") +
                 // I-D57: where you would resume (the point you last saw, never further)
-                content.resumeAt?.let { " · ${resumePoint(it, content.opponentName)}" }.orEmpty())) +
+                content.resumeAt?.let { " · ${resumePoint(it, content.opponentName)}" }.orEmpty()))) +
             (if (content.newMessage) " · new message" else "")
 
     /** I-D57: the point a game notification says you would resume at, in the table's own words (the turn square, TRN-007):

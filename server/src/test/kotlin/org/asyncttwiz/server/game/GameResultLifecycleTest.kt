@@ -206,6 +206,56 @@ class GameResultLifecycleTest {
         }
     }
 
+    // LOB-289 (owner, 2026-12-22): Bob concedes and waits at the table for Alice's OK (TRN-064); her OK takes both to the
+    // lobby and tells Bob, as a Game over & warnings notice, that she accepted his concession; her own notice of it stays
+    // "Bob conceded" (LOB-111), and opening the game sees his
+    @Test fun `the other players OK on a concession notifies the conceder that it was accepted`() {
+        FreshDatabase().start().use { db ->
+            FoundationMigrations.migrate(db.settings)
+            Fixture(db).use { f ->
+                val activity = org.asyncttwiz.server.activity.ActivityService(f.runtime)
+                fun bobs() = activity.page(f.b, null).readyNotices!!.filter { it.kind == ActivityKind.GAME && it.gameId == f.game.id }
+                val concession = f.concession()
+                assertEquals("accepted", f.other.execute(concession).outcome)
+                assertTrue(bobs().none { it.notice?.concessionAccepted == true }, "nothing until Alice's OK")
+                assertEquals("accepted", f.owner.execute(f.owner.command(GameAction.AcknowledgeResult, GameScope(f.game.id))).outcome)
+                assertNull(f.games.head(f.b, f.game.id).summary.resultNotice, "both in the lobby")
+                val notice = bobs().single()
+                assertEquals(concession.requestId, notice.identity, "it names the request that ended the play")
+                assertEquals(f.a.account.accountId, notice.authorId)
+                val content = notice.notice!!
+                assertTrue(content.concessionAccepted); assertFalse(content.conceded); assertFalse(content.lobbyWaiting)
+                assertEquals(SuggestedResult.LOSS, content.gameOver)
+                assertEquals("Game over · ${content.opponentName} accepted your concession", ActivityTexts.gameText(content))
+                assertEquals(NotificationKind.GameOver, NotificationKind.of(notice))
+                val alices = activity.page(f.a, null).readyNotices!!.single { it.kind == ActivityKind.GAME && it.gameId == f.game.id }
+                assertTrue(alices.notice!!.conceded); assertFalse(alices.notice!!.concessionAccepted)
+                // Tapping it opens the game; opening it sees it
+                assertEquals(ActivityDestination.CURRENT, activity.target(f.b, ActivityKind.GAME, f.game.id, notice.identity).destination)
+                activity.heartbeat(f.b, GamePresence(f.game.id, id()))
+                assertTrue(bobs().isEmpty(), "seen")
+            }
+        }
+    }
+
+    // LOB-289: a second OK on the same result (another device of the winner's) tells the conceder nothing again
+    @Test fun `a second OK on a concession tells the conceder nothing again`() {
+        FreshDatabase().start().use { db ->
+            FoundationMigrations.migrate(db.settings)
+            Fixture(db).use { f ->
+                val activity = org.asyncttwiz.server.activity.ActivityService(f.runtime)
+                assertEquals("accepted", f.other.execute(f.concession()).outcome)
+                val ok = f.owner.command(GameAction.AcknowledgeResult, GameScope(f.game.id))
+                assertEquals("accepted", f.owner.execute(ok).outcome)
+                val before = count(db, "SELECT count(*) FROM account_activity WHERE kind='GAME' AND account_id='${f.b.account.accountId}'")
+                assertEquals("accepted", f.owner.execute(f.owner.command(GameAction.AcknowledgeResult, GameScope(f.game.id))).outcome)
+                assertEquals(before, count(db, "SELECT count(*) FROM account_activity WHERE kind='GAME' AND account_id='${f.b.account.accountId}'"),
+                    "a second OK (another device) tells nothing again")
+                assertEquals(1, activity.page(f.b, null).readyNotices!!.count { it.notice?.concessionAccepted == true })
+            }
+        }
+    }
+
     // TRN-142 (owner, 2026-11-22): while an OK on the result is owed, the open game's head carries the ended play and its
     // engine state for its table, besides the lobby's preparation, and that play's history pages back; a list's summary head
     // carries neither; once both OKs stand, nothing of the ended play comes any more

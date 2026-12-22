@@ -143,7 +143,7 @@ class M20Chunk02aMillProtectionTest {
                 measure = Measure.Events), draw(1)),
             doing(Effect.ApplyMechanics(listOf(Mechanic.CantBeCountered), arcanum.api.Affected.Objects(Objects.Each(and(spellFilter, you))), Duration.EndOfTurn)),
             doing(Effect.ApplyMechanics(listOf(Color.Blue, Color.Black).map {
-                Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent), fromSource = ofColor(it))
+                Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent), fromSource = ofColor(it), hexproof = true)
             }, arcanum.api.Affected.Players(Players.You), Duration.EndOfTurn)),
             untilEndOfTurn(Objects.Each(and(permanentFilter, you)), has(Keyword.HexproofFrom(ofColor(Color.Blue)), Keyword.HexproofFrom(ofColor(Color.Black)))),
         ),

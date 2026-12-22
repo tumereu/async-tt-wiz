@@ -433,6 +433,10 @@ sealed interface Effect {
          * [Choice.TotalLimit.atMost], each spell's own on the Stack, the face or half it is cast as (CR 601.3e, 709.3a, 712.8c, 716.3a);
          * [caster] then chooses and casts them one at a time, each within what is left (CR 608.2g). */
         val totalAtMost: Choice.TotalLimit? = null,
+        // cr 02
+        /** The keyword whose cost [cost] is (madness, CR 702.35a-b; miracle, CR 702.94a): the spell was cast for that keyword's cost ("if
+         * this spell's madness cost was paid", [Condition.Paid]). */
+        @Serializable(with = KeywordKindSerializer::class) val keyword: KeywordKind? = null,
     ) : Effect
     /** "When you do, …" (CR 603.12): a reflexive triggered ability, put on the Stack as its own item, targets chosen
      * then. Placed inside a [Step.If] on what was done. It triggers once per time the action is taken, but only once
@@ -556,6 +560,11 @@ data class Destination(
     /** Names bound earlier in the ability (by a cost's `remember` or a step) whose objects the permanent keeps as its card memory
      * under the same names as it enters ("the exiled cards used to craft it", CR 702.167c, 607.2a). */
     val keeps: List<String> = emptyList(),
+    // m19
+    /** With [faceDown] onto the battlefield: the characteristics the instruction lists for the face-down permanent ("They're 5/5
+     * artifact creatures."), its only ones and its copiable values while it stays face down (CR 708.2); null: a 2/2 creature with no
+     * text, name, subtypes or mana cost (CR 708.2a). */
+    val faceDownAs: FaceDefinition? = null,
 )
 
 /** [amount] counters of [kind]. */

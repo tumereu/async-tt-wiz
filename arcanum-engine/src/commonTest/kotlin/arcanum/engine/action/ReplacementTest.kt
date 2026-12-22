@@ -597,8 +597,9 @@ class ReplacementTest {
     @Test
     fun flashbackExiles() = scenario {
         alice.graveyard("Cinder Bolt")
+        alice.battlefield("Mountain", "Mountain", "Mountain", "Mountain", "Mountain")
 
-        alice.castsWithoutCosts("Cinder Bolt", target = "bob")
+        alice.casts("Cinder Bolt", target = "bob")
         resolve()
 
         expect {

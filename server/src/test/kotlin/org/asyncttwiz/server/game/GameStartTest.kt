@@ -92,7 +92,8 @@ class GameStartTest {
         }
     }
 
-    // LOB-077
+    // LOB-077, LOB-290 (owner, 2026-12-22: the earlier Ready notifies the other player that they are waited for in the lobby,
+    // a notice their own Ready answers)
     @Test fun `the Ready that starts the game notifies only the player who readied earlier`() {
         FreshDatabase().start().use { db ->
             FoundationMigrations.migrate(db.settings)
@@ -106,14 +107,21 @@ class GameStartTest {
                     recipient.execute(GameAction.AcceptInvitation)
                     owner.execute(owner.select(deck(runtime, a))); recipient.execute(recipient.select(deck(runtime, b)))
                     assertEquals("accepted", owner.execute(GameAction.Ready).outcome)
-                    assertEquals(0, number(db, "SELECT count(*) FROM account_activity WHERE kind='GAME' AND game_id='${game.id}'"))
+                    // LOB-290: the earlier Ready tells only the other player they are waited for
+                    assertEquals(1, number(db, "SELECT count(*) FROM account_activity WHERE kind='GAME' AND game_id='${game.id}' " +
+                        "AND account_id='${b.account.accountId}'"))
+                    assertEquals(0, number(db, "SELECT count(*) FROM account_activity WHERE kind='GAME' AND game_id='${game.id}' " +
+                        "AND account_id='${a.account.accountId}'"))
                     if (present) activity.heartbeat(a, GamePresence(game.id, id()))
                     assertEquals("accepted", recipient.execute(GameAction.Ready).outcome)
                     return games.head(a, game.id)
                 }
                 val head = start(present = false); val play = head.play!!
                 val where = "kind='GAME' AND game_id='${head.summary.id}'"
-                assertEquals(1, number(db, "SELECT count(*) FROM account_activity WHERE $where"))
+                assertEquals(1, number(db, "SELECT count(*) FROM account_activity WHERE $where AND account_id='${a.account.accountId}'"))
+                // LOB-290: the later player's own Ready answered their notice of being waited for: nothing of it waits any more
+                assertEquals(0, number(db, "SELECT count(*) FROM activity_summary WHERE $where AND account_id='${b.account.accountId}' " +
+                    "AND (seen_through < activity_id OR opponent_ready)"))
                 assertEquals(1, number(db, "SELECT count(*) FROM account_activity WHERE $where AND account_id='${a.account.accountId}' " +
                     "AND identity='${play.id}' AND author_id='${b.account.accountId}'"))
                 assertEquals(1, number(db, "SELECT count(*) FROM activity_summary WHERE $where AND account_id='${a.account.accountId}' " +
@@ -126,7 +134,80 @@ class GameStartTest {
                 assertEquals(0, seen())
                 activity.heartbeat(a, GamePresence(watched.summary.id, id()))
                 assertEquals(1, seen())
-                assertEquals(0, number(db, "SELECT count(*) FROM account_activity WHERE kind='GAME' AND account_id='${b.account.accountId}'"))
+                // Only the lobby waits (LOB-290), never the start (LOB-077), went to the player whose Ready started each game
+                assertEquals(2, number(db, "SELECT count(*) FROM account_activity WHERE kind='GAME' AND account_id='${b.account.accountId}'"))
+                assertEquals(0, number(db, "SELECT count(*) FROM account_activity a JOIN game_play p ON p.id = a.identity " +
+                    "WHERE a.kind='GAME' AND a.account_id='${b.account.accountId}'"))
+            }
+        }
+    }
+
+    // LOB-290 (owner, 2026-12-22): Alice gets Ready in the lobby while Bob, who has accepted, isn't: Bob's feed tells him "Alice
+    // is ready · waiting for you in the lobby" (a Your move notice, no reminder); none comes before Bob has accepted the
+    // invitation; Alice withdrawing her Ready withdraws it, and it comes again with her next Ready
+    @Test fun `a Ready in the lobby tells the other player they are waited for until it is withdrawn`() {
+        FreshDatabase().start().use { db ->
+            FoundationMigrations.migrate(db.settings)
+            ServiceRuntime(db.settings).use { runtime ->
+                runtime.start(); ready(runtime)
+                val a = account(runtime, "WaitA"); val b = account(runtime, "WaitB")
+                val activity = org.asyncttwiz.server.activity.ActivityService(runtime)
+                val game = game(runtime, a, b); val games = GameService(runtime)
+                val owner = Stream(games, a, game); val recipient = Stream(games, b, game)
+                fun notice() = activity.page(b, null).readyNotices!!.singleOrNull { it.kind == ActivityKind.GAME && it.gameId == game.id }
+                owner.execute(owner.select(deck(runtime, a)))
+                assertEquals("accepted", owner.execute(GameAction.Ready).outcome)
+                assertNull(notice(), "Bob hasn't joined the game yet: his invitation tells him of it")
+                assertEquals(0, number(db, "SELECT count(*) FROM account_activity WHERE kind='GAME' AND game_id='${game.id}'"))
+                recipient.execute(GameAction.AcceptInvitation)
+                owner.execute(GameAction.WithdrawReady)
+                val ready = owner.command(GameAction.Ready)
+                assertEquals("accepted", owner.execute(ready).outcome)
+                val told = notice()!!
+                assertEquals(ready.requestId, told.identity); assertEquals(a.account.accountId, told.authorId)
+                assertTrue(told.notice!!.lobbyWaiting); assertTrue(told.notice!!.yourMove)
+                assertFalse(told.notice!!.opponentReady, "not the opening's '<opponent> is ready' (LOB-114)")
+                assertNull(told.notice!!.resumeAt, "no point in a game to resume at")
+                assertEquals("WaitA is ready · waiting for you in the lobby", ActivityTexts.gameText(told.notice!!))
+                assertEquals(NotificationKind.YourMove, NotificationKind.of(told))
+                runtime.transaction { connection ->
+                    org.asyncttwiz.server.activity.ActivityService.remindDue(org.jooq.impl.DSL.using(connection, org.jooq.SQLDialect.POSTGRES),
+                        java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC).plusHours(1))
+                }
+                assertEquals(0, number(db, "SELECT count(*) FROM activity_summary WHERE reminder_activity_id IS NOT NULL"), "no reminder")
+                // Alice withdraws her Ready: nothing waits for Bob any more
+                owner.execute(GameAction.WithdrawReady)
+                assertNull(notice(), "withdrawn with her Ready")
+                assertEquals(0, number(db, "SELECT count(*) FROM activity_summary WHERE kind='GAME' AND game_id='${game.id}' " +
+                    "AND account_id='${b.account.accountId}' AND (seen_through < activity_id OR opponent_ready)"))
+                // Her next Ready tells him again; opening the lobby (a heartbeat) sees it
+                assertEquals("accepted", owner.execute(GameAction.Ready).outcome)
+                assertTrue(notice()!!.notice!!.lobbyWaiting)
+                activity.heartbeat(b, GamePresence(game.id, id()))
+                assertNull(notice(), "seen in the lobby")
+            }
+        }
+    }
+
+    // LOB-290: a notice of being waited for whose sender is no longer Ready (cleared by a change of theirs) isn't told
+    @Test fun `a Ready cleared by the readied player's own change withdraws the other player's notice`() {
+        FreshDatabase().start().use { db ->
+            FoundationMigrations.migrate(db.settings)
+            ServiceRuntime(db.settings).use { runtime ->
+                runtime.start(); ready(runtime)
+                val a = account(runtime, "ClearA"); val b = account(runtime, "ClearB")
+                val activity = org.asyncttwiz.server.activity.ActivityService(runtime)
+                val game = game(runtime, a, b); val games = GameService(runtime)
+                val owner = Stream(games, a, game); val recipient = Stream(games, b, game)
+                recipient.execute(GameAction.AcceptInvitation)
+                owner.execute(owner.select(deck(runtime, a)))
+                assertEquals("accepted", owner.execute(GameAction.Ready).outcome)
+                fun notice() = activity.page(b, null).readyNotices!!.singleOrNull { it.kind == ActivityKind.GAME && it.gameId == game.id }
+                assertTrue(notice()!!.notice!!.lobbyWaiting)
+                // LOB-037: changing her deck clears her own Ready
+                owner.execute(owner.select(deck(runtime, a)))
+                assertFalse(games.head(a, game.id).preparation!!.players.single { it.accountId == a.account.accountId }.ready)
+                assertNull(notice(), "she no longer waits")
             }
         }
     }

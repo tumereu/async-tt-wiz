@@ -7028,13 +7028,23 @@ internal class Sentences(
         }
         // khm chunk 07: "Niko Aris deals 2 damage to target tapped creature for each card you've drawn this turn." (one amount, the number counted
         // times N, CR 120.3)
-        Khm.DEALS_DAMAGE_TO_TARGET_FOR_EACH.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+        // grn chunk 02: Lotleth Giant: "it deals 1 damage to target opponent for each creature card in your graveyard." (any source other
+        // damage sentences read: "it" in a trigger about this object is this object; a target player or opponent too, CR 115.1, 608.2h)
+        Khm.DEALS_DAMAGE_TO_TARGET_FOR_EACH.matchEntire(sentence)?.let { m ->
+            val source = gtcSource(m.groupValues[1], context) ?: return@let
             val per = Filters.noun(m.groupValues[4])?.let { Value.Count(Objects.Each(it)) } ?: perEach(m.groupValues[4]) ?: mh3ForEachValue(m.groupValues[4])
                 ?: return@let
+            val amount = times(per, m.groupValues[2].toInt())
+            val players = when (m.groupValues[3]) {
+                "player" -> context.targetPlayer()
+                "opponent" -> context.targetOpponent()
+                else -> null
+            }
+            if (players != null) return listOf(Step.Do(Effect.DealDamage(arcanum.api.Recipients(players = players), amount, source = source)))
             val filter = Filters.noun(m.groupValues[3]) ?: return@let
             val name = Filters.slotName(m.groupValues[3])
             context.targets += TargetSlot(name, TargetKind.Objects(filter), min = Value.Fixed(1), max = Value.Fixed(1))
-            return listOf(Step.Do(Effect.DealDamage(arcanum.api.Recipients(objects = Objects.Target(name)), times(per, m.groupValues[2].toInt()), source = Objects.Self)))
+            return listOf(Step.Do(Effect.DealDamage(arcanum.api.Recipients(objects = Objects.Target(name)), amount, source = source)))
         }
         // khm chunk 06: King Narfi's Betrayal: "Then you may exile a creature or planeswalker card from each graveyard." (up to one card of each
         // graveyard, chosen by you, CR 404.1; kept as exiled with this object, CR 607.2a)

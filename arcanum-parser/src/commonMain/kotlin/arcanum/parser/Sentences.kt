@@ -14262,7 +14262,6 @@ internal class Sentences(
         if ((context.event as? EventPattern.ZoneChange)?.from == Zone.Battlefield && it == Objects.EventObject(EventRole.After)) Objects.EventObject(EventRole.Before)
         else it
 
-    /** chunk 56: a condition about "it", the object an earlier sentence acted on ("it has no ice counters on it"). */
     /**
      * mh1 chunk 13: "Whenever a creature you control enters, … If this enchantment isn't a creature, it becomes a 3/3 Angel creature …": the "it"
      * of "it becomes" is the object the condition is about (this permanent), not the trigger's other object.
@@ -14275,6 +14274,7 @@ internal class Sentences(
         try { return read() } finally { context.it = before }
     }
 
+    /** chunk 56: a condition about "it", the object an earlier sentence acted on ("it has no ice counters on it"). */
     private fun itCondition(text: String, context: Context): arcanum.api.Condition? {
         // mh1 chunk 05: "It gains haste until end of turn if it exploited that creature." in "Whenever another creature you control dies": this
         // creature's exploit ability sacrificed the creature that died (CR 702.110b), the creature as it last existed (CR 603.10a)

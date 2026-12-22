@@ -116,6 +116,7 @@ class BroChunk09PutRevealAndSearchTest {
     )
 
     // CR 110.2a: under your control; CR 205.1b: a subtype in addition, for good (CR 611.2a)
+    // reaudit2 fixes 05: a Phyrexian as it enters, not after: "It's a Phyrexian" of the ability that puts it there (CR 611.2e)
     @Test
     fun gateOfGrimConquest() = card(
         name = "Gate of Grim Conquest",
@@ -136,9 +137,8 @@ class BroChunk09PutRevealAndSearchTest {
         ),
         triggered(
             stepBegins(TurnStep.Upkeep, PlayerFilter.You),
-            move(target("card"), Zone.Battlefield, postBind = "returned", controller = Players.You),
-            doing(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(addSubtypes = listOf(subtype("Phyrexian")))), Affected.Objects(Objects.Bound("returned")),
-                Duration.Indefinitely)),
+            doing(Effect.Move(target("card"), Destination(Zone.Battlefield, controller = Players.You,
+                entersAs = listOf(Mechanic.SetTypes(addSubtypes = listOf(subtype("Phyrexian"))))), postBind = "returned")),
             targets = listOf(slot("card", and(creature, inZone(Zone.Graveyard)))),
         ),
     )

@@ -305,9 +305,9 @@ class MomChunk17DamageDestroyDrawAndMoreTest {
         Keyword.Deathtouch,
         triggered(attacksSelf, Step.Pay(manaCost("{3}{B}"), payer = Players.You, bind = "paid"),
             Step.If(Condition.Did("paid"), then = listOf(reflexive(
-                move(target("card"), Zone.Battlefield, postBind = "returned"),
-                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(addSubtypes = listOf(SubtypeRef.Literal(Subtype("Phyrexian"))))),
-                    Affected.Objects(Objects.Bound("returned")), Duration.Indefinitely)),
+                // reaudit2 fixes 05: a Phyrexian as it enters, not after (CR 611.2e)
+                Step.Do(Effect.Move(target("card"), Destination(Zone.Battlefield, entersAs = listOf(Mechanic.SetTypes(addSubtypes = listOf(
+                    SubtypeRef.Literal(Subtype("Phyrexian")))))), postBind = "returned")),
                 targets = listOf(slot("card", inYourGraveyard(creature))))))),
     )
 

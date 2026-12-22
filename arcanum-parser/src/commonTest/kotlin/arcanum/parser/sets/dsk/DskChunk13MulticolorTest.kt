@@ -156,7 +156,8 @@ class DskChunk13MulticolorTest {
     )
 
     /** A planeswalker that is a creature during your turn while it has loyalty (layers 4 and 7b); "each opponent who lost
-     * life this turn". */
+     * life this turn". reaudit2 fixes 05: "he's a 3/4 Ninja creature" (no "still a planeswalker") sets his card type and creature types: a
+     * Ninja creature, not a planeswalker nor a Kaito (CR 205.1a, 205.1b). */
     @Test
     fun kaidenBaneOfDreams() = card(
         name = "Kaiden, Bane of Dreams",
@@ -174,7 +175,8 @@ class DskChunk13MulticolorTest {
         Keyword.Ninjutsu(manaCost("{1}{U}{B}")),
         Ability.Static(
             mechanics = listOf(
-                Mechanic.SetTypes(add = listOf(CardType.Creature), addSubtypes = listOf(SubtypeRef.Literal(Subtype("Ninja")))),
+                Mechanic.SetTypes(add = listOf(CardType.Creature), addSubtypes = listOf(SubtypeRef.Literal(Subtype("Ninja"))), replaceTypes = true,
+                    replaceSubtypes = true),
                 Mechanic.SetPowerToughness(Value.Fixed(3), Value.Fixed(4)),
                 Mechanic.GainAbilities(listOf(Keyword.Hexproof)),
             ),

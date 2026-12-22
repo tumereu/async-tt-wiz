@@ -89,6 +89,7 @@ class FdnChunk10aGetHaveTest {
     )
 
     // CR 603.10a (dies), 400.7 (a new object), 122.1, 613.1d (layer 4: type), 613.1f (layer 6: ability)
+    // reaudit2 fixes 05: it has flying and is an Angel as it enters, not after (CR 611.2e)
     @Test
     fun valkyriesCall() = card(
         name = "Dawnward Recall",
@@ -98,9 +99,8 @@ class FdnChunk10aGetHaveTest {
     ) parsesTo abilities(
         triggered(on(EventPattern.ZoneChange(and(not(token), not(sub("Angel")), creature, you), from = Zone.Battlefield, to = Zone.Graveyard)),
             Step.Do(Effect.Move(Objects.EventObject(arcanum.api.EventRole.After), arcanum.api.Destination(Zone.Battlefield, controller = Players.OwnerOf(Objects.EventObject(arcanum.api.EventRole.After)),
-                counters = listOf(arcanum.api.CountersToPut(p1p1, n(1)))), postBind = "returned")),
-            Step.Do(Effect.ApplyMechanics(listOf(has(Keyword.Flying), Mechanic.SetTypes(addSubtypes = listOf(SubtypeRef.Literal(Subtype("Angel"))))),
-                Affected.Objects(Objects.Bound("returned")), Duration.Indefinitely))),
+                counters = listOf(arcanum.api.CountersToPut(p1p1, n(1))), entersAs = listOf(has(Keyword.Flying),
+                    Mechanic.SetTypes(addSubtypes = listOf(SubtypeRef.Literal(Subtype("Angel")))))), postBind = "returned"))),
     )
 
     // CR 602.2 (activated), 122.1, 613.1d, 613.4b (layer 7b: 0/0), 205.1b ("It's still a land": a reminder), 608.2c

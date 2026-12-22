@@ -203,7 +203,7 @@ class DskChunk06FaceDownTest {
     )
 
     /** "If it's a creature card": the card representing the face-down permanent, not its face-down characteristics (CR
-     * 708.2a). Turning it face up by an effect (CR 708.8). */
+     * 708.2a). Turning it face up by an effect (CR 708.8). reaudit2 fixes 05: and a card: a face-down token isn't one (CR 108.2b). */
     @Test
     fun hauntwoodsHowler() = card(
         name = "Hauntwoods Howler",
@@ -223,7 +223,8 @@ class DskChunk06FaceDownTest {
                 steps = listOf(
                     Step.Do(Effect.Reveal(Objects.Target("permanent"))),
                     Step.If(
-                        condition = Condition.ObjectMatches(Objects.Target("permanent"), ObjectFilter.Type(CardType.Creature, ignoringTypeChanges = true)),
+                        condition = Condition.ObjectMatches(Objects.Target("permanent"), ObjectFilter.And(listOf(
+                            ObjectFilter.Type(CardType.Creature, ignoringTypeChanges = true), ObjectFilter.Category(ObjectCategory.Card)))),
                         then = listOf(Step.May(listOf(Step.Do(Effect.TurnFaceUp(Objects.Target("permanent")))), player = Players.You)),
                     ),
                 ),

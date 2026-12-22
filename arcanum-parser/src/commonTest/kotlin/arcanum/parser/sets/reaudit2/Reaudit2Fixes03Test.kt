@@ -97,6 +97,21 @@ class Reaudit2Fixes03Test {
         station(8, Keyword.Flying, activated(cost(mana("{1}{R}")), pump(Objects.Self, 2, 0)), pt = "1/5"),
     )
 
+    // S.S. Botany Bay, a sibling: a striation with a line that can't be read stays printed text as a whole, and its P/T box is part of it,
+    // never the card's power and toughness (CR 722.2b, 208.3), also when no station reminder names the striation
+    @Test
+    fun anUnreadStriationKeepsItsPtBox() = card(
+        name = "Drift Barge R03", cost = "{3}{B}", type = "Artifact — Spacecraft", pt = "3/5",
+        text = """
+            Station (Tap another creature you control: Put charge counters equal to its power on this Spacecraft. Station only as a sorcery.)
+            8+ | Flying
+            Whenever this Spacecraft deals combat damage to a player, return each creature card you own exiled with it to the battlefield.
+        """,
+    ) parsesTo abilities(
+        Keyword.Station,
+        Ability.Unparsed("8+ | Flying\nWhenever this Spacecraft deals combat damage to a player, return each creature card you own exiled with it to the battlefield."),
+    )
+
     // Doc Aurlock, Grizzled Genius: "Spells you cast from your graveyard" are cards you own (a card is only ever in its owner's graveyard,
     // CR 400.3), not those you cast from another player's graveyard; "from exile" is any card cast from exile
     @Test

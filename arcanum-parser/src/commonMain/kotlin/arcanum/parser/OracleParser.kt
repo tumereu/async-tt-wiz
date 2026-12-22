@@ -287,7 +287,7 @@ object OracleParser {
                 val more = mutableListOf<String>()
                 while (i < lines.size && !STATION_SYMBOL.matches(REMINDER.replace(lines[i], "").trim())) more += lines[i++].trim()
                 val printed = (listOf(raw.trim()) + more).joinToString("\n")
-                val bodies = listOf(m.groupValues[2]) + more.map { plainNumbers(dotless(REMINDER.replace(it, "").trim(), self)) }
+                val bodies = listOf(m.groupValues[2] to null) + more.map { plainNumbers(dotless(REMINDER.replace(it, "").trim(), self)) to it }
                 result += stationSymbol(m.groupValues[1].toInt(), bodies, sentences) ?: Ability.Unparsed(printed)
                 raws += printed
                 continue
@@ -734,10 +734,14 @@ object OracleParser {
         return Ability.Static(mechanics, condition = condition, affects = Affected.Objects(Objects.Self))
     }
 
-    /** eoe chunk 01: a station symbol's static ability (CR 722.2a) granting the abilities of its striation, [bodies] one printed line each
-     * (the static keeps the printed lines as its text); null when one can't be read. */
-    private fun stationSymbol(threshold: Int, bodies: List<String>, sentences: Sentences): Ability? {
-        val granted = bodies.flatMap { body -> keywordLine(body) ?: sentences.multi(body) ?: listOf(sentences.line(body) ?: return null) }
+    /** eoe chunk 01: a station symbol's static ability (CR 722.2a) granting the abilities of its striation, [bodies] one line each, read
+     * and, for a line of its own, as printed (its abilities keep that text, as a line of their own would; the static keeps the printed
+     * lines as its text); null when one can't be read. */
+    private fun stationSymbol(threshold: Int, bodies: List<Pair<String, String?>>, sentences: Sentences): Ability? {
+        val granted = bodies.flatMap { (body, printed) ->
+            val parsed = keywordLine(body) ?: sentences.multi(body) ?: listOf(sentences.line(body) ?: return null)
+            if (printed == null) parsed else parsed.map { it.withText(printed) }
+        }
         if (granted.any { it is Ability.Unparsed }) return null
         return Ability.Static(listOf(arcanum.api.Mechanic.GainAbilities(granted)), affects = Affected.Objects(Objects.Self),
             condition = stationed(threshold))
@@ -756,7 +760,9 @@ object OracleParser {
         val toughness = (face.toughness as? arcanum.api.PrintedNumber.Fixed)?.value ?: return face
         if (face.abilities.none { it == Keyword.Station }) return face
         val thresholds = face.abilities.mapNotNull { a -> a.stationThreshold() }
-        val threshold = STATION_CREATURE_AT.find(text)?.groupValues?.get(1)?.toInt() ?: thresholds.maxOrNull() ?: return face
+        // reaudit2: with no striation read, the P/T box is in one kept as printed text: still not the face's (CR 722.2b, 208.3)
+        val threshold = STATION_CREATURE_AT.find(text)?.groupValues?.get(1)?.toInt() ?: thresholds.maxOrNull()
+            ?: return face.copy(power = null, toughness = null)
         return face.copy(power = null, toughness = null, abilities = face.abilities.map { a ->
             if (a !is Ability.Static || a.stationThreshold() != threshold) a
             else a.copy(mechanics = listOf(arcanum.api.Mechanic.SetTypes(add = listOf(arcanum.api.CardType.Creature)),

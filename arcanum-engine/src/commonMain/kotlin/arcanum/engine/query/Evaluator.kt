@@ -956,7 +956,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         val read = hashSetOf(reader)
         val queue = ArrayDeque(readAs(reader).each(filter))
         while (queue.isNotEmpty()) {
-            val id = queue.removeFirst()
+            val id = queue.removeAt(0)
             if (!read.add(id)) continue
             val c = characteristics(id) ?: continue
             if (couldProduce(c, mana)) return true

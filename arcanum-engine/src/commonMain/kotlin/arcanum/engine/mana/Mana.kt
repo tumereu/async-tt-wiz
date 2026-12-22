@@ -362,7 +362,7 @@ internal object Mana {
         val read = HashSet<ObjectId>()
         val queue = ArrayDeque(eval.each(filter))
         while (queue.isNotEmpty()) {
-            val id = queue.removeFirst()
+            val id = queue.removeAt(0)
             if (!read.add(id)) continue
             val controller = eval.controllerOf(id) ?: eval.ctx.you
             manaAbilities(snap, id).forEach { inst ->

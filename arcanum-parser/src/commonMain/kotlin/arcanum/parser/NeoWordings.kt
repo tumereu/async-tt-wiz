@@ -21,7 +21,8 @@ internal object Neo {
     // +1/+1 counters on it.")
     val NEXT_TIME_ONE_OR_MORE_ENTER_EACH_WITH_COUNTERS = Regex("""The next time one or more (.+?) enter(?: the battlefield)? this turn, each enters with (\w+) additional (\S+) counters? on it\.""")
     // neo fixes: The Dragon-Kami Reborn, after "Look at the top three cards of your library."
-    val EXILE_ONE_FACE_DOWN_WITH_COUNTER_REST_BOTTOM = Regex("""Exile one of them face down with an? (\S+) counter on it, then put the rest on the bottom of your library in any order\.""")
+    // war chunk 04: Vivien, Champion of the Wilds: "Exile one face down and put the rest on the bottom of your library in any order." (no counter)
+    val EXILE_ONE_FACE_DOWN_WITH_COUNTER_REST_BOTTOM = Regex("""Exile one(?: of them)? face down(?: with an? (\S+) counter on it)?(?:, then| and) put the rest on the bottom of your library in any order\.""")
     // neo chunk 10: "Up to X target creatures phase out."
     // afr chunk 08: also "any number of other target creatures you control phase out."
     val UP_TO_N_TARGET_PHASE_OUT = Regex("""(?:[Uu]p to (that many|\w+)|[Aa]ny number of) (other )?target (.+) phase out\.""")

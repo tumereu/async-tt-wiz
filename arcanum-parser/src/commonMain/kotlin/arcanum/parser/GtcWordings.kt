@@ -90,7 +90,8 @@ internal object Gtc {
     // afr chunk 11: also "… to their owner's hand and you lose that much life."
     val RETURN_A_CARD_EXILED_WITH = Regex("""Return (a card|all cards) exiled with (.+?) to (?:its|their) owner's hand( and you lose that much life)?\.""")
     // khm chunk 07: also "Put all cards of the chosen type revealed this way into your hand and the rest on the bottom of your library in any order."
-    val PUT_REVEALED_INTO_HAND_REST_GRAVEYARD = Regex("""Put all (.+?) revealed this way into your hand and the rest (into your graveyard|on the bottom of your library in any order)\.""")
+    // war chunk 05: also "from among them" (Tamiyo, Collector of Tales)
+    val PUT_REVEALED_INTO_HAND_REST_GRAVEYARD = Regex("""Put all (.+?) (?:revealed this way|from among them) into your hand and the rest (into your graveyard|on the bottom of your library in any order)\.""")
     val SELF_GAINS_PROTECTION_OF_CHOICE = Regex("""(.+) gains protection from the color of your choice until end of turn\.""")
     val IT_HAS_QUOTED = Regex("""It has "(.+)"\.?""")
     val RETURN_A_CARD_NAMED = Regex("""Return a card named (.+) from your graveyard to the battlefield\.""")
@@ -142,8 +143,8 @@ internal object Gtc {
     val PUT_N_COUNTERS_ON_ATTACHED = Regex("""Put (two|three|four) (\S+) counters on enchanted creature\.""")
     val RETURN_AT_NEXT_COMBAT_WITH_HASTE = Regex("""At the beginning of the next combat, return those cards to the battlefield under their owner's control and those creatures gain haste until end of turn\.""")
     val EXILE_ALL_POSTBIND = Regex("""Exile all (creatures you control)\.""")
-    // mid fixes: also "Your life total becomes 3."
-    val LIFE_TOTAL_BECOMES = Regex("""(That player's|Your) life total becomes (\d+)\.""")
+    // mid fixes: also "Your life total becomes 3."; xln chunk 02: also "Target player's life total becomes 1."
+    val LIFE_TOTAL_BECOMES = Regex("""(That player's|Your|Target player's|Target opponent's) life total becomes (\d+)\.""")
     val ASSIGNS_NO_COMBAT_DAMAGE = Regex("""(.+) assigns no combat damage this combat\.""")
     val DEALS_DAMAGE_EQUAL_POWER_RETURNED = Regex("""(.+?) deals damage to (any target) equal to the power of the card returned this way\.""")
     val NEXT_FIRST_MAIN_ADD_X = Regex("""At the beginning of your next first main phase, add X mana in any combination of colors, where X is that spell's mana value\.""")

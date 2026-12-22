@@ -70,7 +70,9 @@ internal object Dmr {
     // dmr chunk 07: a cycling trigger of any player's card (CR 702.29a)
     val CYCLES_A_CARD = Regex("""(you|a player|an opponent) cycles? (a|another) card""")
     // dmr chunk 07
-    val PREVENT_COMBAT_TO_AND_BY_THIS_TURN = Regex("""Prevent all combat damage that would be dealt to and dealt by (that creature|it|target creature) this turn\.""")
+    // war chunk 04: Dovin, Hand of Control: "Until your next turn, prevent all damage that would be dealt to and dealt by target permanent an opponent
+    // controls." (reread as "… until your next turn.")
+    val PREVENT_COMBAT_TO_AND_BY_THIS_TURN = Regex("""Prevent all (combat )?damage that would be dealt to and dealt by (that creature|it|target .+?) (this turn|until your next turn)\.""")
     val TAKES_EXTRA_TURNS = Regex("""(?:(Target player|Target opponent) takes|Take) (an|\w+) extra turns? after this one\.""") // m21 chunk 02: Take
     val OTHER_THAN_SELF = Regex("""(\w+) an? (.+?) other than (this \w+)""")
     val SEARCH_TARGET_PLAYERS_LIBRARY_EXILE = Regex("""Search target (player|opponent)'s library for (\w+) cards? and exile (?:them|it)\.""")

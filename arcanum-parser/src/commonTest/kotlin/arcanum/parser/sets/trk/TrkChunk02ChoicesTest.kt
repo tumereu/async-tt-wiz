@@ -54,8 +54,9 @@ class TrkChunk02ChoicesTest {
         spell(
             Step.Pay(steps = listOf(move(target("spell"), Zone.Exile)), payer = Players.ControllerOf(target("spell")), bind = "paid"),
             ifThen(Condition.Not(Condition.Did("paid")),
-                Step.Choose(Choice.Objects(and(not(creature), inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), n(0), n(1)), bind = "card", chooser = Players.You),
-                doing(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, withoutPaying = true, caster = Players.You))),
+                // reaudit fixes 12: the spell's types, judged on the face it is cast as (CR 601.3e)
+                doing(Effect.Cast(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))), PlayKind.Cast,
+                    withoutPaying = true, caster = Players.You, upTo = 1, resultingSpell = not(creature)))),
             targets = listOf(slot("spell", and(not(creature), spellFilter, opponents)))),
     )
 

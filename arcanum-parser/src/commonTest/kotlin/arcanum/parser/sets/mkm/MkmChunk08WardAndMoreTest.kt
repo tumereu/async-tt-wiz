@@ -353,9 +353,9 @@ class MkmChunk08WardAndMoreTest {
             doing(Effect.Sacrifice(Objects.Bound("chosen"), preBind = "sacrificed")),
             move(Objects.LibraryCards(Players.You, Value.Of(NumericProperty.Power, Objects.Bound("sacrificed"), Combine.Total), fromTop = true), Zone.Exile,
                 postBind = "exiled"),
-            Step.Choose(Choice.Objects(or(instant, sorcery), n(0), null, from = Objects.Bound("exiled")), bind = "cast", chooser = Players.You),
-            Step.ForEach(Each.Objects(Objects.Bound("cast")), bind = "card", steps = listOf(
-                doing(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, withoutPaying = true, caster = Players.You))))),
+            // reaudit fixes 12: each spell's types, judged on the face it is cast as (CR 601.3e)
+            doing(Effect.Cast(Objects.Bound("exiled"), PlayKind.Cast, withoutPaying = true, caster = Players.You, anyNumber = true,
+                resultingSpell = or(instant, sorcery)))),
     )
 
     // CR 702.2b, 702.15b: a spell with deathtouch and lifelink; CR 400.7: only while it's that spell

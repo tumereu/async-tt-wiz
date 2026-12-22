@@ -41,64 +41,96 @@ internal object Casts {
         val all = scope.objects(effect.objects).filter { act.state.obj(it) != null }
         // neo fixes: "a creature spell from among …": the caster chooses among the cards that would make such a spell, a face-down card only if
         // they may look at it (CR 406.3b)
-        val candidates = effect.upTo?.let { n ->
-            val seen = arcanum.engine.action.Knowledge.visible(act.state, act.view(), caster)
-            val castable = all.filter { id -> (act.state.obj(id)?.faceDown != true || id in seen) &&
-                (effect.resultingSpell == null || matchingFaces(scope, effect.resultingSpell!!, id, caster).isNotEmpty()) }
-            act.chooseObjects(caster, scope.self, castable, 0, n, "Choose a card to cast")
-        } ?: all
+        val seen by lazy { arcanum.engine.action.Knowledge.visible(act.state, act.view(), caster) }
+        val play = effect.how == PlayKind.Play
+        fun castable(id: ObjectId, within: Pair<arcanum.api.NumericProperty, Int>? = null) = act.state.obj(id) != null &&
+            (act.state.obj(id)?.faceDown != true || id in seen) &&
+            (effect.resultingSpell == null && within == null || matchingFaces(scope, effect.resultingSpell, id, caster, within, play).isNotEmpty())
+        // reaudit fixes 12: "up to two … spells with total mana value 6 or less": one at a time, in the order the caster chooses (CR 608.2g),
+        // each within what the spells cast before left of the total, judged as the spell it would be (CR 601.3e)
+        effect.totalAtMost?.let { limit ->
+            var left = scope.eval().value(limit.atMost)
+            val most = if (effect.anyNumber) all.size else effect.upTo ?: all.size
+            val open = all.toMutableList()
+            while (cast.size < most) {
+                val within = limit.property to left
+                val id = act.chooseObjects(caster, scope.self, open.filter { castable(it, within) }, 0, 1, "Choose a card to cast")
+                    .singleOrNull() ?: break
+                open -= id
+                val spell = castOne(scope, effect, caster, id, matchingFaces(scope, effect.resultingSpell, id, caster, within, play)) ?: continue
+                cast += spell
+                left -= scope.eval().property(limit.property, spell)
+            }
+            scope.bind(effect.bind, NamedValue.Objects(cast))
+            return
+        }
+        val candidates = if (effect.upTo == null && !effect.anyNumber) all
+            else act.chooseObjects(caster, scope.self, all.filter { castable(it) }, 0, if (effect.anyNumber) null else effect.upTo, "Choose a card to cast")
         // CR 608.2g: a player told or allowed to cast more than one spell during a resolution casts them in the order of their choice
         val ordered = if (candidates.size > 1) act.order(caster, scope.self, candidates, "Order to cast, first cast first") else candidates
         for (id in ordered) {
-            // woe chunk 04: a card that can't be cast this way isn't shown (a face-down card goes on hidden; showing it would also count as
-            // something done for "if you don't cast it", CR 608.2c)
             // reaudit fixes 02: only the faces that make such a spell may be cast (CR 601.3e, 709.3a, 712.8c, 716.3a)
-            val faces = effect.resultingSpell?.let { matchingFaces(scope, it, id, caster) }
-            if (faces != null && faces.isEmpty()) continue
-            act.show(caster, listOf(id), public = true)
-            val c = act.view()[id]?.characteristics ?: continue
-            if (c.isType(CardType.Land)) {
-                // CR 305.1: a land is played, not cast
-                if (effect.how != PlayKind.Play) continue
-                // CR 305.2a-b, 305.3: playing a land during a resolution counts as a land play; ignored on another player's turn or with no
-                // land plays left; bro sweep: nor when an effect says the player can't play that land ("can't play land cards from exile",
-                // CR 101.2), as for any land play
-                val turn = act.state.turn
-                val played = turn.landsPlayed[caster] ?: 0
-                val snap = arcanum.engine.casting.Snapshot(act.state, viewOf = { act.view() })
-                if (turn.active != caster || played >= arcanum.engine.casting.Legality.landPlays(snap, caster)) continue
-                if (arcanum.engine.casting.Legality.cantPlayLandBy(snap, caster, id)) continue
-                act.record(arcanum.engine.change.Changes.step(act.state, turn.copy(landsPlayed = turn.landsPlayed + (caster to played + 1))))
-                Actions.move(act, scope.cause, listOf(PlannedMove(id, Zone.Battlefield, controller = caster, meanings = listOf(Meaning.PlayedLand))))
-                continue
-            }
-            // mh3 chunk 02: the cost's amounts are the resolving ability's ("an amount of {E} equal to its mana value": the exiled card's), fixed
-            // now, as the casting plan doesn't know the ability's names (CR 608.2h)
-            val e = scope.eval()
-            val cost = effect.cost?.let { c -> c.copy(parts = c.parts.map { p -> when (p) {
-                is arcanum.api.CostPart.PayEnergy -> p.copy(amount = arcanum.api.Value.Fixed(e.value(p.amount)))
-                is arcanum.api.CostPart.PayLife -> p.copy(amount = arcanum.api.Value.Fixed(e.value(p.amount)))
-                else -> p
-            } }) }
-            arcanum.engine.casting.Casting.castByEffect(act, caster, id, effect.withoutPaying, cost, effect.transformed, effect.manaAsAnyType,
-                effect.costChange, onlyFaces = faces)?.let { cast += it }
+            val faces = effect.resultingSpell?.let { matchingFaces(scope, it, id, caster, play = play) }
+            castOne(scope, effect, caster, id, faces)?.let { cast += it }
         }
         scope.bind(effect.bind, NamedValue.Objects(cast))
+    }
+
+    /** One of [Effect.Cast.objects], [id], cast by [caster] as one of [faces] (null: any), or played if it is a land and [Effect.Cast.how]
+     * says play; the spell, or null when nothing was cast. */
+    private fun castOne(scope: Scope, effect: Effect.Cast, caster: PlayerId, id: ObjectId, faces: List<Int>?): ObjectId? {
+        val act = scope.act
+        // woe chunk 04: a card that can't be cast this way isn't shown (a face-down card goes on hidden; showing it would also count as
+        // something done for "if you don't cast it", CR 608.2c)
+        if (faces != null && faces.isEmpty()) return null
+        if (act.state.obj(id) == null) return null
+        act.show(caster, listOf(id), public = true)
+        val c = act.view()[id]?.characteristics ?: return null
+        if (c.isType(CardType.Land)) {
+            // CR 305.1: a land is played, not cast
+            if (effect.how != PlayKind.Play) return null
+            // CR 305.2a-b, 305.3: playing a land during a resolution counts as a land play; ignored on another player's turn or with no
+            // land plays left; bro sweep: nor when an effect says the player can't play that land ("can't play land cards from exile",
+            // CR 101.2), as for any land play
+            val turn = act.state.turn
+            val played = turn.landsPlayed[caster] ?: 0
+            val snap = arcanum.engine.casting.Snapshot(act.state, viewOf = { act.view() })
+            if (turn.active != caster || played >= arcanum.engine.casting.Legality.landPlays(snap, caster)) return null
+            if (arcanum.engine.casting.Legality.cantPlayLandBy(snap, caster, id)) return null
+            act.record(arcanum.engine.change.Changes.step(act.state, turn.copy(landsPlayed = turn.landsPlayed + (caster to played + 1))))
+            Actions.move(act, scope.cause, listOf(PlannedMove(id, Zone.Battlefield, controller = caster, meanings = listOf(Meaning.PlayedLand))))
+            return null
+        }
+        // mh3 chunk 02: the cost's amounts are the resolving ability's ("an amount of {E} equal to its mana value": the exiled card's), fixed
+        // now, as the casting plan doesn't know the ability's names (CR 608.2h)
+        val e = scope.eval()
+        val cost = effect.cost?.let { c -> c.copy(parts = c.parts.map { p -> when (p) {
+            is arcanum.api.CostPart.PayEnergy -> p.copy(amount = arcanum.api.Value.Fixed(e.value(p.amount)))
+            is arcanum.api.CostPart.PayLife -> p.copy(amount = arcanum.api.Value.Fixed(e.value(p.amount)))
+            else -> p
+        } }) }
+        return arcanum.engine.casting.Casting.castByEffect(act, caster, id, effect.withoutPaying, cost, effect.transformed, effect.manaAsAnyType,
+            effect.costChange, onlyFaces = faces)
     }
 
     /** The faces [id] can be cast as by [caster] that would make a spell matching [given] ("if the resulting spell's mana value is less", "an
      * instant or sorcery spell with mana value less than or equal to that damage"): each judged with the characteristics it would have
      * on the Stack, an Adventure, one half of a split card or the face of a modal double-faced card cast (reaudit fixes 02, CR 601.3e,
-     * 709.3a, 712.8c, 716.3a); a card exiled face down is cast face up (CR 601.2a, 708.2: face down it has no mana cost). */
-    private fun matchingFaces(scope: Scope, given: arcanum.api.ObjectFilter, id: ObjectId, caster: PlayerId): List<Int> {
+     * 709.3a, 712.8c, 716.3a); a card exiled face down is cast face up (CR 601.2a, 708.2: face down it has no mana cost). reaudit fixes 12:
+     * a land's face only when [play] ("play a land or cast a spell …"): it is played, never cast (CR 305.9); [within]: that spell's property
+     * at most that much (a total's rest). */
+    private fun matchingFaces(scope: Scope, given: arcanum.api.ObjectFilter?, id: ObjectId, caster: PlayerId,
+                              within: Pair<arcanum.api.NumericProperty, Int>? = null, play: Boolean = false): List<Int> {
         val act = scope.act
         val o = act.state.obj(id) ?: return emptyList()
         val e = scope.eval()
-        val filter = arcanum.engine.casting.Legality.asResultingSpell(given)
+        val filter = given?.let { arcanum.engine.casting.Legality.asResultingSpell(it) }
         return arcanum.engine.casting.Legality.castableFaces(o).filter { face ->
-            arcanum.engine.casting.Legality.asSpellMatches(act.state, caster, id, face) { board, spell ->
-                arcanum.engine.query.Evaluator(board, e.ctx).matches(filter, spell)
-            }
+            (play || CardType.Land !in o.definition.faces[face].types) &&
+                arcanum.engine.casting.Legality.asSpellMatches(act.state, caster, id, face) { board, spell ->
+                    val on = arcanum.engine.query.Evaluator(board, e.ctx)
+                    (filter == null || on.matches(filter, spell)) && (within == null || on.property(within.first, spell) <= within.second)
+                }
         }
     }
 

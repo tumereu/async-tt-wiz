@@ -249,9 +249,9 @@ class TrkChunk10EffectsTest {
         triggered(stepBegins(TurnStep.End, PlayerFilter.You), create(officer, Value.EventsThisTurn(EventPattern.FaceDilemma(PlayerFilter.You), Measure.Events))),
         activated(cost(mana("{2}{W}{U}{B}{R}{G}"), tap),
             move(Objects.LibraryCards(Players.You, n(5), fromTop = true), Zone.Exile, postBind = "exiled"),
-            Step.Choose(Choice.Objects(and(not(land), ObjectFilter.ManaValue(Comparison.AtMost, count(and(sub("Officer"), you)))), n(0), null,
-                from = Objects.Bound("exiled")), bind = "toCast", chooser = Players.You),
-            Step.Do(Effect.Cast(Objects.Bound("toCast"), PlayKind.Cast, withoutPaying = true, caster = Players.You))),
+            // reaudit fixes 12: each spell's mana value, judged on the face it is cast as (CR 601.3e)
+            Step.Do(Effect.Cast(Objects.Bound("exiled"), PlayKind.Cast, withoutPaying = true, caster = Players.You, anyNumber = true,
+                resultingSpell = and(not(land), ObjectFilter.ManaValue(Comparison.AtMost, count(and(sub("Officer"), you))))))),
     )
 
     // ---- A delayed trigger that makes a delayed trigger

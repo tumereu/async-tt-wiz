@@ -109,9 +109,10 @@ class MomChunk09EquipFightProwessScryTest {
         static(pt(2, 2), has(Keyword.Protection(ObjectFilter.OfColor(Color.Blue)), Keyword.Protection(ObjectFilter.OfColor(Color.Black))), affects = equipped),
         triggered(on(EventPattern.Damage(ObjectFilter.Is(equipped), RecipientFilter(players = PlayerFilter.Any), combat = true)),
             doing(Effect.Surveil(Players.You, n(2))),
-            Step.Choose(Choice.Objects(inYourGraveyard(or(instant, sorcery), manaValue(arcanum.api.Comparison.AtMost, 2)), n(0), n(1)), bind = "chosen",
-                chooser = Players.You),
-            doing(Effect.Cast(Objects.Bound("chosen"), PlayKind.Cast, withoutPaying = true, bind = "spell", caster = Players.You)),
+            // reaudit fixes 12: the spell's types and mana value, judged on the face it is cast as (CR 601.3e)
+            doing(Effect.Cast(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))), PlayKind.Cast,
+                withoutPaying = true, bind = "spell", caster = Players.You, upTo = 1,
+                resultingSpell = and(or(instant, sorcery), manaValue(arcanum.api.Comparison.AtMost, 2)))),
             doing(Effect.ApplyMechanics(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Bound("spell")), from = Zone.Stack,
                 to = Zone.Graveyard), modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))))), null, Duration.Indefinitely))),
         equip("{2}"),

@@ -299,7 +299,8 @@ class Mh2Chunk15TimeshiftedTest {
         triggered(entersSelf, search(and(creature, power(Comparison.AtMost, 2)), reveal = true), move(Objects.Bound("found"), Zone.Hand), shuffle),
     )
 
-    // CR 118.9: cast without paying its mana cost, only while the condition holds
+    // CR 118.9: cast without paying its mana cost, only while the condition holds: the card's own alternative cost, wherever it is cast from
+    // (CR 113.6d)
     @Test
     fun moggScavenging() = card(
         name = "Mogg Scavenging",
@@ -310,7 +311,7 @@ class Mh2Chunk15TimeshiftedTest {
             Destroy target artifact.
         """,
     ) parsesTo abilities(
-        static(Mechanic.MayPlay(Zone.Hand, arcanum.api.PlayKind.Cast, withoutPaying = true, holder = PlayerFilter.You), condition = Condition.And(listOf(
+        static(Mechanic.AlternativeCost(cost = Cost(emptyList()), withoutPaying = true), condition = Condition.And(listOf(
             Condition.Exists(and(sub("Island"), opponents), atLeast = 1), Condition.Exists(and(sub("Mountain"), you), atLeast = 1)))),
         spell(destroy(target("artifact")), targets = listOf(slot("artifact", artifact))),
     )

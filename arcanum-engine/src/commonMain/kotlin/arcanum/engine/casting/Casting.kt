@@ -213,12 +213,14 @@ internal object Casting {
      */
     fun castByEffect(act: arcanum.engine.action.Act, player: arcanum.engine.state.PlayerId, card: ObjectId,
                      withoutPaying: Boolean, cost: arcanum.api.Cost?, transformed: Boolean = false, manaAsAnyType: Boolean = false,
-                     costChange: arcanum.api.CostChange? = null): ObjectId? {
+                     costChange: arcanum.api.CostChange? = null, onlyFaces: List<Int>? = null): ObjectId? {
         val o = act.state.obj(card) ?: return null
         val snap = Snapshot(act.state)
         // CR 712.8a: cast transformed, a transforming double-faced card is its back face (a Siege, CR 310.12b)
         val castTransformed = transformed && o.definition.layout == arcanum.api.Layout.Transform && o.definition.faces.size > 1
+        // reaudit fixes 02: an effect for some spells only is held to the faces that make one ([onlyFaces], CR 601.3e)
         val faces = (if (castTransformed) listOf(1) else Legality.castableFaces(o)).filter { Legality.cantCastByEffect(snap, player, card, it) == null }
+            .filter { onlyFaces == null || it in onlyFaces }
         if (faces.isEmpty()) return null
         val face = if (faces.size == 1) faces.single() else {
             val names = faces.map { o.definition.faces[it].name }

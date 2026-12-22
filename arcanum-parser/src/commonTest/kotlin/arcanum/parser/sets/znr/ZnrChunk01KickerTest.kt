@@ -71,7 +71,7 @@ class ZnrChunk01KickerTest {
             otherwise = listOf(pump(Objects.Each(creatureYouControl), 1, 1)))),
     )
 
-    // CR 700.2, 700.2c (each mode's targets only if chosen), 702.33d: kicked, any number of the three modes (at least one)
+    // CR 700.2, 700.2c (each mode's targets only if chosen), 702.33d: kicked, any number of the three modes, none included (CR 107.1c)
     @Test
     fun inscriptionOfInsight() = card(
         name = "Etching of Foresight",
@@ -107,6 +107,7 @@ class ZnrChunk01KickerTest {
             maxIfCount = 3,
             upToMaxIf = true,
             chooser = Players.You,
+            minIfCount = 0,
         ))),
     )
 
@@ -137,6 +138,7 @@ class ZnrChunk01KickerTest {
             maxIfCount = 3,
             upToMaxIf = true,
             chooser = Players.You,
+            minIfCount = 0,
         ))),
     )
 

@@ -234,7 +234,8 @@ class FdnChunk07ConditionsTest {
         """,
     ) parsesTo abilities(Keyword.Protection(ObjectFilter.Any), shuffledInstead)
 
-    // CR 101.4 (chosen in turn order, sacrificed at once), CR 608.2c ("another": not the sacrificed card)
+    // CR 101.4 (chosen in turn order, sacrificed at once: reaudit fixes 02, one loop for every player, you included), CR 608.2h (whether you
+    // sacrificed one, as they last existed), CR 608.2c ("another": not the card yours became)
     @Test
     fun lethalTincture() = card(
         name = "Lethal Tincture",
@@ -242,13 +243,15 @@ class FdnChunk07ConditionsTest {
         type = "Sorcery",
         text = "Each player sacrifices a creature or planeswalker of their choice. If you sacrificed a permanent this way, you may return another permanent card from your graveyard to your hand.",
     ) parsesTo abilities(
-        spell(Step.Choose(Choice.Objects(and(or(creature, ObjectFilter.Type(CardType.Planeswalker)), you), n(1), n(1)), bind = "yours", chooser = Players.You),
-            doing(Effect.Sacrifice(Objects.Bound("yours"), postBind = "your card")),
-            Step.ForEach(Each.Players(Players.Each(PlayerFilter.Opponent)), "player", listOf(
+        spell(
+            Step.ForEach(Each.Players(Players.Each(PlayerFilter.Any)), "player", listOf(
                 Step.Choose(Choice.Objects(and(or(creature, ObjectFilter.Type(CardType.Planeswalker)), ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound("player")))), n(1), n(1)),
-                    bind = "theirs", chooser = Players.Bound("player")),
-                doing(Effect.Sacrifice(Objects.Bound("theirs")))), together = true),
-            Step.If(Condition.NonEmpty("yours"), then = listOf(
+                    bind = "sacrificed", chooser = Players.Bound("player")),
+                doing(Effect.Sacrifice(Objects.Bound("sacrificed"), preBind = "sacrificed", postBind = "sacrificed card")),
+                Step.If(Condition.PlayerMatches(Players.Bound("player"), PlayerFilter.You), then = listOf(Step.Bind(Objects.Bound("sacrificed card"), "your card")))),
+                together = true),
+            Step.If(Condition.Compare(Value.Count(Objects.Where(Objects.Bound("sacrificed"), and(or(creature, ObjectFilter.Type(CardType.Planeswalker)), you))),
+                Comparison.AtLeast, n(1)), then = listOf(
                 Step.Choose(Choice.Objects(and(permanentCard, inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You), not(ObjectFilter.Is(Objects.Bound("your card")))), n(0), n(1)),
                     bind = "returned", chooser = Players.You),
                 move(Objects.Bound("returned"), Zone.Hand)))),

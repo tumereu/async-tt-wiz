@@ -270,6 +270,7 @@ class ZnrChunk04AurasEquipmentFightScryTest {
             maxIfCount = 3,
             upToMaxIf = true,
             chooser = Players.You,
+            minIfCount = 0,
         ))),
     )
 

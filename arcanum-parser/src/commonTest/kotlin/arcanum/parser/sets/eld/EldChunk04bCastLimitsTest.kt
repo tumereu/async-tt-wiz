@@ -85,7 +85,7 @@ class EldChunk04bCastLimitsTest {
     )
 
     // CR 118.9, 601.2b, 601.2i: the free cast is chosen before this spell counts as cast, so it is offered while you've cast no spell this game;
-    // CR 701.20a, 401.4 (a random order)
+    // the card's own alternative cost, wherever it is cast from (CR 113.6d); CR 701.20a, 401.4 (a random order)
     @Test
     fun onceInAFairyTale() = card(
         name = "Once in a Fairy Tale",
@@ -96,7 +96,7 @@ class EldChunk04bCastLimitsTest {
             Look at the top five cards of your library. You may reveal a creature or land card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.
         """,
     ) parsesTo abilities(
-        Ability.Static(listOf(Mechanic.MayPlay(Zone.Hand, PlayKind.Cast, withoutPaying = true, holder = PlayerFilter.You)), affects = Affected.Objects(Objects.Self),
+        Ability.Static(listOf(Mechanic.AlternativeCost(cost = Cost(emptyList()), withoutPaying = true)), affects = Affected.Objects(Objects.Self),
             condition = Condition.Compare(Value.SpellsCastThisGame(Players.You), Comparison.Equal, n(0))),
         spell(
             doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(5), fromTop = true), Players.You, bind = "seen")),

@@ -138,9 +138,9 @@ class LtrChunk14ArtifactsAndLandsTest {
     ) parsesTo abilities(
         static(has(Keyword.FirstStrike), Mechanic.ModifyPowerToughness(spellsInYourGraveyard, n(0)), affects = Objects.AttachedTo(Objects.Self)),
         triggered(on(EventPattern.Damage(ObjectFilter.Is(Objects.AttachedTo(Objects.Self)), RecipientFilter(players = PlayerFilter.Any), combat = true)),
-            Step.Choose(Choice.Objects(and(or(instant, sorcery), ObjectFilter.ManaValue(Comparison.AtMost, Value.EventAmount), inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)),
-                n(0), n(1)), bind = "card", chooser = Players.You),
-            doing(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, withoutPaying = true, caster = Players.You))),
+            // reaudit fixes 02: the spell's type and mana value, judged on the face it is cast as (CR 601.3e, 716.3a)
+            doing(Effect.Cast(Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))), PlayKind.Cast, withoutPaying = true, caster = Players.You, upTo = 1,
+                resultingSpell = and(or(instant, sorcery), ObjectFilter.ManaValue(Comparison.AtMost, Value.EventAmount))))),
         Keyword.Equip(manaCost("{3}")),
     )
 

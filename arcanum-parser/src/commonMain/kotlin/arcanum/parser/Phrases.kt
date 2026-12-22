@@ -258,8 +258,12 @@ internal object Filters {
         // dsk chunk 01: "creature spells you cast": spells a player cast are spells they control (CR 112.2)
         SPELLS_YOU_CAST.matchEntire(phrase)?.let { m -> return all(noun(m.groupValues[1] + " spell") ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You)) }
         // blb gaps 2: "instant and sorcery spells you cast": each spell of either type
-        SPELLS_OF_TYPES_YOU_CAST.matchEntire(phrase)?.let { m ->
-            return all(noun(m.groupValues[1] + " or " + m.groupValues[2] + " spell") ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You))
+        // dom chunk 04: Jaya Ballard's emblem, "instant and sorcery spells" alone, also "Aura and Equipment spells" (types or subtypes; "colorless
+        // spells and artifact spells" is read elsewhere)
+        fun typeWord(word: String) = word in CARD_TYPES || word.first().isUpperCase()
+        SPELLS_OF_TYPES_YOU_CAST.matchEntire(phrase)?.takeIf { it.groupValues[3].isNotEmpty() || (typeWord(it.groupValues[1]) && typeWord(it.groupValues[2])) }?.let { m ->
+            val spells = noun(m.groupValues[1] + " or " + m.groupValues[2] + " spell") ?: return null
+            return if (m.groupValues[3].isEmpty()) spells else all(spells, ObjectFilter.ControlledBy(PlayerFilter.You))
         }
         // blb gaps 2: "creature spells with {X} in their mana costs" (CR 107.3)
         WITH_X_IN_MANA_COST.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m -> return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.XInManaCost) }
@@ -809,7 +813,7 @@ internal object Filters {
     private val WITH_ODD_OR_EVEN_MANA_VALUE = Regex("""(.+) with (?:an )?(odd|even) mana values?""")
     private val WITH_MANA_VALUE = Regex("""(.+) with mana value (\d+|X|(?:\d+, )+or \d+|\d+ or \d+)( or less| or greater)?""")
     // blb gaps 2
-    private val SPELLS_OF_TYPES_YOU_CAST = Regex("""(\w+) and (\w+) spells you cast""")
+    private val SPELLS_OF_TYPES_YOU_CAST = Regex("""(\w+) and (\w+) spells( you cast)?""") // dom chunk 04: also without "you cast"
     // mh1 chunk 06b: also "permanent spell with a mana cost that contains {X}"
     private val WITH_X_IN_MANA_COST = Regex("""(.+) with (?:\{X\} in (?:its|their) mana costs?|a mana cost that contains \{X\})""")
     private val WITH_POWER_OR_TOUGHNESS_AT_MOST = Regex("""(.+) with power or toughness (\d+) or (less|greater)""")
@@ -927,7 +931,7 @@ internal object Filters {
     // vow chunk 01: also "with flying, deathtouch, or lifelink"
     private val WITH_KEYWORDS = Regex("""(.+?) with ([a-z ]+(?:(?:,| or|, or) [a-z ]+)+|[a-z]+)""")
     // chunk 47
-    private val WITH_KEYWORD = Regex("""(.+) with (\w+)""")
+    private val WITH_KEYWORD = Regex("""(.+) with (\w+|first strike|double strike)""") // dom chunk 04: two-word keywords
     // mid chunk 10
     private val WITH_A_MANA_ABILITY = Regex("""(.+) with an? mana ability""")
     private val WITH_A_KEYWORD_ABILITY = Regex("""(.+) with an? ([a-z]+) ability""")

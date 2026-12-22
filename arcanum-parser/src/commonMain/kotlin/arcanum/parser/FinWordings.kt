@@ -11,6 +11,8 @@ import arcanum.api.Value
 internal object FinPhrases {
     // fin chunk 03: "creature that isn't a Kraken, Leviathan, Merfolk, Octopus, or Serpent"; mom chunk 01: "enchantment card that isn't a God"
     private val THAT_ISNT = Regex("""(.+?) that isn't an? (.+)""")
+    // dom chunk 04: Urza's Ruinous Blast, "nonland permanents that aren't legendary"
+    private val THAT_ARENT_LEGENDARY = Regex("""(.+?) that (?:isn't|aren't) legendary""")
     // fin chunk 03: "the total mana value of other permanents you control"
     private val TOTAL_MANA_VALUE_OF = Regex("""the total mana value of (.+)""")
 
@@ -32,6 +34,8 @@ internal object FinPhrases {
     private val BASIC_LAND_OR_TOWN = Regex("""basic land cards? (?:or|and/or) Town cards?""")
     private val DIDNT_ENTER_THIS_TURN = Regex("""(.+?) didn't enter the battlefield this turn""")
     fun noun(phrase: String): ObjectFilter? {
+        // dom chunk 04: "<noun> that aren't legendary" is a nonlegendary <noun> (CR 205.4a)
+        THAT_ARENT_LEGENDARY.matchEntire(phrase)?.let { m -> return Filters.noun("nonlegendary ${m.groupValues[1]}") }
         THAT_ISNT.matchEntire(phrase)?.let { m ->
             val kind = Filters.noun(m.groupValues[1]) ?: return null
             val not = Filters.noun(m.groupValues[2]) ?: return null

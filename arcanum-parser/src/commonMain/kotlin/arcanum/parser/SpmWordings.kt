@@ -32,8 +32,8 @@ internal object Spm {
     val UNTIL_EOT_BECOMES_SUBTYPE_BASE_PT_GAINS = Regex("""Until end of turn, target (.+?) becomes an? ([A-Z]\w+) with base power and toughness (\d+)/(\d+) and gains (.+)\.""")
     val LOSES_ALL_BECOMES_COLOR_CREATURE = Regex("""(.+?) loses all abilities and becomes an? (white|blue|black|red|green) ([A-Z]\w+) creature with base power and toughness (\d+)/(\d+)\.""")
     // afr chunk 08: also creature types before "artifact creature" ("becomes a Shapeshifter artifact creature ...", CR 205.1b)
-    val BECOMES_ARTIFACT_CREATURE_BASE_PT_UNTIL_EOT = Regex("""(.+?) becomes an? ((?:[A-Z]\w+ )*)artifact creature with base power and toughness (\d+)/(\d+) until end of turn\.""")
-    val IT_BECOMES_TYPES_IN_ADDITION = Regex("""(?:It|That creature) becomes an? (legendary )?((?:[A-Z]\w+ ?)+) in addition to its other types(?: and gains (.+?))?\.""")
+    val BECOMES_ARTIFACT_CREATURE_BASE_PT_UNTIL_EOT = Regex("""(.+?) (?:becomes an?|(become)) ((?:[A-Z]\w+ )*)artifact creatures? with base power and toughness (\d+)/(\d+) until end of turn\.""") // dom: plural
+    val IT_BECOMES_TYPES_IN_ADDITION = Regex("""(?:It|That creature) becomes an? (legendary )?((?:[A-Z]\w+ ?)+|artifact|enchantment) in addition to its other types(?: and gains (.+?))?\.""") // dom: a card type
     val EQUIPPED_GETS_AND_IS_IN_ADDITION = Regex("""Equipped creature gets ([+-]\d+)/([+-]\d+) and is an? ((?:[A-Z]\w+ ?)+) in addition to its other types\.""")
     val UNTIL_EOT_GETS_AND_BECOMES_IN_ADDITION = Regex("""Until end of turn, target (.+?) gets ([+-]\d+)/([+-]\d+) and becomes an? ([A-Z]\w+) in addition to its other types\.""")
     val GAINS_AND_BECOMES_COLORLESS = Regex("""(?:It|He|She) gains ([a-z ]+) and becomes colorless until end of turn\.""")

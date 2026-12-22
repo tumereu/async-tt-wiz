@@ -21,7 +21,7 @@ internal object Msh {
     val BECOMES_TAPPED_TO_PAY_TEAMWORK = Regex("""(.+) becomes tapped to pay a teamwork cost""")
     val PUT_COUNTER_AND_COUNTER_ON = Regex("""Put an? (\S+) counter and an? (.+?) counter on (.+)\.""")
     // rna chunk 02: also "During your turn, you and this creature have hexproof." and with no condition ("You and Humans you control have hexproof.")
-    val YOU_AND_HAVE_HEXPROOF = Regex("""(?:As long as (.+), you|(During your turn), you|You) and (.+) have hexproof\.""")
+    val YOU_AND_HAVE_HEXPROOF = Regex("""(?:As long as (.+), you|(During your turn), you|You)(?: and|,) (.+) have hexproof\.""") // dom: a list
     val YOU_CAST_SPELL_THAT_TARGETS = Regex("""you cast an? (.*?)spell that targets (?:an? |one or more )?(.+)""")
     val PLAYER_CASTS_SPELL_THAT_TARGETS = Regex("""a player casts a spell that targets (.+)""")
     // bro chunk 06: also "During your turn, your opponents can't cast spells or activate abilities of artifacts, creatures, or enchantments."

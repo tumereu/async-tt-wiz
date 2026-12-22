@@ -105,11 +105,11 @@ class DskChunk14ArtifactsAndLandsTest {
             cost = Cost(listOf(CostPart.Mana(ManaCost.parse("{6}")!!), CostPart.TapSelf, CostPart.Sacrifice(CostObjects.Self))),
             instructions = Instructions(steps = listOf(
                 Step.Do(Effect.Move(Objects.Where(Objects.Remembered("exiled"), creature), Destination(Zone.Battlefield, controller = Players.You,
-                    counters = listOf(CountersToPut(CounterKind.Keyword(Keyword.Flying), Value.Fixed(1)))), postBind = "returned")),
-                Step.Do(Effect.ApplyMechanics(listOf(
-                    Mechanic.SetTypes(addSubtypes = listOf(SubtypeRef.Literal(Subtype("Spirit")))),
-                    Mechanic.SetPowerToughness(Value.Fixed(1), Value.Fixed(1)),
-                ), Affected.Objects(Objects.Bound("returned")), Duration.Indefinitely)),
+                    // reaudit2 fixes 05: a 1/1 Spirit as they enter, not after (CR 611.2e)
+                    counters = listOf(CountersToPut(CounterKind.Keyword(Keyword.Flying), Value.Fixed(1))), entersAs = listOf(
+                        Mechanic.SetTypes(addSubtypes = listOf(SubtypeRef.Literal(Subtype("Spirit")))),
+                        Mechanic.SetPowerToughness(Value.Fixed(1), Value.Fixed(1)),
+                    )), postBind = "returned")),
             )),
             rules = sorcery,
         ),

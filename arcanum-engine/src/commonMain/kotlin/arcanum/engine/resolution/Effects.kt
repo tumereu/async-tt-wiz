@@ -123,7 +123,10 @@ internal object Effects {
             }
             is Effect.Move -> move(scope, effect)
             is Effect.Draw -> scope.players(effect.players).forEach { p ->
-                val drawn = Actions.draw(act, cause, p, scope.value(effect.count))
+                // reaudit2 fixes 05: the number determined for the draw, for a later "that many" (CR 608.2h)
+                val count = scope.value(effect.count)
+                scope.bind(effect.countBind, NamedValue.Number(count))
+                val drawn = Actions.draw(act, cause, p, count)
                 scope.bind(effect.preBind, NamedValue.Objects(drawn.keys.toList()))
                 scope.bind(effect.postBind, NamedValue.Objects(drawn.values.toList()))
             }

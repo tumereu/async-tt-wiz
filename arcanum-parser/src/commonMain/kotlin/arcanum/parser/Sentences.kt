@@ -1846,8 +1846,11 @@ internal class Sentences(
         SELF_IS_PT_CREATURE.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             val subtypes = m.groupValues[4].split(' ').filter { it.isNotEmpty() }.map { arcanum.api.SubtypeRef.Literal(Subtype(it.takeIf { s -> s in RulesWords.subtypes } ?: return null)) }
             val keywords = m.groupValues[5].takeIf { it.isNotEmpty() }?.split(LazyRegexes.AND_LIST)?.map { OracleParser.keyword(it) ?: return null }
+            // reaudit2 fixes 05: without "in addition to its other types" or "that's still a …" it sets its card type and creature types: Kaito
+            // is then a Ninja creature, no longer a planeswalker nor a Kaito (CR 205.1a, 205.1b)
+            val keeps = m.value.contains(" in addition to its other types") || m.value.contains(" that's still a")
             return Ability.Static(listOfNotNull(
-                Mechanic.SetTypes(add = listOf(CardType.Creature), addSubtypes = subtypes),
+                Mechanic.SetTypes(add = listOf(CardType.Creature), addSubtypes = subtypes, replaceTypes = !keeps, replaceSubtypes = !keeps && subtypes.isNotEmpty()),
                 Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt())),
                 keywords?.let { Mechanic.GainAbilities(it) },
             ), affects = Affected.Objects(Objects.Self))
@@ -1965,8 +1968,9 @@ internal class Sentences(
             return Ability.Static(listOf(mechanic), affects = Affected.Objects(Objects.Union(listOf(
                 Objects.Each(Filters.all(Filters.noun(m.groupValues[1].replaceFirstChar { it.lowercase() }) ?: return null, yours)),
                 Objects.Each(Filters.all(kind(m.groupValues[3]) ?: return null, ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), yours)),
+                // reaudit2 fixes 05: on the stack too, a spell another player controls (a spell is a card on the stack, CR 112.1); a copy isn't a card (CR 112.1a)
                 Objects.Each(Filters.all(kind(m.groupValues[4]) ?: return null, ObjectFilter.OwnedBy(PlayerFilter.You),
-                    ObjectFilter.Or(EVERY_ZONE.filter { it != Zone.Battlefield && it != Zone.Stack }.map { ObjectFilter.InZone(it) })))))))
+                    ObjectFilter.Or(EVERY_ZONE.filter { it != Zone.Battlefield }.map { ObjectFilter.InZone(it) }), card))))))
         }
         // dsk chunk 07: "This spell costs {2} less to cast as long as …" (CR 601.2f)
         SELF_COSTS_LESS_AS_LONG_AS.matchEntire(line)?.let { m ->
@@ -10352,9 +10356,11 @@ internal class Sentences(
         }
         // dsk chunk 06: "If it's a creature card, you may turn it face up.": the card's own types, not its face-down
         // characteristics (CR 708.2a)
+        // reaudit2 fixes 05: and a card: a face-down token isn't one, so it isn't turned face up (CR 108.2b, 708.12)
         if (sentence == "If it's a creature card, you may turn it face up.") {
             val it = context.it ?: return null
-            return listOf(Step.If(arcanum.api.Condition.ObjectMatches(it, ObjectFilter.Type(CardType.Creature, ignoringTypeChanges = true)),
+            return listOf(Step.If(arcanum.api.Condition.ObjectMatches(it, ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Creature, ignoringTypeChanges = true),
+                ObjectFilter.Category(arcanum.api.ObjectCategory.Card)))),
                 then = listOf(Step.May(listOf(Step.Do(Effect.TurnFaceUp(it))), player = Players.You))))
         }
         // dsk chunk 05: "Its controller manifests dread." (the last target's), "The exiled card's owner manifests dread." (CR 701.62a)
@@ -15430,6 +15436,21 @@ internal class Sentences(
         else -> Filters.players(phrase)
     }
 
+    /** reaudit2 fixes 05: "Each of them is a 1/1 Spirit in addition to its other types." (Ghost Vacuum), "That creature is black and is a
+     * Nightmare in addition to its other creature types." (Chainer) right after the instruction that put them onto the battlefield, [steps]
+     * ending with its move: they are that as they enter, not after (CR 611.2e). Null when [sentence] isn't one of those about what it moved. */
+    private fun enteringAs(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        val move = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move)?.takeIf { it.to.zone == Zone.Battlefield && it.postBind != null } ?: return null
+        val moved = Objects.Bound(move.postBind!!)
+        val mechanics = EACH_OF_THEM_IS_PT_SUBTYPE.matchEntire(sentence)?.takeIf { context.them == moved }?.let { m ->
+            val subtype = m.groupValues[3].takeIf { s -> s in RulesWords.subtypes } ?: return@let null
+            listOf(Mechanic.SetTypes(addSubtypes = listOf(arcanum.api.SubtypeRef.Literal(Subtype(subtype)))),
+                Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[1].toInt()), Value.Fixed(m.groupValues[2].toInt())))
+        } ?: Dmr.IS_COLOR_AND_SUBTYPE_IN_ADDITION.matchEntire(sentence)?.takeIf { !it.groupValues[1].startsWith("All ") && context.it == moved }
+            ?.let { dmrColorAndSubtype(it) } ?: return null
+        return steps.dropLast(1) + Step.Do(move.copy(to = move.to.copy(entersAs = move.to.entersAs + mechanics)))
+    }
+
     /** blb chunk 02: [sentence] about what the step before moved ("return that card", "put into your graveyard this way"),
      * when the step before named nothing: the move names it ("exiled", "returned", "destroyed"), then the sentence is read
      * with "it"/"this way" meaning it. Null when that doesn't read either. */
@@ -15451,6 +15472,8 @@ internal class Sentences(
         // lci fixes: "its toughness" afterwards is the target as it last existed where it was (CR 608.2h)
         val moved = when (last) { is Effect.Move -> last.objects; is Effect.Destroy -> last.objects; else -> null }
         context.lastKnown = (moved as? Objects.Target)?.let { Objects.Bound(bound) to it }
+        // reaudit2 fixes 05: "That creature is black and is a Nightmare …" after putting a target onto the battlefield: as it enters (CR 611.2e)
+        enteringAs(sentence, steps.dropLast(1) + Step.Do(named), context)?.let { context.lastKnown = lastKnown; return it }
         val parsed = effect(sentence, context)
         context.lastKnown = lastKnown
         if (parsed == null) { context.it = it; context.thisWay = thisWay; return null }
@@ -31208,12 +31231,14 @@ internal class Sentences(
         // mh3 chunk 17: "You may draw cards equal to its power. If you do, discard that many cards." ("that many" is the number the draw instruction
         // named, as in CR 121.2's "instructed to draw multiple cards, that player performs that many individual card draws", not how many were drawn
         // after replacements or an empty library, CR 121.6, 609.3)
+        // reaudit2 fixes 05: that number as the draw determined it, not its power read again after the draw changed it (CR 608.2h)
         Mh3.MAY_DRAW_EQUAL_TO_IF_YOU_DO_DISCARD_THAT_MANY.matchEntire(text)?.let { m ->
             val amount = gtcValue(m.groupValues[1], context) ?: return@let
             return listOf(
-                Step.Pay(cost = null, steps = listOf(Step.Do(Effect.Draw(Players.You, amount))), payer = Players.You, mandatory = false, bind = "paid"),
+                Step.Pay(cost = null, steps = listOf(Step.Do(Effect.Draw(Players.You, amount, countBind = "that many"))), payer = Players.You, mandatory = false,
+                    bind = "paid"),
                 Step.If(arcanum.api.Condition.Did("paid"), then = listOf(
-                    Step.Do(Effect.Discard(Players.You, amount, filter = ObjectFilter.Any)))))
+                    Step.Do(Effect.Discard(Players.You, Value.Bound("that many"), filter = ObjectFilter.Any)))))
         }
         // mh3 chunk 12: "Exile the top three cards of your library. You may play those cards this turn. At the beginning of the next end step, if any of
         // those cards remain exiled, put them into your graveyard, then create a 0/1 … token for each card put into your graveyard this way. Those tokens
@@ -32381,8 +32406,9 @@ internal class Sentences(
             val keywords = m.groupValues[1].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) ?: return null }
             val subtypes = m.groupValues[2].trim().split(' ').map { if (it in RulesWords.subtypes) arcanum.api.SubtypeRef.Literal(Subtype(it)) else return null }
             val bind = move.postBind ?: "returned"
-            return steps.dropLast(1) + Step.Do(move.copy(postBind = bind)) + Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(keywords),
-                Mechanic.SetTypes(addSubtypes = subtypes)), Affected.Objects(Objects.Bound(bind)), arcanum.api.Duration.Indefinitely))
+            // reaudit2 fixes 05: what it "has" and "is" by the instruction that put it there applies as it enters, not after (CR 611.2e)
+            return steps.dropLast(1) + Step.Do(move.copy(postBind = bind, to = move.to.copy(entersAs = move.to.entersAs + Mechanic.GainAbilities(keywords) +
+                Mechanic.SetTypes(addSubtypes = subtypes))))
         }
         // fdn chunk 11b: "It's a Demon in addition to its other types." after the same Move (no keywords)
         // mkm chunk 09: also after steps on the returned permanent ("… to the battlefield. Put a flying counter on it. It's a Spirit …"), "it" still
@@ -32400,11 +32426,13 @@ internal class Sentences(
             val pt = pts?.let { (p, t) -> listOf(Mechanic.SetPowerToughness(Value.Fixed(p), Value.Fixed(t))) }.orEmpty()
             val types = if (pt.isEmpty()) emptyList() else listOf(CardType.Creature)
             val bind = move.postBind ?: "returned"
-            val apply = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(add = types, addSubtypes = subtypes)) + pt,
-                Affected.Objects(Objects.Bound(bind)), arcanum.api.Duration.Indefinitely))
-            return steps.take(at) + Step.Do(move.copy(postBind = bind)) + steps.drop(at + 1) + (if (atLeastX == null) apply
-                else Step.If(arcanum.api.Condition.Compare(Value.Announced(name = "X"), arcanum.api.Comparison.AtLeast, Value.Fixed(atLeastX)), then = listOf(apply)))
+            // reaudit2 fixes 05: what the permanents "are" by the instruction that put them there applies as they enter, not after (CR 611.2e),
+            // so their enters triggers see it; under "If X is 6 or more", only a return with X that high
+            val entering = Step.Do(move.copy(postBind = bind, to = move.to.copy(entersAs = move.to.entersAs + Mechanic.SetTypes(add = types, addSubtypes = subtypes) + pt)))
+            return steps.take(at) + (if (atLeastX == null) entering else Step.If(arcanum.api.Condition.Compare(Value.Announced(name = "X"),
+                arcanum.api.Comparison.AtLeast, Value.Fixed(atLeastX)), then = listOf(entering), otherwise = listOf(Step.Do(move.copy(postBind = bind))))) + steps.drop(at + 1)
         }
+        enteringAs(sentence, steps, context)?.let { return it } // reaudit2 fixes 05
         // fdn chunk 10a: the same after "Then you may have it become a 0/0 Elemental creature until end of turn."
         // woe chunk 05: the same after "…becomes a 2/1 … creature with "…"" (a reminder, CR 205.1b)
         if (sentence == "It's still a land." && ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.ApplyMechanics)?.mechanics?.any { it is Mechanic.SetTypes } == true)
@@ -33428,11 +33456,15 @@ internal class Sentences(
             return arcanum.api.Trigger.On(EventPattern.ZoneChange(what, from = zone, to = Zone.Battlefield)) to null
         }
         // spm chunk 06: "a creature an opponent controls with the greatest power among creatures that player controls dies" (its power as it
-        // last existed against the creatures an opponent still controls; in a two-player game, that player's)
+        // last existed)
+        // reaudit2 fixes 05: "that player" is the dying creature's controller: the greatest power among that player's creatures, not every
+        // opponent's (with 3+ players they differ), as they were just before it died (CR 603.10a)
         if (text == "a creature an opponent controls with the greatest power among creatures that player controls dies") {
             val theirs = Filters.all(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.Opponent))
-            return arcanum.api.Trigger.On(EventPattern.ZoneChange(Filters.all(theirs, ObjectFilter.Power(arcanum.api.Comparison.AtLeast,
-                Value.Of(arcanum.api.NumericProperty.Power, Objects.Each(theirs), arcanum.api.Combine.Greatest))), from = Zone.Battlefield, to = Zone.Graveyard)) to null
+            val thatPlayers = Objects.Each(Filters.all(ObjectFilter.Type(CardType.Creature), ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Tested))))
+            val greatest = Value.GreatestFor(Players.ControllerOf(Objects.Tested), Value.Of(arcanum.api.NumericProperty.Power, thatPlayers, arcanum.api.Combine.Greatest))
+            return arcanum.api.Trigger.On(EventPattern.ZoneChange(Filters.all(theirs, ObjectFilter.Power(arcanum.api.Comparison.AtLeast, greatest)),
+                from = Zone.Battlefield, to = Zone.Graveyard)) to null
         }
         return null
     }

@@ -318,10 +318,11 @@ class KhmChunk09ChoicesCopiesDamageTest {
     }
 
     // CR 205.3m, 613.1d: every creature type, for spells and cards outside the battlefield too
+    // reaudit2 fixes 05: a card you own on the stack too, as another player's spell (CR 112.1), not a copy (CR 112.1a)
     @Test
     fun facewoodHub() {
         val yours = and(creature, you)
-        val elsewhere = or(*listOf(Zone.Hand, Zone.Library, Zone.Graveyard, Zone.Exile, Zone.Command).map { inZone(it) }.toTypedArray())
+        val elsewhere = or(*listOf(Zone.Hand, Zone.Library, Zone.Graveyard, Zone.Exile, Zone.Stack, Zone.Command).map { inZone(it) }.toTypedArray())
         card(
             name = "Facewood Hub",
             cost = "{4}",
@@ -332,7 +333,7 @@ class KhmChunk09ChoicesCopiesDamageTest {
             """,
         ) parsesTo abilities(
             static(Mechanic.AllCreatureTypes, affects = Objects.Union(listOf(Objects.Each(yours), Objects.Each(and(creature, spellFilter, you)),
-                Objects.Each(and(creature, ObjectFilter.OwnedBy(PlayerFilter.You), elsewhere))))),
+                Objects.Each(and(creature, ObjectFilter.OwnedBy(PlayerFilter.You), elsewhere, cardFilter))))),
             activated(cost(mana("{3}"), tap), create(creatureToken("Shapeshifter", listOf(Color.Blue), 2, 2, abilities = listOf(Keyword.Changeling)))),
         )
     }

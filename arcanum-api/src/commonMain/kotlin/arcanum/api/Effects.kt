@@ -63,6 +63,10 @@ sealed interface Effect {
     ) : Effect
     @Serializable @SerialName("draw") data class Draw(
         val players: Players, val count: Value, val preBind: String? = null, val postBind: String? = null,
+        // reaudit2 fixes 05
+        /** Names the number of cards [players] are told to draw, [count] as the draw determines it, for a later "that many" ("draw cards
+         * equal to its power. If you do, discard that many cards": not its power read again after the draw changed it, CR 608.2h, 121.2). */
+        val countBind: String? = null,
     ) : Effect
     /** [players] discard [count] cards matching [filter] of their own choice (or at [random]); or exactly [objects]. When
      * someone else chooses ("You choose a nonland card from it. That player discards that card") it is a [Step.Choose]

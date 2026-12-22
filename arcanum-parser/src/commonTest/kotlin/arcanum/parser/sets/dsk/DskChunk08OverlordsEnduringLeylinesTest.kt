@@ -345,7 +345,8 @@ class DskChunk08OverlordsEnduringLeylinesTest {
         ),
     )
 
-    /** The chosen type (CR 607.2d) for creatures on the battlefield, creature spells and creature cards elsewhere. */
+    /** The chosen type (CR 607.2d) for creatures on the battlefield, creature spells and creature cards elsewhere. reaudit2 fixes 05: the
+     * stack too, a card you own being cast by another player (a spell is a card on the stack, CR 112.1; a copy isn't one, CR 112.1a). */
     @Test
     fun leyLineOfTransformation() = card(
         name = "Ley Line of Transformation",
@@ -373,7 +374,8 @@ class DskChunk08OverlordsEnduringLeylinesTest {
                 Objects.Each(ObjectFilter.And(listOf(
                     creature,
                     ObjectFilter.OwnedBy(PlayerFilter.You),
-                    ObjectFilter.Or(listOf(Zone.Hand, Zone.Library, Zone.Graveyard, Zone.Exile, Zone.Command).map { ObjectFilter.InZone(it) }),
+                    ObjectFilter.Or(listOf(Zone.Hand, Zone.Library, Zone.Graveyard, Zone.Exile, Zone.Stack, Zone.Command).map { ObjectFilter.InZone(it) }),
+                    ObjectFilter.Category(ObjectCategory.Card),
                 ))),
             ))),
         ),

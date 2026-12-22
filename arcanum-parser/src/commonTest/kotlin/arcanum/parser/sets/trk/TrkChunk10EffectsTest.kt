@@ -95,8 +95,8 @@ class TrkChunk10EffectsTest {
         """,
     ) parsesTo abilities(
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))),
-        Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, perTurn = 1, holder = PlayerFilter.You)),
-            affects = Affected.Objects(Objects.Each(and(artifact, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))), condition = Condition.YourTurn),
+        Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, perTurn = 1, holder = PlayerFilter.You, resultingSpell = artifact)),
+            affects = Affected.Objects(Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))), condition = Condition.YourTurn),
         static(Mechanic.Replacement(EventPattern.ZoneChange(and(sub("Spacecraft"), you), to = Zone.Battlefield),
             modify = listOf(Modification.EntersWithCounters(charge, n(2))))),
     )

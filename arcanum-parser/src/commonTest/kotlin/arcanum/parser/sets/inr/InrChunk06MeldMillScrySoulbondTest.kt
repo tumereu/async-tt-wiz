@@ -218,8 +218,8 @@ class InrChunk06MeldMillScrySoulbondTest {
         """,
     ) parsesTo abilities(
         triggered(entersSelf, mill(4)),
-        Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, how = PlayKind.Cast, perTurn = 1, holder = PlayerFilter.You)),
-            affects = Affected.Objects(Objects.Each(and(sub("Zombie"), creature, inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, how = PlayKind.Cast, perTurn = 1, holder = PlayerFilter.You, resultingSpell = and(sub("Zombie"), creature))),
+            affects = Affected.Objects(Objects.Each(and(inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))),
             condition = Condition.YourTurn),
     )
 

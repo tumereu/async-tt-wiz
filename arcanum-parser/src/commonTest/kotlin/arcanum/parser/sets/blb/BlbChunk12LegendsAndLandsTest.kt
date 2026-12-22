@@ -242,9 +242,10 @@ class BlbChunk12LegendsAndLandsTest {
         Ability.Static(listOf(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, one(), fromTop = true))), affects = Affected.Players(Players.You)),
         Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You)),
             affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(land, ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))))),
-        Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You)),
-            affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.Not(land), ObjectFilter.ManaValue(Comparison.AtLeast, one(4)),
-                ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))))),
+        // reaudit fixes 22, CR 601.3e: the spell's mana value, judged as the face cast
+        Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You,
+            resultingSpell = ObjectFilter.ManaValue(Comparison.AtLeast, one(4)))),
+            affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))))),
         Ability.Activated(Cost(listOf(CostPart.TapSelf)), steps(Step.Do(Effect.Surveil(Players.You, one(2)))), yourAbilities),
     )
 

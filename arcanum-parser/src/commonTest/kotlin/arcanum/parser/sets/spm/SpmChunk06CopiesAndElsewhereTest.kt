@@ -312,8 +312,8 @@ class SpmChunk06CopiesAndElsewhereTest {
     ) parsesTo abilities(
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(of = Players.You, count = n(1), fromTop = true))),
         static(
-            Mechanic.MayPlay(from = Zone.Library, how = PlayKind.Cast, topOnly = true, holder = PlayerFilter.You),
-            affects = Objects.Each(and(or(sub("Spider"), not(creature)), inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))),
+            Mechanic.MayPlay(from = Zone.Library, how = PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, resultingSpell = or(sub("Spider"), not(creature))),
+            affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))),
         ),
         triggered(
             Trigger.On(events = listOf(EventPattern.Attack(you)), oneOrMore = true),

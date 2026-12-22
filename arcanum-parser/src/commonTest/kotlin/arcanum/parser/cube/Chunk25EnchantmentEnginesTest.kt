@@ -288,10 +288,10 @@ class Chunk25EnchantmentEnginesTest {
                 withoutPaying = true,
                 holder = PlayerFilter.Any,
                 how = PlayKind.Cast,
+                // reaudit fixes 22, CR 601.3e: the spell's, judged as the face cast
+                resultingSpell = ObjectFilter.And(listOf(creature, ObjectFilter.ManaValue(Comparison.AtMost, Value.Fixed(3)))),
             )),
             affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(
-                creature,
-                ObjectFilter.ManaValue(Comparison.AtMost, Value.Fixed(3)),
                 ObjectFilter.InZone(Zone.Hand),
                 ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Holder)),
             )))),

@@ -64,8 +64,8 @@ class LciSweepTest {
         name = "Sweep Crest Seer", cost = "{2}{G}", type = "Creature — Elf Druid", pt = "2/2",
         text = "You may cast permanent spells from the top of your library.",
     ) parsesTo abilities(
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You),
-            affects = Objects.Each(and(permanentCard, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, resultingSpell = permanentSpell),
+            affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
     )
 
     // CR 110.4a: a permanent card in a graveyard (artifact, battle, creature, enchantment, land, or planeswalker card)

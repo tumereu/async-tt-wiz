@@ -124,10 +124,13 @@ class DmuChunk07GrantsAndPermissionsTest {
         """,
     ) parsesTo abilities(
         Keyword.Flying,
+        // reaudit fixes 22: the permanent spell is judged as the face cast (CR 601.3e); a land is played with it whatever it is (CR 712.9)
         Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, how = PlayKind.Play, perTurn = 1, holder = PlayerFilter.You, spellGets = listOf(has(
             triggered(on(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield, to = Zone.Graveyard)),
-                move(Objects.EventObject(EventRole.After), Zone.Exile, postBind = "exiled"), gainLife(2)))))),
-            affects = Affected.Objects(Objects.Each(and(or(land, and(permanentCard, manaValue(Comparison.AtMost, 3))), inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+                move(Objects.EventObject(EventRole.After), Zone.Exile, postBind = "exiled"), gainLife(2)))),
+            resultingSpell = and(ObjectFilter.Or(listOf(CardType.Artifact, CardType.Battle, CardType.Creature, CardType.Enchantment, CardType.Planeswalker)
+                .map { ObjectFilter.Type(it) }), manaValue(Comparison.AtMost, 3)))),
+            affects = Affected.Objects(Objects.Each(and(inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))),
             condition = Condition.YourTurn),
     )
 

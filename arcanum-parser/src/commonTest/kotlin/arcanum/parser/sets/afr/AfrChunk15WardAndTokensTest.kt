@@ -113,8 +113,8 @@ class AfrChunk15WardAndTokensTest {
         classLevel("{1}{G}", 2, triggered(youAttack, counters(target("creature")), targets = listOf(slot("creature", and(attacking, creature))))),
         classLevel("{3}{G}", 3,
             playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))),
-            static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You),
-                affects = Objects.Each(and(creature, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+            static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, resultingSpell = creature),
+                affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         ),
     )
 

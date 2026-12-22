@@ -113,8 +113,8 @@ class MidChunk03CovenTest {
         Ability.Static(listOf(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, Value.Fixed(1), fromTop = true))), affects = Affected.Players(Players.You)),
         Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You)),
             affects = Affected.Objects(Objects.Each(and(land, ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))))),
-        Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, topOnly = true, how = PlayKind.Cast, holder = PlayerFilter.You)),
-            affects = Affected.Objects(Objects.Each(and(creature, ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, topOnly = true, how = PlayKind.Cast, holder = PlayerFilter.You, resultingSpell = creature)),
+            affects = Affected.Objects(Objects.Each(and(ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
             condition = coven, abilityWord = "Coven"),
     )
 

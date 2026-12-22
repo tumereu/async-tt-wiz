@@ -52,8 +52,10 @@ class MkmChunk06SolvedTest {
     }
 
     private val yourHand = ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))
-    private fun yourLibraryTop(cards: ObjectFilter, how: PlayKind) = Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, how, topOnly = true,
-        holder = PlayerFilter.You)), affects = Affected.Objects(Objects.Each(and(cards, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))))
+    // reaudit fixes 22: a cast permission's kind is the spell's, judged as the face cast (CR 601.3e)
+    private fun yourLibraryTop(cards: ObjectFilter?, how: PlayKind, kind: ObjectFilter? = null) = Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, how,
+        topOnly = true, holder = PlayerFilter.You, resultingSpell = kind)),
+        affects = Affected.Objects(Objects.Each(and(*listOfNotNull(cards, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)).toTypedArray()))))
 
     // CR 720.3a; CR 120.1, 609.7: "three or more sources" counts each source once, wherever it is now; CR 702.169d
     @Test
@@ -154,7 +156,7 @@ class MkmChunk06SolvedTest {
         toSolve(youControl(land, atLeast = 7)),
         solved(Ability.Static(listOf(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))), affects = Affected.Players(Players.You))),
         solved(yourLibraryTop(land, PlayKind.Play)),
-        solved(yourLibraryTop(or(creature, enchantment), PlayKind.Cast)),
+        solved(yourLibraryTop(null, PlayKind.Cast, kind = or(creature, enchantment))),
     )
 
     // CR 702.168d: turning face up isn't entering; CR 614.1a: the Clue is added to the tokens while solved

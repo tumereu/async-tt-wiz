@@ -502,6 +502,19 @@ internal object Filters {
                     first[0] in LEADING_OVER_OR) && (listOf(first[1]) + list.drop(1)).all { it in CARD_TYPES })
                 return all(ObjectFilter.Or((listOf(first[1]) + list.drop(1)).map { word(it) ?: return null }), word(first[0]) ?: return null)
         }
+        // mh1 fixes: such a leading word describes every alternative also when they aren't all card types: "attacking creature or Vehicle",
+        // "tapped Merfolk or Kithkin creature" (creature types sharing a card-type noun, CR 205.3m), "tapped Pirates or Vehicles" (from
+        // "tapped Pirates and/or Vehicles"); an alternative with an article of its own ("tapped creature or a Vehicle") is a noun of its own
+        if (phrase.contains(" or ") && !OR_AN_ALTERNATIVE.containsMatchIn(phrase)) {
+            val leading = phrase.substringBefore(' ')
+            val rest = phrase.substringAfter(' ')
+            val alternatives = rest.split(LazyRegexes.OR_LIST).filter { it.isNotEmpty() }
+            fun head(word: String) = singular(word).let { it in CARD_TYPES || (it in RulesWords.subtypes && it[0].isUpperCase()) }
+            val last = alternatives.last().split(' ')
+            if ((leading in LEADING_OVER_OR || leading in COLORS || leading == "multicolored" || leading == "monocolored") && alternatives.size > 1 &&
+                alternatives.dropLast(1).all { ' ' !in it && head(it) } && head(last[0]) && (last.size == 1 || (last.size == 2 && singular(last[1]) in CARD_TYPES)))
+                return all(noun(rest) ?: return null, word(leading) ?: return null)
+        }
         // inr chunk 07: "Angel or Human creature card": the creature types are the alternatives, the rest describes both (CR 205.3m)
         // khm fixes: also a supertype or colour before the creature type next to the noun: "snow or Zombie creatures" are creatures that are
         // snow or Zombies, not snow permanents or Zombie creatures (CR 205.4a); "a Bird, Chocobo, or basic land card" lists nouns (unchanged)

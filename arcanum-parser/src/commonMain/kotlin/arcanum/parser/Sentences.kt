@@ -1768,6 +1768,7 @@ internal class Sentences(
         ikoStatic(line)?.let { return it } // iko
         thbStatic(line)?.let { return it } // thb
         m20Static(line)?.let { return it } // m20
+        rnaStatic(line)?.let { return it } // rna
         // eld chunk 04b: "You can cast spells only during your turn and you can cast no more than two spells each turn." (one prohibition, applying
         // outside your turn or once you've cast that many spells this turn, CR 101.2)
         Eld.CAST_LIMITS.matchEntire(line)?.let { m ->
@@ -5875,6 +5876,34 @@ internal class Sentences(
             val kind = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { Counters.kind(it) ?: return null }
             return Ability.Static(listOf(Mechanic.Replacement(EventPattern.CountersPut(objects, kind), modify = listOf(arcanum.api.Modification.Skip))),
                 affects = Affected.Objects(Objects.Self))
+        }
+        return null
+    }
+
+    /** rna: whole static lines. */
+    private fun rnaStatic(line: String): Ability? {
+        // rna chunk 01: Tithe Taker: "Abilities your opponents activate cost {1} more to activate unless they're mana abilities." / Suppression Field:
+        // "Activated abilities cost {2} more to activate unless they're mana abilities." (an ability's controller is the player who activated it,
+        // CR 602.2a; mana abilities are activated abilities, CR 605.1a; CR 601.2f, 602.2b)
+        Rna.ABILITIES_COST_TO_ACTIVATE.matchEntire(line)?.let { m ->
+            val mana = ManaCost.parse(m.groupValues[3]) ?: return null
+            val change = if (m.groupValues[4] == "less") arcanum.api.CostChange.Less(mana, Value.Fixed(1)) else arcanum.api.CostChange.More(mana, Value.Fixed(1))
+            val activator = when (m.groupValues[2]) {
+                "you" -> ObjectFilter.ControlledBy(PlayerFilter.You)
+                "your opponents" -> ObjectFilter.ControlledBy(PlayerFilter.Opponent)
+                else -> null
+            }
+            val notMana = ObjectFilter.Not(ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Mana)).takeIf { m.groupValues[5].isNotEmpty() }
+            val what = Filters.all(*listOfNotNull(ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated), notMana, activator).toTypedArray())
+            return Ability.Static(listOf(Mechanic.CostChange(what, change)), affects = Affected.Objects(Objects.Self))
+        }
+        // rna chunk 01: Tithe Taker: "Spells your opponents cast cost {1} more to cast and abilities your opponents activate cost {1} more to activate
+        // unless they're mana abilities." (one static ability with both cost changes; "they" are the abilities, CR 601.2f, 602.2b)
+        Rna.CAST_AND_ACTIVATE_COSTS.matchEntire(line)?.let { m ->
+            val parts = listOf(m.groupValues[1], m.groupValues[2].replaceFirstChar { it.uppercase() }).map { part ->
+                (line("$part.") as? Ability.Static)?.takeIf { it.condition == null && it.affects == Affected.Objects(Objects.Self) } ?: return null
+            }
+            return Ability.Static(parts.flatMap { it.mechanics }, affects = Affected.Objects(Objects.Self))
         }
         return null
     }
@@ -12559,7 +12588,12 @@ internal class Sentences(
             listOf(Mechanic.ModifyPowerToughness(ptChange(m.groupValues[1]) ?: return null, ptChange(m.groupValues[2]) ?: return null))
         } ?: Gtc.CANT_BE_BLOCKED_BY.matchEntire(part)?.let { m -> listOf(Mechanic.CantBeBlockedBy(Filters.noun(m.groupValues[1]) ?: return null)) }
         ?: Gtc.CANT_BE_BLOCKED_EXCEPT_BY.matchEntire(part)?.let { m -> listOf(Mechanic.CanBeBlockedOnlyBy(Filters.noun(m.groupValues[1]) ?: return null)) }
+        // rna chunk 01: "can block an additional creature each combat" (CR 509.1a)
+        ?: Rna.CAN_BLOCK_ADDITIONAL.matchEntire(part)?.let { m ->
+            listOf(Mechanic.CanBlockAdditional(if (m.groupValues[1].isEmpty()) 1 else Numbers.count(m.groupValues[1]) ?: return null))
+        }
         ?: when (part) {
+            "can block any number of creatures" -> listOf(Mechanic.CanBlockAnyNumber)
             "attack each combat if able", "attacks each combat if able" -> listOf(Mechanic.MustAttack())
             "can't attack or block" -> listOf(Mechanic.CantAttack(), Mechanic.CantBlock(attackers = ObjectFilter.Any))
             "its activated abilities can't be activated" -> listOf(Mechanic.CantBeActivated(manaAbilities = true))
@@ -14064,8 +14098,13 @@ internal class Sentences(
             val keywords = m.groupValues[1].split(LazyRegexes.AND_LIST).map { OracleParser.keyword(it) }
             if (keywords.all { it != null }) return keywords.map { Mechanic.LoseAbilities(it!!.kind) }
         }
+        // rna chunk 01: "can block an additional creature this turn" (CR 509.1a)
+        Rna.CAN_BLOCK_ADDITIONAL.matchEntire(text)?.let { m ->
+            return listOf(Mechanic.CanBlockAdditional(if (m.groupValues[1].isEmpty()) 1 else Numbers.count(m.groupValues[1]) ?: return null))
+        }
         return when (text) {
             "can't block" -> listOf(Mechanic.CantBlock(attackers = ObjectFilter.Any))
+            "can block any number of creatures" -> listOf(Mechanic.CanBlockAnyNumber)
             "can't be blocked" -> listOf(Mechanic.CantBeBlocked)
             "can't attack" -> listOf(Mechanic.CantAttack())
             "can't attack or block" -> listOf(Mechanic.CantAttack(), Mechanic.CantBlock(attackers = ObjectFilter.Any))

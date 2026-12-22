@@ -620,17 +620,9 @@ class TdmChunk14MulticoloredOneTest {
                             postBind = "exiled",
                         ),
                     ),
-                    Step.Choose(
-                        choice = Choice.Objects(
-                            filter = and(not(land), ObjectFilter.ManaValue(comparison = Comparison.AtMost, value = Value.EventAmount)),
-                            min = n(0),
-                            max = null,
-                            from = bound("exiled"),
-                        ),
-                        bind = "toCast",
-                        chooser = Players.You,
-                    ),
-                    doing(Effect.Cast(objects = bound("toCast"), how = PlayKind.Cast, withoutPaying = true, caster = Players.You)),
+                    // reaudit fixes 12: each spell's mana value, judged on the face it is cast as (CR 601.3e)
+                    doing(Effect.Cast(objects = bound("exiled"), how = PlayKind.Cast, withoutPaying = true, caster = Players.You, anyNumber = true,
+                        resultingSpell = and(not(land), ObjectFilter.ManaValue(comparison = Comparison.AtMost, value = Value.EventAmount)))),
                 ),
             ),
         ),

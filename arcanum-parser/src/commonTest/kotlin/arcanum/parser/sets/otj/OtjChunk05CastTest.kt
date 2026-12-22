@@ -201,10 +201,14 @@ class OtjChunk05CastTest {
         Keyword.Flying,
         Keyword.Lifelink,
         triggered(youCast(not(ObjectFilter.WasCast(Zone.Hand))),
-            Step.Choose(Choice.Objects(and(permanentCard, nonland,
-                ObjectFilter.ManaValue(Comparison.AtMost, Value.Of(NumericProperty.ManaValue, Objects.EventObject(EventRole.Object), Combine.Single)),
-                inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), n(0), n(1)), bind = "card", chooser = Players.You),
-            doing(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, withoutPaying = true, bind = "spell", caster = Players.You)),
+            // reaudit fixes 12: the spell's types and mana value, judged on the face it is cast as (CR 601.3e; a permanent spell is never a
+            // land, CR 110.4b)
+            doing(Effect.Cast(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))), PlayKind.Cast,
+                withoutPaying = true, bind = "spell", caster = Players.You, upTo = 1,
+                resultingSpell = and(ObjectFilter.Or(listOf(arcanum.api.CardType.Artifact, arcanum.api.CardType.Battle, arcanum.api.CardType.Creature,
+                    arcanum.api.CardType.Enchantment, arcanum.api.CardType.Planeswalker).map { ObjectFilter.Type(it) }),
+                    ObjectFilter.Category(arcanum.api.ObjectCategory.Spell),
+                    ObjectFilter.ManaValue(Comparison.AtMost, Value.Of(NumericProperty.ManaValue, Objects.EventObject(EventRole.Object), Combine.Single))))),
             ifThen(Condition.Not(Condition.NonEmpty("spell")),
                 Step.Choose(Choice.Objects(and(land, inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), n(0), n(1)), bind = "chosen", chooser = Players.You),
                 move(Objects.Bound("chosen"), Zone.Battlefield))),

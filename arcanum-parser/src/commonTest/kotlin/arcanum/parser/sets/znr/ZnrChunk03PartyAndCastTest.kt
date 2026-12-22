@@ -53,9 +53,9 @@ class ZnrChunk03PartyAndCastTest {
             move(Objects.Bound("found"), Zone.Hand),
             shuffle,
             ifThen(fullParty,
-                Step.Choose(Choice.Objects(and(nonland, manaValue(Comparison.AtMost, 4), inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)),
-                    n(0), n(1)), bind = "card", chooser = Players.You),
-                doing(Effect.Cast(Objects.Bound("card"), PlayKind.Cast, withoutPaying = true, caster = Players.You))),
+                // reaudit fixes 12: the spell's mana value, judged on the face it is cast as (CR 601.3e)
+                doing(Effect.Cast(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)))), PlayKind.Cast,
+                    withoutPaying = true, caster = Players.You, upTo = 1, resultingSpell = and(nonland, manaValue(Comparison.AtMost, 4))))),
         ),
     )
 

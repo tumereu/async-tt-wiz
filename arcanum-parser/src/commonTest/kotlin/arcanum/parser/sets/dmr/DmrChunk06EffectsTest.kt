@@ -149,8 +149,9 @@ class DmrChunk06EffectsTest {
     ) parsesTo abilities(
         static(pt(1, 1), affects = Objects.Each(sub("Nightmare"))),
         activated(cost(mana("{B}{B}{B}"), CostPart.PayLife(n(3))),
-            move(target("card"), Zone.Battlefield, postBind = "returned", controller = Players.You),
-            doing(Effect.ApplyMechanics(becomeBlackAnd("Nightmare"), Affected.Objects(Objects.Bound("returned")), Duration.Indefinitely)),
+            // reaudit2 fixes 05: black and a Nightmare as it enters, not after: what the instruction putting it there says it "is" (CR 611.2e)
+            doing(Effect.Move(target("card"), Destination(Zone.Battlefield, controller = Players.You, entersAs = becomeBlackAnd("Nightmare")),
+                postBind = "returned")),
             targets = listOf(slot("card", and(creature, inZone(Zone.Graveyard))))),
         triggered(on(EventPattern.ZoneChange(isSelf, from = Zone.Battlefield)), move(Objects.Each(sub("Nightmare")), Zone.Exile)),
     )

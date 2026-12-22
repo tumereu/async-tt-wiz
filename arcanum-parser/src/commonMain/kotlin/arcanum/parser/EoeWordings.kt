@@ -264,7 +264,8 @@ internal object Eoe {
     // eld chunk 05a: also "Combat damage that would be dealt by creatures you control can't be prevented."
     val COMBAT_DAMAGE_CANT_BE_PREVENTED = Regex("""Combat damage(?: that would be dealt by (.+?))? can't be prevented\.""")
     val COUNTERS_WOULD_BE_PUT_TWICE = Regex("""If one or more counters would be put on an? (.+?), twice that many of each of those kinds of counters are put on it instead\.""")
-    val DOUBLE_POWER_UNTIL_EOT = Regex("""[Dd]ouble (?:the power of target (.+?)|target (.+?)'s power|(its|this creature's) power) until end of turn\.""")
+    // dom chunk 01: also "double its power and toughness until end of turn"
+    val DOUBLE_POWER_UNTIL_EOT = Regex("""[Dd]ouble (?:the power of target (.+?)|target (.+?)'s power|(its|this creature's) power( and toughness)?) until end of turn\.""")
     val RETURN_UP_TO_HAND_THEN_UP_TO_BATTLEFIELD = Regex("""Return up to (\w+) target (.+?) from your graveyard to your hand, then return up to (\w+) target (.+?) from your graveyard to the battlefield tapped\.""")
     val BLOCKS_A = Regex("""(.+?) blocks an? (.+)""")
     val STATIONS_USING_TOUGHNESS = Regex("""Each (.+?) stations permanents using its toughness rather than its power\.""")

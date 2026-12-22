@@ -315,8 +315,10 @@ class MomChunk07MillTest {
                 Step.Choose(Choice.Objects(permanentCard, n(0), n(1), from = Objects.Bound("milled")), bind = "chosen", chooser = Players.You),
                 move(chosen, Zone.Hand)),
             loyalty(-7, doing(Effect.CreateEmblem(listOf(
-                static(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Play, holder = PlayerFilter.You),
-                    affects = Objects.Each(and(or(land, permanentCard), inGraveyard, ObjectFilter.OwnedBy(PlayerFilter.You))))), players = Players.You))),
+                // reaudit fixes 22: "permanent spells" judged as the face cast (CR 601.3e, 110.4b); a land is played with it whatever it is
+                static(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Play, holder = PlayerFilter.You, resultingSpell = ObjectFilter.Or(listOf(CardType.Artifact,
+                    CardType.Battle, CardType.Creature, CardType.Enchantment, CardType.Planeswalker).map { ObjectFilter.Type(it) })),
+                    affects = Objects.Each(and(inGraveyard, ObjectFilter.OwnedBy(PlayerFilter.You))))), players = Players.You))),
         )
     }
 }

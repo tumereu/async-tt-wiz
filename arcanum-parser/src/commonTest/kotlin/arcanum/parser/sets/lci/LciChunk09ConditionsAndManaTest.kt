@@ -287,9 +287,8 @@ class LciChunk09ConditionsAndManaTest {
         activated(cost(tap), Step.Do(Effect.AddMana(ManaProduction(ManaKind.Choose(n(1))), Players.You))),
         activated(manaCost("{2}"), move(target("card"), Zone.Exile, postBind = "exiled"), doing(Effect.Remember("exiled", Objects.Bound("exiled"))),
             targets = listOf(slot("card", and(cardFilter, inZone(Zone.Graveyard))))),
-        Ability.Static(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You, spellGets = listOf(finality))),
-            affects = Affected.Objects(Objects.Each(and(sub("Dinosaur"), creature, inZone(Zone.Exile), ObjectFilter.OwnedBy(PlayerFilter.You),
-                ObjectFilter.Is(Objects.Remembered("exiled")))))),
+        Ability.Static(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You, spellGets = listOf(finality), resultingSpell = and(sub("Dinosaur"), creature))),
+            affects = Affected.Objects(Objects.Each(and(inZone(Zone.Exile), ObjectFilter.OwnedBy(PlayerFilter.You), ObjectFilter.Is(Objects.Remembered("exiled")))))),
     )
 
     // CR 608.2g: the discarded card cast while the ability resolves; CR 601.2: without paying its mana cost

@@ -255,6 +255,7 @@ class OneChunk10EffectsAndTriggersTest {
     )
 
     // CR 205.1b, 613.1d: the card type added in layer 4, also to spells and to cards outside the battlefield
+    // reaudit2 fixes 05: a card you own on the stack too, as another player's spell (CR 112.1), not a copy (CR 112.1a)
     @Test
     fun creepingMycosynth() = card(
         name = "Creeping Mycosynth",
@@ -265,8 +266,8 @@ class OneChunk10EffectsAndTriggersTest {
         static(Mechanic.SetTypes(add = listOf(CardType.Artifact)), affects = Objects.Union(listOf(
             Objects.Each(and(nonland, permanentFilter, you)),
             Objects.Each(and(permanentCard, spellFilter, you)),
-            Objects.Each(and(nonland, permanentCard, ObjectFilter.OwnedBy(PlayerFilter.You), or(*listOf(Zone.Hand, Zone.Library, Zone.Graveyard, Zone.Exile, Zone.Command)
-                .map { inZone(it) }.toTypedArray())))))),
+            Objects.Each(and(nonland, permanentCard, ObjectFilter.OwnedBy(PlayerFilter.You), or(*listOf(Zone.Hand, Zone.Library, Zone.Graveyard, Zone.Exile, Zone.Stack,
+                Zone.Command).map { inZone(it) }.toTypedArray()), cardFilter))))),
     )
 
     // CR 603.4: the intervening if counts artifacts that entered under your control this turn

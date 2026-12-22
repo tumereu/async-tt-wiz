@@ -101,8 +101,8 @@ class EoeChunk10BlueMoreTest {
         Keyword.Flying,
         playerStatic(Mechanic.MayLookAt(objects = Objects.LibraryCards(of = Players.You, count = n(1), fromTop = true))),
         static(
-            Mechanic.MayPlay(from = Zone.Library, how = PlayKind.Cast, topOnly = true, holder = PlayerFilter.You),
-            affects = Objects.Each(filter = and(artifact, inZone(Zone.Library), ownedByYou)),
+            Mechanic.MayPlay(from = Zone.Library, how = PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, resultingSpell = artifact),
+            affects = Objects.Each(filter = and(inZone(Zone.Library), ownedByYou)),
         ),
         static(
             has(

@@ -123,9 +123,8 @@ class VowChunk09EffectsTest {
         Keyword.Flying,
         triggered(entersOrAttacksSelf, *exileAGraveyardCard),
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))),
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, perTurn = 1, holder = PlayerFilter.You),
-            affects = Objects.Each(and(cardFilter, ObjectFilter.Shares(SharedQuality.CardType, exiledWith), inZone(Zone.Library),
-                ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, perTurn = 1, holder = PlayerFilter.You, resultingSpell = ObjectFilter.Shares(SharedQuality.CardType, exiledWith)),
+            affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
     )
 
     // CR 603.12 (the reflexive trigger only when the enchantment was sacrificed), CR 608.2c (the count checked after the token is created),

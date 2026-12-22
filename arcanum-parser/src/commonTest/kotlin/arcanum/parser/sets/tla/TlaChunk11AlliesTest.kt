@@ -88,8 +88,8 @@ class TlaChunk11AlliesTest {
     ) parsesTo abilities(
         Keyword.Vigilance,
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))),
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You),
-            affects = Objects.Each(and(ally, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, resultingSpell = ally),
+            affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         activated(cost(sacrificeSelf), pump(Objects.Each(creatureYouControl), 0, 5, has(Keyword.Indestructible))),
     )
 

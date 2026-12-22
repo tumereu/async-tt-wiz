@@ -179,7 +179,8 @@ data class Distinct(val quality: SharedQuality, val atLeast: Int)
 
 /** Mana an ability or effect adds (CR 106). [restriction] limits what it may be spent on ("spend this mana only to
  * cast creature spells", CR 106.6). [spellGets] applies to a spell this mana is spent on ("that spell can't be
- * countered", "it enters with an additional +1/+1 counter", CR 106.6a). */
+ * countered", "it enters with an additional +1/+1 counter", CR 106.6a); [Objects.Affected] in them is that spell and the
+ * permanent it becomes (grn). */
 @Serializable
 data class ManaProduction(
     val kind: ManaKind, val restriction: ObjectFilter? = null, val spellGets: List<Mechanic> = emptyList(),

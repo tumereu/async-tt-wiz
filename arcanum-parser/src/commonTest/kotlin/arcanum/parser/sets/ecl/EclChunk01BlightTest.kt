@@ -189,9 +189,8 @@ class EclChunk01BlightTest {
             doing(Effect.Remember("exiled", Objects.Bound("exiled"))),
             targets = listOf(slot("card", and(cardFilter, inZone(Zone.Graveyard))))),
         Ability.Static(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, holder = PlayerFilter.You, additionalCost = cost(
-            CostPart.RemoveCounters(null, n(3), CostObjects.Choose(creatureYouControl, count = null), distributed = true)))),
-            affects = arcanum.api.Affected.Objects(Objects.Each(and(creature, inZone(Zone.Exile), ObjectFilter.OwnedBy(PlayerFilter.You),
-                ObjectFilter.Is(Objects.Remembered("exiled"))))),
+            CostPart.RemoveCounters(null, n(3), CostObjects.Choose(creatureYouControl, count = null), distributed = true)), resultingSpell = creature)),
+            affects = arcanum.api.Affected.Objects(Objects.Each(and(inZone(Zone.Exile), ObjectFilter.OwnedBy(PlayerFilter.You), ObjectFilter.Is(Objects.Remembered("exiled"))))),
             condition = Condition.YourTurn),
     )
 

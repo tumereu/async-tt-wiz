@@ -200,8 +200,8 @@ class TmtChunk13MulticoloredTest {
             affects = Objects.Each(and(land, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, spellGets = listOf(Mechanic.Replacement(
                 EventPattern.ZoneChange(and(ObjectFilter.Is(Objects.Affected), creature), to = Zone.Battlefield),
-                modify = listOf(Modification.EntersWithCounters(p1p1, n(1)))))),
-            affects = Objects.Each(and(or(mutant, ninja, turtle), inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+                modify = listOf(Modification.EntersWithCounters(p1p1, n(1))))), resultingSpell = or(mutant, ninja, turtle)),
+            affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
     )
 
     // CR 122.6: each counter put is an event; CR 603.2h: only once each turn

@@ -94,7 +94,8 @@ internal object Tdm {
     // tdm chunk 08: "look at the top card of your library. If it's a land card, you may reveal it and put it into your hand. If you don't put
     // the card into your hand, you may put it into your graveyard."
     // otj chunk 10: "If you don't put it into your hand, you may put it on the bottom of your library." (CR 401.4: bottom)
-    val LOOK_TOP_LAND_HAND_ELSE_GRAVEYARD = Regex("""[Ll]ook at the top card of your library\. If it's an? (.+?) card, you may reveal it and put it into your hand\. If you don't put (?:the card|it) into your hand, you may put it (into your graveyard|on the bottom of your library)\.""")
+    // war chunk 04: Vivien's Grizzly: "If you don't put the card into your hand, put it on the bottom of your library." (not optional)
+    val LOOK_TOP_LAND_HAND_ELSE_GRAVEYARD = Regex("""[Ll]ook at the top card of your library\. If it's an? (.+?) card, you may reveal it and put it into your hand\. If you don't put (?:the card|it) into your hand, (you may )?put it (into your graveyard|on the bottom of your library)\.""")
     // tdm chunk 08: "Return up to two target permanent cards from your graveyard to your hand. Target player shuffles up to four target cards
     // from their graveyard into their library. Exile Rite of Renewal."
     val RETURN_AND_PLAYER_SHUFFLES = Regex("""Return up to (\w+) target (.+?) from your graveyard to your hand\. Target player shuffles up to (\w+) target cards from their graveyard into their library\. Exile (.+)\.""")
@@ -114,7 +115,7 @@ internal object Tdm {
     // tdm chunk 09: "Double the power and toughness of target creature you control until end of turn. Then it fights up to one target creature an
     // opponent controls."
     val DOUBLE_PT_THEN_FIGHTS = Regex("""Double the power and toughness of target (.+?) until end of turn\. Then it fights up to one target (.+)\.""")
-    val DOUBLE_PT_OF_EACH = Regex("""Double the power and toughness of each (.+?) until end of turn\.""")
+    val DOUBLE_PT_OF_EACH = Regex("""[Dd]ouble the power( and toughness)? of each (.+?) until end of turn\.""") // war chunk 05: also the power alone
     // tdm chunk 09: "draw a card and put two +1/+1 counters on Eshki Dragonclaw"
     val DRAW_AND_PUT_COUNTERS = Regex("""[Dd]raw a card and put (\w+) (\S+) counters on (.+)\.""")
     // tdm chunk 09: "copy the next spell you cast this turn when you cast it. You may choose new targets for the copy."

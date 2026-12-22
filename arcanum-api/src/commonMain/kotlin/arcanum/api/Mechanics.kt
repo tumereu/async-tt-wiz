@@ -544,6 +544,13 @@ sealed interface Mechanic {
      * sacrifice permanents" is [PlayerFilter.Opponent] on the permanents you control). A permanent that can't be sacrificed
      * isn't (CR 701.21a); costs of its controller's own spells and abilities aren't caused by an opponent. */
     @Serializable @SerialName("cant-be-sacrificed-by") data class CantBeSacrificedBy(val controllers: PlayerFilter) : Mechanic
+    // war chunk 05
+    /** The affected players can't be made to discard cards by a spell or ability whose controller matches [controllers], seen from the
+     * controller of the ability giving it (Tamiyo, Collector of Tales: "Spells and abilities your opponents control can't cause you to
+     * discard cards" is [PlayerFilter.Opponent] on you): such a discard instruction discards none of their cards, the rest of it still
+     * happens (CR 701.9a, 101.2, 609.3). A cost, an optional cost its payer chooses to pay as a spell or ability resolves (CR 118.12) and the
+     * discard to hand size (CR 514.1) aren't caused by such a spell or ability. */
+    @Serializable @SerialName("cant-be-made-to-discard-by") data class CantBeMadeToDiscardBy(val controllers: PlayerFilter) : Mechanic
     /** The affected players can't draw more than [count] cards each turn. */
     @Serializable @SerialName("max-draws") data class MaxDrawsPerTurn(val count: Int) : Mechanic
     // war chunk 03

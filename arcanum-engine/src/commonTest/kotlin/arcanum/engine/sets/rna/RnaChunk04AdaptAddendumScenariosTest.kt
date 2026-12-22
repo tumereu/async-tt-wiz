@@ -17,7 +17,8 @@ import kotlin.test.assertEquals
  * addendum enters trigger asks how its spell was cast (in your main phase, in combat, in an opponent's turn, or not cast at all); an
  * addendum spell whose second paragraph doesn't happen when its target is gone; an adapt trigger that keeps a third player's creature
  * tapped through that player's untap step; each of three players shuffling and drawing seven before the addendum puts a card drawn; and
- * a land that makes any type its controller's lands could produce, counted as a land that could produce {C}.
+ * a land that makes any type its controller's lands could produce, counted as a land that could produce {C} and read through another
+ * such land (sacrificed, or an opponent's read as its own controller's).
  * The other cards are mechanically the same as tested ones (the adapt statics and triggers, rvr chunk 01's addendum spells). */
 class RnaChunk04AdaptAddendumScenariosTest {
     private val p1p1 = CounterKind.PowerToughness(1, 1)
@@ -53,6 +54,9 @@ class RnaChunk04AdaptAddendumScenariosTest {
     private val mirrorPool = Cards.invent("Rna04 Mirror Pool", null, "Land", "{T}: Add one mana of any type that a land you control could produce.")
     private val flats = Cards.invent("Rna04 Barren Flats", null, "Land", "{T}: Add {C}.")
     private val quake = Cards.invent("Rna04 Hollow Quake", "{1}{R}", "Sorcery", "Destroy target land that could produce {C}.")
+    private val envoySpring = Cards.invent("Rna04 Envoy Spring", null, "Land", "{T}: Add one mana of any type that a land an opponent controls could produce.")
+    private val envoyWellspring = Cards.invent("Rna04 Envoy Wellspring", null, "Land", "{T}: Add one mana of any type that a land an opponent controls could produce.")
+    private val salvageRite = Cards.invent("Rna04 Salvage Rite", "{B}{G}", "Enchantment", "Sacrifice a land: Add one mana of any type the sacrificed land could produce.")
 
     // CR 106.7: only the types the lands you control could produce (not an opponent's Mountain); CR 605.3b: one mana at once
     @Test
@@ -102,6 +106,36 @@ class RnaChunk04AdaptAddendumScenariosTest {
         bob.battlefield(mirrorPool, "Forest")
         alice.casts(quake)
         assertEquals(listOf(target(flats)), decision<Decision.Targets>().options)
+    }
+
+    // CR 106.7: Bob's land could produce {C} through Alice's, which reads Bob's lands as her opponent's (his Barren Flats); the two reading
+    // each other add nothing more
+    @Test
+    fun aLandCouldProduceThroughAnotherSuchLand() = scenario {
+        alice.battlefield("Mountain", "Mountain", envoyWellspring)
+        alice.hand(quake)
+        bob.battlefield(envoySpring, flats)
+        alice.casts(quake)
+        assertEquals(setOf(target(flats), target(envoyWellspring), target(envoySpring)), decision<Decision.Targets>().options.toSet())
+    }
+
+    // CR 106.7: Alice's land reads Bob's, which reads Alice's lands as his opponent's: it could produce what her Forest could
+    @Test
+    fun aMirroringLandReadsAnotherAsItsOwnControllerDoes() = scenario {
+        alice.battlefield(envoyWellspring, "Forest")
+        bob.battlefield(envoySpring)
+        alice.activates(envoyWellspring)
+        assertEquals(listOf(Color.Green), alice.pool.map { it.color })
+    }
+
+    // CR 106.7, 608.2h: a sacrificed land that makes any type its controller's lands could produce adds what the other lands could, read
+    // as they were as it was sacrificed
+    @Test
+    fun aSacrificedMirroringLandAddsWhatTheOtherLandsCould() = scenario {
+        alice.battlefield(salvageRite, mirrorPool, "Forest")
+        alice.activates(salvageRite, choosing = listOf(mirrorPool))
+        expect { alice.graveyard has mirrorPool }
+        assertEquals(listOf(Color.Green), alice.pool.map { it.color })
     }
 
     // CR 207.2c, 505.1: cast in your own main phase; CR 400.7d, 603.4: the Aura's enters trigger reads how its spell was cast

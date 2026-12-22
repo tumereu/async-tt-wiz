@@ -300,13 +300,13 @@ internal object Mana {
         val snow = snap.view[id]?.characteristics?.supertypes?.contains(Supertype.Snow) == true
         val factor = tappedForManaFactor(snap, player, id, ability)
         val adds = ability.instructions.steps.mapNotNull { (it as? Step.Do)?.effect as? Effect.AddMana }
-        val produced = adds.flatMap { add -> yieldsOf(snap, eval, add.mana, snow, depth = 0) }
+        val produced = adds.flatMap { add -> yieldsOf(snap, eval, add.mana, snow) }
         // dmr fixes: "it produces {C} instead of any other type and amount" (CR 106.12, 614.1a), applied before the multipliers: the order
         // the land's controller chooses (CR 616.1) that loses them the least mana
         val instead = tappedForManaInstead(snap, player, id, ability, produced.sumOf { it.amount })
         val made = if (instead == null) produced
             else yieldsOf(snap, eval, (adds.firstOrNull()?.mana ?: arcanum.api.ManaProduction(ManaKind.Fixed(instead))).let {
-                arcanum.api.ManaProduction(ManaKind.Fixed(instead), restriction = it.restriction, notForGeneric = it.notForGeneric, words = restrictionWords(it)) }, snow, depth = 0)
+                arcanum.api.ManaProduction(ManaKind.Fixed(instead), restriction = it.restriction, notForGeneric = it.notForGeneric, words = restrictionWords(it)) }, snow)
         return made.map { if (factor == 1) it else it.copy(amount = it.amount * factor) }
     }
 
@@ -352,7 +352,29 @@ internal object Mana {
         return factor
     }
 
-    private fun yieldsOf(snap: Snapshot, eval: Evaluator, production: ManaProduction, snow: Boolean, depth: Int): List<Yield> =
+    /** rna chunk 04: the types of mana (null: colorless) the objects [filter] matches, read by [eval], could produce (CR 106.7): what each
+     * of their mana abilities would make, read as its controller's, with the replacements that would apply to it; through another such
+     * "could produce" ability among them too (a sacrificed Reflecting Pool: what the other lands could produce; an opponent's Exotic
+     * Orchard: what your lands could), each object read once, so a loop of them adds nothing. */
+    private fun couldProduce(snap: Snapshot, eval: Evaluator, filter: ObjectFilter): List<Color?> {
+        val types = LinkedHashSet<Color?>()
+        val read = HashSet<ObjectId>()
+        val queue = ArrayDeque(eval.each(filter))
+        while (queue.isNotEmpty()) {
+            val id = queue.removeFirst()
+            if (!read.add(id)) continue
+            val controller = eval.controllerOf(id) ?: eval.ctx.you
+            manaAbilities(snap, id).forEach { inst ->
+                val a = inst.ability as Ability.Activated
+                val further = a.instructions.steps.mapNotNull { ((it as? Step.Do)?.effect as? Effect.AddMana)?.mana?.kind as? ManaKind.AsCouldProduce }
+                if (further.isEmpty()) yields(snap, controller, id, a).forEach { types += it.colors }
+                else snap.evaluator(controller, self = id).let { its -> further.filter { its.value(it.amount) > 0 }.forEach { queue += its.each(it.filter) } }
+            }
+        }
+        return types.toList()
+    }
+
+    private fun yieldsOf(snap: Snapshot, eval: Evaluator, production: ManaProduction, snow: Boolean): List<Yield> =
         when (val kind = production.kind) {
             is ManaKind.Fixed -> {
                 val times = kind.times?.let { eval.value(it) } ?: 1
@@ -375,14 +397,7 @@ internal object Mana {
             }
             is ManaKind.AsCouldProduce -> {
                 val amount = eval.value(kind.amount)
-                val colors = if (depth > 0) emptyList() else eval.each(kind.filter).flatMap { land ->
-                    manaAbilities(snap, land).flatMap { inst ->
-                        val a = inst.ability as Ability.Activated
-                        a.instructions.steps.mapNotNull { (it as? Step.Do)?.effect as? Effect.AddMana }
-                            .flatMap { yieldsOf(snap, eval.with(eval.ctx.copy(self = land)), it.mana, snow, depth + 1) }
-                            .flatMap { it.colors }
-                    }
-                }.distinct()
+                val colors = couldProduce(snap, eval, kind.filter)
                 if (amount <= 0 || colors.isEmpty()) emptyList()
                 else listOf(Yield(colors, amount, choice = colors.size > 1, production, snow))
             }
@@ -734,7 +749,7 @@ internal object Mana {
                     if (amount <= 0 || colors.isEmpty()) emptyList()
                     else listOf(Yield(colors, amount, choice = colors.size > 1, production, snow = false))
                 }
-                else -> yieldsOf(snap, t.eval, production, snow = false, depth = 0)
+                else -> yieldsOf(snap, t.eval, production, snow = false)
             }
         }
     }

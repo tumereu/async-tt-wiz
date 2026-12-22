@@ -911,9 +911,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     }
 
     /** mh2: whether one of [c]'s mana abilities (those its basic land types give included, CR 305.6) adds mana of [mana]'s kind, one symbol:
-     * a colour or colourless (CR 106.7). */
-    /** [id]: the object [c] is, so that "any type that a land you control could produce" can read its controller's lands; null for a land
-     * that ability asks about, whose own such ability isn't followed further, as in [arcanum.engine.mana.Mana.yields] (CR 106.7). */
+     * a colour or colourless (CR 106.7). [id]: the object [c] is, so that "any type that a land you control could produce" can read its
+     * controller's lands ([couldProduceThrough]); null for an object that reading asks about, whose own such abilities it follows itself. */
     private fun couldProduce(c: Characteristics, mana: arcanum.api.ManaCost, id: ObjectId? = null): Boolean {
         val symbol = mana.symbols.singleOrNull() ?: return false
         val color = (symbol as? arcanum.api.ManaSymbol.Colored)?.color
@@ -931,13 +930,33 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                     is arcanum.api.ManaKind.EachColorAmong -> color != null
                     // rna chunk 04: "any type that a land you control could produce" (a Reflecting Pool): what those other lands could produce
                     // (CR 106.7)
-                    is arcanum.api.ManaKind.AsCouldProduce -> id != null && controllerOf(id)?.let { you ->
-                        with(ctx.copy(you = you, self = id)).each(kind.filter).any { other -> other != id && characteristics(other)?.let { couldProduce(it, mana) } == true }
-                    } == true
+                    is arcanum.api.ManaKind.AsCouldProduce -> id != null && couldProduceThrough(id, kind.filter, mana)
                     is arcanum.api.ManaKind.SameAsProduced -> false
                 }
             }
         }
+    }
+
+    /** rna chunk 04: whether an object [filter] matches, read as [reader]'s controller, could produce [mana], through another such "could
+     * produce" ability among them too (read as its own controller: an opponent's Exotic Orchard reads your lands), each object read once,
+     * so a loop of them adds nothing (CR 106.7). */
+    private fun couldProduceThrough(reader: ObjectId, filter: ObjectFilter, mana: arcanum.api.ManaCost): Boolean {
+        fun readAs(id: ObjectId) = with(Context(you = controllerOf(id) ?: ctx.you, self = id))
+        val read = hashSetOf(reader)
+        val queue = ArrayDeque(readAs(reader).each(filter))
+        while (queue.isNotEmpty()) {
+            val id = queue.removeFirst()
+            if (!read.add(id)) continue
+            val c = characteristics(id) ?: continue
+            if (couldProduce(c, mana)) return true
+            c.abilities.forEach { inst ->
+                val a = inst.ability as? arcanum.api.Ability.Activated ?: return@forEach
+                if (!a.isManaAbility()) return@forEach
+                a.instructions.steps.mapNotNull { ((it as? arcanum.api.Step.Do)?.effect as? arcanum.api.Effect.AddMana)?.mana?.kind as? arcanum.api.ManaKind.AsCouldProduce }
+                    .forEach { queue += readAs(id).each(it.filter) }
+            }
+        }
+        return false
     }
 
     // ---- Values

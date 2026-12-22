@@ -72,7 +72,7 @@ class EldChunk06aEffectsTest {
     )
 
     // CR 107.3a, 601.2c (up to X targets, X announced), 115.6; 205.1b, 613.1d, 613.4b (if X is 6 or more, the returned permanents are also 4/4
-    // creatures, for as long as they stay: they are new objects, CR 400.7, 611.2a)
+    // creatures, for as long as they stay: they are new objects, CR 400.7, 611.2a); reaudit2 fixes 05: they are as they enter, not after (CR 611.2e)
     @Test
     fun danceOfTheManse() = card(
         name = "Waltz of the Estate",
@@ -82,10 +82,10 @@ class EldChunk06aEffectsTest {
             "If X is 6 or more, those permanents are 4/4 creatures in addition to their other types.",
     ) parsesTo abilities(
         spell(
-            move(target("card"), Zone.Battlefield, postBind = "returned"),
             ifThen(Condition.Compare(Value.Announced("X"), Comparison.AtLeast, n(6)),
-                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(add = listOf(CardType.Creature)), Mechanic.SetPowerToughness(n(4), n(4))),
-                    Affected.Objects(Objects.Bound("returned")), Duration.Indefinitely))),
+                Step.Do(Effect.Move(target("card"), Destination(Zone.Battlefield, entersAs = listOf(Mechanic.SetTypes(add = listOf(CardType.Creature)),
+                    Mechanic.SetPowerToughness(n(4), n(4)))), postBind = "returned")),
+                otherwise = listOf(move(target("card"), Zone.Battlefield, postBind = "returned"))),
             targets = listOf(TargetSlot("card", TargetKind.Objects(inYourGraveyard(
                 or(artifact, and(not(sub("Aura")), enchantment)), ObjectFilter.ManaValue(Comparison.AtMost, Value.Announced("X")))),
                 min = n(0), max = Value.Announced("X"))),

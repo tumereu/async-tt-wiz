@@ -55,7 +55,8 @@ object DefinitionChecks {
 
     /** Roles each event pattern has (by its JSON type); patterns not listed have only [EventRole.Object]. */
     private val roles: Map<String, Set<String>> = mapOf(
-        "zone-change" to setOf("before", "after"),
+        // grn chunk 04: the object the pattern tests, the new permanent or the one that left (CR 603.6a, 603.10a)
+        "zone-change" to setOf("object", "before", "after"),
         "damage" to setOf("object", "source"),
         "block" to setOf("object", "other-combatant"),
         "becomes-blocked" to setOf("object", "other-combatant"),
@@ -78,7 +79,7 @@ object DefinitionChecks {
     private val eventScoped =setOf("replacement", "prevention", "cost-change", "triggers-additional-time", "damage-cant-be-prevented")
     private val manyObjects = setOf("each", "union", "except", "library-cards", "remembered", "where")
     private val asEntersSteps = setOf("pay", "choose", "if", "modify")
-    private val nameKeys = listOf("bind", "preBind", "postBind", "foundBind", "restBind", "chosenBind", "otherBind", "payerBind", "onTop", "timesChosenAs") // inr chunk 08: payerBind; lci chunk 04: onTop (surveil); mid chunk 10: timesChosenAs
+    private val nameKeys = listOf("bind", "preBind", "postBind", "foundBind", "restBind", "chosenBind", "otherBind", "payerBind", "onTop", "timesChosenAs", "countBind") // inr chunk 08: payerBind; lci chunk 04: onTop (surveil); mid chunk 10: timesChosenAs; reaudit2 fixes 05: countBind (draw)
 
     /** Problems in [card], one readable line each; empty when it is fine. [keywordTable]: [card] holds abilities from
      * [KeywordExpansions], where keyword costs and keyword-only mechanics belong. */
@@ -135,8 +136,10 @@ object DefinitionChecks {
                         // kicked.", CR 614.1c); mid: the game's designation set as it enters ("If it's neither day nor night, it becomes
                         // day as this creature enters", CR 732.1, not on the Stack); mid chunk 09: a number noted as it enters ("As this
                         // enchantment enters, note your life total", CR 607.1); khm fixes: an emblem its controller gets as it enters ("As
-                        // Tibalt enters, you get an emblem with …", part of the replacement, CR 614.1c, 114.2)
-                        if (step.typeName() == "do" && ((step["effect"] as? JsonObject)?.typeName() !in setOf("look", "reveal", "mill", "day-night", "note", "emblem")))
+                        // Tibalt enters, you get an emblem with …", part of the replacement, CR 614.1c, 114.2); m19 chunk 02: a counter put on
+                        // another permanent as it enters ("As this creature enters, put a phylactery counter on an artifact you control", CR 614.1c)
+                        if (step.typeName() == "do" && ((step["effect"] as? JsonObject)?.typeName() !in
+                                setOf("look", "reveal", "mill", "day-night", "note", "emblem", "put-counters")))
                             found += "\"as enters\" may only pay, choose, check or modify how it enters, not do effects (CR 614.12)"
                     }
                     visitShallow(element["steps"]) { step ->
@@ -423,7 +426,10 @@ object DefinitionChecks {
                         when {
                             // Abilities granted by this one, and a created token's abilities, are their own scopes.
                             key == "abilities" && !root -> (value as? JsonArray)?.forEach { (it as? JsonObject)?.let(nested::add) }
-                            else -> visit(value, inMechanics = inMechanics || key == "mechanics" || key == "condition" && element.typeName() == "static")
+                            // grn chunk 04: what mana gives the spell it is spent on ([ManaProduction.spellGets]) are an effect's mechanics
+                            // on that spell and the permanent it becomes, its affected objects (CR 106.6)
+                            else -> visit(value, inMechanics = inMechanics || key == "mechanics" || key == "spellGets" ||
+                                key == "condition" && element.typeName() == "static")
                         }
                     }
                 }

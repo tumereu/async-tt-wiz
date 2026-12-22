@@ -308,6 +308,8 @@ class ExampleCardsTest {
             Ability.Triggered(dies, Instructions(steps = listOf(Step.Do(Effect.Move(Objects.EventObject(role), Destination(Zone.Hand))))))))))
         assertEquals(emptyList(), DefinitionChecks.problems(onDeath(EventRole.After)))
         assertEquals(1, DefinitionChecks.problems(onDeath(EventRole.OtherCombatant)).size)
+        // grn chunk 04, CR 603.10a: the object a zone change tests ("that creature" of "enters or dies": the one that died, as it last existed)
+        assertEquals(emptyList(), DefinitionChecks.problems(onDeath(EventRole.Object)))
         // CR 614.1a, 614.6: a replacement's "instead" instructions run with the event it replaces, not the trigger's: a cast trigger
         // giving the spell "exile it instead of putting it into your graveyard as it resolves" reads that zone change's card
         val cast = Trigger.On(EventPattern.Cast(ObjectFilter.Type(CardType.Instant), PlayerFilter.You))
@@ -347,6 +349,8 @@ class ExampleCardsTest {
                 Step.Choose(Choice.Color(), bind = "colour", chooser = Players.You), step))))), affects = Affected.Objects(Objects.Self))))))
         assertEquals(emptyList(), DefinitionChecks.problems(land(Step.Modify(Modification.EntersTapped))))
         assertEquals(1, DefinitionChecks.problems(land(Step.Do(Effect.Tap(Objects.Self)))).size)
+        // CR 614.1c: "As this creature enters, put a phylactery counter on an artifact you control" is part of the replacement (m19)
+        assertEquals(emptyList(), DefinitionChecks.problems(land(Step.Do(Effect.PutCounters(Objects.Self, CounterKind.Named("phylactery"), Value.Fixed(1))))))
         // CR 614.1c, 114.2: "As this enters, you get an emblem with …" is part of the replacement, alone too
         val emblem = Step.Do(Effect.CreateEmblem(emptyList(), Players.You))
         assertEquals(emptyList(), DefinitionChecks.problems(land(emblem)))

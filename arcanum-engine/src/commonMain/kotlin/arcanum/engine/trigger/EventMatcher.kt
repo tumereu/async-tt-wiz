@@ -60,12 +60,16 @@ internal object EventMatcher {
             // 608.2h), whichever board asks: "if a permanent left the battlefield under your control this turn" in a
             // static ability's condition
             val back = Evaluator(LastKnownBoard(e.board), e.ctx)
+            // reaudit2 fixes 05: an object leaving the battlefield is tested against the battlefield as it was just before the event,
+            // with the others that left it at the same time (CR 603.10a)
+            val left = if (proposed || history) emptyList() else moves(change).filter { it.from == Zone.Battlefield }.map { it.before.id }
             moves(change).filter { m ->
                 // mkm fix: an event of the history is about the object as it was then: one that entered and is still there is
                 // read as it entered (CR 603.4, 708.2a: a creature that entered face down and was turned face up later still
                 // entered face down)
                 val tested = tested(m, pattern.from, proposed)
-                val asOf = if (history && tested == m.after.id && m.to == Zone.Battlefield) back.with(back.ctx.copy(asOf = m.after)) else back
+                val asOf = if (history && tested == m.after.id && m.to == Zone.Battlefield) back.with(back.ctx.copy(asOf = m.after))
+                    else if (left.isNotEmpty() && m.from == Zone.Battlefield) back.with(back.ctx.copy(lookedBack = left)) else back
                 (pattern.from == null || m.from == pattern.from) && (pattern.to == null || m.to == pattern.to) &&
                     (pattern.notTo == null || m.to != pattern.notTo) &&
                     (pattern.notFrom == null || m.from != pattern.notFrom) &&

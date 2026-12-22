@@ -39,8 +39,10 @@ class Mh3Chunk17DrawLifeCountersTest {
     ) parsesTo abilities(
         Keyword.Lifelink,
         triggered(attacksSelf,
-            Step.Pay(cost = null, steps = listOf(Step.Do(Effect.Draw(Players.You, power(Objects.Self)))), payer = Players.You, mandatory = false, bind = "paid"),
-            ifThen(Condition.Did("paid"), Step.Do(Effect.Discard(Players.You, power(Objects.Self), ObjectFilter.Any)))),
+            // reaudit2 fixes 05: that number as the draw determined it, not its power read again after the draw (CR 608.2h)
+            Step.Pay(cost = null, steps = listOf(Step.Do(Effect.Draw(Players.You, power(Objects.Self), countBind = "that many"))), payer = Players.You,
+                mandatory = false, bind = "paid"),
+            ifThen(Condition.Did("paid"), Step.Do(Effect.Discard(Players.You, Value.Bound("that many"), ObjectFilter.Any)))),
     )
 
     // CR 510.1, 121.1 (combat damage to a player or planeswalker), 118.12 (discard as a cost), 602.1 (exile from graveyard as a cost)

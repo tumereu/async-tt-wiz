@@ -41,7 +41,7 @@ internal object SpecialActions {
         // CR 116.2b, 701.40b, 701.58b: a manifested or cloaked creature card turns face up for its mana cost
         { _, o -> manifested(o) },
         // CR 116.2b, 702.37e, 702.168d: a face-down permanent's own card
-        { _, o -> ofFaceDownCard(o) },
+        { snap, o -> ofFaceDownCard(snap, o) },
         // CR 116.2h, 702.143b: foretelling a card in a hand
         { snap, o -> Foretell.actions(snap, o.id) },
     )
@@ -57,9 +57,12 @@ internal object SpecialActions {
             text = "Turn it face up for its mana cost"), AbilityOrigin.Rule("manifested")))
     }
 
-    /** Its characteristics show no abilities (CR 708.2a), so they are read from its front face, keyword expansions included. */
-    private fun ofFaceDownCard(o: GameObject): List<AbilityInstance> {
+    /** Its characteristics show no abilities (CR 708.2a). A permanent's are the ones that turn it face up it would have face up, with the
+     * effects on it then (CR 702.37e, 708.8) and what it is a copy of (CR 708.10); a card's elsewhere (a hidden agenda) are read from its
+     * front face, keyword expansions included. */
+    private fun ofFaceDownCard(snap: Snapshot, o: GameObject): List<AbilityInstance> {
         if (!o.faceDown) return emptyList()
+        if (o.zone == Zone.Battlefield) return snap.faceUpAbilities(o.id).filter { (it.ability as? Ability.SpecialAction)?.condition == Legality.FACE_DOWN }
         val face = o.definition.faces.firstOrNull() ?: return emptyList()
         return face.abilities.flatMapIndexed { i, ability ->
             val printed = AbilityOrigin.Printed(0, i)

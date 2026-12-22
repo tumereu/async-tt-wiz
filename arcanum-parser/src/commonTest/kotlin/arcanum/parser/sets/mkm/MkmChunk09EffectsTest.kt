@@ -204,6 +204,7 @@ class MkmChunk09EffectsTest {
     )
 
     // CR 400.7: the returned permanent is a new object; CR 205.1b: a subtype in addition to its other types; CR 122.1b: a flying counter
+    // reaudit2 fixes 05: a Spirit as it enters, not after: "It's a Spirit" of the ability that returns it (CR 611.2e)
     @Test
     fun summonTheSpectralWitness() = card(
         name = "Summon the Spectral Witness",
@@ -212,10 +213,9 @@ class MkmChunk09EffectsTest {
         text = "Return target creature card with mana value 3 or less from your graveyard to the battlefield. Put a flying counter on it. It's a Spirit in addition to its other types.",
     ) parsesTo abilities(
         spell(
-            move(target("card"), Zone.Battlefield, postBind = "returned"),
+            doing(Effect.Move(target("card"), Destination(Zone.Battlefield, entersAs = listOf(Mechanic.SetTypes(addSubtypes = listOf(SubtypeRef.Literal(Subtype("Spirit")))))),
+                postBind = "returned")),
             counters(Objects.Bound("returned"), kind = arcanum.api.CounterKind.Keyword(Keyword.Flying)),
-            doing(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(addSubtypes = listOf(SubtypeRef.Literal(Subtype("Spirit"))))), Affected.Objects(Objects.Bound("returned")),
-                Duration.Indefinitely)),
             targets = listOf(slot("card", inYourGraveyard(creature, manaValue(arcanum.api.Comparison.AtMost, 3)))),
         ),
     )

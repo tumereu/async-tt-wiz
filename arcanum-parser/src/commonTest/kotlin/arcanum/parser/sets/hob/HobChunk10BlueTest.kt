@@ -81,7 +81,8 @@ class HobChunk10BlueTest {
             mode(draw(2), discard(1))))),
     )
 
-    // CR 602.1, 605: any activated ability of a creature, mana abilities too; 603.2h: once each turn
+    // CR 602.1, 605: any activated ability of a creature, mana abilities too; 603.2h: once each turn; 109.2: of a creature permanent (not
+    // a creature card's cycling in a hand)
     @Test
     fun elwinMoonScholar() = card(
         name = "Elwin, Moon-Scholar",
@@ -93,7 +94,7 @@ class HobChunk10BlueTest {
         """,
         pt = "3/3",
     ) parsesTo abilities(
-        triggered(on(EventPattern.Activate(creature, PlayerFilter.You, manaAbilities = true)), draw(1), perTurn = 1),
+        triggered(on(EventPattern.Activate(and(creature, permanentFilter), PlayerFilter.You, manaAbilities = true)), draw(1), perTurn = 1),
         activated(cost(mana("{5}{U}{U}")),
             move(target("permanents"), Zone.Exile, postBind = "exiled"),
             Step.Do(Effect.CreateDelayedTrigger(stepBegins(TurnStep.End, PlayerFilter.Any), Instructions(steps = listOf(

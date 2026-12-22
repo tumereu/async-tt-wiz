@@ -63,6 +63,10 @@ sealed interface Effect {
     ) : Effect
     @Serializable @SerialName("draw") data class Draw(
         val players: Players, val count: Value, val preBind: String? = null, val postBind: String? = null,
+        // reaudit2 fixes 05
+        /** Names the number of cards [players] are told to draw, [count] as the draw determines it, for a later "that many" ("draw cards
+         * equal to its power. If you do, discard that many cards": not its power read again after the draw changed it, CR 608.2h, 121.2). */
+        val countBind: String? = null,
     ) : Effect
     /** [players] discard [count] cards matching [filter] of their own choice (or at [random]); or exactly [objects]. When
      * someone else chooses ("You choose a nonland card from it. That player discards that card") it is a [Step.Choose]
@@ -262,6 +266,11 @@ sealed interface Effect {
         /** Triggers only during the additional phase an [ExtraCombat] named [inPhase] ("At the beginning of that combat",
          * CR 500.8, 603.7), never if that phase doesn't happen. */
         val inPhase: String? = null,
+        // grn
+        /** An intervening "if" ("At the beginning of the next end step, if any of those cards remain exiled, …"): when its event
+         * happens it triggers only if this holds, and does nothing as it resolves unless it still does (CR 603.4); either way that
+         * event was its next one (CR 603.7b). */
+        val interveningIf: Condition? = null,
     ) : Effect
     /** Unattach [objects] from what they are attached to (CR 701.3d). */
     @Serializable @SerialName("unattach") data class Unattach(val objects: Objects) : Effect
@@ -419,6 +428,10 @@ sealed interface Effect {
          * [Choice.TotalLimit.atMost], each spell's own on the Stack, the face or half it is cast as (CR 601.3e, 709.3a, 712.8c, 716.3a);
          * [caster] then chooses and casts them one at a time, each within what is left (CR 608.2g). */
         val totalAtMost: Choice.TotalLimit? = null,
+        // cr 02
+        /** The keyword whose cost [cost] is (madness, CR 702.35a-b; miracle, CR 702.94a): the spell was cast for that keyword's cost ("if
+         * this spell's madness cost was paid", [Condition.Paid]). */
+        @Serializable(with = KeywordKindSerializer::class) val keyword: KeywordKind? = null,
     ) : Effect
     /** "When you do, …" (CR 603.12): a reflexive triggered ability, put on the Stack as its own item, targets chosen
      * then. Placed inside a [Step.If] on what was done. It triggers once per time the action is taken, but only once
@@ -542,6 +555,11 @@ data class Destination(
     /** Names bound earlier in the ability (by a cost's `remember` or a step) whose objects the permanent keeps as its card memory
      * under the same names as it enters ("the exiled cards used to craft it", CR 702.167c, 607.2a). */
     val keeps: List<String> = emptyList(),
+    // m19
+    /** With [faceDown] onto the battlefield: the characteristics the instruction lists for the face-down permanent ("They're 5/5
+     * artifact creatures."), its only ones and its copiable values while it stays face down (CR 708.2); null: a 2/2 creature with no
+     * text, name, subtypes or mana cost (CR 708.2a). */
+    val faceDownAs: FaceDefinition? = null,
 )
 
 /** [amount] counters of [kind]. */

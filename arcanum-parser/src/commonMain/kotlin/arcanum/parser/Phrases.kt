@@ -96,6 +96,10 @@ internal object Filters {
             val objects = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { arcanum.api.Objects.Each(noun(it) ?: return null) }
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Targets(objects = objects, players = arcanum.api.Players.You))
         }
+        // m19 chunk 02: Druid of Horns: "Aura spell that targets this creature" (an Aura spell targets what it will enchant, CR 303.4a, 115.1)
+        SPELL_THAT_TARGETS_THIS.matchEntire(phrase)?.let { m ->
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Targets(objects = arcanum.api.Objects.Self))
+        }
         LtrPhrases.noun(phrase)?.let { return it } // ltr
         Mh2Phrases.noun(phrase)?.let { return it } // mh2
         DftPhrases.noun(phrase)?.let { return it } // dft
@@ -259,6 +263,12 @@ internal object Filters {
         }
         // blb gaps 2: "creature spells with {X} in their mana costs" (CR 107.3)
         WITH_X_IN_MANA_COST.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m -> return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.XInManaCost) }
+        // m19 chunk 02: Sarkhan's Unsealing: "creature spell with power 4, 5, or 6": any of those, as "with mana value 4, 5, or 6"
+        WITH_POWER_LIST.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
+            val each = m.groupValues[3].split(", ", "or ").filter { it.isNotBlank() }.map { Value.Fixed(it.trim().toInt()) }
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Or(each.map {
+                if (m.groupValues[2] == "power") ObjectFilter.Power(Comparison.Equal, it) else ObjectFilter.Toughness(Comparison.Equal, it) }))
+        }
         // dsk chunk 01: "creatures with power 3 or greater"
         WITH_POWER_OR_GREATER.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
             val n = Value.Fixed(m.groupValues[3].toInt())
@@ -679,6 +689,14 @@ internal object Filters {
 
     private fun and(a: ObjectFilter, b: ObjectFilter) = all(a, b)
 
+    /** m19 chunk 02: the source in "an ability of a creature or land": a description with a card type but without "card", "spell" or "source"
+     * is a permanent (CR 109.2), so an ability of a creature card in a hand or graveyard (cycling, unearth) isn't one. */
+    fun abilitySource(phrase: String): ObjectFilter? {
+        val noun = noun(phrase) ?: return null
+        return if (Regex("""\b(?:cards?|spells?|sources?|permanents?)\b""").containsMatchIn(phrase)) noun
+            else all(noun, ObjectFilter.Category(arcanum.api.ObjectCategory.Permanent))
+    }
+
     /** All of [filters], nested "and"s flattened into one (one canonical form). */
     fun all(vararg filters: ObjectFilter): ObjectFilter =
         permanentOutsideBattlefield(ObjectFilter.And(filters.flatMap { if (it is ObjectFilter.And) it.all else listOf(it) }))
@@ -762,6 +780,7 @@ internal object Filters {
     private val NAMED = Regex("""cards? named (.+?)( in each graveyard)?""")
     // dsk chunk 08
     private val SPELL_THAT_TARGETS_YOU = Regex("""(.*?spells?) that targets? you(?: or (?:an? )?(.+))?""")
+    private val SPELL_THAT_TARGETS_THIS = Regex("""(.*?spells?) that targets? this (?:creature|permanent)""")
     private val SPELLS_THAT_TARGET = Regex("""((?:.+ )?[Ss]pells you cast) that target an? (.+)""")
     private val TARGETS_ONLY_A_SINGLE = Regex("""(.+ spell) that targets only a single (.+)""")
     // dsk chunk 07
@@ -777,6 +796,8 @@ internal object Filters {
     private val SPELLS_YOU_CAST_FROM = Regex("""(.+ spells you cast) from (exile|your hand|your graveyard)""")
     private val SPELLS_YOU_CAST = Regex("""([\w-]+(?:(?:,| or|, or) [\w-]+)*) spells you cast""")
     private val WITH_POWER_OR_GREATER = Regex("""(.+) with (power|toughness) (\d+) or greater""")
+    // m19 chunk 02: "with power 4, 5, or 6"
+    private val WITH_POWER_LIST = Regex("""(.+) with (power|toughness) ((?:\d+, )+or \d+|\d+ or \d+)""")
     // chunk 26
     private val COLOR_ALTERNATIVES = Regex("""((?:white|blue|black|red|green)(?:, (?:white|blue|black|red|green))*,? or (?:white|blue|black|red|green)) (.+)""")
     // mh3 chunk 01: "4, 5, or 6"; dmu chunk 04: "1 or 2"
@@ -1077,6 +1098,10 @@ internal object Events {
         }
         // dsk chunk 12: "this creature becomes the target of a spell or ability an opponent controls"
         BECOMES_TARGET_OF_OPPONENTS.matchEntire(text)?.let { m ->
+            // m19 chunk 02: Amulet of Safekeeping: "you become the target of …": only you, no permanent (CR 115.10)
+            if (m.groupValues[1] == "you") return EventPattern.BecomesTarget(ObjectFilter.Not(ObjectFilter.Any), ObjectFilter.ControlledBy(PlayerFilter.Opponent),
+                players = PlayerFilter.You)
+            if (!text.contains(" becomes ")) return null
             // khm chunk 08: "you or another permanent you control becomes the target of …" (you too, CR 115.10)
             val you = m.groupValues[1].startsWith("you or ")
             return EventPattern.BecomesTarget(subject(m.groupValues[1].removePrefix("you or "), self) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Opponent),
@@ -1573,7 +1598,8 @@ internal object Events {
     private val BECOMES_BLOCKED = Regex("""(.+) becomes blocked""")
     private val BECOMES_BLOCKED_BY = Regex("""(.+) becomes blocked by an? (.+)""")
     // dsk chunk 12
-    private val BECOMES_TARGET_OF_OPPONENTS = Regex("""(.+) becomes the target of a spell or ability an opponent controls""")
+    // m19 chunk 02: also "you become the target of …"
+    private val BECOMES_TARGET_OF_OPPONENTS = Regex("""(.+?) becomes? the target of a spell or ability an opponent controls""")
     // isd chunk 05: also "a creature card is put into an opponent's graveyard from their library" (each card, its owner's graveyard and library)
     // mid chunk 08: also "a creature card is put into a graveyard from a library" (anyone's)
     private val PUT_INTO_YOUR_GRAVEYARD_FROM_LIBRARY = Regex("""(.+) (?:is|are) put into (your|an opponent's|a) graveyard from (?:your|their|a) library""")
@@ -1871,6 +1897,11 @@ internal object Conditions {
         // dmr chunk 07: "Dark Depths has no ice counters on it" (this object)
         HAS_NO_COUNTERS_ON.matchEntire(text)?.takeIf { it.groupValues[1] in self || it.groupValues[1].replaceFirstChar { c -> c.lowercase() } in self }?.let { m ->
             return Condition.Not(Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(Counters.kind(m.groupValues[2]) ?: return null, atLeast = 1)))
+        }
+        // grn chunk 04: "this creature has fewer than three +1/+1 counters on it" (this object)
+        HAS_FEWER_THAN_COUNTERS_ON.matchEntire(text)?.takeIf { it.groupValues[1] in self || it.groupValues[1].replaceFirstChar { c -> c.lowercase() } in self }?.let { m ->
+            val n = Numbers.count(m.groupValues[2]) ?: return null
+            return Condition.Not(Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(Counters.kind(m.groupValues[3]) ?: return null, atLeast = n)))
         }
         HAS_N_OR_MORE_COUNTERS_ON.matchEntire(text)?.takeIf { it.groupValues[1] in self || it.groupValues[1].replaceFirstChar { c -> c.lowercase() } in self }?.let { m ->
             // iko chunk 05b: without a number the word before "counters" must be a kind ("has no counters" is not this)
@@ -2260,6 +2291,7 @@ internal object Conditions {
     // lci chunk 07: "three or more counters" (of any kinds together)
     private val HAS_N_OR_MORE_COUNTERS_ON = Regex("""(.+) has (?:(\w+) or more )?(?:(\S+) )?counters on (?:it|him|her)""") // iko chunk 05b: "has counters on it"
     private val HAS_NO_COUNTERS_ON = Regex("""(.+) has no (\S+) counters on (?:it|him|her)""")
+    private val HAS_FEWER_THAN_COUNTERS_ON = Regex("""(.+) has fewer than (\w+) (\S+) counters on (?:it|him|her)""")
     // znr chunk 05: also "you had another Cleric, Rogue, Warrior, or Wizard enter the battlefield under your control this turn" (not this object)
     private val ENTERED_UNDER_YOUR_CONTROL_THIS_TURN = Regex("""(?:you had )?(an?|another) (.+?) enter(?:ed)? the battlefield under your control this turn""")
     private val YOU_CONTROL_PRIME_NUMBER_OF = Regex("""you control a prime number of (.+)""")

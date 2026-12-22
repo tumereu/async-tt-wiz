@@ -105,7 +105,7 @@ class BlbChunk02GiftTest {
         spell(
             emptyList(),
             Step.Do(Effect.ApplyMechanics(
-                listOf(Mechanic.CantBeTargeted(by = opponents)),
+                listOf(Mechanic.CantBeTargeted(by = opponents, hexproof = true)),
                 Affected.Players(Players.You),
                 Duration.EndOfTurn,
             )),

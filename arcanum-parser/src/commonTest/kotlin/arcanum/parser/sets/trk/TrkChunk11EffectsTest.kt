@@ -133,7 +133,7 @@ class TrkChunk11EffectsTest {
         Ability.Static(listOf(Mechanic.AdditionalCost(cost = cost(CostPart.Sacrifice(CostObjects.Choose(creature, count = n(1)))))), affects = Affected.Objects(Objects.Self)),
         spell(
             gains(Objects.Each(creatureYouControl), Keyword.Hexproof, Keyword.Indestructible),
-            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent))), Affected.Players(Players.You), Duration.EndOfTurn)),
+            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantBeTargeted(by = ObjectFilter.ControlledBy(PlayerFilter.Opponent), hexproof = true)), Affected.Players(Players.You), Duration.EndOfTurn)),
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Any, RecipientFilter(players = PlayerFilter.You)))), null, Duration.EndOfTurn)),
             move(Objects.Self, Zone.Exile),
         ),

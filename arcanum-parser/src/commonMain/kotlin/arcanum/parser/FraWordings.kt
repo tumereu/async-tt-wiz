@@ -57,7 +57,8 @@ internal object Fra {
     val ANY_NUMBER_IN_DECK = Regex("""A deck can have any number of cards named (.+)\.""")
     val AS_LONG_AS_ATTACK_DESPITE_DEFENDER = Regex("""As long as (.+?), (.+?) can attack as though it didn't have defender\.""")
     val CAN_ATTACK_DESPITE_DEFENDER = Regex("""(.+?) can attack as though they didn't have defender\.""")
-    val ASSIGNS_BY_TOUGHNESS = Regex("""Each (.+?) assigns combat damage equal to its toughness rather than its power\.""")
+    // m19 chunk 02: Arcades, the Strategist: also "… and can attack as though it didn't have defender." (CR 702.3b)
+    val ASSIGNS_BY_TOUGHNESS = Regex("""Each (.+?) assigns combat damage equal to its toughness rather than its power( and can attack as though it didn't have defender)?\.""")
     val POWER_NEGATIVE_ASSIGNS = Regex("""If (.+?)'s power is negative, (?:he|she|it) assigns combat damage as though (?:his|her|its) power were positive\.""")
     val NO_GRAVEYARD_FOR_ZERO_LOYALTY = Regex("""(.+?) aren't put into their owners' graveyards for having 0 loyalty\.""")
     // eld chunk 05a: also "Creatures entering or dying don't cause abilities to trigger."
@@ -110,7 +111,7 @@ internal object Fra {
     val THAT_CREATURE_DEALS_EACH_OPPONENT = Regex("""That creature deals (\d+) damage to each opponent\.""")
     val FIGHTS_UP_TO_ONE = Regex("""(It|.+?) fights up to one target (.+)\.""")
     val COUNTER_ON_EACH_TARGET_PLAYER_CONTROLS = Regex("""Put an? (\S+) counter on each (.+?) target player controls\.""")
-    val OWNER_SHUFFLES_SELF = Regex("""(.+?)'s owner shuffles (?:him|her|it) into their library\.""")
+    val OWNER_SHUFFLES_SELF = Regex("""(.+?)'s owner shuffles (him|her|it|.+?) into their library\.""") // grn chunk 04: or its name again
     val DEALS_DAMAGE_TO_EACH_EXCEPT = Regex("""(.+?) deals (\d+) damage to each (.+?) except for (.+)\.""")
     val IF_YOU_DONT = Regex("""If you don't, (.+)\.""")
     val COUNTER_FOR_EACH_DISCARDED_THIS_TURN = Regex("""Put an? (\S+) counter on that creature for each card you've discarded this turn\.""")
@@ -245,16 +246,21 @@ internal object FraPhrases {
         return null
     }
 
+    private val YOUVE_SCRIED_OR_SURVEILLED = Regex("""you've (scried or surveilled|scried|surveilled) this turn""")
     private val OPPONENT_DEALT_NONCOMBAT = Regex("""an opponent (?:was|has been) dealt noncombat damage (this|last) turn""")
     private val DRAWN_N_THIS_TURN = Regex("""you've drawn (\w+) or more cards this turn|you've drawn more than (\w+) cards? this turn""")
     private val LOYALTY_AMONG = Regex("""there are (\S+) or more (?:(\S+) )?counters among (.+)""")
     private val NUMBER_WORDS = mapOf("twenty-five" to 25)
 
     fun condition(text: String, self: Set<String>): Condition? {
-        // fra chunk 04: "you've scried or surveilled this turn"
-        if (text == "you've scried or surveilled this turn") return Condition.Or(listOf(
-            Condition.HappenedThisTurn(ActionWordings.youDid(KeywordActionKind.Scry), atLeast = 1, measure = Measure.Events),
-            Condition.HappenedThisTurn(ActionWordings.youDid(KeywordActionKind.Surveil), atLeast = 1, measure = Measure.Events)))
+        // fra chunk 04: "you've scried or surveilled this turn"; grn chunk 04: "you've surveilled this turn"
+        YOUVE_SCRIED_OR_SURVEILLED.matchEntire(text)?.let { m ->
+            val done = m.groupValues[1].split(" or ").map { verb ->
+                Condition.HappenedThisTurn(ActionWordings.youDid(if (verb == "scried") KeywordActionKind.Scry else KeywordActionKind.Surveil), atLeast = 1,
+                    measure = Measure.Events)
+            }
+            return done.singleOrNull() ?: Condition.Or(done)
+        }
         // fra chunk 07: "an opponent was dealt noncombat damage this turn", "… last turn"
         OPPONENT_DEALT_NONCOMBAT.matchEntire(text)?.let { m ->
             val damage = EventPattern.Damage(ObjectFilter.Any, RecipientFilter(players = PlayerFilter.Opponent), combat = false)

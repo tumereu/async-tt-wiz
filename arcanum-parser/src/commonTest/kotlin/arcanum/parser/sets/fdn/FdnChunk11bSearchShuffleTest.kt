@@ -116,6 +116,7 @@ class FdnChunk11bSearchShuffleTest {
     )
 
     // CR 603.10a (looks back: it as it last existed), 400.7, 122.1, 613.1d (layer 4: Demon added for good)
+    // reaudit2 fixes 05: a Demon as it enters, not after: "It's a Demon" of the ability that returns it (CR 611.2e)
     @Test
     fun infernalVessel() = card(
         name = "Cinder Vessel",
@@ -126,9 +127,8 @@ class FdnChunk11bSearchShuffleTest {
     ) parsesTo abilities(
         triggered(diesSelf,
             Step.Do(Effect.Move(Objects.EventObject(EventRole.After), Destination(Zone.Battlefield, controller = Players.OwnerOf(Objects.EventObject(EventRole.After)),
-                counters = listOf(arcanum.api.CountersToPut(p1p1, n(2)))), postBind = "returned")),
-            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(addSubtypes = listOf(SubtypeRef.Literal(Subtype("Demon"))))),
-                Affected.Objects(Objects.Bound("returned")), Duration.Indefinitely)),
+                counters = listOf(arcanum.api.CountersToPut(p1p1, n(2))), entersAs = listOf(Mechanic.SetTypes(addSubtypes = listOf(SubtypeRef.Literal(Subtype("Demon")))))),
+                postBind = "returned")),
             interveningIf = Condition.Not(Condition.ObjectMatches(Objects.EventObject(EventRole.Before), sub("Demon")))),
     )
 

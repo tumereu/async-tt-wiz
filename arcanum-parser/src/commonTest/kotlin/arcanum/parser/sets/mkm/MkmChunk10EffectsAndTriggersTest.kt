@@ -180,6 +180,7 @@ class MkmChunk10EffectsAndTriggersTest {
     )
 
     // CR 115.1 (three slots, each up to one), 613.1d, 613.4b: 5/5 Elemental creatures in addition to their types, for as long as they stay
+    // reaudit2 fixes 05: as they enter, not after (CR 611.2e)
     @Test
     fun revisitTheBygone() = card(
         name = "Revisit the Bygone",
@@ -188,9 +189,9 @@ class MkmChunk10EffectsAndTriggersTest {
         text = "Return up to one target artifact card, up to one target land card, and up to one target non-Aura enchantment card from your graveyard to the battlefield. They are 5/5 Elemental creatures in addition to their other types.",
     ) parsesTo abilities(
         spell(
-            move(Objects.Union(listOf(target("artifact card"), target("land card"), target("non-Aura enchantment card"))), Zone.Battlefield, postBind = "returned"),
-            doing(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(add = listOf(CardType.Creature), addSubtypes = listOf(SubtypeRef.Literal(Subtype("Elemental")))),
-                Mechanic.SetPowerToughness(n(5), n(5))), Affected.Objects(Objects.Bound("returned")), Duration.Indefinitely)),
+            doing(Effect.Move(Objects.Union(listOf(target("artifact card"), target("land card"), target("non-Aura enchantment card"))), Destination(Zone.Battlefield,
+                entersAs = listOf(Mechanic.SetTypes(add = listOf(CardType.Creature), addSubtypes = listOf(SubtypeRef.Literal(Subtype("Elemental")))),
+                    Mechanic.SetPowerToughness(n(5), n(5)))), postBind = "returned")),
             targets = listOf(
                 slot("artifact card", inYourGraveyard(artifact), min = 0),
                 slot("land card", inYourGraveyard(land), min = 0),

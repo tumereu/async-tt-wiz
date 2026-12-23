@@ -101,6 +101,12 @@ class AerChunk01CrewAndEnchantScenariosTest {
     private val hush = Cards.invent("Aer01 Hush the Charm", "{W}", "Instant", "Destroy target enchantment.")
     private val landslide = Cards.invent("Aer01 Landslide", "{R}", "Instant", "Destroy target land.")
     private val bareEarth = Cards.invent("Aer01 Bare Earth", "{R}", "Instant", "Destroy two target permanents.")
+    private val cinderImp = Cards.invent("Aer01 Cinder Imp", "{1}{R}", "Creature — Imp",
+        "When you discard this card, return this card from your graveyard to your hand at the beginning of the next end step.", "1/1")
+    private val marrowSpider = Cards.invent("Aer01 Marrow Spider", "{2}{B}", "Creature — Spider",
+        "When this creature dies, you may gain 1 life for each creature card in your graveyard. If you do, exile this card from your graveyard.", "3/3")
+    private val hollowSeal = Cards.invent("Aer01 Hollow Seal", "{1}{B}", "Enchantment", "If a card would be put into a graveyard from anywhere, exile it instead.")
+    private val idleThought = Cards.invent("Aer01 Idle Thought", "{U}", "Sorcery", "Draw a card, then discard a card.")
     private val yardTactics = Cards.invent("Aer01 Yard Tactics", "{R}", "Instant", """
         Teamwork 3 (As an additional cost to cast this spell, you may tap any number of creatures you control with total power 3 or more.)
         Target creature gains double strike until end of turn. If this spell was cast using teamwork, that creature also gains trample until end of turn.
@@ -531,6 +537,74 @@ class AerChunk01CrewAndEnchantScenariosTest {
         expect {
             alice.graveyard has copse
             alice.hand.isEmpty()
+        }
+    }
+
+    /** Bob controls the Aura as it leaves, so the ability is his, but the card is in Alice's graveyard, not his: it stays there. */
+    // CR 109.5 ("your graveyard": the ability's controller's), 400.3, 603.3a
+    @Test
+    fun copseInAnotherPlayersGraveyardStays() = scenario(players = 3) {
+        alice.battlefield(copse, "Mountain")
+        alice.hand(landslide)
+        carol.battlefield("Forest")
+        attach(copse, "Forest")
+        effect(bob, Mechanic.ControlledBy(Players.You), on = listOf(copse), duration = Duration.Indefinitely)
+        alice.casts(landslide, target = "Forest")
+        allPass()
+        expect {
+            alice.graveyard has copse
+            stack.size shouldBe 1
+        }
+        allPass()
+        answer(Answer.YesNo(true))
+        expect {
+            alice.graveyard has copse
+            alice.hand.isEmpty()
+        }
+    }
+
+    // ---- "This card from your graveyard" where another trigger put the card there (cards outside the set, Sand Golem and Skyfisher Spider)
+
+    /** Discarded into exile, it isn't in the graveyard for its ability to return. */
+    // CR 614.6, 400.7e, 603.7
+    @Test
+    fun impDiscardedIntoExileStaysThere() = scenario {
+        alice.battlefield(hollowSeal, "Island")
+        alice.library("Island")
+        alice.hand(idleThought, cinderImp)
+        alice.casts(idleThought)
+        allPass()
+        answer(Answer.Objects(listOf(card(cinderImp))))
+        allPass()
+        advanceTo(TurnStep.End)
+        expect {
+            alice.exile has cinderImp
+            stack.size shouldBe 1
+        }
+        allPass()
+        expect {
+            alice.exile has cinderImp
+            alice.hand lacks cinderImp
+        }
+    }
+
+    /** Bob controls Alice's Spider as it dies: he counts the creature cards in his own graveyard, and her Spider isn't there to exile. */
+    // CR 109.5, 400.3, 118.12
+    @Test
+    fun spiderInAnotherPlayersGraveyardIsntExiled() = scenario(players = 3) {
+        alice.battlefield(marrowSpider, "Mountain")
+        alice.hand(bareEarth)
+        bob.graveyard(ox)
+        carol.battlefield("Forest")
+        effect(bob, Mechanic.ControlledBy(Players.You), on = listOf(marrowSpider), duration = Duration.Indefinitely)
+        alice.casts(bareEarth, targets = listOf(marrowSpider, "Forest"))
+        allPass()
+        allPass()
+        answer(Answer.YesNo(true))
+        expect {
+            bob.life shouldBe 21
+            alice.graveyard has marrowSpider
+            alice.exile lacks marrowSpider
         }
     }
 

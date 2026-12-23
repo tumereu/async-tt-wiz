@@ -3518,7 +3518,7 @@ internal class Sentences(
         // its name, when the enchanted permanent went to a graveyard ("When enchanted Forest is put into a graveyard, you may return this card
         // from your graveyard to your hand.", CR 400.7f)
         if (self.any { rest.contains("$it from your graveyard") } && trigger.events.any { e -> putsSelfIntoGraveyard(e) || enchantedLeft(e) })
-            instructions = selfAfterInGraveyard(instructions)
+            instructions = selfAfterInGraveyard(instructions, eventIsSelf = trigger.events.all(::putsSelfIntoGraveyard))
         // inr chunk 09: eminence "if Edgar is in the command zone or on the battlefield": each of the zones (CR 113.6b)
         val zones = zone?.let { listOf(it) } ?: (about?.takeIf { it.objects == Objects.Self }?.filter as? ObjectFilter.Or)?.any
             ?.map { (it as? ObjectFilter.InZone)?.zone ?: return@map null }?.takeIf { z -> z.all { it != null } }?.filterNotNull()
@@ -31688,7 +31688,9 @@ internal class Sentences(
             val it = context.it ?: return null
             val duration = if (m.groupValues[2] == "this turn") arcanum.api.Duration.EndOfTurn else arcanum.api.Duration.UntilEndOfYourNextTurn
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast,
-                resultingSpell = ObjectFilter.Sub(arcanum.api.SubtypeRef.Literal(Subtype("Adventure"))), holder = PlayerFilter.You)), Affected.Objects(it), duration)))
+                // aer fixes: a creature another player owns died into their graveyard, not yours
+                resultingSpell = ObjectFilter.Sub(arcanum.api.SubtypeRef.Literal(Subtype("Adventure"))), holder = PlayerFilter.You)),
+                Affected.Objects(whileInYourGraveyard(it)), duration)))
         }
         // woe chunk 08: "Until end of turn, target creature you control has base power and toughness 4/4 and gains flying and hexproof." (layers
         // 7b and 6, CR 613.4b, 613.1f)
@@ -43064,12 +43066,23 @@ internal fun dropUnreadPutNames(steps: List<Step>): List<Step> {
     return json.decodeFromJsonElement(serializer, walk(tree))
 }
 
+/** aer fixes: [card] while it is in "your graveyard" (CR 109.5: the ability's controller's): the card of a permanent another player owns went to
+ * that player's (CR 400.3), and one a replacement exiled instead isn't in a graveyard (CR 614.6). */
+internal fun whileInYourGraveyard(card: Objects): Objects =
+    Objects.Where(card, ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))))
+
 /** bro fixes: [instructions] of an ability whose trigger condition or cost puts this object into the graveyard, with "this card from your
- * graveyard" (a move of this object, an exile cost of it from the graveyard, delayed ones included) the new object there (CR 400.7e, 400.7j). */
-internal fun selfAfterInGraveyard(instructions: Instructions): Instructions {
+ * graveyard" (a move of this object, an exile cost of it from the graveyard, delayed ones included) the new object there (CR 400.7e, 400.7j).
+ * aer fixes: moved only [whileInYourGraveyard]. [eventIsSelf]: the trigger's object is this one, so what that became is this card too (a dies
+ * trigger's "exile this card from your graveyard"). */
+internal fun selfAfterInGraveyard(instructions: Instructions, eventIsSelf: Boolean = false): Instructions {
     val json = kotlinx.serialization.json.Json
-    val self = json.encodeToJsonElement(Objects.serializer(), Objects.Self)
-    val after = json.encodeToJsonElement(Objects.serializer(), Objects.SelfAfter)
+    fun encoded(objects: Objects) = json.encodeToJsonElement(Objects.serializer(), objects)
+    // each way the instructions name this card, and the card it means
+    val card = encoded(whileInYourGraveyard(Objects.SelfAfter))
+    val moved = mutableMapOf(encoded(Objects.Self) to card, encoded(Objects.SelfAfter) to card)
+    val became = Objects.EventObject(EventRole.After)
+    if (eventIsSelf) moved[encoded(became)] = encoded(whileInYourGraveyard(became))
     val selfCost = json.encodeToJsonElement(CostObjects.serializer(), CostObjects.Self)
     val afterCost = json.encodeToJsonElement(CostObjects.serializer(), CostObjects.These(Objects.SelfAfter))
     val graveyard = json.encodeToJsonElement(Zone.serializer(), Zone.Graveyard)
@@ -43078,7 +43091,7 @@ internal fun selfAfterInGraveyard(instructions: Instructions): Instructions {
             val type = (e["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content
             kotlinx.serialization.json.JsonObject(e.mapValues { (k, v) ->
                 when {
-                    type == "move" && k == "objects" && v == self -> after
+                    type == "move" && k == "objects" && v in moved -> moved.getValue(v)
                     type == "exile" && k == "what" && v == selfCost && e["from"] == graveyard -> afterCost
                     else -> walk(v)
                 }

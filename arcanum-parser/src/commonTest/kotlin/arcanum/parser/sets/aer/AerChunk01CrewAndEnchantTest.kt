@@ -281,7 +281,7 @@ class AerChunk01CrewAndEnchantTest {
         """,
     ) parsesTo abilities(
         enchant(sub("Forest")),
-        triggered(whenEnchantedIsPutIntoAGraveyard, Step.May(listOf(move(Objects.SelfAfter, Zone.Hand)), Players.You)),
+        triggered(whenEnchantedIsPutIntoAGraveyard, Step.May(listOf(move(Objects.Where(Objects.SelfAfter, inYourGraveyard()), Zone.Hand)), Players.You)),
     )
 
     // CR 201.5 (its name means this object), 400.7f
@@ -296,7 +296,7 @@ class AerChunk01CrewAndEnchantTest {
         """,
     ) parsesTo abilities(
         enchant(land),
-        triggered(whenEnchantedIsPutIntoAGraveyard, Step.May(listOf(move(Objects.SelfAfter, Zone.Hand)), Players.You)),
+        triggered(whenEnchantedIsPutIntoAGraveyard, Step.May(listOf(move(Objects.Where(Objects.SelfAfter, inYourGraveyard()), Zone.Hand)), Players.You)),
     )
 
     // CR 508.1c, 509.1b (it can't attack or block), 508.3a (each Vehicle that attacks), 303.4e ("you": the Aura's controller), 406.1

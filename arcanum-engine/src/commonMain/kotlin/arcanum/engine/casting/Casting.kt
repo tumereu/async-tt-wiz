@@ -113,7 +113,7 @@ internal object Casting {
         // dsk gaps: from here on it is a spell being cast from where it was (CR 601.2a), so "a spell you cast from exile"
         // is known as its costs are determined (CR 601.2b, f)
         recorder.state.objOrThrow(onStack).let { moved ->
-            arcanum.engine.change.Changes.cast(recorder.state, onStack, moved.castOrNone.copy(castFrom = o.zone, fused = way.fused,
+            arcanum.engine.change.Changes.cast(recorder.state, onStack, moved.castOrNone.copy(castFrom = o.zone, fused = way.fused, prototypedAsWell = way.prototyped,
                 // dmr: "If you cast it any time a sorcery couldn't have been cast" (CR 307.1)
                 outsideSorceryTiming = !atSorceryTiming,
                 // khm chunk 01: "if this spell was foretold" (CR 702.143c)
@@ -124,7 +124,9 @@ internal object Casting {
         // gtc: a fused split spell is both halves, left then right (CR 702.102d): as its two "modes", both chosen
         if (way.fused) names = names.with(Plan.MODES_ASKED, NamedValue.Number(1))
         val c = Continuation.Announcing(input.player, Announced.Spell(onStack, way, permitted?.second?.mechanic as? arcanum.api.Mechanic.MayPlay,
-            alternativeAsCast = alternative?.second), AnnounceStage.Modes,
+            alternativeAsCast = alternative?.second,
+            permissionKeyword = (permitted?.first?.ability as? arcanum.engine.view.AbilityOrigin.Expansion)?.root?.let { root ->
+                (snap.view[input.card]?.characteristics?.abilities?.firstOrNull { it.origin == root }?.ability as? arcanum.api.Keyword)?.kind }), AnnounceStage.Modes,
             Choices(names = names, modes = if (way.fused) listOf(0, 1) else emptyList(), from = o.zone))
         return advance(recorder, c, start)
     }
@@ -214,7 +216,7 @@ internal object Casting {
     fun castByEffect(act: arcanum.engine.action.Act, player: arcanum.engine.state.PlayerId, card: ObjectId,
                      withoutPaying: Boolean, cost: arcanum.api.Cost?, transformed: Boolean = false, manaAsAnyType: Boolean = false,
                      costChange: arcanum.api.CostChange? = null, onlyFaces: List<Int>? = null, keyword: KeywordKind? = null,
-                     fusedAllowed: Boolean = false): ObjectId? {
+                     fusedAllowed: Boolean = false, prototypedAllowed: Boolean = true): ObjectId? {
         val o = act.state.obj(card) ?: return null
         val snap = Snapshot(act.state)
         // CR 712.8a: cast transformed, a transforming double-faced card is its back face (a Siege, CR 310.12b)
@@ -226,13 +228,16 @@ internal object Casting {
         // ([fusedAllowed]: its mana value the halves' combined, CR 709.4d)
         val fusable = fusedAllowed && !castTransformed && o.zone == Zone.Hand && o.owner == player && Legality.fusable(o) &&
             o.definition.faces.indices.all { Legality.cantCastByEffect(snap, player, card, it) == null }
-        if (faces.isEmpty() && !fusable) return null
+        // cr 15, CR 719.3, 702.160a: a prototype card may be cast prototyped on any terms, when the effect allows that spell ([prototypedAllowed])
+        val prototype = prototypedAllowed && !castTransformed && Legality.prototype(o) && Legality.cantCastByEffect(snap, player, card, 0, prototyped = true) == null
+        if (faces.isEmpty() && !fusable && !prototype) return null
         val names = faces.map { o.definition.faces[it].name } + listOfNotNull(fusedName(o).takeIf { fusable })
-        val chosen = if (names.size == 1) 0 else names.indexOf(act.chooseOption(player, card, names))
+        val chosen = if (names.size <= 1) 0 else names.indexOf(act.chooseOption(player, card, names))
         require(chosen >= 0) { "Not a face of ${o.definition.faces.firstOrNull()?.name}" }
         val fused = fusable && chosen == faces.size
-        val face = if (fused) 0 else faces[chosen]
-        val alternative = chooseAlternative(act, snap, player, card, face, withoutPaying || cost != null, fused)
+        val face = if (fused) 0 else faces.getOrNull(chosen) ?: 0
+        val (alternative, prototypedAsWell) = chooseAlternative(act, snap, player, card, face, withoutPaying || cost != null, fused,
+            normal = names.isNotEmpty(), prototype = prototype)
         val mark = act.recorder.changes.size
         fun cannot(): ObjectId? {
             act.recorder.rollback(mark)
@@ -245,7 +250,7 @@ internal object Casting {
         if (face != now.face) act.record(Change.Face(onStack, now.face, face))
         // As for a cast with priority: from here on it is a spell cast from where its card was (CR 601.2a), so an
         // alternative cost for "a spell you cast from exile" still applies as its costs are determined (CR 601.2b, f)
-        arcanum.engine.change.Changes.cast(act.state, onStack, now.castOrNone.copy(castFrom = o.zone, fused = fused,
+        arcanum.engine.change.Changes.cast(act.state, onStack, now.castOrNone.copy(castFrom = o.zone, fused = fused, prototypedAsWell = prototypedAsWell,
             // dmr: no player has priority while something resolves, so no sorcery could have been cast (CR 307.1, 608.2)
             outsideSorceryTiming = true,
             // khm chunk 01: "if this spell was foretold" (CR 702.143c)
@@ -257,7 +262,7 @@ internal object Casting {
             costChange = costChange, viaAlternative = keyword)
         var asked = false
         // gtc: a fused split spell is both halves, left then right (CR 702.102d): as its two "modes", both chosen
-        var c = Continuation.Announcing(player, Announced.Spell(onStack, CastWay(face, alternative = alternative, fused = fused), terms, byEffect = true),
+        var c = Continuation.Announcing(player, Announced.Spell(onStack, CastWay(face, alternative = alternative, fused = fused, prototyped = prototypedAsWell), terms, byEffect = true),
             AnnounceStage.Modes, if (!fused) Choices(from = o.zone)
                 else Choices(names = Bindings.EMPTY.with(Plan.MODES_ASKED, NamedValue.Number(1)), modes = listOf(0, 1), from = o.zone))
         while (true) {
@@ -288,27 +293,50 @@ internal object Casting {
      * priority ([Legality.alternativeCosts]: the card's own and those another object gives the spells its controller
      * casts, each within its limit each turn), or null for its mana cost. None when the effect's terms already are an
      * alternative cost ([effectsCost]: without paying its mana cost, madness; only one may be used, CR 118.9a), and no
-     * face-down one (a card cast by an effect is cast face up). Asked only when there is one to choose.
+     * face-down one (a card cast by an effect is cast face up). Asked only when there is one to choose. cr 15: prototype is no alternative
+     * cost but another set of characteristics (CR 702.160a, 719.3): when the effect allows the [prototype]d spell it is a choice on every
+     * terms, with the other alternative costs too (then the second of the pair is true: [CastWay.prototyped]), and the only one when the
+     * [normal] spell isn't allowed.
      */
     private fun chooseAlternative(act: arcanum.engine.action.Act, snap: Snapshot, player: arcanum.engine.state.PlayerId,
-                                  card: ObjectId, face: Int, effectsCost: Boolean, fused: Boolean = false): arcanum.engine.view.AbilityOrigin? {
-        if (effectsCost) return null
+                                  card: ObjectId, face: Int, effectsCost: Boolean, fused: Boolean, normal: Boolean,
+                                  prototype: Boolean): Pair<arcanum.engine.view.AbilityOrigin?, Boolean> {
+        val prototypeKind = arcanum.api.Keyword.Prototype.Kind
+        val printed = snap.state.obj(card)?.definition?.faces?.getOrNull(face)
+        val asPrototype = snap.state.obj(card)?.let(Legality::prototypeCost)?.takeIf { prototype && !fused }
+        if (effectsCost) {
+            val (keyword, origin) = asPrototype ?: return null to false
+            if (!normal) return origin to false
+            val ways = listOf("Cast it normally (${printed?.manaCost})",
+                "Cast it prototyped (${arcanum.engine.resolution.Costs.describe(keyword.cost)}, ${keyword.power}/${keyword.toughness})")
+            val chosen = ways.indexOf(act.chooseOption(player, card, ways))
+            require(chosen >= 0) { "Not a way to cast it: $ways" }
+            return (if (chosen == 1) origin else null) to false
+        }
         // cr 03: a fused spell is both halves as they are (CR 702.102a): not for a cost that makes it something else (bestow, prototype)
-        val alternatives = Legality.alternativeCosts(snap, card, player).filter { !it.second.faceDown &&
-            !(fused && (it.second.keyword == arcanum.api.Keyword.Bestow.Kind || it.second.keyword == arcanum.api.Keyword.Prototype.Kind)) }
-        if (alternatives.isEmpty()) return null
+        val own = if (!normal) emptyList() else Legality.alternativeCosts(snap, card, player).filter { (_, m) -> !m.faceDown &&
+            m.keyword != prototypeKind && !(fused && m.keyword == arcanum.api.Keyword.Bestow.Kind) }.map { it to false }
+        val prototyped = asPrototype?.let { (keyword, origin) ->
+            val m = arcanum.api.Mechanic.AlternativeCost(prototypeKind, keyword.cost)
+            (arcanum.engine.view.AbilityInstance(arcanum.api.Ability.Static(listOf(m), affects = arcanum.api.Affected.Objects(arcanum.api.Objects.Self)), origin) to m) to false
+        }
+        val asWell = if (asPrototype == null) emptyList() else Legality.alternativeCosts(snap, card, player, prototyped = true)
+            .filter { (_, m) -> !m.faceDown && m.keyword != prototypeKind }.map { it to true }
+        val alternatives = listOfNotNull(prototyped) + own + asWell
+        if (alternatives.isEmpty()) return null to false
         // a fused spell's mana cost is both halves' (CR 709.4b, d), as the card in the hand has it
-        val manaCost = if (fused) snap.view[card]?.characteristics?.manaCost else snap.state.obj(card)?.definition?.faces?.getOrNull(face)?.manaCost
-        val labels = listOf(if (manaCost != null) "Pay its mana cost $manaCost" else "Pay no mana cost") + alternatives.map { (inst, m) ->
+        val manaCost = if (fused) snap.view[card]?.characteristics?.manaCost else printed?.manaCost
+        val labels = listOfNotNull((if (manaCost != null) "Pay its mana cost $manaCost" else "Pay no mana cost").takeIf { normal }) + alternatives.map { (alt, asWellToo) ->
+            val (inst, m) = alt
             val by = (inst.origin as? arcanum.engine.view.AbilityOrigin.FromAbility)?.source?.let { snap.view[it]?.characteristics?.name }
             val what = m.keyword?.let { "${it.id.replace('-', ' ').replaceFirstChar { c -> c.uppercase() }} " +
                 arcanum.engine.resolution.Costs.describe(m.cost) }
                 ?: "Pay ${arcanum.engine.resolution.Costs.describe(m.cost)} rather than its mana cost"
-            if (by != null) "$what ($by)" else what
+            (if (asWellToo) "Prototype: $what" else what) + (if (by != null) " ($by)" else "")
         }
-        val chosen = labels.indexOf(act.chooseOption(player, card, labels))
+        val chosen = if (!normal && labels.size == 1) 0 else labels.indexOf(act.chooseOption(player, card, labels))
         require(chosen >= 0) { "Not a way to pay for it: $labels" }
-        return if (chosen == 0) null else alternatives[chosen - 1].first.origin
+        return alternatives.getOrNull(if (normal) chosen - 1 else chosen)?.let { (alt, asWellToo) -> alt.first.origin to asWellToo } ?: (null to false)
     }
 
     /** The name a fused split spell is offered by: both halves' names, "Reel // Rend (fused)" (CR 702.102a). */

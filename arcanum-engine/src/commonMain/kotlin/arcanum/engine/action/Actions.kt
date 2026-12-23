@@ -238,10 +238,12 @@ internal object Actions {
      * CR 715.3a, b: the lore counters of each Saga among [entered], permanents that have just entered the battlefield in one event, moved there
      * ([move]) or created as tokens ([createTokensTogether]; CR 111.6: a Saga token is a Saga): one, or with read ahead the number its controller
      * chooses between one and its final chapter number (CR 702.155b). They are put by an effect (a replacement effect, CR 614.1c), so "if an
-     * effect would put counters" replacements apply, and its chapter abilities trigger (CR 715.2b, 122.6).
+     * effect would put counters" replacements apply, and its chapter abilities trigger (CR 715.2b, 122.6). cr 15: an ability the Saga has: one
+     * that enters without its abilities ("Creatures lose all abilities") gets none (CR 715.3a, 614.12); Sagas entering together get theirs in one
+     * event (CR 603.2c).
      */
-    private fun sagasEnter(act: Act, cause: Cause?, entered: List<ObjectId>) {
-        entered.filter { act.state.obj(it)?.zone == Zone.Battlefield && act.view()[it]?.characteristics?.subtypes?.any { s -> s.name == "Saga" } == true }
+    private fun sagasEnter(act: Act, cause: Cause?, entered: List<ObjectId>) = act.recorder.countersTogether {
+        entered.filter { !lostAllAbilities(act.view()[it]) }.filter { act.state.obj(it)?.zone == Zone.Battlefield && act.view()[it]?.characteristics?.subtypes?.any { s -> s.name == "Saga" } == true }
             .forEach { saga ->
                 val chars = act.view()[saga]?.characteristics
                 val final = chars?.abilities.orEmpty().mapNotNull { ((it.ability as? arcanum.api.Ability.Triggered)?.trigger as? arcanum.api.Trigger.Chapter)
@@ -254,6 +256,17 @@ internal object Actions {
                 act.recorder.notes += "Saga$token $saga (${chars?.name}) entered with $put lore counter(s) of $lore${if (readAhead) " chosen (read ahead)" else ""} " +
                     "(CR 715.3a, b)"
             }
+    }
+
+    /** cr 15: whether an effect made [shown] lose all its abilities, those its subtypes give it among them: none of those it has before
+     * continuous effects are left. A land that only became a basic land type lost the abilities of its rules text and old land types (CR 305.7),
+     * not what another subtype gives it. */
+    private fun lostAllAbilities(shown: arcanum.engine.view.ObjectView?): Boolean {
+        val base = shown?.base ?: return false
+        val now = shown.characteristics ?: return false
+        if (base.abilities.isEmpty() || now.subtypes.any { it in arcanum.engine.view.Subtypes.basicLandTypes && it !in base.subtypes }) return false
+        val left = now.abilities.map { it.origin }.toSet()
+        return base.abilities.none { it.origin in left }
     }
 
     /** cr 04, CR 712.11a: whether [o] enters the battlefield by [m] with its back face up: put there transformed or converted, a double-faced card

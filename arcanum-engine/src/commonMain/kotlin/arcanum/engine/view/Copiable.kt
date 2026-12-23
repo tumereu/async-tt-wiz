@@ -167,7 +167,7 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
         val definition = o.definition
         var worked = CopiableValues(definition.layout, definition.faces, o.face, o.gainedInCopying, o.createdBy, o.faceParts).let { Worked(it, inEffect(it, o)) }
         // CR 719.3: cast prototyped, on the Stack and the battlefield its mana cost, colour, power and toughness are its prototype's
-        if (o.castOrNone.alternative?.keyword == arcanum.api.Keyword.Prototype.Kind && (o.zone == Zone.Stack || o.zone == Zone.Battlefield))
+        if (o.castOrNone.prototyped && (o.zone == Zone.Stack || o.zone == Zone.Battlefield))
             worked = worked.map(::prototyped)
         // CR 731.2a, 702.140e: a merged permanent has the characteristics of its topmost component and the abilities of all, a
         // copy effect timestamped as the objects merged (the latest merge)

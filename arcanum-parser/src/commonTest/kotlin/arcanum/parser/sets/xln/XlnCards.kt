@@ -275,3 +275,21 @@ fun dies(filter: ObjectFilter): Trigger = on(EventPattern.ZoneChange(filter, fro
 val yourUpkeep: Trigger = stepBegins(TurnStep.Upkeep, PlayerFilter.You)
 /** "if you control N or more <filter>". */
 fun youControl(filter: ObjectFilter, atLeast: Int): Condition = Condition.Exists(and(filter, you), atLeast = atLeast)
+
+// ---- Fight and transform (XLN chunk 03)
+
+val notYours: ObjectFilter = ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFilter.You))
+val transformSelf: Step = Step.Do(Effect.Transform(Objects.Self))
+/** "you may transform <this>" (CR 701.27a). */
+val mayTransformSelf: Step = Step.May(listOf(transformSelf), Players.You)
+/** "{T}: Add {C}" for one coloured symbol, e.g. "{T}: Add {G}." */
+fun addOne(color: String): Ability = activated(cost(tap), add(arcanum.api.ManaKind.Fixed(ManaCost.parse(color)!!)))
+/** "Look at the top four cards of your library. You may reveal a <filter> card from among them and put it into your hand. Put the rest on the
+ * bottom of your library in any order." (CR 401.4) */
+fun lookAtTopFourTakeOne(filter: ObjectFilter): Array<Step> = arrayOf(
+    doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(4), fromTop = true), Players.You, bind = "seen")),
+    Step.Choose(Choice.Objects(filter, n(0), n(1), from = Objects.Bound("seen")), bind = "chosen", chooser = Players.You),
+    doing(Effect.Reveal(Objects.Bound("chosen"))),
+    move(Objects.Bound("chosen"), Zone.Hand),
+    doing(Effect.Move(Objects.Except(Objects.Bound("seen"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1))),
+)

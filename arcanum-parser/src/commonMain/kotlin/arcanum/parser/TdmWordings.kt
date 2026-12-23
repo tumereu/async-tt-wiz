@@ -246,7 +246,8 @@ internal object Tdm {
     val COUNTER_IS_PUT_ON = Regex("""(an? counter is|one or more counters are) put on (.+)""")
     // tdm chunk 14: "each opponent loses half their life, rounded up"
     // znr chunk 01: also "each player loses half their life, rounded up" (each their own, simultaneously, CR 101.4)
-    val EACH_OPPONENT_LOSES_HALF = Regex("""[Ee]ach (opponent|player) loses half their life, rounded (up|down)\.""")
+    // xln chunk 04: also "a third of their life" (Dire Fleet Ravager)
+    val EACH_OPPONENT_LOSES_HALF = Regex("""[Ee]ach (opponent|player) loses (half|a third of) their life, rounded (up|down)\.""")
     // tdm chunk 06: "You may attach this Equipment to it." after a token is created
     val MAY_ATTACH_SELF_TO_IT = Regex("""You may attach (.+) to it\.""")
     // tdm chunk 09: "Put a +1/+1 counter on each of those creatures."

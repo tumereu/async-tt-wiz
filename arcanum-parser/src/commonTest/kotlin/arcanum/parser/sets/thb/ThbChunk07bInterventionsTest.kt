@@ -26,8 +26,9 @@ class ThbChunk07bInterventionsTest {
             mode(untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(Value.Times(x, -1), Value.Times(x, -1))),
                 doing(Effect.GainLife(Players.You, x)),
                 targets = listOf(slot("creature", creature))),
-            mode(move(target("graveyards"), Zone.Exile, postBind = "exiled"),
-                targets = listOf(TargetSlot("graveyards", TargetKind.Objects(and(cardFilter, inZone(Zone.Graveyard))), min = n(0), max = twiceX))),
+            // the slot is named after the cards it targets (xln chunk 04: "cards from graveyards")
+            mode(move(target("cards"), Zone.Exile, postBind = "exiled"),
+                targets = listOf(TargetSlot("cards", TargetKind.Objects(and(cardFilter, inZone(Zone.Graveyard))), min = n(0), max = twiceX))),
         ))),
     )
 

@@ -65,7 +65,14 @@ sealed interface EventPattern {
          * recipient. */
         val per: DamageOccurrence = DamageOccurrence.SourceAndRecipient,
     ) : EventPattern
-    @Serializable @SerialName("gain-life") data class GainLife(val players: PlayerFilter) : EventPattern
+    @Serializable @SerialName("gain-life") data class GainLife(
+        val players: PlayerFilter,
+        // dom chunk 05
+        /** Only life a spell or ability matching this makes the player gain, by its effect or by damage it deals with lifelink ("Whenever a white
+         * instant or sorcery spell causes you to gain life", CR 119.9, 702.15b), judged as it resolves; a gain of a game rule or of combat
+         * damage (lifelink of a creature in combat, CR 510.2) has no such cause. */
+        val causedBy: ObjectFilter? = null,
+    ) : EventPattern
     @Serializable @SerialName("lose-life") data class LoseLife(val players: PlayerFilter) : EventPattern
     // woe
     /** [players] pay life (CR 119.4, 118.3b: a cost or an effect's payment, such as Phyrexian mana or "you may pay 2 life"); its amount

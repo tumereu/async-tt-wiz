@@ -214,6 +214,19 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     // ---- Objects
 
+    /** cr 04, CR 713.8e, 731.3: how many [ids] are among [what] moved ("for each creature exiled this way"): the cards one merged or melded
+     * permanent became count as the one object that moved, unless it is cards that are counted. */
+    private fun counted(ids: List<ObjectId>, what: Objects): Int {
+        fun moved(o: Objects): Boolean = o is Objects.Bound || o is Objects.Where && moved(o.objects) && !asksForCards(o.filter)
+        return if (ids.size < 2 || !moved(what)) ids.size else Merges.units(state, ids).size
+    }
+
+    private fun asksForCards(filter: ObjectFilter): Boolean = when (filter) {
+        is ObjectFilter.Category -> filter.category == arcanum.api.ObjectCategory.Card
+        is ObjectFilter.And -> filter.all.any(::asksForCards)
+        else -> false
+    }
+
     fun objects(objects: Objects): List<ObjectId> = when (objects) {
         Objects.Self -> listOfNotNull(ctx.self)
         // A spell's own static ability reads the spell's chosen targets ("costs {1} less if it targets a tapped creature",
@@ -239,7 +252,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         // The source's new object after a zone change: bound by a flow that knows the move, else found in the log
         // (only a source that has left has one: the log isn't read for one still there, so a view of "another creature" stays cached)
         Objects.SelfAfter -> ctx.names[SELF_AFTER]?.let { boundObjects(it) }
-            ?: listOfNotNull(ctx.self?.takeIf { state.obj(it) == null }?.let { board.readingLog(); Lki.newObject(state, it) })
+            ?: ctx.self?.takeIf { state.obj(it) == null }?.let { board.readingLog(); Lki.newObjects(state, it) }.orEmpty()
         Objects.Tested -> listOfNotNull(ctx.tested)
         // snc: the resolving activated ability, for what was spent to activate it (CR 602.2b)
         Objects.ThisAbility -> listOfNotNull(ctx.stackItem?.id)
@@ -988,7 +1001,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             repeat(value(value.exponent).coerceIn(0, 62)) { result = (result * value.base).coerceAtMost(Int.MAX_VALUE.toLong()) }
             result.toInt()
         }
-        is Value.Count -> objects(value.objects).size
+        is Value.Count -> counted(objects(value.objects), value.objects)
         is Value.CountPlayers -> players(value.players).size
         is Value.CountDistinct -> distinct(value.quality, objects(value.objects))
         // tla: unspent mana (CR 106.4)
@@ -1175,12 +1188,13 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         val o = state.obj(id) ?: return null
         val definition = o.definition
         // fin: CR 202.3c, 713.5c: a melded permanent's mana value is the total of its two front faces'
-        if (definition.layout is arcanum.api.Layout.Meld && o.face == 1 && o.zone == Zone.Battlefield)
-            return arcanum.api.ManaCost(((definition.faces.first().manaCost?.symbols ?: emptyList()) +
+        val copying by lazy { state.effects.values.any { e -> e.locked?.contains(id) == true && e.mechanics.any { it is arcanum.api.Mechanic.CopyOf } } }
+        // cr 04: unless it is a copy of something, whose mana cost it has then (0 for a melded permanent's, CR 202.3c)
+        if (definition.layout is arcanum.api.Layout.Meld && o.face == 1 && o.zone == Zone.Battlefield) return if (copying) null else arcanum.api.ManaCost(((definition.faces.first().manaCost?.symbols ?: emptyList()) +
                 o.mergedBelow.flatMap { it.definition.faces.firstOrNull()?.manaCost?.symbols.orEmpty() }))
         if (definition.layout != arcanum.api.Layout.Transform || o.face == 0 || o.faceDown) return null
         if (o.zone != Zone.Battlefield && o.zone != Zone.Stack) return null
-        if (state.effects.values.any { e -> e.locked?.contains(id) == true && e.mechanics.any { it is arcanum.api.Mechanic.CopyOf } }) return null
+        if (copying) return null
         // CR 707.8a, 709.5: a double-faced token whose front face is a Room: that Room's mana cost, of the halves it has unlocked
         o.faceParts.firstOrNull()?.takeIf { it.layout == arcanum.api.Layout.Split }?.let { front ->
             return arcanum.api.ManaCost(front.faces.filterIndexed { i, _ -> arcanum.engine.room.Rooms.unlocked(o, arcanum.engine.room.Rooms.door(i)) }
@@ -1332,10 +1346,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Condition.Searched -> ctx.names[SEARCHED_PREFIX + condition.name + ":" + condition.zone] != null
         // A Class's level is its status (CR 717); a leveler's is its level counters (CR 711.2)
         is Condition.ClassLevelAtLeast -> {
-            val o = ctx.self?.let { state.obj(it) }
-            val isClass = o?.definition?.faces?.getOrNull(o.face)?.subtypes?.contains(Subtype("Class")) == true
-            val level = if (isClass || o == null) (selfStatuses().status<arcanum.engine.state.ObjectStatus.ClassLevel>()?.level ?: 0).coerceAtLeast(1) else o.counters(CounterKind.Level)
-            level >= condition.level
+            // cr 04, CR 717.2b, d: a level is a designation of the permanent, whatever it is or copies; without one it is level 1
+            (selfStatuses().status<arcanum.engine.state.ObjectStatus.ClassLevel>()?.level ?: 1) >= condition.level
         }
         is Condition.Prime -> value(condition.value).let { n -> n >= 2 && (2..n / 2).none { n % it == 0 } }
         // hob

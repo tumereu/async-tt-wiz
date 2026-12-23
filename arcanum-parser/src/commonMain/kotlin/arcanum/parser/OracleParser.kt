@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 291
+    const val VERSION: Int = 292
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -729,9 +729,11 @@ object OracleParser {
             keywordLine(line) ?: sentences.multi(line) ?: listOf(sentences.line(line) ?: return null)
         }
         if (granted.any { it is Ability.Unparsed }) return null
-        val atLeast = arcanum.api.Condition.ClassLevelAtLeast(m.groupValues[1].toInt())
+        // cr 04: level counters, not a Class's level (CR 711.7, 717.4)
+        fun counters(n: Int) = arcanum.api.Condition.ObjectMatches(Objects.Self, arcanum.api.ObjectFilter.HasCounter(arcanum.api.CounterKind.Level, atLeast = n))
+        val atLeast = counters(m.groupValues[1].toInt())
         val condition = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { most ->
-            arcanum.api.Condition.And(listOf(atLeast, arcanum.api.Condition.Not(arcanum.api.Condition.ClassLevelAtLeast(most.toInt() + 1))))
+            arcanum.api.Condition.And(listOf(atLeast, arcanum.api.Condition.Not(counters(most.toInt() + 1))))
         } ?: atLeast
         val mechanics = listOf<arcanum.api.Mechanic>(arcanum.api.Mechanic.SetPowerToughness(
             arcanum.api.Value.Fixed(pt.groupValues[1].toInt()), arcanum.api.Value.Fixed(pt.groupValues[2].toInt()))) +

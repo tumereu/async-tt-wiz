@@ -74,6 +74,8 @@ class TdmChunk15MulticoloredTwoTest {
         ),
     )
 
+    // CR 609.7a: the chosen source may be a permanent, a spell on the Stack or a face-up object in the command zone (dom chunk 04: it was any
+    // object, which the engine looked for on the battlefield only)
     @Test
     fun anotherWayOnward() = card(
         name = "Another Way Onward",
@@ -85,7 +87,15 @@ class TdmChunk15MulticoloredTwoTest {
             instructions = Instructions(
                 steps = listOf(
                     Step.Choose(
-                        choice = Choice.Objects(filter = ObjectFilter.Any, min = n(1), max = n(1)),
+                        choice = Choice.Objects(
+                            filter = ObjectFilter.Or(listOf(
+                                ObjectFilter.InZone(Zone.Battlefield),
+                                ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Stack), ObjectFilter.Category(ObjectCategory.Spell))),
+                                ObjectFilter.InZone(Zone.Command),
+                            )),
+                            min = n(1),
+                            max = n(1),
+                        ),
                         bind = "source",
                         chooser = Players.You,
                     ),

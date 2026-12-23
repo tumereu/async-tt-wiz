@@ -62,6 +62,10 @@ data class GameObject(
 ) {
     val card: CardId get() = id.card
 
+    // cr 04
+    /** Who controls it on the battlefield or the Stack as last noticed: control-changing effects count once [controlSince] has moved. */
+    val heldBy: PlayerId get() = controlSince?.player ?: controller ?: owner
+
     /** A transformed double-faced permanent (CR 712, 701.27h): its back face is up. What it is physically: a permanent
      * copying a double-faced permanent isn't double-faced (CR 712.7), a token copy of one is (CR 707.8a, its [definition]). */
     val transformed: Boolean get() = definition.layout == Layout.Transform && face == 1

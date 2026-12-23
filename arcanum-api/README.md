@@ -255,6 +255,9 @@ The definition model (overview in `Definitions.kt`):
 - Core Set 2019 (set `m19`): `Destination.faceDownAs` (face down with listed characteristics, CR 708.2), `CantBeTargeted.hexproof`
   (a player's hexproof, which "as though they didn't have hexproof" lifts, CR 702.11c), `Value.AllPlayerCounters` ("Target opponent
   loses all counters", CR 122.1); `DefinitionChecks` allows putting counters on another permanent as a permanent enters (CR 614.1c).
+- Dominaria (set `dom`): `Effect.FlipCoin.called` (false for flips where only heads or tails matters: nobody wins or loses them,
+  so "whenever you win a coin flip" doesn't trigger, and `Value.FlipsWon`/`FlipsLost` and `Condition.WonFlip` count heads and
+  tails; the engine's `GameEvent.CoinFlipped.called` says the same, CR 705.2).
 
 `ExampleCardsTest` shows about twenty invented cards written in the model and their
 JSON. Decisions from the API reviews (D19–D49) are built here where they concern card

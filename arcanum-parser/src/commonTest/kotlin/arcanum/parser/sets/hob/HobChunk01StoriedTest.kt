@@ -166,7 +166,7 @@ class HobChunk01StoriedTest {
     ) parsesTo abilities(
         Keyword.Storied,
         triggered(entersOrAttacksSelf, counters(target("creature")), targets = listOf(slot("creature", creature))),
-        static(Mechanic.TriggersAdditionalTime(null, and(sub("Dwarf"), you)), condition = enduringStory),
+        static(Mechanic.TriggersAdditionalTime(null, and(sub("Dwarf"), you, permanentFilter)), condition = enduringStory),
     )
 
     // CR 702.21a

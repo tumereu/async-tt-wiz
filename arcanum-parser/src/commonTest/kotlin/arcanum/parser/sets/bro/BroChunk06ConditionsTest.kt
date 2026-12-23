@@ -145,7 +145,7 @@ class BroChunk06ConditionsTest {
             Whenever Corvin attacks, create X 1/1 colorless Soldier artifact creature tokens, where X is the number of Soldiers you control.
         """,
     ) parsesTo abilities(
-        Ability.Static(listOf(Mechanic.CantCast(ObjectFilter.Any), Mechanic.CantActivate(ObjectFilter.AbilityOf(source = or(artifact, creature, enchantment)))),
+        Ability.Static(listOf(Mechanic.CantCast(ObjectFilter.Any), Mechanic.CantActivate(ObjectFilter.AbilityOf(source = and(or(artifact, creature, enchantment), permanentFilter)))),
             affects = Affected.Players(Players.Each(PlayerFilter.Opponent)), condition = Condition.YourTurn),
         triggered(attacksSelf, doing(Effect.CreateToken(creatureToken("Soldier", emptyList(), 1, 1, types = listOf(CardType.Artifact, CardType.Creature)),
             count(and(sub("Soldier"), you)), Players.You))),

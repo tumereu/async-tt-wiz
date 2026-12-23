@@ -308,7 +308,10 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
     Section(shape.title, shape.instruction) {
         when (shape.shape) {
             ObjectsShape.Shape.Places, ObjectsShape.Shape.Order -> {
-                val state = remember(decision.id) { TwoAreas(decision.options.map { it.toString() }) }
+                // STK-176: saved, so hiding the panel with the eye keeps where the cards were put
+                val state = androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), saver = TwoAreas.Saver, key = "areas/${decision.id.value}") {
+                    TwoAreas(decision.options.map { it.toString() }) }
+                KeptInput("cards placed of ${decision.id.value}", "${state.first} | ${state.second}")
                 val places = shape.shape == ObjectsShape.Shape.Places
                 TwoAreaChoice(state, cards, ChoiceArea(shape.first, areaIcon(shape.first), ordered = !places || shape.orderFirst),
                     shape.second?.takeIf { places }?.let { ChoiceArea(it, areaIcon(it), ordered = shape.orderSecond) }, inspector)
@@ -324,7 +327,8 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
             }
             ObjectsShape.Shape.Pick -> {
                 // Saved, so the picks survive hiding the panel with the eye and showing it again (STK-044, STK-056)
-                var chosen by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString()) { mutableStateOf(listOf<String>()) }
+                var chosen by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "picks/${decision.id.value}") { mutableStateOf(listOf<String>()) }
+                KeptInput("cards picked of ${decision.id.value}", chosen)
                 // Castability §3: in a cast or activation only what can be paid with the picks so far is offered
                 var selection by remember(decision.id) { mutableStateOf<arcanum.engine.Selection?>(null) }
                 androidx.compose.runtime.LaunchedEffect(decision.id, chosen) { cast.selectionOf(chosen.let { objectsOf(ids, it) }) { selection = it } }
@@ -470,7 +474,9 @@ private fun OtherCards(cards: List<ChoiceCardData>, inspector: ChoiceInspector) 
 fun LegendRuleSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.LegendRule) {
     val viewer = LocalChoiceFrame.current.viewer
     val inspector = remember(decision.id) { ChoiceInspector() }
-    var kept by remember(decision.id) { mutableStateOf<String?>(null) }
+    // STK-176: saved, so hiding the panel with the eye keeps it
+    var kept by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "legend/${decision.id.value}") { mutableStateOf<String?>(null) }
+    KeptInput("legend kept of ${decision.id.value}", kept)
     val ids = decision.among.associateBy { it.toString() }
     Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
         CardPicks(decision.among.map { choiceCardOf(flow, play, viewer, it) }, listOfNotNull(kept), inspector) { kept = it }

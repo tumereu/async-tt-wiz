@@ -22,7 +22,8 @@ internal object Grn {
     // grn chunk 04: Vraska, Regal Gorgon, "For each creature card in your graveyard, put a +1/+1 counter on each creature you control."
     val FOR_EACH_OBJECT = Regex("""For each (.+?), (.+)\.""")
     // grn chunk 04: Mnemonic Betrayal, "You may cast spells from among those cards this turn, and mana of any type can be spent to cast them."
-    val MAY_CAST_FROM_AMONG_THIS_TURN_ANY_MANA = Regex("""You may cast spells from among those cards this turn, and mana of any type can be spent to cast them\.""")
+    // rix chunk 02: Dead Man's Chest, also "… for as long as they remain exiled, …"
+    val MAY_CAST_FROM_AMONG_THIS_TURN_ANY_MANA = Regex("""You may cast spells from among those cards (this turn|for as long as they remain exiled), and mana of any type can be spent to cast them\.""")
     // grn chunk 04: Mnemonic Betrayal, "At the beginning of the next end step, if any of those cards remain exiled, return them to their owners'
     // graveyards." (CR 603.7, 400.7)
     val AT_NEXT_END_STEP_RETURN_STILL_EXILED_TO_GRAVEYARDS =

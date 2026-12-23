@@ -268,3 +268,16 @@ val onlyWithBlessing: ActivationRules = ActivationRules(timing = Timing.Any, act
 val yourUpkeep: Trigger = stepBegins(TurnStep.Upkeep, PlayerFilter.You)
 /** "Whenever <filter> dies" (CR 700.4). */
 fun dies(filter: ObjectFilter): Trigger = on(EventPattern.ZoneChange(filter, from = Zone.Battlefield, to = Zone.Graveyard))
+
+// ---- Enchant, equip, fight and raid (RIX chunk 02)
+
+/** "Raid — … if you attacked this turn" (an ability word, CR 207.2c): you declared an attack this turn (CR 508.1). */
+val raid: Condition = Condition.HappenedThisTurn(EventPattern.Attack(you), atLeast = 1, measure = Measure.Events)
+/** "At the beginning of your end step" (CR 513.1). */
+val yourEndStep: Trigger = stepBegins(TurnStep.End, PlayerFilter.You)
+/** "you don't control" (CR 109.4). */
+val notYours: ObjectFilter = ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFilter.You))
+/** "Sacrifice this Aura." (CR 701.21a) */
+val sacrificeThis: Step = Step.Do(Effect.Sacrifice(Objects.Self, by = Players.You))
+/** "When enchanted creature dies" (CR 700.4, 603.10a). */
+val enchantedDies: Trigger = on(EventPattern.ZoneChange(ObjectFilter.Is(enchanted), from = Zone.Battlefield, to = Zone.Graveyard))

@@ -98,7 +98,8 @@ internal object Mkm {
     val BASE_PT_PREDICATE = Regex("""has base power and toughness (\d+)/(\d+)""")
     val CANT_BLOCK_PREDICATE = Regex("""can't block (.+)""")
     val CANT_BECOME_PREDICATE = Regex("""can't become (\w+)""")
-    val IS_SUBTYPES_IN_ADDITION_PREDICATE = Regex("""is an? ((?:[A-Z]\w+ )*[A-Z]\w+) in addition to its other types""")
+    // rix chunk 02: Captain's Hook, also "is a Pirate in addition to its other creature types" (it keeps them all, CR 205.1b)
+    val IS_SUBTYPES_IN_ADDITION_PREDICATE = Regex("""is an? ((?:[A-Z]\w+ )*[A-Z]\w+) in addition to its other (?:creature )?types""")
     // mkm chunk 07: "Cloak a card from your hand." (CR 701.58a)
     val CLOAK_FROM_HAND = Regex("""[Cc]loak an? (.+?) from your hand\.""")
     // mkm chunk 07: "Look at the top five cards of your library, cloak two of them, and put the rest on the bottom of your library in a random order."

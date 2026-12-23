@@ -1795,6 +1795,7 @@ internal class Sentences(
         grnStatic(line)?.let { return it } // grn
         xlnStatic(line)?.let { return it } // xln
         domStatic(line)?.let { return it } // dom
+        rixStatic(line)?.let { return it } // rix
         // eld chunk 04b: "You can cast spells only during your turn and you can cast no more than two spells each turn." (one prohibition, applying
         // outside your turn or once you've cast that many spells this turn, CR 101.2)
         Eld.CAST_LIMITS.matchEntire(line)?.let { m ->
@@ -4995,6 +4996,7 @@ internal class Sentences(
         attempt(context) { xlnEffect(sentence, context) }?.let { return it } // xln
         attempt(context) { domEffect(sentence, context) }?.let { return it } // dom
         attempt(context) { rnaEffect(sentence, context) }?.let { return it } // rna
+        attempt(context) { rixEffect(sentence, context) }?.let { return it } // rix
         return null
     }
 
@@ -6769,14 +6771,17 @@ internal class Sentences(
         // grn chunk 04: Mnemonic Betrayal, "You may cast spells from among those cards this turn, and mana of any type can be spent to cast them."
         // after "Exile all opponents' graveyards.": those cards are the ones that exile moved, named only when a sentence refers to them (CR 400.7,
         // 601.2a, 609.4b; a land among them can't be cast, CR 305.9)
-        if (Grn.MAY_CAST_FROM_AMONG_THIS_TURN_ANY_MANA.matches(sentence)) {
+        // rix chunk 02: Dead Man's Chest, "… for as long as they remain exiled, …" after exiling cards from the top of a library: the permission
+        // lasts while each card stays in exile, a new object once it leaves (CR 400.7, 611.2a)
+        Grn.MAY_CAST_FROM_AMONG_THIS_TURN_ANY_MANA.matchEntire(sentence)?.let { m ->
             val exile = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.Move ?: return null
             if (exile.to.zone != Zone.Exile) return null
             val name = exile.postBind ?: "exiled"
             context.them = Objects.Bound(name)
+            val duration = if (m.groupValues[1] == "this turn") arcanum.api.Duration.EndOfTurn else arcanum.api.Duration.Indefinitely
             return steps.dropLast(1) + Step.Do(exile.copy(postBind = name)) + Step.Do(Effect.ApplyMechanics(
                 listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Cast, manaAsAnyColor = true, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Bound(name)), arcanum.api.Duration.EndOfTurn))
+                Affected.Objects(Objects.Bound(name)), duration))
         }
         return null
     }
@@ -7144,6 +7149,48 @@ internal class Sentences(
                 ?: return null
             if (first.condition != null || also.condition == null || also.affects != first.affects) return null
             return listOf(first, also)
+        }
+        return null
+    }
+
+    /** rix: single-sentence effects; regexes in [Rix]. */
+    private fun rixEffect(sentence: String, context: Context): List<Step>? {
+        // rix chunk 02: Golden Guardian, "When this creature dies this turn, return it to the battlefield transformed under your control." after a
+        // fight: a delayed trigger on this permanent dying this turn (CR 603.7a, 603.7c); "it" is the card in the graveyard (CR 400.7, 603.10a)
+        Rix.WHEN_SELF_DIES_THIS_TURN.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val dies = EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield, to = Zone.Graveyard)
+            val then = instructions(m.groupValues[2].replaceFirstChar { it.uppercase() }, event = dies) ?: return null
+            return listOf(Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(dies), then, duration = arcanum.api.Duration.EndOfTurn)))
+        }
+        // rix chunk 02: Cherished Hatchling, "you may cast Dinosaur spells this turn as though they had flash, and whenever you cast a Dinosaur spell
+        // this turn, it gains "…"": the permission until end of turn (CR 702.8a, 611.2a) and a delayed trigger each time this turn (CR 603.7b)
+        Rix.MAY_CAST_AS_THOUGH_FLASH_AND_WHENEVER.matchEntire(sentence)?.let { m ->
+            val permission = effect("You may cast ${m.groupValues[1]} this turn as though they had flash.", context) ?: return null
+            val (trigger, onlyIf) = trigger(m.groupValues[2]) ?: return null
+            if (onlyIf != null) return null
+            val inner = instructions(m.groupValues[3].replaceFirstChar { it.uppercase() }, event = trigger.events.single(), that = that(trigger)) ?: return null
+            return permission + Step.Do(Effect.CreateDelayedTrigger(trigger, inner, duration = arcanum.api.Duration.EndOfTurn, repeats = true))
+        }
+        // rix chunk 02: 'it gains "When this creature enters, …"' in a cast trigger: the spell gains it, and so does the permanent it becomes
+        // (CR 400.7a)
+        Rix.SPELL_GAINS_QUOTED.matchEntire(sentence)?.takeIf { context.event is EventPattern.Cast }?.let { m ->
+            val granted = Sentences(setOf("this creature", "This creature")).line(m.groupValues[1].trimEnd('.') + ".") ?: return null
+            if (granted is Ability.Unparsed) return null
+            return listOf(Step.Do(Effect.SpellGets(Objects.EventObject(EventRole.Object), listOf(Mechanic.GainAbilities(listOf(granted))))))
+        }
+        return null
+    }
+
+    /** rix: whole static lines; regexes in [Rix]. */
+    private fun rixStatic(line: String): Ability? {
+        // rix chunk 02: Protean Raider, "Raid — If you attacked this turn, you may have this creature enter as a copy of any creature on the
+        // battlefield.": the static ability under that condition (a replacement of its own entering applies only if it holds as it would enter,
+        // CR 614.12, 611.3a)
+        Rix.IF_CONDITION_MAY_ENTER_AS_COPY.matchEntire(line)?.let { m ->
+            val condition = Conditions.condition(m.groupValues[1], self) ?: return@let
+            val static = this.line(m.groupValues[2].replaceFirstChar { it.uppercase() }) as? Ability.Static ?: return@let
+            if (static.condition != null) return@let
+            return static.copy(condition = condition)
         }
         return null
     }
@@ -12242,6 +12289,9 @@ internal class Sentences(
                 // blb chunk 01
                 "target player" -> arcanum.api.Recipients(players = context.targetPlayer())
                 "target opponent" -> arcanum.api.Recipients(players = context.targetOpponent())
+                // rix chunk 02: Tilonalli's Crown, "When this Aura enters, it deals 1 damage to enchanted creature." (the creature it's attached to
+                // as this resolves, not a target, CR 303.4b; the Aura is the source)
+                "enchanted creature", "equipped creature" -> arcanum.api.Recipients(objects = Objects.AttachedTo(Objects.Self))
                 else -> {
                     // inr chunk 08: "another target creature" (other than this object, CR 115.1)
                     val another = what.startsWith("another target ")
@@ -13019,23 +13069,27 @@ internal class Sentences(
         }
         // chunk 56: "Exile the top two cards of your library." ("those cards")
         // "the top card" of a single library is EXILE_TOP_CARD's (one card, "it")
-        EXILE_TOP_N.matchEntire(sentence)?.takeUnless { it.groupValues[1].isEmpty() && it.groupValues[2].isEmpty() && !it.groupValues[3].startsWith("each ") }?.let { m ->
+        EXILE_TOP_N.matchEntire(sentence)?.takeUnless { it.groupValues[1].isEmpty() && it.groupValues[2].isEmpty() && it.groupValues[3].isEmpty() &&
+            !it.groupValues[4].startsWith("each ") }?.let { m ->
             // blb gaps: "the top X cards", X defined by the ability ("where X is …", CR 107.3c)
             // woe chunk 09: "exile that many cards from the top of your library" (the damage the trigger event dealt)
+            // rix chunk 02: Dead Man's Chest, "exile cards equal to its power from the top of its owner's library" (in "When enchanted creature
+            // dies": that creature as it last existed, CR 603.10a, 608.2h)
             val n = if (m.groupValues[2].isNotEmpty()) (context.thatMuch ?: Value.EventAmount.takeIf { context.event != null } ?: return null)
+                else if (m.groupValues[3].isNotEmpty()) context.value(m.groupValues[3]) ?: return null
                 else if (m.groupValues[1] == "X") Value.Announced(name = "X") else if (m.groupValues[1].isEmpty()) Value.Fixed(1)
                 else Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)
             // woe chunk 07: "of target opponent's library face down" (CR 406.3)
-            val whose = when (m.groupValues[3]) {
+            val whose = when (m.groupValues[4]) {
                 "your" -> Players.You
                 "each player's" -> Players.Each(PlayerFilter.Any)
                 "each opponent's" -> Players.Each(PlayerFilter.Opponent)
-                else -> playersIn(m.groupValues[3].removeSuffix("'s"), context) ?: return null
+                else -> playersIn(m.groupValues[4].removeSuffix("'s"), context) ?: return null
             }
             context.them = Objects.Bound("exiled")
-            val move = Step.Do(Effect.Move(Objects.LibraryCards(whose, n, fromTop = true), Destination(Zone.Exile, faceDown = m.groupValues[4].isNotEmpty()), postBind = "exiled"))
+            val move = Step.Do(Effect.Move(Objects.LibraryCards(whose, n, fromTop = true), Destination(Zone.Exile, faceDown = m.groupValues[5].isNotEmpty()), postBind = "exiled"))
             // snc fixes: "with a collection counter on it" (each card exiled, in exile; CR 122.1)
-            val counter = m.groupValues[6].takeIf { it.isNotEmpty() }?.let { Counters.kind(it) ?: return null }
+            val counter = m.groupValues[7].takeIf { it.isNotEmpty() }?.let { Counters.kind(it) ?: return null }
                 ?: return listOf(move)
             return listOf(move, Step.Do(Effect.PutCounters(Objects.Bound("exiled"), counter, Value.Fixed(1))))
         }
@@ -16512,6 +16566,9 @@ internal class Sentences(
         // CR 603.10a, 608.2h), else of the last object target ("Destroy target creature. Its controller …", whether or not it was destroyed)
         "its controller" -> (lastKnownIt(context) ?: context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) })
             ?.let { Players.ControllerOf(it) }
+        // rix chunk 02: "its owner" of the same object (Dead Man's Chest: the creature that died, CR 108.3)
+        "its owner" -> (lastKnownIt(context) ?: context.targets.lastOrNull()?.takeIf { it.what is TargetKind.Objects }?.let { Objects.Target(it.name) })
+            ?.let { Players.OwnerOf(it) }
         else -> Filters.players(phrase)
     }
 
@@ -19055,6 +19112,10 @@ internal class Sentences(
         }
         // rtr chunk 10: "Destroy that creature." (the event's creature)
         if (sentence == "Destroy that creature." && context.that != null) return listOf(Step.Do(Effect.Destroy(context.that!!)))
+        // rix chunk 02: Captain's Hook, "Whenever this Equipment becomes unattached from a permanent, destroy that permanent." (the one it was
+        // attached to, CR 701.3d, 603.10c); only in an ability naming no target, which "that permanent" could be instead
+        if (sentence == "Destroy that permanent." && context.that != null && context.targets.isEmpty())
+            return listOf(Step.Do(Effect.Destroy(context.that!!)))
         // rtr chunk 10: "For each player, search that player's library for a nonland card and exile it, then that player shuffles."
         Rtr.FOR_EACH_PLAYER_SEARCH_AND_EXILE.matchEntire(sentence)?.let { m ->
             val filter = Filters.noun(m.groupValues[1].removeArticle()) ?: return null
@@ -20768,7 +20829,7 @@ internal class Sentences(
         val X_AT_LEAST = Regex("""X is (\d+) or more""")
         val ADDITIONAL_COST = Regex("""As an additional cost to cast this spell, (.+)\.""")
         val SELF_DEALS_N = Regex("""(.+) deals (\d+) damage""")
-        val SELF_DEALS_DAMAGE_TO = Regex("""(.+?) deals (\d+|X|twice X) damage to (any (?:other )?target|(?:another )?target .+)\.""") // inr chunk 08: another
+        val SELF_DEALS_DAMAGE_TO = Regex("""(.+?) deals (\d+|X|twice X) damage to (any (?:other )?target|(?:another )?target .+|enchanted creature|equipped creature)\.""") // inr chunk 08: another; rix chunk 02: enchanted creature
         val KICKED_DEALS_INSTEAD = Regex("""If this spell was kicked, it deals (\d+) damage instead\.""")
         // one chunk 03: also "Exile target creature if it has mana value 3 or less."
         val DESTROY_TARGET_IF = Regex("""(Destroy|Exile) (target|that) (.+?) if it has mana value (\d+) or less\.""")
@@ -21407,7 +21468,7 @@ internal class Sentences(
         val YOU_CREATE_A = Regex("""you create an? (.+) token""")
         // woe chunk 07: also "of target opponent's library", "face down"
         // neo chunk 03: also "the top card of each player's library" (one card from every library, CR 401.1)
-        val EXILE_TOP_N = Regex("""Exile (?:the top (\w+) cards|the top card|(that many) cards) (?:of|from the top of) (your|target opponent's|target player's|each player's|each opponent's) library( face down)?( with an? (\S+) counter on it)?\.""")
+        val EXILE_TOP_N = Regex("""Exile (?:the top (\w+) cards|the top card|(that many) cards|cards equal to (.+?)) (?:of|from the top of) (your|target opponent's|target player's|each player's|each opponent's|its owner's) library( face down)?( with an? (\S+) counter on it)?\.""") // rix chunk 02: cards equal to, its owner's
         val TARGET_OPPONENT_MILLS = Regex("""Target opponent mills (\w+) cards?\.""")
         val UP_TO_ONE_TARGET_GETS = Regex("""(?:Up to one target|(T)arget) (.+) gets ([+-](?:\d+|X))/([+-](?:\d+|X)) until (end of turn|your next turn)\.""")
         val TARGET_GETS_FOR_EACH_UNTIL_EOT = Regex("""Target (.+) gets ([+-]\d+)/([+-]\d+) until end of turn for each (.+)\.""")

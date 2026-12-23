@@ -626,13 +626,21 @@ internal object EventMatcher {
     }.filter { it.second.isNotEmpty() }
 
     private fun unattached(e: Evaluator, change: Change, pattern: EventPattern.Unattach): List<TriggerEvent> {
-        val c = change as? Change.Attached ?: return emptyList()
-        val from = c.before ?: return emptyList()
-        if (c.after == from) return emptyList()
-        val fromId = (from as? TargetRef.Object)?.id
-        if (!e.matches(pattern.objects, c.id) || (fromId != null && !e.matches(pattern.from, fromId))) return emptyList()
-        return listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(c.id))) +
-            listOfNotNull(fromId?.let { RoleObjects(EventRole.From, listOf(it)) })))
+        fun unattachedFrom(id: ObjectId, from: TargetRef): TriggerEvent? {
+            val fromId = (from as? TargetRef.Object)?.id
+            if (!e.matches(pattern.objects, id) || (fromId != null && !e.matches(pattern.from, fromId))) return null
+            return TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(id))) + listOfNotNull(fromId?.let { RoleObjects(EventRole.From, listOf(it)) }))
+        }
+        if (change is Change.Attached) {
+            val from = change.before ?: return emptyList()
+            if (change.after == from) return emptyList()
+            return listOfNotNull(unattachedFrom(change.id, from))
+        }
+        // rix chunk 02: an Aura, Equipment or Fortification that leaves the battlefield while attached becomes unattached from what it was
+        // attached to (CR 701.3d), seen as it was just before (CR 603.10c). One whose object left first was unattached then: an Equipment by
+        // the state-based action (CR 704.5n, a [Change.Attached]); an Aura goes to the graveyard still naming it (CR 704.5m), once.
+        return moves(change).filter { it.from == Zone.Battlefield && it.before.attachedTo != null }
+            .mapNotNull { unattachedFrom(it.before.id, it.before.attachedTo!!) }
     }
 
     /** Copies of spells are put on the Stack too; only cast spells count as cast (CR 707.10a). */

@@ -2130,8 +2130,12 @@ internal object Conditions {
         EXILED_WITH_SELF.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let {
             return Condition.ObjectMatches(Objects.Remembered(EXILED_WITH), ObjectFilter.InZone(Zone.Exile))
         }
-        // chunk 45: "you attacked this turn" (raid)
-        if (text == "you attacked this turn") return Condition.HappenedThisTurn(EventPattern.Attack(ObjectFilter.ControlledBy(PlayerFilter.You)), atLeast = 1, measure = Measure.Events)
+        // chunk 45: "you attacked this turn" (raid); rix chunk 02: "you didn't attack with a creature this turn" (Curious Obsession, See Red:
+        // its opposite, as only creatures attack, CR 508.1a)
+        YOU_ATTACKED_THIS_TURN.matchEntire(text)?.let { m ->
+            val attacked = Condition.HappenedThisTurn(EventPattern.Attack(ObjectFilter.ControlledBy(PlayerFilter.You)), atLeast = 1, measure = Measure.Events)
+            return if (m.groupValues[1] == "attacked") attacked else Condition.Not(attacked)
+        }
         // chunk 45: "this card is suspended": in exile, with suspend and a time counter (CR 702.62b)
         IS_SUSPENDED.matchEntire(text)?.takeIf { it.groupValues[1] in self }?.let {
             return Condition.ObjectMatches(Objects.Self, Filters.all(ObjectFilter.InZone(Zone.Exile),
@@ -2401,6 +2405,7 @@ internal object Conditions {
     // chunk 45
     private val IS_SUSPENDED = Regex("""(.+) is suspended""")
     private val DIED_THIS_TURN = Regex("""(\w+) or more (.+) died this turn""")
+    private val YOU_ATTACKED_THIS_TURN = Regex("""you (attacked|didn't attack with a creature) this turn""")
     private val OPPONENT_LIFE_AT_MOST = Regex("""an opponent has (\d+) or less life""")
     // chunk 47
     private val CONTROL_NONE = Regex("""(you|your opponents) control no (.+)""")

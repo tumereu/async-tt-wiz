@@ -458,10 +458,17 @@ object DefinitionChecks {
                     // A nested delayed trigger, or abilities granted here, have their own events.
                     if (element.typeName() == "delayed-trigger") return
                     // war chunk 03: so do a replacement's "instead" instructions, run with the event it replaces (CR 614.1a, 614.6): Feather's
-                    // "exile that card instead … as it resolves", given to the spell its trigger saw cast, moves the replaced event's card
-                    val replaced = if (element.typeName() == "replacement") (element["event"] as? JsonObject)?.typeName() else null
-                    if (replaced != null) element["instead"]?.let { checkRoles(listOf(replaced), listOf(it), found) }
-                    element.forEach { (key, value) -> if (key != "abilities" && (replaced == null || key != "instead")) visit(value) }
+                    // "exile that card instead … as it resolves", given to the spell its trigger saw cast, moves the replaced event's card.
+                    // war sweep: and the rest of what reads that event: a replacement's condition (checked with the event as the trigger event)
+                    // and linked "when … this way" trigger (CR 603.11), and a prevention's additional instructions (CR 615.5)
+                    val own = when (element.typeName()) {
+                        "replacement" -> setOf("instead", "whenApplied", "condition")
+                        "prevention" -> setOf("additional")
+                        else -> emptySet()
+                    }
+                    val replaced = if (own.isNotEmpty()) (element["event"] as? JsonObject)?.typeName() else null
+                    if (replaced != null) own.forEach { key -> element[key]?.let { checkRoles(listOf(replaced), listOf(it), found) } }
+                    element.forEach { (key, value) -> if (key != "abilities" && (replaced == null || key !in own)) visit(value) }
                 }
                 is JsonPrimitive -> Unit
             }

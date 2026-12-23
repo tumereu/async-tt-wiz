@@ -136,9 +136,9 @@ class RnaChunk06bEffectsTest {
         Keyword.Flying,
         Keyword.Trample,
         triggered(entersSelf,
-            Step.ForEach(Each.Objects(Objects.Each(and(creature, not(or(sub("Demon"), sub("Devil"), sub("Imp")))))), "creature", listOf(
-                doing(Effect.FlipCoin(Players.You, bind = "flip", called = false)),
-                Step.If(Condition.Not(Condition.WonFlip("flip")), listOf(Step.Bind(Objects.Bound("creature"), "destroyed"))))),
+            // CR 705.3: the coins flipped together
+            doing(Effect.FlipCoin(Players.You, called = false, forEach = Objects.Each(and(creature, not(or(sub("Demon"), sub("Devil"), sub("Imp"))))),
+                tailsBind = "destroyed")),
             destroy(Objects.Bound("destroyed"))),
     )
 

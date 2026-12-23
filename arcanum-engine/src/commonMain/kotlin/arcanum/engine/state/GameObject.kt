@@ -170,7 +170,14 @@ data class CastFacts(
     // khm chunk 01
     /** The marks its card had as it was cast ("this spell was foretold": a foretold card before it was cast, CR 702.143c). */
     val marksAsCast: List<arcanum.api.ObjectMark> = emptyList(),
+    // cr 15
+    /** Cast prototyped (CR 719.3) for [alternative], another cost than its prototype's mana cost ("without paying its mana cost", escape,
+     * madness); [prototyped] tells of every prototyped spell. */
+    val prototypedAsWell: Boolean = false,
 ) {
+    /** Cast as a prototyped spell (CR 719.3): the spell and the permanent it becomes have its prototype's characteristics (CR 719.3b). */
+    val prototyped: Boolean get() = prototypedAsWell || alternative?.keyword == arcanum.api.Keyword.Prototype.Kind
+
     /** The colour (null: colorless) of the mana the [index]th of [manaSources] made for it. */
     fun manaSourceColor(index: Int): arcanum.api.Color? =
         if (manaSourceColors.isEmpty()) manaSpent.singleOrNull()?.color else manaSourceColors.getOrNull(index)

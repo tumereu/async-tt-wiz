@@ -214,9 +214,11 @@ private fun OptionalCard(play: TableBoard, viewer: String, row: OptionalRow, ins
 @Composable
 private fun RequiredCard(play: TableBoard, viewer: String, cardId: String, cost: CombatCostShown, inspector: ChoiceInspector) {
     val card = choiceCard(play, viewer, "required/$cardId/${cost.label}/${cost.source}", cardId, true, combatName(play, cardId))
+    val locate = LocalBoardLocate.current
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         ChoiceCardFace(card, Modifier.semantics { contentDescription = "${card.name} pays ${cost.label}" }
-            .choiceCardGestures(card.key, tap = {}, hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved))
+            .choiceCardGestures(card.key, tap = { locate.flashOnBattlefield(cardId, "a creature paying a cost to attack or block") },
+                hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved))
         Surface(shape = RoundedCornerShape(6.dp), color = Color.White, border = BorderStroke(1.5.dp, AutotapAmber)) {
             CardText(cost.label, Modifier.padding(horizontal = 4.dp), style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold,
                 color = Color(0xff7a4a00)), maxLines = 1)

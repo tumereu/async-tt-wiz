@@ -149,6 +149,7 @@ internal object Actions {
         act.changingZones = outerChanging + planned.map { it.id }
         val replaced = try { planned.mapNotNull { plan ->
             val o = act.obj(plan.id) ?: return@mapNotNull null
+            if (underLeftPlayer(act, plan)) return@mapNotNull null
             val pm = faceEntering(plan, o) ?: return@mapNotNull null
             // reaudit cr 07, CR 614.12: entering, it is judged by other objects' replacements as it will exist on the battlefield ("Creatures your
             // opponents control enter tapped"): under the player it enters under, face down, as the copy it enters as, back face up; worked out
@@ -215,6 +216,7 @@ internal object Actions {
         // CR 303.4f, g, i: what each Aura put onto the battlefield (not resolving as an Aura spell) will enchant
         // one: "Permanent cards in graveyards can't enter the battlefield": such a card stays where it is (CR 101.2)
         val final = replaced.filterNot { it.to == Zone.Battlefield && act.view()[it.id]?.has { m -> m == Mechanic.CantEnterBattlefield } == true }
+            .filterNot { underLeftPlayer(act, it) }
             .mapNotNull { pm -> faceEntering(pm, act.state.objOrThrow(pm.id)) }
             .mapNotNull { auraEntering(act, it) }
         // cr 03, CR 701.3d, 702.103f: a bestowed Aura attached to a permanent that leaves the battlefield becomes unattached as it leaves and
@@ -1475,6 +1477,12 @@ internal object Actions {
                 if (cause == null) c else c.causedBy(arcanum.engine.change.CausedBy(cause.source, null, cause.controller, cause.item?.id)) })
         }
 
+    // reaudit cr 16
+    /** CR 800.4b: whether [m] would put its object onto the battlefield or the Stack under the control of a player who has left the game:
+     * it stays in its zone. */
+    private fun underLeftPlayer(act: Act, m: PlannedMove): Boolean = (m.to == Zone.Battlefield || m.to == Zone.Stack) &&
+        (m.controller ?: act.obj(m.id)?.owner)?.let { act.state.hasLeft(it) } == true
+
     // ---- Tokens (CR 111)
 
     /**
@@ -1517,7 +1525,8 @@ internal object Actions {
     ): List<List<ObjectId>> {
         var skip = 0
         val prepared = requests.map { r ->
-            prepareTokens(act, cause, r.values, r.count, r.controller, r.tapped, r.attachTo, r.withCounters, fromSpellCopy, skip)
+            // reaudit cr 16, CR 800.4b, d: no token is created under the control of a player who has left the game
+            if (act.state.hasLeft(r.controller)) null else prepareTokens(act, cause, r.values, r.count, r.controller, r.tapped, r.attachTo, r.withCounters, fromSpellCopy, skip)
                 ?.also { p -> skip = (p.tokens.maxOf { it.timestamp } - act.state.nextTimestamp() + 1).toInt() }
         }
         val all = stampedInTurnOrder(act, prepared.flatMap { it?.tokens.orEmpty() })

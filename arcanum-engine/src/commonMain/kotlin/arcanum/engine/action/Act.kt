@@ -151,6 +151,11 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
 
     // ---- Decisions (each asked only when there is a choice, P5)
 
+    // reaudit cr 16
+    /** The Stack item whose instructions are being followed (CR 608.2), whose controller decides who makes a choice of its for a player who
+     * left the game (CR 800.4g); null in other flows. */
+    var resolving: arcanum.engine.state.StackItem? = null
+
     /** Asks [decision] through the [asker]; one of a player who left the game is decided as CR 800.4f–h say
      * ([arcanum.engine.setup.LeftPlayers]): a cost not paid, without asking; the next player, or a player the object's
      * controller chooses first, deciding it. */
@@ -187,7 +192,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     private fun askOf(decision: (DecisionId) -> Decision): Answer {
         if (state.players.none { it.lost }) return asker.ask(decision)
         val first = decision(asker.nextId())
-        return when (val r = arcanum.engine.setup.LeftPlayers.redirect(state, first)) {
+        return when (val r = arcanum.engine.setup.LeftPlayers.redirect(state, first, resolving)) {
             null -> asker.ask(decision)
             // A payment they were making isn't handed to anyone else (CR 800.4f): it stays theirs, for the host
             arcanum.engine.setup.LeftPlayers.Redirect.NotPaid -> if (first is Decision.May) Answer.YesNo(false) else asker.ask(decision)

@@ -58,7 +58,8 @@ internal object ObjectLinks {
         }
         fun existing(ids: List<ObjectId>, self: ObjectId?) = ids.filter { it != self && state.obj(it) != null }
         for (o in state.objects.values) {
-            for ((key, value) in o.linked.values) {
+            for ((kept, value) in o.linked.values) {
+                val key = arcanum.engine.query.GrantedMemory.plainKey(kept)
                 if (key.startsWith("$") || value !is NamedValue.Objects) continue
                 val ids = existing(value.ids, o.id)
                 if (key == arcanum.api.Keyword.Haunt.id) {

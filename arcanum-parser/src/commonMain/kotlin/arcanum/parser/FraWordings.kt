@@ -92,7 +92,8 @@ internal object Fra {
     val THEY_CREATE = Regex("""They create (.+? tokens?)\.""")
     val COUNTER_ON_EACH_OF_TARGETS = Regex("""Put an? (\S+) counter on each of (\w+) or (\w+) target (.+)\.""")
     val PUT_COUNTER_ON_IT_IF = Regex("""Put an? (\S+) counter on it if it's an? (.+)\.""")
-    val RETURN_WITH_ADDITIONAL_COUNTER = Regex("""(Return .+? to the battlefield) with an additional (\S+) counter on it\.""")
+    // war chunk 06: Neoform: also "Put that card onto the battlefield with an additional +1/+1 counter on it."
+    val RETURN_WITH_ADDITIONAL_COUNTER = Regex("""(Return .+? to the battlefield|Put .+? onto the battlefield) with an additional (\S+) counter on it\.""")
     val OWNER_PUTS_TOP_OR_BOTTOM = Regex("""The owner of (up to one )?(other )?target (.+?) puts it on their choice of the top or bottom of their library\.""")
     val DISCARD_REFLEXIVE_TAP_STUN = Regex("""Draw (\w+) cards, then discard (\w+) cards\. When you discard one or more nonland cards this way, tap up to that many target creatures and put a stun counter on each of them\.""")
     val MAY_EXILE_SPELL_AND_NAMED = Regex("""You may exile this spell and (\w+) cards named (.+?) from your graveyard\. If you do, (.+)""")
@@ -143,7 +144,7 @@ internal object Fra {
     val BECOMES_COPY_OF_TARGET_UNTIL_EOT = Regex("""(.+?) becomes a copy of (up to one )?(other |another )?target (.+?) until end of turn(?:, except (?:it|he|she|they) (has .+))?\.""")
     val PUT_COUNTERS_ON_IT = Regex("""Put (a|an|X|two|three) (first strike|double strike|\S+) counters? on (?:it|that creature)\.""") // iko chunk 06b: two-word kinds
     val PUT_COUNTER_ON_EACH_OF_THOSE = Regex("""Put an? (\S+) counter on each of those creatures( you don't control| you control)?\.""")
-    val IT_FIGHTS_TARGET = Regex("""It fights target (.+)\.""")
+    val IT_FIGHTS_TARGET = Regex("""It fights (another )?target (.+)\.""") // xln chunk 03: another
     val LOYALTY_AT_INSTANT_SPEED = Regex("""Until end of turn, you may activate loyalty abilities of (.+?) on any player's turn any time you could cast an instant\.""")
     val IF_SACRIFICE_DEALS_GAIN = Regex("""If (.+?), sacrifice (.+?), it deals (\d+) damage to each opponent, and you gain (\d+) life\.""")
     val ADD_ONE_MANA_OF_THAT_COLOR_FOR_EACH_DIFFERENT = Regex("""Add one mana of that color for each different (power|toughness) among (.+)\.""")
@@ -162,7 +163,8 @@ internal object FraPhrases {
     // stx chunk 07: also "creature that entered the battlefield under your control this turn" (under your control as it entered)
     private val THAT_ENTERED_THIS_TURN = Regex("""(.+?) that entered (?:the battlefield (under your control) )?this turn""")
     // znr chunk 06: also "creature that blocked this turn"
-    private val THAT_ATTACKED_THIS_TURN = Regex("""(.+?) that (attacked|blocked) this turn""")
+    // war chunk 06: also "creature that attacked or blocked this turn"
+    private val THAT_ATTACKED_THIS_TURN = Regex("""(.+?) that (attacked or blocked|attacked|blocked) this turn""")
 
     private val WITH_MV_AT_MOST_VALUE = Regex("""(.+?) with mana value less than or equal to (the .+)""")
 
@@ -185,9 +187,14 @@ internal object FraPhrases {
         }
         THAT_ATTACKED_THIS_TURN.matchEntire(phrase)?.let { m ->
             // znr chunk 06: the blocker of a block, not the attacker it blocked (CR 509.1a)
-            if (m.groupValues[2] == "blocked") return Filters.all(Filters.noun(m.groupValues[1]) ?: return null,
-                ObjectFilter.ThisTurn(EventPattern.Block(ObjectFilter.Any, ObjectFilter.Any), role = arcanum.api.EventRole.Object))
-            return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ThisTurn(EventPattern.Attack(ObjectFilter.Any)))
+            val blocked = ObjectFilter.ThisTurn(EventPattern.Block(ObjectFilter.Any, ObjectFilter.Any), role = arcanum.api.EventRole.Object)
+            val attacked = ObjectFilter.ThisTurn(EventPattern.Attack(ObjectFilter.Any))
+            return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, when (m.groupValues[2]) {
+                "blocked" -> blocked
+                "attacked" -> attacked
+                // war chunk 06: Gideon's Triumph: declared as an attacker or as a blocker this turn (CR 508.1, 509.1)
+                else -> ObjectFilter.Or(listOf(attacked, blocked))
+            })
         }
         return null
     }

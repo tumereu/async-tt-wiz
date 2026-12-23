@@ -342,7 +342,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is ObjectFilter.InZone, is ObjectFilter.AbilityOf, is ObjectFilter.WasCast, is ObjectFilter.WasPaid,
         is ObjectFilter.HasStatus, ObjectFilter.SummoningSick, ObjectFilter.Paired, is ObjectFilter.HasCounter, is ObjectFilter.Targets,
         is ObjectFilter.Blocking, is ObjectFilter.BlockedBy,
-        is ObjectFilter.Attached, is ObjectFilter.ThisTurn -> matches(filter, id) == result
+        is ObjectFilter.Attached, is ObjectFilter.ThisTurn, is ObjectFilter.ThisCombat -> matches(filter, id) == result
         else -> true
     }
 
@@ -361,10 +361,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     /** What the source remembers (D41); after it left its zone, what it remembered then (its last known information,
      * kept by the Stack item or the log): a leaves-the-battlefield ability still finds the cards its linked ability
-     * exiled (CR 607.2a). An ability another object gave reads that object's memory first (m21 fixes: CR 607.1a, 607.2d, [GrantedMemory]). */
+     * exiled (CR 607.2a). An ability another object gave reads that object's memory first (m21 fixes: CR 607.1a, 607.2d, [GrantedMemory]);
+     * one acquired by becoming a copy only what its own pair kept (CR 607.5). */
     private fun selfMemory(key: String): NamedValue? = ctx.enteringMemory?.get(key)
-        ?: GrantedMemory.of(ctx.names)?.let { memoryOf(it, key) }
-        ?: ctx.self?.let { memoryOf(it, key) }
+        ?: GrantedMemory.of(ctx.names)?.let { memoryOf(it, GrantedMemory.key(ctx.names, key)) }
+        ?: ctx.self?.let { memoryOf(it, GrantedMemory.ownKey(ctx.names, key)) }
 
     private fun memoryOf(id: ObjectId, key: String): NamedValue? {
         val o = state.obj(id)
@@ -378,9 +379,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     /** khm: what the object whose ability created the source (an emblem or token) keeps under [key]; after it left its zone, what it kept
      * then (linked abilities on two objects, CR 607.1d). */
     private fun creatorMemory(key: String): NamedValue? = ctx.self?.let { board.createdBy(it) }?.let { creator ->
-        state.obj(creator)?.linked?.get(key) ?: run {
+        // cr 06: or under the pair of the ability that created it, one the creator had acquired (CR 607.5)
+        fun kept(memory: arcanum.engine.state.Bindings) = memory[key] ?: memory.values.entries.lastOrNull { GrantedMemory.plainKey(it.key) == key }?.value
+        state.obj(creator)?.linked?.let(::kept) ?: run {
             board.readingLog()
-            (board.snapshot(creator)?.linked?.takeIf { it.values.isNotEmpty() } ?: Lki.memory(state, creator))?.get(key)
+            (board.snapshot(creator)?.linked?.takeIf { it.values.isNotEmpty() } ?: Lki.memory(state, creator))?.let(::kept)
         }
     }
 
@@ -441,8 +444,10 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val attackers = objects(players.attackers)
             // dmu sweep: one no longer attacking names the player it attacked before it was removed from combat (CR 508.5)
             // The controller of the planeswalker, or the protector of the battle (CR 506.2, 310.9d)
+            // reaudit cr 01: the one defending against it as it began attacking a planeswalker or battle, also once that was removed from
+            // combat (CR 802.2a)
             attackers.mapNotNull { id -> state.combat?.attackers?.firstOrNull { it.id == id } ?: attackedBefore(id) }
-                .mapNotNull { arcanum.engine.combat.Battles.defender(state, ::controllerOf, it.target) }.distinct()
+                .mapNotNull { it.defender ?: arcanum.engine.combat.Battles.defender(state, ::controllerOf, it.target) }.distinct()
         }
         // mom: the player protecting each battle (CR 310.8)
         is Players.ProtectorOf -> objects(players.battles).mapNotNull { state.obj(it)?.protector }.distinct()
@@ -570,7 +575,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // msh: the only creature declared as an attacker in this combat (CR 506.5)
             // mkm: declared as an attacker this combat, still attacking or not (CR 506.4)
             ObjectFilter.AttackedThisCombat -> state.combat != null && state.turn.step != arcanum.api.TurnStep.BeginningOfCombat && declaredThisCombat(id)
-            ObjectFilter.AttackingAlone -> state.combat?.attackers.orEmpty().any { it.id == id } && attackedAlone(id)
+            // reaudit cr 01: CR 506.5: attacking, and no other creature is, whatever was declared
+            ObjectFilter.AttackingAlone -> state.combat?.attackers.orEmpty().map { it.id } == listOf(id)
             // msh: a target of one of these spells or abilities (CR 115.1)
             is ObjectFilter.TargetedBy -> objects(filter.objects).any { item ->
                 state.stackItems[item]?.targets?.values.orEmpty().any { refs -> refs.any { it == TargetRef.Object(id) } }
@@ -671,6 +677,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 toOk && attachmentsOk && toPlayersOk
             }
             is ObjectFilter.ThisTurn -> History.happened(this, filter.event, objectId = id, role = filter.role)
+            is ObjectFilter.ThisCombat -> History.happenedThisCombat(this, filter.event, id, filter.role)
             // tmt: tapped this turn to pay a crew cost of one of the Vehicles (CR 702.122c)
             is ObjectFilter.CrewedThisTurn -> History.crewed(this, id, objects(filter.vehicles).toSet())
             // fin: a Vehicle one of [crew] crewed this turn (CR 702.122b)
@@ -705,7 +712,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 } == true
             }
             is ObjectFilter.SingleTarget -> {
-                val targets = state.stackItems[id]?.targets?.values?.flatten().orEmpty()
+                // cr 05: "targets only a single …" counts the different objects and players (CR 115.9c), "with a single target" each
+                // time one was chosen (CR 115.9a)
+                val targets = state.stackItems[id]?.targets?.values?.flatten().orEmpty().let { if (filter.distinct) it.distinct() else it }
                 targets.size == 1 && (filter.target.let { f -> f == null || (targets[0] as? TargetRef.Object)?.id?.let { matches(f, it) } == true } ||
                     // mh2: "a single permanent or player"
                     filter.players?.let { p -> (targets[0] as? TargetRef.Player)?.id?.let { matches(p, it) } } == true)
@@ -1015,7 +1024,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.TargetsOf -> objects(value.of).sumOf { id -> (state.stackItems[id] ?: ctx.stackItem?.takeIf { it.id == id })?.targets?.values?.sumOf { it.size } ?: 0 }
         Value.EventAmount -> ctx.event?.amount ?: 0
         Value.HighestEventRoll -> ctx.event?.rolls?.maxOrNull() ?: 0 // afr: the highest of the triggering roll's results (CR 706.2)
-        is Value.Quotient -> if (value.divisor <= 0) 0 else value(value.value) / value.divisor
+        // xln chunk 04: "a third of their life, rounded up" (CR 107.1a): rounded towards the larger number, negative values too
+        is Value.Quotient -> if (value.divisor <= 0) 0 else value(value.value).let { if (value.roundUp) -((-it).floorDiv(value.divisor)) else it / value.divisor }
         // sos: "2ˣ" (2⁰ = 1), held to an Int (a game never needs more)
         is Value.Exponential -> {
             var result = 1L
@@ -1191,15 +1201,6 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         val declared = (events[at] as arcanum.engine.change.Change.Combat).after?.attackers.orEmpty()
         if (recorded.isEmpty() && declared.isNotEmpty()) { board.readingPowerToughness(); return declared.sumOf { board.characteristics(it.id)?.power ?: 0 } }
         return recorded.sumOf { it.power }
-    }
-
-    private fun attackedAlone(id: ObjectId): Boolean {
-        val declared = state.eventsOf(state.turn.number).lastOrNull { c ->
-            c is arcanum.engine.change.Change.Combat && arcanum.engine.change.Meaning.AttackersDeclared in c.meanings
-        } as? arcanum.engine.change.Change.Combat ?: return false
-        val before = declared.before?.attackers.orEmpty().map { it.id }.toSet()
-        val now = declared.after?.attackers.orEmpty().filter { it.id !in before }
-        return now.singleOrNull()?.id == id
     }
 
     /** Mana value; X counts its announced value on the Stack (CR 202.3e), also for a spell that has left the Stack and is
@@ -1507,6 +1508,28 @@ internal object History {
     ): Boolean = instances(evaluator, event, turn).any { e ->
         (objectId == null || e.objects.any { (role == null || it.role == role) && objectId in it.ids }) && (player == null || player in e.players)
     }
+
+    /** war chunk 06: whether [event] happened to [objectId] (in [role] when given) during the current combat phase: this turn's events since its
+     * beginning of combat step began (CR 506.1); never outside a combat phase. */
+    fun happenedThisCombat(evaluator: Evaluator, event: arcanum.api.EventPattern, objectId: ObjectId, role: arcanum.api.EventRole?): Boolean {
+        evaluator.board.readingLog()
+        val state = evaluator.board.state
+        if (state.turn.step !in COMBAT_STEPS) return false
+        val events = state.eventsOf(state.turn.number)
+        val began = events.indexOfLast { it is arcanum.engine.change.Change.Step && arcanum.engine.change.Meaning.StepBegan in it.meanings &&
+            it.after.step == arcanum.api.TurnStep.BeginningOfCombat }
+        if (began < 0) return false
+        val back = lastKnown(evaluator)
+        return events.drop(began).any { change ->
+            arcanum.engine.trigger.EventMatcher.instances(back, event, change, history = true).any { e ->
+                e.objects.any { (role == null || it.role == role) && objectId in it.ids }
+            }
+        }
+    }
+
+    /** The steps of a combat phase (CR 506.1). */
+    private val COMBAT_STEPS: Set<arcanum.api.TurnStep> = setOf(arcanum.api.TurnStep.BeginningOfCombat, arcanum.api.TurnStep.DeclareAttackers,
+        arcanum.api.TurnStep.DeclareBlockers, arcanum.api.TurnStep.CombatDamage, arcanum.api.TurnStep.EndOfCombat)
 
     /** How many times [event] happened in [turn] (this turn when null; fra: the previous turn for "last turn"). */
     fun count(evaluator: Evaluator, event: arcanum.api.EventPattern, measure: arcanum.api.Measure, turn: Int? = null): Int {

@@ -91,6 +91,10 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     /** Names bound by the resolving spell's own replacement as it applied ("exile it instead … You may cast that card"): the
      * resolving steps take them after the effect that made the replaced event (CR 614.15). */
     val ownInsteadBinds: MutableMap<String, arcanum.engine.state.NamedValue> = mutableMapOf()
+    // cr 05
+    /** Draws begun so far, each one a card was drawn for, a replacement replaced, or an empty library left undone: the player drew
+     * as far as "if you do" asks (CR 118.11, 118.12, 121.3). */
+    var drawsBegun: Int = 0
 
     private var viewSize = -1
     private var viewLast: Change? = null

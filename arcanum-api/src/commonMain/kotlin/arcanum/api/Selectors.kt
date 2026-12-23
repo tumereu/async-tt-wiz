@@ -248,6 +248,10 @@ sealed interface ObjectFilter {
         // mh2
         /** With [target]: the single target may also be a player matching this ("a spell that targets only a single permanent or player"). */
         val players: PlayerFilter? = null,
+        // cr 05
+        /** Counts the different objects and players targeted, however many times each was chosen ("a spell that targets only a single
+         * creature", CR 115.9c); false: each time a target was chosen counts ("a spell with a single target", CR 115.9a). */
+        val distinct: Boolean = false,
     ) : ObjectFilter
     // gtc chunk 07
     /** A blocking creature that blocks one of [objects] ("creatures blocking it", CR 509.1a). */
@@ -277,8 +281,8 @@ sealed interface ObjectFilter {
     /** It has dealt damage, combat or not, since it became this object (CR 400.7): "as long as it hasn't dealt damage yet". */
     @Serializable @SerialName("has-dealt-damage") data object HasDealtDamage : ObjectFilter
     // msh
-    /** An attacking creature that attacked alone: the only creature declared as an attacker in its combat (CR 506.5, "a
-     * creature you control that's attacking alone"). */
+    /** A creature attacking alone: it is attacking and no other creature is, whatever was declared (CR 506.5, "a creature you control
+     * that's attacking alone", "as long as it's attacking alone"). */
     @Serializable @SerialName("attacking-alone") data object AttackingAlone : ObjectFilter
     // mkm
     /** Declared as an attacker in the current combat, even if since removed from combat ("if Tolsimir attacked this combat",
@@ -333,6 +337,11 @@ sealed interface ObjectFilter {
     /** The card designated as the commander of a player matching [players], or the permanent or spell it is ("your commander", CR 903.3:
      * the designation stays with the card in every zone). In a game without commanders nothing matches. */
     @Serializable @SerialName("commander-of") data class CommanderOf(val players: PlayerFilter) : ObjectFilter
+    // war
+    /** Something happened to it during the current combat phase, in [role] of the event when given, as [ThisTurn] judges it: "creature card in
+     * your graveyard that wasn't put there this combat" is the [EventRole.After] object of a zone change to a graveyard since this combat
+     * phase's beginning of combat step began (CR 506.1, 400.7). Nothing matches outside a combat phase. */
+    @Serializable @SerialName("this-combat") data class ThisCombat(val event: EventPattern, val role: EventRole? = null) : ObjectFilter
 }
 
 /** A subtype written out, or the one chosen under [Chosen.key] (a choice of this resolution or remembered on the source,

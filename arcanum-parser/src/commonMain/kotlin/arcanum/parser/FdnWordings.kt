@@ -4,7 +4,8 @@ package arcanum.parser
 internal object Fdn {
     // chunk 11c; m21 sweep: also plural "spells" and the words after it ("red instant or sorcery spells you cast"), which describe each kind too
     val COLOR_TYPE_OR_TYPE = Regex("""(white|blue|black|red|green) (instant|sorcery|creature|artifact|enchantment|land|planeswalker) or (instant|sorcery|creature|artifact|enchantment|land|planeswalker)( spell| card| spells(?: .+)?)?""")
-    val ADD_WHEN_THAT_MANA_SPENT = Regex("""(\{T\}: Add \{\w\}\.) When that mana is spent to cast an? (.+? spell), (.+)\.""")
+    // xln chunk 03: Primal Wellspring, any mana ("{T}: Add one mana of any color.")
+    val ADD_WHEN_THAT_MANA_SPENT = Regex("""(\{T\}: Add [^.]+\.) When that mana is spent to cast an? (.+? spell), (.+)\.""")
     val YOU_PUT_COUNTERS_ON_SELF = Regex("""you put one or more (\S+) counters on (.+)""")
     val COUNTERS_ARE_PUT_ON = Regex("""one or more (\S+) counters are put on (.+)""")
     // mh3 chunk 08: any cost ("{R}, {T}, Exert this land: Add {R}{R}. If any of that mana is spent on a creature spell, …")
@@ -38,7 +39,7 @@ internal object Fdn {
     val PUT_COUNTER_ON_NAME = Regex("""Put an? (\S+) counter on (.+)\.""")
     // chunk 04
     val DOUBLE_COUNTERS_ON_UP_TO = Regex("""Double the number of each kind of counter on up to (\w+) target (.+)\.""")
-    val MAY_HAVE_IT_FIGHT = Regex("""[Yy]ou may have it fight target (.+)\.""")
+    val MAY_HAVE_IT_FIGHT = Regex("""[Yy]ou may have it fight (another )?target (.+)\.""") // xln chunk 03: another
     val PUT_SELF_FROM_GRAVEYARD_ON_TOP = Regex("""[Pp]ut this card from your graveyard on top of your library\.""")
     // chunk 09b
     val PLAY_NOT_OWNED_WITH_COUNTERS_ANY_TYPE = Regex("""During your turn, you may play cards you don't own with (\S+) counters on them from exile, and mana of any type can be spent to cast those spells\.""")

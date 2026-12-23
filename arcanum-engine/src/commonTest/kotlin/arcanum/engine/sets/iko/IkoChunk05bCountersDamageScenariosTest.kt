@@ -130,7 +130,9 @@ class IkoChunk05bCountersDamageScenariosTest {
             Attack(card(smasher), TargetRef.Player(bob.id)),
             Attack(card(pup), TargetRef.Player(bob.id)),
             Attack(card(boar), TargetRef.Player(carol.id)))))
-        advanceTo(TurnStep.EndOfCombat)
+        advanceTo(TurnStep.CombatDamage)
+        // CR 603.3b: about different players and amounts: Alice orders them
+        assertEquals(2, decision<arcanum.engine.decision.Decision.OrderTriggers>().triggers.size)
         resolveAll()
         expect {
             bob.life shouldBe 11

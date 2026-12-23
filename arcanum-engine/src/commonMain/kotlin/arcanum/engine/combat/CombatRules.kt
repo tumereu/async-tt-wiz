@@ -9,6 +9,7 @@ import arcanum.api.Zone
 import arcanum.engine.casting.Snapshot
 import arcanum.engine.input.Attack
 import arcanum.engine.input.Block
+import arcanum.engine.state.Attacker
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
 import arcanum.engine.state.TargetRef
@@ -47,6 +48,11 @@ internal object CombatRules {
 
     /** The defending player of an attack on [target] (CR 506.2, 310.9d). */
     fun defenderOf(snap: Snapshot, target: TargetRef): PlayerId? = Battles.defender(snap.state, { snap.board.controller(it) }, target)
+
+    // reaudit cr 01
+    /** The defending player for [attack]: the one defending against it as it began attacking a planeswalker or battle, also after that
+     * was removed from combat (CR 506.4c, 802.2a), else the player it attacks. */
+    fun defenderOf(snap: Snapshot, attack: Attacker): PlayerId? = attack.defender ?: defenderOf(snap, attack.target)
 
     /** CR 508.1a, c: [id] could attack [target] (any target when null): an untapped creature [player] controls, not
      * summoning sick unless it has haste (CR 302.6), not restricted (defender, "can't attack"). */
@@ -306,6 +312,9 @@ internal object CombatRules {
             AttackRequirement(null, targets, applied.source).takeIf { snap.state.battlefield.any { id -> targets.any { t -> canAttack(snap, player, id, t) } } }
         }
 
+    /** Creatures that must attack choose among what they could attack; reaudit cr 01: when one of them can't attack alone, others join
+     * as its company (CR 508.1c example, 508.1d: declarations adding creatures without requirements count), as few as it needs;
+     * xln: others also join to obey a requirement on the player. */
     private fun mostObeyedAttack(snap: Snapshot, player: PlayerId, requirements: List<AttackRequirement>): Pair<Int, List<Attack>> {
         val targets = attackTargets(snap, player)
         val required = requirements.mapNotNull { it.creature }.distinct()
@@ -380,8 +389,9 @@ internal object CombatRules {
         if (snap.view[blocker]?.characteristics?.isType(CardType.Battle) == true) return false
         val attack = snap.state.combat?.attackers?.firstOrNull { it.id == attacker } ?: return false
         if (!onBattlefield(snap, attacker)) return false
-        // CR 310.9c: only a battle's protector blocks the creatures attacking it
-        if (defenderOf(snap, attack.target) != player) return false
+        // CR 310.9c: only a battle's protector blocks the creatures attacking it; reaudit cr 01: one whose planeswalker or battle was removed
+        // from combat may still be blocked by the player defending against it (CR 506.4c, 802.2a)
+        if (defenderOf(snap, attack) != player) return false
         val blockerOk = mechanics(snap, blocker).none { applied ->
             val e = snap.evaluator(applied.controller, self = applied.source ?: blocker, names = applied.names)
             when (val m = applied.mechanic) {
@@ -510,7 +520,7 @@ internal object CombatRules {
      * battles (310.9d). */
     fun defendingPlayers(snap: Snapshot): List<PlayerId> {
         val combat = snap.state.combat ?: return emptyList()
-        val players = combat.attackers.mapNotNull { a -> defenderOf(snap, a.target) }.toSet()
+        val players = combat.attackers.mapNotNull { a -> defenderOf(snap, a) }.toSet()
         return snap.state.apnap().filter { it in players && !snap.state.player(it).lost }
     }
 }

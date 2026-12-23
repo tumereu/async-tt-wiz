@@ -454,9 +454,10 @@ internal object Payment {
                     // mkm: an activated ability's cost exiles cards "exiled with" its source: kept as the source's memory as the cost is paid
                     // (CR 607.2a; "Collect evidence 6: …" then "cast a spell from among cards exiled with it")
                     if (!plan.isSpell) recorder.state.obj(plan.sourceId)?.let { source ->
-                        val before = source.linked[it]
+                        val own = arcanum.engine.query.GrantedMemory.ownKey(plan.names, it)
+                        val before = source.linked[own]
                         val linked = NamedValue.Objects(((before as? NamedValue.Objects)?.ids.orEmpty() + after).distinct())
-                        if (linked != before) recorder.record(Change.Memory(plan.sourceId, it, before, linked))
+                        if (linked != before) recorder.record(Change.Memory(plan.sourceId, own, before, linked))
                     }
                 }
             }
@@ -480,7 +481,7 @@ internal object Payment {
             is CostPart.PayLife -> {
                 // CR 119.4: a player can pay life only up to their life total
                 val n = eval.value(part.amount)
-                if (s.player(player).life < n) refuse("Not enough life to pay $n")
+                if (n > 0 && s.player(player).life < n) refuse("Not enough life to pay $n") // cr 05: 0 life can always be paid (CR 118.3b, 119.4b)
                 if (n > 0 && Actions.cantLoseLife(act, player)) refuse("Can't pay life (CR 119.8)") // mh3
                 if (n > 0 && plan.lifeBarred) refuse("Can't pay life to cast spells or activate this ability (CR 119.4)") // dmu fixes
                 if (n > 0) Actions.payLife(act, cause, player, n)
@@ -554,8 +555,9 @@ internal object Payment {
             // mkm fix: the secret choice the source keeps is revealed: no longer marked secret
             is CostPart.RevealChoice -> {
                 val o = recorder.state.obj(plan.sourceId) ?: refuse("It's gone")
-                if (o.linked[part.key] == null) refuse("Nothing was chosen")
-                val key = arcanum.engine.state.Secrets.markerKey(part.key)
+                val own = arcanum.engine.query.GrantedMemory.ownKey(plan.names, part.key)
+                if (o.linked[own] == null) refuse("Nothing was chosen")
+                val key = arcanum.engine.state.Secrets.markerKey(own)
                 o.linked[key]?.let { recorder.record(Change.Memory(o.id, key, it, null)) }
             }
             // blb: the chosen player is recorded with the spell's facts as it becomes cast (CR 702.174a)

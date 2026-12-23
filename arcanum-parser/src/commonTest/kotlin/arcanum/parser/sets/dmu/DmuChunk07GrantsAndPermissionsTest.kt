@@ -310,7 +310,7 @@ class DmuChunk07GrantsAndPermissionsTest {
         """,
     ) parsesTo abilities(
         Keyword.Flying,
-        triggered(on(EventPattern.Cast(and(spellFilter, ObjectFilter.SingleTarget(and(creature, another))), PlayerFilter.Any)),
+        triggered(on(EventPattern.Cast(and(spellFilter, ObjectFilter.SingleTarget(and(creature, another), distinct = true /* reaudit cr 05: CR 115.9c */)), PlayerFilter.Any)),
             Step.May(listOf(doing(Effect.CopySpell(Objects.EventObject(EventRole.Object), Players.You, newTargets = false, forEachCouldTarget = Objects.Self))),
                 player = Players.You)),
     )
@@ -341,7 +341,7 @@ class DmuChunk07GrantsAndPermissionsTest {
         type = "Enchantment",
         text = "Whenever you cast a spell that targets only a single artifact or creature you control, create a token that's a copy of that artifact or creature, except it's not legendary.",
     ) parsesTo abilities(
-        triggered(on(EventPattern.Cast(and(spellFilter, ObjectFilter.SingleTarget(and(or(artifact, creature), you))), PlayerFilter.You)),
+        triggered(on(EventPattern.Cast(and(spellFilter, ObjectFilter.SingleTarget(and(or(artifact, creature), you), distinct = true /* reaudit cr 05: CR 115.9c */)), PlayerFilter.You)),
             doing(Effect.CreateToken(TokenSpec.CopyOf(Objects.EventObject(EventRole.Targeted),
                 listOf(arcanum.api.CopyException.Types(removeSupertypes = listOf(Supertype.Legendary)))), n(1), Players.You))),
     )

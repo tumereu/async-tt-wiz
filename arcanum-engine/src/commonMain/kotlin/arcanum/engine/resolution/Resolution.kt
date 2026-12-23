@@ -209,9 +209,12 @@ internal object Resolution {
             names = names.with(slotName, NamedValue.Targets(legal))
             if (baseName != slotName && names[baseName] == null) names = names.with(baseName, NamedValue.Targets(legal))
         }
-        if (anyTargets && !anyLegal && act.state.obj(item.id)?.bestowed == true) {
-            // CR 702.103e, 608.3b: a bestowed Aura spell whose target is illegal resolves as a creature spell
-            arcanum.engine.sba.StateBasedActions.Bestow.cease(act, item.id)
+        // cr 03, CR 702.103c: a copy of a bestowed Aura spell is one too, by its own cast facts (it has no card)
+        val bestowedCopy = item.kind is StackItemKind.SpellCopy && item.cast?.alternative?.keyword == arcanum.api.Keyword.Bestow.Kind
+        if (anyTargets && !anyLegal && (act.state.obj(item.id)?.bestowed == true || bestowedCopy)) {
+            // CR 702.103e, 608.3b: a bestowed Aura spell whose target is illegal resolves as a creature spell (a copy becomes a token, 608.3f)
+            if (bestowedCopy) act.record(Change.StackItemUpdated(item, item.copy(cast = item.cast?.copy(alternative = null))))
+            else arcanum.engine.sba.StateBasedActions.Bestow.cease(act, item.id)
         } else if (anyTargets && !anyLegal && act.state.obj(item.id)?.let { arcanum.engine.mutate.Mutate.mutating(it) } == true) {
             // CR 702.140b: a mutating creature spell whose target is illegal resolves as a creature spell
         } else if (anyTargets && !anyLegal) {

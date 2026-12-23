@@ -125,6 +125,10 @@ data class TurnState(
     val extraSteps: List<TurnStep> = emptyList(),
     /** An effect ended the turn (CR 725.1): once the resolving object has left the Stack, the game goes straight to the cleanup step. */
     val endingTurn: Boolean = false,
+    // reaudit cr 01
+    /** While this is an extra turn: the active player of the last turn that wasn't one. Extra turns are added directly after a turn
+     * (CR 500.7), so once they are over the turn order goes on from that player. Null: this turn isn't an extra turn. */
+    val orderFrom: PlayerId? = null,
 ) {
     /** [added] phases put directly after the phase under way, before those added earlier (CR 500.8), named by [keys]. */
     fun withExtraPhases(added: List<TurnStep>, keys: List<String?> = emptyList()): TurnState {
@@ -161,6 +165,10 @@ data class CombatState(
     /** CR 509.1h: every defending player has declared blockers, so each attacker is now blocked or unblocked
      * ([Attacker.blocked]); an attacker put onto the battlefield after that is unblocked (CR 508.4d). */
     val blocksDecided: Boolean = false,
+    // reaudit cr 01
+    /** A creature was declared as an attacker or put onto the battlefield attacking in this combat, though it may since have left
+     * it: the declare blockers and combat damage steps happen (CR 508.8). */
+    val hadAttackers: Boolean = false,
 )
 
 /** [id] attacks [target] (a player, planeswalker or battle); [blocked] once blockers are declared (CR 509.1h). */
@@ -172,6 +180,11 @@ data class Attacker(
     val targetRemoved: Boolean = false,
     /** The attacking band it is in (banding, CR 702.22c, e), by the number declared. */
     val band: Int? = null,
+    // reaudit cr 01
+    /** The player defending against it as it began attacking a planeswalker or battle: its controller or protector (CR 506.2, 310.9d).
+     * Should that change, the planeswalker or battle is removed from combat (CR 506.4), and this player stays the defending player for
+     * it (CR 802.2a). Null when it attacks a player. */
+    val defender: PlayerId? = null,
 )
 
 /** [id] blocks [attackers]; [player] is the defending player who declared it (CR 509.1g), null when unknown. */

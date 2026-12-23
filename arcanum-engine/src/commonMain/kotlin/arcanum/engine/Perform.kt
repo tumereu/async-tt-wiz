@@ -176,10 +176,14 @@ internal object Perform {
             Combat.removeWhatLeft(recorder)
             // CR 707.2c: the values a static copy effect grants, fixed as it first applies
             arcanum.engine.view.StaticCopies.keep(recorder)
+            val checked = recorder.changes.size
             (StateBasedActions.check(recorder) as? Progress.Waiting)?.let { return it }
             // CR 104.2a: one player left wins at once; CR 800.4a: in a game that goes on, players who lost leave it
             if (GameEnd.over(recorder.state)) return Progress.Done
             GameEnd.leaveLost(recorder)
+            // CR 704.3, 603.3b: checked again until none is performed, only then triggered abilities go on the Stack; an "until" return
+            // still waiting happens right after its event, before the next check (CR 610.3)
+            if (recorder.changes.size != checked && recorder.state.triggered.none { it.oneShot }) continue
             (Triggers.place(recorder) as? Progress.Waiting)?.let { return it }
             if (recorder.changes.size == before) return Progress.Done
         }

@@ -153,8 +153,11 @@ fun TableInlinePopup(identity: String, viewId: String, anchor: TableBounds?, own
     ownerColor: Color, dismiss: () -> Unit, width: Dp = CardRingGeometry.squareSide.dp,
     height: Dp = CardRingGeometry.squareSide.dp, description: String = "Table context popup",
     title: String = description, switchPage: (Int) -> Unit = {}, sheet: Boolean = false,
-    placement: TableBounds? = null, content: @Composable () -> Unit) {
+    placement: TableBounds? = null,
+    /** STK-262: faded out, still open, while a card it showed flashes on the battlefield. */
+    hidden: Boolean = false, content: @Composable () -> Unit) {
     val guard = remember(identity, viewId) { CardRingInputGuard(uptimeMillis()) }
+    val shown by animateFloatAsState(if (hidden) 0f else 1f, tween(LOCATE_FADE_MILLIS), label = "popup aside")
     val currentSwitch by rememberUpdatedState(switchPage)
     val relay = LocalTableTapRelay.current
     val inputTargets = remember { mutableMapOf<Any, TableBounds>() }
@@ -201,7 +204,7 @@ fun TableInlinePopup(identity: String, viewId: String, anchor: TableBounds?, own
         Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { requestDismiss() }) })
         Layout(content = {
         val popupModifier = Modifier
-            .graphicsLayer { alpha = progress; scaleX = InlinePopupStyle.initialScale + (1 - InlinePopupStyle.initialScale) * progress; scaleY = scaleX }
+            .graphicsLayer { alpha = progress * shown; scaleX = InlinePopupStyle.initialScale + (1 - InlinePopupStyle.initialScale) * progress; scaleY = scaleX }
             .onGloballyPositioned { origin = it.localToScreen(Offset.Zero) }
             // Only registered controls are inside; empty cells and inter-control gaps relay to the table.
             .semantics { contentDescription = if (description == "Card action ring") "Card action grid" else "Context action grid" }
@@ -269,7 +272,9 @@ fun inlinePopupBounds(width: Float, height: Float, anchor: TableBounds, own: Boo
 fun InlinePopupPanel(dismiss: () -> Unit, title: String, width: Dp = 360.dp, height: Dp = 288.dp,
     key: String = title, sheet: Boolean = false,
     /** A sheet's close as a borderless X icon (the Source dialog's, ZON-093) instead of its Close cell. */
-    closeIcon: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    closeIcon: Boolean = false,
+    /** STK-262: faded out a moment while a card it showed flashes on the battlefield ([BoardLocate.peeking]), staying open. */
+    hidden: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     // Opening a card menu from a row clears the toolkit anchor while this panel is still visible.
     // Capture the opening anchor and key by a stable identity (not a count-bearing title) so the
     // input guard does not restart and swallow the row's second tap.
@@ -277,7 +282,7 @@ fun InlinePopupPanel(dismiss: () -> Unit, title: String, width: Dp = 360.dp, hei
     val anchor = remember(key) { current }
     val color = if (anchor.own) OwnTableColor else OpponentTableColor
     TableInlinePopup(key, anchor.id, anchor.bounds, anchor.own, color, dismiss, width, height,
-        description = title, title = title, sheet = sheet) {
+        description = title, title = title, sheet = sheet, hidden = hidden) {
         Column(Modifier.padding(if (sheet) 8.dp else 0.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(if (sheet) 0.dp else 4.dp)) {
             if (sheet) {

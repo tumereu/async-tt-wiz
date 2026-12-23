@@ -331,7 +331,7 @@ class FraChunk11MulticoloredATest {
                 condition = threshold, abilityWord = "Threshold"),
         )
 
-    // CR 603.12
+    // CR 603.12: only when a card was milled (war fixes 3: this encoded it unchecked; an empty library mills nothing, CR 701.17a-b)
     @Test
     fun primevalHexstalker() = card(
         name = "Primeval Hexstalker",
@@ -342,8 +342,10 @@ class FraChunk11MulticoloredATest {
             Menace (This creature can't be blocked except by two or more creatures.)
             When this creature enters, mill four cards. When you do, return target land card from your graveyard to the battlefield tapped. (To mill four cards, put the top four cards of your library into your graveyard.)
         """,
-    ) parsesTo abilities(Keyword.Menace, triggered(entersSelf, mill(4), Step.Do(Effect.ReflexiveTrigger(Instructions(
-            targets = listOf(slot("card", and(land, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))), steps = listOf(move(target("card"), Zone.Battlefield, tapped = true)))))))
+    ) parsesTo abilities(Keyword.Menace, triggered(entersSelf, Step.Do(Effect.Mill(Players.You, n(4), postBind = "done this way")),
+        Step.If(Condition.NonEmpty("done this way"), then = listOf(Step.Do(Effect.ReflexiveTrigger(Instructions(
+            targets = listOf(slot("card", and(land, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+            steps = listOf(move(target("card"), Zone.Battlefield, tapped = true)))))))))
 
     // CR 122.1h
     @Test

@@ -2194,10 +2194,9 @@ class GameDevice(
         return null
     }
 
-    /** Under Auto-skip, the only answer to [d] (§2). Never the order of triggers (STK-030, owner 2026-11-06): the engine
-     * lists one order of the many there are, and asks only when the triggers differ, so their player always orders them. Nor
-     * a selection up to a total (CR 701.59a): the engine lists a working sample of them, and which cards go is theirs to confirm.
-     * SYS-209: a mana payment of several ways only with Autotap on (its suggestion). */
+    /** Under Auto-skip, the only answer to [d] (§2). The order of triggers only when every order ends the same (STK-185, owner
+     * 2026-12-23: [TriggerOrders]). Never a selection up to a total (CR 701.59a): the engine lists a working sample of them, and
+     * which cards go is theirs to confirm. SYS-209: a mana payment of several ways only with Autotap on (its suggestion). */
     private fun oneAnswer(s: GameState, d: Decision, m: GameModel = model): Input? =
         if (settings.mode != ResponseMode.AutoSkip) null else quickJudged(m, d, "the player's own", autotap = settings.autotap)
 

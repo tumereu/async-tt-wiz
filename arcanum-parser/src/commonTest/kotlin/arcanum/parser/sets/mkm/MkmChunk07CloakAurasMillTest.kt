@@ -322,9 +322,11 @@ class MkmChunk07CloakAurasMillTest {
         Ability.Triggered(Trigger.On(EventPattern.ZoneChange(creature, from = Zone.Battlefield, to = Zone.Graveyard), oneOrMore = true), Instructions(steps = listOf(
             mill(1),
             counters(Objects.Self, 1, CounterKind.Named("bloodstain")),
+            // war fixes 2: the reflexive trigger checks that it was sacrificed (CR 603.12, 701.21a); this encoded it unchecked
             ifThen(Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(CounterKind.Named("bloodstain"), atLeast = 5)),
-                sacrificeIt,
-                reflexive(move(target("card"), Zone.Hand), targets = listOf(slot("card", inYourGraveyard(creature))))),
+                Step.Do(Effect.Sacrifice(Objects.Self, postBind = "sacrificed", by = Players.You)),
+                ifThen(Condition.NonEmpty("sacrificed"),
+                    reflexive(move(target("card"), Zone.Hand), targets = listOf(slot("card", inYourGraveyard(creature)))))),
         ))),
     )
 

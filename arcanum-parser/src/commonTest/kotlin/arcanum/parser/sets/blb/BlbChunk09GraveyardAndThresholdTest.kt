@@ -350,7 +350,8 @@ class BlbChunk09GraveyardAndThresholdTest {
         )),
     )
 
-    // CR 603.12: "When you do" after milling; X read as the reflexive trigger resolves
+    // CR 603.12: "When you do" after milling, only when a card was milled (war fixes 3: this encoded it unchecked; an empty library mills
+    // nothing, CR 701.17a-b); X read as the reflexive trigger resolves
     @Test
     fun fennicksSentries() = card(
         name = "Fennick's Sentries",
@@ -362,12 +363,12 @@ class BlbChunk09GraveyardAndThresholdTest {
         run {
             val greatest = Value.Of(NumericProperty.ManaValue, Objects.Each(yourGraveyardCards), Combine.Greatest)
             whenThisEnters(
-                Step.Do(Effect.Mill(Players.You, one(3))),
-                Step.Do(Effect.ReflexiveTrigger(Instructions(
+                Step.Do(Effect.Mill(Players.You, one(3), postBind = "done this way")),
+                Step.If(Condition.NonEmpty("done this way"), then = listOf(Step.Do(Effect.ReflexiveTrigger(Instructions(
                     targets = listOf(slot("creature", ObjectFilter.And(listOf(creature, opponents)))),
                     steps = listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ModifyPowerToughness(Value.Times(greatest, -1), Value.Times(greatest, -1))),
                         Affected.Objects(Objects.Target("creature")), Duration.EndOfTurn))),
-                ))),
+                ))))),
             )
         },
     )

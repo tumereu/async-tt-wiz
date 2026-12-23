@@ -117,6 +117,7 @@ fun RevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Reveal, nam
     if (reveal.answers != null) return PerObjectRevealPanel(play, viewer, reveal, names, dismiss)
     var hidden by remember(reveal) { mutableStateOf(false) }
     val inspector = remember(reveal) { ChoiceInspector() }
+    val locate = LocalBoardLocate.current
     val source = reveal.source?.let { choiceCard(play, viewer, "reveal-source/${it.value}", it.value, true, reveal.sourceName ?: "") }
     val sourceName = reveal.sourceName ?: source?.name?.takeIf { source.cardId != null }
     val cards = reveal.cards.mapIndexed { i, card -> choiceCard(play, viewer, "reveal/$i/${card.value}", card.value, true, "A card") }
@@ -151,7 +152,9 @@ fun RevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Reveal, nam
                 // HIS-110 (owner, 2026-11-07): the revealed cards at the hand's card size, wrapping (the panel scrolls)
                 WishPanelCards(cards.size, choiceCardSize(CardArea.HAND).first, 6.dp)
                 // STK-245: a card picked at random right after has a border of its own
-                for ((i, card) in cards.withIndex()) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = {},
+                // STK-262: a revealed card that is on the battlefield flashes there at a tap
+                for ((i, card) in cards.withIndex()) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key,
+                    tap = { locate.flashOnBattlefield(card.cardId, "a card of a reveal panel") },
                     hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), area = CardArea.HAND,
                     selected = reveal.cards[i] in reveal.random, ring = LocalRandomPickColor.current, ringWord = RANDOM_WORD)
             }

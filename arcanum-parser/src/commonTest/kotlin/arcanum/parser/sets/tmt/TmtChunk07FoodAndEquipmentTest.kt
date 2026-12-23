@@ -260,7 +260,10 @@ class TmtChunk07FoodAndEquipmentTest {
         equip("{R}"),
     )
 
-    // CR 603.12: the fight is a reflexive trigger with its own target
+    private val attachedToTheTarget = Condition.Exists(and(ObjectFilter.Is(Objects.Self), ObjectFilter.Attached(to = target("creature"))), atLeast = 1)
+
+    // CR 603.12: the fight is a reflexive trigger with its own target, only when the Equipment was attached (war fixes 2: this encoded it
+    // unchecked; not once it left the battlefield, nor when already attached there, CR 701.3b)
     @Test
     fun neonNunchaku() = card(
         name = "Neon Nunchaku",
@@ -273,8 +276,10 @@ class TmtChunk07FoodAndEquipmentTest {
         """,
     ) parsesTo abilities(
         triggered(entersSelf,
-            doing(Effect.Attach(Objects.Self, Recipients(objects = target("creature")))),
-            reflexive(doing(Effect.Fight(equipped, target("other creature"))), targets = listOf(slot("other creature", creatureOpponentControls, min = 0))),
+            Step.If(Condition.Not(attachedToTheTarget), then = listOf(
+                doing(Effect.Attach(Objects.Self, Recipients(objects = target("creature")))),
+                Step.If(attachedToTheTarget, then = listOf(
+                    reflexive(doing(Effect.Fight(equipped, target("other creature"))), targets = listOf(slot("other creature", creatureOpponentControls, min = 0))))))),
             targets = listOf(slot("creature", creatureYouControl))),
         static(pt(1, 1), has(Keyword.Trample), affects = equipped),
         equip("{3}"),

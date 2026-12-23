@@ -258,6 +258,9 @@ The definition model (overview in `Definitions.kt`):
 - Dominaria (set `dom`): `Effect.FlipCoin.called` (false for flips where only heads or tails matters: nobody wins or loses them,
   so "whenever you win a coin flip" doesn't trigger, and `Value.FlipsWon`/`FlipsLost` and `Condition.WonFlip` count heads and
   tails; the engine's `GameEvent.CoinFlipped.called` says the same, CR 705.2).
+- Guilds of Ravnica (set `grn`): `ObjectFilter.CouldBeTargetedBy` ("other creatures that spell could target": a legal target for
+  each of its targets, CR 707.10d) and `Instructions.announcedChoices` with `AnnouncedChoice` ("X target creatures of the creature
+  type of your choice": the type chosen as the spell is cast, after X and before the targets, CR 601.2c).
 - Comprehensive Rules fixes: `EventPattern.ZoneChange.asPut` (the object as it is in the zone it was put into: descend's "a
   permanent card put into your graveyard" is the card there, not a face-down 2/2 that died, CR 700.11, 110.4a).
 
@@ -267,7 +270,9 @@ definitions; the runtime types they describe (object ids, Stack items and
 sequences, effect objects, ledgers, tagged events, timestamps) belong to the engine
 API (`arcanum-engine`). `DefinitionChecks.problems` reports definitions the
 types allow but the model forbids; `DefinitionChecks.unusedTargetSlots` lists an ability's
-target slots nothing in it reads (the parser leaves such a reading unread, CR 115.1a).
+target slots nothing in it reads (the parser leaves such a reading unread, CR 115.1a), and
+`DefinitionChecks.readsEventPlayerWithoutEvent` finds a spell or activated ability reading an event's player, which it
+has none of (likewise unread, CR 603.2, 608.2c).
 Types are sealed hierarchies rather than enums with values (owner preference).
 A field has a default only when the default is empty or absent (`null`, `false`, an empty list, `0` meaning none):
 who, how many and which objects are always written out (D51).

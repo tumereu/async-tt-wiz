@@ -21,7 +21,7 @@ class ThbChunk12CostsAndRestrictionsTest {
         """,
     ) parsesTo abilities(
         activated(cost(tap), doing(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse("{C}{C}")!!),
-            restriction = or(and(spellFilter, artifact), ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = artifact))), Players.You))),
+            restriction = or(and(spellFilter, artifact), ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = and(artifact, permanentFilter)))), Players.You))),
         static(has(Keyword.Flying, Keyword.Haste), affects = Objects.Each(and(ObjectFilter.Attached(attachments = equipment), creature, you))),
     )
 

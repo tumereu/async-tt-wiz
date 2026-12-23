@@ -111,6 +111,12 @@ data class CastWay(
     // gtc
     /** Both halves of a split card with fuse cast from the hand as one spell (CR 702.102a), [face] 0. */
     val fused: Boolean = false,
+    // cr 15
+    /** Cast prototyped as well (CR 719.3) for an [alternative] cost other than its own prototype's: prototype is another set of
+     * characteristics, no alternative cost, so another alternative cost may be paid for the prototyped spell (CR 118.9a, 702.160a). Cast
+     * prototyped for its prototype's mana cost, or under a permission's or effect's own cost, [alternative] is the prototype ability and
+     * this is false. */
+    val prototyped: Boolean = false,
 )
 
 /** Which [arcanum.api.Mechanic.MayPlay] lets a card be played: one in a static ability of [source], or in effect

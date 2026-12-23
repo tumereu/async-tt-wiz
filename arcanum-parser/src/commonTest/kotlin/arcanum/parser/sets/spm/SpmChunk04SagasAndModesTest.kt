@@ -205,8 +205,10 @@ class SpmChunk04SagasAndModesTest {
     ) parsesTo abilities(
         triggered(
             Trigger.Chapter(listOf(1)),
-            doing(Effect.Mill(players = Players.You, count = n(5))),
-            doing(Effect.ReflexiveTrigger(
+            // CR 603.12, 701.17a-b: the reflexive trigger only when a card was milled (war fixes 3: this encoded it unchecked; an empty
+            // library mills nothing)
+            doing(Effect.Mill(players = Players.You, count = n(5), postBind = "done this way")),
+            Step.If(Condition.NonEmpty("done this way"), then = listOf(doing(Effect.ReflexiveTrigger(
                     Instructions(
                         targets = listOf(slot("creature", creature)),
                         steps = listOf(
@@ -221,7 +223,7 @@ class SpmChunk04SagasAndModesTest {
                                 )),
                         ),
                     ),
-                )),
+                )))),
         ),
         triggered(
             Trigger.Chapter(listOf(2)),

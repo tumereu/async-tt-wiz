@@ -36,7 +36,8 @@ import kotlinx.serialization.json.jsonPrimitive
  * - event-scoped mechanics (replacement, prevention, cost change, extra triggers) given an `affects`, in static
  *   abilities and in effects;
  * - the "affected object/player" reference outside a static ability's or effect's mechanics;
- * - a target slot declared in an ability that nothing in it reads ([unusedTargetSlots]).
+ * - a target slot declared in an ability that nothing in it reads ([unusedTargetSlots]);
+ * - an event's player read in a spell or activated ability, which has no event ([readsEventPlayerWithoutEvent]).
  *
  * The checks walk the definition's JSON form, so they see every nested part without a visitor per type.
  */
@@ -97,6 +98,22 @@ object DefinitionChecks {
      * Reads are [Objects.Target], [Players.Target], [Recipients.target], [Condition.TargetsLegal] and a keyword action's slot. */
     fun unusedTargetSlots(ability: Ability): List<String> =
         unusedSlots(json.encodeToJsonElement(Ability.serializer(), ability))
+
+    /** war fixes: whether [ability], a spell or activated ability (it has no trigger event), reads the event's player ([Players.EventPlayer],
+     * a triggered ability's "that player") outside the parts nested in it that have an event of their own (a trigger it creates or grants; a
+     * replacement, prevention or other mechanic watching an event). With no event, "that player" means a player its text named before (a
+     * target's controller, each opponent in turn, CR 608.2c), never an event's (CR 603.2): such a reading names nobody. */
+    fun readsEventPlayerWithoutEvent(ability: Ability): Boolean =
+        (ability is Ability.Spell || ability is Ability.Activated) && readsEventPlayer(json.encodeToJsonElement(Ability.serializer(), ability))
+
+    private val eventPlayer: JsonElement by lazy { json.encodeToJsonElement(Players.serializer(), Players.EventPlayer) }
+
+    private fun readsEventPlayer(e: JsonElement): Boolean = when {
+        e == eventPlayer -> true
+        e is JsonObject -> "trigger" !in e && "event" !in e && e.values.any(::readsEventPlayer)
+        e is JsonArray -> e.any(::readsEventPlayer)
+        else -> false
+    }
 
     private fun unusedSlots(tree: JsonElement): List<String> {
         val declared = mutableListOf<String>()
@@ -365,6 +382,10 @@ object DefinitionChecks {
                 // The Stack item holds the cost names: a cost reduction can read them ("for each card exiled this way").
                 else -> check(ability, costNames)
             }
+            // war fixes: an event's player in the card's own spell or activated ability, which has no event (CR 603.2, 608.2c); an ability a
+            // triggered ability grants may keep its event's player (the names frozen when granted)
+            if (ability.typeName() in setOf("spell", "activated") && readsEventPlayer(ability))
+                found += "$name: \"that player\" is an event's player in an ability with no event"
         }
     }
 

@@ -14352,6 +14352,17 @@ internal class Sentences(
             val amount = gtcValue(m.groupValues[3], context) ?: return@let
             val targets = context.targets.size
             val to = gtcRecipients(m.groupValues[2], context) ?: run { while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex); return@let }
+            // war fixes: "Typhoon deals damage to each opponent equal to the number of Islands that player controls.": "that player" is each of
+            // those players in turn (the phrase table read an event's player: none in a spell, another player in a trigger), all of the damage
+            // dealt at once (CR 608.2c, 608.2e)
+            val each = to.players as? Players.Each
+            if (each != null && to.objects == null && to.target == null && Blb.THAT_PLAYER_WORDS.containsMatchIn(m.groupValues[3]) &&
+                amount.toString().contains("EventPlayer")) {
+                val player = Players.Bound("player")
+                val per = Instructions(steps = listOf(Step.Do(Effect.DealDamage(Recipients(players = player), amount, source = source)))).withThatPlayer(player)
+                if (per.steps.toString().contains("EventPlayer")) return@let
+                return listOf(Step.ForEach(arcanum.api.Each.Players(each), bind = "player", together = true, steps = per.steps))
+            }
             return listOf(Step.Do(Effect.DealDamage(to, amount, source = source)))
         }
         // gtc chunk 09: "Homing Lightning deals 4 damage to target creature and each other creature with the same name as that
@@ -20580,6 +20591,8 @@ internal class Sentences(
         val IF_THAT_HAD_POWER = Regex("""If that creature had power (\d+) or (less|greater), (.+)""")
         val RETURN_OTHER_TARGET_TO_HAND = Regex("""[Rr]eturn (another|up to one other) target (.+) to its owner's hand\.""")
         val RETURN_ANOTHER_IF_YOU_DO = Regex("""[Rr]eturn another (.+) to its owner's hand\. If you do, (.+)""")
+        /** war fixes: "that player" inside a phrase ("the number of Islands that player controls", "that player's hand"). */
+        val THAT_PLAYER_WORDS = Regex("""(?<!\w)that player(?!\w)""", RegexOption.IGNORE_CASE)
         val DEALS_DAMAGE_TO_EACH_PLAYER_EQUAL = Regex("""(.+) deals damage to each player equal to the number of (.+) that player controls\.""")
         val TARGET_CANT_BLOCK_THIS_TURN = Regex("""Target (.+) can't block this turn\.""")
         val AND_YOU_GAIN_LIFE = Regex("""(.+) and you gain (\d+) life\.""")
@@ -24232,7 +24245,12 @@ internal class Sentences(
             val other = Filters.noun(m.groupValues[2]) ?: return null
             val reflexive = Instructions(targets = listOf(tmtSlot("other " + Filters.slotName(m.groupValues[2]), other, min = 0)),
                 steps = listOf(Step.Do(Effect.Fight(Objects.AttachedTo(Objects.Self), Objects.Target("other " + Filters.slotName(m.groupValues[2]))))))
-            return listOf(Step.Do(Effect.Attach(Objects.Self, Recipients(objects = Objects.Target(name)))), Step.Do(Effect.ReflexiveTrigger(reflexive)))
+            // war fixes 2: only when it was attached: not once it left the battlefield (nothing to attach), nor when it was already attached to that
+            // creature (the attach does nothing, CR 701.3b): no attach, no event, no trigger (CR 603.12)
+            val attachedThere = arcanum.api.Condition.Exists(Filters.all(ObjectFilter.Is(Objects.Self), ObjectFilter.Attached(to = Objects.Target(name))), atLeast = 1)
+            return listOf(Step.If(arcanum.api.Condition.Not(attachedThere), then = listOf(
+                Step.Do(Effect.Attach(Objects.Self, Recipients(objects = Objects.Target(name)))),
+                Step.If(attachedThere, then = listOf(Step.Do(Effect.ReflexiveTrigger(reflexive)))))))
         }
         // tmt chunk 07: "Choose target artifact card in your graveyard. Return it to the battlefield if it's an artifact creature card.
         // Otherwise, return it to the battlefield and it's a 3/3 Robot artifact creature with flying." (CR 611.2e)
@@ -27603,7 +27621,10 @@ internal class Sentences(
             val objects = (if (m.groupValues[1] == "it") (condition as? arcanum.api.Condition.ObjectMatches)?.objects
                 else fraObjects(m.groupValues[1], context)) ?: return@let
             val reflexive = instructions(m.groupValues[3]) ?: return@let
-            return listOf(Step.If(condition, then = listOf(Step.Do(Effect.Sacrifice(objects, by = Players.You)), Step.Do(Effect.ReflexiveTrigger(reflexive)))))
+            // war fixes: only when it was sacrificed: not once it left the battlefield, nor while another player controls it (you can sacrifice
+            // only what you control, CR 701.21a): no sacrifice, no event, no trigger (CR 603.12)
+            return listOf(Step.If(condition, then = listOf(Step.Do(Effect.Sacrifice(objects, postBind = "sacrificed", by = Players.You)),
+                Step.If(arcanum.api.Condition.NonEmpty("sacrificed"), then = listOf(Step.Do(Effect.ReflexiveTrigger(reflexive)))))))
         }
         // mkm chunk 06: "Creature cards in your graveyard gain "You may cast this card from your graveyard" until end of turn." (the cards there as it
         // resolves, CR 611.2c; the ability works in the graveyard, CR 113.6f)
@@ -42828,6 +42849,24 @@ private fun Instructions.withThatPlayer(player: Players): Instructions {
     val encoded = json.encodeToJsonElement(Instructions.serializer(), this)
     val replaced = replace(encoded)
     return if (replaced == encoded) this else json.decodeFromJsonElement(Instructions.serializer(), replaced)
+}
+
+/** war fixes: a spell or activated ability (no event) whose "that player" was read as an event's player, with that player as the controller of
+ * the one object target whose words name the player controlling it ("Destroy target creature an opponent controls. Each other creature that
+ * player controls gets -2/-0 until end of turn.": the opponent who controlled it, as it last existed, CR 608.2c, 608.2h); null when no one
+ * target does (with no event, "that player" has no other meaning, CR 603.2): the reading names nobody and stays unread. */
+internal fun thatPlayerAsTargetController(ability: Ability): Ability? {
+    val instructions = (ability as? Ability.Spell)?.instructions ?: (ability as? Ability.Activated)?.instructions ?: return null
+    fun namesController(filter: ObjectFilter): Boolean = when (filter) {
+        is ObjectFilter.ControlledBy -> filter.players != PlayerFilter.You &&
+            !kotlinx.serialization.json.Json.encodeToString(PlayerFilter.serializer(), filter.players).contains("\"event-player\"")
+        is ObjectFilter.And -> filter.all.any(::namesController)
+        else -> false
+    }
+    val slot = instructions.targets.filter { ((it.what as? TargetKind.Objects)?.filter)?.let(::namesController) == true }.singleOrNull() ?: return null
+    val replaced = instructions.withThatPlayer(Players.ControllerOf(Objects.Target(slot.name)))
+    val fixed = if (ability is Ability.Spell) ability.copy(instructions = replaced) else (ability as Ability.Activated).copy(instructions = replaced)
+    return fixed.takeUnless { arcanum.api.DefinitionChecks.readsEventPlayerWithoutEvent(it) }
 }
 
 /** "[steps] unless [payer] pays [cost]" (CR 118.12a): the payer may pay; if they didn't, [steps] happen (D52). The

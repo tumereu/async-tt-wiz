@@ -72,8 +72,8 @@ class CatalogRepository(private val directory: File, private val openDriver: (Fi
 
     /** The token printing a token Automatum makes is drawn with ([TokenArtMatch]), null for the plain frame or
      * without card records. Worker-only. */
-    override fun tokenArt(face: DefinitionFace, sourceName: String?, sourcePrintingId: String?): CatalogPrinting? = synchronized(lock) {
-        activeFile()?.let { file -> CatalogIndex(openDriver(file)).use { it.tokenArt(face, sourceName, sourcePrintingId) } }
+    override fun tokenArt(face: DefinitionFace, sourceName: String?, sourcePrintingId: String?, why: ((String) -> Unit)?): CatalogPrinting? = synchronized(lock) {
+        activeFile()?.let { file -> CatalogIndex(openDriver(file)).use { it.tokenArt(face, sourceName, sourcePrintingId, why) } }
     }
 
     /** TRN-053 (owner gallery review 2026-11-06): the scryfall id of the picture of the emblem printing whose rules text
@@ -390,7 +390,7 @@ class CatalogIndex internal constructor(driver: SqlDriver) : app.cash.sqldelight
      * card that made it ([sourcePrintingId]'s own links and the tokens listing [sourceName]), else among all tokens of
      * the token's name; ties prefer the set of the source's printing.
      */
-    internal fun tokenArt(face: DefinitionFace, sourceName: String?, sourcePrintingId: String?): CatalogPrinting? {
+    internal fun tokenArt(face: DefinitionFace, sourceName: String?, sourcePrintingId: String?, why: ((String) -> Unit)? = null): CatalogPrinting? {
         fun dated(rows: List<CatalogPrinting>) = rows.map { it.copy(releaseDate = releaseDates[it.set].orEmpty()) }
         val sources = listOfNotNull(sourcePrintingId, sourceName?.lowercase(Locale.ROOT)).distinct()
         val related = if (sources.isEmpty() || !hasTokenRelations()) emptyList() else dated(rows(
@@ -401,7 +401,7 @@ class CatalogIndex internal constructor(driver: SqlDriver) : app.cash.sqldelight
         val named = dated(rows("SELECT * FROM printing WHERE token=1 AND (normalized=? OR normalized LIKE ? OR normalized LIKE ?)",
             listOf(wanted, "$wanted // %", "% // $wanted"), enrich = false))
         val set = sourcePrintingId?.let { printing(it)?.set }
-        return TokenArtMatch.best(face, set, related, named)
+        return TokenArtMatch.best(face, set, related, named, why)
     }
 
     /** The newest emblem printing (a token record with layout "emblem") with a picture whose rules text is [text]. */

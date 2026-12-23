@@ -61,16 +61,17 @@ internal object DayNight {
     fun check(act: Act, view: View) {
         val state = act.state
         fun has(id: arcanum.engine.state.ObjectId, keyword: Keyword) = view[id]?.characteristics?.abilities.orEmpty().any { it.ability == keyword }
-        val daybound = state.battlefield.filter { has(it, Keyword.Daybound) }
-        val nightbound = state.battlefield.filter { has(it, Keyword.Nightbound) }
+        val daybound = state.phasedIn.filter { has(it, Keyword.Daybound) }
+        val nightbound = state.phasedIn.filter { has(it, Keyword.Nightbound) }
         if (of(state) == 0) {
             if (daybound.isNotEmpty()) set(act.recorder, Evaluator.DAY)
             else if (nightbound.isNotEmpty()) set(act.recorder, Evaluator.NIGHT)
         }
         val night = of(state) == Evaluator.NIGHT
         val day = of(state) == Evaluator.DAY
-        (if (night) daybound.filter { state.obj(it)?.face == 0 } else emptyList()).plus(
-            if (day) nightbound.filter { state.obj(it)?.face == 1 } else emptyList()).forEach { id ->
+        // reaudit cr 10, CR 613.7m: transforming together, they get their new timestamps in APNAP order
+        arcanum.engine.action.Actions.inTimestampOrder(state, (if (night) daybound.filter { state.obj(it)?.face == 0 } else emptyList()).plus(
+            if (day) nightbound.filter { state.obj(it)?.face == 1 } else emptyList()), act::controllerOf).forEach { id ->
             val o = state.objOrThrow(id)
             if (o.definition.layout != Layout.Transform || o.definition.faces.size < 2) return@forEach
             if (view[id]?.has { it == arcanum.api.Mechanic.CantTransform } == true) return@forEach // CR 701.27, 101.2

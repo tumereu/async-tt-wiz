@@ -1197,6 +1197,8 @@ internal object Events {
         YOU_CAST_SPELL_WITH.matchEntire(text)?.let { m -> return EventPattern.Cast(Filters.spellKind(m.groupValues[1] + " " + m.groupValues[2]) ?: return null, by = PlayerFilter.You) }
         if (text == "you gain life") return EventPattern.GainLife(PlayerFilter.You)
         if (text == "you lose life") return EventPattern.LoseLife(PlayerFilter.You)
+        // rna chunk 07b: Font of Agonies: "you pay life" (as a cost or for an effect, its amount the life paid, CR 119.4)
+        if (text == "you pay life") return EventPattern.PayLife(PlayerFilter.You)
         // mom chunk 02: "a source deals damage to Rona" (any source, CR 120.1)
         A_SOURCE_DEALS_DAMAGE_TO_OBJECT.matchEntire(text)?.let { m ->
             subject(m.groupValues[1], self)?.let { return EventPattern.Damage(ObjectFilter.Any, arcanum.api.RecipientFilter(objects = it)) }

@@ -289,11 +289,14 @@ class CastFlow private constructor(
 
         /** ZON-107, ZON-108 (owner playtest 2026-11-19, N9): what [cast]'s permission adds to its way's name: the card's own
          * permission ability by its printed text ("Flashback {R}"); nothing for a permission without an ability of the card's
-         * (an Adventure's card cast from exile, CR 716.3d; another object's or a rule's "you may cast it"), which is a plain
-         * cast from where the card is (its zone badge says where). An own ability whose text can't be found is a fault. */
+         * (an Adventure's card cast from exile, CR 716.3d; another object's or a rule's "you may cast it": a foretold or plotted
+         * card's, CR 702.143a, 702.170d), which is a plain cast from where the card is (its zone badge says where). An own
+         * ability whose text can't be found is a fault. */
         fun permissionPart(definition: CardDefinition?, cast: Input.Cast): String? {
             val permission = cast.way.permission ?: return null
             if (permission.source != cast.card || permission.ability == null) return null
+            // Problem reports GNSKNT, 8BQ8T5: a mark's permission (foretold, plotted) has a rule's origin, no text of the card's
+            if (permission.ability is AbilityOrigin.Rule) return null
             return permissionText(definition, cast) ?: unnamedWay("own permission ability without its text", definition, cast)
         }
 

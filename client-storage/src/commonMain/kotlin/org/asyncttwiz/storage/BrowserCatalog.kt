@@ -57,8 +57,8 @@ class BrowserCardRecords : CardCatalog, CatalogSnapshots {
     override fun unsupported(printingIds: Collection<String>): Set<String>? = current?.unsupported(printingIds)
     override fun unsupportedPictures(scryfallIds: Collection<String>): Set<String>? = current?.unsupportedPictures(scryfallIds)
     override fun cards(printingIds: Collection<String>): Map<String, List<CatalogPrinting>> = current?.cards(printingIds).orEmpty()
-    override fun tokenArt(face: DefinitionFace, sourceName: String?, sourcePrintingId: String?): CatalogPrinting? =
-        current?.tokenArt(face, sourceName, sourcePrintingId)
+    override fun tokenArt(face: DefinitionFace, sourceName: String?, sourcePrintingId: String?, why: ((String) -> Unit)?): CatalogPrinting? =
+        current?.tokenArt(face, sourceName, sourcePrintingId, why)
     override fun emblemArt(text: String): String? = current?.emblemArt(text)
     override fun avatarChoices(query: String, previous: List<CatalogAvatar>): List<CatalogAvatar> =
         current?.avatarChoices(query, previous).orEmpty()

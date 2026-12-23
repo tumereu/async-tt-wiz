@@ -111,10 +111,21 @@ class EngineBoardValues constructor(
         else -> HandPlays.NONE
     }.also { handPlays = it }
 
-    /** ZON-079: the cards from other zones the hand row shows on this board. */
+    /** ZON-079: the cards from other zones the hand row shows on this board, each with its ways and the permission each casts it
+     * under (ZON-108, problem reports GNSKNT, 8BQ8T5: a rule's, a foretold card's, names nothing of the card's). */
     private fun logOffZone(plays: HandPlays) {
         if (plays.offZone.isNotEmpty()) AppLog.info("automatum", "Hand row from other zones on ${board.board.turn.number}: " +
-            plays.offZone.joinToString { id -> "$id (${board.board.cards.singleOrNull { it.id == id }?.containerId})" })
+            plays.offZone.joinToString { id -> "$id (${board.board.cards.singleOrNull { it.id == id }?.containerId}): " +
+                plays.of(id).joinToString(" | ") { way(it) }.ifEmpty { "no way" } })
+    }
+
+    /** A way of [logOffZone]'s, in a few words: "cast face 0 under Rule(name=foretold)", "play", "activate Printed(face=0, index=1)". */
+    private fun way(input: arcanum.engine.input.Input): String = when (input) {
+        is arcanum.engine.input.Input.Cast -> "cast face ${input.way.face}" + (input.way.alternative?.let { " for $it" } ?: "") +
+            (input.way.permission?.let { p -> " under ${p.ability ?: p.effect ?: "a permission"}" + if (p.source != input.card) " of ${p.source}" else "" } ?: "")
+        is arcanum.engine.input.Input.PlayLand -> "play face ${input.face}"
+        is arcanum.engine.input.Input.Activate -> "activate ${input.ability}"
+        else -> input::class.simpleName.orEmpty()
     }
 
     /**

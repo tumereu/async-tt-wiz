@@ -72,5 +72,14 @@ internal object War {
     // war chunk 06: Nissa's Triumph: "Search your library for up to two basic Forest cards. If you control a Nissa planeswalker, instead search your
     // library for up to three land cards. Reveal those cards, put them into your hand, then shuffle."
     val SEARCH_IF_INSTEAD_SEARCH_REVEAL_HAND = Regex("""Search your library for (?:up to (\w+)|an?) (.+?)\. If (.+?), instead search your library for (?:up to (\w+)|an?) (.+?)\. Reveal (?:those cards|them|it|that card), put (?:them|it) into your hand, then shuffle\.""")
+    // war fixes: God-Eternal Kefnet: "You may reveal the first card you draw each turn as you draw it. Whenever you reveal an instant or sorcery
+    // card this way, …" (a static ability and the triggered ability linked to it, one paragraph)
+    val REVEAL_FIRST_DRAW_THEN = Regex("""You may reveal the first card you draw each turn as you draw it\. (Whenever you reveal .+)""")
+    // war fixes: God-Eternal Kefnet's trigger: "you reveal an instant or sorcery card this way"
+    val YOU_REVEAL_THIS_WAY = Regex("""you reveal an? (.+?) this way""")
+    // war fixes: God-Eternal Kefnet: "copy that card and you may cast the copy." (a copy of the event's card, made where it is)
+    val COPY_THAT_CARD_AND_MAY_CAST = Regex("""[Cc]opy that card and you may cast the copy\.""")
+    // war fixes: God-Eternal Kefnet: "That copy costs {2} less to cast."
+    val THAT_COPY_COSTS_LESS = Regex("""That copy costs ((?:\{[^}]+\})+) less to cast\.""")
     val OPPONENTS_CANT_CAUSE_YOU_TO = Regex("""Spells and abilities your opponents control can't cause you to (discard cards|sacrifice permanents)(?: or (discard cards|sacrifice permanents))?\.""")
 }

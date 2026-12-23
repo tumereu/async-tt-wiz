@@ -1,0 +1,112 @@
+package org.asyncttwiz.android
+
+import arcanum.engine.state.ObjectId
+import arcanum.engine.state.PlayerId
+import org.asyncttwiz.android.EngineGameFixture.Choices
+import org.asyncttwiz.automatum.boundary.CastAnswer
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * ZON-082, STK-140 (problem report 9RSRF5, "kicker ticking in cast panel misses latency hiding"): a tap on an extra's box in a hand
+ * card's cast panel changed it only once Automatum had worked the tap out, half a second later on a phone. The box (a multikicker's
+ * ×N, its "−") changes the moment it is tapped; taps made while Automatum works wait their turn, as taps on the payment do, and one
+ * Automatum then refuses goes back with the reason in the panel. Here the work is held until the test lets it through, as a slow
+ * worker thread would.
+ */
+class CastExtraTapTest {
+    /** The work the cast panel asked for, waiting to be let through in order. */
+    private val waiting = ArrayDeque<() -> Unit>()
+    /** The next step let through is refused, as Automatum refuses a choice it doesn't allow. */
+    private var refuseNext = false
+
+    private fun letThrough() { while (waiting.isNotEmpty()) waiting.removeFirst()() }
+
+    private fun logged(text: String) = AppLog.text().lines().any { text in it }
+
+    /** Alice's cast panel of her [card], opened from her hand with one Mountain out ({R} to spend), its work held. */
+    private fun panel(card: String): CastController {
+        val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(aliceCards = listOf(card, "Mountain"))))
+        kit.opening()
+        kit.playLand()
+        val f = kit.scenario.f
+        val game = EngineGame(f.game.id, f.a, f.base, kit.scenario.sim.snapshot(f.a), worker = HostWorker)
+        val cast = CastController(game.me, { game.play() }, { }, shake = { _, _ -> }, engineSend = { null },
+            port = LocalCastPort(game.me) { work: () -> CastAnswer, done: (CastAnswer) -> Unit ->
+                waiting.addLast {
+                    val answer = work()
+                    done(if (refuseNext) CastAnswer.Refuse(CastController.NOT_ALLOWED).also { refuseNext = false } else answer)
+                }
+            })
+        val s = game.shown!!.engine
+        val id = s.player(PlayerId(game.me)).hand.first { s.obj(it)?.definition?.faces?.first()?.name == card }
+        assertTrue(cast.startFromHand((id as ObjectId.Card).card.value), "the cast panel opens")
+        letThrough()
+        assertEquals(listOf(0), assertNotNull(cast.hand, "the panel with its extra").times)
+        return cast
+    }
+
+    // ZON-082, STK-140 (problem report 9RSRF5): the Kit's Offspring box is checked the moment it is tapped, while Automatum works it
+    // out; tapped again meanwhile it is unchecked at once, that tap waiting its turn; let through, Automatum has worked out both
+    @Test fun anExtrasBoxChangesAtOnceAndATapMeanwhileWaitsItsTurn() {
+        val cast = panel(Choices.KIT)
+        assertTrue(cast.handExtra(0), "the box tapped")
+        assertTrue(cast.busy, "Automatum works it out")
+        assertEquals(listOf(1), cast.hand!!.times, "checked at once")
+        assertTrue(cast.handExtra(0), "tapped again meanwhile")
+        assertEquals(listOf(0), cast.hand!!.times, "unchecked at once")
+        letThrough()
+        assertFalse(cast.busy)
+        assertEquals(listOf(0), cast.hand!!.times, "both worked out: off")
+        assertTrue(cast.handExtra(0))
+        assertEquals(listOf(1), cast.hand!!.times, "checked at once")
+        letThrough()
+        assertEquals(listOf(1), cast.hand!!.times, "worked out: on")
+        assertNull(cast.notice)
+        // Each tap in the log, with how long it waited and how long Automatum took
+        assertTrue(logged("Cast panel: extra Offspring + tapped (on → off), shown at once"), "the tap logged")
+        assertTrue(logged("Cast panel: extra Offspring + (on → off) taken after waiting "), "the tap taken logged")
+        assertTrue(logged("Cast panel: extra Offspring + (off → on) worked out in "), "its step's time logged")
+    }
+
+    // ZON-082, STK-140: the Hatchling's multikicker counts up at once; a tap made meanwhile beyond what the mana pays shows ×2, then
+    // goes back once Automatum has worked out the one before it, the panel saying why; its "−" counts down at once
+    @Test fun aCountBeyondWhatTheManaPaysGoesBackWithWhy() {
+        val cast = panel(Choices.HATCHLING)
+        assertTrue(cast.handExtra(0))
+        assertEquals(listOf(1), cast.hand!!.times, "×1 at once")
+        assertTrue(cast.handExtra(0), "once more meanwhile")
+        assertEquals(listOf(2), cast.hand!!.times, "×2 at once")
+        letThrough()
+        assertFalse(cast.busy)
+        assertEquals(listOf(1), cast.hand!!.times, "back to ×1: one Mountain pays one")
+        assertEquals("Kicker {R} ×2 can't be paid now.", cast.notice, "as its chip names it")
+        assertFalse(cast.handExtra(0), "not counted up again: it can't be paid")
+        assertEquals(listOf(1), cast.hand!!.times)
+        assertTrue(cast.handLess(0))
+        assertEquals(listOf(0), cast.hand!!.times, "its − at once")
+        letThrough()
+        assertEquals(listOf(0), cast.hand!!.times)
+        assertNull(cast.notice)
+    }
+
+    // ZON-082, STK-140: a tap Automatum refuses goes back with Automatum's reason in the panel, the extras' taps made after it with it
+    @Test fun aTapAutomatumRefusesGoesBackWithTheReason() {
+        val cast = panel(Choices.KIT)
+        refuseNext = true
+        assertTrue(cast.handExtra(0))
+        assertEquals(listOf(1), cast.hand!!.times, "checked at once")
+        assertTrue(cast.handExtra(0))
+        assertTrue(cast.handExtra(0))
+        assertEquals(listOf(1), cast.hand!!.times, "unchecked and checked again at once")
+        letThrough()
+        assertFalse(cast.busy)
+        assertEquals(listOf(0), cast.hand!!.times, "back to what Automatum worked out")
+        assertEquals(CastController.NOT_ALLOWED, cast.notice)
+        assertTrue(logged("the 2 extras' taps after it with it"), "the taps dropped with it logged")
+    }
+}

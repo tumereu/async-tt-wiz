@@ -4,8 +4,9 @@ import arcanum.engine.decision.ManaUse
 import org.asyncttwiz.automatum.ManaWays
 
 /**
- * STK-024, STK-049 (review 147a9c5af6): one tap on an open payment, as the player made it: kept while the tap before it is still
- * worked out and taken once that one is done, on the payment shown then (never a tap that silently does nothing).
+ * STK-024, STK-049 (review 147a9c5af6): one tap on an open payment (STK-140, problem report 9RSRF5: or on a hand card's extra in the
+ * cast panel), as the player made it: kept while the tap before it is still worked out and taken once that one is done, on the
+ * payment (or the extras) shown then (never a tap that silently does nothing).
  */
 sealed interface PayTap {
     /** What was tapped, for the app log. */
@@ -29,5 +30,12 @@ sealed interface PayTap {
     data class Way(val cardId: String, val way: ManaUse) : PayTap {
         override val what get() = "way ${ManaWays.label(way)} of $cardId"
         override val card get() = cardId
+    }
+
+    /** STK-140, ZON-082 (problem report 9RSRF5): a tap on the cast panel's extra chip [index], [name] as the chip says it ([more]:
+     * on its box or count, else on its "−"), made at [at] (the app's clock, ns): shown at once, worked out in its turn. */
+    data class Extra(val index: Int, val more: Boolean, val name: String, val at: Long) : PayTap {
+        override val what get() = "extra $name ${if (more) "+" else "−"}"
+        override val card: String? get() = null
     }
 }

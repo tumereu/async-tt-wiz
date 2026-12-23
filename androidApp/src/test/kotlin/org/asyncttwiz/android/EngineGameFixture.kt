@@ -262,6 +262,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         /** Problem report 6NTXY5: a free enchantment with two landfall triggers, "you gain 1 life" and "each opponent loses 1 life":
          * their order is asked in the player's own land play's event, and Autoplay may remember it. */
         const val WAYMARK = "Ember Waymark"
+        /** Problem report 9RSRF5: a free 1/1 with multikicker {R} (ZON-082: its extra counts "×N" in the cast panel). */
+        const val HATCHLING = "Ember Hatchling"
     }
     private val DEFILER_TEXT = "As an additional cost to cast red permanent spells, you may pay 2 life. Those spells cost {R} less to cast " +
         "if you paid life this way. This effect reduces only the amount of red mana you pay."
@@ -401,6 +403,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
             "Put that card into your hand if it's a land. Otherwise, put a +1/+1 counter on this creature, then put the card back or put it into " +
             "your graveyard.)", "1", "1"),
         free("sentinel", Choices.SENTINEL, "Enchantment", "Whenever an opponent casts a spell, you gain 1 life.\nWhenever an opponent casts a spell, each opponent loses 1 life."),
+        free("hatchling", Choices.HATCHLING, "Creature — Elemental", "Multikicker {R} (You may pay an additional {R} any number of times as " +
+            "you cast this spell.)\nThis creature enters with a +1/+1 counter on it for each time it was kicked.", "1", "1"),
         free("waymark", Choices.WAYMARK, "Enchantment", "Landfall — Whenever a land you control enters, you gain 1 life.\nWhenever a land you control enters, each opponent loses 1 life."),
         free("twin", Choices.TWIN, "Creature — Elemental", "When this creature enters, you gain 1 life.\nWhen this creature enters, you may draw a card.", "1", "1"),
         free("tollkeeper", Choices.TOLLKEEPER, "Creature — Elemental", "When this creature enters, you may pay {1}. If you do, draw a card.", "1", "1"),

@@ -445,11 +445,13 @@ internal object Steps {
                 if (from != null) act.show(chooser, from)
                 // I-D18: whether cards only the chooser sees decide what is offered (filled in first when unknown)
                 val pool = (from ?: e.inZonesOf(choice.filter)).filter { act.state.obj(it) != null }
+                // cr 08: "a source of your choice": also what something waiting refers to, gone or not (CR 609.7a)
+                val referred = if (choice.orReferredTo) Referred.objects(act.state).filter { it !in pool } else emptyList()
                 val hidden = act.hiddenDecides(chooser, pool) { e.identityDecides(choice.filter, it) }
                 val e2 = scope.eval()
                 val options = pool.filter { act.state.obj(it) != null && e2.matches(choice.filter, it) &&
                     !(sacrificing && arcanum.engine.action.Actions.cantBeSacrificed(act, it, scope.sacrificeCausedBy)) &&
-                    (choice.oneEach == null || choice.oneEach!!.any { f -> e2.matches(f, it) }) }
+                    (choice.oneEach == null || choice.oneEach!!.any { f -> e2.matches(f, it) }) } + referred
                 // gtc, dgm: "an artifact and a land": one object for each, all different, as many as can be (CR 701.21a, 609.3)
                 val oneEach = choice.oneEach?.let { filters -> { ids: List<ObjectId> -> standingForOneEach(e2, filters, ids) } }
                 val most = oneEach?.invoke(options)
@@ -477,7 +479,8 @@ internal object Steps {
                 choice.totalAtMost?.let { limit ->
                     require(chosen.sumOf { e2.property(limit.property, it) } <= e2.value(limit.atMost)) { "The chosen objects' total is more than allowed" }
                 }
-                NamedValue.Objects(chosen)
+                // cr 08: a permanent spell chosen as a source is also the permanent it becomes (CR 609.7a)
+                NamedValue.Objects(if (choice.orReferredTo) chosen + chosen.mapNotNull { Referred.becomes(act.state, act.view(), it) } else chosen)
             }
             is Choice.Option -> NamedValue.Option(act.chooseOption(chooser, source, offered(choice, e).ifEmpty { return }))
             // mh2: "Choose a card name that hasn't been chosen from among …": the names chosen before are kept by the source

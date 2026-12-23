@@ -247,9 +247,9 @@ internal object CombatRules {
             c.cost.parts.all { part ->
                 when (part) {
                     is arcanum.api.CostPart.Mana -> true
-                    is arcanum.api.CostPart.PayLife -> e.value(part.amount).let { n -> (life >= n).also { life -= n } }
+                    is arcanum.api.CostPart.PayLife -> e.value(part.amount).let { n -> (n <= 0 || life >= n).also { life -= n } } // cr 08: 0 life can always be paid (CR 119.4b)
                     arcanum.api.CostPart.TapSelf -> snap.state.obj(c.creature)?.tapped == false
-                    arcanum.api.CostPart.UntapSelf -> snap.state.obj(c.creature)?.tapped == true
+                    arcanum.api.CostPart.UntapSelf -> snap.state.obj(c.creature)?.tapped == true && !arcanum.engine.casting.Costs.cantUntap(snap, c.creature)
                     else -> arcanum.engine.casting.Costs.objectChoice(snap, player, null, part, e, c.creature.takeIf { arcanum.api.CostPart.TapSelf in c.cost.parts },
                         castOrActivate = false /* znr chunk 07b: an attack or block cost, CR 508.1h */)?.let { choice ->
                         if (usesUp(part)) repeat(choice.min) { slots += choice.options }

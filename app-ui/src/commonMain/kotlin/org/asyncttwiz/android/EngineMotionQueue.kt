@@ -28,10 +28,13 @@ class EngineMotionQueue {
     /** The step sequence and how many of its steps have played (state: the table recomposes on it). */
     private val played = mutableStateOf(-1L to 0)
     private val index: Int get() = played.value.let { (at, count) -> if (at == run) count else 0 }
-    /** HIS-113, TBL-125: the combat moment holding the view: the steps stop at it while it holds, the attackers at the
-     * first step with attackers, the damage at the step right after it was dealt ([TableBoard.damageDealt]); the hold's
-     * end publishes the board anew, and the steps go on from there. */
-    var stopAt by mutableStateOf<org.asyncttwiz.protocol.game.GameDevice.CombatMoment?>(null)
+    /** HIS-113, TBL-125: the combat hold holding the view: the steps stop at its moment while it holds, the damage at the step
+     * right after it was dealt ([TableBoard.damageDealt]); the hold's end publishes the board anew, and the steps go on from
+     * there: to the next combat damage step's damage for the event's next hold (first strike, CR 510.4; problem report R37TFU),
+     * never staying at the step an earlier hold stopped them at. */
+    var stopAt by mutableStateOf<org.asyncttwiz.protocol.game.GameDevice.CombatHold?>(null)
+    /** The hold the steps stopped at [stopped] for (problem report R37TFU): a later hold doesn't stop them there again. */
+    private var stoppedFor: org.asyncttwiz.protocol.game.GameDevice.CombatHold? = null
     /** HIS-112 (Stack animation, owner 2026-11-14): the Stack entries of the plays shown not landed yet: the steps stop at the
      * first step with any of them on the Stack while they show, so nothing of the event after it (its resolution) plays
      * under them. */
@@ -85,7 +88,7 @@ class EngineMotionQueue {
             // landed on a Stack the entries had already left, with no arrows
             val combatGoesOn = same && playing && (stopped.value?.first == run || stopAt != null || plays.isNotEmpty() || cards.isNotEmpty())
             if (combatGoesOn) AppLog.info("game", "View hold: the board's steps go on from step ${index + 1} of ${steps.size}" +
-                (stopAt?.let { ", now held for ${it::class.simpleName}" } ?: "") +
+                (stopAt?.let { ", now held for the combat hold ${it.label}" } ?: "") +
                 (if (plays.isNotEmpty()) ", toward the plays shown of ${plays.joinToString { it.take(24) }}" else "") +
                 (if (cards.isNotEmpty()) ", toward the special actions shown of ${cards.joinToString { it.take(24) }}" else ""))
             // HIS-112 (owner, 2026-11-20): the same board published again while held before its first step for a special action
@@ -166,11 +169,24 @@ class EngineMotionQueue {
         if (at >= steps.size) return
         // HIS-112: the board before the first step stays drawn until the plays shown land ([board])
         if (heldBefore.value == run) return
-        val stops = when (stopAt) {
+        val hold = stopAt
+        val atMoment = when (hold?.kind) {
             org.asyncttwiz.protocol.game.GameDevice.CombatMoment.Damage -> steps[at].damageDealt
             null -> false
-        } || stopEntries.isNotEmpty() && org.asyncttwiz.protocol.CombatStackRules.stack(steps[at].board).cards.any { it in stopEntries }
-        if (stops) { stopped.value = run to at; return }
+        }
+        // Problem report R37TFU: the step an earlier hold of the event stopped at (first strike's damage) doesn't stop the next one
+        // (the regular damage's): the steps go on to its damage
+        val earlierHolds = atMoment && stopped.value == (run to at) && stoppedFor != null && stoppedFor != hold
+        if (earlierHolds) AppLog.info("game", "Board steps go on from step ${at + 1} of ${steps.size}: its damage was the combat hold " +
+            "${stoppedFor?.label}'s, on to ${hold?.label}'s")
+        val stops = atMoment && !earlierHolds ||
+            stopEntries.isNotEmpty() && org.asyncttwiz.protocol.CombatStackRules.stack(steps[at].board).cards.any { it in stopEntries }
+        if (stops) {
+            if (atMoment && stopped.value != (run to at)) AppLog.info("game", "Board steps stopped at step ${at + 1} of ${steps.size} for the combat hold ${hold?.label}")
+            stopped.value = run to at
+            if (atMoment) stoppedFor = hold
+            return
+        }
         // HIS-112 (owner, 2026-11-20): before the step that changes a special action's card while its play shows
         val next = steps.getOrNull(at + 1) ?: liveBoard
         if (stopCards.isNotEmpty() && next != null && stopCards.any { changes(steps[at], next, it) }) {
@@ -223,7 +239,7 @@ class EngineMotionQueue {
         return look(from) != look(to)
     }
 
-    /** HIS-113: whether the steps stand stopped at [moment] ([stopAt]). */
-    fun stoppedAt(moment: org.asyncttwiz.protocol.game.GameDevice.CombatMoment): Boolean =
-        playing && stopAt == moment && stopped.value == (run to index)
+    /** HIS-113: whether the steps stand stopped at [hold]'s moment ([stopAt]): for it, not for an earlier hold of its event. */
+    fun stoppedAt(hold: org.asyncttwiz.protocol.game.GameDevice.CombatHold): Boolean =
+        playing && stopAt == hold && stopped.value == (run to index) && stoppedFor == hold
 }

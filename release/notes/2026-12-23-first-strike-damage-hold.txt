@@ -1,0 +1,1 @@
+2: An attack with first strike no longer leaves the table stuck on the combat damage: each damage step shows for its time, then play goes on.

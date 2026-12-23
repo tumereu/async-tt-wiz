@@ -6386,7 +6386,26 @@ internal class Sentences(
     }
 
     /** m20: sentences about the step before them. */
-    private fun m19Modify(sentence: String, steps: List<Step>): List<Step>? {
+    private fun m19Modify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        // m19 chunk 08: Infernal Reckoning: "Exile target colorless creature. You gain life equal to its power.": a number of "its" right after
+        // a target was exiled, destroyed or put onto the battlefield is the target's as it last existed (CR 608.2h), never this object's: the
+        // move names what it moved first ([afterMove]), when the sentence read alone would take "its power" as this object's. A sentence that
+        // already reads the target alone ("Its controller gains life equal to its power") stays as it was
+        val last = (steps.lastOrNull() as? Step.Do)?.effect
+        val moved = when (last) { is Effect.Move -> last.objects.takeIf { last.postBind == null }; is Effect.Destroy -> last.objects.takeIf { last.postBind == null }; else -> null }
+        if (moved is Objects.Target && Thb.ITS_NUMBER.containsMatchIn(sentence)) {
+            val (it, thisWay, targets) = Triple(context.it, context.thisWay, context.targets.size)
+            val replacements = context.replacements.size
+            val alone = effect(sentence, context)
+            context.it = it; context.thisWay = thisWay
+            while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex)
+            while (context.replacements.size > replacements) context.replacements.removeAt(context.replacements.lastIndex)
+            if (alone == null || !alone.toString().contains(moved.toString())) afterMove(sentence, steps, context)?.let { rebound ->
+                if (rebound.drop(steps.size).toString().contains(moved.toString())) return rebound
+                context.it = it; context.thisWay = thisWay
+                while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex)
+            }
+        }
         // m19 chunk 01: Tezzeret, Cruel Machinist: "Put any number of cards from your hand onto the battlefield face down. They're 5/5 artifact
         // creatures." The face-down permanents have only the characteristics listed (CR 708.2), not the 2/2 of 708.2a
         M19.THEYRE_PT_CREATURES.matchEntire(sentence)?.let { m ->
@@ -9441,7 +9460,7 @@ internal class Sentences(
         thbModify(sentence, steps, context)?.let { return it } // thb
         m21Modify(sentence, steps, context)?.let { return it } // m21
         m20Modify(sentence, steps, context)?.let { return it } // m20
-        m19Modify(sentence, steps)?.let { return it } // m19
+        m19Modify(sentence, steps, context)?.let { return it } // m19
         ikoModify(sentence, steps)?.let { return it } // iko
         warModify(sentence, steps, context)?.let { return it } // war
         grnModify(sentence, steps, context)?.let { return it } // grn

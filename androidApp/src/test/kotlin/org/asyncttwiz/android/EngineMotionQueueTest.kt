@@ -23,6 +23,9 @@ import kotlin.test.assertTrue
 class EngineMotionQueueTest {
     private val f = EngineGameFixture()
 
+    /** The combat damage's hold the steps stop for (HIS-113): the first of its event's. */
+    private val hold = GameDevice.CombatHold("e", GameDevice.CombatMoment.Damage)
+
     private fun transition(serial: Long, steps: List<TableBoard>) =
         EngineGame.Transition(serial, "cursor-$serial", jump = false, changes = emptyList(), shuffled = emptySet(),
             forward = emptyList(), backward = emptyList(), steps = steps)
@@ -38,7 +41,7 @@ class EngineMotionQueueTest {
         val attack = transition(1, listOf(live, live, live))
         queue.board(2, attack, live)
         assertTrue(queue.playing, "the attack's steps play")
-        val ended = launch(Dispatchers.Unconfined) { snapshotFlow { !queue.playing || queue.stoppedAt(GameDevice.CombatMoment.Damage) }.first { it } }
+        val ended = launch(Dispatchers.Unconfined) { snapshotFlow { !queue.playing || queue.stoppedAt(hold) }.first { it } }
         yield()
         assertTrue(ended.isActive, "waiting on the steps")
         // The next board (the same transition: only the local heads changed) ends the steps at once
@@ -59,25 +62,25 @@ class EngineMotionQueueTest {
         val queue = EngineMotionQueue()
         queue.board(1, null, live)
         val combat = transition(1, listOf(live, dealt, live))
-        queue.stopAt = GameDevice.CombatMoment.Damage
+        queue.stopAt = hold
         assertEquals(live, queue.board(2, combat, live))
         // A board published again on the way there (the server's confirmation) keeps the steps going
         assertEquals(live, queue.board(3, combat, live), "the steps still going")
         queue.settled()
         assertEquals(dealt, queue.board(3, combat, live), "on to the damage dealt")
-        assertTrue(!queue.stoppedAt(GameDevice.CombatMoment.Damage), "not stopped before it settles")
+        assertTrue(!queue.stoppedAt(hold), "not stopped before it settles")
         queue.settled()
-        assertTrue(queue.stoppedAt(GameDevice.CombatMoment.Damage), "stopped at the damage dealt")
+        assertTrue(queue.stoppedAt(hold), "stopped at the damage dealt")
         queue.settled()
         assertEquals(dealt, queue.board(3, combat, live), "still there while the damage holds")
         // A board published again while it holds keeps it there
         assertEquals(dealt, queue.board(4, combat, live))
         queue.settled()
-        assertTrue(queue.stoppedAt(GameDevice.CombatMoment.Damage))
+        assertTrue(queue.stoppedAt(hold))
         // The hold's end: published again, nothing holding
         queue.stopAt = null
         assertEquals(dealt, queue.board(5, combat, live), "goes on from the damage dealt")
-        assertTrue(!queue.stoppedAt(GameDevice.CombatMoment.Damage))
+        assertTrue(!queue.stoppedAt(hold))
         queue.settled()
         assertTrue(queue.playing, "the step after it")
         queue.settled()

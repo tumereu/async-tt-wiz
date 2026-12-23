@@ -254,6 +254,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         ability = if (isSpell) spellAbility() else ability,
         origin = if (isSpell) spellOrigin() else origin,
         targets = choices.targets,
+        targetPlayers = targetPlayers(),
         divided = choices.divided,
         modes = choices.modes,
         modesChooser = if (choices.names[MODES_ASKED] != null) modesChooser().takeIf { it != player } else null,
@@ -1094,6 +1095,13 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         part is CostPart.TapObjects && (part.what as? arcanum.api.CostObjects.Choose)?.total != null -> "Tap creatures"
         else -> Costs.describe(part)
     }
+
+    /** reaudit cr 10: the player each target of a per-player slot was chosen for ([StackItem.targetPlayers]), in the order they were asked. */
+    private fun targetPlayers(): Map<String, List<PlayerId>> = choices.targets.keys.mapNotNull { key ->
+        base.playersFrom(player).flatMap { p ->
+            (choices.names[PER_PLAYER + key + ":" + p.value] as? NamedValue.Targets)?.refs.orEmpty().map { p }
+        }.takeIf { it.isNotEmpty() }?.let { key to it }
+    }.toMap()
 
     private fun targetQuestion(slot: SlotOf, forPlayer: PlayerId?): Question.Target? {
         val e = eval.with(eval.ctx.copy(slotPlayer = forPlayer))

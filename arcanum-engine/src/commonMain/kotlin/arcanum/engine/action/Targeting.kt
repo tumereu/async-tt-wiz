@@ -102,17 +102,17 @@ internal object Targeting {
 
     private const val SEARCH = 10_000
 
-    /** CR 608.2b: [ref] is still a legal target of [slot]. */
+    /** CR 608.2b: [ref] is still a legal target of [slot]; reaudit cr 10: chosen for [slotPlayer] when the slot has targets for each of several
+     * players ([arcanum.engine.state.StackItem.targetPlayers]): "a creature that player controls" is illegal once another of them controls it. */
     fun legal(
         act: Act, slot: TargetSlot, ref: TargetRef, controller: PlayerId, source: ObjectId?, names: Bindings,
-        item: arcanum.engine.state.StackItem? = null,
+        item: arcanum.engine.state.StackItem? = null, slotPlayer: PlayerId? = null,
     ): Boolean {
         val e = act.evaluator(Context(you = controller, self = source, names = names, stackItem = item, event = item?.event))
         val matches = when (ref) {
             is TargetRef.Object -> {
                 val exists = act.state.obj(ref.id)?.let { o -> !o.phasedOut } ?: (ref.id in act.state.stackItems)
-                // fra: a per-player slot's target matches for one of its players (CR 601.2c, 608.2b)
-                val slotPlayers = slot.perPlayer?.let { f -> act.state.apnap().filter { e.matches(f, it) } }
+                val slotPlayers = slot.perPlayer?.let { f -> act.state.apnap().filter { (slotPlayer == null || it == slotPlayer) && e.matches(f, it) } }
                 exists && objectFilter(slot.what)?.let { f -> zoneOk(act, f, ref.id) &&
                     (slotPlayers?.any { p -> e.with(e.ctx.copy(slotPlayer = p)).matches(f, ref.id) } ?: e.matches(f, ref.id)) } == true
             }

@@ -56,11 +56,15 @@ internal object Combat {
         else -> false
     }
 
-    /** Defending players who still have to declare blockers. */
+    /** Defending players who still have to declare blockers, in APNAP order. */
     fun pendingDefenders(snap: Snapshot): List<PlayerId> {
         val combat = snap.state.combat ?: return emptyList()
         return CombatRules.defendingPlayers(snap).filter { it !in combat.blockersDeclaredBy }
     }
+
+    /** reaudit cr 09, CR 802.4: the defending player who declares blockers now: defending players declare in APNAP order, the first all
+     * their blocks, then the next, so the first of [pendingDefenders]; null when none is to declare. */
+    fun nextDefender(snap: Snapshot): PlayerId? = pendingDefenders(snap).firstOrNull()
 
     /** As the declare attackers step begins: when nothing can attack, no attackers are declared (P5, CR 508.8). */
     fun beginDeclareAttackers(recorder: Recorder) {
@@ -119,7 +123,11 @@ internal object Combat {
      * tapped as the optional cost to attack. Done before the other costs to attack are paid ([payCosts]), so none of them taps
      * for mana towards those costs ([CombatRules.tappedByAttack]). */
     fun tapForAttack(state: GameState, record: (Change) -> Unit, attacks: List<arcanum.engine.input.Attack>) {
-        CombatRules.tappedByAttack(Snapshot(state), attacks).forEach { record(Changes.tap(state, it)) }
+        // rna: an attacker is tapped because it is declared ("if it isn't being declared as an attacker"); an enlisted creature as a cost
+        val attackers = attacks.map { it.attacker }.toSet()
+        CombatRules.tappedByAttack(Snapshot(state), attacks).forEach {
+            record(Changes.tap(state, it, meanings = if (it in attackers) listOf(Meaning.DeclaredAsAttacker) else emptyList()))
+        }
     }
 
     /** CR 508.1k: [attacks] become attacking creatures, once [tapForAttack] has tapped them and the costs are paid ([state] is the
@@ -160,9 +168,11 @@ internal object Combat {
     fun declareBlockers(recorder: Recorder, input: Input.DeclareBlockers): Progress {
         val s = recorder.state
         val snap = Snapshot(s)
-        require(s.turn.step == TurnStep.DeclareBlockers && input.player in pendingDefenders(snap)) {
+        val pending = pendingDefenders(snap)
+        require(s.turn.step == TurnStep.DeclareBlockers && input.player in pending) {
             "${input.player} isn't a defending player waiting to declare blockers (CR 509.1)"
         }
+        require(input.player == pending.first()) { "${pending.first()} declares blockers first: defending players declare in APNAP order (CR 802.4)" }
         CombatRules.illegalBlock(snap, input.player, input.blocks)?.let { throw IllegalArgumentException("Illegal block: $it") }
         // CR 509.1d–f: the costs to block are paid first, as an event that waits for the payment's decisions (D29)
         if (CombatRules.blockCosts(snap, input.blocks).isNotEmpty()) {

@@ -92,7 +92,7 @@ internal fun linesConnected(face: OracleCard, abilities: List<Ability>): String?
 }
 
 private val LINK_TYPES = setOf("remembered", "remembered-name", "remembered-option", "linked-to", "remember", "forget", "haunt", "same-as")
-private val BINDING_KEYS = setOf("bind", "postBind", "preBind", "foundBind", "restBind", "chosenBind", "otherBind", "remember")
+private val BINDING_KEYS = setOf("bind", "postBind", "preBind", "foundBind", "restBind", "chosenBind", "otherBind", "remember", "headsBind", "tailsBind")
 private val LINK_WORDS = Regex("""(?i)\b(?:exiled with|the chosen|chosen (?:type|color|name|card|player|creature|number|mode|quality)|remembered?|noted?|secretly|the named|linked|haunted|for as long as)\b|\bas .{0,40} enters,? (?:you )?choose""")
 
 /** (e) A name one ability binds and another reads, or anything else that links abilities. */

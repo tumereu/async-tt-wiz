@@ -106,9 +106,10 @@ internal object Events {
                 Actions.draw(act, cause, event.player, event.count)
                 event.also.forEach { Actions.draw(act, cause.copy(controller = it.player), it.player, it.count) }
             }
-            is PlannedEvent.Counters -> event.on.forEach {
+            // cr 15, CR 715.3c, 603.2c: put at once, one event ("whenever you put one or more lore counters on one or more Sagas" triggers once)
+            is PlannedEvent.Counters -> act.recorder.countersTogether { event.on.forEach {
                 Actions.putCounters(act, cause, arcanum.engine.state.TargetRef.Object(it), event.kind, event.amount)
-            }
+            } }
             is PlannedEvent.DeclareAttackers -> {
                 val costs = arcanum.engine.combat.CombatRules.attackCosts(arcanum.engine.casting.Snapshot(act.state), event.attacks)
                 // CR 508.1f before 508.1i–j: the attackers and the creatures enlisted are tapped before the costs are paid

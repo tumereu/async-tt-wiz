@@ -194,6 +194,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     val overloaded = alternative?.second?.keyword == Keyword.Overload.Kind
     // gtc
     val fused = way.fused
+    /** Cast prototyped (CR 719.3), whatever is paid for it. */
+    val prototyped = way.prototyped || alternative?.second?.keyword == Keyword.Prototype.Kind
     val bestowed = alternative?.second?.keyword == Keyword.Bestow.Kind
     /** Cast for its mutate cost: a mutating creature spell (CR 702.140a). */
     val mutating = alternative?.second?.keyword == Keyword.Mutate.Kind
@@ -281,6 +283,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     val snap: Snapshot = run {
         val paid = provisionalPaid()
         val alternativeKeyword = provisionalAlternative()
+        // cr 15: prototyped for a permission's keyword cost (escape): both are known (CR 118.9a, 719.3b)
+        val prototypedToo = prototyped && alternativeKeyword != Keyword.Prototype.Kind
         base.deepCopy().also { s ->
             s._stackItems[itemId] = item
             if (!isSpell && itemId !in s.stack) s._stack.add(itemId)
@@ -290,7 +294,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             // mid chunk 10: the keyword alternative cost it is cast for, chosen before its costs are paid (CR 601.2b, 601.2h), so mana spendable
             // only "to pay a disturb cost" may pay it
             if (alternativeKeyword != null) s._objects[itemId]?.takeIf { it.cast?.alternative == null }?.let { o ->
-                s._objects[itemId] = o.copy(cast = (o.cast ?: arcanum.engine.state.CastFacts()).copy(alternative = arcanum.engine.state.PaidCost(alternativeKeyword, 1)))
+                s._objects[itemId] = o.copy(cast = (o.cast ?: arcanum.engine.state.CastFacts()).copy(alternative = arcanum.engine.state.PaidCost(alternativeKeyword, 1),
+                    prototypedAsWell = prototypedToo))
             }
         }.let { s -> Snapshot(s) { (if (paid.isEmpty() && alternativeKeyword == null) base.viewCache?.provisional(item) { Layers.view(s) } else null) ?: Layers.view(s) } }
     }
@@ -301,11 +306,12 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     private fun provisionalAlternative(): arcanum.api.KeywordKind? {
         if (!isSpell) return null
         // a permission from a keyword names it: printed on the card's face the cast started from (a disturbed spell is its back face by now)
-        val keyword = alternative?.second?.keyword ?: ((permission?.second as? AbilityOrigin.Expansion)?.root as? AbilityOrigin.Printed)?.let { root ->
-            if (root.card != null) null
-            else (base.obj(itemId)?.definition?.faces?.getOrNull(root.face)?.abilities?.getOrNull(root.index) as? arcanum.api.Keyword)?.kind
-        } ?: return null
-        return keyword
+        val announced = alternative?.second?.keyword
+        if (announced != null && announced != Keyword.Prototype.Kind) return announced
+        (c.what as? Announced.Spell)?.permissionKeyword?.takeIf { permission?.first?.let { it.cost != null || it.withoutPaying } == true }?.let { return it }
+        return ((permission?.second as? AbilityOrigin.Expansion)?.root as? AbilityOrigin.Printed)?.takeIf { it.card == null }?.let { root ->
+            (base.obj(itemId)?.definition?.faces?.getOrNull(root.face)?.abilities?.getOrNull(root.index) as? arcanum.api.Keyword)?.kind
+        } ?: announced
     }
 
     /** mkm: the card's own optional additional costs chosen so far, as they will be recorded once paid. */
@@ -758,7 +764,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     val total: TotalCost by lazy {
         val (increases, reductions, coloredOnlyReductions) = changes()
         val x = choices.announced.mapNotNull { (k, v) -> k.singleOrNull()?.let { it to v } }.toMap()
-        val its = plain.view[itemId]?.characteristics?.manaCost ?: plain.view[sourceId]?.characteristics?.manaCost
+        // cr 15, CR 719.3b: a prototyped spell's mana cost is its prototype's, also in an escape cost "equal to the card's mana cost"
+        val its = (if (prototyped) snap else plain).view[itemId]?.characteristics?.manaCost ?: plain.view[sourceId]?.characteristics?.manaCost
         // isd: "pay its mana cost" of an object the cost chose: read from the choice (CR 601.2b, 601.2f)
         val chosen by lazy { eval.with(eval.ctx.copy(names = eval.ctx.names.with(chosenCostObjects()))) }
         Costs.total(contributions, eval, x, its, { key -> (choices.names[ONE_OF + key] as? NamedValue.Number)?.value },

@@ -196,7 +196,8 @@ class EldChunk10DrawTest {
         triggered(stepBegins(TurnStep.Upkeep, PlayerFilter.You), draw(1, eachPlayer), loseLife(1, eachPlayer)),
     )
 
-    // CR 606 (loyalty abilities), 121.1, 701.9, 611.2c, 603.12 (reflexive trigger, "when you do"), 702.7 first strike, 702.19 trample
+    // CR 606 (loyalty abilities), 121.1, 701.9, 611.2c, 603.12 (reflexive trigger, "when you do", only when a card was drawn: war fixes 3,
+    // this encoded it unchecked; a draw from an empty library draws nothing, CR 121.1, 121.4), 702.7 first strike, 702.19 trample
     @Test
     fun theRoyalHeirs() = card(
         name = "The Royal Heirs",
@@ -211,7 +212,7 @@ class EldChunk10DrawTest {
     ) parsesTo abilities(
         loyalty(1, draw(1), discard(1)),
         loyalty(1, pump(target("creature"), 2, 0, has(Keyword.FirstStrike, Keyword.Trample)), targets = listOf(slot("creature", creature))),
-        loyalty(-8, draw(4),
-            reflexive(damage(count(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))), toAny), targets = listOf(anyTarget))),
+        loyalty(-8, Step.Do(Effect.Draw(Players.You, n(4), postBind = "done this way")), ifThen(Condition.NonEmpty("done this way"),
+            reflexive(damage(count(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))), toAny), targets = listOf(anyTarget)))),
     )
 }

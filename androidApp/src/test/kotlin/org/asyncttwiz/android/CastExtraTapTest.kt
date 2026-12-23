@@ -29,7 +29,7 @@ class CastExtraTapTest {
     private fun logged(text: String) = AppLog.text().lines().any { text in it }
 
     /** Alice's cast panel of her [card], opened from her hand with one Mountain out ({R} to spend), its work held. */
-    private fun panel(card: String): CastController {
+    private fun panel(card: String, extras: Int = 1): CastController {
         val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(aliceCards = listOf(card, "Mountain"))))
         kit.opening()
         kit.playLand()
@@ -46,7 +46,7 @@ class CastExtraTapTest {
         val id = s.player(PlayerId(game.me)).hand.first { s.obj(it)?.definition?.faces?.first()?.name == card }
         assertTrue(cast.startFromHand((id as ObjectId.Card).card.value), "the cast panel opens")
         letThrough()
-        assertEquals(listOf(0), assertNotNull(cast.hand, "the panel with its extra").times)
+        assertEquals(List(extras) { 0 }, assertNotNull(cast.hand, "the panel with its extras").times)
         return cast
     }
 
@@ -77,6 +77,8 @@ class CastExtraTapTest {
     // goes back once Automatum has worked out the one before it, the panel saying why; its "−" counts down at once
     @Test fun aCountBeyondWhatTheManaPaysGoesBackWithWhy() {
         val cast = panel(Choices.HATCHLING)
+        // Owner 2026-12-01: as the card says it, never "Kicker" (CR 702.33c)
+        assertEquals("Multikicker", cast.hand!!.extras.single().name)
         assertTrue(cast.handExtra(0))
         assertEquals(listOf(1), cast.hand!!.times, "×1 at once")
         assertTrue(cast.handExtra(0), "once more meanwhile")
@@ -84,7 +86,7 @@ class CastExtraTapTest {
         letThrough()
         assertFalse(cast.busy)
         assertEquals(listOf(1), cast.hand!!.times, "back to ×1: one Mountain pays one")
-        assertEquals("Kicker {R} ×2 can't be paid now.", cast.notice, "as its chip names it")
+        assertEquals("Multikicker {R} ×2 can't be paid now.", cast.notice, "as its chip names it")
         assertFalse(cast.handExtra(0), "not counted up again: it can't be paid")
         assertEquals(listOf(1), cast.hand!!.times)
         assertTrue(cast.handLess(0))
@@ -108,5 +110,25 @@ class CastExtraTapTest {
         assertEquals(listOf(0), cast.hand!!.times, "back to what Automatum worked out")
         assertEquals(CastController.NOT_ALLOWED, cast.notice)
         assertTrue(logged("the 2 extras' taps after it with it"), "the taps dropped with it logged")
+    }
+
+    // ZON-082, STK-140: with one Mountain the Pairling's kicker and offspring can't both be paid. With the kicker on, its box tapped
+    // off and then the offspring's tapped meanwhile: the offspring's tap waits for the kicker's to be worked out (which lets it be
+    // paid) instead of being turned down on what the panel said before
+    @Test fun aTapMeanwhileIsJudgedOnWhatTheTapBeforeItLeaves() {
+        val cast = panel(Choices.PAIRLING, extras = 2)
+        assertTrue(cast.handExtra(0), "the kicker on")
+        letThrough()
+        assertEquals(listOf(1, 0), cast.hand!!.times)
+        assertFalse(cast.hand!!.extras[1].affordable, "the offspring can't be paid besides it")
+        assertFalse(cast.handExtra(1), "not turned on: it can't be paid now")
+        assertTrue(cast.handExtra(0), "the kicker off")
+        assertTrue(cast.busy, "Automatum works it out")
+        assertTrue(cast.handExtra(1), "the offspring tapped meanwhile")
+        assertEquals(listOf(0, 1), cast.hand!!.times, "both shown at once")
+        letThrough()
+        assertFalse(cast.busy)
+        assertEquals(listOf(0, 1), cast.hand!!.times, "worked out: the offspring on")
+        assertNull(cast.notice)
     }
 }

@@ -341,6 +341,20 @@ class EngineHandCastsTest {
         assertEquals(2, chips.chips.first().sources.size)
     }
 
+    // ZON-082, ZON-108 (owner 2026-12-01: card-derived text uses the card's wording): a multikicker's extra and its complete way say
+    // "Multikicker" as the card prints it, never "Kicker" (CR 702.33c: a kicker of its kind); it counts up ("×N")
+    @Test fun aMultikickerSaysMultikicker() {
+        val hatchling = arcanum.engine.cards.Cards.invent("Ember Hatchling", "{0}", "Creature — Elemental",
+            "Multikicker {R} (You may pay an additional {R} any number of times as you cast this spell.)\n" +
+                "This creature enters with a +1/+1 counter on it for each time it was kicked.", "1/1")
+        table.put(alice, Zone.Battlefield, "Mountain")
+        val (card) = table.put(alice, Zone.Hand, hatchling)
+        val extra = assertNotNull(options(card)).extras.single()
+        assertEquals("Multikicker" to "{R}", extra.name to extra.cost)
+        assertTrue(extra.repeatable)
+        assertEquals(listOf("Cast", "Cast with multikicker"), assertNotNull(chips(card)).chips.map { it.name })
+    }
+
     // ZON-080, ZON-110 (owner 2026-11-07): more than four complete ways (two ways × kicker × offspring) make one "Cast…" chip with
     // the cheapest cost the player can pay
     @Test fun moreThanFourWaysMakeOneCastChip() {

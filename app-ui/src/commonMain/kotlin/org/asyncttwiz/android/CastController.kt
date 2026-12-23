@@ -147,6 +147,8 @@ class CastController(
     /** The extra's tap whose step is being worked out, for the log: what it changes, when it was tapped and sent. */
     private var extraStep: ExtraStep? = null
     private class ExtraStep(val what: String, val tapped: Long, val sent: Long)
+    /** An extra's tap ([extraStep]) is being worked out: what the extras' chips say can be paid may change with it. */
+    private var extraWorking = false
     /** A hand card's cast panel opened before its first question while it has ways or extras to choose: its targets
      * wait for Cast (the panel isn't a target bar yet). */
     var choosing by mutableStateOf(false); private set
@@ -366,8 +368,10 @@ class CastController(
         val chip = shown.extras.getOrNull(index) ?: return false
         val now = shown.times.getOrElse(index) { 0 }
         val next = extraNext(chip, now, more) ?: return false
-        // Whether it can be paid is known for what Automatum worked out; a tap beyond that is checked when it is worked out
-        if (next > now && !chip.affordable && now == worked.times.getOrElse(index) { 0 }) {
+        // Whether it can be paid is known for what Automatum worked out; a tap beyond that, or made while another extra's tap is
+        // still worked out or waiting (turning a kicker off may let an offspring be paid), is checked when it is worked out
+        val extrasPending = extraWorking || queuedTaps.any { it is PayTap.Extra }
+        if (next > now && !chip.affordable && !extrasPending && now == worked.times.getOrElse(index) { 0 }) {
             AppLog.info("cast", "Cast panel: extra ${chip.name} tapped at ${extraCount(chip, now)}: not ${extraCount(chip, next)}, it can't be paid now")
             return false
         }
@@ -751,7 +755,7 @@ class CastController(
         queuedTaps.clear()
         busy = false; starting = null
         flow = null; ways = emptyList(); mana = emptyList(); paid = false; picked = emptyList(); hidden = false; abilityText = null
-        payment = null; fieldSources = emptySet(); custom = false; hand = null; handWorked = null; extraStep = null; choosing = false
+        payment = null; fieldSources = emptySet(); custom = false; hand = null; handWorked = null; extraStep = null; extraWorking = false; choosing = false
         taps = ManaTaps(); selection = null; selectionFor = emptyList(); selectionRun++; costPick = null
         announcedMost = emptyMap()
         listed = emptyList(); visible = emptySet()
@@ -859,6 +863,7 @@ class CastController(
         var result = true
         val base = flow
         val extra = extraStep.also { extraStep = null }
+        extraWorking = extra != null
         val opening = op is CastOp.Start || op is CastOp.FromHand || op is CastOp.Begin
         val request = CastRequest(session, if (opening) null else version, play?.values?.number, op)
         port.ask(request, play, { current()?.let(stacks) }) { answer ->
@@ -867,6 +872,7 @@ class CastController(
                 "on version ${request.version} (session $session, shown ${flow?.version}) ${if (answer is CastAnswer.Drop) "dropped the cast" else "refused"}: " +
                 ((answer as? CastAnswer.Refuse)?.message ?: (answer as CastAnswer.Drop).message) + if (run != generation) " (replaced meanwhile)" else "")
             if (run != generation) return@ask
+            extraWorking = false
             // Owner, 2026-11-23: "The table changed: cast it again." told of the player's own cast is a fault
             ((answer as? CastAnswer.Refuse)?.message ?: (answer as? CastAnswer.Drop)?.message)?.takeIf { it == TABLE_CHANGED }?.let {
                 Faults.report("CastController", "own cast refused: the table changed", mapOf("step" to (op::class.simpleName ?: "step"),

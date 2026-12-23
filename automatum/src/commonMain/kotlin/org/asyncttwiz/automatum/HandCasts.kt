@@ -175,7 +175,7 @@ object HandCasts {
             val more = chosen.toMutableList().also { it[i] = if (mechanic.repeatable) it[i] + 1 else 1 }
             val affordable = if (more == chosen) current.affordable else probe { start(plays[way], more) }.affordable
             val text = extraText(cardDefinition, instance)
-            CastExtraChip(mechanic.keyword?.text ?: paying(mechanic.cost)?.let { "Pay $it" } ?: "Optional cost", manaOf(mechanic),
+            CastExtraChip(keywordName(mechanic) ?: paying(mechanic.cost)?.let { "Pay $it" } ?: "Optional cost", manaOf(mechanic),
                 text, mechanic.repeatable, affordable, first?.let { granted(it, instance, text) })
         }
         return HandCastOptions(cardId, ways, way, extraChips, chosen, current.sources, current.affordable, current.cost)
@@ -236,11 +236,19 @@ object HandCasts {
      */
     internal fun chipName(way: String, on: List<Mechanic.AdditionalCost>): String {
         if (on.isEmpty()) return way
-        val with = on.mapNotNull { m -> m.keyword?.text?.lowercase() ?: "optional cost".takeIf { paying(m.cost) == null } }
+        val with = on.mapNotNull { m -> keywordName(m)?.lowercase() ?: "optional cost".takeIf { paying(m.cost) == null } }
         val paying = on.filter { it.keyword == null }.mapNotNull { paying(it.cost) }
         return way + (if (with.isEmpty()) "" else " with " + with.joinToString(" and ")) +
             (if (paying.isEmpty()) "" else (if (with.isEmpty()) "" else ",") + " paying " + paying.joinToString(" and "))
     }
+
+    /**
+     * The keyword of optional additional cost [m] as the card prints it, for its chips: "Kicker", "Offspring"; a multikicker
+     * (CR 702.33c, a kicker of its kind, paid any number of times) "Multikicker" (owner 2026-12-01: card-derived text uses the
+     * card's wording; it read "Kicker {R}"); null for a cost without a keyword.
+     */
+    internal fun keywordName(m: Mechanic.AdditionalCost): String? =
+        if (m.repeatable && m.keyword == arcanum.api.Keyword.Kicker.Kind) arcanum.api.Keyword.Multikicker(m.cost).text else m.keyword?.text
 
     /** What a cost without a keyword costs in a few words, for its chip ("2 life", "{2}", "{2} and 2 life"); null when it is
      * anything else (a sacrifice, a blight: its chip keeps "optional cost"). */

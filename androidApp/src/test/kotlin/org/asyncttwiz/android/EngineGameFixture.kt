@@ -264,6 +264,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val WAYMARK = "Ember Waymark"
         /** Problem report 9RSRF5: a free 1/1 with multikicker {R} (ZON-082: its extra counts "×N" in the cast panel). */
         const val HATCHLING = "Ember Hatchling"
+        /** Problem report 9RSRF5: a free 1/1 with kicker {R} and offspring {R}: with one red source, either extra but not both. */
+        const val PAIRLING = "Ember Pairling"
     }
     private val DEFILER_TEXT = "As an additional cost to cast red permanent spells, you may pay 2 life. Those spells cost {R} less to cast " +
         "if you paid life this way. This effect reduces only the amount of red mana you pay."
@@ -405,6 +407,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("sentinel", Choices.SENTINEL, "Enchantment", "Whenever an opponent casts a spell, you gain 1 life.\nWhenever an opponent casts a spell, each opponent loses 1 life."),
         free("hatchling", Choices.HATCHLING, "Creature — Elemental", "Multikicker {R} (You may pay an additional {R} any number of times as " +
             "you cast this spell.)\nThis creature enters with a +1/+1 counter on it for each time it was kicked.", "1", "1"),
+        free("pairling", Choices.PAIRLING, "Creature — Elemental", "Kicker {R} (You may pay an additional {R} as you cast this spell.)\n" +
+            "Offspring {R} (You may pay an additional {R} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)", "1", "1"),
         free("waymark", Choices.WAYMARK, "Enchantment", "Landfall — Whenever a land you control enters, you gain 1 life.\nWhenever a land you control enters, each opponent loses 1 life."),
         free("twin", Choices.TWIN, "Creature — Elemental", "When this creature enters, you gain 1 life.\nWhen this creature enters, you may draw a card.", "1", "1"),
         free("tollkeeper", Choices.TOLLKEEPER, "Creature — Elemental", "When this creature enters, you may pay {1}. If you do, draw a card.", "1", "1"),

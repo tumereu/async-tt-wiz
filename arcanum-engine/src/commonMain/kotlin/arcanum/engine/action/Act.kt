@@ -111,7 +111,11 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         return cached!!
     }
 
-    fun board(): ViewBoard = ViewBoard(state, view())
+    fun board(): ViewBoard = ViewBoard(state, view(), changingZones)
+
+    /** reaudit cr 07: the objects of the zone change whose replacements are being applied now ([Actions.move]): a permanent entering, the
+     * others entering or leaving with it (CR 614.13a, b). */
+    var changingZones: Set<ObjectId> = emptySet()
 
     fun evaluator(ctx: Context): Evaluator = Evaluator(board(), ctx)
 

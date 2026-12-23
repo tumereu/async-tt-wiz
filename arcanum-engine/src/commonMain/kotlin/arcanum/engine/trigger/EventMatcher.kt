@@ -67,7 +67,8 @@ internal object EventMatcher {
                 // mkm fix: an event of the history is about the object as it was then: one that entered and is still there is
                 // read as it entered (CR 603.4, 708.2a: a creature that entered face down and was turned face up later still
                 // entered face down)
-                val tested = if (leavesGraveyard(pattern)) m.before.id else tested(m, pattern.from, proposed)
+                // reaudit cr 07, CR 700.11: or the card as it was put there ("a permanent card put into your graveyard")
+                val tested = if (pattern.asPut) m.after.id else if (leavesGraveyard(pattern)) m.before.id else tested(m, pattern.from, proposed)
                 val asOf = if (history && tested == m.after.id && m.to == Zone.Battlefield) back.with(back.ctx.copy(asOf = m.after))
                     else if (left.isNotEmpty() && m.from == Zone.Battlefield) back.with(back.ctx.copy(lookedBack = left)) else back
                 (pattern.from == null || m.from == pattern.from) && (pattern.to == null || m.to == pattern.to) &&
@@ -82,7 +83,7 @@ internal object EventMatcher {
                     // rvr: a card leaving the library is a new object where it went, and a move out of a hidden zone doesn't look back
                     // ("when this card is put into your graveyard from your library": the card in the graveyard, CR 400.7, 603.10)
                     (pattern.objects is ObjectFilter.Is && !proposed && m.from == Zone.Library && back.matches(pattern.objects, m.after.id)))
-            }.map { moveEvent(e, it, proposed, pattern.from) }
+            }.map { moveEvent(e, it, proposed, pattern.from, EventRole.After.takeIf { pattern.asPut }) }
         }
         is EventPattern.Cast -> if (isCast(change)) {
             val item = (change as Change.StackItemAdded).item
@@ -142,7 +143,9 @@ internal object EventMatcher {
                 amount = group.sumOf { if (pattern.excess) it.excess else it.amount },
             )
         }
-        is EventPattern.GainLife -> life(e, change, pattern.players, Meaning.LifeGained)
+        // dom chunk 05: "a white instant or sorcery spell causes you to gain life": only the gains its resolution makes, by its effect or by
+        // damage it deals with lifelink (CR 119.9, 702.15b)
+        is EventPattern.GainLife -> if (!causedBy(e, change, pattern.causedBy)) emptyList() else life(e, change, pattern.players, Meaning.LifeGained)
         is EventPattern.LoseLife -> life(e, change, pattern.players, Meaning.LifeLost)
         is EventPattern.PayLife -> life(e, change, pattern.players, Meaning.LifePaid)
         // mid fixes: a life total reduced to the number or less (CR 614.1a); the proposed reduction is the whole event's (Actions.reduceLife)
@@ -436,7 +439,7 @@ internal object EventMatcher {
         val player = (if (m.to == Zone.Battlefield) m.after.controller else null) ?: m.seen?.controller ?: m.before.controller ?: m.before.owner
         return TriggerEvent(
             objects = listOf(
-                RoleObjects(EventRole.Object, listOf(if (objectRole == EventRole.Before) m.before.id else tested)),
+                RoleObjects(EventRole.Object, listOf(when (objectRole) { EventRole.Before -> m.before.id; EventRole.After -> m.after.id; else -> tested })),
                 RoleObjects(EventRole.Before, listOf(m.before.id)),
                 // cr 04, CR 713.8c, 731.3c: a merged or melded permanent's other cards too
                 RoleObjects(EventRole.After, listOf(m.after.id) + (if (m.from == Zone.Battlefield) m.parts.map { it.obj.id } else emptyList())),
@@ -524,10 +527,16 @@ internal object EventMatcher {
     private fun byEffect(change: Change): Boolean =
         change is Change.Counters && arcanum.engine.change.Meaning.Paid !in change.meanings && change.by?.source != null
 
-    private fun causedBy(e: Evaluator, change: Change, filter: arcanum.api.ObjectFilter?): Boolean {
-        if (filter == null) return true
+    private fun causedBy(e: Evaluator, change: Change, filter: arcanum.api.ObjectFilter?): Boolean =
         // rtr chunk 06: also a move's cause (a discard caused by a spell or ability)
-        val by = when (change) { is Change.Counters -> change.by; is Change.ZoneChange -> change.by; else -> null } ?: return false
+        // dom chunk 05: also a gain of life's cause
+        causedBy(e, when (change) { is Change.Counters -> change.by; is Change.ZoneChange -> change.by; is Change.Life -> change.by; else -> null }, filter)
+
+    /** Whether the spell or ability [by] names, or its controller, matches [filter] (null: any cause; no cause: none), as it is or as it last
+     * existed; reaudit cr 07: also for a draw from an empty library, which has no event to name it (CR 614.11). */
+    fun causedBy(e: Evaluator, by: arcanum.engine.change.CausedBy?, filter: arcanum.api.ObjectFilter?): Boolean {
+        if (filter == null) return true
+        by ?: return false
         by.item?.let { item -> if (e.board.state.stackItems[item] != null || e.board.state.obj(item) != null) return e.matches(filter, item) }
         return filter is arcanum.api.ObjectFilter.ControlledBy && e.matches(filter.players, by.controller)
     }

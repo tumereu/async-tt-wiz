@@ -32,6 +32,11 @@ sealed interface EventPattern {
         /** Only a move from any zone but this one ("a creature card is put into a graveyard from anywhere other than the battlefield",
          * CR 400.1). */
         val notFrom: Zone? = null,
+        // reaudit cr 07
+        /** [objects] tests the object as it is in the zone it was put into, not as it last existed: "a permanent card put into your graveyard
+         * from anywhere" (descend, CR 700.11) is the card there (CR 110.4a), not a face-down 2/2 or a modal card's land face that died
+         * (CR 708.2a, 712.6a); also [EventRole.Object]. */
+        val asPut: Boolean = false,
     ) : EventPattern
     /** A spell matching [spell] is cast by a player matching [by], from [from] when given ("whenever you cast a spell
      * from exile"). Role object = the spell; role targeted = the objects it targeted as it was cast. */
@@ -65,7 +70,14 @@ sealed interface EventPattern {
          * recipient. */
         val per: DamageOccurrence = DamageOccurrence.SourceAndRecipient,
     ) : EventPattern
-    @Serializable @SerialName("gain-life") data class GainLife(val players: PlayerFilter) : EventPattern
+    @Serializable @SerialName("gain-life") data class GainLife(
+        val players: PlayerFilter,
+        // dom chunk 05
+        /** Only life a spell or ability matching this makes the player gain, by its effect or by damage it deals with lifelink ("Whenever a white
+         * instant or sorcery spell causes you to gain life", CR 119.9, 702.15b), judged as it resolves; a gain of a game rule or of combat
+         * damage (lifelink of a creature in combat, CR 510.2) has no such cause. */
+        val causedBy: ObjectFilter? = null,
+    ) : EventPattern
     @Serializable @SerialName("lose-life") data class LoseLife(val players: PlayerFilter) : EventPattern
     // woe
     /** [players] pay life (CR 119.4, 118.3b: a cost or an effect's payment, such as Phyrexian mana or "you may pay 2 life"); its amount

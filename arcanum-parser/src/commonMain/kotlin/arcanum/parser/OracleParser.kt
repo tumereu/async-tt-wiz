@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 297
+    const val VERSION: Int = 304
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -203,6 +203,8 @@ object OracleParser {
         sentences.enchantSlot = text.lines().any { it.startsWith("Enchant ") }
         // fin chunk 05: "When the chosen creature leaves the battlefield" links to the creature an earlier ability chose (CR 607.2a)
         sentences.finChosenCreatureLinked = text.contains("When the chosen creature leaves the battlefield")
+        // dom chunk 05: "As this creature enters, choose another creature you control." with "The chosen creature …" in another ability (CR 607.2d)
+        sentences.domChosenObject = Dom.AS_ENTERS_CHOOSE_OBJECT.containsMatchIn(text)
         // mh3 chunk 08: "kicked with its {1}{U} kicker" names one of the costs of "Kicker {G} and/or {1}{U}" (CR 702.33f)
         sentences.kickerCosts = text.lines().firstNotNullOfOrNull { KICKER_AND_OR.matchEntire(it.trim()) }?.let { listOf(it.groupValues[1], it.groupValues[2]) }.orEmpty()
         // mkm chunk 02: "for each target beyond the first" counts the card's "any number of target players"

@@ -285,6 +285,8 @@ class Reaudit2CrFixes02ScenariosTest {
         var guard = 20
         while (guard-- > 0 && state.obj(card(wonder))?.zone != Zone.Stack) {
             when (val d = pending) {
+                // war fixes: the reveal as it is drawn (CR 702.94a)
+                is Decision.ChooseObjects -> answer(Answer.Objects(d.options))
                 is Decision.May -> answer(Answer.YesNo(true))
                 is Decision.ManaPayment -> answer(Answer.ManaPayment(d.suggestion))
                 null -> allPass()

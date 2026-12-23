@@ -123,7 +123,11 @@ internal object Combat {
      * tapped as the optional cost to attack. Done before the other costs to attack are paid ([payCosts]), so none of them taps
      * for mana towards those costs ([CombatRules.tappedByAttack]). */
     fun tapForAttack(state: GameState, record: (Change) -> Unit, attacks: List<arcanum.engine.input.Attack>) {
-        CombatRules.tappedByAttack(Snapshot(state), attacks).forEach { record(Changes.tap(state, it)) }
+        // rna: an attacker is tapped because it is declared ("if it isn't being declared as an attacker"); an enlisted creature as a cost
+        val attackers = attacks.map { it.attacker }.toSet()
+        CombatRules.tappedByAttack(Snapshot(state), attacks).forEach {
+            record(Changes.tap(state, it, meanings = if (it in attackers) listOf(Meaning.DeclaredAsAttacker) else emptyList()))
+        }
     }
 
     /** CR 508.1k: [attacks] become attacking creatures, once [tapForAttack] has tapped them and the costs are paid ([state] is the

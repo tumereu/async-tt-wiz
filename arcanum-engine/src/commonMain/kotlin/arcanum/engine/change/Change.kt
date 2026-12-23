@@ -647,6 +647,10 @@ sealed interface Meaning {
     @Serializable @SerialName("turn-began") data object TurnBegan : Meaning
     @Serializable @SerialName("step-began") data object StepBegan : Meaning
     @Serializable @SerialName("attackers-declared") data object AttackersDeclared : Meaning
+    // rna
+    /** Tapped because it was declared as an attacker (CR 508.1f), not as a cost to attack: what [arcanum.api.EventPattern.Tap.declaredAsAttacker]
+     * reads. */
+    @Serializable @SerialName("declared-as-attacker") data object DeclaredAsAttacker : Meaning
     @Serializable @SerialName("blockers-declared") data object BlockersDeclared : Meaning
     @Serializable @SerialName("combat-ended") data object CombatEnded : Meaning
     /** Attackers or blockers stopped being in combat before it ended (CR 506.4). */

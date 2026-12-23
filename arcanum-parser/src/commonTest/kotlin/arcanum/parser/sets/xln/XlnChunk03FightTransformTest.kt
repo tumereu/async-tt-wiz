@@ -66,7 +66,8 @@ class XlnChunk03FightTransformTest {
         """,
     ) parsesTo abilities(
         Keyword.Reach,
-        triggered(entersSelf, Step.May(listOf(doing(Effect.Fight(Objects.EventObject(EventRole.After), target("creature")))), Players.You),
+        // "it" is this creature, the one that entered (master's dom rule for "it fights another target creature" reads it as Self)
+        triggered(entersSelf, Step.May(listOf(doing(Effect.Fight(Objects.Self, target("creature")))), Players.You),
             targets = listOf(slot("creature", and(another, creature)))),
     )
 

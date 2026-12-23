@@ -327,6 +327,9 @@ object EngineEventText {
         } ?: answer.chosen
         is Answer.Number -> (decision as? Decision.Announce)?.let { "${it.name} = ${answer.value}" } ?: "${answer.value}"
         is Answer.ColorChoice -> answer.color.toString().lowercase()
+        // STK-263: "Bob chose red and green", every colour named (five at most)
+        is Answer.Colors -> answer.chosen.map { it.toString().lowercase() }.let { c ->
+            if (c.size <= 1) c.firstOrNull() ?: "no colour" else c.dropLast(1).joinToString(", ") + " and " + c.last() }
         is Answer.SubtypeChoice -> answer.subtype.name
         is Answer.CardTypeChoice -> answer.cardType.toString().lowercase()
         is Answer.CardName -> answer.name

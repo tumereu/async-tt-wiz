@@ -432,6 +432,8 @@ internal object Options {
             (some(available, d.min, d.max) + repeated).filter(worth).map { Answer.Modes(it) }
         }
         is Decision.ChooseColor -> d.among.map { Answer.ColorChoice(it) }
+        // Every set of different colours (at most the 31 of the five, CR 105.1)
+        is Decision.ChooseColors -> selections(d.among, d.min, d.max).map { Answer.Colors(it) }.toList()
         is Decision.ChooseOption -> d.options.map { Answer.Option(it) }
         is Decision.ChoosePlayer -> d.options.map { Answer.Player(it) }
         // The least, and a few more ([announced] picks those that work in a cast or activation)

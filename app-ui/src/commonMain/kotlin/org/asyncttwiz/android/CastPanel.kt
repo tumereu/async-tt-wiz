@@ -564,6 +564,7 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
                 }
             }
         }
+        is Decision.ChooseColors -> ColorsSection(cast, decision)
         is Decision.ChooseObjects -> ObjectsSection(cast, flow, play, decision)
         is Decision.Divide -> {
             // Pre-filled with the engine's suggestion when it has one (combat damage: lethal to each in turn, I-D29)
@@ -680,6 +681,33 @@ private fun ModesSection(cast: FlowQuestions, decision: Decision.Modes) {
                 ChoiceOk(decision, fits) { cast.answer(Answer.Modes(chosen)) }
             } else OkRow(decision, fits) { cast.answer(Answer.Modes(chosen)) }
         }
+    }
+}
+
+/**
+ * STK-263 (owner, 2026-12-23): several different colours chosen at once ("two mana of different colors", "the color or colors of your
+ * choice"): a chip with its swatch for each colour, a tap (or its number key, WEB-032) turning it on or off, then OK once as many are
+ * on as the choice asks.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColorsSection(cast: FlowQuestions, decision: Decision.ChooseColors) {
+    var chosen by remember(decision.id) { mutableStateOf(listOf<arcanum.api.Color>()) }
+    fun toggle(color: arcanum.api.Color) {
+        chosen = if (color in chosen) chosen - color else chosen + color
+        AppLog.info("decision", "Colours of ${decision.id.value} (${decision.min} to ${decision.max}): ${chosen.joinToString { it.symbol.toString() }}")
+    }
+    NumberedOptions(decision.among.map { color -> { toggle(color) } })
+    Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (color in decision.among) FilterChip(color in chosen, { toggle(color) }, leadingIcon = {
+                Canvas(Modifier.size(16.dp)) {
+                    drawCircle(colorSwatch(color.symbol))
+                    drawCircle(Color(0x66000000), style = Stroke(1f * density))
+                }
+            }, trailingIcon = { ModeMark(color in chosen) }, label = { Text(colorName(color.symbol)) })
+        }
+        OkRow(decision, chosen.size in decision.min..decision.max) { cast.answer(Answer.Colors(chosen)) }
     }
 }
 
@@ -995,6 +1023,7 @@ private fun sectionTitle(d: Decision): String = when (d) {
     is Decision.ChooseObjects -> d.text
     is Decision.ChooseOption -> "Choice"
     is Decision.ChooseColor -> "Colour"
+    is Decision.ChooseColors -> "Colours"
     is Decision.Divide -> "Division"
     is Decision.Manual -> "Skipped"
     else -> "Choice"
@@ -1010,6 +1039,7 @@ internal fun answerLabel(flow: FlowQuestions, play: TableBoard, names: Map<Strin
     is Answer.YesNo -> if (answer.yes) "Yes" else "No"
     is Answer.Option -> answer.chosen
     is Answer.ColorChoice -> colorName(answer.color.symbol)
+    is Answer.Colors -> answer.chosen.joinToString { colorName(it.symbol) }
     is Answer.Player -> org.asyncttwiz.automatum.PlayerNames.of(names, answer.player.value, "A player", "CastPanel")
     is Answer.Division -> answer.shares.joinToString { "${it.amount} to ${targetName(flow, play, names, it.target)}" }
     is Answer.Keep -> objectName(flow, play, answer.kept)

@@ -199,6 +199,8 @@ fun choiceWhat(decision: Decision): String = when (decision) {
         else if (decision.piles != null) "Choose a pile"
         else "Choose one"
     is Decision.ChooseColor -> "Choose a colour"
+    // STK-263: "Choose two colours", "Choose one or more colours"
+    is Decision.ChooseColors -> "Choose ${colorsCount(decision)} colours"
     is Decision.ChooseSubtype -> if (decision.among == null) "Choose a creature type" else "Choose a type"
     is Decision.ChooseCardType -> "Choose a card type"
     is Decision.ChooseCardName -> "Name a card"
@@ -212,6 +214,16 @@ fun choiceWhat(decision: Decision): String = when (decision) {
     is Decision.Random, is Decision.NamedCard -> "Choice"
 }
 
+/** STK-263: how many colours [d] asks, in words: "two", "one or more" (up to all it offers), "one to three". */
+private fun colorsCount(d: Decision.ChooseColors): String {
+    fun word(n: Int) = listOf("no", "one", "two", "three", "four", "five").getOrNull(n) ?: "$n"
+    return when {
+        d.min == d.max -> word(d.min)
+        d.max >= d.among.size -> "${word(d.min)} or more"
+        else -> "${word(d.min)} to ${word(d.max)}"
+    }
+}
+
 /** A short instruction for an open decision (I-D47); null when its own sentence says it all. */
 fun choiceHint(decision: Decision, desktop: Boolean = PointerWords.desktop): String? = when (decision) {
     is Decision.Modes -> if (decision.max == 1) "${PointerWords.tap(desktop)} a mode." else "${PointerWords.tap(desktop)} the modes, then OK."
@@ -221,6 +233,8 @@ fun choiceHint(decision: Decision, desktop: Boolean = PointerWords.desktop): Str
     // STK-229: each pile has its own Choose button
     is Decision.ChooseOption -> decision.text ?: if (decision.piles != null) null else "${PointerWords.tap(desktop)} one."
     is Decision.ChooseColor, is Decision.ChoosePlayer, is Decision.ChooseCardType -> "${PointerWords.tap(desktop)} one."
+    // STK-263: "Tap two different colours, then OK.", "Tap one or more colours, then OK."
+    is Decision.ChooseColors -> "${PointerWords.tap(desktop)} ${colorsCount(decision)}${if (decision.min == decision.max) " different" else ""} colours, then OK."
     is Decision.ChooseSubtype -> if (decision.among == null) "Find a type and ${PointerWords.tap(desktop, lower = true)} it." else "${PointerWords.tap(desktop)} one."
     is Decision.ChooseCardName -> "Find the card and ${PointerWords.tap(desktop, lower = true)} its name, then OK."
     is Decision.ChooseNumber -> "Set the number, then OK."
@@ -252,7 +266,7 @@ fun askedAbilities(text: String?, decision: Decision): String? {
         is Decision.Announce -> listOf(decision.name)
         is Decision.Divide -> listOf("divide", "distribute")
         is Decision.ChooseNumber -> listOf("number")
-        is Decision.ChooseColor -> listOf("color", "colour")
+        is Decision.ChooseColor, is Decision.ChooseColors -> listOf("color", "colour")
         is Decision.ChooseSubtype -> listOf("type")
         is Decision.ChooseCardType -> listOf("card type")
         is Decision.ChooseCardName -> listOf("name")

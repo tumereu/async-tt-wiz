@@ -225,7 +225,10 @@ internal object Legality {
             if (hasRule(snap, player) { it is Mechanic.CantCast } && asChanged?.let { (board, spell) -> cantCastBy(board, player, spell) } == true)
                 return "$player can't cast it"
         } else if (hasRule(snap, player) { it is Mechanic.CantCast } &&
-            (asFace ?: (snap to card)).let { (board, spell) -> cantCastBy(board, player, spell) }) return "$player can't cast it"
+            (asFace ?: (snap to card)).let { (board, spell) -> cantCastBy(board, player, spell) &&
+                !(xChosen(permission?.second?.mechanic as? Mechanic.MayPlay, alternative(snap, card, way, player)?.second) &&
+                    someXEscapes(board, player, spell, face)) })
+            return "$player can't cast it"
         // A permission for some spells only ("it may not be cast as an Adventure this way", CR 716.4; "creature spells", "a permanent spell
         // with mana value 2 or less"): the spell this way of casting it makes (reaudit fixes 02, 22: CR 601.3e); last, as the dearest check
         permission?.second?.let { applied ->
@@ -437,7 +440,7 @@ internal object Legality {
     /** ltr chunk 05: a legendary instant or sorcery is cast only by a player who controls a legendary creature or planeswalker (CR 205.4e). */
     private fun legendarySpellWithoutLegend(snap: Snapshot, player: PlayerId, face: FaceDefinition, types: List<CardType>): String? {
         if (arcanum.api.Supertype.Legendary !in face.supertypes || (CardType.Instant !in types && CardType.Sorcery !in types)) return null
-        val has = snap.state.battlefield.any { id ->
+        val has = snap.state.phasedIn.any { id ->
             val v = snap.view[id] ?: return@any false
             val c = v.characteristics ?: return@any false
             v.controller == player && arcanum.api.Supertype.Legendary in c.supertypes && (c.isType(CardType.Creature) || c.isType(CardType.Planeswalker))
@@ -590,9 +593,27 @@ internal object Legality {
     private fun changesCharacteristics(keyword: arcanum.api.KeywordKind?): Boolean =
         keyword == Keyword.Prototype.Kind || keyword == Keyword.Bestow.Kind
 
-    /** [Mechanic.CantCast] on [player] for this spell (CR 101.2). */
-    private fun cantCastBy(snap: Snapshot, player: PlayerId, card: ObjectId): Boolean =
-        snap.view.players[player]?.mechanics.orEmpty().any { prohibits(snap, it, player, card) }
+    /** [Mechanic.CantCast] on [player] for this spell (CR 101.2), with its X as [x] when given (reaudit cr 09, CR 601.3a). */
+    private fun cantCastBy(snap: Snapshot, player: PlayerId, card: ObjectId, x: Int? = null): Boolean =
+        snap.view.players[player]?.mechanics.orEmpty().any { prohibits(snap, it, player, card, x) }
+
+    /** reaudit cr 09, CR 601.3a: whether some X [player] could announce for [card] cast as [face] takes it out of every prohibition: X
+     * counts in its mana value on the Stack (CR 202.3e), so a spell prohibited with X as 0 ("mana value 3 or less") may be begun when a
+     * greater X isn't; the X announced is judged as proposed ([prohibitedAsProposed]). Values up to [X_CONSIDERED] are tried. */
+    private fun someXEscapes(snap: Snapshot, player: PlayerId, card: ObjectId, face: FaceDefinition): Boolean =
+        face.manaCost?.symbols.orEmpty().any { it is arcanum.api.ManaSymbol.Variable } &&
+            (1..X_CONSIDERED).any { x -> !cantCastBy(snap, player, card, x) }
+
+    /** Whether the caster chooses X casting the spell under [permission] with [alternative] (as [Plan.xOnlyZero] judges it): not when it is
+     * cast without paying its mana cost, or for an alternative cost that doesn't include X; then X is 0 (CR 107.3b). */
+    private fun xChosen(permission: Mechanic.MayPlay?, alternative: Mechanic.AlternativeCost?): Boolean = when {
+        permission?.withoutPaying == true -> false
+        alternative != null -> Costs.mentionsX(listOf(Costs.Contribution("alternative", permission?.cost ?: alternative.cost)))
+        else -> true
+    }
+
+    /** The greatest X [someXEscapes] tries. */
+    private const val X_CONSIDERED = 100
 
     /** The [Mechanic.CantCast] rules on [player] that prohibit them casting [card] as its [face] now (CR 101.2), for a host's log. */
     internal fun prohibitions(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int): List<arcanum.engine.view.AppliedMechanic> {
@@ -600,10 +621,12 @@ internal object Legality {
         return board.view.players[player]?.mechanics.orEmpty().filter { prohibits(board, it, player, spell) }
     }
 
-    /** Whether [applied] is a [Mechanic.CantCast] whose spells include [card] as [player] would cast it (CR 601.2a, 601.3). */
-    private fun prohibits(snap: Snapshot, applied: arcanum.engine.view.AppliedMechanic, player: PlayerId, card: ObjectId): Boolean {
+    /** Whether [applied] is a [Mechanic.CantCast] whose spells include [card] as [player] would cast it (CR 601.2a, 601.3), with its X
+     * as [x] when given. */
+    private fun prohibits(snap: Snapshot, applied: arcanum.engine.view.AppliedMechanic, player: PlayerId, card: ObjectId, x: Int? = null): Boolean {
         val m = applied.mechanic as? Mechanic.CantCast ?: return false
-        return asProspectiveSpell(snap, applied, player, card).matches(asSpell(m.spells), card)
+        return asProspectiveSpell(snap, applied, player, card).let { e -> if (x == null) e else e.with(e.ctx.copy(prospectiveX = x)) }
+            .matches(asSpell(m.spells), card)
     }
 
     /** CR 601.3: the card is tested as the spell it would become: "noncreature spells" match a noncreature card. */
@@ -627,8 +650,9 @@ internal object Legality {
      * from where it is, CR 601.2a; their origin is [AbilityOrigin.FromAbility] of that ability), each
      * [Mechanic.AlternativeCost.perTurn] times each turn. */
     fun alternativeCosts(snap: Snapshot, card: ObjectId, player: PlayerId): List<Pair<AbilityInstance, Mechanic.AlternativeCost>> {
-        val owner = snap.state.obj(card)?.owner ?: return emptyList()
-        val you = snap.board.controller(card) ?: owner
+        if (snap.state.obj(card) == null) return emptyList()
+        // reaudit cr 10, CR 109.5: "you" of its own condition ("if an opponent lost life this turn") is the player casting it, not its owner
+        val you = snap.board.controller(card)?.takeIf { snap.state.obj(card)?.zone == Zone.Stack } ?: player
         val own = snap.view[card]?.characteristics?.abilities.orEmpty().flatMap { inst ->
             val static = inst.ability as? Ability.Static ?: return@flatMap emptyList()
             if (static.condition != null && !snap.evaluator(you, self = card).holds(static.condition!!)) return@flatMap emptyList()
@@ -732,6 +756,8 @@ internal object Legality {
                 val o = snap.state.obj(source) ?: return "no such object"
                 val you = snap.board.controller(source) ?: o.owner
                 when {
+                    // reaudit cr 09, CR 702.26b: a phased-out permanent is treated as though it doesn't exist
+                    o.phasedOut -> "it's phased out (CR 702.26b)"
                     o.zone !in Functioning.zones(ability, false) && !keywordFunctionsHere(snap, o, instance) -> "it doesn't work from ${o.zone}"
                     you != player -> "only its controller may take it"
                     // CR 702.37e, 702.168d: only a face-down permanent is turned face up (prod fault T3CN7C: a face-up Concealed Weapon)

@@ -58,7 +58,7 @@ internal object KeepOpen {
             add(result, id, casts + abilities, null)
         }
         // Their permanents' activated abilities other than mana abilities, each on its own
-        state.battlefield.forEach { id ->
+        state.phasedIn.forEach { id ->
             if (snap.board.controller(id) != player) return@forEach
             Legality.activatable(snap, id).forEach { inst ->
                 if (Legality.isManaAbility(inst.ability) || Zone.Battlefield !in Functioning.zones(inst.ability, false)) return@forEach

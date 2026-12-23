@@ -167,6 +167,80 @@ class CombatHoldTest : E2e() {
         }
     }
 
+    // HIS-113, STK-213, STK-026, problem report R37TFU (a frozen view after "To damage"): Bob emptied his hand in his turn, so his
+    // passes are only passes (judged on public information) and fold into Alice's events. Alice, in Normal, attacks with a first
+    // striker and a creature without first strike; Bob has no creatures. After his blocks (none) her phone stops for her
+    // (STK-171); she casts a spell of her own there, which resolves, so her next pass in that step is her own press (STK-213),
+    // and her one press of "To damage" makes one event through both combat damage steps (CR 510.4), as in the report. First
+    // strike's damage holds her view for its time, then the regular damage for its own, and her view goes on by itself; so does
+    // Bob's. The two holds were equal, taken for one: the second never got its time and the view held for ever
+    @Test fun firstStrikesTwoDamageStepsEachHoldTheViewForTheirTime() {
+        startGame(TestDeck("Fencers", listOf(TestCards.fencer to 14, TestCards.dasher to 13, TestCards.glint to 13)),
+            TestDeck("Thoughts", listOf(TestCards.mountain to 20, TestCards.thoughts to 20)), bobStarts = true,
+            aliceSettings = org.asyncttwiz.protocol.game.PlaySettings(mode = org.asyncttwiz.protocol.game.ResponseMode.Normal),
+            deal = { a, b -> "Ember Fencer" in hand(a) && "Ember Dasher" in hand(a) && "Ember Glint" in hand(a) && "Empty Thoughts" in hand(b) })
+        for (player in listOf(alice, bob)) HistoryPlaybackPreferences(AppPlatform.current, player.id).showPlaysMillis = HistoryPlaybackPreferences.MAX_SHOW_PLAYS_MILLIS
+        bothOpen()
+        alice.tap("Keep")
+        bob.tap("Keep")
+        waitUntil("Bob's Main 1", along = listOf(alice)) { bob.inOwnMain() }
+        bob.playFromHand("Empty Thoughts", this)
+        waitUntil("Bob's hand empty", along = listOf(alice)) { bob.state.player(bob.me).hand.isEmpty() && bob.inOwnMain() }
+        bob.hold("To combat")
+        // Normal stops her at his end step (STK-171): on to her turn
+        waitUntil("Alice's Main 1", along = listOf(bob)) {
+            if (alice.mainWords()?.contains("To next turn") == true) alice.once { alice.stepArrow()?.let(alice::tap) }
+            alice.inOwnMain() && alice.state.turn.active == alice.me
+        }
+        for (name in listOf("Ember Fencer", "Ember Dasher")) {
+            alice.playFromHand(name, this)
+            waitUntil("Alice's $name", along = listOf(bob)) { alice.field(name).size == 1 && alice.inOwnMain() }
+        }
+        waitUntil("Alice's game settled") { alice.settled(this) }
+        alice.tap("To combat")
+        waitUntil("Alice declaring attackers", along = listOf(bob)) { alice.state.turn.step == TurnStep.DeclareAttackers && alice.stepArrow() == "No attack" }
+        alice.combatWorkedOut(this)
+        alice.stageAttacker("Ember Fencer", this)
+        alice.stageAttacker("Ember Dasher", this)
+        val life = alice.state.player(bob.me).life
+        alice.declare("Attack (2)", this)
+        // Bob's phone declares his blocks (none) as he plays along
+        waitUntil("Alice's own pass after Bob's blocks", along = listOf(bob)) {
+            alice.state.turn.step == TurnStep.DeclareBlockers && alice.status == GameDevice.Status.YourMove && alice.showsControl("To damage") &&
+                alice.settled(this)
+        }
+        assertTrue(alice.state.player(bob.me).hand.isEmpty(), "Bob's hand still empty")
+        // Her own spell in the step, resolved there (Bob's pass only a pass): her next pass is her own press
+        val own = alice.state.player(alice.me).life
+        alice.playFromHand("Ember Glint", this)
+        waitUntil("Alice's Glint resolved, her own pass after it", along = listOf(bob)) {
+            alice.state.player(alice.me).life == own + 2 && alice.state.stack.isEmpty() && alice.state.turn.step == TurnStep.DeclareBlockers &&
+                alice.status == GameDevice.Status.YourMove && alice.showsControl("To damage") && alice.settled(this)
+        }
+        val holds = mutableListOf<GameDevice.CombatHold>()
+        val bobHolds = mutableListOf<GameDevice.CombatHold>()
+        everyRun += {
+            alice.game?.shown?.combatHold?.let { if (holds.lastOrNull() != it) holds += it }
+            bob.game?.shown?.combatHold?.let { if (bobHolds.lastOrNull() != it) bobHolds += it }
+        }
+        // The frames' clock in step with the real one: each hold ends by its time (E2e.clockInStep)
+        clockInStep {
+            alice.tap("To damage")
+            waitUntil("the damage holding Alice's view", along = listOf(bob)) { alice.shown.combatHold != null }
+            waitUntil("both holds over by themselves, Alice's view on past the combat (holds seen: $holds)", along = listOf(bob)) {
+                alice.shown.combatHold == null && alice.state.turn.step == TurnStep.PostcombatMain
+            }
+            waitUntil("Bob's holds over too (holds seen: $bobHolds)", along = listOf(alice)) {
+                bob.shown.combatHold == null && bob.state.turn.step == TurnStep.PostcombatMain && bobHolds.size == 2
+            }
+        }
+        everyRun.clear()
+        assertEquals(1, holds.map { it.event }.distinct().size, "one press, one event with both damage steps: $holds")
+        assertEquals(2, holds.size, "first strike's damage and the regular damage each held her view: $holds")
+        assertEquals(1, bobHolds.map { it.event }.distinct().size, "and Bob's: $bobHolds")
+        assertEquals(life - 2, alice.state.player(bob.me).life, "both dealt their damage")
+    }
+
     // HIS-113, LOB-082: at Off there is no hold, though the combat is the same
     @Test fun atOffNothingHolds() {
         aliceDeclaring(0)

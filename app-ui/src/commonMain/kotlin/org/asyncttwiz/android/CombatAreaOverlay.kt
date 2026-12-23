@@ -112,8 +112,6 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
     val staged = area?.pairs.orEmpty().flatMap { it.attackers }.map { it.sourceId }.toSet()
     val attackChoices = if (staging) CombatFlow.attackChoices(play.board).filterKeys { it in staged } else emptyMap()
     val choosing = staging && writable && combat != null && viewer == choices.declaring
-    // CMB-064 (owner, 2026-11-26): the viewer declares attackers: the other player's creatures show their combat keywords
-    val gauging = staging && viewer == choices.declaring
     val picking = if (choosing) combat?.picked else null
     val bands = attackChoices.values.mapNotNull { c -> c.band?.let { it to c.cardId } }.groupBy({ it.first }, { it.second })
         .filterValues { it.size >= 2 }
@@ -195,9 +193,11 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
     val dies = (preview?.dies ?: result?.dying.orEmpty()).toSet()
     val inCombat = copies.mapNotNull { it.sourceId }.toSet()
     val computed = LocalComputedBoard.current
-    // CMB-104, CMB-105 (owner, 2026-12-14): the viewer's keyword badge settings
-    val badgeShowing = scene.appearance.keywordBadges
-    val iconBadges = scene.appearance.badgeStyle == BadgeStyle.Icons
+    // CMB-064, CMB-104 (owner, 2026-12-23): the viewer's keyword badge settings, outside combat and in it (from the declaration
+    // of attackers until the combat ends, whoever attacks)
+    val outsideCombat = scene.appearance.badgesOutsideCombat
+    val inCombatStyle = scene.appearance.badgesInCombat
+    val combatNow = KeywordBadges.inCombat(play.board.turn)
     for (item in scene.items) {
         if (item.kind != TableItemKind.CARD || item.visible.isEmpty()) continue
         val card = item.sourceId ?: continue
@@ -213,15 +213,16 @@ fun CombatAreaOverlay(combat: CombatController?, play: TableBoard, scene: TableS
             actions += StagingChip(cost.label, null, on = false, picking = false, cost = true,
                 hold = cost.text ?: "Paid as it is declared", description = "Pays ${cost.label}")
         }
-        // CMB-064 (owner, 2026-11-26): while the viewer declares attackers every creature of the other player, tapped ones too, shows
-        // the same badges on its battlefield card, to gauge the blockers (a closed group's on its top card only). CMB-104 (owner,
-        // 2026-12-14): with "Keyword badges" Always, every creature on both battlefields at all times (not on a closing band's
-        // fading copy of the table, which would draw them twice)
-        val gauged = real && (!leaving || badgeShowing != KeywordBadgeShowing.Always) && KeywordBadges.onBattlefield(badgeShowing,
-            gauging, item.owner != viewer, computed.cards[card]?.cardTypes?.any { it.equals("Creature", ignoreCase = true) } == true,
+        // CMB-064, CMB-104 (owner, 2026-12-23): every creature on both battlefields, tapped ones too, shows the same badges on its
+        // battlefield card in combat in the "In combat" style, outside it in the "Outside combat" one (none with Off); a closed
+        // group's on its top card only. Not on a closing band's fading copy of the table, which would draw them twice
+        val fieldStyle = if (!real || leaving) null else KeywordBadges.onBattlefield(outsideCombat, inCombatStyle, combatNow,
+            computed.cards[card]?.cardTypes?.any { it.equals("Creature", ignoreCase = true) } == true,
             scene.groupOf(card)?.takeIf { it.key != scene.expandedGroup && it.members.size > 1 }?.let { it.top == card } != false)
-        // CMB-103: the keywords Automatum works out for it now; CMB-105: as word badges (icon and words), or as a row of icons
-        val badges = if (attackerCopy || gauged) KeywordBadges.of(computed.cards[card]) else emptyList()
+        // CMB-103: the keywords Automatum works out for it now; CMB-105: as word badges (icon and words), or as a row of icons,
+        // an attacker's copy in the "In combat" style
+        val badges = if (attackerCopy || fieldStyle != null) KeywordBadges.of(computed.cards[card]) else emptyList()
+        val iconBadges = (if (attackerCopy) inCombatStyle else fieldStyle) == BadgeStyle.Icons
         // CMB-035 (owner notes 2026-11-14): no chip saying whom it attacks or deals damage to: its lane shows it
         // CMB-036: a creature a staged attacker enlists
         if (real) enlistedBy[card]?.let { by -> chips += Triple("enlisted", AutomatumViolet, "Enlisted by ${combatName(play, by)}") }

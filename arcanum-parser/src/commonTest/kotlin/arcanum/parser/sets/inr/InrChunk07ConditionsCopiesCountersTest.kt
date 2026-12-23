@@ -187,7 +187,8 @@ class InrChunk07ConditionsCopiesCountersTest {
             mode(doing(Effect.LoseGame(Players.Each(PlayerFilter.Life(Comparison.Equal, n(13))))), loseLife(1, Players.Each(PlayerFilter.Any)))))),
     )
 
-    // CR 614.1c (enters with counters), 700.4 (dies), the creatures that died this turn before it enters
+    // CR 614.1c (enters with counters), 700.4 (dies), the creatures that died this turn before it enters; xln chunk 06: each creature counts,
+    // several dying at once too (it encoded the number of events, so a spell destroying two gave one counter)
     @Test
     fun carrionUrsine() = card(
         name = "Carrion Ursine",
@@ -201,7 +202,7 @@ class InrChunk07ConditionsCopiesCountersTest {
     ) parsesTo abilities(
         Keyword.Trample,
         Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
-            modify = listOf(Modification.EntersWithCounters(p1p1, Value.EventsThisTurn(died, Measure.Events))))), affects = Affected.Objects(Objects.Self)),
+            modify = listOf(Modification.EntersWithCounters(p1p1, Value.EventsThisTurn(died, Measure.Objects))))), affects = Affected.Objects(Objects.Self)),
     )
 
     // CR 702.110b (exploits), 701.6a / 113.1c (counter a spell or an ability on the stack)

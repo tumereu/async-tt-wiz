@@ -142,7 +142,9 @@ internal object EventMatcher {
                 amount = group.sumOf { if (pattern.excess) it.excess else it.amount },
             )
         }
-        is EventPattern.GainLife -> life(e, change, pattern.players, Meaning.LifeGained)
+        // dom chunk 05: "a white instant or sorcery spell causes you to gain life": only the gains its resolution makes, by its effect or by
+        // damage it deals with lifelink (CR 119.9, 702.15b)
+        is EventPattern.GainLife -> if (!causedBy(e, change, pattern.causedBy)) emptyList() else life(e, change, pattern.players, Meaning.LifeGained)
         is EventPattern.LoseLife -> life(e, change, pattern.players, Meaning.LifeLost)
         is EventPattern.PayLife -> life(e, change, pattern.players, Meaning.LifePaid)
         // mid fixes: a life total reduced to the number or less (CR 614.1a); the proposed reduction is the whole event's (Actions.reduceLife)
@@ -527,7 +529,8 @@ internal object EventMatcher {
     private fun causedBy(e: Evaluator, change: Change, filter: arcanum.api.ObjectFilter?): Boolean {
         if (filter == null) return true
         // rtr chunk 06: also a move's cause (a discard caused by a spell or ability)
-        val by = when (change) { is Change.Counters -> change.by; is Change.ZoneChange -> change.by; else -> null } ?: return false
+        // dom chunk 05: also a gain of life's cause
+        val by = when (change) { is Change.Counters -> change.by; is Change.ZoneChange -> change.by; is Change.Life -> change.by; else -> null } ?: return false
         by.item?.let { item -> if (e.board.state.stackItems[item] != null || e.board.state.obj(item) != null) return e.matches(filter, item) }
         return filter is arcanum.api.ObjectFilter.ControlledBy && e.matches(filter.players, by.controller)
     }

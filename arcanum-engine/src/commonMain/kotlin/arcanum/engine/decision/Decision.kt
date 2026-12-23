@@ -76,7 +76,16 @@ sealed interface Decision {
     data class Targets(
         override val id: DecisionId, override val player: PlayerId, override val source: ObjectId?,
         val slot: String, val options: List<TargetRef>, val min: Int, val max: Int?,
-    ) : Decision
+    ) : Decision {
+        companion object {
+            /**
+             * The [slot] of the choice of which target "change a target of target spell or ability to this creature" changes (CR
+             * 115.7b), asked when it could change several: [source] is the spell or ability whose target changes, [options] its targets
+             * that may change, and the new target the source of the ability resolving.
+             */
+            const val CHANGED_TARGET = "to change"
+        }
+    }
 
     /** Choose modes (CR 700.2, 601.2b): [min] to [max] of [options], by index; the same one again if [repeatable]. */
     @Serializable @SerialName("modes")

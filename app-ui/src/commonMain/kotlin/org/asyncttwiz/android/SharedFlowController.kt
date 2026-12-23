@@ -211,7 +211,8 @@ class SharedFlowController(
         val decision = answering ?: return null
         val flow = view ?: return null
         pickOf?.let { (of, pick) -> if (of === decision) return pick }
-        return TablePick.of(decision, flow.state).also { pickOf = decision to it }
+        // STK-262: which target "change a target … to this creature" changes says what it changes to
+        return TablePick.of(decision, flow.state, changeTo = changedTargetTo(this, flow, decision)).also { pickOf = decision to it }
     }
     private var pickOf: Pair<Decision, TablePick?>? = null
 

@@ -600,6 +600,23 @@ private fun faceName(play: TableBoard, card: PlayCard): String? =
     play.definitions.singleOrNull { it.digest == card.definition }?.definition?.faces
         ?.let { faces -> faces.singleOrNull { it.faceId == card.faceId } ?: faces.firstOrNull() }?.shownName
 
+/**
+ * STK-262 (owner, 2026-12-23): what "change a target of target spell or ability to this creature" changes a target to, by name, for
+ * [decision], the choice of which target changes ([Decision.Targets.CHANGED_TARGET]): the source of the ability resolving (CR 115.7b),
+ * as the viewer may see it; null for any other decision.
+ */
+fun changedTargetTo(flows: FlowQuestions, flow: SharedShown, decision: Decision): String? {
+    if ((decision as? Decision.Targets)?.slot != Decision.Targets.CHANGED_TARGET) return null
+    // The ability resolving: still on the Stack, or as it left it (CR 608.2n)
+    val c = flow.state.pending?.continuation as? Continuation.Resolving
+    val resolving = c?.let { flow.state.stackItems[it.item] ?: it.left }
+    val to = resolving?.source ?: run {
+        AppLog.warn("decision", "Changed-target choice ${decision.id.value}: no resolving ability's source to name (resolving ${c?.item})")
+        return null
+    }
+    return objectName(flows, flow.play, to)
+}
+
 /** The decision's source ([source], its own by default) by name: the card or ability it is about. */
 private fun sourceName(flows: SharedFlowController, flow: SharedShown, play: TableBoard, decision: Decision,
     source: ObjectId? = decision.source): String {
@@ -633,7 +650,7 @@ private fun prompt(flows: SharedFlowController, flow: SharedShown, play: TableBo
     is Decision.ChooseObjects -> questionText(decision, names)
     is Decision.Manual -> decision.text
     // STK-047 (owner rule, 2026-12-04): in the card's own words
-    is Decision.Targets -> "${sourceName(flows, flow, play, decision)}: ${targetPrompt(decision, flows.pickText(play)?.now)}"
+    is Decision.Targets -> "${sourceName(flows, flow, play, decision)}: ${targetPrompt(decision, flows.pickText(play)?.now, changedTargetTo(flows, flow, decision))}"
     is Decision.OrderTriggers -> "the order of their triggers."
     is Decision.LegendRule -> "which ${decision.name} to keep."
     is Decision.ChooseReplacement -> "which replacement applies first."

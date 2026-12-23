@@ -20,6 +20,28 @@ class TargetPromptTest {
         assertEquals("choose any target", targetPrompt(targets("any"), "any target"))
     }
 
+    // STK-262 (owner, 2026-12-23): which target "change a target of target spell or ability to this creature" changes asks in the card's
+    // words, with what it changes to (the card doing it), never by the choice's slot ("Choose target to change"); a phrase of the spell
+    // whose target changes doesn't make it another question
+    @Test fun theChoiceOfWhichTargetChangesSaysWhatItChangesTo() {
+        val change = targets(Decision.Targets.CHANGED_TARGET)
+        assertEquals("Choose the target to change to Lure Mite", targetTitle(change, changeTo = "Lure Mite"))
+        assertEquals("Choose the target to change to Lure Mite", targetTitle(change, "two target creatures", "Lure Mite"))
+        assertEquals("choose the target to change to Lure Mite", TablePick.Targets(change, changeTo = "Lure Mite").prompt(null))
+        assertEquals("Choose the target to change to Lure Mite", TablePick.Targets(change, changeTo = "Lure Mite").title)
+    }
+
+    // STK-262: without the name of what it changes to, the stand-in is reported as a fault (owner rule 2026-11-11: placeholder text)
+    @Test fun aChangedTargetWithoutWhatItChangesToIsAFault() {
+        val reported = mutableListOf<org.asyncttwiz.protocol.Fault>()
+        val sink = org.asyncttwiz.protocol.Faults.sink
+        org.asyncttwiz.protocol.Faults.sink = { reported += it }
+        try {
+            assertEquals("Choose the target to change to this creature", targetTitle(targets(Decision.Targets.CHANGED_TARGET)))
+        } finally { org.asyncttwiz.protocol.Faults.sink = sink }
+        assertEquals(listOf("CastPanel: changed target without what it changes to"), reported.map { it.key })
+    }
+
     // STK-047: without a printed phrase for the slot (a keyword's target), the slot's name as before
     @Test fun withoutAPhraseTheSlotsNameIsUsed() {
         assertEquals("Choose target creature you control", targetTitle(targets("creature you control")))

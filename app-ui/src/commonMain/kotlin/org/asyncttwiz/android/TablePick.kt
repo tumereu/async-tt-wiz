@@ -30,15 +30,17 @@ sealed interface TablePick {
     /** [prompt] in the card's own words ([title]). */
     fun prompt(phrase: String?): String = prompt
 
-    data class Targets(override val decision: Decision.Targets, val payable: List<TargetRef>? = null) : TablePick {
+    /** [changeTo] (STK-262): for the choice of which target "change a target of target spell or ability to this creature" changes, the
+     * name of what it changes to. */
+    data class Targets(override val decision: Decision.Targets, val payable: List<TargetRef>? = null, val changeTo: String? = null) : TablePick {
         override val options: List<TargetRef> get() = payable ?: decision.options
         override val min: Int get() = decision.min
         override val max: Int? get() = decision.max
-        override val title: String get() = targetTitle(decision)
+        override val title: String get() = targetTitle(decision, changeTo = changeTo)
         override val description: String get() = "Choose targets"
-        override val prompt: String get() = targetPrompt(decision)
-        override fun title(phrase: String?): String = targetTitle(decision, phrase)
-        override fun prompt(phrase: String?): String = targetPrompt(decision, phrase)
+        override val prompt: String get() = targetPrompt(decision, changeTo = changeTo)
+        override fun title(phrase: String?): String = targetTitle(decision, phrase, changeTo)
+        override fun prompt(phrase: String?): String = targetPrompt(decision, phrase, changeTo)
         override fun answer(picked: List<TargetRef>): Answer = Answer.Targets(picked)
     }
 
@@ -61,9 +63,10 @@ sealed interface TablePick {
 
     companion object {
         /** [decision] as picked on the table on [state], or null when it is answered in a panel. [payable]: only these
-         * candidates can be picked now given what is picked so far (castability §3, CR 601.2c, 601.2f); null: all can. */
-        fun of(decision: Decision?, state: GameState?, payable: List<TargetRef>? = null): TablePick? = when (decision) {
-            is Decision.Targets -> Targets(decision, payable)
+         * candidates can be picked now given what is picked so far (castability §3, CR 601.2c, 601.2f); null: all can. [changeTo]:
+         * what a changed target changes to ([Targets.changeTo]). */
+        fun of(decision: Decision?, state: GameState?, payable: List<TargetRef>? = null, changeTo: String? = null): TablePick? = when (decision) {
+            is Decision.Targets -> Targets(decision, payable, changeTo)
             is Decision.ChooseObjects -> if (state != null && onBattlefield(decision, state)) Objects(decision, payable) else null
             else -> null
         }

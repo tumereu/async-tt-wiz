@@ -281,3 +281,11 @@ val notYours: ObjectFilter = ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFi
 val sacrificeThis: Step = Step.Do(Effect.Sacrifice(Objects.Self, by = Players.You))
 /** "When enchanted creature dies" (CR 700.4, 603.10a). */
 val enchantedDies: Trigger = on(EventPattern.ZoneChange(ObjectFilter.Is(enchanted), from = Zone.Battlefield, to = Zone.Graveyard))
+/** "transform <this>" (CR 701.27a). */
+val transformSelf: Step = Step.Do(Effect.Transform(Objects.Self))
+/** The cards still in exile that this object's linked ability exiled (CR 607.2a). */
+val exiledWith: Objects = Objects.Where(Objects.Remembered("exiled"), ObjectFilter.InZone(Zone.Exile))
+/** "Each opponent can't cast instant or sorcery spells during that player's next turn." (CR 611.2a, 500.1) */
+val noInstantsOrSorceriesNextTurn: Step = Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Opponent)), "opponent", together = true,
+    steps = listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantCast(and(or(instant, sorcery), spellFilter))),
+        Affected.Players(Players.Bound("opponent")), Duration.DuringNextTurnOf(Players.Bound("opponent"))))))

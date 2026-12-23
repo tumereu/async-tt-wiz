@@ -135,6 +135,8 @@ internal object Actions {
         val eventUses = mutableSetOf<arcanum.engine.state.EffectId>()
         // rna chunk 02: whether a static ability in force grants an ability that changes how its holder enters (CR 614.12)
         val granting by lazy { grantsEntering(act.view()) }
+        // rix chunk 03: whether a static ability in force takes abilities away ("All lands lose all abilities except mana abilities", CR 614.12)
+        val losing by lazy { losesAbilities(act.view()) }
         // reaudit cr 07, CR 614.17c, 614.15: a move onto the battlefield that can't happen ("Permanent cards in graveyards can't enter the
         // battlefield") is replaced by self-replacement effects only: no "as enters" step, shield or "exile it instead" applies, and it doesn't happen
         val cantEnter = planned.filter { it.to == Zone.Battlefield && act.view()[it.id]?.has { m -> m == Mechanic.CantEnterBattlefield } == true }
@@ -162,6 +164,13 @@ internal object Actions {
                 if (m.to != Zone.Battlefield || !granting) emptyList<Replacement>()
                 else grantedFor.getOrPut(listOf(m.controller, m.faceDown, m.transformed, m.copyOf)) { grantedEntering(act, o, m) }
             }
+            // rix chunk 03: and only the replacements of its entering it would still have there: those a static ability in force would take away
+            // on the battlefield don't apply (Blood Sun: a land's own "This land enters tapped", CR 614.12), worked out once for each way it may enter
+            val keptFor = HashMap<List<Any?>, Set<Mechanic.Replacement>?>()
+            val kept = { m: PlannedMove ->
+                if (m.to != Zone.Battlefield || !losing) null
+                else keptFor.getOrPut(listOf(m.controller, m.faceDown, m.transformed, m.copyOf)) { enteringAsItWillExist(act, o, m) }
+            }
             // mh3 chunk 09: entering transformed, it is checked as it will exist, back face up (CR 614.12, 712.11a): the back face's own "enters
             // with" replacements apply ("Ral enters with an additional loyalty counter …"), the front face's don't
             val back = if (pm.to == Zone.Battlefield && backUp(o, pm) && o.face == 0)
@@ -187,7 +196,8 @@ internal object Actions {
                 skip = { r, m -> isRegeneration(r) && (noRegeneration || act.view()[pm.id]?.has { it == Mechanic.CantBeRegenerated } == true) ||
                     (back != null || enteringFaceDown || m.copyOf != null) && r.source == pm.id && r.effect == null && !r.key.startsWith("back:") &&
                     !r.key.startsWith("copy:") && !r.key.startsWith(GRANTED) && selfEntering(r.mechanic.event) ||
-                    m.to == Zone.Battlefield && pm.id in cantEnter && !r.own },
+                    m.to == Zone.Battlefield && pm.id in cantEnter && !r.own ||
+                    r.source == pm.id && r.effect == null && !r.own && selfEntering(r.mechanic.event) && kept(m)?.contains(r.mechanic) == false },
                 extra = backOwn + shieldCounterReplacement(act, pm),
                 more = { m -> copiedOwn(act, o, m) + granted(m) },
                 eventUses = eventUses,
@@ -358,6 +368,25 @@ internal object Actions {
                 applied.origin?.key in had || !selfEntering(r.event) || r.instead != null || r.modify.any { it is Modification.EntersAsCopy }) return@mapNotNull null
             Replacement(r, applied.controller, m.id, applied.names, null, own = false, key = "$GRANTED${m.id}:${applied.origin?.key}/${r.hashCode()}")
         }
+    }
+
+    /** rix chunk 03: whether a static ability in force takes abilities away from the objects it affects ([Mechanic.LoseAbilities]); only then
+     * is an entering object's own replacements checked as it will exist ([enteringAsItWillExist]). */
+    private fun losesAbilities(view: arcanum.engine.view.View): Boolean = view.objects.values.any { ov ->
+        ov.characteristics?.abilities.orEmpty().any { instance ->
+            val static = instance.ability as? arcanum.api.Ability.Static
+            static != null && (ov.zone == Zone.Battlefield || ov.zone == Zone.Command || static.functionsIn?.contains(ov.zone) == true) &&
+                static.mechanics.any { m -> m is Mechanic.LoseAbilities }
+        }
+    }
+
+    /** rix chunk 03, CR 614.12: the replacements of its own entering that [o] would have on the battlefield as [m] puts it there, the
+     * continuous effects that would apply to it there included (a land that loses all abilities but mana abilities has no "enters tapped");
+     * null when that can't be worked out. */
+    private fun enteringAsItWillExist(act: Act, o: GameObject, m: PlannedMove): Set<Mechanic.Replacement>? {
+        val (scratch, id) = entered(act, o, m) ?: return null
+        return arcanum.engine.Engine.view(scratch).game.rules.filter { it.source == id }.mapNotNull { it.mechanic as? Mechanic.Replacement }
+            .filter { selfEntering(it.event) }.toSet()
     }
 
     /** A copy of the game with [o] moved onto the battlefield as [m] says by now: under the player, face down, transformed or as the copy it
@@ -1138,6 +1167,11 @@ internal object Actions {
         return protection + effects + shields
     }
 
+    /** How much of [d] a "prevent [each] of that damage" effect prevents, none if [each] comes out below zero; rix chunk 03: [each] may read
+     * the damage's own amount ("prevent all but 1 of that damage", Value.EventAmount, CR 615.1a). */
+    private fun preventedOf(act: Act, r: Replacement, d: DamageDealt, instance: TriggerEvent, each: arcanum.api.Value): Int =
+        maxOf(0, Evaluator(act.board(), Context(r.controller, r.source, r.names, event = instance.copy(amount = d.amount))).value(each))
+
     /** Applies prevention effect [r] to [d] (CR 615): what is left of the damage, or null when none is. Damage that
      * [cantBePrevented] is left as it is (CR 615.12). An additional effect is queued in [afterwards] (CR 615.5): once for all the
      * simultaneous damage the same effect applies to ([prevented] adds up its amount by effect), unless it reads the damage event's own
@@ -1168,7 +1202,7 @@ internal object Actions {
             prevented[r.key] = (prevented[r.key] ?: 0) + d.amount
             // iko chunk 04: the damage it actually prevents, none of damage that can't be prevented (CR 615.5, 615.12), named for "for each 1
             // damage prevented this way"
-            val actually = if (cantBePrevented) 0 else p.each?.let { minOf(d.amount, Evaluator(act.board(), Context(r.controller, r.source, r.names)).value(it)) } ?: d.amount
+            val actually = if (cantBePrevented) 0 else p.each?.let { minOf(d.amount, preventedOf(act, r, d, instance, it)) } ?: d.amount
             val preventedKey = "${r.key}:prevented"
             prevented[preventedKey] = (prevented[preventedKey] ?: 0) + actually
             // reaudit cr 07, CR 615.13, 603.12: "When damage is prevented this way, …" triggers only when the effect prevented some damage, none
@@ -1196,9 +1230,7 @@ internal object Actions {
         val left = when (p) {
             is Prevention.Protection -> 0
             is Prevention.ShieldCounter -> 0
-            is Prevention.Amount -> p.each?.let { each ->
-                d.amount - Evaluator(act.board(), Context(r.controller, r.source, r.names)).value(each)
-            } ?: 0
+            is Prevention.Amount -> p.each?.let { each -> d.amount - preventedOf(act, r, d, instance, each) } ?: 0
             is Prevention.Shield -> {
                 val shield = act.state.effects[p.effect] ?: return d
                 val has = shield.amountLeft ?: return d
@@ -1490,10 +1522,15 @@ internal object Actions {
         val linked = mutableListOf<WaitingTrigger>()
         // D35: from the timestamp, not the cause's key
         val creator = TokenIds.created("token", act.state.nextTimestamp() + skip)
+        // rix chunk 03, CR 616.1b, 616.1f: under whose control the tokens would be created is replaced first ("each token that would be created
+        // under an opponent's control … is created under your control instead"); the replacements after it see them under that player (a
+        // "tokens created under your control" doubler); who creates them still owns them (CR 111.2)
+        var under = controller
+        val controlApplied = mutableSetOf<String>()
         fun made(f: arcanum.engine.state.CopiableValues, id: ObjectId.Card, timestamp: Long) = GameObject(
-            id = id, owner = controller, controller = controller,
+            id = id, owner = controller, controller = under,
             zone = Zone.Battlefield, definition = f.definition, face = f.up, token = true, tapped = tapped,
-            timestamp = timestamp, controlSince = ControlSince(controller, act.state.turn.number), attachedTo = attachTo,
+            timestamp = timestamp, controlSince = ControlSince(under, act.state.turn.number), attachedTo = attachTo,
             cast = arcanum.engine.state.castFacts(fromSpellCopy),
             statuses = listOfNotNull(arcanum.engine.state.ObjectStatus.GainedInCopying(f.gained).takeIf { f.gained.isNotEmpty() },
                 // isd: what its abilities' "Gutter Grime" means: the object that created it, or the original's creator for a copy (CR 201.5a)
@@ -1549,6 +1586,11 @@ internal object Actions {
                             }
                         }
                         is Modification.EntersTapped -> result
+                        is Modification.EntersUnderControlOf -> {
+                            e.players(mod.players).firstOrNull()?.let { under = it }
+                            controlApplied += r.key
+                            result
+                        }
                         else -> result
                     }
                 }
@@ -1577,7 +1619,7 @@ internal object Actions {
             var shaped = unshaped
             fun boardWith(o: GameObject) = ProposedBoard(act.board(), tokens.associateBy { it.id } + (o.id to o))
             fun firstOf(kind: (Modification) -> Boolean): Replacement? = Replacements.candidates(act, cause).firstOrNull { r ->
-                r.key !in early && !r.mechanic.optional && r.mechanic.instead == null && r.mechanic.modify.any(kind) &&
+                r.key !in early && r.key !in controlApplied && !r.mechanic.optional && r.mechanic.instead == null && r.mechanic.modify.any(kind) &&
                     Replacements.matches(act, r, Change.Created(listOf(Placed(shaped, 0))), boardWith(shaped)).isNotEmpty()
             }
             firstOf { it is Modification.EntersUnderControlOf }?.let { r ->

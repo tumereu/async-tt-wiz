@@ -1679,25 +1679,80 @@ class GameDeviceTest {
         assertEquals(sim.server.head, bobs.session.tip, "the server's head is there too")
     }
 
-    // STK-036, STK-172, STK-030, STK-185, SYS-063, CR 603.3b (owner 2026-11-06): two different triggers of Bob's that go on the Stack at the
-    // same time are his to order in every response mode: his Auto-skip device asks him rather than ordering them itself
-    @Test
-    fun autoSkipAsksTheOrderOfTwoTriggers() {
-        val herald = arcanum.engine.cards.Cards.invent("Twinbloom Herald", "{G}", "Creature — Elf Druid",
-            "When this creature enters, you gain 1 life.\nWhen this creature enters, draw a card.", "1/1")
+    /** Bob, at his main phase in [mode], plays a Forest and casts [name], a creature with the two enter triggers [first] and [second],
+     * until it has resolved: in Normal and Control he pays for it himself, and in Control also passes with it on the Stack. */
+    private fun heraldsTriggers(name: String, first: String, second: String, mode: ResponseMode): DeviceSim {
+        val herald = arcanum.engine.cards.Cards.invent(name, "{G}", "Creature — Elf Druid",
+            "When this creature enters, $first\nWhen this creature enters, $second", "1/1")
         val sim = DeviceSim(EngineGames(3, List(40) { "Island" } to List(40) { if (it % 2 == 0) "Forest" else herald }))
         sim.bobToMain()
         val bob = sim.bob
         val bobs = sim.device(bob)
         assertEquals(ResponseMode.AutoSkip, bobs.settings.mode)
+        if (mode != ResponseMode.AutoSkip) { bobs.change(SettingsChange.Mode(mode)); sim.flush(bob) }
         assertIs<GameDevice.Acted.Sent>(bobs.act(Input.PlayLand(bob, hand(bobs.model, bob, "Forest"))))
         sim.settle()
         assertIs<GameDevice.Acted.Sent>(bobs.act(Input.Cast(bob, hand(bobs.model, bob, herald))))
         sim.settle()
-        val order = assertIs<Decision.OrderTriggers>(bobs.model.engine.pending?.decision, "the order is asked: ${bobs.model.engine.turn}")
-        assertEquals(bob, order.player)
+        var guard = 0
+        while (guard++ < 4) {
+            val s = bobs.model.engine
+            val payment = s.pending?.decision as? Decision.ManaPayment
+            val cast = s.stack.any { s.objects[it]?.definition?.faces?.firstOrNull()?.name == name }
+            when {
+                payment != null -> assertIs<GameDevice.Acted.Sent>(bobs.act(Input.Answer(payment.id, Answer.ManaPayment(payment.suggestion))))
+                cast && s.pending == null && s.priority.holder == bob -> assertIs<GameDevice.Acted.Sent>(bobs.act(Input.PassPriority(bob)))
+                else -> break
+            }
+            sim.settle()
+        }
+        return sim
+    }
+
+    // STK-036, STK-172, STK-030, STK-185, SYS-063, CR 603.3b (owner 2026-11-06; Quick owner 2026-12-23): two different triggers of Bob's that
+    // go on the Stack at the same time are his to order in Normal and Control: his Normal device asks him rather than ordering them itself
+    @Test
+    fun normalAsksTheOrderOfTwoTriggers() {
+        for (mode in listOf(ResponseMode.Normal, ResponseMode.FullControl)) {
+            val sim = heraldsTriggers("Twinbloom Herald", "you gain 1 life.", "draw a card.", mode)
+            val bobs = sim.device(sim.bob)
+            val order = assertIs<Decision.OrderTriggers>(bobs.model.engine.pending?.decision, "$mode: the order is asked: ${bobs.model.engine.turn}")
+            assertEquals(sim.bob, order.player)
+            assertEquals(2, order.triggers.size)
+            assertEquals(GameDevice.Status.YourMove, bobs.status)
+        }
+    }
+
+    // STK-172, STK-185, SYS-063 (owner, 2026-12-23): in Quick, gaining 1 life and drawing a card end the same in either order: his device puts
+    // them on without asking, as his own input, and its record says which orders it compared; both resolve
+    @Test
+    fun quickPutsOnTwoTriggersWhoseOrderChangesNothing() {
+        val sim = heraldsTriggers("Twinbloom Herald", "you gain 1 life.", "draw a card.", ResponseMode.AutoSkip)
+        val bob = sim.bob
+        val bobs = sim.device(bob)
+        assertTrue(bobs.model.engine.pending?.decision !is Decision.OrderTriggers, "not asked: ${bobs.recentRecord(10)}")
+        assertTrue(bobs.recentRecord(4000).any { it.startsWith("Quick answers the player's own OrderTriggers") &&
+            it.contains("every order of its 2 triggers ends the same (2 orders compared: 01 10") }, bobs.recentRecord(60).joinToString("\n"))
+        // His own triggers on the Stack in his main phase: he lets them resolve
+        var guard = 0
+        while (bobs.model.engine.stack.isNotEmpty() && guard++ < 4) { assertIs<GameDevice.Acted.Sent>(bobs.act(Input.PassPriority(bob))); sim.settle() }
+        assertEquals(21, bobs.model.engine.player(bob).life, "the life gained: ${bobs.recentRecord(10)}")
+        val answered = sim.server.line().flatMap { e -> e.engine?.steps.orEmpty().mapNotNull { it.input } }
+            .filterIsInstance<Input.Answer>().filter { it.answer is Answer.Order }
+        assertEquals(1, answered.size, "the order answered once, on the server's line")
+    }
+
+    // STK-185 (owner, 2026-12-23): drawing a card and milling a card end differently by their order (which card is drawn), so even Quick
+    // asks Bob
+    @Test
+    fun quickAsksAnOrderThatChangesSomething() {
+        val sim = heraldsTriggers("Twinmill Herald", "draw a card.", "mill a card.", ResponseMode.AutoSkip)
+        val bobs = sim.device(sim.bob)
+        val order = assertIs<Decision.OrderTriggers>(bobs.model.engine.pending?.decision, "the order is asked: ${bobs.recentRecord(10)}")
         assertEquals(2, order.triggers.size)
         assertEquals(GameDevice.Status.YourMove, bobs.status)
+        assertTrue(bobs.recentRecord(4000).any { it.startsWith("Quick leaves the player's own OrderTriggers") && it.contains("end differently") },
+            bobs.recentRecord(60).joinToString("\n"))
     }
 
     // TRN-027 (smoke 2026-11-04): both players keep at the same moment and the server takes Bob's first, refusing

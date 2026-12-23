@@ -4705,7 +4705,7 @@
       "scryfallOracleId": "cb4410ae-b5f9-3436-b1bc-404a4ac809d7"
      },
      "manaCost": "{0}",
-     "text": "Whenever an opponent casts a spell, you gain 1 life.\nWhenever an opponent casts a spell, each opponent loses 1 life."
+     "text": "Whenever an opponent casts a spell, you gain 1 life.\nWhenever an opponent casts a spell, each opponent draws a card.\nWhenever an opponent casts a spell, each opponent mills a card."
     },
     {
      "uuid": "60f259b4-454c-3c78-8cac-9d14207a36dc",
@@ -5387,7 +5387,7 @@
       "scryfallOracleId": "e04aa41e-89d5-3808-8fb4-7cb2a71aca2a"
      },
      "manaCost": "{0}",
-     "text": "When this creature enters, you gain 1 life.\nWhen this creature enters, draw a card.",
+     "text": "When this creature enters, draw a card.\nWhen this creature enters, mill a card.",
      "power": "1",
      "toughness": "1"
     },
@@ -7074,10 +7074,37 @@
      "toughness": "1"
     },
     {
+     "uuid": "a987e541-ac96-39c5-b5e9-aa57df9c879e",
+     "name": "Wearying Gale",
+     "setCode": "E2E",
+     "number": "221",
+     "language": "English",
+     "layout": "normal",
+     "type": "Enchantment",
+     "colors": [],
+     "colorIdentity": [],
+     "rarity": "common",
+     "availability": [
+      "paper"
+     ],
+     "legalities": {
+      "commander": "Legal",
+      "legacy": "Legal",
+      "modern": "Legal",
+      "vintage": "Legal",
+      "pauper": "Not Legal"
+     },
+     "identifiers": {
+      "scryfallOracleId": "43a42703-cc55-32d6-a78a-f10786cf42f7"
+     },
+     "manaCost": "{0}",
+     "text": "Whenever a creature attacks, it gets -1/-0 until end of turn."
+    },
+    {
      "uuid": "194f9268-02d0-3b4f-aad2-8a610cf66c6f",
      "name": "Zinc Hauler",
      "setCode": "E2E",
-     "number": "221",
+     "number": "222",
      "language": "English",
      "layout": "normal",
      "type": "Artifact Creature — Construct",

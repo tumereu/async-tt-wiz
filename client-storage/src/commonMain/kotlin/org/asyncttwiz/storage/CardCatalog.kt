@@ -31,8 +31,9 @@ interface CardCatalog {
      * of, front first; printings the records don't have are left out. */
     fun cards(printingIds: Collection<String>): Map<String, List<CatalogPrinting>>
 
-    /** The token printing a token Automatum makes is drawn with, null for the plain frame or without card records. */
-    fun tokenArt(face: DefinitionFace, sourceName: String?, sourcePrintingId: String?): CatalogPrinting?
+    /** The token printing a token Automatum makes is drawn with, null for the plain frame or without card records; for none,
+     * [why] is told what printings were looked at and what kept each out ([TokenArtMatch.best]), for the log. */
+    fun tokenArt(face: DefinitionFace, sourceName: String?, sourcePrintingId: String?, why: ((String) -> Unit)? = null): CatalogPrinting?
 
     /**
      * SYS-072: the other side of the double-faced token printing [printingId] that is [face] (by name: an Incubator's

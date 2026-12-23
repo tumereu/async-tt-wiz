@@ -74,7 +74,7 @@ internal object GrantedMemory {
     private fun copyGiving(state: GameState, id: ObjectId, origin: AbilityOrigin.Printed): String? {
         val o = state.obj(id)?.takeIf { it.zone == Zone.Battlefield && !it.faceDown && origin.card == null } ?: return null
         val copies = state.effects.values.filter { it.locked?.contains(id) == true }.flatMap { e ->
-            e.mechanics.filterIsInstance<Mechanic.CopyOf>().map {
+            e.mechanics.filterIsInstance<Mechanic.CopyOf>().filterNot { arcanum.engine.view.Copiable.isForm(it) }.map {
                 Copying(e.id.value, e.timestamp, e.copiedValues, it.except, arcanum.engine.action.Actions.COPIED in e.names.values)
             }
         } + o.fixedCopies.mapNotNull { fixed ->

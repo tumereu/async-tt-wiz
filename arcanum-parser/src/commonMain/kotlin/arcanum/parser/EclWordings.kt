@@ -278,6 +278,8 @@ internal object EclPhrases {
         YOU_CAST_FROM_YOUR_HAND.matchEntire(text)?.let { m ->
             return EventPattern.Cast(Filters.noun(m.groupValues[1] + " spell") ?: return null, PlayerFilter.You, from = Zone.Hand)
         }
+        // xln chunk 04: Sunbird's Invocation, "you cast a spell from your hand" (any spell; cast from that zone, CR 601.2a)
+        if (text == "you cast a spell from your hand") return EventPattern.Cast(ObjectFilter.Any, PlayerFilter.You, from = Zone.Hand)
         YOU_CAST_WITH_SINGLE_TARGET.matchEntire(text)?.let { m ->
             return EventPattern.Cast(Filters.all(Filters.noun(m.groupValues[1] + " spell") ?: return null, ObjectFilter.SingleTarget()), PlayerFilter.You)
         }

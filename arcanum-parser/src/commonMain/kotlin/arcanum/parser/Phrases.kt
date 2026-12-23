@@ -167,6 +167,20 @@ internal object Filters {
         SNC_BLOCKING_THIS_CREATURE.matchEntire(phrase)?.let { m ->
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Blocking(Objects.Self))
         }
+        // xln chunk 04: Admiral Beckett Brass, "nonland permanent controlled by a player who was dealt combat damage by three or more Pirates this
+        // turn": that player was dealt combat damage this turn by that many different such sources, each counted once however often it dealt
+        // damage, whoever controlled it (CR 120.1, 510.2)
+        XLN_CONTROLLED_BY_PLAYER_DEALT_COMBAT_DAMAGE_BY.matchEntire(phrase)?.let { m ->
+            val sources = noun(m.groupValues[3]) ?: return@let
+            val atLeast = Numbers.count(m.groupValues[2]) ?: return@let
+            val damage = EventPattern.Damage(sources, arcanum.api.RecipientFilter(players = PlayerFilter.Is(Players.Tested)), combat = true)
+            val dealt = PlayerFilter.Where(Condition.HappenedThisTurn(damage, atLeast = atLeast, measure = Measure.Sources))
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.ControlledBy(dealt))
+        }
+        // xln chunk 04: "creature blocking or blocked by this creature" (either relation, CR 509.1h)
+        XLN_BLOCKING_OR_BLOCKED_BY_THIS_CREATURE.matchEntire(phrase)?.let { m ->
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Or(listOf(ObjectFilter.Blocking(Objects.Self), ObjectFilter.BlockedBy(Objects.Self))))
+        }
         // thb sweep: and the mirror, "creature blocked by this creature" (CR 509.1h)
         THB_BLOCKED_BY_THIS_CREATURE.matchEntire(phrase)?.let { m ->
             return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.BlockedBy(Objects.Self))
@@ -675,6 +689,7 @@ internal object Filters {
             .let { Mkm.OWNED_NOT_CONTROLLED.matchEntire(it)?.groupValues?.get(1) ?: it } // mkm chunk 01
             .let { CONTROLLED.matchEntire(it)?.groupValues?.get(1) ?: it }
             .substringBefore(" in your graveyard").substringBefore(" from a graveyard").substringBefore(" from your graveyard").substringBefore(" in a graveyard") // chunk 31, otj chunk 04, mkm chunk 09
+            .substringBefore(" from graveyards").substringBefore(" blocking or blocked by ").substringBefore(" controlled by a player who ") // xln chunk 04
             .substringBefore(" that's blocking ") /* snc chunk 05 */.substringBefore(" that has an Adventure").substringBefore(" you own in exile").substringBefore(" you don't own in exile") // woe chunk 08
         // chunk 31: "instant or sorcery card" is a card, "instant or sorcery spell" a spell
         if ((core.contains(" or ") || core.contains(", ")) && core.split(' ').last() in setOf("card", "spell")) return core.split(' ').last()
@@ -848,7 +863,7 @@ internal object Filters {
     private val IN_GRAVEYARDS = Regex("""(.+) in graveyards""")
     // stx close: also two alternatives without a comma ("nonland permanent or card in a graveyard")
     private val FROM_A_GRAVEYARD_LAST_ALTERNATIVE = Regex("""(.+(?: spell| permanent| ability))(?:, (?:or )?| or )((?:\w+ )?card) (?:from|in) a graveyard""")
-    private val FROM_A_GRAVEYARD = Regex("""(.+) (?:from|in) a graveyard""") // mkm chunk 09: "nonland card in a graveyard"
+    private val FROM_A_GRAVEYARD = Regex("""(.+) (?:from|in) (?:a graveyard|graveyards)""") // mkm chunk 09: "nonland card in a graveyard"; xln chunk 04: "creature cards from graveyards"
     // chunk 32
     // dmu chunk 06
     private val WITH_TOTAL_POWER_AND_TOUGHNESS = Regex("""(.+) with total power and toughness (\d+) or (less|greater)""")
@@ -881,6 +896,8 @@ internal object Filters {
     private val WITH_ATTACHED = Regex("""(.+?) with an? ([A-Z]\w+) attached to (?:it|them)""")
     private val SNC_BLOCKING_THIS_CREATURE = Regex("""(.+?) (?:that's )?blocking this creature""")
     private val THB_BLOCKED_BY_THIS_CREATURE = Regex("""(.+?) blocked by this creature""")
+    private val XLN_BLOCKING_OR_BLOCKED_BY_THIS_CREATURE = Regex("""(.+?) blocking or blocked by this creature""")
+    private val XLN_CONTROLLED_BY_PLAYER_DEALT_COMBAT_DAMAGE_BY = Regex("""(.+?) controlled by a player who was dealt combat damage by (\w+) or more (.+?) this turn""")
     private val THATS_A_OR_A = Regex("""(.+) that's an? ((?:\w+, (?:an? )?)*\w+,? or (?:an? )?\w+)""")
     // blb chunk 11
     // vow chunk 01: also "creatures that each have toughness greater than their power"
@@ -1637,7 +1654,7 @@ internal object Events {
     private val SELF_DIE = Regex("""(.+) die""")
     private val CASTS_OR_ACTIVATES_ABILITY_OF = Regex("""(an opponent|a player) casts (an? .+?) or activates an ability of (an? .+)""")
     // chunk 12
-    private val YOU_CAST_OF_CHOSEN = Regex("""you cast an? (spell of the chosen \w+)""")
+    private val YOU_CAST_OF_CHOSEN = Regex("""you cast an? ((?:\w+ )?spell of the chosen \w+)""") // xln chunk 04: "a creature spell of the chosen type"
     private val YOU_CAST = Regex("""you cast an? (?:(.+) )?spell""")
     private val YOU_CAST_ANOTHER = Regex("""you cast another (.+) spell""")
     // chunk 25

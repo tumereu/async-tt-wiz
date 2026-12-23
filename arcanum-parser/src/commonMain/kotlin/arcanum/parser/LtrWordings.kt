@@ -118,7 +118,8 @@ internal object Ltr {
     val THAT_CREATURE_LOSES_UNTIL_EOT = Regex("""That (?:creature|permanent) loses (\w+) until end of turn\.""")
     val MUST_BE_BLOCKED_THIS_TURN = Regex("""(.+?) must be blocked (?:each combat )?this turn if able\.""")
     val CANT_BE_BLOCKED_BY_MORE_THAN_ONE_THIS_TURN = Regex("""(.+?) can't be blocked by more than one creature each combat this turn\.""")
-    val DEALS_DAMAGE_EQUAL_TO_ITS_POWER_TO = Regex("""(.+?) deals damage equal to its power to (up to one target .+|target .+)\.""")
+    // xln chunk 04: also its toughness (Steadfast Armasaur)
+    val DEALS_DAMAGE_EQUAL_TO_ITS_POWER_TO = Regex("""(.+?) deals damage equal to its (power|toughness) to (up to one target .+|target .+)\.""")
     val CREATE_NAMED_TOKEN_WITH_QUOTED = Regex("""Create ([A-Z][\w']+), an? (legendary )?(\d+)/(\d+) (\w+) ([A-Z]\w+) creature token with (.+?), and "(.+)"\.?""")
     val CREATE_N_PREDEFINED_TOKENS = Regex("""[Cc]reate (\w+) (Treasure|Food|Clue|Blood) tokens\.""")
     // ltr chunk 10

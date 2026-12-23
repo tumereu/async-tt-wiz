@@ -267,7 +267,9 @@ definitions; the runtime types they describe (object ids, Stack items and
 sequences, effect objects, ledgers, tagged events, timestamps) belong to the engine
 API (`arcanum-engine`). `DefinitionChecks.problems` reports definitions the
 types allow but the model forbids; `DefinitionChecks.unusedTargetSlots` lists an ability's
-target slots nothing in it reads (the parser leaves such a reading unread, CR 115.1a).
+target slots nothing in it reads (the parser leaves such a reading unread, CR 115.1a), and
+`DefinitionChecks.readsEventPlayerWithoutEvent` finds a spell or activated ability reading an event's player, which it
+has none of (likewise unread, CR 603.2, 608.2c).
 Types are sealed hierarchies rather than enums with values (owner preference).
 A field has a default only when the default is empty or absent (`null`, `false`, an empty list, `0` meaning none):
 who, how many and which objects are always written out (D51).

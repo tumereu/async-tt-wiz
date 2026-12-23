@@ -133,7 +133,7 @@ class M21Chunk02FightAndConditionsTest {
             move(Objects.Bound("found"), Zone.Battlefield),
             ifThen(Condition.Searched("found", Zone.Library), shuffle),
         ), player = Players.You)),
-        static(Mechanic.TriggersAdditionalTime(null, and(another, sub("Shrine"), you)), condition = Condition.Exists(and(sub("Shrine"), you), atLeast = 6)),
+        static(Mechanic.TriggersAdditionalTime(null, and(another, sub("Shrine"), you, permanentFilter)), condition = Condition.Exists(and(sub("Shrine"), you), atLeast = 6)),
     )
 
     // CR 606 (loyalty abilities), 601.2a (cast from the graveyard), 614.1a (exiled instead), 118.9 / 611.2c (a permission for the turn, for every

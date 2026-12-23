@@ -64,7 +64,7 @@ class WarChunk10RestrictionsCostsTokensDamageTest {
             [−2]: You may reveal an artifact card you own from outside the game or choose a face-up artifact card you own in exile. Put that card into your hand.
         """,
     ) parsesTo abilities(
-        Ability.Static(listOf(Mechanic.CantActivate(ObjectFilter.AbilityOf(source = or(and(artifact, opponents))))),
+        Ability.Static(listOf(Mechanic.CantActivate(ObjectFilter.AbilityOf(source = and(or(and(artifact, opponents)), permanentFilter)))),
             affects = Affected.Players(Players.Each(PlayerFilter.Any))),
         loyalty(1,
             doing(Effect.ApplyMechanics(listOf(

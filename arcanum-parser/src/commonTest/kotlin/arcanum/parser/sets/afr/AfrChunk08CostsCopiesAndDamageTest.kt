@@ -200,7 +200,7 @@ class AfrChunk08CostsCopiesAndDamageTest {
         """,
     ) parsesTo abilities(
         activated(cost(mana("{1}"), tap), doing(Effect.AddMana(arcanum.api.ManaProduction(arcanum.api.ManaKind.Choose(n(2), combination = true),
-            restriction = or(and(spellFilter, sub("Dragon")), ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = sub("Dragon")))), Players.You))),
+            restriction = or(and(spellFilter, sub("Dragon")), ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = and(sub("Dragon"), permanentFilter)))), Players.You))),
         activated(cost(mana("{R}"), tap, sacrificeSelf),
             doing(Effect.LookAt(Objects.LibraryCards(Players.You, n(7), fromTop = true), Players.You, bind = "seen")),
             Step.Choose(arcanum.api.Choice.Objects(sub("Dragon"), n(0), n(1), from = Objects.Bound("seen")), bind = "chosen", chooser = Players.You),

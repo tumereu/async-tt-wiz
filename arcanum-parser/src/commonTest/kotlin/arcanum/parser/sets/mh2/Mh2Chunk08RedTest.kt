@@ -108,7 +108,7 @@ class Mh2Chunk08RedTest {
         pt = "1/3",
     ) parsesTo abilities(
         Keyword.Prowess,
-        static(Mechanic.TriggersAdditionalTime(null, and(or(sub("Shaman"), and(another, sub("Wizard"))), you))),
+        static(Mechanic.TriggersAdditionalTime(null, and(or(sub("Shaman"), and(another, sub("Wizard"))), you, permanentFilter))),
     )
 
     @Test

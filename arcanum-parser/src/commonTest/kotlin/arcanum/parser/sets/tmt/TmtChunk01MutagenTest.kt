@@ -135,7 +135,7 @@ class TmtChunk01MutagenTest {
         pt = "2/3",
     ) parsesTo abilities(
         Keyword.Trample,
-        static(Mechanic.CostChange(ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated, source = and(artifact, token, you)),
+        static(Mechanic.CostChange(ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated, source = and(artifact, token, you, permanentFilter)),
             CostChange.Less(ManaCost.parse("{1}")!!, n(1)))),
         triggered(entersSelf, createMutagen(Value.CastX(Objects.Self))),
     )

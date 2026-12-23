@@ -84,7 +84,7 @@ class Mh2Chunk14LandsTest {
         entersTapped,
         addColorless,
         activated(cost(tap), doing(Effect.AddMana(ManaProduction(ManaKind.Choose(n(1)), restriction = or(and(spellFilter, artifact),
-            ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = artifact))), Players.You))),
+            ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = and(artifact, permanentFilter)))), Players.You))),
         Keyword.Modular(1),
     )
 

@@ -2957,6 +2957,11 @@ internal class Sentences(
         }
         // one chunk 10: "can't attack or block"
         if (predicate == "can't attack or block") return@flatMap listOf(Mechanic.CantAttack(), Mechanic.CantBlock(attackers = ObjectFilter.Any))
+        // emn chunk 02: "must be blocked if able", "must be blocked by an Eldrazi if able" (CR 509.1c)
+        Emn.MUST_BE_BLOCKED.matchEntire(predicate)?.let { m ->
+            return@flatMap listOf(if (m.groupValues[1].isEmpty()) Mechanic.MustBeBlocked
+                else Mechanic.MustBeBlockedBy(Filters.noun(m.groupValues[1].removeArticle()) ?: return null))
+        }
         listOf(GETS_PT.matchEntire(predicate)?.let { m ->
             // afr chunk 01: also what isn't objects ("for each differently named dungeon you've completed", [perEach])
             val per = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { amongCount(it) ?: Filters.objects(it)?.let { o -> Value.Count(o) } ?: perEach(it) ?: return null }
@@ -14179,12 +14184,14 @@ internal class Sentences(
         Gtc.TARGET_PLAYER_SACRIFICES.matchEntire(sentence)?.let { m ->
             val player = context.targetPlayer()
             val nouns = m.groupValues[1].split(" and ").map { it.removeArticle() }
-            val chooses = if (nouns.size == 1) listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.all(Filters.noun(nouns[0]) ?: return null,
-                ObjectFilter.ControlledBy(PlayerFilter.Is(player))), Value.Fixed(1), Value.Fixed(1)), bind = "sacrificed", chooser = player))
+            // emn chunk 02: also several of one kind ("two creatures of their choice")
+            val (count, noun) = counted(nouns[0]) ?: return null
+            val chooses = if (nouns.size == 1) listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.all(Filters.noun(noun) ?: return null,
+                ObjectFilter.ControlledBy(PlayerFilter.Is(player))), Value.Fixed(count), Value.Fixed(count)), bind = "sacrificed", chooser = player))
                 else listOf(gtcOneOfEach(nouns, player, "sacrificed") ?: return null)
             val all = Objects.Bound("sacrificed")
             val then = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { gain ->
-                if (gain != "toughness" || nouns.size > 1) return null
+                if (gain != "toughness" || nouns.size > 1 || count > 1) return null
                 listOf(Step.Do(Effect.GainLife(player, Value.Of(arcanum.api.NumericProperty.Toughness, Objects.Bound("sacrificed"), arcanum.api.Combine.Single))))
             }.orEmpty()
             context.lastPlayer = player
@@ -18181,13 +18188,22 @@ internal class Sentences(
         // instead of putting it into your graveyard." (works in the hand, CR 113.6; a discard caused by an opponent's spell or
         // ability, CR 701.9)
         // dmr chunk 05: "... put it onto the battlefield with two +1/+1 counters on it instead ..." (CR 122.6)
+        // emn chunk 02: "instead of putting it into your graveyard": not once another replacement put it elsewhere (CR 616.1f)
         Rtr.OPPONENT_CAUSES_DISCARD.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let {
             val counters = if (it.groupValues[2].isEmpty()) emptyList() else listOf(arcanum.api.CountersToPut(
                 Counters.kind(it.groupValues[3]) ?: return null, Value.Fixed(Numbers.count(it.groupValues[2]) ?: return null)))
             return Ability.Static(listOf(Mechanic.Replacement(EventPattern.Discard(ObjectFilter.Is(Objects.Self), PlayerFilter.You,
-                causedBy = ObjectFilter.ControlledBy(PlayerFilter.Opponent)),
+                causedBy = ObjectFilter.ControlledBy(PlayerFilter.Opponent), to = Zone.Graveyard),
                 modify = listOf(Modification.ChangeDestination(Destination(Zone.Battlefield, counters = counters))))), affects = Affected.Objects(Objects.Self),
                 functionsIn = listOf(Zone.Hand))
+        }
+        // emn chunk 02: "If a spell or ability an opponent controls causes you to discard a card, you may reveal that card and put it on top of your
+        // library instead of putting it anywhere else." (wherever another replacement would put it, CR 616.1f; still discarded, 701.9c)
+        Emn.OPPONENT_CAUSES_DISCARD_ONTO_LIBRARY.matchEntire(line)?.let { m ->
+            val cards = if (m.groupValues[1].isEmpty()) ObjectFilter.Any else Filters.noun(m.groupValues[1] + "card") ?: return null
+            return Ability.Static(listOf(Mechanic.Replacement(EventPattern.Discard(cards, PlayerFilter.You, causedBy = ObjectFilter.ControlledBy(PlayerFilter.Opponent)),
+                modify = listOf(Modification.ChangeDestination(Destination(Zone.Library, libraryPosition = if (m.groupValues[3] == "top") 0 else -1), reveal = true)),
+                optional = m.groupValues[2].isNotEmpty())), affects = Affected.Objects(Objects.Self))
         }
         // rtr chunk 09: "Untap this land during each other player's untap step." (CR 502.3)
         Rtr.UNTAP_DURING_OTHER_UNTAP_STEPS.matchEntire(line)?.takeIf { isSelf(it.groupValues[1].replaceFirstChar { c -> c.lowercase() }) }?.let {
@@ -21293,7 +21309,8 @@ internal class Sentences(
         // mom chunk 10: "can attack as though it didn't have defender"; "… and it can't be blocked" (the subject repeated); dmr: "doesn't"
         // dom chunk 02: also led by "is legendary, " ("Enchanted creature is legendary, gets +1/+1, and has flying, vigilance, and lifelink.")
         val SUBJECT_PREDICATES = Regex("""(.+?) ((?:gets?|has|have|can't|doesn't|can attack|attacks|loses) .+|is legendary, .+)\.""")
-        val PREDICATE_SPLIT = Regex(""",? and (?:it )?(?=(?:gets?|has|have|can't|doesn't|can attack|attacks|assigns|loses|is) )|, (?=(?:gets?|has|have|can't|doesn't|can attack|attacks|assigns|loses|is) )""")
+        // emn chunk 02: "gets +3/+1 and must be blocked by an Eldrazi if able"
+        val PREDICATE_SPLIT = Regex(""",? and (?:it )?(?=(?:gets?|has|have|can't|doesn't|can attack|attacks|assigns|loses|is|must be) )|, (?=(?:gets?|has|have|can't|doesn't|can attack|attacks|assigns|loses|is|must be) )""")
         val GETS_PT = Regex("""gets? ([+-]\d+)/([+-]\d+)(?: for each (.+))?""")
         val HAS_KEYWORDS = Regex("""(?:has|have) (.+)""")
         val MAY_PLAY_FROM_TOP = Regex("""[Yy]ou may (play|cast) (.+?) from the top of your library\.""")
@@ -22163,10 +22180,12 @@ internal class Sentences(
         // hob chunk 10: "Target opponent sacrifices a creature of their choice." (CR 701.21a)
         Hob.TARGET_OPPONENT_SACRIFICES.matchEntire(sentence)?.let { m ->
             val opponent = context.targetOpponent()
-            val filter = Filters.all(Filters.noun(m.groupValues[1] + m.groupValues[2]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(opponent)))
+            // emn chunk 02: "three creatures of their choice" (as many as they can, CR 609.3)
+            val (count, noun) = counted(m.groupValues[1]) ?: return null
+            val filter = Filters.all(Filters.noun(noun + m.groupValues[2]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.Is(opponent)))
             // fdn chunk 11b: "You gain life equal to that creature's toughness." in the next sentence is the sacrificed creature
-            context.that = Objects.Bound("sacrificed")
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(1), Value.Fixed(1)), bind = "sacrificed", chooser = opponent),
+            if (count == 1) context.that = Objects.Bound("sacrificed")
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(count), Value.Fixed(count)), bind = "sacrificed", chooser = opponent),
                 Step.Do(Effect.Sacrifice(Objects.Bound("sacrificed"))))
         }
         // hob chunk 12: "Create X tapped Treasure tokens." (X defined by "where X is")
@@ -38050,10 +38069,11 @@ internal class Sentences(
             return Ability.Activated(cost, Instructions(steps = listOf(Step.Do(Effect.Move(Objects.Each(cards), Destination(Zone.Library), postBind = "shuffled")),
                 Step.Do(Effect.Shuffle(Players.You)), Step.Do(Effect.GainLife(Players.You, Value.Count(Objects.Bound("shuffled")))))), rules())
         }
-        // "As long as equipped creature is attacking, it has first strike and must be blocked if able." (CR 509.1c)
-        if (line == "As long as equipped creature is attacking, it has first strike and must be blocked if able.")
-            return Ability.Static(listOf(Mechanic.GainAbilities(listOf(arcanum.api.Keyword.FirstStrike)), Mechanic.MustBeBlocked), affects = arcanum.api.Affected.Objects(equipped),
+        // "As long as equipped creature is attacking, it has first strike and must be blocked if able." (CR 509.1c); emn chunk 02: any such words
+        Emn.AS_LONG_AS_EQUIPPED_CREATURE_ATTACKS.matchEntire(line)?.let { predicates(it.groupValues[1]) }?.let { mechanics ->
+            return Ability.Static(mechanics, affects = arcanum.api.Affected.Objects(equipped),
                 condition = arcanum.api.Condition.ObjectMatches(equipped, ObjectFilter.HasStatus(arcanum.api.Status.Attacking)))
+        }
         // 'Equipped creature has "If a creature dying causes a triggered ability of this creature or an emblem you own to trigger, that ability triggers an
         // additional time."' (CR 603.2d)
         if (line == "Equipped creature has \"If a creature dying causes a triggered ability of this creature or an emblem you own to trigger, that ability triggers an additional time.\"") {

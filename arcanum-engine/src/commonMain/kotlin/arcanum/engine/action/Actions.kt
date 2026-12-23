@@ -97,6 +97,9 @@ internal data class PlannedMove(
     // cr 04
     /** A meld card melding (CR 701.42a, 713.6): its back face up, as part of the melded permanent; not transformed (CR 713.1c). */
     val melding: Boolean = false,
+    // emn
+    /** Its owner reveals it as it goes there ([Modification.ChangeDestination.reveal], CR 701.20a). */
+    val reveal: Boolean = false,
 )
 
 /** cr 04: what [Actions.move] moved: old id → new id of each object, and the other cards a merged or melded permanent became ([parts], by the
@@ -189,7 +192,10 @@ internal object Actions {
                 skip = { r, m -> isRegeneration(r) && (noRegeneration || act.view()[pm.id]?.has { it == Mechanic.CantBeRegenerated } == true) ||
                     (back != null || enteringFaceDown || m.copyOf != null) && r.source == pm.id && r.effect == null && !r.key.startsWith("back:") &&
                     !r.key.startsWith("copy:") && !r.key.startsWith(GRANTED) && selfEntering(r.mechanic.event) ||
-                    m.to == Zone.Battlefield && pm.id in cantEnter && !r.own },
+                    m.to == Zone.Battlefield && pm.id in cantEnter && !r.own ||
+                    // emn: "you may … put it on top of your library instead" of a card already going there changes nothing: not asked again
+                    r.mechanic.optional && r.mechanic.modify.size == 1 && sendsTo(r)?.let { it.to == arcanum.api.Destination(m.to, libraryPosition = it.to.libraryPosition) &&
+                        m.position == it.to.libraryPosition?.let { p -> libraryPosition(p) } && m.reveal == it.reveal && it.remember == null } == true },
                 extra = backOwn + shieldCounterReplacement(act, pm),
                 more = { m -> copiedOwn(act, o, m) + granted(m) },
                 eventUses = eventUses,
@@ -197,6 +203,8 @@ internal object Actions {
                 // opponent", a Clone's "you may"), not by its owner where it is now
                 adjust = { r, m -> if (m.to == Zone.Battlefield && m.controller != null && r.source == m.id && r.effect == null && !r.own)
                     r.copy(controller = m.controller) else r },
+                // emn, CR 603.11, 702.35a: madness's "when this card is exiled this way" only if it is: another replacement may put it elsewhere after it
+                stands = { r, m -> sendsTo(r)?.let { it.to.zone == m?.to } ?: true },
             )
         } } finally { act.changingZones = outerChanging }
         Replacements.endEvent(act, eventUses)
@@ -205,10 +213,16 @@ internal object Actions {
         val final = replaced.filterNot { it.to == Zone.Battlefield && act.view()[it.id]?.has { m -> m == Mechanic.CantEnterBattlefield } == true }
             .mapNotNull { pm -> faceEntering(pm, act.state.objOrThrow(pm.id)) }
             .mapNotNull { auraEntering(act, it) }
+            .let { arrangeInLibraries(act, cause, planned, it) }
         // cr 03, CR 701.3d, 702.103f: a bestowed Aura attached to a permanent that leaves the battlefield becomes unattached as it leaves and
         // ceases to be bestowed at once, not at the next check of state-based actions
         val leaving = final.filter { it.to != Zone.Battlefield && act.state.obj(it.id)?.zone == Zone.Battlefield }.map { it.id }.toSet()
         val result = commitMoves(act, cause, final, linked)
+        // emn, CR 701.20a, 701.9c: a card put into a hidden zone revealed ("you may reveal that card and put it on top of your library"); as they were
+        // moved, not as their owner arranged them there (CR 401.4)
+        val revealed = final.filter { it.reveal }.map { it.id }.toSet()
+        planned.filter { it.id in revealed }.mapNotNull { m -> result[m.id]?.let { act.state.obj(it) } }.filterNot { Knowledge.public(it) }
+            .groupBy({ it.owner }, { it.id }).forEach { (owner, ids) -> act.record(Change.Happened(arcanum.engine.change.GameEvent.Revealed(owner, ids))) }
         if (leaving.isNotEmpty()) act.state.battlefield.filter { b -> act.state.obj(b)?.let { o -> o.bestowed && (o.attachedTo as? TargetRef.Object)?.id in leaving } == true }
             .forEach { attach(act, it, null) }
         final.forEach { pm -> pm.rememberedBy.forEach { (keeper, key) -> result.all(pm.id).filter { act.state.obj(it)?.zone == pm.to }.forEach { remember(act, keeper, key, it) } } }
@@ -233,6 +247,26 @@ internal object Actions {
         // CR 610.3: "until" returns happen right after the event, without the Stack
         if (result.isNotEmpty()) arcanum.engine.trigger.Triggers.runOneShots(act)
         return result
+    }
+
+    /** emn: where [r] puts what it applies to instead, if that is what it changes. */
+    private fun sendsTo(r: Replacement): Modification.ChangeDestination? = r.mechanic.modify.firstNotNullOfOrNull { it as? Modification.ChangeDestination }
+
+    /**
+     * emn, CR 401.4: cards that replacements put into one place of a library as part of one event (two discarded cards both put on top of it) are
+     * arranged by their owner: [moves] in the order that puts them there so, each move going to the top above the last, or to the bottom below it. What the
+     * [planned] event itself puts into a library was arranged before.
+     */
+    private fun arrangeInLibraries(act: Act, cause: Cause?, planned: List<PlannedMove>, moves: List<PlannedMove>): List<PlannedMove> {
+        val there = planned.filter { it.to == Zone.Library }.map { it.id }.toSet()
+        val together = moves.filter { it.to == Zone.Library && it.id !in there && it.position != null }
+            .groupBy { act.state.objOrThrow(it.id).owner to it.position }.filterValues { it.size > 1 }
+        if (together.isEmpty()) return moves
+        val arranged = together.mapValues { (at, cards) ->
+            val order = act.order(at.first, cause?.source, cards.map { it.id }, "Order, first on top")
+            ArrayDeque((if (at.second == Changes.Position.Bottom) order else order.reversed()).map { id -> cards.first { it.id == id } })
+        }
+        return moves.map { m -> if (m.to != Zone.Library || m.id in there) m else arranged[act.state.objOrThrow(m.id).owner to m.position]?.removeFirst() ?: m }
     }
 
     /** cr 04, CR 712.11a: whether [o] enters the battlefield by [m] with its back face up: put there transformed or converted, a double-faced card
@@ -428,6 +462,7 @@ internal object Actions {
                     position = mod.to.libraryPosition?.let { libraryPosition(it) },
                     tapped = move.tapped || mod.to.tapped, faceDown = mod.to.faceDown, transformed = mod.to.transformed,
                     controller = mod.to.controller?.let { e.players(it).firstOrNull() } ?: move.controller,
+                    reveal = mod.reveal,
                     // ecl: "exile that card with a dream counter on it" (CR 122.1)
                     counters = move.counters + mod.to.counters.map { it.kind to e.value(it.amount) },
                     // mid chunk 10: "exile it instead" linked to "cards exiled with Gisa" (CR 607.2a)

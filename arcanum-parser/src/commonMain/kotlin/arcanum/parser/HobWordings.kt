@@ -38,7 +38,8 @@ internal object Hob {
     val IT_GETS_FOR_EACH = Regex("""(It|.+?) gets (?:an additional )?([+-]\d+)/([+-]\d+) until end of turn for each (.+)\.""")
     // m21 chunk 04a: also "a creature of their choice with flying"
     // war chunk 06: also "a creature of their choice that attacked or blocked this turn"
-    val TARGET_OPPONENT_SACRIFICES = Regex("""Target opponent sacrifices an? (.+?) of their choice( with [^.]+| that [^.]+)?\.""")
+    // emn chunk 02: also several ("three creatures of their choice")
+    val TARGET_OPPONENT_SACRIFICES = Regex("""Target opponent sacrifices ((?:${Numbers.WORD_PATTERN}) .+?) of their choice( with [^.]+| that [^.]+)?\.""")
     val IF_THAT_CREATURE_IS_COUNTER_ON_IT = Regex("""If that creature is an? (.+?), put an? (\S+) counter on it\.""")
     // otj chunk 12: also "target opponent" and "lose first strike and double strike"
     val CREATURES_TARGET_PLAYER_CONTROLS_GET = Regex("""(Creatures) target (player|opponent) controls (?:get ([+-]\d+)/([+-]\d+)|lose (.+?)) until end of turn\.""")

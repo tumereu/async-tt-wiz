@@ -158,7 +158,8 @@ internal object EventMatcher {
             .map { m -> TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(m.after.id))) +
                 listOfNotNull((change as? Change.ZoneChange)?.by?.item?.let { RoleObjects(EventRole.Source, listOf(it)) }), listOf(m.before.owner)) }
         is EventPattern.Discard -> moves(change).filter {
-            Meaning.Discarded in it.meanings && e.matches(pattern.players, it.before.owner) && e.matches(pattern.cards, it.before.id)
+            Meaning.Discarded in it.meanings && e.matches(pattern.players, it.before.owner) && e.matches(pattern.cards, it.before.id) &&
+                (pattern.to == null || pattern.to == it.to)
         }.filter { causedBy(e, change, pattern.causedBy) }.map { m ->
             // m20 sweep: the spell or ability that caused the discard is the event's source ("that player" of "when a spell or ability an
             // opponent controls causes you to discard this card": its controller, CR 115.10, 608.2h)

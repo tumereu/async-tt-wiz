@@ -234,3 +234,15 @@ fun equip(cost: String): Keyword = Keyword.Equip(manaCost(cost))
 val delirium: Condition = Condition.Compare(Value.CountDistinct(Objects.Each(ObjectFilter.And(yourGraveyard)), SharedQuality.CardType), Comparison.AtLeast, n(4))
 /** "a 3/2 colorless Eldrazi Horror creature token" */
 val eldraziHorror: TokenSpec = creatureToken("Eldrazi Horror", emptyList(), 3, 2)
+
+// ---- emn chunk 02: madness and Equipment
+
+fun madness(cost: String): Keyword = Keyword.Madness(manaCost(cost))
+const val madnessText = "(If you discard this card, discard it into exile. When you do, cast it for its madness cost or put it into your graveyard.)"
+/** "… doesn't untap during its controller's next untap step" (CR 502.3, 514.2). */
+fun doesntUntapNext(objects: Objects): Step = Step.Do(Effect.ApplyMechanics(listOf(Mechanic.DoesntUntap), Affected.Objects(objects),
+    Duration.ThroughNextStep(TurnStep.Untap, Players.ControllerOf(objects))))
+/** "[player] sacrifices [count] … of their choice" (as many as they can, CR 609.3, 701.21a). */
+fun sacrificesOfTheirChoice(player: Players, count: Int, filter: ObjectFilter): Array<Step> = arrayOf(
+    Step.Choose(arcanum.api.Choice.Objects(and(filter, ObjectFilter.ControlledBy(PlayerFilter.Is(player))), n(count), n(count)), bind = "sacrificed", chooser = player),
+    Step.Do(Effect.Sacrifice(Objects.Bound("sacrificed"))))

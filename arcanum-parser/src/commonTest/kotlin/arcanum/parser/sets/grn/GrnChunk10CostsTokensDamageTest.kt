@@ -103,7 +103,7 @@ class GrnChunk10CostsTokensDamageTest {
         activated(cost(mana("{2}")), untilEndOfTurn(Objects.Self, Mechanic.LoseAbilities()),
             rules = ActivationRules(activatedBy = PlayerFilter.Any, timing = Timing.Any)),
         Ability.Static(listOf(Mechanic.Replacement(
-            EventPattern.Discard(ObjectFilter.Is(Objects.Self), PlayerFilter.You, causedBy = ObjectFilter.ControlledBy(PlayerFilter.Opponent)),
+            EventPattern.Discard(ObjectFilter.Is(Objects.Self), PlayerFilter.You, causedBy = ObjectFilter.ControlledBy(PlayerFilter.Opponent), to = Zone.Graveyard),
             modify = listOf(Modification.ChangeDestination(Destination(Zone.Battlefield))))),
             affects = Affected.Objects(Objects.Self), functionsIn = listOf(Zone.Hand)),
     )

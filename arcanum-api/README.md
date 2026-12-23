@@ -258,6 +258,9 @@ The definition model (overview in `Definitions.kt`):
 - Dominaria (set `dom`): `Effect.FlipCoin.called` (false for flips where only heads or tails matters: nobody wins or loses them,
   so "whenever you win a coin flip" doesn't trigger, and `Value.FlipsWon`/`FlipsLost` and `Condition.WonFlip` count heads and
   tails; the engine's `GameEvent.CoinFlipped.called` says the same, CR 705.2).
+- Eldritch Moon (set `emn`): `Mechanic.MustBeBlockedBy(blockers)` ("must be blocked by an Eldrazi if able", CR 509.1c),
+  `EventPattern.Discard.to` (a discard replaced "instead of putting it into your graveyard", madness's too, only while the card would go
+  there, CR 616.1f, 702.35a) and `Modification.ChangeDestination.reveal` ("reveal that card and put it on top of your library", CR 701.20a).
 - Comprehensive Rules fixes: `EventPattern.ZoneChange.asPut` (the object as it is in the zone it was put into: descend's "a
   permanent card put into your graveyard" is the card there, not a face-down 2/2 that died, CR 700.11, 110.4a).
 

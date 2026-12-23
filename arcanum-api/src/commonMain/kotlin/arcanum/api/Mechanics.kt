@@ -225,6 +225,11 @@ sealed interface Mechanic {
         override val stacking: Stacking get() = Stacking.Additive
     }
     @Serializable @SerialName("can-block-any-number") data object CanBlockAnyNumber : Mechanic
+    // rna chunk 07a
+    /** It adapts as though it had no +1/+1 counters on it: its adapt puts the counters even when it has some (CR 701.46a). From an effect
+     * with uses ("The next time target creature adapts this turn, …", [Effect.ApplyMechanics.uses] 1) it applies to its next adapt, counters
+     * or not, and that adapt uses it up. */
+    @Serializable @SerialName("adapts-as-though-no-counters") data object AdaptsAsThoughNoCounters : Mechanic
     /** Can't attack alone: it can be declared as an attacker only with another attacker (CR 506.5, 508.1c). */
     @Serializable @SerialName("cant-attack-alone") data object CantAttackAlone : Mechanic
     // dgm
@@ -622,6 +627,8 @@ sealed interface Mechanic {
     @Serializable @SerialName("maximum-hand-size") data class MaximumHandSizeChange(val change: Int) : Mechanic {
         override val stacking: Stacking get() = Stacking.Additive
     }
+    /** The affected players skip each of their [step]s ("Skip your untap step.", CR 500.11, 614.10); from [Effect.ApplyMechanics] with uses,
+     * only that many of them, the next ones ("That player skips their next untap step.", CR 614.10a). */
     @Serializable @SerialName("skip-step") data class SkipStep(val step: TurnStep) : Mechanic
     /** "If [event] causes a triggered ability of [sources] to trigger, it triggers an additional time" (CR 603.2d); [event]
      * null: whatever event ("If a triggered ability of a permanent you control triggers"). */

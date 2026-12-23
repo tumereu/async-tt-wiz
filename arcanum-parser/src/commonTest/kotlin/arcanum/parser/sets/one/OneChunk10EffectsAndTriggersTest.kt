@@ -428,7 +428,8 @@ class OneChunk10EffectsAndTriggersTest {
         },
     )
 
-    // CR 603.2c: once for each permanent or player counters are put on, with that number
+    // CR 603.2c: once for each permanent or player counters are put on, with that number (war sweep: one batch per holder, oneOrMore; it read
+    // without it, one trigger per counter)
     @Test
     fun allBecomeOne() = card(
         name = "All Become One",
@@ -436,7 +437,7 @@ class OneChunk10EffectsAndTriggersTest {
         type = "Enchantment",
         text = "Whenever you put one or more counters on a permanent or player, this enchantment deals that much damage to target opponent, creature an opponent controls, or planeswalker an opponent controls.",
     ) parsesTo abilities(
-        triggered(Trigger.On(listOf(EventPattern.CountersPut(permanentFilter, causedBy = you), EventPattern.PlayerCountersPut(PlayerFilter.Any, causedBy = you))),
+        triggered(Trigger.On(listOf(EventPattern.CountersPut(permanentFilter, causedBy = you), EventPattern.PlayerCountersPut(PlayerFilter.Any, causedBy = you)), oneOrMore = true),
             damage(Value.EventAmount, Recipients(target = "opponent or permanent")),
             targets = listOf(TargetSlot("opponent or permanent", TargetKind.Either(and(or(creature, planeswalker), opponents), PlayerFilter.Opponent), min = n(1),
                 max = n(1)))),

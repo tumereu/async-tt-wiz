@@ -181,7 +181,8 @@ class FinChunk13GreenTest {
         activated(manaCost("{8}"), untilEndOfTurn(Objects.Self, Mechanic.ModifyPowerToughness(count(inYourGraveyard(permanentCard)), count(inYourGraveyard(permanentCard))))),
     )
 
-    /** "When you search your library this way, put a +1/+1 counter on target creature you control." (CR 603.12) */
+    /** "When you search your library this way, put a +1/+1 counter on target creature you control." (CR 603.12): only when the library was
+     * searched (war fixes 2: this encoded it unchecked; a searcher who can't search doesn't, CR 101.2, 609.3) */
     @Test
     fun wanderersPath() = card(
         name = "Wanderer's Path",
@@ -190,7 +191,8 @@ class FinChunk13GreenTest {
         text = "Search your library for a basic land card or Town card, put it onto the battlefield tapped, then shuffle. When you search your library this way, put a +1/+1 counter on target creature you control.",
     ) parsesTo abilities(
         spell(search(or(basicLand, town)), move(Objects.Bound("found"), Zone.Battlefield, tapped = true), shuffle,
-            reflexive(counters(target("creature")), targets = listOf(slot("creature", creatureYouControl)))),
+            Step.If(Condition.Searched("found", Zone.Library), then = listOf(
+                reflexive(counters(target("creature")), targets = listOf(slot("creature", creatureYouControl)))))),
     )
 
     // CR 614.1a, 111.1

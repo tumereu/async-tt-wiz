@@ -235,7 +235,9 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
      * [arcanum.engine.resolution.Steps.run]. */
     internal var by: CausedBy? = null
 
-    fun record(made: Change) {
+    /** [justBefore]: the game just before a change that looks back (CR 603.10) and is noticed only after it took effect
+     * ([arcanum.engine.sba.ControlChanges]). */
+    fun record(made: Change, justBefore: GameState? = null) {
         val change = (by?.let { made.causedBy(it) } ?: made).let { c ->
             // the holder's controller then (CR 608.2h), for "a counter was removed from a permanent you controlled this turn"
             val counters = c as? Change.Counters
@@ -250,7 +252,7 @@ internal class Recorder(val state: GameState, view: arcanum.engine.view.View? = 
             else c
         }
         val lookBack = change.isEvent && arcanum.engine.trigger.Triggers.looksBack(change)
-        val before = if (lookBack) state.deepCopy() else null
+        val before = justBefore ?: if (lookBack) state.deepCopy() else null
         val viewBefore = if (lookBack) state.viewCache?.view else null
         state.apply(change)
         changes += change

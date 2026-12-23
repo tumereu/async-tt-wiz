@@ -6,6 +6,7 @@ import arcanum.api.EventRole
 import arcanum.api.Mechanic
 import arcanum.api.Trigger
 import arcanum.api.Zone
+import arcanum.api.isManaAbility
 import arcanum.engine.Engine
 import arcanum.engine.Pending
 import arcanum.engine.Progress
@@ -52,8 +53,8 @@ import arcanum.engine.view.isInstantOrSorcery
 internal object Triggers {
     /** Events whose triggers are checked on the game as it was just before (CR 603.10a). */
     fun looksBack(change: Change): Boolean = when (change) {
-        // Leaving the battlefield, and an object all players can see put into a hand or library
-        is Change.ZoneChange -> change.moves.any { looksBack(it) }
+        // Leaving the battlefield, an object all players can see put into a hand or library, and cards leaving a graveyard
+        is Change.ZoneChange -> change.moves.any { looksBack(it) || it.from == Zone.Graveyard }
         is Change.Removed -> true
         is Change.Attached -> change.before != null && change.after != change.before
         is Change.Status -> change.flag == StatusFlag.PhasedOut
@@ -73,26 +74,36 @@ internal object Triggers {
         // eld chunk 05a: a move that looks back (a creature dying) is muted by the effects of just before it, so a creature dying with
         // Hushbringer doesn't trigger abilities either (CR 603.10a)
         val beforeView = before?.let { b -> lazy { viewBefore ?: Engine.view(b) } }
-        val change = withoutMuted(state, now, whole, beforeView) ?: return
+        val sourcesNow = sources(state, now)
+        val change = withoutMuted(state, now, whole, beforeView) ?: return stateTriggers(recorder, now, sourcesNow)
         val found = mutableListOf<WaitingTrigger>()
         val seen = mutableSetOf<String>()
+        val paired = mutableSetOf<Source>()
         // CR 603.10a: look back for leaving the battlefield and the other look-back events
         if (before != null) {
             val then = beforeView!!.value
             sources(before, then).forEach { s ->
                 seen += "${s.id}/${s.origin.key}"
-                found += check(state, ViewBoard(before, then), now, change, s, lookBack = true)
+                // cr 06: the parts that don't look back are seen by the abilities that exist just after the event (CR 603.10), so by this
+                // one only if it still does (a permanent already there sees another enter as a third one leaves)
+                val after = s in sourcesNow
+                if (after) paired += s
+                found += check(state, ViewBoard(before, then), now, change, s, Seen.Before(after))
             }
         }
         // Objects that didn't exist before the event (they entered with it) trigger as they are now, on the parts of a
         // look-back event that don't look back
-        sources(state, now).filter { "${it.id}/${it.origin.key}" !in seen && (before == null || before.obj(it.id) == null || before.obj(it.id)?.phasedOut == true) }
-            .forEach { s ->
+        sourcesNow.filter { it !in paired }.forEach { s ->
+            val was = before?.obj(s.id)
+            val sees = when {
                 // ltr chunk 12: a permanent that phased in with the event ("whenever … phases in", CR 702.26c) sees the whole event
-                val phasedIn = before?.obj(s.id)?.phasedOut == true
-                val part = if (before == null || phasedIn) change else seenByNewObject(change, s) ?: return@forEach
-                found += check(state, ViewBoard(state, now), now, part, s, lookBack = false, whole = change)
+                before == null || was?.phasedOut == true -> Seen.Whole
+                was == null -> Seen.New
+                // cr 06: an ability the event gave an object that was there
+                else -> Seen.After
             }
+            found += check(state, ViewBoard(state, now), now, change, s, sees)
+        }
         found += discardedFromHand(state, now, change, seen)
         found += leftTheStack(state, now, change, seen)
         found += additional(state, now, change, found, before?.let { b -> ViewBoard(b, beforeView!!.value) })
@@ -124,11 +135,12 @@ internal object Triggers {
         }
         if (found.isNotEmpty()) addWaiting(recorder, if (permanentEntered(state, now, change)) found.map { it.copy(enteringCaused = true) } else found)
         delayedFired.forEach { recorder.record(Change.DelayedTriggerRemoved(it, listOf(Meaning.Triggered))) }
+        stateTriggers(recorder, now, sourcesNow)
     }
 
     /**
-     * CR 605.1b, 605.4a: a triggered mana ability (it triggers from tapping for mana, adds a fixed amount of mana and
-     * has no targets) doesn't wait for the Stack: it resolves right after the mana ability that triggered it.
+     * CR 605.1b, 605.4a: a triggered mana ability (it triggers from tapping for mana, could add mana and has no targets)
+     * doesn't wait for the Stack: it resolves right after the mana ability that triggered it, whatever else it does.
      */
     fun resolveManaTriggers(act: Act, colors: List<arcanum.api.Color> = emptyList()) {
         val recorder = act.recorder
@@ -152,16 +164,7 @@ internal object Triggers {
     private fun isManaTrigger(t: WaitingTrigger): Boolean = (t.ability as? Ability.Triggered)?.let(::isManaTrigger) == true
 
     /** A triggered mana ability the engine resolves at once (CR 605.1b, 605.4a). */
-    fun isManaTrigger(ability: Ability.Triggered): Boolean {
-        val on = ability.trigger as? Trigger.On ?: return false
-        val i = ability.instructions
-        return i.targets.isEmpty() && i.modes == null && i.steps.isNotEmpty() &&
-            on.events.all { it is arcanum.api.EventPattern.Tap && it.forMana == true } &&
-            i.steps.all { step -> ((step as? arcanum.api.Step.Do)?.effect as? arcanum.api.Effect.AddMana)?.mana?.kind.let {
-                // dgm: "adds one mana of any type that land produced" (CR 605.1b); gtc, ecl: "an additional one mana of any color", of the chosen colour
-                it is arcanum.api.ManaKind.Fixed || it is arcanum.api.ManaKind.SameAsProduced || it is arcanum.api.ManaKind.Choose
-            } }
-    }
+    fun isManaTrigger(ability: Ability.Triggered): Boolean = ability.instructions.modes == null && ability.isManaAbility()
 
     /** Puts [triggers] among those waiting to go on the Stack (CR 603.2, 603.3). */
     /** stx chunk 08: [change] is a permanent entering the battlefield, so the abilities it triggers were caused by a permanent entering
@@ -193,7 +196,7 @@ internal object Triggers {
                 if (ability == null || zones == null || Zone.Hand !in zones || m.to in zones ||
                     "${o.id}/${inst.origin.key}" in seen) emptyList()
                 // the event names the card as it was in the hand
-                else check(state, ViewBoard(state, now), now, change, Source(m.before.id, o.owner, ability, inst.origin), lookBack = false)
+                else check(state, ViewBoard(state, now), now, change, Source(m.before.id, o.owner, ability, inst.origin))
             }
         }
 
@@ -212,7 +215,7 @@ internal object Triggers {
                 }
                 if (ability == null || !fromStack || Functioning.zones(ability, c.isInstantOrSorcery()) != setOf(Zone.Stack) ||
                     "${o.id}/${inst.origin.key}" in seen) emptyList()
-                else check(state, ViewBoard(state, now), now, change, Source(m.before.id, m.before.controller ?: o.owner, ability, inst.origin), lookBack = false)
+                else check(state, ViewBoard(state, now), now, change, Source(m.before.id, m.before.controller ?: o.owner, ability, inst.origin))
             }
         }
 
@@ -236,20 +239,50 @@ internal object Triggers {
     }
 
     /**
-     * The part of a look-back [change] (CR 603.10a) that [s], an object that didn't exist before it, can trigger on:
-     * its abilities didn't exist immediately before the event, so the parts that look back aren't seen (a card's
-     * graveyard ability doesn't see the creatures that died with it, nor its own death); entering the battlefield is
-     * seen (CR 603.6a). An ability that triggers on a card put into a zone "from anywhere" isn't a leaves-the-battlefield
-     * ability (CR 603.6c): it sees the others' moves from the battlefield, but never the move that made its own object
-     * (that was its earlier object's, CR 400.7). Null when nothing is left.
+     * Which parts of an event an ability sees, as it existed just before it or exists just after it (CR 603.10): the parts that look
+     * back for its trigger ([looksBackFor]) are seen by the abilities of before, the others by those of after.
      */
-    private fun seenByNewObject(change: Change, s: Source): Change? {
-        val moves = (change as? Change.ZoneChange)?.moves ?: return null
-        val fromAnywhere = (s.ability.trigger as? Trigger.On)?.events.orEmpty()
-            .any { it is arcanum.api.EventPattern.ZoneChange && it.from == null && it.to != Zone.Battlefield }
-        val seen = moves.filter { m -> !looksBack(m) || (fromAnywhere && m.after.id != s.id) }
-        return if (seen.isEmpty()) null else Change.ZoneChange(seen)
+    private sealed interface Seen {
+        /** The event doesn't look back: all of it. */
+        data object Whole : Seen
+        /** An ability that existed before, judged then: what looks back, and the rest too, judged now, if it still exists ([after]). */
+        data class Before(val after: Boolean) : Seen
+        /** An ability an object that was there has only since the event: what doesn't look back. */
+        data object After : Seen
+        /**
+         * An ability of an object that didn't exist before the event: what doesn't look back (a card's graveyard ability doesn't see the
+         * creatures that died with it, nor its own death; entering the battlefield is seen, CR 603.6a). An ability that triggers on a
+         * card put into a zone "from anywhere" isn't a leaves-the-battlefield ability (CR 603.6c): it sees the others' moves from the
+         * battlefield, but never the move that made its own object (that was its earlier object's, CR 400.7).
+         */
+        data object New : Seen
     }
+
+    /** The boards an ability sees the two parts of an event on ([Seen]): [back] what looks back, [ahead] the rest; null: it doesn't
+     * see that part. [self]: a new object, with its own reading of "from anywhere" ([Seen.New]). */
+    class Sight(val back: Evaluator?, val ahead: Evaluator?, val self: ObjectId? = null)
+
+    /** The occurrences of [pattern] in [change] as [sight] sees them. */
+    private fun occurrences(sight: Sight, pattern: arcanum.api.EventPattern, change: Change, door: Int?): List<TriggerEvent> {
+        fun on(e: Evaluator?, part: Change?) = if (e == null || part == null) emptyList() else EventMatcher.instances(e, pattern, part, door = door)
+        if (change !is Change.ZoneChange) return if (looksBackFor(pattern, change)) on(sight.back, change) else on(sight.ahead, change)
+        val fromAnywhere = pattern is arcanum.api.EventPattern.ZoneChange && pattern.from == null && pattern.to != Zone.Battlefield
+        val (back, ahead) = change.moves.partition { m ->
+            looksBack(m) && !(sight.self != null && fromAnywhere && m.after.id != sight.self) || leavesGraveyard(pattern, m)
+        }
+        fun part(moves: List<arcanum.engine.change.Move>) = if (moves.size == change.moves.size) change else moves.takeIf { it.isNotEmpty() }?.let { change.copy(moves = it) }
+        return on(sight.back, part(back)) + on(sight.ahead, part(ahead))
+    }
+
+    /** An event other than a zone change that looks back for [pattern]: control passing looks back for "loses control of" and "gains
+     * control of … from" (CR 603.10d), not for "gains control of" alone. */
+    private fun looksBackFor(pattern: arcanum.api.EventPattern, change: Change): Boolean =
+        change !is Change.Happened || (pattern as? arcanum.api.EventPattern.ControlChange)?.from != null
+
+    /** CR 603.10a: a card leaving a graveyard looks back for an ability that triggers on that (not for one that triggers on it entering
+     * the battlefield, CR 603.6a). */
+    private fun leavesGraveyard(pattern: arcanum.api.EventPattern, m: arcanum.engine.change.Move): Boolean =
+        m.from == Zone.Graveyard && EventMatcher.leavesGraveyard(pattern)
 
     /** One move that looks back (CR 603.10a): leaving the battlefield, or an object all players can see put into a hand
      * or library. */
@@ -257,21 +290,29 @@ internal object Triggers {
         m.from == Zone.Battlefield || ((m.to == Zone.Hand || m.to == Zone.Library) && m.from != Zone.Hand && m.from != Zone.Library)
 
     private fun check(
-        state: GameState, board: ViewBoard, now: View, change: Change, s: Source, lookBack: Boolean, whole: Change = change,
+        state: GameState, board: ViewBoard, now: View, change: Change, s: Source, sees: Seen = Seen.Whole,
     ): List<WaitingTrigger> {
-        val e = Evaluator(board, Context(s.controller, s.id))
+        // cr 06: with the granter's or the pair's memory its condition reads too ("a spell of the chosen color", CR 607.2d, 607.5)
+        val names = grantedNames(board.state, s.id, s.origin)
+        val e = Evaluator(board, Context(s.controller, s.id, names))
         val seen = withoutMutedFor(state, board, now, change, s) ?: return emptyList()
-        val seenWhole = withoutMutedFor(state, board, now, whole, s) ?: return emptyList()
-        val instances = instancesOf(e, board.state, worksFrom(now, s), seen, seenWhole, door = (s.origin.root as? AbilityOrigin.Printed)?.face)
-        if (instances.isEmpty()) return emptyList()
         val nowBoard = ViewBoard(state, now)
+        val lookBack = sees is Seen.Before
+        val sight = when (sees) {
+            Seen.Whole -> null
+            is Seen.Before -> Sight(e, if (sees.after) Evaluator(nowBoard, e.ctx) else null)
+            Seen.After -> Sight(null, e)
+            Seen.New -> Sight(null, e, self = s.id)
+        }
+        val instances = instancesOf(e, board.state, worksFrom(now, s), seen, door = (s.origin.root as? AbilityOrigin.Printed)?.face, sight = sight)
+        if (instances.isEmpty()) return emptyList()
         val sourceSeen = if (lookBack) snapshot(board, s.id) else null
         return instances.filter { instance ->
             // Conditions are checked right after the event (CR 603.4); the source may have left (last known information)
-            val check = Evaluator(nowBoard, Context(s.controller, s.id, event = instance))
+            val check = Evaluator(nowBoard, Context(s.controller, s.id, names, event = instance))
             (s.ability.triggersOnlyIf?.let { check.holds(it) } ?: true) && (s.ability.interveningIf?.let { check.holds(it) } ?: true)
         }.let { limited(state, s, it) }.map { instance ->
-            WaitingTrigger(s.controller, s.ability, s.origin, s.id, sourceSeen ?: snapshot(nowBoard, s.id), instance, names = grantedNames(state, s.id, s.origin))
+            WaitingTrigger(s.controller, s.ability, s.origin, s.id, sourceSeen ?: snapshot(nowBoard, s.id), instance, names = names)
         }
     }
 
@@ -347,11 +388,11 @@ internal object Triggers {
      * 603.2c by wording), the nth this turn only ([Trigger.On.nthThisTurn], counting the same units: earlier instances,
      * or earlier batches, so "one or more cards for the first time each turn" keeps the whole batch); chapter abilities
      * as lore counters pass their numbers (CR 715.2b). */
-    fun instancesOf(e: Evaluator, state: GameState, trigger: Trigger, change: Change, whole: Change = change, door: Int? = null): List<TriggerEvent> = when (trigger) {
+    fun instancesOf(e: Evaluator, state: GameState, trigger: Trigger, change: Change, door: Int? = null, sight: Sight? = null): List<TriggerEvent> = when (trigger) {
         is Trigger.On -> {
-            fun unitsOf(c: Change): List<TriggerEvent> {
+            fun unitsOf(c: Change, sight: Sight?): List<TriggerEvent> {
                 val all = trigger.events.flatMap { p ->
-                    val found = EventMatcher.instances(e, p, c, door = door)
+                    val found = if (sight == null) EventMatcher.instances(e, p, c, door = door) else occurrences(sight, p, c, door)
                     // gtc: "whenever a +1/+1 counter is put on …" triggers once per counter put (CR 603.2c)
                     if (p is arcanum.api.EventPattern.CountersPut && !trigger.oneOrMore) found.flatMap { t -> List(t.amount ?: 1) { t.copy(amount = 1) } }
                     else found
@@ -369,22 +410,22 @@ internal object Triggers {
                     b.objects.filter { it.role == EventRole.Object }.flatMap { it.ids }.distinct().sumOf { e.property(total.property, it) } >= e.value(total.atLeast)
                 }
             }
-            fun units(c: Change): List<TriggerEvent> =
+            fun units(c: Change, sight: Sight? = null): List<TriggerEvent> =
                 // snc: counters put at once on several objects or players (one event, CR 122.6) are one batch only for a trigger on
                 // "one or more" of them ([Trigger.On.acrossHolders]); "one or more counters are put on a creature" triggers once for
                 // each creature they are put on (CR 603.2c)
                 if (c is Change.Simultaneous && trigger.oneOrMore && !trigger.acrossHolders)
-                    c.parts.groupBy { (it as? Change.Counters)?.holder ?: it }.values.flatMap { unitsOf(Change.Simultaneous(it)) }
-                else unitsOf(c)
+                    c.parts.groupBy { (it as? Change.Counters)?.holder ?: it }.values.flatMap { unitsOf(Change.Simultaneous(it), sight) }
+                else unitsOf(c, sight)
             // "during each of your draw steps" ([Trigger.On.during]): only events in that step of the controller's own turn count, and only
             // there it triggers (snc: an opponent's draw step is not one of yours)
             val inStep = trigger.during == null || (state.turn.step == trigger.during && state.turn.active == e.ctx.you)
-            val now = if (inStep) units(change) else emptyList()
+            val now = if (inStep) units(change, sight) else emptyList()
             val counted = if (now.isEmpty()) now else trigger.nthThisTurn?.let { n ->
                 // gtc: the events before this one (the last equal one: two combats can make equal changes)
                 val events = state.eventsOf(state.turn.number)
                 // snc: counters put at once are logged as their parts: the event begins at the first
-                val first = (whole as? Change.Simultaneous)?.parts?.firstOrNull() ?: whole
+                val first = (change as? Change.Simultaneous)?.parts?.firstOrNull() ?: change
                 val at = events.indexOfLast { it === first }.takeIf { it >= 0 } ?: events.indexOfLast { it == first }
                 var before = if (at >= 0) events.take(at) else events
                 // within [during]: counted from the start of this step (its latest beginning: extra combats repeat steps)
@@ -410,7 +451,7 @@ internal object Triggers {
         }
         // snc: lore counters put on several Sagas at once, each Saga's own chapters
         is Trigger.Chapter -> (if (change is Change.Simultaneous) change.parts else listOf(change)).flatMap { part -> chapters(e, trigger, part) }
-        // State triggers are checked when triggers are put on the Stack (CR 603.8)
+        // State triggers have no event ([stateTriggers], CR 603.8)
         is Trigger.State -> emptyList()
     }
 
@@ -535,7 +576,7 @@ internal object Triggers {
         place(recorder, continuation.answers + answer)
 
     private fun place(recorder: Recorder, answers: List<Answer>): Progress {
-        stateTriggers(recorder)
+        Engine.view(recorder.state).let { stateTriggers(recorder, it, sources(recorder.state, it)) }
         val waiting = recorder.state.triggered.toList()
         if (waiting.isEmpty()) return Progress.Done
         val mark = recorder.changes.size
@@ -550,10 +591,16 @@ internal object Triggers {
             }
             recorder.record(Change.TriggersWaiting(waiting, emptyList()))
             // CR 603.3b: APNAP order: the active player's go on the Stack first, so they resolve last
-            act.state.apnap().forEach { player ->
-                val mine = waiting.filter { it.controller == player }
-                order(act, player, mine).forEach { push(act, it, placing) }
+            fun put(triggers: List<WaitingTrigger>) = act.state.apnap().forEach { player ->
+                order(act, player, triggers.filter { it.controller == player }).forEach { push(act, it, placing) }
             }
+            // cr 06: a second part follows the first: the abilities that trigger on another ability triggering
+            val (second, first) = waiting.partition { onAbilityTriggering(it) }
+            put(first)
+            val since = act.state.triggered.toList()
+            val (caused, later) = since.partition { onAbilityTriggering(it) }
+            if (caused.isNotEmpty()) recorder.record(Change.TriggersWaiting(since, later))
+            put(second + caused)
             Progress.Done
         } catch (n: NeedDecision) {
             recorder.rollback(mark)
@@ -584,14 +631,19 @@ internal object Triggers {
         scopes.forEachIndexed { i, scope -> steps[i].drop(1).takeIf { it.isNotEmpty() }?.let { arcanum.engine.resolution.Steps.run(scope, it) } }
     }
 
+    /** Whether [t]'s trigger condition is another ability triggering (CR 603.3b). */
+    private fun onAbilityTriggering(t: WaitingTrigger): Boolean =
+        ((t.ability as? Ability.Triggered)?.trigger as? Trigger.On)?.events.orEmpty().any { it is arcanum.api.EventPattern.AbilityTriggers }
+
     /** CR 603.3b: a player with two or more triggers puts them on the Stack in the order they choose (P5: only when the
      * order can matter). */
     private fun order(act: Act, player: PlayerId, mine: List<WaitingTrigger>): List<WaitingTrigger> {
-        // Triggers of the same ability of the same source are taken as interchangeable (P5)
-        if (mine.size < 2 || mine.all { it.ability == mine.first().ability && it.source == mine.first().source }) return mine
-        // API review 3: each with its printed text and origin, so two triggers of one source can be told apart
+        if (mine.size < 2 || mine.drop(1).all { Interchangeable.are(act, mine.first(), it) }) return mine
+        // API review 3: each with its printed text and origin, so two triggers of one source can be told apart; cr 06: and with its
+        // event when the same ability triggered on several
         val options = mine.mapIndexed { i, t ->
-            TriggerOption(i, t.source, arcanum.engine.decision.Texts.of(t.ability, t.origin, t.sourceSeen?.characteristics), t.origin)
+            TriggerOption(i, t.source, arcanum.engine.decision.Texts.of(t.ability, t.origin, t.sourceSeen?.characteristics), t.origin,
+                t.event.takeIf { mine.count { o -> o.ability == t.ability && o.source == t.source } > 1 })
         }
         val order = (act.ask { Decision.OrderTriggers(it, player, null, options) } as Answer.Order).order
         require(order.sorted() == mine.indices.toList()) { "Order every trigger once: $order" }
@@ -621,9 +673,10 @@ internal object Triggers {
             chosen?.let { (modes, targets) -> placing.current = announcing(arcanum.engine.decision.AnnounceStage.Targets, modes, targets.toMap()) }
             throw n
         }
-        if (choices == null) { placing.current = null; return }
-        placing.current = announcing(arcanum.engine.decision.AnnounceStage.Divide, choices.first, choices.second)
+        // CR 603.2, 603.3d: an ability removed for want of a legal choice did trigger: it counts for "only once each turn"
         t.source?.let { recordTriggerCount(act, it, t.origin) }
+        if (choices == null) { placing.current = null; return triggered(act, t, ability, stackId) }
+        placing.current = announcing(arcanum.engine.decision.AnnounceStage.Divide, choices.first, choices.second)
         val item = StackItem(
             id = stackId, kind = StackItemKind.Triggered, controller = t.controller, source = t.source, ability = ability,
             origin = t.origin, targets = choices.second, modes = choices.first, modesChooser = modesChooser.takeIf { choices.first.isNotEmpty() }, names = t.names,
@@ -633,6 +686,12 @@ internal object Triggers {
         )
         placing.current = null
         act.record(Change.StackItemAdded(item, act.state.stack.size, listOf(Meaning.Triggered)))
+        triggered(act, t, ability, stackId)
+    }
+
+    /** Records that [t] triggered, for the abilities that trigger on that (CR 603.3b), on the Stack as [stackId] or removed from it for want
+     * of a legal choice (CR 603.3d; then [stackId] is on no zone and an effect on "that ability" finds nothing). */
+    private fun triggered(act: Act, t: WaitingTrigger, ability: Ability.Triggered, stackId: ObjectId) {
         // tla: its source attacking made it trigger (CR 603.2): "attacking causes a triggered ability of that creature to trigger"
         val source = t.source
         val attack = (ability.trigger as? arcanum.api.Trigger.On)?.events.orEmpty().any { it is arcanum.api.EventPattern.Attack } &&
@@ -678,15 +737,16 @@ internal object Triggers {
         act.record(arcanum.engine.change.Changes.uses(act.state, source, o.uses.copy(triggers = triggers)))
     }
 
-    /** CR 603.8: a state trigger triggers when its condition is true, and again only after it has left the Stack. */
-    private fun stateTriggers(recorder: Recorder) {
+    /** CR 603.8: a state trigger triggers as soon as its condition is true, also for a moment while something resolves (after each event,
+     * [detect]), and again only after it has left the Stack. [sources]: those of [view]. */
+    private fun stateTriggers(recorder: Recorder, view: View, sources: List<Source>) {
         val state = recorder.state
-        val view = Engine.view(state)
-        val found = sources(state, view).filter { it.ability.trigger is Trigger.State }.filter { s ->
+        val found = sources.filter { it.ability.trigger is Trigger.State }.filter { s ->
             val pending = state.triggered.any { it.source == s.id && it.origin == s.origin } ||
                 state.stackItems.values.any { it.source == s.id && it.origin == s.origin }
-            !pending && Evaluator(ViewBoard(state, view), Context(s.controller, s.id)).holds((s.ability.trigger as Trigger.State).condition)
-        }.map { s -> WaitingTrigger(s.controller, s.ability, s.origin, s.id, null, TriggerEvent()) }
+            !pending && Evaluator(ViewBoard(state, view), Context(s.controller, s.id, grantedNames(state, s.id, s.origin))).holds((s.ability.trigger as Trigger.State).condition)
+        }.map { s -> WaitingTrigger(s.controller, s.ability, s.origin, s.id, null, TriggerEvent(), names = grantedNames(state, s.id, s.origin)) }
+        if (found.isEmpty()) return
         // afr sweep: no event causes a state trigger either, so "triggers an additional time" is checked as for room abilities (CR 603.2d)
         addWaiting(recorder, found + additionalWithoutEvent(state, found))
     }

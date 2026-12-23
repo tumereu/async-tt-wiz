@@ -1929,30 +1929,33 @@ internal object Effects {
     }
 
     /** Card memory of the source (CR 607.2a): adds up unless replaced. */
-    private fun remember(scope: Scope, key: String, ids: List<ObjectId>, replace: Boolean, holder: ObjectId? = null) {
+    private fun remember(scope: Scope, name: String, ids: List<ObjectId>, replace: Boolean, holder: ObjectId? = null) {
         val act = scope.act
         val self = holder ?: scope.self ?: return
         val o = act.state.obj(self) ?: return
+        val key = if (self == scope.self) arcanum.engine.query.GrantedMemory.ownKey(scope.names, name) else name
         val before = o.linked[key]
         val old = (before as? NamedValue.Objects)?.ids.orEmpty()
         val after = NamedValue.Objects(if (replace) ids else (old + ids).distinct())
         if (after != before) act.record(Change.Memory(self, key, before, after))
     }
 
-    /** mid chunk 09: [value] noted as the source's card memory under [key], replacing what was there; as the source enters, kept with the
+    /** mid chunk 09: [value] noted as the source's card memory under [name], replacing what was there; as the source enters, kept with the
      * entering object, as an "as enters" choice is (CR 614.12, 400.7). */
-    private fun note(scope: Scope, key: String, value: arcanum.engine.state.NamedValue) {
+    private fun note(scope: Scope, name: String, value: arcanum.engine.state.NamedValue) {
         val entering = scope.entering
-        if (entering != null) { scope.entering = entering.copy(memory = entering.memory.with(key, value)); return }
+        if (entering != null) { scope.entering = entering.copy(memory = entering.memory.with(name, value)); return }
         val self = scope.self ?: return
+        val key = arcanum.engine.query.GrantedMemory.ownKey(scope.names, name)
         val o = scope.act.state.obj(self) ?: return
         if (o.linked[key] != value) scope.act.record(Change.Memory(self, key, o.linked[key], value))
     }
 
-    private fun forget(scope: Scope, key: String, ids: List<ObjectId>?) {
+    private fun forget(scope: Scope, name: String, ids: List<ObjectId>?) {
         val act = scope.act
         val self = scope.self ?: return
         val o = act.state.obj(self) ?: return
+        val key = arcanum.engine.query.GrantedMemory.ownKey(scope.names, name)
         val before = o.linked[key] ?: return
         val after = if (ids == null) null else (before as? NamedValue.Objects)?.let { NamedValue.Objects(it.ids - ids.toSet()) }
         act.record(Change.Memory(self, key, before, after))

@@ -374,7 +374,7 @@ internal object Actions {
                     // ecl: "exile that card with a dream counter on it" (CR 122.1)
                     counters = move.counters + mod.to.counters.map { it.kind to e.value(it.amount) },
                     // mid chunk 10: "exile it instead" linked to "cards exiled with Gisa" (CR 607.2a)
-                    rememberedBy = move.rememberedBy + listOfNotNull(mod.remember?.let { key -> r.source?.let { it to key } }),
+                    rememberedBy = move.rememberedBy + listOfNotNull(mod.remember?.let { key -> r.source?.let { it to arcanum.engine.query.GrantedMemory.ownKey(r.names, key) } }),
                 )
                 // CR 616.1e, 616.1f: "enters tapped" and "enters untapped" both apply, in the order the affected object's controller
                 // chose; the last one applied decides
@@ -563,7 +563,8 @@ internal object Actions {
         return Moved(all.associate { it.before.id to it.after.id }, all.filter { it.parts.isNotEmpty() }.associate { mv -> mv.before.id to mv.parts.map { it.obj.id } })
     }
 
-    private const val COPIED = "\$copied"
+    /** The object a permanent enters as a copy of, among its copy effect's names. */
+    const val COPIED = "\$copied"
 
     /** snc fixes: the [arcanum.engine.state.ObjectStatus.ExiledBy] of a card [cause] exiles: its controller, and whether it is a spell (its
      * stack item, or its source on the Stack as a spell) rather than an ability (an activated or triggered ability, a cost of one, a

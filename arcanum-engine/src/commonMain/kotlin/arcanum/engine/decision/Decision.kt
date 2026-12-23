@@ -295,9 +295,13 @@ data class ModeOption(val index: Int, val text: String?, val available: Boolean 
 data class Share(val target: TargetRef, val amount: Int)
 
 /** One triggered ability waiting to go on the Stack: [index] into the waiting list, its [source], its printed [text] (a
- * keyword's name for a keyword's trigger) and which of its source's abilities it is ([origin], D23). */
+ * keyword's name for a keyword's trigger) and which of its source's abilities it is ([origin], D23). [event]: what it triggered on, when
+ * the same ability is among the options more than once (CR 603.3b: "return that card" for each of two creatures that died). */
 @Serializable
-data class TriggerOption(val index: Int, val source: ObjectId?, val text: String?, val origin: arcanum.engine.view.AbilityOrigin? = null)
+data class TriggerOption(
+    val index: Int, val source: ObjectId?, val text: String?, val origin: arcanum.engine.view.AbilityOrigin? = null,
+    val event: arcanum.engine.state.TriggerEvent? = null,
+)
 
 /** One replacement effect that could apply ([index] for the answer), from [source], with its [text]. */
 @Serializable

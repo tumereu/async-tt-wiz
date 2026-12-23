@@ -1,0 +1,1 @@
+2: In combat every creature, yours and the other player's, now shows its keyword badges, from the declaration of attackers until the combat ends. Settings → Table → Keyword badges now sets how they look outside combat (off at first) and in combat (icons and words at first).

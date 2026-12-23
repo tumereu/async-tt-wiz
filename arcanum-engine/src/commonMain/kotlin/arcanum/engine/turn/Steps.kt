@@ -26,6 +26,7 @@ import arcanum.engine.combat.Combat
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Continuation
 import arcanum.engine.decision.Decision
+import arcanum.engine.decision.ReplacementOption
 import arcanum.engine.decision.TurnAction
 import arcanum.engine.state.DelayedTrigger
 import arcanum.engine.state.EffectObject
@@ -430,6 +431,8 @@ internal object Steps {
         // reaudit cr 01: CR 502.3: the active player determines which of the permanents they control untap; the choices and limits of
         // their untap step are about those
         val own = untapping.filter { after.board.controller(it) == active }
+        // cr 08: the permanents whose stun counter's effect is applied before the one that removes another counter
+        val stunFirst = mutableSetOf<arcanum.engine.state.ObjectId>()
         val allowed = try {
             val act = arcanum.engine.action.Act(recorder, arcanum.engine.action.Asker(answers, decisionId(s, active, "untap-choice").value))
             // mkm: CR 502.3: the active player determines which permanents untap: "you may choose not to untap this creature"
@@ -437,7 +440,17 @@ internal object Steps {
             val kept = if (optional.isEmpty()) emptyList()
                 else act.chooseObjects(active, null, optional, 0, optional.size, "Choose the permanents not to untap (CR 502.3)")
             val ownAllowed = untapLimits(act, after, active, own.filter { it !in kept }).toSet()
-            untapping.filter { it !in own || it in ownAllowed }
+            untapping.filter { it !in own || it in ownAllowed }.onEach { id ->
+                // cr 08: with a stun counter too, two effects would replace its untapping (CR 122.1d): its controller chooses which applies
+                // first (CR 616.1e); the stun counter's first leaves nothing for the other to replace
+                val instead = if (id in own) untapReplacement(after, id) else null
+                if (instead != null && (recorder.state.obj(id)?.counters(CounterKind.Stun) ?: 0) > 0) {
+                    val options = listOf(ReplacementOption(0, id, "Remove a stun counter from it instead"),
+                        ReplacementOption(1, instead.source ?: id, arcanum.engine.decision.Texts.of(null, instead.origin, after.view[instead.source ?: id]?.characteristics)
+                            ?: "Remove another counter from it instead"))
+                    if ((act.ask { Decision.ChooseReplacement(it, active, id, options) } as Answer.Replacement).index == 0) stunFirst += id
+                }
+            }
         } catch (n: arcanum.engine.action.NeedDecision) {
             recorder.rollback(mark)
             return Progress.Waiting(Pending(n.decision, Continuation.TurnBased(TurnAction.Untap(answers))))
@@ -446,8 +459,7 @@ internal object Steps {
             val o = recorder.state.obj(id) ?: return@forEach
             // ltr chunk 03: "remove a +1/+1 counter from it instead. If you do, untap it." (CR 614.1a; without one it stays tapped);
             // reaudit cr 01: only "during your untap step"
-            val instead = if (id !in own) null
-                else after.view[id]?.mechanics.orEmpty().firstNotNullOfOrNull { it.mechanic as? Mechanic.UntapReplacedByRemovingCounter }
+            val instead = if (id !in own || id in stunFirst) null else untapReplacement(after, id)?.mechanic as? Mechanic.UntapReplacedByRemovingCounter
             if (instead != null) {
                 if (o.counters(instead.kind) == 0) return@forEach
                 recorder.record(Changes.counters(recorder.state, TargetRef.Object(id), instead.kind, -1))
@@ -460,6 +472,10 @@ internal object Steps {
         }
         return Progress.Done
     }
+
+    /** cr 08: the ability of [id] that removes a counter from it instead of untapping it during its controller's untap step. */
+    private fun untapReplacement(snap: Snapshot, id: arcanum.engine.state.ObjectId) =
+        snap.view[id]?.mechanics.orEmpty().firstOrNull { it.mechanic is Mechanic.UntapReplacedByRemovingCounter }
 
     // mh3 fixes
     /** CR 502.3: of [untapping], those the active player may untap under each untap limit affecting them ("Players can't untap more than one
@@ -482,7 +498,7 @@ internal object Steps {
 
     /** An answer to the untap step's choice of what untaps (CR 502.3): the untap step is redone with it, then the turn goes on. */
     fun resumeUntap(recorder: Recorder, action: TurnAction.Untap, answer: Answer): Progress {
-        require(answer is Answer.Objects) { "Choose the permanents that untap or don't" }
+        require(answer is Answer.Objects || answer is Answer.Replacement) { "Choose the permanents that untap or don't" }
         (untap(recorder, action.answers + answer) as? Progress.Waiting)?.let { return it }
         return endStep(recorder, afterPriority = false)
     }

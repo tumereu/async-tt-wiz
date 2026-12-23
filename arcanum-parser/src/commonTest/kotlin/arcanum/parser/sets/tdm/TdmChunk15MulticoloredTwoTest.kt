@@ -95,6 +95,7 @@ class TdmChunk15MulticoloredTwoTest {
                             )),
                             min = n(1),
                             max = n(1),
+                            orReferredTo = true, // CR 609.7a
                         ),
                         bind = "source",
                         chooser = Players.You,

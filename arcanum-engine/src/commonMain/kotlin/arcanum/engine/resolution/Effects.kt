@@ -406,21 +406,16 @@ internal object Effects {
             is Effect.ExchangeControl -> exchangeControl(scope, effect)
             is Effect.MoveCounters -> {
                 val to = onBattlefield(scope, effect.to).firstOrNull() ?: return
-                // tla: a permanent that has left the battlefield ("when it leaves, put its counters on …"): the counters it had as
-                // it last existed are put, none removed (CR 608.2h)
-                val board = scope.eval().board
-                scope.objects(effect.from).filter { act.state.obj(it)?.zone != Zone.Battlefield }.forEach { gone ->
-                    board.snapshot(gone)?.counters.orEmpty().filter { c -> c.count > 0 && (effect.kind == null || c.kind == effect.kind) }.forEach { c ->
-                        Actions.putCounters(act, cause, TargetRef.Object(to), c.kind, minOf(c.count, scope.value(effect.amount)))
-                    }
-                }
                 // ltr chunk 03: "of each kind not on Goldberry"
                 val except = effect.exceptKindsOn?.let { onBattlefield(scope, it) }.orEmpty()
                     .flatMap { id -> act.state.obj(id)?.counters.orEmpty().filter { it.count > 0 }.map { it.kind } }.toSet()
                 var moved = 0
-                onBattlefield(scope, effect.from).forEach { from ->
-                    val kinds = (effect.kind?.let { listOf(it) } ?: act.state.objOrThrow(from).counters.filter { it.count > 0 }.map { it.kind })
-                        .filter { it !in except }
+                // cr 08: CR 122.5: nothing moves, and no counter is removed, when it is the same object, can't have the counters put on it or
+                // has left the battlefield
+                onBattlefield(scope, effect.from).filter { it != to }.forEach { from ->
+                    val movable = act.state.objOrThrow(from).counters.filter { it.count > 0 }.map { it.kind }
+                        .filter { it !in except && Actions.canPutCounters(act, cause, TargetRef.Object(to), it) }
+                    val kinds = effect.kind?.let { k -> listOf(k).filter { it in movable } } ?: movable
                     if (effect.chosen) {
                         // ltr chunk 03: "Move one or more counters": how many of each kind, at least [amount] in all (CR 122.5)
                         val atLeast = scope.value(effect.amount)
@@ -438,7 +433,7 @@ internal object Effects {
                     } else if (effect.kind == null && effect.inAll) {
                         // mh3 chunk 11: "Move a counter from …": that many in all, each of a kind its controller chooses (CR 608.2d)
                         repeat(scope.value(effect.amount)) {
-                            val have = act.state.objOrThrow(from).counters.filter { it.count > 0 && it.kind !in except }.map { it.kind }
+                            val have = act.state.objOrThrow(from).counters.filter { it.count > 0 && it.kind in movable }.map { it.kind }
                             if (have.isEmpty()) return@repeat
                             val labels = have.map { counterLabel(it) }
                             val chosen = act.chooseOption(cause?.controller ?: act.state.turn.active, from, labels, text = "Choose the kind of counter to move")

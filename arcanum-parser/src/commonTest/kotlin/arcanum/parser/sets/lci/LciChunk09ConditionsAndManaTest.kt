@@ -349,6 +349,6 @@ class LciChunk09ConditionsAndManaTest {
             mode(destroy(target("permanent")), targets = listOf(slot("permanent", or(creature, ObjectFilter.Type(CardType.Planeswalker))))),
             mode(destroy(target("permanent")), targets = listOf(slot("permanent", and(not(creature), not(land), permanentFilter, manaValue(Comparison.AtMost, 1))))),
         ), min = 1, max = 1, maxIf = Condition.HappenedThisTurn(EventPattern.ZoneChange(and(permanentCard, cardFilter, ObjectFilter.OwnedBy(PlayerFilter.You)),
-            to = Zone.Graveyard), atLeast = 1, measure = arcanum.api.Measure.Objects), maxIfCount = 2, upToMaxIf = true, chooser = Players.You))),
+            to = Zone.Graveyard, asPut = true), atLeast = 1, measure = arcanum.api.Measure.Objects), maxIfCount = 2, upToMaxIf = true, chooser = Players.You))),
     )
 }

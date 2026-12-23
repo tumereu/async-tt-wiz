@@ -46,8 +46,9 @@ class DomChunk04EffectsTest {
     /** "historic": artifacts, legendaries and Sagas (CR 700.6). */
     private val historic = or(artifact, legendary, sub("Saga"))
     private fun chosen() = Objects.Bound("chosen")
-    /** "a source of your choice": a permanent, a spell on the Stack or a face-up object in the command zone (CR 609.7a). */
-    private val sourceOfYourChoice = or(inZone(Zone.Battlefield), and(inZone(Zone.Stack), spellFilter), inZone(Zone.Command))
+    /** "a source of your choice": a permanent, a spell on the Stack, a face-up object in the command zone or an object something waiting
+     * refers to (CR 609.7a). */
+    private val sourceOfYourChoice = Choice.Objects(or(inZone(Zone.Battlefield), and(inZone(Zone.Stack), spellFilter), inZone(Zone.Command)), n(1), n(1), orReferredTo = true)
 
     // CR 611.2c: the artifacts controlled as chapter III resolves; CR 205.1b: "artifact creatures" keeps their other types; CR 613.4b: base 5/5
     @Test
@@ -308,7 +309,7 @@ class DomChunk04EffectsTest {
         text = "Prevent the next 3 damage that would be dealt to any target this turn by a source of your choice. You gain 3 life.",
     ) parsesTo abilities(
         spell(
-            Step.Choose(Choice.Objects(sourceOfYourChoice, n(1), n(1)), bind = "source", chooser = Players.You),
+            Step.Choose(sourceOfYourChoice, bind = "source", chooser = Players.You),
             doing(Effect.PreventDamage(toAny, n(3), from = ObjectFilter.Is(Objects.Bound("source")), duration = Duration.EndOfTurn)),
             gainLife(3),
             targets = listOf(anyTarget)),

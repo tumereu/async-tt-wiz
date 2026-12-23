@@ -169,6 +169,7 @@ internal object Mana {
                     o.zone != Zone.Battlefield -> "it isn't on the battlefield"
                     part == CostPart.TapSelf && o.tapped -> "it's tapped (CR 107.5)"
                     part == CostPart.UntapSelf && !o.tapped -> "it's untapped (CR 107.6)"
+                    part == CostPart.UntapSelf && arcanum.engine.casting.Costs.cantUntap(snap, id) -> "it can't become untapped (CR 118.3)" // cr 08
                     else -> "summoning sickness: it hasn't been under its controller's control since their turn began (CR 302.6, 602.5a)"
                 }
                 is CostPart.Sacrifice -> "it can't be sacrificed (CR 701.21)"
@@ -219,7 +220,7 @@ internal object Mana {
         return when (part) {
             // CR 302.6, 602.5a: a creature's {T} or {Q} ability needs it controlled since the turn began
             CostPart.TapSelf -> o.zone == Zone.Battlefield && !o.tapped && !sick(snap, id)
-            CostPart.UntapSelf -> o.zone == Zone.Battlefield && o.tapped && !sick(snap, id)
+            CostPart.UntapSelf -> o.zone == Zone.Battlefield && o.tapped && !sick(snap, id) && !arcanum.engine.casting.Costs.cantUntap(snap, id) // cr 08
             is CostPart.Sacrifice -> part.what != CostObjects.Self ||
                 (o.zone == Zone.Battlefield && !arcanum.engine.casting.Costs.sacrificeBarred(snap, player, id, castOrActivate = true, manaAbility = true)) // znr chunk 07b
             // mh3 sweep: and not by a player who can't lose life (CR 119.8)

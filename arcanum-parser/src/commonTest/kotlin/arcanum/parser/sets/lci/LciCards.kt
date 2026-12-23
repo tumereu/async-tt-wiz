@@ -247,8 +247,8 @@ fun templeTransform(manaText: String, condition: Condition): Ability =
 
 // ---- lci chunk 11
 
-/** CR 700.11: one descend: a permanent card put into your graveyard from anywhere. */
-val descendEvent: EventPattern = EventPattern.ZoneChange(and(permanentCard, cardFilter, ObjectFilter.OwnedBy(PlayerFilter.You)), to = Zone.Graveyard)
+/** CR 700.11: one descend: a permanent card put into your graveyard from anywhere, the card as it is there (CR 110.4a; reaudit cr 07). */
+val descendEvent: EventPattern = EventPattern.ZoneChange(and(permanentCard, cardFilter, ObjectFilter.OwnedBy(PlayerFilter.You)), to = Zone.Graveyard, asPut = true)
 /** "you descended this turn" (CR 700.11) */
 val descendedThisTurn: Condition = Condition.HappenedThisTurn(descendEvent, atLeast = 1, measure = arcanum.api.Measure.Objects)
 /** "the player with the most life or tied for most life" (CR 702.105a) */

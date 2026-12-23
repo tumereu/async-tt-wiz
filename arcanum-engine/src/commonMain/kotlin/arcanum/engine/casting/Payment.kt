@@ -293,6 +293,13 @@ internal object Payment {
         return if (fits) queue.removeAt(0) else null
     }
 
+    /** cr 08: untaps [id] to pay a cost: not one that can't become untapped (CR 118.3), and one with a stun counter loses a stun counter
+     * instead and stays tapped, the cost paid all the same (CR 122.1d, 118.11). */
+    private fun payUntap(act: Act, id: ObjectId) {
+        if (Costs.cantUntap(act.recorder.snapshot(), id)) refuse("$id can't become untapped")
+        Actions.tap(act, listOf(id), tapped = false)
+    }
+
     /** Activates a mana ability while paying (CR 605.3a): pays its cost and adds its mana. Returns [funds] as they are after it. */
     private fun activateForMana(act: Act, player: PlayerId, use: ManaUse.Ability, ready: Readied, funds: List<Int>, later: List<ManaUse.Ability>, needs: List<Mana.Need>): List<Int> {
         val recorder = act.recorder
@@ -313,7 +320,7 @@ internal object Payment {
         ability.cost.parts.forEach { part ->
             when (part) {
                 CostPart.TapSelf -> recorder.record(Changes.tap(recorder.state, use.source, meanings = listOf(Meaning.ManaAdded)))
-                CostPart.UntapSelf -> recorder.record(Changes.tap(recorder.state, use.source, tapped = false))
+                CostPart.UntapSelf -> payUntap(act, use.source)
                 // znr chunk 07b: not a permanent that can't be sacrificed or an effect bars from the cost (CR 701.21a, 602.2b, 605.1a)
                 is CostPart.Sacrifice -> if (Costs.sacrificeBarred(snap, player, use.source, castOrActivate = true, manaAbility = true)) refuse("${use.source} can't be sacrificed")
                     else Actions.move(act, Cause(player, use.source, key = "cost:${use.source}"),
@@ -387,7 +394,7 @@ internal object Payment {
             }
             CostPart.UntapSelf -> {
                 if (s.obj(plan.sourceId)?.tapped != true) refuse("It isn't tapped")
-                recorder.record(Changes.tap(s, plan.sourceId, tapped = false))
+                payUntap(act, plan.sourceId)
             }
             is CostPart.TapObjects -> {
                 val ids = objects(part.what)
@@ -405,7 +412,7 @@ internal object Payment {
             is CostPart.UntapObjects -> {
                 val ids = objects(part.what)
                 check(ids, Zone.Battlefield)
-                ids.forEach { if (recorder.state.obj(it)?.tapped != true) refuse("$it isn't tapped"); recorder.record(Changes.tap(recorder.state, it, tapped = false)) }
+                ids.forEach { if (recorder.state.obj(it)?.tapped != true) refuse("$it isn't tapped"); payUntap(act, it) }
             }
             is CostPart.Sacrifice -> {
                 val ids = objects(part.what)

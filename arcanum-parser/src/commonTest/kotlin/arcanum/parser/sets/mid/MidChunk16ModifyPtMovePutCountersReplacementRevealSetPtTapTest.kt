@@ -223,7 +223,8 @@ class MidChunk16ModifyPtMovePutCountersReplacementRevealSetPtTapTest {
     @Test fun screeHollow() = checkLand("Scree Hollow", "R", "G")
     @Test fun drownedBog() = checkLand("Drowned Bog", "U", "B")
 
-    // CR 614.1c, 700.4: "for each creature that died this turn"
+    // CR 614.1c, 700.4: "for each creature that died this turn"; xln chunk 06: each creature counts, several dying at once too (it encoded
+    // the number of events, so a spell destroying two gave one counter)
     @Test
     fun carrionBrute() = card(
         name = "Carrion Brute", cost = "{2}{B}{G}", type = "Creature — Zombie Bear", pt = "4/3",
@@ -235,7 +236,7 @@ class MidChunk16ModifyPtMovePutCountersReplacementRevealSetPtTapTest {
         Keyword.Trample,
         Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
             modify = listOf(Modification.EntersWithCounters(p1p1, Value.EventsThisTurn(
-                EventPattern.ZoneChange(creature, from = Zone.Battlefield, to = Zone.Graveyard), Measure.Events))))), affects = Affected.Objects(Objects.Self)),
+                EventPattern.ZoneChange(creature, from = Zone.Battlefield, to = Zone.Graveyard), Measure.Objects))))), affects = Affected.Objects(Objects.Self)),
     )
 
     // CR 614.1c, 119.3 (life lost this turn)

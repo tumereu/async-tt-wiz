@@ -1114,6 +1114,7 @@ internal object Events {
         FraPhrases.event(text, self)?.let { return it } // fra
         Dmu.event(text, self)?.let { return it } // dmu
         LciPhrases.event(text, self)?.let { return it } // lci
+        DomPhrases.event(text)?.let { return it } // dom
         // bro chunk 05: "you choose to put one or more cards on the bottom of your library while scrying" (CR 701.22a)
         Bro.SCRIED_TO_BOTTOM.matchEntire(text)?.let { m -> return EventPattern.ScriedToBottom(when (m.groupValues[1]) {
             "you" -> PlayerFilter.You

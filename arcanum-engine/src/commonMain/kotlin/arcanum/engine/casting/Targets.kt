@@ -53,6 +53,23 @@ internal object Targets {
     private fun exists(snap: Snapshot, id: ObjectId): Boolean =
         snap.state.obj(id)?.let { !it.phasedOut } ?: (id in snap.state.stackItems)
 
+    /**
+     * grn fixes: whether the spell or ability [item] could target [candidate] now ("other creatures that spell could target"): a legal
+     * target ([isLegal]) for each target it was put on the Stack with, every instance of the word "target" it has a target for (CR 707.10d,
+     * 115.3), as its controller would choose it. One that has left the Stack is judged as it last existed there (CR 608.2h).
+     */
+    fun couldTarget(board: arcanum.engine.query.Board, item: ObjectId, candidate: ObjectId): Boolean {
+        val state = board.state
+        val spell = state.stackItems[item] ?: arcanum.engine.query.Lki.stackItem(state, item) ?: return false
+        val instructions = arcanum.engine.action.Replacements.instructionsOf(spell.ability) ?: return false
+        val slots = slots(instructions, spell.modes).filter { spell.targets[it.key].orEmpty().isNotEmpty() }
+        if (slots.isEmpty()) return false
+        val view = (board as? arcanum.engine.query.ViewBoard)?.view ?: (board as? ViewBoard)?.view ?: arcanum.engine.view.Layers.view(state)
+        val snap = Snapshot(state, viewOf = { view })
+        val eval = snap.evaluator(spell.controller, self = spell.source, names = spell.names, stackItem = spell)
+        return slots.all { isLegal(snap, eval, item, spell.source, it.slot, TargetRef.Object(candidate)) }
+    }
+
     /** Every legal target of [slot] now (CR 601.2c). */
     fun options(snap: Snapshot, eval: Evaluator, item: ObjectId, source: ObjectId?, slot: TargetSlot): List<TargetRef> {
         val objects = when (val what = slot.what) {

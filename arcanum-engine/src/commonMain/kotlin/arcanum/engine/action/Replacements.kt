@@ -319,7 +319,8 @@ internal object Replacements {
     /** neo fixes: uses up each per-event shield applied in the event just replaced once ([apply]'s eventUses). */
     fun endEvent(act: Act, used: Set<arcanum.engine.state.EffectId>) = used.forEach { useUpEffect(act, it) }
 
-    private fun useUpEffect(act: Act, id: arcanum.engine.state.EffectId) {
+    /** An effect with a count is used once more: removed at its last use (rna: also an adapt's "the next time … adapts", CR 701.46a). */
+    fun useUpEffect(act: Act, id: arcanum.engine.state.EffectId) {
         val effect = act.state.effects[id] ?: return
         val left = effect.usesLeft ?: return
         if (left <= 1) act.record(Change.EffectRemoved(effect, listOf(Meaning.ShieldUsed)))

@@ -225,6 +225,11 @@ sealed interface Mechanic {
         override val stacking: Stacking get() = Stacking.Additive
     }
     @Serializable @SerialName("can-block-any-number") data object CanBlockAnyNumber : Mechanic
+    // rna chunk 07a
+    /** It adapts as though it had no +1/+1 counters on it: its adapt puts the counters even when it has some (CR 701.46a). From an effect
+     * with uses ("The next time target creature adapts this turn, …", [Effect.ApplyMechanics.uses] 1) it applies to its next adapt, counters
+     * or not, and that adapt uses it up. */
+    @Serializable @SerialName("adapts-as-though-no-counters") data object AdaptsAsThoughNoCounters : Mechanic
     /** Can't attack alone: it can be declared as an attacker only with another attacker (CR 506.5, 508.1c). */
     @Serializable @SerialName("cant-attack-alone") data object CantAttackAlone : Mechanic
     // dgm

@@ -166,6 +166,11 @@ sealed interface EventPattern {
         /** Only when a player matching this taps it by an effect or an ability's cost ("Whenever you tap an untapped creature an opponent
          * controls", CR 701.26a: tapping is done by a player; attacking and being tapped as a cost of an ability of another player don't count). */
         val by: PlayerFilter? = null,
+        // rna
+        /** Only (true) or never (false) as it becomes tapped because it is declared as an attacker (CR 508.1f): "becomes tapped, if it isn't
+         * being declared as an attacker" (how it became tapped can't change later, so that intervening "if" is the event itself, CR 603.4).
+         * A creature tapped as a cost to attack (enlisted, CR 702.154a, 508.1g) or entering tapped and attacking (CR 508.4) isn't declared. */
+        val declaredAsAttacker: Boolean? = null,
     ) : EventPattern
     @Serializable @SerialName("untap") data class Untap(val objects: ObjectFilter) : EventPattern
     // ltr chunk 13

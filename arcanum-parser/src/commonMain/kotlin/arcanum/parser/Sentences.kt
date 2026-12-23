@@ -3260,6 +3260,15 @@ internal class Sentences(
                 rest = n.groupValues[3]
             }
         }
+        // rna chunk 07a: Verity Circle, "Whenever a creature an opponent controls becomes tapped, if it isn't being declared as an attacker, …": how it
+        // became tapped can't change after it did, so the condition (CR 603.4) is the trigger event itself (CR 508.1f)
+        Rna.IF_NOT_DECLARED_AS_ATTACKER.matchEntire(rest)?.let { n ->
+            val tap = trigger.events.singleOrNull() as? EventPattern.Tap
+            if (tap != null && tap.declaredAsAttacker == null) {
+                trigger = trigger.copy(events = listOf(tap.copy(declaredAsAttacker = false)))
+                rest = n.groupValues[1]
+            }
+        }
         // chunk 21: "This ability triggers only once each turn."
         var perTurn: Int? = null
         TRIGGERS_ONLY_ONCE.find(rest)?.let { once ->
@@ -6575,6 +6584,21 @@ internal class Sentences(
                 Step.Do(Effect.Discard(player, Value.Fixed(1), ObjectFilter.Any, objects = Objects.Each(handOf(player)), postBind = "discarded")),
                 Step.Do(Effect.CreateToken(token, Value.Count(Objects.Bound("discarded")), player)))))
         }
+        // rna chunk 07a: Mirror March: "flip a coin until you lose a flip." (called flips, one after another while each is won, CR 705); "For each
+        // flip you won" afterwards counts the wins (rnaModify)
+        if (Rna.FLIP_UNTIL_YOU_LOSE.matches(sentence)) return listOf(Step.Do(Effect.FlipCoin(Players.You, bind = "flips", untilLost = true)))
+        // rna chunk 07a: Biomancer's Familiar: "The next time target creature adapts this turn, it adapts as though it had no +1/+1 counters on it."
+        // (one use: its next adapt this turn, CR 701.46a)
+        Rna.NEXT_TIME_ADAPTS_AS_THOUGH_NO_COUNTERS.matchEntire(sentence)?.let { m ->
+            val target = gtcSubject(m.groupValues[1], context)?.takeIf { it is Objects.Target } ?: return null
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.AdaptsAsThoughNoCounters), Affected.Objects(target), arcanum.api.Duration.EndOfTurn,
+                uses = 1)))
+        }
+        // rna chunk 07a: Galloping Lizrog: "put twice that many +1/+1 counters on this creature." after a part of the ability that defined the number
+        Rna.PUT_TWICE_THAT_MANY_COUNTERS.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            val many = context.thatMuch ?: return@let
+            return listOf(Step.Do(Effect.PutCounters(Objects.Self, Counters.kind(m.groupValues[1]) ?: return null, Value.Times(many, 2))))
+        }
         return null
     }
 
@@ -6598,6 +6622,35 @@ internal class Sentences(
             val rest = reveal?.restBind ?: return null
             return steps + Step.Do(Effect.Move(Objects.Union(listOf(Objects.Bound(found), Objects.Bound(rest))),
                 Destination(Zone.Library, libraryPosition = -1, randomOrder = true)))
+        }
+        // rna chunk 07a: Mirror March: "For each flip you won, create a token that's a copy of that creature." after "flip a coin until you lose a
+        // flip": the instruction scaled by the flips won; tokens of one object are created at once, one event (CR 705, 608.2c)
+        Rna.FOR_EACH_FLIP_YOU_WON.matchEntire(sentence)?.let { m ->
+            val flips = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.FlipCoin ?: return@let
+            val won = Value.FlipsWon(flips.bind?.takeIf { flips.untilLost || flips.count != null } ?: return@let)
+            val once = effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
+            val create = ((once.singleOrNull() as? Step.Do)?.effect as? Effect.CreateToken)?.takeIf { it.count == Value.Fixed(1) }
+            return steps + (create?.let { listOf(Step.Do(it.copy(count = won))) } ?: scaledByCount(won, once))
+        }
+        // rna chunk 07a: Mirror March: "Those tokens gain haste." right after creating them: for as long as they're on the battlefield (no duration,
+        // CR 611.2a)
+        Rna.THOSE_TOKENS_GAIN.matchEntire(sentence)?.let { m ->
+            if ((steps.lastOrNull() as? Step.Do)?.effect !is Effect.CreateToken) return@let
+            val keywords = m.groupValues[1].split(", and ", ", ", " and ").map { OracleParser.keyword(it.replaceFirstChar { c -> c.uppercase() }) ?: return null }
+            val bound = bindTokens(steps) ?: return null
+            return bound + Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(keywords)), Affected.Objects(Objects.Bound(TOKENS)),
+                arcanum.api.Duration.Indefinitely))
+        }
+        // rna chunk 07a: Mirror March: "Exile them at the beginning of the next end step." right after creating tokens (and giving them abilities):
+        // those tokens (CR 603.7)
+        if (sentence == "Exile them at the beginning of the next end step.") {
+            val last = (steps.lastOrNull() as? Step.Do)?.effect
+            if (last is Effect.CreateToken || last is Effect.ApplyMechanics && last.affects == Affected.Objects(Objects.Bound(TOKENS)) &&
+                steps.any { ((it as? Step.Do)?.effect as? Effect.CreateToken)?.bind == TOKENS }) {
+                val bound = bindTokens(steps) ?: return null
+                return bound + Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.End, whose = PlayerFilter.Any)),
+                    Instructions(steps = listOf(Step.Do(Effect.Move(Objects.Bound(TOKENS), Destination(Zone.Exile)))))))
+            }
         }
         return null
     }
@@ -6635,6 +6688,21 @@ internal class Sentences(
             val x = if (isSpell || announcedX) Value.Announced(name = "X") else Value.CastX(of = Objects.Self)
             val half = Value.Half(x, roundUp = m.groupValues[1] == "up")
             return listOf(Step.Do(Effect.GainLife(Players.You, half)), Step.Do(Effect.Draw(Players.You, half)))
+        }
+        // rna chunk 07a: Galloping Lizrog: "you may remove any number of +1/+1 counters from among creatures you control. If you do, put twice that many
+        // +1/+1 counters on this creature." (how many, then which, chosen as it resolves, CR 608.2d; removing none isn't doing it; "that many" is the
+        // number removed, CR 608.2c)
+        Rna.MAY_REMOVE_ANY_NUMBER_FROM_AMONG_IF_YOU_DO.matchEntire(text)?.let { m ->
+            val kind = Counters.kind(m.groupValues[1]) ?: return null
+            val among = Objects.Each(Filters.noun(m.groupValues[2]) ?: return null)
+            val before = context.thatMuch
+            context.thatMuch = Value.Bound("removed")
+            val then = ifYouDo(m.groupValues[3], context) ?: run { context.thatMuch = before; return null }
+            return listOf(
+                Step.Choose(arcanum.api.Choice.Number(Value.Fixed(0), Value.Of(arcanum.api.NumericProperty.Counters(kind), among, arcanum.api.Combine.Total)),
+                    bind = "number", chooser = Players.You),
+                Step.Do(Effect.RemoveCounters(among, kind, Value.Bound("number"), bind = "removed", distributed = true)),
+                Step.If(arcanum.api.Condition.Compare(Value.Bound("removed"), arcanum.api.Comparison.AtLeast, Value.Fixed(1)), then = then))
         }
         return null
     }
@@ -10502,7 +10570,10 @@ internal class Sentences(
         }
         // dsk chunk 03: "Put a creature card from a graveyard onto the battlefield under your control." (chosen as it resolves)
         PUT_CARD_FROM_A_GRAVEYARD_ONTO_BATTLEFIELD.matchEntire(sentence)?.let { m ->
-            val filter = Filters.all(Filters.noun(m.groupValues[2]) ?: return null, ObjectFilter.InZone(Zone.Graveyard))
+            // rna chunk 07a: Macabre Mockery, "from an opponent's graveyard" (a card an opponent owns, CR 404.1)
+            val graveyard = if (m.groupValues[3] == "a") ObjectFilter.InZone(Zone.Graveyard)
+                else Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Opponent))
+            val filter = Filters.all(Filters.noun(m.groupValues[2]) ?: return null, graveyard)
             // woe chunk 10: "put target creature card from a graveyard onto the battlefield under your control" (any graveyard, CR 115.1); mh3
             // chunk 08: "Put target …"
             // dom chunk 04: Yawgmoth's Vile Offering, "Put up to one target …" (none chosen: nothing put, CR 115.6)
@@ -20973,7 +21044,7 @@ internal class Sentences(
         val RETURN_OR_UNLOCK = Regex("""Return an? (.+?) from your graveyard to your hand or (unlock .+)\.""")
         val CAN_ATTACK_AS_THOUGH_NO_DEFENDER = Regex("""(.+) can attack this turn as though it didn't have defender\.""")
         val EFFECT_IF = Regex("""(.+) if (this is the \w+ time this ability has resolved this turn)\.""")
-        val PUT_CARD_FROM_A_GRAVEYARD_ONTO_BATTLEFIELD = Regex("""[Pp]ut (an?|target|up to one target) (.+?) from a graveyard onto the battlefield under your control\.""") // dom: up to one
+        val PUT_CARD_FROM_A_GRAVEYARD_ONTO_BATTLEFIELD = Regex("""[Pp]ut (an?|target|up to one target) (.+?) from (a|an opponent's) graveyard onto the battlefield under your control\.""") // dom: up to one; rna: an opponent's
         val PUT_ALL_FROM_AMONG_THEM_REST_BOTTOM = Regex("""Put all (.+?) from among them into your hand and the rest on the bottom of your library in a random order\.""")
         // dsk chunk 02
         // trk chunk 11: "You don't lose the game for having 0 or less life." alone

@@ -215,7 +215,9 @@ internal object EventMatcher {
             // dft: the Vehicle crewed or the Mount saddled is the event's source ("that Mount or Vehicle", CR 702.122b, 702.171c)
             // woe: tapped by a player's effect or cost ("Whenever you tap ...")
             val byOk = pattern.by == null || c.by?.let { e.matches(pattern.by!!, it.controller) } == true
-            if ((pattern.forMana == null || pattern.forMana == forMana) && forCost && byOk && e.matches(pattern.objects, c.id))
+            // rna: "if it isn't being declared as an attacker" (CR 508.1f)
+            val declaredOk = pattern.declaredAsAttacker == null || pattern.declaredAsAttacker == (Meaning.DeclaredAsAttacker in c.meanings)
+            if ((pattern.forMana == null || pattern.forMana == forMana) && forCost && byOk && declaredOk && e.matches(pattern.objects, c.id))
                 listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(c.id))) + listOfNotNull(paid?.source?.let { RoleObjects(EventRole.Source, listOf(it)) }),
                     listOfNotNull(e.controllerOf(c.id)))) else null
         }.orEmpty()

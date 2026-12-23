@@ -32,4 +32,18 @@ internal object Rna {
     val GAIN_HALF_X_DRAW_HALF_X_ROUND = Regex("""[Yy]ou gain half X life and draw half X cards\. Round (down|up) each time\.""")
     // rna chunk 06b: Lumbering Battlement: "for each card exiled with it" (CR 607.2a)
     val CARD_EXILED_WITH = Regex("""card exiled with (.+)""")
+    // rna chunk 07a: Verity Circle: "becomes tapped, if it isn't being declared as an attacker, …" (CR 508.1f, 603.4)
+    val IF_NOT_DECLARED_AS_ATTACKER = Regex("""if it isn't being declared as an attacker, (.+)""")
+    // rna chunk 07a: Mirror March: "flip a coin until you lose a flip." then "For each flip you won, <instruction>." (CR 705)
+    val FLIP_UNTIL_YOU_LOSE = Regex("""[Ff]lip a coin until you lose a flip\.""")
+    val FOR_EACH_FLIP_YOU_WON = Regex("""For each flip you (?:won|win), (.+)\.""")
+    // rna chunk 07a: Mirror March: "Those tokens gain haste." / "Exile them at the beginning of the next end step." after creating them
+    val THOSE_TOKENS_GAIN = Regex("""Those tokens gain ([a-z ,]+)\.""")
+    // rna chunk 07a: Biomancer's Familiar: "The next time target creature adapts this turn, it adapts as though it had no +1/+1 counters on it."
+    // (CR 701.46a)
+    val NEXT_TIME_ADAPTS_AS_THOUGH_NO_COUNTERS = Regex("""The next time (target .+?) adapts this turn, it adapts as though it had no \+1/\+1 counters on it\.""")
+    // rna chunk 07a: Galloping Lizrog: "you may remove any number of +1/+1 counters from among creatures you control. If you do, put twice that many
+    // +1/+1 counters on this creature." (CR 608.2d)
+    val MAY_REMOVE_ANY_NUMBER_FROM_AMONG_IF_YOU_DO = Regex("""[Yy]ou may remove any number of (\S+) counters from among (.+?)\. If you do, (.+)""")
+    val PUT_TWICE_THAT_MANY_COUNTERS = Regex("""Put twice that many (\S+) counters on (.+)\.""")
 }

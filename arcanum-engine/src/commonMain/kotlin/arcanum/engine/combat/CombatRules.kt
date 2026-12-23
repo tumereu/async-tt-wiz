@@ -187,14 +187,15 @@ internal object CombatRules {
         }
     }
 
-    /** CR 509.1d: the costs to block with [blocks]: each "can't block … unless their controller pays" ([Mechanic.BlockCost])
-     * that applies to a blocker and what it blocks, once for each attacker it blocks. */
-    fun blockCosts(snap: Snapshot, blocks: List<Block>): List<CombatCost> = blocks.flatMap { b ->
-        mechanics(snap, b.blocker).mapNotNull { applied ->
+    /** CR 509.1d: the costs to block with [blocks]: each "can't block … unless their controller pays" ([Mechanic.BlockCost]) that
+     * applies to a blocker, once for the creature however many attackers it blocks (reaudit cr 09: the chosen creature's cost to block,
+     * CR 509.1d, as it blocks once, 509.3a); one for some attackers only ([Mechanic.BlockCost.attackers]) when it blocks any of them. */
+    fun blockCosts(snap: Snapshot, blocks: List<Block>): List<CombatCost> = blocks.groupBy { it.blocker }.flatMap { (blocker, bs) ->
+        mechanics(snap, blocker).mapNotNull { applied ->
             val m = applied.mechanic as? Mechanic.BlockCost ?: return@mapNotNull null
-            val e = snap.evaluator(applied.controller, self = applied.source ?: b.blocker, names = applied.names).let { it.with(it.ctx.copy(affected = b.blocker)) }
-            if (m.attackers != null && !e.matches(m.attackers!!, b.attacker)) null
-            else CombatCost(b.blocker, applied, fixed(snap, applied, b.blocker, m.cost))
+            val e = snap.evaluator(applied.controller, self = applied.source ?: blocker, names = applied.names).let { it.with(it.ctx.copy(affected = blocker)) }
+            if (m.attackers != null && bs.none { e.matches(m.attackers!!, it.attacker) }) null
+            else CombatCost(blocker, applied, fixed(snap, applied, blocker, m.cost))
         }
     }
 
@@ -438,7 +439,7 @@ internal object CombatRules {
     }
 
     /** A declaration of blockers that obeys as many requirements as any legal one can (CR 509.1c); empty when there are
-     * none. Each blocker blocks one attacker in it. */
+     * none. A creature able to block several attackers may block several in it. */
     fun requiredBlock(snap: Snapshot, player: PlayerId): List<Block> =
         blockRequirements(snap, player).takeIf { it.isNotEmpty() }?.let { mostObeyedBlock(snap, player, it).second }.orEmpty()
 
@@ -490,25 +491,54 @@ internal object CombatRules {
     }
 
     /** Creatures that must block choose among what they could block; others join only where "except by N or more"
-     * makes a second blocker matter. */
+     * makes a second blocker matter, or to block an attacker that must be blocked. reaudit cr 09, CR 509.1c: a creature able to block
+     * several attackers (CR 509.1a) also chooses among the sets of them it could block at once, each obeying its own requirements; "must be
+     * blocked if able" ones are counted once for the whole declaration, however many creatures block that attacker. */
     private fun mostObeyedBlock(snap: Snapshot, player: PlayerId, requirements: List<BlockRequirement>): Pair<Int, List<Block>> {
         val attackers = snap.state.combat?.attackers.orEmpty().map { it.id }
         val required = requirements.filter { !it.anyBlocker }.map { it.creature }.distinct()
-        val mustBeBlocked = requirements.filter { it.anyBlocker }.flatMap { it.attackers }
+        val shared = requirements.filter { it.anyBlocker }
+        val mustBeBlocked = shared.flatMap { it.attackers }
         val needCompany = attackers.filter { a -> mechanics(snap, a).any { it.mechanic is Mechanic.MinimumBlockers } }
         // CR 509.1b: "can't block alone" makes a second blocker matter too
         val alone = snap.state.battlefield.any { b -> mechanics(snap, b).any { it.mechanic == Mechanic.CantBlockAlone } }
         val helped = (needCompany + mustBeBlocked + if (alone) attackers else emptyList()).distinct()
         val helpers = snap.state.battlefield.filter { it !in required && helped.any { a -> canBlock(snap, player, it, a) } }
-        fun score(id: ObjectId, a: ObjectId) = requirements.count { (it.anyBlocker || it.creature == id) && a in it.attackers }
         // CR 509.1c: a cost to block needn't be paid to obey a requirement
         fun free(id: ObjectId, a: ObjectId) = canBlock(snap, player, id, a) && blockCosts(snap, listOf(Block(id, a))).isEmpty()
-        val choices = required.map { id ->
-            attackers.filter { free(id, it) }.map { a -> Block(id, a) to score(id, a) }
-        } + helpers.map { id -> helped.filter { free(id, it) }.map { a -> Block(id, a) to score(id, a) } }
-        return mostObeyed(choices, { blockRestriction(snap, player, it, whole = false) == null },
-            { blockRestriction(snap, player, it, whole = true) == null })
+        // [id]'s choices among [among]: each one attacker, and the sets of those attackers whose requirements blocking several could obey
+        fun options(id: ObjectId, among: List<ObjectId>): List<Pair<List<Block>, Int>> {
+            val can = among.filter { free(id, it) }
+            val capacity = blockCapacity(snap, id) ?: Int.MAX_VALUE
+            val matter = if (capacity < 2) emptyList() else can.filter { a ->
+                a in needCompany || requirements.any { r -> (r.anyBlocker || r.creature == id) && a in r.attackers }
+            }.take(MULTI_BLOCK_ATTACKERS)
+            return (can.map { listOf(it) } + subsets(matter, capacity)).map { set ->
+                val blocks = set.map { Block(id, it) }
+                blocks to requirements.count { !it.anyBlocker && it.creature == id && it.obeyedBy(blocks) }
+            }
+        }
+        val choices = required.map { options(it, attackers) } + helpers.map { options(it, helped) }
+        val (most, best) = mostObeyed(choices, { blockRestriction(snap, player, it.flatten(), whole = false) == null },
+            { blockRestriction(snap, player, it.flatten(), whole = true) == null },
+            shared = { d -> shared.count { it.obeyedBy(d.flatten()) } }, sharedMost = shared.size)
+        return most to best.flatten()
     }
+
+    /** The subsets of [items] of two up to [max] of them. */
+    private fun <T> subsets(items: List<T>, max: Int): List<List<T>> {
+        val result = mutableListOf<List<T>>()
+        fun extend(from: Int, chosen: List<T>) {
+            if (chosen.size >= 2) result += chosen
+            if (chosen.size >= max) return
+            for (i in from until items.size) extend(i + 1, chosen + items[i])
+        }
+        extend(0, emptyList())
+        return result
+    }
+
+    /** reaudit cr 09: the most attackers whose sets one creature able to block several is tried with (2^n of them). */
+    private const val MULTI_BLOCK_ATTACKERS = 8
 
     /** Could [player] block anything at all (P5: nothing to declare otherwise)? */
     fun anyBlocker(snap: Snapshot, player: PlayerId): Boolean {

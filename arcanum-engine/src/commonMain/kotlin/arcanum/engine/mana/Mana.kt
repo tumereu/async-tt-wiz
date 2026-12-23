@@ -149,6 +149,8 @@ internal object Mana {
         val ability = instance.ability as? Ability.Activated ?: return "not an activated ability"
         val o = snap.state.obj(id) ?: return "no such object"
         val ov = snap.view[id] ?: return "no such object"
+        // reaudit cr 09, CR 702.26b: a phased-out permanent is treated as though it doesn't exist
+        if (o.phasedOut) return "it's phased out (CR 702.26b)"
         val instantOrSorcery = ov.characteristics?.let { it.isType(CardType.Instant) || it.isType(CardType.Sorcery) } == true
         // cr 05: an emblem's abilities function in the command zone, its activated ones too (CR 114.4, 113.6p)
         if (o.zone != Zone.Command && o.zone !in Functioning.zones(ability, instantOrSorcery)) return "it doesn't work from ${o.zone} (CR 113.6)"
@@ -183,10 +185,11 @@ internal object Mana {
     /**
      * Whether [ability] of [id] functions where [id] is (CR 113.6, 602.2: its zone) and [player] may activate it there (who may
      * activate it, its condition), whatever else stops it now: the part of [canActivate] that
-     * [arcanum.engine.casting.Legality.cantUse] shares.
+     * [arcanum.engine.casting.Legality.cantUse] shares. reaudit cr 09: never while [id] is phased out, treated as though it doesn't
+     * exist (CR 702.26b): its mana abilities pay for nothing either.
      */
     fun functionsFor(snap: Snapshot, player: PlayerId, id: ObjectId, ability: Ability.Activated): Boolean {
-        val o = snap.state.obj(id) ?: return false
+        val o = snap.state.obj(id)?.takeIf { !it.phasedOut } ?: return false
         val ov = snap.view[id] ?: return false
         val instantOrSorcery = ov.characteristics?.let { it.isType(CardType.Instant) || it.isType(CardType.Sorcery) } == true
         if (o.zone != Zone.Command && o.zone !in Functioning.zones(ability, instantOrSorcery)) return false // cr 05: CR 114.4, 113.6p

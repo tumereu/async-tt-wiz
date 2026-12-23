@@ -17,7 +17,9 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
@@ -36,9 +38,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * CMB-103 to CMB-106 (owner, 2026-12-14): the "Keyword badges" and "Badge style" settings: with Always every creature on both
- * battlefields shows its keyword badges at all times, as words or as icons. Boards made by hand of invented creatures (each
- * keyword's reminder-free oracle wording), with the engine state of the same cards ([EngineFixture]), outside any combat.
+ * CMB-103 to CMB-106, CMB-064 (owner, 2026-12-14, 2026-12-23): the "Keyword badges" settings: outside combat every creature on both
+ * battlefields shows its keyword badges at all times in the "Outside combat" style (none with Off, the default), in combat in the
+ * "In combat" style (Icons and words by default), as words or as icons. Boards made by hand of invented creatures (each keyword's
+ * reminder-free oracle wording), with the engine state of the same cards ([EngineFixture]).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -55,20 +58,20 @@ class KeywordBadgesScreenshotTest {
                     ?: org.asyncttwiz.storage.ParsedCard.Unreadable(p.problem.orEmpty())
             }
         } }
-        settings(AppLayout.Phone).keywordBadges(KeywordBadgeShowing.DEFAULT)
-        settings(AppLayout.Phone).badgeStyle(BadgeStyle.DEFAULT)
+        defaults(AppLayout.Phone)
     }
 
     @After fun forget() {
         AutomatumBoards.definitionSource = null
         AutomatumBoards.reset()
-        for (layout in listOf(AppLayout.Phone, AppLayout.Desktop)) {
-            settings(layout).keywordBadges(KeywordBadgeShowing.DEFAULT)
-            settings(layout).badgeStyle(BadgeStyle.DEFAULT)
-        }
+        for (layout in listOf(AppLayout.Phone, AppLayout.Desktop)) defaults(layout)
     }
 
     private fun settings(layout: AppLayout) = CardAppearancePreferences(AppPlatform.current, layout)
+    private fun defaults(layout: AppLayout) = settings(layout).run {
+        badgesOutsideCombat(OutsideCombatBadges.DEFAULT)
+        badgesInCombat(BadgeStyle.IN_COMBAT_DEFAULT)
+    }
 
     private val a = TableStatesFixture.a
     private val b = TableStatesFixture.b
@@ -139,6 +142,16 @@ class KeywordBadgesScreenshotTest {
         bf(a, lantern) + bf(b, mountain, 4) + bf(b, ashenSpecter) + bf(b, ironWall) + bf(b, single[4], tapped = true) + bf(b, single[11]) +
         bf(b, single[2]) + bf(b, cub)) }
 
+    /** [play] at Alice's [step] of combat ("DECLARE_ATTACKERS", "DECLARE_BLOCKERS"), the band holding [combat]. */
+    private fun inCombat(play: PlayState, step: String, combat: CombatArea? = null) =
+        play.copy(board = play.board.copy(turn = play.board.turn.copy(phase = "COMBAT", step = step), combat = combat))
+
+    /** [owner]'s first card named [name] on [play]'s battlefield. */
+    private fun card(play: PlayState, name: String, owner: String): PlayCard {
+        val digest = play.definitions.single { it.definition.name == name }.digest
+        return play.board.cards.first { it.definition == digest && it.owner == owner && it.placement != null }
+    }
+
     /** [viewer]'s table of [play], in the phone's portrait layout or ([desktop]) the desktop layout's, as the app draws it. */
     private fun render(play: PlayState, viewer: String = a, desktop: Boolean = false, zoomedIn: Boolean = false) {
         val toolkit = TableToolkitController(viewer, { engineTableBoard(play, viewer) }, { true }, { _, _ -> true })
@@ -177,28 +190,27 @@ class KeywordBadgesScreenshotTest {
 
     private fun badges(words: String) = compose.onAllNodesWithContentDescription(words, useUnmergedTree = true)
 
-    // CMB-064, CMB-104: by default no creature shows a badge outside declaring attackers, on either battlefield
-    @Test fun noBadgesOutsideDeclaringAttackersByDefault() {
+    // CMB-104 (owner, 2026-12-23): by default ("Outside combat" Off) no creature shows a badge outside combat, on either battlefield
+    @Test fun noBadgesOutsideCombatByDefault() {
         render(busyBoard)
         for (words in listOf("flying", "reach", "deathtouch", "defender", "ward {2}")) badges(words).assertCountEquals(0)
     }
 
-    // CMB-103, CMB-104, CMB-105, CMB-106 (owner, 2026-12-14): with Always and Icons every keyword's creature shows its own icon badge
-    // above it, in Alice's main phase, on both battlefields; each read aloud as its keyword
+    // CMB-103, CMB-104, CMB-105, CMB-106 (owner, 2026-12-14): with "Outside combat" Icons every keyword's creature shows its own icon
+    // badge above it, in Alice's main phase, on both battlefields; each read aloud as its keyword
     @Test @Config(qualifiers = "w412dp-h892dp-port-xxhdpi") fun everyKeywordsIcon() {
-        settings(AppLayout.Phone).keywordBadges(KeywordBadgeShowing.Always)
-        settings(AppLayout.Phone).badgeStyle(BadgeStyle.Icons)
+        settings(AppLayout.Phone).badgesOutsideCombat(BadgeStyle.Icons)
         render(iconsBoard, zoomedIn = true)
         for (words in listOf("flying", "reach", "menace", "trample", "first strike", "double strike", "deathtouch", "lifelink", "vigilance",
             "haste", "hexproof", "ward {2}", "indestructible", "defender")) badges(words).assertCountEquals(1)
         captureShot("$SCREENSHOTS/keyword-badges/icons.png",
-            "With Keyword badges Always and Badge style Icons, in Alice's main phase, her table zoomed in as far as a pinch goes and drawn at a phone's pixel density (xxhdpi), each creature with one keyword shows its icon badge above it: on Bob's side Gale Kestrel flying (wings), Thicket Spider reach (bow and arrow), Grim Marauder menace (two figures), Stampede Rhino trample (boot), Duel Fencer first strike (one sword), Twinblade Adept double strike (two swords), Venom Adder deathtouch (skull); on Alice's Dawn Acolyte lifelink (heart with a plus), Watchful Sentinel vigilance (eye), Ember Courier haste (bolt), Veiled Wisp hexproof (shield with a hexagon), Glasswing Sentry ward (shield with a wave), Adamant Golem indestructible (solid shield) and Rampart Wall defender (brick wall).")
+            "With Keyword badges \"Outside combat\" Icons, in Alice's main phase, her table zoomed in as far as a pinch goes and drawn at a phone's pixel density (xxhdpi), each creature with one keyword shows its icon badge above it: on Bob's side Gale Kestrel flying (wings), Thicket Spider reach (bow and arrow), Grim Marauder menace (two figures), Stampede Rhino trample (boot), Duel Fencer first strike (one sword), Twinblade Adept double strike (two swords), Venom Adder deathtouch (skull); on Alice's Dawn Acolyte lifelink (heart with a plus), Watchful Sentinel vigilance (eye), Ember Courier haste (bolt), Veiled Wisp hexproof (shield with a hexagon), Glasswing Sentry ward (shield with a wave), Adamant Golem indestructible (solid shield) and Rampart Wall defender (brick wall).")
     }
 
-    // CMB-104, CMB-103, CMB-065: Always with Icons and words: every creature on both battlefields, tapped ones too, shows its keyword badges above
-    // it outside combat, one per line; a group of two alike on its top card only; the ward's cost as a symbol
-    @Test fun alwaysWithWordsOnABusyBoard() {
-        settings(AppLayout.Phone).keywordBadges(KeywordBadgeShowing.Always)
+    // CMB-104, CMB-103, CMB-065: "Outside combat" Icons and words: every creature on both battlefields, tapped ones too, shows its keyword
+    // badges above it outside combat, one per line; a group of two alike on its top card only; the ward's cost as a symbol
+    @Test fun outsideCombatWithWordsOnABusyBoard() {
+        settings(AppLayout.Phone).badgesOutsideCombat(BadgeStyle.IconsAndWords)
         render(busyBoard)
         badges("lifelink").assertCountEquals(1)
         badges("ward {1}").assertCountEquals(1)
@@ -207,19 +219,18 @@ class KeywordBadgesScreenshotTest {
         badges("first strike").assertCountEquals(1)
         assertEquals(2, compose.onAllNodesWithContentDescription("flying", useUnmergedTree = true).fetchSemanticsNodes().size, "Sky Raiders' top and Specter")
         captureShot("$SCREENSHOTS/keyword-badges/always-words.png",
-            "With Keyword badges Always and the default Icons and words style, in Alice's main phase every creature on both battlefields, her tapped Blade Master and Bob's tapped Duel Fencer too, shows its keywords as violet word badges stacked above it, each the keyword's icon followed by its word (\"ward {2}\" with its cost as a symbol), the badges on the tapped cards the same size as on the untapped ones, her two Sky Raiders' badges on the top one of their group, her Ember Cub without keywords none.")
+            "With Keyword badges \"Outside combat\" Icons and words, in Alice's main phase every creature on both battlefields, her tapped Blade Master and Bob's tapped Duel Fencer too, shows its keywords as violet word badges stacked above it, each the keyword's icon followed by its word (\"ward {2}\" with its cost as a symbol), the badges on the tapped cards the same size as on the untapped ones, her two Sky Raiders' badges on the top one of their group, her Ember Cub without keywords none.")
     }
 
     // CMB-104, CMB-105, CMB-065: the same board with Icons: the badges side by side in a compact row above each creature, the same
     // size on a tapped card (owner, 2026-12-15)
-    @Test fun alwaysWithIconsOnABusyBoard() {
-        settings(AppLayout.Phone).keywordBadges(KeywordBadgeShowing.Always)
-        settings(AppLayout.Phone).badgeStyle(BadgeStyle.Icons)
+    @Test fun outsideCombatWithIconsOnABusyBoard() {
+        settings(AppLayout.Phone).badgesOutsideCombat(BadgeStyle.Icons)
         render(busyBoard)
         badges("double strike").assertCountEquals(1)
         badges("ward {2}").assertCountEquals(1)
         captureShot("$SCREENSHOTS/keyword-badges/always-icons.png",
-            "The same busy board with Badge style Icons: each creature's keywords as small violet icons side by side above it, as many as fit the card's width and wrapping onto another row, the icons on the tapped Blade Master and Duel Fencer the same size as on the untapped cards (Blade Master's double strike, menace and vigilance; Iron Wall's reach, indestructible and defender).")
+            "The same busy board with \"Outside combat\" Icons: each creature's keywords as small violet icons side by side above it, as many as fit the card's width and wrapping onto another row, the icons on the tapped Blade Master and Duel Fencer the same size as on the untapped cards (Blade Master's double strike, menace and vigilance; Iron Wall's reach, indestructible and defender).")
         // TBL-240: an icon badge takes no touch: holding it inspects its creature
         compose.mainClock.autoAdvance = false
         val badge = compose.onNodeWithContentDescription("double strike", useUnmergedTree = true)
@@ -233,34 +244,71 @@ class KeywordBadgesScreenshotTest {
         compose.waitForIdle()
     }
 
-    // CMB-104, CMB-105: Settings → Table: "Keyword badges" and "Badge style", each with its one-line explanation, the defaults chosen;
-    // a choice is kept for the layout
+    // CMB-064 (owner, 2026-12-23): in Alice's declaration of attackers, nothing staged yet, every creature on both battlefields, hers and
+    // Bob's, tapped ones too, shows its badges in the "In combat" style, Icons and words by default ("Outside combat" Off)
+    @Test fun inCombatEveryCreatureShowsItsBadges() {
+        render(inCombat(busyBoard, "DECLARE_ATTACKERS"))
+        badges("lifelink").assertCountEquals(1)
+        badges("first strike").assertCountEquals(1)
+        badges("double strike").assertCountEquals(1)
+        badges("ward {1}").assertCountEquals(1)
+        badges("ward {2}").assertCountEquals(1)
+        badges("menace").assertCountEquals(2)
+        assertEquals(2, compose.onAllNodesWithText("flying", useUnmergedTree = true).fetchSemanticsNodes().size, "as word badges")
+        captureShot("$SCREENSHOTS/keyword-badges/in-combat.png",
+            "With the Keyword badges defaults (\"Outside combat\" Off, \"In combat\" Icons and words), as Alice declares attackers, nothing staged yet, every creature on both battlefields, her own and Bob's, her tapped Blade Master and his tapped Duel Fencer too, shows its keywords as violet word badges above it, each the keyword's icon followed by its word; her Ember Cub and Bob's, without keywords, none.")
+    }
+
+    // CMB-064, CMB-104, CMB-105 (owner, 2026-12-23): "In combat" Icons with "Outside combat" Icons and words: as Bob declares blockers
+    // against Alice's Thorn Brute every creature shows its badges as icons, and so does the attacker's copy in the band; no word badges
+    @Test fun inCombatIconsOnCardsAndCopies() {
+        settings(AppLayout.Phone).badgesOutsideCombat(BadgeStyle.IconsAndWords)
+        settings(AppLayout.Phone).badgesInCombat(BadgeStyle.Icons)
+        val brute = card(busyBoard, "Thorn Brute", a)
+        val attacked = busyBoard.copy(board = busyBoard.board.copy(cards = busyBoard.board.cards.map { if (it.id == brute.id) it.copy(tapped = true) else it }))
+        fun id(value: String) = TableStatesFixture.id("keyword-badges/$value")
+        render(inCombat(attacked, "DECLARE_BLOCKERS", CombatArea(id("combat"), listOf(
+            CombatPair(id("pair"), attackers = listOf(CombatOccurrence(id("attacker"), brute.id)))))), viewer = b)
+        // Thorn Brute's reach and trample on its copy and its card, Iron Wall's reach; the other creatures' as before
+        badges("trample").assertCountEquals(2)
+        badges("reach").assertCountEquals(3)
+        badges("flying").assertCountEquals(2)
+        badges("double strike").assertCountEquals(1)
+        for (words in listOf("trample", "reach", "flying", "double strike"))
+            compose.onAllNodesWithText(words, useUnmergedTree = true).assertCountEquals(0)
+        captureShot("$SCREENSHOTS/keyword-badges/in-combat-icons.png",
+            "With \"In combat\" Icons (and \"Outside combat\" Icons and words), Bob declares blockers against Alice's attacking Thorn Brute: every creature on both battlefields, tapped ones too, shows its keywords as small violet icons above it, and the Brute's copy in the combat band its reach and trample icons too; no word badges anywhere.")
+    }
+
+    // CMB-104 (owner, 2026-12-23): Settings → Table → "Keyword badges", with its one-line explanation, and its two choices under it,
+    // "Outside combat" (Off by default) and "In combat" (Icons and words by default); a choice is kept for the layout
     @Test fun theSettings() {
         val preferences = settings(AppLayout.Phone)
         compose.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) { CardSettings(preferences) } } }
-        compose.onNodeWithTag("$KEYWORD_BADGES_TAG-${KeywordBadgeShowing.WhileDeclaringAttackers.id}").performScrollTo().assertIsSelected()
-        compose.onNodeWithTag("$BADGE_STYLE_TAG-${BadgeStyle.IconsAndWords.id}").performScrollTo().assertIsSelected()
-        compose.onNodeWithTag("$KEYWORD_BADGES_TAG-${KeywordBadgeShowing.Always.id}").performScrollTo().performClick()
-        compose.onNodeWithTag("$BADGE_STYLE_TAG-${BadgeStyle.Icons.id}").performScrollTo().performClick()
+        compose.onNodeWithTag("$BADGES_OUTSIDE_COMBAT_TAG-${OutsideCombatBadges.Off.id}").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("$BADGES_IN_COMBAT_TAG-${BadgeStyle.IconsAndWords.id}").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("$BADGES_IN_COMBAT_TAG-${OutsideCombatBadges.Off.id}").assertDoesNotExist()
+        compose.onNodeWithTag("$BADGES_OUTSIDE_COMBAT_TAG-${BadgeStyle.Icons.id}").performScrollTo().performClick()
+        compose.onNodeWithTag("$BADGES_IN_COMBAT_TAG-${BadgeStyle.Icons.id}").performScrollTo().performClick()
         compose.runOnIdle {
-            assertEquals(KeywordBadgeShowing.Always, preferences.read().keywordBadges)
-            assertEquals(BadgeStyle.Icons, preferences.read().badgeStyle)
+            assertEquals(BadgeStyle.Icons, preferences.read().badgesOutsideCombat)
+            assertEquals(BadgeStyle.Icons, preferences.read().badgesInCombat)
         }
-        assertEquals(KeywordBadgeShowing.WhileDeclaringAttackers, settings(AppLayout.Desktop).read().keywordBadges, "the desktop layout's own")
-        compose.onNodeWithTag(KEYWORD_BADGES_TAG).performScrollTo()
+        assertEquals(OutsideCombatBadges.Off, settings(AppLayout.Desktop).read().badgesOutsideCombat, "the desktop layout's own")
+        assertEquals(BadgeStyle.IconsAndWords, settings(AppLayout.Desktop).read().badgesInCombat, "the desktop layout's own")
+        compose.onNodeWithText("Keyword badges").performScrollTo()
         compose.waitForIdle()
         captureShot("$SCREENSHOTS/keyword-badges/settings.png",
-            "Settings → Table under \"Show mana costs\": \"Keyword badges\" (when creatures show their keywords as violet badges above them) set to Always instead of the default While declaring attackers, and \"Badge style\" (icons and words, or icons alone that take less room) set to Icons instead of the default Icons and words.")
+            "Settings → Table under \"Show mana costs\": \"Keyword badges\" (creatures' keywords as violet badges above them; icons alone take less room) and its two choices under it: \"Outside combat\" set to Icons instead of the default Off, and \"In combat\" (from the declaration of attackers until the combat ends) set to Icons instead of the default Icons and words.")
     }
 
-    // CMB-104, CMB-105 (WEB-015): Always with Icons on the desktop table, its cards larger
-    @Test @Config(qualifiers = "w1440dp-h900dp-land-mdpi") fun alwaysWithIconsOnTheDesktopTable() {
-        settings(AppLayout.Desktop).keywordBadges(KeywordBadgeShowing.Always)
-        settings(AppLayout.Desktop).badgeStyle(BadgeStyle.Icons)
+    // CMB-104, CMB-105 (WEB-015): "Outside combat" Icons on the desktop table, its cards larger
+    @Test @Config(qualifiers = "w1440dp-h900dp-land-mdpi") fun outsideCombatIconsOnTheDesktopTable() {
+        settings(AppLayout.Desktop).badgesOutsideCombat(BadgeStyle.Icons)
         render(busyBoard, desktop = true)
         badges("double strike").assertCountEquals(1)
         assertTrue(badges("ward {2}").fetchSemanticsNodes().isNotEmpty())
         captureShot("$SCREENSHOTS/keyword-badges/desktop-icons.png",
-            "The busy board on Alice's desktop table with Keyword badges Always and Badge style Icons: each creature's keyword icons in a row above it on both battlefields.")
+            "The busy board on Alice's desktop table with Keyword badges \"Outside combat\" Icons: each creature's keyword icons in a row above it on both battlefields.")
     }
 }

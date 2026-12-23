@@ -945,9 +945,10 @@ class CombatBandTest {
             "Bob holds the \"Choice\" chip: its tip says \"Assumes $alice's Ember Cub trigger: targets → Ember Cub\", the choice the preview assumed and the answer it took.")
     }
 
-    // CMB-064, TBL-240 (owner, 2026-11-26): while Alice declares attackers Bob's Ember Skyguard (flying, deathtouch) and Ember Thornwall
-    // (reach, first strike, vigilance) show their combat keyword badges on his battlefield, so she can gauge his blockers; none in her
-    // main phase before, none on her own creature not staged; holding a badge inspects his creature (the badge takes no touch)
+    // CMB-064, TBL-240 (owner, 2026-11-26; every creature in combat, owner, 2026-12-23): while Alice declares attackers Bob's Ember
+    // Skyguard (flying, deathtouch) and Ember Thornwall (reach, first strike, vigilance) show their combat keyword badges on his
+    // battlefield, so she can gauge his blockers (her own Cubs have no keywords); none in her main phase before ("Outside combat" Off);
+    // holding a badge inspects his creature (the badge takes no touch)
     @Test fun theOtherPlayersCreaturesShowTheirCombatKeywordsWhileYouDeclareAttackers() {
         val (skyguard, thornwall) = EngineGameFixture.Choices.SKYGUARD to EngineGameFixture.Choices.THORNWALL
         val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(creatures = true, bobCards = listOf(skyguard, thornwall))))

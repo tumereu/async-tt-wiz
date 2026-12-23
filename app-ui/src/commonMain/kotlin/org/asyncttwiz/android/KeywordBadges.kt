@@ -36,53 +36,56 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.asyncttwiz.automatum.ComputedCard
+import org.asyncttwiz.protocol.TurnPosition
+import org.asyncttwiz.protocol.TurnState
 
-/** CMB-104 (owner, 2026-12-14): when battlefield creatures show their keyword badges (Settings → Table, "Keyword badges"). */
-sealed interface KeywordBadgeShowing {
+/**
+ * CMB-104 (owner, 2026-12-23): Settings → Table → Keyword badges, "Outside combat": how every creature shows its keyword badges
+ * outside combat: not at all ([Off], the default) or in one of the badge styles ([BadgeStyle]).
+ */
+sealed interface OutsideCombatBadges {
     /** What the preferences store it as. */
     val id: String
     val label: String
 
-    /** CMB-064: the other player's creatures, while you declare attackers (the default). */
-    data object WhileDeclaringAttackers : KeywordBadgeShowing {
-        override val id get() = "declaring"
-        override val label get() = "While declaring attackers"
-    }
-
-    /** CMB-104: every creature on both battlefields, at all times. */
-    data object Always : KeywordBadgeShowing {
-        override val id get() = "always"
-        override val label get() = "Always"
+    /** No keyword badges outside combat. */
+    data object Off : OutsideCombatBadges {
+        override val id get() = "off"
+        override val label get() = "Off"
     }
 
     companion object {
-        val all: List<KeywordBadgeShowing> get() = listOf(WhileDeclaringAttackers, Always)
-        val DEFAULT: KeywordBadgeShowing get() = WhileDeclaringAttackers
-        fun byId(id: String?): KeywordBadgeShowing = all.firstOrNull { it.id == id } ?: DEFAULT
+        /** The choices, in Settings' order. */
+        val all: List<OutsideCombatBadges> get() = listOf(Off, BadgeStyle.Icons, BadgeStyle.IconsAndWords)
+        val DEFAULT: OutsideCombatBadges get() = Off
+        fun byId(id: String?): OutsideCombatBadges = all.firstOrNull { it.id == id } ?: DEFAULT
     }
 }
 
-/** CMB-105 (owner, 2026-12-14): how keyword badges look (Settings → Table, "Badge style"). */
-sealed interface BadgeStyle {
-    val id: String
-    val label: String
-
-    /** The keyword's icon followed by the keyword written out ("flying"), the default ("Icons and words", owner, 2026-12-17). */
-    data object IconsAndWords : BadgeStyle {
-        override val id get() = "words"
-        override val label get() = "Icons and words"
-    }
-
+/**
+ * CMB-105 (owner, 2026-12-14): how keyword badges look. CMB-064, CMB-104 (owner, 2026-12-23): Settings → Table → Keyword
+ * badges, "In combat", the style from the declaration of attackers until the combat ends ([IconsAndWords] by default); also
+ * one of "Outside combat"'s choices.
+ */
+sealed interface BadgeStyle : OutsideCombatBadges {
     /** One small icon for each keyword (CMB-106). */
     data object Icons : BadgeStyle {
         override val id get() = "icons"
         override val label get() = "Icons"
     }
 
+    /** The keyword's icon followed by the keyword written out ("flying"; named so, owner, 2026-12-17). */
+    data object IconsAndWords : BadgeStyle {
+        override val id get() = "words"
+        override val label get() = "Icons and words"
+    }
+
     companion object {
-        val all: List<BadgeStyle> get() = listOf(IconsAndWords, Icons)
-        val DEFAULT: BadgeStyle get() = IconsAndWords
-        fun byId(id: String?): BadgeStyle = all.firstOrNull { it.id == id } ?: DEFAULT
+        /** "In combat"'s choices, in Settings' order. */
+        val all: List<BadgeStyle> get() = listOf(Icons, IconsAndWords)
+        /** "In combat"'s default. */
+        val IN_COMBAT_DEFAULT: BadgeStyle get() = IconsAndWords
+        fun byId(id: String?): BadgeStyle = all.firstOrNull { it.id == id } ?: IN_COMBAT_DEFAULT
     }
 }
 
@@ -90,7 +93,7 @@ sealed interface BadgeStyle {
  * aloud with ("first strike", "ward {2}"). */
 data class KeywordBadge(val keyword: String, val words: String)
 
-/** CMB-064, CMB-103, CMB-104 (owner, 2026-12-14): which keyword badges a creature shows, and where. */
+/** CMB-064, CMB-103, CMB-104 (owner, 2026-12-14, 2026-12-23): which keyword badges a creature shows, and where. */
 object KeywordBadges {
     /** CMB-103: the keywords with a badge, in the order they show. */
     val KEYWORDS = listOf("Flying", "Reach", "Menace", "Trample", "First strike", "Double strike", "Deathtouch", "Lifelink", "Vigilance",
@@ -108,12 +111,25 @@ object KeywordBadges {
     }
 
     /**
-     * Whether a creature's own battlefield card shows its badges ([showing] the viewer's setting): with Always every creature on
-     * both battlefields, tapped too; otherwise only the other player's ([theirs]) while the viewer declares attackers
-     * ([declaringAttackers], CMB-064). A closed group shows them on its top card only ([groupTop]).
+     * CMB-064, CMB-104 (owner, 2026-12-23): the style a creature's own battlefield card shows its badges in now, null for none:
+     * in combat ([inCombat], from the declaration of attackers until the combat ends) every creature's on both battlefields,
+     * tapped too, in [inCombatStyle]; outside it every creature's in [outsideCombat], none with Off. A closed group shows them
+     * on its top card only ([groupTop]).
      */
-    fun onBattlefield(showing: KeywordBadgeShowing, declaringAttackers: Boolean, theirs: Boolean, creature: Boolean, groupTop: Boolean): Boolean =
-        creature && groupTop && (showing == KeywordBadgeShowing.Always || declaringAttackers && theirs)
+    fun onBattlefield(outsideCombat: OutsideCombatBadges, inCombatStyle: BadgeStyle, inCombat: Boolean, creature: Boolean,
+        groupTop: Boolean): BadgeStyle? = when {
+        !creature || !groupTop -> null
+        inCombat -> inCombatStyle
+        else -> outsideCombat as? BadgeStyle
+    }
+
+    /** The steps from the declaration of attackers until the combat ends (CMB-064): the end of combat step included. */
+    private val COMBAT_STEPS = setOf(TurnPosition.DECLARE_ATTACKERS, TurnPosition.DECLARE_BLOCKERS, TurnPosition.FIRST_STRIKE_DAMAGE,
+        TurnPosition.COMBAT_DAMAGE, TurnPosition.END_COMBAT)
+
+    /** CMB-064 (owner, 2026-12-23): whether [turn] is in combat for the keyword badges: from the declaration of attackers until
+     * the combat ends, whoever attacks. */
+    fun inCombat(turn: TurnState): Boolean = TurnPosition.of(turn) in COMBAT_STEPS
 }
 
 /**

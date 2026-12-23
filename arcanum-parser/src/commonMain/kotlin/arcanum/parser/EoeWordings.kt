@@ -138,7 +138,8 @@ internal object EoePhrases {
         // CR 509.3b, 509.3d)
         Isd.BLOCKS_OR_BECOMES_BLOCKED_BY_A.matchEntire(text)?.let { m ->
             val subject = Events.subjectOf(m.groupValues[1], self) ?: return@let
-            val other = Filters.noun(m.groupValues[2]) ?: return null
+            // dom chunk 05: Corrosive Ooze, "becomes blocked by an equipped creature" (any creature with an Equipment attached, CR 301.5)
+            val other = DomPhrases.attachedIndefinite(m.groupValues[2]) ?: Filters.noun(m.groupValues[2]) ?: return null
             return listOf(EventPattern.Block(subject, other, perAttacker = true), EventPattern.BecomesBlocked(subject, other, perBlocker = true))
         }
         // thb chunk 06: "a creature with deathtouch blocks or becomes blocked by this creature" (once for each such creature that blocks it or
@@ -288,7 +289,8 @@ internal object Eoe {
     val ACTIVATED_COSTS_X_LESS_WHERE = Regex("""This ability costs \{X\} less to activate, where X is (.+?)\.""")
     val YOU_CONTROL_TARGET_OPPONENT_NEXT_TURN = Regex("""You control target opponent during their next turn\.""")
     val PLAY_LAND_OR_CAST = Regex("""(you|a player|an opponent) plays? a land or casts? a spell""")
-    val LIFE_BECOMES_HALF_STARTING = Regex("""[Yy]our life total becomes half your starting life total, rounded (up|down)\.""")
+    // dom chunk 05: also "up to one target player's life total becomes half their starting life total, rounded down." (Torgaar, Famine Incarnate)
+    val LIFE_BECOMES_HALF_STARTING = Regex("""([Yy]our|(?:[Uu]p to one )?[Tt]arget (?:player|opponent)'s) life total becomes half (your|their) starting life total, rounded (up|down)\.""")
     val ADD_X_ANY_ONE_COLOR_COUNTERS = Regex("""Add X mana of any one color, where X is the number of (\S+) counters on (.+)\.""")
     val TARGET_PLAYER_DRAWS_AND_GAINS = Regex("""Target player draws (\w+) cards and gains (\d+) life\.""")
     // mom chunk 01: also "they get that many poison counters" (the damage dealt, CR 120.3)

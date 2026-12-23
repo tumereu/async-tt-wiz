@@ -608,7 +608,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 (filter.key == arcanum.engine.conspiracy.Conspiracies.CHOSEN_NAME &&
                     hasChosenName(c, selfMemory(arcanum.engine.conspiracy.Conspiracies.SECOND_NAME)))
             is ObjectFilter.HasKeyword -> c?.hasKeyword(filter.keyword) == true
-            is ObjectFilter.HasAbilityKind -> c?.abilities.orEmpty().any { it.ability.isKind(filter.kind) }
+            is ObjectFilter.HasAbilityKind -> c?.abilities.orEmpty().any { it.ability.isKind(filter.kind) && filter.except?.let { e -> it.ability.isKind(e) } != true }
             // otj: a spell ability with modes (CR 700.2)
             ObjectFilter.Modal -> c?.abilities.orEmpty().any { (it.ability as? arcanum.api.Ability.Spell)?.instructions?.modes != null }
             ObjectFilter.HasTapAbility -> c?.abilities.orEmpty().any { a -> (a.ability as? Ability.Activated)?.cost?.parts?.any { it == CostPart.TapSelf } == true } // rvr
@@ -720,7 +720,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                     filter.players?.let { p -> (targets[0] as? TargetRef.Player)?.id?.let { matches(p, it) } } == true)
             }
             // mh2: one of its mana abilities could add mana of that kind (CR 106.7)
-            is ObjectFilter.CouldProduce -> c != null && couldProduce(c, filter.mana)
+            is ObjectFilter.CouldProduce -> c != null && couldProduce(c, filter.mana, id)
             // mh2: its mana cost is exactly that (CR 202.1)
             is ObjectFilter.HasManaCost -> c?.manaCost == filter.cost
         }
@@ -944,8 +944,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     }
 
     /** mh2: whether one of [c]'s mana abilities (those its basic land types give included, CR 305.6) adds mana of [mana]'s kind, one symbol:
-     * a colour or colourless (CR 106.7). */
-    private fun couldProduce(c: Characteristics, mana: arcanum.api.ManaCost): Boolean {
+     * a colour or colourless (CR 106.7). [id]: the object [c] is, so that "any type that a land you control could produce" can read its
+     * controller's lands ([couldProduceThrough]); null for an object that reading asks about, whose own such abilities it follows itself. */
+    private fun couldProduce(c: Characteristics, mana: arcanum.api.ManaCost, id: ObjectId? = null): Boolean {
         val symbol = mana.symbols.singleOrNull() ?: return false
         val color = (symbol as? arcanum.api.ManaSymbol.Colored)?.color
         val colorless = symbol is arcanum.api.ManaSymbol.Colorless
@@ -960,10 +961,35 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                     }
                     is arcanum.api.ManaKind.Choose -> color != null && (kind.colors == null || kind.colors!!.flatMap { colors(it) }.contains(color))
                     is arcanum.api.ManaKind.EachColorAmong -> color != null
-                    is arcanum.api.ManaKind.AsCouldProduce, is arcanum.api.ManaKind.SameAsProduced -> false
+                    // rna chunk 04: "any type that a land you control could produce" (a Reflecting Pool): what those other lands could produce
+                    // (CR 106.7)
+                    is arcanum.api.ManaKind.AsCouldProduce -> id != null && couldProduceThrough(id, kind.filter, mana)
+                    is arcanum.api.ManaKind.SameAsProduced -> false
                 }
             }
         }
+    }
+
+    /** rna chunk 04: whether an object [filter] matches, read as [reader]'s controller, could produce [mana], through another such "could
+     * produce" ability among them too (read as its own controller: an opponent's Exotic Orchard reads your lands), each object read once,
+     * so a loop of them adds nothing (CR 106.7). */
+    private fun couldProduceThrough(reader: ObjectId, filter: ObjectFilter, mana: arcanum.api.ManaCost): Boolean {
+        fun readAs(id: ObjectId) = with(Context(you = controllerOf(id) ?: ctx.you, self = id))
+        val read = hashSetOf(reader)
+        val queue = ArrayDeque(readAs(reader).each(filter))
+        while (queue.isNotEmpty()) {
+            val id = queue.removeAt(0)
+            if (!read.add(id)) continue
+            val c = characteristics(id) ?: continue
+            if (couldProduce(c, mana)) return true
+            c.abilities.forEach { inst ->
+                val a = inst.ability as? arcanum.api.Ability.Activated ?: return@forEach
+                if (!a.isManaAbility()) return@forEach
+                a.instructions.steps.mapNotNull { ((it as? arcanum.api.Step.Do)?.effect as? arcanum.api.Effect.AddMana)?.mana?.kind as? arcanum.api.ManaKind.AsCouldProduce }
+                    .forEach { queue += readAs(id).each(it.filter) }
+            }
+        }
+        return false
     }
 
     // ---- Values

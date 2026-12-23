@@ -1669,7 +1669,9 @@ internal object Effects {
         }
         val layered = fixed.any { it.layer != null }
         // Objects named by the effect itself: its rules that aren't layer effects find them through a frozen name
-        var affected = affects
+        // rna chunk 06a: a number in the affected objects' filter is fixed now too ([Value.AsResolved]: "creatures … with power less than or equal
+        // to that number can't block this turn", CR 608.2h, 611.2d); which objects match is still judged as the game goes on (CR 611.2c)
+        var affected = affects?.let { fixAsResolved(e, it, Affected.serializer()) }
         if (locked != null && affects == null) {
             names = names.with(LOCKED, NamedValue.Objects(locked))
             affected = Affected.Objects(Objects.Bound(LOCKED))
@@ -1715,9 +1717,12 @@ internal object Effects {
     private fun fix(e: Evaluator, mechanic: Mechanic): Mechanic = fixOwn(e, fixAsResolved(e, mechanic))
 
     /** eld chunk 04b: each [Value.AsResolved] in [mechanic] fixed now (CR 608.2h, 611.2c), the rest of the mechanic read as the game goes on. */
-    private fun fixAsResolved(e: Evaluator, mechanic: Mechanic): Mechanic {
-        if (!mechanic.toString().contains("AsResolved(")) return mechanic
-        val json = kotlinx.serialization.json.Json.encodeToJsonElement(Mechanic.serializer(), mechanic)
+    private fun fixAsResolved(e: Evaluator, mechanic: Mechanic): Mechanic = fixAsResolved(e, mechanic, Mechanic.serializer())
+
+    /** Each [Value.AsResolved] in [item] fixed now (CR 608.2h, 611.2c); rna chunk 06a: a mechanic's or the affected objects' filter's. */
+    private fun <T> fixAsResolved(e: Evaluator, item: T, serializer: kotlinx.serialization.KSerializer<T>): T {
+        if (!item.toString().contains("AsResolved(")) return item
+        val json = kotlinx.serialization.json.Json.encodeToJsonElement(serializer, item)
         fun walk(el: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when (el) {
             is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(el.map(::walk))
             is kotlinx.serialization.json.JsonObject ->
@@ -1727,7 +1732,7 @@ internal object Effects {
                 } else kotlinx.serialization.json.JsonObject(el.mapValues { walk(it.value) })
             else -> el
         }
-        return kotlinx.serialization.json.Json.decodeFromJsonElement(Mechanic.serializer(), walk(json))
+        return kotlinx.serialization.json.Json.decodeFromJsonElement(serializer, walk(json))
     }
 
     private fun fixOwn(e: Evaluator, mechanic: Mechanic): Mechanic = when (mechanic) {

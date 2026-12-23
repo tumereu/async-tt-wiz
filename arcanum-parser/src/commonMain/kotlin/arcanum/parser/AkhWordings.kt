@@ -18,4 +18,33 @@ internal object Akh {
     // akh chunk 04: the copy exceptions "the token has no mana cost" (CR 707.9b, 202.1b) and "it's white" (its only colour, 105.2)
     val HAS_NO_MANA_COST = Regex("""(?:it|the token) has no mana cost""")
     val ITS_ONE_COLOR = Regex("""it's (white|blue|black|red|green)""")
+
+    // akh chunk 06: Soul-Scar Mage: "If a source you control would deal noncombat damage to a creature an opponent controls, put that many -1/-1
+    // counters on that creature instead."
+    val DAMAGE_TO_CREATURE_COUNTERS_INSTEAD = Regex("""If a source you control would deal (noncombat |combat )?damage to (an? .+?), put that many (\S+) counters on that (?:creature|permanent) instead\.""")
+    // akh chunk 06: Nissa, Steward of Elements: "They become 5/5 Elemental creatures with flying and haste until end of turn." (the targets before)
+    val THEY_BECOME_PT_CREATURES = Regex("""They become (\d+)/(\d+) ((?:[A-Z]\w+ )*)creatures(?: with ([a-z ,]+?))?(?: until (end of turn|your next turn))?\.""")
+    // akh chunk 06: Gideon, Martial Paragon: "Those creatures get +1/+1 until end of turn." after "Untap all creatures you control."
+    // akh chunk 06: Vizier of Deferment, after "you may exile target creature if it attacked or blocked this turn."
+    val RETURN_EXILED_AT_NEXT_END_STEP = Regex("""Return (?:that card|it) to the battlefield under (its owner's|your) control at the beginning of the next end step\.""")
+    val THOSE_CREATURES_GET = Regex("""Those creatures get ([+-]\d+)/([+-]\d+) until end of turn\.""")
+    // akh chunk 06: Vizier of Deferment: "… if it attacked or blocked this turn" (the target the effect names)
+    val IT_ATTACKED_OR_BLOCKED_THIS_TURN = Regex("""it (attacked or blocked|attacked|blocked) this turn""")
+    // akh chunk 06: Approach of the Second Sun: "this spell was cast from your hand and you've cast another spell named Approach of the Second Sun
+    // this game"
+    val CAST_FROM_HAND_AND_ANOTHER_NAMED = Regex("""this spell was cast from your hand and you've cast another spell named (.+) this game""")
+    // akh chunk 06: Approach of the Second Sun: "put Approach of the Second Sun into its owner's library seventh from the top"
+    val PUT_INTO_OWNERS_LIBRARY_FROM_TOP = Regex("""[Pp]ut (.+?) into its owner's library (\w+) from the top\.""")
+    // akh chunk 06: New Perspectives: "you may pay {0} rather than pay cycling costs" (after "As long as …,")
+    val PAY_RATHER_THAN_CYCLING_COSTS = Regex("""[Yy]ou may pay (\{[^ ]+\}) rather than pay cycling costs\.""")
+    // akh chunk 06: Aven Mindcensor: "If an opponent would search a library, that player searches the top four cards of that library instead."
+    val WOULD_SEARCH_TOP_INSTEAD = Regex("""If (an opponent|a player) would search a library, that player searches the top (\w+) cards of that library instead\.""")
+    // akh chunk 06: Gideon of the Trials: "prevent all damage target permanent would deal" (after "Until your next turn, …" is read as a suffix)
+    val PREVENT_ALL_DAMAGE_TARGET_WOULD_DEAL = Regex("""Prevent all (combat )?damage target (.+?) would deal (this turn|until your next turn)\.""")
+    // akh chunk 06: Open into Wonder: 'Until end of turn, those creatures gain "…"' (also with the duration last)
+    val THOSE_GAIN_QUOTED_UNTIL_EOT = Regex("""Until end of turn, (?:those creatures|they) gain "(.+)"\.?|(?:Those creatures|They) gain "(.+)" until end of turn\.""")
+    // akh chunk 06: Watchers of the Dead: "Each opponent chooses two cards in their graveyard and exiles the rest."
+    val EACH_CHOOSES_IN_GRAVEYARD_EXILES_REST = Regex("""Each (opponent|player) chooses (\w+) cards in their graveyard and exiles the rest\.""")
+    // akh chunk 06: Gideon's Intervention: "Prevent all damage that would be dealt to you and permanents you control by sources with the chosen name."
+    val PREVENT_DAMAGE_TO_BY_CHOSEN_NAME = Regex("""Prevent all (combat |noncombat )?damage that would be dealt to (you and )?(.+?) by sources with the chosen name\.""")
 }

@@ -1030,4 +1030,9 @@ sealed interface Modification {
      * deals damage equal to Ojer's power instead", CR 614.1a): the replacement applies only to an event whose amount is less, checked again
      * after each other replacement (616.1f). */
     @Serializable @SerialName("raise-amount-to") data class RaiseAmountTo(val amount: Value) : Modification
+    // akh
+    /** A search of a library ([EventPattern.Search]) looks at only its top [count] cards, all of them when it has fewer ("If an opponent
+     * would search a library, that player searches the top four cards of that library instead"): the rest of the instruction, a shuffle
+     * included, still applies, and abilities that trigger on a library being searched still trigger (CR 701.23f, 614.1a). */
+    @Serializable @SerialName("search-top") data class SearchTopCards(val count: Int) : Modification
 }

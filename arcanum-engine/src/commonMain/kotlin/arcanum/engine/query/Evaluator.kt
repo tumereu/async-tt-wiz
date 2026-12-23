@@ -1014,7 +1014,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             ((state.turn.turnStarted[p] ?: 0) + state.players.size - 1) / state.players.size
         } ?: 0
         // trk: counted in each player's ledger as a cast finishes (casting.Payment)
-        is Value.SpellsCastThisGame -> players(value.players).sumOf { state.ledgers[it]?.get(SPELLS_CAST) ?: 0 }
+        is Value.SpellsCastThisGame -> (value.named?.let { castNamedKey(it) } ?: SPELLS_CAST).let { key -> players(value.players).sumOf { state.ledgers[it]?.get(key) ?: 0 } }
         // iko: the player's ledger counts the cards of each name they cycled (CR 702.29c)
         is Value.CycledThisGame -> players(value.players).sumOf { state.ledgers[it]?.get(cycledKey(value.named)) ?: 0 }
         // neo: counted as the spell's casting finished (casting.Payment); a copy wasn't cast (CR 707.10)
@@ -1421,6 +1421,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         fun cycledKey(name: String): String = "cycled:$name"
         /** trk: how many spells the player has cast this game ([Value.SpellsCastThisGame]). */
         const val SPELLS_CAST = "spells-cast"
+        /** akh: the player ledger key counting the spells named [name] that player cast this game ([Value.SpellsCastThisGame.named]). */
+        fun castNamedKey(name: String): String = "cast:$name"
 
         /** Day and night as [arcanum.engine.turn.DayNight.of] reads them (0: neither). */
         const val DAY = 1

@@ -121,8 +121,13 @@ sealed interface Value {
     @Serializable @SerialName("turns-taken") data class TurnsTaken(val players: Players) : Value
     // trk
     /** How many spells [players] have cast this game, each counted as its casting finishes (CR 601.2i), copies not (CR 707.10):
-     * "if this spell is the first spell you've cast this game" is [Condition.AsCast] of this being 1. */
-    @Serializable @SerialName("spells-cast-this-game") data class SpellsCastThisGame(val players: Players) : Value
+     * "if this spell is the first spell you've cast this game" is [Condition.AsCast] of this being 1. akh: [named], only spells with that
+     * name as they were cast ("you've cast another spell named Approach of the Second Sun this game", CR 201.2). */
+    @Serializable @SerialName("spells-cast-this-game") data class SpellsCastThisGame(
+        val players: Players,
+        // akh
+        val named: String? = null,
+    ) : Value
     // iko
     /** How many times [players] have cycled a card named [named] this game, each cycle counted as the card is discarded to pay the cost
      * of a cycling or typecycling ability (CR 702.29c, 702.29f): "If you've cycled a card named Yidaro four or more times this game". */

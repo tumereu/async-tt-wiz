@@ -172,7 +172,9 @@ internal object FraPhrases {
         // fra chunk 05: "prepared spell" (CR 723.3d)
         if (phrase == "prepared spell" || phrase == "prepared") return ObjectFilter.PrepareSpell
         // fra chunk 10: "spells with mana value less than or equal to the number of creatures you control"
-        WITH_MV_AT_MOST_VALUE.matchEntire(phrase)?.let { m ->
+        // akh chunk 06: not "a land card or a creature card with mana value less than or equal to …" (the last alternative's own "with", as in
+        // Filters: the " or " split owns it)
+        WITH_MV_AT_MOST_VALUE.matchEntire(phrase)?.takeUnless { Filters.OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
             val base = Filters.noun(m.groupValues[1]) ?: Filters.noun(m.groupValues[1].removeSuffix("s")) ?: return null
             // eld chunk 04c: "its" in the number is the object tested ("… the number of cards in its controller's graveyard")
             return Filters.all(base, ObjectFilter.ManaValue(Comparison.AtMost, Values.value(m.groupValues[2], its = arcanum.api.Objects.Tested) ?: return null))
@@ -186,17 +188,22 @@ internal object FraPhrases {
             return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.ThisTurn(EventPattern.ZoneChange(entered, to = Zone.Battlefield)))
         }
         THAT_ATTACKED_THIS_TURN.matchEntire(phrase)?.let { m ->
-            // znr chunk 06: the blocker of a block, not the attacker it blocked (CR 509.1a)
-            val blocked = ObjectFilter.ThisTurn(EventPattern.Block(ObjectFilter.Any, ObjectFilter.Any), role = arcanum.api.EventRole.Object)
-            val attacked = ObjectFilter.ThisTurn(EventPattern.Attack(ObjectFilter.Any))
-            return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, when (m.groupValues[2]) {
-                "blocked" -> blocked
-                "attacked" -> attacked
-                // war chunk 06: Gideon's Triumph: declared as an attacker or as a blocker this turn (CR 508.1, 509.1)
-                else -> ObjectFilter.Or(listOf(attacked, blocked))
-            })
+            return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, attackedOrBlockedThisTurn(m.groupValues[2]))
         }
         return null
+    }
+
+    /** "attacked", "blocked" or "attacked or blocked" this turn (akh chunk 06: also "if it attacked or blocked this turn"). */
+    fun attackedOrBlockedThisTurn(verb: String): ObjectFilter {
+        // znr chunk 06: the blocker of a block, not the attacker it blocked (CR 509.1a)
+        val blocked = ObjectFilter.ThisTurn(EventPattern.Block(ObjectFilter.Any, ObjectFilter.Any), role = arcanum.api.EventRole.Object)
+        val attacked = ObjectFilter.ThisTurn(EventPattern.Attack(ObjectFilter.Any))
+        return when (verb) {
+            "blocked" -> blocked
+            "attacked" -> attacked
+            // war chunk 06: Gideon's Triumph: declared as an attacker or as a blocker this turn (CR 508.1, 509.1)
+            else -> ObjectFilter.Or(listOf(attacked, blocked))
+        }
     }
 
     fun events(text: String, self: Set<String>): List<EventPattern>? {

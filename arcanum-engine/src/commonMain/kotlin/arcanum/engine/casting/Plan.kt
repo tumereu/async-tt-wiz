@@ -503,7 +503,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         } else {
             when (val a = ability) {
                 // hob: "you may pay {0} rather than pay the equip cost" (CR 118.9, 602.2b): a free alternative is never worse, so it is used
-                is Ability.Activated -> add(freeAlternative()?.let { Costs.Contribution("base", it) } ?: Costs.Contribution("base", a.cost, printed = Costs.Printed(null)))
+                is Ability.Activated -> add(freeAlternative()?.let { Costs.Contribution("base", keywordCostReplaced(a.cost, it)) }
+                    ?: Costs.Contribution("base", a.cost, printed = Costs.Printed(null)))
                 // CR 118.9: so for a special action ("the first card you foretell each turn costs {0} to foretell")
                 is Ability.SpecialAction -> add(freeAlternative()?.let { Costs.Contribution("base", it) } ?: Costs.Contribution("base", a.cost, printed = Costs.Printed(null)))
                 else -> Unit
@@ -532,6 +533,15 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             if (earlier > 0) return@firstNotNullOfOrNull null
         }
         m.cost
+    }
+
+    /** akh: [cost] with [alternative] paid rather than the cost of the keyword this ability stands for ("rather than pay cycling costs"): a
+     * cycling cost is the [Cost] of "[Cost], Discard this card", so the card is still discarded (CR 702.29a, 118.9); the whole cost when the
+     * keyword's cost is all of it (equip, CR 702.6a) or the ability is no keyword's. */
+    private fun keywordCostReplaced(cost: Cost, alternative: Cost): Cost {
+        val own = (keyword() as? arcanum.api.HasCost)?.cost?.parts ?: return alternative
+        if (own.isEmpty() || cost.parts.size <= own.size || cost.parts.take(own.size) != own) return alternative
+        return Cost(alternative.parts + cost.parts.drop(own.size))
     }
 
     /** The keyword whose expansion this activated ability is (cycling, crew), as the source is now. */

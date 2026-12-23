@@ -1208,7 +1208,9 @@ internal object Effects {
             val allowed = effect.zones.filter { it != Zone.Library || !cantSearchLibrary(act, searcher, owner, scope.cause.controller) }
             if (allowed.isEmpty()) return@forEach
             val zones = if (effect.zonesChosen) searchedZones(scope, searcher, allowed) else allowed
-            val cards = zones.flatMap { act.state.zone(it, owner) }
+            // akh: "that player searches the top four cards of that library instead" (CR 701.23f): only that many from the top are searched
+            val top = if (Zone.Library in zones) searchedTop(scope, searcher, owner) else null
+            val cards = zones.flatMap { z -> act.state.zone(z, owner).let { if (z == Zone.Library && top != null) it.take(top) else it } }
             act.show(searcher, cards)
             if (Zone.Library in zones) act.record(Change.Happened(GameEvent.Searched(searcher, owner)))
             zones.forEach { z -> scope.bind(Evaluator.SEARCHED_PREFIX + (effect.bind ?: "") + ":" + z, NamedValue.Number(1)) }
@@ -1237,6 +1239,19 @@ internal object Effects {
         }
         if (effect.reveal && found.isNotEmpty()) act.record(Change.Happened(GameEvent.Revealed(searcher, found)))
         scope.bind(effect.bind, NamedValue.Objects(found))
+    }
+
+    /** akh: how many cards from the top of [owner]'s library [searcher] searches, by the replacements of that search ([Modification.SearchTopCards],
+     * CR 614.1a, 701.23f; the fewest when several apply, each applying once, CR 614.5); null: the whole library. */
+    private fun searchedTop(scope: Scope, searcher: PlayerId, owner: PlayerId): Int? {
+        val act = scope.act
+        val linked = mutableListOf<arcanum.engine.decision.WaitingTrigger>()
+        val top = arcanum.engine.action.Replacements.apply(act, scope.cause, Int.MAX_VALUE, searcher, null,
+            proposed = { Change.Happened(GameEvent.Searched(searcher, owner)) },
+            modify = { n, r, _ -> r.mechanic.modify.filterIsInstance<arcanum.api.Modification.SearchTopCards>().fold(n) { k, m -> minOf(k, m.count) } },
+            instead = { r, instance -> Actions.runInstead(act, r, instance) }, linked = linked)
+        arcanum.engine.action.Replacements.addLinked(act, linked)
+        return top?.takeIf { it != Int.MAX_VALUE }
     }
 
     /** war chunk 03: whether [searcher] can't search [owner]'s library for a spell or ability [causer] controls ([Mechanic.CantSearchLibraries] on

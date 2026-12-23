@@ -118,7 +118,9 @@ internal object Costs {
         var mana = normalize(symbols)
         // dmu: reductions of coloured mana only, taken first (the player orders reductions, CR 601.2f; these can't touch generic mana)
         coloredOnly.forEach { mana = reduceColoredOnly(mana, it) }
-        reductions.forEach { (r, minimum) -> mana = reduce(mana, r, minimum) }
+        // reaudit cr 09, CR 601.2f: "the player may apply them in any order": those that can't reduce the mana below a floor first, the
+        // highest floor first, while the most is left for them to take off: no order leaves less to pay
+        reductions.sortedByDescending { it.second }.forEach { (r, minimum) -> mana = reduce(mana, r, minimum) }
         val generic = mana.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 }
         return TotalCost(mana, parts, waterbend = minOf(waterbend, generic), waterbends = waterbends, unpayable = unpayable, hasX = hasX)
     }

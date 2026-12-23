@@ -420,13 +420,17 @@ class Scenario internal constructor(playerCount: Int, seed: Long, start: ((List<
     /** Answers the open division (combat damage, CR 510.1c–d) with the engine's suggestion. */
     fun divideAsSuggested(): Outcome = answer(Answer.Division(decision<Decision.Divide>().suggested))
 
-    /** Declares no attackers or no blockers for every player the game waits for (CR 508.1, 509.1). */
+    /** Declares no attackers or no blockers for every player the game waits for (CR 508.1, 509.1), defending players one after
+     * another in APNAP order (CR 802.4). */
     fun declareNone() {
-        val inputs = players.flatMap { p -> Engine.options(state, p.id, prefs) }.filter {
+        fun next() = players.flatMap { p -> Engine.options(state, p.id, prefs) }.firstOrNull {
             (it is Input.DeclareAttackers && it.attacks.isEmpty()) || (it is Input.DeclareBlockers && it.blocks.isEmpty())
         }
-        if (inputs.isEmpty()) fail("Nobody has priority and no declaration is awaited in ${state.turn}")
-        inputs.forEach { perform(it) }
+        var input = next() ?: fail("Nobody has priority and no declaration is awaited in ${state.turn}")
+        while (true) {
+            perform(input)
+            input = (if (state.priority.holder == null && pending == null) next() else null) ?: return
+        }
     }
 
     private fun randomAnswer(kind: RandomKind): Answer {

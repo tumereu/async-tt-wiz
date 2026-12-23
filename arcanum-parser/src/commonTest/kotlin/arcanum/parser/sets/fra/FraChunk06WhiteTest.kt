@@ -5,7 +5,6 @@ import arcanum.api.Affected
 import arcanum.api.CardType
 import arcanum.api.Choice
 import arcanum.api.Color
-import arcanum.api.Combine
 import arcanum.api.Comparison
 import arcanum.api.Condition
 import arcanum.api.CostObjects
@@ -25,7 +24,6 @@ import arcanum.api.Mechanic
 import arcanum.api.Mode
 import arcanum.api.Modes
 import arcanum.api.Modification
-import arcanum.api.NumericProperty
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.PlayKind
@@ -172,7 +170,7 @@ class FraChunk06WhiteTest {
     ) parsesTo abilities(
             static(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
                 modify = listOf(Modification.EntersWithCounters(p1p1, n(1))))),
-            triggered(diesSelf, Step.Do(Effect.MoveCounters(Objects.Self, target("creature"), null, Value.Of(NumericProperty.Counters(null), Objects.Self, Combine.Single))),
+            triggered(diesSelf, Step.Do(Effect.PutCountersOf(target("creature"), of = Objects.Self)),
                 targets = listOf(slot("creature", creatureYouControl, min = 0))),
         )
 

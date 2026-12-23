@@ -137,8 +137,9 @@ internal object StateBasedActions {
                     // CR 704.5f: toughness 0 or less: put into the graveyard (not destroyed)
                     toughness <= 0 -> toGraveyard += id
                     // CR 704.5g, h: lethal damage, or any damage from a source with deathtouch: destroyed; iko: lethal damage measured
-                    // against its power instead ([arcanum.api.Mechanic.LethalDamageByPower]), still only once damage is marked
-                    o.damage > 0 && o.damage >= (view[id]?.lethalDamageMeasure ?: toughness) || (o.deathtouchDamage && o.damage > 0) -> destroyed += id
+                    // against its power instead ([arcanum.api.Mechanic.LethalDamageByPower]), still only once damage is marked; cr 08: damage
+                    // with deathtouch from a source with wither or infect too, though none is marked (CR 120.3d, 702.2b)
+                    o.damage > 0 && o.damage >= (view[id]?.lethalDamageMeasure ?: toughness) || o.deathtouchDamage -> destroyed += id
                 }
             }
             // CR 704.5i: a planeswalker with 0 loyalty
@@ -226,6 +227,11 @@ internal object StateBasedActions {
             destroyable.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.StateBased, Meaning.Destroyed)) } +
             sacrificed.filter { it !in graveyard && it !in destroyable }.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.StateBased, Meaning.Sacrificed)) }
         if (moves.isNotEmpty()) Actions.move(act, null, moves)
+        // cr 08: damage from a source with deathtouch counts only for the check after it (CR 704.5h): a creature it didn't destroy (an
+        // indestructible one) isn't destroyed for it later
+        act.state.battlefield.mapNotNull { act.state.obj(it) }.filter { it.deathtouchDamage }.forEach {
+            act.record(Change.DamageMarked(it.id, it.damage, it.damage, true, false))
+        }
     }
 
     /** CR 702.103e–g: what stops a bestowed Aura or Aura spell being bestowed. */

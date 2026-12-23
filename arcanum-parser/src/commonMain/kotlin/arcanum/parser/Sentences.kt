@@ -728,10 +728,12 @@ internal class Sentences(
         // dft chunk 10: "you cycle this card" (CR 702.29c: from whatever zone it ends up in)
         if (text == "you cycle this card") return arcanum.api.Trigger.On(EventPattern.Cycle(ObjectFilter.Is(Objects.Self), PlayerFilter.You)) to null
         // dmr chunk 07: "a player cycles a card", "you cycle another card" (CR 702.29a)
+        // akh chunk 01: "you cycle or discard another card": a cycled card is discarded to pay the cost (CR 702.29a), so this is the discard
+        // alone and a card cycled triggers it once (CR 702.29d)
         Dmr.CYCLES_A_CARD.matchEntire(text)?.let { m ->
             val players = when (m.groupValues[1]) { "you" -> PlayerFilter.You; "an opponent" -> PlayerFilter.Opponent; else -> PlayerFilter.Any }
-            val cards = if (m.groupValues[2] == "another") ObjectFilter.Not(ObjectFilter.Is(Objects.Self)) else ObjectFilter.Any
-            return arcanum.api.Trigger.On(EventPattern.Cycle(cards, players)) to null
+            val cards = if (m.groupValues[3] == "another") ObjectFilter.Not(ObjectFilter.Is(Objects.Self)) else ObjectFilter.Any
+            return arcanum.api.Trigger.On(if (m.groupValues[2].isEmpty()) EventPattern.Cycle(cards, players) else EventPattern.Discard(cards, players)) to null
         }
         // dft chunk 08: "one or more creatures attack you" (once for the batch, CR 508.3d)
         Dft.ONE_OR_MORE_ATTACK_YOU.matchEntire(text)?.let { m ->
@@ -1986,9 +1988,16 @@ internal class Sentences(
         }
         // dsk chunk 07: "This creature can't attack or block unless …"
         // eld chunk 03: also "This creature can't block unless you have four or more cards in hand." (CR 509.1b)
+        // akh chunk 01: also "This creature can't attack unless there are five or more cards in your graveyard." (CR 508.1c); a condition on
+        // the defending player or on the other attackers is judged per attack as it is declared, not as a state of the game: not read here
         CANT_ATTACK_OR_BLOCK_UNLESS.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            if (m.groupValues[2] == "attack" && ABOUT_THE_ATTACK.containsMatchIn(m.groupValues[3])) return@let
             val condition = Conditions.condition(m.groupValues[3], self) ?: return@let
-            val mechanics = if (m.groupValues[2] == "block") listOf(Mechanic.CantBlock(ObjectFilter.Any)) else listOf(Mechanic.CantAttack(), Mechanic.CantBlock(ObjectFilter.Any))
+            val mechanics = when (m.groupValues[2]) {
+                "block" -> listOf(Mechanic.CantBlock(ObjectFilter.Any))
+                "attack" -> listOf(Mechanic.CantAttack())
+                else -> listOf(Mechanic.CantAttack(), Mechanic.CantBlock(ObjectFilter.Any))
+            }
             return Ability.Static(mechanics, affects = Affected.Objects(Objects.Self), condition = arcanum.api.Condition.Not(condition))
         }
         // dsk chunk 07: "Each opponent's maximum hand size is equal to seven minus the number of those card types." (after a
@@ -20932,7 +20941,9 @@ internal class Sentences(
         // dsk chunk 07
         val WHILE = Regex("""(.+?) while (.+)""")
         val SELF_COSTS_LESS_AS_LONG_AS = Regex("""This spell costs ((?:\{[^}]+\})+) less to cast as long as (.+)\.""")
-        val CANT_ATTACK_OR_BLOCK_UNLESS = Regex("""(.+) can't (attack or block|block) unless (.+)\.""")
+        val CANT_ATTACK_OR_BLOCK_UNLESS = Regex("""(.+) can't (attack or block|attack|block) unless (.+)\.""")
+        // akh chunk 01: "defending player …", "… also attacks", "at least two other creatures attack"
+        val ABOUT_THE_ATTACK = Regex("""defending player|\battacks?\b""")
         val MAXIMUM_HAND_SIZE_MINUS_CARD_TYPES = Regex("""Each opponent's maximum hand size is equal to (\w+) minus the number of those card types\.""")
         val WOULD_DEAL_DOUBLE = Regex("""If a source you control would deal (noncombat |combat )?damage to (a permanent or player|an opponent or a permanent an opponent controls)(?: while (.+?))?, it deals (double|triple) that damage(?: to that (?:player or permanent|permanent or player))? instead\.""") // m21 chunk 02: permanent or player
         val ACTIVATE_ONLY_IF_AND_AS_SORCERY = Regex("""Activate only (?:if (.+?) and only as a sorcery|as a sorcery and only if (.+?))\.""")

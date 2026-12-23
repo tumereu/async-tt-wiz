@@ -1,5 +1,7 @@
 package org.asyncttwiz.android
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import arcanum.api.TurnStep
 import org.asyncttwiz.android.EngineGameFixture.Choices
@@ -12,6 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -47,8 +50,9 @@ class PlaybackAfterHoldsTest {
             failure("the trigger resolved after its arrows, the Pup dead and Alice's move"))
     }
 
-    // HIS-113, HIS-112, TBL-205 (owner 2026-11-25: no hold on the attackers): Alice attacks with an Ember Raider and a Spark Harrier,
-    // each with an attack trigger: their triggers show at once, and once the damage's hold ends the combat ends, nothing else arriving
+    // HIS-113, HIS-112, TBL-205 (owner 2026-11-25: no hold on the attackers), STK-185: Alice attacks with an Ember Raider and a
+    // Spark Harrier, each with an attack trigger: their triggers show at once, and once the damage's hold ends the combat ends,
+    // nothing else arriving
     @Test fun anAttacksTriggersShowAfterItsHoldAndTheCombatEndsAfterTheDamage() {
         val s = LiveTableScreen(compose, TriggerTimingGames.raiderAndHarrier()).also { screen = it }
         s.open()
@@ -57,12 +61,16 @@ class PlaybackAfterHoldsTest {
         s.tapOnField(Choices.HARRIER)
         s.run(1_000)
         s.tapMain("Attack (2)")
-        // STK-030: the two triggers' order, asked as the attack is declared
-        assertTrue(s.runUntil(5_000) { s.mainButton("OK") }, failure("the triggers' order asked"))
-        // TRN-063: a press within MainButtonGuard.MILLIS of the last is taken for a double tap's second
-        s.run(MainButtonGuard.MILLIS + 100)
-        s.tapMain("OK")
-        assertTrue(s.runUntil(5_000) { s.playShown() }, failure("the attack triggers shown"))
+        // STK-185 (owner, 2026-12-23): in Quick the two triggers' order isn't asked (every order ends the same: the Raider's +1/+0
+        // and the Harrier's 1 damage to Bob); TRN-063: the main button never holds an OK for it meanwhile
+        var asked = false
+        assertTrue(s.runUntil(5_000) { asked = asked || s.mainButton("OK"); s.playShown() }, failure("the attack triggers shown"))
+        assertFalse(asked, failure("the triggers' order not asked"))
+        // HIS-112, STK-057: the play shown is named as its Stack line names it ("Spark Harrier's triggered ability · it deals 1 damage
+        // to target opponent (Bob)"): made from the board before its entry went on the Stack, it was "Spark Harrier's ability"
+        val named = compose.onAllNodes(hasTestTag(PLAY_SHOW_TAG)).fetchSemanticsNodes()
+            .map { it.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }.joinToString() }
+        assertTrue(named.isNotEmpty() && named.all { "'s triggered ability" in it }, failure("the play shown named by its line: $named"))
         assertEquals(null, s.kit.alice.shown?.combatHold, "no hold on the attackers")
         assertTrue(s.runUntil(20_000) { s.kit.alice.shown?.combatHold?.kind == GameDevice.CombatMoment.Damage },
             failure("the damage's hold"))

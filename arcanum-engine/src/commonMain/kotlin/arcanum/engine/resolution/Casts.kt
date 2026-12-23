@@ -46,7 +46,7 @@ internal object Casts {
         fun castable(id: ObjectId, within: Pair<arcanum.api.NumericProperty, Int>? = null) = act.state.obj(id) != null &&
             (act.state.obj(id)?.faceDown != true || id in seen) &&
             (effect.resultingSpell == null && within == null || matchingFaces(scope, effect.resultingSpell, id, caster, within, play).isNotEmpty() ||
-                fusedFits(scope, effect.resultingSpell, id, caster, within))
+                fusedFits(scope, effect.resultingSpell, id, caster, within) || prototypeFits(scope, effect.resultingSpell, id, caster, within))
         // reaudit fixes 12: "up to two … spells with total mana value 6 or less": one at a time, in the order the caster chooses (CR 608.2g),
         // each within what the spells cast before left of the total, judged as the spell it would be (CR 601.3e)
         effect.totalAtMost?.let { limit ->
@@ -59,7 +59,7 @@ internal object Casts {
                     .singleOrNull() ?: break
                 open -= id
                 val spell = castOne(scope, effect, caster, id, matchingFaces(scope, effect.resultingSpell, id, caster, within, play),
-                    fusedFits(scope, effect.resultingSpell, id, caster, within)) ?: continue
+                    fusedFits(scope, effect.resultingSpell, id, caster, within), prototypeFits(scope, effect.resultingSpell, id, caster, within)) ?: continue
                 cast += spell
                 left -= scope.eval().property(limit.property, spell)
             }
@@ -73,18 +73,20 @@ internal object Casts {
         for (id in ordered) {
             // reaudit fixes 02: only the faces that make such a spell may be cast (CR 601.3e, 709.3a, 712.8c, 716.3a)
             val faces = effect.resultingSpell?.let { matchingFaces(scope, it, id, caster, play = play) }
-            castOne(scope, effect, caster, id, faces, fusedFits(scope, effect.resultingSpell, id, caster))?.let { cast += it }
+            castOne(scope, effect, caster, id, faces, fusedFits(scope, effect.resultingSpell, id, caster),
+                prototypeFits(scope, effect.resultingSpell, id, caster))?.let { cast += it }
         }
         scope.bind(effect.bind, NamedValue.Objects(cast))
     }
 
     /** One of [Effect.Cast.objects], [id], cast by [caster] as one of [faces] (null: any), or played if it is a land and [Effect.Cast.how]
      * says play; the spell, or null when nothing was cast. */
-    private fun castOne(scope: Scope, effect: Effect.Cast, caster: PlayerId, id: ObjectId, faces: List<Int>?, fused: Boolean = false): ObjectId? {
+    private fun castOne(scope: Scope, effect: Effect.Cast, caster: PlayerId, id: ObjectId, faces: List<Int>?, fused: Boolean,
+                        prototyped: Boolean): ObjectId? {
         val act = scope.act
         // woe chunk 04: a card that can't be cast this way isn't shown (a face-down card goes on hidden; showing it would also count as
         // something done for "if you don't cast it", CR 608.2c)
-        if (faces != null && faces.isEmpty() && !fused) return null
+        if (faces != null && faces.isEmpty() && !fused && !prototyped) return null
         if (act.state.obj(id) == null) return null
         act.show(caster, listOf(id), public = true)
         val c = act.view()[id]?.characteristics ?: return null
@@ -112,7 +114,7 @@ internal object Casts {
             else -> p
         } }) }
         return arcanum.engine.casting.Casting.castByEffect(act, caster, id, effect.withoutPaying, cost, effect.transformed, effect.manaAsAnyType,
-            effect.costChange, onlyFaces = faces, keyword = effect.keyword, fusedAllowed = fused)
+            effect.costChange, onlyFaces = faces, keyword = effect.keyword, fusedAllowed = fused, prototypedAllowed = prototyped)
     }
 
     /** cr 03: whether [id], a split card with fuse in [caster]'s hand, may be cast with both halves by this effect (CR 702.102a): the fused
@@ -126,6 +128,21 @@ internal object Casts {
         val e = scope.eval()
         val filter = given?.let { arcanum.engine.casting.Legality.asResultingSpell(it) }
         return arcanum.engine.casting.Legality.asSpellMatches(act.state, caster, id, 0, fused = true) { board, spell ->
+            val on = arcanum.engine.query.Evaluator(board, e.ctx)
+            (filter == null || on.matches(filter, spell)) && (within == null || on.property(within.first, spell) <= within.second)
+        }
+    }
+
+    /** cr 15: whether [id], a prototype card, may be cast prototyped by this effect (CR 719.3, 702.160a): the prototyped spell, its mana
+     * cost, colour, power and toughness its prototype's, judged as [matchingFaces] judges a face (CR 719.3a, 601.3e). */
+    private fun prototypeFits(scope: Scope, given: arcanum.api.ObjectFilter?, id: ObjectId, caster: PlayerId,
+                              within: Pair<arcanum.api.NumericProperty, Int>? = null): Boolean {
+        val o = scope.act.state.obj(id) ?: return false
+        if (!arcanum.engine.casting.Legality.prototype(o)) return false
+        if (given == null && within == null) return true
+        val e = scope.eval()
+        val filter = given?.let { arcanum.engine.casting.Legality.asResultingSpell(it) }
+        return arcanum.engine.casting.Legality.asSpellMatches(scope.act.state, caster, id, 0, alternative = arcanum.api.Keyword.Prototype.Kind) { board, spell ->
             val on = arcanum.engine.query.Evaluator(board, e.ctx)
             (filter == null || on.matches(filter, spell)) && (within == null || on.property(within.first, spell) <= within.second)
         }

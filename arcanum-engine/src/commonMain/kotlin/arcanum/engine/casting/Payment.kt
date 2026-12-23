@@ -713,6 +713,8 @@ internal object Payment {
             manaSourceColors = CastFacts.sourceColors(spent.map { it.color }, spent.filter { it.source != null }.map { it.color }),
             paid = paidCosts(plan),
             alternative = alternativePaid(plan),
+            // cr 15, CR 719.3b: prototyped whatever cost was paid for it
+            prototypedAsWell = plan.prototyped && alternativePaid(plan)?.keyword != Keyword.Prototype.Kind,
             withoutPayingManaCost = plan.permission?.first?.withoutPaying == true || plan.alternative?.second?.withoutPaying == true,
             modesChosen = (o.castOrNone.modesChosen + plan.choices.modes).distinct(),
             paidWith = Bindings(paidWith.map { (way, ids) -> way.toString() to NamedValue.Objects(ids) as NamedValue }.toMap()),
@@ -829,15 +831,19 @@ internal object Payment {
         else PaidCost(m.keyword, times, costIndex = if (m.keyword == Keyword.Kicker.Kind) (inst.origin as? AbilityOrigin.Expansion)?.index else null)
     }
 
-    /** The alternative cost the spell was cast for (CR 118.9): its keyword, or [PaidCost.WITHOUT_KEYWORD]. */
+    /** The alternative cost the spell was cast for (CR 118.9): its keyword, or [PaidCost.WITHOUT_KEYWORD]. cr 15: prototype is none
+     * (CR 702.160a), so a prototyped spell cast for a permission's or effect's own cost (escape, madness) has that one; it stands for the
+     * prototype's mana cost when nothing else was paid. */
     private fun alternativePaid(plan: Plan): PaidCost? {
         (plan.choices.names[Casting.FACE_DOWN] as? NamedValue.Option)?.let { return PaidCost(Casting.keywordKind(it.option), 1) }
-        plan.alternative?.let { (_, m) -> return PaidCost(m.keyword, 1) }
-        val (permission, origin) = plan.permission ?: return null
-        if (permission.cost == null && !permission.withoutPaying) return null
+        val announced = plan.alternative?.let { (_, m) -> PaidCost(m.keyword, 1) }
+        if (announced != null && announced.keyword != Keyword.Prototype.Kind) return announced
+        val (permission, origin) = plan.permission ?: return announced
+        if (permission.cost == null && !permission.withoutPaying) return announced
         // cr 02: cast by an effect for a keyword's cost (madness, CR 702.35a-b)
         if (plan.byEffect) permission.viaAlternative?.let { return PaidCost(it, 1) }
-        // A permission from a keyword (flashback, escape) names that keyword
+        // cr 15, CR 702.138b: a permission from a keyword (flashback, escape) names that keyword, also one the card had only where it was cast from
+        (plan.c.what as? arcanum.engine.decision.Announced.Spell)?.permissionKeyword?.let { return PaidCost(it, 1) }
         val root = (origin as? AbilityOrigin.Expansion)?.root
         val keyword = root?.let { r -> recorderKeyword(plan, r) }
         return PaidCost(keyword, 1)

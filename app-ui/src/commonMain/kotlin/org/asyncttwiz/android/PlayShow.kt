@@ -106,7 +106,7 @@ object PlayShows {
             } else {
                 val ability = effect?.let { StackAbilities.of(play, entry, viewer) }
                     ?: StackAbilityShown(true, name ?: sourceless(card, show) ?: unnamed(visible, "Ability", show), "", copy = true)
-                logNamed(show, effect != null, card, visible, ability)
+                logNamed(play, show, effect != null, card, visible, ability)
                 val source = choiceCard(play, viewer, "play-show/source", effect?.sourceId, visible, ability.source)
                 val caption = line ?: listOf(StackTextPiece(ability.name))
                 PlayShown(caption.plain(), caption, own, ability = ability, art = source.art, typeIcon = source.typeIcon, copy = true)
@@ -123,7 +123,7 @@ object PlayShows {
                 val triggered = show.kind == GameDevice.PlayKind.Triggered
                 val ability = effect?.let { StackAbilities.of(play, entry, viewer) }
                     ?: StackAbilityShown(triggered, name ?: sourceless(card, show) ?: unnamed(visible, "Ability", show), "")
-                logNamed(show, effect != null, card, visible, ability)
+                logNamed(play, show, effect != null, card, visible, ability)
                 val source = choiceCard(play, viewer, "play-show/source", effect?.sourceId ?: cardId, visible, ability.source)
                 val caption = line ?: listOf(StackTextPiece(ability.name))
                 PlayShown(caption.plain(), caption, own, ability = ability, art = source.art, typeIcon = source.typeIcon)
@@ -149,7 +149,7 @@ object PlayShows {
      * Problem-report logging (owner playtest 2026-12-14): how the ability [show] was named when not from its entry on the board
      * as the viewer sees it ([onBoard]): from its source card ([card], [visible] to the viewer or not), its rule, or a stand-in.
      */
-    private fun logNamed(show: GameDevice.PlayShow, onBoard: Boolean, card: PlayCard?, visible: Boolean, ability: StackAbilityShown) {
+    private fun logNamed(play: TableBoard, show: GameDevice.PlayShow, onBoard: Boolean, card: PlayCard?, visible: Boolean, ability: StackAbilityShown) {
         val how = when {
             onBoard && card != null && visible -> return
             card != null -> if (visible) "its source card ${card.id.take(24)}" else "its source card ${card.id.take(24)}, hidden from the viewer"
@@ -157,7 +157,9 @@ object PlayShows {
             else -> "its rule ${show.ability ?: "(none: a stand-in)"}"
         }
         AppLog.info("game", "Play shown ${show.kind::class.simpleName} ${show.entry} named '${ability.name}' from $how " +
-            "(its entry ${if (onBoard) "on the board" else "not on the board shown"})")
+            "(its entry ${if (onBoard) "on the board" else "not on the board shown, ${play.nodeId.take(8)} at turn ${play.board.turn.number}, its Stack " +
+                play.board.stackEffects.joinToString(prefix = "[", postfix = "]") { it.id.take(32) } +
+                (play.engine?.state?.pending?.decision?.let { ", asking ${it::class.simpleName}" } ?: "")})")
     }
 
     /**
@@ -407,6 +409,10 @@ fun PlayShowOverlay(play: TableBoard, scene: TableScene, viewer: String, shows: 
     val group = remember(first) { shows.toList() }
     val currentPlay by rememberUpdatedState(play)
     val currentScene by rememberUpdatedState(scene)
+    // Whether the table is ready for them as it is composed with [currentPlay]: read in the effect instead, it turned true as the
+    // board's steps went on to the board with their entries before the table was composed with that board, and they were made
+    // from the step before it, named without their text (an own action whose triggers Quick put on itself, STK-185)
+    val readyComposed by rememberUpdatedState(ready())
     fun looksNow(): PlayShowLooks {
         val p = currentPlay
         val s = currentScene
@@ -444,7 +450,7 @@ fun PlayShowOverlay(play: TableBoard, scene: TableScene, viewer: String, shows: 
         // The board drawn where they went on the Stack, and nothing else of the Stack animation playing (an entry's arrows)
         if (looks == null) {
             val asked = withFrameMillis { it }
-            snapshotFlow { ready() }.first { it }
+            snapshotFlow { readyComposed }.first { it }
             looks = looksNow()
             AppLog.info("game", "Plays shown in ${group.first().event.take(8)}: waited ${withFrameMillis { it } - asked} ms for the " +
                 "table to reach them (the board's steps, an entry's arrows)")

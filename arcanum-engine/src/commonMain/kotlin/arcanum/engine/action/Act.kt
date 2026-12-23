@@ -95,6 +95,11 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     /** Draws begun so far, each one a card was drawn for, a replacement replaced, or an empty library left undone: the player drew
      * as far as "if you do" asks (CR 118.11, 118.12, 121.3). */
     var drawsBegun: Int = 0
+    // grn fixes
+    /** Damage events begun so far, each with damage proposed to a player or permanent still there, prevented or replaced too: the source
+     * dealt it as far as "if they do" / "if they don't" asks ("Target opponent may have this deal 4 damage to them. If they don't, …",
+     * CR 118.11, 118.12). */
+    var damageBegun: Int = 0
 
     private var viewSize = -1
     private var viewLast: Change? = null

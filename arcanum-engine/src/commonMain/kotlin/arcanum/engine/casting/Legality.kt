@@ -119,7 +119,7 @@ internal object Legality {
         if (all.size < 2) return all.firstOrNull()
         val alternative = alternative(snap, card, way, player)?.second
         return all.firstOrNull { !twoAlternativeCosts(it.second.mechanic as? Mechanic.MayPlay, alternative) &&
-            permitsSpell(snap, player, card, way.face, alternative, it.second, precise = true, fused = way.fused) } ?: all.firstOrNull()
+            permitsSpell(snap, player, card, way.face, alternative, it.second, precise = true, fused = way.fused, prototyped = way.prototyped) } ?: all.firstOrNull()
     }
 
     /** cr 02, CR 118.9a, 601.2b: whether casting with [permission] for [alternative] would apply two alternative costs to one spell: the
@@ -171,7 +171,10 @@ internal object Legality {
         val byAftermath = (permission?.second?.origin as? AbilityOrigin.Expansion)?.let { e ->
             chars?.abilities.orEmpty().firstOrNull { it.origin == e.keyword }?.ability == Keyword.Aftermath } == true
         if (byAftermath && !aftermathHalf) return "only the aftermath half is cast from a graveyard (CR 702.127a)"
+        // cr 15, CR 719.3, 118.9a: prototyped for another alternative cost than its prototype's mana cost
+        if (way.prototyped && (way.alternative == null || way.fused || way.face != 0 || !prototype(o))) return "it can't be cast prototyped that way"
         if (way.alternative != null && alternative(snap, card, way, player) == null) return "no such alternative cost, or its condition isn't met"
+        if (way.prototyped && (faceDown || alternative(snap, card, way, player)?.second?.keyword == Keyword.Prototype.Kind)) return "it can't be cast prototyped that way"
         // cr 04, CR 709.3a, 712.8c, 716.3a: an alternative cost printed on another half or face isn't the spell's
         (way.alternative?.root as? AbilityOrigin.Printed)?.let { if (it.face != up) return "that alternative cost is for its other face" }
         // eoe: an alternative cost for a card cast from one zone only (warp: "from your hand", CR 702.185a), or from where a permission
@@ -200,8 +203,8 @@ internal object Legality {
             ?.let { (state, spell) -> Snapshot(state) to spell } ?: (snap to card) }
         // cr 03, CR 702.103d, 601.3e: cast bestowed or prototyped, only the spell as proposed is judged whether it may be cast now ("you may
         // cast Aura spells as though they had flash", the CR 601.3b example), its own flash among its abilities, and what prohibits it
-        val changed = alternative(snap, card, way, player)?.second?.takeIf { changesCharacteristics(it.keyword) }
-        val asChanged by lazy { changed?.let { alt -> asCast(snap.state, player, card, up, false, alt.keyword)
+        val changed = alternative(snap, card, way, player)?.second?.takeIf { way.prototyped || changesCharacteristics(it.keyword) }
+        val asChanged by lazy { changed?.let { alt -> asCast(snap.state, player, card, up, false, alt.keyword, prototyped = way.prototyped)
             ?.let { (state, spell) -> Snapshot(state) to spell } } }
         // cr 04, CR 709.3a, 712.8c, 601.3e: and only the half or face being cast is judged, not the card as it is where it is
         val asFace by lazy { if (way.fused) null else asFace(snap, player, card, up) }
@@ -232,7 +235,8 @@ internal object Legality {
         // A permission for some spells only ("it may not be cast as an Adventure this way", CR 716.4; "creature spells", "a permanent spell
         // with mana value 2 or less"): the spell this way of casting it makes (reaudit fixes 02, 22: CR 601.3e); last, as the dearest check
         permission?.second?.let { applied ->
-            if (!permitsSpell(snap, player, card, way.face, alternative(snap, card, way, player)?.second, applied, precise = true, fused = way.fused))
+            if (!permitsSpell(snap, player, card, way.face, alternative(snap, card, way, player)?.second, applied, precise = true, fused = way.fused,
+                    prototyped = way.prototyped))
                 return "that permission doesn't let it be cast as ${if (faceDown) "a face-down spell" else face.name}"
         }
         return null
@@ -250,33 +254,37 @@ internal object Legality {
      * view, which names every card a cast may be begun from, CR 601.3).
      */
     fun permitsSpell(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int, alternative: Mechanic.AlternativeCost?, applied: AppliedMechanic,
-                     precise: Boolean, fused: Boolean = false): Boolean {
+                     precise: Boolean, fused: Boolean = false, prototyped: Boolean = false): Boolean {
         val filter = (applied.mechanic as? Mechanic.MayPlay)?.resultingSpell?.let(::asResultingSpell) ?: return true
         val o = snap.state.obj(card) ?: return false
         val faceDown = alternative?.faceDown == true
         val changed = alternative?.keyword?.takeIf(::changesCharacteristics)
         val context = arcanum.engine.query.Context(applied.controller, self = applied.source, names = applied.names, holder = player)
         // cr 03: cast [fused], the spell is both halves combined (CR 702.102b, 709.4d): judged on the provisional Stack
-        val asItIs = !faceDown && changed == null && !fused
+        val asItIs = !faceDown && changed == null && !fused && !prototyped
         if (asItIs && !o.faceDown && face == o.face && castableFaces(o).size == 1)
             return snap.evaluator(applied.controller, self = applied.source, names = applied.names, holder = player).matches(filter, card)
         if (asItIs) o.definition.faces.getOrNull(face)?.let { faceMatches(filter, it) }?.let { return it }
         if (!precise) return true
-        return asSpellMatches(snap.state, player, card, face, faceDown, changed, fused) { board, spell -> arcanum.engine.query.Evaluator(board, context).matches(filter, spell) }
+        return asSpellMatches(snap.state, player, card, face, faceDown, changed, fused, prototyped) { board, spell -> arcanum.engine.query.Evaluator(board, context).matches(filter, spell) }
     }
 
     /**
      * Why [player] can't cast [card] as its [face] while a spell or ability resolves and tells them to (CR 608.2g, 601.3):
      * the effect allows it, so timing and permissions don't matter, but lands aren't cast (CR 305.9), and an effect
-     * that says they can't (CR 101.2) or the card's own casting condition (CR 601.3e) still stops it.
+     * that says they can't (CR 101.2) or the card's own casting condition (CR 601.3e) still stops it. cr 15: cast [prototyped], the
+     * prototyped spell is judged (CR 719.3a).
      */
-    fun cantCastByEffect(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int): String? {
+    fun cantCastByEffect(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int, prototyped: Boolean = false): String? {
         val o = snap.state.obj(card) ?: return "no such card"
         val f = o.definition.faces.getOrNull(face) ?: return "no face $face"
         if (CardType.Land in f.types) return "lands are played, not cast (CR 305.9)"
         restriction(snap, player, card, face, timing = false)?.let { return it }
         // cr 04, CR 709.3a, 712.8c: only the half or face being cast is judged
-        val (board, spell) = (if (hasRule(snap, player) { it is Mechanic.CantCast || it is Mechanic.CastOnlyAsSorcery }) asFace(snap, player, card, face) else null)
+        val (board, spell) = (if (hasRule(snap, player) { it is Mechanic.CantCast || it is Mechanic.CastOnlyAsSorcery }) {
+            if (prototyped) asCast(snap.state, player, card, face, faceDown = false, Keyword.Prototype.Kind)?.let { (state, on) -> Snapshot(state) to on }
+            else asFace(snap, player, card, face)
+        } else null)
             ?: (snap to card)
         if (cantCastBy(board, player, spell)) return "$player can't cast it"
         // rvr chunk 04: "can cast spells only any time they could cast a sorcery" needs priority, so not while resolving (CR 307.5)
@@ -377,18 +385,19 @@ internal object Legality {
      * card cast (CR 712.8c), with the continuous effects that would apply to it there (CR 601.3e). It is judged as a provisional spell of
      * [player] on a copy of the game; a card exiled face down is cast face up (CR 601.2a, 708.2). [matches] judges the object on that board.
      * reaudit fixes 22: cast [faceDown] (morph, disguise), it is a face-down spell (CR 708.2); cast for the alternative cost [alternative]
-     * that changes what it is (bestow, prototype), it has those characteristics (CR 702.103b, 718.3b).
+     * that changes what it is (bestow, prototype), it has those characteristics (CR 702.103b, 718.3b); cr 15: so it has [prototyped] for
+     * any other cost.
      */
     fun asSpellMatches(state: arcanum.engine.state.GameState, player: PlayerId, card: ObjectId, face: Int, faceDown: Boolean = false,
-                       alternative: arcanum.api.KeywordKind? = null, fused: Boolean = false,
+                       alternative: arcanum.api.KeywordKind? = null, fused: Boolean = false, prototyped: Boolean = false,
                        matches: (arcanum.engine.query.ViewBoard, ObjectId) -> Boolean): Boolean {
-        val (s, spell) = asCast(state, player, card, face, faceDown, alternative, fused) ?: return false
+        val (s, spell) = asCast(state, player, card, face, faceDown, alternative, fused, prototyped) ?: return false
         return matches(arcanum.engine.query.ViewBoard(s, arcanum.engine.Engine.view(s)), spell)
     }
 
     /** The provisional board of [asSpellMatches] and the spell on it, cast from where [card] is (CR 601.2a); null when there is no card. */
     private fun asCast(state: arcanum.engine.state.GameState, player: PlayerId, card: ObjectId, face: Int, faceDown: Boolean,
-                       alternative: arcanum.api.KeywordKind?, fused: Boolean = false): Pair<arcanum.engine.state.GameState, ObjectId>? {
+                       alternative: arcanum.api.KeywordKind?, fused: Boolean = false, prototyped: Boolean = false): Pair<arcanum.engine.state.GameState, ObjectId>? {
         val o = state.obj(card) ?: return null
         if (o.zone == Zone.Stack) return state to card
         val s = state.deepCopy()
@@ -398,7 +407,7 @@ internal object Legality {
         val up = s.obj(spell)?.face ?: return null
         if (up != face && !faceDown) s.apply(arcanum.engine.change.Change.Face(spell, up, face))
         s.obj(spell)?.let { moved ->
-            s._objects[spell] = moved.copy(cast = moved.castOrNone.copy(castFrom = o.zone, fused = fused || moved.castOrNone.fused,
+            s._objects[spell] = moved.copy(cast = moved.castOrNone.copy(castFrom = o.zone, fused = fused || moved.castOrNone.fused, prototypedAsWell = prototyped,
                 alternative = alternative?.let { arcanum.engine.state.PaidCost(it, 1) } ?: moved.castOrNone.alternative))
         }
         return s to spell
@@ -520,10 +529,10 @@ internal object Legality {
         if (!plan.isSpell) return false
         // rvr sweep, CR 601.3a, 601.3e: cast prototyped or bestowed, it is tested with those characteristics (CR 719.3b, 702.103b)
         val keyword = plan.alternative?.second?.keyword
-        if (changesCharacteristics(keyword)) {
+        if (changesCharacteristics(keyword) || plan.prototyped) {
             val s = plan.snap.state.deepCopy()
             val o = s.obj(plan.itemId) ?: return false
-            if (o.castOrNone.alternative?.keyword != keyword) s._objects[plan.itemId] = o.copy(cast = o.castOrNone.copy(alternative = arcanum.engine.state.PaidCost(keyword, 1)))
+            if (o.castOrNone.alternative == null) s._objects[plan.itemId] = o.copy(cast = o.castOrNone.copy(alternative = arcanum.engine.state.PaidCost(keyword, 1)))
             val proposed = Snapshot(s)
             if (cantCastBy(proposed, plan.player, plan.itemId)) return true
             // CR 601.3b: begun outside sorcery timing because an effect let it be cast as though it had flash, that effect must still
@@ -589,6 +598,15 @@ internal object Legality {
                 (inst.ability as? arcanum.api.Ability.Static)?.mechanics.orEmpty().any { it is Mechanic.AdditionalCost && it.flash }
             }
 
+    // cr 15
+    /** Whether [o] has a prototype it can be cast as (CR 719.3). */
+    fun prototype(o: GameObject): Boolean = prototypeCost(o) != null
+
+    /** [o]'s prototype keyword and the ability [CastWay.alternative] names to cast it prototyped, as its printed face has them, however the
+     * card is now (exiled face down, CR 708.2); null for a card without one. */
+    fun prototypeCost(o: GameObject): Pair<Keyword.Prototype, AbilityOrigin>? = o.definition.faces.firstOrNull()?.abilities.orEmpty()
+        .withIndex().firstNotNullOfOrNull { (i, a) -> (a as? Keyword.Prototype)?.let { it to AbilityOrigin.Expansion(AbilityOrigin.Printed(0, i), 0) } }
+
     /** An alternative cost that gives the spell other characteristics: prototype (CR 719.3b), bestow (CR 702.103b). */
     private fun changesCharacteristics(keyword: arcanum.api.KeywordKind?): Boolean =
         keyword == Keyword.Prototype.Kind || keyword == Keyword.Bestow.Kind
@@ -641,15 +659,16 @@ internal object Legality {
     /** The alternative cost [way] names: its static ability and mechanic, when it exists and its condition holds (CR 118.9). */
     fun alternative(snap: Snapshot, card: ObjectId, way: CastWay, player: PlayerId): Pair<AbilityInstance, Mechanic.AlternativeCost>? {
         val origin = way.alternative ?: return null
-        return alternativeCosts(snap, card, player).firstOrNull { it.first.origin == origin }
+        return alternativeCosts(snap, card, player, way.prototyped).firstOrNull { it.first.origin == origin }
     }
 
     /** The alternative costs [player] may cast a card for, whose conditions hold: [Mechanic.AlternativeCost] in its
      * static abilities, and those another object's static ability gives the spells its controller casts (dsk gaps: "you
      * may pay {0} rather than pay the mana cost for a spell you cast from exile", tested on the card as the spell cast
      * from where it is, CR 601.2a; their origin is [AbilityOrigin.FromAbility] of that ability), each
-     * [Mechanic.AlternativeCost.perTurn] times each turn. */
-    fun alternativeCosts(snap: Snapshot, card: ObjectId, player: PlayerId): List<Pair<AbilityInstance, Mechanic.AlternativeCost>> {
+     * [Mechanic.AlternativeCost.perTurn] times each turn. cr 15: cast [prototyped], those the prototyped spell gets are judged on that spell
+     * (CR 719.3a, 601.3e: "spells with mana value 3 or less"). */
+    fun alternativeCosts(snap: Snapshot, card: ObjectId, player: PlayerId, prototyped: Boolean = false): List<Pair<AbilityInstance, Mechanic.AlternativeCost>> {
         if (snap.state.obj(card) == null) return emptyList()
         // reaudit cr 10, CR 109.5: "you" of its own condition ("if an opponent lost life this turn") is the player casting it, not its owner
         val you = snap.board.controller(card)?.takeIf { snap.state.obj(card)?.zone == Zone.Stack } ?: player
@@ -658,6 +677,13 @@ internal object Legality {
             if (static.condition != null && !snap.evaluator(you, self = card).holds(static.condition!!)) return@flatMap emptyList()
             static.mechanics.filterIsInstance<Mechanic.AlternativeCost>().map { inst to it }
         }
+        return own + spellAlternatives(if (prototyped) asCast(snap.state, player, card, 0, faceDown = false, Keyword.Prototype.Kind)
+            ?.let { (state, spell) -> Snapshot(state) to spell } ?: return own else snap to card, player)
+    }
+
+    /** The alternative costs other objects and effects give the spell [cast] on its board ([alternativeCosts]). */
+    private fun spellAlternatives(cast: Pair<Snapshot, ObjectId>, player: PlayerId): List<Pair<AbilityInstance, Mechanic.AlternativeCost>> {
+        val (snap, card) = cast
         // dsk gaps
         val granted = snap.view[card]?.mechanics.orEmpty().mapNotNull { applied ->
             val m = applied.mechanic as? Mechanic.AlternativeCost ?: return@mapNotNull null
@@ -682,7 +708,7 @@ internal object Legality {
             AbilityInstance(Ability.Static(listOf(m), affects = arcanum.api.Affected.Objects(arcanum.api.Objects.Self)),
                 AbilityOrigin.FromEffect(id, effect.mechanics.indexOf(m), 0)) to m
         }
-        return own + granted + next
+        return granted + next
     }
 
     /** The use count key of a granted alternative cost with a limit each turn, kept on the granting object. */

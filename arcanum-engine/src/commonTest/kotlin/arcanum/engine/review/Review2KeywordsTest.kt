@@ -480,8 +480,8 @@ class Review2KeywordsTest {
         assertTrue(Engine.options(state, alice.id).any { it is Input.Cast && it.card == card(chorus) })
     }
 
-    /** Miracle comes up as the card is drawn: its controller may cast it for the miracle cost (sos: no longer by hand). */
-    // CR 702.94a
+    /** Miracle comes up as the card is drawn: its controller may reveal it, then cast it for the miracle cost (sos: no longer by hand). */
+    // CR 702.94a: the reveal is a choice made as the card is drawn (war fixes: it used to trigger without one), its trigger follows it
     @Test
     fun miracleIsOfferedAsItIsDrawn() = scenario {
         val wonder = Cards.invent("Review Sudden Wonder", "{3}{W}", "Sorcery", "Draw two cards.\nMiracle {W}")
@@ -489,6 +489,8 @@ class Review2KeywordsTest {
         alice.library(wonder)
         turn(number = 2, active = bob)
         advanceTo(TurnStep.Draw, turn = 3)
+        assertEquals(alice.id, decision<Decision.ChooseObjects>().player)
+        alice.chooses(wonder)
         allPass()
         expect { alice.hand has wonder }
         assertEquals(alice.id, decision<Decision.May>().player)

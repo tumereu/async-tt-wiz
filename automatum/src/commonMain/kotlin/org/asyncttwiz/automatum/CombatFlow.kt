@@ -545,7 +545,7 @@ object CombatFlow {
     }
 
     /** CMB-044 (CR 509.1d): each staged blocker's share of the costs to block the declaration the lanes hold, [blocks], asks
-     * ([CombatDeclarations.blockCosts]): one for each attacker a cost applies to as it blocks. */
+     * ([CombatDeclarations.blockCosts]): one for each cost that applies to it as it blocks, however many attackers it blocks (CR 509.1d). */
     private fun blockCosts(call: EngineRun, blocks: List<LaneBlock>): Map<String, List<CombatCostShown>> {
         val s = call.working
         val staged = blocks.filter { b -> runCatching { objectOf(s, call.ids, b.blockerId); objectOf(s, call.ids, b.attackerId) }.isSuccess }

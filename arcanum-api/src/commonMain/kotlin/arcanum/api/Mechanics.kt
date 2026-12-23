@@ -981,7 +981,9 @@ sealed interface Modification {
     @Serializable @SerialName("enters-with-abilities") data class EntersWithAbilities(val abilities: List<Ability>) : Modification
     // gtc chunk 12
     /** What the entering permanent is as it enters ("enters … as a Mutant in addition to its other types"): a continuous
-     * effect on it that applies as it enters, so its enters triggers see it (CR 614.1c, 614.12, 611.2e). */
+     * effect on it that applies as it enters, so its enters triggers see it (CR 614.1c, 614.12, 611.2e). With a
+     * [SetPowerToughness] of its own power and toughness ("As ~ enters, it becomes … a 3/3 creature with flying") it is part of
+     * its copiable values (CR 613.2a). */
     @Serializable @SerialName("enters-as") data class EntersAs(val mechanics: List<Mechanic>) : Modification
     /** The event doesn't happen at all ("If you would draw a card, skip that draw instead"). Skipping a step is
      * [Mechanic.SkipStep]; preventing damage is [Mechanic.Prevention] or [Effect.PreventDamage] (CR 615, not 614). */

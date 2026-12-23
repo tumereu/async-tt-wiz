@@ -627,8 +627,9 @@ internal object Legality {
      * from where it is, CR 601.2a; their origin is [AbilityOrigin.FromAbility] of that ability), each
      * [Mechanic.AlternativeCost.perTurn] times each turn. */
     fun alternativeCosts(snap: Snapshot, card: ObjectId, player: PlayerId): List<Pair<AbilityInstance, Mechanic.AlternativeCost>> {
-        val owner = snap.state.obj(card)?.owner ?: return emptyList()
-        val you = snap.board.controller(card) ?: owner
+        if (snap.state.obj(card) == null) return emptyList()
+        // reaudit cr 10, CR 109.5: "you" of its own condition ("if an opponent lost life this turn") is the player casting it, not its owner
+        val you = snap.board.controller(card)?.takeIf { snap.state.obj(card)?.zone == Zone.Stack } ?: player
         val own = snap.view[card]?.characteristics?.abilities.orEmpty().flatMap { inst ->
             val static = inst.ability as? Ability.Static ?: return@flatMap emptyList()
             if (static.condition != null && !snap.evaluator(you, self = card).holds(static.condition!!)) return@flatMap emptyList()

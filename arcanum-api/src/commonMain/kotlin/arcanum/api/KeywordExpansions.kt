@@ -320,7 +320,9 @@ object KeywordExpansions {
             Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
                 modify = listOf(Modification.AsEnters(listOf(Step.Do(Effect.CreateDelayedTrigger(
                     Trigger.On(EventPattern.StepBegins(TurnStep.End, whose = PlayerFilter.Any)), warpExile))))))),
-                condition = Condition.Paid(Keyword.Warp.Kind, times = 1, of = Objects.Self), affects = Affected.Objects(Objects.Self)),
+                condition = Condition.Paid(Keyword.Warp.Kind, times = 1, of = Objects.Self), affects = Affected.Objects(Objects.Self),
+                // reaudit cr 10: it functions on the Stack (CR 702.185a): a permanent that will have no abilities is exiled all the same (614.12)
+                functionsIn = listOf(Zone.Stack)),
         )
         // eoe: CR 702.184a: "Tap another untapped creature you control: Put a number of charge counters on this permanent equal to the
         // tapped creature's power. Activate only as a sorcery." (or another number a static ability says, 702.184c)

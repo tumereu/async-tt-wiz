@@ -387,6 +387,7 @@ fun pileAreas(piles: Decision.Piles): List<PileArea> = if (piles.secondFaceDown)
 fun PileChoiceSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.ChooseOption, piles: Decision.Piles) {
     val viewer = LocalChoiceFrame.current.viewer
     val inspector = remember(decision.id) { ChoiceInspector() }
+    val locate = LocalBoardLocate.current
     val areas = remember(decision.id) { pileAreas(piles) }
     fun cardsOf(area: PileArea) = area.cards.map { id ->
         // A face-down pile's cards stay hidden, whoever looks (only the one who separated them has seen them)
@@ -417,7 +418,9 @@ fun PileChoiceSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard
                         }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (card in cards) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = {},
+                        // STK-262: a permanent of a pile (piles of permanents) flashes on the battlefield at a tap
+                        for (card in cards) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key,
+                            tap = { if (!area.faceDown) locate.flashOnBattlefield(card.cardId, "a card of the pile ${area.label}") },
                             hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved))
                         if (cards.isEmpty()) Text("No cards", fontSize = 11.sp, color = Color(0xff4b5a5f))
                     }
@@ -451,16 +454,19 @@ fun amongOthers(flow: FlowQuestions, decision: Decision.ChooseObjects): List<Obj
 }
 
 /** STK-056: a search's "Other cards": the searched zone's cards it can't find, drawn as cards, dimmed and not selectable
- * (a tap does nothing); holding one inspects it. The same for a choice from among a group's cards (STK-224). */
+ * (a tap only flashes one that is on the battlefield, STK-262); holding one inspects it. The same for a choice from among a group's cards
+ * (STK-224). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OtherCards(cards: List<ChoiceCardData>, inspector: ChoiceInspector) {
+    val locate = LocalBoardLocate.current
     WishPanelCards(cards.size, choiceCardSize().first, 6.dp)
     Text("Other cards", Modifier.semantics { heading() }, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
         color = Color(0xff4b5a5f))
     FlowRow(Modifier.semantics { contentDescription = "Other cards, ${cards.size}" }, horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (card in cards) ChoiceCardFace(card, Modifier.alpha(.55f).choiceCardGestures(card.key, tap = {},
+        for (card in cards) ChoiceCardFace(card, Modifier.alpha(.55f).choiceCardGestures(card.key,
+            tap = { locate.flashOnBattlefield(card.cardId, "one of the other cards") },
             hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved))
     }
 }
@@ -480,25 +486,30 @@ fun LegendRuleSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard
     ChoiceInspection(inspector, play, viewer)
 }
 
-/** Cards to pick from (I-D48): a tap chooses or unchooses one ([toggle]), the chosen ones ringed; holding inspects. */
+/** Cards to pick from (I-D48): a tap chooses or unchooses one ([toggle]), the chosen ones ringed, and flashes a card on the battlefield
+ * there (STK-262: the legend rule's); holding inspects. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CardPicks(cards: List<ChoiceCardData>, chosen: List<String>, inspector: ChoiceInspector, toggle: (String) -> Unit) {
+    val locate = LocalBoardLocate.current
     // WEB-082 (prod report YFJWGG): on the desktop table the overlay widens for all of them in a row
     WishPanelCards(cards.size, choiceCardSize().first, 6.dp)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (card in cards) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = { toggle(card.key) },
+        for (card in cards) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key,
+            tap = { toggle(card.key); locate.flashOnBattlefield(card.cardId, "a card to pick") },
             hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), selected = card.key in chosen,
             badge = chosen.indexOf(card.key).takeIf { it >= 0 && chosen.size > 1 }?.let { "${it + 1}" })
     }
 }
 
 /** A row of a choice about a card (a trigger, a replacement effect, a share of a division): its card, small, then
- * [content]; holding the card inspects it. */
+ * [content]; holding the card inspects it, a tap flashes it on the battlefield while it is there (STK-262). */
 @Composable
 fun CardRow(card: ChoiceCardData?, inspector: ChoiceInspector, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    val locate = LocalBoardLocate.current
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (card != null) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = {}, hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), small = true)
+        if (card != null) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = { locate.flashOnBattlefield(card.cardId, "a choice's row") },
+            hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), small = true)
         content()
     }
 }

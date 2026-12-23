@@ -115,7 +115,8 @@ object TestCards {
     /** Makes a token copy of itself as it enters (when cast), drawn with a picture of its own (an invented art id). */
     val twin = card("Ember Twin", "Creature — Elemental", "{R}", "When this creature enters, if you cast it, create a token that's a copy of it.",
         "2", "1", scryfallId = UUID.nameUUIDFromBytes("e2e/art/Ember Twin".encodeToByteArray()).toString())
-    /** Two different enters triggers (STK-030, STK-185: their order is always asked). */
+    /** Two different enters triggers (STK-030, STK-185: their order is asked in Normal and Control; Quick puts them on unasked, either
+     * order ending the same, owner 2026-12-23). */
     val twinherald = card("Ember Twinherald", "Creature — Elemental", "{R}",
         "When this creature enters, you gain 1 life.\nWhen this creature enters, draw a card.", "1", "1")
     /** An X spell (STK-023, STK-138): X damage to any target, X paid by its caster's mana. */
@@ -652,11 +653,13 @@ object TestCards {
 
     /** Autoplay (owner 2026-12-06): a free enchantment whose "you may" its owner answers in the other player's turn. */
     val watcher = card("Ember Watcher", "Enchantment", "{0}", "Whenever an opponent casts a spell, you may gain 1 life.")
-    /** Problem report YHQ8WZ: a free enchantment with two triggers on the other player's cast, their order asked in that player's event. */
+    /** Problem report YHQ8WZ: a free enchantment with triggers on the other player's cast, their order asked in that player's event (in
+     * Quick too: which card that player draws and which they mill depends on it, STK-185). */
     val sentinel = card("Ember Sentinel", "Enchantment", "{0}", "Whenever an opponent casts a spell, you gain 1 life.\n" +
-        "Whenever an opponent casts a spell, each opponent loses 1 life.")
-    /** Autoplay: a free creature with two different enter triggers to order. */
-    val twinkin = card("Ember Twinkin", "Creature — Elemental", "{0}", "When this creature enters, you gain 1 life.\nWhen this creature enters, draw a card.", "1", "1")
+        "Whenever an opponent casts a spell, each opponent draws a card.\nWhenever an opponent casts a spell, each opponent mills a card.")
+    /** Autoplay: a free creature with two different enter triggers to order (in Quick too: which card is drawn and which milled depends
+     * on it, STK-185). */
+    val twinkin = card("Ember Twinkin", "Creature — Elemental", "{0}", "When this creature enters, draw a card.\nWhen this creature enters, mill a card.", "1", "1")
     /** Autoplay: a free creature whose trigger joins another creature's enter triggers (a group's superset). */
     val greeter = card("Ember Greeter", "Creature — Elemental", "{0}", "Whenever another creature you control enters, you gain 1 life.", "1", "1")
 
@@ -690,6 +693,9 @@ object TestCards {
     val onlooker = card("Ember Onlooker", "Enchantment", "{0}", "Whenever a creature enters, you may gain 1 life.")
     /** The other player's "you may" whenever a land enters. */
     val surveyor = card("Ember Surveyor", "Enchantment", "{0}", "Whenever a land enters, you may gain 1 life.")
+    /** STK-183 (owner, 2026-12-23): a free enchantment whose one ability triggers once for each attacking creature, about that creature:
+     * their order is asked (CR 603.3b), in Normal and Control. */
+    val gale = card("Wearying Gale", "Enchantment", "{0}", "Whenever a creature attacks, it gets -1/-0 until end of turn.")
 
     val all: List<TestCard> by lazy {
         TestCards::class.java.declaredFields.filter { TestCard::class.java.isAssignableFrom(it.type) }

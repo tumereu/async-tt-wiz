@@ -24,8 +24,9 @@ class TriggerSourceLeftTest : E2e() {
     // STK-030, STK-183, CR 603.3b, CR 608.2h: a trigger whose source has left the battlefield is listed by that source's name and the
     // trigger's own text, as the other trigger is
     @Test fun aTriggerOfALeftSourceShowsItsSourceAndText() {
+        // STK-185 (owner, 2026-12-23): Normal asks their order (Quick would put two life gains, alike in either order, on unasked)
         startGame(TestDeck("Mourners", listOf(TestCards.mountain to 10, TestCards.altar to 10, TestCards.martyr to 10, TestCards.mourner to 10)),
-            TestDeck.glimmers(),
+            TestDeck.glimmers(), aliceSettings = org.asyncttwiz.protocol.game.PlaySettings(mode = org.asyncttwiz.protocol.game.ResponseMode.Normal),
             deal = { a, _ -> hand(a).let { h -> listOf("Ember Altar", "Ember Martyr", "Ember Mourner").all { it in h } } })
         bothOpen()
         bothKeep(bobAway = false)

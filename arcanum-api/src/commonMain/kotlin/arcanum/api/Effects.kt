@@ -304,6 +304,10 @@ sealed interface Effect {
         /** "Flip a coin until you lose a flip" (CR 705): one coin after another, as long as each is won; [bind] then names all of them, read
          * with [Value.FlipsWon] (the flips won before the lost one) and [Value.FlipsLost] (one). */
         val untilLost: Boolean = false,
+        // cr 12
+        /** One coin for each of these objects, all flipped together ("flip a coin for each creature", CR 705.1), instead of [count]:
+         * [headsBind] and [tailsBind] name the objects whose coin came up heads (or was won) and tails (or was lost). */
+        val forEach: Objects? = null, val headsBind: String? = null, val tailsBind: String? = null,
     ) : Effect
     /** Exchange control of [first] and [second] (CR 701.12); nothing happens unless both can be exchanged (701.12a). */
     @Serializable @SerialName("exchange-control") data class ExchangeControl(val first: Objects, val second: Objects) : Effect

@@ -27,7 +27,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
- * STK-262 (owner, 2026-12-23): revealing a card as it is drawn is a yes or no about that one card (cards are drawn one at a time,
+ * STK-265 (owner, 2026-12-23): revealing a card as it is drawn is a yes or no about that one card (cards are drawn one at a time,
  * CR 121.2): miracle's "You may reveal this card as you draw it." with the drawn card at the panel's right, and a permanent's "You may
  * reveal the first card you draw each turn as you draw it." with that permanent there and the drawn card under "About:". Alice's deck is
  * invented Ember Epiphanies (miracle {R}); in the second test an Ember Oracle-Priest (God-Eternal Kefnet's wording) is on her battlefield.
@@ -82,7 +82,7 @@ class RevealAsDrawnPanelTest {
         return assertIs(kit.state().pending?.decision)
     }
 
-    // STK-262, CR 702.94a: miracle's reveal is a yes or no about the card drawn, the card at the panel's right; Yes reveals it and its
+    // STK-265, CR 702.94a: miracle's reveal is a yes or no about the card drawn, the card at the panel's right; Yes reveals it and its
     // trigger follows
     @Test fun miraclesRevealIsAYesOrNoAboutTheCardDrawn() {
         val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(aliceCards = listOf(Choices.EPIPHANY))))
@@ -105,7 +105,7 @@ class RevealAsDrawnPanelTest {
             "revealed: the miracle trigger follows (${kit.state().stack}, $after)")
     }
 
-    // STK-262, CR 701.20a, 701.20c: a permanent's "You may reveal the first card you draw each turn as you draw it." asks of the same one card
+    // STK-265, CR 701.20a, 701.20c: a permanent's "You may reveal the first card you draw each turn as you draw it." asks of the same one card
     // after miracle's own: the permanent at the right, the card drawn under "About:"
     @Test fun aPermanentsRevealAsksAboutTheCardDrawn() {
         val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(aliceCards = listOf(Choices.EPIPHANY), aliceHand = listOf(Choices.PRIEST))))

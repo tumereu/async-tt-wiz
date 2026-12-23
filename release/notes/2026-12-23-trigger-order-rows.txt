@@ -1,0 +1,1 @@
+2: When one card triggers several times at once, each of those triggers in the list to order now shows what it is about: the creature, the player or the amount.

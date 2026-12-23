@@ -302,7 +302,17 @@ data class Instructions(
     /** Replacements of this spell's or ability's own effects, applied only while it resolves and chosen before other
      * replacements ("Counter target spell. If that spell is countered this way, exile it instead", CR 614.15, 616.1a). */
     val replacements: List<Mechanic.Replacement> = emptyList(),
+    // grn fixes
+    /** Choices a spell or activated ability announces after its modes and announced values and before its targets, which depend on them
+     * ("Return X target creatures of the creature type of your choice": the type first, CR 601.2b, 601.2c); see [AnnouncedChoice]. */
+    val announcedChoices: List<AnnouncedChoice> = emptyList(),
 )
+
+/** A choice announced as a spell is cast or an ability activated, before its targets (CR 601.2c): [choice] (a creature type, or objects),
+ * made by its controller, kept with the Stack item under [bind], which its target filters and its resolution read ([SubtypeRef.Chosen]); a
+ * target that no longer matches as it resolves is illegal (CR 608.2b). A copy has the same choice (CR 707.10). */
+@Serializable
+data class AnnouncedChoice(val choice: Choice, val bind: String)
 
 /** "Choose one —" (CR 700.2). */
 @Serializable
@@ -445,8 +455,8 @@ sealed interface Step {
      * chosen only if it can be paid in full (CR 601.2h, 118.3); a draw can always be chosen, even from an empty library
      * (CR 121.3); mana abilities are allowed (CR 608.2g). [steps] chosen count as done only when they did something (an
      * object moved, a card drawn, a counter put; "if you do" asks whether the action was performed, CR 608.2c), else
-     * the outcome is couldn't pay. [bind] names the outcome: paid, declined or couldn't pay, read
-     * with [Condition.Did] and [Condition.CouldNot]. Any "you may X. If you do" is a Pay; [May] is for "you may X"
+     * the outcome is couldn't pay; damage the player had dealt counts as done even when it is prevented or replaced (grn fixes,
+     * CR 118.12). [bind] names the outcome: paid, declined or couldn't pay, read with [Condition.Did] and [Condition.CouldNot]. Any "you may X. If you do" is a Pay; [May] is for "you may X"
      * alone. "[Do Y] unless [player] pays [cost]" (CR 118.12a) and "you may pay [cost]. If you don't, [do Y]" are both
      * a Pay by that player followed by `If(Not(Did(bind)), then = [Y])`: one shape for both. */
     @Serializable @SerialName("pay") data class Pay(

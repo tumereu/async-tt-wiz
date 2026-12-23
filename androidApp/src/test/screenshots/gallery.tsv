@@ -672,4 +672,6 @@ number	item	screenshot	catalog	decisions	sequence
 1064	Scoreboard option B (mockup): the score bar, dark	scoreboard-options/b-dark.png	LOB-284		Scoreboard options (mockups)
 1065	Scoreboard option C (mockup): a compact pill, a dot for each game won, light	scoreboard-options/c-light.png	LOB-284		Scoreboard options (mockups)
 1066	Scoreboard option C (mockup): the compact pill, dark	scoreboard-options/c-dark.png	LOB-284		Scoreboard options (mockups)
-1067	Revealing a miracle card as it is drawn: a yes or no about that card, the drawn card at the panel's right, No and Yes	engine/reveal-as-drawn.png	STK-262 STK-030	May
+1070	Question: order triggers, each row showing what its trigger is about	questions/trigger-order-about.png	STK-183	OrderTriggers	Trigger order: what each is about
+1071	A tap on a row's card: the panel steps aside and the card blinks on the battlefield	questions/trigger-order-flash.png	STK-262		Trigger order: what each is about
+1072	Revealing a miracle card as it is drawn: a yes or no about that card, the drawn card at the panel's right, No and Yes	engine/reveal-as-drawn.png	STK-265 STK-030	May

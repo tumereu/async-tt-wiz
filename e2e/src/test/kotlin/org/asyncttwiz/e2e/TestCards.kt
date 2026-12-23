@@ -637,6 +637,10 @@ object TestCards {
         TestFace("Phyrexian", "Token Artifact Creature — Phyrexian", power = "0", toughness = "0")),
         layout = "double_faced_token", token = true, scryfallId = UUID.nameUUIDFromBytes("e2e/art/Incubator".encodeToByteArray()).toString())
 
+    /** Problem reports GNSKNT, 8BQ8T5: a sorcery with foretell (CR 702.143a), foretold for {2} and cast from exile for its foretell cost. */
+    val forewarning = card("Ember Forewarning", "Sorcery", "{3}{R}", "You gain 3 life.\nForetell {2} (During your turn, you may pay {2} and exile " +
+        "this card from your hand face down. Cast it on a later turn for its foretell cost.)")
+
     /** SYS-072 (problem reports YGBZ39, X9232L, Z88YNY, G7ME9B): a free sorcery making a Young Hero Role (CR 111.10r), and the token record
      * of two Roles it is drawn with, as Role tokens are printed (one picture, a Role at each end, the second upside down: MTGJSON's "flip"
      * layout), the Young Hero its second half only (rules-defined names, CR 111.10j, 111.10r; a picture id of our own). */

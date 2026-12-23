@@ -3689,6 +3689,11 @@ internal class Sentences(
             return arcanum.api.Trigger.On(listOf(EventPattern.CountersRemoved(ObjectFilter.Is(Objects.Self), Counters.kind(m.groupValues[1]) ?: return null)),
                 oneOrMore = true) to onlyIf
         }
+        // war fixes: God-Eternal Kefnet: "you reveal an instant or sorcery card this way": a reveal the static ability printed before it made
+        // (linked, CR 603.11, 607.2h), once for each card (CR 701.20a)
+        War.YOU_REVEAL_THIS_WAY.matchEntire(events)?.let { m ->
+            return arcanum.api.Trigger.On(EventPattern.Reveal(Filters.noun(m.groupValues[1]) ?: return null, PlayerFilter.You, thisWay = true)) to onlyIf
+        }
         // stx chunk 07: Uvilda's granted "When the last refine counter is removed from this card" (part of the event, CR 702.63a's wording)
         Stx.LAST_COUNTER_REMOVED_FROM.matchEntire(events)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
             return arcanum.api.Trigger.On(EventPattern.CountersRemoved(ObjectFilter.Is(Objects.Self), Counters.kind(m.groupValues[1]) ?: return null, last = true)) to onlyIf
@@ -6101,6 +6106,12 @@ internal class Sentences(
 
     /** war: single-sentence effects; regexes in [War]. */
     private fun warEffect(sentence: String, context: Context): List<Step>? {
+        // war fixes: God-Eternal Kefnet: "copy that card and you may cast the copy." in a trigger on a revealed card: a copy of that card made where
+        // it is, cast as the ability resolves if its controller chooses, paying its costs (CR 707.12, 707.12a); one not cast ceases to exist (CR 704.5e)
+        War.COPY_THAT_CARD_AND_MAY_CAST.matchEntire(sentence)?.takeIf { context.event is EventPattern.Reveal }?.let {
+            return listOf(Step.Do(Effect.CopyCard(Objects.EventObject(EventRole.Object), owner = Players.You, bind = "copy")),
+                Step.May(listOf(Step.Do(Effect.Cast(Objects.Bound("copy"), PlayKind.Cast, caster = Players.You))), player = Players.You))
+        }
         // war chunk 06: Single Combat: "Each player chooses a creature or planeswalker they control, then sacrifices the rest.": "the rest" are the
         // other permanents of that kind the player controls; each player chooses in turn order, then all of them are sacrificed at once (CR 101.4,
         // 701.21a), as mh3's "chooses … from among …, then sacrifices the rest"
@@ -6283,6 +6294,14 @@ internal class Sentences(
 
     /** war: lines that are more than one ability. */
     private fun warMulti(line: String): List<Ability>? {
+        // war fixes: God-Eternal Kefnet: "You may reveal the first card you draw each turn as you draw it. Whenever you reveal an instant or sorcery
+        // card this way, …": a static ability and the triggered ability printed with it in one paragraph, linked: the trigger sees only reveals
+        // the static made (CR 603.11, 607.2h, 701.20a)
+        War.REVEAL_FIRST_DRAW_THEN.matchEntire(line)?.let { m ->
+            val trigger = line(m.groupValues[1]) as? Ability.Triggered ?: return null
+            if (((trigger.trigger as? arcanum.api.Trigger.On)?.events?.singleOrNull() as? EventPattern.Reveal)?.thisWay != true) return null
+            return listOf(Ability.Static(listOf(Mechanic.RevealFirstDraw), affects = Affected.Players(Players.You)), trigger)
+        }
         // war chunk 14: Kaya, Bane of the Dead: "Your opponents and permanents your opponents control with hexproof can be the targets of spells
         // and abilities you control as though they didn't have hexproof." Players can have hexproof too (CR 702.11c), and hexproof from a
         // quality is hexproof (702.11e): one static on the opponents and one on their permanents with hexproof, as m19's effect for a turn
@@ -6334,6 +6353,15 @@ internal class Sentences(
 
     /** war: sentences that change the steps before them. */
     private fun warModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        // war fixes: God-Eternal Kefnet: "That copy costs {2} less to cast." after "you may cast the copy": a change to the total cost of that cast
+        // (CR 601.2f, 118.7)
+        War.THAT_COPY_COSTS_LESS.matchEntire(sentence)?.let { m ->
+            val may = steps.lastOrNull() as? Step.May ?: return@let
+            val cast = (may.steps.singleOrNull() as? Step.Do)?.effect as? Effect.Cast ?: return@let
+            if (cast.objects != Objects.Bound("copy") || cast.costChange != null) return@let
+            val less = arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[1]) ?: return@let, Value.Fixed(1))
+            return steps.dropLast(1) + may.copy(steps = listOf(Step.Do(cast.copy(costChange = less))))
+        }
         // war chunk 06: Gideon's Triumph: "If you control a Gideon planeswalker, that player sacrifices two of those creatures of their choice instead."
         // after "Target opponent sacrifices a creature of their choice that attacked or blocked this turn.": the same player chooses that many of the
         // same kind of permanent instead of one (as many as there are when fewer, CR 701.21a, 609.3); the condition is checked as it resolves

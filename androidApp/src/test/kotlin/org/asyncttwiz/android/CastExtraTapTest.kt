@@ -39,8 +39,8 @@ class CastExtraTapTest {
     private fun withoutGranted(request: org.asyncttwiz.automatum.boundary.CastRequest): org.asyncttwiz.automatum.boundary.CastRequest {
         if (!granted) return request
         return when (val op = request.op) {
-            is org.asyncttwiz.automatum.boundary.CastOp.HandChoice -> request.copy(op = op.copy(times = op.times.drop(1)))
-            is org.asyncttwiz.automatum.boundary.CastOp.Follow -> request.copy(op = op.copy(hand = op.hand?.let { it.copy(times = it.times.drop(1)) }))
+            is org.asyncttwiz.automatum.boundary.CastOp.HandChoice -> request.copy(op = op.copy(times = op.times.drop(1), keys = op.keys?.drop(1)))
+            is org.asyncttwiz.automatum.boundary.CastOp.Follow -> request.copy(op = op.copy(hand = op.hand?.let { it.copy(times = it.times.drop(1), keys = it.keys?.drop(1)) }))
             else -> request
         }
     }

@@ -403,7 +403,7 @@ class CastController(
     /** Automatum works out the hand card's way [way] with the extras paid [times] (the extra's tap [what], made at [tapped]) on [play]. */
     private fun stepExtra(way: Int, times: List<Int>, what: String, tapped: Long, play: TableBoard): Boolean {
         extraStep = ExtraStep(what, tapped, org.asyncttwiz.appui.nanoTime())
-        return step(CastOp.HandChoice(way, times, choices()), play)
+        return step(CastOp.HandChoice(way, times, choices(), keys = handWorked?.extras?.map { it.key }), play)
     }
 
     /** ZON-082, STK-140: [worked] as the panel shows it: the extras' taps still waiting ([PayTap.Extra]) made on it, in order. */
@@ -857,7 +857,7 @@ class CastController(
         if (f.gameId != play.gameId) return
         if (f.board === play.board) return
         // ZON-082, STK-140: with the extras Automatum worked out; the extras' taps still waiting are made after it ([nextTap])
-        step(CastOp.Follow(choices(), handWorked?.let { HandChoiceWire(it.way, it.times) }), play)
+        step(CastOp.Follow(choices(), handWorked?.let { HandChoiceWire(it.way, it.times, it.extras.map { e -> e.key }) }), play)
     }
 
     /**

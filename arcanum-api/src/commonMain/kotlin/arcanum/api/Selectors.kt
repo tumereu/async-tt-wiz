@@ -332,6 +332,11 @@ sealed interface ObjectFilter {
     /** The card designated as the commander of a player matching [players], or the permanent or spell it is ("your commander", CR 903.3:
      * the designation stays with the card in every zone). In a game without commanders nothing matches. */
     @Serializable @SerialName("commander-of") data class CommanderOf(val players: PlayerFilter) : ObjectFilter
+    // war
+    /** Something happened to it during the current combat phase, in [role] of the event when given, as [ThisTurn] judges it: "creature card in
+     * your graveyard that wasn't put there this combat" is the [EventRole.After] object of a zone change to a graveyard since this combat
+     * phase's beginning of combat step began (CR 506.1, 400.7). Nothing matches outside a combat phase. */
+    @Serializable @SerialName("this-combat") data class ThisCombat(val event: EventPattern, val role: EventRole? = null) : ObjectFilter
 }
 
 /** A subtype written out, or the one chosen under [Chosen.key] (a choice of this resolution or remembered on the source,

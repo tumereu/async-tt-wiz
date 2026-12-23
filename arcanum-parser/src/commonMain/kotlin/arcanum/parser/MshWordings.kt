@@ -314,15 +314,19 @@ internal object MshPhrases {
                 ObjectFilter.Or(listOf(Filters.noun(m.groupValues[2]) ?: return null, Filters.noun(m.groupValues[3]) ?: return null)))
         }
         // msh chunk 08: "permanent card in your graveyard that was put there from anywhere this turn"
+        // war chunk 06: Storrev, Devkarin Lich: "creature or planeswalker card in your graveyard that wasn't put there this combat" (the card the
+        // zone change put there, CR 400.7; since this combat phase began, CR 506.1)
         PUT_THERE_THIS_TURN.matchEntire(phrase)?.let { m ->
-            return Filters.all(Filters.noun(m.groupValues[1]) ?: return null,
-                ObjectFilter.ThisTurn(EventPattern.ZoneChange(ObjectFilter.Any, to = Zone.Graveyard), role = arcanum.api.EventRole.After))
+            val put = EventPattern.ZoneChange(ObjectFilter.Any, to = Zone.Graveyard)
+            val happened = if (m.groupValues[3] == "combat") ObjectFilter.ThisCombat(put, role = arcanum.api.EventRole.After)
+                else ObjectFilter.ThisTurn(put, role = arcanum.api.EventRole.After)
+            return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, if (m.groupValues[2] == "wasn't") ObjectFilter.Not(happened) else happened)
         }
         return null
     }
     private val ATTACKING_ALONE = Regex("""(.+) that's attacking alone""")
     private val NON_A_OR_B = Regex("""(non\w+) (artifact|creature|enchantment|land|planeswalker) or (artifact|creature|enchantment|land|planeswalker)""")
-    private val PUT_THERE_THIS_TURN = Regex("""(.+) that was put there from anywhere this turn""")
+    private val PUT_THERE_THIS_TURN = Regex("""(.+) that (was|wasn't) put there (?:from anywhere )?this (turn|combat)""")
 
     /** The number of [color] mana symbols in [of]'s mana cost (CR 107.4). */
     fun manaSymbols(color: Color, of: Objects): Value = Value.Of(NumericProperty.ManaSymbols(color), of, Combine.Single)

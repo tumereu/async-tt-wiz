@@ -9,6 +9,7 @@ import org.asyncttwiz.protocol.game.ResponseMode
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * Owner, 2026-11-06: with the default response mode (Auto-skip) Alice's device put her two different enters triggers on
@@ -20,7 +21,7 @@ class TriggerOrderTest : E2e() {
     private val life = "Trigger: When this creature enters, you gain 1 life."
     private val draw = "Trigger: When this creature enters, draw a card."
 
-    // STK-030, STK-185, STK-183, STK-036, STK-172, SYS-063, CR 603.3b: the order of two different triggers is asked in Auto-skip too, as a list
+    // STK-030, STK-185, STK-183, STK-036, STK-172, SYS-063, STK-176, CR 603.3b: the order of two different triggers is asked in Auto-skip too, as a list
     // dragged into the order they resolve
     @Test fun twoTriggersAreOrderedInAutoSkip() {
         startGame(TestDeck.thirds(TestCards.twinherald), deal = { a, _ -> "Mountain" in hand(a) && "Ember Twinherald" in hand(a) })
@@ -41,6 +42,12 @@ class TriggerOrderTest : E2e() {
             dragRowUp(alice, life)
         }
         waitUntil("the life trigger at the top") { alice.rowTop(life) < alice.rowTop(draw) }
+        // STK-176: the eye hides the panel to look at the board; shown again, the order is as she arranged it
+        alice.tap("Hide Automatum panel")
+        waitUntil("the panel hidden") { !alice.shows(hasContentDescription(life)) && alice.showsControl("Show Automatum panel") }
+        alice.tap("Show Automatum panel")
+        waitUntil("the panel shown again") { alice.shows(hasContentDescription(life)) }
+        assertTrue(alice.rowTop(life) < alice.rowTop(draw), "the life trigger still at the top")
         val order = alice.state.pending!!.decision as Decision.OrderTriggers
         fun index(words: String) = order.triggers.single { words in it.text.orEmpty() }.index
         alice.text("OK").performClick()

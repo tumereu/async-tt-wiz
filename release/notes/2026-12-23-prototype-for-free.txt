@@ -1,0 +1,1 @@
+3: A card with prototype can now be cast prototyped when something lets you cast it for free or for another cost, and you choose which way to cast it. Cards given escape by another card now count as having escaped. Prepared creatures that phase out and in, copies of prepare spells, and lore counters put on several Sagas at once now follow the rules too.

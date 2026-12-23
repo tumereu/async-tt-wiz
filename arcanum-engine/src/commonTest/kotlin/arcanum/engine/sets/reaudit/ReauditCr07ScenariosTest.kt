@@ -396,4 +396,22 @@ class ReauditCr07ScenariosTest {
         expect { alice.hand.names shouldBe listOf("Island") }
         assertFalse(state.player(alice.id).lost)
     }
+
+    private val scouring = Cards.invent("Grave Scouring C07", "{B}", "Instant", "Exile target card from a graveyard.", null)
+
+    // CR 700.11: the permanent card put into the graveyard needn't still be there: the Bear exiled from it afterwards still made Alice descend
+    @Test
+    fun aDescendStillCountsOnceTheCardLeftTheGraveyard() = scenario(players = 3) {
+        alice.battlefield(lantern, bear)
+        alice.hand(sparkLash, scouring)
+        alice.library("Island")
+        alice.castsWithoutCosts(sparkLash, target = bear)
+        playOut()
+        alice.castsWithoutCosts(scouring, target = bear)
+        playOut()
+        expect { alice.exile has bear }
+        advanceTo(TurnStep.End)
+        playOut()
+        expect { alice.hand.names shouldBe listOf("Island") }
+    }
 }

@@ -1,5 +1,6 @@
 package org.asyncttwiz.e2e
 
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import arcanum.api.TurnStep
 import org.junit.Test
@@ -7,11 +8,13 @@ import kotlin.test.assertTrue
 
 /**
  * Owner, 2026-11-26: while you declare attackers, every creature of the other player shows the violet combat keyword badges the
- * attackers' copies show, to gauge the blockers. Bob plays a Cinder Lark (flying) in his turn; in hers Alice plays one too and
- * goes to combat: Bob's Lark on his battlefield shows "flying" before she stages anything, and holding the badge inspects his Lark.
+ * attackers' copies show, to gauge the blockers; owner, 2026-12-23: from the declaration of attackers until the combat ends every
+ * creature on both battlefields does. Bob plays a Cinder Lark (flying) in his turn; in hers Alice plays one too and goes to combat:
+ * Bob's Lark on his battlefield and hers on hers show "flying" before she stages anything, and holding his badge inspects his Lark.
  */
 class OpponentCombatBadgesTest : E2e() {
-    // CMB-064, TBL-240, TBL-104: Bob's Lark shows its flying badge while Alice declares attackers; holding it inspects the Lark
+    // CMB-064, TBL-240, TBL-104: Bob's Lark shows its flying badge while Alice declares attackers, as her own Lark does; holding his
+    // inspects his Lark
     @Test fun theOtherPlayersCreaturesShowTheirCombatKeywordsWhileYouDeclareAttackers() {
         startGame(TestDeck.larks(), TestDeck.larks(), bobStarts = true,
             deal = { a, b -> "Mountain" in hand(a) && "Cinder Lark" in hand(a) && "Mountain" in hand(b) && "Cinder Lark" in hand(b) })
@@ -39,10 +42,12 @@ class OpponentCombatBadgesTest : E2e() {
         }
         alice.combatWorkedOut(this)
         val field = alice.battlefieldBounds(bob)
-        waitUntil("Bob's Lark showing its flying badge on his battlefield: ${alice.screen()}") {
-            alice.nodes(hasContentDescription("flying")).fetchSemanticsNodes().singleOrNull()?.let { field.contains(it.boundsInRoot.center) } == true
+        fun badges() = alice.nodes(hasContentDescription("flying")).fetchSemanticsNodes()
+        waitUntil("both Larks showing their flying badges, Bob's on his battlefield: ${alice.screen()}") {
+            badges().let { all -> all.size == 2 && all.count { field.contains(it.boundsInRoot.center) } == 1 }
         }
-        holding(alice.node(hasContentDescription("flying"))) {
+        val his = badges().single { field.contains(it.boundsInRoot.center) }
+        holding(alice.node(SemanticsMatcher("Bob's Lark's flying badge") { it.id == his.id })) {
             assertTrue(alice.shows(hasContentDescription("Card inspection content")) &&
                 alice.shows(hasContentDescription("Card image: Cinder Lark")), "Bob's Lark inspected: ${alice.screen()}")
         }

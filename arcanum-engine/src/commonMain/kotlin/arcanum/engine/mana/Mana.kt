@@ -726,7 +726,7 @@ internal object Mana {
     /** "Whenever you tap a land for mana, add …" (CR 605.1b) as [player] would get it: what taps it, and what it adds. */
     private class ManaTrigger(val eval: Evaluator, val pattern: arcanum.api.EventPattern.Tap, val productions: List<ManaProduction>)
 
-    private fun manaTriggers(snap: Snapshot, player: PlayerId): List<ManaTrigger> = snap.state.battlefield.flatMap { id ->
+    private fun manaTriggers(snap: Snapshot, player: PlayerId): List<ManaTrigger> = snap.state.phasedIn.flatMap { id ->
         snap.view[id]?.characteristics?.abilities.orEmpty().mapNotNull { inst ->
             val ability = inst.ability as? Ability.Triggered ?: return@mapNotNull null
             if (!arcanum.engine.trigger.Triggers.isManaTrigger(ability)) return@mapNotNull null

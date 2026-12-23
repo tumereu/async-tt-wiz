@@ -553,6 +553,11 @@ sealed interface Choice {
          * for one ("sacrifices an artifact and a land of their choice": an artifact land is the artifact or the land, not both, CR 701.21a;
          * as close to one of each as possible, CR 609.3). [min] and [max] are then that many. */
         val oneEach: List<ObjectFilter>? = null,
+        // cr 08
+        /** "A source of your choice": besides the objects matching [filter], any object referred to by an object on the Stack, by a prevention or
+         * replacement effect waiting to apply or by a delayed triggered ability waiting to trigger, even one that has left the zone it was in
+         * (CR 609.7a). A permanent spell chosen stands for the permanent it becomes too. */
+        val orReferredTo: Boolean = false,
     ) : Choice
     /** [property] of the chosen objects added up, at most [atMost] ([Objects.totalAtMost]). */
     @Serializable data class TotalLimit(val property: NumericProperty, val atMost: Value)

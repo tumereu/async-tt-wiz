@@ -1,0 +1,1 @@
+Option B: one score bar, light (a mockup only, the app unchanged): under the lobby's status line a rounded bar with your avatar and "You" at its left end and riley's avatar and name at its right end, each end edged in that player's colour, the score "1 – 1" in big white digits on a teal box in its middle, and "Game 3 · Best of 3" on a small tab under the box.

@@ -8,6 +8,20 @@ fun setupCancellationAllowed(game: GameSummary, actor: String?): Boolean =
     game.lifecycle == GameLifecycle.LOBBY && game.resultNotice == null && (game.inviter.accountId == actor ||
         (game.recipient.accountId == actor && game.invitationState == InvitationState.ACCEPTED))
 
+/**
+ * LOB-026 (owner, 2026-12-23): the words of removing [game] from its lobby: cancelling it while it is unstarted, deleting it
+ * once one of its matches has ended ([GameSummary.matchesPlayed]); its finished matches stay in both players' stats.
+ */
+class SetupRemovalWords(game: GameSummary) {
+    private val played = game.matchesPlayed
+    /** The action's name, in the row's menu, the lobby's header and the dialog's main button. */
+    val action = if (played) "Delete game" else "Cancel game"
+    val icon = if (played) "delete" else "cancel"
+    val title = if (played) "Delete ${game.gameName}?" else "Cancel ${game.gameName}?"
+    val text = if (played) "Removes this game for both players. Its finished matches stay in your stats."
+        else "Removes this unstarted game and its pending invitation."
+}
+
 /** Personal, captured UI intent only. No lifecycle prediction or outcome-as-state. */
 class SetupCancellation {
     var context by mutableStateOf<GameSummary?>(null)

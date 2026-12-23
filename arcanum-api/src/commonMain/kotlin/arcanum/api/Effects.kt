@@ -136,6 +136,10 @@ sealed interface Effect {
         val bind: String? = null,
         // mh3
         val players: Players? = null,
+        // rna
+        /** [amount] in total from among [objects], not from each, the effect's controller picking each counter where there is a choice
+         * ("remove any number of +1/+1 counters from among creatures you control", CR 608.2d); as many as there are when fewer (CR 609.3). */
+        val distributed: Boolean = false,
     ) : Effect
     @Serializable @SerialName("player-counters") data class GivePlayerCounters(val players: Players, val kind: CounterKind, val amount: Value) : Effect
 
@@ -223,8 +227,10 @@ sealed interface Effect {
      * object. Each mechanic that changes characteristics or control locks in its affected objects when created; rule
      * changes keep applying to new objects; numbers, choices ("the colour of your choice") and named objects are fixed
      * at creation (CR 611.2c, 608.2h). Gaining control is [Mechanic.ControlledBy] here. [uses]: a replacement shield that
-     * ends after applying that many times ("the next time …"); the effect object counts down. Giant Growth: +3/+3 to
-     * the target until end of turn. */
+     * ends after applying that many times ("the next time …"); the effect object counts down (rna: also
+     * [Mechanic.AdaptsAsThoughNoCounters], used by the next adapt, CR 701.46a; rna chunk 07b: also [Mechanic.SkipStep], "that player skips
+     * their next untap step": used by each such step of that player it skips, CR 614.10a). Giant Growth: +3/+3 to the target until end of
+     * turn. */
     @Serializable @SerialName("apply") data class ApplyMechanics(
         /** Null for mechanics with their own scope (prevention, replacement, cost change, "damage can't be prevented":
          * Fog, "spells cost {1} more this turn"); they change the rules of the game (CR 611.2c). */
@@ -294,10 +300,19 @@ sealed interface Effect {
          * up heads"): nobody calls the flip, so no player wins or loses it (CR 705.2) and no "whenever you win a coin flip" ability
          * triggers. [bind] then reads heads as won ([Condition.WonFlip], [Value.FlipsWon]) and tails as lost ([Value.FlipsLost]). */
         val called: Boolean = true,
+        // rna
+        /** "Flip a coin until you lose a flip" (CR 705): one coin after another, as long as each is won; [bind] then names all of them, read
+         * with [Value.FlipsWon] (the flips won before the lost one) and [Value.FlipsLost] (one). */
+        val untilLost: Boolean = false,
+        // cr 12
+        /** One coin for each of these objects, all flipped together ("flip a coin for each creature", CR 705.1), instead of [count]:
+         * [headsBind] and [tailsBind] name the objects whose coin came up heads (or was won) and tails (or was lost). */
+        val forEach: Objects? = null, val headsBind: String? = null, val tailsBind: String? = null,
     ) : Effect
     /** Exchange control of [first] and [second] (CR 701.12); nothing happens unless both can be exchanged (701.12a). */
     @Serializable @SerialName("exchange-control") data class ExchangeControl(val first: Objects, val second: Objects) : Effect
-    /** Move [amount] counters of [kind] (any kind when null) from [from] onto [to]. */
+    /** Move [amount] counters of [kind] (any kind when null) from [from] onto [to]; none when they are the same object, [to] can't have them
+     * put on it or either has left the battlefield (CR 122.5); "put its counters on" is [PutCountersOf]. */
     @Serializable @SerialName("move-counters") data class MoveCounters(
         val from: Objects, val to: Objects, val kind: CounterKind?, val amount: Value,
         // ltr chunk 03

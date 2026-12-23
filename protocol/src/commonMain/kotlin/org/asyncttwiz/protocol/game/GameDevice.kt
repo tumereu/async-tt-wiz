@@ -757,7 +757,7 @@ class GameDevice(
         syncReveals()
         val holds = revealsOpen.map { "reveal ${it.event.take(8)}" } + showsOpen.map { m -> when (m) {
             is PlayShow -> "play ${m.kind::class.simpleName} ${m.event.take(8)}"
-            is CombatHold -> "combat ${m.kind::class.simpleName} ${m.event.take(8)}"
+            is CombatHold -> "combat ${m.label}"
         } }
         return "status $what, main button ${if (s == Status.YourMove || s == Status.Drafting || s is Status.Stopped) "shown" else "none"}, " +
             "move ${move?.value?.take(8)}, holds $holds, catch-up $catchUp, playback paused by a tap $pausing, buffered ${session.buffered.size}, ${where()}"
@@ -1124,7 +1124,7 @@ class GameDevice(
                 if (moments.isNotEmpty()) {
                     showsOpen += moments
                     remember("view holds open in ${e.id.take(8)}: ${moments.map { m -> when (m) {
-                        is CombatHold -> "combat ${m.kind::class.simpleName}"
+                        is CombatHold -> "combat ${m.kind::class.simpleName} ${m.index + 1}"
                         is PlayShow -> if (m.kind == PlayKind.Special) "special action ${m.ability?.key} of ${m.entry}"
                             else "${m.kind::class.simpleName} play ${m.entry} by ${m.by.value.take(8)} (card ${m.card?.value?.take(8)})"
                     } }}")
@@ -1459,8 +1459,15 @@ class GameDevice(
      * ([showPlays]), whoever's combat it is, live and in catch-up playback: on the damage (each combat damage step that deals
      * any). Declaring attackers holds nothing. The table ends it ([dismissCombatHold]) when its time is up. Personal: nothing is
      * sent, and the game never waits for it.
+     * [index]: its place among the combat holds of [event] (from 0): with first strike, one event has two combat damage steps
+     * (CR 510.4), and each one's hold is a hold of its own (problem report R37TFU: two equal holds were one to the table, which
+     * never timed the second and froze the view on it).
      */
-    @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("combat") data class CombatHold(override val event: String, val kind: CombatMoment) : ViewMoment
+    @kotlinx.serialization.Serializable @kotlinx.serialization.SerialName("combat") data class CombatHold(override val event: String, val kind: CombatMoment,
+        val index: Int = 0) : ViewMoment {
+        /** For the log: "Damage 2 in 9f5c7d3f" (its place counted from 1). */
+        val label: String get() = "${kind::class.simpleName} ${index + 1} in ${event.take(8)}"
+    }
 
     /** What a combat holds the view on (HIS-113). */
     @kotlinx.serialization.Serializable sealed interface CombatMoment {
@@ -1550,7 +1557,8 @@ class GameDevice(
         if (which != null && which != open) return false
         showsOpen.removeAt(0)
         showDone = open.event
-        remember("combat hold done: ${open.kind::class.simpleName} in ${open.event.take(8)}, holds left ${showsOpen.size}")
+        remember("combat hold done: ${open.label}, holds left ${showsOpen.size}" +
+            ((showsOpen.firstOrNull() as? CombatHold)?.let { ", next ${it.label}" } ?: ""))
         return true
     }
 
@@ -2207,10 +2215,9 @@ class GameDevice(
         return null
     }
 
-    /** Under Auto-skip, the only answer to [d] (§2). Never the order of triggers (STK-030, owner 2026-11-06): the engine
-     * lists one order of the many there are, and asks only when the triggers differ, so their player always orders them. Nor
-     * a selection up to a total (CR 701.59a): the engine lists a working sample of them, and which cards go is theirs to confirm.
-     * SYS-209: a mana payment of several ways only with Autotap on (its suggestion). */
+    /** Under Auto-skip, the only answer to [d] (§2). The order of triggers only when every order ends the same (STK-185, owner
+     * 2026-12-23: [TriggerOrders]). Never a selection up to a total (CR 701.59a): the engine lists a working sample of them, and
+     * which cards go is theirs to confirm. SYS-209: a mana payment of several ways only with Autotap on (its suggestion). */
     private fun oneAnswer(s: GameState, d: Decision, m: GameModel = model): Input? =
         if (settings.mode != ResponseMode.AutoSkip) null else quickJudged(m, d, "the player's own", autotap = settings.autotap)
 
@@ -5134,6 +5141,8 @@ class GameDevice(
         fun momentsIn(event: GameEvent, viewer: PlayerId): List<ViewMoment> {
             val moments = ArrayList<ViewMoment>()
             var damageStep = false
+            // Problem report R37TFU: each combat damage step's hold its own (first strike's, then the regular one, CR 510.4)
+            var holds = 0
             // HIS-112 (owner 2026-11-12): where each spell was cast from, for its flight in
             val castFrom = HashMap<ObjectId, arcanum.api.Zone>()
             // D6: what copied each copy, for its flight in
@@ -5157,7 +5166,7 @@ class GameDevice(
                     is arcanum.engine.change.Change.StackItemAdded -> showOf(event, change, viewer, castFrom, copiers)?.let(moments::add)
                     is arcanum.engine.change.Change.Step -> damageStep = change.after.step == arcanum.api.TurnStep.CombatDamage
                     is arcanum.engine.change.Change.Damage -> if (damageStep && change.dealt.isNotEmpty()) {
-                        moments += CombatHold(event.id, CombatMoment.Damage)
+                        moments += CombatHold(event.id, CombatMoment.Damage, holds++)
                         damageStep = false
                     }
                     else -> {}

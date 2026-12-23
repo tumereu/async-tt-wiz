@@ -36,7 +36,8 @@ import kotlinx.serialization.json.jsonPrimitive
  * - event-scoped mechanics (replacement, prevention, cost change, extra triggers) given an `affects`, in static
  *   abilities and in effects;
  * - the "affected object/player" reference outside a static ability's or effect's mechanics;
- * - a target slot declared in an ability that nothing in it reads ([unusedTargetSlots]).
+ * - a target slot declared in an ability that nothing in it reads ([unusedTargetSlots]);
+ * - an event's player read in a spell or activated ability, which has no event ([readsEventPlayerWithoutEvent]).
  *
  * The checks walk the definition's JSON form, so they see every nested part without a visitor per type.
  */
@@ -79,7 +80,7 @@ object DefinitionChecks {
     private val eventScoped =setOf("replacement", "prevention", "cost-change", "triggers-additional-time", "damage-cant-be-prevented")
     private val manyObjects = setOf("each", "union", "except", "library-cards", "remembered", "where")
     private val asEntersSteps = setOf("pay", "choose", "if", "modify")
-    private val nameKeys = listOf("bind", "preBind", "postBind", "foundBind", "restBind", "chosenBind", "otherBind", "payerBind", "onTop", "timesChosenAs", "countBind") // inr chunk 08: payerBind; lci chunk 04: onTop (surveil); mid chunk 10: timesChosenAs; reaudit2 fixes 05: countBind (draw)
+    private val nameKeys = listOf("bind", "preBind", "postBind", "foundBind", "restBind", "chosenBind", "otherBind", "payerBind", "onTop", "timesChosenAs", "countBind", "headsBind", "tailsBind") // inr chunk 08: payerBind; lci chunk 04: onTop (surveil); mid chunk 10: timesChosenAs; reaudit2 fixes 05: countBind (draw)
 
     /** Problems in [card], one readable line each; empty when it is fine. [keywordTable]: [card] holds abilities from
      * [KeywordExpansions], where keyword costs and keyword-only mechanics belong. */
@@ -97,6 +98,22 @@ object DefinitionChecks {
      * Reads are [Objects.Target], [Players.Target], [Recipients.target], [Condition.TargetsLegal] and a keyword action's slot. */
     fun unusedTargetSlots(ability: Ability): List<String> =
         unusedSlots(json.encodeToJsonElement(Ability.serializer(), ability))
+
+    /** war fixes: whether [ability], a spell or activated ability (it has no trigger event), reads the event's player ([Players.EventPlayer],
+     * a triggered ability's "that player") outside the parts nested in it that have an event of their own (a trigger it creates or grants; a
+     * replacement, prevention or other mechanic watching an event). With no event, "that player" means a player its text named before (a
+     * target's controller, each opponent in turn, CR 608.2c), never an event's (CR 603.2): such a reading names nobody. */
+    fun readsEventPlayerWithoutEvent(ability: Ability): Boolean =
+        (ability is Ability.Spell || ability is Ability.Activated) && readsEventPlayer(json.encodeToJsonElement(Ability.serializer(), ability))
+
+    private val eventPlayer: JsonElement by lazy { json.encodeToJsonElement(Players.serializer(), Players.EventPlayer) }
+
+    private fun readsEventPlayer(e: JsonElement): Boolean = when {
+        e == eventPlayer -> true
+        e is JsonObject -> "trigger" !in e && "event" !in e && e.values.any(::readsEventPlayer)
+        e is JsonArray -> e.any(::readsEventPlayer)
+        else -> false
+    }
 
     private fun unusedSlots(tree: JsonElement): List<String> {
         val declared = mutableListOf<String>()
@@ -181,8 +198,10 @@ object DefinitionChecks {
                     found += "\"each player/opponent [does]\" happens together (CR 101.4, 608.2e): set together"
                 if (type in setOf("static", "triggered") && element.typeOf("label") in setOf("exhaust", "boast", "power-up"))
                     found += "the ${element.typeOf("label")} label belongs on an activated ability"
+                // rna: "the next time target creature adapts this turn, it adapts as though …" is used up by that adapt (CR 701.46a); rna chunk
+                // 07b: "that player skips their next untap step" by the step it skips (CR 614.10a)
                 if (type == "apply" && element["uses"] != null && (element["mechanics"] as? JsonArray).orEmpty()
-                        .none { (it as? JsonObject)?.typeName() in setOf("replacement", "prevention") })
+                        .none { (it as? JsonObject)?.typeName() in setOf("replacement", "prevention", "adapts-as-though-no-counters", "skip-step") })
                     found += "uses counts down a replacement or prevention shield; \"the next spell\" is Affected.NextSpells"
                 if (type == "exists" && (element.int("atLeast") ?: 1) > 1 && controlledByOpponents(element["filter"]))
                     found += "\"an opponent controls N or more\" is per opponent: PlayerExists(Where(…)) (CR 102.3)"
@@ -365,6 +384,10 @@ object DefinitionChecks {
                 // The Stack item holds the cost names: a cost reduction can read them ("for each card exiled this way").
                 else -> check(ability, costNames)
             }
+            // war fixes: an event's player in the card's own spell or activated ability, which has no event (CR 603.2, 608.2c); an ability a
+            // triggered ability grants may keep its event's player (the names frozen when granted)
+            if (ability.typeName() in setOf("spell", "activated") && readsEventPlayer(ability))
+                found += "$name: \"that player\" is an event's player in an ability with no event"
         }
     }
 
@@ -458,10 +481,17 @@ object DefinitionChecks {
                     // A nested delayed trigger, or abilities granted here, have their own events.
                     if (element.typeName() == "delayed-trigger") return
                     // war chunk 03: so do a replacement's "instead" instructions, run with the event it replaces (CR 614.1a, 614.6): Feather's
-                    // "exile that card instead … as it resolves", given to the spell its trigger saw cast, moves the replaced event's card
-                    val replaced = if (element.typeName() == "replacement") (element["event"] as? JsonObject)?.typeName() else null
-                    if (replaced != null) element["instead"]?.let { checkRoles(listOf(replaced), listOf(it), found) }
-                    element.forEach { (key, value) -> if (key != "abilities" && (replaced == null || key != "instead")) visit(value) }
+                    // "exile that card instead … as it resolves", given to the spell its trigger saw cast, moves the replaced event's card.
+                    // war sweep: and the rest of what reads that event: a replacement's condition (checked with the event as the trigger event)
+                    // and linked "when … this way" trigger (CR 603.11), and a prevention's additional instructions (CR 615.5)
+                    val own = when (element.typeName()) {
+                        "replacement" -> setOf("instead", "whenApplied", "condition")
+                        "prevention" -> setOf("additional")
+                        else -> emptySet()
+                    }
+                    val replaced = if (own.isNotEmpty()) (element["event"] as? JsonObject)?.typeName() else null
+                    if (replaced != null) own.forEach { key -> element[key]?.let { checkRoles(listOf(replaced), listOf(it), found) } }
+                    element.forEach { (key, value) -> if (key != "abilities" && (replaced == null || key !in own)) visit(value) }
                 }
                 is JsonPrimitive -> Unit
             }

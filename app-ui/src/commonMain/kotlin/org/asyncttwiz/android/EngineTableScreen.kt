@@ -223,13 +223,15 @@ fun EngineTableScreen(controller: LobbyController, accountId: String, hamburger:
     // HIS-113: a combat holds the view on the damage (owner 2026-11-25: not on the attackers) for the plays' time, once the table
     // shows it (owner playtest 2026-11-09: the damage right after it is dealt, before the creatures it destroys die); a held
     // finger pauses that time; the main button skips it (TRN-165); timeline mode ends it (EngineAsyncHost)
+    // (problem report R37TFU: keyed by the hold itself, its place in its event included, so the second combat damage step's hold
+    // of an event with first strike times its own wait instead of keeping the first one's, which had ended)
     val combatHold = shown.combatHold?.takeIf { reviewId == null }
-    SideEffect { motion.stopAt = combatHold?.kind }
+    SideEffect { motion.stopAt = combatHold }
     val combatHoldMillis by playbackPreferences.showPlaysState()
     if (combatHold != null) LaunchedEffect(combatHold) {
-        snapshotFlow { !motion.playing || motion.stoppedAt(combatHold.kind) }.first { it }
+        snapshotFlow { !motion.playing || motion.stoppedAt(combatHold) }.first { it }
         // Problem report QVERHX: when the hold's time starts (the steps reached the damage, or ended)
-        AppLog.info("game", "Combat hold ${combatHold.kind::class.simpleName} in ${combatHold.event.take(8)}: ${combatHoldMillis} ms" +
+        AppLog.info("game", "Combat hold ${combatHold.label}: ${combatHoldMillis} ms" +
             (if (motion.playing) " (steps stopped at the damage dealt)"
                 else " (steps over, the board as it is)") + if (routes.viewPause.paused) ", paused by a finger or Inspect" else "")
         // WEB-067: the frame times name the hold among what animates while it lasts
@@ -855,9 +857,11 @@ internal fun coinFlipsShown(coins: List<ShownCoin>, taken: Long, changes: TableC
     return last
 }
 
-/** TBL-249: a coin chip's words: who flipped ("You", the other player's name) and how it came out: "Bob lost", "You won". */
+/** TBL-249: a coin chip's words: who flipped ("You", the other player's name) and how it came out: "Bob lost", "You won"; a flip
+ * nobody wins or loses (CR 705.2) by the side it came up, "Bob flipped heads". */
 fun coinChipText(flip: CoinFlip, viewer: String, names: Map<String, String>): String =
-    "${EngineEventText.coinFlipper(flip, viewer, names)} ${if (flip.won) "won" else "lost"}"
+    "${EngineEventText.coinFlipper(flip, viewer, names)} " +
+        if (flip.called) (if (flip.won) "won" else "lost") else "flipped ${EngineEventText.coinSide(flip)}"
 
 /** HIS-112, HIS-031: the flashes of transition [t] kept until the special action shown of their card in [held] lands in it; the tags
  * that come board by board ([EngineGame.Transition.stepChanges]) are kept as their boards bring them, never also from [t]'s sums

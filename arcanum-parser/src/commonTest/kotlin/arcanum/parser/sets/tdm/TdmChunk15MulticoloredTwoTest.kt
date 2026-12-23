@@ -95,6 +95,7 @@ class TdmChunk15MulticoloredTwoTest {
                             )),
                             min = n(1),
                             max = n(1),
+                            orReferredTo = true, // CR 609.7a
                         ),
                         bind = "source",
                         chooser = Players.You,
@@ -690,6 +691,8 @@ class TdmChunk15MulticoloredTwoTest {
         ),
     )
 
+    // CR 603.12: the reflexive trigger only when a card was milled (war fixes 3: this encoded it unchecked; an empty library mills nothing,
+    // CR 701.17a-b)
     @Test
     fun barrowRoadwatcher() = card(
         name = "Barrow Roadwatcher",
@@ -702,8 +705,8 @@ class TdmChunk15MulticoloredTwoTest {
             trigger = entersSelf,
             instructions = Instructions(
                 steps = listOf(
-                    doing(Effect.Mill(players = Players.You, count = n(4))),
-                    doing(
+                    doing(Effect.Mill(players = Players.You, count = n(4), postBind = "done this way")),
+                    Step.If(Condition.NonEmpty("done this way"), then = listOf(doing(
                         Effect.ReflexiveTrigger(
                             instructions = Instructions(
                                 targets = listOf(
@@ -724,7 +727,7 @@ class TdmChunk15MulticoloredTwoTest {
                                 steps = listOf(doing(Effect.Move(objects = target("card"), to = Destination(zone = Zone.Battlefield)))),
                             ),
                         ),
-                    ),
+                    ))),
                 ),
             ),
             interveningIf = Condition.CastFrom(zone = null, of = Objects.Self),

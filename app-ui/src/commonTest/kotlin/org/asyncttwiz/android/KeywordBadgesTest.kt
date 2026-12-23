@@ -3,10 +3,12 @@ package org.asyncttwiz.android
 import org.asyncttwiz.automatum.ComputedCard
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import org.asyncttwiz.protocol.TurnPosition
+import org.asyncttwiz.protocol.TurnState
 
-/** Which keyword badges a creature shows, and where (CMB-064, CMB-103, CMB-104, CMB-105). */
+/** Which keyword badges a creature shows, where and in which style (CMB-064, CMB-103, CMB-104, CMB-105). */
 class KeywordBadgesTest {
     private fun card(vararg keywords: String, wards: List<String> = emptyList()) =
         ComputedCard("c", 1, 1, 1, 1, keywords = keywords.toList(), wards = wards)
@@ -34,34 +36,51 @@ class KeywordBadgesTest {
         assertTrue(KeywordBadges.of(card("Ward", wards = listOf("Ward {2}"))).all { it.keyword == "Ward" })
     }
 
-    // CMB-064, CMB-104: by default only the other player's creatures, while you declare attackers; with Always every creature on both
-    // battlefields, at any time; never a noncreature, nor a closed group's card under its top
-    @Test fun whichBattlefieldCreaturesShowBadges() {
-        val declaring = KeywordBadgeShowing.WhileDeclaringAttackers
-        val always = KeywordBadgeShowing.Always
-        assertTrue(KeywordBadges.onBattlefield(declaring, declaringAttackers = true, theirs = true, creature = true, groupTop = true))
-        assertFalse(KeywordBadges.onBattlefield(declaring, declaringAttackers = true, theirs = false, creature = true, groupTop = true), "your own")
-        assertFalse(KeywordBadges.onBattlefield(declaring, declaringAttackers = false, theirs = true, creature = true, groupTop = true), "not declaring")
-        for (theirs in listOf(true, false)) for (declaringAttackers in listOf(true, false))
-            assertTrue(KeywordBadges.onBattlefield(always, declaringAttackers, theirs, creature = true, groupTop = true), "always: $theirs $declaringAttackers")
-        assertFalse(KeywordBadges.onBattlefield(always, true, true, creature = false, groupTop = true), "not a creature")
-        assertFalse(KeywordBadges.onBattlefield(always, true, true, creature = true, groupTop = false), "under a closed group's top")
+    // CMB-064, CMB-104 (owner, 2026-12-23): in combat every creature on both battlefields in the "In combat" style; outside it every
+    // creature in the "Outside combat" one, none with Off; never a noncreature, nor a closed group's card under its top
+    @Test fun whichBattlefieldCreaturesShowBadgesInWhichStyle() {
+        val off = OutsideCombatBadges.Off
+        val icons = BadgeStyle.Icons
+        val words = BadgeStyle.IconsAndWords
+        assertEquals(words, KeywordBadges.onBattlefield(off, words, inCombat = true, creature = true, groupTop = true))
+        assertEquals(icons, KeywordBadges.onBattlefield(off, icons, inCombat = true, creature = true, groupTop = true))
+        assertEquals(icons, KeywordBadges.onBattlefield(words, icons, inCombat = true, creature = true, groupTop = true), "the in-combat style")
+        assertNull(KeywordBadges.onBattlefield(off, words, inCombat = false, creature = true, groupTop = true), "Off outside combat")
+        assertEquals(icons, KeywordBadges.onBattlefield(icons, words, inCombat = false, creature = true, groupTop = true))
+        assertEquals(words, KeywordBadges.onBattlefield(words, icons, inCombat = false, creature = true, groupTop = true))
+        for (inCombat in listOf(true, false)) {
+            assertNull(KeywordBadges.onBattlefield(words, words, inCombat, creature = false, groupTop = true), "not a creature")
+            assertNull(KeywordBadges.onBattlefield(words, words, inCombat, creature = true, groupTop = false), "under a closed group's top")
+        }
     }
 
-    // CMB-104, CMB-105 (owner, 2026-12-14): "While declaring attackers" and "Icons and words" by default (named so, owner, 2026-12-17), in both layouts
+    // CMB-064 (owner, 2026-12-23): in combat from the declaration of attackers until the combat ends (its end of combat step included),
+    // whoever attacks; not at the beginning of combat, nor in the main phases
+    @Test fun inCombatFromTheDeclarationOfAttackersUntilTheCombatEnds() {
+        fun at(position: TurnPosition, active: String = "a") = KeywordBadges.inCombat(TurnState(active, "3", position.phase, position.step))
+        val combat = listOf(TurnPosition.DECLARE_ATTACKERS, TurnPosition.DECLARE_BLOCKERS, TurnPosition.FIRST_STRIKE_DAMAGE,
+            TurnPosition.COMBAT_DAMAGE, TurnPosition.END_COMBAT)
+        for (position in TurnPosition.entries) for (active in listOf("a", "b"))
+            assertEquals(position in combat, at(position, active), "$position, $active's turn")
+    }
+
+    // CMB-104, CMB-105 (owner, 2026-12-23): "Outside combat" Off and "In combat" Icons and words by default, in both layouts; "Outside
+    // combat" offers Off, Icons and Icons and words, "In combat" Icons and Icons and words
     @Test fun theDefaults() {
-        assertEquals(KeywordBadgeShowing.WhileDeclaringAttackers, KeywordBadgeShowing.DEFAULT)
-        assertEquals(BadgeStyle.IconsAndWords, BadgeStyle.DEFAULT)
+        assertEquals(OutsideCombatBadges.Off, OutsideCombatBadges.DEFAULT)
+        assertEquals(BadgeStyle.IconsAndWords, BadgeStyle.IN_COMBAT_DEFAULT)
         for (appearance in listOf(CardAppearance(), PhoneCardAppearance, DesktopCardAppearance)) {
-            assertEquals(KeywordBadgeShowing.WhileDeclaringAttackers, appearance.keywordBadges)
-            assertEquals(BadgeStyle.IconsAndWords, appearance.badgeStyle)
+            assertEquals(OutsideCombatBadges.Off, appearance.badgesOutsideCombat)
+            assertEquals(BadgeStyle.IconsAndWords, appearance.badgesInCombat)
         }
-        assertEquals(listOf("While declaring attackers", "Always"), KeywordBadgeShowing.all.map { it.label })
-        assertEquals(listOf("Icons and words", "Icons"), BadgeStyle.all.map { it.label })
-        assertEquals(KeywordBadgeShowing.Always, KeywordBadgeShowing.byId(KeywordBadgeShowing.Always.id))
-        assertEquals(KeywordBadgeShowing.DEFAULT, KeywordBadgeShowing.byId(null))
+        assertEquals(listOf("Off", "Icons", "Icons and words"), OutsideCombatBadges.all.map { it.label })
+        assertEquals(listOf("Icons", "Icons and words"), BadgeStyle.all.map { it.label })
+        assertEquals(BadgeStyle.Icons, OutsideCombatBadges.byId(BadgeStyle.Icons.id))
+        assertEquals(BadgeStyle.IconsAndWords, OutsideCombatBadges.byId(BadgeStyle.IconsAndWords.id))
+        assertEquals(OutsideCombatBadges.DEFAULT, OutsideCombatBadges.byId(null))
         assertEquals(BadgeStyle.Icons, BadgeStyle.byId(BadgeStyle.Icons.id))
-        assertEquals(BadgeStyle.DEFAULT, BadgeStyle.byId("unknown"))
+        assertEquals(BadgeStyle.IN_COMBAT_DEFAULT, BadgeStyle.byId(OutsideCombatBadges.Off.id), "no Off in combat")
+        assertEquals(BadgeStyle.IN_COMBAT_DEFAULT, BadgeStyle.byId("unknown"))
     }
 
     // CMB-065, CMB-105 (owner, 2026-12-15): a tapped card (drawn sideways, 42 × 30) has badges of the same size as an untapped one

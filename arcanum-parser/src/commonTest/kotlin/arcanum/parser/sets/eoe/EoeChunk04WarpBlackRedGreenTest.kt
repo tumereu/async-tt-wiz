@@ -118,12 +118,7 @@ class EoeChunk04WarpBlackRedGreenTest {
         triggered(
             on(EventPattern.ZoneChange(objects = isSelf, from = Zone.Battlefield)),
             doing(
-                Effect.MoveCounters(
-                    from = Objects.Self,
-                    to = target("creature"),
-                    kind = null,
-                    amount = Value.Of(property = NumericProperty.Counters(kind = null), objects = Objects.Self, how = Combine.Single),
-                ),
+                Effect.PutCountersOf(target("creature"), of = Objects.Self),
             ),
             targets = listOf(slot("creature", and(creature, you))),
         ),

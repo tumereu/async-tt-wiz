@@ -149,6 +149,8 @@ internal object Mana {
         val ability = instance.ability as? Ability.Activated ?: return "not an activated ability"
         val o = snap.state.obj(id) ?: return "no such object"
         val ov = snap.view[id] ?: return "no such object"
+        // reaudit cr 09, CR 702.26b: a phased-out permanent is treated as though it doesn't exist
+        if (o.phasedOut) return "it's phased out (CR 702.26b)"
         val instantOrSorcery = ov.characteristics?.let { it.isType(CardType.Instant) || it.isType(CardType.Sorcery) } == true
         // cr 05: an emblem's abilities function in the command zone, its activated ones too (CR 114.4, 113.6p)
         if (o.zone != Zone.Command && o.zone !in Functioning.zones(ability, instantOrSorcery)) return "it doesn't work from ${o.zone} (CR 113.6)"
@@ -169,6 +171,7 @@ internal object Mana {
                     o.zone != Zone.Battlefield -> "it isn't on the battlefield"
                     part == CostPart.TapSelf && o.tapped -> "it's tapped (CR 107.5)"
                     part == CostPart.UntapSelf && !o.tapped -> "it's untapped (CR 107.6)"
+                    part == CostPart.UntapSelf && arcanum.engine.casting.Costs.cantUntap(snap, id) -> "it can't become untapped (CR 118.3)" // cr 08
                     else -> "summoning sickness: it hasn't been under its controller's control since their turn began (CR 302.6, 602.5a)"
                 }
                 is CostPart.Sacrifice -> "it can't be sacrificed (CR 701.21)"
@@ -182,10 +185,11 @@ internal object Mana {
     /**
      * Whether [ability] of [id] functions where [id] is (CR 113.6, 602.2: its zone) and [player] may activate it there (who may
      * activate it, its condition), whatever else stops it now: the part of [canActivate] that
-     * [arcanum.engine.casting.Legality.cantUse] shares.
+     * [arcanum.engine.casting.Legality.cantUse] shares. reaudit cr 09: never while [id] is phased out, treated as though it doesn't
+     * exist (CR 702.26b): its mana abilities pay for nothing either.
      */
     fun functionsFor(snap: Snapshot, player: PlayerId, id: ObjectId, ability: Ability.Activated): Boolean {
-        val o = snap.state.obj(id) ?: return false
+        val o = snap.state.obj(id)?.takeIf { !it.phasedOut } ?: return false
         val ov = snap.view[id] ?: return false
         val instantOrSorcery = ov.characteristics?.let { it.isType(CardType.Instant) || it.isType(CardType.Sorcery) } == true
         if (o.zone != Zone.Command && o.zone !in Functioning.zones(ability, instantOrSorcery)) return false // cr 05: CR 114.4, 113.6p
@@ -219,7 +223,7 @@ internal object Mana {
         return when (part) {
             // CR 302.6, 602.5a: a creature's {T} or {Q} ability needs it controlled since the turn began
             CostPart.TapSelf -> o.zone == Zone.Battlefield && !o.tapped && !sick(snap, id)
-            CostPart.UntapSelf -> o.zone == Zone.Battlefield && o.tapped && !sick(snap, id)
+            CostPart.UntapSelf -> o.zone == Zone.Battlefield && o.tapped && !sick(snap, id) && !arcanum.engine.casting.Costs.cantUntap(snap, id) // cr 08
             is CostPart.Sacrifice -> part.what != CostObjects.Self ||
                 (o.zone == Zone.Battlefield && !arcanum.engine.casting.Costs.sacrificeBarred(snap, player, id, castOrActivate = true, manaAbility = true)) // znr chunk 07b
             // mh3 sweep: and not by a player who can't lose life (CR 119.8)
@@ -722,7 +726,7 @@ internal object Mana {
     /** "Whenever you tap a land for mana, add …" (CR 605.1b) as [player] would get it: what taps it, and what it adds. */
     private class ManaTrigger(val eval: Evaluator, val pattern: arcanum.api.EventPattern.Tap, val productions: List<ManaProduction>)
 
-    private fun manaTriggers(snap: Snapshot, player: PlayerId): List<ManaTrigger> = snap.state.battlefield.flatMap { id ->
+    private fun manaTriggers(snap: Snapshot, player: PlayerId): List<ManaTrigger> = snap.state.phasedIn.flatMap { id ->
         snap.view[id]?.characteristics?.abilities.orEmpty().mapNotNull { inst ->
             val ability = inst.ability as? Ability.Triggered ?: return@mapNotNull null
             if (!arcanum.engine.trigger.Triggers.isManaTrigger(ability)) return@mapNotNull null
@@ -1109,7 +1113,9 @@ internal object Mana {
 
     private fun use(p: Pick): ManaUse.Ability {
         val s = p.source
-        val colors = p.combination.map { Answer.ColorChoice(it) }
+        // war chunk 04: mana of different colours: its colours are one answer (CR 106.1a); any other combination's a colour each
+        val different = s.yields.any { it.choice && it.combination && it.different }
+        val colors = if (different && p.combination.isNotEmpty()) listOf(Answer.Colors(p.combination)) else p.combination.map { Answer.ColorChoice(it) }
         return ManaUse.Ability(s.id, s.origin, if (s.yields.any { it.choice }) p.color else s.colors.singleOrNull(), answers = s.answers + colors, triggered = p.triggered)
     }
 

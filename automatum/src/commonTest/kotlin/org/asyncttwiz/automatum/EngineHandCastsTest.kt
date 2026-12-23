@@ -459,6 +459,42 @@ class EngineHandCastsTest {
         } finally { org.asyncttwiz.protocol.Faults.sink = sink }
     }
 
+    // ZON-107, ZON-108, problem reports GNSKNT, 8BQ8T5 (CR 702.143a, 702.170d): a foretold card cast from exile on a later turn for
+    // its foretell cost, and a plotted card cast from exile without paying its mana cost, are plain casts from exile: a rule's
+    // permission, with no text of the card's to add. Their chips and the cast panel's name read "Cast", and nothing is reported
+    // (the foretold one reported an own permission ability without its text)
+    @Test fun aForetoldOrPlottedCardCastFromExileIsAPlainCast() {
+        val omen = arcanum.engine.cards.Cards.invent("Ember Omen", "{3}{R}", "Instant", "Ember Omen deals 3 damage to any target.\nForetell {1}{R}")
+        val schemer = arcanum.engine.cards.Cards.invent("Ember Schemer", "{3}{R}", "Sorcery", "Ember Schemer deals 2 damage to any target.\nPlot {1}{R}")
+        table.put(alice, Zone.Battlefield, "Mountain", "Mountain")
+        val (foretold) = table.put(alice, Zone.Exile, omen)
+        val (plotted) = table.put(alice, Zone.Exile, schemer)
+        // As foretelling and plotting left them, on Alice's turn before this one
+        for ((card, mark) in listOf(foretold to arcanum.api.ObjectMark.Foretold, plotted to arcanum.api.ObjectMark.Plotted)) table.update(card) {
+            it.copy(faceDown = mark == arcanum.api.ObjectMark.Foretold, marks = listOf(mark), statuses = it.statuses +
+                arcanum.engine.state.ObjectStatus.MarksGained(listOf(arcanum.engine.state.MarkGained(mark, turn = table.turn - 2))))
+        }
+        val faults = mutableListOf<org.asyncttwiz.protocol.Fault>()
+        val sink = org.asyncttwiz.protocol.Faults.sink
+        org.asyncttwiz.protocol.Faults.sink = { faults += it }
+        try {
+            val state = table.state()
+            for ((card, rule) in listOf(foretold to "foretold", plotted to "plotted")) {
+                val plays = HandPlays.of(state, alice, null).of(card)
+                val cast = plays.filterIsInstance<Input.Cast>().single()
+                assertEquals(arcanum.engine.view.AbilityOrigin.Rule(rule), cast.way.permission?.ability, "$rule: the rule's permission")
+                assertEquals("Cast", HandCasts.wayName(state.obj(cast.card)?.definition, cast), rule)
+                assertEquals(null, CastFlow.wayLabel(state.obj(cast.card)?.definition, cast), "$rule: the cast panel adds nothing")
+                val chips = assertNotNull(HandCasts.chips(table.source(state), table.definitions, alice, card, plays, CastFlow.Seeds(table::seed)), rule)
+                assertEquals(listOf("Cast"), chips.chips.map { it.name }, rule)
+                assertTrue(chips.chips.single().affordable, rule)
+            }
+            assertEquals("{1}{R}", HandCasts.chips(table.source(state), table.definitions, alice, foretold, HandPlays.of(state, alice, null).of(foretold),
+                CastFlow.Seeds(table::seed))?.chips?.single()?.cost, "the foretell cost")
+            assertEquals(emptyList(), faults.map { it.key }, "nothing reported")
+        } finally { org.asyncttwiz.protocol.Faults.sink = sink }
+    }
+
     private val stage = arcanum.engine.cards.Cards.inventFaces("Split",
         arcanum.engine.cards.face("Gilded Stage", "{3}{W}", "Enchantment — Room", "Creature spells you cast have convoke.", null, null, null),
         arcanum.engine.cards.face("Prop Closet", "{2}{W}", "Enchantment — Room",

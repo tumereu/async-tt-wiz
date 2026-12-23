@@ -432,6 +432,8 @@ internal object Options {
             (some(available, d.min, d.max) + repeated).filter(worth).map { Answer.Modes(it) }
         }
         is Decision.ChooseColor -> d.among.map { Answer.ColorChoice(it) }
+        // Every set of different colours (at most the 31 of the five, CR 105.1)
+        is Decision.ChooseColors -> selections(d.among, d.min, d.max).map { Answer.Colors(it) }.toList()
         is Decision.ChooseOption -> d.options.map { Answer.Option(it) }
         is Decision.ChoosePlayer -> d.options.map { Answer.Player(it) }
         // The least, and a few more ([announced] picks those that work in a cast or activation)
@@ -590,7 +592,8 @@ internal object Options {
                 val extras = plain.flatMap { d -> listOfNotNull(paying(snap, d), enlisting(snap, player, d), banded(snap, d)) }
                 (plain + extras.filter { legal(it) }).distinct().map { Input.DeclareAttackers(player, it) }
             }
-            player in Combat.pendingDefenders(snap) -> {
+            // reaudit cr 09, CR 802.4: one defending player at a time, in APNAP order
+            player == Combat.nextDefender(snap) -> {
                 // CR 509.1c: from the least that obeys the requirements (none without any), one more block
                 val base = CombatRules.requiredBlock(snap, player)
                 val more = s.battlefield.flatMap { b ->
@@ -673,11 +676,15 @@ internal object Options {
         // (CR 702.102a)
         val fused = if (fromHand && Legality.fusable(o)) permissions.flatMap { permission -> alternatives.map { alt -> CastWay(0, alt, permission, fused = true) } }
             else emptyList()
+        // cr 15, CR 719.3, 118.9a: prototyped for an alternative cost other than its prototype's mana cost ("without paying its mana cost")
+        val prototyped = if (!Legality.prototype(o)) emptyList() else Legality.alternativeCosts(snap, card, player, prototyped = true)
+            .filter { !it.second.faceDown && it.second.keyword != arcanum.api.Keyword.Prototype.Kind }
+            .flatMap { alt -> permissions.map { permission -> CastWay(0, alt.first.origin, permission, prototyped = true) } }
         (Legality.castableFaces(o).flatMap { face ->
             permissions.flatMap { permission ->
                 alternatives.map { alt -> CastWay(face, alt, permission) }
             }
-        } + fused).filter { way -> Legality.cantCast(snap, player, card, way) == null }
+        } + fused + prototyped).filter { way -> Legality.cantCast(snap, player, card, way) == null }
             .map { Input.Cast(player, card, it) }
     }
 

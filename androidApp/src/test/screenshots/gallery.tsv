@@ -636,11 +636,11 @@ number	item	screenshot	catalog	decisions	sequence
 1028	Night began: "It became night" in the table's centre	change-chips/night.png	HIS-286		Change chips
 1029	A second +1/+1 counter: only "+1/+1" by the P/T	change-chips/card-counter.png	HIS-285 HIS-031		Change chips
 1030	The other player's poison 1 to 3: "+2" left of their poison chip	change-chips/player-counter.png	HIS-285		Change chips
-1031	Keyword badges as icons: every keyword's own icon, one creature each, with Always	keyword-badges/icons.png	CMB-106 CMB-103 CMB-105		Keyword badges
-1032	Keyword badges Always, as words, on a busy board outside combat	keyword-badges/always-words.png	CMB-104 CMB-065		Keyword badges
+1031	Keyword badges as icons: every keyword's own icon, one creature each, with "Outside combat" Icons	keyword-badges/icons.png	CMB-106 CMB-103 CMB-105		Keyword badges
+1032	Keyword badges outside combat as icons and words, on a busy board	keyword-badges/always-words.png	CMB-104 CMB-065		Keyword badges
 1033	The same busy board with keyword badges as icons	keyword-badges/always-icons.png	CMB-104 CMB-105 CMB-065		Keyword badges
-1034	Settings: Keyword badges and Badge style	keyword-badges/settings.png	CMB-104 CMB-105		Keyword badges
-1035	Desktop table: keyword badges Always, as icons	keyword-badges/desktop-icons.png	CMB-104 CMB-105 WEB-015		Keyword badges
+1034	Settings: Keyword badges, "Outside combat" and "In combat"	keyword-badges/settings.png	CMB-104 CMB-105		Keyword badges
+1035	Desktop table: keyword badges outside combat as icons	keyword-badges/desktop-icons.png	CMB-104 CMB-105 WEB-015		Keyword badges
 1036	New pod's Match length: Best of 1, 3 or 5, Best of 5 chosen	pod-best-of/new-pod.png	DRF-342		Pod best-of
 1037	A pod game's lobby: the match score under its status line, the pod's Match length greyed in Game settings	pod-best-of/lobby-score.png	LOB-284 DRF-342		Pod best-of
 1038	The deciding game's result dialog: "You won the match 2–1"	pod-best-of/result.png	TRN-169		Pod best-of
@@ -664,3 +664,16 @@ number	item	screenshot	catalog	decisions	sequence
 1056	The chip at 0 and its "-1" fading out together	change-chips/counter-to-zero-3.png	HIS-285		Change chips: counter to 0
 1057	The change shown: the poison chip gone	change-chips/counter-to-zero-4.png	HIS-285		Change chips: counter to 0
 1058	You choose for each player: the question names whose permanents, "they (Alice) control."	per-object/each-player-named.png	STK-260	ChooseObjects
+1059	In combat, by default: every creature on both battlefields shows its keyword badges as icons and words, none outside combat	keyword-badges/in-combat.png	CMB-064 CMB-104		Keyword badges in combat
+1060	"In combat" Icons: icon badges on every creature and on the attacker's copy as blockers are declared	keyword-badges/in-combat-icons.png	CMB-064 CMB-104 CMB-105		Keyword badges in combat
+1061	Scoreboard option A (mockup): a two-row board with lit digits, light	scoreboard-options/a-light.png	LOB-284		Scoreboard options (mockups)
+1062	Scoreboard option A (mockup): the two-row board, dark	scoreboard-options/a-dark.png	LOB-284		Scoreboard options (mockups)
+1063	Scoreboard option B (mockup): one bar, the score in its middle, light	scoreboard-options/b-light.png	LOB-284		Scoreboard options (mockups)
+1064	Scoreboard option B (mockup): the score bar, dark	scoreboard-options/b-dark.png	LOB-284		Scoreboard options (mockups)
+1065	Scoreboard option C (mockup): a compact pill, a dot for each game won, light	scoreboard-options/c-light.png	LOB-284		Scoreboard options (mockups)
+1066	Scoreboard option C (mockup): the compact pill, dark	scoreboard-options/c-dark.png	LOB-284		Scoreboard options (mockups)
+1067	Question: two different colours, picked at once	questions/colors-two.png	STK-263 STK-030	ChooseColors
+1068	Question: one or more colours	questions/colors-any.png	STK-263	ChooseColors
+1069	Deleting a game back in its lobby after a match: its finished matches stay in the stats	non-gameplay/delete-lobby-portrait.png	LOB-026
+1070	Question: order triggers, each row showing what its trigger is about	questions/trigger-order-about.png	STK-183	OrderTriggers	Trigger order: what each is about
+1071	A tap on a row's card: the panel steps aside and the card blinks on the battlefield	questions/trigger-order-flash.png	STK-262		Trigger order: what each is about

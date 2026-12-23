@@ -160,7 +160,7 @@ class Mh1Chunk11UnearthAlternativeCostApplyCantTest {
     @Test
     fun gearlockImp() = card(name = "Gearlock Imp", cost = "{1}{G}", type = "Creature — Ouphe", pt = "2/2",
         text = "Activated abilities of artifacts can't be activated.") parsesTo abilities(
-        playerStatic(Mechanic.CantActivate(ObjectFilter.AbilityOf(source = or(artifact))), players = Players.Each(PlayerFilter.Any)),
+        playerStatic(Mechanic.CantActivate(ObjectFilter.AbilityOf(source = and(or(artifact), permanentFilter))), players = Players.Each(PlayerFilter.Any)),
     )
 
     // CR 509.1b (can't be blocked)

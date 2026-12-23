@@ -39,8 +39,13 @@ internal object Priority {
      * cleanup step, which only gets here when something happened in it (CR 514.3a). */
     fun give(recorder: Recorder): Progress {
         val s = recorder.state
-        // fin: CR 725.1d: an effect ended the turn: straight to the cleanup step
-        if (s.turn.endingTurn && s.stack.isEmpty()) return Steps.endTheTurn(recorder)
+        // fin: CR 725.1d: an effect ended the turn: straight to the cleanup step. reaudit cr 09, CR 725.1f, 117.3a: then, as after any step's
+        // turn-based actions, state-based actions and triggers, and the active player gets priority where the game stopped (a cleanup step
+        // something triggered in, else the next turn's first step with priority): nobody had it there
+        if (s.turn.endingTurn && s.stack.isEmpty()) {
+            val ended = Steps.endTheTurn(recorder)
+            return if (ended is Progress.Done) arcanum.engine.Perform.afterAction(recorder) else ended
+        }
         if (s.priority.holder != null || s.turn.step == TurnStep.Untap || Combat.waitingForDeclaration(s)) return Progress.Done
         val to = s.playersFrom(s.turn.active).firstOrNull() ?: return Progress.Done
         recorder.record(Changes.priority(s, PriorityState(to, 0), listOf(Meaning.PriorityGranted)))

@@ -113,7 +113,8 @@ seeded random games of cube cards, failing on any open player decision without a
   CR 607.1a, 607.2d; abilities acquired by becoming a copy keep and read theirs under keys of their own, CR 607.5), how it was cast
   (`cast: CastFacts?`, D22) and its statuses; every object has its definition (full information); Stack items with targets, modes, X,
   names and snapshots, and for a copy of a spell or ability what it was copied from (`StackItem.copyOf`, CR 707.10; it is put on
-  the Stack with `Meaning.Copied`, and `GameEvent.Copied.by` names the copier); effect objects (an effect made by a triggered ability keeps its event's objects and players, `EffectObject.eventObjects(role)` and `eventPlayers`, CR 608.2h) and delayed triggers (D19, D26); turn, step, priority; the game's statuses; the open `Pending`.
+  the Stack with `Meaning.Copied`, and `GameEvent.Copied.by` names the copier), and for targets chosen for each of several players the player each was chosen for (`StackItem.targetPlayers`,
+  CR 601.2c, 608.2b); effect objects (an effect made by a triggered ability keeps its event's objects and players, `EffectObject.eventObjects(role)` and `eventPlayers`, CR 608.2h) and delayed triggers (D19, D26); turn, step, priority; the game's statuses; the open `Pending`.
   Statuses (`ObjectStatus`, `PlayerStatus`, `GameStatus`: sealed, serializable, one of each key per holder in key order, stored only
   when not at their default) hold the mechanics the engine codes by hand with their values (speed, the Ring, designations, day and
   night, a Class's level, a venture marker, goad, a battle's protector, merged components, soulbond pairs, …); each family changes
@@ -158,7 +159,11 @@ seeded random games of cube cards, failing on any open player decision without a
   `Step.Choose.text` when the definition gives one ("Choose an artifact you control." of "a permanent of each permanent
   type"), else its ability's sentence saying "choose", else its "may" sentence; `Decision.ChooseObjects.they` are the players
   its "they" means when not the chooser (`Step.Choose.they`), and `named` puts a host's names for them in brackets after it
-  ("… the nonland permanents they (Bob) control.").
+  ("… the nonland permanents they (Bob) control."). Several different colours are one `Decision.ChooseColors` of `min` to `max`
+  answered at once with `Answer.Colors` ("two mana of different colors", "choose two colors", "the color or colors of your choice",
+  CR 105.1, 106.1a), asked only when there is a choice. Which target "change a target of target spell or ability to this creature"
+  changes is a `Decision.Targets` of slot `Decision.Targets.CHANGED_TARGET` (CR 115.7b), its `source` the spell or ability whose
+  target changes, so a host can name what it changes to: the source of the ability resolving.
 - `view/` — `View`/`ObjectView`/`Characteristics` (`ObjectView.base`: the values after layer 1 only, to compare
   with), `AbilityOrigin` (an ability's path, D42/D44); `Explanation` (`Inspect.explain`, a host's Inspect): the values
   after layer 1, then each continuous effect that changed the object in the order applied, with its layer, timestamp,
@@ -375,7 +380,7 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   card whose target names clash with the spell's not offered), collect evidence as a cost (CR 701.59a), convoke, delve, cost changes (CR 118.7; "the next … spell" effects apply to and are used up by the spells they wait for,
   CR 611.2f), Phyrexian, hybrid, snow, restricted mana;
   mana abilities without the Stack (their other effects at once, what they ask stopping the activation, which is redone with
-  the answers, D29; "in any combination of colors" asks a colour per mana), triggered mana abilities at
+  the answers, D29; "in any combination of colors" asks a colour per mana, "of different colors" all of its colours at once), triggered mana abilities at
   once (CR 605.4a); special actions (CR 116: `casting/SpecialActions` lists what the rules give an object: unlocking a door, turning a manifested or cloaked card or a face-down card's own way up, foretelling; those of keywords are its abilities; any of them pays its cost and runs its steps through the step runner without the Stack, and every way of turning face up is one `Effect.TurnFaceUp`, which ends what `MarkClear.TurnedFaceUp` says); combat:
   declarations with their restrictions and as many requirements as they allow (CR 508.1d, 509.1c; goaded creatures
   attack, a player other than the goader if able, until the goader's next turn, CR 701.15),
@@ -693,6 +698,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   `view/StaticCopyTest`): a permanent's printed static ability with `Mechanic.CopyOf` applies in layer 1 to what its `affects`
   names while its condition holds, both read on the copiable values, in timestamp order with the effect objects' copies (a static
   copy ability a copy effect gives isn't one, and one doesn't see its own result while it finds what it affects).
+  What an "as ~ enters" ability with a power and toughness makes its object (`Copiable.formOf`, CR 613.2a) is a copy effect of the object's own
+  values with exceptions, named `Copiable.FORM`: copies have it, while `ObjectView.base` and `Layers.explain` show it as a change.
   Starting a game (scenarios in `setup/MulliganActionsTest`): actions "any time you could mulligan" (CR 103.5b,
   `Mechanic.WhenYouCouldMulligan` of cards in the hand) are further options of each declaration (`Setup.USE` and the card's name;
   `Decision.ChooseOption.naming` says which card, so other players aren't listed answers naming a card hidden from them, P7):

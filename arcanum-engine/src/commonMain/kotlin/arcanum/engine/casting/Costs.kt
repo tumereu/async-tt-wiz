@@ -118,7 +118,9 @@ internal object Costs {
         var mana = normalize(symbols)
         // dmu: reductions of coloured mana only, taken first (the player orders reductions, CR 601.2f; these can't touch generic mana)
         coloredOnly.forEach { mana = reduceColoredOnly(mana, it) }
-        reductions.forEach { (r, minimum) -> mana = reduce(mana, r, minimum) }
+        // reaudit cr 09, CR 601.2f: "the player may apply them in any order": those that can't reduce the mana below a floor first, the
+        // highest floor first, while the most is left for them to take off: no order leaves less to pay
+        reductions.sortedByDescending { it.second }.forEach { (r, minimum) -> mana = reduce(mana, r, minimum) }
         val generic = mana.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 }
         return TotalCost(mana, parts, waterbend = minOf(waterbend, generic), waterbends = waterbends, unpayable = unpayable, hasX = hasX)
     }
@@ -286,6 +288,10 @@ internal object Costs {
     )
 
     // znr chunk 07b
+    // cr 08
+    /** Whether [id] can't become untapped, so no cost can untap it (CR 118.3). */
+    fun cantUntap(snap: Snapshot, id: ObjectId): Boolean = snap.view[id]?.has { it == Mechanic.CantBecomeUntapped } == true
+
     /** Whether [player] can't sacrifice [id] toward a cost: it can't be sacrificed ([Mechanic.CantBeSacrificed], CR 701.21a), or, for the cost
      * of a spell [player] casts or an ability they activate ([castOrActivate]; [manaAbility]: a mana ability), an effect bars it
      * ([Mechanic.CantSacrificeToCastOrActivate], CR 601.2h, 602.2b). */
@@ -328,15 +334,15 @@ internal object Costs {
         val s = snap.state
         val candidates: List<ObjectId> = when (part) {
             is CostPart.Sacrifice, is CostPart.ReturnToHand, is CostPart.TapObjects, is CostPart.UntapObjects, is CostPart.RemoveCounters, is CostPart.PutCounters ->
-                s.battlefield.filter { snap.board.controller(it) == player && s.obj(it)?.phasedOut != true }
+                s.phasedIn.filter { snap.board.controller(it) == player }
             is CostPart.Discard, is CostPart.Reveal -> s.player(player).hand
             is CostPart.Action -> (if (part.action is arcanum.api.KeywordAction.Blight) emptyList() else s.player(player).hand) +
-                s.battlefield.filter { snap.board.controller(it) == player && s.obj(it)?.phasedOut != true }
+                s.phasedIn.filter { snap.board.controller(it) == player }
             is CostPart.PutOnBottomOfLibrary -> s.zone(part.from, player)
             // lci: craft exiles from among permanents you control and/or cards in your graveyard (CR 702.167a)
             is CostPart.Exile -> (listOf(part.from) + part.alsoFrom).flatMap { from ->
                 when (from) {
-                    Zone.Battlefield -> s.battlefield.filter { snap.board.controller(it) == player }
+                    Zone.Battlefield -> s.phasedIn.filter { snap.board.controller(it) == player } // cr 11: CR 702.26b
                     // rtr chunk 11: spells the payer controls ("Exile an instant or sorcery spell you control")
                     Zone.Stack -> s.stack.filter { s.stackItems[it]?.controller == player }
                     Zone.Exile, Zone.Command -> emptyList()
@@ -351,7 +357,7 @@ internal object Costs {
                 // neo chunk 06: "can't crew Vehicles": not tapped for that keyword's cost (CR 702.122a)
                 is CostPart.TapObjects -> s.obj(id)?.tapped == false && (choose.total?.property as? arcanum.api.NumericProperty.PowerFor)
                     ?.let { p -> snap.view[id]?.has { it is Mechanic.CantTapFor && it.keyword == p.keyword } } != true
-                is CostPart.UntapObjects -> s.obj(id)?.tapped == true
+                is CostPart.UntapObjects -> s.obj(id)?.tapped == true && !cantUntap(snap, id) // cr 08
                 is CostPart.Sacrifice -> !sacrificeBarred(snap, player, id, castOrActivate, manaAbility) // znr chunk 07b
                 is CostPart.RemoveCounters -> (part.kind?.let { k -> s.obj(id)?.counters(k) ?: 0 } ?: s.obj(id)?.counters?.sumOf { it.count } ?: 0) > 0
                 else -> true

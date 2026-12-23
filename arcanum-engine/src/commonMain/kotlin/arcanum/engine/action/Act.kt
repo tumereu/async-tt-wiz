@@ -95,6 +95,11 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     /** Draws begun so far, each one a card was drawn for, a replacement replaced, or an empty library left undone: the player drew
      * as far as "if you do" asks (CR 118.11, 118.12, 121.3). */
     var drawsBegun: Int = 0
+    // grn fixes
+    /** Damage events begun so far, each with damage proposed to a player or permanent still there, prevented or replaced too: the source
+     * dealt it as far as "if they do" / "if they don't" asks ("Target opponent may have this deal 4 damage to them. If they don't, …",
+     * CR 118.11, 118.12). */
+    var damageBegun: Int = 0
 
     private var viewSize = -1
     private var viewLast: Change? = null
@@ -137,7 +142,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
             attacking = state.combat?.attackers.orEmpty().any { it.id == id }, marks = o.marks,
             copiable = v?.copiable?.takeIf { it != arcanum.engine.view.Copiable.plain(o) },
             attachments = if (o.zone != arcanum.api.Zone.Battlefield) emptyList()
-                else state.battlefield.filter { other -> (state.obj(other)?.attachedTo as? TargetRef.Object)?.id == id },
+                else state.phasedIn.filter { other -> (state.obj(other)?.attachedTo as? TargetRef.Object)?.id == id },
         )
     }
 
@@ -289,6 +294,23 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         if (among.size == 1) return among.single()
         colorsAhead?.firstOrNull { it in among }?.let { said -> colorsAhead?.remove(said); return said }
         return (ask { Decision.ChooseColor(it, player, source, among) } as Answer.ColorChoice).color
+    }
+
+    /**
+     * [min] to [max] different colours among [among], chosen at once ([Decision.ChooseColors]; CR 105.1, 106.1a): those [colorsAhead]
+     * says first (a payment's triggered mana abilities, CR 605.4a), the rest asked; all that are offered without asking when no more
+     * are offered than must be chosen.
+     */
+    fun chooseColors(player: PlayerId, source: ObjectId?, among: List<Color>, min: Int, max: Int): List<Color> {
+        val offered = among.distinct()
+        val most = minOf(max, offered.size)
+        val least = minOf(min, most)
+        val said = mutableListOf<Color>()
+        colorsAhead?.let { ahead -> ahead.toList().forEach { c -> if (said.size < most && c in offered && c !in said) { said += c; ahead.remove(c) } } }
+        if (said.isNotEmpty() && said.size >= least) return said
+        val rest = offered - said.toSet()
+        if (rest.size <= least - said.size) return said + rest
+        return said + (ask { Decision.ChooseColors(it, player, source, rest, least - said.size, most - said.size) } as Answer.Colors).chosen
     }
 
     fun chooseNumber(player: PlayerId, source: ObjectId?, min: Int, max: Int?): Int =

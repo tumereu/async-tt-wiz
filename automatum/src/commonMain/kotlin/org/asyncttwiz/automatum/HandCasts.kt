@@ -589,6 +589,7 @@ object HandCasts {
             val parts = mutableListOf<String>()
             if (way.fused) CastFlow.fusedName(definition)?.let { parts += it }
             else if (way.face != 0) definition?.faces?.getOrNull(way.face)?.name?.let { parts += it }
+            if (way.prototyped) CastFlow.prototypeText(definition)?.let(::withoutSymbols)?.let { parts += it }
             way.alternative?.let { origin -> parts += CastFlow.abilityText(definition, origin)?.let(::withoutSymbols)?.ifBlank { null }
                 ?: CastFlow.unnamedWay("alternative cost without its ability's text", definition, input) }
             // ZON-107, ZON-108 (owner playtest 2026-11-19, N9): a card's own permission by its keyword ("Flashback"); any other

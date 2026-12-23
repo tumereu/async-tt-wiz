@@ -268,10 +268,10 @@ object WhoActs {
     }
 
     /**
-     * The only answer to [decision] on [model], as Quick answers it for its player (SYS-063), or null: never the order of
-     * triggers (STK-030, owner 2026-11-06: the engine lists one order of the many there are, and asks only when the triggers
-     * differ, so their player always orders them), nor a selection up to a total (CR 701.59a: the engine lists a working
-     * sample of them, and which cards go is theirs to confirm), nor a random or named-card decision. Judged with every card.
+     * The only answer to [decision] on [model], as Quick answers it for its player (SYS-063), or null: the order of triggers only
+     * when every order ends the same ([TriggerOrders], STK-185, owner 2026-12-23: the engine lists one order of the many there are),
+     * never a selection up to a total (CR 701.59a: the engine lists a working sample of them, and which cards go is theirs to
+     * confirm), nor a random or named-card decision. Judged with every card.
      */
     fun quickAnswer(model: GameModel, decision: Decision): Input.Answer? = quickJudged(model, decision).answer
 
@@ -288,7 +288,8 @@ object WhoActs {
     fun quickJudged(model: GameModel, decision: Decision, autotap: Boolean = false): QuickJudgement {
         when {
             decision is Decision.Random || decision is Decision.NamedCard -> return QuickJudgement(null, "the host's to answer")
-            decision is Decision.OrderTriggers -> return QuickJudgement(null, "the order of triggers is always theirs (STK-030)")
+            // STK-185 (owner, 2026-12-23): the order of triggers only when every order ends the same
+            decision is Decision.OrderTriggers -> return TriggerOrders.judged(model, decision)
             decision is Decision.ChooseObjects && decision.total != null ->
                 return QuickJudgement(null, "cards picked up to an amount are theirs to confirm (STK-061)")
         }

@@ -668,6 +668,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 val playersTargeted = filter.players?.let { players(it).toSet() }.orEmpty()
                 targets.any { (it is TargetRef.Object && it.id in objectsTargeted) || (it is TargetRef.Player && it.id in playersTargeted) }
             }
+            // grn fixes: "other creatures that spell could target": a legal target of that spell or ability now, for each of its targets (CR 707.10d)
+            is ObjectFilter.CouldBeTargetedBy -> objects(filter.spell).any { spell -> arcanum.engine.casting.Targets.couldTarget(board, spell, id) }
             is ObjectFilter.Attached -> {
                 val toOk = filter.to?.let { to ->
                     val a = o?.attachedTo

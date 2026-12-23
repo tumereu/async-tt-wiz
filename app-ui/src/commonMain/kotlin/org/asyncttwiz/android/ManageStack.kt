@@ -26,13 +26,15 @@ import org.asyncttwiz.protocol.*
 
 /** The Stack's entries in one compact, live view (STK-018, STK-019): look and hold to inspect only; the Stack changes only by
  * the rules (I-D52). While a target is picked on the Stack (STK-048), [targets] are the legal entries: they glow violet and a
- * tap picks one ([pick]); the others are dimmed. */
+ * tap picks one ([pick]); the others are dimmed. Otherwise a tap on an ability's entry flashes its source on the battlefield
+ * (STK-262), the sheet stepping aside meanwhile. */
 @Composable
 fun ManageStackDialog(state: TableBoard, viewer: String, dismiss: () -> Unit, targets: List<String>? = null,
     pick: (String) -> Unit = {}, names: Map<String, String> = emptyMap()) {
     val order = CombatStackRules.stack(state.board).cards
     if (order.isEmpty()) { LaunchedEffect(Unit) { dismiss() }; return }
-    InlinePopupPanel(dismiss, title = "Stack · ${order.size}", width = 384.dp, height = 520.dp, key = "manage-stack", sheet = true) {
+    InlinePopupPanel(dismiss, title = "Stack · ${order.size}", width = 384.dp, height = 520.dp, key = "manage-stack", sheet = true,
+        hidden = LocalBoardLocate.current?.peeking == true) {
         StackEntries(state, viewer, Modifier.fillMaxWidth().heightIn(max = 440.dp), targets, pick, names)
     }
 }
@@ -54,6 +56,7 @@ fun StackEntries(state: TableBoard, viewer: String, modifier: Modifier, targets:
     val details = remember(texts) { order.associateWith { StackAbilities.details(state, it, viewer, names, texts[it]) } }
     val targetedBy = remember(IdentityKey(state.board)) { stackTargetedBy(state, order) }
     var inspection by remember { mutableStateOf<ManualInspection?>(null) }
+    val locate = LocalBoardLocate.current
     fun inspect(id: String) {
         val card = CombatStackRules.inspection(state.board, id) ?: return
         inspection = ManualInspection(state.gameId, state.playId, id,
@@ -78,7 +81,12 @@ fun StackEntries(state: TableBoard, viewer: String, modifier: Modifier, targets:
                             .semantics { stateDescription = "Legal target" }
                         else if (targeter != null) Modifier.background(targeter.copy(alpha = .08f), shape)
                             .border(1.5.dp, targeter.copy(alpha = .7f), shape).padding(4.dp) else Modifier)
-                        .contentsCardGestures(id, PlayZone.STACK, actions = { if (legal) pick(id) }, double = null,
+                        // STK-262: not picking a target, a tap flashes the entry's source on the battlefield (an ability's permanent)
+                        .contentsCardGestures(id, PlayZone.STACK, actions = {
+                            if (legal) pick(id)
+                            else if (targets == null) locate.flashOnBattlefield(CombatStackRules.liveSource(state.board, id)?.id?.takeIf { it != id },
+                                "the source of Stack entry ${place(index)}")
+                        }, double = null,
                         peek = { held -> if (held) inspect(id) else inspection = null })
                         // WEB-024: on the desktop table the finger key over an entry inspects it (the table's Inspect)
                         .fingerTarget(id),

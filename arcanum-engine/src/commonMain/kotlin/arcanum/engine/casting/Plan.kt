@@ -88,8 +88,10 @@ internal sealed interface Question {
     /** blb: a player chosen as a cost ("you may choose an opponent", gift, CR 702.174a). */
     /** rvr: also the player who chooses a target of an opponent's choice ([stage] Targets, CR 601.2c). */
     data class Player(val key: String, val among: List<PlayerId>, override val stage: AnnounceStage = AnnounceStage.Costs) : Question
-    /** ecl: a creature type chosen as part of the cost ("you may choose a creature type and behold two creatures of that type", CR 601.2f). */
-    data class CostChoice(val key: String, val part: CostPart.Choose) : Question { override val stage get() = AnnounceStage.Costs }
+    /** ecl: a creature type chosen as part of the cost ("you may choose a creature type and behold two creatures of that type", CR 601.2f);
+     * grn fixes: also one announced before the targets that depend on it ([arcanum.api.Instructions.announcedChoices], [stage] Targets,
+     * CR 601.2c). */
+    data class CostChoice(val key: String, val part: CostPart.Choose, override val stage: AnnounceStage = AnnounceStage.Costs) : Question
     /** mh3 sweep: the next counter a "remove N counters" cost of no one kind takes, among [labels] ([CounterCosts], CR 118.3). */
     data class CounterPick(val key: String, val labels: List<String>) : Question { override val stage get() = AnnounceStage.Costs }
     data class Pay(val cost: ManaCost) : Question { override val stage get() = AnnounceStage.Mana }
@@ -850,6 +852,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         spliceable.forEach { if (choices.costs[spliceKey(it.card)] == null) return Question.Splice(spliceKey(it.card), it) }
         val announce = (instructions.announced + (if (Costs.mentionsX(contributions)) listOf("X") else emptyList())).distinct()
         announce.forEach { name -> if (name !in choices.announced) return Question.Announce(name, if (name == "X") xMinimum() else 0) }
+        // grn fixes: choices the targets depend on, announced before them ("X target creatures of the creature type of your choice", CR 601.2c)
+        (instructions.announcedChoices + choices.modes.flatMap { instructions.modes?.options?.getOrNull(it)?.instructions?.announcedChoices.orEmpty() })
+            .forEach { c -> if (choices.names[c.bind] == null) return Question.CostChoice(ANNOUNCED_CHOICE + c.bind, CostPart.Choose(c.choice, c.bind), AnnounceStage.Targets) }
         // CR 601.2c: targets
         targetSlots().forEach { slot ->
             val forPlayers = slot.slot.perPlayer?.let { f -> snap.state.playersFrom(player).filter { eval.matches(f, it) } }
@@ -1228,6 +1233,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         const val PER_PLAYER = "\$per-player:"
         /** rvr: under [PLAYER] + this + a slot's key, the player who chooses that slot's targets ([arcanum.api.TargetSlot.chosenBy]). */
         const val CHOOSER = "\$chooser:"
+        /** grn fixes: the key of the question asking a choice announced before the targets ([arcanum.api.Instructions.announcedChoices]) */
+        const val ANNOUNCED_CHOICE = "\$announced-choice:"
         const val COLOR = "\$color:"
         /** mh3 fixes: under [OBJECTS] + this + a step's index, the objects a mana ability's choice step chose ([manaChoices]). */
         const val MANA_CHOICE = "\$mana-choice:"

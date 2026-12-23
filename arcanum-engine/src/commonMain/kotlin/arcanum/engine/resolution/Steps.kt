@@ -247,9 +247,9 @@ internal object Steps {
         if (moving.isEmpty()) return
         val moved = Actions.move(act, cause, moving.flatMap { it.moves }, noRegeneration = moving.any { it.noRegeneration })
         moving.forEach { b ->
-            b.scope.bind(b.postBind, NamedValue.Objects(b.moves.mapNotNull { moved[it.id] }))
+            b.scope.bind(b.postBind, NamedValue.Objects(b.moves.flatMap { moved.all(it.id) }))
         }
-        moving.forEach { b -> b.then?.invoke(b.moves.mapNotNull { moved[it.id] }) }
+        moving.forEach { b -> b.then?.invoke(b.moves.flatMap { moved.all(it.id) }) }
     }
 
     /**
@@ -266,7 +266,10 @@ internal object Steps {
                     val order = scope.act.state.playersFrom(scope.act.state.turn.active)
                     ids.sortedBy { id -> board.controller(id)?.let { order.indexOf(it) } ?: order.size }
                 }
-            }.map { NamedValue.Objects(listOf(it)) }
+            }.let { ids ->
+                // cr 04, CR 713.8c, e: the cards one merged or melded permanent became are one object that moved, the same done to each of them
+                if (each.objects is arcanum.api.Objects.Bound && step.steps.none(::casts)) arcanum.engine.query.Merges.units(scope.act.state, ids) else ids.map { listOf(it) }
+            }.map { NamedValue.Objects(it) }
             is Each.Players -> {
                 val players = scope.players(each.players)
                 val start = step.startingWith?.let { scope.players(it).firstOrNull() } ?: scope.act.state.turn.active
@@ -557,11 +560,13 @@ internal object Steps {
             if (!step.mandatory && !act.yesNo(payer, scope.self, mayText(scope, step))) PayOutcome.Declined
             else {
                 val mark = act.recorder.changes.size
+                val draws = act.drawsBegun
                 val chosenBefore = step.steps.filterIsInstance<Step.Choose>().associate { it.bind to scope.names[it.bind] }
                 withActor(scope, payer) { chosenCost(scope, step) { run(scope, step.steps) } }
                 // CR 608.2c: "if you do" asks whether the action was performed, not whether it was chosen: steps that made no
-                // event (what they move or sacrifice is gone, an empty library to draw from) and chose nothing weren't done
-                if (didSomething(act, mark) || choseSomething(scope, chosenBefore)) PayOutcome.Paid else PayOutcome.CouldNotPay
+                // event (what they move or sacrifice is gone) and chose nothing weren't done. cr 05: a draw is done once begun, from an
+                // empty library or replaced too (CR 121.3, 118.11, 118.12)
+                if (didSomething(act, mark) || choseSomething(scope, chosenBefore) || act.drawsBegun > draws) PayOutcome.Paid else PayOutcome.CouldNotPay
             }
         }
     }
@@ -590,7 +595,13 @@ internal object Steps {
         scope.entering = when (modification) {
             Modification.EntersTapped -> m.copy(tapped = true)
             is Modification.EntersWithCounters -> if (!arcanum.engine.action.Actions.entersAs(scope.act, m, modification.ifEntersAs, scope.actor)) m
+                // cr 03, CR 122.6a: a player the effect names to put them ("That player may put …", tribute: a step acting for them) is their
+                // putter; otherwise the permanent's controller is
+                else if (scope.actor != scope.cause.controller && scope.actor != (m.controller ?: scope.act.state.obj(m.id)?.owner))
+                    m.copy(countersBy = m.countersBy + Triple(modification.kind, e.value(modification.amount), scope.actor))
                 else m.copy(counters = m.counters + (modification.kind to e.value(modification.amount)))
+            // cr 03: the marks it enters with ("tribute paid", CR 702.104b)
+            is Modification.EntersMarked -> if (m.to in arcanum.api.MarkRules.of(modification.mark).zones) m.copy(marks = m.marks + modification.mark) else m
             is Modification.EntersUnderControlOf -> m.copy(controller = e.players(modification.players).firstOrNull() ?: m.controller)
             is Modification.EntersWithAbilities -> m.copy(abilities = m.abilities + modification.abilities)
             // mh3: what it enters as, chosen as it enters ("it becomes your choice of a 3/3 creature with flying, …", CR 614.12)

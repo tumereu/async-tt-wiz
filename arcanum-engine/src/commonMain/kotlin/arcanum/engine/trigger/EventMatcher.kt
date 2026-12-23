@@ -313,7 +313,8 @@ internal object EventMatcher {
                 if (pattern.natural == null) listOf(event) else List(rolled.results.count { r -> r == pattern.natural }) { event }
             }.orEmpty()
         is EventPattern.FlipCoin -> ((change as? Change.Happened)?.event as? GameEvent.CoinFlipped)
-            ?.takeIf { e.matches(pattern.players, it.player) && (!pattern.won || it.won) /* mh2 */ }?.let { listOf(TriggerEvent(players = listOf(it.player))) }.orEmpty()
+            // dom chunk 03: a flip that cares only about heads or tails is won by nobody (CR 705.2)
+            ?.takeIf { e.matches(pattern.players, it.player) && (!pattern.won || (it.won && it.called)) /* mh2 */ }?.let { listOf(TriggerEvent(players = listOf(it.player))) }.orEmpty()
         // CR 702.29c: the card discarded to pay a cycling cost, seen as it was in the hand
         is EventPattern.Cycle -> moves(change).filter {
             Meaning.Cycled in it.meanings && e.matches(pattern.players, it.before.owner) &&
@@ -433,7 +434,8 @@ internal object EventMatcher {
             objects = listOf(
                 RoleObjects(EventRole.Object, listOf(if (objectRole == EventRole.Before) m.before.id else tested)),
                 RoleObjects(EventRole.Before, listOf(m.before.id)),
-                RoleObjects(EventRole.After, listOf(m.after.id)),
+                // cr 04, CR 713.8c, 731.3c: a merged or melded permanent's other cards too
+                RoleObjects(EventRole.After, listOf(m.after.id) + (if (m.from == Zone.Battlefield) m.parts.map { it.obj.id } else emptyList())),
             ),
             players = listOf(player),
         )
@@ -541,13 +543,17 @@ internal object EventMatcher {
         val before = c.before?.attackers.orEmpty().map { it.id }.toSet()
         val all = c.after?.attackers.orEmpty()
         val declared = all.filter { it.id !in before }
-        if (pattern.alone && all.size != 1) return emptyList()
+        // CR 506.5: "attacks alone": the only creature declared as an attacker; reaudit cr 01: CR 506.6: "attacks a player alone": no other
+        // creature is declared attacking that player, whatever else attacks
+        val aPlayerAlone = pattern.alone && pattern.target?.let { it.players != null && it.objects == null } == true
+        if (pattern.alone && !aPlayerAlone && all.size != 1) return emptyList()
+        fun alone(a: arcanum.engine.state.Attacker) = !aPlayerAlone || (a.target is TargetRef.Player && declared.none { it.id != a.id && it.target == a.target })
         // gtc chunk 01: battalion, "this creature and at least two other creatures attack": declared together (CR 508.1a)
         if (declared.size < 1 + pattern.withOthers) return emptyList()
         // mom: "at least one other creature token": the others counted must match too
         fun withOthers(a: arcanum.engine.state.Attacker) = pattern.others == null ||
             declared.count { it.id != a.id && e.matches(pattern.others!!, it.id) } >= pattern.withOthers
-        return declared.filter { a -> e.matches(pattern.attacker, a.id) && (pattern.target == null || recipient(e, pattern.target!!, a.target)) && withOthers(a) }
+        return declared.filter { a -> e.matches(pattern.attacker, a.id) && (pattern.target == null || recipient(e, pattern.target!!, a.target)) && withOthers(a) && alone(a) }
             .map { a ->
                 TriggerEvent(
                     objects = listOf(RoleObjects(EventRole.Object, listOf(a.id))) +

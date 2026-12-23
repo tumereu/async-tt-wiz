@@ -87,6 +87,14 @@ sealed interface ObjectStatus {
     /** m21: phased out indirectly, with the permanent it is attached to: it doesn't phase in by itself, but along with that one (CR 702.26g). */
     @Serializable @SerialName("phased-out-indirectly") data object PhasedOutIndirectly : ObjectStatus { override val key: String get() = "phased-out-indirectly" }
 
+    // reaudit cr 01
+    /** Phased out (directly) under [player]'s control: it phases in during that player's untap step (CR 502.1, 702.26a), whoever controls
+     * it then, and whoever it entered the battlefield under. */
+    @Serializable @SerialName("phased-out-under") data class PhasedOutUnder(val player: PlayerId) : ObjectStatus {
+        override val key: String get() = KEY
+        companion object { const val KEY = "phased-out-under" }
+    }
+
     /** dmu: phased out and held out while [player] controls [source] (CR 611.2b, 702.26b): it doesn't phase in during untap steps meanwhile. */
     @Serializable @SerialName("held-phased-out-while") data class HeldPhasedOutWhile(val source: ObjectId, val player: PlayerId) : ObjectStatus {
         override val key: String get() = "held-phased-out-while"
@@ -107,7 +115,12 @@ sealed interface ObjectStatus {
         override val key: String get() = "face-down-as"
     }
 
-    /** The level a Class has gained (CR 717.2a), stored once it gains one; the view shows 1 for a Class on the battlefield without it. */
+    /** cr 04: it left the battlefield as one of the cards of the merged or melded permanent whose own card became [main]: one object that moved
+     * with it, not two (CR 713.8e, 731.3). */
+    @Serializable @SerialName("component-of") data class ComponentOf(val main: ObjectId) : ObjectStatus { override val key: String get() = "component-of" }
+
+    /** The level a permanent has gained (CR 717.2a, b), stored once it gains one and kept if it stops being a Class; one without it is level 1
+     * (CR 717.2d), which the view shows for a Class on the battlefield. */
     @Serializable @SerialName("class-level") data class ClassLevel(val level: Int) : ObjectStatus { override val key: String get() = "class-level" }
 
     /** The room of a dungeon its owner's venture marker is on (CR 309.4), by index into its rooms ([arcanum.api.FaceDefinition.rooms]). */
@@ -236,6 +249,7 @@ internal val GameObject.dealtDamage: Boolean get() = statuses.status<ObjectStatu
 internal val GameObject.heldPhasedOut: Boolean get() = statuses.status<ObjectStatus.HeldPhasedOut>() != null
 internal val GameObject.phasedOutIndirectly: Boolean get() = statuses.status<ObjectStatus.PhasedOutIndirectly>() != null
 internal val GameObject.heldPhasedOutWhile: ObjectStatus.HeldPhasedOutWhile? get() = statuses.status<ObjectStatus.HeldPhasedOutWhile>()
+internal val GameObject.phasedOutUnder: PlayerId? get() = statuses.status<ObjectStatus.PhasedOutUnder>()?.player
 internal val GameObject.turnedFaceUp: Boolean get() = statuses.status<ObjectStatus.TurnedFaceUp>() != null
 internal val GameObject.marksGained: List<MarkGained> get() = statuses.status<ObjectStatus.MarksGained>()?.records.orEmpty()
 

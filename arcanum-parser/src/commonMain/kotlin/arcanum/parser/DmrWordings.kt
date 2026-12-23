@@ -55,7 +55,9 @@ internal object Dmr {
     val PUT_TARGET_FROM_A_GRAVEYARD = Regex("""Put target (.+?) from a graveyard onto the battlefield under (your|its owner's) control\.""")
     val IS_COLOR_AND_SUBTYPE_IN_ADDITION = Regex("""(That creature|It|All .+?) (?:is|are) (white|blue|black|red|green) and (?:is an?|are) ([A-Z]\w+?)s? in addition to (?:its|their) other creature types\.""")
     // dmr chunk 06: Life // Death
-    val BECOME_PT_CREATURES_UNTIL_EOT = Regex("""(?:All )?(.+?) become (\d+)/(\d+) creatures until end of turn\.""")
+    // dom chunk 03: also creature types and keywords, and "until your next turn" ("all lands you control become 2/2 Elemental creatures with reach,
+    // indestructible, and haste until your next turn", read from "Until your next turn, …")
+    val BECOME_PT_CREATURES_UNTIL_EOT = Regex("""(?:All )?(.+?) become (\d+)/(\d+) ((?:[A-Z]\w+ )*)creatures(?: with ([a-z ,]+))? until (end of turn|your next turn)\.""")
     val STILL_LANDS = Regex("""They're still lands\.""")
     // dmr chunk 06: Umbilicus
     val RETURNS_A_PERMANENT_THEY_CONTROL = Regex("""(They|That player|Target player|Target opponent) returns? an? (.+?) they control to its owner's hand\.""")

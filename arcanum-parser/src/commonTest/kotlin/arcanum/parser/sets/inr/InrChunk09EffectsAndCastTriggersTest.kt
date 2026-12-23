@@ -382,7 +382,7 @@ class InrChunk09EffectsAndCastTriggersTest {
         """,
     ) parsesTo abilities(
         Keyword.Flying,
-        triggered(on(EventPattern.Cast(and(or(instant, sorcery), spellFilter, ObjectFilter.SingleTarget(ObjectFilter.Is(Objects.Self))), PlayerFilter.Any)),
+        triggered(on(EventPattern.Cast(and(or(instant, sorcery), spellFilter, ObjectFilter.SingleTarget(ObjectFilter.Is(Objects.Self), distinct = true /* reaudit cr 05: CR 115.9c */)), PlayerFilter.Any)),
             doing(Effect.CopySpell(Objects.EventObject(EventRole.Object), controller = Players.EventPlayer, newTargets = false,
                 forEachCouldTarget = Objects.Each(and(another, creature, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.EventPlayer))))))),
     )

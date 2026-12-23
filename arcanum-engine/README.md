@@ -628,8 +628,10 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   the merge is a copy effect timestamped as the objects merge, `MergedPart.timestamp`, applied in timestamp order among the
   permanent's copy effects, so a later one overrides it, 613.7; a copy of a merged permanent copies the topmost card with every
   component's abilities, 707.2).
-  Not done: a copy of a mutating spell merging (it enters as a token), effects that find "it" after a merged permanent leaves
-  find its own card only (731.3c), turning a merged permanent face down (731.2f, j). Epic (`epic/Epic`, CR 702.50, scenarios in
+  Effects that find "it" after a merged or melded permanent leaves find every card it became (`Moved.all`, `Lki.newObjects`,
+  `EventRole.After`; 731.3c, 713.8c), which count as one object that moved (`ObjectStatus.ComponentOf`, `Merges.units`, 713.8e);
+  put into a library, their owner arranges them (731.3a, 713.8a).
+  Not done: a copy of a mutating spell merging (it enters as a token), turning a merged permanent face down (731.2f, j). Epic (`epic/Epic`, CR 702.50, scenarios in
   `epic/EpicTest`): as a spell with epic finishes resolving, an effect object that its controller can't cast spells and a repeating
   delayed trigger at each of their upkeeps that copies the spell as it last was on the Stack (`NamedValue.Spell`: its choices
   and snapshot), except for its epic ability (`CopyException.WithoutKeyword`), new targets allowed. Assist (CR 702.132, scenarios in

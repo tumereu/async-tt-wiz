@@ -185,7 +185,8 @@ internal object Answers {
     fun payable(plan: Plan, parts: List<CostPart>): Boolean = parts.all { part ->
         val you = plan.snap.state.player(plan.player)
         when (part) {
-            is CostPart.PayLife -> plan.eval.value(part.amount).let { n -> you.life >= n && (n == 0 ||
+            // cr 05: 0 life can always be paid (CR 118.3b, 119.4b)
+            is CostPart.PayLife -> plan.eval.value(part.amount).let { n -> n <= 0 || you.life >= n && (
                 plan.snap.view.players[plan.player]?.mechanics.orEmpty().none { it.mechanic == arcanum.api.Mechanic.CantLoseLife } &&
                 !plan.lifeBarred) } // mh3: CR 119.8; dmu fixes: CR 119.4
             is CostPart.PayEnergy -> you.counters(arcanum.api.CounterKind.Energy) >= plan.eval.value(part.amount)

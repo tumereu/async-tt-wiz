@@ -157,6 +157,8 @@ internal object Replacements {
         more: (T) -> List<Replacement> = { emptyList() },
         // neo fixes: per-event shields used in this event, used up once when the whole event has been replaced ([endEvent])
         eventUses: MutableSet<arcanum.engine.state.EffectId>? = null,
+        // cr 03: a replacement as it applies to the event as modified so far (an entering permanent's own, applied by the player it enters under)
+        adjust: (Replacement, T) -> Replacement = { r, _ -> r },
     ): T? {
         val all = candidates(act, cause) + extra
         if (all.isEmpty() && more(initial).isEmpty()) return initial
@@ -165,7 +167,7 @@ internal object Replacements {
         while (true) {
             val change = proposed(current) ?: return current
             // mh3 sweep: and those the event as modified so far brings (an entering copy's own "enters with", CR 614.12)
-            val matching = (all + more(current)).filter { it.key !in used && it.key !in act.replacing && !skip(it, current) }.mapNotNull { r ->
+            val matching = (all + more(current)).filter { it.key !in used && it.key !in act.replacing && !skip(it, current) }.map { adjust(it, current) }.mapNotNull { r ->
                 matches(act, r, change, board(current)).firstOrNull()?.let { r to it }
             }
             if (matching.isEmpty()) return current

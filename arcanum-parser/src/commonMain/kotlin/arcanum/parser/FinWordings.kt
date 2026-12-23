@@ -11,6 +11,8 @@ import arcanum.api.Value
 internal object FinPhrases {
     // fin chunk 03: "creature that isn't a Kraken, Leviathan, Merfolk, Octopus, or Serpent"; mom chunk 01: "enchantment card that isn't a God"
     private val THAT_ISNT = Regex("""(.+?) that isn't an? (.+)""")
+    // dom chunk 04: Urza's Ruinous Blast, "nonland permanents that aren't legendary"
+    private val THAT_ARENT_LEGENDARY = Regex("""(.+?) that (?:isn't|aren't) legendary""")
     // fin chunk 03: "the total mana value of other permanents you control"
     private val TOTAL_MANA_VALUE_OF = Regex("""the total mana value of (.+)""")
 
@@ -32,6 +34,8 @@ internal object FinPhrases {
     private val BASIC_LAND_OR_TOWN = Regex("""basic land cards? (?:or|and/or) Town cards?""")
     private val DIDNT_ENTER_THIS_TURN = Regex("""(.+?) didn't enter the battlefield this turn""")
     fun noun(phrase: String): ObjectFilter? {
+        // dom chunk 04: "<noun> that aren't legendary" is a nonlegendary <noun> (CR 205.4a)
+        THAT_ARENT_LEGENDARY.matchEntire(phrase)?.let { m -> return Filters.noun("nonlegendary ${m.groupValues[1]}") }
         THAT_ISNT.matchEntire(phrase)?.let { m ->
             val kind = Filters.noun(m.groupValues[1]) ?: return null
             val not = Filters.noun(m.groupValues[2]) ?: return null
@@ -203,7 +207,8 @@ internal object Fin {
     // fin chunk 06
     val COUNTER_ON_SELF_AND_IT = Regex("""Put an? (\S+) counter on (.+?) and it (.+)\.""")
     val SACRIFICE_SELF_AND_DEALS_THAT_MUCH = Regex("""Sacrifice (.+?) and it deals that much damage to each opponent\.""")
-    val ADD_X_ANY_COMBINATION = Regex("""Add (X|\w+) mana in any combination of \{([WUBRG])\} and/or \{([WUBRG])\}\.""")
+    // dom chunk 03: also "add that much mana in any combination of {R} and/or {G}"
+    val ADD_X_ANY_COMBINATION = Regex("""[Aa]dd (X|that much|\w+) mana in any combination of \{([WUBRG])\} and/or \{([WUBRG])\}\.""")
     // fin chunk 07
     val MAY_RETURN_TO_HAND = Regex("""You may return (another .+?) to its owner's hand\.""")
     // khm chunk 08: also "Attach any number of Equipment you control to it." (the creature chosen before)

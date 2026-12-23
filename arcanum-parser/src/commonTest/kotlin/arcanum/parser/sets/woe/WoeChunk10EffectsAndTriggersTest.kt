@@ -252,7 +252,7 @@ class WoeChunk10EffectsAndTriggersTest {
         text = "Whenever an instant or sorcery spell you control that targets only a single creature deals damage to that creature, Bertrand deals that much damage to each opponent.",
     ) parsesTo abilities(
         Ability.Triggered(
-            Trigger.On(EventPattern.Damage(and(instantOrSorcery, spellFilter, you, ObjectFilter.SingleTarget(creature)), RecipientFilter(objects = creature))),
+            Trigger.On(EventPattern.Damage(and(instantOrSorcery, spellFilter, you, ObjectFilter.SingleTarget(creature, distinct = true /* reaudit cr 05: CR 115.9c */)), RecipientFilter(objects = creature))),
             Instructions(steps = listOf(damage(Value.EventAmount, eachOpponent))),
             triggersOnlyIf = Condition.ObjectMatches(Objects.EventObject(EventRole.Object), ObjectFilter.TargetedBy(Objects.EventObject(EventRole.Source))),
         ),

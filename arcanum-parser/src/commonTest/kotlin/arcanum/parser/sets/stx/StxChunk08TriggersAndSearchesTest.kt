@@ -191,7 +191,7 @@ class StxChunk08TriggersAndSearchesTest {
         pt = "2/3",
         text = "Whenever you cast an instant or sorcery spell that targets only this creature, you may pay {2}. If you do, copy that spell. You may choose new targets for the copy.",
     ) parsesTo abilities(
-        triggered(youCast(and(instantOrSorcerySpell, ObjectFilter.SingleTarget(ObjectFilter.Is(Objects.Self)))),
+        triggered(youCast(and(instantOrSorcerySpell, ObjectFilter.SingleTarget(ObjectFilter.Is(Objects.Self), distinct = true /* reaudit cr 05: CR 115.9c */))),
             Step.Pay(cost(mana("{2}")), payer = Players.You, bind = "paid"),
             ifThen(Condition.Did("paid"), Step.Do(Effect.CopySpell(Objects.EventObject(EventRole.Object), Players.You, newTargets = true)))),
     )

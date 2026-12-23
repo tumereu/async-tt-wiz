@@ -151,7 +151,8 @@ internal object Gtc {
     val FLIP_COINS_EXTRA_TURNS = Regex("""Flip (\w+) coins\. Take an extra turn after this one for each coin that comes up heads\.""")
     val CHOOSE_UP_TO_X_FROM_IT_EXILE = Regex("""You choose up to X (.+?) cards from it and exile them\.""")
     val FIGHTS_TARGET_AT_RANDOM = Regex("""(.+?) fights target (.+?) chosen at random\.""")
-    val UNTIL_EOT_GAIN_QUOTED = Regex("""Until end of turn, (.+?) gain "(.+)"\.?""")
+    // dom chunk 03: also "Until your next turn, creatures you control gain "{T}: Add one mana of any color.""
+    val UNTIL_EOT_GAIN_QUOTED = Regex("""Until (end of turn|your next turn), (.+?) gain "(.+)"\.?""")
     val CREATE_TOKENS_LIST = Regex("""Create (an? .+ token(?: with [a-z ]+)?(?:,? (?:and )?an? .+ token(?: with [a-z ]+)?)+)\.""")
     val DOUBLE_COUNTERS_ON_TARGET = Regex("""Double the number of each kind of counter on target (.+)\.""")
     val ALL_ABLE_TO_BLOCK_DO_SO = Regex("""All creatures able to block (?:target (.+?)|(it)) this turn do so\.""") // m19 chunk 01: it
@@ -220,7 +221,7 @@ internal object Gtc {
     val BLOCKING_OR_BLOCKED_BY_HAVE = Regex("""Creatures blocking or blocked by (.+) have (.+)\.""")
     val TARGETABLE_DESPITE_HEXPROOF = Regex("""(.+) with hexproof can be the targets of spells and abilities you control as though they didn't have hexproof\.""")
     val MAY_LOOK_AT_EXILED_WITH = Regex("""You may look at cards exiled with (.+)\.""")
-    val MAY_PLAY_EXILED_WITH = Regex("""You may (?:play lands and cast spells from among|play) cards exiled with (.+)\.""")
+    val MAY_PLAY_EXILED_WITH = Regex("""You may (play lands and cast spells from among|play|cast spells from among) cards exiled with (.+)\.""") // dom: cast
     val ENTERS_WITH_X_COUNTERS = Regex("""(.+) enters with X (\S+) counters on it, where X is (.+)\.""")
     val OTHERS_ENTER_WITH_COUNTERS_EQUAL_AND_AS = Regex("""(Each other .+) enters with a number of additional (\S+) counters on it equal to (.+?) and as an? (\w+) in addition to its other types\.""")
 }

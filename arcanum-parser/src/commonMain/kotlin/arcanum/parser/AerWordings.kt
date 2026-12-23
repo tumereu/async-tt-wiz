@@ -34,8 +34,6 @@ internal object Aer {
     val TARGET_PLAYER_LOSES_LIFE_EQUAL_TO = Regex("""Target (opponent|player) loses life equal to ([^.]+)\.""")
     // aer chunk 02: Greenbelt Rampager, "pay {E}{E}. If you can't, return this creature to its owner's hand and you get {E}."
     val PAY_IF_YOU_CANT = Regex("""(Pay [^.]+)\. If you can't, (.+)""")
-    // aer chunk 02: Lightning Runner, "untap all creatures you control, and after this phase, there is an additional combat phase."
-    val AND_AFTER_THIS_PHASE_COMBAT = Regex("""([^.]+), and after this phase, there is an additional combat phase\.""")
     // aer chunk 02: Kari Zev, "create Ragavan, a legendary 2/1 red Monkey creature token. Ragavan enters tapped and attacking. Exile that token at end
     // of combat."
     val CREATE_NAMED_ENTERS_ATTACKING = Regex("""(Create .+? token)\. (.+?) enters tapped and attacking\.(?: (.+))?""")

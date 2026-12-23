@@ -43,7 +43,7 @@ import kotlin.test.Test
 
 class LciChunk10EffectsTest {
     private val descended = Condition.HappenedThisTurn(EventPattern.ZoneChange(and(permanentCard, cardFilter, ObjectFilter.OwnedBy(PlayerFilter.You)),
-        to = Zone.Graveyard), atLeast = 1, measure = Measure.Objects)
+        to = Zone.Graveyard, asPut = true), atLeast = 1, measure = Measure.Objects)
     private val descendedReminder = "(You descended if a permanent card was put into your graveyard from anywhere.)"
     private val planeswalker = ObjectFilter.Type(CardType.Planeswalker)
     private val gnome = creatureToken("Gnome", emptyList(), 1, 1, types = listOf(CardType.Artifact, CardType.Creature))

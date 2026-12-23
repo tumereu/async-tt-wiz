@@ -377,7 +377,8 @@ internal object Costs {
             is CostObjects.These -> scope.objects(what.objects).filter { state.obj(it)?.zone == zone }
             is CostObjects.Choose -> {
                 val e = scope.eval()
-                pool(scope, payer, zone, what.filter).filter { e.matches(what.filter, it) }
+                // reaudit cr 07, CR 614.13a: not the object becoming the entering permanent, nor another entering or leaving a zone with it
+                pool(scope, payer, zone, what.filter).filter { e.matches(what.filter, it) && it !in scope.act.changingZones }
             }
         }.filter(extra)
     }

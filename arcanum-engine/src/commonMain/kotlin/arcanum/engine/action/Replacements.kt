@@ -159,10 +159,15 @@ internal object Replacements {
         eventUses: MutableSet<arcanum.engine.state.EffectId>? = null,
         // cr 03: a replacement as it applies to the event as modified so far (an entering permanent's own, applied by the player it enters under)
         adjust: (Replacement, T) -> Replacement = { r, _ -> r },
+        // reaudit cr 07, CR 614.5: the replacements already applied to the event this one is part of (damage a redirection moved to another
+        // recipient), which don't apply again; those applied here are added
+        used: MutableSet<String> = mutableSetOf(),
+        // reaudit cr 07, CR 615.12, 615.8: a replacement applied to the event without being used up by it (a prevention effect applied to
+        // damage that can't be prevented prevents none)
+        keep: (Replacement, T) -> Boolean = { _, _ -> false },
     ): T? {
         val all = candidates(act, cause) + extra
         if (all.isEmpty() && more(initial).isEmpty()) return initial
-        val used = mutableSetOf<String>()
         var current = initial
         while (true) {
             val change = proposed(current) ?: return current
@@ -180,12 +185,12 @@ internal object Replacements {
             if (declinable) {
                 val next = modify(current, r, instance)
                 if (next === current) continue
-                useUp(act, r, eventUses)
+                if (!keep(r, current)) useUp(act, r, eventUses)
                 r.mechanic.whenApplied?.let { linked += linkedTrigger(r, it, instance) }
                 current = next ?: return null
                 continue
             }
-            useUp(act, r, eventUses)
+            if (!keep(r, current)) useUp(act, r, eventUses)
             // spm: an entering copy's linked trigger is made when the copied object is chosen (it names it), and only if one is
             r.mechanic.whenApplied?.takeIf { r.mechanic.modify.none { m -> m is arcanum.api.Modification.EntersAsCopy && m.bind != null } }
                 ?.let { linked += linkedTrigger(r, it, instance) }
@@ -212,13 +217,20 @@ internal object Replacements {
      * a step ([arcanum.api.EventPattern.Draw.exceptFirstIn]) applies as it does to a draw with cards left (inr sweep).
      */
     fun replaceEmptyDraw(act: Act, cause: Cause?, player: PlayerId, instead: (Replacement, TriggerEvent) -> Unit): Boolean {
+        val drawEvent = TriggerEvent(players = listOf(player))
+        val drawCause = cause?.let { arcanum.engine.change.CausedBy(it.source, null, it.controller, it.item?.id) }
         val matching = candidates(act, cause).filter { r ->
             val pattern = r.mechanic.event as? arcanum.api.EventPattern.Draw ?: return@filter false
+            val e = Evaluator(act.board(), Context(you = r.controller, self = r.source, names = r.names))
             // mkm: "skip that draw instead" applies with no card to draw too (CR 614.11)
             r.key !in act.replacing && (r.mechanic.instead != null || arcanum.api.Modification.Skip in r.mechanic.modify) &&
                 (pattern.exceptFirstIn?.let { step -> !arcanum.engine.trigger.EventMatcher.firstDrawIn(act.state, step, player) } ?: true) &&
-                Evaluator(act.board(), Context(you = r.controller, self = r.source, names = r.names)).matches(pattern.players, player)
-        }.map { it to TriggerEvent(players = listOf(player)) }
+                e.matches(pattern.players, player) &&
+                // reaudit cr 07, CR 614.11, 614.1a: only a replacement of this draw: one of draws a cycling ability causes doesn't replace the draw
+                // step's, and one whose condition doesn't hold doesn't apply
+                arcanum.engine.trigger.EventMatcher.causedBy(e, drawCause, pattern.causedBy) &&
+                (r.mechanic.condition?.let { c -> e.with(e.ctx.copy(event = drawEvent)).holds(c) } ?: true)
+        }.map { it to drawEvent }
         if (matching.isEmpty()) return false
         val (r, instance) = pick(act, matching, player, null)
         if (r.mechanic.optional && !act.yesNo(r.controller, r.source, "Apply ${describe(r)}?")) return false
@@ -358,4 +370,19 @@ internal class ProposedBoard(private val base: Board, private val extra: Map<Obj
 
     override fun createdBy(id: ObjectId): ObjectId? = extra[id]?.statuses?.filterIsInstance<arcanum.engine.state.ObjectStatus.CreatedBy>()?.firstOrNull()?.source
         ?: base.createdBy(id)
+
+    override val changingZones: Set<ObjectId> get() = base.changingZones
+}
+
+/**
+ * reaudit cr 07: a [base] board on which the object [id] about to enter the battlefield is as it will exist there (CR 614.12): its
+ * [characteristics] and [controller] there (null: as it is now), so other objects' replacements of its entering judge that permanent.
+ */
+internal class EnteringBoard(
+    private val base: Board, private val id: ObjectId, private val characteristics: Characteristics?, private val controller: PlayerId?,
+) : Board by base {
+    override fun characteristics(id: ObjectId): Characteristics? =
+        if (id == this.id && characteristics != null) characteristics else base.characteristics(id)
+
+    override fun controller(id: ObjectId): PlayerId? = if (id == this.id && controller != null) controller else base.controller(id)
 }

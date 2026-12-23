@@ -54,7 +54,7 @@ class LciChunk01DiscoverTest {
 
     /** CR 700.11: "you descended this turn": a permanent card was put into your graveyard from anywhere this turn. */
     private val descended = Condition.HappenedThisTurn(EventPattern.ZoneChange(and(permanentCard, cardFilter, ObjectFilter.OwnedBy(PlayerFilter.You)),
-        to = Zone.Graveyard), atLeast = 1, measure = Measure.Objects)
+        to = Zone.Graveyard, asPut = true), atLeast = 1, measure = Measure.Objects)
 
     // CR 700.11, 701.27a, 603.4: the counter only if you descended; then three or more counters are removed and it transforms
     // CR 106.3, 701.57a: the land's trigger: a permanent spell cast with its mana discovers that spell's mana value

@@ -70,7 +70,8 @@ internal object Dmr {
     val MAY_DRAW_ADDITIONAL_CHOOSE_DRAWN_PAY_LIFE_OR_TOP = Regex("""You may draw (\w+) additional cards?\. If you do, choose (\w+) cards in your hand drawn this turn\. """ +
         """For each of those cards, pay (\d+) life or put the card on top of your library\.""")
     // dmr chunk 07: a cycling trigger of any player's card (CR 702.29a)
-    val CYCLES_A_CARD = Regex("""(you|a player|an opponent) cycles? (a|another) card""")
+    // akh chunk 01: also "you cycle or discard another card"
+    val CYCLES_A_CARD = Regex("""(you|a player|an opponent) cycles?( or discards?)? (a|another) card""")
     // dmr chunk 07
     // war chunk 04: Dovin, Hand of Control: "Until your next turn, prevent all damage that would be dealt to and dealt by target permanent an opponent
     // controls." (reread as "… until your next turn.")

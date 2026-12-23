@@ -27,7 +27,8 @@ internal object Gtc {
     val TAP_X_TARGETS = Regex("""Tap X target (.+)\.""")
     // vow chunk 08: also "Target creature doesn't untap during its controller's next untap step."
     // emn chunk 03: Stensia Innkeeper, "That land doesn't untap …"
-    val DOESNT_UNTAP_NEXT = Regex("""(That creature|That permanent|That land|The chosen creature|It|Those creatures|They|[Tt]arget [a-z]+(?: [a-z]+)*?) (?:doesn't|don't) untap during (?:its|their) controller's next untap step\.""")
+    // akh chunk 03: also "Up to three target lands don't untap during their controller's next untap step."
+    val DOESNT_UNTAP_NEXT = Regex("""(That creature|That permanent|That land|The chosen creature|It|Those creatures|They|[Tt]arget [a-z]+(?: [a-z]+)*?|Up to (\w+) target ([a-z]+(?: [a-z]+)*?)) (?:doesn't|don't) untap during (?:its|their) controller's next untap step\.""")
     val CONTROLLER_CREATES = Regex("""(?:That creature's|Its) controller creates (.+)\.""")
     val MOVE_COUNTER = Regex("""Move (a|an|one|two|all) (?:(\S+) )?counters? from (.+) onto (.+)\.""") // mh3 chunk 11: "a counter" (any kind); iko chunk 05b: "all counters"
     val PUT_ON_TOP = Regex("""Put ((?:up to one )?target .+) on top of its owner's library\.""") // rna chunk 07a: up to one

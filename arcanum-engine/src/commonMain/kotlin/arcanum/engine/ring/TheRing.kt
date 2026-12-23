@@ -70,7 +70,7 @@ internal object TheRing {
         val before = temptations(act.state, player)
         act.record(Change.PlayerStatusChanged(player, arcanum.engine.state.PlayerStatus.RingTempted(before).takeIf { before > 0 }, arcanum.engine.state.PlayerStatus.RingTempted(before + 1)))
         val view = act.view()
-        val creatures = act.state.battlefield.filter { act.controllerOf(it) == player && view[it]?.characteristics?.isType(CardType.Creature) == true }
+        val creatures = act.state.phasedIn.filter { act.controllerOf(it) == player && view[it]?.characteristics?.isType(CardType.Creature) == true }
         val chosen = act.chooseObjects(player, cause?.source, creatures, 1, 1, "Choose your Ring-bearer").firstOrNull()
         if (chosen != null) {
             // "until another creature becomes your Ring-bearer"

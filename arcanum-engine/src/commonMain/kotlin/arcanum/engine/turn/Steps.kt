@@ -325,7 +325,7 @@ internal object Steps {
             // reaudit cr 01: only those with one or more chapter abilities (CR 505.4, 715.3c)
             TurnStep.PrecombatMain -> {
                 val snap = Snapshot(s)
-                val sagas = s.battlefield.filter { id ->
+                val sagas = s.phasedIn.filter { id ->
                     val c = snap.view[id]?.characteristics
                     snap.board.controller(id) == s.turn.active && c?.subtypes?.any { it.name == "Saga" } == true &&
                         c.abilities.any { ((it.ability as? arcanum.api.Ability.Triggered)?.trigger is arcanum.api.Trigger.Chapter) }

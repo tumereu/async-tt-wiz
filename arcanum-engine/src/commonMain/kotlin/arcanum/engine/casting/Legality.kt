@@ -437,7 +437,7 @@ internal object Legality {
     /** ltr chunk 05: a legendary instant or sorcery is cast only by a player who controls a legendary creature or planeswalker (CR 205.4e). */
     private fun legendarySpellWithoutLegend(snap: Snapshot, player: PlayerId, face: FaceDefinition, types: List<CardType>): String? {
         if (arcanum.api.Supertype.Legendary !in face.supertypes || (CardType.Instant !in types && CardType.Sorcery !in types)) return null
-        val has = snap.state.battlefield.any { id ->
+        val has = snap.state.phasedIn.any { id ->
             val v = snap.view[id] ?: return@any false
             val c = v.characteristics ?: return@any false
             v.controller == player && arcanum.api.Supertype.Legendary in c.supertypes && (c.isType(CardType.Creature) || c.isType(CardType.Planeswalker))
@@ -732,6 +732,8 @@ internal object Legality {
                 val o = snap.state.obj(source) ?: return "no such object"
                 val you = snap.board.controller(source) ?: o.owner
                 when {
+                    // reaudit cr 09, CR 702.26b: a phased-out permanent is treated as though it doesn't exist
+                    o.phasedOut -> "it's phased out (CR 702.26b)"
                     o.zone !in Functioning.zones(ability, false) && !keywordFunctionsHere(snap, o, instance) -> "it doesn't work from ${o.zone}"
                     you != player -> "only its controller may take it"
                     // CR 702.37e, 702.168d: only a face-down permanent is turned face up (prod fault T3CN7C: a face-up Concealed Weapon)

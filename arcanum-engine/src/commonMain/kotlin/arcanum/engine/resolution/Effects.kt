@@ -207,7 +207,8 @@ internal object Effects {
             is Effect.Attach -> {
                 val to = recipients(scope, effect.to).firstOrNull() ?: return
                 // CR 701.3b: what can't legally be attached to it doesn't move
-                onBattlefield(scope, effect.objects).forEach {
+                // (several at once: their new timestamps in APNAP order, CR 613.7m)
+                Actions.inTimestampOrder(act.state, onBattlefield(scope, effect.objects), act::controllerOf).forEach {
                     if (TargetRef.Object(it) != to && arcanum.engine.sba.StateBasedActions.canBeAttached(act, it, to)) Actions.attach(act, it, to)
                 }
             }
@@ -216,7 +217,7 @@ internal object Effects {
             // represents it decides, not its copiable values (CR 712.7): a double-faced token does, a copy on a one-faced card doesn't
             is Effect.Transform -> {
                 val transformed = mutableListOf<ObjectId>()
-                onBattlefield(scope, effect.objects).forEach { id ->
+                Actions.inTimestampOrder(act.state, onBattlefield(scope, effect.objects), act::controllerOf).forEach { id ->
                     val o = act.state.objOrThrow(id)
                     // CR 701.27, 101.2: "can't transform" wins over the instruction
                     if (act.view()[id]?.has { it == Mechanic.CantTransform } == true) return@forEach
@@ -247,7 +248,8 @@ internal object Effects {
                     else Change.Status(id, StatusFlag.Flipped, false, true, listOf(Meaning.Flipped)))
             }
             // CR 116.2b, j: every way a permanent or a conspiracy in the command zone is turned face up, special actions included (CR 702.37e, 702.106c)
-            is Effect.TurnFaceUp -> scope.objects(effect.objects).distinct().filter { act.state.obj(it)?.zone.let { z -> z == Zone.Battlefield || z == Zone.Command || z == Zone.Exile } }.forEach { id ->
+            is Effect.TurnFaceUp -> Actions.inTimestampOrder(act.state, scope.objects(effect.objects).distinct().filter { act.state.obj(it)?.zone.let { z ->
+                z == Zone.Battlefield || z == Zone.Command || z == Zone.Exile } }, act::controllerOf).forEach { id ->
                 val o = act.state.objOrThrow(id)
                 if (!o.faceDown) return@forEach
                 // mh3 chunk 12: "Turn the exiled card face up." a card exiled face down: everyone sees it (CR 406.3, 708.8)
@@ -279,7 +281,7 @@ internal object Effects {
                 // CR 702.106c: a conspiracy's hidden agenda reveals the chosen name
                 arcanum.engine.conspiracy.Conspiracies.revealed(act, id)
             }
-            is Effect.TurnFaceDown -> onBattlefield(scope, effect.objects).forEach { id ->
+            is Effect.TurnFaceDown -> Actions.inTimestampOrder(act.state, onBattlefield(scope, effect.objects), act::controllerOf).forEach { id ->
                 val o = act.state.objOrThrow(id)
                 if (o.faceDown) return@forEach
                 // cr 04, CR 712.13, 713.7: double-faced permanents and meld cards can't be turned face down
@@ -1984,9 +1986,9 @@ internal object Effects {
         fun replaced(slot: String, i: Int) = item.targets + (slot to item.targets[slot]!!.toMutableList().also { it[i] = fixed })
         val places = item.targets.flatMap { (slot, chosen) ->
             val s = slots.firstOrNull { it.name == slot }
-            if (s == null || fixed in chosen || (fixed as? TargetRef.Object)?.id == id ||
-                !Targeting.legal(act, s, fixed, item.controller, item.source, item.names, item)) emptyList()
-            else chosen.indices.filter { i -> finalRefusal(slots, replaced(slot, i), e) == null }.map { slot to it }
+            if (s == null || fixed in chosen || (fixed as? TargetRef.Object)?.id == id) emptyList()
+            else chosen.indices.filter { i -> finalRefusal(slots, replaced(slot, i), e) == null &&
+                Targeting.legal(act, s, fixed, item.controller, item.source, item.names, item, item.targetPlayers[slot]?.getOrNull(i)) }.map { slot to it }
         }
         val refs = places.map { (slot, i) -> item.targets[slot]!![i] }.distinct()
         val ref = if (refs.size <= 1) refs.firstOrNull() ?: return item.targets else act.chooseTargets(chooser, id, CHANGED_TARGET_SLOT, refs, 1, 1).single()

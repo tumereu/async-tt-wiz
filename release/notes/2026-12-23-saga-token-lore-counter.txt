@@ -1,0 +1,1 @@
+2: A token copy of a Saga now enters with its lore counter, so its first chapter happens; a token copy of a battle now gets its protector as it enters.

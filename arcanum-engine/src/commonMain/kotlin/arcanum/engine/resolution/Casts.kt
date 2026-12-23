@@ -166,6 +166,8 @@ internal object Casts {
         pendingKind: arcanum.api.AbilityKind? = null,
         // trk fixes: told the player who chose the modes when not [controller] (CR 700.2e)
         modesChosenBy: ((PlayerId) -> Unit)? = null,
+        // reaudit cr 10: told the player each target of a per-player slot (by its key) was chosen for (StackItem.targetPlayers)
+        targetsChosenFor: ((String, List<PlayerId>) -> Unit)? = null,
     ): Pair<List<Int>, Map<String, List<TargetRef>>>? {
         val modes = instructions.modes?.let { m ->
             // "Choose one that hasn't been chosen (this turn)": modes this object chose before aren't available
@@ -230,6 +232,7 @@ internal object Casts {
             // controls", CR 601.2c), all under the slot's name
             slot.perPlayer?.let { f ->
                 val chosenAll = mutableListOf<TargetRef>()
+                val chosenFor = mutableListOf<PlayerId>()
                 for (p in act.state.playersFrom(controller).filter { e.matches(f, it) }) {
                     val options = Targeting.options(act, slot, controller, source, named(), targets, self, event = event, slotPlayer = p, pendingKind = pendingKind)
                     val pe = e.with(e.ctx.copy(slotPlayer = p))
@@ -239,11 +242,16 @@ internal object Casts {
                     // the others still do (CR 601.2c, 603.3d)
                     if (options.isEmpty()) continue
                     if ((!Targeting.possible(slot, options, min, pe) || (max != null && min > max)) && required) return null
-                    chosenAll += if (options.size <= min) options else Targeting.choose(act, controller, source, slot, options, min, max, pe)
+                    val chosen = if (options.size <= min) options else Targeting.choose(act, controller, source, slot, options, min, max, pe)
+                    chosenAll += chosen
+                    chosen.forEach { _ -> chosenFor += p }
                 }
                 // ... but with no target for any player, a required slot can't be chosen at all (CR 603.3d)
                 if (chosenAll.isEmpty() && required && e.value(slot.min) > 0) return null
-                if (chosenAll.isNotEmpty()) targets[slotOf.key] = chosenAll
+                if (chosenAll.isNotEmpty()) {
+                    targets[slotOf.key] = chosenAll
+                    targetsChosenFor?.invoke(slotOf.key, chosenFor)
+                }
                 continue
             }
             val options = Targeting.options(act, slot, controller, source, named(), targets, self, event = event, pendingKind = pendingKind)

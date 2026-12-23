@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.function.Predicate
 import javax.imageio.ImageIO
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.performClick
 import org.junit.Test
 import kotlin.test.assertNotNull
@@ -112,6 +113,69 @@ class WebTokenPictureTest : E2e() {
                 web.evidence("WebTokenPictureTest")
                 throw failure
             }
+        }
+    }
+
+    // SYS-072 (problem reports YGBZ39, X9232L, Z88YNY, G7ME9B: a Young Hero Role drawn with the plain frame, a fault): Alice casts Ember
+    // Heroics on her phone, making a Young Hero Role token attached to her Ash Pup. The test cards print that Role only as the second
+    // half of a token of two Roles (Cursed // Young Hero), as Role tokens are printed; her browser's card records take that half for
+    // it, so the browser asks for that token's picture for the Young Hero on her table; the page reports no faults
+    @Test fun aRolePrintedOnlyAsASecondHalfGetsThatTokensPicture() {
+        startGame(TestDeck("Heroes", listOf(TestCards.pup to 20, TestCards.heroics to 20)),
+            deal = { a, _ -> "Ash Pup" in hand(a) && "Ember Heroics" in hand(a) })
+        bothOpen()
+        bothKeep(bobAway = false)
+        alice.playFromHand("Ash Pup", this)
+        waitUntil("the Pup on the battlefield", along = listOf(bob)) { alice.field("Ash Pup").isNotEmpty() && alice.inOwnMain() }
+        alice.playFromHand("Ember Heroics", this)
+        // The Pup is her only creature: Quick may choose it itself (SYS-063)
+        waitUntil("Alice's target bar or the Heroics cast: ${alice.screen()}", along = listOf(bob)) {
+            alice.shows(hasContentDescription("Choose targets")) || alice.state.stack.isNotEmpty()
+        }
+        if (alice.shows(hasContentDescription("Choose targets"))) alice.battlefieldCard("Ash Pup").performClick()
+        fun role() = alice.state.battlefield.mapNotNull { alice.state.obj(it) }.firstOrNull { it.token }
+        waitUntil("the Young Hero on Alice's Pup", along = listOf(bob)) {
+            if (alice.stepArrow() == "Resolve") alice.once { alice.tap("Resolve") }
+            role() != null && alice.state.stack.isEmpty() && alice.inOwnMain() && alice.settled(this)
+        }
+        val roles = assertNotNull(TestCards.roles.scryfallId)
+        E2eBrowser(width = 1440, height = 900).use { web ->
+            try {
+                val asked = CopyOnWriteArrayList<String>()
+                web.page.route(Predicate { it.startsWith("https://api.scryfall.com/") || it.startsWith("https://cards.scryfall.io/") }) {
+                    route -> answerRoles(route, roles, asked)
+                }
+                web.signIn(aliceAccount, "/games/${game.id}")
+                web.waitFor("#main-button", 180_000.0)
+                waitUntil("the Young Hero on Alice's web table", timeoutSeconds = 120) { web.shows("div[aria-label^='Young Hero, owner ${alice.name}, ']") }
+                waitUntil("the browser asking for the Roles token's picture for it", timeoutSeconds = 60) {
+                    asked.any { roles in it && it.startsWith("https://cards.scryfall.io/") }
+                }
+                val faults = web.faults()
+                assertTrue(faults.isEmpty(), "The page reported faults:\n${faults.joinToString("\n")}")
+            } catch (failure: Throwable) {
+                web.evidence("WebTokenPictureTest")
+                throw failure
+            }
+        }
+    }
+
+    /** The test's Scryfall for the token of two Roles [id]: one picture (magenta) for both, as a "flip" card has (its halves share it). */
+    private fun answerRoles(route: Route, id: String, asked: MutableList<String>) {
+        val url = route.request().url()
+        asked += url
+        val cors = mapOf("Access-Control-Allow-Origin" to "*")
+        when {
+            url == "https://api.scryfall.com/cards/$id" -> route.fulfill(Route.FulfillOptions().setStatus(200)
+                .setHeaders(cors + ("Content-Type" to "application/json")).setBody(
+                    """{"object":"card","id":"$id","name":"Cursed // Young Hero","layout":"flip","image_uris":{""" +
+                        listOf("small", "normal", "large", "png", "art_crop").joinToString(",") {
+                            "\"$it\":\"https://cards.scryfall.io/$it/front/1/2/$id.png\""
+                        } + """},"card_faces":[{"object":"card_face","name":"Cursed"},{"object":"card_face","name":"Young Hero"}]}"""))
+            url.startsWith("https://cards.scryfall.io/") && id in url -> route.fulfill(Route.FulfillOptions().setStatus(200)
+                .setHeaders(cors + ("Content-Type" to "image/png")).setBodyBytes(PICTURE))
+            else -> route.fulfill(Route.FulfillOptions().setStatus(404).setHeaders(cors + ("Content-Type" to "application/json"))
+                .setBody("""{"object":"error","status":404}"""))
         }
     }
 

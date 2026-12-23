@@ -4594,7 +4594,8 @@ internal class Sentences(
                     } else steps += renameRepeatedTargets(parsed, context, targetsFrom) // rtr chunk 08
                     // dmu sweep: any later sentence's "it" ("Put the rest on the bottom of your library in a random order. It gains haste …")
                     if (parsed != null && context.it == itBefore && all.drop(index + 1).any { IT_WORD.containsMatchIn(it) })
-                        nameTargetPutOntoBattlefield(steps, context, targetsFrom, stepsFrom)
+                        if (all.getOrNull(index + 1)?.startsWith("It deals ") != true || !nameCreatedToken(steps, context, stepsFrom))
+                            nameTargetPutOntoBattlefield(steps, context, targetsFrom, stepsFrom)
                     context.previous = targetsFrom to stepsFrom
                     if (itNumber != null && itX == null && X_WORD.containsMatchIn(sentence))
                         itX = Value.Of(itNumber.second, itReferent(itNumber.first, steps, context)
@@ -4610,6 +4611,18 @@ internal class Sentences(
         // is the number of artifacts that player controls") is the player the instructions named before ("Choose target opponent.", CR 608.2c)
         val named = context.lastPlayer
         return if (event == null && named != null) result.withThatPlayer(named) else result
+    }
+
+    /** dom chunk 06: after a sentence that creates one token, the next sentence's "It deals …" is that token's damage ("III — Create an X/X black Nightmare Horror
+     * creature token, where X is half your life total, rounded up. It deals X damage to you.": the token deals the damage, CR 608.2c). */
+    private fun nameCreatedToken(steps: MutableList<Step>, context: Context, stepsFrom: Int): Boolean {
+        if (steps.size != stepsFrom + 1) return false
+        val create = (steps.last() as? Step.Do)?.effect as? Effect.CreateToken ?: return false
+        if (create.count != Value.Fixed(1)) return false
+        val name = create.bind ?: CREATED_TOKEN
+        if (create.bind == null) steps[steps.lastIndex] = Step.Do(create.copy(bind = name))
+        context.it = Objects.Bound(name)
+        return true
     }
 
     /** mh3 sweep: after a sentence putting its one new target onto the battlefield ("When this creature enters, return target creature card
@@ -15295,6 +15308,8 @@ internal class Sentences(
         (text == "It" || text == "it") && otherEventObject(context) != null -> otherEventObject(context)
         // khm chunk 03: "It deals damage to you equal to its power" after "tap enchanted creature": the enchanted creature (CR 608.2c, 120.3)
         (text == "It" || text == "it") && context.it == Objects.AttachedTo(Objects.Self) -> context.it
+        // dom chunk 06: "It deals X damage to you." after creating one token: the token (CR 608.2c, 120.1)
+        (text == "It" || text == "it") && context.it == Objects.Bound(CREATED_TOKEN) -> context.it
         isSelf(text) || text == "It" || text == "it" -> Objects.Self
         // afr chunk 08: "that spell deals damage ..." in a cast trigger: the spell cast (a spell can deal damage, CR 120.1, 603.2)
         (text == "that spell" || text == "That spell") && context.event is EventPattern.Cast -> Objects.EventObject(EventRole.Object)
@@ -21012,6 +21027,8 @@ internal class Sentences(
         const val SACRIFICED = "sacrificed"
         val OTHERWISE = Regex("""(?:Otherwise|If it doesn't), (.+)""") // dmu chunk 04: "… if it has seven or more … counters on it. If it doesn't, scry 1."
         val IT_WORD = Regex("""\b[Ii]t\b""")
+        /** The bound name of the one token a sentence created, named for a later "it" (CR 608.2c). */
+        const val CREATED_TOKEN = "token"
         /** mh1 sweep: an intervening "if" whose subject is "it" or "its" ("if its power is 2 or less"). */
         val CONDITION_ABOUT_IT = Regex("""^(?:it|its|it's)\b""", RegexOption.IGNORE_CASE)
         val UNTAP_TARGET = Regex("""Untap target (.+)\.""")

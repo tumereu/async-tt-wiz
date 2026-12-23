@@ -308,3 +308,18 @@ fun mayPayEnergyWhenYouDo(amount: Int, reflexive: Instructions): Array<Step> = a
 /** "[Do] unless you pay {E}" (CR 118.12a) */
 fun unlessYouPayEnergy(amount: Int, vararg steps: Step): Array<Step> = arrayOf(
     Step.Pay(cost(payEnergy(amount)), payer = Players.You, bind = "paid"), ifThen(Condition.Not(Condition.Did("paid")), *steps))
+
+// ---- Revolt (an ability word, CR 207.2c; AER chunk 03)
+
+/** "a permanent left the battlefield under your control this turn" */
+val permanentLeftThisTurn: Condition = Condition.HappenedThisTurn(EventPattern.ZoneChange(and(permanentFilter, you), from = Zone.Battlefield),
+    atLeast = 1, measure = Measure.Events)
+/** "Revolt — When this creature enters, if a permanent left the battlefield under your control this turn, …" (CR 603.4). */
+fun revoltEnters(vararg steps: Step, targets: List<TargetSlot> = emptyList()): Ability =
+    triggered(entersSelf, *steps, targets = targets, interveningIf = permanentLeftThisTurn, abilityWord = "Revolt")
+/** "Revolt — At the beginning of your end step, if a permanent left the battlefield under your control this turn, …" (CR 603.4). */
+fun revoltAtEndStep(vararg steps: Step): Ability =
+    triggered(yourEndStep, *steps, interveningIf = permanentLeftThisTurn, abilityWord = "Revolt")
+/** "Revolt — This creature enters with [n] +1/+1 counters on it if a permanent left the battlefield under your control this turn." (CR 614.1c) */
+fun revoltEntersWith(amount: Int): Ability = static(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
+    modify = listOf(Modification.EntersWithCounters(p1p1, n(amount)))), condition = permanentLeftThisTurn).copy(abilityWord = "Revolt")

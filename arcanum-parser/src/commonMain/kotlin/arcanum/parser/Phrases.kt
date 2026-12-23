@@ -2573,6 +2573,7 @@ internal object Values {
         OtjPhrases.value(text)?.let { return it } // otj
         VowPhrases.value(text)?.let { return it } // vow
         IkoPhrases.value(text)?.let { return it } // iko
+        HouPhrases.value(text)?.let { return it } // hou
         // eld chunk 02: "the number of opponents you have" (every opponent, CR 102.2)
         if (text == "the number of opponents you have") return Value.CountPlayers(Players.Each(PlayerFilter.Opponent))
         // mkm chunk 09: "the number of different color pairs among permanents you control that are exactly two colors" (CR 105.2)

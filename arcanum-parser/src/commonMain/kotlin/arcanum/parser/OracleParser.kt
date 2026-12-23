@@ -465,9 +465,13 @@ object OracleParser {
         // chosen (CR 115.1a, c, d: a target is something the ability affects): such a reading isn't one, the line stays unread
         result.indices.forEach { i -> if (arcanum.api.DefinitionChecks.unusedTargetSlots(result[i]).isNotEmpty()) result[i] = Ability.Unparsed(raws[i]) }
         // war fixes: a spell or activated ability has no event, so its "that player" is never an event's player: the controller of the one
-        // target that names it ("target creature an opponent controls"), else the line stays unread (CR 603.2, 608.2c)
+        // target that names it ("target creature an opponent controls"; a spell's is found as it is read), else the line stays unread (CR 603.2,
+        // 608.2c)
         result.indices.forEach { i ->
-            if (arcanum.api.DefinitionChecks.readsEventPlayerWithoutEvent(result[i])) result[i] = thatPlayerAsTargetController(result[i]) ?: Ability.Unparsed(raws[i])
+            val ability = result[i]
+            if (!arcanum.api.DefinitionChecks.readsEventPlayerWithoutEvent(ability)) return@forEach
+            val read = if (ability is Ability.Activated) ability.copy(instructions = thatPlayerOfTheTarget(ability.instructions)) else ability
+            result[i] = read.takeUnless(arcanum.api.DefinitionChecks::readsEventPlayerWithoutEvent) ?: Ability.Unparsed(raws[i])
         }
         // A spell resolves as one object (CR 608.2b): if any of its lines can't be read, none of its spell text or
         // casting costs is automated; they stay as printed for the players.

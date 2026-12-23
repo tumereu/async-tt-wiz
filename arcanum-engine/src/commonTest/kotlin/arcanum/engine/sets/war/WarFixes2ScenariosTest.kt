@@ -32,7 +32,12 @@ class WarFixes2ScenariosTest {
         Equip {3} ({3}: Attach to target creature you control. Equip only as a sorcery.)
     """)
     private val claim = Cards.invent("Wfx Sudden Claim", "{2}{U}", "Instant", "Gain control of target permanent until end of turn.")
+    private val warden = Cards.invent("Wfx Dream Warden", "{1}{U}{B}", "Enchantment",
+        "Spells and abilities your opponents control can't cause their controller to search their library.")
+    private val trail = Cards.invent("Wfx Wanderer's Trail", "{2}{G}", "Instant",
+        "Search your library for a basic land card or Town card, put it onto the battlefield tapped, then shuffle. When you search your library this way, put a +1/+1 counter on target creature you control.")
     private val bloodstain = CounterKind.Named("bloodstain")
+    private val p1p1 = CounterKind.PowerToughness(1, 1)
 
     // CR 608.2c, 608.2h: "that player" is the opponent who controlled the destroyed creature, found as it last existed: Bob borrowed the elf
     // from Carol, so Bob's giant gets -2/-0 and Carol's ogre (the elf's owner's) doesn't, nor Alice's bear
@@ -116,6 +121,38 @@ class WarFixes2ScenariosTest {
             study.controller shouldBe bob.id
             study.zone shouldBe Zone.Battlefield
             alice.graveyard has Plain.giant
+            alice.library.size shouldBe 1
+        }
+    }
+
+    // CR 603.12, 101.2: Bob's warden stops Alice's spell from making her search her library, so she doesn't search it and "When you search
+    // your library this way" doesn't trigger: no counter, the Forest stays in her library; with 3 players
+    @Test
+    fun wanderersTrailTriggersNothingWhenItsSearchIsForbidden() = scenario(players = 3) {
+        alice.battlefield(Plain.bear, "Forest", "Forest", "Forest")
+        alice.library("Forest", Plain.ogre)
+        bob.battlefield(warden)
+        alice.hand(trail)
+        alice.casts(trail)
+        playOut("Forest", Plain.bear)
+        assertNull(pending)
+        assertTrue(state.stack.isEmpty())
+        expect {
+            Plain.bear.counters(p1p1) shouldBe 0
+            alice.library.size shouldBe 2
+        }
+    }
+
+    // CR 603.12, 701.23b: a search that finds nothing still searched the library: the counter goes on
+    @Test
+    fun wanderersTrailTriggersWhenItsSearchFindsNothing() = scenario {
+        alice.battlefield(Plain.bear, "Forest", "Forest", "Forest")
+        alice.library(Plain.ogre)
+        alice.hand(trail)
+        alice.casts(trail)
+        playOut(Plain.bear)
+        expect {
+            Plain.bear.counters(p1p1) shouldBe 1
             alice.library.size shouldBe 1
         }
     }

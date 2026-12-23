@@ -1736,34 +1736,6 @@ internal class Sentences(
     /** The instructions of an instant or sorcery (CR 113.3a). */
     private fun spell(line: String): Ability? = if (isSpell) instructions(line)?.let { Ability.Spell(thatPlayerOfTheTarget(otherThanTheTarget(it))) } else null
 
-    /** rna chunk 07b: in a spell, "that player" refers back to the player the words of its target named ("Flames of the Raze-Boar deals 4 damage
-     * to target creature an opponent controls. Then … deals 2 damage to each other creature that player controls"): that target's controller as
-     * the spell resolves (CR 608.2h), never an event's player (a spell has no event, CR 608.2c). Only with one object target whose words name its
-     * controller as an opponent or a player; through the JSON form, so every filter, value and target slot alike, but not inside an ability,
-     * trigger or replacement the spell creates, whose event that player may be. */
-    private fun thatPlayerOfTheTarget(instructions: Instructions): Instructions {
-        val json = kotlinx.serialization.json.Json
-        val event = json.encodeToJsonElement(Players.serializer(), Players.EventPlayer)
-        val encoded = json.encodeToJsonElement(Instructions.serializer(), instructions)
-        if (event.toString() !in encoded.toString()) return instructions
-        val named = listOf(PlayerFilter.Opponent, PlayerFilter.Any, PlayerFilter.Not(PlayerFilter.You)).map { ObjectFilter.ControlledBy(it) }
-        val slot = instructions.targets.singleOrNull { t ->
-            when (val f = (t.what as? TargetKind.Objects)?.filter) {
-                is ObjectFilter.And -> f.all.any { it in named }
-                else -> f in named
-            }
-        } ?: return instructions
-        val controller = json.encodeToJsonElement(Players.serializer(), Players.ControllerOf(Objects.Target(slot.name)))
-        fun swap(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when {
-            e == event -> controller
-            e is kotlinx.serialization.json.JsonObject ->
-                if ("trigger" in e || "abilities" in e || "event" in e) e else kotlinx.serialization.json.JsonObject(e.mapValues { swap(it.value) })
-            e is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { swap(it) })
-            else -> e
-        }
-        return json.decodeFromJsonElement(Instructions.serializer(), swap(encoded))
-    }
-
     /** hob backfill: in a spell with one object target, "put a counter on each other creature you control" is other than
      * that target ("Put a +1/+1 counter on target creature you control. If …, also put a +1/+1 counter on each other
      * creature you control."); "other" can't mean other than the spell, which is never on the battlefield. trk sweep: any effect
@@ -10159,6 +10131,14 @@ internal class Sentences(
             val targeted = arcanum.api.Condition.ObjectMatches(Objects.Affected, ObjectFilter.Targets(objects = Objects.Each(Filters.noun(m.groupValues[1]) ?: return null)))
             val more = arcanum.api.CostChange.More(ManaCost.parse(m.groupValues[2]) ?: return null, Value.If(arcanum.api.Condition.Not(targeted), Value.Fixed(1)))
             return steps.dropLast(1) + Step.Do(effect.copy(mechanics = listOf(may.copy(costChange = more))))
+        }
+        // fin chunk 13: "When you search your library this way, put a +1/+1 counter on target creature you control." (CR 603.12); war fixes 2: only
+        // when the search before it searched the library, not when its searcher couldn't (Ashiok, Dream Render, CR 101.2, 609.3): no search, no
+        // trigger; a search that finds nothing still searched (CR 701.23b)
+        Fin.WHEN_YOU_SEARCH_THIS_WAY.matchEntire(sentence)?.let { m ->
+            val search = steps.mapNotNull { (it as? Step.Do)?.effect as? Effect.Search }.lastOrNull()?.takeIf { Zone.Library in it.zones } ?: return null
+            val read = instructions(m.groupValues[1].replaceFirstChar { it.uppercase() }) ?: return null
+            return steps + Step.If(arcanum.api.Condition.Searched(search.bind ?: return null, Zone.Library), then = listOf(Step.Do(Effect.ReflexiveTrigger(read))))
         }
         // chunk 12
         // "If you search your library this way, shuffle.": only when an earlier search could search the library.
@@ -37561,11 +37541,6 @@ internal class Sentences(
             val creature = context.target(Filters.slotName(m.groupValues[2]), Filters.noun(m.groupValues[2]) ?: return null)
             return listOf(Step.Do(Effect.Attach(Objects.Target(equipmentName), Recipients(objects = creature))))
         }
-        // fin chunk 13: "When you search your library this way, put a +1/+1 counter on target creature you control." (CR 603.12)
-        Fin.WHEN_YOU_SEARCH_THIS_WAY.matchEntire(sentence)?.let { m ->
-            val read = instructions(m.groupValues[1].replaceFirstChar { it.uppercase() }) ?: return null
-            return listOf(Step.Do(Effect.ReflexiveTrigger(read)))
-        }
         // fin chunk 13: "Search your library for up to two basic land cards and/or Town cards with different names, put them onto the battlefield tapped,
         // then shuffle." (CR 701.23); thb chunk 09a: "… put them onto the battlefield, then shuffle." (untapped)
         Fin.SEARCH_UP_TO_DIFFERENT_NAMES.matchEntire(sentence)?.let { m ->
@@ -42993,22 +42968,33 @@ private fun Instructions.withThatPlayer(player: Players): Instructions {
     return if (replaced == encoded) this else json.decodeFromJsonElement(Instructions.serializer(), replaced)
 }
 
-/** war fixes: a spell or activated ability (no event) whose "that player" was read as an event's player, with that player as the controller of
- * the one object target whose words name the player controlling it ("Destroy target creature an opponent controls. Each other creature that
- * player controls gets -2/-0 until end of turn.": the opponent who controlled it, as it last existed, CR 608.2c, 608.2h); null when no one
- * target does (with no event, "that player" has no other meaning, CR 603.2): the reading names nobody and stays unread. */
-internal fun thatPlayerAsTargetController(ability: Ability): Ability? {
-    val instructions = (ability as? Ability.Spell)?.instructions ?: (ability as? Ability.Activated)?.instructions ?: return null
-    fun namesController(filter: ObjectFilter): Boolean = when (filter) {
-        is ObjectFilter.ControlledBy -> filter.players != PlayerFilter.You &&
-            !kotlinx.serialization.json.Json.encodeToString(PlayerFilter.serializer(), filter.players).contains("\"event-player\"")
-        is ObjectFilter.And -> filter.all.any(::namesController)
-        else -> false
+/** rna chunk 07b: in a spell, "that player" refers back to the player the words of its target named ("Flames of the Raze-Boar deals 4 damage
+ * to target creature an opponent controls. Then … deals 2 damage to each other creature that player controls"): that target's controller as
+ * the spell resolves (CR 608.2h), never an event's player (a spell has no event, CR 608.2c). Only with one object target whose words name its
+ * controller as an opponent or a player; through the JSON form, so every filter, value and target slot alike, but not inside an ability,
+ * trigger or replacement the spell creates, whose event that player may be. war fixes: the parser's last pass gives an activated ability's
+ * "that player" the same reading, as it has no event either (CR 602.2, 603.2). */
+internal fun thatPlayerOfTheTarget(instructions: Instructions): Instructions {
+    val json = kotlinx.serialization.json.Json
+    val event = json.encodeToJsonElement(Players.serializer(), Players.EventPlayer)
+    val encoded = json.encodeToJsonElement(Instructions.serializer(), instructions)
+    if (event.toString() !in encoded.toString()) return instructions
+    val named = listOf(PlayerFilter.Opponent, PlayerFilter.Any, PlayerFilter.Not(PlayerFilter.You)).map { ObjectFilter.ControlledBy(it) }
+    val slot = instructions.targets.singleOrNull { t ->
+        when (val f = (t.what as? TargetKind.Objects)?.filter) {
+            is ObjectFilter.And -> f.all.any { it in named }
+            else -> f in named
+        }
+    } ?: return instructions
+    val controller = json.encodeToJsonElement(Players.serializer(), Players.ControllerOf(Objects.Target(slot.name)))
+    fun swap(e: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement = when {
+        e == event -> controller
+        e is kotlinx.serialization.json.JsonObject ->
+            if ("trigger" in e || "abilities" in e || "event" in e) e else kotlinx.serialization.json.JsonObject(e.mapValues { swap(it.value) })
+        e is kotlinx.serialization.json.JsonArray -> kotlinx.serialization.json.JsonArray(e.map { swap(it) })
+        else -> e
     }
-    val slot = instructions.targets.filter { ((it.what as? TargetKind.Objects)?.filter)?.let(::namesController) == true }.singleOrNull() ?: return null
-    val replaced = instructions.withThatPlayer(Players.ControllerOf(Objects.Target(slot.name)))
-    val fixed = if (ability is Ability.Spell) ability.copy(instructions = replaced) else (ability as Ability.Activated).copy(instructions = replaced)
-    return fixed.takeUnless { arcanum.api.DefinitionChecks.readsEventPlayerWithoutEvent(it) }
+    return json.decodeFromJsonElement(Instructions.serializer(), swap(encoded))
 }
 
 /** "[steps] unless [payer] pays [cost]" (CR 118.12a): the payer may pay; if they didn't, [steps] happen (D52). The

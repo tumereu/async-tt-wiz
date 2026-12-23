@@ -76,7 +76,7 @@ object CastScreen {
     fun prohibitions(state: GameState, input: Input, view: View? = null): List<String> {
         val cast = input as? Input.Cast ?: return emptyList()
         val snap = Options.snapshot(state, view)
-        return arcanum.engine.casting.Legality.prohibitions(snap, cast.player, cast.card).map { applied ->
+        return arcanum.engine.casting.Legality.prohibitions(snap, cast.player, cast.card, cast.way.face).map { applied ->
             val effect = applied.effect?.let { state.effects[it] }
             val source = effect?.source ?: applied.source
             // A spell's effect names the spell, which has moved on since (a new object, CR 400.7): its card's name then

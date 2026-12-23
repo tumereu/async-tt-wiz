@@ -60,6 +60,14 @@ internal object Filters {
     fun noun(phrase: String): ObjectFilter? = nounOf(phrase)?.let(::permanentOutsideBattlefield)
 
     /**
+     * m19 chunk 06: the card a search looks for, without its article ("permanent card", "creature card", "card"): the cards are in a library,
+     * graveyard or hand, so "permanent" there names the permanent types (CR 110.4a), never the battlefield category (Tezzeret, Artifice
+     * Master's emblem: "search your library for a permanent card").
+     */
+    fun searchedCard(phrase: String): ObjectFilter? =
+        noun(phrase.removeSuffix(" card").ifEmpty { "card" })?.let { permanentAsTypes(it, spell = false) }
+
+    /**
      * lci sweep: "permanent" next to "spell" or a zone other than the battlefield names permanent types, not the battlefield
      * category (which never matches there): a "permanent spell" is an artifact, battle, creature, enchantment, or planeswalker spell
      * (CR 110.4b), a permanent card in a graveyard, hand, library or exile one of those or a land card (CR 110.4a): "counter target
@@ -272,8 +280,12 @@ internal object Filters {
         // dsk chunk 01: "creature spells you cast": spells a player cast are spells they control (CR 112.2)
         SPELLS_YOU_CAST.matchEntire(phrase)?.let { m -> return all(noun(m.groupValues[1] + " spell") ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You)) }
         // blb gaps 2: "instant and sorcery spells you cast": each spell of either type
-        SPELLS_OF_TYPES_YOU_CAST.matchEntire(phrase)?.let { m ->
-            return all(noun(m.groupValues[1] + " or " + m.groupValues[2] + " spell") ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You))
+        // dom chunk 04: Jaya Ballard's emblem, "instant and sorcery spells" alone, also "Aura and Equipment spells" (types or subtypes; "colorless
+        // spells and artifact spells" is read elsewhere)
+        fun typeWord(word: String) = word in CARD_TYPES || word.first().isUpperCase()
+        SPELLS_OF_TYPES_YOU_CAST.matchEntire(phrase)?.takeIf { it.groupValues[3].isNotEmpty() || (typeWord(it.groupValues[1]) && typeWord(it.groupValues[2])) }?.let { m ->
+            val spells = noun(m.groupValues[1] + " or " + m.groupValues[2] + " spell") ?: return null
+            return if (m.groupValues[3].isEmpty()) spells else all(spells, ObjectFilter.ControlledBy(PlayerFilter.You))
         }
         // blb gaps 2: "creature spells with {X} in their mana costs" (CR 107.3)
         WITH_X_IN_MANA_COST.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m -> return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.XInManaCost) }
@@ -600,13 +612,15 @@ internal object Filters {
     private fun gtcNoun(phrase: String): ObjectFilter? {
         // gtc chunk 03: "artifacts and creatures your opponents control": each object of either type
         GTC_TYPES_AND.matchEntire(phrase)?.let { m ->
-            val leading = m.groupValues[1].split(", ").filter { it.isNotEmpty() }.map { CARD_TYPES[it.removeSuffix("s")] }
-            val a = CARD_TYPES[m.groupValues[2]]; val b = CARD_TYPES[m.groupValues[3]]
+            val leading = m.groupValues[2].split(", ").filter { it.isNotEmpty() }.map { CARD_TYPES[it.removeSuffix("s")] }
+            val a = CARD_TYPES[m.groupValues[3]]; val b = CARD_TYPES[m.groupValues[4]]
             // inr chunk 09: "creatures and nonbasic lands your opponents control" (the second type with a supertype negated)
-            val bFilter = b?.let { ObjectFilter.Type(it) } ?: m.groupValues[3].takeIf { it.startsWith("non") && ' ' in it }?.let { noun(it) }
+            val bFilter = b?.let { ObjectFilter.Type(it) } ?: m.groupValues[4].takeIf { it.startsWith("non") && ' ' in it }?.let { noun(it) }
             if (a != null && bFilter != null && leading.all { it != null }) {
-                val either = ObjectFilter.Or(leading.map { ObjectFilter.Type(it!!) } + listOf(ObjectFilter.Type(a), bFilter))
-                return if (m.groupValues[4].isEmpty()) either else all(either, noun("permanents" + m.groupValues[4])?.let { p ->
+                val types = ObjectFilter.Or(leading.map { ObjectFilter.Type(it!!) } + listOf(ObjectFilter.Type(a), bFilter))
+                // dom chunk 03: Mox Amber, "legendary creatures and planeswalkers you control" (legendary ones of each type, CR 205.4e)
+                val either = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { all(types, word(it) ?: return null) } ?: types
+                return if (m.groupValues[5].isEmpty()) either else all(either, noun("permanents" + m.groupValues[5])?.let { p ->
                     (p as? ObjectFilter.And)?.all?.firstOrNull { it is ObjectFilter.ControlledBy } } ?: return null)
             }
         }
@@ -663,7 +677,8 @@ internal object Filters {
     // gtc
     private val GTC_TYPE_AND_TYPE = Regex("""([a-z]+) and ([a-z]+)""")
     // one chunk 01: three or more ("artifacts, creatures, and planeswalkers you control")
-    private val GTC_TYPES_AND = Regex("""((?:[a-z]+s, )*)([a-z]+)s,? and ((?:non[a-z]+ )?[a-z]+)s(| you control| your opponents control| an opponent controls)""")
+    // dom chunk 03: a leading word describes every type of the list ("legendary creatures and planeswalkers you control", CR 205.4e) (group 1)
+    private val GTC_TYPES_AND = Regex("""(?:(legendary|nonlegendary|tapped|untapped|snow|attacking|blocking) )?((?:[a-z]+s, )*)([a-z]+)s,? and ((?:non[a-z]+ )?[a-z]+)s(| you control| your opponents control| an opponent controls)""")
     private val GTC_IN_OPPONENTS_GRAVEYARDS = Regex("""(?:(.+) )?cards? in your opponents' graveyards""")
     private val GTC_WITH_NO_COUNTERS = Regex("""(.+) with no (\S+) counters on (?:them|it)""")
     private val GTC_WITH_POWER_X = Regex("""(.+) with (power|toughness) X or less""")
@@ -672,7 +687,8 @@ internal object Filters {
     private val GTC_DEALT_DAMAGE_THIS_TURN = Regex("""(.+) that dealt damage this turn""")
     // afr chunk 08: also "Dragon card not named Tiamat" (a subtype's cards)
     private val AFR_NOT_NAMED = Regex("""((?:an? )?(?:other )?(?:[A-Z]\w+ )?(?:creatures?|permanents?|cards?)) not named ((?:(?! that ).)+)""")
-    private val GTC_NAMED = Regex("""((?:other )?(?:creatures?|permanents?)(?: you control)?) named (.+?)( you control)?""")
+    // dom chunk 03: also other card types ("artifact you control named Powerstone Shard")
+    private val GTC_NAMED = Regex("""((?:other )?(?:creatures?|permanents?|artifacts?|enchantments?|lands?|planeswalkers?)(?: you control)?) named (.+?)( you control)?""")
 
     /** "creature you control" → every such object; "card named [this card] in each graveyard". */
     fun objects(phrase: String, self: Set<String> = emptySet()): Objects? = MomPhrases.objects(phrase) ?: noun(phrase)?.let { Objects.Each(it) }
@@ -820,7 +836,7 @@ internal object Filters {
     private val WITH_ODD_OR_EVEN_MANA_VALUE = Regex("""(.+) with (?:an )?(odd|even) mana values?""")
     private val WITH_MANA_VALUE = Regex("""(.+) with mana value (\d+|X|(?:\d+, )+or \d+|\d+ or \d+)( or less| or greater)?""")
     // blb gaps 2
-    private val SPELLS_OF_TYPES_YOU_CAST = Regex("""(\w+) and (\w+) spells you cast""")
+    private val SPELLS_OF_TYPES_YOU_CAST = Regex("""(\w+) and (\w+) spells( you cast)?""") // dom chunk 04: also without "you cast"
     // mh1 chunk 06b: also "permanent spell with a mana cost that contains {X}"
     private val WITH_X_IN_MANA_COST = Regex("""(.+) with (?:\{X\} in (?:its|their) mana costs?|a mana cost that contains \{X\})""")
     private val WITH_POWER_OR_TOUGHNESS_AT_MOST = Regex("""(.+) with power or toughness (\d+) or (less|greater)""")
@@ -940,7 +956,7 @@ internal object Filters {
     // vow chunk 01: also "with flying, deathtouch, or lifelink"
     private val WITH_KEYWORDS = Regex("""(.+?) with ([a-z ]+(?:(?:,| or|, or) [a-z ]+)+|[a-z]+)""")
     // chunk 47
-    private val WITH_KEYWORD = Regex("""(.+) with (\w+)""")
+    private val WITH_KEYWORD = Regex("""(.+) with (\w+|first strike|double strike)""") // dom chunk 04: two-word keywords
     // mid chunk 10
     private val WITH_A_MANA_ABILITY = Regex("""(.+) with an? mana ability""")
     private val WITH_A_KEYWORD_ABILITY = Regex("""(.+) with an? ([a-z]+) ability""")
@@ -1794,6 +1810,7 @@ internal object Conditions {
         InrPhrases.condition(text, self)?.let { return it } // inr
         AfrPhrases.condition(text)?.let { return it } // afr
         StxPhrases.condition(text)?.let { return it } // stx
+        DomPhrases.condition(text, self)?.let { return it } // dom
         // vow chunk 06: "an Equipment named Groom's Finery is attached to a creature you control" (any such permanent, CR 201.2, 301.5)
         Vow.NAMED_IS_ATTACHED_TO.matchEntire(text)?.let { m ->
             val to = Filters.noun(m.groupValues[3]) ?: return@let

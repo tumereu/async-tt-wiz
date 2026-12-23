@@ -883,7 +883,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 id = o.id, owner = o.owner, controller = controller, zone = o.zone,
                 characteristics = board.work[o.id]?.chars?.let { withAdditionalCosts(it, objectMechanics[o.id]) }, mechanics = objectMechanics[o.id].orEmpty(),
                 summoningSick = evaluator.summoningSick(o, controller), obj = o, base = initial[o.id], copiable = copiable.values(o.id),
-                basePower = board.basePowers[o.id], statuses = viewStatuses(o), links = links[o.id].orEmpty(),
+                basePower = board.basePowers[o.id], statuses = viewStatuses(o, board.work[o.id]?.chars), links = links[o.id].orEmpty(),
             )
         }
         state.stackItems.values.filter { it.kind is StackItemKind.SpellCopy }.forEach { item ->
@@ -962,10 +962,10 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         return view.copy(objects = objects)
     }
 
-    /** [o]'s statuses with those the view derives: level 1 for a Class on the battlefield that has gained none (CR 717.2a). */
-    private fun viewStatuses(o: arcanum.engine.state.GameObject): List<arcanum.engine.state.ObjectStatus> {
+    /** [o]'s statuses with those the view derives: level 1 for a Class on the battlefield, a copy too, that has gained none (CR 717.2a, d). */
+    private fun viewStatuses(o: arcanum.engine.state.GameObject, chars: Characteristics?): List<arcanum.engine.state.ObjectStatus> {
         if (o.zone != Zone.Battlefield || o.statuses.any { it is arcanum.engine.state.ObjectStatus.ClassLevel } ||
-            arcanum.api.Subtype("Class") !in o.definition.faces.getOrNull(o.face)?.subtypes.orEmpty()) return o.statuses
+            arcanum.api.Subtype("Class") !in chars?.subtypes.orEmpty()) return o.statuses
         return (o.statuses + arcanum.engine.state.ObjectStatus.ClassLevel(1)).sortedBy { it.key }
     }
 

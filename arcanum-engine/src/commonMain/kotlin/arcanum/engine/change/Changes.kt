@@ -100,8 +100,8 @@ object Changes {
 
     /**
      * CR 731.3, 731.3a: as a merged permanent leaves the battlefield, each of its other components is put into the new zone as its
-     * own new object: in [after]'s zone of its owner, right after [after] (above it on a library, CR 731.3a: the plainest order,
-     * the components topmost first).
+     * own new object: in [after]'s zone of its owner, right after [after], the components topmost first (its owner may then arrange
+     * them on a library, CR 731.3a: [arcanum.engine.resolution.Effects]).
      */
     private fun mergedParts(scratch: GameState, before: GameObject, after: GameObject, toIndex: Int): List<Placed> {
         if (!before.merged) return emptyList()
@@ -111,7 +111,8 @@ object Changes {
             placed[p.owner] = k + 1
             val index = if (p.owner == after.owner) toIndex + 1 + k else scratch.zone(after.zone, p.owner).size + k
             Placed(GameObject(id = p.id.next(), owner = p.owner, zone = after.zone, definition = p.definition, token = p.token,
-                statuses = if (p.copyOfCard) listOf(ObjectStatus.CopyOfCard) else emptyList(), faceDown = after.faceDown,
+                statuses = (listOf(ObjectStatus.ComponentOf(after.id)) + if (p.copyOfCard) listOf(ObjectStatus.CopyOfCard) else emptyList()).sortedBy { it.key },
+                faceDown = after.faceDown,
                 timestamp = after.timestamp), index)
         }
     }

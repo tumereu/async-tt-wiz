@@ -124,6 +124,8 @@ internal object NeoPhrases {
     private val SELF_IS_ATTACHED_TO_A_CREATURE = Regex("""(.+?) is attached to a creature""")
     // neo chunk 06: "creature with the greatest power among creatures on the battlefield" (ties count, CR 208.1)
     private val WITH_THE_GREATEST_AMONG = Regex("""(.+?) with the greatest (power|toughness|mana value) among (.+)""")
+    // dom chunk 04: Triumph of Gerrard, "creature you control with the greatest power"
+    private val WITH_THE_GREATEST = Regex("""(.+?) with the greatest (power|toughness|mana value)""")
     private val CONTROL_A_AND_A = Regex("""you control an? ([a-z]+) and an? ([a-z]+)""")
     private val WITHOUT_A_COUNTER = Regex("""(.+?) that (?:doesn't|don't) have an? (\S+) counters? on (?:it|them)""")
 
@@ -142,9 +144,11 @@ internal object NeoPhrases {
         }
         // (only "among ... on the battlefield": "among creatures they control" depends on the sentence's player, and a sentence rule that cuts
         // "they control" off reads the rest itself)
-        WITH_THE_GREATEST_AMONG.matchEntire(phrase)?.takeIf { it.groupValues[3].endsWith(" on the battlefield") }?.let { m ->
+        // dom chunk 04: with no "among", the greatest among the objects the noun names ("creature you control with the greatest power": tied ones
+        // all qualify)
+        (WITH_THE_GREATEST_AMONG.matchEntire(phrase)?.takeIf { it.groupValues[3].endsWith(" on the battlefield") } ?: WITH_THE_GREATEST.matchEntire(phrase))?.let { m ->
             val noun = Filters.noun(m.groupValues[1]) ?: return null
-            val among = Filters.objects(m.groupValues[3]) ?: return null
+            val among = if (m.groupValues.size > 3) Filters.objects(m.groupValues[3]) ?: return null else arcanum.api.Objects.Each(noun)
             fun greatest(p: arcanum.api.NumericProperty) = arcanum.api.Value.Of(p, among, arcanum.api.Combine.Greatest)
             val at = arcanum.api.Comparison.AtLeast
             return Filters.all(noun, when (m.groupValues[2]) {

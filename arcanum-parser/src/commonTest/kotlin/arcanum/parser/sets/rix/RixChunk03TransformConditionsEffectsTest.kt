@@ -4,6 +4,7 @@ import arcanum.api.AbilityKind
 import arcanum.api.Affected
 import arcanum.api.CardType
 import arcanum.api.Choice
+import arcanum.api.ColorRef
 import arcanum.api.Combine
 import arcanum.api.Comparison
 import arcanum.api.Condition
@@ -538,5 +539,72 @@ class RixChunk03TransformConditionsEffectsTest {
         Keyword.Flash,
         triggered(entersSelf, doing(Effect.ApplyMechanics(listOf(Mechanic.Replacement(EventPattern.CreateToken(opponents),
             modify = listOf(Modification.EntersUnderControlOf(Players.You)))), null, Duration.EndOfTurn))),
+    )
+
+    // ---- Batch check 01-03: cards of other sets these chunks' rules now read
+
+    // CR 608.2c: "it" is the creature the counter is put on, the one you control, checked as the spell resolves; 701.14a: then they fight
+    // (fixed: "it" was the opponent's creature, the last target named)
+    @Test
+    fun trailingIfItHasIsTheObjectActedOn() = card(
+        name = "Boarmonkey Stampede",
+        cost = "{1}{R/G}",
+        type = "Instant",
+        text = "Choose target creature you control and target creature an opponent controls. Put a +1/+1 counter on the creature you control if it has power 4 or greater. Then those creatures fight each other.",
+    ) parsesTo abilities(
+        spell(
+            ifThen(Condition.ObjectMatches(target("creature"), power(Comparison.AtLeast, 4)), counters(target("creature"))),
+            doing(Effect.Fight(target("creature"), target("other creature"))),
+            targets = listOf(slot("creature", creatureYouControl), slot("other creature", creatureOpponentControls))),
+    )
+
+    // CR 607.2a: "the exiled cards" are the cards this creature's enters ability exiled, kept as its card memory (fixed: that exile kept
+    // nothing, so leaving returned no card); 603.10a: the leaves ability looks back at that memory; 400.3: to their owner's hand
+    @Test
+    fun theExiledCardsLinkTheExile() = card(
+        name = "Hollowmaw Leviathan",
+        cost = "{3}{U}{U}",
+        type = "Creature — Nightmare Fish Beast",
+        pt = "5/5",
+        text = """
+            When this creature enters, exile all cards from your hand.
+            When this creature leaves the battlefield, return the exiled cards to their owner's hand.
+        """,
+    ) parsesTo abilities(
+        triggered(entersSelf,
+            Step.Do(Effect.Move(Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))), Destination(Zone.Exile), postBind = "exiled")),
+            rememberExiled),
+        triggered(on(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield)), move(exiledWith, Zone.Hand)),
+    )
+
+    // CR 608.2c: "It" is this creature, which the sentence before untaps, not the spell cast; 702.16a: protection from the chosen color
+    @Test
+    fun itAfterUntapThisCreature() = card(
+        name = "Unblemished Skydrake",
+        cost = "{4}{W}{U}",
+        type = "Creature — Dragon",
+        pt = "6/4",
+        text = """
+            Flying
+            Whenever you cast a noncreature spell, untap this creature. It gains protection from the color of your choice until end of turn.
+        """,
+    ) parsesTo abilities(
+        Keyword.Flying,
+        triggered(youCast(noncreatureSpell),
+            untapIt(Objects.Self),
+            Step.Choose(Choice.Color(), bind = "color", chooser = Players.You),
+            doing(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(Keyword.Protection(ObjectFilter.OfColor(ColorRef.Chosen("color")))))),
+                Affected.Objects(Objects.Self), Duration.EndOfTurn))),
+    )
+
+    // CR 608.2h: X is the target creature's power as the spell resolves, not this spell's (fixed: "where X is its power" after a target)
+    @Test
+    fun whereXIsItsPowerInASpell() = card(
+        name = "Blood Rage Surge",
+        cost = "{2}{R}",
+        type = "Instant",
+        text = "Target creature gets +X/+0 until end of turn, where X is its power.",
+    ) parsesTo abilities(
+        spell(untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(power(target("creature")), n(0))), targets = listOf(slot("creature", creature))),
     )
 }

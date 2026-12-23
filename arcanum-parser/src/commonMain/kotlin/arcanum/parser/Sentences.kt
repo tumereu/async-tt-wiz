@@ -7372,7 +7372,18 @@ internal class Sentences(
                 else -> ObjectFilter.ManaValue(comparison, n)
             }
             val then = effect(m.groupValues[1] + ".", context) ?: return@let
-            return listOf(Step.If(arcanum.api.Condition.ObjectMatches(it, filter), then = then))
+            // rix batch check: "it" is the object the instruction acts on when it names one ("Put a +1/+1 counter on the creature you control if
+            // it has power 4 or greater.": that creature, not the target chosen after it), else the "it" before (CR 608.2c)
+            val named = when (val e = (then.singleOrNull() as? Step.Do)?.effect) {
+                is Effect.PutCounters -> e.objects
+                is Effect.Destroy -> e.objects
+                is Effect.Sacrifice -> e.objects
+                is Effect.Move -> e.objects
+                is Effect.Tap -> e.objects
+                is Effect.Untap -> e.objects
+                else -> null
+            }?.takeIf { o -> o is Objects.Target || o is Objects.Bound || o is Objects.Self || o is Objects.EventObject || o is Objects.AttachedTo }
+            return listOf(Step.If(arcanum.api.Condition.ObjectMatches(named ?: it, filter), then = then))
         }
         // rix chunk 03: Angrath, the Flame-Chained, "Each opponent loses life equal to the number of cards in their graveyard.": each by their own
         // (CR 608.2c, 404.1)

@@ -24,6 +24,27 @@ class CastExtraTapTest {
     /** The next step let through is refused, as Automatum refuses a choice it doesn't allow. */
     private var refuseNext = false
 
+    /** Another permanent's extra is offered ahead of the card's own (as a Defiler on the battlefield gives it, ZON-108): the
+     * answers show it first, and the steps asked carry its count, which the engine (without that permanent here) is not given. */
+    private var granted = false
+    private val grantedChip = org.asyncttwiz.automatum.CastExtraChip("Pay 2 life", null, null, repeatable = false, affordable = true,
+        full = "From Ember Defiler: As an additional cost to cast red permanent spells, you may pay 2 life.", key = "granted#0")
+
+    private fun withGranted(answer: CastAnswer): CastAnswer {
+        val show = answer as? CastAnswer.Show ?: return answer
+        val hand = show.panel.hand?.takeIf { granted } ?: return answer
+        return CastAnswer.Show(show.panel.copy(hand = hand.copy(extras = listOf(grantedChip) + hand.extras, times = listOf(0) + hand.times)))
+    }
+
+    private fun withoutGranted(request: org.asyncttwiz.automatum.boundary.CastRequest): org.asyncttwiz.automatum.boundary.CastRequest {
+        if (!granted) return request
+        return when (val op = request.op) {
+            is org.asyncttwiz.automatum.boundary.CastOp.HandChoice -> request.copy(op = op.copy(times = op.times.drop(1)))
+            is org.asyncttwiz.automatum.boundary.CastOp.Follow -> request.copy(op = op.copy(hand = op.hand?.let { it.copy(times = it.times.drop(1)) }))
+            else -> request
+        }
+    }
+
     private fun letThrough() { while (waiting.isNotEmpty()) waiting.removeFirst()() }
 
     private fun logged(text: String) = AppLog.text().lines().any { text in it }
@@ -35,13 +56,17 @@ class CastExtraTapTest {
         kit.playLand()
         val f = kit.scenario.f
         val game = EngineGame(f.game.id, f.a, f.base, kit.scenario.sim.snapshot(f.a), worker = HostWorker)
-        val cast = CastController(game.me, { game.play() }, { }, shake = { _, _ -> }, engineSend = { null },
-            port = LocalCastPort(game.me) { work: () -> CastAnswer, done: (CastAnswer) -> Unit ->
-                waiting.addLast {
-                    val answer = work()
-                    done(if (refuseNext) CastAnswer.Refuse(CastController.NOT_ALLOWED).also { refuseNext = false } else answer)
-                }
-            })
+        val local = LocalCastPort(game.me) { work: () -> CastAnswer, done: (CastAnswer) -> Unit ->
+            waiting.addLast {
+                val answer = work()
+                done(if (refuseNext) CastAnswer.Refuse(CastController.NOT_ALLOWED).also { refuseNext = false } else withGranted(answer))
+            }
+        }
+        val port = object : CastPort by local {
+            override fun ask(request: org.asyncttwiz.automatum.boundary.CastRequest, play: TableBoard?, stacks: () -> List<List<String>>?,
+                done: (CastAnswer) -> Unit) = local.ask(withoutGranted(request), play, stacks, done)
+        }
+        val cast = CastController(game.me, { game.play() }, { }, shake = { _, _ -> }, engineSend = { null }, port = port)
         val s = game.shown!!.engine
         val id = s.player(PlayerId(game.me)).hand.first { s.obj(it)?.definition?.faces?.first()?.name == card }
         assertTrue(cast.startFromHand((id as ObjectId.Card).card.value), "the cast panel opens")
@@ -130,5 +155,29 @@ class CastExtraTapTest {
         assertFalse(cast.busy)
         assertEquals(listOf(0, 1), cast.hand!!.times, "worked out: the offspring on")
         assertNull(cast.notice)
+    }
+
+    // ZON-082, ZON-108, STK-140: a tap waiting its turn finds its extra by the engine's name for it, not by its place in the panel. The
+    // Kit's Offspring checked, then unchecked meanwhile; as Automatum works out the first, another permanent's extra comes in ahead
+    // of it: the waiting tap still unchecks the Offspring (by its place it would have checked the other). Then that extra is tapped
+    // while the Offspring's next tap is worked out and goes away meanwhile: its tap is dropped, the log saying why
+    @Test fun aWaitingTapFindsItsExtraWhenTheExtrasBeforeItChange() {
+        val cast = panel(Choices.KIT)
+        val offspring = cast.hand!!.extras.single().key
+        assertTrue(cast.handExtra(0), "the Offspring checked")
+        assertTrue(cast.handExtra(0), "and unchecked meanwhile")
+        granted = true
+        letThrough()
+        assertEquals(listOf("granted#0", offspring), cast.hand!!.extras.map { it.key }, "the other extra ahead of the Offspring")
+        assertEquals(listOf(0, 0), cast.hand!!.times, "the waiting tap unchecked the Offspring, nothing else")
+        assertTrue(cast.handExtra(1), "the Offspring checked again")
+        assertTrue(cast.handExtra(0), "the other extra tapped meanwhile")
+        assertEquals(listOf(1, 1), cast.hand!!.times, "both shown at once")
+        granted = false
+        letThrough()
+        assertEquals(listOf(offspring), cast.hand!!.extras.map { it.key }, "the other extra gone")
+        assertEquals(listOf(1), cast.hand!!.times, "the Offspring on; the gone extra's tap dropped")
+        assertTrue(logged("(granted#0) not taken after waiting "), "the dropped tap logged")
+        assertTrue(logged("that extra is no longer offered"), "with why")
     }
 }

@@ -56,6 +56,10 @@ data class CastExtraChip(
      * show it: its whole printed line with that permanent ("From Vahor's Ember Defiler: As an additional cost …"); null for
      * the card's own. */
     val full: String? = null,
+    /** STK-140 (problem report 9RSRF5): which extra it is, as the engine names it: its ability's origin (printed on the card at
+     * a place, or granted by another permanent's ability) and its place among that ability's optional costs. A tap waiting its
+     * turn finds its extra by it, also when the extras before it changed meanwhile (a Defiler entering or leaving). */
+    val key: String = "",
 )
 
 /**
@@ -176,7 +180,8 @@ object HandCasts {
             val affordable = if (more == chosen) current.affordable else probe { start(plays[way], more) }.affordable
             val text = extraText(cardDefinition, instance)
             CastExtraChip(keywordName(mechanic) ?: paying(mechanic.cost)?.let { "Pay $it" } ?: "Optional cost", manaOf(mechanic),
-                text, mechanic.repeatable, affordable, first?.let { granted(it, instance, text) })
+                text, mechanic.repeatable, affordable, first?.let { granted(it, instance, text) },
+                key = "${instance.origin.key}#${extras.take(i).count { it.first.origin.key == instance.origin.key }}")
         }
         return HandCastOptions(cardId, ways, way, extraChips, chosen, current.sources, current.affordable, current.cost)
     }

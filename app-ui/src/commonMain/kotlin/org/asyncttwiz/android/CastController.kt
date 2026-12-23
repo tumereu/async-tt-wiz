@@ -379,7 +379,7 @@ class CastController(
         val tapped = org.asyncttwiz.appui.nanoTime()
         val times = shown.times.toMutableList().also { it[index] = next }
         hand = shown.copy(times = times)
-        val tap = PayTap.Extra(index, more, chip.name, tapped)
+        val tap = PayTap.Extra(chip.key, more, chip.name, tapped)
         val change = "${extraCount(chip, now)} → ${extraCount(chip, next)}"
         if (play == null) {
             AppLog.info("cast", "Cast panel: ${tap.what} tapped ($change), shown at once")
@@ -411,9 +411,9 @@ class CastController(
         var times = worked.times
         for (tap in queuedTaps) {
             if (tap !is PayTap.Extra) continue
-            val chip = worked.extras.getOrNull(tap.index) ?: continue
-            val next = extraNext(chip, times.getOrElse(tap.index) { 0 }, tap.more) ?: continue
-            times = times.toMutableList().also { it[tap.index] = next }
+            val index = worked.extras.indexOfFirst { it.key == tap.key }.takeIf { it >= 0 } ?: continue
+            val next = extraNext(worked.extras[index], times.getOrElse(index) { 0 }, tap.more) ?: continue
+            times = times.toMutableList().also { it[index] = next }
         }
         return if (times == worked.times) worked else worked.copy(times = times)
     }
@@ -426,10 +426,18 @@ class CastController(
     private fun takeExtra(tap: PayTap.Extra) {
         val worked = handWorked ?: return
         val waited = (org.asyncttwiz.appui.nanoTime() - tap.at) / 1_000_000
-        val chip = worked.extras.getOrNull(tap.index)
-        val now = worked.times.getOrElse(tap.index) { 0 }
-        val next = chip?.let { extraNext(it, now, tap.more) }
-        if (chip == null || next == null) {
+        // STK-140: its extra by the engine's name for it, wherever it is now (the extras before it may have changed meanwhile)
+        val index = worked.extras.indexOfFirst { it.key == tap.key }
+        if (index < 0) {
+            AppLog.info("cast", "Cast panel: ${tap.what} (${tap.key}) not taken after waiting $waited ms: that extra is no longer offered " +
+                "(the extras now ${worked.extras.map { it.key }}, ${worked.times})")
+            hand = shownHand(worked)
+            return
+        }
+        val chip = worked.extras[index]
+        val now = worked.times.getOrElse(index) { 0 }
+        val next = extraNext(chip, now, tap.more)
+        if (next == null) {
             AppLog.info("cast", "Cast panel: ${tap.what} not taken after waiting $waited ms: it changes nothing on the extras worked out (${worked.times})")
             hand = shownHand(worked)
             return
@@ -450,7 +458,7 @@ class CastController(
                 if (dropped > 0) ", the $dropped extras' taps after it with it" else "")
             return
         }
-        val times = worked.times.toMutableList().also { it[tap.index] = next }
+        val times = worked.times.toMutableList().also { it[index] = next }
         hand = shownHand(worked.copy(times = times))
         AppLog.info("cast", "Cast panel: ${tap.what} ($change) taken after waiting $waited ms; Automatum works it out now")
         stepExtra(worked.way, times, "${tap.what} ($change)", tap.at, play)

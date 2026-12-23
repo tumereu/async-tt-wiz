@@ -32,9 +32,10 @@ sealed interface PayTap {
         override val card get() = cardId
     }
 
-    /** STK-140, ZON-082 (problem report 9RSRF5): a tap on the cast panel's extra chip [index], [name] as the chip says it ([more]:
-     * on its box or count, else on its "−"), made at [at] (the app's clock, ns): shown at once, worked out in its turn. */
-    data class Extra(val index: Int, val more: Boolean, val name: String, val at: Long) : PayTap {
+    /** STK-140, ZON-082 (problem report 9RSRF5): a tap on the cast panel's extra chip of [key] (the engine's name for that extra,
+     * [org.asyncttwiz.automatum.CastExtraChip.key]: its place in the panel may change while the tap waits), [name] as the chip says
+     * it ([more]: on its box or count, else on its "−"), made at [at] (the app's clock, ns): shown at once, worked out in its turn. */
+    data class Extra(val key: String, val more: Boolean, val name: String, val at: Long) : PayTap {
         override val what get() = "extra $name ${if (more) "+" else "−"}"
         override val card: String? get() = null
     }

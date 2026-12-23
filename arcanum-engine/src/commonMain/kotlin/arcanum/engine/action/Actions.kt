@@ -213,24 +213,33 @@ internal object Actions {
         insteads.forEach { (r, instance) -> runInstead(act, r, instance) }
         final.filter { it.randomOrder }.mapNotNull { result[it.id] }.filter { act.state.obj(it)?.zone == Zone.Library }
             .takeIf { it.size > 1 }?.let { LibraryPlaces.group(act.recorder, it) }
-        // CR 715.3a: as a Saga enters, its controller puts a lore counter on it
-        final.filter { it.to == Zone.Battlefield }.mapNotNull { result[it.id] }
-            .filter { act.state.obj(it)?.zone == Zone.Battlefield && act.view()[it]?.characteristics?.subtypes?.any { s -> s.name == "Saga" } == true }
-            .forEach { saga ->
-                // CR 715.3b, 702.155b: with read ahead, the number of lore counters chosen between one and its final chapter number
-                val chars = act.view()[saga]?.characteristics
-                val final = chars?.abilities.orEmpty().mapNotNull { ((it.ability as? arcanum.api.Ability.Triggered)?.trigger as? arcanum.api.Trigger.Chapter)
-                    ?.chapters?.maxOrNull() }.maxOrNull()
-                val readAhead = chars?.hasKeyword(arcanum.api.Keyword.ReadAhead) == true && final != null && final > 1
-                val lore = if (readAhead) act.chooseNumber(act.controllerOf(saga) ?: act.state.objOrThrow(saga).owner, saga, 1, final) else 1
-                // CR 715.3a, 614.1c: an effect (a replacement effect) puts it, so "if an effect would put counters" replacements apply
-                val controller = act.controllerOf(saga) ?: act.state.objOrThrow(saga).owner
-                putCounters(act, cause ?: Cause(controller, saga, key = "enters:$saga"), TargetRef.Object(saga), CounterKind.Lore, lore)
-            }
+        sagasEnter(act, cause, final.filter { it.to == Zone.Battlefield }.mapNotNull { result[it.id] })
         Replacements.addLinked(act, linked)
         // CR 610.3: "until" returns happen right after the event, without the Stack
         if (result.isNotEmpty()) arcanum.engine.trigger.Triggers.runOneShots(act)
         return result
+    }
+
+    /**
+     * CR 715.3a, b: the lore counters of each Saga among [entered], permanents that have just entered the battlefield in one event, moved there
+     * ([move]) or created as tokens ([createTokensTogether]; CR 111.6: a Saga token is a Saga): one, or with read ahead the number its controller
+     * chooses between one and its final chapter number (CR 702.155b). They are put by an effect (a replacement effect, CR 614.1c), so "if an
+     * effect would put counters" replacements apply, and its chapter abilities trigger (CR 715.2b, 122.6).
+     */
+    private fun sagasEnter(act: Act, cause: Cause?, entered: List<ObjectId>) {
+        entered.filter { act.state.obj(it)?.zone == Zone.Battlefield && act.view()[it]?.characteristics?.subtypes?.any { s -> s.name == "Saga" } == true }
+            .forEach { saga ->
+                val chars = act.view()[saga]?.characteristics
+                val final = chars?.abilities.orEmpty().mapNotNull { ((it.ability as? arcanum.api.Ability.Triggered)?.trigger as? arcanum.api.Trigger.Chapter)
+                    ?.chapters?.maxOrNull() }.maxOrNull()
+                val readAhead = chars?.hasKeyword(arcanum.api.Keyword.ReadAhead) == true && final != null && final > 1
+                val controller = act.controllerOf(saga) ?: act.state.objOrThrow(saga).owner
+                val lore = if (readAhead) act.chooseNumber(controller, saga, 1, final) else 1
+                val put = putCounters(act, cause ?: Cause(controller, saga, key = "enters:$saga"), TargetRef.Object(saga), CounterKind.Lore, lore)
+                val token = if (act.state.obj(saga)?.isToken == true) " token" else ""
+                act.recorder.notes += "Saga$token $saga (${chars?.name}) entered with $put lore counter(s) of $lore${if (readAhead) " chosen (read ahead)" else ""} " +
+                    "(CR 715.3a, b)"
+            }
     }
 
     /** cr 04, CR 712.11a: whether [o] enters the battlefield by [m] with its back face up: put there transformed or converted, a double-faced card
@@ -1467,6 +1476,8 @@ internal object Actions {
             act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat,
                 listOf(arcanum.engine.combat.Combat.attacker(act.state, { o -> act.controllerOf(o) }, id, to)))))
         }
+        // CR 715.3a, b, 111.6: a Saga token enters with its lore counters, as a Saga card does
+        sagasEnter(act, cause, all.map { it.id })
         return prepared.map { p -> p?.tokens.orEmpty().map { it.id } }
     }
 
@@ -1657,6 +1668,12 @@ internal object Actions {
             val face = if (t.bestowed) arcanum.engine.view.Copiable.bestowed(printed) else printed
             val r = entering(act, t.id, t.controller ?: t.owner, face, t.attachedTo, proposedBoard())
             if (!r.enters) null else if (r.host == t.attachedTo) t else t.copy(attachedTo = r.host)
+        }
+        // CR 310.9a, 310.12a, 111.6: as a battle token enters, its controller chooses its protector, as for a battle card ([commitMoves])
+        tokens = tokens.map { t ->
+            val face = t.definition.faces.getOrNull(t.face)?.takeIf { CardType.Battle in it.types } ?: return@map t
+            arcanum.engine.combat.Battles.protectorAsEnters(act, t.id, t.controller ?: t.owner, face.subtypes)
+                ?.let { p -> arcanum.engine.state.ObjectStatus.Protector(p).let { t.withStatus(it.key, it) } } ?: t
         }
         if (tokens.isEmpty()) return null
         return PreparedTokens(tokens, entersAs, linked, entersAttacking.filter { id -> tokens.any { it.id == id } })

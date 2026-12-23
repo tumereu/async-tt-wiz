@@ -617,6 +617,10 @@ object TestCards {
     val chronicle = card("Ember Chronicle", "Enchantment — Saga", "{0}", "(As this Saga enters and after your draw step, add a lore " +
         "counter. Sacrifice after III.)\nI — Each opponent loses 1 life.\nII — You gain 2 life.\nIII — Each opponent loses 2 life.")
 
+    /** Problem report ZR9X6H: a free sorcery making a token copy of a permanent: a copy of a Saga enters with its lore counter (CR 715.3a,
+     * 111.6). */
+    val reflection = card("Ember Reflection", "Sorcery", "{0}", "Create a token that's a copy of target permanent.")
+
     /** CMB-046 (fault reports 2LK8Q4, 47JVMQ): a free Siege with 1 defense (the Siege reminder as printed), cast transformed when
      * it's defeated (CR 310.12b). */
     val siege = TestCard("Siege of Emberfall // Emberfall Warden", listOf(

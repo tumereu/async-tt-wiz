@@ -440,7 +440,7 @@ internal object Legality {
     /** ltr chunk 05: a legendary instant or sorcery is cast only by a player who controls a legendary creature or planeswalker (CR 205.4e). */
     private fun legendarySpellWithoutLegend(snap: Snapshot, player: PlayerId, face: FaceDefinition, types: List<CardType>): String? {
         if (arcanum.api.Supertype.Legendary !in face.supertypes || (CardType.Instant !in types && CardType.Sorcery !in types)) return null
-        val has = snap.state.battlefield.any { id ->
+        val has = snap.state.phasedIn.any { id ->
             val v = snap.view[id] ?: return@any false
             val c = v.characteristics ?: return@any false
             v.controller == player && arcanum.api.Supertype.Legendary in c.supertypes && (c.isType(CardType.Creature) || c.isType(CardType.Planeswalker))

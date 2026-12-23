@@ -226,3 +226,14 @@ val transformSelf: Step = Step.Do(Effect.Transform(Objects.Self))
 fun delayed(trigger: Trigger, vararg steps: Step): Step = Step.Do(Effect.CreateDelayedTrigger(trigger, Instructions(steps = steps.toList())))
 fun ifThen(condition: Condition, vararg then: Step, otherwise: List<Step> = emptyList()): Step = Step.If(condition, then.toList(), otherwise)
 val yourEndStep: Trigger = stepBegins(TurnStep.End, PlayerFilter.You)
+
+// ---- Energy (copied from MH3's generic ones; CR 107.14, 122.1)
+
+/** "You get {E}{E}": energy counters for you. */
+fun getEnergy(amount: Int): Step = Step.Do(Effect.GivePlayerCounters(Players.You, CounterKind.Energy, n(amount)))
+/** "When this … enters, you get {E}{E}." */
+fun entersGetEnergy(amount: Int): Ability = triggered(entersSelf, getEnergy(amount))
+/** "Pay {E}{E}" */
+fun payEnergy(amount: Int): CostPart = CostPart.PayEnergy(n(amount))
+/** "at the beginning of the next end step" (CR 603.7b) */
+val nextEndStep: Trigger = stepBegins(TurnStep.End, PlayerFilter.Any)

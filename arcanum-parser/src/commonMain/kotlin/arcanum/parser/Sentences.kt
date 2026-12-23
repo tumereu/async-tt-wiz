@@ -748,12 +748,13 @@ internal class Sentences(
             return arcanum.api.Trigger.On(listOf(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield), EventPattern.Attack(saddledSelf))) to null
         }
         // dft chunk 05: "this creature saddles a Mount or crews a Vehicle during your main phase": tapped to pay a saddle or crew cost (CR 702.171c,
-        // 702.122b), checked as it would trigger
-        Dft.SADDLES_OR_CREWS_DURING_YOUR_MAIN_PHASE.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) }?.let {
-            val main = arcanum.api.Condition.And(listOf(arcanum.api.Condition.YourTurn, arcanum.api.Condition.Or(listOf(
+        // 702.122b), checked as it would trigger; kld chunk 02: "this creature crews a Vehicle" (crew only, any time)
+        Dft.SADDLES_OR_CREWS.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            val main = if (m.groupValues[3].isEmpty()) null else arcanum.api.Condition.And(listOf(arcanum.api.Condition.YourTurn, arcanum.api.Condition.Or(listOf(
                 arcanum.api.Condition.StepIs(arcanum.api.TurnStep.PrecombatMain), arcanum.api.Condition.StepIs(arcanum.api.TurnStep.PostcombatMain)))))
-            return arcanum.api.Trigger.On(listOf(EventPattern.Tap(ObjectFilter.Is(Objects.Self), forCost = arcanum.api.Keyword.Saddle.Kind),
-                EventPattern.Tap(ObjectFilter.Is(Objects.Self), forCost = arcanum.api.Keyword.Crew.Kind))) to main
+            val kinds = if (m.groupValues[2] == "crews a Vehicle") listOf(arcanum.api.Keyword.Crew.Kind)
+                else listOf(arcanum.api.Keyword.Saddle.Kind, arcanum.api.Keyword.Crew.Kind)
+            return arcanum.api.Trigger.On(kinds.map { EventPattern.Tap(ObjectFilter.Is(Objects.Self), forCost = it) }) to main
         }
         return null
     }
@@ -1230,7 +1231,8 @@ internal class Sentences(
             val keywords = dftKeywords(m.groupValues[3]) ?: return null
             return listOf(dftUntilEndOfTurn(Objects.Each(Filters.all(ObjectFilter.Or(kinds), ObjectFilter.ControlledBy(PlayerFilter.You))), listOf(Mechanic.GainAbilities(keywords))))
         }
-        // dft chunk 05: "That Mount or Vehicle gains flying until end of turn." after saddling or crewing: the permanent whose cost it paid
+        // dft chunk 05: "That Mount or Vehicle gains flying until end of turn." after saddling or crewing: the permanent whose cost it paid; kld
+        // chunk 02: "that Vehicle gets +1/+1 until end of turn." after crewing
         Dft.THAT_MOUNT_OR_VEHICLE.matchEntire(sentence)?.takeIf { (context.event as? EventPattern.Tap)?.forCost != null }?.let { m ->
             context.it = Objects.EventObject(EventRole.Source)
             return effect("It " + m.groupValues[1], context)

@@ -102,8 +102,22 @@ internal object Knowledge {
     }
 
     /** Cards a "you may look at … any time" ability lets a player look at (CR 401.5), with who may look (null: revealed
-     * to everyone): applied to a player ("the top card of your library") or to the cards themselves. */
+     * to everyone): applied to a player ("the top card of your library") or to the cards themselves. reaudit cr 13, CR 401.5: while a spell is
+     * being cast or an ability activated (an open [Continuation.Announcing]) that changed a library (the card cast from its top), a library card
+     * that is looked at or revealed only since then isn't, until it becomes cast or activated. */
     fun lookable(state: GameState, view: View): List<Pair<ObjectId, PlayerId?>> {
+        val now = looks(state, view)
+        val open = state.pending?.continuation as? arcanum.engine.decision.Continuation.Announcing ?: return now
+        if (now.none { state.obj(it.first)?.zone == Zone.Library }) return now
+        val changedLibrary = open.made.any { c -> c is Change.ZoneChange && c.moves.any { it.before.zone == Zone.Library || it.after.zone == Zone.Library } ||
+            c is Change.Reorder && c.zone == Zone.Library }
+        if (!changedLibrary) return now
+        val before = state.deepCopy().also { s -> open.made.asReversed().forEach { s.apply(Change.Reverted(it)) } }
+        val then = looks(before, arcanum.engine.Engine.view(before)).map { it.first }.toSet()
+        return now.filter { (id, _) -> state.obj(id)?.zone != Zone.Library || id in then }
+    }
+
+    private fun looks(state: GameState, view: View): List<Pair<ObjectId, PlayerId?>> {
         val board = arcanum.engine.query.ViewBoard(state, view)
         val toPlayers = view.players.values.flatMap { p ->
             p.mechanics.flatMap { applied ->

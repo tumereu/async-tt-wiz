@@ -1856,9 +1856,33 @@ internal object Actions {
                 if (player !in act.state.emptyDraws) act.record(Change.EmptyLibraryDraw(player, false, true))
                 return drawn
             }
-            drawn += move(act, cause, listOf(PlannedMove(top, Zone.Hand, meanings = listOf(Meaning.Drew))))
+            val moved = move(act, cause, listOf(PlannedMove(top, Zone.Hand, meanings = listOf(Meaning.Drew))))
+            drawn += moved
+            moved[top]?.let { revealAsDrawn(act, player, top, it) }
         }
         return drawn
+    }
+
+    /** war fixes: [card], just drawn into [player]'s hand ([drawn]: the card as it was in the library), as it is drawn: if it's the first card
+     * they draw in this turn, each [Mechanic.RevealFirstDraw] that applies reveals it, if they choose to (CR 701.20a, 701.20c), as that
+     * ability's object's reveal ([arcanum.engine.change.CausedBy.source]: only that object's "Whenever you reveal … this way" triggers on it,
+     * CR 607.2h): the card's own, working in the hand (miracle, CR 702.94a), then those on the player (God-Eternal Kefnet). A draw outside a
+     * turn (the opening hand, CR 103.5) or one a replacement sent elsewhere reveals nothing. Each is asked as a choice of the card as it was
+     * in the library, an object of the position the decision waits in (the draw is redone once answered, D29), shown to the drawing player
+     * only; no text names it. */
+    private fun revealAsDrawn(act: Act, player: PlayerId, drawn: ObjectId, card: ObjectId) {
+        if (act.state.turn.number < 1 || act.state.obj(card)?.zone != Zone.Hand) return
+        val view = act.view()
+        val own = view[card]?.characteristics?.abilities.orEmpty().mapNotNull { it.ability as? arcanum.api.Ability.Static }
+            .filter { it.functionsIn?.contains(Zone.Hand) == true && Mechanic.RevealFirstDraw in it.mechanics }.map { card }
+        val given = view.players[player]?.mechanics.orEmpty().filter { it.mechanic is Mechanic.RevealFirstDraw }.mapNotNull { it.source }
+        if (own.isEmpty() && given.isEmpty() || drawsThisTurn(act, player) != 1) return
+        (own + given).forEach { source ->
+            val text = if (source == card) "Reveal this card as you draw it" else "Reveal the first card you draw each turn as you draw it"
+            if (act.chooseObjects(player, if (source == card) drawn else source, listOf(drawn), 0, 1, text).isEmpty()) return@forEach
+            act.record(Change.Happened(arcanum.engine.change.GameEvent.Revealed(player, listOf(card)),
+                arcanum.engine.change.CausedBy(source, act.view()[source]?.characteristics?.name, player)))
+        }
     }
 
     /** eoe: replacements that refer to the number of cards drawn ("you draw that many cards plus one instead") modify an instruction to

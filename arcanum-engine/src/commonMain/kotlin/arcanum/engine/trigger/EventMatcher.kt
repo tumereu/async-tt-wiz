@@ -274,6 +274,11 @@ internal object EventMatcher {
             x = it.meanings.filterIsInstance<Meaning.CostX>().firstOrNull()?.x)) }.orEmpty()
         is EventPattern.Search -> ((change as? Change.Happened)?.event as? GameEvent.Searched)
             ?.takeIf { e.matches(pattern.players, it.player) }?.let { listOf(TriggerEvent(players = listOf(it.player))) }.orEmpty()
+        // war fixes: once for each card revealed (CR 701.20a); "this way": only a reveal this object's own ability made (CR 607.2h)
+        is EventPattern.Reveal -> (change as? Change.Happened)?.takeIf { c -> !pattern.thisWay || c.by?.source != null && c.by.source == e.ctx.self }
+            ?.let { c -> (c.event as? GameEvent.Revealed)?.takeIf { e.matches(pattern.players, it.player) } }
+            ?.let { r -> r.ids.filter { e.matches(pattern.cards, it) }.map { id -> TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(id))), listOf(r.player)) } }
+            .orEmpty()
         is EventPattern.StepBegins -> (change as? Change.Step)?.takeIf {
             Meaning.StepBegan in it.meanings && it.after.step == pattern.step && e.matches(pattern.whose, it.after.active)
         }?.let { listOf(TriggerEvent(players = listOf(it.after.active))) }.orEmpty()

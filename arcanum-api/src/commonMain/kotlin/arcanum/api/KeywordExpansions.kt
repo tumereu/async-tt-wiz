@@ -115,10 +115,13 @@ object KeywordExpansions {
                 steps(Effect.CopySpell(Objects.Self, Players.You, newTargets = true)),
                 interveningIf = Condition.Paid(Keyword.Conspire, times = 1, of = Objects.Self)))
         // sos: CR 702.94a: "You may reveal this card from your hand as you draw it if it's the first card you've drawn this turn. When you reveal
-        // this card this way, you may cast it by paying [cost] rather than its mana cost." (the reveal is shown as the trigger)
-        is Keyword.Miracle -> listOf(Ability.Triggered(Trigger.On(listOf(EventPattern.Draw(PlayerFilter.You)), nthThisTurn = 1),
-            Instructions(steps = listOf(Step.May(listOf(Step.Do(Effect.Cast(Objects.Self, PlayKind.Cast, cost = keyword.cost, caster = Players.You, keyword = Keyword.Miracle.Kind))), Players.You))),
-            triggersOnlyIf = Condition.ObjectMatches(Objects.EventObject(EventRole.Object), ObjectFilter.Is(Objects.Self)), functionsIn = listOf(Zone.Hand)))
+        // this card this way, you may cast it by paying [cost] rather than its mana cost."
+        // war fixes: the reveal is its owner's choice as the card is drawn, and only that reveal triggers (linked abilities, CR 603.11, 607.2h)
+        is Keyword.Miracle -> listOf(
+            Ability.Static(listOf(Mechanic.RevealFirstDraw), affects = Affected.Objects(Objects.Self), functionsIn = listOf(Zone.Hand)),
+            Ability.Triggered(Trigger.On(EventPattern.Reveal(ObjectFilter.Is(Objects.Self), PlayerFilter.You, thisWay = true)),
+                Instructions(steps = listOf(Step.May(listOf(Step.Do(Effect.Cast(Objects.Self, PlayKind.Cast, cost = keyword.cost, caster = Players.You, keyword = Keyword.Miracle.Kind))), Players.You))),
+                functionsIn = listOf(Zone.Hand)))
         // sos: CR 702.191a: "Whenever you cast a spell, if this permanent is a creature and the amount of mana spent to cast that spell is
         // greater than this creature's power or this creature's toughness, put a +1/+1 counter on this creature."
         Keyword.Increment -> {

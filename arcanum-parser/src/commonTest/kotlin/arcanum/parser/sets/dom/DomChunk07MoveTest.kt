@@ -245,9 +245,8 @@ class DomChunk07MoveTest {
     // "Sacrifice a creature" (CostSpans); only a part naming no chosen objects ("Sacrifice this land") spans its verb too
     @Test
     fun whisperBloodLiturgistCostSpans() {
-        val text = "{T}, Sacrifice two creatures: Return target creature card from your graveyard to the battlefield."
         val ability = OracleParser.parse(card(name = "Murmur, Crimson Celebrant", cost = "{3}{B}", type = "Legendary Creature — Human Cleric", pt = "2/2",
-            text = text)).abilities.single() as Ability.Activated
-        assertEquals(listOf("{T}", "two creatures"), ability.cost.spans.map { it.of(text)!! })
+            text = "{T}, Sacrifice two creatures: Return target creature card from your graveyard to the battlefield.")).abilities.single() as Ability.Activated
+        assertEquals(listOf("{T}", "two creatures"), ability.cost.spans.map { it.of(ability.text!!)!! })
     }
 }

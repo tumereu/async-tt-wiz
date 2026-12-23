@@ -935,7 +935,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         if (flips.isNotEmpty()) {
             coinFeed = (coinFeed + flips.map { ShownCoin(++coinSerial, it) }).takeLast(MAX_COIN_FEED)
             AppLog.info("game", "Coin flips shown with transition ${transition.serial}${if (corrected != null) " (a board corrected after a lost race)" else ""}: " +
-                flips.joinToString { "${it.player.take(8)} ${if (it.won) "won" else "lost"}" } + "; feed up to ${coinSerial}")
+                flips.joinToString { "${it.player.take(8)} ${if (!it.called) (if (it.won) "heads" else "tails") else if (it.won) "won" else "lost"}" } +
+                "; feed up to ${coinSerial}")
         }
         pt = ptAfter
         loaded = false

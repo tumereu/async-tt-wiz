@@ -855,9 +855,11 @@ internal fun coinFlipsShown(coins: List<ShownCoin>, taken: Long, changes: TableC
     return last
 }
 
-/** TBL-249: a coin chip's words: who flipped ("You", the other player's name) and how it came out: "Bob lost", "You won". */
+/** TBL-249: a coin chip's words: who flipped ("You", the other player's name) and how it came out: "Bob lost", "You won"; a flip
+ * nobody wins or loses (CR 705.2) by the side it came up, "Bob flipped heads". */
 fun coinChipText(flip: CoinFlip, viewer: String, names: Map<String, String>): String =
-    "${EngineEventText.coinFlipper(flip, viewer, names)} ${if (flip.won) "won" else "lost"}"
+    "${EngineEventText.coinFlipper(flip, viewer, names)} " +
+        if (flip.called) (if (flip.won) "won" else "lost") else "flipped ${EngineEventText.coinSide(flip)}"
 
 /** HIS-112, HIS-031: the flashes of transition [t] kept until the special action shown of their card in [held] lands in it; the tags
  * that come board by board ([EngineGame.Transition.stepChanges]) are kept as their boards bring them, never also from [t]'s sums

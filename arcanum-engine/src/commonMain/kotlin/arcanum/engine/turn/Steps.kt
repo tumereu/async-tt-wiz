@@ -540,16 +540,18 @@ internal object Steps {
         }
     }
 
-    /** CR 402.2: seven, changed by effects; no maximum with [Mechanic.NoMaximumHandSize]. */
+    /** CR 402.2, 613.11: seven, changed by the effects on [player]'s maximum hand size in timestamp order: one that sets it ("is ten", "is equal
+     * to …", "no maximum hand size") replaces what the earlier ones made it; a change of no maximum leaves none. */
     fun maxHandSize(s: GameState, player: PlayerId): Int {
-        val mechanics = Snapshot(s).view.players[player]?.mechanics.orEmpty().map { it.mechanic }
-        if (mechanics.any { it == Mechanic.NoMaximumHandSize }) return Int.MAX_VALUE
-        // "Your maximum hand size is equal to …" sets it instead of seven
         val snap = Snapshot(s)
-        val set = snap.view.players[player]?.mechanics.orEmpty().lastOrNull { it.mechanic is Mechanic.MaximumHandSize }?.let { applied ->
-            snap.evaluator(applied.controller, self = applied.source, names = applied.names).value((applied.mechanic as Mechanic.MaximumHandSize).value)
-        }
-        return (set ?: 7) + mechanics.filterIsInstance<Mechanic.MaximumHandSizeChange>().sumOf { it.change }
+        return snap.view.players[player]?.mechanics.orEmpty().sortedBy { it.timestamp }.fold(7) { size, applied ->
+            when (val m = applied.mechanic) {
+                Mechanic.NoMaximumHandSize -> Int.MAX_VALUE
+                is Mechanic.MaximumHandSize -> snap.evaluator(applied.controller, self = applied.source, names = applied.names).value(m.value)
+                is Mechanic.MaximumHandSizeChange -> if (size == Int.MAX_VALUE) size else size + m.change
+                else -> size
+            }
+        }.coerceAtLeast(0)
     }
 
     /** An answer to the cleanup discard's decisions: the discard is redone with it, then the rest of the cleanup step. */

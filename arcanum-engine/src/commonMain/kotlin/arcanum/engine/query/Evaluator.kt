@@ -1226,7 +1226,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         val o = state.obj(id) ?: return null
         val definition = o.definition
         // fin: CR 202.3c, 713.5c: a melded permanent's mana value is the total of its two front faces'
-        val copying by lazy { state.effects.values.any { e -> e.locked?.contains(id) == true && e.mechanics.any { it is arcanum.api.Mechanic.CopyOf } } }
+        val copying by lazy { state.effects.values.any { e -> e.locked?.contains(id) == true && e.mechanics.any { it is arcanum.api.Mechanic.CopyOf && !arcanum.engine.view.Copiable.isForm(it) } } }
         // cr 04: unless it is a copy of something, whose mana cost it has then (0 for a melded permanent's, CR 202.3c)
         if (definition.layout is arcanum.api.Layout.Meld && o.face == 1 && o.zone == Zone.Battlefield) return if (copying) null else arcanum.api.ManaCost(((definition.faces.first().manaCost?.symbols ?: emptyList()) +
                 o.mergedBelow.flatMap { it.definition.faces.firstOrNull()?.manaCost?.symbols.orEmpty() }))

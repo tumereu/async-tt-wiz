@@ -40,6 +40,8 @@ internal data class Replacement(
     val prevention: Prevention? = null,
     /** The printed text of the ability it comes from, for a choice among replacements (CR 616.1). */
     val text: String? = null,
+    /** reaudit cr 10: the [arcanum.engine.view.AbilityOrigin.key] of the ability of [source] it comes from, when it is a rule in force. */
+    val origin: String? = null,
 )
 
 /** What a prevention effect among the replacements of a damage event prevents (CR 615, 616.1). */
@@ -97,7 +99,7 @@ internal object Replacements {
             val r = applied.mechanic as? Mechanic.Replacement ?: return@mapIndexedNotNull null
             val key = applied.effect?.let { "e:${it.value}:${applied.effect}" } ?: "s:${applied.source}:${applied.origin?.key}:$i"
             Replacement(r, applied.controller, applied.source, applied.names, applied.effect, own = false, key = "$key/${r.hashCode()}",
-                text = arcanum.engine.decision.Texts.of(null, applied.origin, applied.source?.let { act.view()[it]?.characteristics }))
+                text = arcanum.engine.decision.Texts.of(null, applied.origin, applied.source?.let { act.view()[it]?.characteristics }), origin = applied.origin?.key)
         }
         return own + rules
     }

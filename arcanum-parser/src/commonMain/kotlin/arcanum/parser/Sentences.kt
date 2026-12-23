@@ -11746,8 +11746,11 @@ internal class Sentences(
         }
         // fdn chunk 04: "you may have it fight target creature you don't control": the same fight, if its controller chooses it (CR 701.14)
         // xln chunk 03: Atzocan Archer, "you may have it fight another target creature" (a creature other than this one, CR 701.14a)
+        // akh chunk 05: Cartouche of Strength, "you may have enchanted creature fight target creature an opponent controls" (the creature the
+        // Aura enchants as the trigger resolves, CR 303.4b, 603.5)
         Fdn.MAY_HAVE_IT_FIGHT.matchEntire(sentence)?.let { m ->
-            return listOf(Step.May(effect("It fights ${m.groupValues[1]}target ${m.groupValues[2]}.", context) ?: return null, player = Players.You))
+            val subject = m.groupValues[1].replaceFirstChar { it.uppercase() }
+            return listOf(Step.May(effect("$subject fights ${m.groupValues[2]}target ${m.groupValues[3]}.", context) ?: return null, player = Players.You))
         }
         // fdn chunk 04: "you may put this card from your graveyard on top of your library" (it works only there: CR 113.6m, see triggered)
         if (Fdn.PUT_SELF_FROM_GRAVEYARD_ON_TOP.matches(sentence))
@@ -36443,9 +36446,10 @@ internal class Sentences(
             return listOf(Step.Do(if (m.groupValues[1] == "gain") Effect.GainLife(Players.You, amount) else Effect.LoseLife(Players.You, amount)))
         }
         // ecl chunk 14: "enchanted creature fights up to one target creature an opponent controls." (CR 701.14)
-        Ecl.ENCHANTED_FIGHTS_UP_TO_ONE.matchEntire(sentence)?.let { m ->
-            val name = eclNewSlotName(context, Filters.slotName(m.groupValues[1]))
-            context.targets += eclSlot(name, Filters.noun(m.groupValues[1]) ?: return null, min = 0)
+        // akh chunk 05: "Enchanted creature fights target creature an opponent controls." (exactly one target, CR 115.1)
+        Ecl.ENCHANTED_FIGHTS_TARGET.matchEntire(sentence)?.let { m ->
+            val name = eclNewSlotName(context, Filters.slotName(m.groupValues[2]))
+            context.targets += eclSlot(name, Filters.noun(m.groupValues[2]) ?: return null, min = if (m.groupValues[1].isEmpty()) 1 else 0)
             return listOf(Step.Do(Effect.Fight(Objects.AttachedTo(Objects.Self), Objects.Target(name))))
         }
         // ecl chunk 14: "up to X target creatures you control get +X/+X until end of turn"

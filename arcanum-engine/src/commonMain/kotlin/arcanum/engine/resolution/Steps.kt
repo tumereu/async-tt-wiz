@@ -100,7 +100,18 @@ internal object Steps {
         }
     }
 
-    fun run(scope: Scope, step: Step) = run(scope, step, sacrificing = false)
+    /** One step on its own. [Resolution] runs a resolving spell's or ability's own steps one at a time, so one of them that chooses objects
+     * a later one sacrifices ("that player sacrifices a creature or planeswalker of their choice. If the player can't, …") is looked up
+     * among them ([ownStepSacrificedNext]): one that can't be sacrificed isn't offered there either (CR 701.21a, 118.12). */
+    fun run(scope: Scope, step: Step) = run(scope, step, sacrificing = step is Step.Choose && ownStepSacrificedNext(scope, step))
+
+    /** akh chunk 05: whether [step] is one of the resolving item's own steps ([Resolution.stepsOf], the same step objects) that a later
+     * one of them sacrifices the choice of ([sacrificedNext]). */
+    private fun ownStepSacrificedNext(scope: Scope, step: Step): Boolean {
+        val steps = scope.cause.item?.let { Resolution.stepsOf(it) } ?: return false
+        val i = steps.indexOfFirst { it === step }
+        return i >= 0 && sacrificedNext(steps, i)
+    }
 
     private fun run(scope: Scope, step: Step, sacrificing: Boolean) {
         // What the step's changes are made by, for history (D33): this scope's source and Stack item

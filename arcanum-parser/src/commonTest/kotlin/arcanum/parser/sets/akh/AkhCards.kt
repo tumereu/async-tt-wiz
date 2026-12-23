@@ -279,3 +279,16 @@ fun exertsAsItAttacks(vararg then: Step, targets: List<TargetSlot> = emptyList()
         condition = condition)
 /** "Whenever you exert a creature" (CR 701.43a). */
 val youExertACreature: Trigger = on(EventPattern.KeywordActionDone(arcanum.api.KeywordActionKind.Exert, players = PlayerFilter.You, objects = creature))
+
+
+// ---- Enchant (AKH chunk 05)
+
+val planeswalker: ObjectFilter = ObjectFilter.Type(CardType.Planeswalker)
+/** "Enchant player" (CR 702.5a, 303.4a). */
+val enchantPlayer: Keyword = Keyword.Enchant(TargetKind.Players(PlayerFilter.Any))
+/** "enchanted player": the player this Aura is attached to (CR 303.4b). */
+val enchantedPlayer: Players = Players.AttachedTo(Objects.Self)
+/** "At the beginning of your upkeep" (CR 503.1). */
+val yourUpkeep: Trigger = stepBegins(TurnStep.Upkeep, PlayerFilter.You)
+/** A -1/-1 counter (CR 122.1). */
+val m1m1: CounterKind = CounterKind.PowerToughness(-1, -1)

@@ -4987,6 +4987,22 @@ internal class Sentences(
         attempt(context) { xlnEffect(sentence, context) }?.let { return it } // xln
         attempt(context) { domEffect(sentence, context) }?.let { return it } // dom
         attempt(context) { rnaEffect(sentence, context) }?.let { return it } // rna
+        attempt(context) { kldEffect(sentence, context) }?.let { return it } // kld
+        return null
+    }
+
+    /** kld: single-sentence effects; regexes in [Kld]. */
+    private fun kldEffect(sentence: String, context: Context): List<Step>? {
+        // kld chunk 01: Cultivator of Blades, "you may have other attacking creatures get +X/+X until end of turn": the change to that group,
+        // if its controller chooses it as the ability resolves (CR 608.2d); the objects it affects are those matching then (CR 611.2c). Only a
+        // group: a target or a single object ("you may have target creature get …") isn't read here.
+        Kld.YOU_MAY_HAVE_GROUP_GET_OR_GAIN.matchEntire(sentence)?.takeIf { m ->
+            !Kld.NOT_A_GROUP.containsMatchIn(m.groupValues[1]) && Filters.noun(m.groupValues[1]) != null }?.let { m ->
+            val steps = effect("${m.groupValues[1].replaceFirstChar { it.uppercase() }} ${m.groupValues[2]} ${m.groupValues[3]}.", context) ?: return@let
+            val change = (steps.singleOrNull() as? Step.Do)?.effect as? Effect.ApplyMechanics ?: return@let
+            if ((change.affects as? arcanum.api.Affected.Objects)?.objects !is Objects.Each) return@let
+            return listOf(Step.May(steps, player = Players.You))
+        }
         return null
     }
 
@@ -18567,14 +18583,21 @@ internal class Sentences(
         }
         // rtr chunk 06: "Each opponent loses life equal to the sacrificed creature's power." (as it last existed, CR 608.2h)
         Rtr.LOSES_LIFE_EQUAL_TO_SACRIFICED.matchEntire(sentence)?.let { m ->
+            // kld chunk 01: Marionette Master, "target opponent loses life equal to this creature's power" (this object's power as the ability
+            // resolves, as it last existed if it has left, CR 113.7a, 608.2h; in its own leaves-the-battlefield trigger as it last was there,
+            // CR 603.10a)
+            val sacrificed = m.groupValues[2] == "the sacrificed creature"
+            val own = if (sacrificed) null else selfNumber("${m.groupValues[2]}'s ${m.groupValues[3]}") ?: return@let
+            val left = (context.event as? EventPattern.ZoneChange)?.takeIf { it.objects == ObjectFilter.Is(Objects.Self) && it.from == Zone.Battlefield }
             // vow chunk 01: "Target opponent loses life equal to the sacrificed creature's toughness."
             val players = when (m.groupValues[1]) {
                 "Target player" -> context.targetPlayer()
                 "Target opponent" -> context.targetOpponent()
                 else -> Filters.players(m.groupValues[1]) ?: return null
             }
-            val property = if (m.groupValues[2] == "power") arcanum.api.NumericProperty.Power else arcanum.api.NumericProperty.Toughness
-            return listOf(Step.Do(Effect.LoseLife(players, Value.Of(property, Objects.Bound(SACRIFICED), arcanum.api.Combine.Single))))
+            val property = if (m.groupValues[3] == "power") arcanum.api.NumericProperty.Power else arcanum.api.NumericProperty.Toughness
+            val amount = if (own == null) Value.Of(property, Objects.Bound(SACRIFICED), arcanum.api.Combine.Single) else if (left != null) lastExisted(own) else own
+            return listOf(Step.Do(Effect.LoseLife(players, amount)))
         }
         // rtr chunk 06: "Return this card from your graveyard to your hand."
         Rtr.RETURN_SELF_FROM_GRAVEYARD_TO_HAND.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let {
@@ -20395,7 +20418,8 @@ internal class Sentences(
         val GAIN_LIFE_EQUAL_TO_THAT_CREATURES = Regex("""You gain life equal to that creature's (power|toughness)\.""")
         // trk chunk 11: also "any number of cards named …"
         val SEARCH_UP_TO_REVEAL_INTO_HAND = Regex("""Search your library for (?:up to (\w+)|any number of) (.+?)(, reveal them)?, put them into your hand, (?:then shuffle|shuffle, then (.+))\.""")
-        val LOSES_LIFE_EQUAL_TO_SACRIFICED = Regex("""(Each opponent|Each player|Target player|Target opponent) loses life equal to the sacrificed creature's (power|toughness)\.""")
+        // kld chunk 01: also this object's number ("target opponent loses life equal to this creature's power")
+        val LOSES_LIFE_EQUAL_TO_SACRIFICED = Regex("""(Each opponent|Each player|Target player|Target opponent) loses life equal to (the sacrificed creature|.+?)'s (power|toughness)\.""")
         val RETURN_SELF_FROM_GRAVEYARD_TO_HAND = Regex("""Return (.+) from your graveyard to your hand\.""")
         // dom chunk 05: also "Search your library for two cards." (Final Parting: a number of cards alone, not revealed)
         val SEARCH_UP_TO_AND_REVEAL = Regex("""Search your library for (?:up to (\w+) (.+) and reveal them|(\w+) cards)\.""")

@@ -61,8 +61,8 @@ internal object DayNight {
     fun check(act: Act, view: View) {
         val state = act.state
         fun has(id: arcanum.engine.state.ObjectId, keyword: Keyword) = view[id]?.characteristics?.abilities.orEmpty().any { it.ability == keyword }
-        val daybound = state.battlefield.filter { has(it, Keyword.Daybound) }
-        val nightbound = state.battlefield.filter { has(it, Keyword.Nightbound) }
+        val daybound = state.phasedIn.filter { has(it, Keyword.Daybound) }
+        val nightbound = state.phasedIn.filter { has(it, Keyword.Nightbound) }
         if (of(state) == 0) {
             if (daybound.isNotEmpty()) set(act.recorder, Evaluator.DAY)
             else if (nightbound.isNotEmpty()) set(act.recorder, Evaluator.NIGHT)

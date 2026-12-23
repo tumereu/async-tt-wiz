@@ -2190,7 +2190,7 @@ internal object Effects {
     fun beholdable(scope: Scope, player: arcanum.engine.state.PlayerId, filter: arcanum.api.ObjectFilter): List<ObjectId> {
         val e = scope.eval()
         val state = scope.act.state
-        return (state.player(player).hand + state.battlefield.filter { e.controllerOf(it) == player }).filter { e.matches(filter, it) }
+        return (state.player(player).hand + state.phasedIn.filter { e.controllerOf(it) == player }).filter { e.matches(filter, it) }
     }
 
     /**
@@ -2290,7 +2290,7 @@ internal object Effects {
         when (action) {
             // CR 701.34a: choose any number of permanents and/or players with counters; give each another of each kind
             KeywordAction.Proliferate -> {
-                val objects = act.state.battlefield.filter { act.state.obj(it)!!.counters.isNotEmpty() }
+                val objects = act.state.phasedIn.filter { act.state.obj(it)!!.counters.isNotEmpty() }
                 val players = act.state.apnap().filter { act.state.player(it).counters.isNotEmpty() }
                 val options = objects.map { TargetRef.Object(it) } + players.map { TargetRef.Player(it) }
                 if (options.isEmpty()) return
@@ -2306,7 +2306,7 @@ internal object Effects {
             // CR 701.36a: choose a creature token you control and create a copy of it
             KeywordAction.Populate -> {
                 val e = scope.eval()
-                val tokens = act.state.battlefield.filter { act.state.obj(it)!!.token && e.controllerOf(it) == scope.actor &&
+                val tokens = act.state.phasedIn.filter { act.state.obj(it)!!.token && e.controllerOf(it) == scope.actor &&
                     e.characteristics(it)?.isType(CardType.Creature) == true }
                 val chosen = act.chooseObjects(scope.actor, scope.self, tokens, 1, 1, "Populate").firstOrNull() ?: return
                 scope.bind(POPULATED, NamedValue.Objects(listOf(chosen)))
@@ -2337,7 +2337,7 @@ internal object Effects {
                 // created as something else instead (CR 614.1a) or not at all leaves nothing to choose, so no counters are put
                 fun armies(): List<ObjectId> {
                     val e = scope.eval()
-                    return act.state.battlefield.filter { e.controllerOf(it) == scope.actor &&
+                    return act.state.phasedIn.filter { e.controllerOf(it) == scope.actor &&
                         e.characteristics(it)?.let { c -> c.isType(CardType.Creature) && c.hasSubtype(arcanum.api.Subtype("Army")) } == true }
                 }
                 val count = scope.eval().value(action.count) // the action's number, fixed as it starts (CR 608.2h)
@@ -2440,7 +2440,7 @@ internal object Effects {
                 val e = scope.eval()
                 val suspended = act.state.exile.filter { id -> act.state.obj(id)?.let { it.owner == scope.actor && it.counters(CounterKind.Time) > 0 &&
                     e.characteristics(id)?.abilities.orEmpty().any { a -> a.ability is arcanum.api.Keyword.Suspend } } == true }
-                val permanents = act.state.battlefield.filter { e.controllerOf(it) == scope.actor && act.state.obj(it)!!.counters(CounterKind.Time) > 0 }
+                val permanents = act.state.phasedIn.filter { e.controllerOf(it) == scope.actor && act.state.obj(it)!!.counters(CounterKind.Time) > 0 }
                 (suspended + permanents).forEach { id ->
                     val choice = act.chooseOption(scope.actor, id, listOf(TIME_ADD, TIME_REMOVE, TIME_NEITHER))
                     when (choice) {

@@ -38,9 +38,9 @@ class RememberedAnswerPlaybackTest {
 
     private val order = hasText("Order triggers") and isHeading()
 
-    // STK-261, STK-237, STK-233, HIS-095 (problem report YHQ8WZ): Alice orders her Ember Sentinel's two triggers on Bob's cast of an Ash Pup with
-    // Remember on; Bob's phone learns it. On his next cast the order is given for her: her table plays his cast and the order
-    // without her panel opening, her hand dimming or the main button offering OK
+    // STK-261, STK-237, STK-233, HIS-095, STK-185 (problem report YHQ8WZ): Alice orders her Ember Sentinel's three triggers (their order
+    // matters, so Quick asks) on Bob's cast of an Ash Pup with Remember on; Bob's phone learns it. On his next cast the order is given for
+    // her: her table plays his cast and the order without her panel opening, her hand dimming or the main button offering OK
     @Test fun aRememberedTriggerOrderOpensNoPanelAsPlaybackDrawsIt() {
         val kit = LiveTableKit(EngineGameFixture(aliceCards = listOf(Choices.SENTINEL), bobCards = listOf(Choices.PUP)))
         kit.keep()

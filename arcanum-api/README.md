@@ -264,6 +264,9 @@ The definition model (overview in `Definitions.kt`):
   `CostPart.Sacrifice.together` and `CostPart.Exile.together` (a part named by one instruction with the part before it: "Sacrifice this creature
   and any number of other creatures" is one event, CR 118.1, 608.2f) and `EventPattern.Sacrifice.whileCasting` ("when you sacrifice this creature
   while casting a spell with emerge", CR 601.2).
+- Guilds of Ravnica (set `grn`): `ObjectFilter.CouldBeTargetedBy` ("other creatures that spell could target": a legal target for
+  each of its targets, CR 707.10d) and `Instructions.announcedChoices` with `AnnouncedChoice` ("X target creatures of the creature
+  type of your choice": the type chosen as the spell is cast, after X and before the targets, CR 601.2c).
 - Comprehensive Rules fixes: `EventPattern.ZoneChange.asPut` (the object as it is in the zone it was put into: descend's "a
   permanent card put into your graveyard" is the card there, not a face-down 2/2 that died, CR 700.11, 110.4a).
 

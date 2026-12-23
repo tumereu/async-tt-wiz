@@ -99,6 +99,11 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     /** While a spell's total cost is paid (CR 601.2g, h), who is casting it and the spell: what that player sacrifices, for a cost of it or of a mana
      * ability, is marked [arcanum.engine.change.Meaning.WhileCasting]. */
     var casting: Pair<arcanum.engine.state.PlayerId, ObjectId>? = null
+    // grn fixes
+    /** Damage events begun so far, each with damage proposed to a player or permanent still there, prevented or replaced too: the source
+     * dealt it as far as "if they do" / "if they don't" asks ("Target opponent may have this deal 4 damage to them. If they don't, …",
+     * CR 118.11, 118.12). */
+    var damageBegun: Int = 0
 
     private var viewSize = -1
     private var viewLast: Change? = null

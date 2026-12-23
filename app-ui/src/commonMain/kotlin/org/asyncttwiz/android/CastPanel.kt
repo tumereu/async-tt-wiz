@@ -323,7 +323,10 @@ private fun CastPanel(cast: CastController, flow: CastShown, play: TableBoard, n
     }
     // STK-023: a choice built up in place is answered by Cast (no OK of its own)
     val ok = remember(flow.activation, flow.begin is Input.PlayLand) { CastOk(actionLabel(flow)) }
-    val shown by animateFloatAsState(if (cast.hidden) 0f else 1f, tween(180), label = "Cast panel")
+    // STK-262: stepping aside too while a card a tap in it asked for blinks on the battlefield, as its eye hides it, its content kept
+    val hidden = cast.hidden || LocalBoardLocate.current?.peeking == true
+    val shown by animateFloatAsState(if (hidden) 0f else 1f, tween(180), label = "Cast panel")
+    val aside = asideShown("Cast panel aside")
     // WEB-019: hidden, a centred overlay's dimming goes with it
     val dim = LocalPromptDim.current
     if (dim != null) SideEffect { dim.shown = shown }
@@ -345,75 +348,77 @@ private fun CastPanel(cast: CastController, flow: CastShown, play: TableBoard, n
     val onMain = MainButtonAction(MainAction(label, if (flow.activation) Icons.Outlined.Bolt else Icons.Outlined.AutoAwesome, refusal,
         "$label ${source.name}", run = go))
     Column(Modifier.fillMaxWidth()
-        .then(if (cast.hidden) Modifier else Modifier.pointerInput(Unit) {}.semantics { contentDescription = "Cast panel" })
+        .then(if (hidden) Modifier else Modifier.pointerInput(Unit) {}.semantics { contentDescription = "Cast panel" })
         .drawBehind {
             drawRect(Color.White.copy(alpha = shown))
             drawLine(AutomatumViolet.copy(alpha = shown), Offset(0f, 0f), Offset(size.width, 0f), 2.dp.toPx())
         }) {
         // STK-176: hidden with the eye, what was chosen in it so far stays (an X, a division, modes)
         EyeHiddenContent(cast.hidden, "cast panel") {
-            // STK-222, STK-223: at most the shared panel size high, with its drag handle
-            ResizablePanelContent(360.dp, "cast panel", Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp),
-                arrangement = Arrangement.spacedBy(6.dp)) {
-                // A long name wraps onto a second line, then is cut with …
-                ChoiceHead(castTitle(flow, source.name), source, inspector, titleLines = 2) {
-                    // STK-023 (owner playtest 2026-11-06), STK-181: the text above
-                    text?.let {
-                        CardText(it, Modifier.semantics { contentDescription = "Question: $it" }, color = Color(0xff4b5a5f),
-                            style = TextStyle(fontSize = 11.sp, lineHeight = 14.sp))
-                    }
-                }
-                ChoiceInspection(inspector, play, LocalChoiceFrame.current.viewer)
-                // ZON-080, ZON-082 (owner 2026-11-07): a hand card's ways and extras, as chips (its way filled violet)
-                cast.hand?.let { hand ->
-                    // WEB-032: 1–9 choose a way, unless an open choice below has options of its own
-                    if (hand.ways.size > 1) NumberedOptions(hand.ways.indices.map { index -> { cast.handWay(index) } })
-                    if (hand.ways.size > 1) Section("Cast as") {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            hand.ways.forEachIndexed { index, chip -> WayChip(chip, index == hand.way, { cast.handWay(index) }, {}) }
+            Box(Modifier.steppedAside(aside)) {
+                // STK-222, STK-223: at most the shared panel size high, with its drag handle
+                ResizablePanelContent(360.dp, "cast panel", Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp),
+                    arrangement = Arrangement.spacedBy(6.dp)) {
+                    // A long name wraps onto a second line, then is cut with …
+                    ChoiceHead(castTitle(flow, source.name), source, inspector, titleLines = 2) {
+                        // STK-023 (owner playtest 2026-11-06), STK-181: the text above
+                        text?.let {
+                            CardText(it, Modifier.semantics { contentDescription = "Question: $it" }, color = Color(0xff4b5a5f),
+                                style = TextStyle(fontSize = 11.sp, lineHeight = 14.sp))
                         }
                     }
-                    if (hand.extras.isNotEmpty()) Section("Extras") {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            hand.extras.forEachIndexed { index, chip ->
-                                ExtraChip(chip, hand.times.getOrElse(index) { 0 }, { cast.handExtra(index) }, { cast.handLess(index) }, {})
+                    ChoiceInspection(inspector, play, LocalChoiceFrame.current.viewer)
+                    // ZON-080, ZON-082 (owner 2026-11-07): a hand card's ways and extras, as chips (its way filled violet)
+                    cast.hand?.let { hand ->
+                        // WEB-032: 1–9 choose a way, unless an open choice below has options of its own
+                        if (hand.ways.size > 1) NumberedOptions(hand.ways.indices.map { index -> { cast.handWay(index) } })
+                        if (hand.ways.size > 1) Section("Cast as") {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                hand.ways.forEachIndexed { index, chip -> WayChip(chip, index == hand.way, { cast.handWay(index) }, {}) }
+                            }
+                        }
+                        if (hand.extras.isNotEmpty()) Section("Extras") {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                hand.extras.forEachIndexed { index, chip ->
+                                    ExtraChip(chip, hand.times.getOrElse(index) { 0 }, { cast.handExtra(index) }, { cast.handLess(index) }, {})
+                                }
                             }
                         }
                     }
-                }
-                if (cast.hand == null && cast.ways.size > 1) NumberedOptions(cast.ways.map { way -> { if (way != flow.begin) cast.way(way) } })
-                if (cast.hand == null && cast.ways.size > 1) Section("Cast as") {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (way in cast.ways) FilterChip(way == flow.begin, { if (way != flow.begin) cast.way(way) },
-                            label = { CardText(wayLabel(play, flow, way), style = TextStyle(fontSize = 12.sp)) })
+                    if (cast.hand == null && cast.ways.size > 1) NumberedOptions(cast.ways.map { way -> { if (way != flow.begin) cast.way(way) } })
+                    if (cast.hand == null && cast.ways.size > 1) Section("Cast as") {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for (way in cast.ways) FilterChip(way == flow.begin, { if (way != flow.begin) cast.way(way) },
+                                label = { CardText(wayLabel(play, flow, way), style = TextStyle(fontSize = 12.sp)) })
+                        }
                     }
+                    flow.steps.forEachIndexed { index, (decision, answer) -> AnsweredSection(cast, flow, play, names, index, decision, answer) }
+                    when (val open = flow.pending) {
+                        null -> Text(if (flow.activation) "Ready." else "Ready to cast.", fontSize = 12.sp)
+                        // STK-024 (owner 2026-11-07): the payment is the line below
+                        is Decision.ManaPayment -> Unit
+                        // A hand card's panel still choosing its way: Cast goes on to the targets (D1: or the permanents a cost picks)
+                        else -> cast.pick?.let { CardText("Then ${it.prompt(cast.pickText(play)?.now)} on the table.", style = TextStyle(fontSize = 12.sp)) }
+                            ?: CompositionLocalProvider(LocalCastOk provides ok,
+                                // F1: an ability's text shows above its choice
+                                LocalChoiceFrame provides LocalChoiceFrame.current.copy(shownText = text)) { OpenSection(cast, cast, play, names, open) }
+                    }
+                    // STK-211 (owner 2026-11-19): the cards a mana ability's cost uses, chosen by the payer
+                    cast.costPick?.let { pick -> CostPickSection(cast, play, names, pick) }
+                    PaymentLine(cast, play)
+                    // UI review round 2 #4 (I-D46 b): why the last step was refused, inside the panel rather than over the table
+                    cast.notice?.let { CardText(it, color = Color(0xffb3261e), style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium)) }
                 }
-                flow.steps.forEachIndexed { index, (decision, answer) -> AnsweredSection(cast, flow, play, names, index, decision, answer) }
-                when (val open = flow.pending) {
-                    null -> Text(if (flow.activation) "Ready." else "Ready to cast.", fontSize = 12.sp)
-                    // STK-024 (owner 2026-11-07): the payment is the line below
-                    is Decision.ManaPayment -> Unit
-                    // A hand card's panel still choosing its way: Cast goes on to the targets (D1: or the permanents a cost picks)
-                    else -> cast.pick?.let { CardText("Then ${it.prompt(cast.pickText(play)?.now)} on the table.", style = TextStyle(fontSize = 12.sp)) }
-                        ?: CompositionLocalProvider(LocalCastOk provides ok,
-                            // F1: an ability's text shows above its choice
-                            LocalChoiceFrame provides LocalChoiceFrame.current.copy(shownText = text)) { OpenSection(cast, cast, play, names, open) }
-                }
-                // STK-211 (owner 2026-11-19): the cards a mana ability's cost uses, chosen by the payer
-                cast.costPick?.let { pick -> CostPickSection(cast, play, names, pick) }
-                PaymentLine(cast, play)
-                // UI review round 2 #4 (I-D46 b): why the last step was refused, inside the panel rather than over the table
-                cast.notice?.let { CardText(it, color = Color(0xffb3261e), style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium)) }
             }
         }
         // A fixed height: the eye stays exactly where it is whether the buttons beside it show or not
         Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(shape = CircleShape, color = Color.White, border = BorderStroke(2.dp,
-                AutomatumViolet.copy(alpha = 1f - shown)), shadowElevation = if (cast.hidden) 6.dp else 0.dp) {
-                HoldTip(if (cast.hidden) "Show the cast panel" else "Hide the cast panel") { EyeButton(hidden = cast.hidden, cast::toggleHidden) }
+                AutomatumViolet.copy(alpha = 1f - shown)), shadowElevation = if (hidden) 6.dp else 0.dp) {
+                HoldTip(if (hidden) "Show the cast panel" else "Hide the cast panel") { EyeButton(hidden = hidden, cast::toggleHidden) }
             }
             Spacer(Modifier.weight(1f))
-            AnimatedVisibility(!cast.hidden, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
+            AnimatedVisibility(!hidden, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!onMain) Button(go, enabled = refusal == null, colors = ButtonDefaults.buttonColors(containerColor = AutomatumViolet)) {
                         IconText(if (flow.activation) Icons.Outlined.Bolt else Icons.Outlined.AutoAwesome, actionLabel(flow))
@@ -593,7 +598,7 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             if (LocalDockSlot.current == null) ChoiceButton("Done", Icons.Outlined.Check, primary = true) { cast.answer(Answer.Done) }
         }
         // STK-030 (owner gallery review, 2026-11-06): drag-to-reorder lists in a suggested order, then OK
-        is Decision.OrderTriggers -> OrderTriggersSection(cast, flow, play, decision)
+        is Decision.OrderTriggers -> OrderTriggersSection(cast, flow, play, decision, names)
         is Decision.LegendRule -> LegendRuleSection(cast, flow, play, decision)
         is Decision.ChooseReplacement -> ReplacementOrderSection(cast, flow, play, decision)
         // Owner gallery review (2026-11-06, bug): each player as their avatar beside their name, as on their life square

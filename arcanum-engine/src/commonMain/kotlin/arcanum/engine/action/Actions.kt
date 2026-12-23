@@ -947,6 +947,8 @@ internal object Actions {
         // CR 614.5: still part of the event, so with the replacements already applied to it, which don't apply again
         val redirected = mutableListOf<Pair<DamageDealt, Set<String>>>()
         val proposedParts = parts.filter { it.amount > 0 }
+        // grn fixes, CR 118.12: damage proposed is damage the player had it deal, however much of it is then prevented or replaced
+        if (proposedParts.any { recipientExists(act, it.recipient) }) act.damageBegun++
         // reaudit cr 07, CR 615.7: how much of each shield hit by two or more sources at once each part may use, as its player chose
         val shares = shieldShares(act, proposedParts, cantBePrevented)
         // [index]: of the part among [proposedParts]; null for damage redirected to it

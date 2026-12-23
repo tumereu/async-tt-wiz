@@ -627,6 +627,8 @@ sealed interface Mechanic {
     @Serializable @SerialName("maximum-hand-size") data class MaximumHandSizeChange(val change: Int) : Mechanic {
         override val stacking: Stacking get() = Stacking.Additive
     }
+    /** The affected players skip each of their [step]s ("Skip your untap step.", CR 500.11, 614.10); from [Effect.ApplyMechanics] with uses,
+     * only that many of them, the next ones ("That player skips their next untap step.", CR 614.10a). */
     @Serializable @SerialName("skip-step") data class SkipStep(val step: TurnStep) : Mechanic
     /** "If [event] causes a triggered ability of [sources] to trigger, it triggers an additional time" (CR 603.2d); [event]
      * null: whatever event ("If a triggered ability of a permanent you control triggers"). */

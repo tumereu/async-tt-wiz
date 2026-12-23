@@ -46,4 +46,6 @@ internal object Rna {
     // +1/+1 counters on this creature." (CR 608.2d)
     val MAY_REMOVE_ANY_NUMBER_FROM_AMONG_IF_YOU_DO = Regex("""[Yy]ou may remove any number of (\S+) counters from among (.+?)\. If you do, (.+)""")
     val PUT_TWICE_THAT_MANY_COUNTERS = Regex("""Put twice that many (\S+) counters on (.+)\.""")
+    // rna chunk 07b: Dovin, Architect of Law: "That player skips their next untap step." (CR 614.10, 614.10a)
+    val SKIPS_NEXT_STEP = Regex("""(That player|Target player|Target opponent|Each opponent) skips their next (untap|upkeep|draw) step\.""")
 }

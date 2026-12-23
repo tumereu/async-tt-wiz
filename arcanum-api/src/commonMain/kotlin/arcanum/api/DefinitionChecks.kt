@@ -181,9 +181,10 @@ object DefinitionChecks {
                     found += "\"each player/opponent [does]\" happens together (CR 101.4, 608.2e): set together"
                 if (type in setOf("static", "triggered") && element.typeOf("label") in setOf("exhaust", "boast", "power-up"))
                     found += "the ${element.typeOf("label")} label belongs on an activated ability"
-                // rna: "the next time target creature adapts this turn, it adapts as though …" is used up by that adapt (CR 701.46a)
+                // rna: "the next time target creature adapts this turn, it adapts as though …" is used up by that adapt (CR 701.46a); rna chunk
+                // 07b: "that player skips their next untap step" by the step it skips (CR 614.10a)
                 if (type == "apply" && element["uses"] != null && (element["mechanics"] as? JsonArray).orEmpty()
-                        .none { (it as? JsonObject)?.typeName() in setOf("replacement", "prevention", "adapts-as-though-no-counters") })
+                        .none { (it as? JsonObject)?.typeName() in setOf("replacement", "prevention", "adapts-as-though-no-counters", "skip-step") })
                     found += "uses counts down a replacement or prevention shield; \"the next spell\" is Affected.NextSpells"
                 if (type == "exists" && (element.int("atLeast") ?: 1) > 1 && controlledByOpponents(element["filter"]))
                     found += "\"an opponent controls N or more\" is per opponent: PlayerExists(Where(…)) (CR 102.3)"

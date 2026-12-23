@@ -112,6 +112,13 @@ internal object MechanicWordings {
             return if (m.groupValues[1] == "haven't") Condition.Not(done) else done
         }
         if (text == "you control a Ring-bearer") return Condition.Exists(yourRingBearer, 1)
+        // akh chunk 02: "this creature hasn't been exerted this turn": exerted by anyone (CR 701.43a) since this turn began; a new object after a
+        // zone change hasn't been (CR 400.7)
+        EXERTED_THIS_TURN.matchEntire(text)?.takeIf { isSelf(it.groupValues[1], self) }?.let {
+            val exerted = Condition.ObjectMatches(Objects.Self, ObjectFilter.ThisTurn(EventPattern.KeywordActionDone(arcanum.api.KeywordActionKind.Exert,
+                objects = ObjectFilter.Is(Objects.Self))))
+            return if (it.groupValues[2] == "has") exerted else Condition.Not(exerted)
+        }
         // CR 701.37b: "As long as this creature is monstrous, …"; otj chunk 03: "if this creature is saddled" / "isn't saddled" (CR 702.171b)
         IS_MONSTROUS.matchEntire(text)?.takeIf { isSelf(it.groupValues[1], self) || it.groupValues[1] == "it" }?.let {
             val mark = if (it.groupValues[3] == "monstrous") ObjectMark.Monstrous else ObjectMark.Saddled
@@ -256,8 +263,11 @@ internal object MechanicWordings {
     /** "this creature is monstrous" (CR 701.37b); "this creature is saddled", "isn't saddled" (CR 702.171b). */
     val IS_MONSTROUS = Regex("""(.+) (is|isn't) (monstrous|saddled)""")
 
-    /** "You may exert this creature as it attacks. When you do, [effect]" (CR 701.43d, 508.1g). */
-    val MAY_EXERT_AS_ATTACKS = Regex("""You may exert (.+?) as (?:it|he|she|they) attacks?\.(?: When you do, (.+))?""")
+    /** "You may exert this creature as it attacks. When you do, [effect]" (CR 701.43d, 508.1g); akh chunk 02: also after a condition, "If this
+     * creature hasn't been exerted this turn, you may exert it as it attacks. …" (groups: the condition, what is exerted, the effect). */
+    val MAY_EXERT_AS_ATTACKS = Regex("""(?:If (.+?), y|Y)ou may exert (.+?) as (?:it|he|she|they) attacks?\.(?: When you do, (.+))?""")
+    /** akh chunk 02: "this creature hasn't been exerted this turn", "has been" (CR 701.43a). */
+    val EXERTED_THIS_TURN = Regex("""(.+) (has|hasn't) been exerted this turn""")
     /** "Exert this creature" as a cost (CR 701.43a). */
     val EXERT_COST = Regex("""[Ee]xert (.+)""")
 

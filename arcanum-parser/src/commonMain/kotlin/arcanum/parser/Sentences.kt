@@ -1320,12 +1320,18 @@ internal class Sentences(
     private fun mechanicLine(line: String): Ability? {
         // CR 701.43d, 508.1g: "You may exert this creature as it attacks. When you do, [effect]": an optional cost of attacking with it, and a
         // reflexive trigger once it is paid (CR 603.12, 607.2h); "it" in the effect is this creature, as in its attack trigger
-        MechanicWordings.MAY_EXERT_AS_ATTACKS.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
-            val then = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { effect ->
-                (triggered("Whenever ${m.groupValues[1]} attacks, $effect") as? Ability.Triggered)?.instructions ?: return null
+        // akh chunk 02: "If this creature hasn't been exerted this turn, you may exert it as it attacks. …": the static ability works only while
+        // the condition holds, so the optional cost is offered only then (CR 508.1g); "it" after a condition naming this creature is this creature
+        MechanicWordings.MAY_EXERT_AS_ATTACKS.matchEntire(line)?.let { m ->
+            val condition = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { Conditions.condition(it, self) ?: return null }
+            val subject = if (condition != null && m.groupValues[2] == "it") self.firstOrNull { m.groupValues[1].startsWith("$it ") } ?: return@let
+                else m.groupValues[2]
+            if (!isSelf(subject)) return@let
+            val then = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { effect ->
+                (triggered("Whenever $subject attacks, $effect") as? Ability.Triggered)?.instructions ?: return null
             }
             return Ability.Static(listOf(Mechanic.AsAttacks(Cost(listOf(CostPart.Action(arcanum.api.KeywordAction.Exert(Objects.Self)))), then)),
-                affects = Affected.Objects(Objects.Self))
+                affects = Affected.Objects(Objects.Self), condition = condition)
         }
         // CR 103.5b: "Any time you could mulligan and this card is in your hand, you may [effect]": an action in the hand
         MechanicWordings.ANY_TIME_YOU_COULD_MULLIGAN.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
@@ -4996,6 +5002,7 @@ internal class Sentences(
         attempt(context) { xlnEffect(sentence, context) }?.let { return it } // xln
         attempt(context) { domEffect(sentence, context) }?.let { return it } // dom
         attempt(context) { rnaEffect(sentence, context) }?.let { return it } // rna
+        attempt(context) { akhEffect(sentence, context) }?.let { return it } // akh
         return null
     }
 
@@ -6582,6 +6589,16 @@ internal class Sentences(
                     Modification.AsEnters(listOf(Step.Choose(arcanum.api.Choice.Player(PlayerFilter.Opponent), bind = CHOSEN_OPPONENT, remember = true,
                         chooser = Players.You))),
                     Modification.EntersUnderControlOf(Players.Remembered(CHOSEN_OPPONENT))))), affects = Affected.Objects(Objects.Self))
+        }
+        return null
+    }
+
+    /** akh: single-sentence effects; regexes in [Akh]. */
+    private fun akhEffect(sentence: String, context: Context): List<Step>? {
+        // akh chunk 02: Combat Celebrant: "untap all other creatures you control and after this phase, there is an additional combat phase." (the
+        // instruction read as its own sentence, then the combat phase added right after this one, CR 500.8)
+        Akh.AND_AFTER_THIS_PHASE_ADDITIONAL_COMBAT.matchEntire(sentence)?.let { m ->
+            return (effect(m.groupValues[1] + ".", context) ?: return null) + Step.Do(Effect.ExtraCombat())
         }
         return null
     }

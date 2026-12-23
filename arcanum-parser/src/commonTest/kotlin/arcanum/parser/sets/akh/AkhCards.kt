@@ -266,3 +266,16 @@ fun cycling(text: String): Keyword = Keyword.Cycling(manaCost(text))
 val youCycleThis: Trigger = on(EventPattern.Cycle(ObjectFilter.Is(Objects.Self), PlayerFilter.You))
 /** "Whenever you cycle or discard another card": every cycle is a discard (CR 702.29a), so the discard alone, once for a card cycled (CR 702.29d). */
 val youCycleOrDiscardAnother: Trigger = on(EventPattern.Discard(another, PlayerFilter.You))
+
+
+// ---- Exert (AKH chunk 02)
+
+/** "Exert this creature" (CR 701.43a). */
+val exertThis: Cost = cost(CostPart.Action(KeywordAction.Exert(Objects.Self)))
+/** "You may exert this creature as it attacks. When you do, [then]": an optional cost to attack (CR 701.43d, 508.1g) and its linked
+ * reflexive trigger (CR 603.12, 607.2h); none when [then] and [targets] are empty. [condition]: the static ability works only while it holds. */
+fun exertsAsItAttacks(vararg then: Step, targets: List<TargetSlot> = emptyList(), condition: Condition? = null): Ability =
+    static(Mechanic.AsAttacks(exertThis, if (then.isEmpty() && targets.isEmpty()) null else Instructions(targets = targets, steps = then.toList())),
+        condition = condition)
+/** "Whenever you exert a creature" (CR 701.43a). */
+val youExertACreature: Trigger = on(EventPattern.KeywordActionDone(arcanum.api.KeywordActionKind.Exert, players = PlayerFilter.You, objects = creature))

@@ -131,7 +131,7 @@ class WoeChunk08ConditionsAndCostsTest {
             {4}{R}{G}: Other creatures you control get +1/+1 and gain trample and haste until end of turn.
         """,
     ) parsesTo abilities(
-        static(Mechanic.CostChange(ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = creatureYouControl), lessBy(power(Objects.Self)), minimum = 1)),
+        static(Mechanic.CostChange(ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = and(creatureYouControl, permanentFilter)), lessBy(power(Objects.Self)), minimum = 1)),
         activated(manaCost("{4}{R}{G}"), untilEndOfTurn(Objects.Each(and(another, creature, you)), pt(1, 1), has(Keyword.Trample, Keyword.Haste))),
     )
 

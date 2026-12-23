@@ -207,7 +207,7 @@ class Mh2Chunk16TimeshiftedTest {
         cost = "{2}",
         type = "Artifact",
         text = "Activated abilities of creatures can't be activated.",
-    ) parsesTo abilities(playerStatic(Mechanic.CantActivate(ObjectFilter.AbilityOf(source = ObjectFilter.Or(listOf(creature)))), players = Players.Each(PlayerFilter.Any)))
+    ) parsesTo abilities(playerStatic(Mechanic.CantActivate(ObjectFilter.AbilityOf(source = and(ObjectFilter.Or(listOf(creature)), permanentFilter))), players = Players.Each(PlayerFilter.Any)))
 
     @Test
     fun extrusionGolem() = card(

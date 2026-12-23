@@ -151,4 +151,31 @@ class TokenArtTest {
         val incubator = DefinitionFace("front", "Incubator Token", typeLine = "Token Artifact — Incubator")
         assertEquals(id(50), found(incubator))
     }
+
+    // SYS-072 (problem reports YGBZ39, X9232L, Z88YNY, G7ME9B: a Young Hero Role drawn with the plain frame, a fault): a token printed
+    // only as the later side of a token printing (a token of two Roles, one at each end) is drawn with that side, its side "b", found
+    // among its maker's tokens or by its name alone; the printing's front stays its own face's. For none, what was looked at and what
+    // kept each out is told for the log
+    @Test fun aTokenPrintedOnlyAsALaterSideIsDrawnWithThatSide() {
+        val gallant = "Enchant creature\nEnchanted creature gets +1/+1."
+        val fledgling = "Enchant creature\nEnchanted creature has \"Whenever this creature attacks, put a +1/+1 counter on it.\""
+        fun role(n: Int, face: String, side: String, other: Int, text: String) = token(n, "ROL", name = "Gallant // Fledgling",
+            type = "Token Enchantment — Aura Role", colors = emptyList(), power = null, toughness = null, text = text,
+            madeBy = listOf("Lantern Squire"), side = side).apply {
+            addProperty("faceName", face); add("otherFaceIds", strings(listOf(id(other))))
+        }
+        install(Triple("ROL", "2023-09-08", listOf(card(60, "ROL", "Lantern Squire"), role(61, "Gallant", "a", 62, gallant),
+            role(62, "Fledgling", "b", 61, fledgling))))
+        fun face(name: String, text: String) = DefinitionFace("face", name, typeLine = "Token Enchantment — Aura Role", rulesText = text)
+        val related = requireNotNull(repository.tokenArt(face("Fledgling", fledgling), "Lantern Squire", id(60)))
+        assertEquals(id(62), related.id, "among its maker's tokens")
+        assertEquals("b", related.side)
+        assertEquals(art(62), related.scryfallId)
+        assertEquals(id(62), found(face("Fledgling", fledgling)), "by its name alone")
+        assertEquals(id(61), found(face("Gallant", gallant)), "the front, its own face's")
+        var why: String? = null
+        assertNull(repository.tokenArt(face("Fledgling", "Enchant creature\nEnchanted creature gets +2/+2."), null, null) { why = it })
+        assertTrue(why.orEmpty().contains("Gallant // Fledgling of ROL T62 side b: differs in rules text"), "$why")
+        assertTrue(why.orEmpty().contains("Gallant // Fledgling of ROL T61 side a: its face is gallant"), "$why")
+    }
 }

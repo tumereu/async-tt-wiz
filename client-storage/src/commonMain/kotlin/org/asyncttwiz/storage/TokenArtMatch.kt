@@ -13,7 +13,9 @@ import org.asyncttwiz.protocol.DefinitionFace
  *    creature dies", as printings of different years word it; [Traits.looseText]).
  * 3. Otherwise none: the plain token frame.
  *
- * Only printings with a picture of their front (a Scryfall id, no back side) are chosen.
+ * Only printings with a picture (a Scryfall id) are chosen: a front side, or a back side by its own face's name (problem
+ * reports YGBZ39, X9232L, Z88YNY, G7ME9B: a Role printed only on the back of a token printing of two Roles), returned with
+ * its side "b" so that side's picture is drawn.
  */
 internal object TokenArtMatch {
     /** A token's characteristics, compared word by word: type words, subtypes, colours, P/T and rules-text parts. */
@@ -32,19 +34,46 @@ internal object TokenArtMatch {
 
     private val SELF = Regex("\\bthis (token|creature|artifact|enchantment|land|permanent)\\b")
 
-    fun best(face: DefinitionFace, sourceSet: String?, related: List<CatalogPrinting>, named: List<CatalogPrinting>): CatalogPrinting? {
+    /** The best of [related] (the maker's tokens) and [named] (the tokens of [face]'s name) for [face], null for the plain frame;
+     * for none, [why] is told each printing looked at and what kept it out (for the log). */
+    fun best(face: DefinitionFace, sourceSet: String?, related: List<CatalogPrinting>, named: List<CatalogPrinting>,
+        why: ((String) -> Unit)? = null): CatalogPrinting? {
         val token = traits(face)
-        fun usable(rows: List<CatalogPrinting>) = rows.filter { it.token && !it.scryfallId.isNullOrBlank() && it.side in setOf("", "a") }
+        fun usable(rows: List<CatalogPrinting>) = rows.filter { it.token && !it.scryfallId.isNullOrBlank() && (it.side in setOf("", "a") || backOf(it, token.name)) }
             .mapNotNull { row -> traits(row)?.takeIf { it.name == token.name }?.let { row to it } }
         val tie = compareBy<Pair<CatalogPrinting, Traits>> { if (sourceSet != null && it.first.set == sourceSet) 0 else 1 }
             .thenByDescending { it.first.releaseDate }.thenBy { it.first.id }
         usable(related).sortedWith(compareByDescending<Pair<CatalogPrinting, Traits>> { token.agreement(it.second) }
             .thenByDescending { token.looseAgreement(it.second) }.then(tie))
             .firstOrNull()?.let { return it.first }
-        val named = usable(named)
-        return (named.filter { token.agreement(it.second) == 4 }.ifEmpty { named.filter { token.looseAgreement(it.second) == 4 } })
+        val usableNamed = usable(named)
+        return (usableNamed.filter { token.agreement(it.second) == 4 }.ifEmpty { usableNamed.filter { token.looseAgreement(it.second) == 4 } })
             .sortedWith(tie).firstOrNull()?.first
+            .also { if (it == null && why != null) why(rejected(token, related + named)) }
     }
+
+    /** What kept each of [rows] (at most eight) from being [token]'s picture, for the log. */
+    private fun rejected(token: Traits, rows: List<CatalogPrinting>): String = rows.distinctBy { it.id }.let { all ->
+        all.take(8).joinToString("; ") { row ->
+            val traits = traits(row)
+            "${row.name} of ${row.set} ${row.number} side ${row.side.ifEmpty { "a" }}: " + when {
+                !row.token -> "not a token"
+                row.scryfallId.isNullOrBlank() -> "no picture"
+                traits == null -> "no record"
+                traits.name != token.name -> "its face is ${traits.name}"
+                row.side !in setOf("", "a") && !backOf(row, token.name) -> "a later side without its face's name"
+                else -> "differs in " + listOfNotNull("type".takeIf { traits.types != token.types || traits.subtypes != token.subtypes },
+                    "colour".takeIf { traits.colors != token.colors },
+                    "P/T".takeIf { traits.power != token.power || traits.toughness != token.toughness },
+                    "rules text".takeIf { traits.looseText != token.looseText }).joinToString(", ")
+            }
+        }.ifEmpty { "no token of its name or of its maker's" } + if (all.size > 8) "; and ${all.size - 8} more" else ""
+    }
+
+    /** Whether [row] is a later side of a token printing whose own face is named [wanted] ([name]'s form): the side its picture
+     * is drawn with for that face (SYS-072). A later side without a face name of its own is no face of that name. */
+    private fun backOf(row: CatalogPrinting, wanted: String): Boolean =
+        row.side.isNotEmpty() && row.side != "a" && jsonObjectOrNull(row.json)?.primitive("faceName")?.let { name(it) == wanted } == true
 
     /** The face name of the token printing [row] ([name]'s form): its `faceName` for a side of a double-faced token. */
     fun sideName(row: CatalogPrinting): String = name(jsonObjectOrNull(row.json)?.primitive("faceName")?.ifBlank { null } ?: row.name)

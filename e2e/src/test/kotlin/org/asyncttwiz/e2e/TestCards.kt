@@ -637,6 +637,18 @@ object TestCards {
         TestFace("Phyrexian", "Token Artifact Creature — Phyrexian", power = "0", toughness = "0")),
         layout = "double_faced_token", token = true, scryfallId = UUID.nameUUIDFromBytes("e2e/art/Incubator".encodeToByteArray()).toString())
 
+    /** SYS-072 (problem reports YGBZ39, X9232L, Z88YNY, G7ME9B): a free sorcery making a Young Hero Role (CR 111.10r), and the token record
+     * of two Roles it is drawn with, as Role tokens are printed (one picture, a Role at each end, the second upside down: MTGJSON's "flip"
+     * layout), the Young Hero its second half only (rules-defined names, CR 111.10j, 111.10r; a picture id of our own). */
+    val heroics = card("Ember Heroics", "Sorcery", "{0}", "Create a Young Hero Role token attached to target creature you control. (If you " +
+        "control another Role on it, put that one into the graveyard. Enchanted creature has \"Whenever this creature attacks, if its " +
+        "toughness is 3 or less, put a +1/+1 counter on it.\")")
+    val roles = TestCard("Cursed // Young Hero", listOf(
+        TestFace("Cursed", "Token Enchantment — Aura Role", rulesText = "Enchant creature\nEnchanted creature has base power and toughness 1/1."),
+        TestFace("Young Hero", "Token Enchantment — Aura Role", rulesText = "Enchant creature\nEnchanted creature has \"Whenever this " +
+            "creature attacks, if its toughness is 3 or less, put a +1/+1 counter on it.\"")),
+        layout = "flip", token = true, scryfallId = UUID.nameUUIDFromBytes("e2e/art/Roles".encodeToByteArray()).toString())
+
     /** SYS-072 (problem reports U93P7L, YVXYVD): a free artifact making {C}{C}, to transform an Incubator at once. */
     val strongbox = card("Ember Strongbox", "Artifact", "{0}", "{T}: Add {C}{C}.")
 

@@ -53,6 +53,10 @@ internal object Steps {
     /** The steps of the beginning phase (CR 501.1). */
     private val BEGINNING: Set<TurnStep> = setOf(TurnStep.Untap, TurnStep.Upkeep, TurnStep.Draw)
 
+    /** The steps of the combat phase (CR 506.1). */
+    private val COMBAT: Set<TurnStep> = setOf(TurnStep.BeginningOfCombat, TurnStep.DeclareAttackers, TurnStep.DeclareBlockers,
+        TurnStep.CombatDamage, TurnStep.EndOfCombat)
+
     /** What a step's turn-based actions lead to. */
     private sealed interface Next {
         data object Priority : Next
@@ -121,7 +125,8 @@ internal object Steps {
         recorder.record(Changes.step(s, s.turn.copy(endingTurn = false, extraSteps = emptyList(), extraPhases = emptyList(), extraPhaseKeys = emptyList(), phaseKey = null,
             resumeAt = null, lonePhase = false)))
         recorder.state.combat?.let { recorder.record(Change.Combat(it, null, listOf(Meaning.CombatEnded))) }
-        leave(recorder)
+        // reaudit cr 09, CR 725.1d, 511.2: ended during combat, the combat phase ends with its step
+        leave(recorder, combatEnds = s.turn.step in COMBAT)
         begin(recorder, TurnStep.Cleanup)
         return when (val n = turnBasedActions(recorder)) {
             Next.Priority -> Progress.Done
@@ -176,8 +181,9 @@ internal object Steps {
     }
 
     /** The current step ends: mana empties (CR 500.4, 106.4), effects through this step end, combat ends after the
-     * end of combat step (CR 511.3). */
-    private fun leave(recorder: Recorder) {
+     * end of combat step (CR 511.3); [combatEnds]: the combat phase ends with it, the end of combat step's or a step the turn ended in
+     * (CR 725.1d), and "until end of combat" effects and mana kept until then end (CR 511.2, 500.5a). */
+    private fun leave(recorder: Recorder, combatEnds: Boolean = recorder.state.turn.step == TurnStep.EndOfCombat) {
         val s = recorder.state
         val step = s.turn.step
         val view = Snapshot(s).view
@@ -188,7 +194,7 @@ internal object Steps {
             val keptColors = mechanics.filterIsInstance<arcanum.api.Mechanic.KeepsUnspentMana>().flatMap { it.colors }.toSet()
             val becomes = mechanics.filterIsInstance<arcanum.api.Mechanic.UnspentManaBecomes>().lastOrNull()?.color
             fun keeps(u: arcanum.engine.state.ManaUnit) = (u.keptUntil != null && !(step == TurnStep.Cleanup && u.keptUntil == Duration.EndOfTurn) &&
-                !(step == TurnStep.EndOfCombat && u.keptUntil == Duration.EndOfCombat)) || (u.color != null && u.color in keptColors)
+                !(combatEnds && u.keptUntil == Duration.EndOfCombat)) || (u.color != null && u.color in keptColors)
             val kept = p.manaPool.mapNotNull { u -> if (keeps(u)) u else becomes?.let {
                 u.copy(color = it, keptUntil = null, words = if (u.keptUntil == null) u.words else u.words.filterNot { w -> "lose this mana" in w })
             } }
@@ -205,7 +211,7 @@ internal object Steps {
         endEffectsNamed(recorder, except = madeThisStep) { d, you, names, source ->
             d is Duration.ThroughNextStep && d.step == step && whose(recorder.state, d.whose, you, names, source)
         }
-        if (step == TurnStep.EndOfCombat) {
+        if (combatEnds) {
             // CR 511.2: "until end of combat" effects end; CR 511.3: everything is removed from combat
             endEffects(recorder) { d, _ -> d == Duration.EndOfCombat }
             if (recorder.state.combat != null) recorder.record(Change.Combat(recorder.state.combat, null, listOf(Meaning.CombatEnded)))
@@ -534,16 +540,18 @@ internal object Steps {
         }
     }
 
-    /** CR 402.2: seven, changed by effects; no maximum with [Mechanic.NoMaximumHandSize]. */
+    /** CR 402.2, 613.11: seven, changed by the effects on [player]'s maximum hand size in timestamp order: one that sets it ("is ten", "is equal
+     * to …", "no maximum hand size") replaces what the earlier ones made it; a change of no maximum leaves none. */
     fun maxHandSize(s: GameState, player: PlayerId): Int {
-        val mechanics = Snapshot(s).view.players[player]?.mechanics.orEmpty().map { it.mechanic }
-        if (mechanics.any { it == Mechanic.NoMaximumHandSize }) return Int.MAX_VALUE
-        // "Your maximum hand size is equal to …" sets it instead of seven
         val snap = Snapshot(s)
-        val set = snap.view.players[player]?.mechanics.orEmpty().lastOrNull { it.mechanic is Mechanic.MaximumHandSize }?.let { applied ->
-            snap.evaluator(applied.controller, self = applied.source, names = applied.names).value((applied.mechanic as Mechanic.MaximumHandSize).value)
-        }
-        return (set ?: 7) + mechanics.filterIsInstance<Mechanic.MaximumHandSizeChange>().sumOf { it.change }
+        return snap.view.players[player]?.mechanics.orEmpty().sortedBy { it.timestamp }.fold(7) { size, applied ->
+            when (val m = applied.mechanic) {
+                Mechanic.NoMaximumHandSize -> Int.MAX_VALUE
+                is Mechanic.MaximumHandSize -> snap.evaluator(applied.controller, self = applied.source, names = applied.names).value(m.value)
+                is Mechanic.MaximumHandSizeChange -> if (size == Int.MAX_VALUE) size else size + m.change
+                else -> size
+            }
+        }.coerceAtLeast(0)
     }
 
     /** An answer to the cleanup discard's decisions: the discard is redone with it, then the rest of the cleanup step. */

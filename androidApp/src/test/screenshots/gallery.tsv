@@ -672,5 +672,8 @@ number	item	screenshot	catalog	decisions	sequence
 1064	Scoreboard option B (mockup): the score bar, dark	scoreboard-options/b-dark.png	LOB-284		Scoreboard options (mockups)
 1065	Scoreboard option C (mockup): a compact pill, a dot for each game won, light	scoreboard-options/c-light.png	LOB-284		Scoreboard options (mockups)
 1066	Scoreboard option C (mockup): the compact pill, dark	scoreboard-options/c-dark.png	LOB-284		Scoreboard options (mockups)
+1067	Question: two different colours, picked at once	questions/colors-two.png	STK-263 STK-030	ChooseColors
+1068	Question: one or more colours	questions/colors-any.png	STK-263	ChooseColors
+1069	Deleting a game back in its lobby after a match: its finished matches stay in the stats	non-gameplay/delete-lobby-portrait.png	LOB-026
 1070	Question: order triggers, each row showing what its trigger is about	questions/trigger-order-about.png	STK-183	OrderTriggers	Trigger order: what each is about
 1071	A tap on a row's card: the panel steps aside and the card blinks on the battlefield	questions/trigger-order-flash.png	STK-262		Trigger order: what each is about

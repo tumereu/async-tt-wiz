@@ -50,6 +50,7 @@ internal object LeftPlayers {
         is Decision.ChooseObjects -> d.copy(id = id, player = player)
         is Decision.ChooseOption -> d.copy(id = id, player = player)
         is Decision.ChooseColor -> d.copy(id = id, player = player)
+        is Decision.ChooseColors -> d.copy(id = id, player = player)
         is Decision.ChooseSubtype -> d.copy(id = id, player = player)
         is Decision.ChooseCardType -> d.copy(id = id, player = player)
         is Decision.ChooseCardName -> d.copy(id = id, player = player)

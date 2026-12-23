@@ -1611,9 +1611,8 @@ internal object Effects {
             is ManaKind.Choose -> {
                 val among = kind.colors?.flatMap { e.colors(it) }?.distinct()?.ifEmpty { null } ?: Color.all
                 val amount = e.value(kind.amount)
-                // war chunk 04: "two mana of different colors": each chosen among the colours not chosen yet (CR 106.1a)
-                if (kind.combination && kind.different) mutableListOf<Color>().also { chosen ->
-                    repeat(minOf(amount, among.size)) { chosen += act.chooseColor(player, scope.self, among - chosen.toSet()) } }
+                // war chunk 04: "two mana of different colors": a colour each, all different (CR 106.1a); (owner, 2026-12-23) chosen at once
+                if (kind.combination && kind.different) minOf(amount, among.size).coerceAtLeast(0).let { n -> act.chooseColors(player, scope.self, among, n, n) }
                 else if (kind.combination) List(amount) { act.chooseColor(player, scope.self, among) }
                 else act.chooseColor(player, scope.self, among).let { c -> List(amount) { c } }
             }
@@ -1999,7 +1998,7 @@ internal object Effects {
     }
 
     /** The pseudo slot of the choice of which target "change a target … to" changes (CR 115.7b). */
-    const val CHANGED_TARGET_SLOT = "to change"
+    const val CHANGED_TARGET_SLOT = arcanum.engine.decision.Decision.Targets.CHANGED_TARGET
 
     /** cr 05: "Change a target of target spell or ability to [fixed]" (CR 115.7b): one target, the [chooser]'s choice among those [fixed]
      * may take (a legal target there, not already one, the final set legal, CR 115.7a, e); unchanged when none. */

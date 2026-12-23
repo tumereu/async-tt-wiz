@@ -9,6 +9,7 @@ import arcanum.engine.decision.Decision
 import arcanum.engine.scenario.scenario
 import arcanum.engine.sets.ltr.playOut
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
@@ -138,27 +139,28 @@ class M20Chunk02bChoicesAndConditionsScenariosTest {
         assertFailsWith<IllegalArgumentException> { alice.casts(scout) }
     }
 
-    // CR 105.1, 105.3, 613.1e: two colours chosen: the creature is exactly those colours until end of turn
+    // CR 105.1, 105.3, 613.1e: two colours chosen: the creature is exactly those colours until end of turn; (owner, 2026-12-23) the
+    // colours are chosen at once, one to all five
     @Test
     fun rattlehuskMakesTheTargetTheChosenColors() = scenario {
         alice.battlefield(rattlehusk, scout)
         alice.activates(rattlehusk, ability = 1, target = scout)
         allPass()
-        answer(Answer.Number(2))
-        answer(Answer.ColorChoice(Color.Red))
-        answer(Answer.ColorChoice(Color.Green))
+        val asked = decision<Decision.ChooseColors>()
+        assertEquals(Color.all, asked.among)
+        assertEquals(1 to 5, asked.min to asked.max)
+        answer(Answer.Colors(listOf(Color.Red, Color.Green)))
         expect { card(scout).colors.toSet() shouldBe setOf(Color.Red, Color.Green) }
     }
 
-    // CR 105.1: one colour is also a choice
+    // CR 105.1: one colour is also a choice, none isn't
     @Test
     fun rattlehuskCanMakeTheTargetOneColor() = scenario {
         alice.battlefield(rattlehusk, scout)
         alice.activates(rattlehusk, ability = 1, target = scout)
         allPass()
-        expect { decision<Decision.ChooseNumber>().min shouldBe 1 }
-        answer(Answer.Number(1))
-        answer(Answer.ColorChoice(Color.Black))
+        kotlin.test.assertFailsWith<IllegalArgumentException>("no colour") { answer(Answer.Colors(emptyList())) }
+        answer(Answer.Colors(listOf(Color.Black)))
         expect { card(scout).colors shouldBe listOf(Color.Black) }
     }
 

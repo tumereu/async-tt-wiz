@@ -74,7 +74,8 @@ object EngineEventText {
 
     /**
      * HIS-283 (problem report FGB6Z9, owner 2026-12-12): [text] with each coin flip [event] made after it, in order, by who flipped
-     * and how it came out ("Bob's Ember Reliquary's ability resolved · Bob lost the flip", "You won the flip"), for both players.
+     * and how it came out ("Bob's Ember Reliquary's ability resolved · Bob lost the flip", "You won the flip"; a flip nobody calls, "Bob
+     * flipped a coin: heads"), for both players.
      */
     private fun coinFlips(text: String, event: GameEvent, viewer: String, names: Map<String, String>): String {
         val flips = EngineChanges.coinFlips(event)
@@ -82,9 +83,14 @@ object EngineEventText {
         return (listOf(text).filter { it.isNotEmpty() } + flips.map { coinFlipText(it, viewer, names) }).joinToString(" · ")
     }
 
-    /** HIS-283: one coin flip's words from [viewer]'s side: "You won the flip", "Bob lost the flip". */
+    /** HIS-283: one coin flip's words from [viewer]'s side: "You won the flip", "Bob lost the flip"; (owner, 2026-12-23) a flip that only
+     * asks heads or tails, which nobody wins or loses (CR 705.2), how it came up: "Bob flipped a coin: heads", "You flipped a coin: tails". */
     fun coinFlipText(flip: CoinFlip, viewer: String, names: Map<String, String>): String =
-        "${coinFlipper(flip, viewer, names)} ${if (flip.won) "won" else "lost"} the flip"
+        if (flip.called) "${coinFlipper(flip, viewer, names)} ${if (flip.won) "won" else "lost"} the flip"
+        else "${coinFlipper(flip, viewer, names)} flipped a coin: ${coinSide(flip)}"
+
+    /** HIS-283, TBL-249: the side a flip nobody calls came up (CR 705.2): "heads" or "tails". */
+    fun coinSide(flip: CoinFlip): String = if (flip.won) "heads" else "tails"
 
     /** TBL-249: who flipped, as the event texts name players: "You" for [viewer], else the player's name. */
     fun coinFlipper(flip: CoinFlip, viewer: String, names: Map<String, String>): String =
@@ -321,6 +327,9 @@ object EngineEventText {
         } ?: answer.chosen
         is Answer.Number -> (decision as? Decision.Announce)?.let { "${it.name} = ${answer.value}" } ?: "${answer.value}"
         is Answer.ColorChoice -> answer.color.toString().lowercase()
+        // STK-263: "Bob chose red and green", every colour named (five at most)
+        is Answer.Colors -> answer.chosen.map { it.toString().lowercase() }.let { c ->
+            if (c.size <= 1) c.firstOrNull() ?: "no colour" else c.dropLast(1).joinToString(", ") + " and " + c.last() }
         is Answer.SubtypeChoice -> answer.subtype.name
         is Answer.CardTypeChoice -> answer.cardType.toString().lowercase()
         is Answer.CardName -> answer.name
@@ -1072,8 +1081,9 @@ object EngineEventText {
     }
 }
 
-/** HIS-283, TBL-249: a coin flip an event made: [player] (an account id) flipped and [won] or lost the flip (CR 705). */
-data class CoinFlip(val player: String, val won: Boolean)
+/** HIS-283, TBL-249: a coin flip an event made: [player] (an account id) flipped and [won] or lost the flip (CR 705); not [called], a
+ * flip that only asks heads or tails, which nobody wins or loses (CR 705.2): [won] then says it came up heads. */
+data class CoinFlip(val player: String, val won: Boolean, val called: Boolean = true)
 
 /** HIS-240: a name in an event text ([EngineEventText.marks]) and whose it is ([owner], an account id), which colours it. */
 data class EventTextMark(val text: String, val owner: String)
@@ -1252,9 +1262,10 @@ object EngineChanges {
             ptAfter.keys.filterTo(HashSet()) { ptBefore[it] != null && ptBefore[it] != ptAfter[it] }, playerChips))
     }.distinctBy { it.key }
 
-    /** HIS-283, TBL-249 (problem report FGB6Z9): the coins [event] flipped, in order: who flipped (an account id) and whether they won. */
+    /** HIS-283, TBL-249 (problem report FGB6Z9): the coins [event] flipped, in order: who flipped (an account id) and whether they won
+     * (a flip nobody calls: whether it came up heads, CR 705.2). */
     fun coinFlips(event: GameEvent): List<CoinFlip> = event.engine?.changes.orEmpty().mapNotNull { c ->
-        ((c as? Change.Happened)?.event as? arcanum.engine.change.GameEvent.CoinFlipped)?.let { CoinFlip(it.player.value, it.won) }
+        ((c as? Change.Happened)?.event as? arcanum.engine.change.GameEvent.CoinFlipped)?.let { CoinFlip(it.player.value, it.won, it.called) }
     }
 
     /**

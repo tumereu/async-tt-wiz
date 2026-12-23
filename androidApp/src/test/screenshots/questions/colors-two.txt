@@ -1,0 +1,1 @@
+Two mana of different colours: the panel is titled "Choose two colours" with the ability under it, "Tap two different colours, then OK.", a chip with a swatch for each colour, Red and Green tapped on (Blue tapped on and off again), and OK.

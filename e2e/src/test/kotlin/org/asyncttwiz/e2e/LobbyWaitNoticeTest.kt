@@ -117,4 +117,30 @@ class LobbyWaitNoticeTest : E2e() {
         }
         assertEquals("notice_your_move", phone.channel(key))
     }
+
+    // LOB-290, LOB-075 (owner, 2026-12-23): Bob gets Ready in the lobby while Alice, away, isn't: her phone tells her he is waiting
+    // for her there; five minutes on (the test moves the wait's server times back) its reminder replaces it, "Bob is waiting for you
+    // in the lobby", in the Reminders channel
+    @Test fun aWaitInTheLobbyIsRemindedAsAMoveIs() {
+        startGame(ready = false)
+        val phone = SecondPhone(alice.account)
+        phone.poll() // the feed's first page: nothing shown from it
+        val key = "game:${game.id}"
+        alice.away()
+        assertEquals("accepted", ServerSetup.attempt(bob.account, game, GameAction.Ready).single().outcome)
+        waitUntil("Alice's phone: Bob waiting for her in the lobby (now ${phone.text(key)})") {
+            phone.pollNowAndThen(); phone.text(key) == "${bob.name} is ready · waiting for you in the lobby"
+        }
+        assertEquals("notice_your_move", phone.channel(key))
+        // Five minutes pass for the wait on the server: its start (with every other reminder time of the game, as the clock would
+        // move them all) and Bob's last input in the game go six minutes back
+        E2eStack.execute("UPDATE activity_summary SET reminder_move_at = reminder_move_at - interval '6 minutes' " +
+            "WHERE game_id = '${game.id}' AND kind = 'GAME' AND reminder_move_at IS NOT NULL;\n" +
+            "UPDATE activity_presence SET input_at = input_at - interval '6 minutes', heartbeat_at = heartbeat_at - interval '6 minutes' " +
+            "WHERE game_id = '${game.id}' AND account_id = '${bob.id}';")
+        waitUntil("Alice's phone: the wait's reminder (now ${phone.text(key)})") {
+            phone.pollNowAndThen(); phone.text(key) == "${bob.name} is waiting for you in the lobby"
+        }
+        assertEquals("notice_reminders", phone.channel(key))
+    }
 }

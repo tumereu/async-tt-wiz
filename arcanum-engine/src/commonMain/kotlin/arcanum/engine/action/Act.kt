@@ -296,6 +296,23 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         return (ask { Decision.ChooseColor(it, player, source, among) } as Answer.ColorChoice).color
     }
 
+    /**
+     * [min] to [max] different colours among [among], chosen at once ([Decision.ChooseColors]; CR 105.1, 106.1a): those [colorsAhead]
+     * says first (a payment's triggered mana abilities, CR 605.4a), the rest asked; all that are offered without asking when no more
+     * are offered than must be chosen.
+     */
+    fun chooseColors(player: PlayerId, source: ObjectId?, among: List<Color>, min: Int, max: Int): List<Color> {
+        val offered = among.distinct()
+        val most = minOf(max, offered.size)
+        val least = minOf(min, most)
+        val said = mutableListOf<Color>()
+        colorsAhead?.let { ahead -> ahead.toList().forEach { c -> if (said.size < most && c in offered && c !in said) { said += c; ahead.remove(c) } } }
+        if (said.isNotEmpty() && said.size >= least) return said
+        val rest = offered - said.toSet()
+        if (rest.size <= least - said.size) return said + rest
+        return said + (ask { Decision.ChooseColors(it, player, source, rest, least - said.size, most - said.size) } as Answer.Colors).chosen
+    }
+
     fun chooseNumber(player: PlayerId, source: ObjectId?, min: Int, max: Int?): Int =
         if (max == min) min else (ask { Decision.ChooseNumber(it, player, source, min, max) } as Answer.Number).value
 

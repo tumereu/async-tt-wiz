@@ -726,11 +726,15 @@ internal object Filters {
 
     /** m19 chunk 02: the source in "an ability of a creature or land": a description with a card type but without "card", "spell" or "source"
      * is a permanent (CR 109.2), so an ability of a creature card in a hand or graveyard (cycling, unearth) isn't one. */
-    fun abilitySource(phrase: String): ObjectFilter? {
-        val noun = noun(phrase) ?: return null
-        return if (Regex("""\b(?:cards?|spells?|sources?|permanents?)\b""").containsMatchIn(phrase)) noun
-            else all(noun, ObjectFilter.Category(arcanum.api.ObjectCategory.Permanent))
-    }
+    fun abilitySource(phrase: String): ObjectFilter? = noun(phrase)?.let { abilitySourceOf(phrase, it) }
+
+    /** m19 sweep: [filter], read from [phrase], as the source of an ability, wherever a rule names one ("Activated abilities of artifacts
+     * can't be activated", "… of creatures you control cost {1} less", "Spend this mana only to … activate abilities of creatures", "a
+     * triggered ability of a creature you control"): a permanent unless [phrase] says "card", "spell", "source" or "permanent" (CR 109.2). */
+    fun abilitySourceOf(phrase: String, filter: ObjectFilter): ObjectFilter =
+        if (ABILITY_SOURCE_ANY_ZONE.containsMatchIn(phrase)) filter else all(filter, ObjectFilter.Category(arcanum.api.ObjectCategory.Permanent))
+
+    private val ABILITY_SOURCE_ANY_ZONE = Regex("""\b(?:cards?|spells?|sources?|permanents?)\b""")
 
     /** All of [filters], nested "and"s flattened into one (one canonical form). */
     fun all(vararg filters: ObjectFilter): ObjectFilter =

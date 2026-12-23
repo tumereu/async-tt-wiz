@@ -258,6 +258,9 @@ The definition model (overview in `Definitions.kt`):
 - Dominaria (set `dom`): `Effect.FlipCoin.called` (false for flips where only heads or tails matters: nobody wins or loses them,
   so "whenever you win a coin flip" doesn't trigger, and `Value.FlipsWon`/`FlipsLost` and `Condition.WonFlip` count heads and
   tails; the engine's `GameEvent.CoinFlipped.called` says the same, CR 705.2).
+- Guilds of Ravnica (set `grn`): `ObjectFilter.CouldBeTargetedBy` ("other creatures that spell could target": a legal target for
+  each of its targets, CR 707.10d) and `Instructions.announcedChoices` with `AnnouncedChoice` ("X target creatures of the creature
+  type of your choice": the type chosen as the spell is cast, after X and before the targets, CR 601.2c).
 - Aether Revolt (set `aer`): `Mechanic.AbilityAlternativeCost` also for one object's own ability, named by its source, and with any cost
   ("You may remove a loyalty counter from a planeswalker you control rather than pay ~'s crew cost"): the player announces which cost they
   pay as they activate it (CR 118.9, 601.2b, 602.2b), while a free one is used without asking. `EventPattern.Countered.causedBy` ("Whenever

@@ -275,7 +275,7 @@ class TlaChunk11AlliesTest {
         text = "If a triggered ability of an Ally you control triggers, that ability triggers an additional time.",
         pt = "3/3",
     ) parsesTo abilities(
-        static(Mechanic.TriggersAdditionalTime(event = null, sources = and(ally, you))),
+        static(Mechanic.TriggersAdditionalTime(event = null, sources = and(ally, you, permanentFilter))),
     )
 
     // CR 613.1f

@@ -305,7 +305,7 @@ class TmtChunk13MulticoloredTest {
         """,
         pt = "2/4",
     ) parsesTo abilities(
-        static(Mechanic.TriggersAdditionalTime(event = null, sources = and(ninja, creature, you))),
+        static(Mechanic.TriggersAdditionalTime(event = null, sources = and(ninja, creature, you, permanentFilter))),
         activated(manaCost("{1}{U}"), untilEndOfTurn(target("Ninja"), Mechanic.CantBeBlocked), targets = listOf(slot("Ninja", ninja))),
     )
 

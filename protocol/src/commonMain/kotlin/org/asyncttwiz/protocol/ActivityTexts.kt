@@ -15,8 +15,9 @@ object ActivityTexts {
             else if (content.conceded) "Game over · ${content.opponentName} conceded"
             else if (content.concessionAccepted) "Game over · ${content.opponentName} accepted your concession" // LOB-289
             else "Game over · ${content.opponentName} accepted ${gameOverResult(it)}" }
-            // LOB-290: the lobby has no point to resume at
-            ?: (if (content.lobbyWaiting) "${content.opponentName} is ready · waiting for you in the lobby"
+            // LOB-290: the lobby has no point to resume at; its reminder (LOB-075, LOB-076) says how long the wait has gone on
+            ?: (if (content.lobbyWaiting) (if (content.reminder) "${content.opponentName} is waiting for you in the lobby"
+                else "${content.opponentName} is ready · waiting for you in the lobby")
             else ((if (content.reminder) "${content.opponentName} is waiting for you"
             else if (content.opponentReady) "${content.opponentName} is ready" // LOB-114
             else if (content.branched) "${content.opponentName} responded differently · your later actions were taken back" // LOB-116

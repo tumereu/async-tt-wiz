@@ -47,7 +47,10 @@ class ColourPickerTest : E2e() {
         plays("Ember Pairstone")
         waitUntil("Alice's game settled") { alice.settled(this) }
         alice.battlefieldCard("Ember Pairstone").performClick()
-        waitUntil("one picker for both colours: ${alice.screen()}") { alice.shows(hasText("Choose two colours") and isHeading()) }
+        // The activation's cast panel (TBL-122): its question's words name its main button
+        waitUntil("one picker for both colours: ${alice.screen()}") {
+            alice.showsText("Choose two colours") && alice.showsText("Tap two different colours, then Activate.")
+        }
         alice.pickColour("Red")
         assertFalse(alice.mainButton("Activate"), "one colour isn't enough: ${alice.screen()}")
         alice.pickColour("Green")

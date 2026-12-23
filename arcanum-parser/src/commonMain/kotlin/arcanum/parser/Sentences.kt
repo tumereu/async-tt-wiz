@@ -25789,9 +25789,14 @@ internal class Sentences(
     private fun mshTargetYourGraveyard(noun: String): ObjectFilter? = (Filters.noun(noun) ?: Filters.noun(noun.removeSuffix(" card").let { "$it card" }))
         ?.let { Filters.all(it, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)) }
 
-    /** msh: "[the creature] deals damage … to any other target": any target but this object (CR 115.4). */
+    /** msh: "[the creature] deals damage … to any other target": any target but this object (CR 115.4). war chunk 08: after an earlier
+     * object target of the same ability ("Gain control of target creature … <self> deals 2 damage to any other target") it is any target but
+     * the ones chosen there (CR 115.3). */
     private fun mshAnyOtherTarget(context: Context): Recipients {
-        context.targets += TargetSlot("any", TargetKind.Either(Filters.all(mshAnyTargetFilter, ObjectFilter.Not(ObjectFilter.Is(Objects.Self))), PlayerFilter.Any),
+        val earlier = context.targets.filter { it.what is TargetKind.Objects || it.what is TargetKind.Either }.map { it.name }
+        context.targets += if (earlier.isNotEmpty()) TargetSlot("any", TargetKind.Either(mshAnyTargetFilter, PlayerFilter.Any),
+            min = Value.Fixed(1), max = Value.Fixed(1), distinctFrom = earlier)
+        else TargetSlot("any", TargetKind.Either(Filters.all(mshAnyTargetFilter, ObjectFilter.Not(ObjectFilter.Is(Objects.Self))), PlayerFilter.Any),
             min = Value.Fixed(1), max = Value.Fixed(1))
         return Recipients(target = "any")
     }

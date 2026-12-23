@@ -51,7 +51,7 @@ class LciChunk07FathomlessMillScryTest {
     private val landmark = CounterKind.Named("landmark")
     /** CR 700.11: "you descended this turn": a permanent card was put into your graveyard from anywhere this turn. */
     private val descended = Condition.HappenedThisTurn(EventPattern.ZoneChange(and(permanentCard, cardFilter, ObjectFilter.OwnedBy(PlayerFilter.You)),
-        to = Zone.Graveyard), atLeast = 1, measure = Measure.Objects)
+        to = Zone.Graveyard, asPut = true), atLeast = 1, measure = Measure.Objects)
 
     // CR 110.4a: only permanent types count (artifact, battle, creature, enchantment, land, planeswalker); CR 602.5b: an activation
     // restriction; CR 106.1b, 107.3c: X mana of one colour, X counted as the ability resolves

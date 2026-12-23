@@ -68,6 +68,10 @@ internal interface Board {
     /** The zone of an object that doesn't exist yet but is being tested as it would be (CR 614.12): an entering token. */
     fun proposedZone(id: ObjectId): Zone? = null
 
+    /** reaudit cr 07: the objects of the zone change whose replacements are being applied (CR 614.13a, b): an effect applied as a permanent
+     * enters can't choose them, and cards milled or exiled from the top of a library leave out those entering the battlefield from it. */
+    val changingZones: Set<ObjectId> get() = emptySet()
+
     /** Told before a power or toughness is read: the layer system tracks which effects read them (CR 613.8a). */
     fun readingPowerToughness() {}
 
@@ -280,7 +284,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         }
         is Objects.Each -> each(objects.filter)
         is Objects.LibraryCards -> players(objects.of).flatMap { p ->
-            val library = state.player(p).library
+            // reaudit cr 07, CR 614.13b: not a card entering the battlefield from that library as this is done
+            val library = state.player(p).library.let { l -> if (board.changingZones.isEmpty()) l else l.filter { it !in board.changingZones } }
             val n = value(objects.count).coerceIn(0, library.size)
             if (objects.fromTop) library.take(n) else library.takeLast(n)
         }

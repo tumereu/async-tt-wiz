@@ -4603,7 +4603,8 @@ internal class Sentences(
                     } else steps += renameRepeatedTargets(parsed, context, targetsFrom) // rtr chunk 08
                     // dmu sweep: any later sentence's "it" ("Put the rest on the bottom of your library in a random order. It gains haste …")
                     if (parsed != null && context.it == itBefore && all.drop(index + 1).any { IT_WORD.containsMatchIn(it) })
-                        nameTargetPutOntoBattlefield(steps, context, targetsFrom, stepsFrom)
+                        if (all.getOrNull(index + 1)?.startsWith("It deals ") != true || !nameCreatedToken(steps, context, stepsFrom))
+                            nameTargetPutOntoBattlefield(steps, context, targetsFrom, stepsFrom)
                     context.previous = targetsFrom to stepsFrom
                     if (itNumber != null && itX == null && X_WORD.containsMatchIn(sentence))
                         itX = Value.Of(itNumber.second, itReferent(itNumber.first, steps, context)
@@ -4619,6 +4620,18 @@ internal class Sentences(
         // is the number of artifacts that player controls") is the player the instructions named before ("Choose target opponent.", CR 608.2c)
         val named = context.lastPlayer
         return if (event == null && named != null) result.withThatPlayer(named) else result
+    }
+
+    /** dom chunk 06: after a sentence that creates one token, the next sentence's "It deals …" is that token's damage ("III — Create an X/X black Nightmare Horror
+     * creature token, where X is half your life total, rounded up. It deals X damage to you.": the token deals the damage, CR 608.2c). */
+    private fun nameCreatedToken(steps: MutableList<Step>, context: Context, stepsFrom: Int): Boolean {
+        if (steps.size != stepsFrom + 1) return false
+        val create = (steps.last() as? Step.Do)?.effect as? Effect.CreateToken ?: return false
+        if (create.count != Value.Fixed(1)) return false
+        val name = create.bind ?: CREATED_TOKEN
+        if (create.bind == null) steps[steps.lastIndex] = Step.Do(create.copy(bind = name))
+        context.it = Objects.Bound(name)
+        return true
     }
 
     /** mh3 sweep: after a sentence putting its one new target onto the battlefield ("When this creature enters, return target creature card
@@ -15366,6 +15379,8 @@ internal class Sentences(
         (text == "It" || text == "it") && otherEventObject(context) != null -> otherEventObject(context)
         // khm chunk 03: "It deals damage to you equal to its power" after "tap enchanted creature": the enchanted creature (CR 608.2c, 120.3)
         (text == "It" || text == "it") && context.it == Objects.AttachedTo(Objects.Self) -> context.it
+        // dom chunk 06: "It deals X damage to you." after creating one token: the token (CR 608.2c, 120.1)
+        (text == "It" || text == "it") && context.it == Objects.Bound(CREATED_TOKEN) -> context.it
         isSelf(text) || text == "It" || text == "it" -> Objects.Self
         // afr chunk 08: "that spell deals damage ..." in a cast trigger: the spell cast (a spell can deal damage, CR 120.1, 603.2)
         (text == "that spell" || text == "That spell") && context.event is EventPattern.Cast -> Objects.EventObject(EventRole.Object)
@@ -21083,6 +21098,8 @@ internal class Sentences(
         const val SACRIFICED = "sacrificed"
         val OTHERWISE = Regex("""(?:Otherwise|If it doesn't), (.+)""") // dmu chunk 04: "… if it has seven or more … counters on it. If it doesn't, scry 1."
         val IT_WORD = Regex("""\b[Ii]t\b""")
+        /** The bound name of the one token a sentence created, named for a later "it" (CR 608.2c). */
+        const val CREATED_TOKEN = "token"
         /** mh1 sweep: an intervening "if" whose subject is "it" or "its" ("if its power is 2 or less"). */
         val CONDITION_ABOUT_IT = Regex("""^(?:it|its|it's)\b""", RegexOption.IGNORE_CASE)
         val UNTAP_TARGET = Regex("""Untap target (.+)\.""")
@@ -25843,9 +25860,14 @@ internal class Sentences(
     private fun mshTargetYourGraveyard(noun: String): ObjectFilter? = (Filters.noun(noun) ?: Filters.noun(noun.removeSuffix(" card").let { "$it card" }))
         ?.let { Filters.all(it, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)) }
 
-    /** msh: "[the creature] deals damage … to any other target": any target but this object (CR 115.4). */
+    /** msh: "[the creature] deals damage … to any other target": any target but this object (CR 115.4). war chunk 08: after an earlier
+     * object target of the same ability ("Gain control of target creature … <self> deals 2 damage to any other target") it is any target but
+     * the ones chosen there (CR 115.3). */
     private fun mshAnyOtherTarget(context: Context): Recipients {
-        context.targets += TargetSlot("any", TargetKind.Either(Filters.all(mshAnyTargetFilter, ObjectFilter.Not(ObjectFilter.Is(Objects.Self))), PlayerFilter.Any),
+        val earlier = context.targets.filter { it.what is TargetKind.Objects || it.what is TargetKind.Either }.map { it.name }
+        context.targets += if (earlier.isNotEmpty()) TargetSlot("any", TargetKind.Either(mshAnyTargetFilter, PlayerFilter.Any),
+            min = Value.Fixed(1), max = Value.Fixed(1), distinctFrom = earlier)
+        else TargetSlot("any", TargetKind.Either(Filters.all(mshAnyTargetFilter, ObjectFilter.Not(ObjectFilter.Is(Objects.Self))), PlayerFilter.Any),
             min = Value.Fixed(1), max = Value.Fixed(1))
         return Recipients(target = "any")
     }
@@ -38261,9 +38283,11 @@ internal class Sentences(
             val n = if (m.groupValues[2].startsWith("a")) 1 else Numbers.count(m.groupValues[2]) ?: return null
             if ((n == 1) != (m.groupValues[4] == "counter")) return null
             val kind = Counters.kind(m.groupValues[3]) ?: return null
-            // inr chunk 07: "for each creature that died this turn" (how many died, counted as it enters, CR 614.1c, 700.4)
+            // inr chunk 07: "for each creature that died this turn" (how many died, counted as it enters, CR 614.1c, 700.4); xln chunk 06: each
+            // creature, several dying at once too (objects, not events)
             val died = Regex("""(\w+) that died this turn""").matchEntire(m.groupValues[5])?.let { d ->
-                amountOf(Conditions.condition("a ${d.groupValues[1]} died this turn", self) ?: return null) ?: return null
+                Value.EventsThisTurn(EventPattern.ZoneChange(Filters.noun(d.groupValues[1]) ?: return null, from = Zone.Battlefield, to = Zone.Graveyard),
+                    Measure.Objects)
             }
             // woe chunk 09: "for each creature that died under your control this turn" (its controller as it died, CR 700.4)
             val diedUnderYours = if (m.groupValues[5].endsWith(" that died under your control this turn")) Values.value("the number of ${m.groupValues[5]}") else null

@@ -101,10 +101,10 @@ internal object Lci {
 internal object LciPhrases {
     /** CR 700.11: "you descended this turn": a permanent card was put into your graveyard from anywhere this turn (a token isn't a card). */
     val descended: Condition get() = Condition.HappenedThisTurn(descend, atLeast = 1, measure = Measure.Objects)
-    /** CR 700.11: one descend: a permanent card put into your graveyard from anywhere. */
+    /** CR 700.11: one descend: a permanent card put into your graveyard from anywhere; reaudit cr 07: the card as it is there (CR 110.4a). */
     private val descend: EventPattern = EventPattern.ZoneChange(ObjectFilter.And(listOf(
         ObjectFilter.Or(listOf(CardType.Artifact, CardType.Battle, CardType.Creature, CardType.Enchantment, CardType.Land, CardType.Planeswalker).map { ObjectFilter.Type(it) }),
-        ObjectFilter.Category(arcanum.api.ObjectCategory.Card), ObjectFilter.OwnedBy(PlayerFilter.You))), to = Zone.Graveyard)
+        ObjectFilter.Category(arcanum.api.ObjectCategory.Card), ObjectFilter.OwnedBy(PlayerFilter.You))), to = Zone.Graveyard, asPut = true)
 
     /** The materials of a craft ability (CR 702.167a, b): "artifact", "Cave", "two creatures", "one or more Dinosaurs", "one or more",
      * "four or more nonlands with activated abilities", "a Dinosaur, a Merfolk, a Pirate, and a Vampire" (each its own material). */

@@ -58,7 +58,7 @@ class LciChunk08TreasureWardTest {
     private val dinosaur = creatureToken("Dinosaur", listOf(Color.Red), 3, 1)
     private fun ward(mana: String) = Keyword.Ward(manaCost(mana))
     private val descended = Condition.HappenedThisTurn(EventPattern.ZoneChange(and(permanentCard, cardFilter, ObjectFilter.OwnedBy(PlayerFilter.You)),
-        to = Zone.Graveyard), atLeast = 1, measure = Measure.Objects)
+        to = Zone.Graveyard, asPut = true), atLeast = 1, measure = Measure.Objects)
 
     // CR 406.1, 601.2a: the two exiled cards may be played this turn; each "if" looks at what was exiled (CR 608.2c)
     @Test

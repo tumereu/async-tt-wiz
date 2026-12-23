@@ -12,7 +12,7 @@ import arcanum.engine.view.View
  * The board as the final [View] sees it, for flows that read the game after continuous effects (resolution,
  * triggers, state-based actions). An object that has left its zone reads as its last known information (CR 608.2h).
  */
-internal class ViewBoard(override val state: GameState, val view: View) : Board {
+internal class ViewBoard(override val state: GameState, val view: View, override val changingZones: Set<ObjectId> = emptySet()) : Board {
     override fun characteristics(id: ObjectId): Characteristics? =
         view[id]?.characteristics ?: if (state.obj(id) == null) snapshot(id)?.characteristics else null
 

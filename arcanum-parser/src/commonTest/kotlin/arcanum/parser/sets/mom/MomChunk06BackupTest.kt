@@ -139,8 +139,7 @@ class MomChunk06BackupTest {
     ) parsesTo abilities(
         Keyword.Backup(1),
         triggered(diesSelf,
-            doing(Effect.MoveCounters(from = Objects.Self, to = target("creature"), kind = null,
-                amount = Value.Of(NumericProperty.Counters(kind = null), Objects.Self, Combine.Single))),
+            doing(Effect.PutCountersOf(target("creature"), of = Objects.Self)),
             targets = listOf(slot("creature", and(creature, you)))),
     )
 

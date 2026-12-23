@@ -297,7 +297,8 @@ sealed interface Effect {
     ) : Effect
     /** Exchange control of [first] and [second] (CR 701.12); nothing happens unless both can be exchanged (701.12a). */
     @Serializable @SerialName("exchange-control") data class ExchangeControl(val first: Objects, val second: Objects) : Effect
-    /** Move [amount] counters of [kind] (any kind when null) from [from] onto [to]. */
+    /** Move [amount] counters of [kind] (any kind when null) from [from] onto [to]; none when they are the same object, [to] can't have them
+     * put on it or either has left the battlefield (CR 122.5); "put its counters on" is [PutCountersOf]. */
     @Serializable @SerialName("move-counters") data class MoveCounters(
         val from: Objects, val to: Objects, val kind: CounterKind?, val amount: Value,
         // ltr chunk 03

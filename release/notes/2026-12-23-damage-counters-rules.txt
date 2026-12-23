@@ -1,0 +1,1 @@
+3: Rules fixes for damage and counters: excess damage to planeswalkers and battles, deathtouch together with wither or infect, moving counters, stun counters when untapping is a cost, and more choices when a card asks for a source of damage of your choice.

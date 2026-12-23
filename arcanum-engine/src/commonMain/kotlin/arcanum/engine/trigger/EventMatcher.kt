@@ -527,10 +527,15 @@ internal object EventMatcher {
     private fun byEffect(change: Change): Boolean =
         change is Change.Counters && arcanum.engine.change.Meaning.Paid !in change.meanings && change.by?.source != null
 
-    private fun causedBy(e: Evaluator, change: Change, filter: arcanum.api.ObjectFilter?): Boolean =
+    private fun causedBy(e: Evaluator, change: Change, filter: arcanum.api.ObjectFilter?): Boolean {
         // rtr chunk 06: also a move's cause (a discard caused by a spell or ability)
         // dom chunk 05: also a gain of life's cause
-        causedBy(e, when (change) { is Change.Counters -> change.by; is Change.ZoneChange -> change.by; is Change.Life -> change.by; else -> null }, filter)
+        val by = when (change) { is Change.Counters -> change.by; is Change.ZoneChange -> change.by; is Change.Life -> change.by; else -> null }
+        // cr 08: "if you would put counters" is about the player who puts them, not the controller of the effect: the player a permanent enters
+        // under for the counters it enters with (CR 122.6a)
+        if (by != null && change is Change.Counters && filter is arcanum.api.ObjectFilter.ControlledBy) return e.matches(filter.players, by.controller)
+        return causedBy(e, by, filter)
+    }
 
     /** Whether the spell or ability [by] names, or its controller, matches [filter] (null: any cause; no cause: none), as it is or as it last
      * existed; reaudit cr 07: also for a draw from an empty library, which has no event to name it (CR 614.11). */

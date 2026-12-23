@@ -7011,10 +7011,11 @@ internal class Sentences(
      * in its other abilities is that creature, kept on the permanent (CR 607.2d). */
     var domChosenObject = false
 
-    /** dom chunk 04: what "a source of your choice" can be: a permanent, a spell on the Stack (a permanent spell too) or a face-up object in the
-     * command zone (CR 609.7a). */
-    private val SOURCE_OF_YOUR_CHOICE: ObjectFilter = ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Battlefield),
-        ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Stack), ObjectFilter.Category(arcanum.api.ObjectCategory.Spell))), ObjectFilter.InZone(Zone.Command)))
+    /** dom chunk 04: "a source of your choice": a permanent, a spell on the Stack (a permanent spell too) or a face-up object in the
+     * command zone; cr 08: or any object another waiting object or effect refers to, as the source of an ability on the Stack (CR 609.7a). */
+    private val SOURCE_OF_YOUR_CHOICE: Step = Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Battlefield),
+        ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Stack), ObjectFilter.Category(arcanum.api.ObjectCategory.Spell))), ObjectFilter.InZone(Zone.Command))),
+        Value.Fixed(1), Value.Fixed(1), orReferredTo = true), bind = "source", chooser = Players.You)
 
     /** dom: whole static lines; regexes in [Dom]. */
     private fun domStatic(line: String): Ability? {
@@ -17352,8 +17353,8 @@ internal class Sentences(
         // blb chunk 07: "Put its counters on target creature you control." (a dead creature's counters as it last existed, CR 608.2h)
         Blb.PUT_ITS_COUNTERS_ON_TARGET.matchEntire(sentence)?.let { m ->
             val target = context.target(Filters.slotName(m.groupValues[1]), Filters.noun(m.groupValues[1]) ?: return null)
-            return listOf(Step.Do(Effect.MoveCounters(Objects.Self, target, kind = null,
-                amount = Value.Of(arcanum.api.NumericProperty.Counters(null), Objects.Self, arcanum.api.Combine.Single))))
+            // cr 08: put, not moved (CR 122.8, 122.9)
+            return listOf(Step.Do(Effect.PutCountersOf(target, of = Objects.Self)))
         }
         // blb chunk 07: "Choose one of them." (one of the cards just exiled; "that card" is then it)
         // fdn chunk 08: "Exile the top three cards of your library. Choose one." (one of those cards, the same)
@@ -18316,7 +18317,7 @@ internal class Sentences(
             }
             val chosen = m.groupValues[3].isNotEmpty()
             return listOfNotNull(
-                Step.Choose(arcanum.api.Choice.Objects(SOURCE_OF_YOUR_CHOICE, Value.Fixed(1), Value.Fixed(1)), bind = "source", chooser = Players.You).takeIf { chosen },
+                SOURCE_OF_YOUR_CHOICE.takeIf { chosen },
                 Step.Do(Effect.PreventDamage(to, Value.Fixed(m.groupValues[1].toInt()),
                     from = if (chosen) ObjectFilter.Is(Objects.Bound("source")) else ObjectFilter.Any, duration = arcanum.api.Duration.EndOfTurn)))
         }
@@ -20017,7 +20018,7 @@ internal class Sentences(
             val noun = m.groupValues[2]
             val name = Filters.slotName(noun)
             context.targets += TargetSlot(name, TargetKind.Objects(Filters.noun(noun) ?: return null), min = Value.Fixed(if (m.groupValues[1].isEmpty()) 1 else 0), max = Value.Fixed(1))
-            return listOf(Step.Do(Effect.MoveCounters(Objects.Self, Objects.Target(name), null, Value.Of(arcanum.api.NumericProperty.Counters(null), Objects.Self, arcanum.api.Combine.Single))))
+            return listOf(Step.Do(Effect.PutCountersOf(Objects.Target(name), of = Objects.Self))) // cr 08: put, not moved (CR 122.8)
         }
         // fra chunk 09: "Put X +1/+1 counters on each creature you control." (X defined by the ability)
         Fra.PUT_N_COUNTERS_ON_EACH.matchEntire(sentence)?.let { m ->
@@ -38212,9 +38213,11 @@ internal class Sentences(
             val n = if (m.groupValues[2].startsWith("a")) 1 else Numbers.count(m.groupValues[2]) ?: return null
             if ((n == 1) != (m.groupValues[4] == "counter")) return null
             val kind = Counters.kind(m.groupValues[3]) ?: return null
-            // inr chunk 07: "for each creature that died this turn" (how many died, counted as it enters, CR 614.1c, 700.4)
+            // inr chunk 07: "for each creature that died this turn" (how many died, counted as it enters, CR 614.1c, 700.4); xln chunk 06: each
+            // creature, several dying at once too (objects, not events)
             val died = Regex("""(\w+) that died this turn""").matchEntire(m.groupValues[5])?.let { d ->
-                amountOf(Conditions.condition("a ${d.groupValues[1]} died this turn", self) ?: return null) ?: return null
+                Value.EventsThisTurn(EventPattern.ZoneChange(Filters.noun(d.groupValues[1]) ?: return null, from = Zone.Battlefield, to = Zone.Graveyard),
+                    Measure.Objects)
             }
             // woe chunk 09: "for each creature that died under your control this turn" (its controller as it died, CR 700.4)
             val diedUnderYours = if (m.groupValues[5].endsWith(" that died under your control this turn")) Values.value("the number of ${m.groupValues[5]}") else null
@@ -39644,11 +39647,10 @@ internal class Sentences(
         // tdm chunk 14: New Way Forward (CR 615.7, 603.12)
         Tdm.NEXT_TIME_SOURCE_OF_CHOICE_PREVENT_REFLECT.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) }?.let {
             val source = Objects.Bound("source")
-            // dom chunk 04: the source is any permanent, spell on the Stack or face-up object in the command zone (CR 609.7a)
             val reflexive = Instructions(steps = listOf(Step.Do(Effect.ReflexiveTrigger(Instructions(steps = listOf(
                 Step.Do(Effect.DealDamage(Recipients(players = Players.ControllerOf(source)), Value.EventAmount, Objects.Self)),
                 Step.Do(Effect.Draw(Players.You, Value.EventAmount))))))))
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(SOURCE_OF_YOUR_CHOICE, Value.Fixed(1), Value.Fixed(1)), bind = "source", chooser = Players.You),
+            return listOf(SOURCE_OF_YOUR_CHOICE,
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Is(source), RecipientFilter(players = PlayerFilter.You)),
                     additional = reflexive)), null, arcanum.api.Duration.EndOfTurn, uses = 1)))
         }

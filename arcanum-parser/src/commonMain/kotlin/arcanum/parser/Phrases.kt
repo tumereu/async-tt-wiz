@@ -60,6 +60,14 @@ internal object Filters {
     fun noun(phrase: String): ObjectFilter? = nounOf(phrase)?.let(::permanentOutsideBattlefield)
 
     /**
+     * m19 chunk 06: the card a search looks for, without its article ("permanent card", "creature card", "card"): the cards are in a library,
+     * graveyard or hand, so "permanent" there names the permanent types (CR 110.4a), never the battlefield category (Tezzeret, Artifice
+     * Master's emblem: "search your library for a permanent card").
+     */
+    fun searchedCard(phrase: String): ObjectFilter? =
+        noun(phrase.removeSuffix(" card").ifEmpty { "card" })?.let { permanentAsTypes(it, spell = false) }
+
+    /**
      * lci sweep: "permanent" next to "spell" or a zone other than the battlefield names permanent types, not the battlefield
      * category (which never matches there): a "permanent spell" is an artifact, battle, creature, enchantment, or planeswalker spell
      * (CR 110.4b), a permanent card in a graveyard, hand, library or exile one of those or a land card (CR 110.4a): "counter target

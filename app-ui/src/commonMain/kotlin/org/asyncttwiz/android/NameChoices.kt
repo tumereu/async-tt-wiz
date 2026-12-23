@@ -189,8 +189,10 @@ fun CardNameSection(cast: FlowQuestions, decision: Decision.ChooseCardName) {
     val services = AppServices.current
     val viewer = LocalChoiceFrame.current.viewer
     val source = LocalCardNameSuggestions.current ?: remember(services) { CatalogCardNames(services) }
-    var text by remember(decision.id) { mutableStateOf("") }
-    var chosen by remember(decision.id) { mutableStateOf<String?>(null) }
+    // STK-176: saved, so hiding the panel with the eye keeps what was written and chosen
+    var text by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "name/${decision.id.value}") { mutableStateOf("") }
+    var chosen by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "name-chosen/${decision.id.value}") { mutableStateOf<String?>(null) }
+    KeptInput("card name of ${decision.id.value}", "\"$text\", chosen $chosen")
     var catalog by remember(decision.id) { mutableStateOf(emptyList<String>()) }
     val typed = text.trim()
     val game = remember(decision.id, typed) {
@@ -262,7 +264,8 @@ val creatureTypes: List<Subtype> by lazy {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CreatureTypeSection(cast: FlowQuestions, decision: Decision.ChooseSubtype) {
-    var filter by remember(decision.id) { mutableStateOf("") }
+    // STK-176: saved, so hiding the panel with the eye keeps it
+    var filter by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "type-filter/${decision.id.value}") { mutableStateOf("") }
     Section("Choose a creature type", "Find a type and ${PointerWords.tap(desktopLayout(), lower = true)} it.") {
         OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth(), singleLine = true,
             placeholder = { Text("Find a type", fontSize = 12.sp) }, textStyle = LocalTextStyle.current.copy(fontSize = 13.sp))

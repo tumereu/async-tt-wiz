@@ -77,6 +77,10 @@ class AerChunk01CrewAndEnchantScenariosTest {
         Enchanted artifact is a creature with base power and toughness 5/5 in addition to its other types.
         When enchanted artifact is put into a graveyard, return that card to its owner's hand.
     """)
+    private val copse = Cards.invent("Drowsing Copse", "{G}", "Enchantment — Aura", """
+        Enchant Forest
+        When enchanted Forest is put into a graveyard, you may return this card from your graveyard to your hand.
+    """)
     private val headlamps = Cards.invent("Pinned by Headlamps", "{2}{W}", "Enchantment — Aura", """
         Enchant creature
         Enchanted creature can't attack or block.
@@ -95,6 +99,8 @@ class AerChunk01CrewAndEnchantScenariosTest {
     private val cog = Cards.invent("Aer01 Copper Cog", "{1}", "Artifact")
     private val breakdown = Cards.invent("Aer01 Clean Breakdown", "{R}", "Instant", "Destroy target artifact.")
     private val hush = Cards.invent("Aer01 Hush the Charm", "{W}", "Instant", "Destroy target enchantment.")
+    private val landslide = Cards.invent("Aer01 Landslide", "{R}", "Instant", "Destroy target land.")
+    private val bareEarth = Cards.invent("Aer01 Bare Earth", "{R}", "Instant", "Destroy two target permanents.")
     private val yardTactics = Cards.invent("Aer01 Yard Tactics", "{R}", "Instant", """
         Teamwork 3 (As an additional cost to cast this spell, you may tap any number of creatures you control with total power 3 or more.)
         Target creature gains double strike until end of turn. If this spell was cast using teamwork, that creature also gains trample until end of turn.
@@ -471,6 +477,60 @@ class AerChunk01CrewAndEnchantScenariosTest {
             carol.hand has lantern
             bob.hand.isEmpty()
             alice.graveyard has stirring
+        }
+    }
+
+    // ---- Drowsing Copse (the same trigger on a card outside the set, Genju of the Cedars)
+
+    /** Alice's Aura on Bob's Forest, once both are in the graveyards and its ability is on the Stack. */
+    private fun Scenario.copseFollowsItsForest(spell: String, vararg targets: String) {
+        alice.battlefield(copse, "Mountain")
+        alice.hand(spell)
+        bob.battlefield("Forest")
+        attach(copse, "Forest")
+        alice.casts(spell, targets = targets.toList())
+        allPass()
+        expect {
+            bob.graveyard has "Forest"
+            alice.graveyard has copse
+            stack.size shouldBe 1
+        }
+        allPass()
+    }
+
+    /** The Aura goes to the graveyard after its Forest: the ability finds the card it became there, and Alice takes it back. */
+    // CR 704.5m, 400.7f, 603.10a
+    @Test
+    fun copseReturnsAfterFollowingItsForest() = scenario {
+        copseFollowsItsForest(landslide, "Forest")
+        answer(Answer.YesNo(true))
+        expect {
+            alice.hand has copse
+            alice.graveyard lacks copse
+        }
+    }
+
+    /** Destroyed together with its Forest, it returns all the same. */
+    // CR 400.7f, 603.10a (both left at once: the trigger looks back)
+    @Test
+    fun copseDestroyedWithItsForestReturns() = scenario {
+        copseFollowsItsForest(bareEarth, "Forest", copse)
+        answer(Answer.YesNo(true))
+        expect {
+            alice.hand has copse
+            alice.graveyard lacks copse
+        }
+    }
+
+    /** "You may": it stays in the graveyard when she declines. */
+    // CR 608.2c
+    @Test
+    fun copseStaysWhenItsControllerDeclines() = scenario {
+        copseFollowsItsForest(landslide, "Forest")
+        answer(Answer.YesNo(false))
+        expect {
+            alice.graveyard has copse
+            alice.hand.isEmpty()
         }
     }
 

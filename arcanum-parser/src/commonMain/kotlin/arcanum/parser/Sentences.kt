@@ -3525,8 +3525,10 @@ internal class Sentences(
                 // bro chunk 08, bro fixes: not when its trigger puts it there ("When this creature dies", "is put into your graveyard from
                 // anywhere", "When you discard this card", "When you sacrifice this creature", CR 113.6m)
                 trigger.events.none { e -> putsSelfIntoGraveyard(e) } }
-        // bro fixes: when it does, "this card from your graveyard" is the new object there (CR 400.7e)
-        if (rest.contains("this card from your graveyard") && trigger.events.any { e -> putsSelfIntoGraveyard(e) })
+        // bro fixes: when it does, "this card from your graveyard" is the new object there (CR 400.7e); aer fixes: so is an Aura, by "this card" or
+        // its name, when the enchanted permanent went to a graveyard ("When enchanted Forest is put into a graveyard, you may return this card
+        // from your graveyard to your hand.", CR 400.7f)
+        if (self.any { rest.contains("$it from your graveyard") } && trigger.events.any { e -> putsSelfIntoGraveyard(e) || enchantedLeft(e) })
             instructions = selfAfterInGraveyard(instructions)
         // inr chunk 09: eminence "if Edgar is in the command zone or on the battlefield": each of the zones (CR 113.6b)
         val zones = zone?.let { listOf(it) } ?: (about?.takeIf { it.objects == Objects.Self }?.filter as? ObjectFilter.Or)?.any

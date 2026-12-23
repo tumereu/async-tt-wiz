@@ -19,6 +19,7 @@ import arcanum.api.PlayerFilter
 import arcanum.api.Players
 import arcanum.api.Recipients
 import arcanum.api.SharedQuality
+import arcanum.api.Step
 import arcanum.api.TokenSpec
 import arcanum.api.Trigger
 import arcanum.api.TurnStep
@@ -265,6 +266,37 @@ class AerChunk01CrewAndEnchantTest {
         enchant(artifact),
         static(Mechanic.SetTypes(add = listOf(CardType.Creature)), Mechanic.SetPowerToughness(n(5), n(5)), affects = enchanted),
         triggered(whenEnchantedIsPutIntoAGraveyard, move(Objects.EventObject(EventRole.After), Zone.Hand)),
+    )
+
+    // The same trigger on cards outside the set, whose Aura returns itself: the card it became in the graveyard, put there after the permanent it
+    // enchanted or with it (CR 400.7f, 704.5m), so not an ability that works in the graveyard (113.6m)
+    @Test
+    fun genjuOfTheCedars() = card(
+        name = "Drowsing Copse",
+        cost = "{G}",
+        type = "Enchantment — Aura",
+        text = """
+            Enchant Forest
+            When enchanted Forest is put into a graveyard, you may return this card from your graveyard to your hand.
+        """,
+    ) parsesTo abilities(
+        enchant(sub("Forest")),
+        triggered(whenEnchantedIsPutIntoAGraveyard, Step.May(listOf(move(Objects.SelfAfter, Zone.Hand)), Players.You)),
+    )
+
+    // CR 201.5 (its name means this object), 400.7f
+    @Test
+    fun genjuOfTheRealm() = card(
+        name = "Slumber of Five Valleys",
+        cost = "{W}{U}{B}{R}{G}",
+        type = "Legendary Enchantment — Aura",
+        text = """
+            Enchant land
+            When enchanted land is put into a graveyard, you may return Slumber of Five Valleys from your graveyard to your hand.
+        """,
+    ) parsesTo abilities(
+        enchant(land),
+        triggered(whenEnchantedIsPutIntoAGraveyard, Step.May(listOf(move(Objects.SelfAfter, Zone.Hand)), Players.You)),
     )
 
     // CR 508.1c, 509.1b (it can't attack or block), 508.3a (each Vehicle that attacks), 303.4e ("you": the Aura's controller), 406.1

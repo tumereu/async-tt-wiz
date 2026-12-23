@@ -48,7 +48,9 @@ internal object Thb {
     // thb chunk 07a: Ashiok's Erasure: "Your opponents can't cast spells with the same name as the exiled card."
     val CANT_CAST_SAME_NAME_AS_EXILED = Regex("""(Your opponents|Players) can't cast spells with the same name as the exiled card\.""")
     // thb chunk 07a: Elspeth Conquers Death: "Noncreature spells your opponents cast cost {2} more to cast until your next turn."
-    val SPELLS_COST_UNTIL_YOUR_NEXT_TURN = Regex("""(.+? cost \{\d+\} (?:more|less) to cast) until your next turn\.""")
+    // rna chunk 07b: Forbidding Spirit: also "Creatures can't attack you or planeswalkers you control unless their controller pays {2} for each of
+    // those creatures" (an attack cost)
+    val SPELLS_COST_UNTIL_YOUR_NEXT_TURN = Regex("""(.+? cost \{\d+\} (?:more|less) to cast|.+? can't attack .+? unless their controller pays .+) until your next turn\.""")
     // thb chunk 07a: Elspeth Conquers Death: "Put a +1/+1 counter or a loyalty counter on it."
     val PUT_A_COUNTER_OR_A_COUNTER = Regex("""Put an? (\S+) counter or an? (\S+) counter on (.+)\.""")
     // thb chunk 07a: Thryx: "Spells you cast with mana value 5 or greater cost {1} less to cast and can't be countered."

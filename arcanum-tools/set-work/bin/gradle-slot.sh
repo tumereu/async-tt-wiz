@@ -6,6 +6,9 @@
 # build cgroup's memory, and the reclaim stalls Robolectric's main thread into AppNotIdle failures. It is taken only once a
 # slot is free, and the slot given back while another suite runs: a suite waiting in the slot queue with the lock held
 # kept the merge gate's suite waiting an hour (2026-12-23).
+# Waiters take turns: each writes a ticket in $L/queue, and only the oldest few (one per slot) may try the slots, so a
+# build can't lose every 20-second race for hours while newer ones win (a set lane waited 3 hours and timed out,
+# 2026-12-23).
 # Run from the repository (or worktree) root.
 #   gradle-slot.sh <gradle tasks and options>
 set -u
@@ -42,7 +45,25 @@ restart_bloated_kotlin_daemon() {
     kill "$p"
   done
 }
+Q=$L/queue
+mkdir -p "$Q"
+ticket=$Q/$(date +%s%N)-$$
+: >"$ticket"
+trap 'rm -f "$ticket"' EXIT
+# 0 when this ticket is among the oldest $slots live ones; tickets of processes that have gone are cleared. The merge
+# gate (one at a time, under the merge lock) doesn't queue: it may have a slot of its own (ATW_GRADLE_SLOT).
+my_turn() {
+  [[ $PWD == */merge-gate-* ]] && return 0
+  local t pid ahead=0
+  for t in "$Q"/*; do
+    [ "$t" = "$ticket" ] && break
+    pid=${t##*-}
+    if kill -0 "$pid" 2>/dev/null; then ((ahead++)); else rm -f "$t"; fi
+  done
+  ((ahead < slots))
+}
 while :; do
+  my_turn || { ((SECONDS > end)) && { echo "No Gradle slot free for 3 hours" >&2; exit 75; }; sleep 20; continue; }
   for ((n = 1; n <= slots; n++)); do
     exec 9>"$L/heavy-$n.lock"
     if flock -n 9; then
@@ -54,6 +75,7 @@ while :; do
       # waits over a minute go to slot-wait.log, so a coordinator can tell whether more slots or fewer workers would help
       ((SECONDS - begin > 60)) && echo "$(date -Is) waited $((SECONDS - begin))s for slot $n of $slots: $PWD" >>"$L/slot-wait.log"
       ((SECONDS - begin > 0)) && echo "gradle-slot: waited $((SECONDS - begin))s for a build slot" >&2
+      rm -f "$ticket"
       restart_bloated_kotlin_daemon
       ./scripts/gradle.sh "$@"; rc=$?; flock -u 9; ((suite && !filtered)) && flock -u 8; exit $rc
     fi

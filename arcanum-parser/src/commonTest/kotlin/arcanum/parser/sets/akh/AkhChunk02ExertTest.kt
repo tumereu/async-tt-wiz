@@ -44,6 +44,29 @@ class AkhChunk02ExertTest {
         ),
     )
 
+    // akh batch check (chunks 01-03), Hellkite Charger's wording: "If you do" covers the untap and the added combat phase alike, so an
+    // unpaid {5}{R}{R} adds no combat phase (CR 118.12, 608.2c, 500.8); the "… and after this phase" rule read the whole text as one
+    // instruction, the pay and its "If you do, untap …" before the combat phase added unconditionally
+    @Test
+    fun emberkiteCharger() = card(
+        name = "Emberkite Charger",
+        cost = "{4}{R}{R}",
+        type = "Creature — Dragon",
+        pt = "5/5",
+        text = """
+            Flying, haste
+            Whenever this creature attacks, you may pay {5}{R}{R}. If you do, untap all attacking creatures and after this phase, there is an additional combat phase.
+        """,
+    ) parsesTo abilities(
+        Keyword.Flying,
+        Keyword.Haste,
+        triggered(
+            attacksSelf,
+            Step.Pay(manaCost("{5}{R}{R}"), payer = Players.You, bind = "paid"),
+            Step.If(Condition.Did("paid"), then = listOf(untapIt(Objects.Each(and(attacking, creature))), doing(Effect.ExtraCombat()))),
+        ),
+    )
+
     // CR 701.43d, 603.12, 607.2h: "When you do" is a triggered ability linked to the optional cost, put on the Stack once the cost is paid
     // (audit: a false alarm, the engine scenario responds to it); "other" spares this creature
     @Test

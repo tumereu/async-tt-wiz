@@ -18012,10 +18012,12 @@ internal class Sentences(
             val greatest = Value.Of(if (power) arcanum.api.NumericProperty.Power else arcanum.api.NumericProperty.ManaValue,
                 Objects.Each(Filters.all(among, theirs)), arcanum.api.Combine.Greatest)
             val test = if (power) ObjectFilter.Power(arcanum.api.Comparison.Equal, greatest) else ObjectFilter.ManaValue(arcanum.api.Comparison.Equal, greatest)
-            return listOf(
-                Step.Choose(arcanum.api.Choice.Objects(Filters.all(Filters.noun(m.groupValues[2]) ?: return null, theirs, test), Value.Fixed(1), Value.Fixed(1)),
-                    bind = "sacrificed", chooser = player),
-                Step.Do(Effect.Sacrifice(Objects.Bound("sacrificed"))))
+            val choose = Step.Choose(arcanum.api.Choice.Objects(Filters.all(Filters.noun(m.groupValues[2]) ?: return null, theirs, test), Value.Fixed(1), Value.Fixed(1)),
+                bind = "sacrificed", chooser = player)
+            // rna chunk 09: Consume: "You gain life equal to its power." afterwards: "its" is the sacrificed creature as it last existed (CR 608.2h)
+            context.it = Objects.Bound("sacrificed")
+            context.lastKnown = Objects.Bound("sacrificed") to Objects.Bound("sacrificed")
+            return listOf(choose, Step.Do(Effect.Sacrifice(Objects.Bound("sacrificed"))))
         }
         // blb chunk 02: "Choose target creature you control and target creature you don't control." (targets for later
         // sentences: "the creature you control", "those creatures"); a second slot of the same noun is "other …" (as dsk chunk 07)
@@ -29286,14 +29288,14 @@ internal class Sentences(
             val spells = Filters.noun(m.groupValues[2]) ?: return@let
             return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CastAsThoughFlash(spells)), Affected.Players(Players.You), duration)))
         }
-        // rvr chunk 03: Kaya, Orzhov Usurper: "Kaya deals damage to target player equal to … and you gain that much life." ("that much": the
-        // damage dealt, after prevention, CR 120.3, 615)
+        // rvr chunk 03: Kaya, Orzhov Usurper: "Kaya deals damage to target player equal to … and you gain that much life." (rna chunk 09: "that
+        // much" is the amount Kaya is told to deal, the number of cards, even if more or less damage is dealt: not the damage dealt, CR 608.2h)
         Rvr.DEALS_AND_GAIN_THAT_MUCH.matchEntire(sentence)?.let { m ->
             val targets = context.targets.size
             val steps = effect(m.groupValues[1] + ".", context)
             val deal = (steps?.singleOrNull() as? Step.Do)?.effect as? Effect.DealDamage
-            if (deal == null || deal.bind != null) { while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex); return@let }
-            return listOf(Step.Do(deal.copy(bind = "damage")), Step.Do(Effect.GainLife(Players.You, Value.Bound("damage"))))
+            if (deal == null || deal.amountBind != null) { while (context.targets.size > targets) context.targets.removeAt(context.targets.lastIndex); return@let }
+            return listOf(Step.Do(deal.copy(amountBind = "damage")), Step.Do(Effect.GainLife(Players.You, Value.Bound("damage"))))
         }
         // rvr chunk 03: Karn, the Great Creator: "You may reveal an artifact card you own from outside the game or choose a face-up artifact card
         // you own in exile." (one card or none; only one from outside the game is revealed, CR 400.11b, 406.3); "that card" is the chosen one

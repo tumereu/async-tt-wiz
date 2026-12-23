@@ -130,6 +130,8 @@ internal data class Context(
     /** SQNUTD fix: with [prospectiveCast], the player who would cast the card (CR 601.2a: the spell's controller), when it isn't
      * [you] ("Your opponents can't cast spells …" is tested with "you" its controller on a card an opponent would cast). */
     val caster: PlayerId? = null,
+    /** reaudit cr 09: the X [tested] is judged with, as a value its caster could announce for it (CR 601.3a, 202.3e), wherever it is. */
+    val prospectiveX: Int? = null,
     /** mkm fix: the object an event of the history is read as, as it was at that event (CR 603.4: "if a face-down creature entered
      * … this turn" is about the creature as it entered, not as it is now): its statuses and, when it was face down then and isn't
      * now, its face-down characteristics (CR 708.2a). */
@@ -273,7 +275,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 state.eventsOf(state.turn.number).filterIsInstance<arcanum.engine.change.Change.Attached>().filter { it.before in gone && it.after == null }
                     .map { it.id }.toSet()
             }
-            val there = state.battlefield.filter { id ->
+            val there = state.phasedIn.filter { id ->
                 val a = state.obj(id)?.attachedTo
                 ((a is TargetRef.Object && a.id in hosts) || (a == null && id in wereAttached)) && matches(objects.filter, id)
             }
@@ -296,7 +298,12 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Objects.SourceOf -> objects(objects.of).mapNotNull { id -> state.stackItems[id]?.takeIf {
             it.kind == StackItemKind.Activated || it.kind == StackItemKind.Triggered }?.source }.distinct()
         is Objects.PairedWith -> objects(objects.of).mapNotNull { arcanum.engine.soulbond.Soulbond.partner(state, it) }.distinct()
-        is Objects.LinkedTo -> boundObjects(selfMemory(objects.keyword.id))
+        is Objects.LinkedTo -> boundObjects(selfMemory(objects.keyword.id)).let { linked ->
+            // cr 11, CR 702.167c: "the exiled cards used to craft it" are cards still in exile: not a token exiled for it (CR 111.7), nor a
+            // card that has left exile since, a new object (CR 400.7)
+            if (objects.keyword != arcanum.api.Keyword.Craft.Kind) linked
+            else linked.filter { id -> state.obj(id)?.let { it.zone == Zone.Exile && !it.token } == true }
+        }
         is Objects.PaidWith -> objects(objects.of).flatMap { id ->
             boundObjects(facts(id)?.paidWith?.get(objects.way.toString()))
         }
@@ -493,7 +500,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
      * [arcanum.api.Mechanic.DevotionIncrease], as the permanents are after copy, control and text-changing effects
      * ([Board.devotionAbilities]: the same part-way through the layers, so a God's "isn't a creature" can read it, and in the finished
      * view, where an ability-removing effect has applied since), each counted once for each of [who] it affects. */
-    private fun devotionIncrease(who: Set<PlayerId>): Int = state.battlefield.sumOf { id ->
+    private fun devotionIncrease(who: Set<PlayerId>): Int = state.phasedIn.sumOf { id ->
         (board.devotionAbilities(id) ?: characteristics(id)?.abilities.orEmpty()).sumOf { inst ->
             val static = inst.ability as? arcanum.api.Ability.Static
             val amount = static?.mechanics?.filterIsInstance<arcanum.api.Mechanic.DevotionIncrease>()?.sumOf { it.amount } ?: 0
@@ -672,7 +679,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 val attachmentsOk = filter.attachments?.let { f ->
                     // khm chunk 11: one that left: what was attached to it as it last existed ("if it was enchanted or equipped", CR 603.10a)
                     if (o == null) lki(id)?.attachments.orEmpty().any { matches(f, it) }
-                    else state.battlefield.any { other ->
+                    else state.phasedIn.any { other ->
                         val a = state.obj(other)?.attachedTo
                         a is TargetRef.Object && a.id == id && matches(f, other)
                     }
@@ -713,7 +720,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // woe: an Adventure in its copiable values, used or not (CR 716.2a, b)
             ObjectFilter.HasAdventure -> arcanum.engine.view.Copiable(state).values(id)?.faceUp?.let { it.layout == arcanum.api.Layout.Adventure && it.faces.size > 1 } == true
             // spm: modified (CR 700.9): a counter on it, an Equipment attached, or an Aura its controller controls attached
-            ObjectFilter.Modified -> (counterList(id)?.any { it.count > 0 } == true) || state.battlefield.any { other ->
+            ObjectFilter.Modified -> (counterList(id)?.any { it.count > 0 } == true) || state.phasedIn.any { other ->
                 val a = state.obj(other)?.attachedTo
                 a is TargetRef.Object && a.id == id && characteristics(other)?.let { oc ->
                     oc.hasSubtype(Subtype("Equipment")) || (oc.hasSubtype(Subtype("Aura")) && controllerOf(other) == controllerOf(id))
@@ -1069,7 +1076,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         // CR 700.5: mana symbols of those colours among the mana costs of permanents they control
         is Value.Devotion -> {
             val who = players(value.players).toSet()
-            state.battlefield.filter { controllerOf(it) in who }.sumOf { id ->
+            state.phasedIn.filter { controllerOf(it) in who }.sumOf { id ->
                 characteristics(id)?.manaCost?.symbols.orEmpty().count { symbol -> symbolColors(symbol).any { it in value.colors } }
             } + devotionIncrease(who)
         }
@@ -1077,7 +1084,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.DevotionTo -> {
             val who = players(value.players).toSet()
             val colors = value.colors.flatMap { colors(it) }.toSet()
-            state.battlefield.filter { controllerOf(it) in who }.sumOf { id ->
+            state.phasedIn.filter { controllerOf(it) in who }.sumOf { id ->
                 characteristics(id)?.manaCost?.symbols.orEmpty().count { symbol -> symbolColors(symbol).any { it in colors } }
             } + (if (colors.isEmpty()) 0 else devotionIncrease(who))
         }
@@ -1214,7 +1221,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     /** Mana value; X counts its announced value on the Stack (CR 202.3e), also for a spell that has left the Stack and is
      * read as it last existed there (CR 608.2h: "that spell's mana value" of a countered spell). */
     fun manaValue(id: ObjectId, c: Characteristics): Int {
-        val x = when {
+        val x = ctx.prospectiveX?.takeIf { id == ctx.tested } ?: when {
             zoneOf(id) == Zone.Stack -> state.stackItems[id]?.announced?.get("X") ?: 0
             else -> lki(id)?.takeIf { it.zone == Zone.Stack }?.cast?.x ?: 0
         }
@@ -1227,7 +1234,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         val o = state.obj(id) ?: return null
         val definition = o.definition
         // fin: CR 202.3c, 713.5c: a melded permanent's mana value is the total of its two front faces'
-        val copying by lazy { state.effects.values.any { e -> e.locked?.contains(id) == true && e.mechanics.any { it is arcanum.api.Mechanic.CopyOf } } }
+        val copying by lazy { state.effects.values.any { e -> e.locked?.contains(id) == true && e.mechanics.any { it is arcanum.api.Mechanic.CopyOf && !arcanum.engine.view.Copiable.isForm(it) } } }
         // cr 04: unless it is a copy of something, whose mana cost it has then (0 for a melded permanent's, CR 202.3c)
         if (definition.layout is arcanum.api.Layout.Meld && o.face == 1 && o.zone == Zone.Battlefield) return if (copying) null else arcanum.api.ManaCost(((definition.faces.first().manaCost?.symbols ?: emptyList()) +
                 o.mergedBelow.flatMap { it.definition.faces.firstOrNull()?.manaCost?.symbols.orEmpty() }))

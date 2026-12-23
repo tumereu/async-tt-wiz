@@ -175,6 +175,11 @@ sealed interface EventPattern {
         /** Only when a player matching this taps it by an effect or an ability's cost ("Whenever you tap an untapped creature an opponent
          * controls", CR 701.26a: tapping is done by a player; attacking and being tapped as a cost of an ability of another player don't count). */
         val by: PlayerFilter? = null,
+        // rna
+        /** Only (true) or never (false) as it becomes tapped because it is declared as an attacker (CR 508.1f): "becomes tapped, if it isn't
+         * being declared as an attacker" (how it became tapped can't change later, so that intervening "if" is the event itself, CR 603.4).
+         * A creature tapped as a cost to attack (enlisted, CR 702.154a, 508.1g) or entering tapped and attacking (CR 508.4) isn't declared. */
+        val declaredAsAttacker: Boolean? = null,
     ) : EventPattern
     @Serializable @SerialName("untap") data class Untap(val objects: ObjectFilter) : EventPattern
     // ltr chunk 13
@@ -236,6 +241,12 @@ sealed interface EventPattern {
     @Serializable @SerialName("mill") data class Mill(val players: PlayerFilter) : EventPattern
     @Serializable @SerialName("turned-face-up") data class TurnedFaceUp(val objects: ObjectFilter) : EventPattern
     @Serializable @SerialName("search") data class Search(val players: PlayerFilter) : EventPattern
+    // war fixes
+    /** A player matching [players] reveals a card matching [cards] (CR 701.20a), once for each card revealed; role object (the card where it
+     * is), [Players.EventPlayer] the player who revealed it. [thisWay]: only a reveal made by this object's own [Mechanic.RevealFirstDraw]
+     * ("Whenever you reveal an instant or sorcery card this way", miracle's "When you reveal this card this way": a static ability and the
+     * triggered abilities printed with it in one paragraph are linked, CR 603.11, 607.2h). */
+    @Serializable @SerialName("reveal") data class Reveal(val cards: ObjectFilter, val players: PlayerFilter, val thisWay: Boolean = false) : EventPattern
     @Serializable @SerialName("countered") data class Countered(val objects: ObjectFilter) : EventPattern
     @Serializable @SerialName("destroyed") data class Destroyed(val objects: ObjectFilter) : EventPattern
     /** A step begins ("at the beginning of your upkeep"); [whose] is relative to the ability's controller. */

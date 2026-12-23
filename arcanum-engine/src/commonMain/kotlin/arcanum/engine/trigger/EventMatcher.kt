@@ -217,7 +217,9 @@ internal object EventMatcher {
             // dft: the Vehicle crewed or the Mount saddled is the event's source ("that Mount or Vehicle", CR 702.122b, 702.171c)
             // woe: tapped by a player's effect or cost ("Whenever you tap ...")
             val byOk = pattern.by == null || c.by?.let { e.matches(pattern.by!!, it.controller) } == true
-            if ((pattern.forMana == null || pattern.forMana == forMana) && forCost && byOk && e.matches(pattern.objects, c.id))
+            // rna: "if it isn't being declared as an attacker" (CR 508.1f)
+            val declaredOk = pattern.declaredAsAttacker == null || pattern.declaredAsAttacker == (Meaning.DeclaredAsAttacker in c.meanings)
+            if ((pattern.forMana == null || pattern.forMana == forMana) && forCost && byOk && declaredOk && e.matches(pattern.objects, c.id))
                 listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(c.id))) + listOfNotNull(paid?.source?.let { RoleObjects(EventRole.Source, listOf(it)) }),
                     listOfNotNull(e.controllerOf(c.id)))) else null
         }.orEmpty()
@@ -273,6 +275,11 @@ internal object EventMatcher {
             x = it.meanings.filterIsInstance<Meaning.CostX>().firstOrNull()?.x)) }.orEmpty()
         is EventPattern.Search -> ((change as? Change.Happened)?.event as? GameEvent.Searched)
             ?.takeIf { e.matches(pattern.players, it.player) }?.let { listOf(TriggerEvent(players = listOf(it.player))) }.orEmpty()
+        // war fixes: once for each card revealed (CR 701.20a); "this way": only a reveal this object's own ability made (CR 607.2h)
+        is EventPattern.Reveal -> (change as? Change.Happened)?.takeIf { c -> !pattern.thisWay || c.by?.source != null && c.by.source == e.ctx.self }
+            ?.let { c -> (c.event as? GameEvent.Revealed)?.takeIf { e.matches(pattern.players, it.player) } }
+            ?.let { r -> r.ids.filter { e.matches(pattern.cards, it) }.map { id -> TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(id))), listOf(r.player)) } }
+            .orEmpty()
         is EventPattern.StepBegins -> (change as? Change.Step)?.takeIf {
             Meaning.StepBegan in it.meanings && it.after.step == pattern.step && e.matches(pattern.whose, it.after.active)
         }?.let { listOf(TriggerEvent(players = listOf(it.after.active))) }.orEmpty()

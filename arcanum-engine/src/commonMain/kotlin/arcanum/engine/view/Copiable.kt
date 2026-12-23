@@ -41,6 +41,8 @@ import arcanum.engine.state.StackItemKind
  */
 internal class Copiable(private val state: GameState, val reads: ViewReads = ViewReads()) {
     private val memo = mutableMapOf<ObjectId, Worked?>()
+    /** Of the objects an "as ~ enters" ability made something ([FORM]): what they are without that. */
+    private val beforeForm = mutableMapOf<ObjectId, Worked>()
 
     /** An object's whole copiable [values] and, of them, the [faces] whose characteristics it has now, before its doors lock. */
     private class Worked(val values: CopiableValues, val faces: List<IndexedFace>, private val beforeBestow: List<IndexedFace>? = null) {
@@ -68,6 +70,13 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
         // CR 709.5: a Room's locked halves have no name, mana cost or rules text
         return state.obj(id)?.let { arcanum.engine.room.Rooms.lockedHalves(it, worked.values, worked.faces) } ?: worked.faces
     }
+
+    /** reaudit cr 10: the [faces] of an object an "as ~ enters" ability made something with a power and toughness (CR 613.2a) as they are without that,
+     * which hosts show as a change to it; null for any other object. */
+    fun facesBeforeForm(id: ObjectId): List<IndexedFace>? = worked(id, emptySet())?.let { beforeForm[id]?.faces }
+
+    /** The effect objects that made [id] that ([facesBeforeForm]), in timestamp order. */
+    fun formsOn(id: ObjectId): List<EffectObject> = copyEffectsOn(id).filter { isForm(it.second) }.map { it.first }
 
     /** An object's whole copiable values (CR 707.2). Null: unknown. */
     fun values(id: ObjectId): CopiableValues? = worked(id, emptySet())?.values
@@ -166,12 +175,22 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
         var mergeDue = o.merged && !(definition.layout is arcanum.api.Layout.Meld && o.face == 1)
         val mergedAt = (o.mergedAbove + o.mergedBelow).maxOfOrNull { it.timestamp } ?: 0
         // CR 613.2a, 613.7, 707.2: copy effects (the merge among them) in timestamp order: a later copy effect overrides the merge
+        var unformed: Worked? = null
         copyEffectsOn(id).forEach { (effect, copy) ->
             if (mergeDue && effect.timestamp > mergedAt) { worked = merged(o, worked); mergeDue = false }
+            if (isForm(copy)) {
+                if (unformed == null) unformed = worked
+                worked = worked.except(copy.except)
+                return@forEach
+            }
             val copied = effect.copiedValues?.let { fixed -> copiedByEffect(fixed, o.flipped).let { Worked(it, inEffect(it, o)) } }
                 ?: copiedLive(effect, copy, o, visiting)
-            if (copied != null) worked = copied.except(copy.except)
+            if (copied != null) {
+                worked = copied.except(copy.except)
+                unformed = null
+            }
         }
+        unformed?.let { beforeForm[id] = it } ?: beforeForm.remove(id)
         if (mergeDue) worked = merged(o, worked)
         // CR 702.103b: a bestowed spell or permanent is an Aura enchantment with enchant creature (cr 03: not a copiable value, CR 707.2)
         if (o.bestowed) worked = worked.withBestow()
@@ -211,7 +230,7 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
     fun copiesOn(id: ObjectId): List<AppliedCopy> {
         val o = state.obj(id) ?: return emptyList()
         if (o.faceDown) return emptyList()
-        return copyEffectsOn(id).map { (effect, copy) ->
+        return copyEffectsOn(id).filterNot { isForm(it.second) }.map { (effect, copy) ->
             val static = staticCopies.firstOrNull { effect.id == arcanum.engine.state.EffectId("static-copy:${it.source.id}:${it.index}") }
             val original = (copy.objects as? arcanum.api.Objects.Bound)?.let { (effect.names[it.name] as? arcanum.engine.state.NamedValue.Objects)?.ids?.firstOrNull() }
                 ?: Evaluator(PrintedBoard(state, this), Context(you = effect.controller, self = effect.source, names = effect.names)).objects(copy.objects).firstOrNull()
@@ -319,6 +338,28 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
     }
 
     companion object {
+        /** reaudit cr 10: the name a copiable effect of an "as ~ enters" ability keeps its object under (CR 613.2a): a copy effect of the object's own
+         * values, [Mechanic.CopyOf.except] what the ability made it ("a 3/3 creature with flying"). */
+        const val FORM = "\$form"
+
+        /** Whether [copy] is such an effect: it copies nothing else. */
+        fun isForm(copy: Mechanic.CopyOf): Boolean = (copy.objects as? arcanum.api.Objects.Bound)?.name == FORM
+
+        /** What an "as ~ enters" ability makes its object with [mechanics], as exceptions to its copiable values, numbers read by [value]; null when it
+         * doesn't set power and toughness (then it isn't a copiable effect, CR 613.2a) or does something copiable values can't hold. */
+        fun formOf(mechanics: List<Mechanic>, value: (arcanum.api.Value) -> Int): List<CopyException>? {
+            if (mechanics.none { it is Mechanic.SetPowerToughness && it.power != null && it.toughness != null }) return null
+            return mechanics.map { m ->
+                when (m) {
+                    is Mechanic.SetPowerToughness -> CopyException.PowerToughness(value(m.power ?: return null), value(m.toughness ?: return null))
+                    is Mechanic.GainAbilities -> CopyException.AddAbilities(m.abilities)
+                    is Mechanic.SetTypes -> if (m.remove.isNotEmpty() || m.removeSubtypes.isNotEmpty()) return null
+                        else CopyException.Types(m.add, m.addSubtypes, m.addSupertypes, m.removeSupertypes, m.replaceSubtypes, m.replaceTypes)
+                    else -> return null
+                }
+            }
+        }
+
         // khm sweep
         /** The characteristics a copy of a spell, [item], had as it ceased to exist (CR 707.10, 707.10a): the copiable values of the
          * spell it copied as that was when copied, with the copy's exceptions; for its last known information (CR 608.2h). */

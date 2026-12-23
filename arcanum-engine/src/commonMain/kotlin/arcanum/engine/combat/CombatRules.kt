@@ -187,14 +187,15 @@ internal object CombatRules {
         }
     }
 
-    /** CR 509.1d: the costs to block with [blocks]: each "can't block … unless their controller pays" ([Mechanic.BlockCost])
-     * that applies to a blocker and what it blocks, once for each attacker it blocks. */
-    fun blockCosts(snap: Snapshot, blocks: List<Block>): List<CombatCost> = blocks.flatMap { b ->
-        mechanics(snap, b.blocker).mapNotNull { applied ->
+    /** CR 509.1d: the costs to block with [blocks]: each "can't block … unless their controller pays" ([Mechanic.BlockCost]) that
+     * applies to a blocker, once for the creature however many attackers it blocks (reaudit cr 09: the chosen creature's cost to block,
+     * CR 509.1d, as it blocks once, 509.3a); one for some attackers only ([Mechanic.BlockCost.attackers]) when it blocks any of them. */
+    fun blockCosts(snap: Snapshot, blocks: List<Block>): List<CombatCost> = blocks.groupBy { it.blocker }.flatMap { (blocker, bs) ->
+        mechanics(snap, blocker).mapNotNull { applied ->
             val m = applied.mechanic as? Mechanic.BlockCost ?: return@mapNotNull null
-            val e = snap.evaluator(applied.controller, self = applied.source ?: b.blocker, names = applied.names).let { it.with(it.ctx.copy(affected = b.blocker)) }
-            if (m.attackers != null && !e.matches(m.attackers!!, b.attacker)) null
-            else CombatCost(b.blocker, applied, fixed(snap, applied, b.blocker, m.cost))
+            val e = snap.evaluator(applied.controller, self = applied.source ?: blocker, names = applied.names).let { it.with(it.ctx.copy(affected = blocker)) }
+            if (m.attackers != null && bs.none { e.matches(m.attackers!!, it.attacker) }) null
+            else CombatCost(blocker, applied, fixed(snap, applied, blocker, m.cost))
         }
     }
 

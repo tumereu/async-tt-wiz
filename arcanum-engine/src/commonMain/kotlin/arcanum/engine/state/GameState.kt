@@ -54,6 +54,11 @@ data class GameState internal constructor(
     /** Every card and token object, in any zone, by its current id. */
     val objects: Map<ObjectId, GameObject> get() = _objects
     val battlefield: List<ObjectId> get() = _battlefield
+
+    /** The permanents on the battlefield that aren't phased out: what the rules, effects and choices see there (CR 702.26b, d: a phased-out
+     * permanent is treated as though it doesn't exist). */
+    internal val phasedIn: List<ObjectId> get() =
+        if (_battlefield.none { obj(it)?.phasedOut == true }) _battlefield else _battlefield.filter { obj(it)?.phasedOut != true }
     /** Bottom first: the last is the top of the Stack (CR 405.2). Spells' cards and [StackItem]-only objects. */
     val stack: List<ObjectId> get() = _stack
     val exile: List<ObjectId> get() = _exile

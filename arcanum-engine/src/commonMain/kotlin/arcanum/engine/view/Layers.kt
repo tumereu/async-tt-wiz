@@ -244,11 +244,14 @@ internal class ContinuousEffect(
     val holder: ObjectId?,
     val instance: AbilityInstance?,
     val effect: EffectId?,
+    /** reaudit cr 10, CR 613.7a: among the abilities of one object with the same timestamp (it got a new one): its own before those granted to it,
+     * these in the order they were granted (the grant's timestamp; -1: its own). */
+    val granted: Long = -1,
 ) {
     fun mechanicsIn(layer: Layer) = mechanics.withIndex().filter { Layers.layerOf(it.value, cda) == layer }
 
     /** Everything it is made of, for [Layers.checkShortcuts]'s comparisons. */
-    fun parts() = listOf(key, timestamp, cda, mechanics, you, self, names, affects, locked, condition, holder, instance, effect)
+    fun parts() = listOf(key, timestamp, cda, mechanics, you, self, names, affects, locked, condition, holder, instance, effect, granted)
 }
 
 /** What applying an effect would do in one layer: whether it exists, what it applies to, and to each what. */
@@ -312,8 +315,12 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
     fun run(): View {
         arcanum.engine.EngineProbes.layersWorkedOut?.invoke()
         val board = WorkBoard(state, initialWork(), reads) { copiable.values(it)?.createdBy }
-        initial = board.work.mapValues { it.value.chars }
-        if (traced.isNotEmpty()) base = traced.mapNotNull { id -> board.work[id]?.chars?.let { id to it } }.toMap()
+        // reaudit cr 10: what an object's "as ~ enters" ability made it (CR 613.2a) is copiable, but shown as a change to what it is
+        initial = board.work.mapValues { (id, partial) -> copiable.facesBeforeForm(id)?.let { faces -> state.obj(id)?.let { Copiable.initial(it, faces, it.timestamp) } } ?: partial.chars }
+        if (traced.isNotEmpty()) {
+            base = traced.mapNotNull { id -> initial[id]?.let { id to it } }.toMap()
+            traced.forEach { id -> traceForm(id, initial[id] ?: return@forEach, board.work[id]?.chars ?: return@forEach) }
+        }
         Layers.ORDER.forEach { layer ->
             runLayer(board, layer)
             // thb fixes: devotion sees the permanents as they are after layers 1–3 (CR 700.5a)
@@ -379,6 +386,18 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
         }
     }
 
+    /** For [Layers.explain]: what an "as ~ enters" ability of [id] changed from [before] to [after] ([Copiable.formsOn]), by kind of change. */
+    private fun traceForm(id: ObjectId, before: Characteristics, after: Characteristics) {
+        val form = copiable.formsOn(id).lastOrNull() ?: return
+        if (before == after) return
+        val types = before.copy(types = after.types, subtypes = after.subtypes, supertypes = after.supertypes, allCreatureTypes = after.allCreatureTypes)
+        val abilities = types.copy(abilities = after.abilities)
+        listOf(Triple(Layer.Type, before, types), Triple(Layer.Ability, types, abilities), Triple(Layer.PowerToughnessSet, abilities, after))
+            .filter { (_, from, to) -> from != to }.forEach { (layer, from, to) ->
+                trace.getOrPut(id) { mutableListOf() } += ExplainedEffect(layer, EffectSource.EffectObject(form.id), form.timestamp, from, to)
+            }
+    }
+
     private fun record(layer: Layer, e: ContinuousEffect, id: ObjectId, before: Partial, after: Partial) {
         if (before == after) return
         val instance = e.instance
@@ -432,7 +451,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
      * applying a changes the board, and not when a changes only power and toughness and b's existence, affected set
      * and values read none (most of layer 7). */
     private fun pickNext(board: WorkBoard, layer: Layer, pool: List<ContinuousEffect>, resolved: Resolutions): ContinuousEffect {
-        val byTimestamp = pool.sortedWith(compareBy({ it.timestamp }, { it.key }))
+        val byTimestamp = pool.sortedWith(compareBy({ it.timestamp }, { it.granted }, { it.key }))
         if (pool.size == 1) return pool.single()
         val beyondPowerToughness = pool.filterNot { a -> resolved[a].isPowerToughnessOnly() }.filter { a -> changesBoard(board, resolved[a]) }
         val changes by lazy { pool.filter { a -> a in beyondPowerToughness || changesBoard(board, resolved[a]) } }
@@ -555,6 +574,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 mechanics = ability.mechanics, you = you, self = id, names = arcanum.engine.query.GrantedMemory.names(state, id, instance.origin),
                 affects = ability.affects, locked = null, condition = ability.condition,
                 holder = id, instance = instance, effect = null,
+                granted = if (instance.origin.isOwn()) -1 else instance.timestamp ?: 0,
             )
         }
     }

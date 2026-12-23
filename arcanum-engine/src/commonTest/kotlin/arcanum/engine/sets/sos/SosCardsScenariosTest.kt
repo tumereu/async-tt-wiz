@@ -143,14 +143,16 @@ class SosCardsScenariosTest {
         assertEquals(16, bob.life)
     }
 
-    /** Miracle given to a card in hand: the first card drawn this turn may be cast for {2}. */
-    // CR 702.94a
+    /** Miracle given to a card in hand: the first card drawn this turn may be revealed as it is drawn, then cast for {2}. */
+    // CR 702.94a: the reveal is its owner's choice (war fixes: it used to trigger without one), and its trigger follows it
     @Test
     fun grantedMiracleOnTheFirstDraw() = scenario {
         alice.battlefield(embervault, "Mountain", "Mountain")
         alice.library(draw, bear, bear)
         bob.library(bear, bear)
         advanceTo(TurnStep.Draw, turn = 3)
+        assertEquals(alice.id, decision<Decision.ChooseObjects>().player, "reveal it as it is drawn")
+        alice.chooses(draw)
         assertEquals(1, state.stack.size, "the miracle trigger")
         allPass()
         answer(Answer.YesNo(true))

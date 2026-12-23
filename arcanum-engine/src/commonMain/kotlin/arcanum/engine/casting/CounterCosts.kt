@@ -23,11 +23,12 @@ internal object CounterCosts {
 
     /**
      * The counters [n] are taken from: from each of [ids] ([distributed] false) or from among them, after [picks] (labels of earlier
-     * answers, in order). [name] names an object in a label when there are several.
+     * answers, in order); rna: only counters of [kind] when given. [name] names an object in a label when there are several.
      */
-    fun progress(state: GameState, ids: List<ObjectId>, n: Int, distributed: Boolean, picks: List<String>, name: (ObjectId) -> String): Progress {
+    fun progress(state: GameState, ids: List<ObjectId>, n: Int, distributed: Boolean, picks: List<String>, kind: CounterKind? = null,
+                 name: (ObjectId) -> String): Progress {
         val left = ids.distinct().associateWith { id ->
-            state.obj(id)?.counters.orEmpty().filter { it.count > 0 }.associate { it.kind to it.count }.toMutableMap()
+            state.obj(id)?.counters.orEmpty().filter { it.count > 0 && (kind == null || it.kind == kind) }.associate { it.kind to it.count }.toMutableMap()
         }
         val labels = labels(left, name)
         val taken = ids.distinct().associateWith { mutableMapOf<CounterKind, Int>() }

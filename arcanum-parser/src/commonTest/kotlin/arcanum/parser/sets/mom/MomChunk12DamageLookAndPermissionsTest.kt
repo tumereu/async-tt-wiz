@@ -214,7 +214,7 @@ class MomChunk12DamageLookAndPermissionsTest {
     ) parsesTo abilities(
         Keyword.Flying,
         Keyword.Vigilance,
-        playerStatic(Mechanic.CantActivate(ObjectFilter.AbilityOf(source = or(creatureOpponentControls))), players = Players.Each(PlayerFilter.Any)),
+        playerStatic(Mechanic.CantActivate(ObjectFilter.AbilityOf(source = and(or(creatureOpponentControls), permanentFilter))), players = Players.Each(PlayerFilter.Any)),
         static(Mechanic.GainAbilitiesOf(Objects.Each(creatureOpponentControls))),
         playerStatic(Mechanic.SpendManaAsAnyColor(onlyFor = ObjectFilter.AbilityOf(source = ObjectFilter.Is(Objects.Self)))),
     )

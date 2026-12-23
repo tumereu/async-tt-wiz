@@ -237,3 +237,19 @@ fun entersGetEnergy(amount: Int): Ability = triggered(entersSelf, getEnergy(amou
 fun payEnergy(amount: Int): CostPart = CostPart.PayEnergy(n(amount))
 /** "at the beginning of the next end step" (CR 603.7b) */
 val nextEndStep: Trigger = stepBegins(TurnStep.End, PlayerFilter.Any)
+
+// ---- Auras (CR 303.4, 702.5a)
+
+/** "Enchant <filter>" */
+fun enchant(filter: ObjectFilter): Keyword = Keyword.Enchant(TargetKind.Objects(filter))
+/** The permanent this Aura is attached to ("enchanted creature", "enchanted permanent"). */
+val enchanted: Objects = Objects.AttachedTo(Objects.Self)
+val vehicle: ObjectFilter = sub("Vehicle")
+
+// ---- Energy payments (copied from MH3's generic ones; CR 107.14)
+
+/** "Then you may pay any amount of {E}": the number chosen is "that much", "{E} paid this way". */
+val payAnyAmountOfEnergy: List<Step> = listOf(
+    Step.Choose(arcanum.api.Choice.Number(n(0), Value.PlayerCounters(Players.You, CounterKind.Energy)), bind = "energy", chooser = Players.You),
+    Step.Pay(cost(CostPart.PayEnergy(Value.Bound("energy"))), payer = Players.You, mandatory = true, bind = "energy paid"))
+val energyPaid: Value = Value.Bound("energy")

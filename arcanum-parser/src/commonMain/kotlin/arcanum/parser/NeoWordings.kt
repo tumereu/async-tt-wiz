@@ -119,7 +119,8 @@ internal object NeoPhrases {
     // neo chunk 02: "it has dealt 10 or more damage to that player this turn" (this object's damage to the trigger's player, added up)
     private val IT_HAS_DEALT_DAMAGE_TO_THAT_PLAYER = Regex("""it has dealt (\w+) or more damage to that player this turn""")
 
-    private val SUBTYPE_AND_SUBTYPE = Regex("""([A-Z][\w-]*) and ([A-Z][\w-]*) ((?:creatures|permanents)\b.*)""")
+    // kld chunk 03: also "Dwarf and Vehicle cards" (Depala: cards of either subtype)
+    private val SUBTYPE_AND_SUBTYPE = Regex("""([A-Z][\w-]*) and ([A-Z][\w-]*) ((?:creatures|permanents|cards)\b.*)""")
     private val SELF_IS_MODIFIED = Regex("""(.+?) is modified""")
     private val SELF_IS_ATTACHED_TO_A_CREATURE = Regex("""(.+?) is attached to a creature""")
     // neo chunk 06: "creature with the greatest power among creatures on the battlefield" (ties count, CR 208.1)

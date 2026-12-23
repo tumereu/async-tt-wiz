@@ -664,3 +664,9 @@ number	item	screenshot	catalog	decisions	sequence
 1056	The chip at 0 and its "-1" fading out together	change-chips/counter-to-zero-3.png	HIS-285		Change chips: counter to 0
 1057	The change shown: the poison chip gone	change-chips/counter-to-zero-4.png	HIS-285		Change chips: counter to 0
 1058	You choose for each player: the question names whose permanents, "they (Alice) control."	per-object/each-player-named.png	STK-260	ChooseObjects
+1061	Scoreboard option A (mockup): a two-row board with lit digits, light	scoreboard-options/a-light.png	LOB-284		Scoreboard options (mockups)
+1062	Scoreboard option A (mockup): the two-row board, dark	scoreboard-options/a-dark.png	LOB-284		Scoreboard options (mockups)
+1063	Scoreboard option B (mockup): one bar, the score in its middle, light	scoreboard-options/b-light.png	LOB-284		Scoreboard options (mockups)
+1064	Scoreboard option B (mockup): the score bar, dark	scoreboard-options/b-dark.png	LOB-284		Scoreboard options (mockups)
+1065	Scoreboard option C (mockup): a compact pill, a dot for each game won, light	scoreboard-options/c-light.png	LOB-284		Scoreboard options (mockups)
+1066	Scoreboard option C (mockup): the compact pill, dark	scoreboard-options/c-dark.png	LOB-284		Scoreboard options (mockups)

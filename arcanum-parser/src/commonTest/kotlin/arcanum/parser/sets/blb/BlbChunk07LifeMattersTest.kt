@@ -6,7 +6,6 @@ import arcanum.api.Affected
 import arcanum.api.CardType
 import arcanum.api.Choice
 import arcanum.api.Color
-import arcanum.api.Combine
 import arcanum.api.Comparison
 import arcanum.api.Condition
 import arcanum.api.Cost
@@ -26,7 +25,6 @@ import arcanum.api.ManaProduction
 import arcanum.api.Measure
 import arcanum.api.Mechanic
 import arcanum.api.Modification
-import arcanum.api.NumericProperty
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.PlayKind
@@ -94,8 +92,7 @@ class BlbChunk07LifeMattersTest {
             trigger = thisDies,
             instructions = Instructions(
                 targets = listOf(slot("creature", creatureYouControl)),
-                steps = listOf(Step.Do(Effect.MoveCounters(Objects.Self, Objects.Target("creature"), kind = null,
-                    amount = Value.Of(NumericProperty.Counters(null), Objects.Self, Combine.Single)))),
+                steps = listOf(Step.Do(Effect.PutCountersOf(Objects.Target("creature"), of = Objects.Self))),
             ),
         ),
     )

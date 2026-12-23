@@ -133,8 +133,7 @@ class TlaChunk17MulticoloredTest {
         triggered(entersOrAttacksSelf,
             Step.Pay(cost(CostPart.Sacrifice(CostObjects.Choose(and(another, or(creature, artifact)), count = n(1)))), payer = Players.You, bind = "paid"),
             Step.If(Condition.Did("paid"), then = listOf(counters(Objects.Self, 2)))),
-        triggered(on(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield)), doing(Effect.MoveCounters(Objects.Self, target("creature"), null,
-            arcanum.api.Value.Of(arcanum.api.NumericProperty.Counters(null), Objects.Self, arcanum.api.Combine.Single))),
+        triggered(on(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), from = Zone.Battlefield)), doing(Effect.PutCountersOf(target("creature"), of = Objects.Self)),
             targets = listOf(slot("creature", creatureYouControl))),
     )
 

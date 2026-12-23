@@ -339,6 +339,9 @@ object TestCards {
     val boon = card("Ember Boon", "Sorcery", "{0}", "Put a +1/+1 counter on target creature.")
     /** A free creature with haste: it attacks the turn it is cast. */
     val dasher = card("Ember Dasher", "Creature — Elemental", "{0}", "Haste", "1", "1")
+    /** Problem report R37TFU: a free hasty first striker asking nothing: its attack beside a creature without first strike makes two
+     * combat damage steps in one event (CR 510.4), each with its combat hold (HIS-113). */
+    val fencer = card("Ember Fencer", "Creature — Human Warrior", "{0}", "Haste\nFirst strike", "1", "1")
     /** A free creature with haste whose attack trigger targets (owner playtest 2026-11-21: its target picked on its combat copy). */
     val raider = card("Ember Raider", "Creature — Elemental", "{0}", "Haste\nWhenever this creature attacks, it deals 1 damage to any target.", "1", "3")
     /** An instant with kicker, so its cast panel opens on its way before its target (ZON-113; owner playtest 2026-11-21). */

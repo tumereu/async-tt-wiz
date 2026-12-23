@@ -38212,9 +38212,11 @@ internal class Sentences(
             val n = if (m.groupValues[2].startsWith("a")) 1 else Numbers.count(m.groupValues[2]) ?: return null
             if ((n == 1) != (m.groupValues[4] == "counter")) return null
             val kind = Counters.kind(m.groupValues[3]) ?: return null
-            // inr chunk 07: "for each creature that died this turn" (how many died, counted as it enters, CR 614.1c, 700.4)
+            // inr chunk 07: "for each creature that died this turn" (how many died, counted as it enters, CR 614.1c, 700.4); xln chunk 06: each
+            // creature, several dying at once too (objects, not events)
             val died = Regex("""(\w+) that died this turn""").matchEntire(m.groupValues[5])?.let { d ->
-                amountOf(Conditions.condition("a ${d.groupValues[1]} died this turn", self) ?: return null) ?: return null
+                Value.EventsThisTurn(EventPattern.ZoneChange(Filters.noun(d.groupValues[1]) ?: return null, from = Zone.Battlefield, to = Zone.Graveyard),
+                    Measure.Objects)
             }
             // woe chunk 09: "for each creature that died under your control this turn" (its controller as it died, CR 700.4)
             val diedUnderYours = if (m.groupValues[5].endsWith(" that died under your control this turn")) Values.value("the number of ${m.groupValues[5]}") else null

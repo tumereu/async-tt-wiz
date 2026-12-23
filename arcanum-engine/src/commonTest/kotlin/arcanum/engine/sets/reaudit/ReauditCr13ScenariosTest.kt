@@ -167,7 +167,7 @@ class ReauditCr13ScenariosTest {
     private val glance = Cards.invent("Second Glance C13", "{W}", "Instant",
         "Exile target creature you control, then return it to the battlefield under its owner's control.")
 
-    /** Alice manifests the instant on top of her library. */
+    /** Alice manifests the instant on top of her library (the cards the test plays later are put in place before it). */
     private fun Scenario.manifestTheInstant() {
         alice.hand(arrival)
         alice.library(study)
@@ -179,12 +179,12 @@ class ReauditCr13ScenariosTest {
     // CR 400.4a, 610.3c, 708.9: exiled face up until the Warden leaves, the instant card stays in exile when it does
     @Test
     fun aManifestedInstantExiledUntilStaysInExile() = scenario(players = 3) {
-        manifestTheInstant()
         bob.hand(warden)
+        alice.hand(end)
+        manifestTheInstant()
         bob.castsWithoutCosts(warden)
         playOut(study)
         assertEquals(Zone.Exile, state.objOrThrow(card(study)).zone)
-        alice.hand(end)
         alice.castsWithoutCosts(end, target = warden)
         playOut()
         expect { bob.graveyard has warden }
@@ -194,8 +194,8 @@ class ReauditCr13ScenariosTest {
     // CR 400.4a: flickered, the manifested instant card stays in exile
     @Test
     fun aFlickeredManifestedInstantStaysInExile() = scenario(players = 3) {
-        manifestTheInstant()
         alice.hand(glance)
+        manifestTheInstant()
         alice.castsWithoutCosts(glance, target = study)
         playOut()
         assertEquals(Zone.Exile, state.objOrThrow(card(study)).zone)

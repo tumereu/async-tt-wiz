@@ -313,7 +313,8 @@ internal object EventMatcher {
                 if (pattern.natural == null) listOf(event) else List(rolled.results.count { r -> r == pattern.natural }) { event }
             }.orEmpty()
         is EventPattern.FlipCoin -> ((change as? Change.Happened)?.event as? GameEvent.CoinFlipped)
-            ?.takeIf { e.matches(pattern.players, it.player) && (!pattern.won || it.won) /* mh2 */ }?.let { listOf(TriggerEvent(players = listOf(it.player))) }.orEmpty()
+            // dom chunk 03: a flip that cares only about heads or tails is won by nobody (CR 705.2)
+            ?.takeIf { e.matches(pattern.players, it.player) && (!pattern.won || (it.won && it.called)) /* mh2 */ }?.let { listOf(TriggerEvent(players = listOf(it.player))) }.orEmpty()
         // CR 702.29c: the card discarded to pay a cycling cost, seen as it was in the hand
         is EventPattern.Cycle -> moves(change).filter {
             Meaning.Cycled in it.meanings && e.matches(pattern.players, it.before.owner) &&
@@ -433,7 +434,8 @@ internal object EventMatcher {
             objects = listOf(
                 RoleObjects(EventRole.Object, listOf(if (objectRole == EventRole.Before) m.before.id else tested)),
                 RoleObjects(EventRole.Before, listOf(m.before.id)),
-                RoleObjects(EventRole.After, listOf(m.after.id)),
+                // cr 04, CR 713.8c, 731.3c: a merged or melded permanent's other cards too
+                RoleObjects(EventRole.After, listOf(m.after.id) + (if (m.from == Zone.Battlefield) m.parts.map { it.obj.id } else emptyList())),
             ),
             players = listOf(player),
         )

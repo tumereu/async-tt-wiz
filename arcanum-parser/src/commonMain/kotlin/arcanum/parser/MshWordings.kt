@@ -21,7 +21,7 @@ internal object Msh {
     val BECOMES_TAPPED_TO_PAY_TEAMWORK = Regex("""(.+) becomes tapped to pay a teamwork cost""")
     val PUT_COUNTER_AND_COUNTER_ON = Regex("""Put an? (\S+) counter and an? (.+?) counter on (.+)\.""")
     // rna chunk 02: also "During your turn, you and this creature have hexproof." and with no condition ("You and Humans you control have hexproof.")
-    val YOU_AND_HAVE_HEXPROOF = Regex("""(?:As long as (.+), you|(During your turn), you|You) and (.+) have hexproof\.""")
+    val YOU_AND_HAVE_HEXPROOF = Regex("""(?:As long as (.+), you|(During your turn), you|You)(?: and|,) (.+) have hexproof\.""") // dom: a list
     val YOU_CAST_SPELL_THAT_TARGETS = Regex("""you cast an? (.*?)spell that targets (?:an? |one or more )?(.+)""")
     val PLAYER_CASTS_SPELL_THAT_TARGETS = Regex("""a player casts a spell that targets (.+)""")
     // bro chunk 06: also "During your turn, your opponents can't cast spells or activate abilities of artifacts, creatures, or enchantments."
@@ -152,7 +152,8 @@ internal object Msh {
     // khm chunk 08: also several subtypes ("That creature is an Angel Warrior in addition to its other types.")
     val IS_A_IN_ADDITION = Regex("""That creature is an? ((?:[A-Z]\w+ )*[A-Z]\w+) in addition to its other types\.""")
     val THE_NUMBER_ATTACHED_TO = Regex("""the number of (.+?) attached to (?:it|him|her|(.+))""")
-    val FIGHTS_UP_TO_ONE_OTHER = Regex("""(.+?) fights up to one other target (.+)\.""")
+    // dom chunk 03: also "it fights another target creature" (one target, required)
+    val FIGHTS_UP_TO_ONE_OTHER = Regex("""(.+?) fights (up to one other|another) target (.+)\.""")
     val THAT_PLAYER_DRAWS = Regex("""That player draws (a|\w+) cards?\.""")
     val RETURN_TAPPED_AND_ATTACKING_WITH_COUNTER = Regex("""[Rr]eturn target (.+?) to the battlefield tapped and attacking(?: with an? (\S+) counter on it)?\.""") // vow chunk 09: no counter
     // znr chunk 07b: also "target opponent", without "one plus", "You choose one of those cards."

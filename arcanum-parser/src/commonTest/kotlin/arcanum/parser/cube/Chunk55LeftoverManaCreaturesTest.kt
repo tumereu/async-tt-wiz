@@ -8,6 +8,7 @@ import arcanum.api.Condition
 import arcanum.api.Cost
 import arcanum.api.CostObjects
 import arcanum.api.CostPart
+import arcanum.api.CounterKind
 import arcanum.api.Destination
 import arcanum.api.Duration
 import arcanum.api.Effect
@@ -147,9 +148,11 @@ class Chunk55LeftoverManaCreaturesTest {
 
     // ---- Leveler
 
+    private fun levelCounters(n: Int) = Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(CounterKind.Level, atLeast = n))
+
     /** CR 711.2a, b: each "LEVEL" band is one static ability: while the creature has that many level counters it has the
      * band's base P/T and abilities (here a granted ability that itself grants one). Below level 1 it is the printed 1/1
-     * with only level up (CR 711.4, 711.5). Level counters are compared with `ClassLevelAtLeast`. */
+     * with only level up (CR 711.4, 711.5). It counts level counters, not a Class's level (CR 711.7). */
     @Test
     fun canopyWhisperer() = card(
         name = "Canopy Whisperer",
@@ -173,8 +176,8 @@ class Chunk55LeftoverManaCreaturesTest {
                 Mechanic.GainAbilities(listOf(tapForTwoGreen)),
             ),
             condition = Condition.And(listOf(
-                Condition.ClassLevelAtLeast(1),
-                Condition.Not(Condition.ClassLevelAtLeast(5)),
+                levelCounters(1),
+                Condition.Not(levelCounters(5)),
             )),
             affects = Affected.Objects(Objects.Self),
         ),
@@ -186,7 +189,7 @@ class Chunk55LeftoverManaCreaturesTest {
                     affects = Affected.Objects(Objects.Each(yourOwn(ObjectFilter.Sub(Subtype("Elf"))))),
                 ))),
             ),
-            condition = Condition.ClassLevelAtLeast(5),
+            condition = levelCounters(5),
             affects = Affected.Objects(Objects.Self),
         ),
     )

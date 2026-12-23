@@ -1,0 +1,1 @@
+2: Rules fixes for split, double-faced, melded and face-down cards: only the half or face you cast is checked against rules that stop it, a face-down creature can be looked at by whoever controls it now and is revealed when it goes to a hand or library, both cards of a melded permanent come back together, and a copy of a Class can gain levels.

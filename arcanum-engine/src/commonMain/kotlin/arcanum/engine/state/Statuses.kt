@@ -107,7 +107,12 @@ sealed interface ObjectStatus {
         override val key: String get() = "face-down-as"
     }
 
-    /** The level a Class has gained (CR 717.2a), stored once it gains one; the view shows 1 for a Class on the battlefield without it. */
+    /** cr 04: it left the battlefield as one of the cards of the merged or melded permanent whose own card became [main]: one object that moved
+     * with it, not two (CR 713.8e, 731.3). */
+    @Serializable @SerialName("component-of") data class ComponentOf(val main: ObjectId) : ObjectStatus { override val key: String get() = "component-of" }
+
+    /** The level a permanent has gained (CR 717.2a, b), stored once it gains one and kept if it stops being a Class; one without it is level 1
+     * (CR 717.2d), which the view shows for a Class on the battlefield. */
     @Serializable @SerialName("class-level") data class ClassLevel(val level: Int) : ObjectStatus { override val key: String get() = "class-level" }
 
     /** The room of a dungeon its owner's venture marker is on (CR 309.4), by index into its rooms ([arcanum.api.FaceDefinition.rooms]). */

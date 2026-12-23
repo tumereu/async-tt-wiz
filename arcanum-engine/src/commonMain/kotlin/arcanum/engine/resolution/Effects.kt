@@ -220,6 +220,8 @@ internal object Effects {
                     val o = act.state.objOrThrow(id)
                     // CR 701.27, 101.2: "can't transform" wins over the instruction
                     if (act.view()[id]?.has { it == Mechanic.CantTransform } == true) return@forEach
+                    // cr 04, CR 712.12a: a face-down double-faced permanent can't transform
+                    if (o.faceDown) return@forEach
                     // mid sweep: daybound and nightbound say "This permanent can't transform except due to its daybound (nightbound) ability"
                     // (CR 702.145b, e): only day and night transform it ([arcanum.engine.turn.DayNight.check])
                     if (act.view()[id]?.characteristics?.abilities.orEmpty().any { it.ability == arcanum.api.Keyword.Daybound || it.ability == arcanum.api.Keyword.Nightbound }) return@forEach
@@ -280,6 +282,8 @@ internal object Effects {
             is Effect.TurnFaceDown -> onBattlefield(scope, effect.objects).forEach { id ->
                 val o = act.state.objOrThrow(id)
                 if (o.faceDown) return@forEach
+                // cr 04, CR 712.13, 713.7: double-faced permanents and meld cards can't be turned face down
+                if (o.definition.layout.let { it == Layout.Transform || it == Layout.ModalDoubleFaced || it is Layout.Meld }) return@forEach
                 act.record(Change.Status(id, StatusFlag.FaceDown, false, true, listOf(Meaning.TurnedFaceDown)))
                 act.record(Change.Restamped(id, o.timestamp, act.state.nextTimestamp()))
             }
@@ -371,12 +375,12 @@ internal object Effects {
                     var won = 0
                     var lost = 0
                     repeat(scope.value(effect.count!!).coerceAtLeast(0)) {
-                        if (flipOne(scope, player)) won++ else lost++
+                        if (flipOne(scope, player, effect.called)) won++ else lost++
                     }
                     scope.bind(effect.bind, NamedValue.Flips(won, lost))
                     return
                 }
-                scope.bind(effect.bind, NamedValue.Flip(flipOne(scope, player)))
+                scope.bind(effect.bind, NamedValue.Flip(flipOne(scope, player, effect.called)))
             }
             is Effect.ExchangeControl -> exchangeControl(scope, effect)
             is Effect.MoveCounters -> {
@@ -687,17 +691,18 @@ internal object Effects {
         return owners.singleOrNull() ?: scope.actor
     }
 
-    private fun flipOne(scope: Scope, player: PlayerId): Boolean {
+    /** One coin flipped by [player]: whether it was won, or, not [called], whether it came up heads (nobody wins or loses such a flip, CR 705.2). */
+    private fun flipOne(scope: Scope, player: PlayerId, called: Boolean = true): Boolean {
         val act = scope.act
         // fin: "those coins come up heads and you win those flips": a replacement of the flip (CR 705.2, 614.1a)
         val linked = mutableListOf<arcanum.engine.decision.WaitingTrigger>()
         val wins = arcanum.engine.action.Replacements.apply(act, scope.cause, false, player, null,
-            proposed = { w -> if (w) null else Change.Happened(GameEvent.CoinFlipped(player, false)) },
+            proposed = { w -> if (w) null else Change.Happened(GameEvent.CoinFlipped(player, false, called)) },
             modify = { w, r, _ -> w || r.mechanic.modify.any { it == arcanum.api.Modification.WinFlips } },
             instead = { r, instance -> Actions.runInstead(act, r, instance) }, linked = linked) ?: false
         arcanum.engine.action.Replacements.addLinked(act, linked)
         val won = wins || (act.random(player, scope.self, RandomKind.CoinFlip) as Answer.CoinFlip).won
-        act.record(Change.Happened(GameEvent.CoinFlipped(player, won)))
+        act.record(Change.Happened(GameEvent.CoinFlipped(player, won, called)))
         return won
     }
 
@@ -755,7 +760,7 @@ internal object Effects {
             return
         }
         val moved = Actions.move(scope.act, scope.cause, moves)
-        scope.bind(postBind, NamedValue.Objects(moves.mapNotNull { moved[it.id] }))
+        scope.bind(postBind, NamedValue.Objects(moves.flatMap { moved.all(it.id) }))
     }
 
     /** mh3 sweep: whether [player]'s life total may change by [diff] in an exchange: not up when they can't gain life, not down when they
@@ -921,13 +926,19 @@ internal object Effects {
         val attacking = dest.attacking?.takeIf { it != arcanum.api.AttackTarget.Chosen }?.let { attackTarget(scope, it) }
         val blocking = dest.blocking?.let { e.objects(it).firstOrNull() }
         var ordered = ids
+        // cr 04, CR 713.8a, 731.3a: the cards of a merged or melded permanent, which its owner arranges with the others ([arrangeMerged])
+        fun components(id: ObjectId): List<ObjectId> = act.state.obj(id)?.let { it.mergedAbove + it.mergedBelow }.orEmpty().filterNot { it.token }.map { it.id }
+        val arranged = mutableListOf<List<ObjectId>>()
         if (dest.randomOrder && ids.size > 1) {
             ordered = act.randomObjects(scope.actor, scope.self, ids, ids.size)
-        } else if (dest.zone == Zone.Library && dest.libraryPosition != null && ids.size > 1) {
+        } else if (dest.zone == Zone.Library && dest.libraryPosition != null && !dest.randomOrder && (ids.size > 1 || ids.any { components(it).isNotEmpty() })) {
             // CR 401.4: cards put into one position of a library at once are arranged by their owner (first: topmost);
             // each move goes to the bottom below the last, or to the top above it
-            ordered = ids.groupBy { act.state.obj(it)!!.owner }.flatMap { (owner, cards) ->
-                val chosen = act.order(owner, scope.self, cards, "Order, first on top")
+            ordered = ids.groupBy { act.state.obj(it)!!.owner }.flatMap { (owner, objects) ->
+                val cards = objects.flatMap { listOf(it) + components(it) }
+                val order = act.order(owner, scope.self, cards, "Order, first on top")
+                if (cards.size > objects.size) arranged += order
+                val chosen = order.filter { it in objects }
                 if (dest.libraryPosition!! < 0) chosen else chosen.reversed()
             }
         }
@@ -955,18 +966,20 @@ internal object Effects {
         if (batch != null) {
             // khm fixes: what follows the move ("until … leaves the battlefield", CR 610.3) follows the joint move too ("For each opponent, exile
             // a creature card they revealed this way until Valki leaves the battlefield", CR 101.4)
-            batch += Batched(scope, moves, effect.postBind, then = { after -> moved(scope, effect, from, after) })
+            batch += Batched(scope, moves, effect.postBind, then = { after -> moved(scope, effect, from, after, arranged) })
             return
         }
         val moved = Actions.move(act, scope.cause, moves)
-        val after = moves.mapNotNull { moved[it.id] }
+        val after = moves.flatMap { moved.all(it.id) }
         scope.bind(effect.postBind, NamedValue.Objects(after))
-        moved(scope, effect, from, after)
+        moved(scope, effect, from, after, arranged)
     }
 
-    /** What [effect] does once its objects have moved and become [after] (CR 400.7), the first of them from [from]. */
-    private fun moved(scope: Scope, effect: Effect.Move, from: Zone?, after: List<ObjectId>) {
+    /** What [effect] does once its objects have moved and become [after] (CR 400.7), the first of them from [from]; [arranged]: the orders their
+     * owners chose for the cards of merged permanents and those put into a library with them. */
+    private fun moved(scope: Scope, effect: Effect.Move, from: Zone?, after: List<ObjectId>, arranged: List<List<ObjectId>>) {
         val dest = effect.to
+        if (dest.zone == Zone.Library) arrangeMerged(scope, after, arranged, dest.randomOrder)
         // dgm backfill: cards put onto the battlefield by a name the effect chose ("Put a creature card from a graveyard onto the
         // battlefield under your control. It gains haste") are found there by the rest of the effect (CR 400.7, 608.2c)
         val bound = effect.objects as? Objects.Bound
@@ -984,6 +997,31 @@ internal object Effects {
                     effect.whenReturned?.steps.orEmpty()),
                 duration = null, repeats = false,
                 extra = mapOf(UNTIL_SOURCE to NamedValue.Objects(leaving), UNTIL_RETURNED to NamedValue.Objects(after)), oneShot = true)
+        }
+    }
+
+    /** cr 04, CR 713.8a, 731.3a, 401.4: a merged or melded permanent put into its owner's library became several cards there: with the others put
+     * there they lie in the order their owner chose ([arranged], the objects they were), or in a [random] one. */
+    private fun arrangeMerged(scope: Scope, after: List<ObjectId>, arranged: List<List<ObjectId>>, random: Boolean) {
+        val act = scope.act
+        fun place(owner: arcanum.engine.state.PlayerId, order: List<ObjectId>) {
+            val library = act.state.player(owner).library.toList()
+            val next = order.iterator()
+            val now = library.map { if (it in order) next.next() else it }
+            if (now != library) act.record(Change.Reorder(Zone.Library, owner, library, now))
+        }
+        val put = after.mapNotNull { act.state.obj(it) }.filter { it.zone == Zone.Library }
+        if (random) {
+            if (arcanum.engine.query.Merges.units(act.state, put.map { it.id }).all { it.size == 1 }) return
+            put.groupBy({ it.owner }, { it.id }).forEach { (owner, cards) ->
+                place(owner, act.randomObjects(owner, scope.self, cards, cards.size))
+                arcanum.engine.action.LibraryPlaces.group(act.recorder, cards)
+            }
+        } else arranged.forEach { order ->
+            val cards = order.mapNotNull { was -> put.firstOrNull { it.card == (was as? ObjectId.Card)?.card } }
+            val owner = cards.firstOrNull()?.owner ?: return@forEach
+            act.show(owner, cards.map { it.id })
+            place(owner, cards.map { it.id })
         }
     }
 
@@ -1360,7 +1398,7 @@ internal object Effects {
         if (other.definition.layout !is Layout.Meld || other.definition.faces.firstOrNull()?.name != partner) return
         // bro: "It enters tapped and attacking." (CR 508.4)
         val attacking = action.attacking?.let { if (it == arcanum.api.AttackTarget.Chosen) chosenAttackTarget(act, top.owner, scope.self) else attackTarget(scope, it) }
-        val entered = Actions.move(act, scope.cause, listOf(PlannedMove(top.id, Zone.Battlefield, controller = top.owner, transformed = true,
+        val entered = Actions.move(act, scope.cause, listOf(PlannedMove(top.id, Zone.Battlefield, controller = top.owner, melding = true,
             tapped = action.tapped, attacking = attacking)))[top.id]
         val now = entered?.let { act.state.obj(it) }?.takeIf { it.zone == Zone.Battlefield } ?: return
         val lone = act.state.objOrThrow(other.id)
@@ -2400,7 +2438,7 @@ internal object Effects {
         val ids = scope.objects(action.objects).filter { act.state.obj(it)?.let { o -> o.zone == Zone.Battlefield || o.zone == Zone.Stack } == true }.distinct()
         if (ids.isEmpty()) { scope.bind(bind, NamedValue.Objects(emptyList())); return }
         val moved = Actions.move(act, scope.cause, ids.map { PlannedMove(it, Zone.Exile, meanings = listOf(Meaning.Exiled)) })
-        val exiled = moved.values.filter { act.state.obj(it)?.zone == Zone.Exile && act.state.obj(it)?.token == false }
+        val exiled = ids.flatMap { moved.all(it) }.filter { act.state.obj(it)?.zone == Zone.Exile && act.state.obj(it)?.token == false }
         exiled.forEach { card ->
             val owner = act.state.obj(card)!!.owner
             act.record(arcanum.engine.change.Changes.effect(act.state) { ts ->

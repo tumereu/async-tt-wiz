@@ -289,6 +289,11 @@ sealed interface Effect {
         /** Flip this many coins at once ("Flip that many coins", CR 705); null: one. [bind] then names all of them, read with
          * [Value.FlipsWon] and [Value.FlipsLost]. */
         val count: Value? = null,
+        // dom chunk 03
+        /** False: the effect cares only whether each coin comes up heads or tails ("If both coins come up heads", "for each coin that comes
+         * up heads"): nobody calls the flip, so no player wins or loses it (CR 705.2) and no "whenever you win a coin flip" ability
+         * triggers. [bind] then reads heads as won ([Condition.WonFlip], [Value.FlipsWon]) and tails as lost ([Value.FlipsLost]). */
+        val called: Boolean = true,
     ) : Effect
     /** Exchange control of [first] and [second] (CR 701.12); nothing happens unless both can be exchanged (701.12a). */
     @Serializable @SerialName("exchange-control") data class ExchangeControl(val first: Objects, val second: Objects) : Effect

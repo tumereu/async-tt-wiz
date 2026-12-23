@@ -425,7 +425,7 @@ internal object Payment {
                 // bro sweep: "Discard a card at random" (CR 701.9b): the host picks among the cards in the hand the cost could discard
                 val ids = if (!part.random) objects(part.what) else {
                     val choose = part.what as? CostObjects.Choose ?: refuse("A random discard picks among cards")
-                    val among = s.player(player).hand.filter { eval.matches(choose.filter, it) }
+                    val among = s.cardsIn(Zone.Hand, player).filter { eval.matches(choose.filter, it) }
                     val n = choose.count?.let { eval.value(it) } ?: among.size
                     if (among.size < n) refuse("Not enough cards in hand to discard $n at random")
                     act.randomObjects(player, plan.sourceId, among, n)
@@ -553,7 +553,7 @@ internal object Payment {
             }
             is CostPart.Mill -> {
                 val n = eval.value(part.count)
-                val ids = s.player(player).library.take(n)
+                val ids = s.cardsIn(Zone.Library, player).take(n)
                 if (ids.size < n) refuse("Not enough cards to mill")
                 move(ids, Zone.Graveyard, listOf(Meaning.Milled), null, null)
             }

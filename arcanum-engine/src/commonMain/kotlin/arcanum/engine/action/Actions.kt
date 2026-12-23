@@ -145,6 +145,8 @@ internal object Actions {
         act.changingZones = outerChanging + planned.map { it.id }
         val replaced = try { planned.mapNotNull { plan ->
             val o = act.obj(plan.id) ?: return@mapNotNull null
+            // emn chunk 01: CR 111.8: a token that has left the battlefield stays in the zone it is in
+            if (o.token && o.zone != Zone.Battlefield) return@mapNotNull null
             val pm = faceEntering(plan, o) ?: return@mapNotNull null
             // reaudit cr 07, CR 614.12: entering, it is judged by other objects' replacements as it will exist on the battlefield ("Creatures your
             // opponents control enter tapped"): under the player it enters under, face down, as the copy it enters as, back face up; worked out
@@ -1742,7 +1744,7 @@ internal object Actions {
             val max = act.view().players[player]?.mechanics.orEmpty().mapNotNull { (it.mechanic as? Mechanic.MaxDrawsPerTurn)?.count }.minOrNull()
             if (max != null && drawsThisTurn(act, player) >= max) return drawn
             act.drawsBegun++
-            val top = act.state.player(player).library.firstOrNull()
+            val top = act.state.cardsIn(Zone.Library, player).firstOrNull()
             // CR 614.11: an "instead" replacement of the draw applies with no card to draw ("you win the game instead")
             if (top == null && Replacements.replaceEmptyDraw(act, cause, player) { r, instance -> runInstead(act, r, instance) }) return@repeat
             if (top == null) {
@@ -1785,7 +1787,7 @@ internal object Actions {
             instead = { r, instance -> runInstead(act, r, instance) }, linked = linked) ?: 0
         Replacements.addLinked(act, linked)
         // reaudit cr 07, CR 614.13b: not a card entering the battlefield from that library as this is done
-        val cards = act.state.player(player).library.filter { it !in act.changingZones }.take(n.coerceAtLeast(0))
+        val cards = act.state.cardsIn(Zone.Library, player).filter { it !in act.changingZones }.take(n.coerceAtLeast(0))
         return moveTo(act, cause, cards, Zone.Graveyard, listOf(Meaning.Milled))
     }
 

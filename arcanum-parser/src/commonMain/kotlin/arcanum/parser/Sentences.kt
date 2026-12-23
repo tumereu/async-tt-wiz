@@ -15882,7 +15882,9 @@ internal class Sentences(
             // ("Counter target spell unless its controller pays {1}. That player discards a card.")
             val players = if (m.groupValues[1] == "That player") (if (context.event == null) context.lastPlayer ?: context.lastTargetController() else null) ?: return null
                 else Filters.players(m.groupValues[1]) ?: return null
-            return listOf(Step.Do(Effect.Discard(players, Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null), filter = ObjectFilter.Any)))
+            // emn chunk 01: "… that player discards two cards at random instead." (CR 701.9b)
+            return listOf(Step.Do(Effect.Discard(players, Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null), filter = ObjectFilter.Any,
+                random = m.groupValues[3].isNotEmpty())))
         }
         if (sentence == "Discard your hand.") return listOf(Step.Do(Effect.Discard(Players.You, objects = Objects.Each(yourHand), count = Value.Fixed(1), filter = ObjectFilter.Any)))
 
@@ -21162,7 +21164,7 @@ internal class Sentences(
         val EXILE_FROM_GRAVEYARD_COST = Regex("""Exile (.+) from your graveyard""")
         val MILL = Regex("""Mill (\w+) cards?\.""")
         val LOSE_LIFE_AND_YOU_GAIN = Regex("""(Each opponent|Each player) loses (\d+) life(?: and you gain (\d+) life)?\.""")
-        val PLAYERS_DISCARD = Regex("""(Each opponent|Each player|That player) discards (\w+) cards?\.""") // isd chunk 07: that player
+        val PLAYERS_DISCARD = Regex("""(Each opponent|Each player|That player) discards (\w+) cards?( at random)?\.""") // isd chunk 07: that player
         // chunk 31
         val YOU_MAY_WHEN_YOU_DO = Regex("""(?:Then you|You) may (.+?)\. When you do, (.+)""")
         val PUT_IT = Regex("""Put (?:it|that card) (onto the battlefield|into your hand)\.""")

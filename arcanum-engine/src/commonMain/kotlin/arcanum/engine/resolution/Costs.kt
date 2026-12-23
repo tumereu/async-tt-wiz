@@ -115,7 +115,7 @@ internal object Costs {
             is CostPart.GetCounters -> true
             is CostPart.Loyalty -> scope.value(part.amount) >= 0 ||
                 (scope.self?.let { state.obj(it)?.counters(CounterKind.Loyalty) } ?: 0) >= -scope.value(part.amount)
-            is CostPart.Mill -> state.player(payer).library.size >= scope.value(part.count)
+            is CostPart.Mill -> state.cardsIn(Zone.Library, payer).size >= scope.value(part.count)
             // mkm fix: only a choice the source keeps can be revealed (CR 118.3)
             is CostPart.RevealChoice -> scope.self?.let { state.obj(it) }?.linked?.get(arcanum.engine.query.GrantedMemory.ownKey(scope.names, part.key)) != null
             is CostPart.OneOf -> part.options.any { canPay(scope, payer, it) }
@@ -129,7 +129,7 @@ internal object Costs {
                 // ecl: CR 701.68b: blighting needs a creature to put the counters on
                 is arcanum.api.KeywordAction.Blight -> Effects.blightable(scope, payer).isNotEmpty()
                 // CR 701.59b: collecting evidence needs that total mana value in the graveyard
-                is arcanum.api.KeywordAction.CollectEvidence -> state.player(payer).graveyard
+                is arcanum.api.KeywordAction.CollectEvidence -> state.cardsIn(Zone.Graveyard, payer)
                     .sumOf { scope.eval().property(arcanum.api.NumericProperty.ManaValue, it) } >= scope.value(action.amount)
                 else -> true
             }
@@ -392,11 +392,11 @@ internal object Costs {
     private fun pool(scope: Scope, payer: PlayerId, zone: Zone, filter: arcanum.api.ObjectFilter? = null): List<ObjectId> {
         val state = scope.act.state
         if (zone != Zone.Battlefield && filter != null && namesOwner(filter))
-            return if (zone == Zone.Exile || zone == Zone.Stack || zone == Zone.Command) state.zone(zone, null) else state.players.flatMap { state.zone(zone, it.id) }
+            return if (zone == Zone.Exile || zone == Zone.Stack || zone == Zone.Command) state.cardsIn(zone, null) else state.players.flatMap { state.cardsIn(zone, it.id) }
         return when (zone) {
             Zone.Battlefield -> state.battlefield.filter { scope.eval().controllerOf(it) == payer }
-            Zone.Exile, Zone.Stack, Zone.Command -> state.zone(zone, null).filter { state.obj(it)?.owner == payer }
-            else -> state.zone(zone, payer)
+            Zone.Exile, Zone.Stack, Zone.Command -> state.cardsIn(zone, null).filter { state.obj(it)?.owner == payer }
+            else -> state.cardsIn(zone, payer)
         }
     }
 
@@ -414,7 +414,7 @@ internal object Costs {
     }
 
     private fun randomFromHand(scope: Scope, payer: PlayerId, n: Int): List<ObjectId> {
-        val hand = scope.act.state.player(payer).hand
+        val hand = scope.act.state.cardsIn(Zone.Hand, payer)
         if (hand.size <= n) return hand
         return (scope.act.random(payer, scope.self, RandomKind.Objects(hand, n)) as Answer.RandomObjects).chosen
     }

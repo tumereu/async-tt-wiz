@@ -154,6 +154,18 @@ data class GameState internal constructor(
         Zone.Outside -> player(requireNotNull(owner) { "outside needs an owner" }).outside
     }
 
+    /** The cards in a hand, library, graveyard or exile, in the order of [zone]: neither a token that left the battlefield, which is there until
+     * state-based actions are next checked (CR 108.2b, 111.7), nor a copy of a card (CR 109.1, 723.3c), is a card there (CR 109.2a). Any other
+     * zone as it is: its objects needn't be cards. */
+    internal fun cardsIn(zone: Zone, owner: PlayerId?): List<ObjectId> {
+        val ids = zone(zone, owner)
+        if (zone == Zone.Battlefield || zone == Zone.Stack || zone == Zone.Command) return ids
+        return if (ids.all { isCard(it) }) ids else ids.filter { isCard(it) }
+    }
+
+    /** Whether [id], in a zone other than the battlefield, the Stack or the command zone, is a card ([cardsIn]). */
+    internal fun isCard(id: ObjectId): Boolean = objects[id]?.let { !it.token && !it.copyOfCard } ?: true
+
     /** The objects (cards, tokens, Stack-only items excluded) of a zone, in its order. */
     fun objectsIn(zone: Zone, owner: PlayerId? = null): List<GameObject> =
         if (owner == null && zone.perPlayer) players.flatMap { p -> zone(zone, p.id).mapNotNull { objects[it] } }

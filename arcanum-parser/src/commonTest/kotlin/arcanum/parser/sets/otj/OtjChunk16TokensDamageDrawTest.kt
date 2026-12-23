@@ -49,7 +49,7 @@ class OtjChunk16TokensDamageDrawTest {
         """,
     ) parsesTo abilities(
         triggered(entersSelf, damage(5, toObjects(target("permanent"))), targets = listOf(slot("permanent", and(or(creature, planeswalker), opponents)))),
-        static(Mechanic.TriggersAdditionalTime(event = null, sources = and(legendary, creature, you))),
+        static(Mechanic.TriggersAdditionalTime(event = null, sources = and(legendary, creature, you, permanentFilter))),
     )
 
     // CR 602.1 (activated), 120.3

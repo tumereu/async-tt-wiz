@@ -87,7 +87,7 @@ class RnaChunk07aEffectsTest {
             {T}: The next time target creature adapts this turn, it adapts as though it had no +1/+1 counters on it.
         """,
     ) parsesTo abilities(
-        static(Mechanic.CostChange(ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated, source = and(creature, you)),
+        static(Mechanic.CostChange(ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated, source = and(creature, you, permanentFilter)),
             CostChange.Less(ManaCost.parse("{2}")!!, n(1)), minimum = 1)),
         activated(cost(tap), doing(Effect.ApplyMechanics(listOf(Mechanic.AdaptsAsThoughNoCounters), Affected.Objects(target("creature")), Duration.EndOfTurn,
             uses = 1)), targets = listOf(slot("creature", creature))),

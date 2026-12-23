@@ -338,7 +338,7 @@ class LciChunk08TreasureWardTest {
             modify = listOf(Modification.AsEnters(listOf(Step.Choose(Choice.CreatureType, bind = "type", remember = true, chooser = Players.You)))),
         )), affects = Affected.Objects(Objects.Self)),
         static(Mechanic.SetTypes(addSubtypes = listOf(SubtypeRef.Remembered("type")))),
-        static(Mechanic.TriggersAdditionalTime(null, and(another, creature, you, ObjectFilter.Sub(arcanum.api.SubtypeRef.Remembered("type"))))),
+        static(Mechanic.TriggersAdditionalTime(null, and(another, creature, you, ObjectFilter.Sub(arcanum.api.SubtypeRef.Remembered("type")), permanentFilter))),
     )
 
     // CR 701.14a: the two fight; the counter only if the creature you control entered this turn (checked as it resolves, CR 608.2c)

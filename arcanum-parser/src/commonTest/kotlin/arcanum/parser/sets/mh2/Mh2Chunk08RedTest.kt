@@ -63,7 +63,7 @@ class Mh2Chunk08RedTest {
         ),
     )
 
-    // CR 705.2: each flip is won or lost; CR 508.4: created attacking, not declared as attackers
+    // CR 705.2: each flip is won or lost, 705.3: the three coins flipped together; CR 508.4: created attacking, not declared as attackers
     @Test
     fun goblinSnarerunner() = card(
         name = "Goblin Snarerunner",
@@ -72,10 +72,9 @@ class Mh2Chunk08RedTest {
         text = "Whenever this creature attacks, flip three coins. For each flip you win, create a 1/1 red Goblin creature token that's tapped and attacking.",
         pt = "4/2",
     ) parsesTo abilities(
-        triggered(attacksSelf, Step.Repeat(n(3), listOf(
-            doing(Effect.FlipCoin(Players.You, bind = "flip")),
-            Step.If(Condition.WonFlip("flip"), then = listOf(create(creatureToken("Goblin", listOf(Color.Red), 1, 1), tapped = true, attacking = AttackTarget.Chosen))),
-        ))),
+        triggered(attacksSelf,
+            doing(Effect.FlipCoin(Players.You, bind = "flips", count = n(3))),
+            create(creatureToken("Goblin", listOf(Color.Red), 1, 1), count = Value.FlipsWon("flips"), tapped = true, attacking = AttackTarget.Chosen)),
     )
 
     // CR 603.4: delirium checked as it triggers and resolves; the defending player's creatures

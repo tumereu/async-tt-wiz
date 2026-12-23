@@ -168,8 +168,9 @@ sealed interface EventPattern {
     // ltr chunk 12
     /** A permanent matching [objects] phases in (CR 702.26c). Role object: the permanent. */
     @Serializable @SerialName("phase-in") data class PhaseIn(val objects: ObjectFilter) : EventPattern
-    /** A creature attacks; [alone] for "attacks alone"; [target] narrows what it attacks. Roles object (the attacker),
-     * defender (a planeswalker or battle attacked); [Players.EventPlayer] is the player attacked. */
+    /** A creature attacks; [alone] for "attacks alone" (the only creature declared as an attacker, CR 506.5), with a [target] of players
+     * only "attacks a player alone" (no other creature declared attacking that player, CR 506.6); [target] narrows what it attacks. Roles
+     * object (the attacker), defender (a planeswalker or battle attacked); [Players.EventPlayer] is the player attacked. */
     @Serializable @SerialName("attack") data class Attack(
         val attacker: ObjectFilter, val alone: Boolean = false, val target: RecipientFilter? = null,
         // gtc chunk 01

@@ -238,7 +238,7 @@ internal object Filters {
         WITHOUT_A_NAME.matchEntire(phrase)?.let { m -> return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.HasName)) }
         // dsk chunk 08: "an instant or sorcery spell that targets only a single creature you control" (CR 115.7)
         TARGETS_ONLY_A_SINGLE.matchEntire(phrase)?.let { m ->
-            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.SingleTarget(noun(m.groupValues[2]) ?: return null))
+            return all(noun(m.groupValues[1]) ?: return null, ObjectFilter.SingleTarget(noun(m.groupValues[2]) ?: return null, distinct = true)) // cr 05: CR 115.9c
         }
         // stx chunk 05: Killian, Ink Duelist: "spells you cast that target a creature" (any of its targets, CR 115.1)
         SPELLS_THAT_TARGET.matchEntire(phrase)?.let { m ->

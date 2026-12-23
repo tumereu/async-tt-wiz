@@ -169,26 +169,59 @@ internal object Costs {
      * matching symbols, and generic mana for what the cost doesn't have (118.7b–d); Phyrexian by one mana of its colour
      * (118.7f); snow by generic (118.7g). The cost's mana, every symbol counted, never goes below [minimum] by taking off generic mana
      * ("This effect can't reduce the mana in that cost to less than one mana": {1}{U} reduced by {1} is {U}, {1} stays {1}).
+     * cr 05: the cost's hybrid and Phyrexian symbols are announced before reductions apply (CR 601.2b, 601.2f, 118.13a), as the
+     * payer would: a coloured reduction takes a symbol that can be paid with its colour, generic reductions the generic halves of
+     * {2/W}-like symbols; a hybrid reduction's half is the payer's (118.7e), kept open where either half would leave a different symbol.
      */
     fun reduce(cost: ManaCost, reduction: ManaCost, minimum: Int = 0): ManaCost {
         val symbols = cost.symbols.toMutableList()
         var genericOff = 0
+        fun genericLeft() = symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 } - genericOff
+        fun off(i: Int): Boolean = (i >= 0).also { if (it) symbols.removeAt(i) }
+        // One mana of [color] off: a symbol of that colour, else one announced as it: a {2/W}-like or a hybrid one (paying its other
+        // half would leave as much to pay or more), a Phyrexian one when there's no generic mana to take off instead (2 life would pay it)
+        fun colorOff(color: arcanum.api.Color): Boolean = off(symbols.indexOf(ManaSymbol.Colored(color))) ||
+            off(symbols.indexOfFirst { it is ManaSymbol.GenericHybrid && it.color == color }) ||
+            off(symbols.indexOfFirst { it is ManaSymbol.Hybrid && (it.first == color || it.second == color) }) ||
+            off(symbols.indexOfFirst { it is ManaSymbol.ColorlessHybrid && it.color == color }) ||
+            genericLeft() <= 0 && off(symbols.indexOfFirst { it == ManaSymbol.Phyrexian(color) ||
+                it is ManaSymbol.PhyrexianHybrid && (it.first == color || it.second == color) })
+        fun colorlessOff(): Boolean = off(symbols.indexOf(ManaSymbol.Colorless)) || off(symbols.indexOfFirst { it is ManaSymbol.ColorlessHybrid })
+        // CR 118.7e: the payer chooses a half; when the cost has a symbol for each, one of them stays, which one still open
+        fun eitherOff(a: ManaSymbol, b: ManaSymbol, both: ManaSymbol, aOff: () -> Boolean, bOff: () -> Boolean) {
+            val ia = symbols.indexOf(a)
+            val ib = symbols.indexOf(b)
+            when {
+                ia >= 0 && ib >= 0 -> { symbols[minOf(ia, ib)] = both; symbols.removeAt(maxOf(ia, ib)) }
+                off(ia) || off(ib) -> {}
+                aOff() || bOff() -> {}
+                else -> genericOff += 1
+            }
+        }
         reduction.symbols.forEach { r ->
             when (r) {
                 is ManaSymbol.Generic -> genericOff += r.amount
-                is ManaSymbol.Colored, ManaSymbol.Colorless -> {
-                    val i = symbols.indexOf(r)
-                    if (i >= 0) symbols.removeAt(i) else genericOff += 1
-                }
-                is ManaSymbol.Phyrexian -> {
-                    val i = symbols.indexOfFirst { it == ManaSymbol.Colored(r.color) || it == r }
-                    if (i >= 0) symbols.removeAt(i) else genericOff += 1
-                }
-                // msh: CR 118.7e: the payer chooses a half; the same hybrid symbol, then a symbol of either colour, then generic
-                is ManaSymbol.Hybrid -> {
-                    val i = symbols.indexOf(r).takeIf { it >= 0 }
-                        ?: symbols.indexOfFirst { it == ManaSymbol.Colored(r.first) || it == ManaSymbol.Colored(r.second) }
-                    if (i >= 0) symbols.removeAt(i) else genericOff += 1
+                is ManaSymbol.Colored -> if (!colorOff(r.color)) genericOff += 1
+                ManaSymbol.Colorless -> if (!colorlessOff()) genericOff += 1
+                // CR 118.7f: one mana of its colour: a symbol of that colour, then the same Phyrexian symbol
+                is ManaSymbol.Phyrexian -> if (!off(symbols.indexOf(ManaSymbol.Colored(r.color))) && !off(symbols.indexOf(r)) && !colorOff(r.color)) genericOff += 1
+                // msh: CR 118.7e: the payer chooses a half ({W}{W/U} less {W/U} is {W/U})
+                is ManaSymbol.Hybrid -> eitherOff(ManaSymbol.Colored(r.first), ManaSymbol.Colored(r.second), r, { colorOff(r.first) }, { colorOff(r.second) })
+                is ManaSymbol.PhyrexianHybrid -> if (!off(symbols.indexOf(r))) eitherOff(ManaSymbol.Colored(r.first), ManaSymbol.Colored(r.second),
+                    ManaSymbol.Hybrid(r.first, r.second), { colorOff(r.first) }, { colorOff(r.second) })
+                is ManaSymbol.ColorlessHybrid -> if (!off(symbols.indexOf(r))) eitherOff(ManaSymbol.Colorless, ManaSymbol.Colored(r.color), r,
+                    { colorlessOff() }, { colorOff(r.color) })
+                // CR 118.7e: the generic half takes its number of generic mana off; with a symbol of its colour and generic mana in the cost,
+                // either half leaves a different cost: that symbol becomes {N/C} for the N generic taken off
+                is ManaSymbol.GenericHybrid -> if (!off(symbols.indexOf(r))) {
+                    val i = symbols.indexOf(ManaSymbol.Colored(r.color))
+                    val k = minOf(genericLeft(), r.amount)
+                    when {
+                        i >= 0 && k > 0 -> { symbols[i] = ManaSymbol.GenericHybrid(k, r.color); genericOff += k }
+                        off(i) -> {}
+                        genericLeft() > 0 -> genericOff += r.amount
+                        !colorOff(r.color) -> genericOff += r.amount
+                    }
                 }
                 else -> genericOff += 1
             }
@@ -197,7 +230,17 @@ internal object Costs {
         val rest = symbols.filterNot { it is ManaSymbol.Generic }
         // woe chunk 08: "can't reduce the mana in that cost to less than one mana": the other symbols count toward the minimum
         val left = maxOf(minOf(generic, (minimum - rest.size).coerceAtLeast(0)), generic - genericOff)
-        return ManaCost((if (left > 0) listOf(ManaSymbol.Generic(left)) else emptyList()) + rest)
+        // cr 05: generic mana taken off beyond the cost's own comes off the generic halves of {2/W}-like symbols, announced so
+        var extra = genericOff - (generic - left)
+        var count = left + rest.size
+        val lowered = rest.mapNotNull { s ->
+            if (s !is ManaSymbol.GenericHybrid || extra <= 0) return@mapNotNull s
+            val take = minOf(extra, s.amount - (if (count - 1 < minimum) 1 else 0))
+            if (take <= 0) return@mapNotNull s
+            extra -= take
+            if (s.amount == take) null.also { count -= 1 } else ManaSymbol.GenericHybrid(s.amount - take, s.color)
+        }
+        return ManaCost((if (left > 0) listOf(ManaSymbol.Generic(left)) else emptyList()) + lowered)
     }
 
     /** dmu: a reduction that "reduces only the amount of [colour] mana you pay": each coloured symbol takes off one mana of its colour (a

@@ -193,7 +193,8 @@ class Mh2Chunk07RedTest {
             counters(Objects.Self), damage(powerOf(Objects.Self), toAny), targets = listOf(anyTarget)),
     )
 
-    // CR 115.7: the spell and its copy get new targets at random, none of them you or a permanent you control
+    // CR 115.7: the spell and its copy get new targets at random, none of them you or a permanent you control; "targets only a single"
+    // counts the different objects and players targeted (CR 115.9c, reaudit cr 05)
     @Test
     fun cooksKiss() = card(
         name = "Cook's Kiss",
@@ -206,7 +207,7 @@ class Mh2Chunk07RedTest {
             doing(Effect.CopySpell(target("spell"), Players.You, newTargets = false, bind = "copy")),
             doing(Effect.ChangeTargets(Objects.Union(listOf(target("spell"), Objects.Bound("copy"))), Players.You, optional = false, atRandom = true,
                 notTo = RecipientFilter(objects = and(permanentFilter, you), players = PlayerFilter.You))),
-            targets = listOf(slot("spell", and(spellFilter, ObjectFilter.SingleTarget(permanentFilter, players = PlayerFilter.Any))))),
+            targets = listOf(slot("spell", and(spellFilter, ObjectFilter.SingleTarget(permanentFilter, players = PlayerFilter.Any, distinct = true))))),
     )
 
     @Test

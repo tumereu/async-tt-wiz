@@ -206,7 +206,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
      * (its targets couldn't be kept apart).
      */
     val spliceable: List<Spliceable> by lazy {
-        if (!isSpell || byEffect || overloaded || fused) return@lazy emptyList()
+        // cr 03: a fused split spell too (CR 702.102b, 709.4d: an instant or sorcery spell when its halves are)
+        if (!isSpell || byEffect || overloaded) return@lazy emptyList()
         val e = plain.evaluator(player, self = itemId)
         val main = spellAbilities().flatMap { (it.ability as Ability.Spell).instructions.targets.map { t -> t.name } }.toMutableSet()
         plain.state.player(player).hand.filter { it != itemId }.mapNotNull { id ->
@@ -292,7 +293,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     }
 
     /** mid chunk 10: the keyword of the alternative cost or keyword permission (disturb, flashback) the spell is cast for, as it will be recorded
-     * once paid; null for none, and for those that change what the spell is (prototype, bestow: tested apart, CR 601.3e). */
+     * once paid; null for none. cr 03: one that changes what the spell is too (bestow, prototype): its targets, total cost and the mana spent
+     * on it are determined for the Aura or prototyped spell (CR 702.103b, 719.3b, 601.2c, f-h). */
     private fun provisionalAlternative(): arcanum.api.KeywordKind? {
         if (!isSpell) return null
         // a permission from a keyword names it: printed on the card's face the cast started from (a disturbed spell is its back face by now)
@@ -300,7 +302,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             if (root.card != null) null
             else (base.obj(itemId)?.definition?.faces?.getOrNull(root.face)?.abilities?.getOrNull(root.index) as? arcanum.api.Keyword)?.kind
         } ?: return null
-        return keyword.takeUnless { it == arcanum.api.Keyword.Prototype.Kind || it == arcanum.api.Keyword.Bestow.Kind }
+        return keyword
     }
 
     /** mkm: the card's own optional additional costs chosen so far, as they will be recorded once paid. */
@@ -355,8 +357,11 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         // targets are its own (as two modes, so a slot name both use is kept apart, CR 700.2d)
         if (fused) {
             val halves = spellAbilities().map { (it.ability as Ability.Spell).instructions }
+            // cr 03, CR 702.47b, c: the text of the cards spliced onto it follows both halves'
+            val added = spliced.map { it.instructions }
             return Instructions(modes = arcanum.api.Modes(halves.map { arcanum.api.Mode(it) }, min = halves.size, max = halves.size, chooser = arcanum.api.Players.You),
-                announced = halves.flatMap { it.announced }.distinct())
+                targets = added.flatMap { it.targets }, steps = added.flatMap { it.steps },
+                announced = (halves + added).flatMap { it.announced }.distinct(), replacements = added.flatMap { it.replacements })
         }
         // CR 702.47b, c: the spliced cards' text follows the spell's own
         val all = spellAbilities().map { (it.ability as Ability.Spell).instructions } + spliced.map { it.instructions }

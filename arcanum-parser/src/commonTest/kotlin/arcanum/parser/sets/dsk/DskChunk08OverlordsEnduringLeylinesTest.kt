@@ -419,7 +419,7 @@ class DskChunk08OverlordsEnduringLeylinesTest {
             trigger = Trigger.On(EventPattern.Cast(ObjectFilter.And(listOf(
                 ObjectFilter.Or(listOf(ObjectFilter.Type(CardType.Instant), ObjectFilter.Type(CardType.Sorcery))),
                 ObjectFilter.Category(ObjectCategory.Spell),
-                ObjectFilter.SingleTarget(creatureYouControl),
+                ObjectFilter.SingleTarget(creatureYouControl, distinct = true), // reaudit cr 05: different objects targeted (CR 115.9c)
             )), by = PlayerFilter.You)),
             instructions = Instructions(steps = listOf(Step.Do(Effect.CopySpell(Objects.EventObject(EventRole.Object), controller = Players.You, newTargets = true)))),
         ),

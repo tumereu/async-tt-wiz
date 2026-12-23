@@ -150,7 +150,8 @@ internal object Mana {
         val o = snap.state.obj(id) ?: return "no such object"
         val ov = snap.view[id] ?: return "no such object"
         val instantOrSorcery = ov.characteristics?.let { it.isType(CardType.Instant) || it.isType(CardType.Sorcery) } == true
-        if (o.zone !in Functioning.zones(ability, instantOrSorcery)) return "it doesn't work from ${o.zone} (CR 113.6)"
+        // cr 05: an emblem's abilities function in the command zone, its activated ones too (CR 114.4, 113.6p)
+        if (o.zone != Zone.Command && o.zone !in Functioning.zones(ability, instantOrSorcery)) return "it doesn't work from ${o.zone} (CR 113.6)"
         val controller = snap.board.controller(id) ?: o.owner
         // m21 fixes: a granted ability's condition reads its granter's choices (CR 607.1a, 607.2d)
         val eval = snap.evaluator(controller, self = id, names = arcanum.engine.query.GrantedMemory.names(snap.state, id, instance.origin))
@@ -187,7 +188,7 @@ internal object Mana {
         val o = snap.state.obj(id) ?: return false
         val ov = snap.view[id] ?: return false
         val instantOrSorcery = ov.characteristics?.let { it.isType(CardType.Instant) || it.isType(CardType.Sorcery) } == true
-        if (o.zone !in Functioning.zones(ability, instantOrSorcery)) return false
+        if (o.zone != Zone.Command && o.zone !in Functioning.zones(ability, instantOrSorcery)) return false // cr 05: CR 114.4, 113.6p
         val controller = snap.board.controller(id) ?: o.owner
         val eval = snap.evaluator(controller, self = id)
         if (!eval.matches(ability.rules.activatedBy, player)) return false

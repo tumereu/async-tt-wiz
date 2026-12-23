@@ -20,7 +20,7 @@ class TargetPromptTest {
         assertEquals("choose any target", targetPrompt(targets("any"), "any target"))
     }
 
-    // STK-262 (owner, 2026-12-23): which target "change a target of target spell or ability to this creature" changes asks in the card's
+    // STK-264 (owner, 2026-12-23): which target "change a target of target spell or ability to this creature" changes asks in the card's
     // words, with what it changes to (the card doing it), never by the choice's slot ("Choose target to change"); a phrase of the spell
     // whose target changes doesn't make it another question
     @Test fun theChoiceOfWhichTargetChangesSaysWhatItChangesTo() {
@@ -31,7 +31,7 @@ class TargetPromptTest {
         assertEquals("Choose the target to change to Lure Mite", TablePick.Targets(change, changeTo = "Lure Mite").title)
     }
 
-    // STK-262: without the name of what it changes to, the stand-in is reported as a fault (owner rule 2026-11-11: placeholder text)
+    // STK-264: without the name of what it changes to, the stand-in is reported as a fault (owner rule 2026-11-11: placeholder text)
     @Test fun aChangedTargetWithoutWhatItChangesToIsAFault() {
         val reported = mutableListOf<org.asyncttwiz.protocol.Fault>()
         val sink = org.asyncttwiz.protocol.Faults.sink

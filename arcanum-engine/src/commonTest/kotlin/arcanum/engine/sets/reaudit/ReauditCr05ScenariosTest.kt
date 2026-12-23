@@ -101,7 +101,7 @@ class ReauditCr05ScenariosTest {
     }
 
     // CR 115.7b: the choice of which target changes is the slot a host knows it by (Decision.Targets.CHANGED_TARGET), asked about the
-    // spell whose target changes while the Mite's ability resolves, so a host names what the target changes to (STK-262)
+    // spell whose target changes while the Mite's ability resolves, so a host names what the target changes to (STK-264)
     @Test
     fun theChoiceOfWhichTargetChangesSaysWhatItChangesTo() = scenario(players = 3) {
         alice.battlefield(elf, bear, lureMite, "Island")

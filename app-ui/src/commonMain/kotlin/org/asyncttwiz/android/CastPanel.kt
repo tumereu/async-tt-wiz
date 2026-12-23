@@ -984,7 +984,7 @@ fun targetTitle(d: Decision.Targets, phrase: String? = null, changeTo: String? =
  * STK-047 (owner rule, 2026-12-04: card-derived prompts use the card's own wording): what a pick of targets asks, "choose" and
  * the card's own [phrase] for the slot (the parser's span of it in the text: "another target player", "target creature you
  * don't control"); only where the text has no phrase for it (a keyword's target, "Equip") from the slot's name, which is logged.
- * STK-262 (owner, 2026-12-23): which target "change a target of target spell or ability to this creature" changes says what it
+ * STK-264 (owner, 2026-12-23): which target "change a target of target spell or ability to this creature" changes says what it
  * changes to, [changeTo] (the card doing it): "choose the target to change to Lure Mite".
  */
 fun targetPrompt(d: Decision.Targets, phrase: String? = null, changeTo: String? = null): String {

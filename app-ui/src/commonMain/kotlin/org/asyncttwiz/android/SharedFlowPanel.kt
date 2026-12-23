@@ -606,7 +606,7 @@ private fun faceName(play: TableBoard, card: PlayCard): String? =
         ?.let { faces -> faces.singleOrNull { it.faceId == card.faceId } ?: faces.firstOrNull() }?.shownName
 
 /**
- * STK-262 (owner, 2026-12-23): what "change a target of target spell or ability to this creature" changes a target to, by name, for
+ * STK-264 (owner, 2026-12-23): what "change a target of target spell or ability to this creature" changes a target to, by name, for
  * [decision], the choice of which target changes ([Decision.Targets.CHANGED_TARGET]): the source of the ability resolving (CR 115.7b),
  * as the viewer may see it; null for any other decision.
  */

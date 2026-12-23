@@ -30,7 +30,7 @@ sealed interface TablePick {
     /** [prompt] in the card's own words ([title]). */
     fun prompt(phrase: String?): String = prompt
 
-    /** [changeTo] (STK-262): for the choice of which target "change a target of target spell or ability to this creature" changes, the
+    /** [changeTo] (STK-264): for the choice of which target "change a target of target spell or ability to this creature" changes, the
      * name of what it changes to. */
     data class Targets(override val decision: Decision.Targets, val payable: List<TargetRef>? = null, val changeTo: String? = null) : TablePick {
         override val options: List<TargetRef> get() = payable ?: decision.options

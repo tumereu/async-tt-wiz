@@ -186,7 +186,7 @@ class TdmChunk04BeholdAndDragonsTest {
     ) parsesTo abilities(
         Keyword.Flying,
         Ability.Static(
-            mechanics = listOf(Mechanic.CantActivate(abilities = ObjectFilter.AbilityOf(source = or(artifact, creature, planeswalker)))),
+            mechanics = listOf(Mechanic.CantActivate(abilities = ObjectFilter.AbilityOf(source = and(or(artifact, creature, planeswalker), permanentFilter)))),
             affects = Affected.Players(players = Players.Each(filter = PlayerFilter.Any)),
         ),
     )

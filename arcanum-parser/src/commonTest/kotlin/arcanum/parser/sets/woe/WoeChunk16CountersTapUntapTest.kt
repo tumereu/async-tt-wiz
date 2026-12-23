@@ -244,7 +244,7 @@ class WoeChunk16CountersTapUntapTest {
             {T}: Exile target card from a graveyard. When a creature card is exiled this way, put a +1/+1 counter on target creature you control.
         """,
     ) parsesTo abilities(
-        playerStatic(Mechanic.SpendManaAsAnyColor(onlyFor = ObjectFilter.AbilityOf(source = creatureYouControl))),
+        playerStatic(Mechanic.SpendManaAsAnyColor(onlyFor = ObjectFilter.AbilityOf(source = and(creatureYouControl, permanentFilter)))),
         static(Mechanic.GainAbilitiesOf(Objects.Where(Objects.Remembered("exiled"), creature)),
             affects = Objects.Each(and(creatureYouControl, ObjectFilter.HasCounter(p1p1, atLeast = 1)))),
         activated(cost(tap),

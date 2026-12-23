@@ -2093,7 +2093,8 @@ internal class Sentences(
         // triggers an additional time only if the condition holds as it triggers: the static ability's condition, CR 603.2d, 604.1)
         TRIGGERS_ADDITIONAL_TIME.matchEntire(line)?.let { m ->
             val condition = if (m.groupValues[2].isEmpty()) null else Conditions.condition(m.groupValues[2], self) ?: return null
-            return Ability.Static(listOf(Mechanic.TriggersAdditionalTime(null, Filters.noun(m.groupValues[1]) ?: return null)), affects = Affected.Objects(Objects.Self),
+            // m19 sweep: "of a creature you control" is a creature permanent's (CR 109.2), not a cycled creature card's
+            return Ability.Static(listOf(Mechanic.TriggersAdditionalTime(null, Filters.abilitySource(m.groupValues[1]) ?: return null)), affects = Affected.Objects(Objects.Self),
                 condition = condition)
         }
         // "[If …, ]you may [cost] rather than pay this spell's mana cost." (CR 118.9)
@@ -2310,7 +2311,8 @@ internal class Sentences(
         }
         // chunk 21: "You may spend mana as though it were mana of any color to activate abilities of creatures you control."
         SPEND_AS_ANY_COLOR_TO_ACTIVATE.matchEntire(line)?.let { m ->
-            val sources = Filters.noun(m.groupValues[1]) ?: return null
+            // m19 sweep: of creature permanents (CR 109.2)
+            val sources = Filters.abilitySource(m.groupValues[1]) ?: return null
             return Ability.Static(listOf(Mechanic.SpendManaAsAnyColor(onlyFor = ObjectFilter.AbilityOf(source = sources))),
                 affects = arcanum.api.Affected.Players(Players.You))
         }
@@ -6960,7 +6962,7 @@ internal class Sentences(
         Xln.CANT_CAST_OR_ACTIVATE_ABILITIES_OF.matchEntire(line)?.let { m ->
             val cast = line("${m.groupValues[1]} can't cast ${m.groupValues[2]}.") as? Ability.Static ?: return@let
             if (cast.mechanics.singleOrNull() !is Mechanic.CantCast || cast.condition != null) return@let
-            val sources = Filters.noun(m.groupValues[3]) ?: return@let
+            val sources = Filters.abilitySource(m.groupValues[3]) ?: return@let
             return cast.copy(mechanics = cast.mechanics + Mechanic.CantActivate(ObjectFilter.AbilityOf(source = sources)))
         }
         // xln chunk 03: Kopala, "Abilities your opponents activate that target a Merfolk you control cost {2} more to activate." (the ability's
@@ -15783,8 +15785,10 @@ internal class Sentences(
         // same kinds for both; mana abilities too, CR 106.6, 602.1)
         Znr.CAST_SPELL_OR_ACTIVATE_ABILITY_OF_SAME.matchEntire(text)?.takeIf { it.groupValues[1] == it.groupValues[2] }?.let { m ->
             val kind = Filters.noun(m.groupValues[1]) ?: return null
+            // m19 sweep: "an ability of a Cleric" without "source" is a Cleric permanent's (CR 109.2)
+            val source = if (text.endsWith(" source")) kind else Filters.abilitySourceOf(m.groupValues[2], kind)
             return ObjectFilter.Or(listOf(Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), kind),
-                ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated, source = kind)))
+                ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated, source = source)))
         }
         Mid.PAY_KEYWORD_COST_OR.matchEntire(text)?.let { m ->
             val kind = when (m.groupValues[1]) { "disturb" -> arcanum.api.Keyword.Disturb.Kind; "flashback" -> arcanum.api.Keyword.Flashback.Kind; else -> return null }
@@ -18038,7 +18042,9 @@ internal class Sentences(
                 val name = if (dying) "sacrificed" else EVENT_OBJECT
                 val outer = context.it
                 context.it = Objects.Bound(name)
-                val inner = effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".", context) ?: run { context.it = outer; return null }
+                // m19 sweep: as below, what the delayed effect binds ("exiled") exists only as it resolves, so a later sentence's "it" is still
+                // the event's object (CR 603.7c)
+                val inner = try { effect(m.groupValues[1].replaceFirstChar { it.uppercase() } + ".", context) } finally { context.it = outer } ?: return null
                 return listOf(Step.Bind(if (dying) Objects.EventObject(EventRole.After) else eventObject!!, name), Step.Do(Effect.CreateDelayedTrigger(
                     arcanum.api.Trigger.On(EventPattern.StepBegins(step, whose = PlayerFilter.Any)), Instructions(steps = inner))))
             }
@@ -24289,7 +24295,8 @@ internal class Sentences(
         // one chunk 09: "… of Equipment you control that target this creature": only abilities targeting this object (CR 115.1)
         // mkm chunk 02: "… This effect can't reduce the mana in that cost to less than one mana."
         Tmt.ACTIVATED_ABILITIES_COST_LESS.matchEntire(line)?.let { m ->
-            val sources = Filters.noun(m.groupValues[1]) ?: return null
+            // m19 sweep: "of creatures you control" are creature permanents', not a creature card's cycling in the hand (CR 109.2)
+            val sources = Filters.abilitySource(m.groupValues[1]) ?: return null
             val abilities = ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated, source = sources)
             val what = when {
                 m.groupValues[2].isEmpty() -> abilities
@@ -25110,7 +25117,8 @@ internal class Sentences(
             // bro chunk 06: "or activate abilities of artifacts, creatures, or enchantments" (mana abilities too, CR 602.5)
             val activate = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { list ->
                 val sources = list.split(LazyRegexes.OR_LIST).map { Filters.noun(it.removeSuffix("s")) ?: return null }
-                Mechanic.CantActivate(ObjectFilter.AbilityOf(source = if (sources.size == 1) sources.single() else ObjectFilter.Or(sources)))
+                // m19 sweep: of permanents, so cycling a creature card stays possible (CR 109.2)
+                Mechanic.CantActivate(ObjectFilter.AbilityOf(source = Filters.abilitySourceOf(list, if (sources.size == 1) sources.single() else ObjectFilter.Or(sources))))
             }
             return Ability.Static(listOfNotNull(Mechanic.CantCast(ObjectFilter.Any), activate), affects = Affected.Players(Players.Each(PlayerFilter.Opponent)),
                 condition = arcanum.api.Condition.YourTurn)
@@ -36279,7 +36287,7 @@ internal class Sentences(
         }
         // ecl chunk 15: "If a triggered ability of another Elemental you control triggers, it triggers an additional time." (CR 603.2d)
         Ecl.TRIGGERS_ADDITIONAL_TIME.matchEntire(line)?.let { m ->
-            val sources = Filters.noun(m.groupValues[1]) ?: return null
+            val sources = Filters.abilitySource(m.groupValues[1]) ?: return null // m19 sweep: a permanent's (CR 109.2)
             return Ability.Static(listOf(Mechanic.TriggersAdditionalTime(null, sources)), affects = eclSelfOnly)
         }
         // ecl chunk 14: "Enchanted land is the chosen color." (layer 5)
@@ -39477,7 +39485,9 @@ internal class Sentences(
         // tdm chunk 06: "Activated abilities of artifacts, creatures, and planeswalkers can't be activated." (CR 602.5)
         Tdm.ACTIVATED_ABILITIES_OF_LIST_CANT.matchEntire(line)?.let { m ->
             val items = m.groupValues[1].split(LazyRegexes.AND_LIST).map { Filters.noun(it.removeSuffix("s")) ?: return null }
-            return Ability.Static(listOf(Mechanic.CantActivate(ObjectFilter.AbilityOf(source = ObjectFilter.Or(items)))), affects = Affected.Players(Players.Each(PlayerFilter.Any)))
+            // m19 sweep: of permanents: an artifact or creature card's cycling or unearth stays possible (CR 109.2)
+            return Ability.Static(listOf(Mechanic.CantActivate(ObjectFilter.AbilityOf(source = Filters.abilitySourceOf(m.groupValues[1], ObjectFilter.Or(items))))),
+                affects = Affected.Players(Players.Each(PlayerFilter.Any)))
         }
         // tdm chunk 06: "During your turn, this creature has base power and toughness 5/2." (layer 7b, CR 613.4b)
         Tdm.DURING_YOUR_TURN_BASE_PT.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
@@ -39564,7 +39574,7 @@ internal class Sentences(
         // tdm chunk 02: "If a creature attacking (one chunk 07: or dying) causes a triggered ability of a permanent you control to trigger, that ability
         // triggers an additional time." (CR 603.2d)
         Tdm.ATTACKING_CAUSES_TRIGGER_ADDITIONAL.matchEntire(line)?.let { m ->
-            val sources = Filters.noun(m.groupValues[3].removeArticle()) ?: return null
+            val sources = Filters.abilitySource(m.groupValues[3].removeArticle()) ?: return null // m19 sweep: a permanent's (CR 109.2)
             // trk chunk 09: "If you gaining life causes …" (CR 603.2d)
             if ((m.groupValues[1] == "you") != (m.groupValues[2] == "gaining life")) return null
             val subjects = if (m.groupValues[1] == "you") ObjectFilter.Any else Filters.noun(m.groupValues[1].removeArticle()) ?: return null
@@ -40232,11 +40242,14 @@ internal class Sentences(
 
     /** mh2 chunk 14: a use of restricted mana: "activate abilities of artifacts" (CR 106.6); one chunk 06: "of creatures". */
     private fun mh2SpendUse(use: String): ObjectFilter? = when (use) {
-        "activate abilities of artifacts" -> ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated, source = ObjectFilter.Type(CardType.Artifact))
-        "activate abilities of creatures" -> ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated, source = ObjectFilter.Type(CardType.Creature))
+        // m19 sweep: of permanents, not a creature card's cycling (CR 109.2)
+        "activate abilities of artifacts" -> ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated, source = Filters.abilitySourceOf("artifacts",
+            ObjectFilter.Type(CardType.Artifact)))
+        "activate abilities of creatures" -> ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated, source = Filters.abilitySourceOf("creatures",
+            ObjectFilter.Type(CardType.Creature)))
         // afr chunk 08: "activate abilities of Dragons" (a creature type's objects)
         else -> use.removePrefix("activate abilities of ").takeIf { it != use && it.isNotEmpty() && it[0].isUpperCase() }
-            ?.let { Filters.noun(it) }?.let { ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated, source = it) }
+            ?.let { Filters.abilitySource(it) }?.let { ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated, source = it) }
     }
 
     /** mh2: a value "where X is …" defines. */

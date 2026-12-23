@@ -92,7 +92,7 @@ class WoeChunk07FightMillTreasureTest {
         """,
     ) parsesTo abilities(
         triggered(entersOrAttacksSelf, mill(3), chooseOne(inYourGraveyard(land)), move(Objects.Bound("chosen"), Zone.Battlefield, tapped = true)),
-        static(Mechanic.CostChange(ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = and(land, you)), CostChange.Less(ManaCost.parse("{1}")!!, n(1)))),
+        static(Mechanic.CostChange(ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = and(land, you, permanentFilter)), CostChange.Less(ManaCost.parse("{1}")!!, n(1)))),
         static(pt(1, 1), affects = Objects.Each(and(land, creature, you))),
     )
 

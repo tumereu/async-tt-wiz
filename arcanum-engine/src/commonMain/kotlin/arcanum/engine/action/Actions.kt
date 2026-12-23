@@ -864,7 +864,10 @@ internal object Actions {
         // 119.10), so "whenever you gain life" triggers and "if you would gain life" replacements see each source's gain on its own
         val lifelink = linkedMapOf<ObjectId, Pair<PlayerId, Int>>()
         val lifeLosses = linkedMapOf<PlayerId, MutableList<LifeLoss>>()
-        dealt.forEach { d ->
+        // war chunk 06: the counters one damage event puts or removes (loyalty from a planeswalker dealt damage by several attackers at once,
+        // -1/-1 and poison counters of wither and infect) are one event, so "whenever one or more loyalty counters are removed from …"
+        // triggers once (CR 120.3, 510.2, 603.2c)
+        act.recorder.countersTogether { dealt.forEach { d ->
             val source = board.characteristics(d.source)
             val keywords = source?.keywords.orEmpty().map { it.kind }.toSet()
             // lci sweep: CR 120.3b, d, g: the source's controller gives or puts the counters its damage causes, through the replacements of
@@ -917,7 +920,7 @@ internal object Actions {
                 val controller = board.controller(d.source) ?: return@forEach
                 lifelink[d.source] = controller to ((lifelink[d.source]?.second ?: 0) + d.amount)
             }
-        }
+        } }
         lifeLosses.forEach { (player, losses) -> reduceLife(act, cause, player, losses, byDamage = true) }
         lifelink.values.forEach { (player, amount) -> gainLife(act, cause, player, amount) }
         Replacements.addLinked(act, linked)

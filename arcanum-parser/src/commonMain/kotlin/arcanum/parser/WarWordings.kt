@@ -56,5 +56,21 @@ internal object War {
     // war chunk 05: Narset, Parter of Veils: "Each opponent can't draw more than one card each turn."
     val CANT_DRAW_MORE_THAN_EACH_TURN = Regex("""(Each opponent|Each player|You) can't draw more than (\w+) cards? each turn\.""")
     // war chunk 05: Tamiyo, Collector of Tales: "Spells and abilities your opponents control can't cause you to discard cards or sacrifice permanents."
+    // war chunk 06: Tezzeret, Master of the Bridge: "Put all artifact cards from among them onto the battlefield." after exiling the top cards
+    val PUT_ALL_FROM_AMONG_THEM = Regex("""Put all (.+?) from among them (onto the battlefield|into your hand)\.""")
+    // war chunk 06: Price of Betrayal: "artifact, creature, planeswalker, or opponent" (object kinds, then a player)
+    val OBJECTS_OR_PLAYER = Regex("""([a-z]+(?:, [a-z]+)*),? or (opponent|player)""")
+    // war chunk 06: Storrev, Devkarin Lich: "return to your hand target creature or planeswalker card in your graveyard …" (the object after the
+    // destination)
+    val RETURN_TO_YOUR_HAND_TARGET = Regex("""Return to your hand target ([^.]+?) in your graveyard( that [^.]+)?\.""")
+    // war chunk 06: Gideon's Triumph: "If you control a Gideon planeswalker, that player sacrifices two of those creatures of their choice instead."
+    val IF_THAT_PLAYER_SACRIFICES_N_OF_THOSE_INSTEAD = Regex("""If (.+?), that player sacrifices (\w+) of those (?:creatures|permanents) of their choice instead\.""")
+    // war chunk 06: Single Combat: "Each player chooses a creature or planeswalker they control, then sacrifices the rest."
+    val EACH_CHOOSES_THEN_SACRIFICES_THE_REST = Regex("""Each (opponent|player) chooses (an?) ([^,]+?) they control,? then sacrifices the rest\.""")
+    // war chunk 06: Chandra, Fire Artisan: "one or more loyalty counters are removed from Chandra"
+    val COUNTERS_ARE_REMOVED_FROM = Regex("""one or more (\S+) counters are removed from (.+)""")
+    // war chunk 06: Nissa's Triumph: "Search your library for up to two basic Forest cards. If you control a Nissa planeswalker, instead search your
+    // library for up to three land cards. Reveal those cards, put them into your hand, then shuffle."
+    val SEARCH_IF_INSTEAD_SEARCH_REVEAL_HAND = Regex("""Search your library for (?:up to (\w+)|an?) (.+?)\. If (.+?), instead search your library for (?:up to (\w+)|an?) (.+?)\. Reveal (?:those cards|them|it|that card), put (?:them|it) into your hand, then shuffle\.""")
     val OPPONENTS_CANT_CAUSE_YOU_TO = Regex("""Spells and abilities your opponents control can't cause you to (discard cards|sacrifice permanents)(?: or (discard cards|sacrifice permanents))?\.""")
 }

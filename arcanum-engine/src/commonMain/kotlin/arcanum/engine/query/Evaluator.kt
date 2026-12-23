@@ -342,7 +342,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is ObjectFilter.InZone, is ObjectFilter.AbilityOf, is ObjectFilter.WasCast, is ObjectFilter.WasPaid,
         is ObjectFilter.HasStatus, ObjectFilter.SummoningSick, ObjectFilter.Paired, is ObjectFilter.HasCounter, is ObjectFilter.Targets,
         is ObjectFilter.Blocking, is ObjectFilter.BlockedBy,
-        is ObjectFilter.Attached, is ObjectFilter.ThisTurn -> matches(filter, id) == result
+        is ObjectFilter.Attached, is ObjectFilter.ThisTurn, is ObjectFilter.ThisCombat -> matches(filter, id) == result
         else -> true
     }
 
@@ -674,6 +674,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 toOk && attachmentsOk && toPlayersOk
             }
             is ObjectFilter.ThisTurn -> History.happened(this, filter.event, objectId = id, role = filter.role)
+            is ObjectFilter.ThisCombat -> History.happenedThisCombat(this, filter.event, id, filter.role)
             // tmt: tapped this turn to pay a crew cost of one of the Vehicles (CR 702.122c)
             is ObjectFilter.CrewedThisTurn -> History.crewed(this, id, objects(filter.vehicles).toSet())
             // fin: a Vehicle one of [crew] crewed this turn (CR 702.122b)
@@ -1477,6 +1478,28 @@ internal object History {
     ): Boolean = instances(evaluator, event, turn).any { e ->
         (objectId == null || e.objects.any { (role == null || it.role == role) && objectId in it.ids }) && (player == null || player in e.players)
     }
+
+    /** war chunk 06: whether [event] happened to [objectId] (in [role] when given) during the current combat phase: this turn's events since its
+     * beginning of combat step began (CR 506.1); never outside a combat phase. */
+    fun happenedThisCombat(evaluator: Evaluator, event: arcanum.api.EventPattern, objectId: ObjectId, role: arcanum.api.EventRole?): Boolean {
+        evaluator.board.readingLog()
+        val state = evaluator.board.state
+        if (state.turn.step !in COMBAT_STEPS) return false
+        val events = state.eventsOf(state.turn.number)
+        val began = events.indexOfLast { it is arcanum.engine.change.Change.Step && arcanum.engine.change.Meaning.StepBegan in it.meanings &&
+            it.after.step == arcanum.api.TurnStep.BeginningOfCombat }
+        if (began < 0) return false
+        val back = lastKnown(evaluator)
+        return events.drop(began).any { change ->
+            arcanum.engine.trigger.EventMatcher.instances(back, event, change, history = true).any { e ->
+                e.objects.any { (role == null || it.role == role) && objectId in it.ids }
+            }
+        }
+    }
+
+    /** The steps of a combat phase (CR 506.1). */
+    private val COMBAT_STEPS: Set<arcanum.api.TurnStep> = setOf(arcanum.api.TurnStep.BeginningOfCombat, arcanum.api.TurnStep.DeclareAttackers,
+        arcanum.api.TurnStep.DeclareBlockers, arcanum.api.TurnStep.CombatDamage, arcanum.api.TurnStep.EndOfCombat)
 
     /** How many times [event] happened in [turn] (this turn when null; fra: the previous turn for "last turn"). */
     fun count(evaluator: Evaluator, event: arcanum.api.EventPattern, measure: arcanum.api.Measure, turn: Int? = null): Int {

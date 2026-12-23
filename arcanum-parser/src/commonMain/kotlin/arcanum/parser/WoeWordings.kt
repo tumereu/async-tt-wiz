@@ -33,7 +33,9 @@ internal object Woe {
     // woe chunk 04: "Put the revealed cards onto the battlefield." / "… into your hand." (the cards revealed from among those looked at)
     val PUT_THE_REVEALED_CARDS = Regex("""[Pp]ut the revealed cards (onto the battlefield|into your hand)\.""")
     // woe chunk 04: "target land you control becomes a 3/3 Elemental creature with haste that's still a land" (for good, CR 611.2a; CR 205.1b)
-    val BECOMES_THATS_STILL = Regex("""(.+?) becomes (an? .+?) that's still an? (\w+)\.""")
+    // war chunk 06: Gideon, the Oathsworn: also "… until end of turn" ("Until end of turn, Gideon becomes a 5/5 white Soldier creature that's still a
+    // planeswalker.", read as the sentence with the duration at its end)
+    val BECOMES_THATS_STILL = Regex("""(.+?) becomes (an? .+?) that's still an? (\w+)( until end of turn)?\.""")
     // woe chunk 04: "If a permanent dealt damage by Torch the Tower would die this turn, exile it instead." (a later paragraph about the
     // spell's target, CR 614.1a)
     val IF_DEALT_DAMAGE_BY_WOULD_DIE_EXILE = Regex("""If a (creature|permanent) dealt damage by (.+?) would die this turn, exile it instead\.""")

@@ -289,6 +289,8 @@ class RtrCardsScenariosTest {
         allPass()
         advanceTo(TurnStep.DeclareAttackers, turn = 2)
         bob.attacks(wolf, boar)
+        // CR 603.3b: one ability about two different attackers: Alice orders them
+        answer(Answer.Order(listOf(0, 1)))
         resolveStack()
         expect {
             wolf.power shouldBe 2

@@ -37,7 +37,7 @@ internal object Khm {
     // your graveyard and you control a Giant." (CR 113.6, 603.2)
     val TRIGGERS_ONLY_IF_HERE_OR_IN_GRAVEYARD = Regex("""(.+?\.) This ability triggers only if (.+?) is on the battlefield or if (.+?) is in your graveyard and (.+)\.""")
     // khm chunk 01: "you may exile any number of non-Angel creatures you control until this creature leaves the battlefield." (CR 610.3)
-    val MAY_EXILE_ANY_NUMBER_UNTIL_LEAVES = Regex("""(?:[Yy]ou may e|E)xile any number of (.+?) until (.+?) leaves the battlefield\.""")
+    val MAY_EXILE_ANY_NUMBER_UNTIL_LEAVES = Regex("""(?:[Yy]ou may e|[Ee])xile any number of (.+?) until (.+?) leaves the battlefield\.""")
     // khm chunk 01: "If fewer than two cards were discarded this way, you draw cards equal to the difference."
     val FEWER_DISCARDED_DRAW_DIFFERENCE = Regex("""If fewer than (\w+) cards were discarded this way, you draw cards equal to the difference\.""")
     // khm chunk 01: "Choose target nonlegendary creature. The next time one or more creatures or planeswalkers enter this turn, they enter as copies of

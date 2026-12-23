@@ -454,9 +454,10 @@ internal object Payment {
                     // mkm: an activated ability's cost exiles cards "exiled with" its source: kept as the source's memory as the cost is paid
                     // (CR 607.2a; "Collect evidence 6: …" then "cast a spell from among cards exiled with it")
                     if (!plan.isSpell) recorder.state.obj(plan.sourceId)?.let { source ->
-                        val before = source.linked[it]
+                        val own = arcanum.engine.query.GrantedMemory.ownKey(plan.names, it)
+                        val before = source.linked[own]
                         val linked = NamedValue.Objects(((before as? NamedValue.Objects)?.ids.orEmpty() + after).distinct())
-                        if (linked != before) recorder.record(Change.Memory(plan.sourceId, it, before, linked))
+                        if (linked != before) recorder.record(Change.Memory(plan.sourceId, own, before, linked))
                     }
                 }
             }
@@ -554,8 +555,9 @@ internal object Payment {
             // mkm fix: the secret choice the source keeps is revealed: no longer marked secret
             is CostPart.RevealChoice -> {
                 val o = recorder.state.obj(plan.sourceId) ?: refuse("It's gone")
-                if (o.linked[part.key] == null) refuse("Nothing was chosen")
-                val key = arcanum.engine.state.Secrets.markerKey(part.key)
+                val own = arcanum.engine.query.GrantedMemory.ownKey(plan.names, part.key)
+                if (o.linked[own] == null) refuse("Nothing was chosen")
+                val key = arcanum.engine.state.Secrets.markerKey(own)
                 o.linked[key]?.let { recorder.record(Change.Memory(o.id, key, it, null)) }
             }
             // blb: the chosen player is recorded with the spell's facts as it becomes cast (CR 702.174a)
@@ -613,15 +615,34 @@ internal object Payment {
         return found.distinct()
     }
 
+    /** The [arcanum.api.Condition.AsCast] conditions in [c], wherever they are nested. */
+    private fun asCastIn(c: arcanum.api.Condition): List<arcanum.api.Condition> = when (c) {
+        is arcanum.api.Condition.AsCast -> listOf(c.condition)
+        is arcanum.api.Condition.And -> c.all.flatMap(::asCastIn)
+        is arcanum.api.Condition.Or -> c.any.flatMap(::asCastIn)
+        is arcanum.api.Condition.Not -> asCastIn(c.condition)
+        else -> emptyList()
+    }
+
+    /** rna chunk 04: the [arcanum.api.Condition.AsCast] conditions of the spell's triggered and static abilities ("When this Aura enters, if
+     * you cast it during your main phase"): answered as it's cast like its instructions' (CR 601.2i), for the permanent it becomes, which
+     * reads them from that spell (CR 400.7d). The spell is looked at as it is now only when a face of [card] has such an ability printed:
+     * its view, after the cast was counted, is a full layer run, which every cast paid otherwise. No wording grants a spell or a
+     * permanent such an ability (CR 400.7a, b would carry it over); one that does needs looking for here too. */
+    private fun permanentAsCastConditions(recorder: Recorder, id: ObjectId, card: arcanum.api.CardDefinition): List<arcanum.api.Condition> =
+        if (card.faces.none { face -> face.abilities.any { abilityAsCast(it).isNotEmpty() } }) emptyList()
+        else recorder.snapshot().view[id]?.characteristics?.abilities.orEmpty().flatMap { abilityAsCast(it.ability) }
+
+    /** The [arcanum.api.Condition.AsCast] conditions of [a], a triggered ability's (in its conditions and instructions) or a static one's. */
+    private fun abilityAsCast(a: Ability): List<arcanum.api.Condition> = when (a) {
+        is Ability.Triggered -> listOfNotNull(a.interveningIf, a.triggersOnlyIf).flatMap(::asCastIn) + asCastConditions(a.instructions)
+        is Ability.Static -> listOfNotNull(a.condition).flatMap(::asCastIn)
+        else -> emptyList()
+    }
+
     /** The [arcanum.api.Condition.AsCast] conditions in [instructions], wherever they are nested (woe, otj). */
     private fun asCastConditions(instructions: arcanum.api.Instructions): List<arcanum.api.Condition> {
-        fun of(c: arcanum.api.Condition): List<arcanum.api.Condition> = when (c) {
-            is arcanum.api.Condition.AsCast -> listOf(c.condition)
-            is arcanum.api.Condition.And -> c.all.flatMap(::of)
-            is arcanum.api.Condition.Or -> c.any.flatMap(::of)
-            is arcanum.api.Condition.Not -> of(c.condition)
-            else -> emptyList()
-        }
+        fun of(c: arcanum.api.Condition): List<arcanum.api.Condition> = asCastIn(c)
         fun of(steps: List<arcanum.api.Step>): List<arcanum.api.Condition> = steps.flatMap { step ->
             when (step) {
                 is arcanum.api.Step.If -> of(step.condition) + of(step.then) + of(step.otherwise)
@@ -653,7 +674,7 @@ internal object Payment {
         recorder.record(Change.Ledger(plan.player, arcanum.engine.query.Evaluator.SPELLS_CAST, castBefore, castBefore + 1))
         // woe, otj: CR 601.2i: "if you controlled a Faerie as you cast this spell", "if you controlled a Mount as you cast this spell" are
         // answered now, once, with the spell's choices
-        val asCast = asCastConditions(plan.instructions).distinct().let { conditions ->
+        val asCast = (asCastConditions(plan.instructions) + permanentAsCastConditions(recorder, id, o.definition)).distinct().let { conditions ->
             if (conditions.isEmpty()) emptyList()
             else recorder.snapshot().evaluator(plan.player, self = id, names = names, stackItem = plan.item).let { e -> conditions.filter { e.holds(it) } }
         }

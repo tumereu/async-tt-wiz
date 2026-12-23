@@ -4,11 +4,13 @@ package arcanum.parser
 internal object Fdn {
     // chunk 11c; m21 sweep: also plural "spells" and the words after it ("red instant or sorcery spells you cast"), which describe each kind too
     val COLOR_TYPE_OR_TYPE = Regex("""(white|blue|black|red|green) (instant|sorcery|creature|artifact|enchantment|land|planeswalker) or (instant|sorcery|creature|artifact|enchantment|land|planeswalker)( spell| card| spells(?: .+)?)?""")
-    val ADD_WHEN_THAT_MANA_SPENT = Regex("""(\{T\}: Add \{\w\}\.) When that mana is spent to cast an? (.+? spell), (.+)\.""")
+    // xln chunk 03: Primal Wellspring, any mana ("{T}: Add one mana of any color.")
+    val ADD_WHEN_THAT_MANA_SPENT = Regex("""(\{T\}: Add [^.]+\.) When that mana is spent to cast an? (.+? spell), (.+)\.""")
     val YOU_PUT_COUNTERS_ON_SELF = Regex("""you put one or more (\S+) counters on (.+)""")
     val COUNTERS_ARE_PUT_ON = Regex("""one or more (\S+) counters are put on (.+)""")
     // mh3 chunk 08: any cost ("{R}, {T}, Exert this land: Add {R}{R}. If any of that mana is spent on a creature spell, …")
-    val ADD_SPELL_GAINS_KEYWORD_UNTIL_EOT = Regex("""([^.:]+: Add (?:\{\w\})+\.) If (?:any of )?that mana is spent on an? (.+? spell), it gains ([a-z ]+) until end of turn\.""")
+    // rna chunk 05: also "Add {R} or {G}.", and no duration ("it gains riot")
+    val ADD_SPELL_GAINS_KEYWORD_UNTIL_EOT = Regex("""([^.:]+: Add (?:\{\w\})+(?: or \{\w\})?\.) If (?:any of )?that mana is spent on an? (.+? spell), it gains ([a-z ]+?)( until end of turn)?\.""")
     val DEALT_DAMAGE_BY_DIES = Regex("""an? (\w+) dealt damage by (.+) this turn dies""")
     // fdn chunk 10b
     val LOSES_LIFE_EQUAL_TO_COUNTERS_ON_SELF = Regex("""(Each opponent|Each player) loses life equal to the number of (\w+) counters on (this \w+)\.""")
@@ -37,7 +39,7 @@ internal object Fdn {
     val PUT_COUNTER_ON_NAME = Regex("""Put an? (\S+) counter on (.+)\.""")
     // chunk 04
     val DOUBLE_COUNTERS_ON_UP_TO = Regex("""Double the number of each kind of counter on up to (\w+) target (.+)\.""")
-    val MAY_HAVE_IT_FIGHT = Regex("""[Yy]ou may have it fight target (.+)\.""")
+    val MAY_HAVE_IT_FIGHT = Regex("""[Yy]ou may have it fight (another )?target (.+)\.""") // xln chunk 03: another
     val PUT_SELF_FROM_GRAVEYARD_ON_TOP = Regex("""[Pp]ut this card from your graveyard on top of your library\.""")
     // chunk 09b
     val PLAY_NOT_OWNED_WITH_COUNTERS_ANY_TYPE = Regex("""During your turn, you may play cards you don't own with (\S+) counters on them from exile, and mana of any type can be spent to cast those spells\.""")
@@ -46,7 +48,8 @@ internal object Fdn {
     // woe chunk 07: also "That player gains control of target Treasure you control." (the player chosen before)
     // mkm chunk 01: also "any number of target permanents you control"
     val OPPONENT_GAINS_CONTROL = Regex("""(Target opponent|That player) gains control of (any number of )?target (.+?)\.""")
-    val DESTROY_ALL_GAIN_FOR_EACH = Regex("""Destroy all (.+?)\. You gain (\d+) life for each (?:.+?) destroyed this way\.""")
+    // rna chunk 06b: Kaya's Wrath, "You gain life equal to the number of creatures you controlled that were destroyed this way."
+    val DESTROY_ALL_GAIN_FOR_EACH = Regex("""Destroy all (.+?)\. You gain (?:(\d+) life for each (?:.+?)|life equal to the number of (.+?) you controlled that were) destroyed this way\.""")
     // chunk 05
     val TWO_AS_LONG_AS = Regex("""(As long as [^.]+\.) ([^.]+ as long as [^.]+\.)""")
     val ANY_PLAYER_CONTROLS = Regex("""any player controls an? (.+)""")

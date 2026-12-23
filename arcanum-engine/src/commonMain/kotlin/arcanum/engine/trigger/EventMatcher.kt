@@ -67,7 +67,7 @@ internal object EventMatcher {
                 // mkm fix: an event of the history is about the object as it was then: one that entered and is still there is
                 // read as it entered (CR 603.4, 708.2a: a creature that entered face down and was turned face up later still
                 // entered face down)
-                val tested = tested(m, pattern.from, proposed)
+                val tested = if (leavesGraveyard(pattern)) m.before.id else tested(m, pattern.from, proposed)
                 val asOf = if (history && tested == m.after.id && m.to == Zone.Battlefield) back.with(back.ctx.copy(asOf = m.after))
                     else if (left.isNotEmpty() && m.from == Zone.Battlefield) back.with(back.ctx.copy(lookedBack = left)) else back
                 (pattern.from == null || m.from == pattern.from) && (pattern.to == null || m.to == pattern.to) &&
@@ -142,7 +142,9 @@ internal object EventMatcher {
                 amount = group.sumOf { if (pattern.excess) it.excess else it.amount },
             )
         }
-        is EventPattern.GainLife -> life(e, change, pattern.players, Meaning.LifeGained)
+        // dom chunk 05: "a white instant or sorcery spell causes you to gain life": only the gains its resolution makes, by its effect or by
+        // damage it deals with lifelink (CR 119.9, 702.15b)
+        is EventPattern.GainLife -> if (!causedBy(e, change, pattern.causedBy)) emptyList() else life(e, change, pattern.players, Meaning.LifeGained)
         is EventPattern.LoseLife -> life(e, change, pattern.players, Meaning.LifeLost)
         is EventPattern.PayLife -> life(e, change, pattern.players, Meaning.LifePaid)
         // mid fixes: a life total reduced to the number or less (CR 614.1a); the proposed reduction is the whole event's (Actions.reduceLife)
@@ -425,6 +427,10 @@ internal object EventMatcher {
     private fun tested(m: Move, from: Zone?, proposed: Boolean): ObjectId =
         if (proposed || m.from == Zone.Battlefield || (from != null && m.to != Zone.Battlefield)) m.before.id else m.after.id
 
+    /** cr 06, CR 603.10a: [pattern] is a card leaving a graveyard (wherever it goes), tested as it was there; not one entering the
+     * battlefield from a graveyard (CR 603.6a). */
+    fun leavesGraveyard(pattern: EventPattern): Boolean = pattern is EventPattern.ZoneChange && pattern.from == Zone.Graveyard && pattern.to != Zone.Battlefield
+
     private fun moveEvent(e: Evaluator, m: Move, proposed: Boolean, from: Zone?, objectRole: EventRole? = null): TriggerEvent {
         val tested = tested(m, from, proposed)
         // isd sweep: a permanent entering is the player's it enters under the control of (CR 110.2), who may not be the card's owner
@@ -523,7 +529,8 @@ internal object EventMatcher {
     private fun causedBy(e: Evaluator, change: Change, filter: arcanum.api.ObjectFilter?): Boolean {
         if (filter == null) return true
         // rtr chunk 06: also a move's cause (a discard caused by a spell or ability)
-        val by = when (change) { is Change.Counters -> change.by; is Change.ZoneChange -> change.by; else -> null } ?: return false
+        // dom chunk 05: also a gain of life's cause
+        val by = when (change) { is Change.Counters -> change.by; is Change.ZoneChange -> change.by; is Change.Life -> change.by; else -> null } ?: return false
         by.item?.let { item -> if (e.board.state.stackItems[item] != null || e.board.state.obj(item) != null) return e.matches(filter, item) }
         return filter is arcanum.api.ObjectFilter.ControlledBy && e.matches(filter.players, by.controller)
     }

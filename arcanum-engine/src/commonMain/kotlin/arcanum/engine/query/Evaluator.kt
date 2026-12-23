@@ -361,10 +361,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     /** What the source remembers (D41); after it left its zone, what it remembered then (its last known information,
      * kept by the Stack item or the log): a leaves-the-battlefield ability still finds the cards its linked ability
-     * exiled (CR 607.2a). An ability another object gave reads that object's memory first (m21 fixes: CR 607.1a, 607.2d, [GrantedMemory]). */
+     * exiled (CR 607.2a). An ability another object gave reads that object's memory first (m21 fixes: CR 607.1a, 607.2d, [GrantedMemory]);
+     * one acquired by becoming a copy only what its own pair kept (CR 607.5). */
     private fun selfMemory(key: String): NamedValue? = ctx.enteringMemory?.get(key)
-        ?: GrantedMemory.of(ctx.names)?.let { memoryOf(it, key) }
-        ?: ctx.self?.let { memoryOf(it, key) }
+        ?: GrantedMemory.of(ctx.names)?.let { memoryOf(it, GrantedMemory.key(ctx.names, key)) }
+        ?: ctx.self?.let { memoryOf(it, GrantedMemory.ownKey(ctx.names, key)) }
 
     private fun memoryOf(id: ObjectId, key: String): NamedValue? {
         val o = state.obj(id)
@@ -378,9 +379,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     /** khm: what the object whose ability created the source (an emblem or token) keeps under [key]; after it left its zone, what it kept
      * then (linked abilities on two objects, CR 607.1d). */
     private fun creatorMemory(key: String): NamedValue? = ctx.self?.let { board.createdBy(it) }?.let { creator ->
-        state.obj(creator)?.linked?.get(key) ?: run {
+        // cr 06: or under the pair of the ability that created it, one the creator had acquired (CR 607.5)
+        fun kept(memory: arcanum.engine.state.Bindings) = memory[key] ?: memory.values.entries.lastOrNull { GrantedMemory.plainKey(it.key) == key }?.value
+        state.obj(creator)?.linked?.let(::kept) ?: run {
             board.readingLog()
-            (board.snapshot(creator)?.linked?.takeIf { it.values.isNotEmpty() } ?: Lki.memory(state, creator))?.get(key)
+            (board.snapshot(creator)?.linked?.takeIf { it.values.isNotEmpty() } ?: Lki.memory(state, creator))?.let(::kept)
         }
     }
 
@@ -605,7 +608,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 (filter.key == arcanum.engine.conspiracy.Conspiracies.CHOSEN_NAME &&
                     hasChosenName(c, selfMemory(arcanum.engine.conspiracy.Conspiracies.SECOND_NAME)))
             is ObjectFilter.HasKeyword -> c?.hasKeyword(filter.keyword) == true
-            is ObjectFilter.HasAbilityKind -> c?.abilities.orEmpty().any { it.ability.isKind(filter.kind) }
+            is ObjectFilter.HasAbilityKind -> c?.abilities.orEmpty().any { it.ability.isKind(filter.kind) && filter.except?.let { e -> it.ability.isKind(e) } != true }
             // otj: a spell ability with modes (CR 700.2)
             ObjectFilter.Modal -> c?.abilities.orEmpty().any { (it.ability as? arcanum.api.Ability.Spell)?.instructions?.modes != null }
             ObjectFilter.HasTapAbility -> c?.abilities.orEmpty().any { a -> (a.ability as? Ability.Activated)?.cost?.parts?.any { it == CostPart.TapSelf } == true } // rvr
@@ -717,7 +720,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                     filter.players?.let { p -> (targets[0] as? TargetRef.Player)?.id?.let { matches(p, it) } } == true)
             }
             // mh2: one of its mana abilities could add mana of that kind (CR 106.7)
-            is ObjectFilter.CouldProduce -> c != null && couldProduce(c, filter.mana)
+            is ObjectFilter.CouldProduce -> c != null && couldProduce(c, filter.mana, id)
             // mh2: its mana cost is exactly that (CR 202.1)
             is ObjectFilter.HasManaCost -> c?.manaCost == filter.cost
         }
@@ -941,8 +944,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     }
 
     /** mh2: whether one of [c]'s mana abilities (those its basic land types give included, CR 305.6) adds mana of [mana]'s kind, one symbol:
-     * a colour or colourless (CR 106.7). */
-    private fun couldProduce(c: Characteristics, mana: arcanum.api.ManaCost): Boolean {
+     * a colour or colourless (CR 106.7). [id]: the object [c] is, so that "any type that a land you control could produce" can read its
+     * controller's lands ([couldProduceThrough]); null for an object that reading asks about, whose own such abilities it follows itself. */
+    private fun couldProduce(c: Characteristics, mana: arcanum.api.ManaCost, id: ObjectId? = null): Boolean {
         val symbol = mana.symbols.singleOrNull() ?: return false
         val color = (symbol as? arcanum.api.ManaSymbol.Colored)?.color
         val colorless = symbol is arcanum.api.ManaSymbol.Colorless
@@ -957,10 +961,35 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                     }
                     is arcanum.api.ManaKind.Choose -> color != null && (kind.colors == null || kind.colors!!.flatMap { colors(it) }.contains(color))
                     is arcanum.api.ManaKind.EachColorAmong -> color != null
-                    is arcanum.api.ManaKind.AsCouldProduce, is arcanum.api.ManaKind.SameAsProduced -> false
+                    // rna chunk 04: "any type that a land you control could produce" (a Reflecting Pool): what those other lands could produce
+                    // (CR 106.7)
+                    is arcanum.api.ManaKind.AsCouldProduce -> id != null && couldProduceThrough(id, kind.filter, mana)
+                    is arcanum.api.ManaKind.SameAsProduced -> false
                 }
             }
         }
+    }
+
+    /** rna chunk 04: whether an object [filter] matches, read as [reader]'s controller, could produce [mana], through another such "could
+     * produce" ability among them too (read as its own controller: an opponent's Exotic Orchard reads your lands), each object read once,
+     * so a loop of them adds nothing (CR 106.7). */
+    private fun couldProduceThrough(reader: ObjectId, filter: ObjectFilter, mana: arcanum.api.ManaCost): Boolean {
+        fun readAs(id: ObjectId) = with(Context(you = controllerOf(id) ?: ctx.you, self = id))
+        val read = hashSetOf(reader)
+        val queue = ArrayDeque(readAs(reader).each(filter))
+        while (queue.isNotEmpty()) {
+            val id = queue.removeAt(0)
+            if (!read.add(id)) continue
+            val c = characteristics(id) ?: continue
+            if (couldProduce(c, mana)) return true
+            c.abilities.forEach { inst ->
+                val a = inst.ability as? arcanum.api.Ability.Activated ?: return@forEach
+                if (!a.isManaAbility()) return@forEach
+                a.instructions.steps.mapNotNull { ((it as? arcanum.api.Step.Do)?.effect as? arcanum.api.Effect.AddMana)?.mana?.kind as? arcanum.api.ManaKind.AsCouldProduce }
+                    .forEach { queue += readAs(id).each(it.filter) }
+            }
+        }
+        return false
     }
 
     // ---- Values
@@ -995,7 +1024,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Value.TargetsOf -> objects(value.of).sumOf { id -> (state.stackItems[id] ?: ctx.stackItem?.takeIf { it.id == id })?.targets?.values?.sumOf { it.size } ?: 0 }
         Value.EventAmount -> ctx.event?.amount ?: 0
         Value.HighestEventRoll -> ctx.event?.rolls?.maxOrNull() ?: 0 // afr: the highest of the triggering roll's results (CR 706.2)
-        is Value.Quotient -> if (value.divisor <= 0) 0 else value(value.value) / value.divisor
+        // xln chunk 04: "a third of their life, rounded up" (CR 107.1a): rounded towards the larger number, negative values too
+        is Value.Quotient -> if (value.divisor <= 0) 0 else value(value.value).let { if (value.roundUp) -((-it).floorDiv(value.divisor)) else it / value.divisor }
         // sos: "2ˣ" (2⁰ = 1), held to an Int (a game never needs more)
         is Value.Exponential -> {
             var result = 1L

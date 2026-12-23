@@ -257,3 +257,15 @@ fun addEither(a: String, b: String): Ability = activated(cost(tap), Step.Do(Effe
     colors = listOf(Color.of(a[0])!!, Color.of(b[0])!!).map { arcanum.api.ColorRef.Literal(it) })), Players.You)))
 /** "creatures defending player controls" of an attacker (CR 508.5). */
 fun defendingOf(objects: Objects) = ObjectFilter.ControlledBy(PlayerFilter.Is(Players.DefendingPlayerOf(objects)))
+
+// ---- rna chunk 04: adapt, addendum
+/** "If you cast this spell during your main phase" (addendum, CR 207.2c, 505.1), held as the spell was cast (CR 601.2i); a permanent reads
+ * it from the spell it was (CR 400.7d). */
+val addendum: Condition = Condition.AsCast(Condition.And(listOf(Condition.YourTurn,
+    Condition.Or(listOf(Condition.StepIs(TurnStep.PrecombatMain), Condition.StepIs(TurnStep.PostcombatMain))))))
+/** "{cost}: Adapt N." (CR 701.46a) */
+fun adapt(manaCost: String, n: Int): Ability = activated(cost(mana(manaCost)), doing(Effect.Action(KeywordAction.Adapt(n(n)))))
+/** "Whenever one or more +1/+1 counters are put on this creature" (CR 122.6) */
+val countersPutOnSelf: Trigger = Trigger.On(EventPattern.CountersPut(ObjectFilter.Is(Objects.Self), p1p1), oneOrMore = true)
+/** "with a +1/+1 counter on it" */
+val withP1p1Counter: ObjectFilter = ObjectFilter.HasCounter(p1p1, atLeast = 1)

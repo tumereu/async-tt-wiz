@@ -106,7 +106,12 @@ sealed interface Value {
     // fra
     /** How many whole times [divisor] fits in [value] ("for every seven cards in your graveyard": the count divided by
      * seven, rounded down). */
-    @Serializable @SerialName("quotient") data class Quotient(val value: Value, val divisor: Int) : Value
+    @Serializable @SerialName("quotient") data class Quotient(
+        val value: Value, val divisor: Int,
+        // xln
+        /** Rounded up instead ("loses a third of their life, rounded up": the life total divided by three, rounded up, CR 107.1a). */
+        val roundUp: Boolean = false,
+    ) : Value
     // sos
     /** [base] raised to the power [exponent] ("draws 2ˣ cards": 2⁰ = 1); a negative exponent counts as 0. */
     @Serializable @SerialName("exponential") data class Exponential(val base: Int, val exponent: Value) : Value

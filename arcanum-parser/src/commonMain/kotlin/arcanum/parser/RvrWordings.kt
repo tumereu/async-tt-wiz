@@ -139,7 +139,10 @@ internal object RvrPhrases {
         }
         // rvr chunk 01: addendum, "If you cast this spell during your main phase" (CR 207.2c, 505.1): your main phase as it was cast
         // (CR 601.2i); a copy wasn't cast (CR 707.10)
-        if (text == "you cast this spell during your main phase") return Condition.AsCast(Conditions.condition("it's your main phase", self) ?: return null)
+        // rna chunk 04: Sentinel's Mark: "When this Aura enters, if you cast it during your main phase": the same, asked of the spell it was
+        // (CR 400.7d; read only in a trigger about this object)
+        if (text == "you cast this spell during your main phase" || text == "you cast it during your main phase")
+            return Condition.AsCast(Conditions.condition("it's your main phase", self) ?: return null)
         // rvr chunk 03: Fblthp, the Lost: "If it entered from your library or was cast from your library" (from its owner's library: yours,
         // CR 108.3; entering from the Stack after a cast from the library counts as cast from it, CR 601.2a)
         Rvr.ENTERED_OR_CAST_FROM.matchEntire(text)?.takeIf { it.groupValues[1] == "it" || it.groupValues[1] in self }?.let { m ->

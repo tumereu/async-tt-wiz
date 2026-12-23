@@ -110,7 +110,7 @@ seeded random games of cube cards, failing on any open player decision without a
   or `StackItem(id)`, D21/D35) with owner, controller, zone, face, status, counters, damage,
   attachment, timestamp (D34), control start (CR 302.6), marks, linked-ability memory (`linked`, CR 607; an ability another object
   gave reads that object's memory first, so an Aura's "enchanted creature has protection from the chosen color" is the Aura's choice,
-  CR 607.1a, 607.2d), how it was cast
+  CR 607.1a, 607.2d; abilities acquired by becoming a copy keep and read theirs under keys of their own, CR 607.5), how it was cast
   (`cast: CastFacts?`, D22) and its statuses; every object has its definition (full information); Stack items with targets, modes, X,
   names and snapshots, and for a copy of a spell or ability what it was copied from (`StackItem.copyOf`, CR 707.10; it is put on
   the Stack with `Meaning.Copied`, and `GameEvent.Copied.by` names the copier); effect objects (an effect made by a triggered ability keeps its event's objects and players, `EffectObject.eventObjects(role)` and `eventPlayers`, CR 608.2h) and delayed triggers (D19, D26); turn, step, priority; the game's statuses; the open `Pending`.
@@ -145,7 +145,7 @@ seeded random games of cube cards, failing on any open player decision without a
   same id on every host, and any input in between gives it another;
   `Continuation`, the open flow the host stores opaquely (D58). Decisions carry text for people (`Texts`): a "you
   may", a choice or a cost to pay reads as the sentence of the ability's printed text, modes and triggers to order
-  as their printed lines (with the trigger's `AbilityOrigin`), replacements to order as their ability's text; plain
+  as their printed lines (with the trigger's `AbilityOrigin`, and its `event` when one ability triggered on several), replacements to order as their ability's text; plain
   words where a definition has no text. A cost's choice of objects while casting or activating names the printed part
   it pays (`Decision.ChooseObjects.cost`, a `CostPartAt`: the part's index in the activated ability's own cost, or in the
   cost a spell's additional or alternative cost ability states), so a host can show its phrase (`Cost.spans`).
@@ -422,9 +422,11 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   draw step (CR 715.3); levelers' level abilities count level counters (CR 711). A step that needs a decision is
   taken back and redone with the answers so far (D29); earlier steps stay done (D31).
   Triggers: detection as each event is recorded, looking back for CR 603.10a events (objects new with such an event
-  see only its parts that don't look back, and "from anywhere" abilities the others' moves, CR 603.6c), batches,
+  see only its parts that don't look back, and "from anywhere" abilities the others' moves, CR 603.6c; permanents there before
+  and after see both, each part on its own board), batches,
   "nth this turn" (counting batches for "one or more"), per-turn limits (counting waiting triggers),
-  intervening and trigger-only conditions (an object that left is in no zone, CR 400.7), state triggers,
+  intervening and trigger-only conditions (an object that left is in no zone, CR 400.7), state triggers (also a
+  state true only for a moment while something resolves, CR 603.8),
   chapters, "triggers an additional time"; keyword events: cycling (the card discarded for a cycling cost, also a
   discard, triggering from where it went, CR 702.29c–d), becoming crewed (a crew ability resolving, CR 702.122e),
   becoming saddled (saddle marks it until the cleanup step, CR 702.171), expending (the mana spent on spells this turn
@@ -432,7 +434,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   verb once the rules say it counts as done (explore, CR 701.44b, c, several at once in the order the first player in APNAP order chooses, 701.44d; connive the same way, 701.50c; discover, 701.57b; proliferate with nothing to choose, 701.34a; scry and surveil
   with no library, 701.22d, 701.25d; collecting evidence or foraging as a cost; foretelling, 702.143c), and a mark gained is seen in
   `Change.Status` or a move (`EventPattern.GotMark`). Waiting triggers in `GameState.triggered`, put on
-  the Stack in APNAP order with their order, modes ("not chosen (this turn)") and targets.
+  the Stack in APNAP order with their order (not asked when it can't matter, `Interchangeable`), modes ("not chosen (this turn)")
+  and targets, once state-based actions find nothing more (CR 704.3); those that trigger on another ability triggering in a second part (CR 603.3b).
   State-based actions (CR 704.5a–q,
   v, Sagas 715.4) as one event, the legend rule as a decision. `History`: "this turn" counts.
   Events outside resolution (land plays, the draw step's draw, combat damage) go through

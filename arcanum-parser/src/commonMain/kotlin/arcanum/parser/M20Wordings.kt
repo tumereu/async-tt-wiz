@@ -29,7 +29,8 @@ internal object M20 {
     // m20 chunk 03a: Angelic Guardian: "they gain indestructible until end of turn." in a "one or more creatures attack" trigger
     val THEY_GAIN_UNTIL_EOT = Regex("""(?:They|Those creatures) gain (.+?) until end of turn\.""")
     // m20 chunk 03a: Scorch Spitter: "it deals 1 damage to the player or planeswalker it's attacking." in an attack trigger
-    val DEALS_TO_PLAYER_OR_PLANESWALKER_ATTACKED = Regex("""(.+?) deals (\d+) damage to the player or planeswalker it's attacking\.""")
+    // rna chunk 06a: also "… that creature is attacking" (Cavalcade of Calamity) and in a becomes-blocked trigger (Rakdos Roustabout)
+    val DEALS_TO_PLAYER_OR_PLANESWALKER_ATTACKED = Regex("""(.+?) deals (\d+) damage to the player or planeswalker (?:it's|that creature is) attacking\.""")
     // m20 chunk 03a: Ajani, Strength of the Pride: "exile Ajani and each artifact and creature your opponents control."
     val EXILE_SELF_AND_EACH = Regex("""[Ee]xile (.+?) and each (.+)\.""")
     // m20 chunk 03a: Thought Distortion: "Exile all noncreature, nonland cards from that player's hand and graveyard."

@@ -202,6 +202,7 @@ class ScenarioPlayer internal constructor(private val scenario: Scenario, val id
                 id = itemId, kind = arcanum.engine.state.StackItemKind.Activated, controller = id, source = source,
                 ability = activated, origin = chosenAbility.origin, targets = slotTargets(activated.instructions, emptyList(), targets),
                 announced = x?.let { mapOf("X" to it) }.orEmpty(), timestamp = ts,
+                names = arcanum.engine.query.GrantedMemory.names(r.state, source, chosenAbility.origin),
             ), r.state.stack.size, listOf(arcanum.engine.change.Meaning.Activated)))
             r.record(arcanum.engine.change.Change.Happened(arcanum.engine.change.GameEvent.Activated(id, source, chosenAbility.origin.key, false)))
             arcanum.engine.Progress.Done

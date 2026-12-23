@@ -37,6 +37,20 @@ internal object Dom {
     // exile the other with a silver counter on it."
     val REVEAL_OPPONENT_CHOOSES_HAND_EXILE_OTHER = Regex(
         """Reveal the top (\w+) cards of your library\. An opponent chooses one of them\. Put that card into your hand and exile the other with an? (\S+) counter on it\.""")
+
+    // dom chunk 05: Fall of the Thran, "Each player returns two land cards from their graveyard to the battlefield."
+    val EACH_PLAYER_RETURNS_N_FROM_GRAVEYARD = Regex("""[Ee]ach player returns (\w+) (.+? cards?) from their graveyard to the battlefield\.""")
+    // dom chunk 05: Shanna, Sisay's Legacy, "Shanna can't be the target of abilities your opponents control."
+    val CANT_BE_TARGET_OF_ABILITIES_OPPONENTS_CONTROL = Regex("""(.+?) can't be the target of abilities your opponents control\.""")
+    // dom chunk 05: Bloodstone Goblin, Hallar, "if that spell was kicked" in a cast trigger
+    val THAT_SPELL_WAS_KICKED = Regex("""that spell (was|wasn't) kicked""")
+    // dom chunk 05: Dauntless Bodyguard, "As this creature enters, choose another creature you control." (an object kept on the permanent: a creature,
+    // permanent or artifact, not a creature type)
+    val AS_ENTERS_CHOOSE_OBJECT = Regex("""As [^.]+ enters, (?:you may )?choose (?:another|an?) [^.]*?\b(?:creature|permanent|artifact)\b(?! type)""")
+    // dom chunk 05: Corrosive Ooze, "an equipped creature" after "blocks or becomes blocked by" (any creature with an Equipment attached)
+    val ATTACHED_INDEFINITE = Regex("""(equipped|enchanted) (creature|permanent)""")
+    // dom chunk 05: Firesong and Sunspeaker, "a white instant or sorcery spell causes you to gain life"
+    val SPELL_CAUSES_YOU_TO_GAIN_LIFE = Regex("""an? (.+? spell) causes you to gain life""")
 }
 
 /** dom: condition phrases; regexes in [Dom]. */
@@ -62,6 +76,24 @@ internal object DomPhrases {
             if (!isSelf(m.groupValues[1])) return null
             return Condition.ObjectMatches(Objects.Self, Filters.all(ObjectFilter.InZone(Zone.Exile),
                 ObjectFilter.HasCounter(Counters.kind(m.groupValues[2]) ?: return null, atLeast = 1)))
+        }
+        return null
+    }
+
+    /** dom chunk 05: Corrosive Ooze, "equipped creature" after an indefinite article ("becomes blocked by an equipped creature"): any creature with an
+     * Equipment attached (CR 301.5a), an Aura for "enchanted" (CR 303.4), not the one this object is attached to. */
+    fun attachedIndefinite(phrase: String): ObjectFilter? {
+        val m = Dom.ATTACHED_INDEFINITE.matchEntire(phrase) ?: return null
+        return Filters.all(Filters.noun(m.groupValues[2]) ?: return null,
+            ObjectFilter.Attached(attachments = ObjectFilter.Sub(arcanum.api.Subtype(if (m.groupValues[1] == "equipped") "Equipment" else "Aura"))))
+    }
+
+    /** dom: trigger events; regexes in [Dom]. */
+    fun event(text: String): arcanum.api.EventPattern? {
+        // dom chunk 05: Firesong and Sunspeaker, "a white instant or sorcery spell causes you to gain life": each gain of life such a spell makes, by
+        // its effect or by damage it deals with lifelink (CR 119.9, 702.15b)
+        Dom.SPELL_CAUSES_YOU_TO_GAIN_LIFE.matchEntire(text)?.let { m ->
+            return arcanum.api.EventPattern.GainLife(arcanum.api.PlayerFilter.You, causedBy = Filters.noun(m.groupValues[1]) ?: return null)
         }
         return null
     }

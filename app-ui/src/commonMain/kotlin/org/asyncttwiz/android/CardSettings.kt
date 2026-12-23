@@ -48,24 +48,27 @@ fun CardSettings(preferences: CardAppearancePreferences = rememberCardAppearance
         // each layout
         FullPictureSwitch("Show mana costs", "Show the mana cost on your hand's cards and the cards of panels",
             MANA_COSTS_TAG, appearance.manaCosts) { preferences.manaCosts(it) }
-        // CMB-104, CMB-105 (owner, 2026-12-14): when creatures show their keyword badges, and how they look, for each layout
-        SettingChoices("Keyword badges", "When creatures show their keywords, such as flying, as violet badges above them",
-            KEYWORD_BADGES_TAG, KeywordBadgeShowing.all, appearance.keywordBadges, { it.id }, { it.label }, preferences::keywordBadges)
-        SettingChoices("Badge style", "Keyword badges as icons and words, or as icons alone that take less room",
-            BADGE_STYLE_TAG, BadgeStyle.all, appearance.badgeStyle, { it.id }, { it.label }, preferences::badgeStyle)
+        // CMB-104, CMB-105 (owner, 2026-12-23): how creatures show their keyword badges outside combat and in it, for each layout
+        SettingsLabel("Keyword badges", "Creatures' keywords, such as flying, as violet badges above them; icons alone take less room",
+            Modifier.padding(top = 12.dp))
+        // Its two choices under it, indented
+        SettingChoices("Outside combat", null, BADGES_OUTSIDE_COMBAT_TAG, OutsideCombatBadges.all, appearance.badgesOutsideCombat,
+            { it.id }, { it.label }, preferences::badgesOutsideCombat, Modifier.padding(start = 16.dp))
+        SettingChoices("In combat", "From the declaration of attackers until the combat ends", BADGES_IN_COMBAT_TAG, BadgeStyle.all,
+            appearance.badgesInCombat, { it.id }, { it.label }, preferences::badgesInCombat, Modifier.padding(start = 16.dp))
     }
 }
 
-/** The test tags of the "Keyword badges" choices (CMB-104), each choice's "$KEYWORD_BADGES_TAG-<id>". */
-const val KEYWORD_BADGES_TAG = "keyword-badges"
-/** The test tags of the "Badge style" choices (CMB-105), each choice's "$BADGE_STYLE_TAG-<id>". */
-const val BADGE_STYLE_TAG = "badge-style"
+/** The test tags of the keyword badges' "Outside combat" choices (CMB-104), each choice's "$BADGES_OUTSIDE_COMBAT_TAG-<id>". */
+const val BADGES_OUTSIDE_COMBAT_TAG = "keyword-badges-outside-combat"
+/** The test tags of the keyword badges' "In combat" choices (CMB-104), each choice's "$BADGES_IN_COMBAT_TAG-<id>". */
+const val BADGES_IN_COMBAT_TAG = "keyword-badges-in-combat"
 
-/** A setting of a few choices: its label and one-line explanation over one radio row for each of [options]. */
+/** A setting of a few choices: its label and one-line explanation ([detail], if any) over one radio row for each of [options]. */
 @Composable
-private fun <T> SettingChoices(label: String, detail: String, tag: String, options: List<T>, current: T, id: (T) -> String,
-    name: (T) -> String, change: (T) -> Unit) {
-    Column(Modifier.fillMaxWidth().selectableGroup().testTag(tag)) {
+private fun <T> SettingChoices(label: String, detail: String?, tag: String, options: List<T>, current: T, id: (T) -> String,
+    name: (T) -> String, change: (T) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().selectableGroup().testTag(tag)) {
         SettingsLabel(label, detail, Modifier.padding(top = 12.dp, bottom = 4.dp))
         for (option in options) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("$tag-${id(option)}")

@@ -86,6 +86,8 @@ internal object FinPhrases {
     }
 
     fun value(text: String): Value? {
+        // emn chunk 03: Nahiri's Wrath: the cards discarded to pay the spell's cost, as they last existed (CR 608.2h)
+        if (text == "the total mana value of the discarded cards") return Value.Of(NumericProperty.ManaValue, Objects.Bound("discarded"), Combine.Total)
         TOTAL_MANA_VALUE_OF.matchEntire(text)?.let { m ->
             return Value.Of(NumericProperty.ManaValue, Objects.Each(Filters.noun(m.groupValues[1]) ?: return null), Combine.Total)
         }
@@ -176,7 +178,7 @@ internal object Fin {
     val COUNTER_ON_EACH_OF_THEM = Regex("""Put an? (\S+) counter on each of them\.""")
     val WHEN_YOU_NEXT_CAST = Regex("""When you next cast an? (.+?) this turn, (.+)""")
     val THAT_CREATURE_ENTERS_WITH_ADDITIONAL = Regex("""That creature enters with an additional (\S+) counter on it(?: for each (.+?))?\.""")
-    val DEALS_DAMAGE_EQUAL_TOTAL = Regex("""(.+?) deals damage equal to (the total mana value of .+?) to (each opponent|any target|target .+)\.""")
+    val DEALS_DAMAGE_EQUAL_TOTAL = Regex("""(.+?) deals damage equal to (the total mana value of .+?) to (each opponent|any target|target .+|each of up to X target .+)\.""") // emn chunk 03: "each of up to X target …"
     // fin chunk 04
     val TAP_ALL = Regex("""Tap all (.+)\.""")
     val EXILE_SELF_THEN_RETURN = Regex("""[Ee]xile (.+?), then (?:return it to|put it onto) the battlefield( transformed)?( under its owner's control)?(?: with an? (\S+) counter on it)?\.""")

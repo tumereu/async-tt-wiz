@@ -185,7 +185,7 @@ internal object Ltr {
     val HAS_AS_LONG_AS_BLOCKING_OR_BLOCKED_BY = Regex("""Equipped creature has (.+?) as long as it's blocking or blocked by an? (.+)\.""")
     val NONBASIC_LANDWALK = Regex("""[Nn]onbasic landwalk""")
     val ADD_MANA_OF_ANY_COLOR_AMONG = Regex("""[Aa]dd one mana of any color among (.+)\.""")
-    val SACRIFICE_SELF_AND_A = Regex("""Sacrifice (.+?) and (an? .+)""")
+    val SACRIFICE_SELF_AND_A = Regex("""Sacrifice (.+?) and (an? .+|any number of .+)""") // emn chunk 03: "any number of other …"
     val YOU_HAVE_N_OR_LESS_LIFE = Regex("""you have (?:exactly )?(\d+)(?: or (less|more))? life""")
     val CHOOSE_UP_TO_THEN_DESTROY_THE_REST = Regex("""[Cc]hoose up to (\w+) (.+?), then destroy the rest\.""")
 }

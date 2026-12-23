@@ -168,7 +168,9 @@ internal object EventMatcher {
         }
         // mkm chunk 14: the object is gone, so it is tested as it last existed, its controller too (CR 608.2h, 603.10a): "if you've
         // sacrificed an artifact this turn" in a static ability's condition
+        // emn: "while casting a spell with emerge": the spell its controller was casting as they sacrificed it (CR 601.2)
         is EventPattern.Sacrifice -> moves(change).filter { Meaning.Sacrificed in it.meanings && Evaluator(LastKnownBoard(e.board), e.ctx).matches(pattern.objects, it.before.id) }
+            .filter { m -> pattern.whileCasting == null || m.meanings.any { it is Meaning.WhileCasting && Evaluator(LastKnownBoard(e.board), e.ctx).matches(pattern.whileCasting!!, it.spell) } }
             .map { m -> moveEvent(e, m, proposed, Zone.Battlefield, EventRole.Before) }
         // mh2: a creature sacrificed as an exploit ability of an object matching [exploiter] resolves (CR 702.110b)
         is EventPattern.Exploits -> (change as? Change.ZoneChange)?.takeIf { c -> exploitedBy(e, c, pattern.exploiter, history) }?.let { c ->

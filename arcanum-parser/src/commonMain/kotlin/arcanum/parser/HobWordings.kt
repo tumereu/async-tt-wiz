@@ -66,7 +66,8 @@ internal object Hob {
     val TAP_ONE_OR_TWO = Regex("""Tap (one or two|two) target (creatures|(?:nonland )?permanents|artifacts)\.""") // stx chunk 04: permanents
     // otj chunk 02: also without "that share a card type" (Shifting Grift); war chunk 05: also "that share a permanent type" (Role Reversal)
     val EXCHANGE_CONTROL_SHARING = Regex("""Exchange control of two target (.+?)( that share a (card|permanent) type)?\.""")
-    val EXILE_TWO_RETURN = Regex("""Exile two target (.+?), then return them to the battlefield under their owner's control\.""")
+    // emn chunk 03: Displace: also "up to two", "those cards" and "under your control"
+    val EXILE_TARGETS_RETURN = Regex("""Exile (two|three|up to (?:two|three|four)|any number of) target (.+?), then return (?:them|those cards) to the battlefield under (their owner's|their owners'|your) control\.""")
     val LOOK_EXILE_FACE_DOWN_PLAY_IF = Regex("""Look at the top (\w+) cards of your library and exile them face down\. For as long as they remain exiled, you may play them if you control an? (.+)\.""")
     val CREATE_X_TOKENS = Regex("""Create X (.+) tokens\.""")
     val YOU_MAY_PLAY_ADDITIONAL_LAND = Regex("""You may play an additional land this turn\.""")

@@ -367,7 +367,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   permissions, modal double-faced lands); casting (CR 601.2) and activating (CR 602, 606) as a
   continuation: modes, optional costs, X, targets with hexproof/shroud/protection, division,
   "A or B" costs, objects for costs, mana payment with a suggested tapping (§7.8; convoke and delve when mana alone doesn't pay), cancel; the
-  events of paying (sacrifice, discard, exile, return, mill, counters put, delve's exile) go through
+  events of paying (sacrifice, discard, exile, return, mill, counters put, delve's exile; what one
+  instruction of a cost sacrifices or exiles together is one event, CR 608.2f) go through
   the event pipeline, so replacements apply (unearth, madness, counter replacements), and a
   replacement decision while paying waits (`Choices.paying`, D29);
   alternative costs and permissions (evoke, flashback, escape, overload, retrace, morph, "rather

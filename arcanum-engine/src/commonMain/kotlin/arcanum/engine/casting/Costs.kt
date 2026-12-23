@@ -48,6 +48,23 @@ internal object Costs {
          * permission's, a mode's, a cost the engine makes). */
         val printed: Printed? = null)
 
+    // emn
+    /**
+     * CR 118.1, 608.2f: [parts] as they are paid, one event each: a part one instruction names with the part of its kind before it ("Sacrifice this
+     * creature and any number of other creatures", [CostPart.Sacrifice.together], [CostPart.Exile.together]) goes in that one's event, so "whenever one
+     * or more creatures die" triggers once (CR 603.2c); the others are paid one after another (CR 601.2h).
+     */
+    fun <T> events(parts: List<T>, part: (T) -> CostPart): List<List<T>> {
+        val events = mutableListOf<MutableList<T>>()
+        parts.forEach { p ->
+            val before = events.lastOrNull()?.last()?.let(part)
+            val here = part(p)
+            val joins = here is CostPart.Sacrifice && here.together && before is CostPart.Sacrifice || here is CostPart.Exile && here.together && before is CostPart.Exile
+            if (joins) events.last().add(p) else events.add(mutableListOf(p))
+        }
+        return events
+    }
+
     /** [Contribution.printed]: the cost is [ability]'s (null: the ability being activated). */
     data class Printed(val ability: arcanum.engine.view.AbilityOrigin?)
 

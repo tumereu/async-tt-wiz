@@ -95,6 +95,10 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     /** Draws begun so far, each one a card was drawn for, a replacement replaced, or an empty library left undone: the player drew
      * as far as "if you do" asks (CR 118.11, 118.12, 121.3). */
     var drawsBegun: Int = 0
+    // emn
+    /** While a spell's total cost is paid (CR 601.2g, h), who is casting it and the spell: what that player sacrifices, for a cost of it or of a mana
+     * ability, is marked [arcanum.engine.change.Meaning.WhileCasting]. */
+    var casting: Pair<arcanum.engine.state.PlayerId, ObjectId>? = null
 
     private var viewSize = -1
     private var viewLast: Change? = null

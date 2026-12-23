@@ -126,7 +126,8 @@ internal object Actions {
      * destruction (CR 701.19a), "instead" effects. Stale ids are skipped (CR 400.7). Returns old id → new id of each
      * object that moved.
      */
-    fun move(act: Act, cause: Cause?, planned: List<PlannedMove>, noRegeneration: Boolean = false): Moved {
+    fun move(act: Act, cause: Cause?, moves: List<PlannedMove>, noRegeneration: Boolean = false): Moved {
+        val planned = whileCasting(act, moves)
         val linked = mutableListOf<WaitingTrigger>()
         // CR 614.6: an "instead" replacing one object's move replaces only that part of the event: its instructions run after the
         // other objects have moved (a shuffle among them would otherwise make the library cards still to be milled new objects)
@@ -248,6 +249,12 @@ internal object Actions {
         // CR 610.3: "until" returns happen right after the event, without the Stack
         if (result.isNotEmpty()) arcanum.engine.trigger.Triggers.runOneShots(act)
         return result
+    }
+
+    /** emn, CR 601.2: [moves], what the player casting a spell ([Act.casting]) sacrifices meanwhile marked so. */
+    private fun whileCasting(act: Act, moves: List<PlannedMove>): List<PlannedMove> {
+        val (player, spell) = act.casting ?: return moves
+        return moves.map { m -> if (Meaning.Sacrificed in m.meanings && act.controllerOf(m.id) == player) m.copy(meanings = m.meanings + Meaning.WhileCasting(spell)) else m }
     }
 
     /** emn: where [r] puts what it applies to instead, if that is what it changes. */

@@ -242,7 +242,8 @@ internal object Mh3 {
     val CANT_UNTAP_MORE_THAN = Regex("""(Players|You) can't untap more than (\w+) (.+?) during (?:their|your) untap steps?\.""")
     val PAY_LIFE_RATHER_THAN_MANA = Regex("""For each \{([WUBRG])\} in a cost, you may pay 2 life rather than pay that mana\.""")
     // rna chunk 05: also "If you do, scry 3 at the beginning of your first upkeep."
-    val REVEAL_FROM_OPENING_HAND_FIRST_UPKEEP = Regex("""You may reveal (.+?) from your opening hand\. If you do, (?:at the beginning of your first upkeep, (.+)|(.+?) at the beginning of your first upkeep\.)""")
+    // emn chunk 03: also "the first upkeep" (the game's first, whoever's turn it is)
+    val REVEAL_FROM_OPENING_HAND_FIRST_UPKEEP = Regex("""You may reveal (.+?) from your opening hand\. If you do, (?:at the beginning of (your|the) first upkeep, (.+)|(.+?) at the beginning of (your|the) first upkeep\.)""")
     val EXILE_ANY_NUMBER_WITH_TYPES_AMONG_COST = Regex("""Exile any number of other (cards?) from your graveyard with (\w+) or more card types among them""")
 
     // mh3 fixes

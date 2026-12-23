@@ -123,7 +123,13 @@ sealed interface EventPattern {
          * no longer applies once another one sent it elsewhere (CR 616.1f). Null: wherever it goes ("instead of putting it anywhere else"). */
         val to: Zone? = null,
     ) : EventPattern
-    @Serializable @SerialName("sacrifice") data class Sacrifice(val objects: ObjectFilter) : EventPattern
+    @Serializable @SerialName("sacrifice") data class Sacrifice(
+        val objects: ObjectFilter,
+        // emn
+        /** Only while the player sacrificing it is casting a spell matching this ("When you sacrifice this creature while casting a spell with
+         * emerge"): for any of that spell's costs, or for a mana ability they activate as they cast it (CR 601.2). */
+        val whileCasting: ObjectFilter? = null,
+    ) : EventPattern
     /** Counters of [kind] are put on an object matching [objects], by an effect of a spell or ability matching [causedBy]
      * when given ("by a modular triggered ability"). */
     @Serializable @SerialName("counters") data class CountersPut(

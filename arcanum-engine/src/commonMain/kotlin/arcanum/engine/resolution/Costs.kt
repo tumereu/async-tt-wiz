@@ -223,7 +223,36 @@ internal object Costs {
         }
     }
 
-    fun pay(scope: Scope, payer: PlayerId, cost: Cost) = cost.parts.forEach { pay(scope, payer, it) }
+    fun pay(scope: Scope, payer: PlayerId, cost: Cost) {
+        arcanum.engine.casting.Costs.events(cost.parts) { it }.forEach { parts ->
+            if (parts.size == 1) pay(scope, payer, parts.single()) else payTogether(scope, payer, parts)
+        }
+    }
+
+    /** emn, CR 118.1, 608.2f: sacrifices or exiles one instruction names together ("exile this spell and four cards named … from your graveyard"): the
+     * objects of each are chosen, none for two of them, then all are moved in one event. */
+    private fun payTogether(scope: Scope, payer: PlayerId, parts: List<CostPart>) {
+        val act = scope.act
+        val chosen = mutableListOf<List<ObjectId>>()
+        parts.forEach { part ->
+            val used = chosen.flatten().toSet()
+            chosen.add(when (part) {
+                is CostPart.Sacrifice -> sacrificable(scope).let { can -> choose(scope, payer, part.what, Zone.Battlefield, "sacrifice") { it !in used && can(it) } }
+                is CostPart.Exile -> choose(scope, payer, part.what, part.from, "exile") { it !in used }
+                else -> emptyList()
+            })
+        }
+        parts.forEachIndexed { i, part ->
+            scope.bind((part as? CostPart.Sacrifice)?.preBind ?: (part as? CostPart.Exile)?.preBind, NamedValue.Objects(chosen[i]))
+        }
+        val moved = if (parts.first() is CostPart.Sacrifice) Actions.sacrifice(act, scope.cause, chosen.flatten(), scope.sacrificeCausedBy)
+            else Actions.moveTo(act, scope.cause, chosen.flatten(), Zone.Exile, listOf(Meaning.Paid))
+        parts.forEachIndexed { i, part ->
+            val after = chosen[i].mapNotNull { moved[it] }
+            scope.bind((part as? CostPart.Sacrifice)?.postBind ?: (part as? CostPart.Exile)?.postBind, NamedValue.Objects(after))
+            (part as? CostPart.Exile)?.remember?.let { keep(scope, it, after) }
+        }
+    }
 
     private fun pay(scope: Scope, payer: PlayerId, part: CostPart) {
         val act = scope.act

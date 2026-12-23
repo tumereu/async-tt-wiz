@@ -68,6 +68,35 @@ class MatchHistoryTest : E2e() {
         stats(bob, "Win", 1)
     }
 
+    // LOB-026, LOB-039, LOB-126 (owner, 2026-12-23): back in the lobby after the conceded match, its header offers Delete game, not
+    // Cancel game; the dialog says the game goes for both players and its finished matches stay in the stats; Delete game takes it
+    // off both Games lists, and the match stays on both players' Stats
+    @Test fun aGameDeletedAfterItsMatchKeepsTheMatchOnStats() {
+        startGame()
+        bothOpen()
+        bothKeep(bobAway = false)
+        concede(alice)
+        bobOk()
+        lobbyHistory(alice, "Loss", 1)
+        waitUntil("Alice's lobby knows a match ended: ${alice.screen()}") {
+            alice.lobby.state.detail?.matchesPlayed == true && alice.shows(hasContentDescription("Delete game"))
+        }
+        assertFalse(alice.shows(hasContentDescription("Cancel game")), "no Cancel game for a played game: ${alice.screen()}")
+        alice.described("Delete game").performClick()
+        waitUntil("the Delete dialog: ${alice.screen()}") {
+            alice.showsText("Delete ${game.gameName}?") &&
+                alice.showsText("Removes this game for both players. Its finished matches stay in your stats.") && alice.showsText("Keep game")
+        }
+        assertFalse(alice.showsText("Removes this unstarted game", substring = true), "not the unstarted game's text")
+        // The dialog's button (the header's has no text)
+        alice.text("Delete game").performClick()
+        waitUntil("the game off both Games lists", along = listOf(bob)) {
+            alice.lobby.state.games.none { it.id == game.id } && bob.lobby.state.games.none { it.id == game.id }
+        }
+        stats(alice, "Loss", 1)
+        stats(bob, "Win", 1)
+    }
+
     // LOB-132, LOB-178, LOB-179: the same match on the Graphs tab: the tiles, its length in the 1-4 range, its deck's colours as a mana symbol
     @Test fun graphsShowTheMatchsLengthRangeAndColours() {
         startGame()

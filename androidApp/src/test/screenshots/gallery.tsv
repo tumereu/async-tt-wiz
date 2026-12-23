@@ -666,3 +666,4 @@ number	item	screenshot	catalog	decisions	sequence
 1058	You choose for each player: the question names whose permanents, "they (Alice) control."	per-object/each-player-named.png	STK-260	ChooseObjects
 1059	Question: two different colours, picked at once	questions/colors-two.png	STK-263 STK-030	ChooseColors
 1060	Question: one or more colours	questions/colors-any.png	STK-263	ChooseColors
+1061	Deleting a game back in its lobby after a match: its finished matches stay in the stats	non-gameplay/delete-lobby-portrait.png	LOB-026

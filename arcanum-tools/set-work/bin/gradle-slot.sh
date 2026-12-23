@@ -3,7 +3,9 @@
 # Gradle builds at once than the machine's memory takes. Slots: $ARCANUM_GRADLE_SLOTS (default 2), shared by every
 # checkout on this machine through lock files in ~/projects/atw-cache/locks. Waits up to 3 hours.
 # A whole :androidApp:testDebugUnitTest (no --tests) also holds the android-suite lock: two of them at once outgrow the
-# build cgroup's memory, and the reclaim stalls Robolectric's main thread into AppNotIdle failures.
+# build cgroup's memory, and the reclaim stalls Robolectric's main thread into AppNotIdle failures. It is taken only once a
+# slot is free, and the slot given back while another suite runs: a suite waiting in the slot queue with the lock held
+# kept the merge gate's suite waiting an hour (2026-12-23).
 # Run from the repository (or worktree) root.
 #   gradle-slot.sh <gradle tasks and options>
 set -u
@@ -21,10 +23,8 @@ for a in "$@"; do
   [[ $a == :androidApp:testDebugUnitTest || $a == androidApp:testDebugUnitTest ]] && suite=1
   [[ $a == --tests || $a == --tests=* ]] && filtered=1
 done
-if ((suite && !filtered)); then
-  exec 8>"$L/android-suite.lock"
-  flock -n 8 || { echo "gradle-slot: waiting for another whole androidApp suite to finish" >&2; flock -w 10800 8 || { echo "No android-suite lock for 3 hours" >&2; exit 75; }; }
-fi
+((suite && !filtered)) && exec 8>"$L/android-suite.lock"
+told=0
 # The shared Kotlin daemon (5 GB heap) outgrew its heap after hours of three set lanes' builds and failed compiles with
 # "GC overhead limit exceeded" (2026-12-16). Before a build, a bloated one (resident past 6 GB) is restarted, but only when
 # no other Gradle build outside the merge gate (which compiles with a daemon of its own) is running and could be using it.
@@ -46,6 +46,11 @@ while :; do
   for ((n = 1; n <= slots; n++)); do
     exec 9>"$L/heavy-$n.lock"
     if flock -n 9; then
+      if ((suite && !filtered)) && ! flock -n 8; then
+        flock -u 9
+        ((told)) || echo "gradle-slot: waiting for another whole androidApp suite to finish" >&2
+        told=1; break
+      fi
       # waits over a minute go to slot-wait.log, so a coordinator can tell whether more slots or fewer workers would help
       ((SECONDS - begin > 60)) && echo "$(date -Is) waited $((SECONDS - begin))s for slot $n of $slots: $PWD" >>"$L/slot-wait.log"
       ((SECONDS - begin > 0)) && echo "gradle-slot: waited $((SECONDS - begin))s for a build slot" >&2
@@ -53,6 +58,6 @@ while :; do
       ./scripts/gradle.sh "$@"; rc=$?; flock -u 9; ((suite && !filtered)) && flock -u 8; exit $rc
     fi
   done
-  ((SECONDS > end)) && { echo "No Gradle slot free for 3 hours" >&2; exit 75; }
+  ((SECONDS > end)) && { echo "No Gradle slot (or android-suite lock) free for 3 hours" >&2; exit 75; }
   sleep 20
 done

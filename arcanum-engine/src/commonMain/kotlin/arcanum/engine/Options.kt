@@ -674,11 +674,15 @@ internal object Options {
         // (CR 702.102a)
         val fused = if (fromHand && Legality.fusable(o)) permissions.flatMap { permission -> alternatives.map { alt -> CastWay(0, alt, permission, fused = true) } }
             else emptyList()
+        // cr 15, CR 719.3, 118.9a: prototyped for an alternative cost other than its prototype's mana cost ("without paying its mana cost")
+        val prototyped = if (!Legality.prototype(o)) emptyList() else Legality.alternativeCosts(snap, card, player, prototyped = true)
+            .filter { !it.second.faceDown && it.second.keyword != arcanum.api.Keyword.Prototype.Kind }
+            .flatMap { alt -> permissions.map { permission -> CastWay(0, alt.first.origin, permission, prototyped = true) } }
         (Legality.castableFaces(o).flatMap { face ->
             permissions.flatMap { permission ->
                 alternatives.map { alt -> CastWay(face, alt, permission) }
             }
-        } + fused).filter { way -> Legality.cantCast(snap, player, card, way) == null }
+        } + fused + prototyped).filter { way -> Legality.cantCast(snap, player, card, way) == null }
             .map { Input.Cast(player, card, it) }
     }
 

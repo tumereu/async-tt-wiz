@@ -47,7 +47,9 @@ class SimultaneousTriggersShowTest : E2e() {
     // HIS-112, HIS-134, HIS-021, HIS-125, CR 603.3b: both Twinherald triggers show large on both tables, piled in the middle, then one at a
     // time for the whole time each (different abilities: neither is a repeat), and both resolve
     @Test fun twoTriggersFromOneEventBothShowLarge() {
+        // STK-185 (owner, 2026-12-23): Normal asks their order (Quick would put these two, alike in either order, on unasked)
         startGame(TestDeck.thirds(TestCards.twinherald), TestDeck("Mountains", listOf(TestCards.mountain to 40)),
+            aliceSettings = org.asyncttwiz.protocol.game.PlaySettings(mode = org.asyncttwiz.protocol.game.ResponseMode.Normal),
             deal = { a, _ -> "Mountain" in hand(a) && "Ember Twinherald" in hand(a) })
         for (player in listOf(alice, bob))
             HistoryPlaybackPreferences(AppPlatform.current, player.id).showPlaysMillis = HistoryPlaybackPreferences.DEFAULT_SHOW_PLAYS_MILLIS

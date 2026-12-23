@@ -386,24 +386,26 @@ internal object Effects {
             }
             is Effect.FlipCoin -> {
                 val player = scope.players(effect.players).firstOrNull() ?: scope.actor
-                // mh2: "Flip that many coins": each flipped in turn, the wins and losses counted (CR 705)
-                if (effect.count != null) {
-                    var won = 0
-                    var lost = 0
-                    repeat(scope.value(effect.count!!).coerceAtLeast(0)) {
-                        if (flipOne(scope, player, effect.called)) won++ else lost++
+                // mh2: "Flip that many coins": the wins and losses counted (CR 705); cr 12: "flip a coin for each creature", one each
+                val each = effect.forEach?.let { scope.objects(it) }
+                if (each != null || effect.count != null) {
+                    val flips = flip(scope, player, each?.size ?: scope.value(effect.count!!).coerceAtLeast(0), effect.called)
+                    if (each != null) {
+                        val (heads, tails) = each.zip(flips).partition { it.second }
+                        scope.bind(effect.headsBind, NamedValue.Objects(heads.map { it.first }))
+                        scope.bind(effect.tailsBind, NamedValue.Objects(tails.map { it.first }))
                     }
-                    scope.bind(effect.bind, NamedValue.Flips(won, lost))
+                    scope.bind(effect.bind, NamedValue.Flips(flips.count { it }, flips.count { !it }))
                     return
                 }
                 // rna chunk 07a: "flip a coin until you lose a flip": one after another while each is won (CR 705)
                 if (effect.untilLost) {
                     var won = 0
-                    while (flipOne(scope, player, effect.called)) won++
+                    while (flip(scope, player, 1, effect.called).single()) won++
                     scope.bind(effect.bind, NamedValue.Flips(won, 1))
                     return
                 }
-                scope.bind(effect.bind, NamedValue.Flip(flipOne(scope, player, effect.called)))
+                scope.bind(effect.bind, NamedValue.Flip(flip(scope, player, 1, effect.called).single()))
             }
             is Effect.ExchangeControl -> exchangeControl(scope, effect)
             is Effect.MoveCounters -> {
@@ -709,19 +711,24 @@ internal object Effects {
         return owners.singleOrNull() ?: scope.actor
     }
 
-    /** One coin flipped by [player]: whether it was won, or, not [called], whether it came up heads (nobody wins or loses such a flip, CR 705.2). */
-    private fun flipOne(scope: Scope, player: PlayerId, called: Boolean = true): Boolean {
+    /** [count] coins [player] flips by one instruction: of each whether it was won, or, not [called], whether it came up heads (nobody wins or
+     * loses such a flip, CR 705.2, unless an effect says so, 705.3). */
+    private fun flip(scope: Scope, player: PlayerId, count: Int, called: Boolean): List<Boolean> {
+        if (count <= 0) return emptyList()
         val act = scope.act
-        // fin: "those coins come up heads and you win those flips": a replacement of the flip (CR 705.2, 614.1a)
+        // fin: "those coins come up heads and you win those flips": a replacement of the flip (CR 705.2, 614.1a); cr 12: of all the coins
+        // flipped together, so decided once, before any of them is flipped (CR 705.3)
         val linked = mutableListOf<arcanum.engine.decision.WaitingTrigger>()
         val wins = arcanum.engine.action.Replacements.apply(act, scope.cause, false, player, null,
             proposed = { w -> if (w) null else Change.Happened(GameEvent.CoinFlipped(player, false, called)) },
             modify = { w, r, _ -> w || r.mechanic.modify.any { it == arcanum.api.Modification.WinFlips } },
             instead = { r, instance -> Actions.runInstead(act, r, instance) }, linked = linked) ?: false
         arcanum.engine.action.Replacements.addLinked(act, linked)
-        val won = wins || (act.random(player, scope.self, RandomKind.CoinFlip) as Answer.CoinFlip).won
-        act.record(Change.Happened(GameEvent.CoinFlipped(player, won, called)))
-        return won
+        return List(count) {
+            val won = wins || (act.random(player, scope.self, RandomKind.CoinFlip) as Answer.CoinFlip).won
+            act.record(Change.Happened(GameEvent.CoinFlipped(player, won, called || wins)))
+            won
+        }
     }
 
     /** one: a counter kind as a player reads it among options ("+1/+1", "loyalty", "oil", "flying"); written out, not the class's name,
@@ -1555,7 +1562,7 @@ internal object Effects {
      * objects used to pay them); it isn't cast, so it wasn't cast from anywhere and no mana was spent to cast it (the
      * Dawnglow Infusion example). */
     private fun copiedFacts(of: arcanum.engine.state.CastFacts?) = arcanum.engine.state.CastFacts(
-        x = of?.x, paid = of?.paid.orEmpty(), alternative = of?.alternative, modesChosen = of?.modesChosen.orEmpty(),
+        x = of?.x, paid = of?.paid.orEmpty(), alternative = of?.alternative, prototypedAsWell = of?.prototypedAsWell == true, modesChosen = of?.modesChosen.orEmpty(),
         paidWith = of?.paidWith ?: arcanum.engine.state.Bindings.EMPTY,
         // snc sweep: also the opponent chosen for a gift (an additional cost, CR 702.174a) and casting both halves (fuse, CR 702.102a): decisions
         // made for the original (CR 707.10)

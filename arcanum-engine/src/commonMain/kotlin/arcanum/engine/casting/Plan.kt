@@ -88,8 +88,10 @@ internal sealed interface Question {
     /** blb: a player chosen as a cost ("you may choose an opponent", gift, CR 702.174a). */
     /** rvr: also the player who chooses a target of an opponent's choice ([stage] Targets, CR 601.2c). */
     data class Player(val key: String, val among: List<PlayerId>, override val stage: AnnounceStage = AnnounceStage.Costs) : Question
-    /** ecl: a creature type chosen as part of the cost ("you may choose a creature type and behold two creatures of that type", CR 601.2f). */
-    data class CostChoice(val key: String, val part: CostPart.Choose) : Question { override val stage get() = AnnounceStage.Costs }
+    /** ecl: a creature type chosen as part of the cost ("you may choose a creature type and behold two creatures of that type", CR 601.2f);
+     * grn fixes: also one announced before the targets that depend on it ([arcanum.api.Instructions.announcedChoices], [stage] Targets,
+     * CR 601.2c). */
+    data class CostChoice(val key: String, val part: CostPart.Choose, override val stage: AnnounceStage = AnnounceStage.Costs) : Question
     /** mh3 sweep: the next counter a "remove N counters" cost of no one kind takes, among [labels] ([CounterCosts], CR 118.3). */
     data class CounterPick(val key: String, val labels: List<String>) : Question { override val stage get() = AnnounceStage.Costs }
     data class Pay(val cost: ManaCost) : Question { override val stage get() = AnnounceStage.Mana }
@@ -192,6 +194,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     val overloaded = alternative?.second?.keyword == Keyword.Overload.Kind
     // gtc
     val fused = way.fused
+    /** Cast prototyped (CR 719.3), whatever is paid for it. */
+    val prototyped = way.prototyped || alternative?.second?.keyword == Keyword.Prototype.Kind
     val bestowed = alternative?.second?.keyword == Keyword.Bestow.Kind
     /** Cast for its mutate cost: a mutating creature spell (CR 702.140a). */
     val mutating = alternative?.second?.keyword == Keyword.Mutate.Kind
@@ -279,6 +283,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     val snap: Snapshot = run {
         val paid = provisionalPaid()
         val alternativeKeyword = provisionalAlternative()
+        // cr 15: prototyped for a permission's keyword cost (escape): both are known (CR 118.9a, 719.3b)
+        val prototypedToo = prototyped && alternativeKeyword != Keyword.Prototype.Kind
         base.deepCopy().also { s ->
             s._stackItems[itemId] = item
             if (!isSpell && itemId !in s.stack) s._stack.add(itemId)
@@ -288,7 +294,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             // mid chunk 10: the keyword alternative cost it is cast for, chosen before its costs are paid (CR 601.2b, 601.2h), so mana spendable
             // only "to pay a disturb cost" may pay it
             if (alternativeKeyword != null) s._objects[itemId]?.takeIf { it.cast?.alternative == null }?.let { o ->
-                s._objects[itemId] = o.copy(cast = (o.cast ?: arcanum.engine.state.CastFacts()).copy(alternative = arcanum.engine.state.PaidCost(alternativeKeyword, 1)))
+                s._objects[itemId] = o.copy(cast = (o.cast ?: arcanum.engine.state.CastFacts()).copy(alternative = arcanum.engine.state.PaidCost(alternativeKeyword, 1),
+                    prototypedAsWell = prototypedToo))
             }
         }.let { s -> Snapshot(s) { (if (paid.isEmpty() && alternativeKeyword == null) base.viewCache?.provisional(item) { Layers.view(s) } else null) ?: Layers.view(s) } }
     }
@@ -299,11 +306,12 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     private fun provisionalAlternative(): arcanum.api.KeywordKind? {
         if (!isSpell) return null
         // a permission from a keyword names it: printed on the card's face the cast started from (a disturbed spell is its back face by now)
-        val keyword = alternative?.second?.keyword ?: ((permission?.second as? AbilityOrigin.Expansion)?.root as? AbilityOrigin.Printed)?.let { root ->
-            if (root.card != null) null
-            else (base.obj(itemId)?.definition?.faces?.getOrNull(root.face)?.abilities?.getOrNull(root.index) as? arcanum.api.Keyword)?.kind
-        } ?: return null
-        return keyword
+        val announced = alternative?.second?.keyword
+        if (announced != null && announced != Keyword.Prototype.Kind) return announced
+        (c.what as? Announced.Spell)?.permissionKeyword?.takeIf { permission?.first?.let { it.cost != null || it.withoutPaying } == true }?.let { return it }
+        return ((permission?.second as? AbilityOrigin.Expansion)?.root as? AbilityOrigin.Printed)?.takeIf { it.card == null }?.let { root ->
+            (base.obj(itemId)?.definition?.faces?.getOrNull(root.face)?.abilities?.getOrNull(root.index) as? arcanum.api.Keyword)?.kind
+        } ?: announced
     }
 
     /** mkm: the card's own optional additional costs chosen so far, as they will be recorded once paid. */
@@ -752,7 +760,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     val total: TotalCost by lazy {
         val (increases, reductions, coloredOnlyReductions) = changes()
         val x = choices.announced.mapNotNull { (k, v) -> k.singleOrNull()?.let { it to v } }.toMap()
-        val its = plain.view[itemId]?.characteristics?.manaCost ?: plain.view[sourceId]?.characteristics?.manaCost
+        // cr 15, CR 719.3b: a prototyped spell's mana cost is its prototype's, also in an escape cost "equal to the card's mana cost"
+        val its = (if (prototyped) snap else plain).view[itemId]?.characteristics?.manaCost ?: plain.view[sourceId]?.characteristics?.manaCost
         // isd: "pay its mana cost" of an object the cost chose: read from the choice (CR 601.2b, 601.2f)
         val chosen by lazy { eval.with(eval.ctx.copy(names = eval.ctx.names.with(chosenCostObjects()))) }
         Costs.total(contributions, eval, x, its, { key -> (choices.names[ONE_OF + key] as? NamedValue.Number)?.value },
@@ -860,6 +869,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         spliceable.forEach { if (choices.costs[spliceKey(it.card)] == null) return Question.Splice(spliceKey(it.card), it) }
         val announce = (instructions.announced + (if (Costs.mentionsX(contributions)) listOf("X") else emptyList())).distinct()
         announce.forEach { name -> if (name !in choices.announced) return Question.Announce(name, if (name == "X") xMinimum() else 0) }
+        // grn fixes: choices the targets depend on, announced before them ("X target creatures of the creature type of your choice", CR 601.2c)
+        (instructions.announcedChoices + choices.modes.flatMap { instructions.modes?.options?.getOrNull(it)?.instructions?.announcedChoices.orEmpty() })
+            .forEach { c -> if (choices.names[c.bind] == null) return Question.CostChoice(ANNOUNCED_CHOICE + c.bind, CostPart.Choose(c.choice, c.bind), AnnounceStage.Targets) }
         // CR 601.2c: targets
         targetSlots().forEach { slot ->
             val forPlayers = slot.slot.perPlayer?.let { f -> snap.state.playersFrom(player).filter { eval.matches(f, it) } }
@@ -1238,6 +1250,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         const val PER_PLAYER = "\$per-player:"
         /** rvr: under [PLAYER] + this + a slot's key, the player who chooses that slot's targets ([arcanum.api.TargetSlot.chosenBy]). */
         const val CHOOSER = "\$chooser:"
+        /** grn fixes: the key of the question asking a choice announced before the targets ([arcanum.api.Instructions.announcedChoices]) */
+        const val ANNOUNCED_CHOICE = "\$announced-choice:"
         const val COLOR = "\$color:"
         /** mh3 fixes: under [OBJECTS] + this + a step's index, the objects a mana ability's choice step chose ([manaChoices]). */
         const val MANA_CHOICE = "\$mana-choice:"

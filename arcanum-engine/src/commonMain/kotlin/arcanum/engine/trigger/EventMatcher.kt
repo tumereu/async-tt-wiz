@@ -528,6 +528,9 @@ internal object EventMatcher {
         if (filter == null) return true
         // rtr chunk 06: also a move's cause (a discard caused by a spell or ability)
         val by = when (change) { is Change.Counters -> change.by; is Change.ZoneChange -> change.by; else -> null } ?: return false
+        // cr 08: "if you would put counters" is about the player who puts them, not the controller of the effect: the player a permanent enters
+        // under for the counters it enters with (CR 122.6a)
+        if (change is Change.Counters && filter is arcanum.api.ObjectFilter.ControlledBy) return e.matches(filter.players, by.controller)
         by.item?.let { item -> if (e.board.state.stackItems[item] != null || e.board.state.obj(item) != null) return e.matches(filter, item) }
         return filter is arcanum.api.ObjectFilter.ControlledBy && e.matches(filter.players, by.controller)
     }

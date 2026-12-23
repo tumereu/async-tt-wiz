@@ -605,7 +605,7 @@ internal object Actions {
             counters = emptyList(), tapped = m.tapped, faceDown = m.faceDown)
         // cr 03, CR 122.6a: those another player puts (tribute's opponent) are put by that player
         return ((if (all.isEmpty()) emptyList() else countersAsPut(act, cause, entering, all, linked)) + putBy(m.countersBy).flatMap { (putter, counters) ->
-            countersAsPut(act, Cause(putter, cause?.source ?: m.id, cause?.item, cause?.key ?: "enters:${m.id}"), entering, counters, linked)
+            countersAsPut(act, Cause(putter, cause?.source ?: m.id, cause?.item, cause?.key ?: "enters:${m.id}"), entering, counters, linked, putter)
         }).groupBy({ it.first }, { it.second }).map { (kind, ns) -> kind to ns.sum() }
     }
 
@@ -613,9 +613,11 @@ internal object Actions {
     private fun putBy(countersBy: List<Triple<CounterKind, Int, PlayerId>>): Map<PlayerId, List<Pair<CounterKind, Int>>> =
         countersBy.filter { it.second > 0 }.groupBy({ it.third }, { it.first to it.second })
 
-    /** The [counters] (several of one kind add up) put on [entering] as it enters, after replacements (CR 122.6). */
+    /** The [counters] (several of one kind add up) put on [entering] as it enters, after replacements (CR 122.6). cr 08: [putter] puts them,
+     * the player it enters under unless the effect names another, whoever controls the effect (CR 122.6a). */
     private fun countersAsPut(
         act: Act, cause: Cause?, entering: GameObject, counters: List<Pair<CounterKind, Int>>, linked: MutableList<WaitingTrigger>,
+        putter: PlayerId = entering.controller ?: entering.owner,
     ): List<Pair<CounterKind, Int>> {
         val board = ProposedBoard(act.board(), mapOf(entering.id to entering))
         val holder = TargetRef.Object(entering.id)
@@ -623,7 +625,7 @@ internal object Actions {
             val final = Replacements.apply(act, cause, amounts.sum(), entering.controller ?: entering.owner, entering.id,
                 // CR 614.1c: "enters with counters" is itself an effect (a replacement effect), so "an effect would put counters" replacements apply
                 proposed = { n -> if (n <= 0) null else Change.Counters(holder, kind, null, CounterEntry(kind, n, act.state.nextTimestamp())).causedBy(
-                    arcanum.engine.change.CausedBy(cause?.source ?: entering.id, null, cause?.controller ?: entering.controller ?: entering.owner, cause?.item?.id)) },
+                    arcanum.engine.change.CausedBy(cause?.source ?: entering.id, null, putter, cause?.item?.id)) },
                 modify = { n, r, _ -> modifyAmount(act, n, r) },
                 instead = { r, instance -> runInstead(act, r, instance) }, linked = linked, board = { board })
             final?.takeIf { it > 0 }?.let { kind to it }
@@ -828,23 +830,27 @@ internal object Actions {
         }
         val view = act.view()
         val board = act.board()
-        // ltr chunk 07: the excess of each part (CR 120.4a), parts to the same permanent counted in order
-        val marked = mutableMapOf<ObjectId, Int>()
+        // ltr chunk 07: the excess of each part (CR 120.4a), parts to the same permanent counted in order; cr 08: all the sources' damage
+        // together, against a creature's lethal damage, a planeswalker's loyalty and a battle's defense, the greatest where it is several of
+        // them (CR 120.10): a part's excess is what it adds to that
+        val dealtTo = mutableMapOf<ObjectId, DealtSoFar>()
         val dealt = after.map { d ->
             val excess = (d.recipient as? TargetRef.Object)?.let { r ->
                 val c = view[r.id]?.characteristics ?: return@let 0
+                val o = act.obj(r.id) ?: return@let 0
                 val deathtouch = board.characteristics(d.source)?.keywords.orEmpty().any { it.kind == Keyword.Deathtouch }
-                val already = marked[r.id] ?: (act.obj(r.id)?.damage ?: 0)
-                marked[r.id] = already + d.amount
-                when {
-                    c.isType(CardType.Creature) -> {
-                        // iko sweep: lethal damage measured as for the damage itself (by power under LethalDamageByPower, CR 120.4a, 120.6)
-                        val lethal = ((view[r.id]?.lethalDamageMeasure ?: c.toughness ?: 0) - already).coerceAtLeast(0)
-                        (d.amount - (if (deathtouch) minOf(1, lethal) else lethal)).coerceAtLeast(0)
-                    }
-                    c.isType(CardType.Planeswalker) -> (d.amount - (act.obj(r.id)?.counters(CounterKind.Loyalty) ?: 0)).coerceAtLeast(0)
-                    else -> 0
+                val before = dealtTo[r.id] ?: DealtSoFar()
+                // iko sweep: lethal damage measured as for the damage itself (by power under LethalDamageByPower, CR 120.4a, 120.6)
+                val overLethal = if (!c.isType(CardType.Creature)) 0 else {
+                    val lethal = ((view[r.id]?.lethalDamageMeasure ?: c.toughness ?: 0) - o.damage - before.amount).coerceAtLeast(0)
+                    before.overLethal + (d.amount - (if (deathtouch) minOf(1, lethal) else lethal)).coerceAtLeast(0)
                 }
+                val amount = before.amount + d.amount
+                val now = DealtSoFar(amount, overLethal, maxOf(overLethal,
+                    if (c.isType(CardType.Planeswalker)) amount - o.counters(CounterKind.Loyalty) else 0,
+                    if (c.isType(CardType.Battle)) amount - o.counters(CounterKind.Defense) else 0))
+                dealtTo[r.id] = now
+                now.excess - before.excess
             } ?: 0
             d.copy(sourceSeen = d.sourceSeen ?: act.snapshot(d.source), excess = excess)
         }
@@ -859,8 +865,6 @@ internal object Actions {
             if (combat && !o.dealtCombatDamage) after = after.withStatus(arcanum.engine.state.ObjectStatus.DealtCombatDamage.key, arcanum.engine.state.ObjectStatus.DealtCombatDamage)
             if (after != o) act.record(Change.ObjectUpdated(o, after))
         }
-        var excess = 0
-        val excessTo = mutableMapOf<TargetRef, Int>()
         // afr close: one life-gain event per lifelink source, its damage to every recipient of this event summed (CR 120.3f, 702.15b,
         // 119.10), so "whenever you gain life" triggers and "if you would gain life" replacements see each source's gain on its own
         val lifelink = linkedMapOf<ObjectId, Pair<PlayerId, Int>>()
@@ -893,10 +897,6 @@ internal object Actions {
                     val o = act.obj(r.id) ?: return@forEach
                     val c = view[r.id]?.characteristics
                     if (c?.isType(CardType.Creature) == true) {
-                        val lethal = (view[r.id]?.lethalDamageMeasure ?: 0) - o.damage // CR 120.4a, 120.10
-                        val over = (d.amount - (if (Keyword.Deathtouch in keywords) minOf(1, lethal) else lethal).coerceAtLeast(0)).coerceAtLeast(0)
-                        excess += over
-                        excessTo[r] = (excessTo[r] ?: 0) + over
                         if (Keyword.Wither in keywords || Keyword.Infect in keywords) {
                             // CR 122.6, 614.1: the counters are put on it, so effects that change counters being put apply
                             putCounters(act, giver, r, CounterKind.PowerToughness(-1, -1), d.amount)
@@ -908,7 +908,6 @@ internal object Actions {
                     }
                     if (c?.isType(CardType.Planeswalker) == true) {
                         val loyalty = o.counters(CounterKind.Loyalty)
-                        if (c.isType(CardType.Creature).not()) excess += (d.amount - loyalty).coerceAtLeast(0)
                         act.record(Changes.counters(act.state, r, CounterKind.Loyalty, -minOf(d.amount, loyalty)))
                     }
                     if (c?.isType(CardType.Battle) == true) {
@@ -926,8 +925,12 @@ internal object Actions {
         lifelink.values.forEach { (player, amount) -> gainLife(act, cause, player, amount) }
         Replacements.addLinked(act, linked)
         afterwards.forEach { it() }
-        return DamageResult(dealt, excess, excessTo)
+        return DamageResult(dealt, dealt.sumOf { it.excess }, dealt.groupingBy { it.recipient }.fold(0) { n, d -> n + d.excess })
     }
+
+    /** cr 08: the damage one event's parts so far deal to a permanent, [overLethal] as a creature and [excess], the greatest excess for its
+     * card types (CR 120.10). */
+    private data class DealtSoFar(val amount: Int = 0, val overLethal: Int = 0, val excess: Int = 0)
 
     private fun recipientExists(act: Act, ref: TargetRef): Boolean = when (ref) {
         is TargetRef.Player -> !act.state.player(ref.id).lost
@@ -1231,6 +1234,14 @@ internal object Actions {
         return final.coerceAtLeast(0)
     }
 
+    // cr 08
+    /** Whether counters of [kind] can be put on [holder] (CR 122.5): no effect says they can't ("can't have counters put on it"). */
+    fun canPutCounters(act: Act, cause: Cause?, holder: TargetRef, kind: CounterKind): Boolean {
+        val one = Changes.counters(act.state, holder, kind, 1, emptyList()).let { c ->
+            if (cause == null) c else c.causedBy(arcanum.engine.change.CausedBy(cause.source, null, cause.controller, cause.item?.id)) }
+        return Replacements.candidates(act, cause).none { r -> !r.mechanic.optional && Modification.Skip in r.mechanic.modify && Replacements.matches(act, r, one).isNotEmpty() }
+    }
+
     /** Removes up to [amount] counters of [kind] from [holder]; returns how many were removed. */
     fun removeCounters(act: Act, holder: TargetRef, kind: CounterKind, amount: Int, meanings: List<Meaning> = emptyList()): Int {
         val has = when (holder) {
@@ -1506,7 +1517,7 @@ internal object Actions {
             // (tribute's opponent) by that player
             if (o.counters.isEmpty() && countersBy.isEmpty()) o else o.copy(counters = ((if (o.counters.isEmpty()) emptyList() else
                 countersAsPut(act, cause, o.copy(counters = emptyList()), o.counters.map { it.kind to it.count }, linked)) +
-                putBy(countersBy).flatMap { (putter, counters) -> countersAsPut(act, cause.copy(controller = putter), o.copy(counters = emptyList()), counters, linked) })
+                putBy(countersBy).flatMap { (putter, counters) -> countersAsPut(act, cause.copy(controller = putter), o.copy(counters = emptyList()), counters, linked, putter) })
                 .groupBy({ it.first }, { it.second }).map { (kind, ns) -> CounterEntry(kind, ns.sum(), o.timestamp) })
         }
         Replacements.endEvent(act, eventUses)

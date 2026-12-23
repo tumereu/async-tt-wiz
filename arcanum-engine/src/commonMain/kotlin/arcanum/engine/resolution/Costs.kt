@@ -91,9 +91,9 @@ internal object Costs {
             // isd: only an activation or casting cost names it (Plan works it out from the cost's choices); not met in a resolving cost
             is CostPart.ManaCostOf -> false
             CostPart.TapSelf -> scope.self?.let { state.obj(it) }?.let { it.zone == Zone.Battlefield && !it.tapped } ?: false
-            CostPart.UntapSelf -> scope.self?.let { state.obj(it) }?.let { it.zone == Zone.Battlefield && it.tapped } ?: false
+            CostPart.UntapSelf -> scope.self?.let { state.obj(it) }?.let { it.zone == Zone.Battlefield && untappable(scope, it.id) } ?: false
             is CostPart.TapObjects -> candidates(scope, payer, part.what, Zone.Battlefield) { !(state.obj(it)?.tapped ?: true) }.size >= count(scope, part.what)
-            is CostPart.UntapObjects -> candidates(scope, payer, part.what, Zone.Battlefield) { state.obj(it)?.tapped == true }.size >= count(scope, part.what)
+            is CostPart.UntapObjects -> candidates(scope, payer, part.what, Zone.Battlefield) { untappable(scope, it) }.size >= count(scope, part.what)
             // znr sweep: not a permanent that can't be sacrificed, which the sacrifice would leave (CR 701.21a, 118.3)
             is CostPart.Sacrifice -> candidates(scope, payer, part.what, Zone.Battlefield, sacrificable(scope)).size >= count(scope, part.what)
             is CostPart.Discard -> candidates(scope, payer, part.what, Zone.Hand).size >= count(scope, part.what)
@@ -245,7 +245,7 @@ internal object Costs {
                 scope.bind(part.bind, NamedValue.Objects(chosen))
             }
             is CostPart.UntapObjects -> {
-                val chosen = choose(scope, payer, part.what, Zone.Battlefield, "untap") { act.state.obj(it)?.tapped == true }
+                val chosen = choose(scope, payer, part.what, Zone.Battlefield, "untap") { untappable(scope, it) }
                 Actions.tap(act, chosen, false, listOf(Meaning.Paid))
             }
             is CostPart.Sacrifice -> {
@@ -369,6 +369,10 @@ internal object Costs {
      * "unless you sacrifice" or "you may sacrifice … If you do" can't be paid with it (CR 118.3). znr fixes: a cost the payer chose to pay
      * isn't caused by the spell or ability ([Scope.sacrificeCausedBy], CR 118.12), so "can't cause you to sacrifice" doesn't bar it. */
     private fun sacrificable(scope: Scope): (ObjectId) -> Boolean = { id -> !Actions.cantBeSacrificed(scope.act, id, scope.sacrificeCausedBy) }
+
+    /** cr 08: whether [id] can be untapped by this cost: a tapped permanent that can become untapped (CR 118.3). */
+    private fun untappable(scope: Scope, id: ObjectId): Boolean = scope.act.state.obj(id)?.tapped == true &&
+        !arcanum.engine.casting.Costs.cantUntap(scope.act.recorder.snapshot(), id)
 
     private fun candidates(scope: Scope, payer: PlayerId, what: CostObjects, zone: Zone, extra: (ObjectId) -> Boolean = { true }): List<ObjectId> {
         val state = scope.act.state

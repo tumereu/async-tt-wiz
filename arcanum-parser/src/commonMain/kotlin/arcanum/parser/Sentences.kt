@@ -6822,11 +6822,11 @@ internal class Sentences(
             val noun = Filters.noun(m.groupValues[1]) ?: return null
             // "each creature whose coin …": one of those the coins were flipped for
             if (!m.groupValues[1].startsWith(m.groupValues[2] + " ")) return null
-            val came = arcanum.api.Condition.WonFlip("flip").let { if (m.groupValues[3] == "heads") it else arcanum.api.Condition.Not(it) }
+            // cr 12: all the coins of the instruction flipped together (CR 705.3)
+            val heads = m.groupValues[3] == "heads"
             return listOf(
-                Step.ForEach(arcanum.api.Each.Objects(Objects.Each(noun)), "creature", listOf(
-                    Step.Do(Effect.FlipCoin(Players.You, bind = "flip", called = false)),
-                    Step.If(came, listOf(Step.Bind(Objects.Bound("creature"), "destroyed"))))),
+                Step.Do(Effect.FlipCoin(Players.You, called = false, forEach = Objects.Each(noun),
+                    headsBind = if (heads) "destroyed" else null, tailsBind = if (heads) null else "destroyed")),
                 Step.Do(Effect.Destroy(Objects.Bound("destroyed"))))
         }
         // rna chunk 06b: Hydroid Krasis: "you gain half X life and draw half X cards. Round down each time." (X of the spell cast, CR 107.3m; each half
@@ -7228,11 +7228,7 @@ internal class Sentences(
         // dom chunk 03: Two-Headed Giant, "flip two coins. If both coins come up heads, … If both coins come up tails, …": both coins flipped by
         // the same instruction, and only heads or tails matters, so nobody wins or loses them (CR 705.2)
         Dom.IF_BOTH_COINS_COME_UP.matchEntire(sentence)?.let { m ->
-            fun twoFlips(step: Step): Effect.FlipCoin? {
-                val repeat = step as? Step.Repeat
-                val one = ((repeat?.steps?.singleOrNull() as? Step.Do)?.effect ?: (step as? Step.Do)?.effect) as? Effect.FlipCoin ?: return null
-                return one.takeIf { if (repeat != null) repeat.times == Value.Fixed(2) && one.count == null else one.count == Value.Fixed(2) }
-            }
+            fun twoFlips(step: Step): Effect.FlipCoin? = ((step as? Step.Do)?.effect as? Effect.FlipCoin)?.takeIf { it.count == Value.Fixed(2) }
             val at = steps.indexOfLast { twoFlips(it) != null }
             if (at < 0) return null
             val flips = Effect.FlipCoin(twoFlips(steps[at])!!.players, bind = "flips", count = Value.Fixed(2), called = false)
@@ -9897,11 +9893,9 @@ internal class Sentences(
         // dgm: "Take an extra turn after this one for each coin that comes up heads." after flipping coins (CR 705.3, 500.7)
         // dom chunk 03: only heads or tails matters, so nobody wins or loses those flips (CR 705.2)
         if (sentence == "Take an extra turn after this one for each coin that comes up heads.") {
-            val flips = steps.lastOrNull() as? Step.Repeat
-            val flip = (flips?.steps?.singleOrNull() as? Step.Do)?.effect as? Effect.FlipCoin
-            if (flips != null && flip?.bind == "flip")
-                return steps.dropLast(1) + flips.copy(steps = listOf(Step.Do(flip.copy(called = false)),
-                    Step.If(arcanum.api.Condition.WonFlip("flip"), then = listOf(Step.Do(Effect.ExtraTurn(Players.You))))))
+            val flip = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.FlipCoin
+            if (flip?.count != null && flip.bind == "flips")
+                return steps.dropLast(1) + listOf(Step.Do(flip.copy(called = false)), Step.Repeat(Value.FlipsWon("flips"), listOf(Step.Do(Effect.ExtraTurn(Players.You)))))
         }
         // dgm chunk 05: "[This] deals damage equal to the discarded card's mana value to that permanent or player." after "discard a
         // card": the discard names the card (CR 608.2h)
@@ -15185,7 +15179,8 @@ internal class Sentences(
         }
         // dgm: "Flip five coins." (CR 705); "Take an extra turn after this one for each coin that comes up heads." follows it
         Gtc.FLIP_N_COINS.matchEntire(sentence)?.let { m ->
-            return listOf(Step.Repeat(Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null), listOf(Step.Do(Effect.FlipCoin(Players.You, bind = "flip")))))
+            // cr 12: one instruction flips them all (CR 705.3)
+            return listOf(Step.Do(Effect.FlipCoin(Players.You, bind = "flips", count = Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))))
         }
         // dgm: "Each player discards their hand." (CR 101.4: at once)
         // fdn chunk 09: "Each opponent discards their hand."
@@ -15387,9 +15382,8 @@ internal class Sentences(
         // dgm: "Flip five coins. Take an extra turn after this one for each coin that comes up heads." (CR 705, 500.7)
         Gtc.FLIP_COINS_EXTRA_TURNS.matchEntire(sentence)?.let { m ->
             // dom chunk 03: heads or tails only: nobody wins or loses these flips (CR 705.2)
-            return listOf(Step.Repeat(Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null), listOf(
-                Step.Do(Effect.FlipCoin(Players.You, bind = "flip", called = false)),
-                Step.If(arcanum.api.Condition.WonFlip("flip"), then = listOf(Step.Do(Effect.ExtraTurn(Players.You)))))))
+            return listOf(Step.Do(Effect.FlipCoin(Players.You, bind = "flips", count = Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null), called = false)),
+                Step.Repeat(Value.FlipsWon("flips"), listOf(Step.Do(Effect.ExtraTurn(Players.You)))))
         }
         // dgm: "Target opponent reveals their hand. You choose up to X nonland cards from it and exile them. For each card exiled this
         // way, search that player's graveyard, hand, and library for any number of cards with the same name as that card and exile
@@ -34351,8 +34345,8 @@ internal class Sentences(
             val n = Numbers.count(m.groupValues[1]) ?: return null
             val opponent = context.targetOpponent()
             // dom chunk 03: heads or tails only: nobody wins or loses these flips (CR 705.2)
-            return listOf(Step.Repeat(Value.Fixed(n), listOf(Step.Do(Effect.FlipCoin(Players.You, bind = "flip", called = false)),
-                Step.If(arcanum.api.Condition.WonFlip("flip"), then = listOf(Step.Do(Effect.SkipNextTurn(opponent)))))))
+            return listOf(Step.Do(Effect.FlipCoin(Players.You, bind = "flips", count = Value.Fixed(n), called = false)),
+                Step.Repeat(Value.FlipsWon("flips"), listOf(Step.Do(Effect.SkipNextTurn(opponent)))))
         }
         // sos chunk 13: "Counter target spell. If you control a Wizard, add an amount of {C} equal to the amount of mana spent to cast that
         // spell at the beginning of your next main phase." (a delayed trigger, CR 603.7; the amount fixed as it is created)
@@ -40921,8 +40915,10 @@ internal class Sentences(
             val count = Numbers.count(m.groupValues[1]) ?: return null
             val created = effect("Create ${m.groupValues[2]}.", context) ?: return null
             val create = (created.singleOrNull() as? Step.Do)?.effect as? Effect.CreateToken ?: return null
-            return listOf(Step.Repeat(Value.Fixed(count), listOf(Step.Do(Effect.FlipCoin(Players.You, bind = "flip")),
-                Step.If(arcanum.api.Condition.WonFlip("flip"), then = listOf(Step.Do(create.copy(tapped = true, attacking = arcanum.api.AttackTarget.Chosen)))))))
+            // cr 12: all flipped by one instruction (CR 705.3), then the tokens for the flips won created at once
+            if (create.count != Value.Fixed(1)) return null
+            return listOf(Step.Do(Effect.FlipCoin(Players.You, bind = "flips", count = Value.Fixed(count))),
+                Step.Do(create.copy(count = Value.FlipsWon("flips"), tapped = true, attacking = arcanum.api.AttackTarget.Chosen)))
         }
         // mh2 chunk 08: "Shuffle all permanents you own into your library, then reveal that many cards …" (CR 701.24a; Auras put onto the battlefield
         // are attached as they enter, CR 303.4f)

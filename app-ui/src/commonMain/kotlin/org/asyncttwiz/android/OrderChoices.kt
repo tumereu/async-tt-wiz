@@ -196,7 +196,9 @@ fun OrderTriggersSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBo
     names: Map<String, String>) {
     val viewer = LocalChoiceFrame.current.viewer
     val inspector = remember(decision.id) { ChoiceInspector() }
-    var order by remember(decision.id) { mutableStateOf(suggestedTriggerOrder(decision)) }
+    // STK-176: saved, so hiding the panel with the eye keeps the order arranged
+    var order by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "triggers/${decision.id.value}") { mutableStateOf(suggestedTriggerOrder(decision)) }
+    KeptInput("trigger order of ${decision.id.value} (top resolves first)", order)
     val triggers = decision.triggers.associateBy { it.index }
     // STK-183 (owner, 2026-12-23): what each of one ability's triggers is about, where they differ
     val abouts = remember(decision.id) { triggerAbouts(decision.triggers) }
@@ -266,7 +268,9 @@ fun OrderTriggersSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBo
 fun ReplacementOrderSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.ChooseReplacement) {
     val viewer = LocalChoiceFrame.current.viewer
     val inspector = remember(decision.id) { ChoiceInspector() }
-    var order by remember(decision.id) { mutableStateOf(decision.options.map { it.index }) }
+    // STK-176: saved, so hiding the panel with the eye keeps the order arranged
+    var order by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "replacements/${decision.id.value}") { mutableStateOf(decision.options.map { it.index }) }
+    KeptInput("replacement order of ${decision.id.value}", order)
     val options = decision.options.associateBy { it.index }
     // A replacement without a source may be the game rules' own; one with neither a source nor a text can't be described
     fun name(option: ReplacementOption) = option.source?.let { objectName(flow, play, it) }

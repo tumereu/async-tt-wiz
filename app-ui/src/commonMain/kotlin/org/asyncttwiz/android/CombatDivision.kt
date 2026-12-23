@@ -321,6 +321,7 @@ fun DivisionContent(draft: DivisionDraft, play: TableBoard, names: Map<String, S
     power: Int?, keywords: List<String>) {
     val viewer = LocalChoiceFrame.current.viewer
     val inspector = remember(draft) { ChoiceInspector() }
+    KeptInput("combat damage division (${if (draft.inOrder) "in order" else "free"})", draft.shares)
     DivisionHead(draft.division, play, names, count, power, keywords, inspector)
     DivisionRows(draft, play, names)
     ChoiceInspection(inspector, play, viewer)

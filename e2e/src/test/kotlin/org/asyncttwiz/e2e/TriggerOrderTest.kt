@@ -23,8 +23,8 @@ class TriggerOrderTest : E2e() {
     private val life = "Trigger: When this creature enters, you gain 1 life."
     private val draw = "Trigger: When this creature enters, draw a card."
 
-    // STK-030, STK-185, STK-183, STK-036, STK-171, CR 603.3b: in Normal the order of two different triggers is asked, as a list dragged into
-    // the order they resolve
+    // STK-030, STK-185, STK-183, STK-036, STK-171, STK-176, CR 603.3b: in Normal the order of two different triggers is asked, as a list dragged into
+    // the order they resolve (and kept over hiding the panel with its eye)
     @Test fun twoTriggersAreOrderedInNormal() {
         startGame(TestDeck.thirds(TestCards.twinherald), aliceSettings = PlaySettings(mode = ResponseMode.Normal),
             deal = { a, _ -> "Mountain" in hand(a) && "Ember Twinherald" in hand(a) })
@@ -45,6 +45,12 @@ class TriggerOrderTest : E2e() {
             dragRowUp(alice, life)
         }
         waitUntil("the life trigger at the top") { alice.rowTop(life) < alice.rowTop(draw) }
+        // STK-176: the eye hides the panel to look at the board; shown again, the order is as she arranged it
+        alice.tap("Hide Automatum panel")
+        waitUntil("the panel hidden") { !alice.shows(hasContentDescription(life)) && alice.showsControl("Show Automatum panel") }
+        alice.tap("Show Automatum panel")
+        waitUntil("the panel shown again") { alice.shows(hasContentDescription(life)) }
+        assertTrue(alice.rowTop(life) < alice.rowTop(draw), "the life trigger still at the top")
         val order = alice.state.pending!!.decision as Decision.OrderTriggers
         fun index(words: String) = order.triggers.single { words in it.text.orEmpty() }.index
         alice.text("OK").performClick()

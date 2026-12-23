@@ -5,10 +5,8 @@ import org.asyncttwiz.appui.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -355,8 +353,8 @@ private fun CastPanel(cast: CastController, flow: CastShown, play: TableBoard, n
             drawRect(Color.White.copy(alpha = shown))
             drawLine(AutomatumViolet.copy(alpha = shown), Offset(0f, 0f), Offset(size.width, 0f), 2.dp.toPx())
         }) {
-        AnimatedVisibility(!cast.hidden, enter = fadeIn(tween(180)) + expandVertically(tween(180), expandFrom = Alignment.Bottom),
-            exit = fadeOut(tween(180)) + shrinkVertically(tween(180), shrinkTowards = Alignment.Bottom)) {
+        // STK-176: hidden with the eye, what was chosen in it so far stays (an X, a division, modes)
+        EyeHiddenContent(cast.hidden, "cast panel") {
             Box(Modifier.steppedAside(aside)) {
                 // STK-222, STK-223: at most the shared panel size high, with its drag handle
                 ResizablePanelContent(360.dp, "cast panel", Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp),
@@ -529,7 +527,9 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             // STK-023 (owner playtest 2026-11-05 evening): − / + stop at the least and the most Automatum allows (an X:
             // the most the cast can be paid with)
             val max = cast.most(decision)
-            var value by remember(decision.id) { mutableIntStateOf(min) }
+            // STK-176: saved, so hiding the panel with the eye keeps it
+            var value by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "number/${decision.id.value}") { mutableStateOf(min) }
+            KeptInput("${(decision as? Decision.Announce)?.name ?: "number"} of ${decision.id.value}", value)
             // STK-052: a value in a gap of what can be paid greys Cast too
             val payable = (max == null || max >= min) && cast.payable(decision, value)
             Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
@@ -573,14 +573,19 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
         is Decision.Divide -> {
             // Pre-filled with the engine's suggestion when it has one (combat damage: lethal to each in turn, I-D29)
             val suggested = decision.suggested.associate { it.target to it.amount }
-            var shares by remember(decision.id) { mutableStateOf(decision.among.associateWith { suggested[it] ?: decision.minEach }) }
+            // STK-176: each target's share in [Decision.Divide.among]'s order, saved, so hiding the panel with the eye keeps them
+            var amounts by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "divide/${decision.id.value}") {
+                mutableStateOf(decision.among.map { suggested[it] ?: decision.minEach }) }
+            val shares = decision.among.zip(amounts).toMap()
+            KeptInput("division of ${decision.id.value}", shares)
             val lethal = decision.lethal.associate { it.target to it.amount }
             Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
                 for (target in decision.among) CardRow(card((target as? TargetRef.Object)?.id), inspector) {
                     if (target is TargetRef.Player) Icon(Icons.Outlined.Person, null, Modifier.size(24.dp), tint = MenuInk)
                     Text(targetName(flow, play, names, target) + (lethal[target]?.let { " (lethal $it)" } ?: ""),
                         Modifier.weight(1f), fontSize = 12.sp)
-                    Stepper(shares[target] ?: decision.minEach, decision.minEach, decision.amount) { shares = shares + (target to it) }
+                    Stepper(shares[target] ?: decision.minEach, decision.minEach, decision.amount) {
+                        amounts = decision.among.map { t -> if (t == target) it else shares[t] ?: decision.minEach } }
                 }
                 OkRow(decision, shares.values.sum() == decision.amount) {
                     cast.answer(Answer.Division(shares.map { arcanum.engine.decision.Share(it.key, it.value) }))
@@ -645,7 +650,9 @@ private fun ListedSection(cast: FlowQuestions, flow: FlowQuestions, play: TableB
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModesSection(cast: FlowQuestions, decision: Decision.Modes) {
-    var chosen by remember(decision.id) { mutableStateOf(listOf<Int>()) }
+    // STK-176: saved, so hiding the panel with the eye keeps them
+    var chosen by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "modes/${decision.id.value}") { mutableStateOf(listOf<Int>()) }
+    KeptInput("modes chosen of ${decision.id.value}", chosen)
     val pawprints = chosen.sumOf { i -> decision.options.firstOrNull { it.index == i }?.pawprints ?: 0 }
     val overLimit = decision.pawprintLimit?.let { pawprints > it } == true
     // I-D48: every mode chip carries a mark (chosen or not), "−" is an icon with its tooltip on hold

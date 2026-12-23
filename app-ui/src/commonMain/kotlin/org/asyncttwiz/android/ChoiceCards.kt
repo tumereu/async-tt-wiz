@@ -482,6 +482,12 @@ class TwoAreas(first: List<String>, second: List<String> = emptyList()) {
 
     fun inSecond(key: String) = key in second
 
+    companion object {
+        /** STK-176: kept in a panel's saved state, so hiding it with the eye keeps where the cards were put. */
+        val Saver = androidx.compose.runtime.saveable.listSaver<TwoAreas, ArrayList<String>>(
+            save = { listOf(ArrayList(it.first), ArrayList(it.second)) }, restore = { TwoAreas(it[0], it[1]) })
+    }
+
     fun tap(key: String, single: Boolean = false) {
         when {
             single -> if (key in first) first = first - key + key

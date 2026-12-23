@@ -114,11 +114,14 @@ sealed interface Decision {
 
     /** Yes or no: "you may …" (CR 608.2d), or pay [cost] on resolution (CR 118.12, D40) when given. Not [payable]: the
      * cost can't be paid and only "no" is accepted; asked rather than skipped because the player's "Skip when I have no
-     * choice" is off and the skip would depend on cards only they may see (I-D18). */
+     * choice" is off and the skip would depend on cards only they may see (I-D18). [about]: the objects the question is about
+     * when [source] is the ability's object rather than they ("You may reveal the first card you draw each turn as you draw it"
+     * asks of the card being drawn, CR 701.20a), for a host to show with it; empty when [source] is what it asks about. */
     @Serializable @SerialName("may")
     data class May(
         override val id: DecisionId, override val player: PlayerId, override val source: ObjectId?,
         val text: String, val cost: Cost? = null, val payable: Boolean = true,
+        val about: List<ObjectId> = emptyList(),
     ) : Decision
 
     /** Choose [min] to [max] (null: any number) of [options], not targeting (CR 608.2d, 701.x): a card to discard, a

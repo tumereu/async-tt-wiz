@@ -250,7 +250,7 @@ object EngineEventText {
         if (reader) return rest
         // Another player's: their words for "you" (the subject before control, own, cast…; else the object)
         return rest.replace(Regex("""\byourself\b"""), "themselves").replace(Regex("""\byour\b"""), "their")
-            .replace(Regex("""\byou (control|own|cast|controlled|owned|do|did|don't|didn't|may|can|would|could|had|have)\b""")) { "they ${it.groupValues[1]}" }
+            .replace(Regex("""\byou (control|own|cast|controlled|owned|do|did|don't|didn't|may|can|would|could|had|have|draw|drew)\b""")) { "they ${it.groupValues[1]}" }
             .replace(Regex("""\byou\b"""), "them")
     }
 

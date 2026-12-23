@@ -33,8 +33,11 @@ class EngineMotionQueue {
      * there: to the next combat damage step's damage for the event's next hold (first strike, CR 510.4; problem report R37TFU),
      * never staying at the step an earlier hold stopped them at. */
     var stopAt by mutableStateOf<org.asyncttwiz.protocol.game.GameDevice.CombatHold?>(null)
-    /** The hold the steps stopped at [stopped] for (problem report R37TFU): a later hold doesn't stop them there again. */
-    private var stoppedFor: org.asyncttwiz.protocol.game.GameDevice.CombatHold? = null
+    /** The hold the steps stopped at [stopped] for (problem report R37TFU): a later hold doesn't stop them there again. Only of
+     * the stop [stopped] names ([stopHere]): never one of an earlier stop or step sequence. Snapshot state, as [stopped]:
+     * [stoppedAt] reads it, and a hold's wait hears of it (a stop for a play shown's entry becoming the hold's at the same step
+     * changes nothing else). */
+    private var stoppedFor by mutableStateOf<org.asyncttwiz.protocol.game.GameDevice.CombatHold?>(null)
     /** HIS-112 (Stack animation, owner 2026-11-14): the Stack entries of the plays shown not landed yet: the steps stop at the
      * first step with any of them on the Stack while they show, so nothing of the event after it (its resolution) plays
      * under them. */
@@ -176,15 +179,16 @@ class EngineMotionQueue {
         }
         // Problem report R37TFU: the step an earlier hold of the event stopped at (first strike's damage) doesn't stop the next one
         // (the regular damage's): the steps go on to its damage
-        val earlierHolds = atMoment && stopped.value == (run to at) && stoppedFor != null && stoppedFor != hold
+        val earlier = stoppedFor.takeIf { stopped.value == (run to at) }
+        val earlierHolds = atMoment && earlier != null && earlier != hold
         if (earlierHolds) AppLog.info("game", "Board steps go on from step ${at + 1} of ${steps.size}: its damage was the combat hold " +
-            "${stoppedFor?.label}'s, on to ${hold?.label}'s")
-        val stops = atMoment && !earlierHolds ||
+            "${earlier?.label}'s, on to ${hold?.label}'s")
+        val forHold = atMoment && !earlierHolds
+        val stops = forHold ||
             stopEntries.isNotEmpty() && org.asyncttwiz.protocol.CombatStackRules.stack(steps[at].board).cards.any { it in stopEntries }
         if (stops) {
-            if (atMoment && stopped.value != (run to at)) AppLog.info("game", "Board steps stopped at step ${at + 1} of ${steps.size} for the combat hold ${hold?.label}")
-            stopped.value = run to at
-            if (atMoment) stoppedFor = hold
+            if (forHold && earlier != hold) AppLog.info("game", "Board steps stopped at step ${at + 1} of ${steps.size} for the combat hold ${hold?.label}")
+            stopHere(at, if (forHold) hold else null)
             return
         }
         // HIS-112 (owner, 2026-11-20): before the step that changes a special action's card while its play shows
@@ -192,10 +196,18 @@ class EngineMotionQueue {
         if (stopCards.isNotEmpty() && next != null && stopCards.any { changes(steps[at], next, it) }) {
             if (stopped.value != (run to at)) AppLog.info("game", "Board steps stopped at step ${at + 1} of ${steps.size}: the next changes " +
                 "${stopCards.filter { changes(steps[at], next, it) }.joinToString { it.take(24) }} before its special action's play lands")
-            stopped.value = run to at
+            stopHere(at, null)
             return
         }
         played.value = run to at + 1
+    }
+
+    /** The steps stop at step [at] of this sequence, for [hold]'s moment, or (null) for a play shown: a stop at the same step
+     * keeps the hold it was already for ([stoppedFor]), any other stop starts with none. */
+    private fun stopHere(at: Int, hold: org.asyncttwiz.protocol.game.GameDevice.CombatHold?) {
+        val here = run to at
+        stoppedFor = hold ?: stoppedFor.takeIf { stopped.value == here }
+        stopped.value = here
     }
 
     /** Whether a step is drawn instead of the board. */
@@ -212,6 +224,7 @@ class EngineMotionQueue {
             if (held) " (held before the first step for a play shown)" else "")
         played.value = run to steps.size
         stopped.value = null
+        stoppedFor = null
         heldBefore.value = null
         before = null
         return true

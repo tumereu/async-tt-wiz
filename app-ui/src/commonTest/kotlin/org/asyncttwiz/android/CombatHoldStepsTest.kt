@@ -1,5 +1,13 @@
 package org.asyncttwiz.android
 
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.asyncttwiz.protocol.PlayZone
 import org.asyncttwiz.protocol.game.GameDevice
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -75,5 +83,68 @@ class CombatHoldStepsTest {
         queue.settled()
         assertFalse(queue.playing, "the steps over: the second hold's time starts on the board itself")
         assertEquals(live, queue.board(3, combat, live))
+    }
+
+    private fun stacked(board: TableBoard, vararg entries: String) = board.copy(board = board.board.copy(containers =
+        board.board.containers.map { if (it.zone == PlayZone.STACK) it.copy(cards = entries.toList()) else it }))
+
+    /**
+     * Steps stopped at their first step, damage dealt there, for a play shown whose entry is on the Stack (HIS-112): once it lands
+     * the event's combat hold [hold] holds and the board is published again. [earlier]: a combat hold of an event before, which
+     * stopped its own steps first. Returns the queue and the next version to publish.
+     */
+    private fun stoppedForAPlayThenHeld(hold: GameDevice.CombatHold, earlier: GameDevice.CombatHold? = null): EngineMotionQueue {
+        val live = tableBoard(TableFixture.play())
+        val queue = EngineMotionQueue()
+        queue.board(1, null, live)
+        if (earlier != null) {
+            val before = transition(1, listOf(live.copy(nodeId = "the earlier damage", damageDealt = true)))
+            queue.stopAt = earlier
+            queue.board(2, before, live)
+            queue.settled()
+            assertTrue(queue.stoppedAt(earlier), "the earlier event's steps stopped at its damage")
+            queue.stopAt = null
+            queue.board(3, before, live)
+            queue.settled()
+            assertFalse(queue.playing, "the earlier event's steps over")
+        }
+        val dealt = stacked(live.copy(nodeId = "the damage", damageDealt = true), "entry:x")
+        val combat = transition(2, listOf(dealt, live.copy(nodeId = "after it")))
+        queue.stopEntries = setOf("entry:x")
+        assertEquals(dealt, queue.board(4, combat, live, plays = setOf("entry:x")))
+        queue.settled()
+        assertTrue(queue.reachedEntries(), "stopped where the play shows")
+        // The play landed: the hold holds, and the board is published again
+        queue.stopEntries = emptySet()
+        queue.stopAt = hold
+        assertEquals(dealt, queue.board(5, combat, live))
+        return queue
+    }
+
+    // HIS-113, HIS-112, problem report R37TFU (review): a combat hold of an earlier event never counts as the one the steps stopped
+    // for in a later event: there the steps stopped for a play shown at the step its damage was dealt, and once the play landed they
+    // stay there for the event's own hold, instead of passing its damage
+    @Test fun anEarlierEventsHoldNeverPassesALaterHoldsDamage() {
+        val earlier = GameDevice.CombatHold("e1", GameDevice.CombatMoment.Damage, 0)
+        val hold = GameDevice.CombatHold("e2", GameDevice.CombatMoment.Damage, 0)
+        val queue = stoppedForAPlayThenHeld(hold, earlier)
+        queue.settled()
+        assertTrue(queue.stoppedAt(hold), "stopped at the damage for its own hold")
+    }
+
+    // HIS-113, HIS-112, problem report R37TFU (review): the steps stopped for a play shown at the step the damage was dealt, and
+    // that stop becomes the hold's: the hold's wait hears of it and its time starts, though the steps didn't move
+    @Test fun aStopForAPlayBecomingTheHoldsStartsTheHoldsWait() = runTest {
+        val hold = GameDevice.CombatHold("e2", GameDevice.CombatMoment.Damage, 0)
+        val queue = stoppedForAPlayThenHeld(hold)
+        val started = async(UnconfinedTestDispatcher(testScheduler)) { snapshotFlow { !queue.playing || queue.stoppedAt(hold) }.first { it } }
+        Snapshot.sendApplyNotifications()
+        runCurrent()
+        assertTrue(started.isActive, "waiting for the steps")
+        queue.settled()
+        Snapshot.sendApplyNotifications()
+        runCurrent()
+        assertTrue(started.isCompleted, "the hold's wait heard of the stop")
+        assertTrue(queue.stoppedAt(hold))
     }
 }

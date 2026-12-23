@@ -33,7 +33,7 @@ class ZnrChunk03PartyAndCastTest {
         entersTapped,
         tapForColorless,
         activated(cost(tap), doing(Effect.AddMana(ManaProduction(ManaKind.Choose(n(1)),
-            restriction = or(and(spellFilter, partyTypes), ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = partyTypes))), Players.You))),
+            restriction = or(and(spellFilter, partyTypes), ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = and(partyTypes, permanentFilter)))), Players.You))),
     )
 
     // CR 601.2f, 700.8a; 700.8c (a full party), 608.2g (cast while resolving, without paying its mana cost, CR 118.9)

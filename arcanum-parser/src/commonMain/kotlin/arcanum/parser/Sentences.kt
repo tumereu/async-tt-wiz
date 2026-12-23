@@ -483,7 +483,7 @@ internal class Sentences(
     /** dft chunk 14: the spell's target "you control" a cost reduction names before the spell is read; [OracleParser] gives it the slot's name. */
     internal val DFT_YOU_CONTROL_TARGET = "dft: target you control"
     /** The subject of a sentence: this object, "it" (this object in its own enters trigger, else what "it" refers to), or "Target …" (a new
-     * target slot). */
+     * target slot; aer chunk 01: "Another target …", any but this object). */
     private fun dftSubject(subject: String, context: Context): Objects? {
         if (isSelf(subject)) return Objects.Self
         if (subject == "It" || subject == "it") {
@@ -495,6 +495,10 @@ internal class Sentences(
             val name = Filters.slotName(noun)
             context.targets += dftSlot(name, Filters.noun(noun) ?: return null)
             return Objects.Target(name)
+        }
+        if (subject.startsWith("Another target ")) {
+            val noun = subject.removePrefix("Another target ")
+            return context.target(Filters.slotName(noun), Filters.all(context.another(), Filters.noun(noun) ?: return null))
         }
         return null
     }
@@ -1794,6 +1798,7 @@ internal class Sentences(
         grnStatic(line)?.let { return it } // grn
         xlnStatic(line)?.let { return it } // xln
         domStatic(line)?.let { return it } // dom
+        aerStatic(line)?.let { return it } // aer
         // eld chunk 04b: "You can cast spells only during your turn and you can cast no more than two spells each turn." (one prohibition, applying
         // outside your turn or once you've cast that many spells this turn, CR 101.2)
         Eld.CAST_LIMITS.matchEntire(line)?.let { m ->
@@ -7031,6 +7036,19 @@ internal class Sentences(
         Dom.CANT_BE_TARGET_OF_ABILITIES_OPPONENTS_CONTROL.matchEntire(line)?.takeIf { isSelf(it.groupValues[1]) }?.let {
             return Ability.Static(listOf(Mechanic.CantBeTargeted(by = ObjectFilter.And(listOf(ObjectFilter.Category(arcanum.api.ObjectCategory.StackAbility),
                 ObjectFilter.ControlledBy(PlayerFilter.Opponent))))), affects = Affected.Objects(Objects.Self))
+        }
+        return null
+    }
+
+    /** aer: whole static lines; regexes in [Aer]. */
+    private fun aerStatic(line: String): Ability? {
+        // aer chunk 01: Heart of Kiran, "You may remove a loyalty counter from a planeswalker you control rather than pay Heart of Kiran's crew
+        // cost.": an alternative cost of this object's crew ability, which stays a crew ability (CR 118.9, 602.2b, 702.122a)
+        Aer.MAY_RATHER_THAN_PAY_KEYWORD_COST.matchEntire(line)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            val keyword = arcanum.api.KeywordKind.byId(m.groupValues[3]) ?: return null
+            val cost = cost(m.groupValues[1].replaceFirstChar { it.uppercase() }) ?: return null
+            return Ability.Static(listOf(Mechanic.AbilityAlternativeCost(
+                ObjectFilter.AbilityOf(source = ObjectFilter.Is(Objects.Self), keyword = keyword), cost)), affects = Affected.Players(Players.You))
         }
         return null
     }
@@ -13667,10 +13685,12 @@ internal class Sentences(
         // gtc chunk 06: 'Enchanted land has "{T}: Tap target creature."' (CR 113.10: the land's controller activates it)
         // snc chunk 05: "Equipped permanent isn't a planeswalker and is a creature in addition to its other types." (CR 205.1b, 613.1d: it loses the
         // type and gains the other, keeping its other types)
-        Snc.ATTACHED_ISNT_AND_IS_ADDITION.matchEntire(line)?.let { m ->
-            val removed = Filters.CARD_TYPES[m.groupValues[1]] ?: return null
-            val added = Filters.CARD_TYPES[m.groupValues[2]] ?: return null
-            return Ability.Static(listOf(Mechanic.SetTypes(add = listOf(added), remove = listOf(removed))), affects = Affected.Objects(Objects.AttachedTo(Objects.Self)))
+        // aer chunk 01: Aerial Modification, "As long as enchanted permanent is a Vehicle, it's a creature in addition to its other types." (only gains
+        // one; the condition read by [static])
+        Snc.ATTACHED_IS_IN_ADDITION.matchEntire(line)?.let { m ->
+            val removed = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { Filters.CARD_TYPES[it] ?: return null }
+            val added = Filters.CARD_TYPES[m.groupValues[2]] ?: return@let
+            return Ability.Static(listOf(Mechanic.SetTypes(add = listOf(added), remove = listOfNotNull(removed))), affects = Affected.Objects(Objects.AttachedTo(Objects.Self)))
         }
         // snc chunk 09: "Creatures you control also get +1/+0 and have trample as long as …" (a second static of the same kind; "also" adds nothing)
         Snc.ALSO_GET_AS_LONG_AS.matchEntire(line)?.let { m -> return static("${m.groupValues[1]} ${m.groupValues[2]}") }
@@ -15396,6 +15416,10 @@ internal class Sentences(
         // neo chunk 09: "each nonartifact creature target opponent controls" (the opponent a target, CR 115.1)
         // eld chunk 04a: "each of those permanents and/or players" after damage divided among targets (the same targets, CR 115.1)
         "each of those permanents and/or players" -> Recipients(target = context.targets.lastOrNull { it.what is TargetKind.Either }?.name ?: return null)
+        // aer chunk 01: Gremlin Infestation, "this Aura deals 2 damage to enchanted artifact's controller": the controller of what it is attached to as
+        // the ability resolves (CR 303.4e, 301.5d); unread in an ability that triggers on a permanent leaving: the one it was attached to then
+        in Aer.AttachedController -> if ((context.event as? EventPattern.ZoneChange)?.from == Zone.Battlefield) null
+            else Recipients(players = Players.ControllerOf(Objects.AttachedTo(Objects.Self)))
         // eld chunk 04a: "a/another creature you control" is one object, not each of them ([Eld.A_NOUN] reads it as a choice)
         else -> if (Eld.A_NOUN.matches(text)) null else (if (text.startsWith("each ") && text.endsWith(" target opponent controls")) Filters.noun(text.removePrefix("each ").removeSuffix(" target opponent controls"))
             ?.let { Objects.Each(Filters.all(it, ObjectFilter.ControlledBy(PlayerFilter.Is(context.targetOpponent())))) }

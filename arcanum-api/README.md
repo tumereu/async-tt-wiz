@@ -258,6 +258,9 @@ The definition model (overview in `Definitions.kt`):
 - Dominaria (set `dom`): `Effect.FlipCoin.called` (false for flips where only heads or tails matters: nobody wins or loses them,
   so "whenever you win a coin flip" doesn't trigger, and `Value.FlipsWon`/`FlipsLost` and `Condition.WonFlip` count heads and
   tails; the engine's `GameEvent.CoinFlipped.called` says the same, CR 705.2).
+- Aether Revolt (set `aer`): `Mechanic.AbilityAlternativeCost` also for one object's own ability, named by its source, and with any cost
+  ("You may remove a loyalty counter from a planeswalker you control rather than pay ~'s crew cost"): the player announces which cost they
+  pay as they activate it (CR 118.9, 601.2b, 602.2b), while a free one is used without asking.
 - Comprehensive Rules fixes: `EventPattern.ZoneChange.asPut` (the object as it is in the zone it was put into: descend's "a
   permanent card put into your graveyard" is the card there, not a face-down 2/2 that died, CR 700.11, 110.4a).
 

@@ -244,6 +244,16 @@ internal object Texts {
         is CostPart.RevealChoice -> "RevealChoice"
     }
 
+    /** aer chunk 01: the number chosen objects must add up to, in words, for a refusal about it: crew's and saddle's is power (CR 702.122a,
+     * 702.171a), whatever each creature counts for. */
+    fun property(property: arcanum.api.NumericProperty): String = when (property) {
+        arcanum.api.NumericProperty.Power, arcanum.api.NumericProperty.BasePower, is arcanum.api.NumericProperty.PowerFor -> "power"
+        arcanum.api.NumericProperty.Toughness -> "toughness"
+        arcanum.api.NumericProperty.ManaValue -> "mana value"
+        arcanum.api.NumericProperty.Loyalty -> "loyalty"
+        else -> "number"
+    }
+
     /** "CopySpell" → "copy spell". */
     fun words(name: String): String = name.replace(Regex("([a-z])([A-Z])"), "$1 $2").lowercase()
 }

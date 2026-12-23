@@ -748,8 +748,9 @@ sealed interface Mechanic {
      * applied again before triggers are checked (702.195c). */
     @Serializable @SerialName("gets-designation") data class GetsDesignation(val designation: Designation) : Mechanic
     /** The affected players may pay [cost] rather than pay the activation cost of abilities matching [abilities]
-     * ([ObjectFilter.AbilityOf]) they activate (CR 118.9, 602.2b); [firstEachTurn]: only for the first such ability each of them
-     * activates each turn ("the first equip ability you activate each turn"). */
+     * ([ObjectFilter.AbilityOf]; with its source, one object's: "rather than pay ~'s crew cost") they activate (CR 118.9, 602.2b),
+     * chosen as each is activated (CR 601.2b); [firstEachTurn]: only for the first such ability each of them activates each turn
+     * ("the first equip ability you activate each turn"). */
     @Serializable @SerialName("ability-alternative-cost") data class AbilityAlternativeCost(
         val abilities: ObjectFilter, val cost: Cost, val firstEachTurn: Boolean = false,
     ) : Mechanic

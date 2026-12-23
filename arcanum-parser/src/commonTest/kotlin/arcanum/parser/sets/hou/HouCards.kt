@@ -176,6 +176,7 @@ fun scry(count: Int): Step = Step.Do(Effect.Scry(Players.You, n(count)))
 fun damage(amount: Value, to: Recipients, source: Objects = Objects.Self): Step = Step.Do(Effect.DealDamage(to, amount, source))
 fun damage(amount: Int, to: Recipients, source: Objects = Objects.Self): Step = damage(n(amount), to, source)
 val p1p1: CounterKind = CounterKind.PowerToughness(1, 1)
+val m1m1: CounterKind = CounterKind.PowerToughness(-1, -1)
 fun counters(objects: Objects, amount: Value, kind: CounterKind = p1p1): Step = Step.Do(Effect.PutCounters(objects, kind, amount))
 fun counters(objects: Objects, amount: Int = 1, kind: CounterKind = p1p1): Step = counters(objects, n(amount), kind)
 fun untilEndOfTurn(objects: Objects, vararg mechanics: Mechanic): Step =

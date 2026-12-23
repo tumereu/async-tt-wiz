@@ -699,7 +699,8 @@ internal object Filters {
 
     /** The name of a target slot: its noun ("nonbasic land" → "land"), "permanent" for a list of permanent types. */
     // neo chunk 03: "creature you control that doesn't have a +1/+1 counter on it" is named "creature" (not "… the same name as …": woe's names stay)
-    private val WITHOUT_A_COUNTER_SUFFIX = Regex(""" that (?:doesn't|don't) have an? \S+ counters? on (?:it|them)""")
+    // hou chunk 03: also "creatures that have -1/-1 counters on them" ("creatures")
+    private val WITHOUT_A_COUNTER_SUFFIX = Regex(""" that (?:doesn't have|don't have|has|have) (?:an? )?\S+ counters? on (?:it|them)""")
 
     fun slotName(phrase: String): String {
         // chunk 21: "permanent an opponent controls with mana value 2 or less": drop the "with" part first

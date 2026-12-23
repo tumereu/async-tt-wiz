@@ -14,6 +14,8 @@ internal object Hou {
     val TARGET_PLAYER_CONTROLS = Regex("""(.+?) target (opponent|player) controls""")
     // hou chunk 01: Imaginary Threats, "During that player's next untap step, creatures they control don't untap."
     val DURING_THAT_PLAYERS_NEXT_UNTAP_DONT_UNTAP = Regex("""During that player's next untap step, (.+?) they control (?:don't|doesn't) untap\.""")
+    // hou chunk 03: Refuse, "Refuse deals damage to target spell's controller equal to that spell's mana value."
+    val DEALS_DAMAGE_TO_TARGETS_CONTROLLER_EQUAL = Regex("""(.+?) deals damage to target (spell|creature|permanent)'s controller equal to that \2's (mana value|power|toughness)\.""")
 }
 
 internal object HouPhrases {

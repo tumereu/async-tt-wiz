@@ -1,0 +1,1 @@
+2: Quick no longer asks the order of your triggers when every order ends the same.

@@ -104,9 +104,10 @@ class AutoplayFlowTest : E2e() {
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")
     }
 
-    // STK-261, STK-237, STK-233, HIS-095 (problem report YHQ8WZ): Alice orders her Ember Sentinel's two triggers on Bob's cast with Remember on;
-    // Bob's phone learns it. On his next casts his phone gives her order for her in his event: her table plays it without her order
-    // panel opening (nor its Remember switch), live with her at the table and in her catch-up on her return
+    // STK-261, STK-237, STK-233, HIS-095, STK-185 (problem report YHQ8WZ): Alice orders her Ember Sentinel's three triggers (their order
+    // matters, so Quick asks) on Bob's cast with Remember on; Bob's phone learns it. On his next casts his phone gives her order for her in
+    // his event: her table plays it without her order panel opening (nor its Remember switch), live with her at the table and in her
+    // catch-up on her return
     @Test fun aRememberedOrderGivenOnTheOtherPhoneOpensNoPanelInPlayback() {
         startGame(TestDeck("Sentinels", listOf(TestCards.sentinel to 40)), TestDeck("Pups", listOf(TestCards.pup to 40)))
         bothOpen()

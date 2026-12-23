@@ -79,6 +79,7 @@ fun ChoiceRevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Revea
     val choice = reveal.choice ?: return
     var hidden by remember(reveal.key) { mutableStateOf(false) }
     val inspector = remember(reveal.key) { ChoiceInspector() }
+    val locate = LocalBoardLocate.current
     val source = reveal.source?.let { choiceCard(play, viewer, "reveal-source/${it.value}", it.value, true, reveal.sourceName ?: "") }
     val sourceName = reveal.sourceName ?: source?.name?.takeIf { source.cardId != null }
     val cards = reveal.cards.mapIndexed { i, card -> card to choiceCard(play, viewer, "choice/$i/${card.value}", card.value, true, "A card") }
@@ -103,7 +104,9 @@ fun ChoiceRevealPanel(play: TableBoard, viewer: String, reveal: GameDevice.Revea
         val random = card.first in reveal.random
         val picked = card.first in chosen
         val face = card.second
-        ChoiceCardFace(face, (if (dimmed && !random) Modifier.alpha(.55f) else Modifier).choiceCardGestures(face.key, tap = {},
+        // STK-262: one on the battlefield flashes there at a tap
+        ChoiceCardFace(face, (if (dimmed && !random) Modifier.alpha(.55f) else Modifier).choiceCardGestures(face.key,
+            tap = { locate.flashOnBattlefield(face.cardId, "a card of the other player's choice panel") },
             hold = { inspector.hold(face, it) }, keyHold = { inspector.keyHold(face, it) }, moved = inspector::moved),
             selected = picked || random, ring = if (picked) AutomatumViolet else randomColor, ringWord = if (picked) "chosen" else RANDOM_WORD)
     }

@@ -150,6 +150,9 @@ class PlayShowTest {
     fun severalShowOneAfterAnother() {
         val sim = sim()
         sim.bobToMain()
+        // STK-185 (owner, 2026-12-23): Bob in Normal is asked their order (in Quick two life gains, alike in either order, aren't asked)
+        sim.device(sim.bob).change(SettingsChange.Mode(ResponseMode.Normal))
+        sim.flush(sim.bob)
         sim.device(sim.alice).play()
         sim.settle()
         repeat(2) { sim.bobCasts(warden); sim.settle() }

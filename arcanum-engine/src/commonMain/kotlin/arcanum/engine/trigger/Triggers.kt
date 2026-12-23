@@ -58,6 +58,8 @@ internal object Triggers {
         is Change.Removed -> true
         is Change.Attached -> change.before != null && change.after != change.before
         is Change.Status -> change.flag == StatusFlag.PhasedOut
+        // aer chunk 02: a spell being countered (CR 603.10e): judged while it was still on the Stack
+        is Change.StackItemRemoved -> Meaning.Countered in change.meanings
         else -> false
     }
 

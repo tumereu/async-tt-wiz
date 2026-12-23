@@ -565,7 +565,9 @@ internal object Effects {
             is Effect.WinGame -> scope.players(effect.players).forEach { winner ->
                 // CR 104.2b: an effect can't make a player win who can't win
                 if (act.view().players[winner]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantWinGame }) return@forEach
-                act.state.players.filter { it.id != winner && !it.lost }.forEach { lose(scope, it.id) }
+                // aer chunk 02: CR 104.1: the game ends at once with that winner. The others are recorded as having lost, but no effect makes them lose:
+                // neither "You can't lose the game" nor "If you would lose the game, instead …" stops it
+                act.state.players.filter { it.id != winner && !it.lost }.forEach { act.record(Change.Lost(it.id, null, lossReason(scope))) }
             }
             is Effect.LoseGame -> scope.players(effect.players).forEach { lose(scope, it) }
             is Effect.Cast -> Casts.castByEffect(scope, effect)
@@ -779,10 +781,12 @@ internal object Effects {
         val act = scope.act
         if (act.state.player(player).lost) return
         if (act.view().players[player]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantLoseGame }) return
-        // CR 104.3e: the loss names the effect's source, as the name it had while its instructions run
-        val card = act.recorder.by?.name ?: scope.cause.source?.let { act.view()[it]?.characteristics?.name }
-        act.record(Change.Lost(player, null, arcanum.engine.setup.LossReason.Effect(card)))
+        Actions.loss(act, scope.cause, player, lossReason(scope))?.let(act::record)
     }
+
+    /** CR 104.3e: the loss names the effect's source, as the name it had while its instructions run. */
+    private fun lossReason(scope: Scope) = arcanum.engine.setup.LossReason.Effect(
+        scope.act.recorder.by?.name ?: scope.cause.source?.let { scope.act.view()[it]?.characteristics?.name })
 
     // ---- Damage
 

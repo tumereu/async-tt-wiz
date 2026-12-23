@@ -73,7 +73,7 @@ internal object Snc {
     // snc fixes: "Casualty X. The copy isn't legendary and has starting loyalty X."
     val CASUALTY_X = Regex("""Casualty X\.(?: The copy (isn't legendary)?(?: and )?(has starting loyalty X)?\.)?""")
     // snc chunk 09: "Put a +1/+1 counter on each creature you control and a loyalty counter on each planeswalker you control."
-    val PUT_COUNTERS_ON_EACH_AND_EACH = Regex("""[Pp]ut (an? \S+ counter on each .+?) and (an? \S+ counter on each .+)\.""")
+    val PUT_COUNTERS_ON_EACH_AND_EACH = Regex("""[Pp]ut (\w+ \S+ counters? on each .+?) and (\w+ \S+ counters? on each .+)\.""") // aer chunk 02: also several of each
     // snc chunk 09: "When it deals excess damage this way, destroy target artifact or enchantment an opponent controls with mana value less than or
     // equal to that amount of excess damage."
     val WHEN_IT_DEALS_EXCESS_DESTROY = Regex("""When it deals excess damage this way, destroy target (.+?) with mana value less than or equal to that amount of excess damage\.""")

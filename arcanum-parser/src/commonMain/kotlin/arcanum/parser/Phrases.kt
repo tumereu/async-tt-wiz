@@ -1115,6 +1115,7 @@ internal object Events {
         Dmu.event(text, self)?.let { return it } // dmu
         LciPhrases.event(text, self)?.let { return it } // lci
         DomPhrases.event(text)?.let { return it } // dom
+        AerPhrases.event(text)?.let { return it } // aer
         // bro chunk 05: "you choose to put one or more cards on the bottom of your library while scrying" (CR 701.22a)
         Bro.SCRIED_TO_BOTTOM.matchEntire(text)?.let { m -> return EventPattern.ScriedToBottom(when (m.groupValues[1]) {
             "you" -> PlayerFilter.You
@@ -2611,6 +2612,7 @@ internal object Values {
         // neo chunk 07: "the sacrificed permanent's mana value" (the cost's permanent as it last existed, CR 608.2h)
         Neo.SACRIFICED_NUMBER.matchEntire(text)?.let { m -> return Value.Of(Dmr.property(m.groupValues[1]), Objects.Bound(SACRIFICED), arcanum.api.Combine.Single) }
         OnePhrases.value(text, exiled)?.let { return it } // one
+        AerPhrases.value(text, exiled)?.let { return it } // aer
         LciPhrases.value(text)?.let { return it } // lci
         IsdPhrases.value(text)?.let { return it } // isd
         // inr chunk 08: "twice the number of Blood tokens you control"

@@ -207,17 +207,22 @@ internal object StateBasedActions {
                 toGraveyard += ids.filter { it != kept }
             }
 
+        // aer chunk 02: CR 614.1a, 704.7: "If you would lose the game, instead exile this creature and …": one replacement for every reason the
+        // player would lose now. Its instructions run first; an object they moved isn't there for this check's other actions (a creature with
+        // lethal damage exiled so isn't destroyed)
+        val lost = losers.mapNotNull { (player, reason) -> Actions.loss(act, null, player, reason) }
+        fun stays(id: ObjectId) = lost.size == losers.size || act.state.obj(id)?.zone == Zone.Battlefield
         // CR 704.3: all at once
-        losers.forEach { (player, reason) -> act.record(Change.Lost(player, null, reason)) }
+        lost.forEach(act::record)
         emptyDraws.forEach { p -> act.record(Change.EmptyLibraryDraw(p, true, false)) }
         if (strayTokens.isNotEmpty()) act.record(Change.Removed(strayTokens.map { Placed(it, state.positionOf(it.id)) }
             .sortedByDescending { it.index }.let { placed -> recomputeIndexes(act, placed) }))
-        removedCounters.forEach { (id, plus, n) ->
+        removedCounters.filter { stays(it.first) }.forEach { (id, plus, n) ->
             act.record(Changes.counters(act.state, TargetRef.Object(id), plus, -n, listOf(Meaning.StateBased)))
             act.record(Changes.counters(act.state, TargetRef.Object(id), CounterKind.PowerToughness(-1, -1), -n, listOf(Meaning.StateBased)))
         }
-        unattach.forEach { Actions.attach(act, it, null) }
-        unbestow.forEach { id ->
+        unattach.filter(::stays).forEach { Actions.attach(act, it, null) }
+        unbestow.filter(::stays).forEach { id ->
             if (act.state.objOrThrow(id).attachedTo != null) Actions.attach(act, id, null)
             Bestow.cease(act, id)
         }

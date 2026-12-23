@@ -4611,7 +4611,7 @@ internal class Sentences(
         } finally { announcedX = outerX }
         val base = Instructions(targets = context.targets, steps = delayedEventReferences(dropUnreadPutNames(localExileReturns(followTargetsToBattlefield(steps))),
             context.targets), replacements = context.replacements)
-        val result = if (itNumber != null) base.withX(itX ?: return null) else if (x == null) base else base.withX(x)
+        val result = if (itNumber != null) base.withX(itX ?: return null) else if (x == null) base else base.withX(x).announcedAsCast(x)
         // one fixes: a spell or activated ability has no event player: "that player" (read without context as the event's player, as in "where X
         // is the number of artifacts that player controls") is the player the instructions named before ("Choose target opponent.", CR 608.2c)
         val named = context.lastPlayer
@@ -4992,6 +4992,7 @@ internal class Sentences(
         attempt(context) { xlnEffect(sentence, context) }?.let { return it } // xln
         attempt(context) { domEffect(sentence, context) }?.let { return it } // dom
         attempt(context) { rnaEffect(sentence, context) }?.let { return it } // rna
+        attempt(context) { aerEffect(sentence, context) }?.let { return it } // aer
         return null
     }
 
@@ -7059,6 +7060,151 @@ internal class Sentences(
             val cost = cost(m.groupValues[1].replaceFirstChar { it.uppercase() }) ?: return null
             return Ability.Static(listOf(Mechanic.AbilityAlternativeCost(
                 ObjectFilter.AbilityOf(source = ObjectFilter.Is(Objects.Self), keyword = keyword), cost)), affects = Affected.Players(Players.You))
+        }
+        // aer chunk 02: Winding Constrictor, "If you would get one or more counters, you get that many plus one of each of those kinds of counters
+        // instead." (each kind of counter put on you by one event, whoever puts them, CR 614.1a, 122.1)
+        Aer.WOULD_GET_COUNTERS_PLUS.matchEntire(line)?.let { m ->
+            val modify = if (m.groupValues[2].isNotEmpty()) Modification.MultiplyAmount(2) else Modification.AddAmount(Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null))
+            return Ability.Static(listOf(Mechanic.Replacement(EventPattern.PlayerCountersPut(PlayerFilter.You, null), modify = listOf(modify))),
+                affects = Affected.Objects(Objects.Self))
+        }
+        // aer chunk 02: Exquisite Archangel, "If you would lose the game, instead exile this creature and your life total becomes equal to your
+        // starting life total." (whatever would make you lose, all of it at once, CR 614.1a, 704.7)
+        Aer.WOULD_LOSE_THE_GAME_INSTEAD.matchEntire(line)?.let { m ->
+            val instead = instructions(m.groupValues[1].replaceFirstChar { it.uppercase() })?.takeIf { it.targets.isEmpty() } ?: return null
+            return Ability.Static(listOf(Mechanic.Replacement(EventPattern.LoseGame(PlayerFilter.You), instead = instead)), affects = Affected.Objects(Objects.Self))
+        }
+        return null
+    }
+
+    /** aer: a target slot for lands only ("target land", "target nonbasic land an opponent controls"). */
+    private fun aerLandSlot(slot: TargetSlot): Boolean = (slot.what as? TargetKind.Objects)?.filter.let { filter ->
+        val land = ObjectFilter.Type(CardType.Land)
+        filter == land || (filter as? ObjectFilter.And)?.all?.contains(land) == true
+    }
+
+    /** aer: single sentences; regexes in [Aer]. */
+    private fun aerEffect(sentence: String, context: Context): List<Step>? {
+        // aer chunk 02: Pia's Revolution, "return that card to your hand unless target opponent has this enchantment deal 3 damage to them.": that
+        // player chooses which as the ability resolves (CR 118.12a), as in TLA's "destroy … unless its controller has …"; choosing the damage is
+        // what counts, prevented or not (CR 118.12)
+        Aer.UNLESS_TARGET_PLAYER_HAS_SELF_DEAL.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[3]) }?.let { m ->
+            val otherwise = effect(m.groupValues[1] + ".", context) ?: return null
+            val player = if (m.groupValues[2] == "opponent") context.targetOpponent() else context.targetPlayer()
+            return listOf(Step.Choose(arcanum.api.Choice.Option(listOf("damage", m.groupValues[1].substringBefore(' ').lowercase())), bind = "choice", chooser = player),
+                Step.If(arcanum.api.Condition.Chose("choice", "damage"),
+                    then = listOf(Step.Do(Effect.DealDamage(Recipients(players = player), Value.Fixed(m.groupValues[4].toInt()), Objects.Self))), otherwise = otherwise))
+        }
+        // aer chunk 02: Invigorated Rampage, "Two target creatures each get +2/+0 and gain trample until end of turn." (exactly that many targets,
+        // CR 601.2c)
+        Aer.N_TARGETS_EACH.matchEntire(sentence)?.let { m ->
+            val n = Value.Fixed(Numbers.count(m.groupValues[1].lowercase()) ?: return null)
+            val name = spmNewSlotName(context, Filters.slotName(m.groupValues[2]))
+            context.targets += TargetSlot(name, TargetKind.Objects(Filters.noun(m.groupValues[2]) ?: return null), min = n, max = n)
+            val outer = context.it
+            context.it = Objects.Target(name)
+            val steps = effect("It ${m.groupValues[3]}s ${m.groupValues[4]}", context)
+            context.it = outer
+            return steps
+        }
+        // aer chunk 02: Scrounging Bandar, "you may move any number of +1/+1 counters from this creature onto another target creature." (any number:
+        // none too, so the number is the only question, CR 107.1c, 122.5)
+        Aer.MOVE_ANY_NUMBER_ONTO_TARGET.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+            val kind = Counters.kind(m.groupValues[1]) ?: return null
+            val onto = ltrObjects(m.groupValues[3], context) ?: return null
+            return listOf(
+                Step.Choose(arcanum.api.Choice.Number(Value.Fixed(0), Value.Of(arcanum.api.NumericProperty.Counters(kind), Objects.Self, arcanum.api.Combine.Single)),
+                    bind = "moved", chooser = Players.You),
+                Step.Do(Effect.MoveCounters(Objects.Self, onto, kind, Value.Bound("moved"))))
+        }
+        // aer chunk 02: Ajani's Aid, "Prevent all combat damage a creature of your choice would deal this turn." (chosen as it resolves, not a
+        // target, CR 608.2d, 609.7, 615.1a); "a [red] source of your choice" can also be a spell on the Stack (CR 609.7a) and isn't read here
+        Aer.PREVENT_DAMAGE_OF_CHOICE_WOULD_DEAL.matchEntire(sentence)?.takeUnless { it.groupValues[2].endsWith("source") }?.let { m ->
+            val sources = Filters.noun(m.groupValues[2]) ?: return null
+            val combat = if (m.groupValues[1].isEmpty()) null else true
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(sources, Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = Players.You),
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.Prevention(EventPattern.Damage(ObjectFilter.Is(Objects.Bound("chosen")), RecipientFilter(), combat = combat))),
+                    null, arcanum.api.Duration.EndOfTurn)))
+        }
+        // aer chunk 02: Tezzeret the Schemer's emblem, "target artifact you control becomes an artifact creature with base power and toughness 5/5."
+        // (it keeps its other types, CR 205.1b; no duration: it lasts indefinitely, CR 611.2a)
+        Aer.BECOMES_ARTIFACT_CREATURE_BASE.matchEntire(sentence)?.let { m ->
+            val target = ltrObjects(m.groupValues[1], context) ?: return null
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.SetTypes(add = listOf(CardType.Artifact, CardType.Creature)),
+                Mechanic.SetPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt()))),
+                Affected.Objects(target), arcanum.api.Duration.Indefinitely)))
+        }
+        // aer chunk 02: Tezzeret, Master of Metal, "Target opponent loses life equal to the number of artifacts you control." (a number about that
+        // player, "they control", "their hand", isn't read here)
+        Aer.TARGET_PLAYER_LOSES_LIFE_EQUAL_TO.matchEntire(sentence)?.takeUnless { m -> listOf("their", "they", "that player").any { it in m.groupValues[2] } }?.let { m ->
+            val amount = context.value(m.groupValues[2]) ?: return null
+            val player = if (m.groupValues[1] == "opponent") context.targetOpponent() else context.targetPlayer()
+            return listOf(Step.Do(Effect.LoseLife(player, amount)))
+        }
+        // aer chunk 02: Kari Zev, "Exile that token at end of combat.": the token created before it (CR 603.7)
+        Aer.THAT_TOKEN_AT_END_OF_COMBAT.matchEntire(sentence)?.let { m ->
+            val token = context.it as? Objects.Bound ?: return null
+            val end = if (m.groupValues[1] == "Exile") Effect.Move(token, Destination(Zone.Exile)) else Effect.Sacrifice(token, by = Players.You)
+            return listOf(Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.EndOfCombat, PlayerFilter.Any)),
+                Instructions(steps = listOf(Step.Do(end))))))
+        }
+        // aer chunk 02: Lightning Runner, "untap all creatures you control, and after this phase, there is an additional combat phase." (CR 500.8)
+        Aer.AND_AFTER_THIS_PHASE_COMBAT.matchEntire(sentence)?.let { m ->
+            return (effect(m.groupValues[1] + ".", context) ?: return null) + Step.Do(Effect.ExtraCombat())
+        }
+        // aer chunk 02: Secret Salvage, "Search your library for any number of cards with the same name as that card, reveal them, put them into your
+        // hand, then shuffle." (up to all of them, CR 701.23b, 201.2)
+        Aer.SEARCH_ANY_NUMBER_SAME_NAME.matchEntire(sentence)?.let { m ->
+            val kind = m.groupValues[1].trim()
+            val cards = if (kind.isEmpty()) ObjectFilter.Category(arcanum.api.ObjectCategory.Card) else Filters.noun("$kind card") ?: return null
+            val filter = Filters.all(cards, ObjectFilter.SameNameAs(context.it ?: return null))
+            val to = if (m.groupValues[3] == "into your hand") Destination(Zone.Hand) else Destination(Zone.Battlefield, tapped = m.groupValues[3].endsWith(" tapped"))
+            val max = Value.Count(Objects.Each(Filters.all(filter, ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))))
+            return listOf(Step.Do(Effect.Search(Players.You, filter, max = max, reveal = m.groupValues[2].isNotEmpty(), zones = listOf(Zone.Library), bind = "found",
+                searcher = Players.You)), Step.Do(Effect.Move(Objects.Bound("found"), to)), Step.Do(Effect.Shuffle(Players.You)))
+        }
+        return null
+    }
+
+    /** aer: bodies of several sentences read as a whole. */
+    private fun aerWhole(text: String, context: Context): List<Step>? {
+        // aer chunk 02: Greenbelt Rampager, "pay {E}{E}. If you can't, return this creature to its owner's hand and you get {E}." (paid without a
+        // choice when you can, CR 118.3; a mana cost isn't read: activating mana abilities is never mandatory, CR 118.3c)
+        Aer.PAY_IF_YOU_CANT.matchEntire(text)?.let { m ->
+            val cost = cost(m.groupValues[1])?.takeIf { c -> c.parts.none { it is CostPart.Mana } } ?: return null
+            val otherwise = ifYouDo(m.groupValues[2], context) ?: return null
+            return listOf(Step.Pay(cost, payer = Players.You, mandatory = true, bind = "paid"),
+                Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did("paid")), then = otherwise))
+        }
+        // aer chunk 02: Kari Zev, "create Ragavan, a legendary 2/1 red Monkey creature token. Ragavan enters tapped and attacking. Exile that token at
+        // end of combat." (the token named by its name, CR 111.4, 508.4)
+        Aer.CREATE_NAMED_ENTERS_ATTACKING.matchEntire(text)?.let { m ->
+            val create = (effect(m.groupValues[1] + ".", context)?.singleOrNull() as? Step.Do)?.effect as? Effect.CreateToken ?: return null
+            val name = (create.token as? arcanum.api.TokenSpec.Defined)?.face?.name
+            if (m.groupValues[2] != name && m.groupValues[2] != "It" && m.groupValues[2] != "That token") return null
+            var steps = listOf<Step>(Step.Do(create.copy(tapped = true, attacking = arcanum.api.AttackTarget.Chosen, bind = create.bind ?: "token")))
+            context.it = Objects.Bound(create.bind ?: "token")
+            for (part in sentences(m.groupValues[3])) steps = modify(part, steps, context)?.toList() ?: (steps + (effect(part, context) ?: return null))
+            return steps
+        }
+        // aer chunk 02: Indomitable Creativity, "Destroy X target artifacts and/or creatures. For each permanent destroyed this way, its controller
+        // reveals cards from the top of their library until an artifact or creature card is revealed and exiles that card. Those players put the
+        // exiled cards onto the battlefield, then shuffle.": once for each permanent destroyed, by its last controller (CR 608.2h, 701.8b); all the
+        // cards enter at once, each under the control of the player whose card it is (CR 608.2f)
+        Aer.DESTROY_CONTROLLERS_REVEAL_UNTIL_EXILE_PUT.matchEntire(text)?.let { m ->
+            val each = m.groupValues[2].takeIf { it in setOf("permanent", "creature", "artifact") } ?: return null
+            val destroy = (effect(m.groupValues[1] + ".", context)?.singleOrNull() as? Step.Do)?.effect as? Effect.Destroy ?: return null
+            val filter = Filters.noun(m.groupValues[3]) ?: return null
+            val destroyed = Objects.Bound("destroyed")
+            val exiled = Objects.Bound("exiled")
+            return listOf(Step.Do(destroy.copy(preBind = "destroyed")),
+                Step.ForEach(arcanum.api.Each.Objects(destroyed), bind = each, steps = listOf(
+                    Step.Do(Effect.RevealUntil(filter, library = Players.ControllerOf(Objects.Bound(each)), count = Value.Fixed(1), reveal = true, foundBind = "found",
+                        restBind = "rest")),
+                    Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile), postBind = "this one")),
+                    Step.Bind(Objects.Union(listOf(exiled, Objects.Bound("this one"))), "exiled"))),
+                Step.Do(Effect.Move(exiled, hobUnderOwner(exiled))),
+                Step.Do(Effect.Shuffle(Players.ControllerOf(destroyed))))
         }
         return null
     }
@@ -15158,11 +15304,13 @@ internal class Sentences(
         // dgm: "Each player sacrifices an artifact, a creature, an enchantment, a land, and a planeswalker of their choice." (one event; each
         // player in turn order chooses different permanents, as close to one of each as they can, CR 101.4, 701.21a, 609.3)
         Gtc.EACH_PLAYER_SACRIFICES_LIST.matchEntire(sentence)?.let { m ->
-            val nouns = m.groupValues[1].split(LazyRegexes.AND_LIST).map { it.removeArticle() }
+            // aer chunk 02: Perilous Predicament, "Each opponent sacrifices an artifact creature and a nonartifact creature of their choice."
+            val nouns = m.groupValues[2].split(LazyRegexes.AND_LIST).map { it.removeArticle() }
             if (nouns.size < 2) return@let
-            val player = Players.Bound("player")
+            val who = m.groupValues[1]
+            val player = Players.Bound(who)
             val choose = gtcOneOfEach(nouns, player, "sacrificed") ?: return null
-            return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Any)), "player",
+            return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(if (who == "opponent") PlayerFilter.Opponent else PlayerFilter.Any)), who,
                 listOf(choose, Step.Do(Effect.Sacrifice(Objects.Bound("sacrificed")))), together = true))
         }
         // dgm: "Put X +1/+1 counters on target creature, where X is the power of the card you exiled."
@@ -15456,6 +15604,8 @@ internal class Sentences(
             ?: Objects.Self
         // stx chunk 07: Emergent Sequence "That land becomes …" after a search put it onto the battlefield (the permanent it became, CR 400.7)
         (text == "That land" || text == "that land") && context.it is Objects.Bound -> context.it
+        // aer chunk 02: Chandra's Revolution "Tap target land. That land doesn't untap …": the target land before it
+        (text == "That land" || text == "that land") && context.targets.any { aerLandSlot(it) } -> Objects.Target(context.targets.last { aerLandSlot(it) }.name)
         // dom chunk 05: Dauntless Bodyguard, "Sacrifice this creature: The chosen creature gains indestructible until end of turn.": the creature
         // chosen as this permanent entered (CR 607.2d), read after the cost sacrificed it (as it last existed, CR 113.7a), when no target is named
         (text == "The chosen creature" || text == "the chosen creature") && domChosenObject && context.targets.none { it.what is TargetKind.Objects } ->
@@ -16377,7 +16527,8 @@ internal class Sentences(
             ?: tryWhole(::m19Whole) /* m19 */
             ?: tryWhole(::grnWhole) /* grn */
             ?: tryWhole(::rnaWhole) /* rna */
-            ?: tryWhole(::domWhole) /* dom */ else null
+            ?: tryWhole(::domWhole) /* dom */
+            ?: tryWhole(::aerWhole) /* aer */ else null
         if (whole == null) while (context.targets.size > wholeFrom) context.targets.removeAt(context.targets.lastIndex)
         return whole
     }
@@ -16419,7 +16570,9 @@ internal class Sentences(
         val raw = splitOutsideQuotes(text.trim()).map { it.trim() }.filter { it.isNotEmpty() }
             // vow chunk 04: a cleave sentence in square brackets ends inside them ("[… for the rest of the game.]")
             .map { if (it.endsWith(".") || it.endsWith(".]")) it else "$it." }.map { it.replaceFirstChar { c -> c.uppercase() } }
-        return raw.fold(mutableListOf()) { acc, sentence ->
+        return raw.fold(mutableListOf()) { acc, printed ->
+            // aer chunk 02: Lightning Runner, "you may pay eight {E}. If you pay, …" is "If you do, …" (CR 118.12)
+            val sentence = if (printed.startsWith("If you pay, ") && acc.lastOrNull()?.contains("ou may pay ") == true) "If you do, " + printed.removePrefix("If you pay, ") else printed
             // chunk 14: "The flashback cost is equal to its mana cost." completes the sentence before it.
             // otj chunk 01: "Each player who does draws seven cards." completes "Each player may …" before it
             // lci chunk 11: "If you do or if you control another Dinosaur, …"
@@ -22344,10 +22497,13 @@ internal class Sentences(
         // hob chunk 05: "Exile two target creatures and/or lands you control, then return them to the battlefield under their owner's
         // control." (CR 400.7)
         Hob.EXILE_TWO_RETURN.matchEntire(sentence)?.let { m ->
-            val phrase = m.groupValues[1].replace(" and/or ", " or ").replace("creatures", "creature").replace("lands", "land")
-            context.targets += hobSlot("permanents", Filters.noun(phrase) ?: return null, min = 2, max = 2)
+            val phrase = m.groupValues[3].replace(" and/or ", " or ").replace("creatures", "creature").replace("lands", "land")
+            // aer chunk 02: Illusionist's Stratagem, "Exile up to two target creatures you control, then return those cards to the battlefield …"
+            val n = Numbers.count(m.groupValues[2]) ?: return null
+            val slot = if (" or " in phrase) "permanents" else Filters.slotName(m.groupValues[3])
+            context.targets += hobSlot(slot, Filters.noun(phrase) ?: return null, min = if (m.groupValues[1].isEmpty()) n else 0, max = n)
             val exiled = Objects.Bound("exiled")
-            return listOf(Step.Do(Effect.Move(Objects.Target("permanents"), Destination(Zone.Exile), postBind = "exiled")),
+            return listOf(Step.Do(Effect.Move(Objects.Target(slot), Destination(Zone.Exile), postBind = "exiled")),
                 Step.Do(Effect.Move(exiled, hobUnderOwner(exiled))))
         }
         // hob chunk 05: "Look at the top two cards of your library and exile them face down. For as long as they remain exiled, you may
@@ -26262,7 +26418,10 @@ internal class Sentences(
         }
         // bro chunk 08: Skyfisher Spider, "exile this card from your graveyard." in its dies trigger: the new card there (CR 400.7)
         Bro.EXILE_THIS_CARD_FROM_GRAVEYARD.matchEntire(sentence)?.let { m ->
-            val card = triggerIt?.takeIf { it.second == Zone.Graveyard }?.first ?: if (m.groupValues[1] == "this card") Objects.SelfAfter else return@let
+            // aer chunk 02: Dark Intimations, "When you cast a Bolas planeswalker spell, exile this card from your graveyard.": nothing put it there
+            // as the event, it is there already and its ability works there (CR 113.6m)
+            val card = triggerIt?.takeIf { it.second == Zone.Graveyard }?.first ?: if (m.groupValues[1] != "this card") return@let
+                else if (context.event?.let { !putsSelfIntoGraveyard(it) } == true) Objects.Self else Objects.SelfAfter
             return listOf(Step.Do(Effect.Move(card, Destination(Zone.Exile))))
         }
         // bro chunk 08: "If they do, they draw a card." (the player named before: "its controller may pay 1 life")
@@ -32399,7 +32558,11 @@ internal class Sentences(
             val what = m.groupValues[1]
             val amount = when {
                 what.startsWith("X") -> if (isSpell || announcedX) Value.Announced(name = "X") else Value.CastX(of = Objects.Self)
+                // aer chunk 02: "you get {E} for each creature you control" (counted as it resolves)
+                m.groupValues[3].isNotEmpty() -> times(Value.Count(Objects.Each(Filters.noun(m.groupValues[4]) ?: return@let)), m.groupValues[3].length / 3)
                 what.startsWith("{") -> Value.Fixed(what.length / 3)
+                // aer chunk 02: "you get six {E}"
+                m.groupValues[5].isNotEmpty() -> Value.Fixed(Numbers.count(m.groupValues[5]) ?: return@let)
                 else -> Values.value(m.groupValues[2]) ?: return null
             }
             return listOf(Step.Do(Effect.GivePlayerCounters(Players.You, arcanum.api.CounterKind.Energy, amount)))
@@ -36143,7 +36306,9 @@ internal class Sentences(
         Ecl.TARGET_GAINS_QUOTED.matchEntire(sentence)?.let { m ->
             val noun = m.groupValues[1]
             val filter = Filters.noun(noun) ?: return null
-            val granted = eclKeywordsAndQuoted("\"${m.groupValues[2]}\"", setOf("this creature", "this $noun")) ?: return null
+            // aer chunk 02: "target artifact you control gains "{T}: This artifact deals 2 damage to any target""
+            val kind = noun.substringBefore(" you ").substringBefore(" an opponent ").substringAfterLast(' ')
+            val granted = eclKeywordsAndQuoted("\"${m.groupValues[2]}\"", setOf("this creature", "this permanent", "this $kind")) ?: return null
             val target = context.target(Filters.slotName(noun), filter)
             return listOf(eclUntilEndOfTurn(target, Mechanic.GainAbilities(granted)))
         }
@@ -39965,11 +40130,15 @@ internal class Sentences(
             val name = Filters.slotName(noun)
             // mh2 chunk 07: a fixed amount
             val amount = m.groupValues[2].toIntOrNull()?.let { Value.Fixed(it) } ?: Value.Announced(name = "X")
+            // aer chunk 02: "among one, two, or three target …"
+            val atMost = when (m.groupValues[3]) { "one or two" -> 2; "one, two, or three" -> 3; else -> null }
             // afr chunk 08: "among X target ..." is exactly X targets
             val count = Value.Announced(name = "X").takeIf { m.groupValues[3] == "X" }
                 // znr chunk 06: "among up to two target …" (CR 601.2d: each target gets at least 1)
                 ?: m.groupValues[3].takeIf { it.startsWith("up to ") }?.let { Value.Fixed(Numbers.count(it.removePrefix("up to ")) ?: return null) }
-            context.targets += TargetSlot(name, TargetKind.Objects(Filters.noun(noun) ?: return null), min = Value.Fixed(0).takeIf { m.groupValues[3] != "X" } ?: count!!,
+                ?: atMost?.let { Value.Fixed(it) }
+            context.targets += TargetSlot(name, TargetKind.Objects(Filters.noun(noun) ?: return null),
+                min = if (atMost != null) Value.Fixed(1) else Value.Fixed(0).takeIf { m.groupValues[3] != "X" } ?: count!!,
                 max = count, divided = amount)
             return listOf(Step.Do(Effect.DealDamage(Recipients(objects = Objects.Target(name)), Value.DividedShare, source)))
         }
@@ -42770,6 +42939,14 @@ private fun Instructions.withX(x: Value): Instructions {
         else -> e
     }
     return json.decodeFromJsonElement(Instructions.serializer(), replace(json.encodeToJsonElement(Instructions.serializer(), this)))
+}
+
+/** aer chunk 02: "…, where X is [a number] as you cast this spell" ([x], a [Value.AsCast]): how many targets there are and what is divided among
+ * them are announced while the spell is cast (CR 601.2c, d), before there is a number as it was cast, so there X is that number itself. */
+private fun Instructions.announcedAsCast(x: Value): Instructions {
+    if (x !is Value.AsCast) return this
+    fun now(value: Value?): Value? = if (value == x) x.value else value
+    return copy(targets = targets.map { it.copy(min = now(it.min)!!, max = now(it.max), divided = now(it.divided)) })
 }
 
 /** afr sweep: whether these instructions read the object or objects named [name] ([Objects.Bound]), found in the JSON form. */

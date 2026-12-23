@@ -94,6 +94,7 @@ internal class Sentences(
         thbMulti(line)?.let { return it } // thb
         ikoMulti(line)?.let { return it } // iko
         warMulti(line)?.let { return it } // war
+        rixMulti(line)?.let { return it } // rix
         // one chunk 07: "This creature has trample as long as it has two or fewer oil counters on it. Otherwise, it has hexproof." (two statics, the
         // second while the condition fails)
         One.HAS_AS_LONG_AS_OTHERWISE.matchEntire(line)?.let { m ->
@@ -3457,7 +3458,10 @@ internal class Sentences(
         // mh1 sweep: not when the condition names this object ("if this artifact is tapped, it deals 1 damage to you": this artifact's damage)
         instructions = instructions?.let { if (itIsSelf) it else itsOfTheTriggerObject(it, trigger, conditional?.groupValues?.get(2) ?: rest) }
         // chunk 33: X in this permanent's enters trigger is the X chosen for the spell it was (CR 107.3m)
-        if (trigger.events == listOf(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield)) && !rest.contains("where X is"))
+        // rix chunk 01: not in "you may pay {X}": nothing chose an X for the spell (Squealing Devil, Stark's Ingenuity), so it is chosen as it is
+        // paid on resolution (CR 107.3f, 118.12), as in the cycling trigger below
+        if (trigger.events == listOf(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield)) && !rest.contains("where X is") &&
+            !rest.contains("pay {X"))
             instructions = instructions?.withX(Value.CastX(of = Objects.Self))
         // dft chunk 10: X in "when you cycle this card" is the X paid for that cycling (CR 107.3a, 702.29c)
         // mh3 chunk 03: not in "you may pay {X}", whose X nothing defines: it is chosen as it is paid on resolution (CR 107.3f, 118.12)
@@ -4207,6 +4211,10 @@ internal class Sentences(
             }
             // mkm sweep: kept with this object when another ability refers to the cards exiled with it (CR 607.2a)
             return listOf(CostPart.Exile(what, from = Zone.Graveyard, remember = EXILED_WITH.takeIf { linkedExile && what != CostObjects.Self }))
+        }
+        // rix chunk 01: "Put this creature on the bottom of its owner's library" (this permanent, from the battlefield, CR 601.2h, 602.2b)
+        Rix.PUT_ON_BOTTOM_OF_OWNERS_LIBRARY_COST.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) }?.let {
+            return listOf(CostPart.PutOnBottomOfLibrary(CostObjects.Self, from = Zone.Battlefield))
         }
         // dmr chunk 03: "Put three cards from your graveyard on the bottom of your library" (CR 401.4)
         Dmr.PUT_FROM_YOUR_GRAVEYARD_ON_BOTTOM_COST.matchEntire(text)?.let { m ->
@@ -7123,6 +7131,39 @@ internal class Sentences(
         return null
     }
 
+    // ---- rix: Rivals of Ixalan wordings (their regular expressions in [Rix])
+
+    /** rix: lines that are more than one ability. */
+    private fun rixMulti(line: String): List<Ability>? {
+        // rix chunk 01: Radiant Destiny, "Creatures you control of the chosen type get +1/+1. As long as you have the city's blessing, they also
+        // have vigilance." (two statics on the same creatures, the second only while the condition holds, CR 611.3a)
+        Rix.GET_AS_LONG_AS_THEY_ALSO_HAVE.matchEntire(line)?.let { m ->
+            val first = line("${m.groupValues[1]} ${m.groupValues[2]}.") as? Ability.Static ?: return null
+            val also = line("As long as ${m.groupValues[3]}, ${m.groupValues[1].replaceFirstChar { it.lowercase() }} have ${m.groupValues[4]}.") as? Ability.Static
+                ?: return null
+            if (first.condition != null || also.condition == null || also.affects != first.affects) return null
+            return listOf(first, also)
+        }
+        return null
+    }
+
+    /** rix: a sentence that changes the instructions before it. */
+    private fun rixModify(sentence: String, steps: List<Step>, context: Context): List<Step>? {
+        // rix chunk 01: Tilonalli's Summoner, "At the beginning of the next end step, exile those tokens unless you have the city's blessing." after
+        // creating them: a delayed trigger about the tokens made, its condition checked as it resolves (CR 603.7a, 603.7c, 608.2c)
+        Rix.AT_NEXT_END_STEP_THOSE_TOKENS.matchEntire(sentence)?.let { m ->
+            val create = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.CreateToken ?: return null
+            val bind = create.bind ?: "tokens"
+            val token = Objects.Bound(bind)
+            val action = Step.Do(if (m.groupValues[1] == "exile") Effect.Move(token, Destination(Zone.Exile)) else Effect.Sacrifice(token, by = Players.You))
+            val unless = m.groupValues[3].takeIf { it.isNotEmpty() }?.let { Conditions.condition(it, self) ?: return null }
+            val inner = if (unless == null) action else Step.If(arcanum.api.Condition.Not(unless), then = listOf(action))
+            return steps.dropLast(1) + Step.Do(create.copy(bind = bind)) + Step.Do(Effect.CreateDelayedTrigger(
+                arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.End, whose = PlayerFilter.Any)), Instructions(steps = listOf(inner))))
+        }
+        return null
+    }
+
     private fun thbStatic(line: String): Ability? {
         // thb chunk 09b: Alirios: "Alirios doesn't untap during your untap step if you control a Reflection." (checked as the untap step's
         // untapping happens, CR 502.3; the "unless" form is hob's, the counter form mh2's)
@@ -9556,6 +9597,7 @@ internal class Sentences(
         rnaModify(sentence, steps, context)?.let { return it } // rna
         xlnModify(sentence, steps, context)?.let { return it } // xln
         domModify(sentence, steps, context)?.let { return it } // dom
+        rixModify(sentence, steps, context)?.let { return it } // rix
         // gtc chunk 06: "He's still a planeswalker." / "It's still a land." after it became a creature in addition to its types:
         // a reminder (CR 205.1b), nothing changes
         // gtc chunk 11: 'Create a 1/1 white and black Cleric creature token. It has "[ability]."' (CR 111.4: part of the token)
@@ -9976,7 +10018,9 @@ internal class Sentences(
             return steps.dropLast(1) + may.copy(steps = may.steps + Step.If(arcanum.api.Condition.Searched(search.bind ?: return@let, Zone.Library),
                 then = listOf(Step.Do(Effect.Shuffle(search.library)))))
         }
-        val last = steps.lastOrNull() as? Step.Do ?: return null
+        // rix chunk 01: trk's "If …, instead …" also after an instruction that isn't one step (Vona's Hunger: "Each opponent sacrifices a creature of
+        // their choice. If you have the city's blessing, instead each opponent sacrifices half …", after the loop over the opponents)
+        val last = steps.lastOrNull() as? Step.Do ?: return trkModify(sentence, steps, context)
         val effect = last.effect
         // chunk 56: "You may cast target … card from your graveyard this turn. If that spell would be put into your
         // graveyard, exile it instead.": the replacement goes with the permission, to the spell cast with it
@@ -10091,6 +10135,14 @@ internal class Sentences(
                 val kind = add.mana.kind as? ManaKind.AsCouldProduce ?: return null
                 val n = Numbers.count(t.groupValues[1]) ?: return null
                 return steps.dropLast(1) + Step.Do(add.copy(mana = add.mana.copy(kind = kind.copy(amount = Value.If(condition, Value.Fixed(n), kind.amount)))))
+            }
+            // rix chunk 01: Expel from Orazca, "If you have the city's blessing, you may put that permanent on top of its owner's library instead.":
+            // declining keeps the instruction it would replace (a Pay of the new one, then the old one if that wasn't done, CR 608.2c, 608.2d)
+            if (more == null && m.groupValues[2].startsWith("you may ")) {
+                val chosen = try { effect(m.groupValues[2].removePrefix("you may ").replaceFirstChar { it.uppercase() } + ".", context) }
+                    finally { context.it = outerIt } ?: return null
+                return steps.dropLast(1) + Step.If(condition, then = listOf(Step.Pay(steps = chosen, payer = Players.You, bind = "paid"),
+                    Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Did("paid")), then = listOf(last))), otherwise = listOf(last))
             }
             val before = context.targets.size
             val then = try { more ?: effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) } finally { context.it = outerIt } ?: return null
@@ -12353,8 +12405,10 @@ internal class Sentences(
             val cost = ManaCost.parse(m.groupValues[1]) ?: return@let // mh3 chunk 02: not mana ("{E}{E}"): a cost part, below
             // chunk 35: "you may pay {X}. If you do, return … target … card with mana value X …": X is the target's mana
             // value (CostPart.Mana.x); the target is chosen before X (CR 603.3d).
-            if (cost.symbols.any { it is arcanum.api.ManaSymbol.Variable }) {
-                val text = m.groupValues[2].takeIf { it.contains(WITH_MANA_VALUE_X) } ?: return null
+            // rix chunk 01: otherwise (Tilonalli's Summoner, "you may pay {X}{R}. If you do, create X 1/1 red Elemental creature tokens …") nothing
+            // defines X: it is chosen as the cost is paid on resolution and the rest reads it, the plain shape below (CR 107.3f, 118.12)
+            if (cost.symbols.any { it is arcanum.api.ManaSymbol.Variable } && m.groupValues[2].contains(WITH_MANA_VALUE_X)) {
+                val text = m.groupValues[2]
                 val then = effect(text.replace(WITH_MANA_VALUE_X, "").replaceFirstChar { it.uppercase() }, context) ?: return null
                 val slot = context.targets.lastOrNull()?.name ?: return null
                 val x = Value.Of(arcanum.api.NumericProperty.ManaValue, Objects.Target(slot), arcanum.api.Combine.Single)
@@ -16398,7 +16452,8 @@ internal class Sentences(
                     (sentence.startsWith("If you don't,") && acc.lastOrNull()?.startsWith("You may sacrifice ") == true) || // woe chunk 03
                     // mkm chunk 16, sweep: "If you do, create a … token. It gains haste until end of turn." / "Put a +1/+1 counter on it.": "it"
                     // is what the "If you do" made, so the sentence is part of it (CR 608.2c)
-                    (IT_WORD.containsMatchIn(sentence) && acc.lastOrNull()?.contains(" If you do, create ") == true) ||
+                    // rix chunk 01: also "those tokens" ("If you do, create X … tokens …. At the beginning of the next end step, exile those tokens …")
+                    ((IT_WORD.containsMatchIn(sentence) || Rix.THOSE_TOKENS_WORD.containsMatchIn(sentence)) && acc.lastOrNull()?.contains(" If you do, create ") == true) ||
                     // otj chunk 04: also after "You may pay {1}. If you do, look at the top two cards …"
                     (sentence.startsWith("Put ") && acc.lastOrNull()?.let { it.startsWith("Look at the top") || it.contains(". If you do, look at the top") } == true) ||
                     // eld chunk 02: "You may pay {1}. If you do, look at the top two cards of your library. You may reveal a permanent card from
@@ -24344,11 +24399,14 @@ internal class Sentences(
             return steps.dropLast(1) + Step.If(condition, then = listOf(Step.Do(move.copy(to = Destination(Zone.Battlefield)))), otherwise = listOf(steps.last()))
         }
         // tmt chunk 04: "If this spell was kicked, that creature gets -5/-5 until end of turn instead." (CR 702.33d)
+        // rix chunk 01: any condition checked as it resolves, "If you have the city's blessing, those creatures get +2/+2 until end of turn
+        // instead." (Pride of Conquerors: the same creatures, another bonus, CR 608.2c)
         Tmt.KICKED_INSTEAD.matchEntire(sentence)?.let { m ->
             val last = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.ApplyMechanics ?: return null
-            val kicked = arcanum.api.Condition.Paid(arcanum.api.Keyword.Kicker.Kind, times = 1, of = Objects.Self)
-            val pt = Mechanic.ModifyPowerToughness(Value.Fixed(m.groupValues[1].toInt()), Value.Fixed(m.groupValues[2].toInt()))
-            return steps.dropLast(1) + Step.If(kicked, then = listOf(Step.Do(last.copy(mechanics = listOf(pt)))), otherwise = listOf(steps.last()))
+            val condition = if (m.groupValues[1] == "this spell was kicked") arcanum.api.Condition.Paid(arcanum.api.Keyword.Kicker.Kind, times = 1, of = Objects.Self)
+                else Conditions.condition(m.groupValues[1], self) ?: return@let
+            val pt = Mechanic.ModifyPowerToughness(Value.Fixed(m.groupValues[2].toInt()), Value.Fixed(m.groupValues[3].toInt()))
+            return steps.dropLast(1) + Step.If(condition, then = listOf(Step.Do(last.copy(mechanics = listOf(pt)))), otherwise = listOf(steps.last()))
         }
         // tmt chunk 07: "Then if you control five or more Ninjas, that player loses half their life, rounded up." (CR 107.1a)
         Tmt.THEN_IF_CONTROL_LOSES_HALF.matchEntire(sentence)?.let { m ->
@@ -25324,7 +25382,9 @@ internal class Sentences(
             // neo chunk 08: "Target creature gets +2/+2 until end of turn. If it's an enchantment creature or legendary creature, instead …" (the
             // target as the spell resolves, CR 608.2h)
             val condition = conditionWithAnd(m.groupValues[1]) ?: itCondition(m.groupValues[1], context) ?: return null
-            val then = effect(m.groupValues[2].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
+            // rix chunk 01: "If you have the city's blessing, instead only you draw a card." / "… instead only creatures your opponents control
+            // get -2/-2 …": "only" says the new version replaces the whole old one (CR 608.2c)
+            val then = effect(m.groupValues[2].removePrefix("only ").replaceFirstChar { it.uppercase() } + ".", context) ?: return null
             return steps.take(stepsFrom) + Step.If(condition, then = then, otherwise = previous)
         }
         return null
@@ -37304,11 +37364,13 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Draw(Players.You, Value.EventsThisTurn(EventPattern.ZoneChange(ObjectFilter.Type(arcanum.api.CardType.Creature),
                 from = Zone.Battlefield, to = Zone.Graveyard), arcanum.api.Measure.Objects))))
         // fin chunk 11: "Each player sacrifices half the non-God creatures they control of their choice, rounded down." (CR 107.1a)
+        // rix chunk 01: "Each opponent sacrifices half the creatures they control of their choice, rounded up." (each opponent half of their own)
         Fin.EACH_PLAYER_SACRIFICES_HALF.matchEntire(sentence)?.let { m ->
-            val kind = Filters.noun(m.groupValues[1]) ?: return null
+            val kind = Filters.noun(m.groupValues[2]) ?: return null
             val theirs = Filters.all(kind, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound("player"))))
-            val half = Value.Half(Value.Count(Objects.Each(theirs)), roundUp = m.groupValues[2] == "up")
-            return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Any)), "player", steps = listOf(
+            val half = Value.Half(Value.Count(Objects.Each(theirs)), roundUp = m.groupValues[3] == "up")
+            val who = if (m.groupValues[1] == "opponent") PlayerFilter.Opponent else PlayerFilter.Any
+            return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(who)), "player", steps = listOf(
                 Step.Choose(arcanum.api.Choice.Objects(theirs, half, half), bind = "sacrificed", chooser = Players.Bound("player")),
                 Step.Do(Effect.Sacrifice(Objects.Bound("sacrificed")))), together = true))
         }

@@ -142,6 +142,10 @@ internal object Steps {
             is Step.Modify -> modify(scope, step.modification)
             is Step.May -> {
                 val player = scope.players(step.player).firstOrNull() ?: return
+                // war fixes 3, CR 701.17b: given the choice to mill more cards than their library holds, a player can't choose to ("you may mill
+                // three cards" with two there): not asked, the choice is no
+                val mill = (step.steps.firstOrNull() as? Step.Do)?.effect as? Effect.Mill
+                if (mill != null && scope.players(mill.players) == listOf(player) && scope.value(mill.count) > act.state.player(player).library.size) return
                 if (act.yesNo(player, scope.self, mayText(scope, step))) withActor(scope, player) { run(scope, step.steps) }
             }
             is Step.If -> run(scope, if (scope.holds(step.condition)) step.then else step.otherwise)

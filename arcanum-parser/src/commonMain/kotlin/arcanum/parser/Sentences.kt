@@ -1802,6 +1802,7 @@ internal class Sentences(
         grnStatic(line)?.let { return it } // grn
         xlnStatic(line)?.let { return it } // xln
         domStatic(line)?.let { return it } // dom
+        houStatic(line)?.let { return it } // hou
         // eld chunk 04b: "You can cast spells only during your turn and you can cast no more than two spells each turn." (one prohibition, applying
         // outside your turn or once you've cast that many spells this turn, CR 101.2)
         Eld.CAST_LIMITS.matchEntire(line)?.let { m ->
@@ -2811,6 +2812,8 @@ internal class Sentences(
             return Value.EventsThisTurn(EventPattern.Attack(ObjectFilter.Is(Objects.Affected)), arcanum.api.Measure.Events)
         // znr chunk 03: "creature in your party" (CR 700.8a)
         if (phrase == "creature in your party") return Value.PartySize(Players.You)
+        // hou chunk 04: Neheb, the Eternal, "1 life your opponents have lost this turn" (all of it, every opponent's together, CR 119.3)
+        if (phrase == "1 life your opponents have lost this turn") return Value.EventsThisTurn(EventPattern.LoseLife(PlayerFilter.Opponent), Measure.Amount)
         // m20 chunk 03a: Embodiment of Agonies: "different mana cost among nonland cards in your graveyard" (each mana cost once, a card with no
         // mana cost brings none, CR 202.1, 202.1b)
         M20.DIFFERENT_MANA_COST_AMONG.matchEntire(phrase)?.let { m ->
@@ -7370,6 +7373,17 @@ internal class Sentences(
                 Affected.Objects(Objects.Each(Filters.all(noun, ObjectFilter.ControlledBy(PlayerFilter.Is(player))))),
                 arcanum.api.Duration.ThroughNextStep(arcanum.api.TurnStep.Untap, player))))
         }
+        // hou chunk 04: Fraying Sanity, "enchanted player mills X cards, where X is the number of cards put into their graveyard from anywhere this
+        // turn.": the cards that player owns put into a graveyard this turn from any zone, each object once (a card goes to its owner's graveyard,
+        // CR 400.3; a token isn't a card, CR 111.1; a card put there twice is two objects, CR 400.7), counted as it resolves (CR 608.2h)
+        Hou.MILLS_X_PUT_INTO_THEIR_GRAVEYARD.matchEntire(sentence)?.let { m ->
+            val subject = m.groupValues[1]
+            val player = if (subject.lowercase() == "enchanted player") Players.AttachedTo(Objects.Self) else playersIn(subject, context) ?: return@let
+            val noun = Filters.noun(m.groupValues[2]) ?: return@let
+            val put = EventPattern.ZoneChange(Filters.all(noun, ObjectFilter.OwnedBy(PlayerFilter.Is(player))),
+                from = Zone.Battlefield.takeIf { m.groupValues[3] == "the battlefield" }, to = Zone.Graveyard)
+            return listOf(Step.Do(Effect.Mill(player, Value.EventsThisTurn(put, Measure.Objects))))
+        }
         // hou chunk 03: Refuse, "Refuse deals damage to target spell's controller equal to that spell's mana value." (the target's controller and
         // number as Refuse resolves, X included on the Stack, CR 608.2h, 202.3e; no damage when the target is gone, CR 608.2b)
         Hou.DEALS_DAMAGE_TO_TARGETS_CONTROLLER_EQUAL.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
@@ -7377,6 +7391,20 @@ internal class Sentences(
             val target = context.target(Filters.slotName(noun), Filters.noun(noun) ?: return@let)
             return listOf(Step.Do(Effect.DealDamage(Recipients(players = Players.ControllerOf(target)),
                 Value.Of(Dmr.property(m.groupValues[3]), target, arcanum.api.Combine.Single), source = Objects.Self)))
+        }
+        return null
+    }
+
+    /** hou: static lines; regexes in [Hou]. */
+    private fun houStatic(line: String): Ability? {
+        // hou chunk 04: Overwhelming Splendor, "Enchanted player can't activate abilities that aren't mana abilities or loyalty abilities." (any
+        // other activated ability, wherever its object is: cycling from a hand too, CR 602.5, 605.1a, 606.3)
+        Hou.CANT_ACTIVATE_NON_MANA.matchEntire(line)?.let { m ->
+            val players = if (m.groupValues[1] == "Enchanted player") Players.AttachedTo(Objects.Self) else Filters.players(m.groupValues[1]) ?: return@let
+            val allowed = listOfNotNull(ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Mana),
+                ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Loyalty).takeIf { m.groupValues[2].isNotEmpty() })
+            return Ability.Static(listOf(Mechanic.CantActivate(ObjectFilter.Not(allowed.singleOrNull() ?: ObjectFilter.Or(allowed)))),
+                affects = Affected.Players(players))
         }
         return null
     }
@@ -15473,9 +15501,15 @@ internal class Sentences(
             return listOf(Step.Do(Effect.DealDamage(to, Value.Of(arcanum.api.NumericProperty.Power, source, arcanum.api.Combine.Single), source = source)))
         }
         // dgm: "Remove all +1/+1 counters from target creature you control. Draw that many cards."
+        // hou chunk 04: Ammit Eternal, also "remove all -1/-1 counters from it" in its own combat damage trigger (this creature), and from what
+        // "it" or "that creature" names otherwise, or from this object by name (every counter of that kind on it, CR 122.1)
         Gtc.REMOVE_ALL_COUNTERS_FROM_TARGET.matchEntire(sentence)?.let { m ->
-            val kind = Counters.kind(m.groupValues[1]) ?: return null
-            val target = context.target(Filters.slotName(m.groupValues[2]), Filters.noun(m.groupValues[2]) ?: return null)
+            val subject = m.groupValues[2]
+            val targeted = subject.startsWith("target ")
+            if (!targeted && !isSelf(subject) && subject != "it" && subject != "that creature") return@let
+            val kind = Counters.kind(m.groupValues[1]) ?: if (targeted) return null else return@let
+            val target = if (targeted) subject.removePrefix("target ").let { noun -> context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null) }
+                else fraObjects(subject, context) ?: return@let
             context.thatMuch = Value.Bound("removed")
             return listOf(Step.Do(Effect.RemoveCounters(target, kind, Value.Of(arcanum.api.NumericProperty.Counters(kind), target, arcanum.api.Combine.Single), bind = "removed")))
         }
@@ -40658,8 +40692,11 @@ internal class Sentences(
                 modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile, counters = listOf(arcanum.api.CountersToPut(kind, Value.Fixed(1))))))))
         }
         // mh2 chunk 03: "Creatures lose all abilities." (layer 6, CR 613.1f)
+        // hou chunk 04: Overwhelming Splendor, "Creatures enchanted player controls lose all abilities and have base power and toughness 1/1." (a
+        // subject ending in "controls": each creature the enchanted player controls, those that come later too, CR 303.4e, 611.3a)
         Mh2.LOSE_ALL_ABILITIES.matchEntire(line)?.let { m ->
-            val objects = Filters.objects(m.groupValues[1].replaceFirstChar { it.lowercase() }.removeSuffix("s")) ?: return@let
+            val subject = m.groupValues[1].replaceFirstChar { it.lowercase() }
+            val objects = Filters.objects(subject.removeSuffix("s")) ?: Filters.objects(subject)?.takeIf { subject.endsWith(" controls") } ?: return@let
             // mid chunk 06: "Creature tokens you control lose all abilities and have base power and toughness 3/3." (layers 6 and 7b, CR 613.1f, 613.4b)
             val baseSize = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { Mechanic.SetPowerToughness(Value.Fixed(it.toInt()), Value.Fixed(m.groupValues[3].toInt())) }
             return Ability.Static(listOfNotNull(Mechanic.LoseAbilities(), baseSize), affects = Affected.Objects(objects))

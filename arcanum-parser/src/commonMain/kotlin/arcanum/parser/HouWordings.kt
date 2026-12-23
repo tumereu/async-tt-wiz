@@ -16,6 +16,11 @@ internal object Hou {
     val DURING_THAT_PLAYERS_NEXT_UNTAP_DONT_UNTAP = Regex("""During that player's next untap step, (.+?) they control (?:don't|doesn't) untap\.""")
     // hou chunk 03: Refuse, "Refuse deals damage to target spell's controller equal to that spell's mana value."
     val DEALS_DAMAGE_TO_TARGETS_CONTROLLER_EQUAL = Regex("""(.+?) deals damage to target (spell|creature|permanent)'s controller equal to that \2's (mana value|power|toughness)\.""")
+    // hou chunk 04: Fraying Sanity, "enchanted player mills X cards, where X is the number of cards put into their graveyard from anywhere this
+    // turn." ("their": the player who mills)
+    val MILLS_X_PUT_INTO_THEIR_GRAVEYARD = Regex("""(.+?) mills X cards, where X is the number of (.+?) (?:that were )?put into their graveyard from (anywhere|the battlefield) this turn\.""")
+    // hou chunk 04: Overwhelming Splendor, "Enchanted player can't activate abilities that aren't mana abilities or loyalty abilities."
+    val CANT_ACTIVATE_NON_MANA = Regex("""(.+?) can't activate abilities that aren't mana abilities( or loyalty abilities)?\.""")
 }
 
 internal object HouPhrases {

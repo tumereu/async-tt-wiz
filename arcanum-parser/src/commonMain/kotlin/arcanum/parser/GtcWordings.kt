@@ -161,7 +161,8 @@ internal object Gtc {
     val PUT_X_COUNTERS_POWER_OF_EXILED = Regex("""Put X (\S+) counters on target (.+?), where X is the power of the card you exiled\.""")
     // grn chunk 03: also "… to target player." (Gravitic Punch; a player, opponent, or player-or-planeswalker/battle target as [gtcRecipients] reads it)
     val TARGET_DEALS_DAMAGE_EQUAL_POWER = Regex("""Target (.+?) deals damage equal to its power to (any (?:other )?target|target (?:player|opponent)(?: or (?:planeswalker|battle))?)\.""")
-    val REMOVE_ALL_COUNTERS_FROM_TARGET = Regex("""Remove all (\S+) counters from target (.+)\.""")
+    // hou chunk 04: also "from it", "from that creature" and from this object ("target" kept in the second group)
+    val REMOVE_ALL_COUNTERS_FROM_TARGET = Regex("""Remove all (\S+) counters from (.+)\.""")
     val UNTAP_EACH = Regex("""Untap each (.+)\.""")
     val TARGET_PLAYER_DRAWS_AND_LOSES = Regex("""Target player draws (\w+) cards and loses (\d+) life\.""")
     // rvr chunk 03: also "the number of cards that player owns in exile"
@@ -179,7 +180,8 @@ internal object Gtc {
     val ENTER_AS_COPY_EXCEPT_HAS_QUOTED = Regex("""You may have (.+?) enter as a copy of (?:any|an?) (.+?), except it has "(.+)"\.?""")
     // inr chunk 09: madness; otj fixes: plot, "The top card of your library has plot."; mh3 chunk 07: emerge
     val CARDS_HAVE_SCAVENGE = Regex("""(Each .+?|The top card of your library) has (scavenge|madness|plot|emerge)\. The \2 cost is equal to its mana cost\.""")
-    val ATTACKS_A_PLAYER_AND_ISNT_BLOCKED = Regex("""(.+) attacks a player and isn't blocked""")
+    // hou chunk 04: also "this creature attacks and isn't blocked" (whatever it attacks, CR 509.3g)
+    val ATTACKS_A_PLAYER_AND_ISNT_BLOCKED = Regex("""(.+) attacks( a player)? and isn't blocked""")
     val A_CREATURE_BLOCKS = Regex("""an? (.+) blocks""")
     val PLAYER_CASTS_FROM_HAND = Regex("""a player casts a spell from their hand""")
     // mid chunk 10: also "you cast a spell from your graveyard" (in "When this enchantment enters and whenever …")

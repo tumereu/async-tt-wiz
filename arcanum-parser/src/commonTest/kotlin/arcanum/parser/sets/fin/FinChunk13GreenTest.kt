@@ -280,7 +280,7 @@ class FinChunk13GreenTest {
         text = "When this creature enters, mill four cards. You may put a land card from among them into your hand. If you put a Town card into your hand this way, you gain 2 life. (To mill four cards, a player puts the top four cards of their library into their graveyard.)",
     ) parsesTo abilities(
         triggered(entersSelf, mill(4, postBind = "milled"),
-            Step.Choose(Choice.Objects(and(land, inZone(Zone.Graveyard)), n(0), n(1), from = Objects.Bound("milled")), bind = "chosen", chooser = Players.You),
+            Step.Choose(Choice.Objects(land, n(0), n(1), from = Objects.Bound("milled")), bind = "chosen", chooser = Players.You),
             move(Objects.Bound("chosen"), Zone.Hand),
             ifThen(Condition.ObjectMatches(Objects.Bound("chosen"), town), gainLife(2))),
     )

@@ -22264,10 +22264,11 @@ internal class Sentences(
         TargetSlot(name, TargetKind.Objects(filter), min = Value.Fixed(min), max = max?.let { Value.Fixed(it) })
     private val hobNextEndStep get() = arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.End, whose = PlayerFilter.Any))
     private fun hobUnderOwner(objects: Objects) = Destination(Zone.Battlefield, controller = Players.OwnerOf(objects))
-    /** "put [an/all/up to two] [noun] card(s) from among them into your hand" after a mill named "milled". */
+    /** "put [an/all/up to two] [noun] card(s) from among them into your hand" after a mill named "milled". aer fixes: found where they went, so
+     * also in exile when a replacement put them there (CR 701.17c); the other rules that read milled cards do so too. */
     private fun hobFromAmong(how: String, noun: String, from: Objects): List<Step>? {
         val filter = Filters.noun(noun) ?: Filters.noun("$noun card") ?: return null
-        val among = Objects.Where(from, Filters.all(filter, ObjectFilter.InZone(Zone.Graveyard)))
+        val among = Objects.Where(from, filter)
         return when (how) {
             "all" -> listOf(Step.Do(Effect.Move(among, Destination(Zone.Hand))))
             else -> {
@@ -33096,8 +33097,8 @@ internal class Sentences(
                     Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Battlefield))))),
                 Step.Do(Effect.Move(Objects.Except(Objects.Bound("looked"), Objects.Bound("chosen")), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))))
         }
-        // mh3 chunk 09: "Mill three cards. Then you may pay {1} and 3 life. If you do, put a card from among those cards into your hand." (one of the
-        // cards still in the graveyard, CR 118.12, 701.17a)
+        // mh3 chunk 09: "Mill three cards. Then you may pay {1} and 3 life. If you do, put a card from among those cards into your hand." (CR 118.12;
+        // aer fixes: one of the milled cards where they went, CR 701.17c)
         Mh3.MILL_THEN_MAY_PAY_PUT_FROM_AMONG.matchEntire(text)?.let { m ->
             val n = Numbers.count(m.groupValues[1]) ?: return@let
             val parts = costPart("Pay " + m.groupValues[2]) ?: m.groupValues[2].split(" and ").map { p -> costPart(if (p.startsWith("{")) p else "Pay $p") ?: return@let }.flatten()
@@ -33105,7 +33106,7 @@ internal class Sentences(
             return listOf(Step.Do(Effect.Mill(Players.You, Value.Fixed(n), postBind = "milled")),
                 Step.Pay(Cost(parts), payer = Players.You, bind = "paid"),
                 Step.If(arcanum.api.Condition.Did("paid"), then = listOf(
-                    Step.Choose(arcanum.api.Choice.Objects(kind, Value.Fixed(1), Value.Fixed(1), from = Objects.Where(Objects.Bound("milled"), ObjectFilter.InZone(Zone.Graveyard))),
+                    Step.Choose(arcanum.api.Choice.Objects(kind, Value.Fixed(1), Value.Fixed(1), from = Objects.Bound("milled")),
                         bind = "chosen", chooser = Players.You),
                     Step.Do(Effect.Move(Objects.Bound("chosen"), arcanum.api.Destination(Zone.Hand))))))
         }
@@ -34378,11 +34379,11 @@ internal class Sentences(
                 Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(1), Value.Fixed(1), from = Objects.Bound("milled")), bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), to)))
         }
-        // sos chunk 06: "Mill a card. You may play that card this turn."
+        // sos chunk 06: "Mill a card. You may play that card this turn." aer fixes: also from exile, when a replacement put it there (CR 701.17c)
         if (Sos.MILL_MAY_PLAY_THIS_TURN.matches(text)) return listOf(
             Step.Do(Effect.Mill(Players.You, Value.Fixed(1), postBind = "milled")),
-            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Play, holder = PlayerFilter.You)), Affected.Objects(Objects.Bound("milled")),
-                arcanum.api.Duration.EndOfTurn)))
+            Step.Do(Effect.ApplyMechanics(listOf(Zone.Graveyard, Zone.Exile).map { Mechanic.MayPlay(it, PlayKind.Play, holder = PlayerFilter.You) },
+                Affected.Objects(Objects.Bound("milled")), arcanum.api.Duration.EndOfTurn)))
         // sos chunk 08: "exile target noncreature, nonland card from your graveyard. Until the end of your next turn, you may cast that card."
         Sos.EXILE_TARGET_MAY_CAST_UNTIL_NEXT_TURN.matchEntire(text)?.let { m ->
             val target = context.target(Filters.slotName(m.groupValues[1]), sosYourGraveyard(Filters.noun(m.groupValues[1]) ?: return null))
@@ -37629,8 +37630,8 @@ internal class Sentences(
         // fin chunk 04: "Put up to one enchantment card milled this way into your hand." after milling (CR 701.17)
         Fin.PUT_UP_TO_ONE_MILLED.matchEntire(sentence)?.let { m ->
             val filter = Filters.noun(m.groupValues[1]) ?: return null
-            return listOf(Step.Choose(arcanum.api.Choice.Objects(Filters.all(filter, ObjectFilter.InZone(Zone.Graveyard)), Value.Fixed(0), Value.Fixed(1),
-                from = Objects.Bound("milled")), bind = "chosen", chooser = Players.You), Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))))
+            return listOf(Step.Choose(arcanum.api.Choice.Objects(filter, Value.Fixed(0), Value.Fixed(1), from = Objects.Bound("milled")), bind = "chosen",
+                chooser = Players.You), Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))))
         }
         // fin chunk 04: "Put it on the bottom of its owner's library." (in a dies trigger: the card in the graveyard, CR 400.7)
         // dmu chunk 01: "put that permanent on the bottom of its owner's library instead" (the earlier target)
@@ -38109,7 +38110,7 @@ internal class Sentences(
             val n = Numbers.count(m.groupValues[1]) ?: return null
             val returned = Objects.Bound("returned")
             return listOf(Step.Do(Effect.Shuffle(Players.You)), Step.Do(Effect.Mill(Players.You, Value.Fixed(n), postBind = "milled")),
-                Step.Do(Effect.Move(Objects.Where(Objects.Bound("milled"), Filters.all(ObjectFilter.Type(arcanum.api.CardType.Creature), ObjectFilter.InZone(Zone.Graveyard))),
+                Step.Do(Effect.Move(Objects.Where(Objects.Bound("milled"), ObjectFilter.Type(arcanum.api.CardType.Creature)),
                     Destination(Zone.Battlefield), postBind = "returned")),
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(arcanum.api.Keyword.Haste))), arcanum.api.Affected.Objects(returned),
                     arcanum.api.Duration.Indefinitely)),
@@ -38163,7 +38164,7 @@ internal class Sentences(
             val kind = Filters.noun(m.groupValues[2]) ?: return null
             val bonus = Filters.noun(m.groupValues[3]) ?: return null
             return listOf(Step.Do(Effect.Mill(Players.You, Value.Fixed(n), postBind = "milled")),
-                Step.Choose(arcanum.api.Choice.Objects(Filters.all(kind, ObjectFilter.InZone(Zone.Graveyard)), Value.Fixed(0), Value.Fixed(1), from = Objects.Bound("milled")),
+                Step.Choose(arcanum.api.Choice.Objects(kind, Value.Fixed(0), Value.Fixed(1), from = Objects.Bound("milled")),
                     bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Hand))),
                 Step.If(arcanum.api.Condition.ObjectMatches(Objects.Bound("chosen"), bonus), then = listOf(Step.Do(Effect.GainLife(Players.You, Value.Fixed(m.groupValues[4].toInt()))))))

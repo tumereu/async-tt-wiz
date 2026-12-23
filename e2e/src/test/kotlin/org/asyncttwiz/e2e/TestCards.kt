@@ -115,7 +115,8 @@ object TestCards {
     /** Makes a token copy of itself as it enters (when cast), drawn with a picture of its own (an invented art id). */
     val twin = card("Ember Twin", "Creature — Elemental", "{R}", "When this creature enters, if you cast it, create a token that's a copy of it.",
         "2", "1", scryfallId = UUID.nameUUIDFromBytes("e2e/art/Ember Twin".encodeToByteArray()).toString())
-    /** Two different enters triggers (STK-030, STK-185: their order is always asked). */
+    /** Two different enters triggers (STK-030, STK-185: their order is asked in Normal and Control; Quick puts them on unasked, either
+     * order ending the same, owner 2026-12-23). */
     val twinherald = card("Ember Twinherald", "Creature — Elemental", "{R}",
         "When this creature enters, you gain 1 life.\nWhen this creature enters, draw a card.", "1", "1")
     /** An X spell (STK-023, STK-138): X damage to any target, X paid by its caster's mana. */
@@ -343,6 +344,9 @@ object TestCards {
     val boon = card("Ember Boon", "Sorcery", "{0}", "Put a +1/+1 counter on target creature.")
     /** A free creature with haste: it attacks the turn it is cast. */
     val dasher = card("Ember Dasher", "Creature — Elemental", "{0}", "Haste", "1", "1")
+    /** Problem report R37TFU: a free hasty first striker asking nothing: its attack beside a creature without first strike makes two
+     * combat damage steps in one event (CR 510.4), each with its combat hold (HIS-113). */
+    val fencer = card("Ember Fencer", "Creature — Human Warrior", "{0}", "Haste\nFirst strike", "1", "1")
     /** A free creature with haste whose attack trigger targets (owner playtest 2026-11-21: its target picked on its combat copy). */
     val raider = card("Ember Raider", "Creature — Elemental", "{0}", "Haste\nWhenever this creature attacks, it deals 1 damage to any target.", "1", "3")
     /** An instant with kicker, so its cast panel opens on its way before its target (ZON-113; owner playtest 2026-11-21). */
@@ -621,6 +625,10 @@ object TestCards {
     val chronicle = card("Ember Chronicle", "Enchantment — Saga", "{0}", "(As this Saga enters and after your draw step, add a lore " +
         "counter. Sacrifice after III.)\nI — Each opponent loses 1 life.\nII — You gain 2 life.\nIII — Each opponent loses 2 life.")
 
+    /** Problem report ZR9X6H: a free sorcery making a token copy of a permanent: a copy of a Saga enters with its lore counter (CR 715.3a,
+     * 111.6). */
+    val reflection = card("Ember Reflection", "Sorcery", "{0}", "Create a token that's a copy of target permanent.")
+
     /** CMB-046 (fault reports 2LK8Q4, 47JVMQ): a free Siege with 1 defense (the Siege reminder as printed), cast transformed when
      * it's defeated (CR 310.12b). */
     val siege = TestCard("Siege of Emberfall // Emberfall Warden", listOf(
@@ -636,6 +644,22 @@ object TestCards {
         TestFace("Incubator", "Token Artifact — Incubator", rulesText = "{2}: Transform this token."),
         TestFace("Phyrexian", "Token Artifact Creature — Phyrexian", power = "0", toughness = "0")),
         layout = "double_faced_token", token = true, scryfallId = UUID.nameUUIDFromBytes("e2e/art/Incubator".encodeToByteArray()).toString())
+
+    /** Problem reports GNSKNT, 8BQ8T5: a sorcery with foretell (CR 702.143a), foretold for {2} and cast from exile for its foretell cost. */
+    val forewarning = card("Ember Forewarning", "Sorcery", "{3}{R}", "You gain 3 life.\nForetell {2} (During your turn, you may pay {2} and exile " +
+        "this card from your hand face down. Cast it on a later turn for its foretell cost.)")
+
+    /** SYS-072 (problem reports YGBZ39, X9232L, Z88YNY, G7ME9B): a free sorcery making a Young Hero Role (CR 111.10r), and the token record
+     * of two Roles it is drawn with, as Role tokens are printed (one picture, a Role at each end, the second upside down: MTGJSON's "flip"
+     * layout), the Young Hero its second half only (rules-defined names, CR 111.10j, 111.10r; a picture id of our own). */
+    val heroics = card("Ember Heroics", "Sorcery", "{0}", "Create a Young Hero Role token attached to target creature you control. (If you " +
+        "control another Role on it, put that one into the graveyard. Enchanted creature has \"Whenever this creature attacks, if its " +
+        "toughness is 3 or less, put a +1/+1 counter on it.\")")
+    val roles = TestCard("Cursed // Young Hero", listOf(
+        TestFace("Cursed", "Token Enchantment — Aura Role", rulesText = "Enchant creature\nEnchanted creature has base power and toughness 1/1."),
+        TestFace("Young Hero", "Token Enchantment — Aura Role", rulesText = "Enchant creature\nEnchanted creature has \"Whenever this " +
+            "creature attacks, if its toughness is 3 or less, put a +1/+1 counter on it.\"")),
+        layout = "flip", token = true, scryfallId = UUID.nameUUIDFromBytes("e2e/art/Roles".encodeToByteArray()).toString())
 
     /** SYS-072 (problem reports U93P7L, YVXYVD): a free artifact making {C}{C}, to transform an Incubator at once. */
     val strongbox = card("Ember Strongbox", "Artifact", "{0}", "{T}: Add {C}{C}.")
@@ -656,11 +680,13 @@ object TestCards {
 
     /** Autoplay (owner 2026-12-06): a free enchantment whose "you may" its owner answers in the other player's turn. */
     val watcher = card("Ember Watcher", "Enchantment", "{0}", "Whenever an opponent casts a spell, you may gain 1 life.")
-    /** Problem report YHQ8WZ: a free enchantment with two triggers on the other player's cast, their order asked in that player's event. */
+    /** Problem report YHQ8WZ: a free enchantment with triggers on the other player's cast, their order asked in that player's event (in
+     * Quick too: which card that player draws and which they mill depends on it, STK-185). */
     val sentinel = card("Ember Sentinel", "Enchantment", "{0}", "Whenever an opponent casts a spell, you gain 1 life.\n" +
-        "Whenever an opponent casts a spell, each opponent loses 1 life.")
-    /** Autoplay: a free creature with two different enter triggers to order. */
-    val twinkin = card("Ember Twinkin", "Creature — Elemental", "{0}", "When this creature enters, you gain 1 life.\nWhen this creature enters, draw a card.", "1", "1")
+        "Whenever an opponent casts a spell, each opponent draws a card.\nWhenever an opponent casts a spell, each opponent mills a card.")
+    /** Autoplay: a free creature with two different enter triggers to order (in Quick too: which card is drawn and which milled depends
+     * on it, STK-185). */
+    val twinkin = card("Ember Twinkin", "Creature — Elemental", "{0}", "When this creature enters, draw a card.\nWhen this creature enters, mill a card.", "1", "1")
     /** Autoplay: a free creature whose trigger joins another creature's enter triggers (a group's superset). */
     val greeter = card("Ember Greeter", "Creature — Elemental", "{0}", "Whenever another creature you control enters, you gain 1 life.", "1", "1")
 
@@ -694,6 +720,9 @@ object TestCards {
     val onlooker = card("Ember Onlooker", "Enchantment", "{0}", "Whenever a creature enters, you may gain 1 life.")
     /** The other player's "you may" whenever a land enters. */
     val surveyor = card("Ember Surveyor", "Enchantment", "{0}", "Whenever a land enters, you may gain 1 life.")
+    /** STK-183 (owner, 2026-12-23): a free enchantment whose one ability triggers once for each attacking creature, about that creature:
+     * their order is asked (CR 603.3b), in Normal and Control. */
+    val gale = card("Wearying Gale", "Enchantment", "{0}", "Whenever a creature attacks, it gets -1/-0 until end of turn.")
 
     val all: List<TestCard> by lazy {
         TestCards::class.java.declaredFields.filter { TestCard::class.java.isAssignableFrom(it.type) }

@@ -113,7 +113,8 @@ seeded random games of cube cards, failing on any open player decision without a
   CR 607.1a, 607.2d; abilities acquired by becoming a copy keep and read theirs under keys of their own, CR 607.5), how it was cast
   (`cast: CastFacts?`, D22) and its statuses; every object has its definition (full information); Stack items with targets, modes, X,
   names and snapshots, and for a copy of a spell or ability what it was copied from (`StackItem.copyOf`, CR 707.10; it is put on
-  the Stack with `Meaning.Copied`, and `GameEvent.Copied.by` names the copier); effect objects (an effect made by a triggered ability keeps its event's objects and players, `EffectObject.eventObjects(role)` and `eventPlayers`, CR 608.2h) and delayed triggers (D19, D26); turn, step, priority; the game's statuses; the open `Pending`.
+  the Stack with `Meaning.Copied`, and `GameEvent.Copied.by` names the copier), and for targets chosen for each of several players the player each was chosen for (`StackItem.targetPlayers`,
+  CR 601.2c, 608.2b); effect objects (an effect made by a triggered ability keeps its event's objects and players, `EffectObject.eventObjects(role)` and `eventPlayers`, CR 608.2h) and delayed triggers (D19, D26); turn, step, priority; the game's statuses; the open `Pending`.
   Statuses (`ObjectStatus`, `PlayerStatus`, `GameStatus`: sealed, serializable, one of each key per holder in key order, stored only
   when not at their default) hold the mechanics the engine codes by hand with their values (speed, the Ring, designations, day and
   night, a Class's level, a venture marker, goad, a battle's protector, merged components, soulbond pairs, …); each family changes
@@ -697,6 +698,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   `view/StaticCopyTest`): a permanent's printed static ability with `Mechanic.CopyOf` applies in layer 1 to what its `affects`
   names while its condition holds, both read on the copiable values, in timestamp order with the effect objects' copies (a static
   copy ability a copy effect gives isn't one, and one doesn't see its own result while it finds what it affects).
+  What an "as ~ enters" ability with a power and toughness makes its object (`Copiable.formOf`, CR 613.2a) is a copy effect of the object's own
+  values with exceptions, named `Copiable.FORM`: copies have it, while `ObjectView.base` and `Layers.explain` show it as a change.
   Starting a game (scenarios in `setup/MulliganActionsTest`): actions "any time you could mulligan" (CR 103.5b,
   `Mechanic.WhenYouCouldMulligan` of cards in the hand) are further options of each declaration (`Setup.USE` and the card's name;
   `Decision.ChooseOption.naming` says which card, so other players aren't listed answers naming a card hidden from them, P7):

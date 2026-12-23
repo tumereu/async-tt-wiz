@@ -394,7 +394,7 @@ internal object Costs {
         if (zone != Zone.Battlefield && filter != null && namesOwner(filter))
             return if (zone == Zone.Exile || zone == Zone.Stack || zone == Zone.Command) state.zone(zone, null) else state.players.flatMap { state.zone(zone, it.id) }
         return when (zone) {
-            Zone.Battlefield -> state.battlefield.filter { scope.eval().controllerOf(it) == payer }
+            Zone.Battlefield -> state.phasedIn.filter { scope.eval().controllerOf(it) == payer } // cr 11: CR 702.26b
             Zone.Exile, Zone.Stack, Zone.Command -> state.zone(zone, null).filter { state.obj(it)?.owner == payer }
             else -> state.zone(zone, payer)
         }

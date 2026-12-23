@@ -592,7 +592,8 @@ internal object Options {
                 val extras = plain.flatMap { d -> listOfNotNull(paying(snap, d), enlisting(snap, player, d), banded(snap, d)) }
                 (plain + extras.filter { legal(it) }).distinct().map { Input.DeclareAttackers(player, it) }
             }
-            player in Combat.pendingDefenders(snap) -> {
+            // reaudit cr 09, CR 802.4: one defending player at a time, in APNAP order
+            player == Combat.nextDefender(snap) -> {
                 // CR 509.1c: from the least that obeys the requirements (none without any), one more block
                 val base = CombatRules.requiredBlock(snap, player)
                 val more = s.battlefield.flatMap { b ->

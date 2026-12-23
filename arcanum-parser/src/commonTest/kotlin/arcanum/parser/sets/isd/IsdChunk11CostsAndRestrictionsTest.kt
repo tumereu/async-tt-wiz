@@ -142,7 +142,7 @@ class IsdChunk11CostsAndRestrictionsTest {
         text = "Activated abilities of artifacts can't be activated.",
     ) parsesTo abilities(
         Ability.Static(
-            mechanics = listOf(Mechanic.CantActivate(abilities = ObjectFilter.AbilityOf(source = or(artifact)))),
+            mechanics = listOf(Mechanic.CantActivate(abilities = ObjectFilter.AbilityOf(source = and(or(artifact), permanentFilter)))),
             affects = Affected.Players(players = Players.Each(filter = PlayerFilter.Any)),
         ),
     )

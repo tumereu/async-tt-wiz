@@ -1735,7 +1735,7 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
 
     private fun logStatus(status: GameDevice.Status) {
         val holds = listOfNotNull(device.reveal?.let { "reveal ${it.event.take(8)}" }, device.show?.let { "play ${it.event.take(8)}" },
-            device.combatHold?.let { "combat ${it.kind::class.simpleName} ${it.event.take(8)}" })
+            device.combatHold?.let { "combat ${it.label}" })
         val line = when (status) {
             is GameDevice.Status.Playing -> "playing" + if (holds.isEmpty()) "" else ", held by $holds before ${status.next.id.take(8)}"
             is GameDevice.Status.Stopped -> "stopped before ${status.event.id.take(8)}, assumed ${status.assumed::class.simpleName}" +
@@ -2035,7 +2035,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
     fun dismissCombatHold(hold: GameDevice.CombatHold, why: String = "its time") = remote?.tell { org.asyncttwiz.automatum.boundary.DeviceRequest.DismissCombatHold(it, hold, why) } ?: worker.run {
         val done = device.dismissCombatHold(hold)
         // Problem report QVERHX: each combat hold's end reaches the report, with what ended it
-        AppLog.info("game", "Combat hold ${hold.kind::class.simpleName} in ${hold.event.take(8)} ${if (done) "done" else "already gone"}: $why")
+        AppLog.info("game", "Combat hold ${hold.label} ${if (done) "done" else "already gone"}: $why" +
+            if (done) device.combatHold?.let { ", next ${it.label}" }.orEmpty() else "")
         if (done) stepsAfterHold()
     }
 

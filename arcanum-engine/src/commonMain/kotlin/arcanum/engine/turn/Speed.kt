@@ -52,7 +52,7 @@ internal object Speed {
     /** CR 702.179a: players with no speed who control a permanent with start your engines! get speed 1. */
     fun check(act: Act, view: View) {
         act.state.players.filter { !it.lost && of(act.state, it.id) == 0 }.forEach { p ->
-            val engines = act.state.battlefield.any { id -> view[id]?.controller == p.id &&
+            val engines = act.state.phasedIn.any { id -> view[id]?.controller == p.id &&
                 view[id]?.characteristics?.abilities.orEmpty().any { it.ability == Keyword.StartYourEngines } }
             if (engines) set(act, p.id, 1)
         }

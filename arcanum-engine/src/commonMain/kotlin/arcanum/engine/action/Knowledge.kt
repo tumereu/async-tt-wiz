@@ -46,9 +46,32 @@ internal object Knowledge {
      * outside the game). */
     fun visible(state: GameState, view: View, player: PlayerId): Set<ObjectId> {
         // CR 701.20a: cards the step waiting on the open decision revealed on its way to it (Pending.reveals), to everyone
-        val own = ownVisible(state, view, player) + components(state) + state.pending?.revealedIds.orEmpty().filter { state.obj(it) != null }
+        val own = ownVisible(state, view, player) + components(state) + state.pending?.revealedIds.orEmpty().filter { state.obj(it) != null } +
+            revealedForTriggers(state) + revealedForCosts(state)
         val controlled = arcanum.engine.turn.Control.controlledBy(state, player) ?: return own
         return own + ownVisible(state, view, controlled).filter { state.obj(it)?.zone != Zone.Outside }
+    }
+
+    /** war sweep, CR 701.20a: "If the cost to cast a spell or activate an ability includes revealing a card, … the card remains revealed from
+     * the time the spell or ability is announced until the time it leaves the stack": the cards the costs of the spells and abilities on the
+     * Stack revealed ([arcanum.engine.casting.Payment.REVEALED_FOR_COST]; a copy of a spell revealed nothing), while each is the same object
+     * (CR 400.7). */
+    private fun revealedForCosts(state: GameState): List<ObjectId> = state.stack.mapNotNull { state.stackItems[it] }
+        .filter { it.kind !is arcanum.engine.state.StackItemKind.SpellCopy }
+        .flatMap { (it.names[arcanum.engine.casting.Payment.REVEALED_FOR_COST] as? arcanum.engine.state.NamedValue.Objects)?.ids.orEmpty() }
+        .filter { state.obj(it) != null }
+
+    /** war fixes, CR 701.20a: "If revealing a card causes a triggered ability to trigger, the card remains revealed until that triggered
+     * ability leaves the stack": the cards revealed for the triggered abilities ("Whenever you reveal …", miracle's) waiting to be put on the
+     * Stack or on it, while each is the same object (CR 400.7). */
+    private fun revealedForTriggers(state: GameState): List<ObjectId> {
+        fun onReveal(ability: arcanum.api.Ability?) = ((ability as? arcanum.api.Ability.Triggered)?.trigger as? arcanum.api.Trigger.On)?.events
+            ?.let { events -> events.isNotEmpty() && events.all { it is arcanum.api.EventPattern.Reveal } } == true
+        val placing = generateSequence(state.pending?.continuation) { it.then }
+            .filterIsInstance<arcanum.engine.decision.Continuation.PlacingTriggers>().flatMap { it.waiting }
+        val events = state.stack.mapNotNull { state.stackItems[it] }.filter { onReveal(it.ability) }.mapNotNull { it.event } +
+            (state.triggered + placing).filter { onReveal(it.ability) }.map { it.event }
+        return events.flatMap { e -> e.objects.filter { it.role == arcanum.api.EventRole.Object }.flatMap { it.ids } }.filter { state.obj(it) != null }
     }
 
     /** cr 04: a merged permanent's other cards are seen with it, each as the object it was as it merged ([arcanum.engine.state.MergedPart.id]):

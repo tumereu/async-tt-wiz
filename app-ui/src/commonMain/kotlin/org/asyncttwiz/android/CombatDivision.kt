@@ -91,6 +91,7 @@ class DivisionDraft(val division: DamageDivision, start: Map<MtgRef, Int>,
 @Composable
 fun DivisionRows(draft: DivisionDraft, play: TableBoard, names: Map<String, String>) {
     val division = draft.division
+    val locate = LocalBoardLocate.current
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.background(Color(0xffeceff1), RoundedCornerShape(50)).padding(2.dp)) {
@@ -147,7 +148,8 @@ fun DivisionRows(draft: DivisionDraft, play: TableBoard, names: Map<String, Stri
                         val played = play.board.cards.singleOrNull { it.id == ref.cardId }
                         val face = choiceCard(play, viewer, ref.cardId, ref.cardId, played?.isFaceDown == false, name)
                         ChoiceCardFace(face, Modifier.padding(vertical = 2.dp)
-                            .choiceCardGestures(ref.cardId, tap = {}, hold = { inspector.hold(face, it) }, keyHold = { inspector.keyHold(face, it) }, moved = inspector::moved), small = true)
+                            .choiceCardGestures(ref.cardId, tap = { locate.flashOnBattlefield(ref.cardId, "a creature of a damage division") },
+                                hold = { inspector.hold(face, it) }, keyHold = { inspector.keyHold(face, it) }, moved = inspector::moved), small = true)
                     }
                     else -> {}
                 }
@@ -319,6 +321,7 @@ fun DivisionContent(draft: DivisionDraft, play: TableBoard, names: Map<String, S
     power: Int?, keywords: List<String>) {
     val viewer = LocalChoiceFrame.current.viewer
     val inspector = remember(draft) { ChoiceInspector() }
+    KeptInput("combat damage division (${if (draft.inOrder) "in order" else "free"})", draft.shares)
     DivisionHead(draft.division, play, names, count, power, keywords, inspector)
     DivisionRows(draft, play, names)
     ChoiceInspection(inspector, play, viewer)

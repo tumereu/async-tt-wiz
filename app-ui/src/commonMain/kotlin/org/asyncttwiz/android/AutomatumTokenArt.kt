@@ -33,19 +33,22 @@ class CatalogTokenArt(private val repository: () -> CardCatalog) : TokenArt {
                     // SYS-072: a later face of a double-faced token: its front printing's other side of its name first, else
                     // the best token of its name on its own
                     val side = token.otherSideOf?.let { catalog.tokenOtherSide(it, token.face) }
-                    val printing = side ?: catalog.tokenArt(token.face, token.sourceName, token.sourcePrintingId)
+                    // SYS-072: for none, what the printings looked at were and what kept each out
+                    var lookedAt: String? = null
+                    val printing = side ?: catalog.tokenArt(token.face, token.sourceName, token.sourcePrintingId) { lookedAt = it }
                     val id = printing?.scryfallId.orEmpty()
                     val sideName = printing?.side?.ifEmpty { "a" }
                     AppLog.info("automatum", "Token picture of ${describe(token)}: " + when {
-                        printing == null -> "no matching token in the card records, the plain frame"
+                        printing == null -> "no matching token in the card records, the plain frame (looked at: ${lookedAt ?: "nothing"})"
                         id.isEmpty() -> "${printing.name} of ${printing.set} ${printing.number} has no picture, the plain frame"
                         else -> "$id side $sideName (${printing.name} of ${printing.set} ${printing.number}" +
-                            (if (side != null) ", the other side of ${token.otherSideOf})" else ")")
+                            (if (side != null) ", the other side of ${token.otherSideOf})" else if (sideName != "a") ", its side of that face)" else ")")
                     })
                     if (id.isNotEmpty()) TokenPictures.found(id, token.face.name)
                     // Owner rule (2026-11-19, N25; LOB-283): a picture missing once the card records answered is a fault, reported with what was asked
                     else org.asyncttwiz.protocol.Faults.report("CatalogTokenArt", "token without a picture in the card records",
-                        mapOf("token" to describe(token), "typeLine" to token.face.typeLine, "found" to (printing?.let { "${it.name} ${it.set} ${it.number}" } ?: "none")))
+                        mapOf("token" to describe(token), "typeLine" to token.face.typeLine, "found" to (printing?.let { "${it.name} ${it.set} ${it.number}" } ?: "none"),
+                            "lookedAt" to (lookedAt ?: "nothing").take(600)))
                     (if (printing != null && id.isNotEmpty()) TokenPicture(id, printing.side, printing.id) else null) to Unit
                 }.first
             }

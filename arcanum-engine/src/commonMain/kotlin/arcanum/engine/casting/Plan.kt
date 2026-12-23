@@ -257,6 +257,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         ability = if (isSpell) spellAbility() else ability,
         origin = if (isSpell) spellOrigin() else origin,
         targets = choices.targets,
+        targetPlayers = targetPlayers(),
         divided = choices.divided,
         modes = choices.modes,
         modesChooser = if (choices.names[MODES_ASKED] != null) modesChooser().takeIf { it != player } else null,
@@ -1066,6 +1067,13 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         return texts.mapIndexed { i, t -> if (texts.count { it == t } > 1) "$t (${i + 1})" else t }
     }
 
+    /** reaudit cr 10: the player each target of a per-player slot was chosen for ([StackItem.targetPlayers]), in the order they were asked. */
+    private fun targetPlayers(): Map<String, List<PlayerId>> = choices.targets.keys.mapNotNull { key ->
+        base.playersFrom(player).flatMap { p ->
+            (choices.names[PER_PLAYER + key + ":" + p.value] as? NamedValue.Targets)?.refs.orEmpty().map { p }
+        }.takeIf { it.isNotEmpty() }?.let { key to it }
+    }.toMap()
+
     private fun targetQuestion(slot: SlotOf, forPlayer: PlayerId?): Question.Target? {
         val e = eval.with(eval.ctx.copy(slotPlayer = forPlayer))
         val min = e.value(slot.slot.min)
@@ -1074,6 +1082,14 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             slot.slot.distinctFrom.any { other -> choices.targets[other].orEmpty().contains(ref) }
         }
         val chooser = (choices.names[PLAYER + CHOOSER + slot.key] as? NamedValue.Players)?.ids?.firstOrNull()
+        // m19 sweep: "For each opponent, gain control of target permanent that player controls." on a spell or activated ability, as a
+        // triggered ability's (resolution Casts): a player with nothing to choose gets no target while another player has one (CR 601.2c);
+        // with nothing for any player the slot can't be chosen and the spell can't be cast
+        val perPlayer = slot.slot.perPlayer
+        if (forPlayer != null && perPlayer != null && options.isEmpty() && min > 0 && snap.state.playersFrom(player).any { p ->
+                p != forPlayer && eval.matches(perPlayer, p) &&
+                    Targets.options(snap, eval.with(eval.ctx.copy(slotPlayer = p)), itemId, if (isSpell) null else sourceId, slot.slot).isNotEmpty()
+            }) return Question.Target(slot, forPlayer, options, 0, max, chooser)
         return Question.Target(slot, forPlayer, options, min, max, chooser)
     }
 

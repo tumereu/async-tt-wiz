@@ -562,7 +562,7 @@ class Chunk21CountersTriggersAndLinkedArtifactsTest {
     ) parsesTo abilities(
         Ability.Static(
             mechanics = listOf(Mechanic.SpendManaAsAnyColor(
-                onlyFor = ObjectFilter.AbilityOf(source = ObjectFilter.And(listOf(creature, youControl))),
+                onlyFor = ObjectFilter.AbilityOf(source = ObjectFilter.And(listOf(creature, youControl, permanent))),
             )),
             affects = Affected.Players(Players.You),
         ),

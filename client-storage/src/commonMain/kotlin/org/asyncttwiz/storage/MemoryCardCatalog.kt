@@ -211,12 +211,12 @@ class MemoryCardCatalog internal constructor(
                 .sortedWith(compareBy<CatalogPrinting> { it.side }.thenBy { it.id })
         } }.toMap()
 
-    override fun tokenArt(face: DefinitionFace, sourceName: String?, sourcePrintingId: String?): CatalogPrinting? {
+    override fun tokenArt(face: DefinitionFace, sourceName: String?, sourcePrintingId: String?, why: ((String) -> Unit)?): CatalogPrinting? {
         val sources = listOfNotNull(sourcePrintingId, sourceName?.lowercase()).distinct()
         val related = sources.flatMap { relations[it].orEmpty() }.filter { printings[it]?.token == true }.mapNotNull(::record)
         val named = tokensByName[TokenArtMatch.name(face.name)].orEmpty().mapNotNull(::record)
         val set = sourcePrintingId?.let { printings[it]?.set }
-        return TokenArtMatch.best(face, set, related, named)
+        return TokenArtMatch.best(face, set, related, named, why)
     }
 
     override fun emblemArt(text: String): String? {

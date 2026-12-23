@@ -604,7 +604,10 @@ internal object Steps {
             is Modification.EntersUnderControlOf -> m.copy(controller = e.players(modification.players).firstOrNull() ?: m.controller)
             is Modification.EntersWithAbilities -> m.copy(abilities = m.abilities + modification.abilities)
             // mh3: what it enters as, chosen as it enters ("it becomes your choice of a 3/3 creature with flying, …", CR 614.12)
-            is Modification.EntersAs -> if (m.to == arcanum.api.Zone.Battlefield) m.copy(entersAs = m.entersAs + modification.mechanics) else m
+            // reaudit cr 10: with a power and toughness it is part of its copiable values (CR 613.2a)
+            is Modification.EntersAs -> if (m.to != arcanum.api.Zone.Battlefield) m
+                else arcanum.engine.view.Copiable.formOf(modification.mechanics) { e.value(it) }?.let { m.copy(form = m.form + it) }
+                    ?: m.copy(entersAs = m.entersAs + modification.mechanics)
             is Modification.EntersAsCopy -> {
                 val options = e.each(modification.of).filter { it != m.id }
                 scope.act.chooseObjects(scope.actor, m.id, options, if (modification.optional) 0 else 1, 1, "Enter as a copy of")

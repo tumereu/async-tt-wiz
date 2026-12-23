@@ -1,0 +1,1 @@
+3: Roles printed only on the second half of a Role token (Young Hero, Cursed, Sorcerer, Virtuous) now show their picture.

@@ -30,6 +30,10 @@ data class StackItem(
     val origin: AbilityOrigin? = null,
     /** Chosen targets by slot name (CR 601.2c); a slot of an unchosen mode is absent (CR 700.2c). */
     val targets: Map<String, List<TargetRef>> = emptyMap(),
+    /** reaudit cr 10: for a slot with targets chosen for each of several players ([arcanum.api.TargetSlot.perPlayer], "for each opponent, … target
+     * creature that player controls", CR 601.2c): the player each of its [targets] was chosen for, in the same order. A target is checked for
+     * that player as the item resolves (CR 608.2b). */
+    val targetPlayers: Map<String, List<PlayerId>> = emptyMap(),
     /** How an amount is divided among a slot's targets (CR 601.2d). */
     val divided: List<DividedShare> = emptyList(),
     /** Chosen mode indices (CR 700.2), in order; repeats allowed for repeatable modes. */

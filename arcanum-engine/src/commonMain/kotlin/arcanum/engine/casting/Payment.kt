@@ -65,6 +65,15 @@ import arcanum.engine.view.AbilityOrigin
 internal object Payment {
     /** ecl: names of cost-kept cards the permanent the spell becomes remembers (CR 607.2a). */
     const val REMEMBERED = "remembered:"
+    /** war sweep: the name under which a spell or ability keeps the cards its costs revealed (CR 701.20a: they remain revealed until it
+     * leaves the Stack, [arcanum.engine.action.Knowledge.visible]). */
+    const val REVEALED_FOR_COST = "revealed for cost"
+
+    /** war sweep, CR 701.20a: keeps [ids], revealed for a cost, with the spell or ability being paid for. */
+    private fun keepRevealed(bound: MutableMap<String, NamedValue>, ids: List<ObjectId>) {
+        if (ids.isEmpty()) return
+        bound[REVEALED_FOR_COST] = NamedValue.Objects((bound[REVEALED_FOR_COST] as? NamedValue.Objects)?.ids.orEmpty() + ids)
+    }
 
     private fun refuse(why: String): Nothing = throw IllegalArgumentException(why)
 
@@ -485,6 +494,7 @@ internal object Payment {
                 val ids = objects(part.what)
                 recorder.record(Change.Happened(GameEvent.Revealed(player, ids)))
                 part.bind?.let { bound[it] = NamedValue.Objects(ids) }
+                keepRevealed(bound, ids)
             }
             is CostPart.PayLife -> {
                 // CR 119.4: a player can pay life only up to their life total
@@ -593,6 +603,7 @@ internal object Payment {
                 val ids = objects(CostObjects.Choose(ObjectFilter.Any, count = arcanum.api.Value.Fixed(1)))
                 val revealed = ids.filter { s.obj(it)?.zone == Zone.Hand }
                 if (revealed.isNotEmpty()) recorder.record(Change.Happened(GameEvent.Revealed(player, revealed)))
+                keepRevealed(bound, revealed)
                 part.bind?.let { bound[it] = NamedValue.Objects(ids) }
                 recorder.record(Change.Happened(GameEvent.KeywordActionDone(arcanum.api.KeywordActionKind.Behold, player, ids)))
             }

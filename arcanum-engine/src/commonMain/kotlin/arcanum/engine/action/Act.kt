@@ -137,7 +137,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
             attacking = state.combat?.attackers.orEmpty().any { it.id == id }, marks = o.marks,
             copiable = v?.copiable?.takeIf { it != arcanum.engine.view.Copiable.plain(o) },
             attachments = if (o.zone != arcanum.api.Zone.Battlefield) emptyList()
-                else state.battlefield.filter { other -> (state.obj(other)?.attachedTo as? TargetRef.Object)?.id == id },
+                else state.phasedIn.filter { other -> (state.obj(other)?.attachedTo as? TargetRef.Object)?.id == id },
         )
     }
 

@@ -415,7 +415,7 @@ class EclChunk15MulticoloredTest {
         pt = "3/3",
     ) parsesTo abilities(
         Keyword.Flying,
-        static(Mechanic.TriggersAdditionalTime(null, and(another, sub("Elemental"), you))),
+        static(Mechanic.TriggersAdditionalTime(null, and(another, sub("Elemental"), you, permanentFilter))),
     )
 
     // reaudit2: "during an opponent's turn": the active player is an opponent, not merely "not your turn" (CR 800.4j, 102.3)

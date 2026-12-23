@@ -49,4 +49,10 @@ internal object Grn {
     val LOOK_AT_TOP_PUT_IN_HAND_REST_GRAVEYARD = Regex("""[Ll]ook at the top (\w+) cards of your library, then put (\w+) into your hand and the rest into your graveyard\.""")
     // grn chunk 04: Charnel Troll, "exile a creature card from your graveyard. If you do, put a +1/+1 counter on this creature. Otherwise, sacrifice it."
     val EXILE_FROM_GRAVEYARD_IF_YOU_DO_OTHERWISE = Regex("""([Ee]xile an? [^.]+? from your graveyard)\. If you do, ([^.]+)\. Otherwise, ([^.]+)\.""")
+    // grn fixes: Beamsplitter Mage, "if you control one or more other creatures that spell could target" (a cast trigger's intervening if)
+    val YOU_CONTROL_N_THAT_SPELL_COULD_TARGET = Regex("""you control (\w+) or more (.+?) that spell could target""")
+    // grn fixes: Beamsplitter Mage, "choose one of those creatures." (of the objects the intervening if counts)
+    val CHOOSE_ONE_OF_THOSE = Regex("""[Cc]hoose one of those (\w+)\.""")
+    // grn fixes: Beamsplitter Mage, "The copy targets the chosen creature." (after "Copy that spell.")
+    val COPY_TARGETS_THE_CHOSEN = Regex("""The copy targets the chosen (\w+)\.""")
 }

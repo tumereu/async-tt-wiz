@@ -361,10 +361,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     /** What the source remembers (D41); after it left its zone, what it remembered then (its last known information,
      * kept by the Stack item or the log): a leaves-the-battlefield ability still finds the cards its linked ability
-     * exiled (CR 607.2a). An ability another object gave reads that object's memory first (m21 fixes: CR 607.1a, 607.2d, [GrantedMemory]). */
+     * exiled (CR 607.2a). An ability another object gave reads that object's memory first (m21 fixes: CR 607.1a, 607.2d, [GrantedMemory]);
+     * one acquired by becoming a copy only what its own pair kept (CR 607.5). */
     private fun selfMemory(key: String): NamedValue? = ctx.enteringMemory?.get(key)
-        ?: GrantedMemory.of(ctx.names)?.let { memoryOf(it, key) }
-        ?: ctx.self?.let { memoryOf(it, key) }
+        ?: GrantedMemory.of(ctx.names)?.let { memoryOf(it, GrantedMemory.key(ctx.names, key)) }
+        ?: ctx.self?.let { memoryOf(it, GrantedMemory.ownKey(ctx.names, key)) }
 
     private fun memoryOf(id: ObjectId, key: String): NamedValue? {
         val o = state.obj(id)
@@ -378,9 +379,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     /** khm: what the object whose ability created the source (an emblem or token) keeps under [key]; after it left its zone, what it kept
      * then (linked abilities on two objects, CR 607.1d). */
     private fun creatorMemory(key: String): NamedValue? = ctx.self?.let { board.createdBy(it) }?.let { creator ->
-        state.obj(creator)?.linked?.get(key) ?: run {
+        // cr 06: or under the pair of the ability that created it, one the creator had acquired (CR 607.5)
+        fun kept(memory: arcanum.engine.state.Bindings) = memory[key] ?: memory.values.entries.lastOrNull { GrantedMemory.plainKey(it.key) == key }?.value
+        state.obj(creator)?.linked?.let(::kept) ?: run {
             board.readingLog()
-            (board.snapshot(creator)?.linked?.takeIf { it.values.isNotEmpty() } ?: Lki.memory(state, creator))?.get(key)
+            (board.snapshot(creator)?.linked?.takeIf { it.values.isNotEmpty() } ?: Lki.memory(state, creator))?.let(::kept)
         }
     }
 

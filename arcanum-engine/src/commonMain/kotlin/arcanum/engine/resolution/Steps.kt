@@ -423,7 +423,7 @@ internal object Steps {
             Choice.CreatureType -> NamedValue.SubtypeValue(act.chooseSubtype(chooser, source, null))
             // ltr chunk 10: "a creature type that hasn't been noted for this Saga": the types noted before are kept by the source
             Choice.CreatureTypeUnchosen -> {
-                val key = CHOSEN_NAMES + step.bind
+                val key = arcanum.engine.query.GrantedMemory.ownKey(scope.names, CHOSEN_NAMES + step.bind)
                 val before = (source?.let { act.state.obj(it) }?.linked?.get(key) as? NamedValue.Subtypes)?.subtypes.orEmpty()
                 val chosen = act.chooseSubtype(chooser, source, null)
                 require(chosen !in before) { "$chosen was noted before" }
@@ -482,7 +482,7 @@ internal object Steps {
             is Choice.Option -> NamedValue.Option(act.chooseOption(chooser, source, offered(choice, e).ifEmpty { return }))
             // mh2: "Choose a card name that hasn't been chosen from among …": the names chosen before are kept by the source
             is Choice.CardNameAmong -> {
-                val key = CHOSEN_NAMES + step.bind
+                val key = arcanum.engine.query.GrantedMemory.ownKey(scope.names, CHOSEN_NAMES + step.bind)
                 val before = (source?.let { act.state.obj(it) }?.linked?.get(key) as? NamedValue.Names)?.names.orEmpty()
                 val options = if (choice.unchosen) choice.names.filter { it !in before } else choice.names
                 if (options.isEmpty()) return
@@ -502,8 +502,9 @@ internal object Steps {
             if (entering != null) scope.entering = entering.copy(memory = entering.memory.with(step.bind, value)
                 .let { m -> if (marker != null) m.with(arcanum.engine.state.Secrets.markerKey(step.bind), marker) else m })
             else source?.let { id -> act.state.obj(id)?.let { o ->
-                act.record(Change.Memory(id, step.bind, o.linked[step.bind], value))
-                val key = arcanum.engine.state.Secrets.markerKey(step.bind)
+                val kept = arcanum.engine.query.GrantedMemory.ownKey(scope.names, step.bind)
+                act.record(Change.Memory(id, kept, o.linked[kept], value))
+                val key = arcanum.engine.state.Secrets.markerKey(kept)
                 if (marker != null) act.record(Change.Memory(id, key, o.linked[key], marker))
             } }
         }

@@ -67,7 +67,7 @@ internal object EventMatcher {
                 // mkm fix: an event of the history is about the object as it was then: one that entered and is still there is
                 // read as it entered (CR 603.4, 708.2a: a creature that entered face down and was turned face up later still
                 // entered face down)
-                val tested = tested(m, pattern.from, proposed)
+                val tested = if (leavesGraveyard(pattern)) m.before.id else tested(m, pattern.from, proposed)
                 val asOf = if (history && tested == m.after.id && m.to == Zone.Battlefield) back.with(back.ctx.copy(asOf = m.after))
                     else if (left.isNotEmpty() && m.from == Zone.Battlefield) back.with(back.ctx.copy(lookedBack = left)) else back
                 (pattern.from == null || m.from == pattern.from) && (pattern.to == null || m.to == pattern.to) &&
@@ -424,6 +424,10 @@ internal object EventMatcher {
      * as it entered for entering the battlefield, also "from your hand" (CR 603.6a, 603.10a). */
     private fun tested(m: Move, from: Zone?, proposed: Boolean): ObjectId =
         if (proposed || m.from == Zone.Battlefield || (from != null && m.to != Zone.Battlefield)) m.before.id else m.after.id
+
+    /** cr 06, CR 603.10a: [pattern] is a card leaving a graveyard (wherever it goes), tested as it was there; not one entering the
+     * battlefield from a graveyard (CR 603.6a). */
+    fun leavesGraveyard(pattern: EventPattern): Boolean = pattern is EventPattern.ZoneChange && pattern.from == Zone.Graveyard && pattern.to != Zone.Battlefield
 
     private fun moveEvent(e: Evaluator, m: Move, proposed: Boolean, from: Zone?, objectRole: EventRole? = null): TriggerEvent {
         val tested = tested(m, from, proposed)

@@ -172,7 +172,8 @@ class FinChunk09BlueTest {
         Keyword.Flashback(manaCost("{5}{U}")),
     )
 
-    /** "When you lose control of that Equipment this turn, if it's attached to a creature you control, unattach it." (CR 603.7c) */
+    /** "When you lose control of that Equipment this turn, if it's attached to a creature you control, unattach it." (CR 603.7c): an
+     * intervening "if" (CR 603.4) */
     @Test
     fun borrowedUniform() = card(
         name = "Borrowed Uniform",
@@ -184,8 +185,8 @@ class FinChunk09BlueTest {
             doing(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.You)), Affected.Objects(target("Equipment")), Duration.EndOfTurn)),
             doing(Effect.Attach(target("Equipment"), Recipients(objects = target("creature")))),
             doing(Effect.CreateDelayedTrigger(on(EventPattern.ControlChange(ObjectFilter.Is(target("Equipment")), from = PlayerFilter.You, to = null)),
-                Instructions(steps = listOf(ifThen(Condition.ObjectMatches(target("Equipment"), ObjectFilter.Attached(to = Objects.Each(creatureYouControl))),
-                    doing(Effect.Unattach(target("Equipment")))))), Duration.EndOfTurn)),
+                Instructions(steps = listOf(doing(Effect.Unattach(target("Equipment"))))), Duration.EndOfTurn,
+                interveningIf = Condition.ObjectMatches(target("Equipment"), ObjectFilter.Attached(to = Objects.Each(creatureYouControl))))),
             targets = listOf(slot("creature", creatureYouControl), slot("Equipment", equipment))),
     )
 

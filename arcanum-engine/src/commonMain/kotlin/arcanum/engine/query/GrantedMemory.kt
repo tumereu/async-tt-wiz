@@ -1,10 +1,17 @@
 package arcanum.engine.query
 
+import arcanum.api.Ability
+import arcanum.api.CopyException
+import arcanum.api.Mechanic
+import arcanum.api.Zone
 import arcanum.engine.state.Bindings
+import arcanum.engine.state.CopiableValues
 import arcanum.engine.state.GameState
 import arcanum.engine.state.NamedValue
 import arcanum.engine.state.ObjectId
+import arcanum.engine.state.fixedCopies
 import arcanum.engine.view.AbilityOrigin
+import arcanum.engine.view.Copiable
 
 // m21 fixes
 /**
@@ -13,25 +20,81 @@ import arcanum.engine.view.AbilityOrigin
  * color" is the Aura's choice (CR 607.2d), not one the creature made. The granted ability's names carry the granter under [HOLDER];
  * [Evaluator] reads remembered values ([arcanum.engine.state.GameObject.linked]) there first, then on the object with the ability (a
  * pair of linked abilities gained together is linked on that object, CR 607.5).
+ *
+ * cr 06: abilities a permanent acquired by becoming a copy, or by having another object's activated abilities, are linked only to each
+ * other, never to what its other abilities did (CR 607.5): what they remember is kept under keys of their own ([key]), named by what gave
+ * them ([PAIR]). A choice none of them made is undefined (CR 607.5a). A permanent that entered as a copy made its choices as that copy, so
+ * those are its own.
  */
 internal object GrantedMemory {
     const val HOLDER = "\$memory-of"
 
-    /** The object whose ability gave [self] its ability with [origin], when another object did: the innermost granter of a chain of
-     * grants (where the words are printed), or the source of the effect that gave it. */
-    fun holder(state: GameState, self: ObjectId, origin: AbilityOrigin): ObjectId? = granter(state, origin)?.takeIf { it != self }
+    /** The name holding what gave the ability and those linked to it: a copy effect, or the object whose activated abilities it has. */
+    private const val PAIR = "\$memory-pair"
+    private const val MARK = "@pair:"
 
-    /** The names that make an ability with [origin] on [self] read its granter's memory ([holder]); none when it has no other granter. */
-    fun names(state: GameState, self: ObjectId, origin: AbilityOrigin?): Bindings =
-        origin?.let { holder(state, self, it) }?.let { Bindings.EMPTY.with(HOLDER, NamedValue.Objects(listOf(it))) } ?: Bindings.EMPTY
+    /** The object whose memory an ability reads, and the pair it belongs to there (null: the object's own). */
+    private class Place(val holder: ObjectId, val pair: String?)
+
+    /** The names that make an ability with [origin] on [self] read what is linked to it: its granter's memory when another object gave it
+     * (the innermost granter of a chain of grants, where the words are printed, or the source of the effect that gave it), and only its
+     * own pair's. */
+    fun names(state: GameState, self: ObjectId, origin: AbilityOrigin?): Bindings {
+        val place = place(state, self, origin ?: return Bindings.EMPTY)
+        val names = if (place.holder == self) Bindings.EMPTY else Bindings.EMPTY.with(HOLDER, NamedValue.Objects(listOf(place.holder)))
+        return if (place.pair == null) names else names.with(PAIR, NamedValue.Option(place.pair))
+    }
 
     /** The granter [names] holds. */
     fun of(names: Bindings): ObjectId? = (names[HOLDER] as? NamedValue.Objects)?.ids?.firstOrNull()
 
-    private fun granter(state: GameState, origin: AbilityOrigin): ObjectId? = when (origin) {
-        is AbilityOrigin.FromAbility -> granter(state, origin.by) ?: origin.source
-        is AbilityOrigin.Expansion -> granter(state, origin.keyword)
-        is AbilityOrigin.FromEffect -> state.effects[origin.effect]?.source
-        else -> null
+    /** The key [names]' ability keeps and reads [key] under on its [of] granter, or on its own object when nothing granted it. */
+    fun key(names: Bindings, key: String): String = (names[PAIR] as? NamedValue.Option)?.let { key + MARK + it.option } ?: key
+
+    /** The key [names]' ability keeps and reads [key] under on the object it is on. */
+    fun ownKey(names: Bindings, key: String): String = if (of(names) != null) key else key(names, key)
+
+    /** [key] without the pair it is kept for. */
+    fun plainKey(key: String): String = key.substringBefore(MARK)
+
+    private fun place(state: GameState, on: ObjectId, origin: AbilityOrigin): Place = when (origin) {
+        is AbilityOrigin.FromAbility -> place(state, origin.source, origin.by)
+        is AbilityOrigin.Expansion -> place(state, on, origin.keyword)
+        is AbilityOrigin.FromEffect -> state.effects[origin.effect]?.let { e -> e.source?.let { Place(it, (e.names[PAIR] as? NamedValue.Option)?.option) } } ?: Place(on, null)
+        is AbilityOrigin.Borrowed -> Place(on, "b:${origin.from}")
+        is AbilityOrigin.Printed -> Place(on, copyGiving(state, on, origin))
+        else -> Place(on, null)
+    }
+
+    /** One copy effect on an object: its [key], the values it gives and its exceptions. */
+    private class Copying(val key: String, val timestamp: Long, val values: CopiableValues?, val except: List<CopyException>, val entering: Boolean)
+
+    /** The copy effect that gave [id], a permanent that became a copy, its ability [origin]; null for its own abilities, those a copy
+     * effect's exceptions added ("except it has this ability", CR 707.9a) and those of a permanent that entered as a copy. */
+    private fun copyGiving(state: GameState, id: ObjectId, origin: AbilityOrigin.Printed): String? {
+        val o = state.obj(id)?.takeIf { it.zone == Zone.Battlefield && !it.faceDown && origin.card == null } ?: return null
+        val copies = state.effects.values.filter { it.locked?.contains(id) == true }.flatMap { e ->
+            e.mechanics.filterIsInstance<Mechanic.CopyOf>().map {
+                Copying(e.id.value, e.timestamp, e.copiedValues, it.except, arcanum.engine.action.Actions.COPIED in e.names.values)
+            }
+        } + o.fixedCopies.mapNotNull { fixed ->
+            val source = state.obj(fixed.source) ?: return@mapNotNull null
+            val copy = (source.definition.faces.getOrNull(source.face)?.abilities?.getOrNull(fixed.ability) as? Ability.Static)?.mechanics
+                ?.filterIsInstance<Mechanic.CopyOf>()?.firstOrNull() ?: return@mapNotNull null
+            Copying("${fixed.source}:${fixed.ability}", source.timestamp, fixed.values, copy.except, entering = false)
+        }
+        // CR 613.2a, 613.7: the latest one's values are those it has
+        val copy = copies.maxByOrNull { it.timestamp }?.takeIf { !it.entering } ?: return null
+        val copied = Copiable.exceptions(Copiable.copiedByEffect(copy.values ?: return copy.key, o.flipped), withoutAdded(copy.except))
+        val abilities = copied.faceUp.faces.getOrNull(origin.face)?.abilities ?: copied.gained
+        return copy.key.takeIf { origin.index < abilities.size }
+    }
+
+    private fun withoutAdded(except: List<CopyException>): List<CopyException> = except.mapNotNull { e ->
+        when (e) {
+            is CopyException.AddAbilities -> null
+            is CopyException.IfType -> e.copy(then = withoutAdded(e.then))
+            else -> e
+        }
     }
 }

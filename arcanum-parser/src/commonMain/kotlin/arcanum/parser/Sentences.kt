@@ -13141,8 +13141,8 @@ internal class Sentences(
         AT_BEGINNING_OF_NEXT_END_STEP.matchEntire(sentence)?.let { m ->
             val targets = context.targets.size
             val inner = effect(m.groupValues[1].replaceFirstChar { it.uppercase() }, context)?.takeIf { context.targets.size == targets } ?: return null
-            return listOf(Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.End, whose = PlayerFilter.Any)),
-                Instructions(steps = inner))))
+            return listOf(Step.Do(delayed(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.End, whose = PlayerFilter.Any)),
+                m.groupValues[1], Instructions(steps = inner))))
         }
         // "Return that card to the battlefield under its owner's control."
         RETURN_IT_UNDER_OWNERS_CONTROL.matchEntire(sentence)?.let { m ->
@@ -21080,6 +21080,15 @@ internal class Sentences(
         else -> null
     }
 
+    /** cr 06: the delayed triggered ability that does [inner], read from [text], as [trigger] happens. An "if" right after its trigger
+     * condition ("At the beginning of the next end step, if you control an artifact, draw a card") is an intervening one, checked as it
+     * triggers too (CR 603.4). */
+    private fun delayed(trigger: arcanum.api.Trigger, text: String, inner: Instructions): Effect.CreateDelayedTrigger {
+        val first = inner.steps.firstOrNull() as? Step.If
+        if (first == null || first.otherwise.isNotEmpty() || !text.startsWith("if ", ignoreCase = true)) return Effect.CreateDelayedTrigger(trigger, inner)
+        return Effect.CreateDelayedTrigger(trigger, inner.copy(steps = first.then + inner.steps.drop(1)), interveningIf = first.condition)
+    }
+
     /** blb gaps: the object "it" names after a sentence that chose a target: that target; otherwise the ability's "it". */
     private fun gapIt(context: Context): Objects? {
         val from = context.previous?.first ?: context.targets.size
@@ -21130,7 +21139,7 @@ internal class Sentences(
             val that = gapIt(context) ?: return@let
             val event = EventPattern.Damage(ObjectFilter.Is(that), RecipientFilter(), combat = if (m.groupValues[1].isNotEmpty()) true else null)
             val inner = instructions(m.groupValues[2], event = event, itZone = Zone.Battlefield)?.takeIf { it.targets.isEmpty() } ?: return@let
-            return listOf(Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(event), inner, duration = arcanum.api.Duration.EndOfTurn, repeats = true)))
+            return listOf(Step.Do(delayed(arcanum.api.Trigger.On(event), m.groupValues[2], inner).copy(duration = arcanum.api.Duration.EndOfTurn, repeats = true)))
         }
         // "Then for each blight counter on it, each opponent loses 4 life unless …": the rest happens that many times, counted
         // as it begins (CR 608.2h)
@@ -21165,8 +21174,8 @@ internal class Sentences(
         BlbGaps.AT_YOUR_NEXT_END_STEP.matchEntire(sentence)?.let { m ->
             val targets = context.targets.size
             val inner = effect(m.groupValues[1].replaceFirstChar { it.uppercase() }, context)?.takeIf { context.targets.size == targets } ?: return@let
-            return listOf(Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.End, whose = PlayerFilter.You)),
-                Instructions(steps = inner))))
+            return listOf(Step.Do(delayed(arcanum.api.Trigger.On(EventPattern.StepBegins(arcanum.api.TurnStep.End, whose = PlayerFilter.You)),
+                m.groupValues[1], Instructions(steps = inner))))
         }
         // "Stormwing deals 2 damage to each opponent for each of those cards that are still exiled." (the cards that are still
         // the same objects in exile, CR 400.7)
@@ -37091,8 +37100,8 @@ internal class Sentences(
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.You)), arcanum.api.Affected.Objects(equipment), arcanum.api.Duration.EndOfTurn)),
                 Step.Do(Effect.Attach(equipment, Recipients(objects = creature))),
                 Step.Do(Effect.CreateDelayedTrigger(arcanum.api.Trigger.On(EventPattern.ControlChange(ObjectFilter.Is(equipment), from = PlayerFilter.You, to = null)),
-                    Instructions(steps = listOf(Step.If(arcanum.api.Condition.ObjectMatches(equipment, ObjectFilter.Attached(to = Objects.Each(yours))),
-                        then = listOf(Step.Do(Effect.Unattach(equipment)))))), arcanum.api.Duration.EndOfTurn)))
+                    Instructions(steps = listOf(Step.Do(Effect.Unattach(equipment)))), arcanum.api.Duration.EndOfTurn,
+                    interveningIf = arcanum.api.Condition.ObjectMatches(equipment, ObjectFilter.Attached(to = Objects.Each(yours))))))
         }
         // fin chunk 11: "Exile up to one target creature card from a graveyard. If you exiled a card this way, create a token that's a copy of that card,
         // except it's a 5/5 black Demon." (CR 707.9b)

@@ -387,6 +387,10 @@ internal object Filters {
             val kind = Counters.kind(m.groupValues[2]) ?: return null
             return and(noun(m.groupValues[1]) ?: return null, ObjectFilter.HasCounter(kind, atLeast = 1))
         }
+        // rna chunk 05: "land with an activated ability that isn't a mana ability" (one ability both activated and not a mana ability, CR 605.1a)
+        WITH_A_NON_MANA_ACTIVATED_ABILITY.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
+            return and(noun(m.groupValues[1]) ?: return null, ObjectFilter.HasAbilityKind(arcanum.api.AbilityKind.Activated, except = arcanum.api.AbilityKind.Mana))
+        }
         // mid chunk 10: "artifact card with a mana ability" (CR 605.1a); "card with flashback or disturb" (either keyword)
         WITH_A_MANA_ABILITY.matchEntire(phrase)?.takeUnless { OR_AN_ALTERNATIVE.containsMatchIn(it.groupValues[1]) }?.let { m ->
             return and(noun(m.groupValues[1]) ?: return null, ObjectFilter.HasAbilityKind(arcanum.api.AbilityKind.Mana))
@@ -959,6 +963,8 @@ internal object Filters {
     private val WITH_KEYWORD = Regex("""(.+) with (\w+|first strike|double strike)""") // dom chunk 04: two-word keywords
     // mid chunk 10
     private val WITH_A_MANA_ABILITY = Regex("""(.+) with an? mana ability""")
+    // rna chunk 05
+    private val WITH_A_NON_MANA_ACTIVATED_ABILITY = Regex("""(.+) with an activated ability that isn't a mana ability""")
     private val WITH_A_KEYWORD_ABILITY = Regex("""(.+) with an? ([a-z]+) ability""")
     private val WITH_KEYWORD_OR_KEYWORD = Regex("""(.+) with (\w+) or (\w+)""")
     /** Keywords named by a bare word in "with <keyword>" though written with a number ("toxic 1"). */

@@ -6283,6 +6283,16 @@ internal class Sentences(
 
     /** war: lines that are more than one ability. */
     private fun warMulti(line: String): List<Ability>? {
+        // war chunk 14: Kaya, Bane of the Dead: "Your opponents and permanents your opponents control with hexproof can be the targets of spells
+        // and abilities you control as though they didn't have hexproof." Players can have hexproof too (CR 702.11c), and hexproof from a
+        // quality is hexproof (702.11e): one static on the opponents and one on their permanents with hexproof, as m19's effect for a turn
+        Gtc.TARGETABLE_DESPITE_HEXPROOF.matchEntire(line)?.let { m ->
+            val noun = m.groupValues[1].removePrefix("Your opponents and ").takeIf { it != m.groupValues[1] } ?: return@let
+            val objects = Filters.all(Filters.noun(noun) ?: return null, ObjectFilter.HasKeyword(arcanum.api.Keyword.Hexproof))
+            val mechanics = listOf<Mechanic>(Mechanic.TargetableDespiteHexproof(by = ObjectFilter.ControlledBy(PlayerFilter.You)))
+            return listOf(Ability.Static(mechanics, affects = Affected.Players(Players.Each(PlayerFilter.Opponent))),
+                Ability.Static(mechanics, affects = Affected.Objects(Objects.Each(objects))))
+        }
         // war chunk 05: Tamiyo, Collector of Tales: "Spells and abilities your opponents control can't cause you to discard cards or sacrifice
         // permanents." (a discard instruction of theirs discards none of your cards, CR 701.9a; your permanents can't be sacrificed because of
         // them, CR 701.21a; one static of each, as for Sigarda's sacrifice-only wording; a line without the discard is inr's)

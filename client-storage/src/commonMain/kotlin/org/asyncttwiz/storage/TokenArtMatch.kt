@@ -10,7 +10,7 @@ import org.asyncttwiz.protocol.DefinitionFace
  *    (`sourceSet`), then the newest.
  * 2. Otherwise a token of the token's name (`named`) with all those characteristics, of the source's set first, then
  *    the newest; else one whose rules text says the same in other words for itself ("When this token dies" for "When this
- *    creature dies", as printings of different years word it; [Traits.looseText]).
+ *    creature dies", as printings of different years word it; an Aura's enchant keyword line aside; [Traits.looseText]).
  * 3. Otherwise none: the plain token frame.
  *
  * Only printings with a picture (a Scryfall id) are chosen: a front side, or a back side by its own face's name (problem
@@ -21,8 +21,10 @@ internal object TokenArtMatch {
     /** A token's characteristics, compared word by word: type words, subtypes, colours, P/T and rules-text parts. */
     data class Traits(val name: String, val types: Set<String>, val subtypes: Set<String>, val colors: Set<Char>,
         val power: String, val toughness: String, val text: List<String>) {
-        /** [text] with the token's words for itself ("this token", "this creature", …) as "this". */
-        val looseText: List<String> get() = text.map { it.replace(SELF, "this") }
+        /** [text] with the token's words for itself ("this token", "this creature", …) as "this", and without an Aura's enchant
+         * keyword line ("Enchant creature"): a Role token Automatum makes doesn't read it in its rules text (SYS-086), while its
+         * printing prints it (e2e WebTokenPictureTest: the Young Hero found by its name alone was kept out by it). */
+        val looseText: List<String> get() = text.filterNot { it.startsWith("enchant ") }.map { it.replace(SELF, "this") }
 
         /** How many of the characteristics other than the name agree (0–4). */
         fun agreement(other: Traits) = listOf(types == other.types && subtypes == other.subtypes, colors == other.colors,

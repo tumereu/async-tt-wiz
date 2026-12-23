@@ -172,6 +172,8 @@ class TokenArtTest {
         assertEquals("b", related.side)
         assertEquals(art(62), related.scryfallId)
         assertEquals(id(62), found(face("Fledgling", fledgling)), "by its name alone")
+        // SYS-086: a Role Automatum makes doesn't read its enchant keyword in its rules text; its printing prints it
+        assertEquals(id(62), found(face("Fledgling", fledgling.substringAfter("\n"))), "by its name alone, its rules text without the enchant line")
         assertEquals(id(61), found(face("Gallant", gallant)), "the front, its own face's")
         var why: String? = null
         assertNull(repository.tokenArt(face("Fledgling", "Enchant creature\nEnchanted creature gets +2/+2."), null, null) { why = it })

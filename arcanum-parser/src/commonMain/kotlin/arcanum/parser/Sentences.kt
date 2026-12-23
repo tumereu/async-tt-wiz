@@ -8434,8 +8434,10 @@ internal class Sentences(
         khmEffect11(sentence, context)?.let { return it }
         // khm chunk 08: "counter that spell or ability unless its controller pays {1}" in a becomes-the-target trigger (the spell or ability that
         // targeted, CR 118.12, 701.5)
-        Khm.COUNTER_THAT_SPELL_OR_ABILITY_UNLESS_PAYS.matchEntire(sentence)?.takeIf { context.event is EventPattern.BecomesTarget }?.let { m ->
+        // akh chunk 04: "counter that spell or ability." with no payment (CR 701.6a)
+        Khm.COUNTER_THAT_SPELL_OR_ABILITY.matchEntire(sentence)?.takeIf { context.event is EventPattern.BecomesTarget }?.let { m ->
             val that = Objects.EventObject(EventRole.Source)
+            if (m.groupValues[1].isEmpty()) return listOf(Step.Do(Effect.Counter(that)))
             return unlessPays(Players.ControllerOf(that), Cost(listOf(CostPart.Mana(ManaCost.parse(m.groupValues[1]) ?: return@let))), listOf(Step.Do(Effect.Counter(that))))
         }
         // khm chunk 08: "destroy target Equipment attached to it" ("it": this creature, the only object the ability names; CR 301.5, 115.1)
@@ -15835,6 +15837,10 @@ internal class Sentences(
     /** dsk chunk 01: "it's a Reflection in addition to its other creature types" (CR 707.9b). */
     /** stx fixes: [exiled] is what "the exiled card" means in a quoted ability of the copy (null: nothing). */
     private fun copyExceptions(text: String, exiled: Objects? = null): List<arcanum.api.CopyException>? {
+        // akh chunk 04: "if this creature was embalmed, …": the exceptions after it only for an embalmed token (CR 702.128b, 707.9b)
+        Akh.IF_EMBALMED_EXCEPT.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
+            return listOf(arcanum.api.CopyException.IfMarked(arcanum.api.ObjectMark.Embalmed, copyExceptions(m.groupValues[2], exiled) ?: return null))
+        }
         // mid chunk 08: "its name is Olag, Ludevic's Hubris, it's 4/4, and …" (the name first, a comma inside it, CR 707.9b)
         Gtc.EXCEPT_NAME_IS.find(text)?.takeIf { it.range.first == 0 }?.let { m ->
             return listOf(arcanum.api.CopyException.Name(m.groupValues[1])) + (copyExceptions(text.substring(m.range.last + 1), exiled) ?: return null)
@@ -15886,6 +15892,11 @@ internal class Sentences(
             // xln chunk 03: "Create two tokens that are copies of Jace, except they're not legendary."
             if (part == "it's not legendary" || part == "it isn't legendary" || part == "the token isn't legendary" || part == "they're not legendary")
                 return@flatMap listOf(arcanum.api.CopyException.Types(removeSupertypes = listOf(Supertype.Legendary)))
+            // akh chunk 04: "the token has no mana cost" (CR 707.9b, 202.1b); "it's white" (that colour only, CR 707.9b)
+            if (Akh.HAS_NO_MANA_COST.matches(part)) return@flatMap listOf(arcanum.api.CopyException.ManaCostOf(null))
+            Akh.ITS_ONE_COLOR.matchEntire(part)?.let { m ->
+                return@flatMap listOf(arcanum.api.CopyException.Colors(listOf(ColorRef.Literal(Tokens.color(m.groupValues[1]) ?: return null))))
+            }
             // znr chunk 01: "its starting loyalty is 1" (CR 707.9b, 306.5b)
             Znr.STARTING_LOYALTY_IS.matchEntire(part)?.let { return@flatMap listOf(arcanum.api.CopyException.Loyalty(Value.Fixed(it.groupValues[1].toInt()))) }
             // mid chunk 08: "it's a legendary blue and black Zombie in addition to its other colors and types" (all added, CR 707.9b)

@@ -70,6 +70,8 @@ internal object CardStates {
         is ObjectMark.Named -> mark.name.replaceFirstChar { it.uppercase() }
         // Shown otherwise: as its own word first, by [doors], or as a face-down permanent
         ObjectMark.RingBearer, is ObjectMark.Unlocked, ObjectMark.Manifested, ObjectMark.Cloaked -> null
+        // Not shown: being embalmed (CR 702.128b) matters only to the copy exceptions its own card states
+        ObjectMark.Embalmed -> null
     }
 
     /** A Room's doors (CR 709.5): nothing while both are locked. */

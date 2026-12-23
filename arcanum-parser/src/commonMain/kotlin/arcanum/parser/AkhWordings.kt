@@ -12,4 +12,10 @@ internal object Akh {
     val GAIN_CONTROL_OF_THOSE = Regex("""You gain control of (?:those (.+)|them)\.""")
     // akh chunk 03: Onward // Victory: the sentence a "where X is its power" ends begins with a target ("Target creature gets +X/+0 …")
     val TARGET_SUBJECT_BEFORE_WHERE_X = Regex("""(?:^|\. )Target [^.]*$""")
+    // akh chunk 04: Vizier of Many Faces: "…, except if this creature was embalmed, the token has no mana cost, it's white, and it's a Zombie in
+    // addition to its other types." (those only for an embalmed token, CR 702.128b, 707.9b)
+    val IF_EMBALMED_EXCEPT = Regex("""if (.+?) was embalmed, (.+)""")
+    // akh chunk 04: the copy exceptions "the token has no mana cost" (CR 707.9b, 202.1b) and "it's white" (its only colour, 105.2)
+    val HAS_NO_MANA_COST = Regex("""(?:it|the token) has no mana cost""")
+    val ITS_ONE_COLOR = Regex("""it's (white|blue|black|red|green)""")
 }

@@ -857,6 +857,10 @@ sealed interface CopyException {
     /** Applies [then] only if the copy, with the exceptions before this one, has the card type [type] ("if it's a creature, it ...
      * has changeling"), judged as the copiable values are made (CR 707.9b). */
     @Serializable @SerialName("if-type") data class IfType(val cardType: CardType, val then: List<CopyException>) : CopyException
+    // akh chunk 04
+    /** Applies [then] only if the object entering as the copy ([Modification.EntersAsCopy]) has [mark] as it enters: "except if this
+     * creature was embalmed, the token has no mana cost, it's white, …" (an embalmed token, CR 702.128b, 707.9b, 614.12). */
+    @Serializable @SerialName("if-marked") data class IfMarked(val mark: ObjectMark, val then: List<CopyException>) : CopyException
 }
 
 /** Other ways to pay a spell's mana. */

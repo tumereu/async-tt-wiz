@@ -156,12 +156,7 @@ class EoeChunk07WhiteTest {
         triggered(
             diesSelf,
             doing(
-                Effect.MoveCounters(
-                    from = Objects.Self,
-                    to = target("creature"),
-                    kind = null,
-                    amount = Value.Of(property = NumericProperty.Counters(kind = null), objects = Objects.Self, how = Combine.Single),
-                ),
+                Effect.PutCountersOf(target("creature"), of = Objects.Self),
             ),
             targets = listOf(slot("creature", and(creature, you))),
         ),

@@ -286,6 +286,10 @@ internal object Costs {
     )
 
     // znr chunk 07b
+    // cr 08
+    /** Whether [id] can't become untapped, so no cost can untap it (CR 118.3). */
+    fun cantUntap(snap: Snapshot, id: ObjectId): Boolean = snap.view[id]?.has { it == Mechanic.CantBecomeUntapped } == true
+
     /** Whether [player] can't sacrifice [id] toward a cost: it can't be sacrificed ([Mechanic.CantBeSacrificed], CR 701.21a), or, for the cost
      * of a spell [player] casts or an ability they activate ([castOrActivate]; [manaAbility]: a mana ability), an effect bars it
      * ([Mechanic.CantSacrificeToCastOrActivate], CR 601.2h, 602.2b). */
@@ -351,7 +355,7 @@ internal object Costs {
                 // neo chunk 06: "can't crew Vehicles": not tapped for that keyword's cost (CR 702.122a)
                 is CostPart.TapObjects -> s.obj(id)?.tapped == false && (choose.total?.property as? arcanum.api.NumericProperty.PowerFor)
                     ?.let { p -> snap.view[id]?.has { it is Mechanic.CantTapFor && it.keyword == p.keyword } } != true
-                is CostPart.UntapObjects -> s.obj(id)?.tapped == true
+                is CostPart.UntapObjects -> s.obj(id)?.tapped == true && !cantUntap(snap, id) // cr 08
                 is CostPart.Sacrifice -> !sacrificeBarred(snap, player, id, castOrActivate, manaAbility) // znr chunk 07b
                 is CostPart.RemoveCounters -> (part.kind?.let { k -> s.obj(id)?.counters(k) ?: 0 } ?: s.obj(id)?.counters?.sumOf { it.count } ?: 0) > 0
                 else -> true

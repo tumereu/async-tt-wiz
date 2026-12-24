@@ -311,7 +311,7 @@ internal object Triggers {
         val sourceSeen = if (lookBack) snapshot(board, s.id) else null
         return instances.filter { instance ->
             // Conditions are checked right after the event (CR 603.4); the source may have left (last known information)
-            val check = Evaluator(nowBoard, Context(s.controller, s.id, names, event = instance))
+            val check = Evaluator(nowBoard, Context(s.controller, s.id, names, event = instance, origin = s.origin))
             (s.ability.triggersOnlyIf?.let { check.holds(it) } ?: true) && (s.ability.interveningIf?.let { check.holds(it) } ?: true)
         }.let { limited(state, s, it) }.map { instance ->
             WaitingTrigger(s.controller, s.ability, s.origin, s.id, sourceSeen ?: snapshot(nowBoard, s.id), instance, names = names)

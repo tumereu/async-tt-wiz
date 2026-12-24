@@ -235,6 +235,10 @@ data class PaidCost(
     @Serializable(with = KeywordKindSerializer::class) val keyword: KeywordKind?,
     val times: Int,
     val costIndex: Int? = null,
+    // cr 18
+    /** The [arcanum.engine.view.AbilityOrigin.key] of the keyword ability whose cost it is, for one whose trigger counts only its own payments (replicate,
+     * squad, casualty, conspire, offspring; CR 702.56b, 702.157b, 702.153b, 702.78b, 702.175b); null for the others. */
+    val instance: String? = null,
 ) {
     companion object {
         /** An alternative cost without a keyword ("you may pay … rather than pay this spell's mana cost"). */

@@ -535,6 +535,16 @@ internal object Actions {
     private fun shape(m: PlannedMove): List<Any?> = listOf(m.controller, m.tapped, m.counters, m.countersBy, m.faceDown, m.faceDownAs, m.transformed, m.melding,
         m.copyOf, m.form, m.abilities, m.entersAs, m.memory)
 
+    /** aer: [o] put onto the battlefield by [m], already there under the id it will have, and a board with it as it will exist (CR 614.12). */
+    private fun onceEntered(act: Act, o: GameObject, m: PlannedMove): Pair<GameObject, arcanum.engine.query.Board> {
+        val player = m.controller ?: o.owner
+        val there = o.copy(id = (m.id as ObjectId.Card).next(), zone = Zone.Battlefield, controller = player, counters = emptyList(),
+            tapped = m.tapped, faceDown = m.faceDown)
+        return there to EnteringBoard(ProposedBoard(act.board(), mapOf(there.id to there)), there.id, player) {
+            entered(act, o, m)?.let { (scratch, id) -> arcanum.engine.Engine.view(scratch)[id] }
+        }
+    }
+
     /** mh3 sweep: [face]'s own replacements of its entering the battlefield (CR 614.1c, 614.12), other than copy effects, each with the text players
      * read for it. */
     private fun ownEntering(face: arcanum.api.FaceDefinition): List<Pair<Mechanic.Replacement, String?>> =
@@ -821,12 +831,11 @@ internal object Actions {
         val o = act.state.objOrThrow(m.id)
         val all = m.counters.filter { it.second > 0 } + printedCounters(act, o, m)
         if (all.isEmpty() && m.countersBy.none { it.second > 0 }) return emptyList()
-        val controller = m.controller ?: o.owner
-        val entering = o.copy(id = (m.id as ObjectId.Card).next(), zone = Zone.Battlefield, controller = controller,
-            counters = emptyList(), tapped = m.tapped, faceDown = m.faceDown)
+        // aer: which may be a copy, or a creature by another permanent's effect
+        val (entering, board) = onceEntered(act, o, m.copy(counters = emptyList(), countersBy = emptyList()))
         // cr 03, CR 122.6a: those another player puts (tribute's opponent) are put by that player
-        return ((if (all.isEmpty()) emptyList() else countersAsPut(act, cause, entering, all, linked)) + putBy(m.countersBy).flatMap { (putter, counters) ->
-            countersAsPut(act, Cause(putter, cause?.source ?: m.id, cause?.item, cause?.key ?: "enters:${m.id}"), entering, counters, linked, putter)
+        return ((if (all.isEmpty()) emptyList() else countersAsPut(act, cause, entering, board, all, linked)) + putBy(m.countersBy).flatMap { (putter, counters) ->
+            countersAsPut(act, Cause(putter, cause?.source ?: m.id, cause?.item, cause?.key ?: "enters:${m.id}"), entering, board, counters, linked, putter)
         }).groupBy({ it.first }, { it.second }).map { (kind, ns) -> kind to ns.sum() }
     }
 
@@ -834,13 +843,12 @@ internal object Actions {
     private fun putBy(countersBy: List<Triple<CounterKind, Int, PlayerId>>): Map<PlayerId, List<Pair<CounterKind, Int>>> =
         countersBy.filter { it.second > 0 }.groupBy({ it.third }, { it.first to it.second })
 
-    /** The [counters] (several of one kind add up) put on [entering] as it enters, after replacements (CR 122.6). cr 08: [putter] puts them,
-     * the player it enters under unless the effect names another, whoever controls the effect (CR 122.6a). */
+    /** The [counters] (several of one kind add up) put on [entering] as it enters, after replacements (CR 122.6), which see it on [board] as it will
+     * exist. cr 08: [putter] puts them, the player it enters under unless the effect names another, whoever controls the effect (CR 122.6a). */
     private fun countersAsPut(
-        act: Act, cause: Cause?, entering: GameObject, counters: List<Pair<CounterKind, Int>>, linked: MutableList<WaitingTrigger>,
-        putter: PlayerId = entering.controller ?: entering.owner,
+        act: Act, cause: Cause?, entering: GameObject, board: arcanum.engine.query.Board, counters: List<Pair<CounterKind, Int>>,
+        linked: MutableList<WaitingTrigger>, putter: PlayerId = entering.controller ?: entering.owner,
     ): List<Pair<CounterKind, Int>> {
-        val board = ProposedBoard(act.board(), mapOf(entering.id to entering))
         val holder = TargetRef.Object(entering.id)
         return counters.groupBy({ it.first }, { it.second }).mapNotNull { (kind, amounts) ->
             val final = Replacements.apply(act, cause, amounts.sum(), entering.controller ?: entering.owner, entering.id,
@@ -923,15 +931,12 @@ internal object Actions {
         return if (counters.isEmpty()) copy else copy.copy(counters = copy.counters + counters, copyCounters = counters)
     }
 
-    /** rvr chunk 04: whether [m] enters as an object matching [filter] (null: any): its face as it enters, after the copy effect and its
-     * exceptions it enters with (CR 614.12, 707.9b), on a board where it is already on the battlefield. */
+    /** rvr chunk 04: whether [m] enters as an object matching [filter] (null: any), as it will exist on the battlefield (CR 614.12, 707.9b). */
     fun entersAs(act: Act, m: PlannedMove, filter: arcanum.api.ObjectFilter?, controller: PlayerId): Boolean {
         if (filter == null) return true
-        val o = act.state.objOrThrow(m.id)
-        val face = enteringFace(act, o, m)?.let { f -> m.copyOf?.let { arcanum.engine.view.Copiable.exceptions(f, it.second) } ?: f } ?: return false
-        val probe = o.copy(id = (m.id as ObjectId.Card).next(), zone = Zone.Battlefield, controller = m.controller ?: o.owner,
-            definition = arcanum.api.CardDefinition(Layout.Normal, listOf(face)), face = 0)
-        return Evaluator(ProposedBoard(act.board(), mapOf(probe.id to probe)), Context(you = controller, self = probe.id)).matches(filter, probe.id)
+        if (m.to != Zone.Battlefield) return false
+        val (entering, board) = onceEntered(act, act.state.objOrThrow(m.id), m)
+        return Evaluator(board, Context(you = controller, self = entering.id)).matches(filter, entering.id)
     }
 
     /** reaudit cr 10, CR 613.2a: the copiable effect of an "as ~ enters" ability that made [on] what [form] says ([PlannedMove.form]): layer 1 applies
@@ -1933,7 +1938,9 @@ internal object Actions {
             // control enter as a copy of this creature"); the rest then apply to the token as these make it (CR 616.1f)
             val early = mutableSetOf<String>()
             var shaped = unshaped
-            fun boardWith(o: GameObject) = ProposedBoard(act.board(), tokens.associateBy { it.id } + (o.id to o))
+            fun asCreated(o: GameObject) = ProposedBoard(act.board(), tokens.associateBy { it.id } + (o.id to o))
+            // aer: and as it will exist, with its own static abilities and the continuous effects there (CR 614.12)
+            fun boardWith(o: GameObject) = EnteringBoard(asCreated(o), o.id, o.controller ?: controller) { existing(TokenEntering(o)).let { (view, id) -> view[id] } }
             // cr 18: a condition of the token's own ability, for the token as it will exist (bloodthirst, CR 702.54a, 614.12)
             fun holds(r: Replacement, o: GameObject) = r.mechanic.condition?.let {
                 Evaluator(boardWith(o), Context(you = r.controller, self = o.id, names = r.names)).holds(it) } ?: true
@@ -1964,7 +1971,7 @@ internal object Actions {
                 early += r.key
                 Replacements.useUp(act, r, eventUses)
                 val mod = r.mechanic.modify.filterIsInstance<Modification.EntersAsCopy>().first()
-                val e = Evaluator(boardWith(shaped), Context(you = r.controller, self = r.source ?: shaped.id, names = r.names))
+                val e = Evaluator(asCreated(shaped), Context(you = r.controller, self = r.source ?: shaped.id, names = r.names))
                 // cr 12: not another token created with it, which isn't on the battlefield yet; asked for by what creates it, as it doesn't exist yet
                 val of = act.chooseObjects(r.controller, r.source.takeIf { it != shaped.id } ?: cause.source,
                     e.each(mod.of).filter { id -> tokens.none { it.id == id } }.distinct(), if (mod.optional) 0 else 1, 1,
@@ -2008,7 +2015,7 @@ internal object Actions {
             // it matters ("Lands you control enter untapped." and the token's own "This land enters tapped."), each judged on the token as those before it
             // and the continuous effects there make it. neo fixes: a shield ("the next time …") is used by each token it applies to, a per-event one
             // once for all of them (CR 614.1, 616.1). cr 18: asked for by what creates the token, as it doesn't exist yet
-            val seenAs = { s: TokenEntering -> EnteringBoard(boardWith(s.there()), t.id, s.o.controller ?: controller) { existing(s).let { (view, id) -> view[id] } } }
+            val seenAs = { s: TokenEntering -> EnteringBoard(asCreated(s.there()), t.id, s.o.controller ?: controller) { existing(s).let { (view, id) -> view[id] } } }
             val entering = Replacements.apply(act, cause, TokenEntering(initial), t.controller ?: controller, cause.source,
                 proposed = { s -> Change.Created(listOf(Placed(s.there(), 0))) },
                 modify = { s, r, _ -> modifyTokenEntering(act, s, r, seenAs(s)) },
@@ -2026,9 +2033,11 @@ internal object Actions {
             val countersBy = entering.countersBy
             // CR 122.6: the counters it enters with are put on it (several of one kind add up); cr 03, CR 122.6a: those another player puts
             // (tribute's opponent) by that player
+            val bare = o.copy(counters = emptyList())
+            val board = seenAs(entering.copy(o = bare, countersBy = emptyList()))
             if (o.counters.isEmpty() && countersBy.isEmpty()) o else o.copy(counters = ((if (o.counters.isEmpty()) emptyList() else
-                countersAsPut(act, cause, o.copy(counters = emptyList()), o.counters.map { it.kind to it.count }, linked)) +
-                putBy(countersBy).flatMap { (putter, counters) -> countersAsPut(act, cause.copy(controller = putter), o.copy(counters = emptyList()), counters, linked, putter) })
+                countersAsPut(act, cause, bare, board, o.counters.map { it.kind to it.count }, linked)) +
+                putBy(countersBy).flatMap { (putter, counters) -> countersAsPut(act, cause.copy(controller = putter), bare, board, counters, linked, putter) })
                 .groupBy({ it.first }, { it.second }).map { (kind, ns) -> CounterEntry(kind, ns.sum(), o.timestamp) })
         }
         Replacements.endEvent(act, eventUses)

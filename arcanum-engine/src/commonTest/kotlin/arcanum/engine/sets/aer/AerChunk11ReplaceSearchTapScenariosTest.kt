@@ -1,5 +1,6 @@
 package arcanum.engine.sets.aer
 
+import arcanum.api.CardType
 import arcanum.api.Color
 import arcanum.api.CounterKind
 import arcanum.api.Subtype
@@ -80,6 +81,13 @@ class AerChunk11ReplaceSearchTapScenariosTest {
     private val rootRegent = Cards.invent("Aer11 Root Regent", "{3}{G}{G}", "Creature — Elemental",
         "Nontoken creatures you control are Forest lands in addition to their other types. (They're still affected by summoning sickness.)", "4/4")
     private val borderWarden = Cards.invent("Aer11 Border Warden", "{2}{W}", "Creature — Human", "Nonbasic lands your opponents control enter tapped.", "2/3")
+    private val god = Cards.invent("Aer11 Kindled God", "{3}{W}", "Enchantment Creature — God",
+        "As long as your devotion to white is less than five, Aer11 Kindled God isn't a creature.", "5/6")
+    private val oath = Cards.invent("Aer11 Dawn Oath", "{W}{W}{W}{W}", "Enchantment", "You have no maximum hand size.")
+    private val sidestep = Cards.invent("Aer11 Sidestep", "{1}{U}", "Instant",
+        "Exile target permanent you control. Return that card to the battlefield under its owner's control at the beginning of the next end step. If it enters as a creature, it enters with an additional +1/+1 counter on it.")
+    private val thicket = Cards.invent("Aer11 Thicket Mimic", "{3}{G}{G}", "Creature — Spirit", "Creatures you control enter as a copy of this creature.", "6/6")
+    private val echo = Cards.invent("Aer11 Echo", "{2}{U}", "Sorcery", "Create a token that's a copy of target permanent you control.")
     private val muster = Cards.invent("Aer11 Grave Muster", "{4}{W}{W}", "Sorcery", "Return all creature cards from your graveyard to the battlefield.")
 
     private val p1p1 = CounterKind.PowerToughness(1, 1)
@@ -257,6 +265,47 @@ class AerChunk11ReplaceSearchTapScenariosTest {
             cub.tapped shouldBe true
             "Elf Warrior Token".tapped shouldBe false
             elf.tapped shouldBe false
+        }
+    }
+
+    // CR 614.12, 614.1c: whether the God returns "as a creature" depends on Alice's devotion, its own {W} included: it gets the counter only with the
+    // Oath's {W}{W}{W}{W}
+    @Test
+    fun aGodReturnsWithACounterOnlyWhenItWillBeACreature() {
+        listOf(false, true).forEach { devoted ->
+            scenario {
+                alice.battlefield(god, "Island", "Island")
+                if (devoted) alice.battlefield(oath)
+                alice.hand(sidestep)
+                alice.casts(sidestep, target = god)
+                resolveAll()
+                expect { god.zone shouldBe Zone.Exile }
+                advanceTo(TurnStep.End)
+                resolveAll()
+                expect {
+                    god.zone shouldBe Zone.Battlefield
+                    (CardType.Creature in god.types) shouldBe devoted
+                    god.counters(p1p1) shouldBe if (devoted) 1 else 0
+                }
+            }
+        }
+    }
+
+    // CR 614.12, 616.1c: a token copy of the God enters as a copy of the Thicket Mimic only when it would be a creature: with the devotion
+    @Test
+    fun aTokenOfAGodEntersAsACopyOnlyWhenItWillBeACreature() {
+        listOf(false, true).forEach { devoted ->
+            scenario(players = 3) {
+                alice.battlefield(thicket, god)
+                if (devoted) alice.battlefield(oath)
+                alice.hand(echo)
+                alice.castsWithoutCosts(echo, target = god)
+                playOut(thicket)
+                expect {
+                    tokens(thicket).size shouldBe if (devoted) 1 else 0
+                    tokens(god).size shouldBe if (devoted) 0 else 1
+                }
+            }
         }
     }
 

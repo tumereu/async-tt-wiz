@@ -952,12 +952,16 @@ internal object Effects {
         val act = scope.act
         val e = scope.eval()
         val dest = effect.to
-        val ids = scope.objects(effect.objects).filter { act.state.obj(it) != null }.distinct()
+        val named = scope.objects(effect.objects).distinct()
+        val ids = named.filter { act.state.obj(it) != null }
+        // emn chunk 07, CR 707.10a, 704.5e: a copy of a spell (no card) returned, exiled or put into a library ceases to exist; one that moves itself as
+        // it resolves does so once it has resolved
+        val spellCopies = named.filter { act.state.obj(it) == null && act.state.stackItems[it]?.kind is StackItemKind.SpellCopy && it != scope.cause.item?.id }
         if (effect.untilLeaves != null && scope.objects(effect.untilLeaves!!).none { act.state.obj(it)?.zone == Zone.Battlefield }) {
             // CR 610.3a, 610.3b: if the object has already left the battlefield, nothing is exiled
             return
         }
-        scope.bind(effect.preBind, NamedValue.Objects(ids))
+        scope.bind(effect.preBind, NamedValue.Objects(ids + spellCopies))
         val from = ids.firstOrNull()?.let { act.state.obj(it)?.zone }
         val controller = dest.controller?.let { e.players(it).firstOrNull() } ?: scope.actor
         val attachTo = dest.attachedTo?.let { recipients(scope, it).firstOrNull() }
@@ -1001,7 +1005,7 @@ internal object Effects {
                 memory = if (dest.zone != Zone.Battlefield) arcanum.engine.state.Bindings.EMPTY
                     else arcanum.engine.state.Bindings(dest.keeps.mapNotNull { k -> scope.names[k]?.let { k to it } }.toMap()),
             )
-        }
+        } + spellCopies.map { PlannedMove(it, dest.zone) }
         val batch = scope.batch
         if (batch != null) {
             // khm fixes: what follows the move ("until … leaves the battlefield", CR 610.3) follows the joint move too ("For each opponent, exile

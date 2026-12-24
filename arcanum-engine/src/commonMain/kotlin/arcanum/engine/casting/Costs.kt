@@ -329,6 +329,21 @@ internal object Costs {
         else -> false
     }
 
+    /**
+     * soi chunk 04: whether [cost], an alternative one to a mana cost with {X} in it, includes X itself (CR 107.3b): in the mana it asks, as that same mana
+     * cost ("its flashback cost is equal to its mana cost"), or in anything else ("Discard X cards", "exile a red card with mana value X").
+     */
+    fun includesX(cost: arcanum.api.Cost): Boolean = cost.parts.any { part ->
+        when (part) {
+            is CostPart.Mana -> mentionsX(part)
+            CostPart.ItsManaCost, is CostPart.ItsManaCostLess -> true
+            is CostPart.Waterbend -> part.x == null && part.cost.symbols.any { it is ManaSymbol.Variable }
+            is CostPart.OneOf -> part.options.any { includesX(it) }
+            // the announced X, or X as the spell's own ability names it ([arcanum.api.Value.CastX])
+            else -> part.toString().let { "Announced(name=X)" in it || "CastX(of=Self)" in it }
+        }
+    }
+
     // ---- Objects the parts use
 
     /** How many objects a part uses and from which candidates (CR 601.2h): sacrifice, tap, discard, exile, return,

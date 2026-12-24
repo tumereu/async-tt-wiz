@@ -429,11 +429,13 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   copy's facts, CR 707.10f, 608.3f, 111.13), redirection only to a permanent still a creature, planeswalker or battle (CR
   614.9), casting from an
   effect (CR 608.2g) with the casting flow's own plan (face, modes, optional costs, X, targets, cost objects, mana;
-  without paying its mana cost with X 0, for another cost such as madness, or for its own or an alternative cost the
+  without paying its mana cost with the X of that cost 0, CR 107.3b, one only in an additional cost chosen all the same, CR 107.3a; for another cost such
+  as madness; or for its own or an alternative cost the
   card has or another object gives it, within its limit each turn, the player choosing which (CR 601.2b, 118.9; none
   when the effect's terms are one, CR 118.9a, none face down, no warp or sneak cost, CR 702.185a, 702.190a, none of another face, and no way that has no
   legal target or too few objects to pay with; bestowed it is judged as the Aura spell, CR 702.103d); not cast without legal targets, nor with an X that
-  makes it a spell its player can't cast, CR 601.2e), the card going to the graveyard/exile/battlefield (an
+  makes it a spell its player can't cast, CR 601.2e; an X is asked for between the least and the most the card allows and that can be paid, CR 107.3a, 601.2h; the
+  keyword whose cost it is cast for known from the start, CR 601.2b), the card going to the graveyard/exile/battlefield (an
   Adventure to exile, castable from there as the creature, CR 716.4); mana paid on resolution as a
   `ManaPayment` decision, asked only when a payment is found (CR 118.3); an X nothing defines chosen by the payer as they pay, up
   to the most they may pay, and read as X by the rest (CR 107.3f); "its mana cost" the source's (X as 0 unless it is a spell, CR

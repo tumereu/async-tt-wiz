@@ -210,8 +210,7 @@ internal object Options {
         while (n <= most && found.size < count) {
             // A larger value costs no less mana, unless a reduction starts to apply with it (a filter reading mana value, CR 202.3e, 601.2f): proof only
             // when it doesn't pay at the most every reduction could take
-            val plan = Plan(snap.state, c.copy(choices = c.choices.copy(announced = c.choices.announced + (d.name to n))))
-            if (!manaFound(plan) && !(plan.anyReduction && paysAtTheMostItCanFall(plan))) break
+            if (!manaMayPay(Plan(snap.state, c.copy(choices = c.choices.copy(announced = c.choices.announced + (d.name to n)))))) break
             val answer = Answer.Number(n)
             if (goesOnAfter(snap, pending, answer, budget ?: Budget())) found += answer
             n++
@@ -231,9 +230,12 @@ internal object Options {
         val pending = state.pending ?: return false
         val d = pending.decision as? Decision.Announce ?: return false
         val c = pending.continuation as? Continuation.Announcing ?: return false
-        val plan = Plan(state, c.copy(choices = c.choices.copy(announced = c.choices.announced + (d.name to value))))
-        return manaFound(plan) || (plan.anyReduction && paysAtTheMostItCanFall(plan))
+        return manaMayPay(Plan(state, c.copy(choices = c.choices.copy(announced = c.choices.announced + (d.name to value)))))
     }
+
+    /** soi chunk 04: whether mana may pay what [plan], with a value announced for its cost, asks: its cost as it stands, or at the most every reduction
+     * could take (CR 601.2f–h). False is proof, for every larger value too. */
+    fun manaMayPay(plan: Plan): Boolean = manaFound(plan) || (plan.anyReduction && paysAtTheMostItCanFall(plan))
 
     /** [CastScreen.finishableWith]. */
     fun finishableWith(state: GameState, answer: Answer): Boolean {

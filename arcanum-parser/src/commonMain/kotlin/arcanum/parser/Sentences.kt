@@ -5169,7 +5169,26 @@ internal class Sentences(
             context.lastPlayer = player
             return exileSameNamed(player, named) + (if (shuffles.isEmpty()) emptyList() else listOf(Step.Do(Effect.Shuffle(player))))
         }
+        // soi chunk 04: Welcome to the Fold, "instead gain control of that creature if its toughness is X or less": the target named before, for good (no
+        // duration, CR 611.2a)
+        Soi.GAIN_CONTROL_OF_THAT.matchEntire(sentence)?.let { m ->
+            val that = gtcSubject(m.groupValues[1], context) ?: return@let
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.ControlledBy(Players.You)), Affected.Objects(that), arcanum.api.Duration.Indefinitely)))
+        }
         return null
+    }
+
+    /** soi chunk 04: From Under the Floorboards, "instead create X of those tokens and you gain X life": the tokens [previous], the sentence it replaces,
+     * creates, as that says them (tapped too), another number of them, then the rest of [text] (CR 608.2c). Null for any other text, when that
+     * sentence doesn't create tokens in just one step, or when X is a number of "the sacrificed creature" (Adipose Offspring: the one sacrificed for its
+     * emerge cost, a name its enters trigger doesn't have). */
+    private fun soiCreateOfThoseTokens(text: String, previous: List<Step>, context: Context): List<Step>? {
+        val (number, rest) = (Soi.CREATE_OF_THOSE_TOKENS.matchEntire(text) ?: return null).destructured
+        val create = previous.mapNotNull { (it as? Step.Do)?.effect as? Effect.CreateToken }.singleOrNull() ?: return null
+        if ((context.definedX as? Value.Of)?.objects == Objects.Bound(SACRIFICED)) return null
+        val count = if (number == "X") Value.Announced(name = "X").takeIf { isSpell || announcedX } else Numbers.count(number)?.let { Value.Fixed(it) }
+        val then: List<Step> = if (rest.isEmpty()) emptyList() else effect(rest.replaceFirstChar { it.uppercase() } + ".", context) ?: return null
+        return listOf(Step.Do(create.copy(count = count ?: return null))) + then
     }
 
     /** soi: an effect that changes the steps before it ("… exiled this way" of a later sentence names what a step exiled). */
@@ -5734,12 +5753,18 @@ internal class Sentences(
         }
         // znr chunk 06: Shatterskull Smashing: "If X is 6 or more, Shatterskull Smashing deals twice X damage divided as you choose among them instead."
         // after a divided damage: the amount divided as it is cast is twice X then (X is known then, CR 601.2d, 107.3a)
-        Znr.IF_DEALS_TWICE_DIVIDED_AMONG_THEM_INSTEAD.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
+        // soi chunk 04: Avacyn's Judgment, "If this spell's madness cost was paid, it deals X damage divided … among those permanents and/or players
+        // instead.": the same targets, any of them players too; the cost and X are announced before the division (CR 601.2b, d)
+        Znr.IF_DEALS_DIVIDED_AMONG_THEM_INSTEAD.matchEntire(sentence)?.takeIf { it.groupValues[2] == "it" || isSelf(it.groupValues[2]) }?.let { m ->
             val deal = (steps.lastOrNull() as? Step.Do)?.effect as? Effect.DealDamage ?: return@let
-            if (deal.amount != Value.DividedShare) return@let
-            val slot = context.targets.lastOrNull()?.takeIf { it.divided != null && deal.to.objects == Objects.Target(it.name) } ?: return@let
+            if (deal.amount != Value.DividedShare || deal.source != Objects.Self) return@let
+            val slot = context.targets.lastOrNull()?.takeIf {
+                it.divided != null && (deal.to.objects == Objects.Target(it.name) || deal.to.target == it.name) } ?: return@let
             val condition = Conditions.condition(m.groupValues[1], self) ?: return@let
-            context.targets[context.targets.lastIndex] = slot.copy(divided = Value.If(condition, Value.Times(slot.divided!!, 2), slot.divided!!))
+            val x = Value.Announced(name = "X")
+            val amount = when (val n = m.groupValues[3]) { "twice X" -> Value.Times(x, 2); "X" -> x; else -> Value.Fixed(n.toInt()) }
+            if (m.groupValues[3].endsWith("X") && !isSpell && !announcedX) return@let
+            context.targets[context.targets.lastIndex] = slot.copy(divided = Value.If(condition, amount, slot.divided!!))
             return steps.toList()
         }
         // znr chunk 05: Drana: "The creature is a Vampire in addition to its other types." after returning that card to the battlefield (it is one as it
@@ -26627,7 +26652,8 @@ internal class Sentences(
             val condition = conditionWithAnd(m.groupValues[1]) ?: itCondition(m.groupValues[1], context) ?: return null
             // rix chunk 01: "If you have the city's blessing, instead only you draw a card." / "… instead only creatures your opponents control
             // get -2/-2 …": "only" says the new version replaces the whole old one (CR 608.2c)
-            val then = effect(m.groupValues[2].removePrefix("only ").replaceFirstChar { it.uppercase() } + ".", context) ?: return null
+            val instead = m.groupValues[2].removePrefix("only ")
+            val then = soiCreateOfThoseTokens(instead, previous, context) ?: effect(instead.replaceFirstChar { it.uppercase() } + ".", context) ?: return null
             return steps.take(stepsFrom) + Step.If(condition, then = then, otherwise = previous)
         }
         return null
@@ -43881,7 +43907,8 @@ internal class Sentences(
         // creatures if its power is exactly 20." (a permanent's ability with no target or other "it": its own power)
         // mh1 chunk 04: "Target creature you control gets +2/+2 until end of turn if its power is 2.", "Counter target spell if its mana value is
         // 2 or less.": "its" is the target the sentence names, judged as it resolves (CR 608.2c)
-        Ltr.TRAILING_IF_POWER.matchEntire(sentence)?.let { m ->
+        // soi chunk 04: X announced as the spell is cast (CR 107.3a)
+        Ltr.TRAILING_IF_POWER.matchEntire(sentence)?.takeIf { it.groupValues[3] != "X" || isSpell || announcedX }?.let { m ->
             val before = context.targets.size
             val prior = context.targets.lastOrNull()?.let { Objects.Target(it.name) } ?: context.it ?: Objects.Self.takeIf { !isSpell }
             // dom chunk 03: "Put a +1/+1 counter on it if it's a creature." after "target permanent …": the instruction's "it" is the object the
@@ -43907,8 +43934,12 @@ internal class Sentences(
                 m.groupValues[4] == "less" -> arcanum.api.Comparison.AtMost to m.groupValues[3]
                 else -> arcanum.api.Comparison.AtLeast to m.groupValues[3]
             }
-            val value = Value.Fixed(n.toInt())
-            val filter = if (m.groupValues[2].endsWith("mana value")) ObjectFilter.ManaValue(comparison, value) else ObjectFilter.Power(comparison, value)
+            val value = if (n == "X") Value.Announced(name = "X") else Value.Fixed(n.toInt())
+            val filter = when (m.groupValues[2].substringAfterLast(' ')) {
+                "value" -> ObjectFilter.ManaValue(comparison, value)
+                "toughness" -> ObjectFilter.Toughness(comparison, value)
+                else -> ObjectFilter.Power(comparison, value)
+            }
             return listOf(Step.If(arcanum.api.Condition.ObjectMatches(objects, filter), then = then))
         }
         // ltr chunk 01: "Put a card from your hand on the bottom of your library." (CR 401.4)

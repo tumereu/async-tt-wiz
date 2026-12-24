@@ -136,18 +136,13 @@ internal object Tmt {
 
 /** Phrases of Teenage Mutant Ninja Turtles (tmt) wordings: conditions and nouns. */
 internal object TmtPhrases {
-    /** rna chunk 03: keywords whose cost the card's own triggered ability pays by casting it (CR 702.35a, 702.94a). */
-    private val CAST_BY_OWN_EFFECT = setOf("madness", "miracle")
-
     /** tmt chunk 02: "his sneak cost was paid", "if this spell's sneak cost was paid" (CR 702.190); "this turn": it entered this
      * turn too. rna chunk 03: any keyword's cost, "its spectacle cost was paid", "this creature's spectacle cost was paid": the
-     * alternative or additional cost the spell (the one this permanent was) was cast for (CR 702.137a, 601.2b, 601.2f). */
+     * alternative or additional cost the spell (the one this permanent was) was cast for (CR 702.137a, 601.2b, 601.2f). soi chunk 04: madness and
+     * miracle too, the cost their triggered ability's effect casts it for (CR 702.35a-b, 702.94a). */
     fun condition(text: String, self: Set<String>): Condition? {
         Tmt.KEYWORD_COST_PAID.matchEntire(text)?.let { m ->
             if (m.groupValues[1].isNotEmpty() && m.groupValues[1] !in self && m.groupValues[1].replaceFirstChar { it.lowercase() } !in self) return null
-            // rna chunk 03: madness and miracle are cast by their own triggered ability's effect, which records no keyword as the cost it
-            // paid (CR 702.35a, 702.94a): left unread until it does
-            if (m.groupValues[2] in CAST_BY_OWN_EFFECT) return null
             val paid = Condition.Paid(arcanum.api.KeywordKind.byId(m.groupValues[2]) ?: return null, times = 1, of = Objects.Self)
             if (m.groupValues[3].isEmpty()) return paid
             return Condition.And(listOf(paid, Condition.ObjectMatches(Objects.Self, ObjectFilter.ThisTurn(

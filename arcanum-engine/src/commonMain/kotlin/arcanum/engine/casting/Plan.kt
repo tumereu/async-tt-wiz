@@ -305,12 +305,14 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
 
     /** mid chunk 10: the keyword of the alternative cost or keyword permission (disturb, flashback) the spell is cast for, as it will be recorded
      * once paid; null for none. cr 03: one that changes what the spell is too (bestow, prototype): its targets, total cost and the mana spent
-     * on it are determined for the Aura or prototyped spell (CR 702.103b, 719.3b, 601.2c, f-h). */
+     * on it are determined for the Aura or prototyped spell (CR 702.103b, 719.3b, 601.2c, f-h). soi chunk 04: also the keyword whose cost an effect
+     * casts it for (madness, miracle, CR 702.35a-b, 702.94a), as [Payment] records it: its targets and their division may read it (CR 601.2c, d). */
     private fun provisionalAlternative(): arcanum.api.KeywordKind? {
         if (!isSpell) return null
         // a permission from a keyword names it: printed on the card's face the cast started from (a disturbed spell is its back face by now)
         val announced = alternative?.second?.keyword
         if (announced != null && announced != Keyword.Prototype.Kind) return announced
+        if (byEffect) permission?.first?.takeIf { it.cost != null || it.withoutPaying }?.viaAlternative?.let { return it }
         (c.what as? Announced.Spell)?.permissionKeyword?.takeIf { permission?.first?.let { it.cost != null || it.withoutPaying } == true }?.let { return it }
         return ((permission?.second as? AbilityOrigin.Expansion)?.root as? AbilityOrigin.Printed)?.takeIf { it.card == null }?.let { root ->
             (base.obj(itemId)?.definition?.faces?.getOrNull(root.face)?.abilities?.getOrNull(root.index) as? arcanum.api.Keyword)?.kind
@@ -436,8 +438,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     private fun holdsAsCast(condition: arcanum.api.Condition): Boolean = when (condition) {
         is arcanum.api.Condition.Paid -> condition.of == arcanum.api.Objects.Self && (additionalCosts
             .filter { (_, m) -> m.keyword == condition.keyword }.sumOf { (inst, _) -> optionalTimes(inst) ?: 0 } >= condition.times ||
-            // CR 702.113b: the alternative cost chosen (awaken)
-            (condition.keyword != null && alternative?.second?.keyword == condition.keyword && condition.times <= 1))
+            // CR 702.113b: the alternative cost chosen (awaken); soi chunk 04: or that a permission or an effect casts it for (flashback, madness)
+            (condition.keyword != null && condition.times <= 1 &&
+                (alternative?.second?.keyword == condition.keyword || provisionalAlternative() == condition.keyword)))
         // rvr fixes: "if you cast this spell during your main phase" (any "as you cast this spell" condition) is known as it is cast
         // (CR 601.2a, 601.2c, 601.2i), before the cast is recorded
         is arcanum.api.Condition.AsCast -> holdsAsCast(condition.condition)
@@ -826,8 +829,10 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         .filterIsInstance<Mechanic.XAtMost>().minOfOrNull { eval.value(it.max) }
 
     /** stx chunk 03: a spell with {X} in its mana cost cast while paying neither that mana cost nor a cost that includes X (an alternative cost
-     * without X, or without paying its mana cost): the only legal choice for X is 0 (CR 107.3b). */
-    fun xOnlyZero(): Boolean = isSpell && (alternative != null || permission?.first?.withoutPaying == true) && !Costs.mentionsX(contributions) &&
+     * without X, or without paying its mana cost): the only legal choice for X is 0 (CR 107.3b). soi chunk 04: the alternative cost may also be a
+     * permission's ("Flashback {2}{R}", "for {2} rather than its mana cost") or an effect's (madness). An X in an additional cost only ("pay X
+     * life") is its player's to choose however the spell is cast (CR 107.3a). */
+    fun xOnlyZero(): Boolean = isSpell && !Legality.xChosen(permission?.first, alternative?.second) &&
         (plain.view[itemId]?.characteristics?.manaCost ?: snap0Face()?.manaCost)?.symbols?.any { it is arcanum.api.ManaSymbol.Variable } == true
 
     /** The least X may be ("X can't be 0", CR 107.3). */

@@ -1,0 +1,1 @@
+3: Spells with X cast for another cost follow the rules: X is 0 when the cost you pay has no X in it (a flashback cost without X, or {2} for an airbent card), and you choose X when it is in an extra cost such as "pay X life", even when another card lets you cast the spell for free.

@@ -1,0 +1,1 @@
+3: When a card lets you cast a spell with X while it resolves, X now stops at what your mana can pay. A higher X used to lose you the spell.

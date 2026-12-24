@@ -135,7 +135,7 @@ class MidChunk04DisturbTest {
             Whenever you cast a spell from your graveyard, tap target creature you don't control.
         """.trimIndent(),
         listOf(triggered(entersSelf, mill(2)),
-            triggered(Trigger.On(EventPattern.Cast(ObjectFilter.Any, by = PlayerFilter.You, from = Zone.Graveyard)),
+            triggered(Trigger.On(EventPattern.Cast(ObjectFilter.OwnedBy(PlayerFilter.You), by = PlayerFilter.You, from = Zone.Graveyard)),
                 Step.Do(Effect.Tap(target("creature"))), targets = listOf(slot("creature", creatureYouDontControl)))),
         "{1}{W}{U}",
         "Departed Gravekeeper", "Creature — Spirit", "3/1", "WU",

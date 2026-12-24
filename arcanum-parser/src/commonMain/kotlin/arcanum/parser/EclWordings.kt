@@ -276,10 +276,11 @@ internal object EclPhrases {
     fun event(text: String, self: Set<String>): EventPattern? {
         // ecl chunk 11: "you cast a spell with mana value 4 or greater", "you cast an instant or sorcery spell from your hand"
         YOU_CAST_FROM_YOUR_HAND.matchEntire(text)?.let { m ->
-            return EventPattern.Cast(Filters.noun(m.groupValues[1] + " spell") ?: return null, PlayerFilter.You, from = Zone.Hand)
+            return EventPattern.Cast(Filters.castFromOwn(Filters.noun(m.groupValues[1] + " spell") ?: return null), PlayerFilter.You, from = Zone.Hand)
         }
-        // xln chunk 04: Sunbird's Invocation, "you cast a spell from your hand" (any spell; cast from that zone, CR 601.2a)
-        if (text == "you cast a spell from your hand") return EventPattern.Cast(ObjectFilter.Any, PlayerFilter.You, from = Zone.Hand)
+        // xln chunk 04: Sunbird's Invocation, "you cast a spell from your hand" (any spell; cast from that zone, CR 601.2a); xln fixes: a card
+        // you own (CR 400.3), not one cast from an opponent's hand
+        if (text == "you cast a spell from your hand") return EventPattern.Cast(Filters.castFromOwn(ObjectFilter.Any), PlayerFilter.You, from = Zone.Hand)
         YOU_CAST_WITH_SINGLE_TARGET.matchEntire(text)?.let { m ->
             return EventPattern.Cast(Filters.all(Filters.noun(m.groupValues[1] + " spell") ?: return null, ObjectFilter.SingleTarget()), PlayerFilter.You)
         }

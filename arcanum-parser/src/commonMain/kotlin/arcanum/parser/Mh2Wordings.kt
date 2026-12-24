@@ -206,7 +206,8 @@ internal object Mh2Phrases {
             return Condition.Compare(Value.ManaSpent(distinctColors = true, of = Objects.EventObject(arcanum.api.EventRole.Object)), Comparison.Equal, Value.Fixed(0))
         // mh2 chunk 16: "you didn't cast it from your hand" (the creature that entered, CR 601.2a)
         if (Mh2.YOU_DIDNT_CAST_IT_FROM_YOUR_HAND.matches(text))
-            return Condition.Not(Condition.CastFrom(Zone.Hand, Objects.EventObject(arcanum.api.EventRole.After)))
+            // xln fixes: you cast it, from a hand you own (CR 601.2a, 400.3)
+            return Condition.Not(Condition.CastFrom(Zone.Hand, Objects.EventObject(arcanum.api.EventRole.After), by = PlayerFilter.You, owner = PlayerFilter.You))
         // mh1 chunk 06a: "this card is the only creature card in your graveyard": it is there and no other such card is (the zone it works in,
         // CR 113.6b)
         Mh2.IS_THE_ONLY_CARD_IN_YOUR_GRAVEYARD.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->

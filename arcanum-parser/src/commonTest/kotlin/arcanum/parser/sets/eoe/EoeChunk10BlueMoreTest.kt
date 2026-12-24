@@ -386,7 +386,7 @@ class EoeChunk10BlueMoreTest {
             ),
             doing(Effect.Shuffle(library = Players.You)),
             doing(Effect.Draw(players = Players.You, count = n(7))),
-            interveningIf = Condition.CastFrom(zone = null, of = Objects.Self),
+            interveningIf = Condition.CastFrom(zone = null, of = Objects.Self, by = PlayerFilter.You),
         ),
         static(
             Mechanic.MayPlay(

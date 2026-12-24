@@ -343,6 +343,9 @@ internal object Resolution {
         }
         val c = act.view()[item.id]?.characteristics
         val permanent = c != null && PERMANENT_TYPES.any { c.isType(it) }
+        // xln fixes: it enters under the control of the spell's controller (CR 608.3a), the player who gained control of the spell if one
+        // did (a control-changing effect, CR 613.1b), not always its caster
+        val controller = act.view()[item.id]?.controller ?: item.controller
         act.record(Change.StackItemRemoved(item, null, listOf(meaning)))
         if (permanent && !fizzled) {
             // CR 702.140c: a mutating creature spell with a legal target merges with it instead of entering
@@ -360,7 +363,7 @@ internal object Resolution {
                 // spm: the names a keyword's cost made ("the returned creature" of web-slinging) stay with the permanent
                 item.names.values.filterKeys { it in arcanum.api.KeywordExpansions.COST_NAMES })
             val delayed = delayedAsEnters(act, item)
-            val entered = Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Battlefield, controller = item.controller,
+            val entered = Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Battlefield, controller = controller,
                 meanings = listOf(Meaning.Resolved), attachTo = attachTo, faceDown = card.faceDown, tapped = sneaked, attacking = attacking, memory = memory)))[item.id]
             if (entered != null && act.state.obj(entered)?.zone == Zone.Battlefield) delayed.forEach { act.record(it(act.state.nextTimestamp())) }
             return

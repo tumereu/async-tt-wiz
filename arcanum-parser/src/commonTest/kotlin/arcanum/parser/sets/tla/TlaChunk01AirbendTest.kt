@@ -159,7 +159,7 @@ class TlaChunk01AirbendTest {
     ) parsesTo abilities(
         spell(
             airbend(Objects.Each(and(creature, not(ObjectFilter.Is(target("creature")))))),
-            doing(Effect.ApplyMechanics(listOf(Mechanic.CantCast(not(ObjectFilter.WasCast(Zone.Hand)))), Affected.Players(Players.Each(PlayerFilter.Opponent)),
+            doing(Effect.ApplyMechanics(listOf(Mechanic.CantCast(not(ObjectFilter.And(listOf(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Affected))))))), Affected.Players(Players.Each(PlayerFilter.Opponent)),
                 Duration.UntilYourNextTurn)),
             move(Objects.Self, Zone.Exile),
             targets = listOf(slot("creature", creature, min = 0)),

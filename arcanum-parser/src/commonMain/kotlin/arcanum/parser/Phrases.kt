@@ -741,6 +741,23 @@ internal object Filters {
     fun all(vararg filters: ObjectFilter): ObjectFilter =
         permanentOutsideBattlefield(ObjectFilter.And(filters.flatMap { if (it is ObjectFilter.And) it.all else listOf(it) }))
 
+    /** xln fixes: [spell] cast from a hand, graveyard or library of [owner]'s ("you cast a spell from your hand", "from their hand"): a card
+     * there is in its owner's (CR 400.3), so not one cast from another player's. */
+    fun castFromOwn(spell: ObjectFilter, owner: PlayerFilter = PlayerFilter.You): ObjectFilter =
+        if (spell == ObjectFilter.Any) ObjectFilter.OwnedBy(owner) else all(spell, ObjectFilter.OwnedBy(owner))
+
+    /** xln fixes: the player a rule affects, the one casting the spell a prohibition tests ("players can't cast spells from anywhere other than
+     * their hands", CR 601.2a). */
+    val AFFECTED: PlayerFilter get() = PlayerFilter.Is(Players.Affected)
+
+    /** xln fixes: owned by the player who casts it, a spell's controller as it is cast (CR 601.2a): "from their hand". */
+    val CASTERS: PlayerFilter get() = PlayerFilter.Is(Players.ControllerOf(Objects.Tested))
+
+    /** xln fixes: "a spell from anywhere other than your (their) hand": not cast from a hand of [owner]'s (CR 601.2a, 400.3), so a card
+     * cast from another player's hand is one. */
+    fun notFromOwnHand(owner: PlayerFilter = PlayerFilter.You): ObjectFilter =
+        ObjectFilter.Not(ObjectFilter.And(listOf(ObjectFilter.WasCast(Zone.Hand), ObjectFilter.OwnedBy(owner))))
+
     internal fun singular(word: String): String = when {
         word.endsWith("s") && word.dropLast(1).lowercase() in SINGULAR_NOUNS -> word.dropLast(1)
         word.first().isUpperCase() && word !in RulesWords.subtypes ->
@@ -1423,7 +1440,7 @@ internal object Events {
         }
         // chunk 50: "you cast a spell from anywhere other than your hand" (CR 601.2a: cast from where it was)
         YOU_CAST_NOT_FROM_HAND.matchEntire(text)?.let { m ->
-            val notFromHand = ObjectFilter.Not(ObjectFilter.WasCast(Zone.Hand))
+            val notFromHand = Filters.notFromOwnHand(if (m.groupValues[1] == "you") PlayerFilter.You else Filters.CASTERS)
             val spell = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { Filters.all(Filters.noun(it) ?: return null, notFromHand) } ?: notFromHand
             return EventPattern.Cast(spell = spell, by = if (m.groupValues[1] == "you") PlayerFilter.You else PlayerFilter.Opponent)
         }
@@ -1526,14 +1543,14 @@ internal object Events {
         Gtc.ATTACKS_A_PLAYER_AND_ISNT_BLOCKED.matchEntire(text)?.let { m ->
             return EventPattern.AttacksUnblocked(subject(m.groupValues[1], self) ?: return null, target = arcanum.api.RecipientFilter(players = PlayerFilter.Any))
         }
-        if (Gtc.PLAYER_CASTS_FROM_HAND.matches(text)) return EventPattern.Cast(ObjectFilter.Any, by = PlayerFilter.Any, from = Zone.Hand)
+        if (Gtc.PLAYER_CASTS_FROM_HAND.matches(text)) return EventPattern.Cast(Filters.castFromOwn(ObjectFilter.Any, Filters.CASTERS), by = PlayerFilter.Any, from = Zone.Hand)
         Gtc.OPPONENT_CASTS.matchEntire(text)?.let { m ->
             val kind = m.groupValues[1].takeIf { it.isNotEmpty() }?.let { Filters.spellKind(it.trim()) ?: return null } ?: ObjectFilter.Any
             return EventPattern.Cast(kind, by = PlayerFilter.Opponent)
         }
         Gtc.YOU_CAST_FROM_YOUR_LIBRARY.matchEntire(text)?.let { m ->
             val spell = if (m.groupValues[1].isEmpty()) ObjectFilter.Any else Filters.noun(m.groupValues[1] + " spell") ?: return null
-            return EventPattern.Cast(spell, by = PlayerFilter.You, from = if (m.groupValues[2] == "library") Zone.Library else Zone.Graveyard)
+            return EventPattern.Cast(Filters.castFromOwn(spell), by = PlayerFilter.You, from = if (m.groupValues[2] == "library") Zone.Library else Zone.Graveyard)
         }
         // gtc chunk 06: "the beginning of the end step", "the beginning of each combat": every player's (CR 513.1, 507.1)
         when (text) {
@@ -2270,9 +2287,10 @@ internal object Conditions {
             return Condition.Not(Condition.Exists(Filters.noun(m.groupValues[1] + " defending player controls") ?: return null, atLeast = 1))
         }
         // dsk chunk 09: "you cast it", "you cast it from your hand" (CR 601.2a), "you have no cards in hand"
+        // xln fixes: you are the one who cast it (CR 601.2a), and "your" hand or graveyard is one you own (CR 400.3)
         CAST_IT.matchEntire(text)?.let { m ->
             val zone = when (m.groupValues[1]) { "" -> null; " from your hand" -> Zone.Hand; else -> Zone.Graveyard }
-            return Condition.CastFrom(zone, Objects.Self)
+            return Condition.CastFrom(zone, Objects.Self, by = PlayerFilter.You, owner = zone?.let { PlayerFilter.You })
         }
         if (text == "you have no cards in hand")
             return Condition.Not(Condition.Exists(Filters.all(ObjectFilter.InZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You)), atLeast = 1))

@@ -38,7 +38,7 @@ class StxChunk02LearnTest {
     ) parsesTo abilities(
         Keyword.Flying,
         Keyword.Haste,
-        triggered(entersSelf, learn, interveningIf = Condition.CastFrom(zone = null, of = Objects.Self)),
+        triggered(entersSelf, learn, interveningIf = Condition.CastFrom(zone = null, of = Objects.Self, by = PlayerFilter.You)),
         Ability.Static(
             mechanics = listOf(Mechanic.Replacement(EventPattern.KeywordActionDone(KeywordActionKind.Learn, PlayerFilter.You),
                 instead = Instructions(steps = listOf(move(Objects.Self, Zone.Battlefield, postBind = "returned"))), optional = true)),

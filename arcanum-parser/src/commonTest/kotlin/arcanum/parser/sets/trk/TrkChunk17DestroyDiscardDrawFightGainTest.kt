@@ -45,7 +45,7 @@ class TrkChunk17DestroyDiscardDrawFightGainTest {
         """,
     ) parsesTo abilities(
         Keyword.Flying,
-        triggered(entersSelf, destroy(Objects.Each(and(not(artifact), creature))), interveningIf = Condition.CastFrom(null, Objects.Self)),
+        triggered(entersSelf, destroy(Objects.Each(and(not(artifact), creature))), interveningIf = Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You)),
     )
 
     // CR 702.44 (sunburst), 701.8, 122.1: counts the charge counters on this artifact

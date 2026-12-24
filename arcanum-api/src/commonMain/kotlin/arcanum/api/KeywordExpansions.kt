@@ -249,7 +249,8 @@ object KeywordExpansions {
                 Step.Do(Effect.Move(Objects.Self, Destination(Zone.Exile), postBind = "rebound")),
                 Step.Do(Effect.CreateDelayedTrigger(Trigger.On(EventPattern.StepBegins(TurnStep.Upkeep, PlayerFilter.You)),
                     Instructions(steps = listOf(Step.May(listOf(Step.Do(Effect.Cast(Objects.Bound("rebound"), withoutPaying = true, how = PlayKind.Cast, caster = Players.You))), player = Players.You))))))))),
-            condition = Condition.CastFrom(Zone.Hand, of = Objects.Self), affects = Affected.Objects(Objects.Self)))
+            // xln fixes: "If this spell was cast from your hand" (CR 702.88a): its controller's, not an opponent's (CR 400.3)
+            condition = Condition.CastFrom(Zone.Hand, of = Objects.Self, owner = PlayerFilter.You), affects = Affected.Objects(Objects.Self)))
         // CR 702.147a: "This creature can't block" and "When this creature attacks, sacrifice it at end of combat."
         Keyword.Decayed -> listOf(
             Ability.Static(listOf(Mechanic.CantBlock(attackers = ObjectFilter.Any)), affects = Affected.Objects(Objects.Self)),

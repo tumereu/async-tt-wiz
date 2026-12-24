@@ -212,6 +212,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         else -> false
     }
 
+    /** xln fixes: this evaluator reading [Objects.Tested] as [id] when [players] name it, wherever the filter is matched ("a spell they don't
+     * own", "from their hand": the spell's controller, its caster as it is cast, CR 601.2a). */
+    private fun testing(id: ObjectId, players: arcanum.api.PlayerFilter): Evaluator =
+        if (ctx.tested != id && playerFilterNamesTested(players)) with(ctx.copy(tested = id)) else this
+
     private fun playerFilterNamesTested(filter: arcanum.api.PlayerFilter): Boolean =
         (filter as? arcanum.api.PlayerFilter.Is)?.players?.let(::playersNameTested) == true
 
@@ -609,8 +614,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.Shares -> objects(filter.objects).filter { it != id }.let { others ->
                 if (filter.each) others.isNotEmpty() && others.all { shares(filter.quality, id, it) } else others.any { shares(filter.quality, id, it) } }
             // msh: a card tested as the spell it would be is controlled by the player who would cast it (CR 601.2a)
-            is ObjectFilter.ControlledBy -> (controllerOf(id) ?: prospectiveCastFrom(id)?.let { ctx.caster ?: ctx.you })?.let { matches(filter.players, it) } ?: false
-            is ObjectFilter.OwnedBy -> ownerOf(id)?.let { matches(filter.players, it) } ?: false
+            is ObjectFilter.ControlledBy -> (controllerOf(id) ?: prospectiveCastFrom(id)?.let { ctx.caster ?: ctx.you })?.let { testing(id, filter.players).matches(filter.players, it) } ?: false
+            is ObjectFilter.OwnedBy -> ownerOf(id)?.let { testing(id, filter.players).matches(filter.players, it) } ?: false
             is ObjectFilter.ProtectedBy -> state.obj(id)?.protector?.let { matches(filter.players, it) } ?: false
             is ObjectFilter.InZone -> zoneOf(id) == filter.zone
             is ObjectFilter.Named -> filter.name in names(c)
@@ -631,7 +636,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.HasMechanic -> board.mechanicsOf(id).any { it == filter.mechanic } // trk
             is ObjectFilter.AttachableBy -> objects(filter.attachment).any { attachable(it, id) } // rvr
             is ObjectFilter.AbilityOf -> matchesAbility(filter, id)
-            is ObjectFilter.WasCast -> (facts(id)?.castFrom ?: prospectiveCastFrom(id))?.let { filter.from == null || it == filter.from } ?: false
+            is ObjectFilter.WasCast -> (facts(id)?.castFrom ?: prospectiveCastFrom(id))?.let { filter.from == null || it == filter.from } == true &&
+                // xln fixes: who cast it (CR 601.2a), the player about to when it is being cast
+                (filter.by?.let { by -> (facts(id)?.caster ?: prospectiveCastFrom(id)?.let { ctx.caster ?: ctx.you })?.let { matches(by, it) } == true } ?: true)
             // eoe: an alternative cost counts too ("a spell was warped this turn": cast for its warp cost, CR 702.185c)
             // dmu chunk 05: a spell being paid for, its optional costs chosen so far (on its provisional item)
             is ObjectFilter.WasPaid -> facts(id).let { f -> (f?.paid.orEmpty().ifEmpty { state.stackItems[id]?.cast?.paid.orEmpty() } + listOfNotNull(f?.alternative)) }
@@ -1364,8 +1371,13 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         }
         // woe, otj: held as the spell became cast (CR 601.2i); a copy wasn't cast (CR 707.10)
         is Condition.AsCast -> ctx.self?.let { facts(it) }?.heldAsCast?.contains(condition.condition) == true
+        // xln fixes: "if you cast it from your hand": who cast it (CR 601.2a) and whose hand it was (its owner's, CR 400.3)
         is Condition.CastFrom -> objects(condition.of).any { id ->
-            facts(id)?.castFrom?.let { condition.zone == null || it == condition.zone } ?: false
+            val facts = facts(id) ?: return@any false
+            val from = facts.castFrom ?: return@any false
+            (condition.zone == null || from == condition.zone) &&
+                (condition.by?.let { by -> facts.caster?.let { matches(by, it) } == true } ?: true) &&
+                (condition.owner?.let { owner -> ownerOf(id)?.let { matches(owner, it) } == true } ?: true)
         }
         // dmr: "If you cast it any time a sorcery couldn't have been cast" (CR 307.1)
         is Condition.CastOutsideSorceryTiming -> objects(condition.of).any { id -> facts(id)?.outsideSorceryTiming == true }

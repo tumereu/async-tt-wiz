@@ -96,7 +96,7 @@ class MshChunk04ConniveAndVillainsTest {
         """,
         pt = "3/3",
     ) parsesTo abilities(
-        triggered(on(EventPattern.Cast(and(ObjectFilter.OfColor(arcanum.api.ColorRef.Literal(Color.Black)), spellFilter), PlayerFilter.You, from = Zone.Hand)), connive()),
+        triggered(on(EventPattern.Cast(and(ObjectFilter.OfColor(arcanum.api.ColorRef.Literal(Color.Black)), spellFilter, ObjectFilter.OwnedBy(PlayerFilter.You)), PlayerFilter.You, from = Zone.Hand)), connive()),
         Ability.Activated(Cost(listOf(CostPart.Exile(CostObjects.Choose(and(ObjectFilter.OfColor(arcanum.api.ColorRef.Literal(Color.Black)), cardFilter), count = null,
                 total = Total(NumericProperty.ManaSymbols(Color.Black), n(15))), Zone.Graveyard, postBind = "exiled"))),
             Instructions(steps = listOf(

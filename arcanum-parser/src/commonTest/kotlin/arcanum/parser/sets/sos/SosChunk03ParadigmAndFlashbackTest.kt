@@ -1,5 +1,6 @@
 package arcanum.parser.sets.sos
 
+import arcanum.api.PlayerFilter
 import arcanum.api.Affected
 import arcanum.api.Comparison
 import arcanum.api.Condition
@@ -183,7 +184,7 @@ class SosChunk03ParadigmAndFlashbackTest {
         spell(
             create(spirit, n(2)),
             // CR 707.10: a copy isn't cast, so it wasn't cast from anywhere
-            ifThen(Condition.And(listOf(Condition.CastFrom(null, Objects.Self), not(Condition.CastFrom(Zone.Hand, Objects.Self)))),
+            ifThen(Condition.And(listOf(Condition.CastFrom(null, Objects.Self), not(Condition.CastFrom(Zone.Hand, Objects.Self, owner = PlayerFilter.You)))),
                 counters(Objects.Each(and(sub("Spirit"), you)))),
         ),
         Keyword.Flashback(manaCost("{4}{W}{W}")),

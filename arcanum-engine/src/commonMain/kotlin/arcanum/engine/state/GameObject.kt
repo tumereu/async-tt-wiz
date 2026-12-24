@@ -131,6 +131,9 @@ data class ControlSince(val player: PlayerId, val turn: Int)
 data class CastFacts(
     /** The zone it was cast from; null if it wasn't cast. */
     val castFrom: Zone? = null,
+    // xln fixes
+    /** The player who cast it (CR 601.2a); null if it wasn't cast. A permanent keeps it whoever controls it now ("if you cast it"). */
+    val caster: PlayerId? = null,
     /** The value of X chosen when cast (CR 107.3m). */
     val x: Int? = null,
     /** Mana spent to cast it, by kind. */

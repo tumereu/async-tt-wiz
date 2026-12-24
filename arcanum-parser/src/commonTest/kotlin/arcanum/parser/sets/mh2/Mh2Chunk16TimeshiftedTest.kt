@@ -137,7 +137,7 @@ class Mh2Chunk16TimeshiftedTest {
             resultingSpell = creature)), Affected.Objects(Objects.Each(inYourGraveyard())), Duration.EndOfTurn)), rules = anyTime.copy(perTurn = 1)),
         triggered(enters(and(nontoken, creature, you)),
             doing(Effect.ApplyMechanics(listOf(Mechanic.GainAbilities(listOf(Keyword.Haste))), Affected.Objects(enteredOne), Duration.UntilYourNextTurn)),
-            interveningIf = Condition.Not(Condition.CastFrom(Zone.Hand, enteredOne))),
+            interveningIf = Condition.Not(Condition.CastFrom(Zone.Hand, enteredOne, by = PlayerFilter.You, owner = PlayerFilter.You))),
     )
 
     // CR 601.2d: 2 damage divided among one or two targets

@@ -215,9 +215,10 @@ internal class Sentences(
             val kind = Counters.kind(m.groupValues[4]) ?: return null
             return listOf(
                 Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, holder = PlayerFilter.You)), affects = Affected.Objects(Objects.Self), condition = condition),
+                // xln fixes: "If you do": you cast it from your graveyard (CR 601.2a, 400.3)
                 Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
                     modify = listOf(Modification.EntersWithCounters(kind, Value.Fixed(1))))), affects = Affected.Objects(Objects.Self),
-                    condition = arcanum.api.Condition.CastFrom(Zone.Graveyard, Objects.Self)),
+                    condition = arcanum.api.Condition.CastFrom(Zone.Graveyard, Objects.Self, by = PlayerFilter.You, owner = PlayerFilter.You)),
             )
         }
         // chunk 25: "Any player may cast creature spells with mana value 3 or less without paying their mana costs and as
@@ -3447,8 +3448,9 @@ internal class Sentences(
                 // (another creature entering, a spell cast) it isn't read
                 if (c is arcanum.api.Condition.AsCast && conditional?.groupValues?.get(1)?.contains("cast it") == true &&
                     trigger.events.any { (it as? EventPattern.ZoneChange)?.objects != ObjectFilter.Is(Objects.Self) }) return null
-                if (c == arcanum.api.Condition.CastFrom(null, Objects.Self) && enters != null && enters.to == Zone.Battlefield && enters.objects != ObjectFilter.Is(Objects.Self))
-                    arcanum.api.Condition.CastFrom(null, Objects.EventObject(EventRole.After))
+                if (c is arcanum.api.Condition.CastFrom && c.of == Objects.Self && enters != null && enters.to == Zone.Battlefield &&
+                    enters.objects != ObjectFilter.Is(Objects.Self))
+                    c.copy(of = Objects.EventObject(EventRole.After))
                 // rvr chunk 03: "if it entered from your graveyard or you cast it from your graveyard" when this or another creature enters:
                 // every "it" is the creature that entered (CR 603.4)
                 else if (enters != null && enters.to == Zone.Battlefield && enters.objects != ObjectFilter.Is(Objects.Self) &&
@@ -7157,8 +7159,10 @@ internal class Sentences(
         // grn chunk 04: Experimental Frenzy, "You can't play lands or cast spells from your hand." (CR 101.2, 305.2; a spell is tested as it is
         // cast, CR 601.2a)
         if (Grn.CANT_PLAY_LANDS_OR_CAST_FROM_HAND.matches(line))
-            return Ability.Static(listOf(Mechanic.CantPlayLands(Filters.all(ObjectFilter.Type(CardType.Land), ObjectFilter.InZone(Zone.Hand))),
-                Mechanic.CantCast(ObjectFilter.WasCast(Zone.Hand))), affects = Affected.Players(Players.You))
+            // xln fixes: "your hand", one you own (CR 400.3): a card in another player's hand you may play or cast isn't one
+            return Ability.Static(listOf(Mechanic.CantPlayLands(Filters.all(ObjectFilter.Type(CardType.Land), ObjectFilter.InZone(Zone.Hand),
+                ObjectFilter.OwnedBy(PlayerFilter.You))), Mechanic.CantCast(Filters.castFromOwn(ObjectFilter.WasCast(Zone.Hand)))),
+                affects = Affected.Players(Players.You))
         // grn chunk 04: Underrealm Lich, "If you would draw a card, instead look at the top three cards of your library, then put one into your hand
         // and the rest into your graveyard." (each draw replaced, also with no card to draw, CR 614.1a, 614.11, 121.6a)
         Grn.IF_YOU_WOULD_DRAW_INSTEAD_FIRST.matchEntire(line)?.let { m ->
@@ -16861,7 +16865,8 @@ internal class Sentences(
             val create = ((steps.lastOrNull() as? Step.Do)?.effect as? Effect.CreateToken)?.takeIf { it.bind == null } ?: return null
             val kind = Counters.kind(m.groupValues[2]) ?: return null
             return steps.dropLast(1) + Step.Do(create.copy(bind = "token")) + Step.If(arcanum.api.Condition.And(listOf(
-                arcanum.api.Condition.CastFrom(null, Objects.Self), arcanum.api.Condition.Not(arcanum.api.Condition.CastFrom(Zone.Hand, Objects.Self)))),
+                // xln fixes: an opponent's hand is "anywhere other than your hand" (CR 400.3)
+                arcanum.api.Condition.CastFrom(null, Objects.Self), arcanum.api.Condition.Not(arcanum.api.Condition.CastFrom(Zone.Hand, Objects.Self, owner = PlayerFilter.You)))),
                 then = listOf(Step.Do(Effect.PutCounters(Objects.Bound("token"), kind, Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null)))))
         }
         // blb chunk 06: "If that creature would die this turn, exile it instead." after damage to a target: a replacement for the
@@ -19540,7 +19545,8 @@ internal class Sentences(
                     Step.Do(Effect.CopyCard(Objects.Bound("exiled"), Players.You, bind = "copies")),
                     // reaudit fixes 12: the total is the spells', each judged on the face it is cast as (CR 601.3e, 709.3a)
                     castSpellsFree(Objects.Bound("copies"), null, null, arcanum.api.Choice.TotalLimit(arcanum.api.NumericProperty.ManaValue, Value.Fixed(total))))),
-                interveningIf = arcanum.api.Condition.CastFrom(null, Objects.Self))
+                // xln fixes: "if you cast him" (CR 601.2a)
+                interveningIf = arcanum.api.Condition.CastFrom(null, Objects.Self, by = PlayerFilter.You))
         }
         // fra chunk 02: "Choose target nonland permanent. Its owner may put it on top of their library. If they do, [this] deals 2
         // damage to them. If they didn't put the card on top of their library, they put it on the bottom." (CR 118.12)
@@ -19674,7 +19680,8 @@ internal class Sentences(
         // fra chunk 03: "This mana can't be spent to cast spells from your hand." (CR 106.6)
         if (sentence == "This mana can't be spent to cast spells from your hand.") {
             val add = ((last as? Step.Do)?.effect as? Effect.AddMana) ?: return null
-            return steps.dropLast(1) + Step.Do(add.copy(mana = add.mana.copy(restriction = ObjectFilter.Not(ObjectFilter.WasCast(Zone.Hand)))))
+            // xln fixes: "your hand", one you own (CR 400.3)
+            return steps.dropLast(1) + Step.Do(add.copy(mana = add.mana.copy(restriction = Filters.notFromOwnHand())))
         }
         // fra chunk 10: "Choose a color. Add one mana of that color for each different power among creatures you control." (one mana
         // ability: N mana of one colour, CR 106.1)
@@ -19695,7 +19702,8 @@ internal class Sentences(
         }
         // fra chunk 03: "If this spell wasn't cast from your hand, draw two cards instead." (the draw before, otherwise)
         if (sentence == "If this spell wasn't cast from your hand, draw two cards instead." && last != null) {
-            return steps.dropLast(1) + Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.CastFrom(Zone.Hand, Objects.Self)),
+            // xln fixes: cast from an opponent's hand, it wasn't cast from yours (CR 400.3)
+            return steps.dropLast(1) + Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.CastFrom(Zone.Hand, Objects.Self, owner = PlayerFilter.You)),
                 then = listOf(Step.Do(Effect.Draw(Players.You, Value.Fixed(2)))), otherwise = listOf(last))
         }
         // fra chunk 08: "You lose life equal to the number of cards drawn this way." (after a draw)
@@ -22256,7 +22264,8 @@ internal class Sentences(
         // hob chunk 09: "Spells you cast from anywhere other than your hand cost {1} less to cast." (CR 601.2f)
         Hob.CAST_FROM_ANYWHERE_OTHER_COST_LESS.matchEntire(line)?.let { m ->
             return Ability.Static(listOf(Mechanic.CostChange(Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell), ObjectFilter.ControlledBy(PlayerFilter.You),
-                ObjectFilter.Not(ObjectFilter.WasCast(Zone.Hand))), arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[1]) ?: return null, Value.Fixed(1)))), affects = hobSelfOnly)
+                // xln fixes: not from a hand you own (CR 400.3)
+                Filters.notFromOwnHand()), arcanum.api.CostChange.Less(ManaCost.parse(m.groupValues[1]) ?: return null, Value.Fixed(1)))), affects = hobSelfOnly)
         }
         // hob chunk 12: "If one or more tokens would be created under your control, twice that many of those tokens are created
         // instead." (CR 614.1a)
@@ -23164,7 +23173,9 @@ internal class Sentences(
         // from exile" (one ability with two events)
         // inr chunk 09: also "from your graveyard" (flashback, CR 702.34a)
         Tla.YOU_CAST_FROM_EXILE.matchEntire(events)?.let { m ->
-            return arcanum.api.Trigger.On(EventPattern.Cast(ObjectFilter.Any, PlayerFilter.You, from = if (m.groupValues[1] == "exile") Zone.Exile else Zone.Graveyard))
+            // xln fixes: "your graveyard" is one you own (CR 400.3); exile is anyone's
+            return arcanum.api.Trigger.On(if (m.groupValues[1] == "exile") EventPattern.Cast(ObjectFilter.Any, PlayerFilter.You, from = Zone.Exile)
+                else EventPattern.Cast(Filters.castFromOwn(ObjectFilter.Any), PlayerFilter.You, from = Zone.Graveyard))
         }
         Tla.CAST_FROM_EXILE_AND_ENTERS_FROM_EXILE.matchEntire(events)?.let { m ->
             return arcanum.api.Trigger.On(listOf(EventPattern.Cast(ObjectFilter.Any, PlayerFilter.You, from = Zone.Exile),
@@ -23780,7 +23791,8 @@ internal class Sentences(
         }
         // "Until your next turn, your opponents can't cast spells from anywhere other than their hands." (CR 601.2a: tested as the spell)
         if (Tla.CANT_CAST_OTHER_THAN_HANDS.matches(sentence)) {
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantCast(ObjectFilter.Not(ObjectFilter.WasCast(Zone.Hand)))),
+            // xln fixes: "their hands", each the hand of the player casting it (CR 400.3)
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.CantCast(Filters.notFromOwnHand(Filters.AFFECTED))),
                 Affected.Players(Players.Each(PlayerFilter.Opponent)), arcanum.api.Duration.UntilYourNextTurn)))
         }
         // "This Vehicle becomes an artifact creature. Put three +1/+1 counters on it." ("it": the object of the sentence before)
@@ -25444,7 +25456,8 @@ internal class Sentences(
         }
         // msh chunk 02: "you cast a black spell from your hand"
         Msh.YOU_CAST_FROM_YOUR_HAND.matchEntire(events)?.let { m ->
-            return arcanum.api.Trigger.On(EventPattern.Cast(Filters.noun(m.groupValues[1] + " spell") ?: return null, PlayerFilter.You, from = Zone.Hand))
+            // xln fixes: from your own hand (CR 400.3)
+            return arcanum.api.Trigger.On(EventPattern.Cast(Filters.castFromOwn(Filters.noun(m.groupValues[1] + " spell") ?: return null), PlayerFilter.You, from = Zone.Hand))
         }
         // msh chunk 06: "enchanted creature attacks or blocks"
         if (events == "enchanted creature attacks or blocks") {
@@ -29542,8 +29555,9 @@ internal class Sentences(
             // iko chunk 05a: Drannith Magistrate: "from anywhere other than their hands" (tested as the spell, as Tla's "until your next turn"
             // one: a card cast from anywhere but its owner's hand, CR 601.2a)
             if (m.groupValues[3] == "anywhere other than their hands")
-                return Ability.Static(listOf(Mechanic.CantCast(if (m.groupValues[2] == "spells") ObjectFilter.Not(ObjectFilter.WasCast(Zone.Hand))
-                    else Filters.all(spells, ObjectFilter.Not(ObjectFilter.WasCast(Zone.Hand))))), affects = Affected.Players(Players.Each(players)))
+                // xln fixes: "their hands", each the hand of the player casting it (CR 400.3): another player's hand is "anywhere other"
+                return Ability.Static(listOf(Mechanic.CantCast(if (m.groupValues[2] == "spells") Filters.notFromOwnHand(Filters.AFFECTED)
+                    else Filters.all(spells, Filters.notFromOwnHand(Filters.AFFECTED)))), affects = Affected.Players(Players.Each(players)))
             val zones = m.groupValues[3].split(" or ").map { ObjectFilter.InZone(when (it) { "exile" -> Zone.Exile; "libraries" -> Zone.Library; else -> Zone.Graveyard }) }
             return Ability.Static(listOf(Mechanic.CantCast(Filters.all(spells, zones.singleOrNull() ?: ObjectFilter.Or(zones)))),
                 affects = Affected.Players(Players.Each(players)))
@@ -39449,9 +39463,10 @@ internal class Sentences(
             val kind = Counters.kind(m.groupValues[2]) ?: return null
             return listOf(
                 Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, holder = PlayerFilter.You)), affects = Affected.Objects(Objects.Self)),
+                // xln fixes: "If you do": you cast it from your graveyard (CR 601.2a, 400.3)
                 Ability.Static(listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Self), to = Zone.Battlefield),
                     modify = listOf(Modification.EntersWithCounters(kind, Value.Fixed(1))))), affects = Affected.Objects(Objects.Self),
-                    condition = arcanum.api.Condition.CastFrom(Zone.Graveyard, Objects.Self)),
+                    condition = arcanum.api.Condition.CastFrom(Zone.Graveyard, Objects.Self, by = PlayerFilter.You, owner = PlayerFilter.You)),
             )
         }
         // tdm chunk 04: "You may cast this spell as though it had flash if you behold a Dragon as an additional cost to cast it." (an optional
@@ -40410,7 +40425,8 @@ internal class Sentences(
             val instructions = instructions(m.groupValues[3].replaceFirstChar { it.uppercase() }) ?: return@let
             return Ability.Triggered(arcanum.api.Trigger.On(listOf(
                 EventPattern.ZoneChange(noun, from = Zone.Graveyard, to = Zone.Battlefield),
-                EventPattern.ZoneChange(Filters.all(noun, ObjectFilter.WasCast(from = Zone.Graveyard)), to = Zone.Battlefield))), instructions)
+                // xln fixes: one you cast (CR 601.2a), whoever controls it now
+                EventPattern.ZoneChange(Filters.all(noun, ObjectFilter.WasCast(from = Zone.Graveyard, by = PlayerFilter.You)), to = Zone.Battlefield))), instructions)
         }
         return null
     }

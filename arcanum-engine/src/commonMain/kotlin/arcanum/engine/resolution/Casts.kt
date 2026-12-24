@@ -92,10 +92,15 @@ internal object Casts {
             scope.bind(effect.bind, NamedValue.Objects(cast))
             return
         }
+        // cr 42: chosen together, then again among the cards there now when one came there meanwhile that can be cast (returned to the hand for a cost:
+        // the caster casts one after the other, CR 608.2g), or when one couldn't be cast: it never was, so of "up to two" it doesn't count (CR 601.2e, 734.1)
+        val chosen = effect.upTo != null || effect.anyNumber
+        val known = all.toMutableSet()
+        var open = all
         var played = 0
         while (true) {
             val room = if (effect.anyNumber) null else effect.upTo?.let { it - played }
-            val candidates = if (effect.upTo == null && !effect.anyNumber) all else choose(all - tried, room)
+            val candidates = if (chosen) choose(open, room) else all
             // CR 608.2g: a player told or allowed to cast more than one spell during a resolution casts them in the order of their choice
             val ordered = if (candidates.size > 1) act.order(caster, scope.self, candidates, "Order to cast, first cast first") else candidates
             for (id in ordered) {
@@ -105,8 +110,10 @@ internal object Casts {
                     prototypeFits(scope, effect.resultingSpell, id, caster))?.let { played++; cast += listOfNotNull(it.spell) }
             }
             tried += candidates
-            // cr 42, CR 601.2e, 734.1: one that couldn't be cast never was, so of "up to two" it doesn't count: another may be chosen instead
-            if (room == null || candidates.size < room || played == effect.upTo) break
+            if (!chosen || played == effect.upTo) break
+            open = scope.objects(effect.objects).filter { it !in tried && act.state.obj(it) != null }
+            val came = open.filter { known.add(it) }
+            if (came.none { castable(it, null, now = true) } && (room == null || candidates.size < room)) break
         }
         scope.bind(effect.bind, NamedValue.Objects(cast))
     }

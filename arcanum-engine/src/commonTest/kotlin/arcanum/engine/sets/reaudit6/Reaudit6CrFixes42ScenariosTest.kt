@@ -22,6 +22,7 @@ import arcanum.engine.state.ObjectId
 import arcanum.engine.state.TargetRef
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -496,6 +497,44 @@ class Reaudit6CrFixes42ScenariosTest {
             bob.exile has shatter
             carol.graveyard has salve
         }
+    }
+
+    private val ruse = Cards.invent("Homeward Ruse C42", "{U}{U}", "Instant", "As an additional cost to cast this spell, return a permanent you control to its owner's hand.\nDraw a card.")
+
+    // CR 608.2g, 601.2h: any number of spells from the hand, cast one after the other: a creature returned to it for the first one's cost may be the
+    // next, beside the card not chosen the first time
+    @Test
+    fun aCreatureReturnedForACostMayBeCastToo() = scenario {
+        alice.hand(outburst, ruse, salve)
+        alice.battlefield(bear)
+        alice.library("Island", "Island")
+        alice.castsWithoutCosts(outburst)
+        allPass()
+        val there = card(bear) as ObjectId.Card
+        assertEquals(setOf(card(ruse), card(salve)), decision<Decision.ChooseObjects>().options.toSet())
+        alice.chooses(ruse)
+        assertEquals(setOf(card(salve), there.next()), decision<Decision.ChooseObjects>().options.toSet())
+        answer(Answer.Objects(listOf(there.next())))
+        assertNull(pending)
+        assertEquals(listOf(ruse, bear), state.stack.map { view()[it]?.characteristics?.name })
+        playOut()
+        expect {
+            alice.battlefield has bear
+            alice.hand has salve
+        }
+    }
+
+    // CR 305.9: a land returned so can't be cast, so the caster isn't asked again (they weren't before either)
+    @Test
+    fun aLandReturnedForACostAsksNothingMore() = scenario {
+        alice.hand(outburst, ruse, salve)
+        alice.battlefield("Island")
+        alice.library("Island", "Island")
+        alice.castsWithoutCosts(outburst)
+        allPass()
+        alice.chooses(ruse)
+        assertNull(pending)
+        assertEquals(listOf(ruse), state.stack.map { view()[it]?.characteristics?.name })
     }
 
     // CR 608.2g, 601.2h: the second is cast from the graveyard as it is then: with the card discarded for the first one's cost in it

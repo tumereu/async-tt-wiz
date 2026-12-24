@@ -429,7 +429,8 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   without paying its mana cost with X 0, for another cost such as madness, or for its own or an alternative cost the
   card has or another object gives it, within its limit each turn, the player choosing which (CR 601.2b, 118.9; none
   when the effect's terms are one, CR 118.9a, and none face down); not cast without legal targets; "a spell from among them" chosen among
-  the cards that can be cast, each judged as the spell it would be, CR 601.3e; told to play one, as a land or a spell, whichever its
+  the cards that can be cast, each judged as the spell it would be, CR 601.3e; of several, cast one after the other, one that came there
+  meanwhile may be the next, CR 608.2g; told to play one, as a land or a spell, whichever its
   player chooses of what it can be now, CR 712.9, 716.3), the card going to the graveyard/exile/battlefield (an
   Adventure to exile, castable from there as the creature, CR 716.4); mana paid on resolution as a
   `ManaPayment` decision, asked only when a payment is found (CR 118.3); an X nothing defines chosen by the payer as they pay, up

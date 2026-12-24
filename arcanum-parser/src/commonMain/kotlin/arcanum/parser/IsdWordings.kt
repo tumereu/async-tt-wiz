@@ -111,6 +111,24 @@ internal object IsdPhrases {
             return arcanum.api.Condition.Not(arcanum.api.Condition.ObjectMatches(arcanum.api.Objects.Self,
                 arcanum.api.ObjectFilter.ThisTurn(arcanum.api.EventPattern.Attack(arcanum.api.ObjectFilter.Is(arcanum.api.Objects.Self)))))
         }
+        // emn chunk 02: "equipped creature didn't deal combat damage to a creature this turn": the creature it is attached to now, whatever it was
+        // attached to then; false while it is attached to none (CR 301.5f, 603.4)
+        Emn.DIDNT_DEAL_DAMAGE_THIS_TURN.matchEntire(text)?.let { m ->
+            val source = when (m.groupValues[1]) {
+                "equipped creature", "enchanted creature" -> arcanum.api.Objects.AttachedTo(arcanum.api.Objects.Self)
+                in self -> arcanum.api.Objects.Self
+                else -> return@let
+            }
+            val to = when (m.groupValues[3]) {
+                "" -> arcanum.api.RecipientFilter()
+                "a player" -> arcanum.api.RecipientFilter(players = arcanum.api.PlayerFilter.Any)
+                "an opponent" -> arcanum.api.RecipientFilter(players = arcanum.api.PlayerFilter.Opponent)
+                else -> arcanum.api.RecipientFilter(objects = Filters.noun(m.groupValues[3].removeArticle()) ?: return null)
+            }
+            val dealt = arcanum.api.ObjectFilter.ThisTurn(arcanum.api.EventPattern.Damage(arcanum.api.ObjectFilter.Any, to,
+                combat = when (m.groupValues[2]) { "combat " -> true; "noncombat " -> false; else -> null }), role = arcanum.api.EventRole.Source)
+            return arcanum.api.Condition.ObjectMatches(source, arcanum.api.ObjectFilter.Not(dealt))
+        }
         // isd chunk 06: "it has defender", "this creature has flying" (CR 702.3); iko chunk 06a: "it doesn't have first strike"
         Isd.HAS_KEYWORD.matchEntire(text)?.takeIf { it.groupValues[1] == "it" || it.groupValues[1] in self }?.let { m ->
             val keyword = OracleParser.keyword(m.groupValues[3]) ?: return null

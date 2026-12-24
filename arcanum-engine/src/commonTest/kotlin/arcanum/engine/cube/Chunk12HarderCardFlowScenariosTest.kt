@@ -18,8 +18,8 @@ class Chunk12HarderCardFlowScenariosTest {
         alice.casts("Coda of Ruin", x = 3)
         allPass()
         // "and/or": the searcher chooses the zones (CR 701.23a)
+        // the only matching card lies in the graveyard, a public zone: it must be found, so nothing is asked (CR 701.23b)
         answer(Answer.Option("library and graveyard"))
-        alice.chooses("Elvish Hierophant")
 
         expect {
             alice.battlefield has "Elvish Hierophant"
@@ -59,8 +59,8 @@ class Chunk12HarderCardFlowScenariosTest {
         alice.casts("Coda of Ruin", x = 10)
         allPass()
         // "and/or": the searcher chooses the zones (CR 701.23a)
+        // the only matching card lies in the graveyard, a public zone: it must be found, so nothing is asked (CR 701.23b)
         answer(Answer.Option("library and graveyard"))
-        alice.chooses("Elvish Hierophant")
 
         expect {
             "Elvish Hierophant".power shouldBe 12

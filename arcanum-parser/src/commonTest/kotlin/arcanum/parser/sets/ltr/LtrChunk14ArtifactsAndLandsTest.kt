@@ -459,7 +459,8 @@ class LtrChunk14ArtifactsAndLandsTest {
     ) parsesTo abilities(
         activated(cost(tap, CostPart.PayLife(n(1))), doing(Effect.AddMana(ManaProduction(ManaKind.Choose(n(1), colors = listOf(ColorRef.Literal(Color.Black), ColorRef.Literal(Color.Red)))), Players.You))),
         activated(cost(mana("{1}{B}{R}"), tap), damage(1, eachOpponent)),
-        activated(cost(mana("{5}{B}{R}"), tap, sacrificeSelf, sacrificeA(and(legendary, artifact))),
+        // CR 118.1, 608.2f: one instruction, so both are sacrificed at once
+        activated(cost(mana("{5}{B}{R}"), tap, sacrificeSelf, CostPart.Sacrifice(CostObjects.Choose(and(legendary, artifact), count = n(1)), together = true)),
             Step.Choose(Choice.Objects(creature, n(0), n(2)), bind = "chosen", chooser = Players.You),
             destroy(Objects.Each(and(creature, not(ObjectFilter.Is(Objects.Bound("chosen")))))), rules = asSorcery),
     )

@@ -130,7 +130,7 @@ internal object Triggers {
                 }
                 (if (dt.repeats) holding else holding.take(1)).forEach { instance ->
                     found += WaitingTrigger(dt.controller, ability, null, dt.source, dt.snapshots.firstOrNull { it.id == dt.source },
-                        instance, delayedTrigger = dt.id, names = dt.names, snapshots = dt.snapshots, oneShot = dt.oneShot)
+                        instance, delayedTrigger = dt.id, names = dt.names, snapshots = dt.snapshots, oneShot = dt.oneShot, delayedSince = dt.timestamp)
                 }
                 if (!dt.repeats) delayedFired += dt
             }
@@ -311,7 +311,7 @@ internal object Triggers {
         val sourceSeen = if (lookBack) snapshot(board, s.id) else null
         return instances.filter { instance ->
             // Conditions are checked right after the event (CR 603.4); the source may have left (last known information)
-            val check = Evaluator(nowBoard, Context(s.controller, s.id, names, event = instance))
+            val check = Evaluator(nowBoard, Context(s.controller, s.id, names, event = instance, origin = s.origin))
             (s.ability.triggersOnlyIf?.let { check.holds(it) } ?: true) && (s.ability.interveningIf?.let { check.holds(it) } ?: true)
         }.let { limited(state, s, it) }.map { instance ->
             WaitingTrigger(s.controller, s.ability, s.origin, s.id, sourceSeen ?: snapshot(nowBoard, s.id), instance, names = names)
@@ -685,6 +685,7 @@ internal object Triggers {
             origin = t.origin, targets = choices.second, targetPlayers = targetPlayers, modes = choices.first, modesChooser = modesChooser.takeIf { choices.first.isNotEmpty() }, names = t.names,
             divided = divide(act, t, ability, choices.first, choices.second),
             snapshots = (listOfNotNull(t.sourceSeen) + t.snapshots).distinctBy { it.id }, event = t.event, delayedTrigger = t.delayedTrigger,
+            delayedSince = t.delayedSince,
             timestamp = act.state.nextTimestamp(),
         )
         placing.current = null

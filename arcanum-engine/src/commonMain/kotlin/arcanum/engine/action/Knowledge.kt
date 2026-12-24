@@ -103,12 +103,19 @@ internal object Knowledge {
         val existing = before.objects.values.map { it.card }.toSet()
         val state = before.deepCopy()
         val shown = mutableSetOf<CardId>()
-        fun see(id: ObjectId) { state.obj(id)?.let { o -> if (mayKnow(o, viewer)) shown += o.card } }
+        // cr 20, CR 724.4: and what the player the viewer controls at that moment sees of objects in the game
+        fun controlled(): PlayerId? = arcanum.engine.turn.Control.controlledBy(state, viewer)
+        fun see(id: ObjectId) { state.obj(id)?.let { o ->
+            if (mayKnow(o, viewer) || o.zone != Zone.Outside && controlled()?.let { mayKnow(o, it) } == true) shown += o.card
+        } }
         for (change in changes) {
             state.apply(change)
             val plain = (change as? Change.Reverted)?.change?.inverse() ?: change
             when (plain) {
-                is Change.Shown -> if (plain.to == null || plain.to == viewer) plain.ids.forEach { id -> state.obj(id)?.let { shown += it.card } }
+                is Change.Shown -> {
+                    val own = plain.to == null || plain.to == viewer
+                    if (own || plain.to == controlled()) plain.ids.forEach { id -> state.obj(id)?.takeIf { own || it.zone != Zone.Outside }?.let { shown += it.card } }
+                }
                 is Change.Happened -> (plain.event as? GameEvent.Revealed)?.ids?.forEach { id -> state.obj(id)?.let { shown += it.card } }
                 is Change.ZoneChange -> plain.moves.forEach { see(it.after.id) }
                 is Change.Status -> see(plain.id)

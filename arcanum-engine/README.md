@@ -301,15 +301,15 @@ rework, 2026-11-12). Hidden information is display: what a host shows each playe
 
 `Effect.ControlNextTurn` records `PlayerControl(player, controller, combatOnly)` in `TurnState.controlNext`; as that player's
 next turn actually begins it becomes `TurnState.controlled` (724.1; the last one created wins, 724.1a; a skipped turn isn't
-taken, so it waits, 724.1b), until the next turn begins; "during their next combat phase" (724.2) applies only in that turn's
-combat phase, this turn's when it is their turn and its combat is still to come. The controlled player stays the active player
+taken, so it waits, 724.1b), until the next turn begins; "during their next combat phase" (724.2) applies only in the next combat phase
+they have, one still to come this turn or an additional one (500.8) included, and ends with it. The controlled player stays the active player
 and every decision, option and input stays theirs (`Decision.player`, `Input.player`), so only their resources pay (724.3,
 724.5a). The engine's part for a host:
 
 - `Host.decider(state, player)`: who makes `player`'s decisions now: the controller, else `player` (a controller goes on
   making their own, 724.8; a player controlling themselves decides as usual, 724.9; nobody controls a player who left).
 - `Host.visible(state, controller)` adds what the controlled player may see of objects in the game (their hand, face-down
-  permanents they control, cards they may look at), not their cards outside the game (724.4). `Knowledge.privateTo` (the
+  permanents they control, cards they may look at), not their cards outside the game (724.4); `Host.revealed` counts what they look at. `Knowledge.privateTo` (the
   "skip when I have no choice" rule) still counts only a player's own sight.
 - `Host.shouldPassFor` follows the decider's "Skip when I have no choice" setting.
 
@@ -656,6 +656,9 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   Effects that find "it" after a merged or melded permanent leaves find every card it became (`Moved.all`, `Lki.newObjects`,
   `EventRole.After`; 731.3c, 713.8c), which count as one object that moved (`ObjectStatus.ComponentOf`, `Merges.units`, 713.8e);
   put into a library, their owner arranges them (731.3a, 713.8a).
+  "A card is put into [zone] from anywhere" happens for each card (`EventMatcher.components`; 731.3, 713.8), "dies" once; the cards of a merged
+  permanent that is a token are moved by a replacement of a "card" being put into a zone, its tokens go where the permanent does
+  (`CardsApart`, 731.3e). In a graveyard they lie its own card first: their owner isn't asked to arrange them (404.3, asked nowhere).
   Not done: a copy of a mutating spell merging (it enters as a token), turning a merged permanent face down (731.2f, j). Epic (`epic/Epic`, CR 702.50, scenarios in
   `epic/EpicTest`): as a spell with epic finishes resolving, an effect object that its controller can't cast spells and a repeating
   delayed trigger at each of their upkeeps that copies the spell as it last was on the Stack (`NamedValue.Spell`: its choices
@@ -674,7 +677,7 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   `ObjectStatus.VentureRoom` says which room a dungeon's marker is on (a host's display). Every room effect of the dungeons in the card data is carried out
   (scenarios on invented rooms with the printed templates in `dungeon/DungeonRoomsTest`; `SUPPORT_VERSION` 9). The initiative's three inherent triggers (CR 727.2: upkeep, combat
   damage to its holder, taking it, `GameEvent.TookInitiative` also when retaken, 727.5) are sourceless waiting triggers of origin `AbilityOrigin.Rule("initiative")`; when
-  its holder leaves the game the active player (or, the active player leaving, the next player in turn order) takes it (727.4).
+  its holder leaves the game the active player (or, the active player leaving or gone, the next player in turn order after them) takes it (727.4).
   Banding (`combat/Banding`, CR 702.22, scenarios in `combat/BandingTest`): attackers declared with the same `Attack.band` form an
   attacking band (creatures with banding and at most one without, one target; kept as `Attacker.band` for the combat); a creature
   blocking a member blocks the whole band; the defending player assigns the damage of an attacker blocked by a creature with banding,

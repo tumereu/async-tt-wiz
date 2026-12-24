@@ -72,6 +72,11 @@ internal interface Board {
      * enters can't choose them, and cards milled or exiled from the top of a library leave out those entering the battlefield from it. */
     val changingZones: Set<ObjectId> get() = emptySet()
 
+    // cr 20
+    /** Whether [id], a merged permanent that is a token, is tested for its components that are cards (CR 731.3e: what applies to a "card" being
+     * put into a zone applies to those). */
+    fun testedAsCard(id: ObjectId): Boolean = false
+
     /** Told before a power or toughness is read: the layer system tracks which effects read them (CR 613.8a). */
     fun readingPowerToughness() {}
 
@@ -577,7 +582,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.Is -> id in objects(filter.objects)
             is ObjectFilter.Category -> when (filter.category) {
                 // dsk gaps: a copy of a card isn't a card (CR 109.1)
-                ObjectCategory.Card -> (o != null && !o.isToken && !o.copyOfCard) || (o == null && lki(id)?.token == false)
+                ObjectCategory.Card -> (o != null && (!o.isToken || board.testedAsCard(id)) && !o.copyOfCard) || (o == null && lki(id)?.token == false)
                 ObjectCategory.Token -> o?.isToken ?: lki(id)?.token ?: false
                 // A permanent that left is read as it last existed (CR 608.2h): "a permanent you controlled left"; an object of the history
                 // read as of its event ([Context.asOf]) as it was then, so one that entered and has left since still entered as a permanent

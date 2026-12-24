@@ -18,7 +18,9 @@ data class StackItem(
     /** The spell's card object, or [ObjectId.StackItem] for an ability or a copy (D35). */
     val id: ObjectId,
     val kind: StackItemKind,
-    /** Captured when it was put on the Stack ("you", D19); a control change of a spell updates it (CR 110.2b). */
+    /** The player who put it on the Stack ("you", D19): a spell's controller by default (CR 112.2), and the default controller of the
+     * permanent it becomes (CR 110.2b). A control change of a spell doesn't change it: it applies in layer 2 of the view, and a spell's
+     * controller now is [arcanum.engine.resolution.Resolution.controllerOf] (reaudit cr 13). */
     val controller: PlayerId,
     /** Where it came from: the card of a spell, the object of an ability. May be stale; [snapshots] holds its last
      * known information (CR 113.7a, 608.2h). */

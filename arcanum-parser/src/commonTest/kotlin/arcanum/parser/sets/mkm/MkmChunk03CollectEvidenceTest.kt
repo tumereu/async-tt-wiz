@@ -163,7 +163,7 @@ class MkmChunk03CollectEvidenceTest {
                     move(Objects.Bound("chosen"), Zone.Exile, postBind = "exiled"),
                     doing(Effect.Search(owner, ObjectFilter.SameNameAs(Objects.Bound("exiled")),
                         max = Value.Count(Objects.Each(and(ObjectFilter.OwnedBy(PlayerFilter.Is(owner)), or(*zones.map { inZone(it) }.toTypedArray())))),
-                        zones = zones, bind = "found", searcher = Players.You)),
+                        zones = zones, bind = "found", searcher = Players.You, min = n(0))),
                     Step.Bind(Objects.Where(Objects.Bound("found"), inZone(Zone.Hand)), "fromHand"),
                     move(Objects.Bound("found"), Zone.Exile),
                     doing(Effect.Shuffle(owner)),

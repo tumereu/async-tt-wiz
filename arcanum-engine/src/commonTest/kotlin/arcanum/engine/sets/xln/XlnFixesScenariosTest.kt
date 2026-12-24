@@ -62,10 +62,10 @@ class XlnFixesScenariosTest {
         resolveAll()
         expect {
             avatar.zone shouldBe Zone.Battlefield
+            avatar.controller shouldBe alice.id
             horror.zone shouldBe Zone.Battlefield
             footman.zone shouldBe Zone.Battlefield
         }
-        assertEquals(alice.id, state.obj(card(avatar))?.controller)
     }
 
     // CR 603.4, 601.2a, 110.2b: Bob cast the Avatar from his hand, but Alice gained control of the spell and so controls the permanent:
@@ -84,10 +84,10 @@ class XlnFixesScenariosTest {
         resolveAll()
         expect {
             avatar.zone shouldBe Zone.Battlefield
+            avatar.controller shouldBe alice.id
             alice.battlefield has footman
             carol.battlefield has footman
         }
-        assertEquals(alice.id, state.obj(card(avatar))?.controller)
     }
 
     // CR 614.1c, 601.2a, 400.3: cast by Alice from her own hand, the Kami enters with its divinity counter; from Bob's hand it doesn't

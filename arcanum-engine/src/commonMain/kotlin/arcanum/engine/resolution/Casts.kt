@@ -92,8 +92,7 @@ internal object Casts {
      * says play; the spell, or null when nothing was cast. */
     private fun castOne(scope: Scope, effect: Effect.Cast, caster: PlayerId, id: ObjectId, ways: Ways): ObjectId? {
         val act = scope.act
-        // woe chunk 04: a card that can't be cast this way isn't shown (a face-down card goes on hidden; showing it would also count as
-        // something done for "if you don't cast it", CR 608.2c)
+        // woe chunk 04: a card that can't be cast this way isn't shown (a face-down card goes on hidden)
         if (ways.none) return null
         if (act.state.obj(id) == null) return null
         act.show(caster, listOf(id), public = true)

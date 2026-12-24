@@ -261,7 +261,8 @@ internal object Casting {
         val ways = if (all.size == 1) all else all.filter { (way, _) ->
             val plan = Plan(act.state, propose(way))
             (plan.blocker() == null && plan.unpayable == null && !Legality.prohibitedAsProposed(plan)).also { act.recorder.rollback(mark) }
-        }.ifEmpty { all }
+        }
+        if (ways.isEmpty()) return null
         var c = propose(chooseWay(act, snap, player, o, terms, ways))
         var asked = false
         while (true) {

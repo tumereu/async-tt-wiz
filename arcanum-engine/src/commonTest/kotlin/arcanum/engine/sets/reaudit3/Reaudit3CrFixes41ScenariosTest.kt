@@ -408,6 +408,9 @@ class Reaudit3CrFixes41ScenariosTest {
         face("Quick Courier C41", "{2}{R}", "Creature — Human Scout",
             "Dash {1}{R} (You may cast this spell for its dash cost. If you do, it gains haste, and it's returned from the battlefield to its owner's hand at the beginning of the next end step.)", "3/1", null, null),
         face("Urgent Errand C41", "{R}", "Sorcery — Adventure", "Destroy target artifact.", null, null, null))
+    private val verdict = Cards.inventFaces("Split",
+        face("Rusty Verdict C41", "{1}{R}", "Sorcery", "Destroy target artifact.", null, null, null),
+        face("Grim Verdict C41", "{1}{B}", "Sorcery", "Destroy target creature.", null, null, null))
 
     /** Alice's Thief deals Bob combat damage and exiles [stolen] from the top of his library; she says she casts it. */
     private fun Scenario.steals(stolen: String) {
@@ -490,6 +493,18 @@ class Reaudit3CrFixes41ScenariosTest {
         assertEquals(ManaCost.parse("{1}{G}"), toPay())
         playOut()
         expect { nymph.power shouldBe 2 }
+    }
+
+    // CR 601.2c, 734.1 (found on the way): neither half has a target, so there is nothing to choose between: she doesn't cast it
+    @Test
+    fun withNoWayToCastItNoneIsAskedFor() = scenario(players = 3) {
+        glimpses(verdict, "Swamp")
+        assertNull(pending)
+        expect {
+            alice.exile has verdict
+            bob.life shouldBe 18
+            carol.life shouldBe 18
+        }
     }
 
     // CR 716.3a, 601.2c (found on the way): dash is the Courier's, not its Adventure's; with no artifact about, the Adventure is no choice at all

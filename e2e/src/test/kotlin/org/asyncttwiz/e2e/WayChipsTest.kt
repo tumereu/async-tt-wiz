@@ -29,9 +29,10 @@ class WayChipsTest : E2e() {
         alice.handCard("Cinder Lark").performClick()
         waitUntil("the Lark's chips") { alice.shows(hasContentDescription("Way Cast {R}")) }
         assertTrue(alice.shows(hasContentDescription("Way Bestow {R}") and greyed), "Bestow shown, greyed: ${alice.screen()}")
-        // The greyed chip only shakes, saying that there is nothing to exile: the Lark stays raised with its chips
+        // The greyed chip only shakes, saying the first thing that stops it, that no creature is there to enchant (CR 601.2c, before the evidence,
+        // CR 601.2h): the Lark stays raised with its chips
         alice.node(hasContentDescription("Way Bestow {R}")).performClick()
-        waitUntil("the greyed Bestow says why") { alice.told("Not enough to exile") && alice.shows(hasTestTag("refusal-bubble")) }
+        waitUntil("the greyed Bestow says why") { alice.told("Nothing it can target now.") && alice.shows(hasTestTag("refusal-bubble")) }
         assertTrue(alice.shows(hasContentDescription("Way Cast {R}")), "the chips still there")
         assertFalse(alice.refusalSeen)
         alice.node(hasContentDescription("Way Cast {R}")).performClick()

@@ -160,7 +160,9 @@ class WebGameFlowTest : E2e() {
                     if (System.nanoTime() - clicked > 1_500_000_000L) { web.click(web.inHand("Ember Burst", aliceName).first()); clicked = System.nanoTime() }
                     false
                 }
-                web.tap(web.control("One more"))
+                // (the panel moves to its place as it opens: "+" is clicked once it stands still)
+                web.click(web.settledBox(web.control("One more")))
+                waitUntil("X at 1 in Alice's browser") { web.shows("div[role=button][aria-label='Value 1']") }
                 fun payer() = web.label("div[aria-label^='Pays {R}: ']")?.removePrefix("Pays {R}: ")
                 waitUntil("what pays X = 1 in Alice's browser") { payer() != null }
                 val first = payer()

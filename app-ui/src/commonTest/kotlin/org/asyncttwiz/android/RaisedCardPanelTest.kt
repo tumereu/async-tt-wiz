@@ -23,6 +23,7 @@ class RaisedCardPanelTest {
     private val charm = Card("Cinder Charm", "{R}", "Instant", "Choose one —\n• Cinder Charm deals 1 damage to any target.\n• You gain 2 life.")
     private val jolt = Card("Cinder Jolt", "{R}", "Instant", "Kicker {4}\nCinder Jolt deals 1 damage to any target.")
     private val burst = Card("Ember Burst", "{X}{R}", "Sorcery", "You gain X life.")
+    private val blast = Card("Cinder Blast", "{X}{R}", "Sorcery", "Kicker {1}\nYou gain X life.")
     private val dasher = Card("Ember Dasher", "{R}", "Creature — Goblin", "Kicker {1}\nDash {1}{R}", "2", "1")
     private val hydra = Card("Ember Hydra", "{R}", "Creature — Hydra", "Multikicker {1}\nDash {1}{R}", "1", "1")
     private val mountain = Card("Mountain", null, "Basic Land — Mountain")
@@ -87,6 +88,58 @@ class RaisedCardPanelTest {
         assertIs<Decision.Announce>(cast.pending())
         cast.press { cast.answer(Answer.Number(1)) }
         assertEquals(1, sent.size)
+    }
+
+    /** The raised [card]'s panel with [lands] Mountains (their ids), its steps worked out only as they are let through, as on a slow phone. */
+    private inner class SlowPanel(card: Card, lands: Int) {
+        private val waiting = ArrayDeque<() -> Unit>()
+        val lands: List<String>
+        val cast: CastController
+        init {
+            val scene = EngineScene()
+            this.lands = List(lands) { scene.put(ALICE, Zone.Battlefield, mountain).single().card.value }
+            val (id) = scene.put(ALICE, Zone.Hand, card)
+            val play = scene.board(ALICE)
+            cast = CastController(ALICE, { play }, { }, engineSend = { sent += it; null },
+                port = LocalCastPort(ALICE) { work, done -> waiting.addLast { done(work()) } })
+            assertTrue(cast.startFromHand(id.card.value))
+            letThrough()
+        }
+        fun x(value: Int) = cast.preview(assertIs<Decision.Announce>(cast.pending()), value)
+        /** Each step waiting (and those they lead to) let through: the costs the panel showed after each. */
+        fun letThrough(): List<String> = buildList {
+            while (waiting.isNotEmpty()) { waiting.removeFirst()(); add(cast.payment?.cost.toString()) }
+        }
+    }
+
+    // STK-024, STK-138, ZON-082 (found 2026-12-24): X at 2 of five Mountains, then the kicker ticked: {2}{R} and its {1} are paid by four, and by three
+    // with it off again. The panel went over to what pays X = 0 under the 2 it still had; that never shows now, not even in between
+    @Test fun anExtraTickedIsPaidBesideTheXBeingSet() {
+        val panel = SlowPanel(blast, lands = 5)
+        val cast = panel.cast
+        panel.x(2)
+        assertEquals(listOf("{2}{R}"), panel.letThrough())
+        assertTrue(cast.handExtra(0))
+        assertEquals(listOf("{2}{R}", "{3}{R}"), panel.letThrough(), "then X = 2 and the kicker")
+        assertEquals(listOf(1), cast.hand?.times)
+        assertEquals(4, cast.mana.size)
+        assertTrue(cast.handExtra(0))
+        assertEquals(listOf("{3}{R}", "{2}{R}"), panel.letThrough(), "then X = 2 alone again")
+        assertEquals(3, cast.mana.size)
+    }
+
+    // STK-024, STK-138 (found 2026-12-24): a Mountain tapped right after X was raised to 1, before what pays that is worked out: it is part of X = 1's payment
+    @Test fun aSourceTappedRightAfterTheXPaysForThatX() {
+        val panel = SlowPanel(burst, lands = 3)
+        val cast = panel.cast
+        assertEquals("{R}", cast.payment?.cost.toString())
+        val another = panel.lands.first { it !in cast.paySources() }
+        panel.x(1)
+        assertTrue(cast.tapSource(another))
+        assertEquals("{1}{R}", panel.letThrough().last())
+        assertEquals(2, cast.mana.size)
+        assertTrue(another in cast.paySources(), "the one tapped pays")
+        assertTrue(cast.paid)
     }
 
     /** The raised [card]'s panel with [lands] Mountains, its extra paid [times] times, then changed to dash: how often it is paid now. */

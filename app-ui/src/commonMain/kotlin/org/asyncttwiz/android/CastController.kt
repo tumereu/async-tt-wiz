@@ -177,26 +177,28 @@ class CastController(
         val f = flow ?: return
         if (decision !is Decision.Announce || f.pending?.id != decision.id) return
         setting = value
-        if (busy) { previewDue = true; return }
+        // (once the step being worked out is done, [previewNow])
+        if (busy) return
         val run = ++generation
         AppLog.info("cast", "X set to $value in the panel: the payment worked out with it (version ${f.version})")
         port.ask(CastRequest(session, f.version, null, CastOp.Preview(Answer.Number(value), choices())), null, { current()?.let(stacks) }) { answer ->
             // Owner problem report 4DKZET: a refused preview says which version it named
             if (answer is CastAnswer.Refuse) AppLog.info("cast", "X $value previewed on version ${f.version} (shown ${flow?.version}) refused: ${answer.message}")
             if (run != generation || flow !== f) return@ask
-            apply(answer, null, f)
+            apply(answer, null, f, value)
         }
     }
 
     /** The X being set for the open question ([preview]), null while none has been. */
     private var setting: Int? = null
-    /** The payment is still to be worked out with [setting]: it was set while a step was worked out, or kept on a new board (STK-055). */
-    private var previewDue = false
+    /** The X the payment last worked out is for ([preview]); null: the least, as every other step works it out (not shown while one is being set). */
+    private var previewed: Int? = null
+    /** STK-024: a step is done: the payment is worked out with the X being set where it isn't: one set meanwhile or kept on a new board (STK-055),
+     * an extra or an earlier choice changed since (ZON-082, STK-137), or a step that took the place of its [preview]. */
     private fun previewNow() {
-        if (!previewDue || busy) return
-        previewDue = false
-        val open = flow?.pending ?: return
-        setting?.let { preview(open, it) }
+        val value = setting ?: return
+        if (busy || value == previewed) return
+        flow?.pending?.let { preview(it, value) }
     }
 
     /** STK-055: the open question's id as first asked, while the cast is worked out again on new boards ([follow]) and asks the same; null: its own. */
@@ -674,7 +676,7 @@ class CastController(
         flow = null; ways = emptyList(); mana = emptyList(); paid = false; picked = emptyList(); hidden = false; abilityText = null
         payment = null; fieldSources = emptySet(); custom = false; hand = null; choosing = false
         taps = ManaTaps(); selection = null; selectionFor = emptyList(); selectionRun++; costPick = null
-        announcedMost = emptyMap(); setting = null; previewDue = false; firstAsked = null
+        announcedMost = emptyMap(); setting = null; previewed = null; firstAsked = null
         listed = emptyList(); visible = emptySet()
     }
 
@@ -808,7 +810,7 @@ class CastController(
         return CastShown(value, on) { port.state(value, on) }
     }
 
-    private fun apply(answer: CastAnswer, play: TableBoard?, base: CastShown?): Boolean = when (answer) {
+    private fun apply(answer: CastAnswer, play: TableBoard?, base: CastShown?, x: Int? = null): Boolean = when (answer) {
         is CastAnswer.Show -> {
             val p = answer.panel
             val shown = shownOf(p.flow, play, base)
@@ -819,9 +821,8 @@ class CastController(
             val kept = if (again) picked.filter { it in candidates } else emptyList()
             if (again) AppLog.info("cast", "Cast of ${shown.cardId} worked out again on a new board: the same question (${shown.pending?.id?.value}, asked " +
                 "as ${firstAsked ?: base.pending?.id}); ${kept.size} of ${picked.size} picks kept" + (setting?.let { ", X set to $it" } ?: ""))
-            // STK-024: the payment with the X being set, on this board too
-            if (again) previewDue = setting != null
-            else if (shown.pending?.id != base?.pending?.id) { setting = null; previewDue = false }
+            previewed = x
+            if (!again && shown.pending?.id != base?.pending?.id) setting = null
             firstAsked = when {
                 again -> firstAsked ?: base.pending?.id
                 shown.pending?.id == base?.pending?.id -> firstAsked
@@ -832,13 +833,16 @@ class CastController(
             p.ways?.let { ways = it }
             if (p.ways != null) AutomatumLog.flow(shown.gameId, "cast", "started", shown.cardId)
             listed = p.listed; visible = p.visible
-            flow = shown; mana = p.mana; paid = p.paid; picked = kept
+            flow = shown; picked = kept
             announcedMost = p.most.associate { it.decision to HandCasts.Announceable(it.most, it.unpayable) }
             selection = p.selection?.selection(); selectionFor = emptyList(); selectionRun++
-            payment = p.payment; fieldSources = p.fieldSources
-            // With Autotap off the picks are what pays, carried to a payment whose cost changed (STK-024)
-            if (!autotap && custom) taps.chosen.filter { it in p.mana }.let { kept ->
-                taps = ManaTaps(tapped = p.mana.filterNot { it in kept }, chosen = kept)
+            // STK-024: with an X being set the payment shown stays until the one for that X follows ([previewNow]): the least X's never shows between
+            if (x != null || setting == null) {
+                mana = p.mana; paid = p.paid; payment = p.payment; fieldSources = p.fieldSources
+                // With Autotap off the picks are what pays, carried to a payment whose cost changed (STK-024)
+                if (!autotap && custom) taps.chosen.filter { it in p.mana }.let { kept ->
+                    taps = ManaTaps(tapped = p.mana.filterNot { it in kept }, chosen = kept)
+                }
             }
             p.hand?.let { hand = it }
             p.choosing?.let { choosing = it }

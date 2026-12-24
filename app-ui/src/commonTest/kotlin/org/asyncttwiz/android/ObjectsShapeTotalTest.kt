@@ -1,5 +1,6 @@
 package org.asyncttwiz.android
 
+import arcanum.api.CounterKind
 import arcanum.api.NumericProperty
 import arcanum.api.Total
 import arcanum.api.Value
@@ -21,6 +22,14 @@ class ObjectsShapeTotalTest {
     @Test fun aPowerTotalIsRead() {
         assertEquals("Tap cards with total power 3 or more, then OK.", hint(Total(NumericProperty.Power, Value.Fixed(3))))
         assertEquals("Tap cards with total power 3 or more, then OK.", hint(Total(NumericProperty.PowerFor(arcanum.api.Keyword.Crew.Kind), Value.Fixed(3))))
+    }
+
+    // STK-061, CR 118.3: "Remove two +1/+1 counters from among creatures you control": the counters the chosen cards have together
+    @Test fun aCounterTotalIsRead() {
+        assertEquals("Tap cards with 2 or more +1/+1 counters among them, then OK.",
+            hint(Total(NumericProperty.Counters(CounterKind.PowerToughness(1, 1)), Value.Fixed(2))))
+        assertEquals("Tap cards with 5 or more loyalty counters among them, then OK.", hint(Total(NumericProperty.Counters(CounterKind.Loyalty), Value.Fixed(5))))
+        assertEquals("Tap cards with 3 or more counters among them, then OK.", hint(Total(NumericProperty.Counters(null), Value.Fixed(3))))
     }
 
     @Test fun withoutATotalItCountsAsBefore() = assertEquals("Tap at least 1 of the cards, then OK.", hint(null))

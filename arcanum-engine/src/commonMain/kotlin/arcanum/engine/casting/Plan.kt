@@ -95,7 +95,7 @@ internal sealed interface Question {
      * grn fixes: also one announced before the targets that depend on it ([arcanum.api.Instructions.announcedChoices], [stage] Targets,
      * CR 601.2c). */
     data class CostChoice(val key: String, val part: CostPart.Choose, override val stage: AnnounceStage = AnnounceStage.Costs) : Question
-    /** mh3 sweep: the next counter a "remove N counters" cost of no one kind takes, among [labels] ([CounterCosts], CR 118.3). */
+    /** mh3 sweep: the next counter a "remove N counters" cost whose payer picks them takes, among [labels] ([CounterCosts], CR 118.3). */
     data class CounterPick(val key: String, val labels: List<String>) : Question { override val stage get() = AnnounceStage.Costs }
     data class Pay(val cost: ManaCost) : Question { override val stage get() = AnnounceStage.Mana }
     /** Assist (CR 702.132a): the caster may choose another player among [among] to help pay. */
@@ -913,8 +913,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
                 if (choices.names[PLAYER + kp.key] == null) return Question.Player(kp.key, snap.state.playersFrom(player).filter { eval.matches(part.filter, it) })
                 return@forEach
             }
-            // mh3 sweep: which counters a "remove N counters" cost of no one kind takes, once its objects are known (CR 118.3)
-            if (part is CostPart.RemoveCounters && part.kind == null)
+            // mh3 sweep: which counters a "remove N counters" cost of no one kind takes, once its objects are known (CR 118.3); aer fixes: and
+            // from which of the chosen objects each of those it takes from among them comes
+            if (part is CostPart.RemoveCounters && picksCounters(part))
                 (counterProgress(kp.key, part) as? CounterCosts.Progress.Ask)?.let { return Question.CounterPick(kp.key, it.labels) }
             val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) } ?: return@forEach
             if (choices.names[OBJECTS + kp.key] == null) return Question.Objects(kp.key, choice)
@@ -932,7 +933,11 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         return null
     }
 
-    /** mh3 sweep: where choosing the counters of [part] (a "remove N counters" cost of no one kind, keyed [key]) stands; null before its
+    /** Whether the payer picks the counters [part] removes one by one where there is a choice (CR 118.3, 601.2h): of which kinds when it names
+     * none, from which of the objects when it takes them from among several. */
+    fun picksCounters(part: CostPart.RemoveCounters): Boolean = part.kind == null || part.distributed
+
+    /** mh3 sweep: where choosing the counters of [part] (a cost whose payer picks them, [picksCounters], keyed [key]) stands; null before its
      * objects are chosen. */
     fun counterProgress(key: String, part: CostPart.RemoveCounters): CounterCosts.Progress? {
         val ids = when (val from = part.from) {
@@ -941,7 +946,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             is arcanum.api.CostObjects.Choose -> (choices.names[OBJECTS + key] as? NamedValue.Objects)?.ids ?: return null
         }
         val picks = (choices.names[COUNTERS + key] as? NamedValue.Names)?.names.orEmpty()
-        return CounterCosts.progress(snap.state, ids, eval.value(part.amount), part.distributed, picks) { id ->
+        return CounterCosts.progress(snap.state, ids, eval.value(part.amount), part.distributed, picks, part.kind) { id ->
             snap.view[id]?.characteristics?.name ?: id.toString()
         }
     }

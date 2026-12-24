@@ -50,6 +50,7 @@ class InrSweepTest {
         Keyword.Enchant(TargetKind.Objects(creature)),
         static(pt(-1, -1), affects = Objects.AttachedTo(Objects.Self)),
         triggered(on(EventPattern.ZoneChange(ObjectFilter.Is(Objects.AttachedTo(Objects.Self)), from = Zone.Battlefield, to = Zone.Graveyard)),
-            move(Objects.SelfAfter, Zone.Battlefield, postBind = "returned")),
+            // aer fixes: only from "your graveyard" (CR 109.5)
+            move(Objects.Where(Objects.SelfAfter, inYourGraveyard()), Zone.Battlefield, postBind = "returned")),
     )
 }

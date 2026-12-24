@@ -182,6 +182,10 @@ object TestCards {
     val signet = card("Ember Signet", "Artifact", "{0}", "{1}, {T}: Add {R}{U}.")
     val filter = card("Filter Stone", "Artifact", "{0}", "{R/U}, {T}: Add two mana in any combination of {R} and/or {U}.")
     val prism = card("Ember Prism", "Artifact", "{0}", "{T}: Add one mana of any color.")
+    /** STK-263: two different colours chosen at once (CR 106.1a). */
+    val pairstone = card("Ember Pairstone", "Artifact", "{0}", "{T}: Add two mana of different colors.")
+    /** STK-263: one colour or more chosen at once as its ability resolves (CR 105.1). */
+    val dyestone = card("Ember Dyestone", "Artifact", "{0}", "{T}: Target creature becomes the color or colors of your choice until end of turn.")
     val boost = card("Mountain Hymn", "Enchantment", "{0}", "Whenever you tap a Mountain for mana, add an additional {R}.")
     /** A way Autotap can't find (an announced amount): {U} through it. */
     val xStone = card("Measure Stone", "Artifact", "{0}", "{X}, {T}: Add X mana of any one color.")

@@ -62,8 +62,8 @@ object ActivityNotices {
 
     /**
      * The notification keys of [owner] that still wait for them, so that a notice of them may stay:
-     * a game with an event they haven't seen on any device, an unanswered waiting reminder, or their move (or an engine
-     * stop waiting for them) in a game in play; a cleanup warning they haven't opened the game since; a pending invitation
+     * a game with an event they haven't seen on any device, an unanswered waiting reminder, their move (or an engine
+     * stop waiting for them) in a game in play, or the other player waiting for them in its lobby (LOB-290); a cleanup warning they haven't opened the game since; a pending invitation
      * to them (a pod challenge's key is its pod's); a pod whose latest notice, newer than any challenge of the pod to them,
      * still waits (their pick: packs in their queue;
      * their build: not submitted; the other pod notices tell something: until the player opened the pod on any device, or
@@ -73,9 +73,10 @@ object ActivityNotices {
     fun open(sql: DSLContext, owner: UUID): Set<String> {
         val seat = DSL.exists(DSL.selectOne().from(ENGINE_SEAT).where(ENGINE_SEAT.PLAY_ID.eq(GAME.CURRENT_PLAY))
             .and(ENGINE_SEAT.ACCOUNT_ID.eq(owner)).and(ENGINE_SEAT.WAITED.isTrue))
+        // LOB-290: being waited for in a game's lobby is the lobby's own move, while it holds (its reminders a move's, LOB-076)
         val gameOpen = SUMMARY.KIND.eq("GAME").and(SUMMARY.ACTIVITY_ID.gt(SUMMARY.SEEN_THROUGH)
             .or(SUMMARY.REMINDER_ACTIVITY_ID.isNotNull.andNot(ActivityService.answered()))
-            .or(GAME.LIFECYCLE.eq("ACTIVE").and(SUMMARY.YOUR_MOVE.isTrue.or(seat))))
+            .or(GAME.LIFECYCLE.eq("ACTIVE").and(SUMMARY.YOUR_MOVE.isTrue.or(seat))).or(ActivityService.lobbyWaits()))
         val removalOpen = SUMMARY.KIND.eq("GAME_REMOVAL").and(GAME.LIFECYCLE.`in`("LOBBY", "ACTIVE"))
             .andNotExists(DSL.selectOne().from(PRESENCE).where(PRESENCE.GAME_ID.eq(SUMMARY.GAME_ID))
                 .and(PRESENCE.ACCOUNT_ID.eq(owner)).and(PRESENCE.HEARTBEAT_AT.gt(SUMMARY.LAST_EVENT_AT)))

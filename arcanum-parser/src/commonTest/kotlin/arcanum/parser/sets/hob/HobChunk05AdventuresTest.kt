@@ -212,7 +212,7 @@ class HobChunk05AdventuresTest {
             text = "Mill four cards, then put an instant or sorcery card from among them into your hand.",
         ) to abilities(
             spell(mill(4, postBind = "milled"),
-                Step.Choose(Choice.Objects(or(instant, sorcery), n(1), n(1), from = Objects.Where(Objects.Bound("milled"), and(or(instant, sorcery), inZone(Zone.Graveyard)))),
+                Step.Choose(Choice.Objects(or(instant, sorcery), n(1), n(1), from = Objects.Where(Objects.Bound("milled"), or(instant, sorcery))),
                     bind = "chosen", chooser = Players.You),
                 move(Objects.Bound("chosen"), Zone.Hand)),
         ),
@@ -375,7 +375,7 @@ class HobChunk05AdventuresTest {
             text = "Mill four cards, then put up to two land cards from among them into your hand. (Then exile this card. You may cast the creature later from exile.)",
         ) to abilities(
             spell(mill(4, postBind = "milled"),
-                Step.Choose(Choice.Objects(land, n(0), n(2), from = Objects.Where(Objects.Bound("milled"), and(land, inZone(Zone.Graveyard)))), bind = "chosen", chooser = Players.You),
+                Step.Choose(Choice.Objects(land, n(0), n(2), from = Objects.Where(Objects.Bound("milled"), land)), bind = "chosen", chooser = Players.You),
                 move(Objects.Bound("chosen"), Zone.Hand)),
         ),
     )
@@ -426,7 +426,7 @@ class HobChunk05AdventuresTest {
             type = "Sorcery — Adventure",
             text = "Mill six cards, then put all instant and sorcery cards from among them into your hand. (Then exile this card. You may cast the artifact later from exile.)",
         ) to abilities(
-            spell(mill(6, postBind = "milled"), move(Objects.Where(Objects.Bound("milled"), and(or(instant, sorcery), inZone(Zone.Graveyard))), Zone.Hand)),
+            spell(mill(6, postBind = "milled"), move(Objects.Where(Objects.Bound("milled"), or(instant, sorcery)), Zone.Hand)),
         ),
     )
 

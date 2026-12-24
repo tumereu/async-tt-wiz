@@ -108,3 +108,8 @@ internal object TokenArtMatch {
             power.trim(), toughness.trim(), parts)
     }
 }
+
+/** SYS-072: whether token printing [this] is a later half of a flip-layout token printing (a Role on the bottom of a two-Role
+ * token): its picture is the whole printing with that half upside down, so the half is drawn turned 180° to read upright. */
+fun CatalogPrinting.upsideDownHalf(): Boolean =
+    side.isNotEmpty() && side != "a" && jsonObjectOrNull(json)?.primitive("layout") == "flip"

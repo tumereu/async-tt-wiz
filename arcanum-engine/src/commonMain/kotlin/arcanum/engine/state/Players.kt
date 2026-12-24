@@ -120,6 +120,10 @@ data class TurnState(
     /** The player controlled during this turn (CR 724.1: the whole turn, until the next one begins) or its combat phase
      * (724.2), and by whom. */
     val controlled: PlayerControl? = null,
+    // reaudit cr 16
+    /** Controls of the same player during this turn created before [controlled], oldest first (CR 724.1a: the last one works): one of them
+     * works when no later one does, its controller having left the game (CR 800.4a) or it being for the combat phase only (724.2). */
+    val controlledBefore: List<PlayerControl> = emptyList(),
     // fin
     /** Additional steps still to come right after the current one, in order (CR 500.9: "an additional end step after this step"). */
     val extraSteps: List<TurnStep> = emptyList(),

@@ -38,6 +38,12 @@ internal object Conspiracies {
 
     private fun isConspiracy(o: GameObject?): Boolean = o?.definition?.faces?.firstOrNull()?.types?.contains(CardType.Conspiracy) == true
 
+    /** reaudit cr 13, CR 315.3: whether [o], about to be moved to [to], stays where it is: a conspiracy card leaves neither the command zone nor,
+     * not being in the game, the outside of the game (one isn't brought into the game; only [putIntoCommand] puts it into the command zone as
+     * the game starts). A player leaving the game takes theirs out of it (CR 800.4a), not by this move. */
+    fun staysPut(o: GameObject, to: Zone): Boolean = isConspiracy(o) && o.zone != to &&
+        (o.zone == Zone.Command || o.zone == Zone.Outside && to != Zone.Command)
+
     /**
      * CR 103.2e, 905.4, 905.4a: [player] puts any number of conspiracy cards they own outside the game into the command zone, those with
      * hidden agenda face down with their names chosen; the others become public.

@@ -1,0 +1,38 @@
+package org.asyncttwiz.android
+
+import arcanum.api.Color
+import arcanum.engine.decision.Decision
+import arcanum.engine.decision.DecisionId
+import arcanum.engine.state.PlayerId
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/**
+ * STK-263 (owner, 2026-12-23): several different colours chosen together are one choice, its panel saying how many in words and that
+ * they are picked by tapping, then OK.
+ */
+class ColorsChoiceTest {
+    private fun colors(min: Int, max: Int, among: List<Color> = Color.all) = Decision.ChooseColors(DecisionId("c"), PlayerId("alice"), null, among, min, max)
+
+    // STK-263: "Add two mana of different colors", "choose two colors": exactly two
+    @Test fun twoColoursAreTwoDifferentOnes() {
+        assertEquals("Choose two colours", choiceWhat(colors(2, 2)))
+        assertEquals("Tap two different colours, then OK.", choiceHint(colors(2, 2), desktop = false))
+        assertEquals("Click two different colours, then OK.", choiceHint(colors(2, 2), desktop = true))
+    }
+
+    // STK-263: "the color or colors of your choice": one to all five
+    @Test fun oneOrMoreColours() {
+        assertEquals("Choose one or more colours", choiceWhat(colors(1, 5)))
+        assertEquals("Tap one or more colours, then OK.", choiceHint(colors(1, 5), desktop = false))
+        // Fewer offered than the most it allows: still "or more"
+        assertEquals("Choose one or more colours", choiceWhat(colors(1, 3, listOf(Color.White, Color.Blue, Color.Black))))
+        assertEquals("Choose one to three colours", choiceWhat(colors(1, 3)))
+    }
+
+    // STK-181: the ability shown with the choice is the one naming a colour
+    @Test fun theAbilityAskedAboutNamesTheColours() {
+        val text = "Flying\n{T}: Target creature becomes the color or colors of your choice until end of turn."
+        assertEquals("{T}: Target creature becomes the color or colors of your choice until end of turn.", askedAbilities(text, colors(1, 5)))
+    }
+}

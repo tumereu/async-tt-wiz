@@ -104,4 +104,12 @@ class ManaWaysTest {
         assertEquals(listOf("{W}", "{U}"), waysOf(payment, fordId).map(ManaWays::label))
         assertEquals("Convoke", ManaWays.label(ManaUse.Special(arcanum.api.ManaPaymentWay.TapCreatures, emptyList())))
     }
+
+    // STK-160, STK-263, CR 106.1a: a way making two mana of different colours, its colours one answer, is named by both and makes both
+    @Test fun twoColoursChosenAtOnceNameTheirWay() {
+        val use = ManaUse.Ability(arcanum.engine.state.ObjectId.Card(arcanum.engine.state.CardId("pairstone"), 0), arcanum.engine.view.AbilityOrigin.Printed(0, 0),
+            arcanum.api.Color.Red, answers = listOf(arcanum.engine.decision.Answer.Colors(listOf(arcanum.api.Color.Red, arcanum.api.Color.Green))))
+        assertEquals("{R}{G}", ManaWays.label(use))
+        assertEquals(setOf(arcanum.api.Color.Red, arcanum.api.Color.Green), ManaWays.colorsOf(use))
+    }
 }

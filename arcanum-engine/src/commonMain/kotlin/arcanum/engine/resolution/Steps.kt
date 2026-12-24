@@ -427,14 +427,9 @@ internal object Steps {
                 if (among.isEmpty()) return
                 NamedValue.Colors(listOf(act.chooseColor(chooser, source, among)))
             }
-            // rtr chunk 09: "choose two colors": different colours, one at a time
-            is Choice.Colors -> {
-                val chosen = mutableListOf<Color>()
-                // m20 chunk 02b: "the color or colors of your choice": how many first, then each one
-                val count = if (choice.min < choice.count) act.chooseNumber(chooser, source, choice.min, choice.count) else choice.count
-                repeat(count) { chosen += act.chooseColor(chooser, source, Color.all.filter { it !in chosen }) }
-                NamedValue.Colors(chosen)
-            }
+            // rtr chunk 09: "choose two colors": different colours; m20 chunk 02b: "the color or colors of your choice": one to five;
+            // (owner, 2026-12-23) chosen at once (CR 105.1)
+            is Choice.Colors -> NamedValue.Colors(act.chooseColors(chooser, source, Color.all, choice.min, choice.count))
             Choice.CreatureType -> NamedValue.SubtypeValue(act.chooseSubtype(chooser, source, null))
             // ltr chunk 10: "a creature type that hasn't been noted for this Saga": the types noted before are kept by the source
             Choice.CreatureTypeUnchosen -> {

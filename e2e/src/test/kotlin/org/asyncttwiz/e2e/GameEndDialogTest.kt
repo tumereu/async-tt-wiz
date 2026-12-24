@@ -179,7 +179,8 @@ class GameEndDialogTest : E2e() {
         waitUntil("Alice's table with the dialog: ${alice.where()}") { alice.atTable() && alice.showsDialog("You lost", "You conceded", waitingForBob) }
         assertFalse(alice.shows(hasTestTag(GAME_END_OK_TAG)) || alice.showsText("Take back OK"), "still nothing for the conceder to press")
         assertTrue(arcanum.engine.Engine.result(alice.state) != null, "the ended play's final board behind the dialog")
-        assertFalse(alice.showsControl("Cancel game"), "no Cancel game while an OK is owed")
+        // LOB-026 (owner, 2026-12-23): a game after its match offers Delete game where an unstarted one offers Cancel game
+        assertFalse(alice.showsControl("Cancel game") || alice.showsControl("Delete game"), "no Cancel game or Delete game while an OK is owed")
         // TRN-143: her Ready, asked for as from a lobby that didn't know, is refused until both OKs stand
         alice.lobby.ready()
         repeat(3) { run(skip = java.time.Duration.ofSeconds(1)) }

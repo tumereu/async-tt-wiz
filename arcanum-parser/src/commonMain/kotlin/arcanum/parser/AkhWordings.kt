@@ -47,4 +47,8 @@ internal object Akh {
     val EACH_CHOOSES_IN_GRAVEYARD_EXILES_REST = Regex("""Each (opponent|player) chooses (\w+) cards in their graveyard and exiles the rest\.""")
     // akh chunk 06: Gideon's Intervention: "Prevent all damage that would be dealt to you and permanents you control by sources with the chosen name."
     val PREVENT_DAMAGE_TO_BY_CHOSEN_NAME = Regex("""Prevent all (combat |noncombat )?damage that would be dealt to (you and )?(.+?) by sources with the chosen name\.""")
+    // akh chunk 07: Soulstinger: "<kind> counter on this creature" (what "for each" counts)
+    val KIND_COUNTER_ON = Regex("""(\S+) counter on (.+)""")
+    // akh chunk 07: Bounty of the Luxa: "If no counters were removed this way, …" (after a removal of counters)
+    val IF_NO_COUNTERS_REMOVED_THIS_WAY = Regex("""If no counters were removed this way, (.+)\.""")
 }

@@ -39,7 +39,8 @@ internal object Ecl {
     val REMOVE_A_COUNTER_FROM = Regex("""[Rr]emove an? (-1/-1|\+1/\+1) counter from (.+?)\.""")
     val MAY_REMOVE_COUNTER_WHEN_YOU_DO = Regex("""[Yy]ou may remove a counter from (.+?)\. When you do, (.+)""")
     val REMOVE_ANY_NUMBER_OF_COUNTERS_FROM = Regex("""Remove any number of counters from (.+?)\.""")
-    val REMOVE_ALL_COUNTERS_FROM = Regex("""Remove all counters from (.+?)\.""")
+    // akh chunk 07: also of one kind ("Remove all -1/-1 counters from it.", "remove all flood counters from this enchantment")
+    val REMOVE_ALL_COUNTERS_FROM = Regex("""Remove all (?:(\S+) )?counters from (.+?)\.""")
 
     // ecl chunk 03: vivid
     val COSTS_LESS_FOR_EACH_COLOR = Regex("""This spell costs (\{\d+\}) less to cast for each color among permanents you control\.""")

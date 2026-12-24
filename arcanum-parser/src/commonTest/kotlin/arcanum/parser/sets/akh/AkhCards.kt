@@ -292,3 +292,12 @@ val enchantedPlayer: Players = Players.AttachedTo(Objects.Self)
 val yourUpkeep: Trigger = stepBegins(TurnStep.Upkeep, PlayerFilter.You)
 /** A -1/-1 counter (CR 122.1). */
 val m1m1: CounterKind = CounterKind.PowerToughness(-1, -1)
+
+
+// ---- Counters, discards and searches (AKH chunk 07)
+
+/** "Whenever you cycle or discard a card": every cycle is a discard (CR 702.29a), so the discard alone, once for a card cycled (CR 702.29d). */
+val youCycleOrDiscardACard: Trigger = on(EventPattern.Discard(ObjectFilter.Any, PlayerFilter.You))
+/** "you may pay [mana]. If you do, [then]" (CR 118.12, 608.2c). */
+fun mayPayIfYouDo(mana: String, vararg then: Step): Array<Step> =
+    arrayOf(Step.Pay(manaCost(mana), payer = Players.You, bind = "paid"), Step.If(Condition.Did("paid"), then = then.toList()))

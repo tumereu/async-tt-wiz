@@ -3,8 +3,9 @@ package arcanum.parser
 /** Regular expressions of Modern Horizons 3 (mh3) wordings read in [Sentences]. */
 internal object Mh3 {
     // mh3 chunk 01
-    /** The rest of a list after a comma ("5, or 6, create …"): the list's words, then what follows. */
-    val LIST_CONTINUES = Regex("""((?:\w+, )*(?:or|and) \w+), (.+)""")
+    /** The rest of a list after a comma ("5, or 6, create …"): the list's words, then what follows. rix chunk 03: also items of two words
+     * and "and/or" ("double strike, vigilance, and/or haste, transform …"). */
+    val LIST_CONTINUES = Regex("""((?:\w+(?: \w+)?, )*(?:or|and|and/or) \w+(?: \w+)?), (.+)""")
     /** "When you cast this spell and when this creature dies, …": two trigger conditions of one effect (CR 603.1). */
     val AND_WHEN = Regex("""((?:When|Whenever) .+?) and when (.+? (?:dies|leaves the battlefield|enters)), (.+)""")
     /** "Exile up to one target …. If you do, …", "Exile target …. You may cast that card …": then a sentence about the exiled card. */

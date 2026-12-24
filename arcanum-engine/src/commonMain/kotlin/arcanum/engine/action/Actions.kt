@@ -1284,6 +1284,11 @@ internal object Actions {
         return protection + effects + shields
     }
 
+    /** How much of [d] a "prevent [each] of that damage" effect prevents, none if [each] comes out below zero; rix chunk 03: [each] may read
+     * the damage's own amount ("prevent all but 1 of that damage", Value.EventAmount, CR 615.1a). */
+    private fun preventedOf(act: Act, r: Replacement, d: DamageDealt, instance: TriggerEvent, each: arcanum.api.Value): Int =
+        maxOf(0, Evaluator(act.board(), Context(r.controller, r.source, r.names, event = instance.copy(amount = d.amount))).value(each))
+
     /** Applies prevention effect [r] to [d] (CR 615): what is left of the damage, or null when none is. Damage that
      * [cantBePrevented] is left as it is (CR 615.12). An additional effect is queued in [afterwards] (CR 615.5): once for all the
      * simultaneous damage the same effect applies to ([prevented] adds up its amount by effect), unless it reads the damage event's own
@@ -1314,7 +1319,7 @@ internal object Actions {
             prevented[r.key] = (prevented[r.key] ?: 0) + d.amount
             // iko chunk 04: the damage it actually prevents, none of damage that can't be prevented (CR 615.5, 615.12), named for "for each 1
             // damage prevented this way"
-            val actually = if (cantBePrevented) 0 else p.each?.let { minOf(d.amount, Evaluator(act.board(), Context(r.controller, r.source, r.names)).value(it)) } ?: d.amount
+            val actually = if (cantBePrevented) 0 else p.each?.let { minOf(d.amount, preventedOf(act, r, d, instance, it)) } ?: d.amount
             val preventedKey = "${r.key}:prevented"
             prevented[preventedKey] = (prevented[preventedKey] ?: 0) + actually
             // reaudit cr 07, CR 615.13, 603.12: "When damage is prevented this way, …" triggers only when the effect prevented some damage, none
@@ -1342,9 +1347,7 @@ internal object Actions {
         val left = when (p) {
             is Prevention.Protection -> 0
             is Prevention.ShieldCounter -> 0
-            is Prevention.Amount -> p.each?.let { each ->
-                d.amount - Evaluator(act.board(), Context(r.controller, r.source, r.names)).value(each)
-            } ?: 0
+            is Prevention.Amount -> p.each?.let { each -> d.amount - preventedOf(act, r, d, instance, each) } ?: 0
             is Prevention.Shield -> {
                 val shield = act.state.effects[p.effect] ?: return d
                 val has = shield.amountLeft ?: return d
@@ -1687,10 +1690,15 @@ internal object Actions {
         val linked = mutableListOf<WaitingTrigger>()
         // D35: from the timestamp, not the cause's key
         val creator = TokenIds.created("token", act.state.nextTimestamp() + skip)
+        // rix chunk 03, CR 616.1b, 616.1f: under whose control the tokens would be created is replaced first ("each token that would be created
+        // under an opponent's control … is created under your control instead"); the replacements after it see them under that player (a
+        // "tokens created under your control" doubler); who creates them still owns them (CR 111.2)
+        var under = controller
+        val controlApplied = mutableSetOf<String>()
         fun made(f: arcanum.engine.state.CopiableValues, id: ObjectId.Card, timestamp: Long) = GameObject(
-            id = id, owner = controller, controller = controller,
+            id = id, owner = controller, controller = under,
             zone = Zone.Battlefield, definition = f.definition, face = f.up, token = true, tapped = tapped,
-            timestamp = timestamp, controlSince = ControlSince(controller, act.state.turn.number), attachedTo = attachTo,
+            timestamp = timestamp, controlSince = ControlSince(under, act.state.turn.number), attachedTo = attachTo,
             cast = arcanum.engine.state.castFacts(fromSpellCopy),
             statuses = listOfNotNull(arcanum.engine.state.ObjectStatus.GainedInCopying(f.gained).takeIf { f.gained.isNotEmpty() },
                 // isd: what its abilities' "Gutter Grime" means: the object that created it, or the original's creator for a copy (CR 201.5a)
@@ -1746,6 +1754,11 @@ internal object Actions {
                             }
                         }
                         is Modification.EntersTapped -> result
+                        is Modification.EntersUnderControlOf -> {
+                            e.players(mod.players).firstOrNull()?.let { under = it }
+                            controlApplied += r.key
+                            result
+                        }
                         else -> result
                     }
                 }
@@ -1787,7 +1800,7 @@ internal object Actions {
             fun holds(r: Replacement, o: GameObject) = r.mechanic.condition?.let {
                 Evaluator(boardWith(o), Context(you = r.controller, self = o.id, names = r.names)).holds(it) } ?: true
             fun firstOf(kind: (Modification) -> Boolean): Replacement? = Replacements.candidates(act, cause).firstOrNull { r ->
-                r.key !in early && !r.mechanic.optional && r.mechanic.instead == null && r.mechanic.modify.any(kind) &&
+                r.key !in early && r.key !in controlApplied && !r.mechanic.optional && r.mechanic.instead == null && r.mechanic.modify.any(kind) &&
                     Replacements.matches(act, r, Change.Created(listOf(Placed(shaped, 0))), boardWith(shaped)).isNotEmpty()
             }
             firstOf { it is Modification.EntersUnderControlOf }?.let { r ->

@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 321
+    const val VERSION: Int = 322
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -482,8 +482,11 @@ object OracleParser {
         }
         // tdm chunk 02: "exile … until this creature leaves the battlefield" and a later "the exiled card": the exile keeps the card as card memory
         // (linked abilities, CR 607.2a)
-        val linked = (if (sentences.exiledCard == arcanum.api.Objects.Remembered(EXILED_WITH)) result.map(::rememberUntilLeaves) else result)
-            .let { abilities -> if (linkedExile && abilities.any { it.toString().contains("Remembered(key=$EXILED_WITH,") }) abilities.map(::rememberLinkedExiles) else abilities }
+        val referred = sentences.exiledCard == arcanum.api.Objects.Remembered(EXILED_WITH)
+        val linked = (if (referred) result.map(::rememberUntilLeaves) else result)
+            // rix batch check: and on a card that refers to "the exiled cards" as on one that names cards "exiled with" it (CR 607.2a names both)
+            .let { abilities -> if ((linkedExile || referred) && abilities.any { it.toString().contains("Remembered(key=$EXILED_WITH,") })
+                abilities.map(::rememberLinkedExiles) else abilities }
         return dftCostTargetYouControl(dftSacrificedCost(finCostTargets(linked))).mapIndexed { index, ability -> stillA(otherThanTheSubject(ability.withText(raws[index])), raws[index]) }
     }
 
@@ -635,11 +638,11 @@ object OracleParser {
         }
     }
 
-    /** vow sweep: on a card that refers to cards "exiled with" it, every activated or triggered ability that exiles cards is linked to that
-     * reference (CR 607.2a): an exile (other than of this object) in an ability that keeps nothing as card memory yet keeps the cards it
-     * exiled ("Exile target player's graveyard.", "Exile the top card of each player's library.", "Each opponent exiles a card from their
-     * hand."), whichever sentence rule read it. Only when the card's abilities read that card memory; an ability that keeps its cards some
-     * other way (imprint) is left as it is. */
+    /** vow sweep: on a card that refers to cards "exiled with" it (rix batch check: or to "the exiled cards"), every activated or triggered
+     * ability that exiles cards is linked to that reference (CR 607.2a): an exile (other than of this object) in an ability that keeps nothing
+     * as card memory yet keeps the cards it exiled ("Exile target player's graveyard.", "Exile the top card of each player's library.", "Each
+     * opponent exiles a card from their hand.", "exile all cards from your hand"), whichever sentence rule read it. Only when the card's
+     * abilities read that card memory; an ability that keeps its cards some other way (imprint) is left as it is. */
     private fun rememberLinkedExiles(ability: Ability): Ability {
         val instructions = when (ability) {
             is Ability.Activated -> ability.instructions

@@ -282,7 +282,7 @@ internal object Actions {
             val order = act.order(at.first, cause?.source, cards.map { it.id }, "Order, first on top")
             ArrayDeque((if (at.second == Changes.Position.Bottom) order else order.reversed()).map { id -> cards.first { it.id == id } })
         }
-        return moves.map { m -> if (m.to != Zone.Library || m.id in there) m else arranged[act.state.objOrThrow(m.id).owner to m.position]?.removeFirst() ?: m }
+        return moves.map { m -> if (m.to != Zone.Library || m.id in there) m else arranged[act.state.objOrThrow(m.id).owner to m.position]?.removeAt(0) ?: m }
     }
 
     /**

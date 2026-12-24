@@ -130,6 +130,7 @@ internal object Filters {
         NeoPhrases.noun(phrase)?.let { return it } // neo
         KhmPhrases.noun(phrase)?.let { return it } // khm
         IkoPhrases.noun(phrase)?.let { return it } // iko
+        HouPhrases.noun(phrase)?.let { return it } // hou
         // fdn chunk 08: "Kithkin spells and Soldier spells you cast": a spell of either kind (CR 601.2f)
         Fdn.X_SPELLS_AND_Y_SPELLS.matchEntire(phrase)?.let { m ->
             return ObjectFilter.Or(listOf(noun("${m.groupValues[1]} spells${m.groupValues[3]}") ?: return null, noun("${m.groupValues[2]} spells${m.groupValues[3]}") ?: return null))
@@ -660,7 +661,9 @@ internal object Filters {
         GTC_WITH_POWER_AT_MOST_VALUE.matchEntire(phrase)?.let { m ->
             // eld chunk 04c: "its" in the number is the object the filter tests ("… less than or equal to the number of cards in its controller's
             // graveyard")
-            val value = (if (m.groupValues[5] == "X") Value.Announced(name = "X") else Values.value(m.groupValues[5], its = Objects.Tested)) ?: return null
+            // hou chunk 05: "… less than or equal to this creature's power" (this object's number, not the tested one's)
+            val value = (if (m.groupValues[5] == "X") Value.Announced(name = "X") else Values.value(m.groupValues[5], its = Objects.Tested)
+                ?: HouPhrases.selfNumber(m.groupValues[5])) ?: return null
             val comparison = when {
                 m.groupValues[3] == "less" -> if (m.groupValues[4].isEmpty()) Comparison.Less else Comparison.AtMost
                 else -> if (m.groupValues[4].isEmpty()) Comparison.Greater else Comparison.AtLeast
@@ -715,7 +718,7 @@ internal object Filters {
             .let { CONTROLLED.matchEntire(it)?.groupValues?.get(1) ?: it }
             .substringBefore(" in your graveyard").substringBefore(" from a graveyard").substringBefore(" from your graveyard").substringBefore(" in a graveyard") // chunk 31, otj chunk 04, mkm chunk 09
             .substringBefore(" from graveyards").substringBefore(" blocking or blocked by ").substringBefore(" controlled by a player who ") // xln chunk 04
-            .substringBefore(" that's blocking ") /* snc chunk 05 */.substringBefore(" that has an Adventure").substringBefore(" you own in exile").substringBefore(" you don't own in exile") // woe chunk 08
+            .substringBefore(" that's blocking ") /* snc chunk 05 */.replace(Hou.THATS_STATUS_SUFFIX, "") /* hou chunk 06 */.substringBefore(" that has an Adventure").substringBefore(" you own in exile").substringBefore(" you don't own in exile") // woe chunk 08
         // chunk 31: "instant or sorcery card" is a card, "instant or sorcery spell" a spell
         if ((core.contains(" or ") || core.contains(", ")) && core.split(' ').last() in setOf("card", "spell")) return core.split(' ').last()
         // rvr chunk 04, lci chunk 10: "activated or triggered ability" (abilities on the Stack)
@@ -1853,6 +1856,7 @@ internal object Conditions {
         AfrPhrases.condition(text)?.let { return it } // afr
         StxPhrases.condition(text)?.let { return it } // stx
         DomPhrases.condition(text, self)?.let { return it } // dom
+        HouPhrases.condition(text)?.let { return it } // hou
         // vow chunk 06: "an Equipment named Groom's Finery is attached to a creature you control" (any such permanent, CR 201.2, 301.5)
         Vow.NAMED_IS_ATTACHED_TO.matchEntire(text)?.let { m ->
             val to = Filters.noun(m.groupValues[3]) ?: return@let
@@ -2346,9 +2350,11 @@ internal object Conditions {
             if (first != null && second != null) return Condition.And(listOf(Condition.Exists(first, atLeast = 1), Condition.Exists(second, atLeast = 1)))
         }
         // dsk chunk 04: "you control a Glimmer creature", "you don't control a Glimmer creature"
+        // hou chunk 04: a rest that isn't one noun is left to the rules below ("you control a Desert or there is a Desert card in your graveyard":
+        // two conditions, either one, CR 603.4)
         CONTROL_A_PHRASE.matchEntire(text)?.let { m ->
             // dsk chunk 09: "you control another creature with power 2 or less"; reaudit: "another Merfolk or an Island" as a noun reads it
-            val filter = Filters.noun((if (m.groupValues[2] == "another") "another " else "") + m.groupValues[3] + " you control") ?: return null
+            val filter = Filters.noun((if (m.groupValues[2] == "another") "another " else "") + m.groupValues[3] + " you control") ?: return@let
             val exists = Condition.Exists(filter, atLeast = 1)
             return if (m.groupValues[1].isEmpty()) exists else Condition.Not(exists)
         }

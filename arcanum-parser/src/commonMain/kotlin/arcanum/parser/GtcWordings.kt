@@ -161,7 +161,8 @@ internal object Gtc {
     val PUT_X_COUNTERS_POWER_OF_EXILED = Regex("""Put X (\S+) counters on target (.+?), where X is the power of the card you exiled\.""")
     // grn chunk 03: also "… to target player." (Gravitic Punch; a player, opponent, or player-or-planeswalker/battle target as [gtcRecipients] reads it)
     val TARGET_DEALS_DAMAGE_EQUAL_POWER = Regex("""Target (.+?) deals damage equal to its power to (any (?:other )?target|target (?:player|opponent)(?: or (?:planeswalker|battle))?)\.""")
-    val REMOVE_ALL_COUNTERS_FROM_TARGET = Regex("""Remove all (\S+) counters from target (.+)\.""")
+    // hou chunk 04: also "from it", "from that creature" and from this object ("target" kept in the second group)
+    val REMOVE_ALL_COUNTERS_FROM_TARGET = Regex("""Remove all (\S+) counters from (.+)\.""")
     val UNTAP_EACH = Regex("""Untap each (.+)\.""")
     val TARGET_PLAYER_DRAWS_AND_LOSES = Regex("""Target player draws (\w+) cards and loses (\d+) life\.""")
     // rvr chunk 03: also "the number of cards that player owns in exile"

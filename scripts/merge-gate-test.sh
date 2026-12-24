@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Tests the merge gate's train (scripts/merge-gate.sh): gates queued for the merge lock together, served by the one that
 # takes it, on a throwaway repository. Gradle's slot command is a stub (it notes each stage: the lanes in the merge it runs
-# on and its tasks; it fails while the merge holds a FAIL file, and sleeps while $SLOW holds
+# on and its tasks; it fails while the merge holds a FAIL file or the lane that $BREAKS names, and sleeps while $SLOW holds
 # seconds), and so is pgrep (no Kotlin daemon is ever stopped); HOME, the locks, the logs and the verify worktree are the
 # test's own, so the real gate, its lock and the build slots are never touched. A stage takes about 10 s (the gate looks
-# at a running build every 10 s), about 5 minutes in all; runs of different cases can go side by side. A failed run keeps
+# at a running build every 10 s), about 6 minutes in all; runs of different cases can go side by side. A failed run keeps
 # its folder (named at the end) for a look.
 # The cases version to sync test how the parser's conflicts are resolved (its VERSION, rules both sides added to a list),
 # in the gate and in set work's sync-master.sh (a set branch's worktree; its base snapshot is already master's, so no
 # snapshot is taken).
-#   scripts/merge-gate-test.sh [case...]    cases: two three conflict red crash stop old version version_other
-#                                           sentences sentences_version additions sync
+#   scripts/merge-gate-test.sh [case...]    cases: two three conflict red culprit culprit_own culprit_names crash stop
+#                                           old version version_other sentences sentences_version additions sync
 #                                           (default: all)
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -40,7 +40,7 @@ setup() { # setup <case>: the case's own folders, stubs and throwaway repository
     c=$root/$1
     mkdir -p "$c/home" "$c/bin" "$c/out" "$c/hooks"
     export HOME=$c/home ATW_LOCKS=$c/locks ATW_GATE_LOGS=$c/logs ATW_GATE_WORKTREE=$c/verify ATW_GRADLE_SLOT=$c/bin/slot
-    export STAGES=$c/stages SLOW=$c/slow PATH=$c/bin:$path0
+    export STAGES=$c/stages SLOW=$c/slow BREAKS=$c/breaks PATH=$c/bin:$path0
     git config --global user.name "Gate Test"
     git config --global user.email gate-test@example.invalid
     cat >"$c/bin/slot" <<'EOF'
@@ -50,6 +50,8 @@ lanes=$(find . -name 'lane-*' -not -path './.git/*' | sed 's|.*/lane-||; s|\..*|
 echo "$lanes | $*" >>"$STAGES"
 [ ! -s "$SLOW" ] || sleep "$(cat "$SLOW")"
 [ ! -e FAIL ] || { echo "org.example.LaneTest > breaks FAILED"; exit 1; }
+# $BREAKS: a lane, then what a build with it in the merge prints
+if [ -s "$BREAKS" ] && read -r lane line <"$BREAKS" && [[ " $lanes " == *" $lane "* ]]; then echo "$line"; exit 1; fi
 echo "BUILD SUCCESSFUL"
 EOF
     printf '#!/bin/sh\nexit 1\n' >"$c/bin/pgrep"
@@ -198,7 +200,8 @@ case_conflict() { # two chunks changing one line: the second goes back to run al
     check "the first ends as alone, the queue empty" eval 'ends_merged $won && drained'
 }
 
-case_red() { # the checks fail together: each runs alone; the good one merges, the bad one fails as before the train
+case_red() { # the checks fail together on a test neither lane changes, so which one broke it can't be told: each runs
+    # alone; the good one merges, the bad one fails as before the train
     setup red
     lane h core/lane-h.txt
     lane i core/lane-i.txt FAIL
@@ -218,6 +221,67 @@ case_red() { # the checks fail together: each runs alone; the good one merges, t
          tail -2 "$c/out/i" | head -1 | grep -q "^merge-gate: master untouched (" &&
          tail -1 "$c/out/i" | grep -qx "merge-gate: total [0-9]*m [0-9]*s"'
     check "h ends as alone, the queue empty" eval 'ends_merged h && drained'
+}
+
+pointed() { # pointed <own|other> <what the build prints, %s: the lane>: three lanes queued together, whose checks fail on
+    # what only one of them changes, the serving gate's own request or another one's: the other two merge together first,
+    # then that one runs alone. Sets server (the serving gate's pid), bad (that lane) and good (the others)
+    local name whose
+    bad= good=()
+    for name in r s t; do lane $name core/lane-$name.txt "core/src/Lane${name^}Test.kt"; done
+    echo 6 >"$SLOW"
+    hold
+    for name in r s t; do gate $name --light --extra ":core:jvmTest"; done
+    check "all three queued" until_true 20 queued 3
+    let_go
+    check "the serving gate's check started" until_true 30 test -s "$STAGES"
+    server=$(cut -d' ' -f1 "$ATW_LOCKS"/merge-queue/*/claim 2>/dev/null | head -1)
+    for name in r s t; do
+        if [ "${pid[$name]}" = "$server" ]; then whose=own; else whose=other; fi
+        if [ -z "$bad" ] && [ $whose = "$1" ]; then bad=$name; else good+=("$name"); fi
+    done
+    # shellcheck disable=SC2059 # the lane goes into the text
+    printf "$bad $2\n" "${bad^}" >"$BREAKS"
+    rm -f "$SLOW"
+    await r s t
+    check "that one exits 5, the others 0" eval 'exits $bad 5 && exits ${good[0]} 0 && exits ${good[1]} 0'
+    check "only the others in master, one merge commit each, pushed" eval \
+        'in_master ${good[0]} && in_master ${good[1]} && ! in_master $bad && first_parents 2 && pushed'
+    check "checked together, then the others together, then that one alone on master with them" lanes_tested "r s t" "${good[*]}" "r s t"
+    for name in r s t; do
+        check "$name's gate says who broke what" said $name "the checks failed on the 3 merges together, and only Merge branch 'lane/$bad' changes what failed (core/src/Lane${bad^}Test.kt)"
+    done
+    check "the others end as alone" eval 'ends_merged ${good[0]} && ends_merged ${good[1]}'
+    check "that one ends as a gate whose check failed, the queue empty" eval \
+        'tail -2 "$c/out/$bad" | head -1 | grep -q "^merge-gate: master untouched (" && tail -1 "$c/out/$bad" | grep -qx "merge-gate: total [0-9]*m [0-9]*s" && drained'
+}
+case_culprit() { # a failed test only another gate's request changes
+    setup culprit
+    pointed other "Lane%sTest[jvm] > reads()[jvm] FAILED"
+    check "the serving gate went on with the other one" eval 'grep -h "serves the 2 requests" "$c/out/${good[0]}" | grep -qF "the gate of pid $server "'
+}
+case_culprit_own() { # a compile error in a file only the serving gate's own request changes: another gate serves the others
+    setup culprit_own
+    pointed own "e: file://$ATW_GATE_WORKTREE/core/src/Lane%sTest.kt:3:5 Unresolved reference 'read'."
+    check "another gate served the others" eval 'grep -qh "serves the 2 requests" "$c/out/${good[0]}" && ! grep -h "serves the 2 requests" "$c/out/${good[0]}" | grep -qF "the gate of pid $server "'
+}
+case_culprit_names() { # whom a failed stage's log points at: the only request changing a file that it names
+    setup culprit_names
+    points() { # points <answer, nothing when it can't be told> <line of the log>...
+        printf '%s\n' "${@:2}" >"$c/log"
+        [ "$(printf '%s\n' "0 core/src/Both.kt" "1 core/src/Both.kt" "0 core/src/AlphaTest.kt" "1 core/src/BetaTest.kt" "1 core/src/Gamma.kt" "0 docs/features/table.md" |
+            python3 "$here/scripts/lib/train-culprit.py" "$c/log" /verify)" = "$1" ]
+    }
+    local wrong=("* What went wrong:" "Execution failed for task ':checkFeatureCatalog' (registered in build file 'build.gradle.kts').")
+    check "a failed test" points "1 core/src/BetaTest.kt" "BetaTest[jvm] > reads()[jvm] FAILED"
+    check "a failed test on Kotlin/Wasm" points "1 core/src/BetaTest.kt" "org.example.BetaTest.reads[wasmJs, node] FAILED"
+    check "a failed test of a file it changes" points "1 core/src/Gamma.kt" "org.example.GammaTest > reads FAILED"
+    check "a compile error" points "0 core/src/AlphaTest.kt" "e: file:///verify/core/src/AlphaTest.kt:3:5 Unresolved reference 'read'."
+    check "the catalog check, by the page's name" points "0 docs/features/table.md" "${wrong[@]}" "> TBL-001 is defined in both table.md and zones.md" "* Try:"
+    check "not a file both change" points "" "e: file:///verify/core/src/Both.kt:3:5 Unresolved reference 'read'."
+    check "not a test neither changes" points "" "org.example.OtherTest > reads FAILED"
+    check "not two requests" points "" "AlphaTest[jvm] > reads()[jvm] FAILED" "BetaTest[jvm] > reads()[jvm] FAILED"
+    check "not a compiler's crash, which names its own files" points "" "* What went wrong:" "Execution failed for task ':core:compileKotlinJvm'." "> at Gamma.kt:12" "* Try:"
 }
 
 case_crash() { # the serving gate is killed mid-check: the other gate notices and runs its own request
@@ -464,7 +528,8 @@ case_sync() { # sync-master.sh merging master into a set branch: a clash on VERS
         ! git -C "$c/set-mno" merge-base --is-ancestor master HEAD && [ -z "$(git -C "$c/set-mno" status --porcelain)" ] && ! grep -q "^Resolved" "$out-mno"'
 }
 
-all=(two three conflict red crash stop old version version_other sentences sentences_version additions sync)
+all=(two three conflict red culprit culprit_own culprit_names crash stop old version version_other sentences sentences_version
+    additions sync)
 cases=("$@")
 [ $# -gt 0 ] || cases=("${all[@]}")
 for name in "${cases[@]}"; do

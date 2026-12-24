@@ -30,9 +30,11 @@
 # once what each one's own merge calls for (the checks above, each distinct --extra once: one full gate among them
 # brings the jvm, android, web and e2e stages), and if all pass moves master to the last merge and writes each
 # request's result into the queue. A gate whose request another one served prints the lines written for it and
-# exits with its result, as if it had run alone. When the checks fail together, each request runs alone, as before the
-# train: the serving gate's own at once, every other one by its own gate. A request whose gate stops (TaskStop, Ctrl-C,
-# a timeout) before master moves never lands, as before the train: the others are merged and checked again without it.
+# exits with its result, as if it had run alone. When the checks fail together and the failure points at one request (see
+# culprit), the others are merged and checked again without it, and it runs alone. When it doesn't, each request runs
+# alone, as before the train: the serving gate's own at once, every other one by its own gate. A request whose gate stops
+# (TaskStop, Ctrl-C, a timeout) before master moves never lands, as before the train: the others are merged and checked
+# again without it.
 # A gate killed while serving leaves the requests to their own gates, which wait on for the lock (the killed gate's
 # builds hold it until they end). Copies of this script from before the train only take the lock, and work alongside.
 # Environment: ATW_GATE_WORKTREE (default ~/projects/atw-wt/merge-gate-<repository folder>), ATW_GATE_LOGS (default
@@ -152,19 +154,21 @@ orphaned() { # when the gate serving the request has stopped without its result 
     say "the gate serving this request (pid $server) stopped before its end: this gate runs it itself"
     shown=$(wc -l <"$log")
 }
-until flock -w 10 7; do
+take() { # waits for the merge lock; with it this gate serves its own request, and the others queued that can go with it
+    until flock -w 10 7; do
+        answered
+        flush
+        orphaned
+    done
     answered
     flush
     orphaned
-done
-answered
-flush
-orphaned
-# This gate has the lock: it serves its own request, and the others queued that can go with it.
-serving=1
-rm -f "$req/claim"
-base=$(git rev-parse refs/heads/master)
-if git merge-base --is-ancestor "$tip_sha" "$base"; then say "$tip is already in master"; exit 0; fi
+    serving=1
+    rm -f "$req/claim"
+    base=$(git rev-parse refs/heads/master)
+    if git merge-base --is-ancestor "$tip_sha" "$base"; then say "$tip is already in master"; exit 0; fi
+}
+take
 
 fresh() { # the verify worktree at master: detached, kept between runs (its build outputs make the next run incremental)
     git worktree prune
@@ -331,6 +335,7 @@ PY
 
 slot=${ATW_GRADLE_SLOT:-$wt/arcanum-tools/set-work/bin/gradle-slot.sh}
 n=0
+broke= # the log of the stage that failed last
 # Over a long gate the gate's own Kotlin daemon can outgrow its heap and spend its time collecting garbage: a
 # compile hung on it for 1h40m, another failed "GC overhead limit exceeded" (2026-12-15, three set lanes at once);
 # 5 GB ran out compiling the whole parser and engine test suites while set lanes built (2026-12-22), so 7 GB.
@@ -425,6 +430,7 @@ stage() { # stage <name> <gradle arguments...>: fails (after saying why) when th
     local waited; waited=$(sed -n 's/^gradle-slot: waited \([0-9]*\)s.*/\1/p' "$out" | head -1)
     say "[$name] $([ $rc = 0 ] && echo passed || echo "FAILED (exit $rc)") in $(( (SECONDS - t0) / 60 ))m $(( (SECONDS - t0) % 60 ))s${waited:+ (${waited}s of it waiting for a build slot)}"
     [ $rc = 0 ] && return 0
+    broke=$out
     {
         echo "---- $out (failed tests and Gradle's reason; the whole log is there)"
         grep -E ' FAILED$|^e: ' "$out" | grep -v '^> Task' | head -40
@@ -484,6 +490,29 @@ failed() { # this gate's own merge failed a check
     say "total $(( (SECONDS - begin) / 60 ))m $(( (SECONDS - begin) % 60 ))s"
     exit 5
 }
+# Which request broke the checks they all failed together: the only one whose own merge changes a file the failure names,
+# by a failed test (its file, or the one it tests), a compile error or a check of the repository's own; its place in B and
+# those files. Fails when that can't be told, or more than one could be it (scripts/lib/train-culprit.py). It is a guess:
+# about one failure in five names such a file at all, most are old tests that none of the merges changed. A wrong guess
+# costs one more run and merges nothing untested, as the others and the one left out all still have to pass.
+culprit() {
+    local i
+    for i in "${!B[@]}"; do git diff --name-only "${C[$i]}" "${C[$((i + 1))]}" | sed "s/^/$i /"; done |
+        python3 "$gate_lib/train-culprit.py" "$broke" "$wt" 2>>"$log"
+}
+aside() { # this gate's own request broke the checks: the lock goes to the others' gates, one of which serves the rest of
+    # them together, and this gate waits for it again, to run alone
+    local dir
+    for dir in "${claimed[@]}"; do rm -f "$dir/claim"; done
+    : >"$req/alone"
+    claimed=() B=("$req")
+    logs
+    serving=
+    shown=$(wc -l <"$log")
+    flock -u 7
+    sleep 2 # those waiting for the lock get it first
+    take
+}
 
 # Every check passed: master moves to exactly the tested commit, through the checkout that has master checked out (so
 # its files follow), or directly when none has. Not while the gate of a request in the batch has stopped (TaskStop,
@@ -533,8 +562,18 @@ while :; do
             if waiting "$dir"; then kept+=("$dir"); else say "${msg_of[$dir]} is left out: its gate has stopped; the others are merged again without it and checked again"; fi
         done
         B=("${kept[@]}")
+    elif [ ${#B[@]} = 1 ]; then
+        failed
+    elif read -r at files < <(culprit); then
+        say "the checks failed on the ${#B[@]} merges together, and only ${msg_of[${B[$at]}]} changes what failed ($files): the others are merged again without it and checked again, and it runs alone"
+        if [ "$at" = 0 ]; then
+            aside
+        else
+            back "${B[$at]}"
+            unset "B[$at]"
+            B=("${B[@]}")
+        fi
     else
-        [ ${#B[@]} -gt 1 ] || failed
         # Which merge broke them is unknown: each request runs alone, as before the train.
         say "the checks failed on the ${#B[@]} merges together: each request runs alone now, as before the train, the serving gate's (pid $$) first, the others each by its own gate"
         for dir in "${B[@]:1}"; do back "$dir"; done

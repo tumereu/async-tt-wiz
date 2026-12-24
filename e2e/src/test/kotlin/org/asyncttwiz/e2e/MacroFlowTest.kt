@@ -150,11 +150,12 @@ class MacroFlowTest : E2e() {
         waitUntil("the question answered") { alice.macros()?.recording?.ask == null }
     }
 
-    /** A game of [loop]: Alice holds its cards and three Shards (each pays {1} once); Bob's deck [bob]. */
-    private fun start(loop: Loop, bob: List<Pair<TestCard, Int>> = listOf(TestCards.glimmer to 40), bobNeeds: List<String> = emptyList()) {
+    /** A game of [loop]: Alice holds its cards and three Shards (each pays {1} once); Bob's deck [bob], and whether his phone assumes her passes ([bobAssumes]). */
+    private fun start(loop: Loop, bob: List<Pair<TestCard, Int>> = listOf(TestCards.glimmer to 40), bobNeeds: List<String> = emptyList(),
+        bobAssumes: AssumeResolves = AssumeResolves.Always) {
         val cards = loop.cards + listOfNotNull(loop.land)
         startGame(TestDeck("${loop.name} loop", cards.map { it to 4 } + (TestCards.shard to 40 - 4 * cards.size)), TestDeck("Bob's", bob),
-            aliceSettings = PlaySettings(assume = AssumeResolves.Always), bobSettings = PlaySettings(assume = AssumeResolves.Always),
+            aliceSettings = PlaySettings(assume = AssumeResolves.Always), bobSettings = PlaySettings(assume = bobAssumes),
             deal = { a, b -> cards.all { it.name in hand(a) } && hand(a).count { it == TestCards.shard.name } >= 3 && bobNeeds.all { it in hand(b) } })
         bothOpen()
         bothKeep(bobAway = false)
@@ -376,23 +377,24 @@ class MacroFlowTest : E2e() {
         assertFalse(alice.refusalSeen, "no refusal: ${alice.shownTexts}")
     }
 
-    /** Bob's Glimmer at the point of Alice's repeat he stands at, in [round] of 2: her later rounds are taken back, and her bar says where he responded. */
+    /** Bob's Glimmer at the point of Alice's repeat he stands at, in [round] of 2: her later rounds are taken back, and her bar says where he responded. Nobody plays along: it stays on the Stack. */
     private fun bobResponds(round: Int) {
         val stop = bobStands("Bob at a point of round $round")
         assertEquals(round, stop.event.macro!!.round)
         val acted = bob.game!!.send(listOf(Input.Cast(bob.me, bob.hand(TestCards.glimmer.name).first())))
         assertTrue(acted !is GameDevice.Acted.Refused, "Bob acted: $acted")
-        waitUntil("the rounds after his point taken back on Alice's table", timeoutSeconds = 90, along = listOf(bob)) {
+        waitUntil("the rounds after his point taken back on Alice's table", timeoutSeconds = 90) {
             alice.engine { device.session.events.none { it.id == stop.event.id || it.macro?.end != null } }
         }
-        waitUntil("Alice told where Bob responded", along = listOf(bob)) { alice.shows(hasContentDescription("${bob.name} responded in round $round of 2")) }
+        waitUntil("Alice told where Bob responded") { alice.shows(hasContentDescription("${bob.name} responded in round $round of 2")) }
     }
 
     // HIS-297, STK-252, STK-282 (owner, 2026-12-24): Bob responds in the first round of Alice's repeat and takes it back with Undo: her rounds stand again, on
     // the server and on her table, nobody asked. He responds again and lets it resolve; once Alice has finished that round by hand her bar offers the
     // round left, "Repeat 1 more", which makes it
     @Test fun aResponseUndoneThenTheRestRepeated() {
-        start(persist, bobNeeds = listOf(TestCards.glimmer.name))
+        // His phone doesn't assume her passes: his Glimmer would resolve at once and show him a card, which only she may let him take back (HIS-087)
+        start(persist, bobNeeds = listOf(TestCards.glimmer.name), bobAssumes = AssumeResolves.Never)
         castLoop(persist)
         record(persist)
         waitUntil("everything of Bob's on the server") { bob.engine { device.session.pending.isEmpty() } }
@@ -408,10 +410,10 @@ class MacroFlowTest : E2e() {
         bobResponds(1)
         waitUntil("Undo offered") { bob.engine { device.undoTarget() } == point.event.parentId }
         bob.tap("Undo")
-        waitUntil("her rounds back on the server and her table", along = listOf(bob)) { alice.engine { device.session.head } == head && alice.life() == life }
-        waitUntil("her bar as before the response", along = listOf(bob)) { alice.shows(hasContentDescription("Repeated 2 times")) }
+        waitUntil("her rounds back on the server and her table") { alice.engine { device.session.head } == head && alice.life() == life }
+        waitUntil("her bar as before the response") { alice.shows(hasContentDescription("Repeated 2 times")) }
         assertNull(alice.engine { device.request }, "Alice isn't asked")
-        waitUntil("Bob at that point again", along = listOf(alice)) { (bob.status as? GameDevice.Status.Stopped)?.event?.id == point.event.id }
+        waitUntil("Bob at that point again") { (bob.status as? GameDevice.Status.Stopped)?.event?.id == point.event.id }
         // Again, for good: his Glimmer resolves
         bobResponds(1)
         assertFalse(alice.showsText("Repeat 1 more"), "his response first, and the round")
@@ -422,6 +424,7 @@ class MacroFlowTest : E2e() {
         val one = alice.life()
         assertEquals(before + persist.gain, one, "one round's")
         alice.text("Repeat 1 more").performClick()
+        waitUntil("the round left begun") { alice.macros()?.run?.rounds == 1 }
         assertEquals("Repeated 1 time", repeatEnded())
         assertEquals(one + persist.gain, alice.life())
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")

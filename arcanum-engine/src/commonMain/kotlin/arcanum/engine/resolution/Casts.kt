@@ -86,19 +86,22 @@ internal object Casts {
         // something done for "if you don't cast it", CR 608.2c)
         if (faces != null && faces.isEmpty() && !fused) return null
         if (act.state.obj(id) == null) return null
+        val mark = act.recorder.changes.size
+        /** Nor one that can't be cast or played after all (its targets, its mana, CR 601.2c, 601.2h, 734.1). */
+        fun nothing(): ObjectId? = null.also { act.recorder.rollback(mark) }
         act.show(caster, listOf(id), public = true)
-        val c = act.view()[id]?.characteristics ?: return null
+        val c = act.view()[id]?.characteristics ?: return nothing()
         if (c.isType(CardType.Land)) {
             // CR 305.1: a land is played, not cast
-            if (effect.how != PlayKind.Play) return null
+            if (effect.how != PlayKind.Play) return nothing()
             // CR 305.2a-b, 305.3: playing a land during a resolution counts as a land play; ignored on another player's turn or with no
             // land plays left; bro sweep: nor when an effect says the player can't play that land ("can't play land cards from exile",
             // CR 101.2), as for any land play
             val turn = act.state.turn
             val played = turn.landsPlayed[caster] ?: 0
             val snap = arcanum.engine.casting.Snapshot(act.state, viewOf = { act.view() })
-            if (turn.active != caster || played >= arcanum.engine.casting.Legality.landPlays(snap, caster)) return null
-            if (arcanum.engine.casting.Legality.cantPlayLandBy(snap, caster, id)) return null
+            if (turn.active != caster || played >= arcanum.engine.casting.Legality.landPlays(snap, caster)) return nothing()
+            if (arcanum.engine.casting.Legality.cantPlayLandBy(snap, caster, id)) return nothing()
             act.record(arcanum.engine.change.Changes.step(act.state, turn.copy(landsPlayed = turn.landsPlayed + (caster to played + 1))))
             Actions.move(act, scope.cause, listOf(PlannedMove(id, Zone.Battlefield, controller = caster, meanings = listOf(Meaning.PlayedLand))))
             return null
@@ -112,7 +115,7 @@ internal object Casts {
             else -> p
         } }) }
         return arcanum.engine.casting.Casting.castByEffect(act, caster, id, effect.withoutPaying, cost, effect.transformed, effect.manaAsAnyType,
-            effect.costChange, onlyFaces = faces, keyword = effect.keyword, fusedAllowed = fused)
+            effect.costChange, onlyFaces = faces, keyword = effect.keyword, fusedAllowed = fused) ?: nothing()
     }
 
     /** cr 03: whether [id], a split card with fuse in [caster]'s hand, may be cast with both halves by this effect (CR 702.102a): the fused

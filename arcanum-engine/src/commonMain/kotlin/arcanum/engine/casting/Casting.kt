@@ -221,13 +221,19 @@ internal object Casting {
         val snap = Snapshot(act.state)
         // CR 712.8a: cast transformed, a transforming double-faced card is its back face (a Siege, CR 310.12b)
         val castTransformed = transformed && o.definition.layout == arcanum.api.Layout.Transform && o.definition.faces.size > 1
+        /** Whether a rule stops them casting it as its [face] (CR 601.3, [Legality.cantCastByEffect]). A host's log says why: they aren't told of a half or a cost that isn't offered. */
+        fun stopped(face: Int, choosesX: Boolean): Boolean {
+            val why = Legality.cantCastByEffect(snap, player, card, face, choosesX) ?: return false
+            val f = o.definition.faces.getOrNull(face)
+            if (f != null && arcanum.api.CardType.Land !in f.types) act.recorder.notes += "${f.name} isn't offered to cast: $why"
+            return true
+        }
         // reaudit fixes 02: an effect for some spells only is held to the faces that make one ([onlyFaces], CR 601.3e)
-        val faces = (if (castTransformed) listOf(1) else Legality.castableFaces(o)).filter { Legality.cantCastByEffect(snap, player, card, it) == null }
-            .filter { onlyFaces == null || it in onlyFaces }
+        val faces = (if (castTransformed) listOf(1) else Legality.castableFaces(o)).filter { onlyFaces == null || it in onlyFaces }.filter { !stopped(it, choosesX = true) }
         // cr 03, CR 702.102a: a split card with fuse cast from its caster's hand may be cast with both halves when the effect allows that spell
         // ([fusedAllowed]: its mana value the halves' combined, CR 709.4d)
         val fusable = fusedAllowed && !castTransformed && o.zone == Zone.Hand && o.owner == player && Legality.fusable(o) &&
-            o.definition.faces.indices.all { Legality.cantCastByEffect(snap, player, card, it) == null }
+            Legality.cantCastFusedByEffect(snap, player, card)?.also { act.recorder.notes += "${fusedName(o)} isn't offered to cast: $it" } == null
         if (faces.isEmpty() && !fusable) return null
         // fin: "mana of any type can be spent to cast that spell" (CR 609.4b)
         val terms = arcanum.api.Mechanic.MayPlay(o.zone, PlayKind.Cast, cost = cost, withoutPaying = withoutPaying && cost == null,
@@ -257,6 +263,10 @@ internal object Casting {
             val name = if (way.fused) fusedName(o) else o.definition.faces[way.face].name
             listOf(Offered(name, manaCostToCast(snap, card, way), way, null)) + (if (withoutPaying || cost != null) emptyList() else alternativesToCast(snap, player, card, way))
                 .map { (label, by) -> Offered(name, label, way.copy(alternative = by.first.origin), by.second) }
+        }.filter { offered ->
+            // CR 107.3b: they choose an X only when what they pay has one; without it a rule may prohibit the spell (CR 601.3a)
+            val pays = offered.alternative?.cost ?: cost
+            offered.way.fused || !stopped(offered.way.face, choosesX = if (pays == null) !withoutPaying else Costs.mentionsX(listOf(Costs.Contribution("paid", pays))))
         }
         // Of several, only those the spell can be cast in are offered (CR 601.2c, 601.2h, 608.2d): they can't take the choice back, and in another the spell wouldn't be cast
         val open = if (ways.size == 1) ways else ways.filter { offered ->
@@ -293,7 +303,7 @@ internal object Casting {
             val plan = Plan(act.state, c)
             val q = plan.next()
             // isd: an unpayable cost (CR 118.6) can't be paid either
-            (plan.blocker(q) ?: plan.unpayable)?.let { why -> return blocked(why) }
+            (plan.blocker(q) ?: plan.unpayable ?: prohibited(plan))?.let { why -> return blocked(why) }
             if (q == null) break
             if (q is Question.Pay) {
                 // CR 118.3: a cost that can't be paid isn't: the spell then can't be cast, or not with the kicker or the X they said
@@ -315,8 +325,8 @@ internal object Casting {
             if (ahead is Ways.None) return blocked(ahead.why)
             val answer = act.ask { id ->
                 val d = plan.decision(q, id)
-                // An optional cost whose mana isn't there can only be declined, as one with too few objects ([Decision.May.payable], CR 601.2b, 601.2h)
-                if (d is Decision.May && q is Question.OptionalCost && d.payable && look(act.state, here.copy(choices = Answers.apply(plan, q, Answer.YesNo(true)))) is Ways.None)
+                // An optional cost whose mana isn't there can only be declined, as one with too few objects ([Decision.May.payable], CR 601.2b, 601.2h); a splice cost too (CR 702.47a)
+                if (d is Decision.May && (q is Question.OptionalCost || q is Question.Splice) && d.payable && look(act.state, here.copy(choices = Answers.apply(plan, q, Answer.YesNo(true)))) is Ways.None)
                     d.copy(payable = false) else d
             }
             another = { ahead == Ways.Known }
@@ -341,15 +351,14 @@ internal object Casting {
 
     /**
      * Whether the spell an effect casts can still be cast from [start] on (CR 601.2c, 601.2h, 118.3): with [Answers.tries] of each question still to come, in every combination, until
-     * one gets to the end; the others end blocked ([Plan.blocker], [Plan.slotWithoutTargets]) or at mana that can't be paid. At most [MAX_LOOKS] are tried.
+     * one gets to the end; the others end blocked ([Plan.blocker], [Plan.slotWithoutTargets]), prohibited (CR 601.2e) or at mana that can't be paid. At most [MAX_LOOKS] are tried.
      */
     private fun look(state: arcanum.engine.state.GameState, start: Continuation.Announcing): Ways {
         var looks = 0
-        fun from(c: Continuation.Announcing): Ways {
+        fun from(plan: Plan): Ways {
             looks++
-            val plan = Plan(state, c)
             val q = plan.next()
-            (plan.blocker(q) ?: plan.unpayable ?: plan.slotWithoutTargets(q))?.let { return Ways.None(it) }
+            (plan.blocker(q) ?: plan.unpayable ?: plan.slotWithoutTargets(q) ?: prohibited(plan))?.let { return Ways.None(it) }
             if (q == null) return Ways.Known
             if (q is Question.Pay) return if (mayPay(plan, q)) Ways.Known else Ways.None(NO_MANA, mana = true)
             // No target or object is tried where the mana isn't there whatever is still chosen (CR 601.2h), as for a cast with priority
@@ -358,6 +367,7 @@ internal object Casting {
             var why = NO_ANSWER
             var mana = false
             var unsure = false
+            var rest = tries.rest
             for (answer in tries.answers) {
                 if (looks >= MAX_LOOKS) return Ways.Unsure
                 val choices = try { Answers.apply(plan, q, answer) } catch (refused: IllegalArgumentException) {
@@ -365,25 +375,38 @@ internal object Casting {
                     why = refused.message ?: why
                     continue
                 }
-                when (val ways = from(c.copy(choices = choices))) {
+                val then = Plan(state, plan.c.copy(choices = choices))
+                // Nor is a bigger X, once it asks more of something than there is, or one's own mana isn't there at the best that can come of the rest
+                if (tries.rising && !arcanum.engine.Options.mayPayAnnounced(then)) {
+                    val more = then.tooMuchAnnounced
+                    if (why == NO_ANSWER) why = then.blocker()?.takeIf { more } ?: NO_MANA
+                    mana = mana || !more
+                    rest = Answers.Tries.Rest.None
+                    break
+                }
+                when (val ways = from(then)) {
                     Ways.Known -> return ways
                     Ways.Unsure -> unsure = true
                     is Ways.None -> {
                         why = ways.why
                         mana = mana || ways.mana
-                        if (ways.mana && tries.rising) break
+                        // Unless a bigger one may cost less, or let more mana be spent on it (CR 106.6, 202.3e, 601.2f)
+                        if (ways.mana && tries.rising && !then.payableWithGaps) break
                     }
                 }
             }
-            val all = when (tries.rest) {
+            val all = when (rest) {
                 Answers.Tries.Rest.None -> true
                 Answers.Tries.Rest.More -> !mana
                 Answers.Tries.Rest.Open -> false
             }
             return if (all && !unsure) Ways.None(why, mana) else Ways.Unsure
         }
-        return from(start)
+        return from(Plan(state, start))
     }
+
+    /** Why the spell of [plan] can't be cast as it is proposed so far, or null: a rule prohibits it (CR 601.2e, 601.3a; [Legality.prohibitedAsProposed]). */
+    private fun prohibited(plan: Plan): String? = if (Legality.prohibitedAsProposed(plan)) PROHIBITED else null
 
     /** Whether the mana [q] asks of [plan]'s player for a spell an effect casts could be paid now (CR 118.3): with what they have, what their permanents make and the spell's
      * other ways. */
@@ -393,6 +416,7 @@ internal object Casting {
     /** How many questions and answers [look] looks at. */
     private const val MAX_LOOKS = 200
 
+    private const val PROHIBITED = "A rule prohibits casting it as proposed"
     private const val NO_MANA = "There isn't enough mana to cast it that way"
     private const val NO_ANSWER = "There is nothing to choose that works"
 

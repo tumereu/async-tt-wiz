@@ -33,6 +33,7 @@ import arcanum.engine.mana.Mana
 import arcanum.engine.query.Evaluator
 import arcanum.engine.state.Bindings
 import arcanum.engine.state.GameState
+import arcanum.engine.state.ManaUnit
 import arcanum.engine.state.NamedValue
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
@@ -208,13 +209,13 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     data class Spliceable(val card: ObjectId, val name: String, val mechanic: Mechanic.SpliceOnto, val instructions: Instructions)
 
     /**
-     * The cards that can be spliced onto this spell, in hand order (CR 702.47a): each only once (702.47b), not for a
-     * spell cast by an effect. One whose target slots share a name with the spell's or an earlier card's isn't offered
+     * The cards that can be spliced onto this spell, in hand order (CR 702.47a): each only once (702.47b), also onto one an
+     * effect casts (CR 608.2g). One whose target slots share a name with the spell's or an earlier card's isn't offered
      * (its targets couldn't be kept apart).
      */
     val spliceable: List<Spliceable> by lazy {
         // cr 03: a fused split spell too (CR 702.102b, 709.4d: an instant or sorcery spell when its halves are)
-        if (!isSpell || byEffect || overloaded) return@lazy emptyList()
+        if (!isSpell || overloaded) return@lazy emptyList()
         val e = plain.evaluator(player, self = itemId)
         val main = spellAbilities().flatMap { (it.ability as Ability.Spell).instructions.targets.map { t -> t.name } }.toMutableSet()
         plain.state.player(player).hand.filter { it != itemId }.mapNotNull { id ->
@@ -613,17 +614,79 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     }
 
     /**
-     * Whether the mana to pay may still fall with a choice not made yet (CR 601.2f comes after 601.2b-e; report KX8GYS):
-     * a question is still open before the payment, and the spell or ability has a reduction of its own (which may read its
+     * Whether the mana may be there with a choice not made yet though it isn't with what is chosen so far (CR 601.2f-h come after 601.2b-e; report KX8GYS):
+     * a question is still open before the payment, and it may cost less: the spell or ability has a reduction of its own (which may read its
      * targets or what its costs use: "costs {2} less if it targets a tapped creature", emerge, harmonize), any other object has a
      * reduction, whether it applies yet or not (its amount may read the target: "Equip abilities that target this creature cost
-     * {2} less", "costs {1} less for each target"), or another player may still assist (CR 702.132a). Which choice does it is for
-     * the caller to try.
+     * {2} less", "costs {1} less for each target"), or another player may still assist (CR 702.132a); or mana may then be spent on it that can't be yet
+     * ([manaMayOpen]). Which choice does it is for the caller to try.
      */
-    val costMayFall: Boolean get() {
-        if (!anyReduction) return false
+    val manaMayCome: Boolean get() {
+        if (!payableWithGaps) return false
         val q = next()
         return q != null && q !is Question.Pay
+    }
+
+    /** Whether the mana may be there with more chosen though it isn't now, so with a bigger X where it isn't with a smaller one: it may cost less ([anyReduction]), or more mana may be spent on it
+     * ([manaMayOpen]; CR 106.6, 202.3e, 601.2f). */
+    val payableWithGaps: Boolean get() = anyReduction || manaMayOpen
+
+    /** Whether what may be chosen for this depends on a value it announces ("target permanent with mana value X", "Sacrifice a creature with mana value X"), or whether it can be cast at all: with one
+     * value there may be nothing to choose, or a rule against it, where there isn't with another (CR 202.3e, 601.2b, c, e, h). */
+    val choicesByAnnounced: Boolean get() = targetsByAnnounced || prohibitedByAnnounced || total.parts.any { Costs.choosesByAnnounced(it.part) }
+
+    /** Whether what may be targeted depends on a value it announces, or that value can be too little for the targets asked ("X damage divided as you choose among one or two targets", CR 601.2d). How many
+     * targets it asks, or may have, otherwise only grows with it. */
+    private val targetsByAnnounced: Boolean get() = targetSlots().any { s ->
+        val none = Value.Fixed(0)
+        // With the least value it asks for none
+        val fromNone = s.slot.min == none || Costs.READS_ANNOUNCED in kotlinx.serialization.json.Json.encodeToString(Value.serializer(), s.slot.min)
+        Costs.READS_ANNOUNCED in written(s.slot.copy(min = none, max = s.slot.max.takeUnless { fromNone }, divided = s.slot.divided.takeUnless { fromNone }))
+    }
+
+    /** Whether a rule about some spells, or what lets this be cast now, may hold with one X and not with another: X counts in its mana value on the Stack (CR 202.3e, 601.3a). */
+    private val prohibitedByAnnounced: Boolean get() = isSpell && (permission?.first?.resultingSpell != null ||
+        snap.view.players[player]?.mechanics.orEmpty().any { it.mechanic is Mechanic.CantCast } ||
+        snap0Abilities().any { inst -> (inst.ability as? Ability.Static)?.let { it.condition != null && Mechanic.InstantSpeed in it.mechanics } == true })
+
+    /** Whether a value announced asks more of something than there is, where a bigger one only asks more of it ("Discard X cards", "Pay X life", "−X"): proof that no bigger one can be paid
+     * either (CR 118.3, 119.4, 601.2h, 606.6). */
+    val tooMuchAnnounced: Boolean get() = total.parts.any { Costs.growsWithAnnounced(it.part) && unpaid(it) != null }
+
+    /** Why the values announced can't be taken where others may be ([choicesByAnnounced]), or null when nothing says so before the rest is chosen. */
+    fun announcedRefusal(): arcanum.engine.AnnouncedRefusal? {
+        if (Legality.prohibitedAsProposed(this)) return arcanum.engine.AnnouncedRefusal.Prohibited
+        val next = next()
+        if (targetsByAnnounced && (untargeted(next) ?: slotWithoutTargets(next)) != null) return arcanum.engine.AnnouncedRefusal.Targets
+        return arcanum.engine.AnnouncedRefusal.Objects.takeIf { total.parts.any { kp -> Costs.choosesByAnnounced(kp.part) && unpaid(kp) != null } }
+    }
+
+    /** Whether the player has, or could make, mana that can't be spent on this with what is chosen so far but may be with more ([mayOpen]). */
+    val manaMayOpen: Boolean by lazy { Mana.limited(snap, player).any { !Mana.allowed(snap, player, it, itemId, total.hasX) && mayOpen(it) } }
+
+    /** Whether [unit] may be spent on this with what is still to be chosen (CR 106.6): its restriction reads some of that ("only to cast spells with mana value 4 or greater", "a kicked spell"), or it
+     * is for costs with {X} and one may still be added. An upper bound, as [mostFall]; an X already said counts as one that may yet be bigger. */
+    fun mayOpen(unit: ManaUnit): Boolean {
+        val e = snap.evaluator(player, self = unit.source)
+        return (!unit.onlyCostsWithX || total.hasX || undecidedCosts().any { Costs.mentionsX(listOf(Costs.Contribution("undecided", it))) }) &&
+            unit.restriction.let { r -> r == null || mayMatch(r) { e.matches(it, itemId) } }
+    }
+
+    /** The costs that what isn't chosen yet may add (CR 601.2b): the optional ones, those of cards that may be spliced onto it, what a mode costs more. */
+    private fun undecidedCosts(): List<Cost> = additionalCosts.filter { (inst, m) -> m.optional && optionalTimes(inst) == null }.map { it.second.cost } +
+        spliceable.filter { choices.costs[spliceKey(it.card)] == null }.map { it.mechanic.cost } +
+        (if (choices.names[MODES_ASKED] != null) emptyList() else instructions.modes?.options.orEmpty().mapNotNull { it.extraCost })
+
+    /** Whether this spell or ability may match [f] with what is still to be chosen: the parts of [f] that nothing chosen changes as it [matches] them now, any other maybe. */
+    private fun mayMatch(f: ObjectFilter, matches: (ObjectFilter) -> Boolean): Boolean = when {
+        fixedBeforeChoices(f) -> matches(f)
+        f is ObjectFilter.And -> f.all.all { mayMatch(it, matches) }
+        f is ObjectFilter.Or -> f.any.any { mayMatch(it, matches) }
+        // No spell is an ability
+        f is ObjectFilter.AbilityOf && isSpell -> false
+        // CR 202.3e: only an X changes it
+        f is ObjectFilter.ManaValue -> Costs.mentionsX(contributions) || matches(f)
+        else -> true
     }
 
     /** Whether any reduction exists that may come to apply, whatever is left to choose (the cheap checks first: most cards a player can't pay have
@@ -650,8 +713,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
 
     /**
      * The most the cost's mana can still fall by with what is known (CR 601.2f): every reduction that may come to apply, at its amount, or null when
-     * one can't be bounded (its amount reads a choice, another player may assist). A reduction whose filter reads nothing chosen and doesn't match
-     * this spell can't come to apply ([fixedBeforeChoices]: anything else may). An upper bound: a search may stop when even this doesn't pay (deny
+     * one can't be bounded (its amount reads a choice, another player may assist). A reduction whose filter this can't come to match ([mayMatch]) doesn't
+     * count, nor one that applies already by an amount that is fixed: it is in [total]. An upper bound: a search may stop when even this doesn't pay (deny
      * only with proof).
      */
     val mostFall: ManaCost? get() {
@@ -672,7 +735,10 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         snap.view.game.rules.forEach { applied ->
             val m = applied.mechanic as? Mechanic.CostChange ?: return@forEach
             if (m.change is CostChange.More) return@forEach
-            if (fixedBeforeChoices(m.what) && !snap.evaluator(applied.controller, self = applied.source, names = applied.names).matches(m.what, itemId)) return@forEach
+            val e = snap.evaluator(applied.controller, self = applied.source, names = applied.names)
+            if (!mayMatch(m.what) { e.matches(it, itemId) }) return@forEach
+            // As [changes] takes it off already (the spell's own are counted above)
+            if (applied.source != itemId && m.change.times is Value.Fixed && e.matches(m.what, itemId) && NextSpells.appliesTo(snap.state, applied.effect, e, itemId)) return@forEach
             if (!add(m.change)) return null
         }
         return ManaCost(symbols)
@@ -961,44 +1027,53 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
      * checked here.
      */
     fun blocker(next: Question? = next()): String? {
-        if (next is Question.Target && next.options.size < next.min) {
-            return "Not enough legal targets for ${next.slot.key}: ${next.options.size} of ${next.min}"
-        }
+        untargeted(next)?.let { return it }
         if (next is Question.Modes && !someModeWorks(next)) return "No mode can be chosen with what it needs (CR 700.2, 601.2c)"
         total.parts.forEach { kp ->
-            val part = kp.part
             // ecl: the parts after a choice not made yet may depend on it ("behold two creatures of that type")
-            if (part is CostPart.Choose && choices.names[part.bind] == null) return null
-            if (part is CostPart.OneOf) {
-                if (part.options.none { option -> Answers.payable(this, option.parts) }) return "None of ${labels(part)} can be paid"
-                return@forEach
-            }
-            // tdm: objects a cost names by a value still to be announced ("Sacrifice a creature you control with mana value X") are
-            // checked once it is (CR 601.2b before 601.2h)
-            val unannounced = instructions.announced.any { it !in choices.announced } &&
-                kotlinx.serialization.json.Json.encodeToString(CostPart.serializer(), part).contains("\"announced\"")
-            if (choices.names[OBJECTS + kp.key] == null && !unannounced) {
-                Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) }?.let { choice ->
-                    if (choice.options.size < choice.min) {
-                        return "Not enough to ${choice.text.lowercase()}: ${choice.options.size} of ${choice.min}"
-                    }
-                    // mh3 fixes: "with four or more card types among them": all the options together must have them
-                    choice.distinct?.let { d ->
-                        if (eval.distinct(d.quality, choice.options) < d.atLeast) return "Not ${d.atLeast} different ${d.quality} among them"
-                    }
-                    choice.total?.let { t ->
-                        val most = choice.options.sumOf { eval.property(t.property, it).coerceAtLeast(0) }
-                        if (most < eval.value(t.atLeast)) return "Their total ${t.property} can't reach ${eval.value(t.atLeast)}"
-                        // lci chunk 09: "with total mana value X": some of them must add up to exactly X
-                        if (t.exactly && Costs.exactSubset(choice.options, choice.min, eval.value(t.atLeast)) { eval.property(t.property, it) } == null)
-                            return "No choice adds up to a total ${t.property} of exactly ${eval.value(t.atLeast)}"
-                    }
-                }
-            }
-            if (!unannounced && !Answers.payable(this, listOf(part))) return "Can't pay ${Costs.describe(part)}"
+            if (kp.part is CostPart.Choose && choices.names[kp.part.bind] == null) return null
+            unpaid(kp)?.let { return it }
         }
         if (!distinctObjectsSuffice()) return "No object can pay two parts of the cost (CR 601.2h)"
         return null
+    }
+
+    /** Why the targets [next] asks can't be chosen (CR 601.2c), or null: too few are legal, or there is too little to divide among them (CR 601.2d). */
+    private fun untargeted(next: Question?): String? = when {
+        next !is Question.Target -> null
+        next.options.size < next.min -> "Not enough legal targets for ${next.slot.key}: ${next.options.size} of ${next.min}"
+        next.max != null && next.max < next.min -> "Too little to divide among the targets of ${next.slot.key}"
+        else -> null
+    }
+
+    /** Why the part [kp] of the cost can't be paid as far as it is known, or null. */
+    private fun unpaid(kp: KeyedPart): String? {
+        val part = kp.part
+        if (part is CostPart.OneOf) return if (part.options.none { option -> Answers.payable(this, option.parts) }) "None of ${labels(part)} can be paid" else null
+        // tdm: objects a cost names by a value still to be announced ("Sacrifice a creature you control with mana value X") are
+        // checked once it is (CR 601.2b before 601.2h)
+        val unannounced = instructions.announced.any { it !in choices.announced } &&
+            Costs.READS_ANNOUNCED in kotlinx.serialization.json.Json.encodeToString(CostPart.serializer(), part)
+        if (unannounced) return null
+        if (choices.names[OBJECTS + kp.key] == null) {
+            Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) }?.let { choice ->
+                if (choice.options.size < choice.min) {
+                    return "Not enough to ${choice.text.lowercase()}: ${choice.options.size} of ${choice.min}"
+                }
+                // mh3 fixes: "with four or more card types among them": all the options together must have them
+                choice.distinct?.let { d ->
+                    if (eval.distinct(d.quality, choice.options) < d.atLeast) return "Not ${d.atLeast} different ${d.quality} among them"
+                }
+                choice.total?.let { t ->
+                    val most = choice.options.sumOf { eval.property(t.property, it).coerceAtLeast(0) }
+                    if (most < eval.value(t.atLeast)) return "Their total ${t.property} can't reach ${eval.value(t.atLeast)}"
+                    // lci chunk 09: "with total mana value X": some of them must add up to exactly X
+                    if (t.exactly && Costs.exactSubset(choice.options, choice.min, eval.value(t.atLeast)) { eval.property(t.property, it) } == null)
+                        return "No choice adds up to a total ${t.property} of exactly ${eval.value(t.atLeast)}"
+                }
+            }
+        }
+        return if (Answers.payable(this, listOf(part))) null else "Can't pay ${Costs.describe(part)}"
     }
 
     /**
@@ -1042,12 +1117,15 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
 
     /**
      * CR 700.2a, 601.2b: a mode that couldn't choose its targets (a slot needing targets with too few legal ones) can't be chosen.
-     * A slot whose options can't be judged yet (it reads a value announced later) doesn't rule the mode out.
+     * A slot whose options can't be judged yet (it reads a value announced later) doesn't rule the mode out: "target creature with mana value X or less" is chosen before X is (CR 601.2b).
      */
-    private fun modeWithoutTargets(mode: arcanum.api.Mode): Boolean = mode.instructions.targets.any { slot ->
-        slot.perPlayer == null && (slot.onlyIf?.let { holdsAsCast(it) } ?: true) && runCatching {
-            targetQuestion(SlotOf(slot.name, slot, null), null)?.let { it.options.size < it.min } ?: false
-        }.getOrDefault(false)
+    private fun modeWithoutTargets(mode: arcanum.api.Mode): Boolean {
+        val open = !xOnlyZero() && ((instructions.announced + mode.instructions.announced).any { it !in choices.announced } || Costs.mentionsX(contributions) && "X" !in choices.announced)
+        return mode.instructions.targets.any { slot ->
+            slot.perPlayer == null && !(open && Costs.READS_ANNOUNCED in written(slot)) && (slot.onlyIf?.let { holdsAsCast(it) } ?: true) && runCatching {
+                targetQuestion(SlotOf(slot.name, slot, null), null)?.let { it.options.size < it.min } ?: false
+            }.getOrDefault(false)
+        }
     }
 
     /** For modes of which one may be chosen: whether some available mode leaves the next question answerable. */
@@ -1063,18 +1141,21 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     /**
      * Why a target slot still to come can't have its targets whatever is chosen before it (CR 601.2c), or null: too few are legal, or they can't be chosen together. Only of
      * slots that read neither the targets of an earlier slot nor a value not announced yet (those are seen as they come, [blocker]), once the modes and the optional
-     * costs are chosen ([next] is past them) and when several slots are left ([blocker] sees a single one).
+     * costs are chosen ([next] is past them). A single slot that is [next] itself is left to [blocker].
      */
     fun slotWithoutTargets(next: Question?): String? {
         if (next == null || next.stage == AnnounceStage.Modes) return null
         val open = targetSlots().filter { it.key !in choices.targets }
-        if (open.size < 2) return null
+        if (open.isEmpty() || open.size == 1 && next is Question.Target) return null
         val announced = instructions.announced.all { it in choices.announced } && (!Costs.mentionsX(contributions) || "X" in choices.announced)
         for (s in open) {
+            val reads = written(s.slot)
+            if (!announced && Costs.READS_ANNOUNCED in reads || open.any { it.key != s.key && isAboutSlot(reads, it.slot.name) }) continue
+            // One for each of several players: each is asked in turn (CR 601.2c)
+            s.slot.perPlayer?.let { f -> snap.state.playersFrom(player).filter { eval.matches(f, it) }.forEach { p -> untargeted(targetQuestion(s, p))?.let { return it } } }
             if (s.slot.perPlayer != null) continue
-            val reads = written(s)
-            if (!announced && "\"announced\"" in reads || open.any { it.key != s.key && isAboutSlot(reads, it.slot.name) }) continue
             val q = targetQuestion(s, null) ?: continue
+            untargeted(q)?.let { return it }
             if (!arcanum.engine.action.Targeting.possible(s.slot, q.options, q.min, eval)) return "Not enough legal targets for ${s.key}: ${q.options.size} of ${q.min}"
         }
         return null
@@ -1083,12 +1164,12 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
     /** Whether a target slot still to come may have more to choose from the more is chosen for [q]: it is about the targets of [q]'s slot ("two target artifacts their controllers control"),
      * or for an optional cost about how many times one was paid. */
     fun opensLaterSlots(q: Question): Boolean = Targets.slots(instructions, choices.modes).any { s ->
-        s.key !in choices.targets && if (q is Question.Target) s.key != q.slot.key && isAboutSlot(written(s), q.slot.slot.name) else "\"times-paid\"" in written(s)
+        s.key !in choices.targets && if (q is Question.Target) s.key != q.slot.key && isAboutSlot(written(s.slot), q.slot.slot.name) else "\"times-paid\"" in written(s.slot)
     }
 
-    /** What the slot [s] is about, serialized. */
-    private fun written(s: SlotOf): String =
-        kotlinx.serialization.json.Json.encodeToString(arcanum.api.TargetSlot.serializer(), s.slot.copy(name = "", distinctFrom = emptyList()))
+    /** What [slot] is about, serialized. */
+    private fun written(slot: arcanum.api.TargetSlot): String =
+        kotlinx.serialization.json.Json.encodeToString(arcanum.api.TargetSlot.serializer(), slot.copy(name = "", distinctFrom = emptyList()))
 
     /** Whether the serialized [slot] is about the targets of the slot named [name] ([arcanum.api.Objects.Target], [arcanum.api.Players.Target]), or about whether some slots' are legal
      * ([arcanum.api.Condition.TargetsLegal]). The name alone says nothing: "creature" is a card type too. */
@@ -1173,6 +1254,15 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
             if (among.size > 1 || asked && among.size == 1) return Question.ManaColor(key, among)
         }
         return null
+    }
+
+    /** The colour choices ([COLOR]) not made yet of "any type … could produce" where colourless is one of the types (CR 106.7): answered with no colour, the mana is colourless. */
+    fun colorlessUnsaid(): List<String> {
+        val a = ability as? Ability.Activated ?: return emptyList()
+        return a.instructions.steps.withIndex().filter { (i, step) ->
+            ((step as? Step.Do)?.effect as? Effect.AddMana)?.mana?.kind is ManaKind.AsCouldProduce && choices.names["$COLOR$i"] == null &&
+                Mana.yields(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(step))), manaNames()).any { it.choice && null in it.colors }
+        }.map { (i, _) -> "$COLOR$i" }
     }
 
     /** [names] and the objects chosen for costs under the names they get as they were (`preBind`), before paying: what

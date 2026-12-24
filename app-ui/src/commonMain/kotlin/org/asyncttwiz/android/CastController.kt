@@ -186,8 +186,17 @@ class CastController(
         }
     }
 
-    /** STK-052: a value of an X known not to be payable (a gap a reduction leaves) greys Cast at the X step. */
-    override fun payable(decision: Decision, value: Int): Boolean = announcedMost[decision.id]?.unpayable?.contains(value) != true
+    /** STK-052, STK-138: a value of an X known not to be payable (a gap a reduction leaves), to leave nothing to target or to be forbidden by a rule greys Cast at the X step. */
+    override fun refused(decision: Decision, value: Int): String? {
+        val known = announcedMost[decision.id] ?: return null
+        val name = (decision as? Decision.Announce)?.name ?: "number"
+        return when (value) {
+            in known.untargeted -> "Nothing to target with this $name."
+            in known.prohibited -> "It can't be cast with this $name."
+            in known.unpayable -> NOT_PAYABLE_NOW
+            else -> null
+        }
+    }
 
     /** The text of the ability being activated (§3 I4), shown in the panel instead of the card's whole text; null for
      * a cast or land play. */
@@ -768,7 +777,7 @@ class CastController(
             if (p.ways != null) AutomatumLog.flow(shown.gameId, "cast", "started", shown.cardId)
             listed = p.listed; visible = p.visible
             flow = shown; mana = p.mana; paid = p.paid; picked = emptyList()
-            announcedMost = p.most.associate { it.decision to HandCasts.Announceable(it.most, it.unpayable) }
+            announcedMost = p.most.associate { it.decision to HandCasts.Announceable(it.most, it.unpayable, it.untargeted, it.prohibited) }
             selection = p.selection?.selection(); selectionFor = emptyList(); selectionRun++
             payment = p.payment; fieldSources = p.fieldSources
             // With Autotap off the picks are what pays, carried to a payment whose cost changed (STK-024)

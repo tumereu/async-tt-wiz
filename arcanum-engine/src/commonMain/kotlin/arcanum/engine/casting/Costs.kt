@@ -306,29 +306,59 @@ internal object Costs {
         return bars.any { eval.matches(it.permanents, id) }
     }
 
+    /** The objects [part] names, chosen or not; null when it names none. */
+    private fun named(part: CostPart): CostObjects? = when (part) {
+        is CostPart.Sacrifice -> part.what
+        is CostPart.TapObjects -> part.what
+        is CostPart.UntapObjects -> part.what
+        is CostPart.Discard -> part.what
+        is CostPart.Exile -> part.what
+        is CostPart.ReturnToHand -> part.what
+        is CostPart.PutOnBottomOfLibrary -> part.what
+        is CostPart.Reveal -> part.what
+        // CR 701.4a: beholding is revealing a card from the hand or choosing a permanent you control
+        is CostPart.Action -> when (val action = part.action) {
+            is arcanum.api.KeywordAction.Behold -> CostObjects.Choose(action.filter, count = action.count)
+            // ecl: CR 701.68a: a creature you control gets the counters
+            is arcanum.api.KeywordAction.Blight -> CostObjects.Choose(arcanum.api.ObjectFilter.Type(CardType.Creature), count = arcanum.api.Value.Fixed(1))
+            else -> null
+        }
+        is CostPart.RemoveCounters -> part.from
+        is CostPart.PutCounters -> part.on
+        else -> null
+    }
+
+    /** Whether an announced value says which objects may be chosen for [part] ("Sacrifice a creature with mana value X"), not only how many or how much of them. */
+    fun choosesByAnnounced(part: CostPart): Boolean {
+        val choose = named(part) as? CostObjects.Choose ?: return false
+        return READS_ANNOUNCED in kotlinx.serialization.json.Json.encodeToString(CostObjects.serializer(), choose.copy(count = null, total = choose.total?.takeIf { it.exactly }))
+    }
+
+    /** What a serialized definition holds when it reads an announced value ([arcanum.api.Value.Announced]). */
+    const val READS_ANNOUNCED = "\"announced\""
+
+    /** Whether an announced value says how much or how many [part] takes, and nothing else of it, so that it takes more the bigger the value is ("Discard X cards", "Pay X life", "−X"). */
+    fun growsWithAnnounced(part: CostPart): Boolean = !choosesByAnnounced(part) && when (part) {
+        is CostPart.PayLife -> grows(part.amount)
+        is CostPart.PayEnergy -> grows(part.amount)
+        is CostPart.Mill -> grows(part.count)
+        is CostPart.RemoveCounters -> grows(part.amount)
+        is CostPart.Loyalty -> (part.amount as? arcanum.api.Value.Times)?.let { it.factor < 0 && grows(it.value) } == true
+        else -> (named(part) as? CostObjects.Choose)?.let { choose -> !choose.upTo && (choose.count?.let(::grows) == true || choose.count == null && choose.total?.let { grows(it.atLeast) } == true) } == true
+    }
+
+    /** Whether [value] is bigger with a bigger announced value. */
+    private fun grows(value: arcanum.api.Value): Boolean = when (value) {
+        is arcanum.api.Value.Announced -> true
+        is arcanum.api.Value.Times -> value.factor > 0 && grows(value.value)
+        is arcanum.api.Value.Sum -> value.parts.any(::grows) && value.parts.all { it is arcanum.api.Value.Fixed || grows(it) }
+        else -> false
+    }
+
     /** [castOrActivate], [manaAbility]: the cost is of a spell cast or an ability activated (a mana ability), for [sacrificeBarred]. */
     fun objectChoice(snap: Snapshot, player: PlayerId, self: ObjectId?, part: CostPart, eval: Evaluator, tappedByCost: ObjectId? = null,
                      castOrActivate: Boolean = true, manaAbility: Boolean = false): ObjectChoice? {
-        val what: CostObjects = when (part) {
-            is CostPart.Sacrifice -> part.what
-            is CostPart.TapObjects -> part.what
-            is CostPart.UntapObjects -> part.what
-            is CostPart.Discard -> part.what
-            is CostPart.Exile -> part.what
-            is CostPart.ReturnToHand -> part.what
-            is CostPart.PutOnBottomOfLibrary -> part.what
-            is CostPart.Reveal -> part.what
-            // CR 701.4a: beholding is revealing a card from the hand or choosing a permanent you control
-            is CostPart.Action -> when (val action = part.action) {
-                is arcanum.api.KeywordAction.Behold -> CostObjects.Choose(action.filter, count = action.count)
-                // ecl: CR 701.68a: a creature you control gets the counters
-                is arcanum.api.KeywordAction.Blight -> CostObjects.Choose(arcanum.api.ObjectFilter.Type(CardType.Creature), count = arcanum.api.Value.Fixed(1))
-                else -> return null
-            }
-            is CostPart.RemoveCounters -> part.from
-            is CostPart.PutCounters -> part.on
-            else -> return null
-        }
+        val what: CostObjects = named(part) ?: return null
         val choose = what as? CostObjects.Choose ?: return null
         if (part is CostPart.Discard && part.random) return null
         val s = snap.state

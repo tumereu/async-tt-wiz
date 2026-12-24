@@ -144,6 +144,36 @@ class ReauditCr03ScenariosTest {
         assertEquals(listOf("Cinderlash C03", "Tidegrasp C03"), d.options)
     }
 
+    // CR 601.3, 702.102a, 709.4d: a rule about spells of some mana value is held to the fused spell, not to each half: two halves of 2 are one spell of 4
+    @Test
+    fun aProhibitionByManaValueIsHeldToTheFusedSpell() {
+        val twins = Cards.inventFaces("Split",
+            face("Ashen Word C03", "{1}{R}", "Instant", "Ashen Word C03 deals 2 damage to any target.\n$fuse", null, null, null),
+            face("Tidal Word C03", "{1}{U}", "Instant", "Draw a card.\n$fuse", null, null, null))
+        val small = Cards.invent("Hushing Warden C03", "{1}{W}", "Creature — Human", "Your opponents can't cast spells with mana value 2 or less.", "2/2")
+        val large = Cards.invent("Lowering Warden C03", "{1}{W}", "Creature — Human", "Your opponents can't cast spells with mana value 4 or greater.", "2/2")
+        scenario {
+            alice.hand(riftSurge, twins)
+            alice.library("Swamp")
+            bob.battlefield(small)
+            alice.castsWithoutCosts(riftSurge, x = 7)
+            playOut(twins, "bob")
+            expect {
+                bob.life shouldBe 18
+                alice.hand has "Swamp"
+                alice.graveyard has twins
+            }
+        }
+        scenario {
+            alice.hand(riftSurge, twins)
+            bob.battlefield(large)
+            alice.castsWithoutCosts(riftSurge, x = 7)
+            playOut(twins)
+            val d = pending as? Decision.ChooseOption ?: fail("expected the choice of a half: $pending")
+            assertEquals(listOf("Ashen Word C03", "Tidal Word C03"), d.options)
+        }
+    }
+
     // CR 702.102b, 709.4d, 702.47a-c: a fused split spell of two instants is an instant spell: a card with "splice onto instant or sorcery"
     // may be spliced onto it, its effects following both halves'
     @Test

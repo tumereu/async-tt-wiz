@@ -353,7 +353,7 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
             } else emptySet<ObjectId>()
             return Outcome.Show(next, ahead, fresh) { value ->
                 CastPanelValue(value, mana, paid, listed, visible, ways, clear,
-                    most.map { (id, a) -> AnnouncedMost(id, a.most, a.unpayable) }, due, field, selection?.let(SelectionWire::of), hand, choosing)
+                    most.map { (id, a) -> AnnouncedMost(id, a.most, a.unpayable, a.untargeted, a.prohibited) }, due, field, selection?.let(SelectionWire::of), hand, choosing)
             }
         }
 
@@ -389,6 +389,8 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
             (flow.pending as? Decision.Announce)?.let { open -> HandCasts.announceable(flow)?.let {
                 most[open.id] = it
                 if (it.unpayable.isNotEmpty()) AppLog.info("cast", "X up to ${it.most}, can't be paid at ${it.unpayable.sorted()}")
+                if (it.untargeted.isNotEmpty()) AppLog.info("cast", "X up to ${it.most}, nothing to target at ${it.untargeted.sorted()}")
+                if (it.prohibited.isNotEmpty()) AppLog.info("cast", "X up to ${it.most}, forbidden by a rule at ${it.prohibited.sorted()}")
             } }
             flow.steps.forEachIndexed { index, (decision, _) ->
                 if (decision is Decision.Announce) runCatching { HandCasts.announceable(flow.back(index)) }.getOrNull()?.let { most[decision.id] = it }

@@ -19,8 +19,9 @@ Preferences(noSkipWhenNoChoice)                  // the players' settings, given
 // a host's cast and activation screens
 CastScreen.finishable(state): Boolean // whether the open cast or activation can still be finished; false only with proof (a bound says true)
 CastScreen.finishableWith(state, answer): Boolean // finishable once answer is given to the open decision
-CastScreen.anyReduction(state): Boolean // whether a reduction may come to apply to the open cast as its choices are made (what it costs needn't rise with X then)
-CastScreen.announcedMayPay(state, value): Boolean // false: proof that this X and every larger one can't be paid, even at the most every reduction could take
+CastScreen.payableWithGaps(state): Boolean // whether a bigger X may be possible where a smaller one isn't: a reduction may come to apply to the open cast as its choices are made, mana be spent on it only then, X say what may be chosen for it, or a rule prohibit spells of some mana values
+CastScreen.announcedRefusal(state, value): AnnouncedRefusal? // why this X can't be announced where another may be: too few targets with it ("target permanent with mana value X"), nothing to pay with that has it, or the spell prohibited with it
+CastScreen.announcedMayPay(state, value): Boolean // false: proof that this X and every larger one can't be paid, even at the most every reduction could take and with all mana a choice may let be spent on it, or as it asks more of something than there is ("Discard X cards")
 CastScreen.selection(state, picked): Selection // the candidates that may be picked with these picked, and whether these are a finished selection, a total reached (CR 601.2c, 601.2f, 701.59a)
 CastScreen.castCosts(state): CastCosts // the smallest cost among the ways through the open choices, whether there can be others, Autotap's sources for it, the way to it
 CastScreen.fillPayment(state, pinned, removed, exact): List<ManaUse> // the open payment around a player's picks: pinned sources stay (their colour free), exact uses stay as given, removed aren't used, Autotap's order fills in the rest
@@ -387,7 +388,7 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   replacement decision while paying waits (`Choices.paying`, D29);
   alternative costs and permissions (evoke, flashback, escape, overload, retrace, morph, "rather
   than pay"), bestow (an Aura spell and permanent while bestowed, a creature once it stops being, CR 702.103b, e, f),
-  splice (CR 702.47: cards in hand offered as the spell is cast, their text added after its own, their costs added, a
+  splice (CR 702.47: cards in hand offered as the spell is cast, by an effect too, their text added after its own, their costs added, a
   card whose target names clash with the spell's not offered), collect evidence as a cost (CR 701.59a), convoke, delve, cost changes (CR 118.7; "the next … spell" effects apply to and are used up by the spells they wait for,
   CR 611.2f), Phyrexian, hybrid, snow, restricted mana;
   mana abilities without the Stack (their other effects at once, what they ask stopping the activation, which is redone with

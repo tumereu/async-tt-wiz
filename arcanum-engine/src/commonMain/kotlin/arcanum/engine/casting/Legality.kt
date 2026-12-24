@@ -268,18 +268,35 @@ internal object Legality {
     /**
      * Why [player] can't cast [card] as its [face] while a spell or ability resolves and tells them to (CR 608.2g, 601.3):
      * the effect allows it, so timing and permissions don't matter, but lands aren't cast (CR 305.9), and an effect
-     * that says they can't (CR 101.2) or the card's own casting condition (CR 601.3e) still stops it.
+     * that says they can't (CR 101.2), the card's own casting condition (CR 601.3e) or the rules for the kind of card it is (an aftermath half,
+     * a legendary sorcery) still stop it. [choosesX]: they say an X as they cast it, so one a rule prohibits only without it may be begun
+     * (CR 601.3a); [prohibitedAsProposed] then judges it.
      */
-    fun cantCastByEffect(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int): String? {
+    fun cantCastByEffect(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int, choosesX: Boolean = false): String? {
         val o = snap.state.obj(card) ?: return "no such card"
         val f = o.definition.faces.getOrNull(face) ?: return "no face $face"
         if (CardType.Land in f.types) return "lands are played, not cast (CR 305.9)"
+        if (o.zone != Zone.Graveyard && f.abilities.any { it == Keyword.Aftermath }) return "that half is cast only from a graveyard (CR 702.127a)"
+        legendarySpellWithoutLegend(snap, player, f, f.types)?.let { return it }
         restriction(snap, player, card, face, timing = false)?.let { return it }
         // cr 04, CR 709.3a, 712.8c: only the half or face being cast is judged
         val (board, spell) = (if (hasRule(snap, player) { it is Mechanic.CantCast || it is Mechanic.CastOnlyAsSorcery }) asFace(snap, player, card, face) else null)
             ?: (snap to card)
-        if (cantCastBy(board, player, spell)) return "$player can't cast it"
+        if (cantCastBy(board, player, spell) && !(choosesX && someXEscapes(board, player, spell, f))) return "$player can't cast it"
         // rvr chunk 04: "can cast spells only any time they could cast a sorcery" needs priority, so not while resolving (CR 307.5)
+        if (onlyAsSorcery(board, player, spell)) return "$player can cast it only as a sorcery (CR 307.5)"
+        return null
+    }
+
+    /** As [cantCastByEffect] for [card], a split card, with both halves (CR 702.102a): one spell with the characteristics of both (CR 709.4d), so a rule about some spells is held to that one,
+     * not to each half, whose own casting conditions both count. */
+    fun cantCastFusedByEffect(snap: Snapshot, player: PlayerId, card: ObjectId): String? {
+        val o = snap.state.obj(card) ?: return "no such card"
+        o.definition.faces.indices.forEach { face -> restriction(snap, player, card, face, timing = false)?.let { return it } }
+        if (!hasRule(snap, player) { it is Mechanic.CantCast || it is Mechanic.CastOnlyAsSorcery }) return null
+        val (state, spell) = asCast(snap.state, player, card, face = 0, faceDown = false, alternative = null, fused = true) ?: return null
+        val board = Snapshot(state)
+        if (cantCastBy(board, player, spell)) return "$player can't cast it with both halves"
         if (onlyAsSorcery(board, player, spell)) return "$player can cast it only as a sorcery (CR 307.5)"
         return null
     }

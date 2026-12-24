@@ -686,3 +686,4 @@ number	item	screenshot	catalog	decisions	sequence
 1086	Stopped before saying what a choice means: the review asks it at its step	macros/review-to-say.png	STK-249		Macros: a choice still to be said
 1087	That review closed: the macro kept, its line saying a choice is still to be said	macros/list-to-say.png	STK-250		Macros: a choice still to be said
 1088	The other player's response and its round dealt with: the rounds left offered	macros/rest.png	STK-282 STK-252
+1089	An X that leaves nothing to target: the panel says so and Cast is greyed	castability/x-nothing-to-target.png	STK-138 STK-052	Announce

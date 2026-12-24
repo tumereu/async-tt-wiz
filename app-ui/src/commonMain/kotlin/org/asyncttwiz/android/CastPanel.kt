@@ -149,9 +149,10 @@ interface FlowQuestions {
     /** STK-024 (owner 2026-11-14): [value] is being set for the number [decision] asks (a cast's X): the table outlines what
      * would pay with it. Nothing is answered. */
     fun preview(decision: Decision, value: Int) {}
-    /** STK-052: whether [value] of the number [decision] asks may be answered: false for a value of a cast's X known not to
-     * be payable (a gap a reduction leaves), so an earlier choice is never a dead end. */
-    fun payable(decision: Decision, value: Int): Boolean = true
+    /** STK-052, STK-138: why [value] of the number [decision] asks can't be answered, as the panel says it, or null: a value of a
+     * cast's X known not to be payable (a gap a reduction leaves), to leave nothing to target ("target permanent with mana value
+     * X") or to be forbidden by a rule, where another may do. So an earlier choice is never a dead end. */
+    fun refused(decision: Decision, value: Int): String? = null
 }
 
 /**
@@ -429,6 +430,9 @@ const val CAST_WORKING = "Automatum is working this out."
 /** TRN-063, STK-024: why Cast on the main button is greyed: the mana chosen doesn't pay. */
 const val CAST_UNPAID = "The cost isn't paid yet: produce the mana on the board."
 
+/** STK-052: why a number or a "yes" can't be answered: its cost can't be paid. */
+const val NOT_PAYABLE_NOW = "It can't be paid now."
+
 /** I-D48: an icon-only control without a hold action of its own says what it does on hold. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -469,7 +473,8 @@ private fun AnsweredSection(cast: CastController, flow: CastShown, play: TableBo
             }
         }
         decision is Decision.Announce && answer is Answer.Number -> Section(decision.name) {
-            Stepper(answer.value, decision.min, cast.most(decision)?.coerceAtLeast(answer.value)) { cast.change(index, Answer.Number(it)) }
+            // STK-138: each step is answered at once, so a value that can't be is passed
+            Stepper(answer.value, decision.min, cast.most(decision)?.coerceAtLeast(answer.value), skips = { cast.refused(decision, it) != null }) { cast.change(index, Answer.Number(it)) }
         }
         decision is Decision.ChooseNumber && answer is Answer.Number -> Section("Number") {
             Stepper(answer.value, decision.min, cast.most(decision)) { cast.change(index, Answer.Number(it)) }
@@ -515,7 +520,7 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
                 ChoiceButton("Yes", Icons.Outlined.Check, enabled = decision.payable, primary = true) {
                     if (cast.answer(Answer.YesNo(true))) keep?.answered(Answer.YesNo(true)) }
             }
-            if (!decision.payable) Text("It can't be paid now.", fontSize = 11.sp, color = Color(0xff4b5a5f))
+            if (!decision.payable) Text(NOT_PAYABLE_NOW, fontSize = 11.sp, color = Color(0xff4b5a5f))
         }
         is Decision.Announce, is Decision.ChooseNumber -> {
             val min = (decision as? Decision.Announce)?.min ?: (decision as Decision.ChooseNumber).min
@@ -525,12 +530,12 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             // STK-176: saved, so hiding the panel with the eye keeps it
             var value by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "number/${decision.id.value}") { mutableStateOf(min) }
             KeptInput("${(decision as? Decision.Announce)?.name ?: "number"} of ${decision.id.value}", value)
-            // STK-052: a value in a gap of what can be paid greys Cast too
-            val payable = (max == null || max >= min) && cast.payable(decision, value)
+            // STK-052: a value in a gap of what can be paid or targeted greys Cast too
+            val refused = if (max != null && max < min) NOT_PAYABLE_NOW else cast.refused(decision, value)
             Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
                 Stepper(value, min, max?.coerceAtLeast(min)) { value = it; cast.preview(decision, it) }
-                if (!payable) Text("It can't be paid now.", fontSize = 11.sp, color = Color(0xff4b5a5f))
-                OkRow(decision, payable) { cast.answer(Answer.Number(value)) }
+                refused?.let { Text(it, fontSize = 11.sp, color = Color(0xff4b5a5f)) }
+                OkRow(decision, refused == null) { cast.answer(Answer.Number(value)) }
             }
         }
         is Decision.Modes -> ModesSection(cast, decision)

@@ -150,6 +150,322 @@ class CastabilityTest {
         assertFalse(spark in casts(alice))
     }
 
+    private val chargeStone = Cards.invent("Cast Charge Stone", "{2}", "Artifact", "Remove a charge counter from this artifact: Add {C}.")
+    private val ten = Cards.invent("Cast Ten Pence", "{10}", "Sorcery", "Draw a card.")
+
+    /** A mana ability counts as often as it can be used, however often that is: ten counters to remove pay {10}, nine don't. */
+    // CR 118.3, 605.3a
+    @Test fun anAbilityCountsAsOftenAsItCanBeUsed() {
+        fun withCounters(count: Int, check: Scenario.() -> Unit) = scenario {
+            alice.battlefield(chargeStone, counters = listOf(CounterKind.Named("charge") to count))
+            alice.hand(ten)
+            check()
+        }
+        withCounters(10) {
+            assertTrue(ten in casts(alice))
+            castByAutotap(ten)
+            assertEquals(0, state.objOrThrow(card(chargeStone)).counters(CounterKind.Named("charge")))
+        }
+        withCounters(9) { assertFalse(ten in casts(alice)) }
+    }
+
+    private val spawn = Cards.invent("Cast Spawn", "{1}", "Creature — Plant", "{T}: Add {G}.\nSacrifice this creature: Add {C}.", "0/1")
+    private val lens = Cards.invent("Cast Lens", "{1}", "Artifact", "{T}: Add {C}.\n{T}, Sacrifice this artifact: Add {C}{C}.")
+    private val three = Cards.invent("Cast Three Pence", "{3}", "Sorcery", "Draw a card.")
+
+    /** A creature tapped for mana can then be sacrificed for mana: both count; two abilities that both tap it don't. */
+    // CR 601.2g, 602.2b, 605.3a
+    @Test fun aSourceTappedForManaCanThenBeSacrificedForMana() {
+        scenario {
+            alice.battlefield(spawn)
+            alice.hand(bear)
+            assertTrue(bear in casts(alice))
+            castByAutotap(bear)
+            assertTrue(state.player(alice.id).graveyard.any { nameOf(state.objOrThrow(it)) == spawn })
+        }
+        scenario {
+            alice.battlefield(lens)
+            alice.hand(colorless, three)
+            assertTrue(colorless in casts(alice))
+            assertFalse(three in casts(alice))
+        }
+    }
+
+    /** A creature tapped for another permanent's mana can then be sacrificed for its own; one used up for mana can't be tapped for convoke too. */
+    // CR 601.2g, 601.2h, 605.3a, 702.51a
+    @Test fun aCreatureUsedForAnothersManaPaysNoMoreThanItCan() {
+        val two = Cards.invent("Cast Red Two", "{1}{R}", "Sorcery", "Draw a card.")
+        val effort = Cards.invent("Cast Joint Effort", "{1}{R}", "Sorcery",
+            "Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)\nDraw a card.")
+        scenario {
+            alice.battlefield("Leafbeat Drum", spawn)
+            alice.hand(two)
+            assertTrue(two in casts(alice), "tapped for the drum's red, then sacrificed")
+            castByAutotap(two)
+        }
+        scenario {
+            alice.battlefield("Leafbeat Drum", bear)
+            alice.hand(effort)
+            assertFalse(effort in casts(alice), "the drum tapped the only creature")
+        }
+        scenario {
+            alice.battlefield("Leafbeat Drum", bear, bear)
+            alice.hand(effort)
+            assertTrue(effort in casts(alice))
+            castByAutotap(effort)
+        }
+        scenario {
+            alice.battlefield(altar, bear)
+            alice.hand(effort)
+            assertFalse(effort in casts(alice), "the only creature is gone once it made the red")
+        }
+    }
+
+    /** Of two lands alike, one used already doesn't hide the other: two pain lands pay {1}{R} with one damage, not two, and {C}{R} at all; nor does one that can do less than the other. */
+    // CR 601.2g, 702.51a
+    @Test fun aSourceThatIsUsedAlreadyDoesntHideOneLikeIt() {
+        val two = Cards.invent("Cast Red Two", "{1}{R}", "Sorcery", "Draw a card.")
+        val mixed = Cards.invent("Cast Grey Red", "{C}{R}", "Sorcery", "Draw a card.")
+        listOf(two, mixed).forEach { spell ->
+            scenario {
+                alice.battlefield(painLand, painLand)
+                alice.hand(spell)
+                assertTrue(spell in casts(alice))
+                castByAutotap(spell)
+                assertEquals(19, alice.life)
+            }
+        }
+        scenario {
+            alice.battlefield(painLand, painLand)
+            alice.hand(two)
+            perform(Input.Cast(alice.id, card(two)))
+            val grey = decision<Decision.ManaPayment>().options.filterIsInstance<ManaUse.Ability>().first { it.source == card(painLand, 0) && it.color == null }
+            val filled = CastScreen.fillPayment(state, emptyList(), emptyList(), listOf(grey))
+            assertEquals(2, filled.size, "the first one's {C}, picked by hand, and the second one's {R}: $filled")
+            answer(Answer.ManaPayment(filled))
+            assertEquals(19, alice.life)
+        }
+        scenario {
+            val frog = Cards.invent("Cast Blue Frog", "{U}", "Creature — Frog", "{T}: Add {G}.", "1/1")
+            val sprout = Cards.invent("Cast Tin Sprout", "{1}", "Artifact Creature — Construct", "{T}: Add {G}.", "1/1")
+            val chorus = Cards.invent("Cast Green Chorus", "{G}{U}", "Sorcery",
+                "Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)\nDraw a card.")
+            alice.battlefield(frog, sprout)
+            alice.hand(chorus)
+            assertTrue(chorus in casts(alice), "the sprout's {G}, and the frog tapped for {U}")
+            castByAutotap(chorus)
+        }
+    }
+
+    private val greyAltar = Cards.invent("Cast Grey Altar", "{2}", "Artifact", "Sacrifice a creature: Add {C}{C}.")
+    private val furnace = Cards.invent("Cast Furnace", "{0}", "Artifact",
+        "{T}, Sacrifice an artifact: Add an amount of {R} equal to the sacrificed artifact's mana value. Spend this mana only to cast artifact spells or activate abilities of artifacts.")
+    private val pebble = Cards.invent("Cast Pebble", "{0}", "Artifact")
+    private val anvil = Cards.invent("Cast Anvil", "{5}", "Artifact")
+    private val idol = Cards.invent("Cast Idol", "{5}", "Artifact")
+
+    /** With more objects for its cost than are tried one by one, a source is denied by what it can make at most: a drum tapped once, an altar without red. Where that depends on the object, nothing
+     * is denied. */
+    // CR 118.3, 605.3a
+    @Test fun aCostWithManyObjectsToChooseFromDeniesOnlyWithProof() {
+        scenario {
+            alice.battlefield("Leafbeat Drum", *Array(9) { bear })
+            alice.hand(spark, colorless)
+            assertTrue(spark in casts(alice))
+            assertFalse(colorless in casts(alice), "the drum is tapped once")
+        }
+        scenario {
+            alice.battlefield(greyAltar, *Array(9) { bear })
+            alice.hand(spark, five)
+            assertFalse(spark in casts(alice), "no red mana")
+            assertTrue(five in casts(alice))
+        }
+        scenario {
+            alice.battlefield(furnace, *Array(9) { pebble })
+            alice.battlefield(anvil)
+            alice.hand(idol)
+            assertTrue(idol in casts(alice), "the anvil sacrificed makes five")
+        }
+    }
+
+    /** What is sacrificed for mana makes its own mana first, whichever is picked first: a forge sacrifices itself last, and a furnace the altar once the altar has been used. What can be used only with
+     * the mana its own sacrifice makes isn't used at all. */
+    // CR 601.2g, 605.3a
+    @Test fun whatIsSacrificedForManaIsUsedFirst() {
+        val forge = Cards.invent("Cast Scrap Forge", "{4}", "Artifact", "Sacrifice an artifact: Add {C}{C}.")
+        val pickyForge = Cards.invent("Cast Picky Forge", "{4}", "Artifact", "Sacrifice another artifact: Add {C}{C}.")
+        val statue = Cards.invent("Cast Statue", "{4}", "Artifact")
+        fun Scenario.inGraveyard(name: String) = state.player(alice.id).graveyard.any { nameOf(state.objOrThrow(it)) == name }
+        scenario {
+            alice.battlefield(forge, pebble)
+            alice.hand(statue)
+            castByAutotap(statue)
+            assertTrue(inGraveyard(forge) && inGraveyard(pebble))
+        }
+        scenario {
+            alice.battlefield(forge, pebble)
+            alice.hand(statue)
+            perform(Input.Cast(alice.id, card(statue)))
+            val options = decision<Decision.ManaPayment>().options.filterIsInstance<ManaUse.Ability>()
+            fun sacrificing(name: String) = options.first { it.answers == listOf(Answer.Objects(listOf(card(name)))) }
+            answer(Answer.ManaPayment(listOf(sacrificing(forge), sacrificing(pebble))))
+            assertTrue(state.pending == null, "by hand, the forge itself picked first")
+        }
+        scenario {
+            alice.battlefield(furnace, greyAltar, bear)
+            alice.hand(statue)
+            assertTrue(statue in casts(alice), "the bear makes two, then the altar two")
+            castByAutotap(statue)
+        }
+        scenario {
+            alice.battlefield(signet, forge)
+            alice.hand(whiteBlue)
+            assertTrue(whiteBlue in casts(alice))
+            castByAutotap(whiteBlue)
+            assertTrue(state.objOrThrow(card(signet)).tapped)
+            assertTrue(inGraveyard(forge), "the forge itself pays the signet's {1}")
+        }
+        scenario {
+            alice.battlefield(signet, pickyForge)
+            alice.hand(whiteBlue)
+            assertFalse(whiteBlue in casts(alice), "the signet can't be tapped with the mana its own sacrifice makes")
+        }
+    }
+
+    private val vault = Cards.invent("Cast Deep Vault", null, "Land", "{2}, {T}: Add {B}{B}.")
+    private val duskSignet = Cards.invent("Cast Dusk Signet", "{2}", "Artifact", "{1}, {T}: Add {U}{B}.")
+
+    /** What a mana ability costs itself is paid with the mana the spell doesn't need, whichever land was played or picked first. */
+    // CR 601.2g-h, 605.3a
+    @Test fun aSignetIsPaidWithTheManaTheSpellDoesNotNeed() {
+        val twoWhiteBlue = Cards.invent("Cast Two White Blue", "{W}{W}{U}", "Sorcery", "Draw a card.")
+        for ((first, second) in listOf("Plains" to "Island", "Island" to "Plains")) {
+            scenario {
+                alice.battlefield(first, second, signet)
+                alice.hand(twoWhiteBlue)
+                assertTrue(twoWhiteBlue in casts(alice))
+                castByAutotap(twoWhiteBlue)
+            }
+            scenario {
+                alice.battlefield(first, second, signet)
+                alice.hand(twoWhiteBlue)
+                castByHand(twoWhiteBlue, signet, first, second)
+                assertTrue(state.pending == null, "by hand, $first picked before $second")
+            }
+        }
+    }
+
+    /** Of two sources that cost mana the one goes first after which the other and the spell can still be paid, whichever was picked first. */
+    // CR 601.2g-h, 605.3a
+    @Test fun sourcesThatCostManaAreUsedInTheOrderThatPays() {
+        val threeBlack = Cards.invent("Cast Three Black", "{B}{B}{B}", "Sorcery", "Draw a card.")
+        scenario {
+            alice.battlefield("Swamp", "Island", vault, duskSignet)
+            alice.hand(threeBlack)
+            assertTrue(threeBlack in casts(alice), "the Signet's {U} and the {U} or {B} left go into the vault")
+            castByAutotap(threeBlack)
+        }
+        scenario {
+            alice.battlefield("Swamp", "Island", vault, duskSignet)
+            alice.hand(threeBlack)
+            castByHand(threeBlack, "Swamp", "Island", vault, duskSignet)
+            assertTrue(state.pending == null, "by hand, the vault picked before the Signet")
+        }
+    }
+
+    /** Whatever Autotap suggests pays, in whatever order its sources are named: two lands, two sources that cost mana, each cost of three. */
+    // CR 601.2g-h, 605.3a
+    @Test fun whatAutotapSuggestsPaysThroughSourcesThatCostMana() {
+        val colors = listOf("", "{W}", "{U}", "{B}")
+        val spells = colors.indices.flatMap { a -> (a..3).flatMap { b -> (b..3).map { c -> listOf(a, b, c) } } }.map { of ->
+            val generic = of.count { it == 0 }
+            val cost = (if (generic > 0) "{$generic}" else "") + of.joinToString("") { colors[it] }
+            Cards.invent("Cast Three $cost", cost, "Sorcery", "Draw a card.")
+        }
+        val basics = listOf("Plains", "Island", "Swamp")
+        var paid = 0
+        for (first in basics) for (second in basics - first) for (sources in listOf(listOf(signet, vault), listOf(vault, duskSignet), listOf(filterLand, duskSignet))) scenario {
+            alice.battlefield(first, second, *sources.toTypedArray())
+            alice.hand(*spells.toTypedArray())
+            for (spell in casts(alice)) {
+                val asked = Engine.perform(state, Input.Cast(alice.id, card(spell!!)))
+                val payment = asked.pending?.decision as? Decision.ManaPayment ?: continue
+                val at = state.deepCopy().also { s -> asked.changes.forEach { s.apply(it) } }
+                for (uses in listOf(payment.suggestion, payment.suggestion.reversed())) {
+                    val refused = try { Engine.perform(at, Input.Answer(payment.id, Answer.ManaPayment(uses))); null } catch (e: IllegalArgumentException) { e.message }
+                    assertEquals(null, refused, "$first, $second, $sources: $spell with $uses")
+                }
+                paid++
+            }
+        }
+        assertTrue(paid > 100, "enough payments to test: $paid")
+    }
+
+    /** Mana for some things only doesn't pay what a mana ability costs unless it may be spent on that, on the battlefield or in the pool already. */
+    // CR 106.6, 601.2g, 605.3a
+    @Test fun manaForSomeThingsOnlyPaysASignetWhereItMay() {
+        val den = Cards.invent("Cast Beast Den", null, "Land", "{T}: Add one mana of any color. Spend this mana only to cast creature spells.")
+        val workbench = Cards.invent("Cast Workbench", null, "Land", "{T}: Add {C}. Spend this mana only to cast artifact spells or activate abilities of artifacts.")
+        val drake = Cards.invent("Cast Dual Drake", "{W}{U}", "Creature — Drake", "", "2/2")
+        scenario {
+            alice.battlefield(den, signet)
+            alice.hand(drake)
+            assertFalse(drake in casts(alice), "the den's mana is for the creature spell, not for the Signet's {1}")
+        }
+        scenario {
+            alice.battlefield(workbench, signet)
+            alice.hand(drake)
+            assertTrue(drake in casts(alice))
+            castByAutotap(drake)
+        }
+        scenario {
+            alice.battlefield(workbench, signet)
+            alice.hand(drake)
+            alice.activates(workbench)
+            assertTrue(drake in casts(alice), "with the workbench's {C} in the pool already")
+            castByAutotap(drake)
+        }
+    }
+
+    private val cinderLand = Cards.invent("Cast Cinder Land", null, "Land", "{T}: Add two mana of any one color. Spend this mana only to cast spells with mana value 4 or greater.")
+    private val blast = Cards.invent("Cast X Blast", "{X}{R}", "Sorcery", "You gain X life.")
+    private val monk = Cards.invent("Cast Tide Monk", "{1}{U}", "Creature — Merfolk Monk", "{T}: Add {U}. Spend this mana only to cast an instant or sorcery spell or a kicked spell.", "1/3")
+    private val newt = Cards.invent("Cast Kicked Newt", "{U}", "Creature — Salamander",
+        "Kicker {1} (You may pay an additional {1} as you cast this spell.)\nWhen this creature enters, if it was kicked, draw a card.", "1/1")
+
+    /** Mana that may be spent on some spells only counts for a card that can be made one of them: with a big enough X, or kicked. */
+    // CR 106.6, 202.3e, 601.2h, 702.33d
+    @Test fun manaForSomeSpellsOnlyCountsWhereACardCanBeOneOfThem() {
+        scenario {
+            alice.battlefield(cinderLand, "Forest", "Forest")
+            alice.hand(blast)
+            assertTrue(blast in casts(alice), "X = 3 can be paid")
+            perform(Input.Cast(alice.id, card(blast)))
+            answer(Answer.Number(3))
+            answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
+            assertTrue(state.pending == null, "the cast finished")
+        }
+        scenario {
+            alice.battlefield(cinderLand, "Forest")
+            alice.hand(blast)
+            assertFalse(blast in casts(alice), "no red mana below X = 3, and too little for it")
+        }
+        scenario {
+            alice.battlefield(monk, monk)
+            alice.hand(newt)
+            assertTrue(newt in casts(alice), "kicked it can be paid")
+            perform(Input.Cast(alice.id, card(newt)))
+            answer(Answer.YesNo(true))
+            answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
+            assertTrue(state.pending == null, "the cast finished")
+        }
+        scenario {
+            alice.battlefield(monk)
+            alice.hand(newt)
+            assertFalse(newt in casts(alice), "too little mana for the kicker")
+        }
+    }
+
     // A chain counts by what it nets: a Plains into a Signet
     @Test fun aSignetPaidByAnotherLandCounts() = scenario {
         alice.battlefield("Plains")
@@ -567,18 +883,23 @@ class CastabilityTest {
     }
 
     // Deny only with proof, CR 601.2f: a reducer whose filter has a term not known to be fixed before the choices may come to apply: the look goes on to the
-    // leaf, and only there is it refused
+    // leaf, and only there is it refused. One no choice can make apply doesn't: these are for creature spells, which a sorcery isn't, kicked or not
     @Test fun aReducerWithAnUnknownTermIsNotSkippedByTheBound() = scenario {
-        val spell = Cards.invent("Cast Unknown Term Spell", "{3}", "Sorcery", "Exile target creature.")
+        val spell = Cards.invent("Cast Unknown Term Bear", "{3}", "Creature — Bear", "Kicker {1}", "2/2")
+        val sorcery = Cards.invent("Cast Unknown Term Spell", "{3}", "Sorcery", "Kicker {1}\nExile target creature.")
         val reducer = drover("Cast Paid Drover", arcanum.api.ObjectFilter.WasPaid(arcanum.api.Keyword.Kicker.Kind, 1))
         val many = drover("Cast Fixed Drover", arcanum.api.ObjectFilter.Type(arcanum.api.CardType.Artifact))
-        alice.battlefield("Plains")
+        alice.battlefield("Plains", "Plains", "Plains", "Plains")
         alice.battlefield(reducer, many)
         bob.battlefield(bear)
-        alice.hand(spell)
-        perform(Input.Cast(alice.id, card(spell)))
-        val plan = Plan(state, state.pending!!.continuation as arcanum.engine.decision.Continuation.Announcing)
-        assertEquals("{2}", plan.mostFall.toString(), "the unknown term counts, the fixed one that doesn't match doesn't")
+        alice.hand(spell, sorcery)
+        fun mostFall(name: String): String {
+            perform(Input.Cast(alice.id, card(name)))
+            val plan = Plan(state, state.pending!!.continuation as arcanum.engine.decision.Continuation.Announcing)
+            return plan.mostFall.toString().also { perform(Input.Cancel(alice.id)) }
+        }
+        assertEquals("{2}", mostFall(spell), "the unknown term counts, the fixed one that doesn't match doesn't")
+        assertEquals(ManaCost(emptyList()).toString(), mostFall(sorcery), "no creature spell")
     }
 
     // STK-024: five sources of any colour pay {W}{U}{B}{R}{G} by the engine's search, whatever a first look at the combinations found
@@ -910,5 +1231,205 @@ class CastabilityTest {
         val plains = payment.options.filterIsInstance<ManaUse.Ability>().first { it.source == card("Plains") }
         answer(Answer.ManaPayment(listOf(stone, plains)))
         assertNotNull(state.stack.firstOrNull(), "paid by hand")
+    }
+
+    private fun note(name: String, cost: String) = Cards.invent(name, cost, "Sorcery", "Draw a card.")
+
+    /** An ability that costs mana itself and can be used again is used as often as it takes, and no card is offered that it can't pay. */
+    // CR 601.2g, 605.3a
+    @Test fun anAbilityThatCostsManaIsUsedAsOftenAsItTakes() {
+        val filter = Cards.invent("Cast Any Filter", "{2}", "Artifact", "{G}: Add one mana of any color.")
+        val twoWhite = note("Cast Two White", "{W}{W}")
+        scenario {
+            alice.battlefield("Forest", "Forest", filter)
+            alice.hand(whiteBlue)
+            assertTrue(whiteBlue in casts(alice))
+            castByAutotap(whiteBlue)
+        }
+        scenario {
+            alice.battlefield("Forest", "Island", filter)
+            alice.hand(whiteBlue, twoWhite)
+            assertTrue(whiteBlue in casts(alice))
+            assertFalse(twoWhite in casts(alice), "only the Forest pays the filter")
+        }
+    }
+
+    /** The same of one that costs more mana than it makes: the payment is found however much else there is to pay with, and what there isn't enough for isn't offered. */
+    // CR 601.2g, 605.3a
+    @Test fun anAbilityThatCostsMoreThanItMakesIsUsedAsOftenAsItTakes() {
+        val filter = Cards.invent("Cast Dear Filter", "{2}", "Artifact", "{2}: Add one mana of any color.")
+        val oneBlack = note("Cast One Black", "{1}{B}")
+        val twoBlack = note("Cast Two Black", "{B}{B}")
+        for (forests in 3..6) for (spell in listOf(oneBlack, twoBlack)) scenario {
+            alice.battlefield(*Array(forests) { "Forest" }, filter)
+            alice.hand(spell)
+            // {1}{B} takes three mana, {B}{B} four
+            val enough = spell == oneBlack || forests >= 4
+            assertEquals(enough, spell in casts(alice), "$spell with $forests Forests")
+            if (enough) castByAutotap(spell)
+        }
+    }
+
+    /** One picked by hand that can be used again is, where the rest of the payment takes it. */
+    // CR 605.3a
+    @Test fun aSourcePickedByHandIsUsedAgainWhereTheRestTakesIt() = scenario {
+        val filter = Cards.invent("Cast Any Filter", "{2}", "Artifact", "{G}: Add one mana of any color.")
+        alice.battlefield("Forest", "Forest", filter)
+        alice.hand(whiteBlue)
+        perform(Input.Cast(alice.id, card(whiteBlue)))
+        val white = decision<Decision.ManaPayment>().options.filterIsInstance<ManaUse.Ability>().first { it.source == card(filter) && it.color == Color.White }
+        val filled = CastScreen.fillPayment(state, listOf(white), emptyList())
+        assertEquals(2, filled.count { it.isOf(card(filter)) }, "for {W} and for {U}: $filled")
+        assertEquals(4, filled.size)
+        answer(Answer.ManaPayment(filled))
+        assertTrue(state.pending == null)
+    }
+
+    /** Two sources that make the same mana aren't the same to a payment when something else can be done with only one of them. */
+    // CR 601.2g, 605.3a
+    @Test fun sourcesThatDifferInWhatElseTheyPayAreBothTried() {
+        val greenBlue = note("Cast Green Blue", "{1}{G}{U}")
+        val spire = Cards.invent("Cast Grim Spire", null, "Land", "{T}: Add {C}.\n{T}, Sacrifice a creature: Add one mana of any color.")
+        val hollow = Cards.invent("Cast Drum Hollow", null, "Land", "{T}: Add {C}.\n{T}, Tap an untapped creature you control: Add one mana of any color.")
+        val fourGreen = note("Cast Four And Green", "{4}{G}")
+        val spent = Cards.invent("Cast Idol Tapped Out", "{2}", "Artifact", "{T}: Add {G}.\n{T}, Sacrifice this artifact: Add {C}{C}.")
+        val broken = Cards.invent("Cast Idol Broken Up", "{2}", "Artifact", "{T}: Add {G}.\nSacrifice this artifact: Add {C}{C}.")
+        val blueRed = note("Cast Blue Red", "{U}{R}")
+        val vault = Cards.invent("Cast Slag Vault", null, "Artifact Land", "{T}: Add {R}.")
+        val tinker = Cards.invent("Cast Coil Tinker", "{1}{U}", "Creature — Human Artificer", "Tap an untapped artifact you control: Add {U}.", "1/1")
+        for ((spell, sources) in listOf(greenBlue to listOf(spire, hollow, elf), fourGreen to listOf(spent, broken), blueRed to listOf(vault, "Mountain", tinker))) {
+            for (order in listOf(sources, sources.reversed())) scenario {
+                alice.battlefield(*order.toTypedArray())
+                alice.hand(spell)
+                assertTrue(spell in casts(alice), "$spell with $order")
+                castByAutotap(spell)
+            }
+        }
+    }
+
+    /** Much mana "in any combination of colors" pays with all of it, however many ways its colours could be. */
+    // CR 106.1a, 605.3b
+    @Test fun muchManaInAnyCombinationPaysWithAllOfIt() = scenario {
+        val geode = Cards.invent("Cast Grand Geode", "{4}", "Artifact", "{T}: Add seven mana in any combination of colors.")
+        val sixPence = note("Cast Six Pence", "{6}")
+        val eightPence = note("Cast Eight Pence", "{8}")
+        alice.battlefield(geode)
+        alice.hand(sixPence, eightPence)
+        assertTrue(sixPence in casts(alice))
+        assertFalse(eightPence in casts(alice), "seven mana is too little")
+        castByAutotap(sixPence)
+        assertEquals(1, alice.pool.size, "the seventh stays in the pool")
+    }
+
+    /** "Any type" that a land could produce is colourless too, where that is what is needed; a tap by hand, asked nothing, makes the one colour there is. */
+    // CR 106.7, 106.1b
+    @Test fun anyTypeALandCouldProduceIsColourlessToo() {
+        val echo = Cards.invent("Cast Echo Hollow", null, "Land", "{T}: Add one mana of any type that a land you control could produce.")
+        val waste = Cards.invent("Cast Bare Waste", null, "Land", "{T}: Add {C}.")
+        val threePence = note("Cast Three Pence", "{3}")
+        val deepGreen = note("Cast Deep Green", "{C}{C}{G}")
+        val twoGreen = note("Cast Two Green", "{G}{G}")
+        for (lands in listOf(listOf(waste, "Forest"), listOf("Forest", waste))) {
+            for (spell in listOf(threePence, deepGreen, twoGreen)) scenario {
+                alice.battlefield(*lands.toTypedArray(), echo)
+                alice.hand(spell)
+                assertTrue(spell in casts(alice), "$spell with $lands")
+                castByAutotap(spell)
+            }
+            scenario {
+                alice.battlefield(*lands.toTypedArray(), echo)
+                alice.activates(echo)
+                assertEquals(listOf<Color?>(Color.Green), alice.pool.map { it.color }, "$lands")
+            }
+        }
+    }
+
+    /** The same of an ability that costs or asks more: the type is the sacrificed land's. */
+    // CR 106.7, 605.3b, 608.2h
+    @Test fun anyTypeTheSacrificedLandCouldProduceIsColourlessToo() {
+        val bounty = Cards.invent("Cast Spent Bounty", "{B}{G}", "Enchantment", "Sacrifice a land: Add one mana of any type the sacrificed land could produce.")
+        val shoal = Cards.invent("Cast Stinging Shoal", null, "Land", "{T}: Add {C}.\n{T}: Add {W} or {U}. This land deals 1 damage to you.")
+        val greyNote = note("Cast Grey Note", "{C}")
+        for ((land, spells) in listOf(painLand to listOf(greyNote, spark), shoal to listOf(greyNote, blueOne))) for (spell in spells) scenario {
+            alice.battlefield(bounty)
+            alice.battlefield(land, tapped = true)
+            alice.hand(spell)
+            assertTrue(spell in casts(alice), "$spell with $land")
+            castByAutotap(spell)
+            assertEquals(20, alice.life)
+        }
+    }
+
+    /** Abilities that cost energy pay it from the same counters. */
+    // CR 107.14, 118.3
+    @Test fun energyIsPaidOnlyOnce() {
+        val flats = Cards.invent("Cast Coil Flats", null, "Land", "{T}: Add {C}.\n{T}, Pay {E}: Add one mana of any color.")
+        scenario {
+            alice.battlefield(flats, flats)
+            alice.counters(CounterKind.Energy, 1)
+            alice.hand(whiteBlue, spark)
+            assertFalse(whiteBlue in casts(alice), "one {E} for two colours")
+            assertTrue(spark in casts(alice))
+        }
+        scenario {
+            alice.battlefield(flats, flats)
+            alice.counters(CounterKind.Energy, 2)
+            alice.hand(whiteBlue)
+            assertTrue(whiteBlue in casts(alice))
+            castByAutotap(whiteBlue)
+        }
+    }
+
+    /** Life gained along with the mana is no reason to leave a source to the player: Autotap uses it, and a card it can't pay isn't offered. */
+    // CR 605.1a, 119.4
+    @Test fun aSourceThatMakesAPlayerGainLifePays() {
+        val grove = Cards.invent("Cast Kindly Grove", null, "Land", "{T}: Add {R} or {G}. Each opponent gains 1 life.")
+        val stone = Cards.invent("Cast Soothing Stone", "{3}", "Artifact", "{T}: Add {C}. You gain 1 life.")
+        scenario(players = 3) {
+            alice.battlefield(grove)
+            alice.hand(spark, blueOne)
+            assertTrue(spark in casts(alice))
+            assertFalse(blueOne in casts(alice), "it makes no {U}")
+            castByAutotap(spark)
+            assertEquals(listOf(20, 21, 21), players.map { it.life })
+        }
+        scenario {
+            alice.battlefield(stone, stone)
+            alice.hand(colorless, spark)
+            assertTrue(colorless in casts(alice))
+            assertFalse(spark in casts(alice))
+            castByAutotap(colorless)
+            assertEquals(22, alice.life)
+        }
+        // CR 107.4f: the life may pay {U/P}, none of the generic mana
+        val dimNote = note("Cast Dim Note", "{2}{U/P}")
+        val dimmerNote = note("Cast Dimmer Note", "{3}{U/P}")
+        scenario {
+            alice.battlefield(stone, stone)
+            alice.hand(dimNote, dimmerNote)
+            assertTrue(dimNote in casts(alice))
+            assertFalse(dimmerNote in casts(alice), "two mana, and three needed besides the life")
+            castByAutotap(dimNote)
+            assertEquals(20, alice.life, "2 gained, 2 paid")
+        }
+    }
+
+    /** A mode is chosen before X is: one whose target X says isn't ruled out by what X isn't yet, and X then needs a target there. */
+    // CR 601.2b, 601.2c, 700.2a
+    @Test fun aModeWhoseTargetReadsXIsChosenBeforeX() = scenario {
+        val verdict = Cards.invent("Cast Late Verdict", "{X}{B}", "Instant", "Choose one —\n• Exile target creature with mana value X or less.\n• Draw a card.")
+        alice.battlefield("Swamp", "Swamp", "Swamp")
+        alice.hand(verdict)
+        bob.battlefield(bear)
+        perform(Input.Cast(alice.id, card(verdict)))
+        assertEquals(listOf(true, true), decision<Decision.Modes>().options.map { it.available })
+        answer(Answer.Modes(listOf(0)))
+        assertFalse(CastScreen.finishableWith(state, Answer.Number(1)), "the only creature has mana value 2")
+        assertEquals(arcanum.engine.AnnouncedRefusal.Targets, CastScreen.announcedRefusal(state, 1))
+        assertEquals(null, CastScreen.announcedRefusal(state, 2))
+        answer(Answer.Number(2))
+        answer(Answer.Targets(listOf(target(bear))))
+        answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
+        assertTrue(state.pending == null)
     }
 }

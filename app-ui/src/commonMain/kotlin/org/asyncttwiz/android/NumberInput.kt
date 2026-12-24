@@ -39,15 +39,16 @@ private const val FIXED_DIGITS = 4
  * − value + of a choice (an X, "choose a number", a share of a division; I-D48: icon buttons, which say "One less" / "One
  * more" on hold), STK-023, STK-030 (owner gallery review, 2026-11-06): the value's area keeps one width for up to 4 digits,
  * so − and + never move; a tap on it opens the numeric input in its place ([NumberEntry]) to write any value from [min] to
- * [max] (null: no most). [set] takes the new value.
+ * [max] (null: no most). [set] takes the new value. − and + pass the values that [skips] says can't be taken (STK-138).
  */
 @Composable
-fun Stepper(value: Int, min: Int, max: Int?, set: (Int) -> Unit) {
+fun Stepper(value: Int, min: Int, max: Int?, skips: (Int) -> Boolean = { false }, set: (Int) -> Unit) {
     var typing by remember { mutableStateOf(false) }
     if (typing) { NumberEntry(value, min, max, cancel = { typing = false }) { typing = false; set(it) }; return }
     Row(verticalAlignment = Alignment.CenterVertically) {
         val ring = Modifier.size(36.dp).border(1.dp, AutomatumViolet.copy(alpha = .5f), CircleShape)
-        TipIconButton(Icons.Outlined.Remove, "One less", ring, enabled = value > min) { set(value - 1) }
+        val less = (value - 1 downTo min).firstOrNull { !skips(it) }
+        TipIconButton(Icons.Outlined.Remove, if (less == null || less == value - 1) "One less" else "Down to $less", ring, enabled = less != null) { less?.let(set) }
         val digits = value.toString().length
         Box(Modifier.padding(horizontal = 6.dp).widthIn(min = 56.dp).height(36.dp)
             .background(Color(0xfff6f3fb), RoundedCornerShape(8.dp))
@@ -58,7 +59,8 @@ fun Stepper(value: Int, min: Int, max: Int?, set: (Int) -> Unit) {
             Text(value.toString(), fontWeight = FontWeight.Bold, maxLines = 1, textAlign = TextAlign.Center,
                 fontSize = if (digits <= FIXED_DIGITS) 16.sp else 14.sp, color = Color(0xff26343a))
         }
-        TipIconButton(Icons.Outlined.Add, "One more", ring, enabled = max == null || value < max) { set(value + 1) }
+        val more = if (max == null) value + 1 else (value + 1..max).firstOrNull { !skips(it) }
+        TipIconButton(Icons.Outlined.Add, if (more == null || more == value + 1) "One more" else "Up to $more", ring, enabled = more != null) { more?.let(set) }
     }
 }
 

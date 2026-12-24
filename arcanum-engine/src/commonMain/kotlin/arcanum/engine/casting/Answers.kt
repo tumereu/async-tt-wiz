@@ -232,7 +232,7 @@ internal object Answers {
             o.characteristics?.subtypes.orEmpty().filter { arcanum.engine.view.Subtypes.kindOf(it) == arcanum.engine.view.SubtypeKind.Creature }
                 .forEach { held[it] = (held[it] ?: 0) + if ((o.controller ?: o.owner) == plan.player) 1 else 0 }
         }
-        return held.entries.sortedByDescending { it.value }.map { it.key } + arcanum.api.Subtype("any other type")
+        return held.entries.sortedWith(compareByDescending<Map.Entry<arcanum.api.Subtype, Int>> { it.value }.thenBy { it.key.name }).map { it.key } + arcanum.api.Subtype("any other type")
     }
 
     /** Every group of [size] of [among] in its order, with one of them more than once only when [again]; made as they are asked for. */
@@ -285,10 +285,15 @@ internal object Answers {
             is CostPart.RemoveCounters -> when (val from = part.from) {
                 is arcanum.api.CostObjects.Choose -> Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval, plan.tappedByCost,
                     castOrActivate = !plan.isSpecialAction, manaAbility = plan.isManaAbility)
-                    .let { choice -> choice == null || choice.options.size >= choice.min }
+                    // From among them: all of them together must have that many (CR 118.3)
+                    .let { choice -> choice == null || choice.options.size >= choice.min && (!part.distributed || CounterCosts.progress(plan.snap.state, choice.options, plan.eval.value(part.amount),
+                        distributed = true, emptyList(), part.kind) { it.toString() } != CounterCosts.Progress.Unpayable) }
                 arcanum.api.CostObjects.Self -> enoughCounters(plan, part, listOf(plan.sourceId))
                 is arcanum.api.CostObjects.These -> enoughCounters(plan, part, plan.eval.objects(from.objects))
             }
+            // CR 606.6; mh2: "cost an additional [+1]" (CR 606.4, 606.5)
+            is CostPart.Loyalty -> (plan.eval.value(part.amount) + plan.snap.view.players[plan.player]?.mechanics.orEmpty().sumOf { (it.mechanic as? arcanum.api.Mechanic.AdditionalLoyaltyCost)?.amount ?: 0 })
+                .let { n -> n >= 0 || (plan.snap.state.obj(plan.sourceId)?.counters(arcanum.api.CounterKind.Loyalty) ?: 0) >= -n }
             // trk chunk 08: "Sacrifice this …" or named objects: not when one of them can't be sacrificed (CR 701.21a, 118.3)
             is CostPart.Sacrifice -> when (val what = part.what) {
                 arcanum.api.CostObjects.Self -> sacrificable(plan, listOf(plan.sourceId))

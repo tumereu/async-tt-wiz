@@ -386,7 +386,7 @@ private fun CloseBar(routes: EngineTableRoutes) = ChoiceButton("Close", Icons.Ou
 private fun Rounds(rounds: Int, onChange: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Rounds", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MacroInk)
-        Stepper(rounds, 1, Macros.MAX_ROUNDS, onChange)
+        Stepper(rounds, 1, Macros.MAX_ROUNDS, set = onChange)
     }
 }
 

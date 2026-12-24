@@ -20,6 +20,7 @@ import arcanum.engine.Engine
 import arcanum.engine.Outcome
 import arcanum.engine.cards.Cards
 import arcanum.engine.cards.face
+import arcanum.engine.change.Change
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.input.Input
@@ -236,19 +237,13 @@ class EffectCastingTest {
         }
     }
 
-    /** X can be asked in vain, as a bigger one may cost less for what it targets: without the coloured mana the spell then isn't cast, and no question is left that takes no answer. With the
-     * mana for some X, one there isn't enough for is refused and another can be said. */
+    /** No X is asked for a spell there is no mana for whatever it is; with the mana for some X, one there isn't enough for is refused and another can be said. */
     // CR 107.3a, 118.3, 601.2h, 734.1
     @Test
-    fun anXThereIsNoManaForNeverLeavesAQuestionWithoutAnAnswer() {
+    fun noXIsAskedForWithoutTheManaForAny() {
         scenario {
             alice.battlefield("Forest", "Forest")
             igniaCasts("Doomfire")
-            if (pending != null) {
-                decision<Decision.Announce>()
-                answer(Answer.Number(1))
-                if (pending is Decision.Targets) answer(Answer.Targets(listOf(target("bob"))))
-            }
             assertNull(pending)
             expect {
                 stack.names shouldBe emptyList()
@@ -267,19 +262,251 @@ class EffectCastingTest {
         }
     }
 
-    /** With more ways to pay its cost than are tried, she may be asked for one; the spell then isn't cast, and nothing was discarded. */
+    /** Nor is she asked which cards to discard, however many ways there are to choose them. */
     // CR 118.3, 601.2h, 734.1
     @Test
-    fun aCostWithTooManyWaysToTryNeverLeavesAQuestionWithoutAnAnswer() = scenario {
+    fun missingManaIsSeenHoweverManyWaysThereAreToPayTheRest() = scenario {
         alice.hand(*Array(21) { "Forest" })
         igniaCasts(offering)
-        if (pending != null) answer(Answer.Objects(decision<Decision.ChooseObjects>().options.take(2)))
         assertNull(pending)
         expect {
             stack.names shouldBe emptyList()
             alice.graveyard has offering
         }
         assertEquals(21, state.player(alice.id).hand.size)
+    }
+
+    /** Where it can't be known before she has chosen, as what she sacrifices may make it cheaper, she may be asked in vain: the spell then isn't cast, nothing was sacrificed, and no question is
+     * left that takes no answer. */
+    // CR 118.3, 601.2f, 601.2h, 734.1
+    @Test
+    fun whatIsAskedInVainLeavesNothingBehind() = scenario {
+        alice.battlefield("Forest", "Forest", cub, boar)
+        igniaCasts(bargain)
+        decision<Decision.ChooseObjects>()
+        alice.chooses(cub)
+        assertNull(pending)
+        expect {
+            stack.names shouldBe emptyList()
+            alice.battlefield has cub
+            alice.graveyard has bargain
+        }
+    }
+
+    private val cinder = Cards.invent("Quarry Cinder", null, "Land", "{T}: Add two mana of any one color. Spend this mana only to cast spells with mana value 4 or greater.")
+
+    /** Mana for spells of some mana value only pays with an X big enough: a smaller one is refused, and the bigger one can be said. With too little mana for that one nothing is asked. */
+    // CR 106.6, 202.3e, 601.2h, 734.1
+    @Test
+    fun manaForBigSpellsOnlyPaysWithABigX() {
+        scenario {
+            alice.battlefield(cinder, "Forest", "Forest")
+            igniaCasts("Doomfire")
+            decision<Decision.Announce>()
+            assertFails { answer(Answer.Number(2)) }
+            answer(Answer.Number(3))
+            answer(Answer.Targets(listOf(target("bob"))))
+            answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
+            expect { stack.names shouldBe listOf("Doomfire") }
+        }
+        scenario {
+            alice.battlefield(cinder, "Forest")
+            igniaCasts("Doomfire")
+            assertNull(pending)
+            expect { alice.graveyard has "Doomfire" }
+        }
+    }
+
+    private val flare = Cards.invent("Quarry Flare", "{X}{R}", "Sorcery", "Quarry Flare deals X damage to target creature.")
+    private val crush = Cards.invent("Quarry Crush", "{X}{R}", "Sorcery", "Destroy target creature with mana value X.")
+
+    /** Nor is X asked where the only target is missing whatever it is, or is there only for an X that can't be paid. */
+    // CR 107.3a, 601.2c, 601.2h
+    @Test
+    fun noXIsAskedForWithoutATargetForAnyItCanBe() {
+        scenario {
+            alice.battlefield("Mountain")
+            igniaCasts(flare)
+            assertNull(pending)
+            expect { alice.graveyard has flare }
+        }
+        scenario {
+            alice.battlefield("Mountain")
+            bob.battlefield(boar)
+            igniaCasts(crush)
+            assertNull(pending)
+            expect { alice.graveyard has crush }
+        }
+        scenario {
+            alice.battlefield("Mountain", "Mountain", "Mountain")
+            bob.battlefield(boar)
+            igniaCasts(crush)
+            decision<Decision.Announce>()
+            assertFails { answer(Answer.Number(1)) }
+            answer(Answer.Number(2))
+            answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
+            expect { stack.names shouldBe listOf(crush) }
+        }
+    }
+
+    private val discount = Cards.invent("Quarry Discount", "{0}", "Enchantment", "Instant and sorcery spells you cast cost {1} less to cast.")
+    private val smite = Cards.invent("Quarry Smite", "{2}{R}", "Sorcery", "Destroy target creature.")
+
+    /** What makes all her spells cheaper is counted once: missing mana is seen without looking at every target. */
+    // CR 118.3, 601.2f, 601.2h
+    @Test
+    fun missingManaIsSeenWithAReductionThatAppliesAlready() {
+        scenario {
+            alice.battlefield("Mountain", discount)
+            bob.battlefield(*Array(210) { cub })
+            igniaCasts(smite)
+            assertNull(pending)
+            expect { alice.graveyard has smite }
+        }
+        scenario {
+            alice.battlefield("Mountain", "Mountain", discount)
+            bob.battlefield(cub, boar)
+            igniaCasts(smite)
+            answer(Answer.Targets(listOf(target(boar))))
+            assertEquals("{1}{R}", decision<Decision.ManaPayment>().cost.toString())
+        }
+    }
+
+    private val embers = Cards.invent("Quarry Embers", "{1}{R}", "Sorcery", "You gain 4 life.")
+    private val kiln = Cards.invent("Quarry Kiln", "{0}", "Artifact", "Sacrifice a creature: Add {C}{C}.")
+
+    /** However many creatures a mana ability's cost can use, a drum is tapped once and an altar makes no red mana: a payment nothing can make isn't asked for, nor a kicker offered as payable. */
+    // CR 118.3, 601.2h, 605.3a
+    @Test
+    fun noPaymentIsAskedForThatNothingCanMake() {
+        fun castEmbers(vararg mana: String, check: Scenario.() -> Unit) = scenario {
+            alice.battlefield(*mana, *Array(9) { cub })
+            igniaCasts(embers)
+            check()
+        }
+        castEmbers("Leafbeat Drum") {
+            assertNull(pending)
+            expect { alice.graveyard has embers }
+        }
+        castEmbers(kiln) {
+            assertNull(pending)
+            expect { alice.graveyard has embers }
+        }
+        castEmbers("Leafbeat Drum", kiln) {
+            answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
+            expect { stack.names shouldBe listOf(embers) }
+        }
+        scenario {
+            alice.battlefield("Leafbeat Drum", *Array(9) { cub })
+            bob.battlefield(relic)
+            cascadeInto(ordeal, "Forest", "Forest")
+            assertEquals(false, decision<Decision.May>().payable)
+        }
+    }
+
+    private val dawn = Cards.inventFaces("Split",
+        face("Quarry Dawn", "{0}", "Sorcery", "You gain 2 life.", null, null, null),
+        face("Quarry Dusk", "{0}", "Sorcery", "Aftermath (Cast this spell only from your graveyard. Then exile it.)\nEach opponent loses 2 life.", null, null, null))
+    private val rite = Cards.invent("Quarry Rite", "{0}", "Legendary Sorcery", "(You may cast a legendary sorcery only if you control a legendary creature or planeswalker.)\nYou gain 4 life.")
+    private val elder = Cards.invent("Quarry Elder", "{1}", "Legendary Creature — Human", "", "1/1")
+
+    /** An ability that casts a card casts its aftermath half only from a graveyard. */
+    // CR 702.127a
+    @Test
+    fun anAftermathHalfIsCastOnlyFromAGraveyard() {
+        scenario {
+            val said = cascadeInto(dawn, "Forest", "Forest").notes
+            assertNull(pending)
+            assertTrue(said.any { it.startsWith("Quarry Dusk isn't offered to cast") }, "for the log: $said")
+            allPass()
+            expect {
+                alice.life shouldBe 22
+                bob.life shouldBe 20
+            }
+        }
+        scenario {
+            igniaCasts(dawn)
+            assertEquals(listOf("Quarry Dawn", "Quarry Dusk"), decision<Decision.ChooseOption>().options)
+        }
+    }
+
+    /** Nor does it cast a legendary sorcery for a player who controls no legendary creature or planeswalker. */
+    // CR 205.4e
+    @Test
+    fun aLegendarySorceryIsCastOnlyWithALegend() {
+        scenario {
+            cascadeInto(rite, "Forest", "Forest")
+            assertNull(pending)
+            expect {
+                stack.names shouldBe listOf("Splintered Envoy")
+                alice.library has rite
+            }
+        }
+        scenario {
+            alice.battlefield(elder)
+            cascadeInto(rite, "Forest", "Forest")
+            expect { stack.names shouldBe listOf("Splintered Envoy", rite) }
+        }
+    }
+
+    private val hush = Cards.invent("Quarry Hush", "{1}{W}", "Creature — Human", "Your opponents can't cast spells with mana value 2 or less.", "2/2")
+    private val ceiling = Cards.invent("Quarry Ceiling", "{1}{W}", "Creature — Human", "Your opponents can't cast spells with mana value 4 or greater.", "2/2")
+
+    /** What a rule prohibits is judged with the X she says: one that leaves the spell prohibited is refused, another can be said. Cast without paying it has no X, and isn't cast. */
+    // CR 107.3b, 202.3e, 601.2e, 601.3a, 734.1
+    @Test
+    fun aProhibitionIsJudgedWithItsX() {
+        fun castDoomfire(warden: String, refused: Int, said: Int) = scenario(players = 3) {
+            alice.battlefield(*Array(6) { "Mountain" })
+            carol.battlefield(warden)
+            igniaCasts("Doomfire")
+            decision<Decision.Announce>()
+            assertFails { answer(Answer.Number(refused)) }
+            answer(Answer.Number(said))
+            answer(Answer.Targets(listOf(target("bob"))))
+            answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
+            expect { stack.names shouldBe listOf("Doomfire") }
+        }
+        castDoomfire(hush, refused = 1, said = 2)
+        castDoomfire(ceiling, refused = 3, said = 2)
+        scenario {
+            bob.battlefield(hush)
+            cascadeInto("Doomfire", "Forest", "Forest")
+            assertNull(pending)
+            expect {
+                stack.names shouldBe listOf("Splintered Envoy")
+                alice.library has "Doomfire"
+            }
+        }
+    }
+
+    private val savant = Cards.invent("Quarry Savant", "{1}", "Creature — Human Wizard", "{T}: You may cast an instant or sorcery spell from your hand without paying its mana cost.", "1/1")
+
+    /** A card of her hand that can't be cast after all stays hidden; one that is cast is shown to everyone. */
+    // CR 400.2, 601.2c, 734.1
+    @Test
+    fun aCardThatIsntCastIsntShown() {
+        fun Scenario.savantCasts(creature: Boolean): Boolean {
+            alice.battlefield(savant)
+            if (creature) bob.battlefield(cub)
+            alice.hand(scuffle, "Forest")
+            alice.activates(savant)
+            allPass()
+            alice.chooses(scuffle)
+            assertNull(pending)
+            return applied.any { it is Change.Shown && it.to == null }
+        }
+        scenario {
+            assertTrue(!savantCasts(creature = false))
+            expect {
+                stack.names shouldBe emptyList()
+                alice.hand has scuffle
+            }
+        }
+        scenario {
+            assertTrue(savantCasts(creature = true))
+            expect { stack.names shouldBe listOf(scuffle) }
+        }
     }
 
     /** Creatures sacrificed for it make it cheaper: with too few of them there isn't the mana, which is refused, and more can be chosen. */
@@ -352,6 +579,30 @@ class EffectCastingTest {
             assertEquals(lands == 2, decision<Decision.May>().payable)
             answer(Answer.YesNo(false))
             expect { stack.names shouldBe listOf("Splintered Envoy", ambush) }
+        }
+    }
+
+    private val graft = Cards.invent("Quarry Graft", "{1}{G}", "Instant", "You gain 2 life.\n" +
+        "Splice onto instant or sorcery {2} (As you cast an instant or sorcery spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)")
+    private val respite = Cards.invent("Quarry Respite", "{0}", "Sorcery", "You gain 3 life.")
+
+    /** A card can be spliced onto it as onto any spell, its splice cost paid; without the mana that can only be declined. */
+    // CR 601.2b, 608.2g, 702.47a
+    @Test
+    fun aCardCanBeSplicedOntoASpellAnAbilityCasts() = listOf(0, 2).forEach { lands ->
+        scenario {
+            alice.battlefield(*Array(lands) { "Forest" })
+            alice.hand(graft)
+            cascadeInto(respite, "Forest", "Forest")
+            assertEquals(lands == 2, decision<Decision.May>().payable)
+            answer(Answer.YesNo(lands == 2))
+            if (lands == 2) answer(Answer.ManaPayment(decision<Decision.ManaPayment>().suggestion))
+            expect { stack.names shouldBe listOf("Splintered Envoy", respite) }
+            resolve()
+            expect {
+                alice.life shouldBe if (lands == 2) 25 else 23
+                alice.hand has graft
+            }
         }
     }
 

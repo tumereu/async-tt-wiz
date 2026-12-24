@@ -121,6 +121,24 @@ class ActivityDeliveryTest {
         assertFalse(posted.last().silent, "so does the concession accepted")
     }
 
+    // LOB-290, LOB-075, LOB-076 (owner, 2026-12-23): the lobby wait's reminder: its words, the Reminders kind, and it alerts though
+    // it replaces the wait's notice still shown
+    @Test fun aLobbyWaitsReminderReadsAndAlertsAsAReminder() {
+        val waiting = GameNoticeContent("Friday", "Alex", "2026-12-23T12:00:00Z", true, lobbyWaiting = true)
+        val reminder = waiting.copy(reminder = true)
+        assertEquals("Alex is waiting for you in the lobby", gameNotificationText(reminder).text)
+        assertEquals("Alex is waiting for you in the lobby · new message", gameNotificationText(reminder.copy(newMessage = true)).text)
+        assertEquals("Friday · vs Alex", gameNotificationText(reminder).title)
+        assertEquals(NotificationKind.Reminders, NotificationKind.of(ActivityHint("1", ActivityKind.GAME, "g", "i", notice = reminder)))
+        val store = Store(); val posted = mutableListOf<ActivityNotice>()
+        val delivery = ActivityDelivery(store, posted::add).also { it.bind(alice) }
+        fun next(id: Long, notice: GameNoticeContent) = delivery.apply(alice, page(cursor = id.toString()).copy(
+            readyNotices = listOf(hint(id, "group-$id").copy(notice = notice)))) { true }
+        next(1, waiting); next(2, reminder)
+        assertFalse(posted.last().silent, "the reminder alerts")
+        assertEquals("Alex is waiting for you in the lobby", gameNotificationText(posted.last().hint.notice!!).text)
+    }
+
     @Test fun pollPushOverlapRestartAndGroupExtensionUseOneReplacement() {
         val store = Store(); val posted = mutableListOf<ActivityNotice>()
         fun delivery() = ActivityDelivery(store) { notice ->

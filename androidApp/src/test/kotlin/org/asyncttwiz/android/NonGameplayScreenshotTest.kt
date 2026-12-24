@@ -61,7 +61,7 @@ class NonGameplayScreenshotTest(private val screen: String) {
     companion object {
         @JvmStatic @Parameters(name = "{0}") fun screens() = listOf(
             "sign-in", "register", "register-scrolled", "reset-email", "new-password", "home", "navigation-open", "navigation-accounts",
-            "play", "games-loading", "records-downloading", "records-indexing", "records-failed", "contacts", "create-game", "waiting-invite", "game-context", "delete-game", "cancel-lobby",
+            "play", "games-loading", "records-downloading", "records-indexing", "records-failed", "contacts", "create-game", "waiting-invite", "game-context", "delete-game", "cancel-lobby", "delete-lobby",
             "lobby-select-deck", "choose-lobby-deck", "choose-lobby-deck-automatum", "prepare-deck", "prepare-deck-faded", "ready-waiting",
              "decks", "deck-detail", "deck-detail-columns", "draft-deck-detail", "deck-edit", "deck-edit-text", "deck-edit-cover", "choose-cover", "delete-deck", "import-edit", "import-errors",
             "import-save", "import-link", "reconnecting", "gameplay-chat")
@@ -130,7 +130,7 @@ class NonGameplayScreenshotTest(private val screen: String) {
                                 color = Color.White) { Navigation(fixtures.auth, !landscape, fixtures.lobby) }
                             Box(Modifier.weight(1f).fillMaxHeight()) {
                                 when (screen) {
-                                    "waiting-invite", "lobby-select-deck", "ready-waiting", "choose-lobby-deck", "choose-lobby-deck-automatum", "prepare-deck", "prepare-deck-faded", "cancel-lobby" ->
+                                    "waiting-invite", "lobby-select-deck", "ready-waiting", "choose-lobby-deck", "choose-lobby-deck-automatum", "prepare-deck", "prepare-deck-faded", "cancel-lobby", "delete-lobby" ->
                                         WaitingLobby(fixtures.lobby, "a", if (landscape) null else ({}), landscape, importDeck = {})
                                     "deck-detail", "deck-detail-columns", "draft-deck-detail", "choose-cover" ->
                                         SavedDeckScreen(fixtures.library, if (landscape) null else ({}), importDeck = {})
@@ -253,6 +253,13 @@ class NonGameplayScreenshotTest(private val screen: String) {
             "game-context" -> dialogActions(null, "Delete game")
             "delete-game" -> dialogActions("Keep game", "Delete game")
             "cancel-lobby" -> dialogActions("Keep game", "Cancel game")
+            // LOB-026 (owner, 2026-12-23): a game back in its lobby after a match is deleted, its finished matches kept in the stats
+            "delete-lobby" -> {
+                dialogActions("Keep game", "Delete game")
+                compose.onNodeWithText("Delete Crackling Mist?").assertIsDisplayed()
+                compose.onNodeWithText("Removes this game for both players. Its finished matches stay in your stats.").assertIsDisplayed()
+                compose.onNodeWithText("Removes this unstarted game and its pending invitation.").assertDoesNotExist()
+            }
             "gameplay-chat" -> compose.onNodeWithContentDescription("Send").assertIsDisplayed()
             "reconnecting" -> compose.onNodeWithText("Back to games list").assertIsDisplayed()
         }
@@ -281,6 +288,7 @@ class NonGameplayScreenshotTest(private val screen: String) {
             "game-context" -> "Games list with the options dialog of game Azure Spark open, offering its Chat and Delete game"
             "delete-game" -> "Games list with the Delete game confirmation for Azure Spark, with Keep game and Delete game"
             "cancel-lobby" -> "game lobby with the Cancel game confirmation, with Keep game and Cancel game"
+            "delete-lobby" -> "game lobby back after a finished match, Delete game tapped: the Delete game confirmation saying its finished matches stay in your stats, with Keep game and Delete game"
             "lobby-select-deck" -> "game lobby where riley is ready and you have not chosen a deck yet"
             "choose-lobby-deck" -> "game lobby with the deck picker open on three saved decks, the first selected"
             "choose-lobby-deck-automatum" -> "deck picker where Woodland practice has the amber Automatum warning icon, held to show the tooltip naming the 3 cards Automatum can't play yet"
@@ -361,7 +369,8 @@ internal class ScreenFixtures(accountSwitcher: Boolean = false) {
         DeckSummary("deck-$n", name, "1", "2026-10-20T12:00:00Z", 60, 15)
     }
     fun configure(screen: String) {
-        val game = lobby.state.games.last().copy(invitationState = if (screen == "waiting-invite") InvitationState.DECLINED else InvitationState.ACCEPTED)
+        val game = lobby.state.games.last().copy(invitationState = if (screen == "waiting-invite") InvitationState.DECLINED else InvitationState.ACCEPTED,
+            matchesPlayed = screen == "delete-lobby")
         val prepared = PreparedDeck("prepared", "deck-0", "1", "Training deck", null, "00000000-0000-4000-8000-000000000001", listOf(
             PreparedEntry(definitions[0].digest, SavedDeckSection.MAINBOARD, "0", 3),
             PreparedEntry(definitions[1].digest, SavedDeckSection.MAINBOARD, "3", 4),
@@ -372,7 +381,7 @@ internal class ScreenFixtures(accountSwitcher: Boolean = false) {
         val prep = LobbyPreparation(game.id, game.preparationRound, listOf(
             PlayerPreparation("a", ready = screen == "ready-waiting", deck = prepared.takeUnless { screen == "lobby-select-deck" }),
             PlayerPreparation("b", ready = screen == "lobby-select-deck")), definitions, StarterChoice())
-        val inLobby = screen in listOf("waiting-invite", "lobby-select-deck", "ready-waiting", "choose-lobby-deck", "choose-lobby-deck-automatum", "prepare-deck", "prepare-deck-faded", "cancel-lobby")
+        val inLobby = screen in listOf("waiting-invite", "lobby-select-deck", "ready-waiting", "choose-lobby-deck", "choose-lobby-deck-automatum", "prepare-deck", "prepare-deck-faded", "cancel-lobby", "delete-lobby")
         lobby.seed(lobby.state.copy(busy = screen == "games-loading", contacts = listOf(riley, AccountIdentity("c", "morgan")), query = "sam", searched = true,
             results = listOf(AccountIdentity("d", "sam")), connectedGames = setOf("g1", "g2", "g3"),
             invitations = listOf(game.copy(id = "g3", inviter = riley, recipient = alex, invitationState = InvitationState.PENDING)),
@@ -386,7 +395,7 @@ internal class ScreenFixtures(accountSwitcher: Boolean = false) {
             draft = if (screen == "create-game") GameNameDraft(riley, "Crackling Mist") else null))
         if (screen == "game-context") lobby.gameContext(lobby.state.games.first())
         if (screen == "delete-game") lobby.requestGameDeletion(lobby.state.games.first())
-        if (screen == "cancel-lobby") lobby.requestCancelSetup(game)
+        if (screen == "cancel-lobby" || screen == "delete-lobby") lobby.requestCancelSetup(game)
         fun saved(section: SavedDeckSection, n: Int, quantity: Int) = definitions[n].definition.let { SavedDeckEntry(section, it.printingId, it.name, quantity) }
         val entries = listOf(saved(SavedDeckSection.MAINBOARD, 0, 4), saved(SavedDeckSection.MAINBOARD, 3, 4),
             saved(SavedDeckSection.MAINBOARD, 1, 4), saved(SavedDeckSection.MAINBOARD, 2, 48), saved(SavedDeckSection.SIDEBOARD, 4, 15))

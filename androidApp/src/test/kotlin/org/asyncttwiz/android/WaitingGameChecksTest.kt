@@ -77,6 +77,21 @@ class WaitingGameChecksTest {
         assertEquals(time, delete.savedIntent.getLongExtra("when", 0))
     }
 
+    // LOB-076, LOB-290 (owner, 2026-12-23): a game whose other player waits for you in its lobby is reminded too, in the lobby's
+    // words, in the Reminders channel
+    @Test fun aWaitInTheLobbyIsRemindedInItsOwnWords() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val owner = ActivityOwner("account", "binding")
+        val notifications = ActivityNotifications(context).also { it.channels() }
+        val waiting = hint().let { it.copy(notice = it.notice!!.copy(lobbyWaiting = true)) }
+        assertEquals(listOf("g"), WaitingChecks.select(listOf(waiting), emptySet()) { null }.map { it.gameId })
+        notifications.post(owner, ActivityNotice("game:g", waiting, silent = false), reminder = true)
+        val shown = shadowOf(context.getSystemService(NotificationManager::class.java)).allNotifications.single()
+        assertEquals("Alex is waiting for you in the lobby", shown.extras.getString("android.text"))
+        assertEquals("notice_reminders", shown.channelId)
+    }
+
     private fun podHint(pod: String = "p", activity: Int = 4, kind: ActivityKind = ActivityKind.POD_YOUR_PICK, attempt: String = "attempt") =
         ActivityHint(activity.toString(), kind, pod, attempt, resourceName = "Friday cube")
 

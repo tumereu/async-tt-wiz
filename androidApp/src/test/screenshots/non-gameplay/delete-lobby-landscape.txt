@@ -1,0 +1,1 @@
+Landscape game lobby back after a finished match, Delete game tapped: the Delete game confirmation saying its finished matches stay in your stats, with Keep game and Delete game.

@@ -19,7 +19,8 @@ fun DefinitionFace.tableArtwork(index: Int): ArtworkReference? =
     if (scryfallId == null && imageUri == null) null else artwork(index)
 
 /** MTGJSON side letters describe provider rows, not necessarily physical image sides. Retain
- * the exact provider face name as well, notably for meld and separately printed token sides. */
+ * the exact provider face name as well, notably for meld and separately printed token sides. SYS-072: a token face drawn
+ * with the upside-down half of a flip-layout token printing (its card data's `"turned": true`, ShownObjects) is turned 180°. */
 fun DefinitionFace.artwork(index: Int, size: String = "normal"): ArtworkReference? {
     if (index !in 0..15) return null
     val source = sourceData?.let { runCatching { DeckJson.format.parseToJsonElement(it).jsonObject }.getOrNull() }
@@ -28,7 +29,8 @@ fun DefinitionFace.artwork(index: Int, size: String = "normal"): ArtworkReferenc
     val providerName = (source?.get("faceName") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
         ?: (source?.get("name") as? JsonPrimitive)?.contentOrNull
     return providerIndex?.takeIf { it in 0..15 }?.let {
-        ArtworkReference(scryfallId, it, size, imageUri, providerName)
+        ArtworkReference(scryfallId, it, size, imageUri, providerName,
+            turned = (source?.get("turned") as? JsonPrimitive)?.booleanOrNull == true)
     }
 }
 

@@ -200,8 +200,9 @@ class RtrRulesScenariosTest {
         alice.hand(slate, azoriusSpell, redSpell)
         alice.castsWithoutCosts(slate)
         resolve()
-        answer(Answer.ColorChoice(Color.White))
-        answer(Answer.ColorChoice(Color.Blue))
+        // (owner, 2026-12-23) both colours chosen at once, two different ones (CR 105.1)
+        expect { decision<Decision.ChooseColors>().let { it.min to it.max } shouldBe (2 to 2) }
+        answer(Answer.Colors(listOf(Color.White, Color.Blue)))
         alice.castsWithoutCosts(azoriusSpell)
         settle()
         resolve()

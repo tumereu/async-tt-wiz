@@ -489,8 +489,8 @@ class Review2KeywordsTest {
         alice.library(wonder)
         turn(number = 2, active = bob)
         advanceTo(TurnStep.Draw, turn = 3)
-        assertEquals(alice.id, decision<Decision.ChooseObjects>().player)
-        alice.chooses(wonder)
+        assertEquals(alice.id, decision<Decision.May>().player)
+        answer(Answer.YesNo(true))
         allPass()
         expect { alice.hand has wonder }
         assertEquals(alice.id, decision<Decision.May>().player)

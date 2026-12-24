@@ -111,7 +111,8 @@ class AkhChunk07CountersAndDiscardsTest {
             ObjectFilter.ThisTurn(EventPattern.Discard(ObjectFilter.Any, PlayerFilter.You), role = EventRole.After))), Zone.Hand)),
     )
 
-    // CR 201.4a: an artifact card name; CR 701.23a, 701.23b: any number of cards with it, from three zones; that player shuffles
+    // CR 201.4a: an artifact card name; CR 701.23a, 701.23b: any number of cards with it (none is a number, min 0), from three zones; that
+    // player shuffles
     @Test
     fun disinherit() = card(
         name = "Disinherit",
@@ -124,7 +125,7 @@ class AkhChunk07CountersAndDiscardsTest {
             Step.Do(Effect.Search(Players.Target("opponent"), ObjectFilter.ChosenName("name"),
                 max = Value.Count(Objects.Each(and(ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Target("opponent"))),
                     ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.InZone(Zone.Hand), ObjectFilter.InZone(Zone.Library)))))),
-                zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You)),
+                zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You, min = n(0))),
             move(Objects.Bound("found"), Zone.Exile),
             Step.Do(Effect.Shuffle(Players.Target("opponent"))),
             targets = listOf(targetOpponent),

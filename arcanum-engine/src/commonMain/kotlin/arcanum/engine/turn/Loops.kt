@@ -17,6 +17,7 @@ import arcanum.engine.state.EffectId
 import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
+import arcanum.engine.state.lastTransformed
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -127,7 +128,7 @@ internal object Loops {
      * timestamps, cards'
      * definitions by name, every object, Stack item, effect and delayed trigger id replaced by its place (zones in
      * order first: libraries, hands, graveyards, outside the game, the battlefield, the Stack, exile, the command zone;
-     * the unordered zones by timestamp), then hashed.
+     * the unordered zones by timestamp), then hashed; with what the timestamps left out still decide ([transformedSince]).
      */
     fun key(state: GameState): LoopKey {
         // The battlefield, exile and the command zone have no order (CR 400.1): by timestamp, which a host may keep
@@ -159,8 +160,23 @@ internal object Loops {
         state.effects.keys.forEach { canon.known(it.value) }
         state.delayedTriggers.keys.forEach { canon.known(it.value) }
         ended(light).forEach { canon.known(it.value) }
-        val text = canon.rewrite(json.encodeToJsonElement(GameState.serializer(), light)).toString()
+        val text = canon.rewrite(json.encodeToJsonElement(GameState.serializer(), light)).toString() + canon.rewrite(transformedSince(state))
         return LoopKey(hash(text))
+    }
+
+    /** emn fixes, CR 701.27g: a permanent's own ability transforms it only if it hasn't transformed since the ability was put on the Stack or, a delayed triggered one,
+     * created. Two timestamps decide that, so a key, which leaves them out, says it itself: each ability of [state] on the Stack, triggered or delayed (by its place
+     * among them) whose source has transformed since, with that source. */
+    private fun transformedSince(state: GameState): JsonArray {
+        fun since(source: ObjectId?, time: Long?): Boolean {
+            val transformed = source?.let { state.obj(it)?.lastTransformed } ?: return false
+            return time != null && transformed > time
+        }
+        val triggered = state.triggered + (state.pending?.continuation as? Continuation.PlacingTriggers)?.waiting.orEmpty()
+        val waiting = state.stack.mapNotNull { state.stackItems[it] }.map { it.source to (it.delayedSince ?: it.timestamp) } +
+            triggered.map { it.source to it.delayedSince } + state.delayedTriggers.values.map { it.source to it.timestamp }
+        return JsonArray(waiting.withIndex().filter { (_, w) -> since(w.first, w.second) }
+            .flatMap { (i, w) -> listOf(JsonPrimitive(i), JsonPrimitive(id(w.first!!))) })
     }
 
     /** emn: the ids (made of timestamps) of effects and delayed triggers that may be gone and are still named in [state]: by a delayed triggered
@@ -304,7 +320,7 @@ internal object Loops {
             else -> {}
         }
         val text = canon.rewrite(json.encodeToJsonElement(GameState.serializer(), light)).toString() + "\n" +
-            canon.rewrite(json.encodeToJsonElement(arcanum.engine.view.View.serializer(), seen)).toString()
+            canon.rewrite(json.encodeToJsonElement(arcanum.engine.view.View.serializer(), seen)).toString() + canon.rewrite(transformedSince(state))
         return text to canon.named()
     }
 

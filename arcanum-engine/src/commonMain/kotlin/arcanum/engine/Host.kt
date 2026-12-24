@@ -55,7 +55,8 @@ object Host {
     /**
      * A key for finding loops of mandatory actions (CR 104.4b, 733.4): equal for two states that differ only in object
      * ids, timestamps and what is recorded about the past (the event log, ledgers, "this turn" counts of uses), so the
-     * same position reached again in a loop has the same key though its objects are new ones. A host that passes for
+     * same position reached again in a loop has the same key though its objects are new ones; whether a permanent has transformed since an
+     * ability of its own still waiting was put on the Stack or created counts, as it decides what that ability does (CR 701.27g). A host that passes for
      * players ([shouldPassFor]) keeps the keys of the states it passed in; meeting one again with only such passes in
      * between, it performs [Input.MandatoryLoop]. Serialises the state once (about a [Engine.view]'s cost on a large board).
      */

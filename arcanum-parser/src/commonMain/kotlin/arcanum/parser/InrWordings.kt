@@ -53,7 +53,8 @@ internal object Inr {
     // inr chunk 07: Odric, Lunarch Marshal (CR 608.2h)
     val GAIN_IF_ONE_HAS_SAME_FOR = Regex("""(Creatures you control) gain ([a-z ]+) until end of turn if (an? .+?) has \2\. The same is true for (.+)\.""")
     // stx chunk 08: Thunderous Orator, "it gains flying until end of turn if you control a creature with flying. The same is true for …"
-    val IT_GAINS_IF_YOU_CONTROL_WITH_SAME_FOR = Regex("""[Ii]t gains ([a-z ]+) until end of turn if you control (an? .+?) with \1\. The same is true for (.+)\.""")
+    // hou chunk 06: Majestic Myriarch, "this creature gains …" (this object named)
+    val IT_GAINS_IF_YOU_CONTROL_WITH_SAME_FOR = Regex("""([Ii]t|.+?) gains ([a-z ]+) until end of turn if you control (an? .+?) with \2\. The same is true for (.+)\.""")
     // inr chunk 07: Tamiyo, Field Researcher (CR 603.7c)
     val CHOOSE_TARGETS_UNTIL_NEXT_TURN_WHENEVER_DEALS = Regex("""Choose up to (one|two|three) target (creatures?)\. Until your next turn, whenever (?:either of those creatures|any of those creatures|that creature) deals (combat damage(?: to a player)?), (.+)""")
     // inr chunk 07: Emrakul, the Promised End (CR 724.1, 500.7)

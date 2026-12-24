@@ -37,6 +37,10 @@ sealed interface EventPattern {
          * from anywhere" (descend, CR 700.11) is the card there (CR 110.4a), not a face-down 2/2 or a modal card's land face that died
          * (CR 708.2a, 712.6a); also [EventRole.Object]. */
         val asPut: Boolean = false,
+        // hou chunk 06
+        /** Only a move that isn't a card being cycled ("If a card that has a cycling ability would be put into your graveyard from anywhere and it
+         * wasn't cycled": not the discard that pays a cycling or typecycling ability's cost, CR 702.29c, 702.29f). */
+        val notCycled: Boolean = false,
     ) : EventPattern
     /** A spell matching [spell] is cast by a player matching [by], from [from] when given ("whenever you cast a spell
      * from exile"). Role object = the spell; role targeted = the objects it targeted as it was cast. */

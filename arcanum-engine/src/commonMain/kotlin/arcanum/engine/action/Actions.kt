@@ -326,13 +326,15 @@ internal object Actions {
         board: arcanum.engine.query.Board = act.board(),
     ): Entering {
         val aura = CardType.Enchantment in face.types && face.subtypes.any { it.name == "Aura" }
+        // cr 21, CR 303.4d, 301.5c, 301.6: one that's also a creature can't be attached, but for an Equipment with reconfigure
+        val creature = CardType.Creature in face.types
         if (!aura) {
-            val equipment = face.subtypes.any { it.name == "Equipment" }
-            val fortification = face.subtypes.any { it.name == "Fortification" }
+            val equipment = face.subtypes.any { it.name == "Equipment" } && (!creature || face.abilities.any { it is Keyword.Reconfigure })
+            val fortification = face.subtypes.any { it.name == "Fortification" } && !creature
             if (named == null || !(equipment || fortification)) return Entering(true, null)
             val host = (named as? TargetRef.Object)?.id
             val hostChars = host?.let { act.view()[it]?.characteristics }
-            val legal = host != null && host != id && act.state.obj(host)?.zone == Zone.Battlefield && when {
+            val legal = host != null && host != id && act.state.obj(host)?.let { it.zone == Zone.Battlefield && !it.phasedOut } == true && when {
                 equipment -> hostChars?.isType(CardType.Creature) == true || face.abilities.any { a ->
                     (a as? arcanum.api.Ability.Static)?.mechanics.orEmpty().any { m ->
                         m is Mechanic.CanAttachTo && Evaluator(board, Context(controller, id)).matches(m.what, host)
@@ -343,7 +345,7 @@ internal object Actions {
             return Entering(true, if (legal) named else null)
         }
         val enchant = face.abilities.filterIsInstance<Keyword.Enchant>().map { it.what }
-        fun legal(host: TargetRef) = arcanum.engine.sba.StateBasedActions.canEnchant(act, id, controller, enchant, host, board)
+        fun legal(host: TargetRef) = !creature && arcanum.engine.sba.StateBasedActions.canEnchant(act, id, controller, enchant, host, board)
         if (named != null) return if (legal(named)) Entering(true, named) else Entering(false, null)
         val objects = act.state.phasedIn.filter { legal(TargetRef.Object(it)) }
         val players = act.state.players.map { it.id }.filter { legal(TargetRef.Player(it)) }
@@ -796,16 +798,25 @@ internal object Actions {
     }
 
     /** CR 306.5b, 310.4b: a planeswalker enters with loyalty counters equal to its printed loyalty, a battle with defense
-     * counters equal to its printed defense (the face that enters, or what it enters as a copy of; X counts as 0). */
+     * counters equal to its printed defense (the face that enters, or what it enters as a copy of; cr 21: X is the one chosen for the spell it
+     * was as it resolved, CR 107.3m, else 0). */
     private fun printedCounters(act: Act, o: GameObject, m: PlannedMove): List<Pair<CounterKind, Int>> {
         val face = enteringFace(act, o, m) ?: return emptyList()
-        fun amount(n: arcanum.api.PrintedNumber?) = (n as? arcanum.api.PrintedNumber.Fixed)?.value ?: 0
+        val x = if (o.zone == Zone.Stack) o.castOrNone.x ?: 0 else 0
+        fun amount(n: arcanum.api.PrintedNumber?) = printedNumber(n, x)
         // CR 702.150a: compleated: two fewer for each Phyrexian symbol paid with life
         val compleated = if (face.abilities.any { it == arcanum.api.Keyword.Compleated }) 2 * o.castOrNone.phyrexianPaidWithLife else 0
         return listOfNotNull(
             (CounterKind.Loyalty to amount(face.loyalty) - compleated).takeIf { CardType.Planeswalker in face.types && it.second > 0 },
             (CounterKind.Defense to amount(face.defense)).takeIf { CardType.Battle in face.types && it.second > 0 },
         )
+    }
+
+    /** cr 21: how many counters the printed loyalty or defense [n] stands for, a printed X being [x] (CR 107.3m, 306.5b). */
+    private fun printedNumber(n: arcanum.api.PrintedNumber?, x: Int): Int = when (n) {
+        is arcanum.api.PrintedNumber.Fixed -> n.value
+        arcanum.api.PrintedNumber.X -> x
+        else -> 0
     }
 
     /** The face [o] enters the battlefield with in [m] (the one up, or what it enters as a copy of); null when it doesn't
@@ -1832,11 +1843,11 @@ internal object Actions {
                 r.key !in early && Replacements.matches(act, r, Change.Created(listOf(Placed(t, 0))), boardWith(t)).isNotEmpty()
             }
             // snc fixes: a planeswalker or battle token enters with its printed loyalty or defense too (CR 306.5b, 310.4b, 111.10: the copy
-            // of a planeswalker spell becoming a token)
+            // of a planeswalker spell becoming a token; its X is the copied spell's, CR 107.3m)
             val printed = t.definition.faces.getOrNull(t.face)?.let { f ->
                 listOfNotNull(
-                    (f.loyalty as? arcanum.api.PrintedNumber.Fixed)?.value?.takeIf { CardType.Planeswalker in f.types && it > 0 }?.let { CounterKind.Loyalty to it },
-                    (f.defense as? arcanum.api.PrintedNumber.Fixed)?.value?.takeIf { CardType.Battle in f.types && it > 0 }?.let { CounterKind.Defense to it })
+                    printedNumber(f.loyalty, t.castOrNone.x ?: 0).takeIf { CardType.Planeswalker in f.types && it > 0 }?.let { CounterKind.Loyalty to it },
+                    printedNumber(f.defense, t.castOrNone.x ?: 0).takeIf { CardType.Battle in f.types && it > 0 }?.let { CounterKind.Defense to it })
             }.orEmpty()
             var o = t.copy(counters = (printed + withCounters + copyCounters).filter { it.second > 0 }.groupBy({ it.first }, { it.second })
                 .map { (kind, ns) -> CounterEntry(kind, ns.sum(), t.timestamp) })

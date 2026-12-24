@@ -103,7 +103,8 @@ internal object Khm {
     val CAST_SPELLS_THAT_HAVE = Regex("""cast spells (?:that have|with) (\w+)""")
     // khm chunk 08: Valkmira: "If a source an opponent controls would deal damage to you or a permanent you control, prevent 1 of that damage." (CR 615)
     // dom chunk 02: any source and recipient ("If a source would deal damage to equipped creature, prevent 2 of that damage.")
-    val SOURCE_WOULD_DEAL_DAMAGE_PREVENT_N = Regex("""If (an? .+?) would deal (combat )?damage to (.+?), prevent (\w+) of that damage\.""")
+    // rix chunk 03: also "prevent all but 1 of that damage" (Temple Altisaur: of each damage event, all but that much, CR 615.1a)
+    val SOURCE_WOULD_DEAL_DAMAGE_PREVENT_N = Regex("""If (an? .+?) would deal (combat )?damage to (.+?), prevent (all but )?(\w+) of that damage\.""")
     // khm chunk 08: Valkmira: "counter that spell or ability unless its controller pays {1}." (the spell or ability that targeted, CR 118.12)
     val COUNTER_THAT_SPELL_OR_ABILITY_UNLESS_PAYS = Regex("""[Cc]ounter that spell or ability unless its controller pays ((?:\{[^}]+\})+)\.""")
     // khm chunk 08: Old-Growth Troll: "It's an Aura enchantment with enchant Forest you control and "Enchanted Forest has '{T}: Add {G}{G}' and '…'"" after

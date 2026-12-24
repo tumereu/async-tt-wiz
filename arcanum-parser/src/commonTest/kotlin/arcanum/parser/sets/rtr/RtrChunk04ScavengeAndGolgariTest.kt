@@ -245,7 +245,9 @@ class RtrChunk04ScavengeAndGolgariTest {
         activated(cost(manaPart("{1}{B}{G}"), CostPart.Sacrifice(CostObjects.Choose(all(another, creature), count = n(1)), preBind = "sacrificed")),
             Rtr.loseLife(Value.Of(NumericProperty.Power, Objects.Bound("sacrificed"), Combine.Single), Players.Each(PlayerFilter.Opponent))),
         // hob: the ability works in the graveyard it returns the card from (CR 113.6m)
-        activated(cost(CostPart.Sacrifice(CostObjects.Choose(sub("Swamp"), count = n(1))), CostPart.Sacrifice(CostObjects.Choose(sub("Forest"), count = n(1)))),
+        // CR 118.1, 608.2f: one instruction, so both are sacrificed at once
+        activated(cost(CostPart.Sacrifice(CostObjects.Choose(sub("Swamp"), count = n(1))),
+            CostPart.Sacrifice(CostObjects.Choose(sub("Forest"), count = n(1)), together = true)),
             Rtr.move(Objects.Self, Zone.Hand)).copy(functionsIn = listOf(Zone.Graveyard)),
     )
 

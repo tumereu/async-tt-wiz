@@ -23799,9 +23799,12 @@ internal class Sentences(
                     then = listOf(Step.Do(Effect.ReflexiveTrigger(reflexive)))))
         }
         // hob chunk 06: "When this Equipment enters, attach it to target Dwarf you control." (CR 701.3)
+        // emn chunk 10: "Whenever an Equipment you control enters, you may attach it to target creature you control.": "it" is the Equipment that
+        // entered, not this object (CR 608.2c)
         Hob.ATTACH_SELF_TO_TARGET_DWARF.matchEntire(sentence)?.let { m ->
-            val noun = m.groupValues[1]
-            return listOf(Step.Do(Effect.Attach(Objects.Self, arcanum.api.Recipients(objects = context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null)))))
+            val attached = if (m.groupValues[1] == "it") itSubject(context) else Objects.Self
+            val noun = m.groupValues[2]
+            return listOf(Step.Do(Effect.Attach(attached, arcanum.api.Recipients(objects = context.target(Filters.slotName(noun), Filters.noun(noun) ?: return null)))))
         }
         // hob chunk 06: "Put a hone counter on Sting for each creature target opponent controls. Attach Sting to up to one target
         // creature you control." (CR 122.1j)

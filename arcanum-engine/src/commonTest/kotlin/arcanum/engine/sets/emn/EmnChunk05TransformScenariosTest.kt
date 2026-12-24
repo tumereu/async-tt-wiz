@@ -6,6 +6,7 @@ import arcanum.api.TurnStep
 import arcanum.engine.Engine
 import arcanum.engine.cards.Cards
 import arcanum.engine.cards.face
+import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.input.Input
 import arcanum.engine.scenario.Scenario
@@ -24,10 +25,13 @@ import arcanum.engine.sets.blb.Blb.shock
 import arcanum.engine.sets.blb.resolveAll
 import arcanum.engine.sets.blb.targets
 import arcanum.engine.sets.ecl.paySuggested
+import arcanum.engine.sets.ecl.topOfStack
 import arcanum.engine.sets.fin.backFaceUp
+import arcanum.engine.state.TargetRef
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -119,6 +123,25 @@ class EmnChunk05TransformScenariosTest {
         "Transform up to one target Werewolf you control. Creatures you control gain trample until end of turn.")
     private val onslaught = Cards.invent("Fogbrake Onslaught", "{R}", "Enchantment",
         "When this enchantment enters, if it's your main phase, there is an additional combat phase after this phase followed by an additional main phase. When you next attack this turn, untap each creature you control.")
+    private val harbinger = Cards.inventFaces("Transform",
+        face("Fogbrake Harbinger", "{1}{W}", "Creature — Werewolf Horror",
+            "When another creature you control dies, transform this creature at the beginning of the next upkeep.", "2/2", null, null),
+        face("Fogbrake Unmaker", null, "Creature — Eldrazi Werewolf", "", "4/4", null, null))
+    private val resonator = Cards.invent("Fogbrake Resonator", "{2}", "Artifact", "{0}: Copy target triggered ability you control.")
+    private val pendulum = Cards.inventFaces("Transform",
+        face("Pendulum Howler", "{1}{G}", "Creature — Werewolf Horror", """
+            Whenever this creature attacks, choose one or both —
+            • You may pay {1}. When you do, transform this creature.
+            • Transform this creature.
+        """.trimIndent(), "2/2", null, null),
+        face("Pendulum Stalker", null, "Creature — Eldrazi Werewolf", "", "4/4", null, null))
+    private val turncoat = Cards.inventFaces("Transform",
+        face("Turncoat Howler", "{1}{G}", "Creature — Werewolf Horror",
+            "Whenever this creature attacks, transform this creature. You may pay {1}. When you do, transform this creature.", "2/2", null, null),
+        face("Turncoat Stalker", null, "Creature — Eldrazi Werewolf", "", "4/4", null, null))
+    private val echoes = Cards.invent("Fogbrake Echoes", "{X}{U}{U}", "Sorcery", "Create X tokens that are copies of target creature.")
+    private val vigil = Cards.invent("Fogbrake Vigil", "{2}{W}", "Enchantment", "Whenever a creature you control dies, you gain life equal to its power.")
+    private val purge = Cards.invent("Fogbrake Purge", "{2}{W}{W}", "Sorcery", "Destroy all creatures.")
     private val apprentice = Cards.invent("Fogbrake Apprentice", "{U}", "Creature — Human Wizard", "", "1/1")
     private val bookkeeper = Cards.invent("Fogbrake Bookkeeper", "{U}", "Creature — Human Wizard", "", "1/1")
     private val prodigy = Cards.invent("Fogbrake Prodigy", "{U}", "Creature — Human Wizard", "", "1/1")
@@ -656,6 +679,89 @@ class EmnChunk05TransformScenariosTest {
         assertEquals(1, face(prowler))
         resolve()
         assertEquals(0, face(prowler))
+    }
+
+    /** Alice attacks Bob with [name]; its ability (both its modes) and what that makes trigger resolve, what she may pay paid. */
+    private fun Scenario.attackPaying(name: String) {
+        advanceTo(TurnStep.DeclareAttackers)
+        alice.attacks(name, defender = "bob")
+        var guard = 20
+        while (guard-- > 0) {
+            when (val d = pending) {
+                is Decision.Modes -> answer(Answer.Modes(listOf(0, 1)))
+                is Decision.May -> answer(Answer.YesNo(true))
+                is Decision.ManaPayment -> answer(Answer.ManaPayment(d.suggestion))
+                null -> if (state.stack.isEmpty()) return else allPass()
+                else -> return
+            }
+        }
+    }
+
+    // CR 701.27g, 603.12: "when you do" counts from when it was created, as the payment was made: the second mode transformed the Howler after that, so
+    // the reflexive ability doesn't turn it back
+    @Test
+    fun aReflexiveAbilityOlderThanTheTransformationDoesNothing() = scenario {
+        alice.battlefield(pendulum, "Forest")
+        attackPaying(pendulum)
+        assertEquals(1, face(pendulum))
+        expect { "Forest".tapped shouldBe true }
+    }
+
+    // CR 701.27g, 603.12: created after the Howler transformed, it turns it back
+    @Test
+    fun aReflexiveAbilityYoungerThanTheTransformationTurnsItBack() = scenario {
+        alice.battlefield(turncoat, "Forest")
+        attackPaying(turncoat)
+        assertEquals(0, face(turncoat))
+        expect { "Forest".tapped shouldBe true }
+    }
+
+    // CR 701.27g, 707.10: a copy of a delayed triggered ability is created as it is copied: the Harbinger hasn't transformed since, so the copy turns it
+    // back; the ability it copies is older than the Moon's transformation and does nothing
+    @Test
+    fun aCopiedDelayedAbilityCountsFromTheCopying() = scenario {
+        alice.battlefield(harbinger, bear, resonator, "Mountain", "Forest", "Forest")
+        alice.hand(shock, moon)
+        libraries()
+        alice.casts(shock, target = bear)
+        resolveAll()
+        alice.casts(moon, target = harbinger)
+        resolveAll()
+        assertEquals(1, face(harbinger))
+        advanceTo(TurnStep.Upkeep, turn = 2)
+        bob.passes()
+        alice.activates(resonator)
+        if (pending is Decision.Targets) answer(Answer.Targets(listOf(topOfStack())))
+        paySuggested()
+        assertEquals(2, state.stack.size)
+        resolveAll()
+        assertEquals(0, face(harbinger))
+    }
+
+    // CR 603.3b: when each of two tokens transformed is nothing an ability about them reads once they died together: the order of their
+    // triggers isn't asked. (Their back face has no abilities: a printed ability carries its token's own timestamp, which still tells two apart.)
+    @Test
+    fun whenATokenTransformedDoesntTellItApartOnceItDied() = scenario {
+        alice.battlefield(vigil, *lands("Forest", 4))
+        alice.hand(echoes, moon, moon, purge)
+        bob.battlefield(harbinger)
+        alice.castsWithoutCosts(echoes, target = harbinger, x = 2)
+        resolve()
+        val tokens = state.battlefield.filter { state.objOrThrow(it).token }
+        assertEquals(2, tokens.size)
+        tokens.forEach { token ->
+            alice.casts(moon)
+            answer(Answer.Targets(listOf(TargetRef.Object(token))))
+            paySuggested()
+            resolveAll()
+            assertEquals(1, state.objOrThrow(token).face)
+        }
+        alice.castsWithoutCosts(purge)
+        resolve()
+        assertNull(pending)
+        assertEquals(2, state.stack.size)
+        resolveStack()
+        expect { alice.life shouldBe 28 }
     }
 
     // CR 701.27g: transformed by a spell since its ability was activated, the ability doesn't turn it back

@@ -593,11 +593,12 @@ internal object Effects {
             }
             is Effect.LoseGame -> scope.players(effect.players).forEach { lose(scope, it) }
             is Effect.Cast -> Casts.castByEffect(scope, effect)
-            // CR 603.12: "when you do" triggers now and goes on the Stack the next time a player would get priority
+            // CR 603.12: "when you do" triggers now and goes on the Stack the next time a player would get priority; as a delayed trigger does, it
+            // counts from now for transforming its source (CR 701.27g)
             is Effect.ReflexiveTrigger -> Triggers.addWaiting(act.recorder, listOf(WaitingTrigger(
                 controller = scope.you, ability = arcanum.api.Ability.Triggered(Trigger.On(emptyList()), effect.instructions),
                 origin = null, source = scope.self, sourceSeen = scope.self?.let { act.snapshot(it) }, event = scope.event ?: arcanum.engine.state.TriggerEvent(),
-                names = scope.names,
+                names = scope.names, delayedSince = act.state.timestampCounter,
             )))
             is Effect.RevealUntil -> revealUntil(scope, effect)
             // CR 702.55a, b: the card is exiled haunting the creature (its memory under the keyword's id)
@@ -1555,7 +1556,8 @@ internal object Effects {
                     values = (arcanum.engine.view.Copiable(act.state).values(copied) ?: (original.kind as? StackItemKind.SpellCopy)?.values)?.takeIf { it.faces.size > 1 })
             } else original.kind
             val snapshots = original.snapshots + listOfNotNull(act.snapshot(id) ?: arcanum.engine.query.Lki.find(act.state, id))
-            val copy = original.copy(id = copyId, kind = kind, controller = controller, targets = targets, snapshots = snapshots, timestamp = ts,
+            // emn: a copy of a delayed triggered ability is created now (CR 701.27g)
+            val copy = original.copy(id = copyId, kind = kind, controller = controller, targets = targets, snapshots = snapshots, timestamp = ts, delayedSince = null,
                 divided = movedShares(original.divided, original.targets, targets), // cr 05: CR 115.7f, 707.10c
                 cast = if (kind is StackItemKind.SpellCopy) copiedFacts(original.cast ?: act.state.obj(id)?.cast) else null, copyOf = id)
             act.record(Change.StackItemAdded(copy, act.state.stack.size, listOf(arcanum.engine.change.Meaning.Copied)))

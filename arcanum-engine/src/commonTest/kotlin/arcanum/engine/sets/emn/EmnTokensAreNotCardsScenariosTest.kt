@@ -21,6 +21,7 @@ import arcanum.engine.sets.mh2.Mh2Set
 import arcanum.engine.state.ObjectId
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -44,6 +45,8 @@ class EmnTokensAreNotCardsScenariosTest {
         Target nonland permanent's owner puts it on their choice of the top or bottom of their library. Surveil 1.
         Draw a card.
     """)
+    private val undertow = Cards.invent("Fogfen Undertow", "{U}", "Instant",
+        "Put target creature you control on top of its owner's library. You may mill two cards.")
     private val ebb = Cards.invent("Fogfen Ebb", "{2}{U}{U}", "Sorcery", "Each player chooses a nonland permanent they control. Return all nonland " +
         "permanents not chosen this way to their owners' hands. Then you draw a card for each opponent who has more cards in their hand than you.")
     private val scholar = "Fogfen Scholar"
@@ -212,6 +215,22 @@ class EmnTokensAreNotCardsScenariosTest {
             alice.graveyard has ogre
             alice.hand.names shouldBe listOf(bear)
             alice.library.names shouldBe listOf(giant)
+        }
+    }
+
+    // CR 109.2a, 701.17b: under Alice's token her library holds one card, so she can't choose to mill two
+    @Test
+    fun aTokenOnTopOfTheLibraryIsNoCardToMill() = scenario {
+        alice.battlefield("Plains", "Island")
+        alice.hand(muster, undertow)
+        alice.library(bear)
+        aliceMusters()
+        alice.casts(undertow, target = token)
+        resolveAll()
+        assertNull(pending)
+        expect {
+            alice.battlefield lacks token
+            alice.library.names shouldBe listOf(bear)
         }
     }
 

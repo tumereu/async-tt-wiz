@@ -51,7 +51,8 @@ data class StackItem(
     val event: TriggerEvent? = null,
     /** For a delayed triggered ability: the delayed trigger that created it. */
     val delayedTrigger: EffectId? = null,
-    /** emn: with [delayedTrigger]: when that delayed triggered ability was created (CR 701.27g). */
+    /** emn: for a delayed or reflexive triggered ability: when it was created (CR 701.27g, 603.12); null for a copy of one, created as it
+     * was put on the Stack ([timestamp]). */
     val delayedSince: Long? = null,
     /** CR 613.7d: when it was put on the Stack. */
     val timestamp: Long,
@@ -137,8 +138,8 @@ data class ObjectSnapshot(
     val cast: CastFacts? = null,
     /** Its card memory (D22): what its linked abilities remembered (CR 607.2a), e.g. the card it exiled. */
     val linked: Bindings = Bindings.EMPTY,
-    /** Its statuses ([GameObject.statuses]) but those of copying and merging, which its [characteristics] already show
-     * ([snapshotStatuses]). */
+    /** Its statuses ([GameObject.statuses]) but those of copying and merging, which its [characteristics] already show, and when it last
+     * transformed ([snapshotStatuses]). */
     val statuses: List<ObjectStatus> = emptyList(),
     // fra
     /** It was an attacking creature ("if it wasn't attacking", CR 608.2h). */
@@ -155,7 +156,9 @@ data class ObjectSnapshot(
     val attachments: List<ObjectId> = emptyList(),
 )
 
-/** The statuses of [o] an [ObjectSnapshot] keeps: all but those of copying and merging, which its characteristics show. */
+/** The statuses of [o] an [ObjectSnapshot] keeps: all but those of copying and merging, which its characteristics show, and when it last
+ * transformed, which nothing asks once it has left (CR 701.27g). */
 internal fun snapshotStatuses(o: GameObject): List<ObjectStatus> =
     if (o.statuses.isEmpty()) o.statuses
-    else o.statuses.filter { it !is ObjectStatus.Merged && it !is ObjectStatus.FixedCopies && it !is ObjectStatus.GainedInCopying && it !is ObjectStatus.FaceParts }
+    else o.statuses.filter { it !is ObjectStatus.Merged && it !is ObjectStatus.FixedCopies && it !is ObjectStatus.GainedInCopying && it !is ObjectStatus.FaceParts &&
+        it !is ObjectStatus.LastTransformed }

@@ -279,8 +279,8 @@ class KldChunk04UnreadEffectsTest {
                 slot("second permanent", and(permanentFilter, ObjectFilter.ControlledBy(PlayerFilter.Not(PlayerFilter.You)))))),
     )
 
-    // CR 201.4 (a chosen card name), 701.23a (search); CR 115.1: target player, you too; CR 400.7: the cards that were in the hand, named before
-    // they're exiled, are what that player draws for
+    // CR 201.4 (a chosen card name), 701.23a (search); CR 107.1c: "any number of" lets the searcher find none, in the graveyard too (min 0);
+    // CR 115.1: target player, you too; CR 400.7: the cards that were in the hand, named before they're exiled, are what that player draws for
     @Test
     fun lostLegacy() {
         val player = Players.Target("player")
@@ -295,7 +295,7 @@ class KldChunk04UnreadEffectsTest {
                 doing(Effect.Search(player, ObjectFilter.ChosenName("name"),
                     max = Value.Count(Objects.Each(and(ObjectFilter.OwnedBy(PlayerFilter.Is(player)),
                         or(inZone(Zone.Graveyard), inZone(Zone.Hand), inZone(Zone.Library))))),
-                    zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You)),
+                    zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You, min = Value.Fixed(0))),
                 Step.Bind(Objects.Where(Objects.Bound("found"), inZone(Zone.Hand)), "exiled from hand"),
                 move(Objects.Bound("found"), Zone.Exile),
                 doing(Effect.Shuffle(player)),

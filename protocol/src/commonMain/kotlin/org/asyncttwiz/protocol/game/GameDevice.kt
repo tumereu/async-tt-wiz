@@ -2021,6 +2021,27 @@ class GameDevice(
             (check.asSet && !Stops.stop(s, holder))
     }
 
+    /**
+     * STK-261, SYS-025 (problem report 6NTXY5): at the player's own action's performed point ([act]'s performed: its event
+     * still open), what answers the player's own open question first among what is folded into it next ([fold]), in words:
+     * their early answer (I-D33), their remembered answer (Autoplay) or, on Quick, its only answer; null when they answer it
+     * themselves, or no question of theirs is open. The action's own board, shown there before that answer is made, then opens
+     * no panel for it (a remembered order of triggers flashed open for 30–81 ms after a land play). The judgements are the ones
+     * [fold] makes right after, said once in the device's record.
+     */
+    fun ownAnswerFollows(): String? {
+        val s = model.engine
+        if (Engine.result(s) != null) return null
+        val d = s.pending?.decision ?: return null
+        if (d is Decision.Random || d is Decision.NamedCard || Host.decider(s, d.player) != me) return null
+        return when {
+            WhoActs.automaticAnswer(model, d) != null -> "their early answer"
+            ownAutoplay(model, d) != null -> "their remembered answer (Autoplay)"
+            oneAnswer(s, d) != null -> "its only answer (Quick)"
+            else -> null
+        }
+    }
+
     /** [automaticStep] worked out: whether the device made its own step at the head. */
     private fun decideStep(): Boolean {
         val s = model.engine

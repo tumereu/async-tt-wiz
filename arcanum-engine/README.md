@@ -269,7 +269,8 @@ The state always has full information, as a host knows the game (D60's per-viewe
 rework, 2026-11-12). Hidden information is display: what a host shows each player.
 
 - **What each player may see:** `Host.visible(state, player)`: public cards, their own hand and cards outside the
-  game, face-down cards they control, cards an ability lets them look at any time (CR 401.5). A face-down permanent
+  game, face-down cards they control, cards an ability lets them look at any time (CR 401.5; a library's new top card only
+  once the spell or ability whose casting or activation changed it has been cast or activated). A face-down permanent
   is a nameless 2/2 creature for everyone (CR 708.2a). `options` offers another player no answer naming cards hidden
   from them (P7). A pending decision over cards hidden from others (a search's matches) is shown only to its player.
 - **What a player looked at:** an effect that looks at hidden cards (a search, scry, surveil, look, reveal, the cards of

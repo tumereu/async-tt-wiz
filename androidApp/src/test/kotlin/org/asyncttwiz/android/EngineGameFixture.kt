@@ -162,6 +162,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val TOLLWARD = "Ember Tollward"
         /** A free 2/2 with lifelink and haste: it attacks the turn it is cast, its controller gaining the damage (CMB-050, CMB-089). */
         const val LEECH = "Ember Leech"
+        /** STK-183 (owner, 2026-12-23): a free enchantment whose one ability triggers once for each attacking creature, about that creature
+         * ("Whenever a creature attacks, it gets -1/-0 until end of turn."): its triggers' order is asked (CR 603.3b). */
+        const val GALE = "Wearying Gale"
         /** CMB-064: a free 1/1 with flying and deathtouch (the other player's creature whose badges show while you declare attackers). */
         const val SKYGUARD = "Ember Skyguard"
         /** CMB-064: a free 0/4 with reach, first strike and vigilance. */
@@ -256,10 +259,21 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         /** HIS-282 (problem report SG6MC4): a free 1/1 that explores as it enters: its nonland top card revealed before "Put it into your
          * graveyard?". */
         const val SCOUT = "Ember Scout"
-        /** Problem report YHQ8WZ: a free enchantment with two triggers on the other player's cast, "you gain 1 life" and "each opponent
-         * loses 1 life": their order is asked in that player's event, and Autoplay may remember it. */
+        /** Problem report YHQ8WZ: a free enchantment with triggers on the other player's cast, "you gain 1 life", "each opponent draws a
+         * card" and "each opponent mills a card": their order is asked in that player's event (in Quick too: which card is drawn and which
+         * milled depends on it, STK-185), and Autoplay may remember it. */
         const val SENTINEL = "Ember Sentinel"
+        /** CR 702.94a (owner, 2026-12-23): a {3}{R} instant with miracle {R}: drawn first in a turn, "You may reveal this card as you draw
+         * it." is a yes or no about it. */
+        const val EPIPHANY = "Ember Epiphany"
+        /** CR 701.20a (owner, 2026-12-23; God-Eternal Kefnet's wording): a free creature letting its controller reveal the first card they
+         * draw each turn as they draw it: a yes or no about that card, asked by the creature. */
+        const val PRIEST = "Ember Oracle-Priest"
     }
+    private val EPIPHANY_TEXT = "Ember Epiphany deals 3 damage to any target.\nMiracle {R} (You may cast this card for its miracle cost when you " +
+        "draw it if it's the first card you drew this turn.)"
+    private val PRIEST_TEXT = "You may reveal the first card you draw each turn as you draw it. Whenever you reveal an instant or sorcery " +
+        "card this way, copy that card and you may cast the copy. That copy costs {2} less to cast."
     private val DEFILER_TEXT = "As an additional cost to cast red permanent spells, you may pay 2 life. Those spells cost {R} less to cast " +
         "if you paid life this way. This effect reduces only the amount of red mana you pay."
     private val REBUKE_TEXT = "This spell costs {2} less to cast if it targets a tapped creature.\nExile target creature."
@@ -397,7 +411,12 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("scout", Choices.SCOUT, "Creature — Merfolk Scout", "When this creature enters, it explores. (Reveal the top card of your library. " +
             "Put that card into your hand if it's a land. Otherwise, put a +1/+1 counter on this creature, then put the card back or put it into " +
             "your graveyard.)", "1", "1"),
-        free("sentinel", Choices.SENTINEL, "Enchantment", "Whenever an opponent casts a spell, you gain 1 life.\nWhenever an opponent casts a spell, each opponent loses 1 life."),
+        free("gale", Choices.GALE, "Enchantment", "Whenever a creature attacks, it gets -1/-0 until end of turn."),
+        free("sentinel", Choices.SENTINEL, "Enchantment", "Whenever an opponent casts a spell, you gain 1 life.\nWhenever an opponent casts a spell, " +
+            "each opponent draws a card.\nWhenever an opponent casts a spell, each opponent mills a card."),
+        Invented(DefinitionFace("epiphany", Choices.EPIPHANY, typeLine = "Instant", manaCost = "{3}{R}", rulesText = EPIPHANY_TEXT),
+            OracleCard(Choices.EPIPHANY, "{3}{R}", "Instant", EPIPHANY_TEXT)),
+        free("priest", Choices.PRIEST, "Creature — Human Cleric", PRIEST_TEXT, "1", "3"),
         free("twin", Choices.TWIN, "Creature — Elemental", "When this creature enters, you gain 1 life.\nWhen this creature enters, you may draw a card.", "1", "1"),
         free("tollkeeper", Choices.TOLLKEEPER, "Creature — Elemental", "When this creature enters, you may pay {1}. If you do, draw a card.", "1", "1"),
         Invented(DefinitionFace("broodraider", Choices.BROODRAIDER, typeLine = "Creature — Elemental Warrior", manaCost = "{2}{R}",

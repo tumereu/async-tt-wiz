@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DragHandle
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -29,6 +30,9 @@ import androidx.compose.ui.zIndex
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.decision.ReplacementOption
+import arcanum.engine.decision.TriggerOption
+import arcanum.engine.state.ObjectId
+import arcanum.engine.state.PlayerId
 import org.asyncttwiz.protocol.Faults
 
 /** [list] with the item at [from] moved to [to]. */
@@ -105,13 +109,75 @@ fun DragOrderList(keys: List<String>, move: (Int, Int) -> Unit, describe: (Strin
     }
 }
 
-/** A row's card and its whole line (a trigger's, a replacement effect's): holding the card inspects it. */
+/** A row's card and its whole line (a trigger's, a replacement effect's): holding the card inspects it, a tap on it flashes it on the
+ * battlefield while it is there (STK-262, [why] saying which row); [about] (STK-183): what the row is about besides, at its right. */
 @Composable
-private fun RowScope.OrderRowContent(card: ChoiceCardData, line: String, inspector: ChoiceInspector) {
-    ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = {}, hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved))
+private fun RowScope.OrderRowContent(card: ChoiceCardData, line: String, inspector: ChoiceInspector, why: String,
+    about: (@Composable RowScope.() -> Unit)? = null) {
+    val locate = LocalBoardLocate.current
+    ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = { locate.flashOnBattlefield(card.cardId, why) },
+        hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved))
     CardText(line, Modifier.weight(1f), color = Color(0xff26343a),
         style = androidx.compose.ui.text.TextStyle(fontSize = 11.sp, lineHeight = 14.sp))
+    about?.invoke(this)
 }
+
+/**
+ * STK-183 (owner, 2026-12-23): what a trigger to order is about besides its source and line, where one ability of one source triggered more
+ * than once on different objects, players or amounts (CR 603.3b, [arcanum.engine.decision.TriggerOption.event]): the [objects] (drawn as
+ * small cards), the [players] (named) or the [amount]. Only what differs among that ability's triggers, so their rows tell apart.
+ */
+data class TriggerAbout(val objects: List<ObjectId> = emptyList(), val players: List<PlayerId> = emptyList(), val amount: Int? = null) {
+    val empty: Boolean get() = objects.isEmpty() && players.isEmpty() && amount == null
+}
+
+/** STK-183: [TriggerAbout] of each of [triggers] by its index, for those of one ability of one source triggered more than once whose events
+ * differ: the event's objects in the roles that differ among them, its players and its amount (or X) where those differ. */
+fun triggerAbouts(triggers: List<TriggerOption>): Map<Int, TriggerAbout> {
+    val out = HashMap<Int, TriggerAbout>()
+    val groups = triggers.mapNotNull { t -> t.event?.let { t to it } }.groupBy { (t, _) -> Triple(t.source, t.origin, t.text) }.values
+        .filter { it.size > 1 }
+    for (group in groups) {
+        val events = group.map { it.second }
+        fun ids(event: arcanum.engine.state.TriggerEvent, role: arcanum.api.EventRole) = event.objects.filter { it.role == role }.flatMap { it.ids }
+        val roles = events.flatMap { e -> e.objects.map { it.role } }.distinct().filter { role -> events.map { ids(it, role) }.distinct().size > 1 }
+        val players = events.map { it.players }.distinct().size > 1
+        val amounts = events.map { it.amount ?: it.x }.distinct().size > 1
+        for ((trigger, e) in group) {
+            val about = TriggerAbout(roles.flatMap { ids(e, it) }.distinct(), if (players) e.players.distinct() else emptyList(),
+                if (amounts) e.amount ?: e.x else null)
+            if (!about.empty) out[trigger.index] = about
+        }
+    }
+    return out
+}
+
+/** STK-183: a trigger row's [about] at its right: its objects as small cards (holding one inspects it, a tap flashes it on the battlefield,
+ * STK-262), its players by name, its amount; [row] is the row's place, for the log. */
+@Composable
+private fun TriggerAboutView(about: TriggerAbout, cards: List<ChoiceCardData>, names: Map<String, String>, inspector: ChoiceInspector,
+    row: Int) {
+    val locate = LocalBoardLocate.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (card in cards) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key,
+            tap = { locate.flashOnBattlefield(card.cardId, "what row ${row + 1} of the trigger order is about") },
+            hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), small = true)
+        for (player in about.players) Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Person, null, Modifier.size(16.dp), tint = MenuInk)
+            Text(org.asyncttwiz.automatum.PlayerNames.of(names, player.value, "A player", "TriggerAboutView"), fontSize = 11.sp, maxLines = 1)
+        }
+        about.amount?.let { amount ->
+            Box(Modifier.border(1.dp, AutomatumViolet, RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 1.dp)) {
+                Text("$amount", color = AutomatumViolet, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** STK-183: [about] in words, for a row's description and the log: "about Hillside Cub", "about Bob", "about 3". */
+fun triggerAboutWords(about: TriggerAbout, cards: List<ChoiceCardData>, names: Map<String, String>): String =
+    "about " + (cards.map { it.name } + about.players.map { org.asyncttwiz.automatum.PlayerNames.of(names, it.value, "A player", "TriggerAboutView") } +
+        listOfNotNull(about.amount?.toString())).joinToString(", ")
 
 /** STK-022 (fault 2YMNXT: the speed rule's trigger read "Trigger 1"): the card of [trigger] when the rules give it a player with no
  * source: an ability card named after the rule ("Speed"), as its Stack entry is; null for any other trigger. */
@@ -126,17 +192,27 @@ fun ruleTriggerCard(trigger: arcanum.engine.decision.TriggerOption): ChoiceCardD
  * card with its own line, opening in the suggested order with the one that resolves first at the top; OK puts them on.
  */
 @Composable
-fun OrderTriggersSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.OrderTriggers) {
+fun OrderTriggersSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.OrderTriggers,
+    names: Map<String, String>) {
     val viewer = LocalChoiceFrame.current.viewer
     val inspector = remember(decision.id) { ChoiceInspector() }
-    var order by remember(decision.id) { mutableStateOf(suggestedTriggerOrder(decision)) }
+    // STK-176: saved, so hiding the panel with the eye keeps the order arranged
+    var order by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "triggers/${decision.id.value}") { mutableStateOf(suggestedTriggerOrder(decision)) }
+    KeptInput("trigger order of ${decision.id.value} (top resolves first)", order)
     val triggers = decision.triggers.associateBy { it.index }
+    // STK-183 (owner, 2026-12-23): what each of one ability's triggers is about, where they differ
+    val abouts = remember(decision.id) { triggerAbouts(decision.triggers) }
+    val aboutCards = remember(decision.id, IdentityKey(play)) {
+        abouts.mapValues { (index, about) -> about.objects.map { choiceCardOf(flow, play, viewer, it).copy(key = "trigger/$index/about/$it") } }
+    }
     // 3UE2NW: what each row is made of, so a report of the panel explains itself
     LaunchedEffect(decision.id) {
         AppLog.info("decision", "Order triggers ${decision.id.value}: " + decision.triggers.joinToString("; ") { trigger ->
             val source = trigger.source
             "#${trigger.index} source ${source ?: "none"}, origin ${trigger.origin ?: "none"}" +
-                (source?.let { " (${objectName(flow, play, it)}, shown ${flow.shown(it)})" } ?: "") + ", text ${trigger.text ?: "none"}"
+                (source?.let { " (${objectName(flow, play, it)}, shown ${flow.shown(it)})" } ?: "") + ", text ${trigger.text ?: "none"}" +
+                (trigger.event?.let { e -> ", event objects ${e.objects.joinToString { "${it.role}=${it.ids}" }} players ${e.players} amount ${e.amount} x ${e.x}" } ?: "") +
+                (abouts[trigger.index]?.let { ", shown " + triggerAboutWords(it, aboutCards[trigger.index].orEmpty(), names) } ?: "")
         })
     }
     fun lineOf(index: Int): String {
@@ -168,9 +244,12 @@ fun OrderTriggersSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBo
     fun card(index: Int): ChoiceCardData = cards.getOrPut(index) { cardOf(index) }
     Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
         DragOrderList(order.map { "$it" }, { from, to -> order = order.moved(from, to) },
-            describe = { key -> "Trigger: ${line(key.toInt())}" }) { key, _ ->
+            describe = { key -> "Trigger: ${line(key.toInt())}" + (abouts[key.toInt()]?.let { about ->
+                " (" + triggerAboutWords(about, aboutCards[key.toInt()].orEmpty(), names) + ")" } ?: "") }) { key, place ->
             val index = key.toInt()
-            OrderRowContent(card(index), line(index), inspector)
+            val about = abouts[index]
+            OrderRowContent(card(index), line(index), inspector, "the source of row ${place + 1} of the trigger order",
+                about?.let { { TriggerAboutView(it, aboutCards[index].orEmpty(), names, inspector, place) } })
         }
         // Autoplay (owner 2026-12-06): Remember keeps these triggers as a group in this order ("I don't care", the order locked)
         val keep = rememberChoice(flow, decision)
@@ -189,7 +268,9 @@ fun OrderTriggersSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBo
 fun ReplacementOrderSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.ChooseReplacement) {
     val viewer = LocalChoiceFrame.current.viewer
     val inspector = remember(decision.id) { ChoiceInspector() }
-    var order by remember(decision.id) { mutableStateOf(decision.options.map { it.index }) }
+    // STK-176: saved, so hiding the panel with the eye keeps the order arranged
+    var order by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "replacements/${decision.id.value}") { mutableStateOf(decision.options.map { it.index }) }
+    KeptInput("replacement order of ${decision.id.value}", order)
     val options = decision.options.associateBy { it.index }
     // A replacement without a source may be the game rules' own; one with neither a source nor a text can't be described
     fun name(option: ReplacementOption) = option.source?.let { objectName(flow, play, it) }
@@ -201,9 +282,9 @@ fun ReplacementOrderSection(cast: FlowQuestions, flow: FlowQuestions, play: Tabl
             shown = true)).copy(key = "replacement/${option.index}")
     Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
         DragOrderList(order.map { "$it" }, { from, to -> order = order.moved(from, to) },
-            describe = { key -> options.getValue(key.toInt()).let { "Replacement: ${it.text ?: name(it)}" } }) { key, _ ->
+            describe = { key -> options.getValue(key.toInt()).let { "Replacement: ${it.text ?: name(it)}" } }) { key, place ->
             val option = options.getValue(key.toInt())
-            OrderRowContent(card(option), option.text ?: name(option), inspector)
+            OrderRowContent(card(option), option.text ?: name(option), inspector, "the source of row ${place + 1} of the replacement order")
         }
         OkRow(decision, true) { cast.answerReplacements(decision, order.map(options::getValue)) }
     }

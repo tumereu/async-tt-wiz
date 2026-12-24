@@ -22,7 +22,7 @@ internal object Mh3 {
     /** "Pay {E}{E}", "Pay X {E}": paying energy counters (CR 107.14). */
     val PAY_ENERGY = Regex("""Pay ((?:\{E\})+|X \{E\}|\w+ \{E\})""") // mh3 chunk 08: "Pay six {E}"
     /** "you get {E}{E}", "you get X {E}", "you get an amount of {E} equal to …": energy counters for you (CR 122.1). */
-    val GET_ENERGY = Regex("""(?:[Yy]ou )?[Gg]et ((?:\{E\})+|X \{E\}|an amount of \{E\} equal to (.+?))\.""")
+    val GET_ENERGY = Regex("""(?:[Yy]ou )?[Gg]et ((?:\{E\})+|X \{E\}|an amount of \{E\} equal to (.+?)|((?:\{E\})+) for each (.+?)|(\w+) \{E\})\.""") // aer chunk 02: "six {E}", "{E} for each …"
     /** "you may pay any amount of {E}": any number from 0 up to the energy you have (CR 107.1b, 107.14). */
     val PAY_ANY_AMOUNT_OF_ENERGY = Regex("""(?:You may p|P)ay any amount of \{E\}\.""")
     /** What "paid this way" counts, read as the amount just paid. */
@@ -239,7 +239,8 @@ internal object Mh3 {
     // mh3 fixes
     /** "Players can't untap more than one nonbasic land during their untap steps." / "You can't untap more than two permanents during your untap
      * step." */
-    val CANT_UNTAP_MORE_THAN = Regex("""(Players|You) can't untap more than (\w+) (.+?) during (?:their|your) untap steps?\.""")
+    // kld chunk 03: also "Your opponents can't untap more than two permanents during their untap steps." (an emblem's)
+    val CANT_UNTAP_MORE_THAN = Regex("""(Players|You|Your opponents) can't untap more than (\w+) (.+?) during (?:their|your) untap steps?\.""")
     val PAY_LIFE_RATHER_THAN_MANA = Regex("""For each \{([WUBRG])\} in a cost, you may pay 2 life rather than pay that mana\.""")
     // rna chunk 05: also "If you do, scry 3 at the beginning of your first upkeep."
     val REVEAL_FROM_OPENING_HAND_FIRST_UPKEEP = Regex("""You may reveal (.+?) from your opening hand\. If you do, (?:at the beginning of your first upkeep, (.+)|(.+?) at the beginning of your first upkeep\.)""")

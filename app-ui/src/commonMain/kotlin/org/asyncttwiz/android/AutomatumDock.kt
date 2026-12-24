@@ -4,10 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -27,6 +25,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.alpha
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import org.asyncttwiz.protocol.CombatStackRules
@@ -127,15 +128,19 @@ fun handRow(scene: TableScene?, viewer: String): TableBounds? =
 /**
  * An Automatum panel docked above the hand ([AboveHand]) in the cast panel's look: white with a violet top edge, its
  * [content] above a bottom row of fixed height with the eye at its left and the panel's [buttons] at its right (Hold
- * first, then the others, the main one last). The eye never moves: [hidden] fades everything else away around it.
+ * first, then the others, the main one last). The eye never moves: [hiddenByEye] fades everything else away around it, as does a card's
+ * blink on the battlefield a panel's tap asked for (STK-255, STK-262: the panel steps aside meanwhile).
  * [what] names the panel for the eye's description and hold tip. [resizable]: its content has the drag handle and the
  * shared size of the large panels ([ResizablePanelContent], STK-222), as every panel above the hand has, not one attached to
  * the combat band (CMB-033) nor a one-line bar.
  */
 @Composable
-fun AutomatumDockPanel(description: String, hidden: Boolean, toggleHidden: () -> Unit, what: String,
+fun AutomatumDockPanel(description: String, hiddenByEye: Boolean, toggleHidden: () -> Unit, what: String,
     buttons: @Composable RowScope.() -> Unit = {}, resizable: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    // STK-255, STK-262: stepping aside while a card a tap asked for blinks on the battlefield, as the eye hides it, its content kept
+    val hidden = hiddenByEye || LocalBoardLocate.current?.peeking == true
     val shown by animateFloatAsState(if (hidden) 0f else 1f, tween(180), label = description)
+    val aside = asideShown("$description aside")
     // WEB-019: hidden, a centred overlay's dimming goes with it
     val dim = LocalPromptDim.current
     if (dim != null) SideEffect { dim.shown = shown }
@@ -145,12 +150,10 @@ fun AutomatumDockPanel(description: String, hidden: Boolean, toggleHidden: () ->
             drawRect(Color.White.copy(alpha = shown))
             drawLine(AutomatumViolet.copy(alpha = shown), Offset(0f, 0f), Offset(size.width, 0f), 2.dp.toPx())
         }) {
-        // What the content saves (rememberSaveable: a choice's picks) outlives hiding it with the eye (STK-044)
-        val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-        // Measured after the button row, so a panel given little room (attached to the combat band) scrolls inside
-        AnimatedVisibility(!hidden, Modifier.weight(1f, fill = false), enter = fadeIn(tween(180)) + expandVertically(tween(180), expandFrom = Alignment.Bottom),
-            exit = fadeOut(tween(180)) + shrinkVertically(tween(180), shrinkTowards = Alignment.Bottom)) {
-            saved.SaveableStateProvider(description) {
+        // Measured after the button row, so a panel given little room (attached to the combat band) scrolls inside; STK-176: hidden
+        // with the eye, the content stays as the player left it (stepping aside for a blink keeps it composed, STK-255)
+        EyeHiddenContent(hiddenByEye, what, Modifier.weight(1f, fill = false)) {
+            Box(Modifier.steppedAside(aside)) {
                 // STK-222, STK-223: at most the shared panel size high, with its drag handle
                 ResizablePanelContent(440.dp, what, Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp), resizable,
                     Arrangement.spacedBy(6.dp), content)
@@ -180,15 +183,20 @@ private fun DockButtonRow(hidden: Boolean, shown: Float, toggleHidden: () -> Uni
  * every choice can be hidden to look at the board, and shown again); hidden, only the eye stays, at the same spot. */
 @Composable
 fun AutomatumDockBar(description: String, eye: Boolean = false, content: @Composable RowScope.() -> Unit) {
+    // STK-262: stepping aside too while a card a tap on it asked for blinks on the battlefield, its content kept (a pick bar's Done on
+    // the main button with it)
+    val peeking = LocalBoardLocate.current?.peeking == true
+    val aside = asideShown("$description aside")
     if (!eye) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).pointerInput(Unit) {}.semantics { contentDescription = description }
+        Row(Modifier.steppedAside(aside).fillMaxWidth().heightIn(min = 52.dp).pointerInput(Unit) {}.semantics { contentDescription = description }
             .drawBehind {
                 drawRect(Color.White)
                 drawLine(AutomatumViolet, Offset(0f, 0f), Offset(size.width, 0f), 2.dp.toPx())
             }.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, content = content)
         return
     }
-    var hidden by remember(description) { mutableStateOf(false) }
+    var hiddenByEye by remember(description) { mutableStateOf(false) }
+    val hidden = hiddenByEye || peeking
     val shown by animateFloatAsState(if (hidden) 0f else 1f, tween(180), label = description)
     val dim = LocalPromptDim.current
     if (dim != null) SideEffect { dim.shown = shown }
@@ -203,11 +211,60 @@ fun AutomatumDockBar(description: String, eye: Boolean = false, content: @Compos
         Box(Modifier.align(Alignment.Bottom).height(52.dp), contentAlignment = Alignment.Center) {
             Surface(shape = CircleShape, color = Color.White, border = BorderStroke(2.dp, AutomatumViolet.copy(alpha = 1f - shown)),
                 shadowElevation = if (hidden) 6.dp else 0.dp) {
-                HoldTip(if (hidden) "Show the bar" else "Hide the bar") { EyeButton(hidden = hidden, { hidden = !hidden }, "bar") }
+                HoldTip(if (hidden) "Show the bar" else "Hide the bar") { EyeButton(hidden = hidden, { hiddenByEye = !hiddenByEye }, "bar") }
             }
         }
-        AnimatedVisibility(!hidden, Modifier.weight(1f), enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
-            Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+        EyeHiddenContent(hiddenByEye, "bar", Modifier.weight(1f), expand = false) {
+            Row(Modifier.steppedAside(aside).fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+        }
+    }
+}
+
+/** What a panel's content holds of the player's work so far ([KeptInput]), named in the log when its eye hides and shows it. */
+class PanelKept {
+    private val inputs = LinkedHashMap<Any, String>()
+    fun put(key: Any, said: String) { inputs[key] = said }
+    fun remove(key: Any) { inputs.remove(key) }
+    fun said(): String = if (inputs.isEmpty()) "nothing entered in it" else inputs.values.joinToString("; ")
+}
+
+/** The [PanelKept] of the panel composing this, null outside one. */
+val LocalPanelKept = compositionLocalOf<PanelKept?> { null }
+
+/** Tells the panel's log what this input of its content holds now ([what] [value]: "trigger order [2, 0, 1]", "X 3"). */
+@Composable
+fun KeptInput(what: String, value: Any?) {
+    val kept = LocalPanelKept.current ?: return
+    val key = remember { Any() }
+    val said = "$what $value"
+    SideEffect { kept.put(key, said) }
+    DisposableEffect(kept, key) { onDispose { kept.remove(key) } }
+}
+
+/**
+ * STK-176: an Automatum panel's [content], which its eye hides and shows again: hiding only takes it out of view (it fades and,
+ * with [expand], folds down towards the eye's row). What the player has done in it is kept by its saveable state
+ * ([rememberSaveable], keyed by its decision): a trigger order being arranged, an X set, a division made, the cards picked come
+ * back exactly as they were; it starts afresh only when its decision changes or is answered. Each hide and show is logged with
+ * what the content kept.
+ */
+@Composable
+fun EyeHiddenContent(hidden: Boolean, what: String, modifier: Modifier = Modifier, expand: Boolean = true, content: @Composable () -> Unit) {
+    val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val kept = remember { PanelKept() }
+    val last = remember { booleanArrayOf(hidden) }
+    androidx.compose.runtime.LaunchedEffect(hidden) {
+        if (last[0] == hidden) return@LaunchedEffect
+        last[0] = hidden
+        // Hidden, it is still composed while it folds away; shown, composed again from its saved state: what it holds is here
+        AppLog.debug("panels", if (hidden) "The $what hidden with its eye, its content kept: ${kept.said()}"
+            else "The $what shown again with its eye, restored: ${kept.said()}")
+    }
+    AnimatedVisibility(!hidden, modifier,
+        enter = if (expand) fadeIn(tween(180)) + expandVertically(tween(180), expandFrom = Alignment.Bottom) else fadeIn(tween(180)),
+        exit = if (expand) fadeOut(tween(180)) + shrinkVertically(tween(180), shrinkTowards = Alignment.Bottom) else fadeOut(tween(180))) {
+        saved.SaveableStateProvider(what) {
+            CompositionLocalProvider(LocalPanelKept provides kept, content = content)
         }
     }
 }
@@ -363,12 +420,15 @@ fun ChoiceSourceName(name: String, small: Boolean = false) {
 
 /**
  * STK-044 (owner 2026-11-05): where the choice comes from, at the right of every Automatum panel and target bar: its card,
- * small (an ability as its Stack ability token, STK-046); holding it inspects it (TBL-104) through [inspector].
+ * small (an ability as its Stack ability token, STK-046); holding it inspects it (TBL-104) through [inspector]; a tap flashes it on the
+ * battlefield while it is there (STK-262).
  */
 @Composable
 fun ChoiceSource(card: ChoiceCardData, inspector: ChoiceInspector, modifier: Modifier = Modifier) {
+    val locate = LocalBoardLocate.current
     ChoiceCardFace(card, modifier.testTag(CHOICE_SOURCE_TAG)
-        .choiceCardGestures(card.key, tap = {}, hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), small = true)
+        .choiceCardGestures(card.key, tap = { locate.flashOnBattlefield(card.cardId, "the source of a panel") },
+            hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), small = true)
 }
 
 /**

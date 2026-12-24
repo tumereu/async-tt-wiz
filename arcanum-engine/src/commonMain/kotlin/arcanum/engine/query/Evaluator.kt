@@ -588,7 +588,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.Sub -> subtypes(filter.subtype).any { c?.hasSubtype(it) == true }
             is ObjectFilter.OfColor -> colors(filter.color).any { c?.colors.orEmpty().contains(it) }
             // fra: a prepare spell (CR 723.3c, d)
-            ObjectFilter.PrepareSpell -> o?.prepareSpellOf != null
+            // cr 15, CR 723.3d: a copy of a prepare spell too, the copied spell read as it was as it was copied
+            ObjectFilter.PrepareSpell -> o?.prepareSpellOf != null || state.stackItems[id]?.let { item ->
+                val copied = (item.kind as? StackItemKind.SpellCopy)?.copied
+                copied != null && item.snapshots.any { it.id == copied && it.statuses.any { s -> s is arcanum.engine.state.ObjectStatus.PrepareSpellOf } }
+            } == true
             ObjectFilter.HasDealtCombatDamage -> o?.dealtCombatDamage == true
             ObjectFilter.HasDealtDamage -> o?.dealtDamage == true // tdm
             // msh: the only creature declared as an attacker in this combat (CR 506.5)
@@ -675,6 +679,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
                 val playersTargeted = filter.players?.let { players(it).toSet() }.orEmpty()
                 targets.any { (it is TargetRef.Object && it.id in objectsTargeted) || (it is TargetRef.Player && it.id in playersTargeted) }
             }
+            // grn fixes: "other creatures that spell could target": a legal target of that spell or ability now, for each of its targets (CR 707.10d)
+            is ObjectFilter.CouldBeTargetedBy -> objects(filter.spell).any { spell -> arcanum.engine.casting.Targets.couldTarget(board, spell, id) }
             is ObjectFilter.Attached -> {
                 val toOk = filter.to?.let { to ->
                     val a = o?.attachedTo
@@ -1497,6 +1503,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         private fun ObjectFilter.mentionsStack(): Boolean = when (this) {
             is ObjectFilter.Category -> category == ObjectCategory.Spell || category == ObjectCategory.StackAbility
             is ObjectFilter.AbilityOf, is ObjectFilter.Targets -> true
+            // cr 15: "target prepared spell" (CR 723.3d)
+            ObjectFilter.PrepareSpell -> true
             is ObjectFilter.And -> all.any { it.mentionsStack() }
             is ObjectFilter.Or -> any.any { it.mentionsStack() }
             else -> false

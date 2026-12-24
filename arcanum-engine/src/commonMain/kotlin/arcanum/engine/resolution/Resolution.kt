@@ -118,7 +118,7 @@ internal object Resolution {
             val item = c.left ?: recorder.state.stackItems[c.item] ?: return Progress.Done
             val steps = stepsOf(item)
             val mark = recorder.changes.size
-            val act = Act(recorder, Asker(c.answers, "${c.item}/${c.step}"))
+            val act = Act(recorder, Asker(c.answers, "${c.item}/${c.step}")).also { it.resolving = item }
             try {
                 // dsk gaps: "Do this only once each turn" (CR 603.2h): once its action was taken this turn, it does nothing
                 val once = (item.ability as? Ability.Triggered)?.takeIf { it.actionOncePerTurn } != null

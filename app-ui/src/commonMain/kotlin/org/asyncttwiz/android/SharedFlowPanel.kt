@@ -198,14 +198,17 @@ private sealed interface AboutItem {
     data class Player(val name: String) : AboutItem
 }
 
-/** "Target: [card] You", "About: [card]" (UI review #5): the objects a prompt or a choice is about. */
+/** "Target: [card] You", "About: [card]" (UI review #5): the objects a prompt or a choice is about; a tap on a card flashes it on the
+ * battlefield while it is there (STK-262). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AboutRow(label: String, items: List<AboutItem>, inspector: ChoiceInspector) {
+    val locate = LocalBoardLocate.current
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("$label:", Modifier.align(Alignment.CenterVertically), fontSize = 12.sp, color = Color(0xff4b5a5f))
         for (item in items) when (item) {
-            is AboutItem.Card -> ChoiceCardFace(item.card, Modifier.choiceCardGestures(item.card.key, tap = {},
+            is AboutItem.Card -> ChoiceCardFace(item.card, Modifier.choiceCardGestures(item.card.key,
+                tap = { locate.flashOnBattlefield(item.card.cardId, "a card the panel's \"$label\" names") },
                 hold = { inspector.hold(item.card, it) }, keyHold = { inspector.keyHold(item.card, it) }, moved = inspector::moved), small = true)
             is AboutItem.Player -> Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Person, null, Modifier.size(18.dp), tint = MenuInk)
@@ -220,9 +223,12 @@ private fun AboutRow(label: String, items: List<AboutItem>, inspector: ChoiceIns
 @Composable
 private fun WaitingBar(play: TableBoard, text: String, card: ChoiceCardData?, action: String?, progress: (@Composable () -> Unit)? = null, act: () -> Unit) {
     val inspector = remember(card?.key) { ChoiceInspector() }
+    val locate = LocalBoardLocate.current
     AutomatumDockBar("Automatum waiting") {
+        // STK-262: a tap on its card flashes it on the battlefield while it is there
         if (card != null) ChoiceCardFace(card, Modifier.padding(end = 8.dp, top = 2.dp, bottom = 2.dp)
-            .choiceCardGestures(card.key, tap = {}, hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), small = true)
+            .choiceCardGestures(card.key, tap = { locate.flashOnBattlefield(card.cardId, "the card of the other player's choice") },
+                hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), small = true)
         if (progress == null) Text(text, Modifier.weight(1f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         else Column(Modifier.weight(1f).padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -358,10 +364,13 @@ private fun forCopy(flow: SharedShown, decision: Decision): Boolean {
  * STK-030, UI review #5: the objects an open choice of a resolution or a trigger is about ("About:"): what it triggered on
  * and its targets, then what its resolution has named so far that the viewer may see (owner playtest 2026-11-19, N18,
  * problem report MDLPM7: "You may cast that card …" names the card its earlier step exiled), never its source nor the
- * choice's own options and other cards (drawn with the choice already, STK-224); one card once.
+ * choice's own options and other cards (drawn with the choice already, STK-224); one card once. First the cards a "you may" asks
+ * about besides its source ([Decision.May.about], owner 2026-12-23: the card being drawn, "You may reveal the first card you draw each
+ * turn as you draw it", a yes or no about that card).
  */
 private fun aboutObjects(flows: SharedFlowController, flow: SharedShown, decision: Decision): List<ObjectId> {
-    val item = decisionItem(flow, decision) ?: return emptyList()
+    val asked = (decision as? Decision.May)?.about.orEmpty()
+    val item = decisionItem(flow, decision) ?: return asked
     val sourceCard = item.source ?: decision.source?.takeIf { it !is ObjectId.StackItem }
     val options: Set<ObjectId> = when (decision) {
         // STK-224: the group's cards it can't choose show with the choice ("Other cards"), not as what it is about
@@ -372,7 +381,7 @@ private fun aboutObjects(flows: SharedFlowController, flow: SharedShown, decisio
         else -> emptySet()
     }
     val named = SharedFlow.resolutionObjects(flow.state, item.id).filter { it !in options && it != item.id && flows.shown(it) }
-    return ((item.event?.objects.orEmpty().flatMap { r -> r.ids } +
+    return ((asked + item.event?.objects.orEmpty().flatMap { r -> r.ids } +
         item.targets.values.flatten().filterIsInstance<TargetRef.Object>().map { t -> t.id } + named).distinct() - setOfNotNull(sourceCard))
         // One card once: an object that changed zones is the same card (its earlier object can't be shown any more)
         .groupBy { flows.atwCard(it) ?: it.toString() }.filterKeys { it != sourceCard?.let(flows::atwCard) }
@@ -446,9 +455,8 @@ fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden
             ", " + if (pileChoice && asked == null) "nothing highlighted: ${if (shownText == null) "no text shown" else
                 "no sentence or several of the text choose a pile, or it is the whole text"}" else askedLog(shownText, askedWords, asked))
     }
-    // STK-255: while a row's card blinks on the table the panel steps aside, as its eye hides it
-    val peeking = LocalBoardLocate.current?.peeking == true
-    AutomatumDockPanel("Automatum choice", hidden || peeking, toggleHidden, "Automatum panel", buttons = { slot.buttons?.invoke(this) }) {
+    // STK-255, STK-262: while a card a tap in it asked for blinks on the table the panel steps aside (AutomatumDockPanel)
+    AutomatumDockPanel("Automatum choice", hidden, toggleHidden, "Automatum panel", buttons = { slot.buttons?.invoke(this) }) {
         CompositionLocalProvider(LocalDockSlot provides slot) {
         // I-D47, STK-030: the title says only what the choice is ("Scry 2"); its source is the card at the right
         ChoiceHead(payment?.let(::choiceWhat) ?: choiceTitle(decision, names), source, inspector) {
@@ -600,6 +608,23 @@ private fun faceName(play: TableBoard, card: PlayCard): String? =
     play.definitions.singleOrNull { it.digest == card.definition }?.definition?.faces
         ?.let { faces -> faces.singleOrNull { it.faceId == card.faceId } ?: faces.firstOrNull() }?.shownName
 
+/**
+ * STK-264 (owner, 2026-12-23): what "change a target of target spell or ability to this creature" changes a target to, by name, for
+ * [decision], the choice of which target changes ([Decision.Targets.CHANGED_TARGET]): the source of the ability resolving (CR 115.7b),
+ * as the viewer may see it; null for any other decision.
+ */
+fun changedTargetTo(flows: FlowQuestions, flow: SharedShown, decision: Decision): String? {
+    if ((decision as? Decision.Targets)?.slot != Decision.Targets.CHANGED_TARGET) return null
+    // The ability resolving: still on the Stack, or as it left it (CR 608.2n)
+    val c = flow.state.pending?.continuation as? Continuation.Resolving
+    val resolving = c?.let { flow.state.stackItems[it.item] ?: it.left }
+    val to = resolving?.source ?: run {
+        AppLog.warn("decision", "Changed-target choice ${decision.id.value}: no resolving ability's source to name (resolving ${c?.item})")
+        return null
+    }
+    return objectName(flows, flow.play, to)
+}
+
 /** The decision's source ([source], its own by default) by name: the card or ability it is about. */
 private fun sourceName(flows: SharedFlowController, flow: SharedShown, play: TableBoard, decision: Decision,
     source: ObjectId? = decision.source): String {
@@ -633,7 +658,7 @@ private fun prompt(flows: SharedFlowController, flow: SharedShown, play: TableBo
     is Decision.ChooseObjects -> questionText(decision, names)
     is Decision.Manual -> decision.text
     // STK-047 (owner rule, 2026-12-04): in the card's own words
-    is Decision.Targets -> "${sourceName(flows, flow, play, decision)}: ${targetPrompt(decision, flows.pickText(play)?.now)}"
+    is Decision.Targets -> "${sourceName(flows, flow, play, decision)}: ${targetPrompt(decision, flows.pickText(play)?.now, changedTargetTo(flows, flow, decision))}"
     is Decision.OrderTriggers -> "the order of their triggers."
     is Decision.LegendRule -> "which ${decision.name} to keep."
     is Decision.ChooseReplacement -> "which replacement applies first."

@@ -57,6 +57,7 @@ sealed interface Decision {
         is ChooseObjects -> "ChooseObjects"
         is ChooseOption -> "ChooseOption"
         is ChooseColor -> "ChooseColor"
+        is ChooseColors -> "ChooseColors"
         is ChooseSubtype -> "ChooseSubtype"
         is ChooseCardType -> "ChooseCardType"
         is ChooseCardName -> "ChooseCardName"
@@ -76,7 +77,16 @@ sealed interface Decision {
     data class Targets(
         override val id: DecisionId, override val player: PlayerId, override val source: ObjectId?,
         val slot: String, val options: List<TargetRef>, val min: Int, val max: Int?,
-    ) : Decision
+    ) : Decision {
+        companion object {
+            /**
+             * The [slot] of the choice of which target "change a target of target spell or ability to this creature" changes (CR
+             * 115.7b), asked when it could change several: [source] is the spell or ability whose target changes, [options] its targets
+             * that may change, and the new target the source of the ability resolving.
+             */
+            const val CHANGED_TARGET = "to change"
+        }
+    }
 
     /** Choose modes (CR 700.2, 601.2b): [min] to [max] of [options], by index; the same one again if [repeatable]. */
     @Serializable @SerialName("modes")
@@ -119,11 +129,14 @@ sealed interface Decision {
 
     /** Yes or no: "you may …" (CR 608.2d), or pay [cost] on resolution (CR 118.12, D40) when given. Not [payable]: the
      * cost can't be paid and only "no" is accepted; asked rather than skipped because the player's "Skip when I have no
-     * choice" is off and the skip would depend on cards only they may see (I-D18). */
+     * choice" is off and the skip would depend on cards only they may see (I-D18). [about]: the objects the question is about
+     * when [source] is the ability's object rather than they ("You may reveal the first card you draw each turn as you draw it"
+     * asks of the card being drawn, CR 701.20a), for a host to show with it; empty when [source] is what it asks about. */
     @Serializable @SerialName("may")
     data class May(
         override val id: DecisionId, override val player: PlayerId, override val source: ObjectId?,
         val text: String, val cost: Cost? = null, val payable: Boolean = true,
+        val about: List<ObjectId> = emptyList(),
     ) : Decision
 
     /** Choose [min] to [max] (null: any number) of [options], not targeting (CR 608.2d, 701.x): a card to discard, a
@@ -187,6 +200,17 @@ sealed interface Decision {
     data class ChooseColor(
         override val id: DecisionId, override val player: PlayerId, override val source: ObjectId?,
         val among: List<Color>,
+    ) : Decision
+
+    /**
+     * Choose [min] to [max] different colours among [among] at once, answered with [Answer.Colors]: "two mana of different colors"
+     * (CR 106.1a, [max] = [min], the number of mana), "choose two colors", "the color or colors of your choice" (CR 105.1, 105.3: one
+     * to five). Asked only when there is a choice: with no more colours offered than must be chosen, all of them are taken.
+     */
+    @Serializable @SerialName("colors")
+    data class ChooseColors(
+        override val id: DecisionId, override val player: PlayerId, override val source: ObjectId?,
+        val among: List<Color>, val min: Int, val max: Int,
     ) : Decision
 
     /** Choose a subtype: a creature type when [among] is null (CR 205.3e), else one of [among] (basic land types). */

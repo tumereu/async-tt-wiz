@@ -278,7 +278,8 @@ class RvrChunk03ReplicateSurveilAndConditionsTest {
         loyalty(-6, move(target("permanent"), Zone.Exile), targets = listOf(slot("permanent", and(nonland, permanentFilter)))),
     )
 
-    // CR 608.2c: what the exile moved is counted after it; CR 120.3: damage equal to the cards they own in exile, and life equal to the damage dealt
+    // CR 608.2c: what the exile moved is counted after it; CR 120.3: damage equal to the cards they own in exile; CR 608.2h: "that much" life is
+    // that number as the damage determined it, even if more or less damage is dealt (rna chunk 09: was the damage actually dealt)
     @Test
     fun velkaOrzhovPretender() = card(
         name = "Velka, Orzhov Pretender",
@@ -300,7 +301,7 @@ class RvrChunk03ReplicateSurveilAndConditionsTest {
             targets = listOf(slot("permanent", and(nonland, permanentFilter, manaValue(Comparison.AtMost, 1))))),
         loyalty(-5,
             doing(Effect.DealDamage(Recipients(players = Players.Target("player")),
-                Value.Count(Objects.Each(and(inZone(Zone.Exile), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Target("player")))))), Objects.Self, bind = "damage")),
+                Value.Count(Objects.Each(and(inZone(Zone.Exile), ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Target("player")))))), Objects.Self, amountBind = "damage")),
             doing(Effect.GainLife(Players.You, Value.Bound("damage"))),
             targets = listOf(targetPlayer),
         ),
@@ -319,7 +320,7 @@ class RvrChunk03ReplicateSurveilAndConditionsTest {
             [−2]: You may reveal an artifact card you own from outside the game or choose a face-up artifact card you own in exile. Put that card into your hand.
         """,
     ) parsesTo abilities(
-        Ability.Static(listOf(Mechanic.CantActivate(ObjectFilter.AbilityOf(source = or(and(artifact, opponents))))),
+        Ability.Static(listOf(Mechanic.CantActivate(ObjectFilter.AbilityOf(source = and(or(and(artifact, opponents)), permanentFilter)))),
             affects = arcanum.api.Affected.Players(Players.Each(PlayerFilter.Any))),
         loyalty(1,
             doing(Effect.ApplyMechanics(listOf(

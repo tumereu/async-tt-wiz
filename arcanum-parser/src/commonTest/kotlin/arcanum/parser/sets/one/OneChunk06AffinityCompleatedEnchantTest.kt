@@ -159,7 +159,7 @@ class OneChunk06AffinityCompleatedEnchantTest {
     ) parsesTo abilities(
         Keyword.Compleated,
         loyalty(1, Step.Do(Effect.AddMana(ManaProduction(ManaKind.Fixed(ManaCost.parse("{R}{G}")!!),
-            restriction = or(and(spellFilter, creature), ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = creature))), Players.You))),
+            restriction = or(and(spellFilter, creature), ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = and(creature, permanentFilter)))), Players.You))),
         loyalty(-1, create(creatureToken("Phyrexian Beast", listOf(Color.Green), 3, 3, abilities = listOf(Keyword.Toxic(1))))),
         loyalty(-4,
             damage(Value.DividedShare, toObjects(target("planeswalkers"))),

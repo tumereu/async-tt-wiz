@@ -65,6 +65,15 @@ import arcanum.engine.view.AbilityOrigin
 internal object Payment {
     /** ecl: names of cost-kept cards the permanent the spell becomes remembers (CR 607.2a). */
     const val REMEMBERED = "remembered:"
+    /** war sweep: the name under which a spell or ability keeps the cards its costs revealed (CR 701.20a: they remain revealed until it
+     * leaves the Stack, [arcanum.engine.action.Knowledge.visible]). */
+    const val REVEALED_FOR_COST = "revealed for cost"
+
+    /** war sweep, CR 701.20a: keeps [ids], revealed for a cost, with the spell or ability being paid for. */
+    private fun keepRevealed(bound: MutableMap<String, NamedValue>, ids: List<ObjectId>) {
+        if (ids.isEmpty()) return
+        bound[REVEALED_FOR_COST] = NamedValue.Objects((bound[REVEALED_FOR_COST] as? NamedValue.Objects)?.ids.orEmpty() + ids)
+    }
 
     private fun refuse(why: String): Nothing = throw IllegalArgumentException(why)
 
@@ -282,6 +291,7 @@ internal object Payment {
             is Question.Objects -> head is Answer.Objects
             is Question.Announce -> head is Answer.Number
             is Question.ManaColor -> head is Answer.ColorChoice
+            is Question.ManaColors -> head is Answer.Colors
             is Question.Modes -> head is Answer.Modes
             is Question.OneOf -> head is Answer.Option
             is Question.CounterPick -> head is Answer.Option
@@ -484,6 +494,7 @@ internal object Payment {
                 val ids = objects(part.what)
                 recorder.record(Change.Happened(GameEvent.Revealed(player, ids)))
                 part.bind?.let { bound[it] = NamedValue.Objects(ids) }
+                keepRevealed(bound, ids)
             }
             is CostPart.PayLife -> {
                 // CR 119.4: a player can pay life only up to their life total
@@ -592,6 +603,7 @@ internal object Payment {
                 val ids = objects(CostObjects.Choose(ObjectFilter.Any, count = arcanum.api.Value.Fixed(1)))
                 val revealed = ids.filter { s.obj(it)?.zone == Zone.Hand }
                 if (revealed.isNotEmpty()) recorder.record(Change.Happened(GameEvent.Revealed(player, revealed)))
+                keepRevealed(bound, revealed)
                 part.bind?.let { bound[it] = NamedValue.Objects(ids) }
                 recorder.record(Change.Happened(GameEvent.KeywordActionDone(arcanum.api.KeywordActionKind.Behold, player, ids)))
             }
@@ -702,6 +714,8 @@ internal object Payment {
             manaSourceColors = CastFacts.sourceColors(spent.map { it.color }, spent.filter { it.source != null }.map { it.color }),
             paid = paidCosts(plan),
             alternative = alternativePaid(plan),
+            // cr 15, CR 719.3b: prototyped whatever cost was paid for it
+            prototypedAsWell = plan.prototyped && alternativePaid(plan)?.keyword != Keyword.Prototype.Kind,
             withoutPayingManaCost = plan.permission?.first?.withoutPaying == true || plan.alternative?.second?.withoutPaying == true,
             modesChosen = (o.castOrNone.modesChosen + plan.choices.modes).distinct(),
             paidWith = Bindings(paidWith.map { (way, ids) -> way.toString() to NamedValue.Objects(ids) as NamedValue }.toMap()),
@@ -818,17 +832,26 @@ internal object Payment {
         else PaidCost(m.keyword, times, costIndex = if (m.keyword == Keyword.Kicker.Kind) (inst.origin as? AbilityOrigin.Expansion)?.index else null)
     }
 
-    /** The alternative cost the spell was cast for (CR 118.9): its keyword, or [PaidCost.WITHOUT_KEYWORD]. */
+    /** The alternative cost the spell was cast for (CR 118.9): its keyword, or [PaidCost.WITHOUT_KEYWORD]. cr 15: prototype is none
+     * (CR 702.160a), so a prototyped spell cast for a permission's or effect's own cost (escape, madness) has that one; it stands for the
+     * prototype's mana cost when nothing else was paid. */
     private fun alternativePaid(plan: Plan): PaidCost? {
         (plan.choices.names[Casting.FACE_DOWN] as? NamedValue.Option)?.let { return PaidCost(Casting.keywordKind(it.option), 1) }
-        plan.alternative?.let { (_, m) -> return PaidCost(m.keyword, 1) }
-        val permission = plan.permission?.first ?: return null
-        if (permission.cost == null && !permission.withoutPaying) return null
+        val announced = plan.alternative?.let { (_, m) -> PaidCost(m.keyword, 1) }
+        if (announced != null && announced.keyword != Keyword.Prototype.Kind) return announced
+        val (permission, origin) = plan.permission ?: return announced
+        if (permission.cost == null && !permission.withoutPaying) return announced
         // cr 02: cast by an effect for a keyword's cost (madness, CR 702.35a-b)
         if (plan.byEffect) permission.viaAlternative?.let { return PaidCost(it, 1) }
-        // A permission from a keyword (flashback, escape) names that keyword
-        return PaidCost(plan.permissionKeyword, 1)
+        // cr 15, CR 702.138b: a permission from a keyword (flashback, escape) names that keyword, also one the card had only where it was cast from
+        (plan.c.what as? arcanum.engine.decision.Announced.Spell)?.permissionKeyword?.let { return PaidCost(it, 1) }
+        val root = (origin as? AbilityOrigin.Expansion)?.root
+        val keyword = root?.let { r -> recorderKeyword(plan, r) }
+        return PaidCost(keyword, 1)
     }
+
+    private fun recorderKeyword(plan: Plan, root: AbilityOrigin) =
+        plan.snap.view[plan.itemId]?.characteristics?.abilities?.firstOrNull { it.origin == root }?.let { (it.ability as? Keyword)?.kind }
 
     /** mom: a spell cast with a permission limited to [total] spells in all uses one up; the effect that grants it keeps the count (and its
      * other mechanics). */

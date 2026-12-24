@@ -181,7 +181,8 @@ class FinChunk13GreenTest {
         activated(manaCost("{8}"), untilEndOfTurn(Objects.Self, Mechanic.ModifyPowerToughness(count(inYourGraveyard(permanentCard)), count(inYourGraveyard(permanentCard))))),
     )
 
-    /** "When you search your library this way, put a +1/+1 counter on target creature you control." (CR 603.12) */
+    /** "When you search your library this way, put a +1/+1 counter on target creature you control." (CR 603.12): only when the library was
+     * searched (war fixes 2: this encoded it unchecked; a searcher who can't search doesn't, CR 101.2, 609.3) */
     @Test
     fun wanderersPath() = card(
         name = "Wanderer's Path",
@@ -190,7 +191,8 @@ class FinChunk13GreenTest {
         text = "Search your library for a basic land card or Town card, put it onto the battlefield tapped, then shuffle. When you search your library this way, put a +1/+1 counter on target creature you control.",
     ) parsesTo abilities(
         spell(search(or(basicLand, town)), move(Objects.Bound("found"), Zone.Battlefield, tapped = true), shuffle,
-            reflexive(counters(target("creature")), targets = listOf(slot("creature", creatureYouControl)))),
+            Step.If(Condition.Searched("found", Zone.Library), then = listOf(
+                reflexive(counters(target("creature")), targets = listOf(slot("creature", creatureYouControl)))))),
     )
 
     // CR 614.1a, 111.1
@@ -278,7 +280,7 @@ class FinChunk13GreenTest {
         text = "When this creature enters, mill four cards. You may put a land card from among them into your hand. If you put a Town card into your hand this way, you gain 2 life. (To mill four cards, a player puts the top four cards of their library into their graveyard.)",
     ) parsesTo abilities(
         triggered(entersSelf, mill(4, postBind = "milled"),
-            Step.Choose(Choice.Objects(and(land, inZone(Zone.Graveyard)), n(0), n(1), from = Objects.Bound("milled")), bind = "chosen", chooser = Players.You),
+            Step.Choose(Choice.Objects(land, n(0), n(1), from = Objects.Bound("milled")), bind = "chosen", chooser = Players.You),
             move(Objects.Bound("chosen"), Zone.Hand),
             ifThen(Condition.ObjectMatches(Objects.Bound("chosen"), town), gainLife(2))),
     )

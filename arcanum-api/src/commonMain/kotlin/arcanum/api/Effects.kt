@@ -31,6 +31,11 @@ sealed interface Effect {
         /** Names the objects this damage was actually dealt to, after prevention and replacement ("a creature dealt damage this way can't
          * block this turn": not one whose damage was all prevented, CR 120.1, 615.1a). */
         val postBind: String? = null,
+        // rna chunk 09
+        /** Names the amount [source] is told to deal, [amount] as this damage determines it, before prevention and replacement, for a later
+         * "that much" ("deals damage to target player equal to the number of cards that player owns in exile and you gain that much life":
+         * that number, even if more or less damage is dealt, CR 608.2h, 615, 614.1a). [bind] names the damage actually dealt instead. */
+        val amountBind: String? = null,
     ) : Effect
     /** [first] and [second] each deal damage equal to their power to the other (CR 701.14). */
     @Serializable @SerialName("fight") data class Fight(
@@ -304,6 +309,10 @@ sealed interface Effect {
         /** "Flip a coin until you lose a flip" (CR 705): one coin after another, as long as each is won; [bind] then names all of them, read
          * with [Value.FlipsWon] (the flips won before the lost one) and [Value.FlipsLost] (one). */
         val untilLost: Boolean = false,
+        // cr 12
+        /** One coin for each of these objects, all flipped together ("flip a coin for each creature", CR 705.1), instead of [count]:
+         * [headsBind] and [tailsBind] name the objects whose coin came up heads (or was won) and tails (or was lost). */
+        val forEach: Objects? = null, val headsBind: String? = null, val tailsBind: String? = null,
     ) : Effect
     /** Exchange control of [first] and [second] (CR 701.12); nothing happens unless both can be exchanged (701.12a). */
     @Serializable @SerialName("exchange-control") data class ExchangeControl(val first: Objects, val second: Objects) : Effect

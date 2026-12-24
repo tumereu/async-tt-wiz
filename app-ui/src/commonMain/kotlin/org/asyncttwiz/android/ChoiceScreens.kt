@@ -201,6 +201,8 @@ fun choiceWhat(decision: Decision): String = when (decision) {
         else if (decision.piles != null) "Choose a pile"
         else "Choose one"
     is Decision.ChooseColor -> "Choose a colour"
+    // STK-263: "Choose two colours", "Choose one or more colours"
+    is Decision.ChooseColors -> "Choose ${colorsCount(decision)} colours"
     is Decision.ChooseSubtype -> if (decision.among == null) "Choose a creature type" else "Choose a type"
     is Decision.ChooseCardType -> "Choose a card type"
     is Decision.ChooseCardName -> "Name a card"
@@ -214,6 +216,16 @@ fun choiceWhat(decision: Decision): String = when (decision) {
     is Decision.Random, is Decision.NamedCard -> "Choice"
 }
 
+/** STK-263: how many colours [d] asks, in words: "two", "one or more" (up to all it offers), "one to three". */
+private fun colorsCount(d: Decision.ChooseColors): String {
+    fun word(n: Int) = listOf("no", "one", "two", "three", "four", "five").getOrNull(n) ?: "$n"
+    return when {
+        d.min == d.max -> word(d.min)
+        d.max >= d.among.size -> "${word(d.min)} or more"
+        else -> "${word(d.min)} to ${word(d.max)}"
+    }
+}
+
 /** A short instruction for an open decision (I-D47); null when its own sentence says it all. */
 fun choiceHint(decision: Decision, desktop: Boolean = PointerWords.desktop): String? = when (decision) {
     is Decision.Modes -> if (decision.max == 1) "${PointerWords.tap(desktop)} a mode." else "${PointerWords.tap(desktop)} the modes, then OK."
@@ -223,6 +235,8 @@ fun choiceHint(decision: Decision, desktop: Boolean = PointerWords.desktop): Str
     // STK-229: each pile has its own Choose button
     is Decision.ChooseOption -> decision.text ?: if (decision.piles != null) null else "${PointerWords.tap(desktop)} one."
     is Decision.ChooseColor, is Decision.ChoosePlayer, is Decision.ChooseCardType -> "${PointerWords.tap(desktop)} one."
+    // STK-263: "Tap two different colours, then OK.", "Tap one or more colours, then OK."
+    is Decision.ChooseColors -> "${PointerWords.tap(desktop)} ${colorsCount(decision)}${if (decision.min == decision.max) " different" else ""} colours, then OK."
     is Decision.ChooseSubtype -> if (decision.among == null) "Find a type and ${PointerWords.tap(desktop, lower = true)} it." else "${PointerWords.tap(desktop)} one."
     is Decision.ChooseCardName -> "Find the card and ${PointerWords.tap(desktop, lower = true)} its name, then OK."
     is Decision.ChooseNumber -> "Set the number, then OK."
@@ -254,7 +268,7 @@ fun askedAbilities(text: String?, decision: Decision): String? {
         is Decision.Announce -> listOf(decision.name)
         is Decision.Divide -> listOf("divide", "distribute")
         is Decision.ChooseNumber -> listOf("number")
-        is Decision.ChooseColor -> listOf("color", "colour")
+        is Decision.ChooseColor, is Decision.ChooseColors -> listOf("color", "colour")
         is Decision.ChooseSubtype -> listOf("type")
         is Decision.ChooseCardType -> listOf("card type")
         is Decision.ChooseCardName -> listOf("name")
@@ -310,7 +324,10 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
     Section(shape.title, shape.instruction) {
         when (shape.shape) {
             ObjectsShape.Shape.Places, ObjectsShape.Shape.Order -> {
-                val state = remember(decision.id) { TwoAreas(decision.options.map { it.toString() }) }
+                // STK-176: saved, so hiding the panel with the eye keeps where the cards were put
+                val state = androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), saver = TwoAreas.Saver, key = "areas/${decision.id.value}") {
+                    TwoAreas(decision.options.map { it.toString() }) }
+                KeptInput("cards placed of ${decision.id.value}", "${state.first} | ${state.second}")
                 val places = shape.shape == ObjectsShape.Shape.Places
                 TwoAreaChoice(state, cards, ChoiceArea(shape.first, areaIcon(shape.first), ordered = !places || shape.orderFirst),
                     shape.second?.takeIf { places }?.let { ChoiceArea(it, areaIcon(it), ordered = shape.orderSecond) }, inspector)
@@ -326,7 +343,8 @@ fun ObjectsSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, d
             }
             ObjectsShape.Shape.Pick -> {
                 // Saved, so the picks survive hiding the panel with the eye and showing it again (STK-044, STK-056)
-                var chosen by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString()) { mutableStateOf(listOf<String>()) }
+                var chosen by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "picks/${decision.id.value}") { mutableStateOf(listOf<String>()) }
+                KeptInput("cards picked of ${decision.id.value}", chosen)
                 // Castability §3: in a cast or activation only what can be paid with the picks so far is offered
                 var selection by remember(decision.id) { mutableStateOf<arcanum.engine.Selection?>(null) }
                 androidx.compose.runtime.LaunchedEffect(decision.id, chosen) { cast.selectionOf(chosen.let { objectsOf(ids, it) }) { selection = it } }
@@ -389,6 +407,7 @@ fun pileAreas(piles: Decision.Piles): List<PileArea> = if (piles.secondFaceDown)
 fun PileChoiceSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.ChooseOption, piles: Decision.Piles) {
     val viewer = LocalChoiceFrame.current.viewer
     val inspector = remember(decision.id) { ChoiceInspector() }
+    val locate = LocalBoardLocate.current
     val areas = remember(decision.id) { pileAreas(piles) }
     fun cardsOf(area: PileArea) = area.cards.map { id ->
         // A face-down pile's cards stay hidden, whoever looks (only the one who separated them has seen them)
@@ -419,7 +438,9 @@ fun PileChoiceSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard
                         }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (card in cards) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = {},
+                        // STK-262: a permanent of a pile (piles of permanents) flashes on the battlefield at a tap
+                        for (card in cards) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key,
+                            tap = { if (!area.faceDown) locate.flashOnBattlefield(card.cardId, "a card of the pile ${area.label}") },
                             hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved))
                         if (cards.isEmpty()) Text("No cards", fontSize = 11.sp, color = Color(0xff4b5a5f))
                     }
@@ -453,16 +474,19 @@ fun amongOthers(flow: FlowQuestions, decision: Decision.ChooseObjects): List<Obj
 }
 
 /** STK-056: a search's "Other cards": the searched zone's cards it can't find, drawn as cards, dimmed and not selectable
- * (a tap does nothing); holding one inspects it. The same for a choice from among a group's cards (STK-224). */
+ * (a tap only flashes one that is on the battlefield, STK-262); holding one inspects it. The same for a choice from among a group's cards
+ * (STK-224). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OtherCards(cards: List<ChoiceCardData>, inspector: ChoiceInspector) {
+    val locate = LocalBoardLocate.current
     WishPanelCards(cards.size, choiceCardSize().first, 6.dp)
     Text("Other cards", Modifier.semantics { heading() }, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
         color = Color(0xff4b5a5f))
     FlowRow(Modifier.semantics { contentDescription = "Other cards, ${cards.size}" }, horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (card in cards) ChoiceCardFace(card, Modifier.alpha(.55f).choiceCardGestures(card.key, tap = {},
+        for (card in cards) ChoiceCardFace(card, Modifier.alpha(.55f).choiceCardGestures(card.key,
+            tap = { locate.flashOnBattlefield(card.cardId, "one of the other cards") },
             hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved))
     }
 }
@@ -472,7 +496,9 @@ private fun OtherCards(cards: List<ChoiceCardData>, inspector: ChoiceInspector) 
 fun LegendRuleSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, decision: Decision.LegendRule) {
     val viewer = LocalChoiceFrame.current.viewer
     val inspector = remember(decision.id) { ChoiceInspector() }
-    var kept by remember(decision.id) { mutableStateOf<String?>(null) }
+    // STK-176: saved, so hiding the panel with the eye keeps it
+    var kept by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "legend/${decision.id.value}") { mutableStateOf<String?>(null) }
+    KeptInput("legend kept of ${decision.id.value}", kept)
     val ids = decision.among.associateBy { it.toString() }
     Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
         CardPicks(decision.among.map { choiceCardOf(flow, play, viewer, it) }, listOfNotNull(kept), inspector) { kept = it }
@@ -482,25 +508,30 @@ fun LegendRuleSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard
     ChoiceInspection(inspector, play, viewer)
 }
 
-/** Cards to pick from (I-D48): a tap chooses or unchooses one ([toggle]), the chosen ones ringed; holding inspects. */
+/** Cards to pick from (I-D48): a tap chooses or unchooses one ([toggle]), the chosen ones ringed, and flashes a card on the battlefield
+ * there (STK-262: the legend rule's); holding inspects. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CardPicks(cards: List<ChoiceCardData>, chosen: List<String>, inspector: ChoiceInspector, toggle: (String) -> Unit) {
+    val locate = LocalBoardLocate.current
     // WEB-082 (prod report YFJWGG): on the desktop table the overlay widens for all of them in a row
     WishPanelCards(cards.size, choiceCardSize().first, 6.dp)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (card in cards) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = { toggle(card.key) },
+        for (card in cards) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key,
+            tap = { toggle(card.key); locate.flashOnBattlefield(card.cardId, "a card to pick") },
             hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), selected = card.key in chosen,
             badge = chosen.indexOf(card.key).takeIf { it >= 0 && chosen.size > 1 }?.let { "${it + 1}" })
     }
 }
 
 /** A row of a choice about a card (a trigger, a replacement effect, a share of a division): its card, small, then
- * [content]; holding the card inspects it. */
+ * [content]; holding the card inspects it, a tap flashes it on the battlefield while it is there (STK-262). */
 @Composable
 fun CardRow(card: ChoiceCardData?, inspector: ChoiceInspector, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    val locate = LocalBoardLocate.current
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (card != null) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = {}, hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), small = true)
+        if (card != null) ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = { locate.flashOnBattlefield(card.cardId, "a choice's row") },
+            hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), small = true)
         content()
     }
 }

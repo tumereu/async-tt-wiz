@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 309
+    const val VERSION: Int = 319
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -464,6 +464,15 @@ object OracleParser {
         // one fixes: a target slot nothing reads (a rule declared it before giving up, and another reading took the text) would still have to be
         // chosen (CR 115.1a, c, d: a target is something the ability affects): such a reading isn't one, the line stays unread
         result.indices.forEach { i -> if (arcanum.api.DefinitionChecks.unusedTargetSlots(result[i]).isNotEmpty()) result[i] = Ability.Unparsed(raws[i]) }
+        // war fixes: a spell or activated ability has no event, so its "that player" is never an event's player: the controller of the one
+        // target that names it ("target creature an opponent controls"; a spell's is found as it is read), else the line stays unread (CR 603.2,
+        // 608.2c)
+        result.indices.forEach { i ->
+            val ability = result[i]
+            if (!arcanum.api.DefinitionChecks.readsEventPlayerWithoutEvent(ability)) return@forEach
+            val read = if (ability is Ability.Activated) ability.copy(instructions = thatPlayerOfTheTarget(ability.instructions)) else ability
+            result[i] = read.takeUnless(arcanum.api.DefinitionChecks::readsEventPlayerWithoutEvent) ?: Ability.Unparsed(raws[i])
+        }
         // A spell resolves as one object (CR 608.2b): if any of its lines can't be read, none of its spell text or
         // casting costs is automated; they stay as printed for the players.
         if (isSpell && result.any { it is Ability.Unparsed }) {
@@ -662,7 +671,9 @@ object OracleParser {
             when (step) {
                 is arcanum.api.Step.Do -> {
                     val move = step.effect as? arcanum.api.Effect.Move
-                    if (move == null || move.to.zone != arcanum.api.Zone.Exile || move.objects in self) listOf(step) else {
+                    // aer fixes: this card "from your graveyard" ([whileInYourGraveyard]) is this card too
+                    val itself = move != null && ((move.objects as? arcanum.api.Objects.Where)?.objects ?: move.objects) in self
+                    if (move == null || move.to.zone != arcanum.api.Zone.Exile || itself) listOf(step) else {
                         val bind = move.postBind ?: LINKED_EXILE
                         listOf(arcanum.api.Step.Do(move.copy(postBind = bind)), arcanum.api.Step.Do(arcanum.api.Effect.Remember(EXILED_WITH, arcanum.api.Objects.Bound(bind))))
                     }

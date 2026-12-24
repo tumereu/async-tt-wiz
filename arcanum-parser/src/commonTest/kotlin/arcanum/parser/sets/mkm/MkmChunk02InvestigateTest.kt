@@ -148,7 +148,7 @@ class MkmChunk02InvestigateTest {
         """,
     ) parsesTo abilities(
         triggered(youCast(artifact), investigate()),
-        static(Mechanic.CostChange(ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated, source = and(artifact, you)),
+        static(Mechanic.CostChange(ObjectFilter.AbilityOf(kind = arcanum.api.AbilityKind.Activated, source = and(artifact, you, permanentFilter)),
             CostChange.Less(ManaCost.parse("{1}")!!, n(1)), minimum = 1)),
     )
 

@@ -131,7 +131,7 @@ class WoeChunk08ConditionsAndCostsTest {
             {4}{R}{G}: Other creatures you control get +1/+1 and gain trample and haste until end of turn.
         """,
     ) parsesTo abilities(
-        static(Mechanic.CostChange(ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = creatureYouControl), lessBy(power(Objects.Self)), minimum = 1)),
+        static(Mechanic.CostChange(ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = and(creatureYouControl, permanentFilter)), lessBy(power(Objects.Self)), minimum = 1)),
         activated(manaCost("{4}{R}{G}"), untilEndOfTurn(Objects.Each(and(another, creature, you)), pt(1, 1), has(Keyword.Trample, Keyword.Haste))),
     )
 
@@ -163,7 +163,8 @@ class WoeChunk08ConditionsAndCostsTest {
         ) to abilities(
             Keyword.Trample,
             triggered(diesSelf, doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, resultingSpell = adventure,
-                holder = PlayerFilter.You)), Affected.Objects(Objects.EventObject(EventRole.After)), Duration.UntilEndOfYourNextTurn))),
+                // aer fixes: only in "your graveyard" (CR 109.5)
+                holder = PlayerFilter.You)), Affected.Objects(Objects.Where(Objects.EventObject(EventRole.After), inYourGraveyard())), Duration.UntilEndOfYourNextTurn))),
         ),
         card(name = "Grim Murmurs", cost = "{1}{B}", type = "Sorcery — Adventure",
             text = "You draw a card and you lose 1 life. (Then exile this card. You may cast the creature later from exile.)",

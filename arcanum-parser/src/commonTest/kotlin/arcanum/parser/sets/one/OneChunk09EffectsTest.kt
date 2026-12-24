@@ -83,7 +83,7 @@ class OneChunk09EffectsTest {
     ) parsesTo abilities(
         Keyword.Menace,
         static(Mechanic.CostChange(and(equipment, spellFilter, you), CostChange.Less(ManaCost.parse("{1}")!!, n(1)))),
-        static(Mechanic.CostChange(and(ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = and(equipment, you)), ObjectFilter.Targets(objects = Objects.Self)),
+        static(Mechanic.CostChange(and(ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = and(equipment, you, permanentFilter)), ObjectFilter.Targets(objects = Objects.Self)),
             CostChange.Less(ManaCost.parse("{1}")!!, n(1)))),
     )
 
@@ -98,7 +98,7 @@ class OneChunk09EffectsTest {
     ) parsesTo abilities(
         activated(cost(tap, sacrificeA(artifact, preBind = "sacrificed")), doing(Effect.AddMana(ManaProduction(
             ManaKind.Fixed(ManaCost.parse("{R}")!!, times = Value.Of(NumericProperty.ManaValue, Objects.Bound("sacrificed"), Combine.Single)),
-            restriction = or(and(spellFilter, artifact), ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = artifact))), Players.You))),
+            restriction = or(and(spellFilter, artifact), ObjectFilter.AbilityOf(kind = AbilityKind.Activated, source = and(artifact, permanentFilter)))), Players.You))),
     )
 
     // CR 611.2a: no duration, so it lasts while it's on the battlefield; CR 205.1b: the types are added; CR 613.1f: it loses its abilities, then

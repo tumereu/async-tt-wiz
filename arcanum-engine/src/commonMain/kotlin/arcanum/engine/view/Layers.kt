@@ -673,7 +673,8 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
     private fun op(board: WorkBoard, e: ContinuousEffect, index: Int, mechanic: Mechanic, id: ObjectId): Op? {
         val ev = evaluator(board, e, affected = id)
         return when (mechanic) {
-            is Mechanic.ControlledBy -> ev.players(mechanic.players).firstOrNull()?.let { Op.Control(it) }
+            // reaudit cr 16, CR 800.4a, b: nothing gives control to a player who has left the game
+            is Mechanic.ControlledBy -> ev.players(mechanic.players).firstOrNull()?.takeUnless { state.hasLeft(it) }?.let { Op.Control(it) }
             is Mechanic.SetTypes -> Op.Types(
                 mechanic.add, mechanic.addSubtypes.flatMap { ev.subtypes(it) }, mechanic.addSupertypes, mechanic.remove,
                 mechanic.replaceTypes, mechanic.replaceSubtypes, mechanic.removeSupertypes, mechanic.removeSubtypes.flatMap { ev.subtypes(it) },

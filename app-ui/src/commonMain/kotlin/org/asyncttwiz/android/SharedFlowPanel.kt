@@ -132,11 +132,13 @@ fun SharedFlowHost(toolkit: TableToolkitController, play: TableBoard, scene: Tab
         }
         return
     }
-    val early = if (decision != null && flows.answering == null && holder == viewer)
-        toolkit.combat.ready(play)?.early?.firstOrNull { it.player == viewer } else null
+    // STK-034, CMB-094 (independent review, 2026-12-24: it never opened, as nobody holds priority while a choice is open): while the other player
+    // divides, the viewer may give their own division still to come in this damage step, at the newest event only
+    val early = toolkit.combat.earlyFor(play, viewer, decision?.player?.value.takeIf { dialog },
+        newest = !reviewing && toolkit.engine?.othersChoice() == true)
     if (early != null) BandAttached(scene) {
         CompositionLocalProvider(LocalChoiceFrame provides ChoiceFrame(viewer)) {
-            EarlyDivisionPanel(toolkit.combat, play, early, names, toolkit.enabled())
+            EarlyDivisionPanel(toolkit.combat, play, early, names, toolkit.answersEarly())
         }
     }
     // UI review #4 (decided for the owner): every Automatum panel docks full width exactly above the viewer's hand, like
@@ -164,8 +166,6 @@ fun SharedFlowHost(toolkit: TableToolkitController, play: TableBoard, scene: Tab
             // for them (STK-031, STK-038 gone)
             holder != viewer -> {}
             decision != null -> Column {
-                // I-D29, I-D33: meanwhile the viewer may give their own division of this damage step early, attached to
-                // the combat band (CMB-033)
                 // UI review round 2 #2 (decided for the owner): the observer's own words on one line, "Bob is choosing ·
                 // Fertile Passing", the source drawn as a card (I-D48)
                 WaitingBar(play, "${name(decision.player.value)} ${if (decision.player.value == viewer) "are" else "is"} choosing · " +
@@ -469,7 +469,7 @@ fun DecisionPanelContent(questions: FlowQuestions, hidden: Boolean, toggleHidden
         val rowObjects = perObject?.rows?.flatMap { it.about }.orEmpty().toSet()
         val aboutShown = about.filter { it !in rowObjects }
         if (aboutShown.isNotEmpty()) AboutRow("About", aboutShown.map { AboutItem.Card(choiceCardOf(questions, play, viewer, it)) }, inspector)
-        (if (payment != null) payOrDecline(desktopLayout()) else if (perObject != null) perObjectHint(desktopLayout())
+        (if (payment != null) payOrDecline(desktopLayout()) else if (perObject != null) perObjectHint(desktopLayout(), onBattlefield(perObject, play.engine?.state))
             else choiceHint(decision, desktopLayout()))?.let { ChoiceHintText(it) }
         CompositionLocalProvider(LocalChoiceFrame provides LocalChoiceFrame.current.copy(headed = true, shownText = shownText)) {
             when {
@@ -527,7 +527,9 @@ private fun FlowPayBar(flows: SharedFlowController, flow: SharedShown, play: Tab
     val asked = line?.let { AskedPart.clauses(it, (decision as? Decision.May)?.text) }
     LaunchedEffect(decision.id) { AppLog.info("decision", "Pay bar of ${decision.id.value}: text ${line?.let { "\"${it.take(160)}\"" } ?: "none"}, " +
         askedLog(line, (decision as? Decision.May)?.text, asked)) }
-    AutomatumDockBar("Pay on the table", eye = true) {
+    // STK-176, TRN-114 (independent review, 2026-12-24): beside the bar, so Pay stays on the main button while the eye hides the bar
+    val onMain = payOnMain(flows, decision, payment)
+    AutomatumDockBar("Pay on the table", eye = true, of = decision) {
         TargetBarTitle(choiceWhat(payment), line, if (flows.paid) "Paid" else "Not paid yet", source = words?.name, asked = asked)
         // Pool mana and life, which the table can't show, as chips
         // STK-024 (owner 2026-11-14): a source whose cost uses other cards is tapped on the table, never a chip
@@ -551,7 +553,7 @@ private fun FlowPayBar(flows: SharedFlowController, flow: SharedShown, play: Tab
             AppLog.info("decision", "Don't pay tapped for ${decision.id.value}")
             flows.answer(Answer.YesNo(false))
         }
-        if (!payOnMain(flows, decision, payment)) BarButton("Pay", Icons.Outlined.Check, enabled = flows.paid) { flows.payMana() }
+        if (!onMain) BarButton("Pay", Icons.Outlined.Check, enabled = flows.paid) { flows.payMana() }
         if (source != null) ChoiceSource(source, inspector, Modifier.padding(start = 4.dp, end = 6.dp, top = 2.dp, bottom = 2.dp))
         ChoiceInspection(inspector, play, LocalChoiceFrame.current.viewer)
     }

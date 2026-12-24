@@ -1,0 +1,1 @@
+3: A new setting to try, Settings → Table → "Pan to show choices" (off at first): when you choose targets or pay, the table moves by itself to the cards you can pick, and back when you are done.

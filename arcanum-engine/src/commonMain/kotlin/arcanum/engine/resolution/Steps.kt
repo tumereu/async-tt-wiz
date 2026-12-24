@@ -150,7 +150,7 @@ internal object Steps {
                 // war fixes 3, CR 701.17b: given the choice to mill more cards than their library holds, a player can't choose to ("you may mill
                 // three cards" with two there): not asked, the choice is no
                 val mill = (step.steps.firstOrNull() as? Step.Do)?.effect as? Effect.Mill
-                if (mill != null && scope.players(mill.players) == listOf(player) && scope.value(mill.count) > act.state.player(player).library.size) return
+                if (mill != null && scope.players(mill.players) == listOf(player) && scope.value(mill.count) > act.state.cardsIn(arcanum.api.Zone.Library, player).size) return
                 if (act.yesNo(player, scope.self, mayText(scope, step))) withActor(scope, player) { run(scope, step.steps) }
             }
             is Step.If -> run(scope, if (scope.holds(step.condition)) step.then else step.otherwise)
@@ -464,8 +464,7 @@ internal object Steps {
                 val others = from.orEmpty().filter { it is ObjectId.Card && it !in options &&
                     act.state.obj(it)?.zone.let { z -> z != null && z != arcanum.api.Zone.Battlefield && z != arcanum.api.Zone.Stack } }.distinct()
                 val chosen = act.chooseObjects(chooser, source, options, most ?: e2.value(choice.min), most ?: choice.max?.let { e2.value(it) },
-                    step.text ?: arcanum.engine.decision.Texts.sentence(scope.cause.item, "choose", "")
-                        .ifEmpty { arcanum.engine.decision.Texts.sentence(scope.cause.item, "may", "Choose") }, hidden, others, among = from != null,
+                    step.text ?: arcanum.engine.decision.ChoiceQuestion.of(scope.cause.item, step), hidden, others, among = from != null,
                     // iko: "they" in the question's words is another player than the chooser (Mythic Reckoning's "you choose … for each player")
                     they = step.they?.let { scope.players(it) }.orEmpty())
                 oneEach?.let { stand -> require(stand(chosen) == chosen.size) { "Each chosen object must stand for a different one of those asked for" } }

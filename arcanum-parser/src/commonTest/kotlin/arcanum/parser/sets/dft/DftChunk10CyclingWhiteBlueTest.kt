@@ -221,7 +221,7 @@ class DftChunk10CyclingWhiteBlueTest {
         spell(
             Step.Choose(Choice.CardName(ObjectFilter.Any), bind = "name", chooser = Players.You),
             doing(Effect.Search(Players.Target("opponent"), ObjectFilter.ChosenName("name"), max = n(4), zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library),
-                bind = "found", searcher = Players.You)),
+                bind = "found", searcher = Players.You, min = n(0))),
             move(Objects.Bound("found"), Zone.Exile),
             doing(Effect.Shuffle(Players.Target("opponent"))),
             targets = listOf(targetOpponent)),

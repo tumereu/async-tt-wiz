@@ -120,7 +120,7 @@ class SharedMessagesTest {
                 capacity = mapOf("bob.5" to null, "bob.4" to 2), attacks = mapOf("alice.2" to listOf(null, "bob.9")),
                 requiredAttacks = listOf(LaneAttack("alice.2", null, listOf("alice.3"), listOf("exert"), 1)), enlist = mapOf("alice.2" to 1),
                 enlistable = listOf("alice.3"), optional = mapOf("alice.2" to listOf(CombatCostShown("Exert", "You may exert it.", "exert"))),
-                banding = setOf("alice.2")),
+                banding = setOf("alice.2"), must = setOf("alice.2")),
             DamagePreview(listOf(PreviewDamage("alice.2", blocker, 2, true), PreviewDamage("alice.2", defender, 3, false)),
                 mapOf(bob to -3), listOf("bob.4"), listOf(division to linkedMapOf(defender to 3, blocker to 2)), assumed = true),
             draftRefusal = "Bob's creature can't block that.", noneRefusal = null, early = listOf(division), passing = alice,

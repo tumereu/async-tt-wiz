@@ -77,6 +77,8 @@ internal object EventMatcher {
                     (!pattern.resolving || Meaning.Resolved in m.meanings) &&
                     // lci: moved to pay that keyword's cost (CR 702.167a)
                     (pattern.forCost == null || m.meanings.any { it is Meaning.PaidFor && it.keyword == pattern.forCost }) &&
+                    // hou chunk 06: "and it wasn't cycled": not the discard paying a cycling cost (CR 702.29c, 702.29f)
+                    (!pattern.notCycled || Meaning.Cycled !in m.meanings) &&
                     (asOf.matches(pattern.objects, tested) ||
                     // ltr chunk 08: a named object ("When you play a card this way") is the object that moved, before it moved (CR 400.7)
                     (pattern.objects is ObjectFilter.Is && !proposed && back.matches(pattern.objects, m.before.id)) ||
@@ -158,7 +160,8 @@ internal object EventMatcher {
             .map { m -> TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(m.after.id))) +
                 listOfNotNull((change as? Change.ZoneChange)?.by?.item?.let { RoleObjects(EventRole.Source, listOf(it)) }), listOf(m.before.owner)) }
         is EventPattern.Discard -> moves(change).filter {
-            Meaning.Discarded in it.meanings && e.matches(pattern.players, it.before.owner) && e.matches(pattern.cards, it.before.id)
+            Meaning.Discarded in it.meanings && e.matches(pattern.players, it.before.owner) && e.matches(pattern.cards, it.before.id) &&
+                (pattern.to == null || pattern.to == it.to)
         }.filter { causedBy(e, change, pattern.causedBy) }.map { m ->
             // m20 sweep: the spell or ability that caused the discard is the event's source ("that player" of "when a spell or ability an
             // opponent controls causes you to discard this card": its controller, CR 115.10, 608.2h)
@@ -167,7 +170,9 @@ internal object EventMatcher {
         }
         // mkm chunk 14: the object is gone, so it is tested as it last existed, its controller too (CR 608.2h, 603.10a): "if you've
         // sacrificed an artifact this turn" in a static ability's condition
+        // emn: "while casting a spell with emerge": the spell its controller was casting as they sacrificed it (CR 601.2)
         is EventPattern.Sacrifice -> moves(change).filter { Meaning.Sacrificed in it.meanings && Evaluator(LastKnownBoard(e.board), e.ctx).matches(pattern.objects, it.before.id) }
+            .filter { m -> pattern.whileCasting == null || m.meanings.any { it is Meaning.WhileCasting && Evaluator(LastKnownBoard(e.board), e.ctx).matches(pattern.whileCasting!!, it.spell) } }
             .map { m -> moveEvent(e, m, proposed, Zone.Battlefield, EventRole.Before) }
         // mh2: a creature sacrificed as an exploit ability of an object matching [exploiter] resolves (CR 702.110b)
         is EventPattern.Exploits -> (change as? Change.ZoneChange)?.takeIf { c -> exploitedBy(e, c, pattern.exploiter, history) }?.let { c ->
@@ -274,7 +279,8 @@ internal object EventMatcher {
             // CR 702.37f, 702.168e: the X of the morph or disguise cost it was turned up for
             x = it.meanings.filterIsInstance<Meaning.CostX>().firstOrNull()?.x)) }.orEmpty()
         is EventPattern.Search -> ((change as? Change.Happened)?.event as? GameEvent.Searched)
-            ?.takeIf { e.matches(pattern.players, it.player) }?.let { listOf(TriggerEvent(players = listOf(it.player))) }.orEmpty()
+            ?.takeIf { e.matches(pattern.players, it.player) && (!pattern.ownLibrary || it.library == it.player) }
+            ?.let { listOf(TriggerEvent(players = listOf(it.player))) }.orEmpty()
         // war fixes: once for each card revealed (CR 701.20a); "this way": only a reveal this object's own ability made (CR 607.2h)
         is EventPattern.Reveal -> (change as? Change.Happened)?.takeIf { c -> !pattern.thisWay || c.by?.source != null && c.by.source == e.ctx.self }
             ?.let { c -> (c.event as? GameEvent.Revealed)?.takeIf { e.matches(pattern.players, it.player) } }
@@ -308,7 +314,8 @@ internal object EventMatcher {
         is EventPattern.Attach -> {
             fun attached(id: ObjectId, onto: TargetRef): TriggerEvent? {
                 val to = (onto as? TargetRef.Object)?.id
-                return if (e.matches(pattern.objects, id) && (to == null || e.matches(pattern.to, to)))
+                // cr 21: a player isn't "a creature" or "a permanent" (a Curse put onto one)
+                return if (e.matches(pattern.objects, id) && (if (to == null) pattern.to == ObjectFilter.Any else e.matches(pattern.to, to)))
                     TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(id))) + listOfNotNull(to?.let { RoleObjects(EventRole.To, listOf(it)) })) else null
             }
             (change as? Change.Attached)?.takeIf { it.after != null && it.after != it.before }?.let { c -> listOfNotNull(attached(c.id, c.after!!)) }
@@ -316,7 +323,9 @@ internal object EventMatcher {
                 // 603.2e)
                 ?: moves(change).filter { it.to == Zone.Battlefield && it.after.attachedTo != null }.mapNotNull { attached(it.after.id, it.after.attachedTo!!) }
         }
+        // cr 21: nor does what stops enchanting a player become unattached "from a creature" or "from a permanent"
         is EventPattern.Unattach -> unattached(e, change, pattern)
+            .filter { pattern.from == ObjectFilter.Any || it.objects.any { o -> o.role == EventRole.From } }
         is EventPattern.RollDie -> ((change as? Change.Happened)?.event as? GameEvent.DieRolled)
             ?.takeIf { e.matches(pattern.players, it.player) }?.let { rolled ->
                 val event = TriggerEvent(players = listOf(rolled.player), amount = rolled.results.sum(), rolls = rolled.results.map { r -> r + rolled.modifier })
@@ -641,15 +650,23 @@ internal object EventMatcher {
     }.filter { it.second.isNotEmpty() }
 
     private fun unattached(e: Evaluator, change: Change, pattern: EventPattern.Unattach): List<TriggerEvent> {
-        val c = change as? Change.Attached ?: return emptyList()
-        val from = c.before ?: return emptyList()
-        if (c.after == from) return emptyList()
-        // reaudit cr 17, CR 702.26j: one becoming unattached as it phases in
-        if (e.board.state.obj(c.id)?.phasedOut == true) return emptyList()
-        val fromId = (from as? TargetRef.Object)?.id
-        if (!e.matches(pattern.objects, c.id) || (fromId != null && !e.matches(pattern.from, fromId))) return emptyList()
-        return listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(c.id))) +
-            listOfNotNull(fromId?.let { RoleObjects(EventRole.From, listOf(it)) })))
+        fun unattachedFrom(id: ObjectId, from: TargetRef): TriggerEvent? {
+            val fromId = (from as? TargetRef.Object)?.id
+            if (!e.matches(pattern.objects, id) || (fromId != null && !e.matches(pattern.from, fromId))) return null
+            return TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(id))) + listOfNotNull(fromId?.let { RoleObjects(EventRole.From, listOf(it)) }))
+        }
+        if (change is Change.Attached) {
+            val from = change.before ?: return emptyList()
+            if (change.after == from) return emptyList()
+            // reaudit cr 17, CR 702.26j: one becoming unattached as it phases in
+            if (e.board.state.obj(change.id)?.phasedOut == true) return emptyList()
+            return listOfNotNull(unattachedFrom(change.id, from))
+        }
+        // rix chunk 02: an Aura, Equipment or Fortification that leaves the battlefield while attached becomes unattached from what it was
+        // attached to (CR 701.3d), seen as it was just before (CR 603.10c). One whose object left first was unattached then: an Equipment by
+        // the state-based action (CR 704.5n, a [Change.Attached]); an Aura goes to the graveyard still naming it (CR 704.5m), once.
+        return moves(change).filter { it.from == Zone.Battlefield && it.before.attachedTo != null }
+            .mapNotNull { unattachedFrom(it.before.id, it.before.attachedTo!!) }
     }
 
     /** Copies of spells are put on the Stack too; only cast spells count as cast (CR 707.10a). */

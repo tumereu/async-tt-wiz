@@ -37,6 +37,10 @@ sealed interface EventPattern {
          * from anywhere" (descend, CR 700.11) is the card there (CR 110.4a), not a face-down 2/2 or a modal card's land face that died
          * (CR 708.2a, 712.6a); also [EventRole.Object]. */
         val asPut: Boolean = false,
+        // hou chunk 06
+        /** Only a move that isn't a card being cycled ("If a card that has a cycling ability would be put into your graveyard from anywhere and it
+         * wasn't cycled": not the discard that pays a cycling or typecycling ability's cost, CR 702.29c, 702.29f). */
+        val notCycled: Boolean = false,
     ) : EventPattern
     /** A spell matching [spell] is cast by a player matching [by], from [from] when given ("whenever you cast a spell
      * from exile"). Role object = the spell; role targeted = the objects it targeted as it was cast. */
@@ -118,8 +122,18 @@ sealed interface EventPattern {
         /** Only a discard caused by a spell or ability matching this ("If a spell or ability an opponent controls causes you to
          * discard this card"); a discard as a cost or a game rule (the cleanup step) has no such cause. */
         val causedBy: ObjectFilter? = null,
+        // emn
+        /** Only while the card would go there: a replacement of where it goes "instead of putting it into your graveyard" (madness, CR 702.35a)
+         * no longer applies once another one sent it elsewhere (CR 616.1f). Null: wherever it goes ("instead of putting it anywhere else"). */
+        val to: Zone? = null,
     ) : EventPattern
-    @Serializable @SerialName("sacrifice") data class Sacrifice(val objects: ObjectFilter) : EventPattern
+    @Serializable @SerialName("sacrifice") data class Sacrifice(
+        val objects: ObjectFilter,
+        // emn
+        /** Only while the player sacrificing it is casting a spell matching this ("When you sacrifice this creature while casting a spell with
+         * emerge"): for any of that spell's costs, or for a mana ability they activate as they cast it (CR 601.2). */
+        val whileCasting: ObjectFilter? = null,
+    ) : EventPattern
     /** Counters of [kind] are put on an object matching [objects], by an effect of a spell or ability matching [causedBy]
      * when given ("by a modular triggered ability"). */
     @Serializable @SerialName("counters") data class CountersPut(
@@ -238,7 +252,9 @@ sealed interface EventPattern {
     /** A player matching [players] mills cards (CR 701.17); the event's amount is how many ("If an opponent would mill one or more cards"). */
     @Serializable @SerialName("mill") data class Mill(val players: PlayerFilter) : EventPattern
     @Serializable @SerialName("turned-face-up") data class TurnedFaceUp(val objects: ObjectFilter) : EventPattern
-    @Serializable @SerialName("search") data class Search(val players: PlayerFilter) : EventPattern
+    /** A player matching [players] searches a library (CR 701.23), once however many cards or instructions the search has before the library is
+     * shuffled (701.23h). reaudit7 cr 23: [ownLibrary], only their own ("whenever an opponent searches their library"), not another player's. */
+    @Serializable @SerialName("search") data class Search(val players: PlayerFilter, val ownLibrary: Boolean = false) : EventPattern
     // war fixes
     /** A player matching [players] reveals a card matching [cards] (CR 701.20a), once for each card revealed; role object (the card where it
      * is), [Players.EventPlayer] the player who revealed it. [thisWay]: only a reveal made by this object's own [Mechanic.RevealFirstDraw]

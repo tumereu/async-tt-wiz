@@ -1,0 +1,1 @@
+3: The panel that puts cards in order now says what the order means: cards going to the bottom of a library, 1 nearest the top; spells to cast and copies, 1 first, so it resolves last.

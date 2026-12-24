@@ -1,0 +1,1 @@
+3: Rules fix: permanents sacrificed together, or cards exiled together, to pay one cost ("Sacrifice this land and a creature you control") now leave at the same time, so an ability that watches for one or more of them triggers once instead of twice.

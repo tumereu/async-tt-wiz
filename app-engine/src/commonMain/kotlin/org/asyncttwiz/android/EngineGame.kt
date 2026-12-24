@@ -248,7 +248,11 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         /** TBL-249, HIS-283 (problem report FGB6Z9): the coins flipped in the events shown going forward lately, oldest first, each
          * with its serial (the table begins a chip once for each it hasn't taken yet, also when several boards arrive between two
          * frames or a board corrected after the player's own move lost a race brings the flip again). */
-        val coins: List<ShownCoin> = emptyList()) {
+        val coins: List<ShownCoin> = emptyList(),
+        /** STK-261, SYS-025 (problem report 6NTXY5): on an own action's early board ([ownActionShown]), the device answers the
+         * player's own question open on it by itself next, in the action's event ([GameDevice.ownAnswerFollows]: their
+         * remembered answer, Quick's only answer, their early answer): its panel doesn't open for it. */
+        val answerFollows: Boolean = false) {
         /** What the engine thread worked out with [board]: its computed card values, the player's
          * hand plays (on an own action's early board right after it is published, before the action's follow-up work,
          * [EngineBoardValues.promisePlays]) and, when first asked, the card menus' plays (on an own action's board with its
@@ -754,10 +758,19 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         val passFollows = last.status == GameDevice.Status.YourMove && device.ownPassFollows()
         if (passFollows) AppLog.info("game", "Own action's early board: the main button holds no press, the player's own pass follows by itself " +
             "(${device.settings.mode::class.simpleName}, stack ${engine.stack.size})")
-        // TRN-119 (owner 2026-12-04): where that pass and what follows it by itself land, for the main button meanwhile
-        val landing = if (passFollows) device.landing() else null
+        // STK-261 (problem report 6NTXY5): the player's own question the action opened, which the device answers by itself next
+        // (their remembered order of triggers after a land play): its panel doesn't open on this board, nor does the main button
+        // offer its OK; it flashed open for 30–81 ms before the device answered it
+        val answer = device.ownAnswerFollows()
+        val answerFollows = answer != null
+        if (answer != null) AppLog.info("game", "Own action's early board: the player's own question " +
+            "${engine.pending?.decision?.let { "${it::class.simpleName} ${it.id.value}" }} is answered by the device next with $answer: " +
+            "its panel stays closed (${device.settings.mode::class.simpleName}, stack ${engine.stack.size})")
+        val stepFollows = passFollows || answerFollows && last.status == GameDevice.Status.YourMove
+        // TRN-119 (owner 2026-12-04): where that pass or answer and what follows it by itself land, for the main button meanwhile
+        val landing = if (stepFollows) device.landing() else null
         val landingRest = landingShown(landing, last.board.board.move)
-        val early = earlyLanding(passFollows, landingRest, landing != null && landingRest == null, last.landing, last.landingUnknown)
+        val early = earlyLanding(stepFollows, landingRest, landing != null && landingRest == null, last.landing, last.landingUnknown)
         // TBL-125 (owner, 2026-12-01: your own sacrifice as a cost showed no death marker): what the action itself put into a
         // graveyard from the battlefield (a cost paid) shows its death's marker on this board, as on the other player's table
         val died = EngineChanges.died(last.board.board, play.board)
@@ -776,9 +789,9 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
             last.localHead, last.drafting, last.request, last.indicator, last.undoTarget, last.line, last.held, transition,
             last.needsReload, last.pausing, last.takingBack, last.reveal, last.older, last.olderComplete, last.show,
             last.showDone, last.takeBack, last.branchStop, last.turnChange, last.combatHold, ownActionShown = true, opponentAt = last.opponentAt, moments = last.moments,
-            ownStepHeld = last.ownStepHeld || passFollows, ownStepComes = last.ownStepComes || passFollows, coming = comingShows(last.moments),
+            ownStepHeld = last.ownStepHeld || stepFollows, ownStepComes = last.ownStepComes || stepFollows, coming = comingShows(last.moments),
             engine = engine, landing = early.first, landingUnknown = early.second, requestHeld = last.requestHeld, entries = last.entries, macros = last.macros,
-            coins = last.coins)
+            coins = last.coins, answerFollows = answerFollows)
         timing.boardEnd = clock(); timing.version = shown.version
         play.values?.promisePlays()
         worker.main {
@@ -2801,12 +2814,12 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
 
 /**
  * TRN-119 (owner 2026-12-04): the landing an own action's early board carries ([EngineGame.Shown.landing], and whether it is
- * unknown): where the player's own pass folded in next lands ([computed], [computedUnknown]) when one follows ([passFollows]);
- * else the landing of the board before ([last], [lastUnknown]), which still holds while the device's own step it was for is
- * held (a press during a hold keeps reading it instead of blanking the button for a board).
+ * unknown): where the player's own pass (or their answer, STK-261) folded in next lands ([computed], [computedUnknown]) when
+ * one follows ([stepFollows]); else the landing of the board before ([last], [lastUnknown]), which still holds while the
+ * device's own step it was for is held (a press during a hold keeps reading it instead of blanking the button for a board).
  */
-internal fun <T> earlyLanding(passFollows: Boolean, computed: T?, computedUnknown: Boolean, last: T?, lastUnknown: Boolean): Pair<T?, Boolean> =
-    if (passFollows) computed to computedUnknown else last to lastUnknown
+internal fun <T> earlyLanding(stepFollows: Boolean, computed: T?, computedUnknown: Boolean, last: T?, lastUnknown: Boolean): Pair<T?, Boolean> =
+    if (stepFollows) computed to computedUnknown else last to lastUnknown
 
 /** TBL-249: a coin flipped in an event shown ([EngineGame.Shown.coins]): the [serial]-th the device showed. */
 class ShownCoin(val serial: Long, val flip: CoinFlip)

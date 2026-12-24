@@ -1,0 +1,1 @@
+2: Some legal attacks and blocks were refused. A creature that must block can now block any attacker it is able to, and a creature that can't attack or block alone can join others.

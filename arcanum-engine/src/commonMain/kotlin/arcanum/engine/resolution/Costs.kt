@@ -115,7 +115,7 @@ internal object Costs {
             is CostPart.GetCounters -> true
             is CostPart.Loyalty -> scope.value(part.amount) >= 0 ||
                 (scope.self?.let { state.obj(it)?.counters(CounterKind.Loyalty) } ?: 0) >= -scope.value(part.amount)
-            is CostPart.Mill -> state.player(payer).library.size >= scope.value(part.count)
+            is CostPart.Mill -> state.cardsIn(Zone.Library, payer).size >= scope.value(part.count)
             // mkm fix: only a choice the source keeps can be revealed (CR 118.3)
             is CostPart.RevealChoice -> scope.self?.let { state.obj(it) }?.linked?.get(arcanum.engine.query.GrantedMemory.ownKey(scope.names, part.key)) != null
             is CostPart.OneOf -> part.options.any { canPay(scope, payer, it) }
@@ -129,7 +129,7 @@ internal object Costs {
                 // ecl: CR 701.68b: blighting needs a creature to put the counters on
                 is arcanum.api.KeywordAction.Blight -> Effects.blightable(scope, payer).isNotEmpty()
                 // CR 701.59b: collecting evidence needs that total mana value in the graveyard
-                is arcanum.api.KeywordAction.CollectEvidence -> state.player(payer).graveyard
+                is arcanum.api.KeywordAction.CollectEvidence -> state.cardsIn(Zone.Graveyard, payer)
                     .sumOf { scope.eval().property(arcanum.api.NumericProperty.ManaValue, it) } >= scope.value(action.amount)
                 else -> true
             }
@@ -223,7 +223,36 @@ internal object Costs {
         }
     }
 
-    fun pay(scope: Scope, payer: PlayerId, cost: Cost) = cost.parts.forEach { pay(scope, payer, it) }
+    fun pay(scope: Scope, payer: PlayerId, cost: Cost) {
+        arcanum.engine.casting.Costs.events(cost.parts) { it }.forEach { parts ->
+            if (parts.size == 1) pay(scope, payer, parts.single()) else payTogether(scope, payer, parts)
+        }
+    }
+
+    /** emn, CR 118.1, 608.2f: sacrifices or exiles one instruction names together ("exile this spell and four cards named … from your graveyard"): the
+     * objects of each are chosen, none for two of them, then all are moved in one event. */
+    private fun payTogether(scope: Scope, payer: PlayerId, parts: List<CostPart>) {
+        val act = scope.act
+        val chosen = mutableListOf<List<ObjectId>>()
+        parts.forEach { part ->
+            val used = chosen.flatten().toSet()
+            chosen.add(when (part) {
+                is CostPart.Sacrifice -> sacrificable(scope).let { can -> choose(scope, payer, part.what, Zone.Battlefield, "sacrifice") { it !in used && can(it) } }
+                is CostPart.Exile -> choose(scope, payer, part.what, part.from, "exile") { it !in used }
+                else -> emptyList()
+            })
+        }
+        parts.forEachIndexed { i, part ->
+            scope.bind((part as? CostPart.Sacrifice)?.preBind ?: (part as? CostPart.Exile)?.preBind, NamedValue.Objects(chosen[i]))
+        }
+        val moved = if (parts.first() is CostPart.Sacrifice) Actions.sacrifice(act, scope.cause, chosen.flatten(), scope.sacrificeCausedBy)
+            else Actions.moveTo(act, scope.cause, chosen.flatten(), Zone.Exile, listOf(Meaning.Paid))
+        parts.forEachIndexed { i, part ->
+            val after = chosen[i].mapNotNull { moved[it] }
+            scope.bind((part as? CostPart.Sacrifice)?.postBind ?: (part as? CostPart.Exile)?.postBind, NamedValue.Objects(after))
+            (part as? CostPart.Exile)?.remember?.let { keep(scope, it, after) }
+        }
+    }
 
     private fun pay(scope: Scope, payer: PlayerId, part: CostPart) {
         val act = scope.act
@@ -272,7 +301,7 @@ internal object Costs {
                 val chosen = choose(scope, payer, part.what, part.from, "put on the bottom of your library")
                 scope.bind(part.preBind, NamedValue.Objects(chosen))
                 // CR 401.4: cards put on the bottom at once are arranged by their owner (first: topmost of them)
-                val ordered = if (chosen.size > 1) act.order(payer, scope.self, chosen, "Order, first on top") else chosen
+                val ordered = if (chosen.size > 1) act.order(payer, scope.self, chosen, "Order on the bottom, first on top") else chosen
                 scope.bind(part.postBind, NamedValue.Objects(Actions.moveTo(act, cause, ordered, Zone.Library, position = Changes.Position.Bottom).values.toList()))
             }
             is CostPart.ReturnToHand -> {
@@ -318,9 +347,15 @@ internal object Costs {
             is CostPart.OneOf -> {
                 val payable = part.options.filter { canPay(scope, payer, it) }
                 // blb: the question says what foraging is (CR 701.61a), so its two ways read as a choice of how to forage
-                val text = if (part == arcanum.engine.casting.Costs.forage) FORAGE_TEXT else null
-                val chosen = act.chooseOption(payer, scope.self, payable.map { describe(it) }, text = text)
-                payable.firstOrNull { describe(it) == chosen }?.let { pay(scope, payer, it) }
+                val forage = part == arcanum.engine.casting.Costs.forage
+                // CR 118.12: each way says what it takes ("sacrifice a creature", "pay 5 life"), and ways that read alike are told apart, so the
+                // one chosen is the one paid
+                val ways = arcanum.engine.decision.Texts.toldApart(payable.map { way ->
+                    val words = if (forage) null else arcanum.engine.decision.CostWords.of(way) { scope.value(it) }
+                    words?.replaceFirstChar { it.lowercase() } ?: describe(way)
+                })
+                val chosen = act.chooseOption(payer, scope.self, ways, text = if (forage) FORAGE_TEXT else null)
+                ways.indexOf(chosen).takeIf { it >= 0 }?.let { pay(scope, payer, payable[it]) }
             }
             is CostPart.Action -> {
                 // mkm sweep: what a keyword action as a cost exiles is kept as this object's memory too, as the casting path keeps it
@@ -392,11 +427,11 @@ internal object Costs {
     private fun pool(scope: Scope, payer: PlayerId, zone: Zone, filter: arcanum.api.ObjectFilter? = null): List<ObjectId> {
         val state = scope.act.state
         if (zone != Zone.Battlefield && filter != null && namesOwner(filter))
-            return if (zone == Zone.Exile || zone == Zone.Stack || zone == Zone.Command) state.zone(zone, null) else state.players.flatMap { state.zone(zone, it.id) }
+            return if (zone == Zone.Exile || zone == Zone.Stack || zone == Zone.Command) state.cardsIn(zone, null) else state.players.flatMap { state.cardsIn(zone, it.id) }
         return when (zone) {
             Zone.Battlefield -> state.phasedIn.filter { scope.eval().controllerOf(it) == payer } // cr 11: CR 702.26b
-            Zone.Exile, Zone.Stack, Zone.Command -> state.zone(zone, null).filter { state.obj(it)?.owner == payer }
-            else -> state.zone(zone, payer)
+            Zone.Exile, Zone.Stack, Zone.Command -> state.cardsIn(zone, null).filter { state.obj(it)?.owner == payer }
+            else -> state.cardsIn(zone, payer)
         }
     }
 
@@ -414,7 +449,7 @@ internal object Costs {
     }
 
     private fun randomFromHand(scope: Scope, payer: PlayerId, n: Int): List<ObjectId> {
-        val hand = scope.act.state.player(payer).hand
+        val hand = scope.act.state.cardsIn(Zone.Hand, payer)
         if (hand.size <= n) return hand
         return (scope.act.random(payer, scope.self, RandomKind.Objects(hand, n)) as Answer.RandomObjects).chosen
     }

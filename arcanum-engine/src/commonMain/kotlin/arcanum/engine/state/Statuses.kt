@@ -110,6 +110,12 @@ sealed interface ObjectStatus {
      * it is a plain 2/2, not what the way it was cast face down gave it (a disguise's ward, CR 708.2a). */
     @Serializable @SerialName("turned-face-up") data object TurnedFaceUp : ObjectStatus { override val key: String get() = "turned-face-up" }
 
+    /** emn: when it last transformed since it became this object: its own ability put on the Stack, or its delayed trigger created, before
+     * then doesn't transform it again (CR 701.27g). */
+    @Serializable @SerialName("last-transformed") data class LastTransformed(val timestamp: Long) : ObjectStatus {
+        override val key: String get() = "last-transformed"
+    }
+
     /** m19: put onto the battlefield face down with the characteristics the instruction listed ([arcanum.api.Destination.faceDownAs],
      * "They're 5/5 artifact creatures."): its copiable values while it's face down and hasn't been turned face up (CR 708.2). */
     @Serializable @SerialName("face-down-as") data class FaceDownAs(val face: arcanum.api.FaceDefinition) : ObjectStatus {
@@ -258,6 +264,7 @@ internal val GameObject.phasedOutIndirectly: Boolean get() = statuses.status<Obj
 internal val GameObject.heldPhasedOutWhile: ObjectStatus.HeldPhasedOutWhile? get() = statuses.status<ObjectStatus.HeldPhasedOutWhile>()
 internal val GameObject.phasedOutUnder: ObjectStatus.PhasedOutUnder? get() = statuses.status<ObjectStatus.PhasedOutUnder>()
 internal val GameObject.turnedFaceUp: Boolean get() = statuses.status<ObjectStatus.TurnedFaceUp>() != null
+internal val GameObject.lastTransformed: Long? get() = statuses.status<ObjectStatus.LastTransformed>()?.timestamp
 internal val GameObject.marksGained: List<MarkGained> get() = statuses.status<ObjectStatus.MarksGained>()?.records.orEmpty()
 
 /** The record of when it gained [mark] (CR 702.143a, 702.170d), or null when none is kept. */

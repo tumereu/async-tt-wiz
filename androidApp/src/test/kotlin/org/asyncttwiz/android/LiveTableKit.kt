@@ -29,7 +29,9 @@ import kotlin.test.fail
  * test looks at; [open] then loads Alice's app there. Both players have a new game's settings (Quick, "No mana",
  * LOB-113). The server answers at once: no network time. The devices' random ids and seeds are seeded.
  */
-internal class LiveTableKit(val f: EngineGameFixture) : AutoCloseable {
+internal class LiveTableKit(val f: EngineGameFixture,
+    /** The engine worker of Alice's app once it is [open] (inline by default). */
+    private val engineWorker: EngineWorker = EngineWorker.Direct) : AutoCloseable {
     // The devices' request ids and seeds the same on every run (DeviceRandom.seeded)
     init { DeviceRandom.seeded(LIVE_TABLE_SEED) }
     val sim = EngineAppSim(f).apply { settings[f.a] = PlaySettings.NEW_GAMES; settings[f.b] = PlaySettings.NEW_GAMES }
@@ -167,7 +169,7 @@ internal class LiveTableKit(val f: EngineGameFixture) : AutoCloseable {
         summary = f.game.copy(lifecycle = GameLifecycle.ACTIVE, playId = f.base.id, preparationRound = f.base.preparationRound,
             revision = revision)
         lobby = LobbyController(api, { "A".repeat(43) }, worker, { it() }, gameConnection = wire, accountId = { f.a },
-            clock = { SystemClock.uptimeMillis() }, engineWorker = EngineWorker.Direct)
+            clock = { SystemClock.uptimeMillis() }, engineWorker = engineWorker)
         lobby.open(summary.id); worker.drain(); wire.listener.opened()
         message(GameWelcome(gameplayRulesVersion = CURRENT_GAMEPLAY_RULES_VERSION))
         message(GameStreamReady(summary.id, wire.frames.filterIsInstance<OpenGameStream>().last().streamId, "1"))

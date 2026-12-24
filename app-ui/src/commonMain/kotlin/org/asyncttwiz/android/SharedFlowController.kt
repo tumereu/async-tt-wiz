@@ -565,6 +565,8 @@ class SharedFlowController(
                 is PayTap.Source -> tapSource(tap.cardId)
                 is PayTap.Chip -> { toggleMana(tap.group); true }
                 is PayTap.Way -> waysOf(tap.cardId).contains(tap.way).also { if (it) chooseWay(tap.cardId, tap.way) }
+                // The cast panel's own (STK-140): never made here
+                is PayTap.Extra -> false
             }
             if (!taken) noLongerPays(tap, "the payment shown has no such source now")
         }

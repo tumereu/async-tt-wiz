@@ -82,6 +82,9 @@ class ShownWire(
     val macros: org.asyncttwiz.protocol.game.MacroShown? = null,
     /** TBL-249: the coins flipped in the events shown lately (the app's `EngineGame.Shown.coins`). */
     val coins: List<CoinWire> = emptyList(),
+    /** STK-261: on an own action's early board the device answers the player's open question next (the app's
+     * `EngineGame.Shown.answerFollows`). */
+    val answerFollows: Boolean = false,
 ) {
     companion object {
         fun encode(wire: ShownWire): String = EngineMessages.json.encodeToString(serializer(), wire)

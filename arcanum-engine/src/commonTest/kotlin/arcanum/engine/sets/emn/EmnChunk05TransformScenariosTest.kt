@@ -739,7 +739,7 @@ class EmnChunk05TransformScenariosTest {
     }
 
     // CR 603.3b: when each of two tokens transformed is nothing an ability about them reads once they died together: the order of their
-    // triggers isn't asked. (Their back face has no abilities: a printed ability carries its token's own timestamp, which still tells two apart.)
+    // triggers isn't asked
     @Test
     fun whenATokenTransformedDoesntTellItApartOnceItDied() = scenario {
         alice.battlefield(vigil, *lands("Forest", 4))

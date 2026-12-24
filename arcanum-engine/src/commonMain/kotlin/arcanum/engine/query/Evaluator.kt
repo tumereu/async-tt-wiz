@@ -428,7 +428,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
 
     /** dmu sweep: how [id] attacked this combat before it was removed from combat (left the battlefield, CR 506.4), from the log; null when it
      * didn't attack this combat. */
-    private fun attackedBefore(id: ObjectId): arcanum.engine.state.Attacker? {
+    internal fun attackedBefore(id: ObjectId): arcanum.engine.state.Attacker? {
         if (state.combat == null) return null
         board.readingLog()
         for (i in state.log.indices.reversed()) {

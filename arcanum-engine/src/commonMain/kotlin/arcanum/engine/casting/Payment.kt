@@ -829,7 +829,7 @@ internal object Payment {
             else -> 1
         }
         if (times <= 0) null
-        else PaidCost(m.keyword, times, costIndex = if (m.keyword == Keyword.Kicker.Kind) (inst.origin as? AbilityOrigin.Expansion)?.index else null)
+        else paidCost(inst, m, times)
     }
 
     /** The alternative cost the spell was cast for (CR 118.9): its keyword, or [PaidCost.WITHOUT_KEYWORD]. cr 15: prototype is none

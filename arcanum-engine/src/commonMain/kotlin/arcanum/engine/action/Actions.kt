@@ -187,11 +187,21 @@ internal object Actions {
             // with" replacements apply ("Ral enters with an additional loyalty counter …"), the front face's don't
             val back = if (pm.to == Zone.Battlefield && backUp(o, pm) && o.face == 0)
                 o.definition.faces.getOrNull(1) else null
-            val backOwn = back?.abilities.orEmpty().filterIsInstance<arcanum.api.Ability.Static>().flatMapIndexed { i, s ->
-                s.mechanics.filterIsInstance<Mechanic.Replacement>().filter { selfEntering(it.event) }.map { r ->
-                    Replacement(r, pm.controller ?: o.owner, pm.id, arcanum.engine.state.Bindings.EMPTY, null, own = false, key = "back:${pm.id}:$i/${r.hashCode()}")
-                }
+            val backOwn = back?.let { ownRules(it) }.orEmpty().mapIndexed { i, (r, text) ->
+                Replacement(r, pm.controller ?: o.owner, pm.id, arcanum.engine.state.Bindings.EMPTY, null, own = false, key = "back:${pm.id}:$i/${r.hashCode()}", text = text)
             }
+            // cr 18, CR 614.12, 110.2, 109.5: entering under another player than its controller now, the conditions of its own replacements are that
+            // player's too ("if an opponent was dealt damage this turn", bloodthirst): judged for them here, not as the rules now in force hold them
+            val conditional by lazy { act.view()[pm.id]?.characteristics?.abilities.orEmpty()
+                .filter { (it.ability as? arcanum.api.Ability.Static)?.condition != null && ruled(it.ability as arcanum.api.Ability.Static).any { r -> selfEntering(r.event) } } }
+            val underAnother = { m: PlannedMove -> m.to == Zone.Battlefield && m.controller != null && m.controller != (act.controllerOf(m.id) ?: o.owner) }
+            val rejudged = { m: PlannedMove -> if (!underAnother(m)) emptyList() else conditional.flatMap { a ->
+                ruled(a.ability as arcanum.api.Ability.Static).filter { selfEntering(it.event) }.map { r ->
+                    Replacement(r, m.controller!!, m.id, arcanum.engine.query.GrantedMemory.names(act.state, m.id, a.origin), null, own = false,
+                        key = "$REJUDGED${m.id}:${a.origin.key}/${r.hashCode()}", origin = a.origin.key,
+                        text = arcanum.engine.decision.Texts.of(a.ability, a.origin, act.view()[m.id]?.characteristics))
+                }
+            } }
             // mh3 sweep: entering face down (manifested, cast face down) it has no abilities as it will exist: none of its own "enters with"
             // replacements apply (CR 614.12, 708.2a, 701.40a)
             val enteringFaceDown = pm.to == Zone.Battlefield && pm.faceDown
@@ -208,9 +218,11 @@ internal object Actions {
                 skip = { r, m -> isRegeneration(r) && (noRegeneration || act.view()[pm.id]?.has { it == Mechanic.CantBeRegenerated } == true) ||
                     (back != null || enteringFaceDown || m.copyOf != null) && r.source == pm.id && r.effect == null && !r.key.startsWith("back:") &&
                     !r.key.startsWith("copy:") && !r.key.startsWith(GRANTED) && selfEntering(r.mechanic.event) ||
-                    m.to == Zone.Battlefield && pm.id in cantEnter && !r.own || lost(r, m) },
+                    m.to == Zone.Battlefield && pm.id in cantEnter && !r.own || lost(r, m) ||
+                    r.source == m.id && r.effect == null && !r.own && !r.key.startsWith(REJUDGED) && !r.key.startsWith(GRANTED) && underAnother(m) &&
+                        selfEntering(r.mechanic.event) && conditional.any { it.origin.key == r.origin } },
                 extra = backOwn + shieldCounterReplacement(act, pm),
-                more = { m -> copiedOwn(act, o, m) + granted(m) },
+                more = { m -> copiedOwn(act, o, m) + granted(m) + rejudged(m) },
                 eventUses = eventUses,
                 // cr 03, CR 614.12, 110.2: its own replacements of its entering are applied by the player it enters under (tribute's "choose an
                 // opponent", a Clone's "you may"), not by its owner where it is now
@@ -363,13 +375,16 @@ internal object Actions {
     private fun copiedOwn(act: Act, o: GameObject, m: PlannedMove): List<Replacement> {
         val (of, except) = m.copyOf ?: return emptyList()
         val face = enteringFace(act, o, m)?.let { arcanum.engine.view.Copiable.exceptions(it, except) } ?: return emptyList()
-        return (ownEntering(face) + ownEnteringAsCopy(face)).mapIndexed { i, r ->
-            Replacement(r, m.controller ?: o.owner, m.id, arcanum.engine.state.Bindings.EMPTY, null, own = false, key = "copy:${m.id}:$of:$i/${r.hashCode()}")
+        return (ownEntering(face) + ownEnteringAsCopy(face)).mapIndexed { i, (r, text) ->
+            Replacement(r, m.controller ?: o.owner, m.id, arcanum.engine.state.Bindings.EMPTY, null, own = false, key = "copy:${m.id}:$of:$i/${r.hashCode()}", text = text)
         }
     }
 
     /** Keys of [grantedEntering]'s replacements. */
     private const val GRANTED = "granted:"
+
+    /** cr 18: keys of an entering object's own conditional replacements judged for the player it enters under. */
+    private const val REJUDGED = "under:"
 
     /** rna chunk 02: whether a static ability of an object where it works grants an ability that changes how its holder enters ("Nontoken
      * creatures you control have riot"): only then is an entering object worked out as it will exist ([grantedEntering]). */
@@ -407,7 +422,7 @@ internal object Actions {
         if (applied.source != id || !given(applied.origin) || !selfEntering(r.event) || r.instead != null ||
             r.modify.any { it is Modification.EntersAsCopy }) return@mapNotNull null
         Replacement(r, applied.controller, entering, applied.names, null, own = false, key = "$GRANTED$entering:${applied.origin?.key}/${r.hashCode()}",
-            origin = applied.origin?.key)
+            origin = applied.origin?.key, text = arcanum.engine.decision.Texts.of(null, applied.origin, there[id]?.characteristics))
     }
 
     private fun given(origin: arcanum.engine.view.AbilityOrigin?): Boolean =
@@ -434,7 +449,7 @@ internal object Actions {
     /** Whether [id], on the battlefield in [there], has the ability of its own that [r] comes from. */
     private fun hasThere(there: arcanum.engine.view.View, id: ObjectId, r: Replacement): Boolean = there[id]?.characteristics?.abilities.orEmpty().any { a ->
         if (r.origin != null) a.origin.key == r.origin
-        else !given(a.origin) && (a.ability as? arcanum.api.Ability.Static)?.mechanics?.contains(r.mechanic) == true
+        else !given(a.origin) && (a.ability as? arcanum.api.Ability.Static)?.let { r.mechanic in ruled(it) } == true
     }
 
     /** A copy of the game with [o] moved onto the battlefield as [m] says by now: under the player, face down, transformed or as the copy it
@@ -463,21 +478,31 @@ internal object Actions {
         m.controller != null && m.controller != (act.controllerOf(m.id) ?: o.owner) || m.faceDown && !o.faceDown || m.copyOf != null || m.form.isNotEmpty() ||
             backUp(o, m) && o.face == 0
 
-    /** mh3 sweep: [face]'s own unconditional replacements of its entering the battlefield (CR 614.1c, 614.12), other than copy effects. */
-    private fun ownEntering(face: arcanum.api.FaceDefinition): List<Mechanic.Replacement> =
-        ownReplacements(face).filter { it.modify.none { mod -> mod is Modification.EntersAsCopy } }
+    /** mh3 sweep: [face]'s own replacements of its entering the battlefield (CR 614.1c, 614.12), other than copy effects, each with the text players
+     * read for it. */
+    private fun ownEntering(face: arcanum.api.FaceDefinition): List<Pair<Mechanic.Replacement, String?>> =
+        ownReplacements(face).filter { (r, _) -> r.modify.none { mod -> mod is Modification.EntersAsCopy } }
 
     // cr 12
-    /** [face]'s own unconditional "enter as a copy of" (CR 614.1c, 707.5). */
-    private fun ownEnteringAsCopy(face: arcanum.api.FaceDefinition): List<Mechanic.Replacement> =
-        ownReplacements(face).filter { it.modify.any { mod -> mod is Modification.EntersAsCopy } }
+    /** [face]'s own "enter as a copy of" (CR 614.1c, 707.5). */
+    private fun ownEnteringAsCopy(face: arcanum.api.FaceDefinition): List<Pair<Mechanic.Replacement, String?>> =
+        ownReplacements(face).filter { (r, _) -> r.modify.any { mod -> mod is Modification.EntersAsCopy } }
 
-    private fun ownReplacements(face: arcanum.api.FaceDefinition): List<Mechanic.Replacement> =
+    private fun ownReplacements(face: arcanum.api.FaceDefinition): List<Pair<Mechanic.Replacement, String?>> =
+        ownRules(face).filter { (r, _) -> r.instead == null }
+
+    private fun ownRules(face: arcanum.api.FaceDefinition): List<Pair<Mechanic.Replacement, String?>> =
         // cr 03: a keyword's too (tribute, CR 702.104a: a copy has it as it enters, CR 614.12, 707.2)
-        face.abilities.flatMap { a -> if (a is Keyword) arcanum.api.KeywordExpansions.expand(a).orEmpty() else listOf(a) }
-            .filterIsInstance<arcanum.api.Ability.Static>().filter { it.condition == null }.flatMap { it.mechanics }
-            .filterIsInstance<Mechanic.Replacement>()
-            .filter { selfEntering(it.event) && it.instead == null }
+        face.abilities.flatMap { a -> (if (a is Keyword) arcanum.api.KeywordExpansions.expand(a).orEmpty() else listOf(a))
+            .filterIsInstance<arcanum.api.Ability.Static>().flatMap { ruled(it) }.filter { selfEntering(it.event) }
+            .map { it to arcanum.engine.decision.Texts.of(a) } }
+
+    /** cr 18: the replacements of [static], each applying only while the ability's own condition holds (bloodthirst: "If an opponent was dealt damage
+     * this turn", CR 702.54a; "enters tapped unless …"): judged as the event would happen (CR 614.12). */
+    private fun ruled(static: arcanum.api.Ability.Static): List<Mechanic.Replacement> = static.mechanics.filterIsInstance<Mechanic.Replacement>().map { r ->
+        val condition = static.condition ?: return@map r
+        r.copy(condition = r.condition?.let { arcanum.api.Condition.And(listOf(condition, it)) } ?: condition)
+    }
 
     private fun selfEntering(event: arcanum.api.EventPattern) =
         event is arcanum.api.EventPattern.ZoneChange && event.objects == arcanum.api.ObjectFilter.Is(Objects.Self) && event.to == Zone.Battlefield
@@ -1747,6 +1772,9 @@ internal object Actions {
             val early = mutableSetOf<String>()
             var shaped = unshaped
             fun boardWith(o: GameObject) = ProposedBoard(act.board(), tokens.associateBy { it.id } + (o.id to o))
+            // cr 18: a condition of the token's own ability, for the token as it will exist (bloodthirst, CR 702.54a, 614.12)
+            fun holds(r: Replacement, o: GameObject) = r.mechanic.condition?.let {
+                Evaluator(boardWith(o), Context(you = r.controller, self = o.id, names = r.names)).holds(it) } ?: true
             fun firstOf(kind: (Modification) -> Boolean): Replacement? = Replacements.candidates(act, cause).firstOrNull { r ->
                 r.key !in early && !r.mechanic.optional && r.mechanic.instead == null && r.mechanic.modify.any(kind) &&
                     Replacements.matches(act, r, Change.Created(listOf(Placed(shaped, 0))), boardWith(shaped)).isNotEmpty()
@@ -1764,9 +1792,10 @@ internal object Actions {
             var copyCounters = emptyList<Pair<CounterKind, Int>>()
             while (true) {
                 val r = firstOf { it is Modification.EntersAsCopy && it.duration == null }
-                    ?: shaped.definition.faces.getOrNull(shaped.face)?.let { ownEnteringAsCopy(it) }.orEmpty().withIndex().firstNotNullOfOrNull { (i, own) ->
+                    ?: shaped.definition.faces.getOrNull(shaped.face)?.let { ownEnteringAsCopy(it) }.orEmpty().withIndex().firstNotNullOfOrNull { (i, ruled) ->
+                        val own = ruled.first
                         Replacement(own, shaped.controller ?: controller, shaped.id, Bindings.EMPTY, null, own = true, key = "token:${shaped.id}:$copying:$i")
-                            .takeIf { it.key !in early && own.modify.any { m -> m is Modification.EntersAsCopy && m.duration == null } &&
+                            .takeIf { it.key !in early && own.modify.any { m -> m is Modification.EntersAsCopy && m.duration == null } && holds(it, shaped) &&
                                 // not one it won't have on the battlefield ("Creatures lose all abilities", CR 614.12)
                                 (!stripsEntering(act, shaped.definition) || existing(shaped).let { (view, id) -> hasThere(view, id, it) }) }
                     } ?: break
@@ -1813,14 +1842,17 @@ internal object Actions {
                 .map { (kind, ns) -> CounterEntry(kind, ns.sum(), t.timestamp) })
             // mh3 sweep: and the token's own "enters with" replacements, as it will exist (a copy of a creature with "This creature enters with
             // two +1/+1 counters on it", CR 614.12, 111.10)
-            val own = t.definition.faces.getOrNull(t.face)?.let { ownEntering(it) }.orEmpty().filter { !it.optional }.map { r ->
-                Replacement(r, t.controller ?: controller, t.id, arcanum.engine.state.Bindings.EMPTY, null, own = true, key = "token:${t.id}/${r.hashCode()}")
-            }.let { own -> if (own.isEmpty() || !stripsEntering(act, t.definition)) own else existing(t).let { (view, id) -> own.filter { hasThere(view, id, it) } } } +
-                (if (granting) existing(t).let { (view, id) -> grantedThere(view, id, t.id) }.filter { !it.mechanic.optional } else emptyList())
+            val own = t.definition.faces.getOrNull(t.face)?.let { ownEntering(it) }.orEmpty().map { (r, text) ->
+                Replacement(r, t.controller ?: controller, t.id, arcanum.engine.state.Bindings.EMPTY, null, own = true, key = "token:${t.id}/${r.hashCode()}", text = text)
+            }.filter { holds(it, t) }.let { own -> if (own.isEmpty() || !stripsEntering(act, t.definition)) own else existing(t).let { (view, id) -> own.filter { hasThere(view, id, it) } } } +
+                (if (granting) existing(t).let { (view, id) -> grantedThere(view, id, t.id) } else emptyList())
             // neo fixes: a shield ("the next time …") is used by each token it applies to, a per-event one once for all of them (CR 614.1, 616.1)
             enters.forEach { r -> Replacements.useUp(act, r, eventUses) }
             val countersBy = mutableListOf<Triple<CounterKind, Int, PlayerId>>()
-            (enters + own).forEach { r ->
+            // cr 18, CR 614.12, 702.98a: "you may have this permanent enter with …" of the token's own (unleash) is its controller's choice; asked for
+            // by what creates it, as it doesn't exist yet
+            val applied = own.filter { r -> !r.mechanic.optional || act.yesNo(r.controller, cause.source, "Apply ${Replacements.describe(r)}?") }
+            (enters + applied).forEach { r ->
                 // gtc: "this creature" of another permanent's replacement is that permanent (Master Biomancer's power)
                 val e = Evaluator(boardWith(t), Context(you = r.controller, self = r.source ?: t.id, names = r.names))
                 r.mechanic.modify.forEach { mod ->

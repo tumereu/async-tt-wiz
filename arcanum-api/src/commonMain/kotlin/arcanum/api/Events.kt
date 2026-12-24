@@ -122,8 +122,18 @@ sealed interface EventPattern {
         /** Only a discard caused by a spell or ability matching this ("If a spell or ability an opponent controls causes you to
          * discard this card"); a discard as a cost or a game rule (the cleanup step) has no such cause. */
         val causedBy: ObjectFilter? = null,
+        // emn
+        /** Only while the card would go there: a replacement of where it goes "instead of putting it into your graveyard" (madness, CR 702.35a)
+         * no longer applies once another one sent it elsewhere (CR 616.1f). Null: wherever it goes ("instead of putting it anywhere else"). */
+        val to: Zone? = null,
     ) : EventPattern
-    @Serializable @SerialName("sacrifice") data class Sacrifice(val objects: ObjectFilter) : EventPattern
+    @Serializable @SerialName("sacrifice") data class Sacrifice(
+        val objects: ObjectFilter,
+        // emn
+        /** Only while the player sacrificing it is casting a spell matching this ("When you sacrifice this creature while casting a spell with
+         * emerge"): for any of that spell's costs, or for a mana ability they activate as they cast it (CR 601.2). */
+        val whileCasting: ObjectFilter? = null,
+    ) : EventPattern
     /** Counters of [kind] are put on an object matching [objects], by an effect of a spell or ability matching [causedBy]
      * when given ("by a modular triggered ability"). */
     @Serializable @SerialName("counters") data class CountersPut(

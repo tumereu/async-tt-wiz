@@ -160,7 +160,8 @@ internal object EventMatcher {
             .map { m -> TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(m.after.id))) +
                 listOfNotNull((change as? Change.ZoneChange)?.by?.item?.let { RoleObjects(EventRole.Source, listOf(it)) }), listOf(m.before.owner)) }
         is EventPattern.Discard -> moves(change).filter {
-            Meaning.Discarded in it.meanings && e.matches(pattern.players, it.before.owner) && e.matches(pattern.cards, it.before.id)
+            Meaning.Discarded in it.meanings && e.matches(pattern.players, it.before.owner) && e.matches(pattern.cards, it.before.id) &&
+                (pattern.to == null || pattern.to == it.to)
         }.filter { causedBy(e, change, pattern.causedBy) }.map { m ->
             // m20 sweep: the spell or ability that caused the discard is the event's source ("that player" of "when a spell or ability an
             // opponent controls causes you to discard this card": its controller, CR 115.10, 608.2h)
@@ -169,7 +170,9 @@ internal object EventMatcher {
         }
         // mkm chunk 14: the object is gone, so it is tested as it last existed, its controller too (CR 608.2h, 603.10a): "if you've
         // sacrificed an artifact this turn" in a static ability's condition
+        // emn: "while casting a spell with emerge": the spell its controller was casting as they sacrificed it (CR 601.2)
         is EventPattern.Sacrifice -> moves(change).filter { Meaning.Sacrificed in it.meanings && Evaluator(LastKnownBoard(e.board), e.ctx).matches(pattern.objects, it.before.id) }
+            .filter { m -> pattern.whileCasting == null || m.meanings.any { it is Meaning.WhileCasting && Evaluator(LastKnownBoard(e.board), e.ctx).matches(pattern.whileCasting!!, it.spell) } }
             .map { m -> moveEvent(e, m, proposed, Zone.Battlefield, EventRole.Before) }
         // mh2: a creature sacrificed as an exploit ability of an object matching [exploiter] resolves (CR 702.110b)
         is EventPattern.Exploits -> (change as? Change.ZoneChange)?.takeIf { c -> exploitedBy(e, c, pattern.exploiter, history) }?.let { c ->

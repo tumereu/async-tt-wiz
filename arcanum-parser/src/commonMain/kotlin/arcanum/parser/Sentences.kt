@@ -7391,6 +7391,31 @@ internal class Sentences(
         return null
     }
 
+    /** hou: sentences changing the steps before them; regexes in [Hou]. */
+    private fun houModify(sentence: String, steps: List<Step>): List<Step>? {
+        val last = (steps.lastOrNull() as? Step.Do)?.effect
+        // hou chunk 05: Nicol Bolas, God-Pharaoh, "Until end of turn, you may cast that card without paying its mana cost." after an exile until a
+        // card is found: a permission on that card for the rest of the turn while it stays exiled (CR 611.2a, 400.7), not a cast as the ability
+        // resolves; cast without paying its mana cost (CR 118.9) at the time its type allows (CR 601.2, 307.1)
+        if (Hou.UNTIL_EOT_MAY_CAST_THAT_CARD_FREE.matches(sentence)) {
+            val found = (last as? Effect.RevealUntil)?.takeIf { it.into == Zone.Exile }?.foundBind ?: return null
+            return steps + Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, arcanum.api.PlayKind.Cast, withoutPaying = true,
+                holder = PlayerFilter.You)), Affected.Objects(Objects.Bound(found)), arcanum.api.Duration.EndOfTurn))
+        }
+        // hou chunk 05: Hour of Glory, "If that creature was a God, its controller reveals their hand and exiles all cards from it with the same name
+        // as that creature." after exiling the target: its types, controller and name as it last existed (CR 608.2h, 201.2), as Legion's End
+        // reads them; every card in that player's hand with that name
+        Hou.IF_WAS_CONTROLLER_REVEALS_EXILES_SAME_NAME.matchEntire(sentence)?.let { m ->
+            val target = (last as? Effect.Move)?.takeIf { it.to.zone == Zone.Exile }?.objects as? Objects.Target ?: return null
+            val filter = Filters.noun(m.groupValues[2]) ?: return null
+            val player = Players.ControllerOf(target)
+            return steps + Step.If(arcanum.api.Condition.ObjectMatches(target, filter), then = listOf(
+                Step.Do(Effect.Reveal(Objects.Each(handOf(player)))),
+                Step.Do(Effect.Move(Objects.Each(Filters.all(ObjectFilter.SameNameAs(target), handOf(player))), Destination(Zone.Exile)))))
+        }
+        return null
+    }
+
     /** hou: static lines; regexes in [Hou]. */
     private fun houStatic(line: String): Ability? {
         // hou chunk 04: Overwhelming Splendor, "Enchanted player can't activate abilities that aren't mana abilities or loyalty abilities." (any
@@ -9643,10 +9668,12 @@ internal class Sentences(
             return listOf(Step.If(arcanum.api.Condition.Not(arcanum.api.Condition.Exists(others, atLeast = 1)), then = then))
         }
         // vow chunk 06: "Each opponent exiles a card from their hand." (each chooses one of their own, in turn order, then all are exiled, CR 101.4)
-        if (Vow.EACH_OPPONENT_EXILES_FROM_HAND.matches(sentence)) {
+        // hou chunk 05: Nicol Bolas, God-Pharaoh, "Each opponent exiles two cards from their hand." (as many as they have, CR 609.3)
+        Vow.EACH_OPPONENT_EXILES_FROM_HAND.matchEntire(sentence)?.let { m ->
+            val n = if (m.groupValues[1] == "a") 1 else Numbers.count(m.groupValues[1])?.takeIf { it >= 2 } ?: return@let
             val player = Players.Bound("opponent")
             return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Opponent)), bind = "opponent", together = true, steps = listOf(
-                Step.Choose(arcanum.api.Choice.Objects(handOf(player), Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = player),
+                Step.Choose(arcanum.api.Choice.Objects(handOf(player), Value.Fixed(n), Value.Fixed(n)), bind = "chosen", chooser = player),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile))))))
         }
         // vow chunk 06: "Put this card from your graveyard into your library second from the top." (counted from 0 at the top; it works only in
@@ -9854,6 +9881,7 @@ internal class Sentences(
         xlnModify(sentence, steps, context)?.let { return it } // xln
         domModify(sentence, steps, context)?.let { return it } // dom
         akhModify(sentence, steps, context)?.let { return it } // akh
+        houModify(sentence, steps)?.let { return it } // hou
         // gtc chunk 06: "He's still a planeswalker." / "It's still a land." after it became a creature in addition to its types:
         // a reminder (CR 205.1b), nothing changes
         // gtc chunk 11: 'Create a 1/1 white and black Cleric creature token. It has "[ability]."' (CR 111.4: part of the token)
@@ -19657,7 +19685,9 @@ internal class Sentences(
             val objects = if (m.groupValues[1] == "was") ((last as? Step.Do)?.effect as? Effect.Destroy)?.objects ?: return@let
                 else ((last as? Step.Do)?.effect as? Effect.DealDamage)?.to?.objects?.takeIf { it is Objects.Target } ?: return@let
             val filter = Filters.noun(m.groupValues[2]) ?: return null
-            val then = effect(m.groupValues[3].replaceFirstChar { it.uppercase() }.replace(" also deals ", " deals ") + ".", context) ?: return null
+            // hou chunk 05: Liliana's Defeat, "If that permanent was a Liliana planeswalker, her controller loses 3 life." ("her": that permanent)
+            val rest = m.groupValues[3].replaceFirst(Hou.HER_OR_HIS_AT_START, "its ")
+            val then = effect(rest.replaceFirstChar { it.uppercase() }.replace(" also deals ", " deals ") + ".", context) ?: return null
             return steps + Step.If(arcanum.api.Condition.ObjectMatches(objects, filter), then = then)
         }
         // fra chunk 02: "If that permanent's mana value was 3 or less, return it to the battlefield tapped under your control. Exile it at
@@ -22946,7 +22976,12 @@ internal class Sentences(
                     Affected.Objects(Objects.Bound("exiled")), arcanum.api.Duration.EndOfTurn)))
         }
         // hob chunk 10: "That player mills that many cards." (the life lost)
-        if (Hob.THAT_PLAYER_MILLS_THAT_MANY.matches(sentence)) return listOf(Step.Do(Effect.Mill(Players.EventPlayer, context.thatMany() ?: return null)))
+        // hou chunk 05: Dreamstealer, "Whenever this creature deals combat damage to a player, that player discards that many cards." (the damage
+        // dealt to that player, CR 603.2c, 120.3; they choose the cards, CR 701.9b)
+        Hob.THAT_PLAYER_MILLS_THAT_MANY.matchEntire(sentence)?.let { m ->
+            val many = context.thatMany() ?: return null
+            return listOf(Step.Do(if (m.groupValues[1] == "mills") Effect.Mill(Players.EventPlayer, many) else Effect.Discard(Players.EventPlayer, many, ObjectFilter.Any)))
+        }
         // hob chunk 10: "You draw a card and lose 1 life."
         Hob.YOU_DRAW_AND_LOSE.matchEntire(sentence)?.let { m ->
             val n = if (m.groupValues[1] == "a") 1 else hobN(m.groupValues[1]) ?: return null
@@ -30313,7 +30348,8 @@ internal class Sentences(
         }
         // one chunk 10: All Will Be One, "this enchantment deals that much damage to target opponent, creature an opponent controls, or planeswalker
         // an opponent controls." (one target, a player or a permanent, CR 115.4; that much: the counters put, CR 603.2)
-        One.DEALS_TO_OPPONENT_CREATURE_OR_PLANESWALKER.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1].replaceFirstChar { c -> c.lowercase() }) }?.let { m ->
+        // hou chunk 05: Nicol Bolas, God-Pharaoh, "Nicol Bolas deals 7 damage to …" (its short name, capitalized: [isSelf] tries both cases)
+        One.DEALS_TO_OPPONENT_CREATURE_OR_PLANESWALKER.matchEntire(sentence)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
             val amount = if (m.groupValues[2] == "that much") context.thatMany() ?: return@let else Value.Fixed(m.groupValues[2].toInt())
             val opponents = ObjectFilter.ControlledBy(PlayerFilter.Opponent)
             val permanents = ObjectFilter.Or(listOf(ObjectFilter.Type(CardType.Creature), ObjectFilter.Type(CardType.Planeswalker)))

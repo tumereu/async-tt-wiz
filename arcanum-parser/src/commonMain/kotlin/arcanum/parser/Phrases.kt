@@ -660,7 +660,9 @@ internal object Filters {
         GTC_WITH_POWER_AT_MOST_VALUE.matchEntire(phrase)?.let { m ->
             // eld chunk 04c: "its" in the number is the object the filter tests ("… less than or equal to the number of cards in its controller's
             // graveyard")
-            val value = (if (m.groupValues[4] == "X") Value.Announced(name = "X") else Values.value(m.groupValues[4], its = Objects.Tested)) ?: return null
+            // hou chunk 05: "… less than or equal to this creature's power" (this object's number, not the tested one's)
+            val value = (if (m.groupValues[4] == "X") Value.Announced(name = "X") else Values.value(m.groupValues[4], its = Objects.Tested)
+                ?: HouPhrases.selfNumber(m.groupValues[4])) ?: return null
             val comparison = if (m.groupValues[3].isEmpty()) Comparison.Less else Comparison.AtMost
             return all(noun(m.groupValues[1]) ?: return null, when (m.groupValues[2]) {
                 "power" -> ObjectFilter.Power(comparison, value)
@@ -1828,6 +1830,7 @@ internal object Conditions {
         AfrPhrases.condition(text)?.let { return it } // afr
         StxPhrases.condition(text)?.let { return it } // stx
         DomPhrases.condition(text, self)?.let { return it } // dom
+        HouPhrases.condition(text)?.let { return it } // hou
         // vow chunk 06: "an Equipment named Groom's Finery is attached to a creature you control" (any such permanent, CR 201.2, 301.5)
         Vow.NAMED_IS_ATTACHED_TO.matchEntire(text)?.let { m ->
             val to = Filters.noun(m.groupValues[3]) ?: return@let

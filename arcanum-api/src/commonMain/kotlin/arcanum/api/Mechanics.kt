@@ -467,6 +467,11 @@ sealed interface Mechanic {
          * with this Equipment has flying, equipped creature has flying. The same is true for … protection …": each protection a card has, its
          * quality included, CR 702.16a; a "hexproof from" is a hexproof ability, CR 702.11e). */
         val onlyKeywords: List<@Serializable(with = KeywordKindSerializer::class) KeywordKind>? = null,
+        // hou chunk 06
+        /** With [onlyKeywords]: the keyword abilities [objects] have as the effect is created, each instance as it is, kept for the effect's
+         * duration ("this creature gains flying until end of turn if you control a creature with flying. The same is true for …": determined
+         * as the ability resolves, a "hexproof from" variant included, CR 608.2h, 611.2c, 702.11d). */
+        val asResolved: Boolean = false,
     ) : Mechanic {
         override val layer: Layer get() = Layer.Ability
         override val stacking: Stacking get() = Stacking.Independent

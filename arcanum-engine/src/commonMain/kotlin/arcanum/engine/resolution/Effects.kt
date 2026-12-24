@@ -1695,7 +1695,7 @@ internal object Effects {
         scope.event?.objects?.forEach { r -> names = names.with(arcanum.engine.query.Evaluator.eventObjects(r.role), NamedValue.Objects(r.ids)) }
         // gtc backfill: a copy of the object an event names ("become a copy of that card", the card put into a graveyard) is
         // found now and kept by name (D37): the event is gone when the copy effect is applied later (CR 707.2)
-        val fixed = mechanics.map { fix(e, it) }.map { thisAbility(scope, it) }.map { m ->
+        val fixed = mechanics.map { fix(e, it) }.map { thisAbility(scope, it) }.map { abilitiesAsResolved(e, it) }.map { m ->
             if (m !is Mechanic.CopyOf || !m.objects.toString().contains("EventObject")) return@map m
             val of = e.objects(m.objects).firstOrNull() ?: return@map m
             names = names.with(COPY_OF, NamedValue.Objects(listOf(of)))
@@ -1774,6 +1774,17 @@ internal object Effects {
         return zone != Zone.Battlefield && zone != Zone.Stack
     }
 
+
+    /** hou chunk 06: a [Mechanic.GainAbilitiesOf] fixed as the effect is created ([Mechanic.GainAbilitiesOf.asResolved]): the keyword abilities of
+     * its kinds its objects have now, each instance as it is ("hexproof from white" stays that, CR 702.11d), kept for the effect's duration
+     * whatever later happens to those objects (CR 608.2h, 611.2c). */
+    private fun abilitiesAsResolved(e: Evaluator, m: Mechanic): Mechanic {
+        if (m !is Mechanic.GainAbilitiesOf || !m.asResolved) return m
+        val kinds = m.onlyKeywords.orEmpty()
+        return Mechanic.GainAbilities(e.objects(m.objects).flatMap { id ->
+            e.characteristics(id)?.abilities.orEmpty().mapNotNull { (it.ability as? arcanum.api.Keyword)?.takeIf { k -> k.kind in kinds } }
+        }.distinct())
+    }
 
     /** Fixes a mechanic's numbers when they don't depend on each affected object (CR 608.2h, 611.2c). */
     private fun fix(e: Evaluator, mechanic: Mechanic): Mechanic = fixOwn(e, fixAsResolved(e, mechanic))
@@ -2151,6 +2162,12 @@ internal object Effects {
     private fun keywordAction(scope: Scope, action: KeywordAction, bind: String?) {
         // Connive goes one permanent at a time and says so for each (CR 701.50c)
         if (action is KeywordAction.Connive) return connive(scope, action)
+        // soi chunk 03: investigating twice is investigating, then investigating again (CR 701.16a): each Clue is created by itself, so "whenever one or more
+        // tokens you control enter" triggers for each of them and what replaces creating tokens applies to each; how often is worked out first
+        if (action is KeywordAction.Investigate && action.count != Value.Fixed(1)) {
+            repeat(scope.value(action.count)) { keywordAction(scope, KeywordAction.Investigate(Value.Fixed(1)), bind) }
+            return
+        }
         // afr: a player who can't do it ("can't venture into the dungeon more than once each turn") doesn't, and it isn't done (CR 101.2)
         if (scope.act.view().players[scope.actor]?.mechanics.orEmpty().any { (it.mechanic as? arcanum.api.Mechanic.CantDoKeywordAction)?.action == action.kind }) return
         val done = when (action) {
@@ -2185,8 +2202,6 @@ internal object Effects {
 
     /** One [GameEvent.KeywordActionDone] each: who does [action], and to or with what. */
     private fun doers(scope: Scope, action: KeywordAction): List<Pair<PlayerId, List<ObjectId>>> = when (action) {
-        // CR 701.16a: investigating twice is investigating, then investigating again
-        is KeywordAction.Investigate -> List(scope.value(action.count).coerceAtLeast(0)) { scope.actor to emptyList() }
         // CR 701.50e: conniving 0 is no event; CR 701.50b: one that has left connives as it last existed
         is KeywordAction.Connive -> if (scope.value(action.count) <= 0) emptyList() else scope.objects(action.objects).distinct().mapNotNull(lastControlled(scope))
         // CR 701.63b: enduring 0 is nothing

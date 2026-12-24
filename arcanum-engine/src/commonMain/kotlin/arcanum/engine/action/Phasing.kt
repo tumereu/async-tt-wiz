@@ -43,8 +43,10 @@ internal object Phasing {
         Changes.status(recorder.state, id, ObjectStatus.PhasedOutIndirectly.key, ObjectStatus.PhasedOutIndirectly)?.let(recorder::record)
     }
 
-    /** What phased out indirectly with [hosts], now phasing in: it phases in along with them, still attached (CR 702.26g). */
+    /** What phased out indirectly with [hosts], now phasing in: it phases in along with them, still attached (CR 702.26g). Then the prepared
+     * ones among them get new copies of their prepare spells (cr 15, CR 723.3c). */
     fun phaseInAttached(recorder: Recorder, hosts: Collection<ObjectId>) {
+        val all = hosts.toMutableList()
         var frontier = hosts.toSet()
         while (frontier.isNotEmpty()) {
             val s = recorder.state
@@ -56,6 +58,8 @@ internal object Phasing {
                 recorder.record(Change.Status(id, StatusFlag.PhasedOut, true, false, listOf(Meaning.PhasedIn)))
                 Changes.status(recorder.state, id, ObjectStatus.PhasedOutIndirectly.key, null)?.let(recorder::record)
             }
+            all += frontier
         }
+        arcanum.engine.prepare.Prepare.phasedIn(recorder, all)
     }
 }

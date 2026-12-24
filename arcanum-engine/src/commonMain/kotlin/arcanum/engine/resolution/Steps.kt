@@ -142,6 +142,10 @@ internal object Steps {
             is Step.Modify -> modify(scope, step.modification)
             is Step.May -> {
                 val player = scope.players(step.player).firstOrNull() ?: return
+                // war fixes 3, CR 701.17b: given the choice to mill more cards than their library holds, a player can't choose to ("you may mill
+                // three cards" with two there): not asked, the choice is no
+                val mill = (step.steps.firstOrNull() as? Step.Do)?.effect as? Effect.Mill
+                if (mill != null && scope.players(mill.players) == listOf(player) && scope.value(mill.count) > act.state.player(player).library.size) return
                 if (act.yesNo(player, scope.self, mayText(scope, step))) withActor(scope, player) { run(scope, step.steps) }
             }
             is Step.If -> run(scope, if (scope.holds(step.condition)) step.then else step.otherwise)
@@ -412,14 +416,9 @@ internal object Steps {
                 if (among.isEmpty()) return
                 NamedValue.Colors(listOf(act.chooseColor(chooser, source, among)))
             }
-            // rtr chunk 09: "choose two colors": different colours, one at a time
-            is Choice.Colors -> {
-                val chosen = mutableListOf<Color>()
-                // m20 chunk 02b: "the color or colors of your choice": how many first, then each one
-                val count = if (choice.min < choice.count) act.chooseNumber(chooser, source, choice.min, choice.count) else choice.count
-                repeat(count) { chosen += act.chooseColor(chooser, source, Color.all.filter { it !in chosen }) }
-                NamedValue.Colors(chosen)
-            }
+            // rtr chunk 09: "choose two colors": different colours; m20 chunk 02b: "the color or colors of your choice": one to five;
+            // (owner, 2026-12-23) chosen at once (CR 105.1)
+            is Choice.Colors -> NamedValue.Colors(act.chooseColors(chooser, source, Color.all, choice.min, choice.count))
             Choice.CreatureType -> NamedValue.SubtypeValue(act.chooseSubtype(chooser, source, null))
             // ltr chunk 10: "a creature type that hasn't been noted for this Saga": the types noted before are kept by the source
             Choice.CreatureTypeUnchosen -> {
@@ -565,12 +564,15 @@ internal object Steps {
             else {
                 val mark = act.recorder.changes.size
                 val draws = act.drawsBegun
+                val damage = act.damageBegun
                 val chosenBefore = step.steps.filterIsInstance<Step.Choose>().associate { it.bind to scope.names[it.bind] }
                 withActor(scope, payer) { chosenCost(scope, step) { run(scope, step.steps) } }
                 // CR 608.2c: "if you do" asks whether the action was performed, not whether it was chosen: steps that made no
                 // event (what they move or sacrifice is gone) and chose nothing weren't done. cr 05: a draw is done once begun, from an
-                // empty library or replaced too (CR 121.3, 118.11, 118.12)
-                if (didSomething(act, mark) || choseSomething(scope, chosenBefore) || act.drawsBegun > draws) PayOutcome.Paid else PayOutcome.CouldNotPay
+                // empty library or replaced too (CR 121.3, 118.11, 118.12); grn fixes: so is damage the player had the source deal, prevented
+                // or replaced too ("Target opponent may have this deal 4 damage to them. If they don't, …", CR 118.12, 615.1)
+                if (didSomething(act, mark) || choseSomething(scope, chosenBefore) || act.drawsBegun > draws || act.damageBegun > damage) PayOutcome.Paid
+                else PayOutcome.CouldNotPay
             }
         }
     }

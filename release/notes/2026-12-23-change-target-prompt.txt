@@ -1,0 +1,1 @@
+3: Changing one of a spell's targets to your creature now asks "Choose the target to change to" and that creature's name.

@@ -699,7 +699,8 @@ internal object Filters {
 
     /** The name of a target slot: its noun ("nonbasic land" → "land"), "permanent" for a list of permanent types. */
     // neo chunk 03: "creature you control that doesn't have a +1/+1 counter on it" is named "creature" (not "… the same name as …": woe's names stay)
-    private val WITHOUT_A_COUNTER_SUFFIX = Regex(""" that (?:doesn't|don't) have an? \S+ counters? on (?:it|them)""")
+    // hou chunk 03: also "creatures that have -1/-1 counters on them" ("creatures")
+    private val WITHOUT_A_COUNTER_SUFFIX = Regex(""" that (?:doesn't have|don't have|has|have) (?:an? )?\S+ counters? on (?:it|them)""")
 
     fun slotName(phrase: String): String {
         // chunk 21: "permanent an opponent controls with mana value 2 or less": drop the "with" part first
@@ -2579,6 +2580,7 @@ internal object Values {
         OtjPhrases.value(text)?.let { return it } // otj
         VowPhrases.value(text)?.let { return it } // vow
         IkoPhrases.value(text)?.let { return it } // iko
+        HouPhrases.value(text)?.let { return it } // hou
         // eld chunk 02: "the number of opponents you have" (every opponent, CR 102.2)
         if (text == "the number of opponents you have") return Value.CountPlayers(Players.Each(PlayerFilter.Opponent))
         // mkm chunk 09: "the number of different color pairs among permanents you control that are exactly two colors" (CR 105.2)

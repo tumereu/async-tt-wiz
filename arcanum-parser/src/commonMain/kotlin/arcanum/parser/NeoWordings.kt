@@ -119,7 +119,8 @@ internal object NeoPhrases {
     // neo chunk 02: "it has dealt 10 or more damage to that player this turn" (this object's damage to the trigger's player, added up)
     private val IT_HAS_DEALT_DAMAGE_TO_THAT_PLAYER = Regex("""it has dealt (\w+) or more damage to that player this turn""")
 
-    private val SUBTYPE_AND_SUBTYPE = Regex("""([A-Z][\w-]*) and ([A-Z][\w-]*) ((?:creatures|permanents)\b.*)""")
+    // kld chunk 03: also "Dwarf and Vehicle cards" (Depala: cards of either subtype)
+    private val SUBTYPE_AND_SUBTYPE = Regex("""([A-Z][\w-]*) and ([A-Z][\w-]*) ((?:creatures|permanents|cards)\b.*)""")
     private val SELF_IS_MODIFIED = Regex("""(.+?) is modified""")
     private val SELF_IS_ATTACHED_TO_A_CREATURE = Regex("""(.+?) is attached to a creature""")
     // neo chunk 06: "creature with the greatest power among creatures on the battlefield" (ties count, CR 208.1)
@@ -127,7 +128,8 @@ internal object NeoPhrases {
     // dom chunk 04: Triumph of Gerrard, "creature you control with the greatest power"
     private val WITH_THE_GREATEST = Regex("""(.+?) with the greatest (power|toughness|mana value)""")
     private val CONTROL_A_AND_A = Regex("""you control an? ([a-z]+) and an? ([a-z]+)""")
-    private val WITHOUT_A_COUNTER = Regex("""(.+?) that (?:doesn't|don't) have an? (\S+) counters? on (?:it|them)""")
+    // hou chunk 03: also "creatures that have -1/-1 counters on them" (with one or more, CR 122.1)
+    private val WITHOUT_A_COUNTER = Regex("""(.+?) that (doesn't have |don't have |has |have )(?:an? )?(\S+) counters? on (?:it|them)""")
 
     fun noun(phrase: String): ObjectFilter? {
         // neo chunk 10: "card other than a basic land card" (any card that isn't one)
@@ -139,8 +141,9 @@ internal object NeoPhrases {
             ?.let { m -> return Filters.noun("${m.groupValues[1]} or ${m.groupValues[2]} ${m.groupValues[3]}") }
         // neo chunk 03: "creature you control that doesn't have a +1/+1 counter on it" (CR 122.1)
         WITHOUT_A_COUNTER.matchEntire(phrase)?.let { m ->
-            val kind = Counters.kind(m.groupValues[2]) ?: return null
-            return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, ObjectFilter.Not(ObjectFilter.HasCounter(kind, atLeast = 1)))
+            val kind = Counters.kind(m.groupValues[3]) ?: return null
+            val has = ObjectFilter.HasCounter(kind, atLeast = 1)
+            return Filters.all(Filters.noun(m.groupValues[1]) ?: return null, if (m.groupValues[2].startsWith("d")) ObjectFilter.Not(has) else has)
         }
         // (only "among ... on the battlefield": "among creatures they control" depends on the sentence's player, and a sentence rule that cuts
         // "they control" off reads the rest itself)

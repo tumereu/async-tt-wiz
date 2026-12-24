@@ -300,7 +300,7 @@ internal object Steps {
                 s.turn.extraTurns.indices.map { s.turn.extraTurnKeys.getOrNull(it) }.drop(extraAt + 1),
             extraTurnKey = if (extra != null) s.turn.extraTurnKeys.getOrNull(extraAt) else null,
             skippedTurns = skipped,
-            controlNext = waiting, controlled = taken.lastOrNull(),
+            controlNext = waiting, controlled = taken.lastOrNull(), controlledBefore = taken.dropLast(1),
             orderFrom = if (extra != null) orderFrom else null,
         )
         // CR 800.4m: players who left and whose turn would have begun now (passed over in turn order)

@@ -99,7 +99,7 @@ internal object StateBasedActions {
         val destroyed = mutableListOf<ObjectId>()
         val unattach = mutableListOf<ObjectId>()
         val unbestow = mutableListOf<ObjectId>()
-        val removedCounters = mutableListOf<Triple<ObjectId, CounterKind, Int>>()
+        val cancelling = mutableListOf<ObjectId>()
         val sacrificed = mutableListOf<ObjectId>()
 
         // CR 704.5a, b, c: a player with 0 or less life, who drew from an empty library, or with 10 or more poison
@@ -150,7 +150,8 @@ internal object StateBasedActions {
             if (c.isType(CardType.Battle) && o.counters(CounterKind.Defense) <= 0 && !arcanum.engine.combat.Battles.siegeWaits(state, view, id))
                 toGraveyard += id
             // CR 704.5m: an Aura attached to an illegal object or player, or not attached
-            if (c.subtypes.any { it.name == "Aura" } && !c.isType(CardType.Creature)) {
+            // cr 12, CR 303.4d: an Aura that's also a creature first becomes unattached (704.5p, below), then, not attached, is put there too
+            if (c.subtypes.any { it.name == "Aura" } && (!c.isType(CardType.Creature) || o.attachedTo == null)) {
                 // CR 702.103f: a bestowed Aura attached illegally or unattached becomes unattached and stops being
                 // bestowed (an exception to 704.5m)
                 if (!auraLegal(act, id)) { if (o.bestowed) unbestow += id else toGraveyard += id }
@@ -170,7 +171,7 @@ internal object StateBasedActions {
             // CR 704.5q: +1/+1 and -1/-1 counters annihilate
             val plus = o.counters(CounterKind.PowerToughness(1, 1))
             val minus = o.counters(CounterKind.PowerToughness(-1, -1))
-            if (plus > 0 && minus > 0) removedCounters += Triple(id, CounterKind.PowerToughness(1, 1), minOf(plus, minus))
+            if (plus > 0 && minus > 0) cancelling += id
             // CR 715.4: a Saga with lore counters at least its final chapter, and no chapter ability waiting or on the Stack
             if (c.subtypes.any { it.name == "Saga" }) {
                 val final = c.abilities.mapNotNull { ((it.ability as? Ability.Triggered)?.trigger as? Trigger.Chapter)?.chapters?.maxOrNull() }.maxOrNull()
@@ -212,21 +213,26 @@ internal object StateBasedActions {
         emptyDraws.forEach { p -> act.record(Change.EmptyLibraryDraw(p, true, false)) }
         if (strayTokens.isNotEmpty()) act.record(Change.Removed(strayTokens.map { Placed(it, state.positionOf(it.id)) }
             .sortedByDescending { it.index }.let { placed -> recomputeIndexes(act, placed) }))
-        removedCounters.forEach { (id, plus, n) ->
-            act.record(Changes.counters(act.state, TargetRef.Object(id), plus, -n, listOf(Meaning.StateBased)))
-            act.record(Changes.counters(act.state, TargetRef.Object(id), CounterKind.PowerToughness(-1, -1), -n, listOf(Meaning.StateBased)))
-        }
-        unattach.forEach { Actions.attach(act, it, null) }
-        unbestow.forEach { id ->
-            if (act.state.objOrThrow(id).attachedTo != null) Actions.attach(act, id, null)
-            Bestow.cease(act, id)
-        }
         val graveyard = toGraveyard.distinct()
         val destroyable = destroyed.distinct().filter { it !in graveyard && view[it]?.has { m -> m == Mechanic.Indestructible } != true }
         val moves = graveyard.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.StateBased)) } +
             destroyable.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.StateBased, Meaning.Destroyed)) } +
             sacrificed.filter { it !in graveyard && it !in destroyable }.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.StateBased, Meaning.Sacrificed)) }
+        // cr 12, CR 704.8: the permanents that leave are moved before this check's other actions are recorded, so what is known of them (undying's
+        // +1/+1 counter, the Equipment attached to them) is from before any of those: only what is still there loses counters or is unattached
         if (moves.isNotEmpty()) Actions.move(act, null, moves)
+        fun there(id: ObjectId) = act.state.obj(id)?.zone == Zone.Battlefield
+        cancelling.filter(::there).forEach { id ->
+            val plus = CounterKind.PowerToughness(1, 1)
+            val minus = CounterKind.PowerToughness(-1, -1)
+            val n = act.state.objOrThrow(id).let { minOf(it.counters(plus), it.counters(minus)) }
+            if (n > 0) listOf(plus, minus).forEach { act.record(Changes.counters(act.state, TargetRef.Object(id), it, -n, listOf(Meaning.StateBased))) }
+        }
+        unattach.filter(::there).forEach { Actions.attach(act, it, null) }
+        unbestow.filter(::there).forEach { id ->
+            if (act.state.objOrThrow(id).attachedTo != null) Actions.attach(act, id, null)
+            Bestow.cease(act, id)
+        }
         // cr 08: damage from a source with deathtouch counts only for the check after it (CR 704.5h): a creature it didn't destroy (an
         // indestructible one) isn't destroyed for it later
         act.state.battlefield.mapNotNull { act.state.obj(it) }.filter { it.deathtouchDamage }.forEach {

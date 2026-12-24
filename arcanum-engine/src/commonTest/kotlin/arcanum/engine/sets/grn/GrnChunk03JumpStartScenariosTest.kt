@@ -62,6 +62,9 @@ class GrnChunk03JumpStartScenariosTest {
     private val brawler = Cards.invent("Plated Brawler", "{2}{R}", "Creature — Human Warrior", "", "3/2")
     private val cub = Cards.invent("Ember Cub", "{1}{R}", "Creature — Elemental Cat", "", "2/1")
     private val rampart = Cards.invent("Mossback Rampart", "{3}{G}", "Creature — Plant Wall", "Defender", "0/6")
+    private val bulwark = Cards.invent("Hazard Bulwark", "{2}{W}", "Enchantment", "Prevent all damage that would be dealt to you.")
+    private val imp = Cards.invent("Goading Imp", "{R}", "Creature — Devil",
+        "When this creature enters, any opponent may have it deal 4 damage to them. If a player does, sacrifice this creature.", "4/3")
 
     private fun Scenario.castable(name: String) = Engine.options(state, alice.id).filterIsInstance<Input.Cast>().any { it.card == card(name) }
 
@@ -142,6 +145,48 @@ class GrnChunk03JumpStartScenariosTest {
             alice.hand.size shouldBe 0
             alice.library.size shouldBe 3
             alice.graveyard has wager
+        }
+    }
+
+    // CR 118.12, 118.11: "If that player doesn't" checks the target opponent's choice, regardless of what events occurred: bob chose to
+    // have it deal him 4 damage, which his enchantment prevents (CR 615.1), so he still did and the caster draws nothing
+    @Test
+    fun wagerTheTargetChoosesDamageThatIsPreventedAndYouStillDrawNothing() = scenario(players = 3) {
+        alice.battlefield("Mountain", "Mountain", "Mountain")
+        alice.hand(wager)
+        alice.library("Island", "Island", "Island")
+        bob.battlefield(bulwark)
+        alice.casts(wager, target = "bob")
+        resolveAll()
+        assertEquals(bob.id, decision<Decision.May>().player)
+        answer(Answer.YesNo(true))
+        resolveAll()
+        expect {
+            bob.life shouldBe 20
+            carol.life shouldBe 20
+            alice.hand.size shouldBe 0
+            alice.library.size shouldBe 3
+            alice.graveyard has wager
+        }
+    }
+
+    // CR 118.12, 101.4: "any opponent may have it deal 4 damage to them": bob accepts and the damage is prevented (CR 615.1); a player
+    // did, so carol isn't asked and the creature is sacrificed
+    @Test
+    fun anyOpponentMayHaveItDealDamagePreventedStillCountsAsDone() = scenario(players = 3) {
+        alice.battlefield("Mountain")
+        alice.library("Island", "Island")
+        bob.battlefield(bulwark)
+        alice.hand(imp)
+        alice.casts(imp)
+        resolveAll()
+        assertEquals(bob.id, decision<Decision.May>().player)
+        answer(Answer.YesNo(true))
+        resolveAll()
+        expect {
+            bob.life shouldBe 20
+            carol.life shouldBe 20
+            alice.graveyard has imp
         }
     }
 

@@ -258,6 +258,12 @@ The definition model (overview in `Definitions.kt`):
 - Dominaria (set `dom`): `Effect.FlipCoin.called` (false for flips where only heads or tails matters: nobody wins or loses them,
   so "whenever you win a coin flip" doesn't trigger, and `Value.FlipsWon`/`FlipsLost` and `Condition.WonFlip` count heads and
   tails; the engine's `GameEvent.CoinFlipped.called` says the same, CR 705.2).
+- Eldritch Moon (set `emn`): `Mechanic.MustBeBlockedBy(blockers)` ("must be blocked by an Eldrazi if able", CR 509.1c),
+  `EventPattern.Discard.to` (a discard replaced "instead of putting it into your graveyard", madness's too, only while the card would go
+  there, CR 616.1f, 702.35a), `Modification.ChangeDestination.reveal` ("reveal that card and put it on top of your library", CR 701.20a),
+  `CostPart.Sacrifice.together` and `CostPart.Exile.together` (a part named by one instruction with the part before it: "Sacrifice this creature
+  and any number of other creatures" is one event, CR 118.1, 608.2f) and `EventPattern.Sacrifice.whileCasting` ("when you sacrifice this creature
+  while casting a spell with emerge", CR 601.2).
 - Guilds of Ravnica (set `grn`): `ObjectFilter.CouldBeTargetedBy` ("other creatures that spell could target": a legal target for
   each of its targets, CR 707.10d) and `Instructions.announcedChoices` with `AnnouncedChoice` ("X target creatures of the creature
   type of your choice": the type chosen as the spell is cast, after X and before the targets, CR 601.2c).

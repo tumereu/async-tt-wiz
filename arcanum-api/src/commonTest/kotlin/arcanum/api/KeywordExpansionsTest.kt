@@ -121,11 +121,12 @@ class KeywordExpansionsTest {
         assertEquals(notACreature.condition, (abilities[3] as Ability.Triggered).interveningIf)
     }
 
+    // CR 702.35a, 616.1f: exile "instead of putting it into their graveyard", so not once another replacement put it elsewhere
     @Test
     fun madnessTriggersOnlyThroughItsReplacement() {
         val abilities = KeywordExpansions.expand(Keyword.Madness(cost))!!
         val replacement = ((abilities.single() as Ability.Static).mechanics.single() as Mechanic.Replacement)
-        assertEquals(EventPattern.Discard(ObjectFilter.Is(Objects.Self), players = PlayerFilter.Any), replacement.event)
+        assertEquals(EventPattern.Discard(ObjectFilter.Is(Objects.Self), players = PlayerFilter.Any, to = Zone.Graveyard), replacement.event)
         assertNotNull(replacement.whenApplied)
     }
 

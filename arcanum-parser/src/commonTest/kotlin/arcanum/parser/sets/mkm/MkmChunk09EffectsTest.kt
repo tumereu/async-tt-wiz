@@ -309,7 +309,7 @@ class MkmChunk09EffectsTest {
                     Step.Choose(Choice.Objects(and(not(ObjectFilter.Super(Supertype.Basic)), land, ObjectFilter.ControlledBy(PlayerFilter.Is(Players.Bound("player")))),
                         n(0), n(1)), bind = "chosen", chooser = Players.You),
                     doing(Effect.Destroy(Objects.Bound("chosen"), preBind = "destroyed")))),
-                Step.ForEach(Each.Objects(Objects.Bound("destroyed")), bind = "land", steps = listOf(Step.May(listOf(
+                Step.ForEach(Each.Objects(Objects.Bound("destroyed")), bind = "land", together = true, steps = listOf(Step.May(listOf(
                     doing(Effect.Search(controller, basicLand(), max = n(1), reveal = false, zones = listOf(Zone.Library), bind = "found", searcher = controller)),
                     move(Objects.Bound("found"), Zone.Battlefield, tapped = true, controller = controller),
                     doing(Effect.Shuffle(controller))), controller)))),

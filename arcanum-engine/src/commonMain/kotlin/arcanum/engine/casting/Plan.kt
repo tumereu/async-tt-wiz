@@ -273,7 +273,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         // reads them (CR 601.2h, 106.6); only on this provisional item (a spell's card holds its cast facts once cast)
         cast = if (!isSpell) null else plain.view[itemId]?.characteristics?.abilities.orEmpty().flatMap { inst ->
             (inst.ability as? Ability.Static)?.mechanics.orEmpty().filterIsInstance<Mechanic.AdditionalCost>().filter { it.optional }.mapNotNull { m ->
-                optionalTimes(inst)?.takeIf { it > 0 }?.let { arcanum.engine.state.PaidCost(m.keyword, it) }
+                optionalTimes(inst)?.takeIf { it > 0 }?.let { paidCost(inst, m, it) }
             }
         }.takeIf { it.isNotEmpty() }?.let { arcanum.engine.state.CastFacts(paid = it) },
         // neo fixes: the keyword this ability expands, as the source has it now (CR 702.122e, 113.7a)
@@ -321,7 +321,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     private fun provisionalPaid(): List<arcanum.engine.state.PaidCost> = if (!isSpell) emptyList() else snap0Abilities().flatMap { inst ->
         (inst.ability as? Ability.Static)?.mechanics.orEmpty().filterIsInstance<Mechanic.AdditionalCost>().filter { it.optional }.mapNotNull { m ->
             optionalTimes(inst)?.takeIf { it > 0 }?.let { times ->
-                arcanum.engine.state.PaidCost(m.keyword, times, costIndex = if (m.keyword == Keyword.Kicker.Kind) (inst.origin as? AbilityOrigin.Expansion)?.index else null)
+                paidCost(inst, m, times)
             }
         }
     }
@@ -1322,4 +1322,14 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             return arcanum.engine.view.KeywordMeanings.expand(keyword).getOrNull(expansion.index)
         }
     }
+}
+
+/** The keywords whose trigger counts the payments made for its own instance of the keyword only (CR 702.56b, 702.157b, 702.153b, 702.78b, 702.175b). */
+private val COUNTED_PER_INSTANCE = setOf<arcanum.api.KeywordKind>(Keyword.Replicate.Kind, Keyword.Squad.Kind, Keyword.Casualty.Kind, Keyword.Conspire, Keyword.Offspring.Kind)
+
+/** cr 18: the additional cost [m] of ability [inst], paid [times] times, as the spell remembers it. */
+internal fun paidCost(inst: AbilityInstance, m: Mechanic.AdditionalCost, times: Int): arcanum.engine.state.PaidCost {
+    val origin = inst.origin as? AbilityOrigin.Expansion
+    return arcanum.engine.state.PaidCost(m.keyword, times, costIndex = origin?.index?.takeIf { m.keyword == Keyword.Kicker.Kind },
+        instance = origin?.keyword?.key?.takeIf { m.keyword in COUNTED_PER_INSTANCE })
 }

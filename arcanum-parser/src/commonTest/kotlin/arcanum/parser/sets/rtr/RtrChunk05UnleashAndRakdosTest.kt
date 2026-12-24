@@ -314,7 +314,7 @@ class RtrChunk05UnleashAndRakdosTest {
             Step.Do(Effect.Search(Players.Target("opponent"), ObjectFilter.ChosenName("name"),
                 max = Value.Count(Objects.Each(all(ObjectFilter.OwnedBy(PlayerFilter.Is(Players.Target("opponent"))),
                     ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.InZone(Zone.Hand), ObjectFilter.InZone(Zone.Library)))))),
-                zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You)),
+                zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You, min = Value.Fixed(0))),
             Rtr.move(Objects.Bound("found"), Zone.Exile),
             Step.Do(Effect.Shuffle(Players.Target("opponent"))),
             targets = listOf(Rtr.targetOpponent),

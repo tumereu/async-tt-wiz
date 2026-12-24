@@ -13,7 +13,9 @@
 #   e2e      the e2e smoke set (E2E_SMOKE below) plus the e2e test classes the merge adds or changes
 # A conflict only in gallery.tsv (branches append rows there) is resolved by keeping both sides' rows ordered by number
 # (scripts/lib/gallery-merge.py), unless both sides used one number; one only in docs/backlog.md by dropping what either
-# side deleted; one only on the parser's VERSION line (OracleParser.kt; lanes bump it) by taking the higher plus one.
+# side deleted; one only on the parser's VERSION line (OracleParser.kt; lanes bump it) by taking the higher plus one; one
+# only in the parser's rule lists (Sentences.kt, Phrases.kt; lanes add rules at the same spot) by keeping what both sides
+# added, if neither changed or deleted a line there. Conflicts in several of these files are resolved together.
 # A merge that changes only documentation (docs/, release/notes/, *.md) runs only checkFeatureCatalog.
 # --light (set work's chunk merges, owner 2026-11-23: a chunk adds cards, the app's 30 minutes of checks after each one
 # are too slow): only the --extra checks run, no jvm, android, web or e2e stage; the set's close merges with the full
@@ -38,9 +40,9 @@
 # (default arcanum-tools/set-work/bin/gradle-slot.sh: the machine-wide two heavy-build slots).
 # After moving master it pushes master to origin (never forced; a failed push is reported, master stays moved).
 # Exit 0 merged (or already in master); 2 usage or setup; 3 master or its checkout not ready; 4 conflict with master;
-# 5 a check failed. The train's tests: scripts/merge-gate-test.sh.
+# 5 a check failed. Its tests: scripts/merge-gate-test.sh.
 set -u
-gate_lib=$(cd "$(dirname "$0")" && pwd)/lib # this copy's helpers (version-merge.py), whatever the merge's tree holds
+gate_lib=$(cd "$(dirname "$0")" && pwd)/lib # this copy's helpers, whatever the merge's tree holds
 usage() { sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
 
 # The e2e smoke set: the core loop, a combat with its close animation (CMB-001), undo, the catch-up and the rewind on
@@ -180,15 +182,22 @@ fresh() { # the verify worktree at master: detached, kept between runs (its buil
 gallery=androidApp/src/test/screenshots/gallery.tsv
 backlog=docs/backlog.md
 parser=arcanum-parser/src/commonMain/kotlin/arcanum/parser/OracleParser.kt
+sentences=${parser%/*}/Sentences.kt
+phrases=${parser%/*}/Phrases.kt
 # Branches add gallery rows at the end, so they clash there; both sides' rows are kept, ordered by number, unless both
 # used one number (a person picks then). Branches delete the backlog items they built, so neighbouring deletions clash; a
 # line either side deleted goes, one either side added stays. Lanes bump the parser's VERSION, so they clash on that line:
-# when it is the file's only conflict, VERSION becomes the higher of the two plus one (scripts/lib/version-merge.py).
+# when it is the file's only conflict, VERSION becomes the higher of the two plus one (scripts/lib/version-merge.py). Set
+# lanes add their rules at the same spot of the parser's long lists: when neither side changed or deleted a line there,
+# both additions are kept, master's (and those of the merges before this one) first (scripts/lib/additions-merge.py). The
+# first rule that reads a sentence wins, so that order can be wrong: the parser suites, which run on the merge, show it.
 # A conflict in any other file (or anything else in these) leaves the merge for a person.
 resolved() {
-    local file files how
+    local file files how line lines=()
     files=$(git -C "$wt" diff --name-only --diff-filter=U)
-    for file in $files; do case $file in "$gallery"|"$backlog"|"$parser") ;; *) return 1 ;; esac; done
+    for file in $files; do
+        case $file in "$gallery"|"$backlog"|"$parser"|"$sentences"|"$phrases") ;; *) return 1 ;; esac
+    done
     for file in $files; do
         case $file in
             "$gallery") python3 "$wt/scripts/lib/gallery-merge.py" "$wt/$gallery" 2>>"$log" || return 1
@@ -197,17 +206,21 @@ resolved() {
                 python3 "$wt/scripts/lib/backlog-merge.py" "$wt/$backlog" 2>>"$log" || return 1
                 how="both sides' built items gone, new items kept" ;;
             "$parser") how=$(python3 "$gate_lib/version-merge.py" "$wt/$parser" 2>>"$log") || return 1 ;;
+            *) how=$(python3 "$gate_lib/additions-merge.py" "$wt/$file" 2>>"$log") || return 1 ;;
         esac
         git -C "$wt" add "$file" || return 1
-        say "resolved $file: $how"
+        lines+=("resolved $file: $how")
     done
+    for line in "${lines[@]}"; do say "$line"; done # not before every file is: a merge left for a person has none resolved
 }
 merged() { # merged <commit> <message>: the commit merged onto the verify worktree's HEAD; after a conflict the worktree
     # is back where it was, $conflicts names the files and $clash says why gallery.tsv's rows couldn't be kept
     conflicts=; clash=
-    git -C "$wt" merge -q --no-ff --no-edit -m "$2" "$1" >>"$log" 2>&1 && return 0
-    { resolved && git -C "$wt" commit -q --no-edit >>"$log" 2>&1; } && return 0
+    # diff3: additions-merge.py needs the base part in the markers. Asking for it afterwards (git checkout
+    # --conflict=diff3) merges the file again with another diff algorithm, which can cut the conflicts elsewhere.
+    git -C "$wt" -c merge.conflictStyle=diff3 merge -q --no-ff --no-edit -m "$2" "$1" >>"$log" 2>&1 && return 0
     conflicts=$(git -C "$wt" diff --name-only --diff-filter=U | tr '\n' ' ')
+    { resolved && git -C "$wt" commit -q --no-edit >>"$log" 2>&1; } && return 0
     clash=$(tail -1 "$log" | grep '^gallery.tsv:')
     git -C "$wt" merge --abort >/dev/null 2>&1
     return 1

@@ -75,6 +75,11 @@ class AerChunk11ReplaceSearchTapScenariosTest {
     private val twinning = Cards.invent("Aer11 Twinning", "{U}", "Sorcery", "Create a token that's a copy of target creature you control.")
     private val mentor = Cards.invent("Aer11 Splice Mentor", "{2}{G}{U}", "Creature — Elf Wizard",
         "Each other creature you control enters with a number of additional +1/+1 counters on it equal to this creature's power and as a Mutant in addition to its other types.", "2/4")
+    private val slimeTide = Cards.invent("Aer11 Slime Tide", "{3}{G}{G}", "Enchantment",
+        "Creatures you control have base power and toughness 6/6 and are Oozes in addition to their other types.")
+    private val rootRegent = Cards.invent("Aer11 Root Regent", "{3}{G}{G}", "Creature — Elemental",
+        "Nontoken creatures you control are Forest lands in addition to their other types. (They're still affected by summoning sickness.)", "4/4")
+    private val borderWarden = Cards.invent("Aer11 Border Warden", "{2}{W}", "Creature — Human", "Nonbasic lands your opponents control enter tapped.", "2/3")
     private val muster = Cards.invent("Aer11 Grave Muster", "{4}{W}{W}", "Sorcery", "Return all creature cards from your graveyard to the battlefield.")
 
     private val p1p1 = CounterKind.PowerToughness(1, 1)
@@ -211,6 +216,47 @@ class AerChunk11ReplaceSearchTapScenariosTest {
             cub.counters(p1p1) shouldBe 3
             "Elf Warrior Token".counters(p1p1) shouldBe 3
             "Elf Warrior Token".subtypes.toSet() shouldBe setOf(Subtype("Elf"), Subtype("Warrior"), Subtype("Mutant"))
+        }
+    }
+
+    // CR 614.12: "continuous effects that already exist and would apply to the permanent": the Slime Tide makes the Cub and the Elf token Oozes as
+    // they will exist on the battlefield, so the Impostor that named Ooze gives each its counter
+    @Test
+    fun creaturesAnotherPermanentMakesOozesGetTheOozeNamingImpostorsCounter() = scenario {
+        alice.battlefield("Forest", "Forest", slimeTide)
+        alice.hand(impostor, cub, elfCall)
+        alice.casts(impostor)
+        allPass()
+        names("Ooze")
+        listOf(cub, elfCall).forEach {
+            alice.castsWithoutCosts(it)
+            resolve()
+        }
+        expect {
+            cub.counters(p1p1) shouldBe 1
+            "Elf Warrior Token".counters(p1p1) shouldBe 1
+            impostor.counters(p1p1) shouldBe 0
+        }
+    }
+
+    // CR 614.12: under Alice's Root Regent her Cub will be a nonbasic land, so it enters tapped for Bob's Border Warden; a token won't be one, and
+    // neither will Bob's own Cub
+    @Test
+    fun aCreatureThatWillBeANonbasicLandEntersTappedForAnOpponentsWarden() = scenario {
+        alice.battlefield(rootRegent)
+        alice.hand(cub, elfCall)
+        bob.battlefield(borderWarden)
+        bob.hand(elf)
+        listOf(cub, elfCall).forEach {
+            alice.castsWithoutCosts(it)
+            resolve()
+        }
+        bob.castsWithoutCosts(elf)
+        resolve()
+        expect {
+            cub.tapped shouldBe true
+            "Elf Warrior Token".tapped shouldBe false
+            elf.tapped shouldBe false
         }
     }
 

@@ -26,6 +26,7 @@ import arcanum.api.TurnStep
 import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
@@ -221,7 +222,7 @@ class AerChunk09CombatTokensDamageDestroyTest {
         type = "Instant",
         text = "Ravenous Cinders deals 3 damage to target creature and 2 damage to target player or planeswalker.",
     ) parsesTo abilities(
-        spell(damage(3, toObjects(target("creature"))), damage(2, toPlayerOrPlaneswalker),
+        spell(atOnce(damage(3, toObjects(target("creature"))), damage(2, toPlayerOrPlaneswalker)),
             targets = listOf(slot("creature", creature), playerOrPlaneswalker)),
     )
 

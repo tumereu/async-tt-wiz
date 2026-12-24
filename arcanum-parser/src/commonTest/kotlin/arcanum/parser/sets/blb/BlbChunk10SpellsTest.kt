@@ -34,6 +34,7 @@ import arcanum.api.TokenSpec
 import arcanum.api.Value
 import arcanum.api.Zone
 import arcanum.parser.cube.abilities
+import arcanum.parser.cube.atOnce
 import arcanum.parser.cube.card
 import arcanum.parser.cube.parsesTo
 import kotlin.test.Test
@@ -279,8 +280,10 @@ class BlbChunk10SpellsTest {
     ) parsesTo abilities(
         spell(
             listOf(slot("creature", creature), slot("token", ObjectFilter.And(listOf(creature, token)), min = 0)),
-            Step.Do(Effect.DealDamage(Recipients(objects = Objects.Target("creature")), one(6), source = Objects.Self)),
-            Step.Do(Effect.DealDamage(Recipients(objects = Objects.Target("token")), one(2), source = Objects.Self)),
+            atOnce(
+                Step.Do(Effect.DealDamage(Recipients(objects = Objects.Target("creature")), one(6), source = Objects.Self)),
+                Step.Do(Effect.DealDamage(Recipients(objects = Objects.Target("token")), one(2), source = Objects.Self)),
+            ),
         ),
     )
 

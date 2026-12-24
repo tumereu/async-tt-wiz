@@ -54,7 +54,8 @@ internal object Tmt {
     val DESTROY_IF_TYPE_DESTROYED = Regex("""Destroy target (.+?)\. If an? (\w+|.+? you controlled or an? \w+) (?:was|is) destroyed this way, (.+)""")
     val GAIN_LIFE_EQUAL_TO_ITS = Regex("""[Yy]ou gain life equal to its (power|toughness)\.""")
     // znr chunk 01: also "those creatures get +2/+1 until end of turn instead" (the creatures the effect before named, CR 611.2c)
-    val KICKED_INSTEAD = Regex("""If this spell was kicked, (?:that creature gets|those creatures get) ([+-]\d+)/([+-]\d+) until end of turn instead\.""")
+    // rix chunk 01: also any other condition, "If you have the city's blessing, those creatures get +2/+2 until end of turn instead."
+    val KICKED_INSTEAD = Regex("""If (this spell was kicked|.+?), (?:that creature gets|those creatures get) ([+-]\d+)/([+-]\d+) until end of turn instead\.""")
     val GAIN_CONTROL_OF_ALL_UNTIL_EOT = Regex("""Gain control of all (.+?) until end of turn\. Untap them\. They gain (\w+) until end of turn\.""")
     val NEXT_UPKEEP_DISCARD_RANDOM = Regex("""At the beginning of your next upkeep, discard (\w+) cards? at random\.""")
     val MAY_PUT_FROM_HAND_ON_BOTTOM_DRAW = Regex("""You may put a card from your hand on the bottom of your library\. If you do, draw a card\.""")

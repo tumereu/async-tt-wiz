@@ -182,8 +182,9 @@ class FraChunk07BlueTest {
     ) parsesTo abilities(
             spell(draw(2),
                 Step.Pay(cost(CostPart.Exile(CostObjects.Self, from = Zone.Stack),
+                    // CR 118.1, 608.2f: one instruction, so all are exiled at once
                     CostPart.Exile(CostObjects.Choose(and(ObjectFilter.Named("Sphinx's Advance"), ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)), n(4)),
-                        from = Zone.Graveyard)), payer = Players.You, bind = "paid"),
+                        from = Zone.Graveyard, together = true)), payer = Players.You, bind = "paid"),
                 Step.If(Condition.Did("paid"), then = listOf(
                     Step.Do(Effect.Search(Players.You, and(sub("Sphinx"), creature), n(1), zones = listOf(Zone.Library), bind = "found", searcher = Players.You)),
                     move(Objects.Bound("found"), Zone.Battlefield),

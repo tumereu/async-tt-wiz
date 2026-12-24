@@ -1,0 +1,1 @@
+Several spells to cast one after another as something resolves: the panel is titled "Order to cast", its hint says "1 is cast first, so it resolves last.", the three cards numbered from 1 below.

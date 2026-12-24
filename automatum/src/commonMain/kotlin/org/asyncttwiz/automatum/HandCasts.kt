@@ -56,6 +56,10 @@ data class CastExtraChip(
      * show it: its whole printed line with that permanent ("From Vahor's Ember Defiler: As an additional cost …"); null for
      * the card's own. */
     val full: String? = null,
+    /** STK-140 (problem report 9RSRF5): which extra it is, as the engine names it: its ability's origin (printed on the card at
+     * a place, or granted by another permanent's ability) and its place among that ability's optional costs. A tap waiting its
+     * turn finds its extra by it, also when the extras before it changed meanwhile (a Defiler entering or leaving). */
+    val key: String,
 )
 
 /**
@@ -150,33 +154,38 @@ object HandCasts {
     /**
      * The chips of [cardId] for [viewer]'s choice [way] and [times], given its [offered] plays ([HandPlays.of]), of a cast
      * run on [source] ([CastFlow.Source.engine]); [definitions]: the game's card definitions by ATW definition digest (the
-     * chips' names and texts). Null when the engine offers no way to cast or play it now (or [way] is out of range).
+     * chips' names and texts). Null when the engine offers no way to cast or play it now (or [way] is out of range). [keys]: which
+     * extra each of [times] counts ([CastExtraChip.key], STK-140: the counts reach their own extras also where the extras before
+     * them changed with the board); null: by place.
      */
     fun options(source: CastFlow.Source, definitions: Map<String, CardDefinition>, viewer: String,
         cardId: String, offered: List<Input>, way: Int = 0, times: List<Int> = emptyList(),
-        seeds: CastFlow.Seeds = CastFlow.Seeds { error("No randomness before a cast") }): HandCastOptions? {
-        fun start(input: Input, chosen: List<Int>): CastFlow = CastFlow.start(source, viewer, input, seeds, extras = chosen)
+        seeds: CastFlow.Seeds = CastFlow.Seeds { error("No randomness before a cast") }, keys: List<String>? = null): HandCastOptions? {
+        fun start(input: Input, chosen: List<Int>, by: List<String>?): CastFlow =
+            CastFlow.start(source, viewer, input, seeds, extras = chosen, extraKeys = by)
         val plays = ways(source, viewer, cardId, offered)
         if (plays.isEmpty() || way !in plays.indices) return null
         // A way the engine won't begin now (a cost it can't pay, not now) is still a chip, greyed (ZON-080)
-        val first = try { start(plays[way], times) } catch (_: IllegalArgumentException) { null }
+        val first = try { start(plays[way], times, keys) } catch (_: IllegalArgumentException) { null }
         val extras = first?.let(::extrasOf).orEmpty()
-        val chosen = extras.indices.map { i -> times.getOrElse(i) { 0 }.coerceAtLeast(0).let { if (extras[i].second.repeatable) it else minOf(it, 1) } }
-        val current = probe { if (chosen == times && first != null) first else start(plays[way], chosen) }
+        val named = extraKeys(extras)
+        val chosen = extras.indices.map { i -> counted(times, keys, named[i], i).coerceAtLeast(0).let { if (extras[i].second.repeatable) it else minOf(it, 1) } }
+        val current = probe { if (chosen == times && (keys == null || keys == named) && first != null) first else start(plays[way], chosen, named) }
         val cardDefinition = definitionOf(source, definitions, cardId, plays)
         val printed = printedCosts(source, plays)
         val ways = plays.mapIndexed { i, input ->
-            val probe = if (i == way) current else probe { start(input, emptyList()) }
-            val plain = if (i == way && chosen.any { it > 0 }) probe { start(input, emptyList()) } else probe
+            val probe = if (i == way) current else probe { start(input, emptyList(), null) }
+            val plain = if (i == way && chosen.any { it > 0 }) probe { start(input, emptyList(), null) } else probe
             CastWayChip(input, wayName(cardDefinition, input), shownCost(plain.cost, plain.more) ?: printed[i].takeIf { !plain.affordable }, wayText(cardDefinition, input),
                 probe.affordable || (i == way && chosen.none { it > 0 } && input in offered))
         }
         val extraChips = extras.mapIndexed { i, (instance, mechanic) ->
             val more = chosen.toMutableList().also { it[i] = if (mechanic.repeatable) it[i] + 1 else 1 }
-            val affordable = if (more == chosen) current.affordable else probe { start(plays[way], more) }.affordable
+            val affordable = if (more == chosen) current.affordable else probe { start(plays[way], more, named) }.affordable
             val text = extraText(cardDefinition, instance)
-            CastExtraChip(mechanic.keyword?.text ?: paying(mechanic.cost)?.let { "Pay $it" } ?: "Optional cost", manaOf(mechanic),
-                text, mechanic.repeatable, affordable, first?.let { granted(it, instance, text) })
+            CastExtraChip(keywordName(mechanic) ?: paying(mechanic.cost)?.let { "Pay $it" } ?: "Optional cost", manaOf(mechanic),
+                text, mechanic.repeatable, affordable, first?.let { granted(it, instance, text) },
+                key = named[i])
         }
         return HandCastOptions(cardId, ways, way, extraChips, chosen, current.sources, current.affordable, current.cost)
     }
@@ -236,11 +245,19 @@ object HandCasts {
      */
     internal fun chipName(way: String, on: List<Mechanic.AdditionalCost>): String {
         if (on.isEmpty()) return way
-        val with = on.mapNotNull { m -> m.keyword?.text?.lowercase() ?: "optional cost".takeIf { paying(m.cost) == null } }
+        val with = on.mapNotNull { m -> keywordName(m)?.lowercase() ?: "optional cost".takeIf { paying(m.cost) == null } }
         val paying = on.filter { it.keyword == null }.mapNotNull { paying(it.cost) }
         return way + (if (with.isEmpty()) "" else " with " + with.joinToString(" and ")) +
             (if (paying.isEmpty()) "" else (if (with.isEmpty()) "" else ",") + " paying " + paying.joinToString(" and "))
     }
+
+    /**
+     * The keyword of optional additional cost [m] as the card prints it, for its chips: "Kicker", "Offspring"; a multikicker
+     * (CR 702.33c, a kicker of its kind, paid any number of times) "Multikicker" (owner 2026-12-01: card-derived text uses the
+     * card's wording; it read "Kicker {R}"); null for a cost without a keyword.
+     */
+    internal fun keywordName(m: Mechanic.AdditionalCost): String? =
+        if (m.repeatable && m.keyword == arcanum.api.Keyword.Kicker.Kind) arcanum.api.Keyword.Multikicker(m.cost).text else m.keyword?.text
 
     /** What a cost without a keyword costs in a few words, for its chip ("2 life", "{2}", "{2} and 2 life"); null when it is
      * anything else (a sacrifice, a blight: its chip keeps "optional cost"). */
@@ -544,11 +561,24 @@ object HandCasts {
         }
 
     /**
+     * STK-140 (problem report 9RSRF5): each of [extras]' name as the engine gives it, for [CastExtraChip.key]: its ability's origin
+     * (printed on the card at a place, or granted by another permanent's ability, ZON-108) and its place among that ability's
+     * optional costs.
+     */
+    internal fun extraKeys(extras: List<Pair<AbilityInstance, Mechanic.AdditionalCost>>): List<String> =
+        extras.mapIndexed { i, (instance, _) -> "${instance.origin.key}#${extras.take(i).count { it.first.origin.key == instance.origin.key }}" }
+
+    /** The count of the extra named [key] at place [place] among [times] chosen for the extras named [keys] (by place without
+     * names); 0 for one not among them. */
+    private fun counted(times: List<Int>, keys: List<String>?, key: String, place: Int): Int =
+        if (keys == null) times.getOrElse(place) { 0 } else keys.indexOf(key).takeIf { it >= 0 }?.let { times.getOrElse(it) { 0 } } ?: 0
+
+    /**
      * Answers the optional additional costs [call]'s cast asks now with [extras] (times paid, by index; missing: not
      * paid), as the cost chips chose them (I-D50): while the open question is the spell's next optional cost (CR 601.2b:
      * the engine asks them in order, after its modes, before splicing). Anything else is left open.
      */
-    internal fun answerExtras(call: EngineRun, extras: List<Int>) {
+    internal fun answerExtras(call: EngineRun, extras: List<Int>, keys: List<String>? = null) {
         repeat(MAX_EXTRAS) {
             val pending = call.pending ?: return
             val announcing = pending.continuation as? Continuation.Announcing ?: return
@@ -561,7 +591,7 @@ object HandCasts {
             val optional = optionalCosts(Engine.view(call.working)[spell.card]?.characteristics?.abilities.orEmpty())
             // Every optional cost answered: a "splice onto it?" question follows (not an extra)
             if (asked >= optional.size) return
-            val times = extras.getOrElse(asked) { 0 }.coerceAtLeast(0)
+            val times = counted(extras, keys, if (keys == null) "" else extraKeys(optional)[asked], asked).coerceAtLeast(0)
             call.perform(Input.Answer(decision.id, when (decision) {
                 is Decision.ChooseNumber -> Answer.Number(times)
                 else -> Answer.YesNo(times > 0)

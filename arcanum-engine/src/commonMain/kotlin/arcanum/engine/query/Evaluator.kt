@@ -290,7 +290,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         is Objects.Each -> each(objects.filter)
         is Objects.LibraryCards -> players(objects.of).flatMap { p ->
             // reaudit cr 07, CR 614.13b: not a card entering the battlefield from that library as this is done
-            val library = state.player(p).library.let { l -> if (board.changingZones.isEmpty()) l else l.filter { it !in board.changingZones } }
+            val library = state.cardsIn(Zone.Library, p).let { l -> if (board.changingZones.isEmpty()) l else l.filter { it !in board.changingZones } }
             val n = value(objects.count).coerceIn(0, library.size)
             if (objects.fromTop) library.take(n) else library.takeLast(n)
         }
@@ -333,9 +333,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             when (zone) {
                 Zone.Stack -> state.stack
                 Zone.Battlefield -> state.battlefield.filter { state.obj(it)?.phasedOut != true } + ctx.lookedBack
-                Zone.Exile -> state.exile
+                // emn chunk 01: in a zone the filter names, cards, not tokens or copies of cards (CR 109.2a); in one a spell could be cast from,
+                // also the copy of a card that would be that spell (CR 109.2b, 707.12)
+                Zone.Exile -> if (zone in own) state.cardsIn(zone, null) else state.exile
                 Zone.Command -> state.command
-                else -> state.players.flatMap { state.zone(zone, it.id) }
+                else -> state.players.flatMap { if (zone in own) state.cardsIn(zone, it.id) else state.zone(zone, it.id) }
             }
         }
     }
@@ -629,7 +631,8 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.ControlledBy -> (controllerOf(id) ?: prospectiveCastFrom(id)?.let { ctx.caster ?: ctx.you })?.let { matches(filter.players, it) } ?: false
             is ObjectFilter.OwnedBy -> ownerOf(id)?.let { matches(filter.players, it) } ?: false
             is ObjectFilter.ProtectedBy -> state.obj(id)?.protector?.let { matches(filter.players, it) } ?: false
-            is ObjectFilter.InZone -> zoneOf(id) == filter.zone
+            // emn chunk 01: "a creature card put into a graveyard this way" is never a token put there with it (CR 108.2b, 109.2a)
+            is ObjectFilter.InZone -> zoneOf(id) == filter.zone && (filter.zone != Zone.Graveyard || state.isCard(id))
             is ObjectFilter.Named -> filter.name in names(c)
             // CR 708.2a: a face-down permanent has no name
             ObjectFilter.HasName -> names(c).isNotEmpty()
@@ -1100,7 +1103,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         // m19: "loses all counters" (CR 122.1)
         is Value.AllPlayerCounters -> players(value.players).sumOf { p -> state.player(p).counters.sumOf { it.count } }
         is Value.LifeOf -> players(value.players).sumOf { state.player(it).life }
-        is Value.HandSize -> players(value.players).sumOf { state.player(it).hand.size }
+        is Value.HandSize -> players(value.players).sumOf { state.cardsIn(Zone.Hand, it).size }
         // CR 700.5: mana symbols of those colours among the mana costs of permanents they control
         is Value.Devotion -> {
             val who = players(value.players).toSet()

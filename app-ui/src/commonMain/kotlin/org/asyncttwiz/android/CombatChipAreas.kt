@@ -22,7 +22,7 @@ class CombatChipAreas {
         hit(point)?.let { id -> scene.items.firstOrNull { it.id == id } } ?: scene.hit(point)
 
     companion object {
-        /** The combat overlay's chips and badges of a card (CMB-035, CMB-064, CMB-037, CMB-044). */
+        /** The combat overlay's chips and badges of a card (CMB-036, CMB-064, CMB-037, CMB-044). */
         const val COMBAT = "combat"
         /** CMB-029, CMB-050: the damage badge over a card's middle, wider than a narrow card. */
         const val DAMAGE = "damage"

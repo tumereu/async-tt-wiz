@@ -277,6 +277,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         /** CR 701.20a (owner, 2026-12-23; God-Eternal Kefnet's wording): a free creature letting its controller reveal the first card they
          * draw each turn as they draw it: a yes or no about that card, asked by the creature. */
         const val PRIEST = "Ember Oracle-Priest"
+        /** STK-034 (CR 509.1a, 510.1d): a free creature that can block two attackers, whose combat damage its controller then divides. */
+        const val TWINGUARD = "Ember Twinguard"
     }
     private val EPIPHANY_TEXT = "Ember Epiphany deals 3 damage to any target.\nMiracle {R} (You may cast this card for its miracle cost when you " +
         "draw it if it's the first card you drew this turn.)"
@@ -431,6 +433,7 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         Invented(DefinitionFace("epiphany", Choices.EPIPHANY, typeLine = "Instant", manaCost = "{3}{R}", rulesText = EPIPHANY_TEXT),
             OracleCard(Choices.EPIPHANY, "{3}{R}", "Instant", EPIPHANY_TEXT)),
         free("priest", Choices.PRIEST, "Creature — Human Cleric", PRIEST_TEXT, "1", "3"),
+        free("twinguard", Choices.TWINGUARD, "Creature — Elemental Soldier", "This creature can block an additional creature each combat.", "2", "3"),
         free("twin", Choices.TWIN, "Creature — Elemental", "When this creature enters, you gain 1 life.\nWhen this creature enters, you may draw a card.", "1", "1"),
         free("tollkeeper", Choices.TOLLKEEPER, "Creature — Elemental", "When this creature enters, you may pay {1}. If you do, draw a card.", "1", "1"),
         Invented(DefinitionFace("broodraider", Choices.BROODRAIDER, typeLine = "Creature — Elemental Warrior", manaCost = "{2}{R}",

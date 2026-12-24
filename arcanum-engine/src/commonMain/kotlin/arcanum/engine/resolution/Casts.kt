@@ -45,15 +45,19 @@ internal object Casts {
         // they may look at it (CR 406.3b)
         val seen by lazy { arcanum.engine.action.Knowledge.visible(act.state, act.view(), caster) }
         val play = effect.how == PlayKind.Play
+        // the ways it may be cast that make a spell the effect allows; [named]: its faces by name, else null for any when the effect allows any spell
+        fun ways(id: ObjectId, within: Pair<arcanum.api.NumericProperty, Int>? = null, named: Boolean = effect.resultingSpell != null || within != null) = Ways(
+            if (named) matchingFaces(scope, effect.resultingSpell, id, caster, within, play) else null,
+            fusedFits(scope, effect.resultingSpell, id, caster, within), prototypeFits(scope, effect.resultingSpell, id, caster, within),
+            // an alternative cost, so not on terms that are one already (CR 118.9a)
+            !effect.withoutPaying && effect.cost == null && bestowFits(scope, effect.resultingSpell, id, caster, within))
         // cr 42: [now]: with the targets and costs it needs there too, or as a land
         fun castable(id: ObjectId, within: Pair<arcanum.api.NumericProperty, Int>?, now: Boolean): Boolean {
             val o = act.state.obj(id) ?: return false
             if (o.faceDown && id !in seen) return false
-            val faces = matchingFaces(scope, effect.resultingSpell, id, caster, within, play)
-            val fused = fusedFits(scope, effect.resultingSpell, id, caster, within)
-            val prototyped = prototypeFits(scope, effect.resultingSpell, id, caster, within)
-            if (faces.isEmpty() && !fused && !prototyped) return false
-            return !now || play && landFaces(act, caster, id).any { it in faces } || canBeCast(scope, effect, caster, id, faces, fused, prototyped)
+            val ways = ways(id, within, named = true)
+            if (ways.none) return false
+            return !now || play && landFaces(act, caster, id).any { ways.has(it) } || canBeCast(scope, effect, caster, id, ways)
         }
         // cr 42: which to cast is a choice as [arcanum.api.Step.Choose]'s is: asked in the card's words, also with nothing to choose when cards only the
         // caster sees decide that (I-D18); from among a group of cards, with those of them that can't be cast
@@ -83,8 +87,7 @@ internal object Casts {
                 val id = choose(open, 1, within).singleOrNull() ?: break
                 tried += id
                 val owner = act.state.obj(id)?.owner
-                val spell = castOne(scope, effect, caster, id, matchingFaces(scope, effect.resultingSpell, id, caster, within, play),
-                    fusedFits(scope, effect.resultingSpell, id, caster, within), prototypeFits(scope, effect.resultingSpell, id, caster, within))?.spell ?: continue
+                val spell = castOne(scope, effect, caster, id, ways(id, within, named = true))?.spell ?: continue
                 cast += spell
                 effect.totalAtMost?.let { left -= scope.eval().property(it.property, spell) }
                 if (effect.onePerOwner && owner != null) owners += owner
@@ -105,9 +108,7 @@ internal object Casts {
             val ordered = if (candidates.size > 1) act.order(caster, scope.self, candidates, "Order to cast, first cast first") else candidates
             for (id in ordered) {
                 // reaudit fixes 02: only the faces that make such a spell may be cast (CR 601.3e, 709.3a, 712.8c, 716.3a)
-                val faces = effect.resultingSpell?.let { matchingFaces(scope, it, id, caster, play = play) }
-                castOne(scope, effect, caster, id, faces, fusedFits(scope, effect.resultingSpell, id, caster),
-                    prototypeFits(scope, effect.resultingSpell, id, caster))?.let { played++; cast += listOfNotNull(it.spell) }
+                castOne(scope, effect, caster, id, ways(id))?.let { played++; cast += listOfNotNull(it.spell) }
             }
             tried += candidates
             if (!chosen || played == effect.upTo) break
@@ -128,43 +129,52 @@ internal object Casts {
         else -> false
     }
 
+    /** How a card may be cast by an effect for some spells only, by the spell each way makes of it (CR 601.3e): as one of [faces] (null: any), and
+     * [fused], [prototyped] or [bestowed]. */
+    private class Ways(val faces: List<Int>?, val fused: Boolean, val prototyped: Boolean, val bestowed: Boolean) {
+        val none: Boolean get() = faces != null && faces.isEmpty() && !fused && !prototyped && !bestowed
+
+        fun has(face: Int): Boolean = faces == null || face in faces
+
+        /** With [face] the only one. */
+        fun only(face: Int) = Ways(listOf(face), fused, prototyped, bestowed)
+    }
+
     /** What [castOne] did with a card: cast it as [spell], or played it as a land (null). */
     private class Played(val spell: ObjectId?)
 
-    /** One of [Effect.Cast.objects], [id], cast by [caster] as one of [faces] (null: any), or played as a land when [Effect.Cast.how] says play; null when
+    /** One of [Effect.Cast.objects], [id], cast by [caster] in one of these [ways], or played as a land when [Effect.Cast.how] says play; null when
      * it could be neither. cr 42: a card that could be either is the player's choice: a land with an Adventure (CR 716.3), a modal
      * double-faced card with a land face (CR 712.9); so is which land, when both its faces are. Told to cast it, only a spell it makes counts (CR 716.3a). */
-    private fun castOne(scope: Scope, effect: Effect.Cast, caster: PlayerId, id: ObjectId, faces: List<Int>?, fused: Boolean,
-                        prototyped: Boolean): Played? {
+    private fun castOne(scope: Scope, effect: Effect.Cast, caster: PlayerId, id: ObjectId, ways: Ways): Played? {
         val act = scope.act
-        // woe chunk 04: a card that can't be cast this way isn't shown (a face-down card goes on hidden; showing it would also count as
-        // something done for "if you don't cast it", CR 608.2c)
-        if (faces != null && faces.isEmpty() && !fused && !prototyped) return null
+        // woe chunk 04: a card that can't be cast this way isn't shown (a face-down card goes on hidden)
+        if (ways.none) return null
         val o = act.state.obj(id) ?: return null
-        val lands = if (effect.how == PlayKind.Play) landFaces(act, caster, id).filter { faces == null || it in faces } else emptyList()
+        val lands = if (effect.how == PlayKind.Play) landFaces(act, caster, id).filter { ways.has(it) } else emptyList()
         if (lands.isNotEmpty()) {
             // Only what can be cast is offered beside the land
-            val castable = arcanum.engine.casting.Legality.castableFaces(o).filter { face -> face !in lands && (faces == null || face in faces) &&
-                canBeCast(scope, effect, caster, id, listOf(face), fused, prototyped) }
+            val castable = arcanum.engine.casting.Legality.castableFaces(o).filter { face -> face !in lands && ways.has(face) &&
+                canBeCast(scope, effect, caster, id, ways.only(face)) }
             val either = (lands + castable).sorted()
             val names = either.map { o.definition.faces[it].name }
             // It is played either way, so everyone sees it as the player chooses
             act.show(caster, listOf(id), public = true)
             val face = either.getOrNull(names.indexOf(act.chooseOption(caster, id, names))) ?: throw IllegalArgumentException("Not one of $names")
-            if (face !in lands) return castAs(act, scope, effect, caster, id, listOf(face), fused, prototyped)?.let(::Played)
+            if (face !in lands) return castAs(act, scope, effect, caster, id, ways.only(face))?.let(::Played)
             playLand(scope, caster, id, face)
             return Played(null)
         }
         val mark = act.recorder.changes.size
         act.show(caster, listOf(id), public = true)
         // A card that turns out not to be castable isn't shown: a hidden one stays hidden
-        castAs(act, scope, effect, caster, id, faces, fused, prototyped)?.let { return Played(it) }
+        castAs(act, scope, effect, caster, id, ways)?.let { return Played(it) }
         act.recorder.rollback(mark)
         return null
     }
 
-    /** [id] cast by [caster] on [effect]'s terms, as one of [faces] (null: any), [by] asking what the cast asks; null when it can't be cast. */
-    private fun castAs(by: Act, scope: Scope, effect: Effect.Cast, caster: PlayerId, id: ObjectId, faces: List<Int>?, fused: Boolean, prototyped: Boolean): ObjectId? {
+    /** [id] cast by [caster] on [effect]'s terms in one of these [ways], [by] asking what the cast asks; null when it can't be cast. */
+    private fun castAs(by: Act, scope: Scope, effect: Effect.Cast, caster: PlayerId, id: ObjectId, ways: Ways): ObjectId? {
         // mh3 chunk 02: the cost's amounts are the resolving ability's ("an amount of {E} equal to its mana value": the exiled card's), fixed
         // now, as the casting plan doesn't know the ability's names (CR 608.2h)
         val e = scope.eval()
@@ -174,16 +184,16 @@ internal object Casts {
             else -> p
         } }) }
         return arcanum.engine.casting.Casting.castByEffect(by, caster, id, effect.withoutPaying, cost, effect.transformed, effect.manaAsAnyType, effect.costChange,
-            onlyFaces = faces, keyword = effect.keyword, fusedAllowed = fused, prototypedAllowed = prototyped)
+            onlyFaces = ways.faces, keyword = effect.keyword, fusedAllowed = ways.fused, prototypedAllowed = ways.prototyped, bestowedAllowed = ways.bestowed)
     }
 
     /** Whether [castAs] would cast it: not without a legal target or the objects or mana for a cost it needs (CR 601.2c, 601.2h, 118.3). Tried on a copy of
      * the game, where a question means the cast goes on. */
-    private fun canBeCast(scope: Scope, effect: Effect.Cast, caster: PlayerId, id: ObjectId, faces: List<Int>?, fused: Boolean, prototyped: Boolean): Boolean {
+    private fun canBeCast(scope: Scope, effect: Effect.Cast, caster: PlayerId, id: ObjectId, ways: Ways): Boolean {
         val act = scope.act
         val copy = Act(arcanum.engine.change.Recorder(act.state.deepCopy(), act.view(), act.recorder.prefs), arcanum.engine.action.Asker.NONE)
         return try {
-            castAs(copy, scope, effect, caster, id, faces, fused, prototyped) != null
+            castAs(copy, scope, effect, caster, id, ways) != null
         } catch (asks: arcanum.engine.action.NeedDecision) {
             true
         } catch (refused: IllegalArgumentException) {
@@ -224,11 +234,23 @@ internal object Casts {
     private fun prototypeFits(scope: Scope, given: arcanum.api.ObjectFilter?, id: ObjectId, caster: PlayerId,
                               within: Pair<arcanum.api.NumericProperty, Int>? = null): Boolean {
         val o = scope.act.state.obj(id) ?: return false
-        if (!arcanum.engine.casting.Legality.prototype(o)) return false
+        return arcanum.engine.casting.Legality.prototype(o) && changedFits(scope, given, id, caster, within, arcanum.api.Keyword.Prototype.Kind)
+    }
+
+    /** cr 41: whether [id], a card with bestow, may be cast bestowed by this effect, as far as the spell it then is goes: an Aura spell, no creature
+     * spell (CR 702.103b, d, 601.3e). */
+    private fun bestowFits(scope: Scope, given: arcanum.api.ObjectFilter?, id: ObjectId, caster: PlayerId,
+                           within: Pair<arcanum.api.NumericProperty, Int>? = null): Boolean =
+        scope.act.view()[id]?.characteristics?.abilities.orEmpty().any { it.ability is arcanum.api.Keyword.Bestow } &&
+            changedFits(scope, given, id, caster, within, arcanum.api.Keyword.Bestow.Kind)
+
+    /** Whether the spell [id] is when [caster] casts it by [keyword], which changes its characteristics, matches [given] and is [within] a total. */
+    private fun changedFits(scope: Scope, given: arcanum.api.ObjectFilter?, id: ObjectId, caster: PlayerId,
+                            within: Pair<arcanum.api.NumericProperty, Int>?, keyword: arcanum.api.KeywordKind): Boolean {
         if (given == null && within == null) return true
         val e = scope.eval()
         val filter = given?.let { arcanum.engine.casting.Legality.asResultingSpell(it) }
-        return arcanum.engine.casting.Legality.asSpellMatches(scope.act.state, caster, id, 0, alternative = arcanum.api.Keyword.Prototype.Kind) { board, spell ->
+        return arcanum.engine.casting.Legality.asSpellMatches(scope.act.state, caster, id, 0, alternative = keyword) { board, spell ->
             val on = arcanum.engine.query.Evaluator(board, e.ctx)
             (filter == null || on.matches(filter, spell)) && (within == null || on.property(within.first, spell) <= within.second)
         }

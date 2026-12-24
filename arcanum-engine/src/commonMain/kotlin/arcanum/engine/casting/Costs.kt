@@ -133,11 +133,13 @@ internal object Costs {
         } } }
         increases.forEach { symbols += it.symbols }
         var mana = normalize(symbols)
-        // dmu: reductions of coloured mana only, taken first (the player orders reductions, CR 601.2f; these can't touch generic mana)
-        coloredOnly.forEach { mana = reduceColoredOnly(mana, it) }
         // reaudit cr 09, CR 601.2f: "the player may apply them in any order": those that can't reduce the mana below a floor first, the
-        // highest floor first, while the most is left for them to take off: no order leaves less to pay
-        reductions.sortedByDescending { it.second }.forEach { (r, minimum) -> mana = reduce(mana, r, minimum) }
+        // highest floor first, while the most is left for them to take off: no order leaves less to pay. cr 41: then all the others together, so
+        // that their coloured mana comes off as many of the cost's symbols as it can
+        val (floored, others) = reductions.partition { it.second > 0 }
+        floored.sortedByDescending { it.second }.forEach { (r, minimum) -> mana = reduce(mana, r, minimum) }
+        if (others.isNotEmpty() || coloredOnly.isNotEmpty())
+            mana = reduce(mana, ManaCost(others.flatMap { it.first.symbols }), coloredOnly = coloredOnly.flatMap { it.symbols })
         val generic = mana.symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 }
         return TotalCost(mana, parts, waterbend = minOf(waterbend, generic), waterbends = waterbends, unpayable = unpayable, hasX = hasX)
     }
@@ -191,20 +193,23 @@ internal object Costs {
      * cr 05: the cost's hybrid and Phyrexian symbols are announced before reductions apply (CR 601.2b, 601.2f, 118.13a), as the
      * payer would: a coloured reduction takes a symbol that can be paid with its colour, generic reductions the generic halves of
      * {2/W}-like symbols; a hybrid reduction's half is the payer's (118.7e), kept open where either half would leave a different symbol.
+     * cr 41: [coloredOnly] are the symbols of effects that reduce "only the amount of [colour] mana you pay": they take off the same symbols, but
+     * never generic mana for a colour the cost lacks (unlike CR 118.7b, c). All the coloured mana comes off together, each of as many of the cost's
+     * symbols as can be ({W/B}{W/U} less {W}{B} is {0}, whichever is printed first).
      */
-    fun reduce(cost: ManaCost, reduction: ManaCost, minimum: Int = 0): ManaCost {
+    fun reduce(cost: ManaCost, reduction: ManaCost, minimum: Int = 0, coloredOnly: List<ManaSymbol> = emptyList()): ManaCost {
         val symbols = cost.symbols.toMutableList()
-        var genericOff = 0
+        // CR 118.7a, g: {S} and the like take off one generic mana each
+        var genericOff = reduction.symbols.sumOf { r -> when (r) {
+            is ManaSymbol.Generic -> r.amount
+            ManaSymbol.Snow, is ManaSymbol.Variable -> 1
+            else -> 0
+        } }
         fun genericLeft() = symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 } - genericOff
         fun off(i: Int): Boolean = (i >= 0).also { if (it) symbols.removeAt(i) }
-        // One mana of [color] off: a symbol of that colour, else one announced as it: a {2/W}-like or a hybrid one (paying its other
-        // half would leave as much to pay or more), a Phyrexian one when there's no generic mana to take off instead (2 life would pay it)
-        fun colorOff(color: arcanum.api.Color): Boolean = off(symbols.indexOf(ManaSymbol.Colored(color))) ||
-            off(symbols.indexOfFirst { it is ManaSymbol.GenericHybrid && it.color == color }) ||
-            off(symbols.indexOfFirst { it is ManaSymbol.Hybrid && (it.first == color || it.second == color) }) ||
-            off(symbols.indexOfFirst { it is ManaSymbol.ColorlessHybrid && it.color == color }) ||
-            genericLeft() <= 0 && off(symbols.indexOfFirst { it == ManaSymbol.Phyrexian(color) ||
-                it is ManaSymbol.PhyrexianHybrid && (it.first == color || it.second == color) })
+        // One mana of [color] off a symbol ([takenIn]), for a hybrid or Phyrexian reduction
+        fun colorOff(color: arcanum.api.Color): Boolean = off(symbols.indices.filter { i -> has(symbols[i], color) &&
+            (takenIn(symbols[i])!! < GENERIC || genericLeft() <= 0) }.minByOrNull { takenIn(symbols[it])!! } ?: -1)
         fun colorlessOff(): Boolean = off(symbols.indexOf(ManaSymbol.Colorless)) || off(symbols.indexOfFirst { it is ManaSymbol.ColorlessHybrid })
         // CR 118.7e: the payer chooses a half; when the cost has a symbol for each, one of them stays, which one still open
         fun eitherOff(a: ManaSymbol, b: ManaSymbol, both: ManaSymbol, aOff: () -> Boolean, bOff: () -> Boolean) {
@@ -217,10 +222,17 @@ internal object Costs {
                 else -> genericOff += 1
             }
         }
+        // The coloured mana: what each takes off is one of the cost's symbols or one of its generic mana (null)
+        val colors = (coloredOnly + reduction.symbols).filterIsInstance<ManaSymbol.Colored>().map { it.color }
+        val only = coloredOnly.count { it is ManaSymbol.Colored }
+        val slots = (symbols.indices.filter { takenIn(symbols[it]) != null } + List(genericLeft().coerceIn(0, colors.size)) { null })
+            .sortedBy { i -> if (i == null) GENERIC else takenIn(symbols[i]) }
+        val taken = paired(slots.size, colors.size) { s, c -> slots[s].let { i -> if (i == null) c >= only else has(symbols[i], colors[c]) } }
+        // one that finds neither takes off a generic half (below), or nothing if it is of coloured mana only
+        genericOff += taken.withIndex().count { (c, s) -> if (s == null) c >= only else slots[s] == null }
+        taken.mapNotNull { s -> s?.let { slots[it] } }.sortedDescending().forEach { symbols.removeAt(it) }
         reduction.symbols.forEach { r ->
             when (r) {
-                is ManaSymbol.Generic -> genericOff += r.amount
-                is ManaSymbol.Colored -> if (!colorOff(r.color)) genericOff += 1
                 ManaSymbol.Colorless -> if (!colorlessOff()) genericOff += 1
                 // CR 118.7f: one mana of its colour: a symbol of that colour, then the same Phyrexian symbol
                 is ManaSymbol.Phyrexian -> if (!off(symbols.indexOf(ManaSymbol.Colored(r.color))) && !off(symbols.indexOf(r)) && !colorOff(r.color)) genericOff += 1
@@ -242,7 +254,7 @@ internal object Costs {
                         !colorOff(r.color) -> genericOff += r.amount
                     }
                 }
-                else -> genericOff += 1
+                is ManaSymbol.Generic, is ManaSymbol.Colored, ManaSymbol.Snow, is ManaSymbol.Variable -> {}
             }
         }
         val generic = symbols.sumOf { (it as? ManaSymbol.Generic)?.amount ?: 0 }
@@ -262,17 +274,42 @@ internal object Costs {
         return ManaCost((if (left > 0) listOf(ManaSymbol.Generic(left)) else emptyList()) + lowered)
     }
 
-    /** dmu: a reduction that "reduces only the amount of [colour] mana you pay": each coloured symbol takes off one mana of its colour (a
-     * symbol of that colour, else a Phyrexian or hybrid symbol with it, CR 107.4e, f), never generic mana (unlike CR 118.7b, c). */
-    fun reduceColoredOnly(cost: ManaCost, reduction: ManaCost): ManaCost {
-        val symbols = cost.symbols.toMutableList()
-        reduction.symbols.filterIsInstance<ManaSymbol.Colored>().forEach { r ->
-            val i = symbols.indexOf(r).takeIf { it >= 0 }
-                ?: symbols.indexOfFirst { it is ManaSymbol.Phyrexian && it.color == r.color }.takeIf { it >= 0 }
-                ?: symbols.indexOfFirst { it is ManaSymbol.Hybrid && (it.first == r.color || it.second == r.color) }.takeIf { it >= 0 }
-            if (i != null) symbols.removeAt(i)
+    /** cr 05: which of a cost's symbols a coloured reduction takes off first: one of its colour, then one announced as it (CR 601.2b): a {2/W}-like
+     * or a hybrid one (paying its other half would leave as much to pay or more), then [GENERIC] mana, and last a Phyrexian one (2 life would pay it);
+     * null: none. */
+    private fun takenIn(s: ManaSymbol): Int? = when (s) {
+        is ManaSymbol.Colored -> 0
+        is ManaSymbol.GenericHybrid -> 1
+        is ManaSymbol.Hybrid -> 2
+        is ManaSymbol.ColorlessHybrid -> 3
+        is ManaSymbol.Phyrexian, is ManaSymbol.PhyrexianHybrid -> GENERIC + 1
+        is ManaSymbol.Generic, ManaSymbol.Colorless, ManaSymbol.Snow, is ManaSymbol.Variable -> null
+    }
+
+    private const val GENERIC = 4
+
+    /** Whether [s] can be paid with one mana of [color] (CR 107.4e, f). */
+    private fun has(s: ManaSymbol, color: arcanum.api.Color): Boolean = when (s) {
+        is ManaSymbol.Colored -> s.color == color
+        is ManaSymbol.GenericHybrid -> s.color == color
+        is ManaSymbol.Hybrid -> s.first == color || s.second == color
+        is ManaSymbol.ColorlessHybrid -> s.color == color
+        is ManaSymbol.Phyrexian -> s.color == color
+        is ManaSymbol.PhyrexianHybrid -> s.first == color || s.second == color
+        is ManaSymbol.Generic, ManaSymbol.Colorless, ManaSymbol.Snow, is ManaSymbol.Variable -> false
+    }
+
+    /** The most pairs of one of [a] and one of [b] that [fit] each other: for each of [b], its one of [a] (null: none). One of [a] stays out only when it
+     * can't be paired along with the earlier ones that are. */
+    private fun paired(a: Int, b: Int, fit: (Int, Int) -> Boolean): List<Int?> {
+        val of = arrayOfNulls<Int>(b)
+        fun place(i: Int, tried: BooleanArray): Boolean = (0 until b).any { j ->
+            if (tried[j] || !fit(i, j)) return@any false
+            tried[j] = true
+            (of[j].let { it == null || place(it, tried) }).also { if (it) of[j] = i }
         }
-        return ManaCost(symbols)
+        for (i in 0 until a) place(i, BooleanArray(b))
+        return of.toList()
     }
 
     /** A [CostChange] as mana and a count (CR 601.2f). */

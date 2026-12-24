@@ -97,13 +97,21 @@ internal object Replacements {
                     text = arcanum.engine.decision.Texts.of(item.ability))
             }
         }.orEmpty()
-        val rules = act.view().game.rules.mapIndexedNotNull { i, applied ->
-            val r = applied.mechanic as? Mechanic.Replacement ?: return@mapIndexedNotNull null
-            val key = applied.effect?.let { "e:${it.value}:${applied.effect}" } ?: "s:${applied.source}:${applied.origin?.key}:$i"
-            Replacement(r, applied.controller, applied.source, applied.names, applied.effect, own = false, key = "$key/${r.hashCode()}",
+        val keys = Keys()
+        val rules = act.view().game.rules.mapNotNull { applied ->
+            val r = applied.mechanic as? Mechanic.Replacement ?: return@mapNotNull null
+            val key = applied.effect?.let { "e:${it.value}:${applied.effect}/${r.hashCode()}" } ?: keys.of("s:${applied.source}:${applied.origin?.key}/${r.hashCode()}")
+            Replacement(r, applied.controller, applied.source, applied.names, applied.effect, own = false, key = key,
                 text = arcanum.engine.decision.Texts.of(null, applied.origin, applied.source?.let { act.view()[it]?.characteristics }), origin = applied.origin?.key)
         }
         return own + rules
+    }
+
+    /** cr 41: the keys of one list of candidates ([Replacement.key]), told apart by their place among equal ones only: worked out again during the
+     * event, once another effect has been used up, each effect still has the key it had, so it doesn't apply again (CR 614.5). */
+    class Keys {
+        private val given = HashMap<String, Int>()
+        fun of(key: String): String = ((given[key] ?: 0) + 1).let { n -> given[key] = n; if (n == 1) key else "$key#$n" }
     }
 
     fun instructionsOf(ability: Ability?): arcanum.api.Instructions? = when (ability) {
@@ -169,12 +177,17 @@ internal object Replacements {
         // reaudit cr 07, CR 615.12, 615.8: a replacement applied to the event without being used up by it (a prevention effect applied to
         // damage that can't be prevented prevents none)
         keep: (Replacement, T) -> Boolean = { _, _ -> false },
+        // cr 41, CR 615.7, 616.1f: whether the event waits where it is, before the replacement whose turn it is (the first) of those that apply now:
+        // it is given back as modified so far, for the caller to go on with
+        hold: (Pair<Replacement, TriggerEvent>, List<Pair<Replacement, TriggerEvent>>) -> Boolean = { _, _ -> false },
+        // cr 41: the token the event is about, which doesn't exist yet: questions have what creates it ([about]) in its place
+        token: ObjectId? = null,
         // emn, CR 603.11: whether the event as it ends up is what a replacement applied to it made it (null: it doesn't happen): "when this card is
         // exiled this way" doesn't trigger when a later replacement put the card elsewhere
         stands: (Replacement, T?) -> Boolean = { _, _ -> true },
     ): T? {
         val made = mutableListOf<Pair<Replacement, WaitingTrigger>>()
-        val result = applyEach(act, cause, initial, affected, about, proposed, modify, instead, made, board, skip, extra, more, eventUses, adjust, used, keep)
+        val result = applyEach(act, cause, initial, affected, about, proposed, modify, instead, made, board, skip, extra, more, eventUses, adjust, used, keep, hold, token)
         linked += made.filter { (r, _) -> stands(r, result) }.map { it.second }
         return result
     }
@@ -184,7 +197,8 @@ internal object Replacements {
         act: Act, cause: Cause?, initial: T, affected: PlayerId, about: ObjectId?, proposed: (T) -> Change?, modify: (T, Replacement, TriggerEvent) -> T?,
         instead: (Replacement, TriggerEvent) -> Unit, made: MutableList<Pair<Replacement, WaitingTrigger>>, board: (T) -> Board, skip: (Replacement, T) -> Boolean,
         extra: List<Replacement>, more: (T) -> List<Replacement>, eventUses: MutableSet<arcanum.engine.state.EffectId>?, adjust: (Replacement, T) -> Replacement,
-        used: MutableSet<String>, keep: (Replacement, T) -> Boolean,
+        used: MutableSet<String>, keep: (Replacement, T) -> Boolean, hold: (Pair<Replacement, TriggerEvent>, List<Pair<Replacement, TriggerEvent>>) -> Boolean,
+        token: ObjectId?,
     ): T? {
         val all = candidates(act, cause) + extra
         if (all.isEmpty() && more(initial).isEmpty()) return initial
@@ -196,12 +210,14 @@ internal object Replacements {
                 matches(act, r, change, board(current)).firstOrNull()?.let { r to it }
             }
             if (matching.isEmpty()) return current
-            val (r, instance) = pick(act, matching, affected, about)
+            val picked = pick(act, matching, affected, about, token)
+            if (hold(picked, matching)) return current
+            val (r, instance) = picked
             used += r.key
             // snc fixes: an optional replacement offering several results asks once, "don't replace" among them (CR 614.1a); declined,
             // [modify] gives back the event itself and the replacement isn't applied
             val declinable = declinedInChoice(r)
-            if (r.mechanic.optional && !declinable && !act.yesNo(r.controller, r.source, question(act, r, about))) continue
+            if (r.mechanic.optional && !declinable && !act.yesNo(r.controller, sourceShown(r, about, token), question(act, r, about.takeIf { token == null }))) continue
             if (declinable) {
                 val next = modify(current, r, instance)
                 if (next === current) continue
@@ -259,14 +275,17 @@ internal object Replacements {
         return true
     }
 
-    private fun pick(act: Act, matching: List<Pair<Replacement, TriggerEvent>>, affected: PlayerId, about: ObjectId?): Pair<Replacement, TriggerEvent> {
+    private fun pick(act: Act, matching: List<Pair<Replacement, TriggerEvent>>, affected: PlayerId, about: ObjectId?,
+                     token: ObjectId? = null): Pair<Replacement, TriggerEvent> {
         matching.firstOrNull { it.first.own }?.let { return it }
         matching.firstOrNull { (r, _) -> spellsInstruction(r) }?.let { return it }
         matching.firstOrNull { (r, _) -> r.mechanic.modify.any { it is Modification.EntersUnderControlOf } }?.let { return it }
         matching.firstOrNull { (r, _) -> r.mechanic.modify.any { it is Modification.EntersAsCopy } }?.let { return it }
         matching.firstOrNull { (r, _) -> r.mechanic.modify.any { it is Modification.ChangeDestination && it.to.transformed } }?.let { return it }
-        // Only ask when the order can matter: modifications that just add to how something enters commute.
-        if (matching.size < 2 || matching.all { (r, _) -> commutes(r) }) return matching.first()
+        // Only ask when the order can matter: modifications that just add to how something enters commute. cr 41: "enters untapped" goes last among
+        // them, so one that taps it and comes to apply only once another has (it enters as a creature too) is still asked about
+        if (matching.size < 2) return matching.first()
+        if (commute(matching.map { it.first })) return matching.firstOrNull { (r, _) -> Modification.EntersUntapped !in r.mechanic.modify } ?: matching.first()
         // CR 616.1e with prevention effects: the order can't matter when one prevents all of the damage and the others
         // only prevent or change the amount (none is left either way); among prevention effects only, those that aren't
         // used up go first, then shields oldest first, so no shield is used up for nothing (P5)
@@ -287,7 +306,7 @@ internal object Replacements {
                 else "Identical replacement effects asked once for $affected (CR 616.1): ${distinct.size} different of ${matching.size}: $groups"
             if (distinct.size == 1) return matching.first()
         }
-        val options = distinct.map { d -> ReplacementOption(matching.indexOfFirst { it === d }, d.first.source, describe(d.first)) }
+        val options = distinct.map { d -> ReplacementOption(matching.indexOfFirst { it === d }, sourceShown(d.first, about, token), describe(d.first)) }
         val chosen = (act.ask { Decision.ChooseReplacement(it, affected, about, options) } as Answer.Replacement).index
         return matching.getOrNull(chosen) ?: throw IllegalArgumentException("No replacement $chosen")
     }
@@ -336,15 +355,33 @@ internal object Replacements {
     private fun spellsInstruction(r: Replacement): Boolean = r.effect == null && r.mechanic.instead != null &&
         (r.mechanic.event as? arcanum.api.EventPattern.ZoneChange)?.let { it.resolving && it.to == null && it.objects == arcanum.api.ObjectFilter.Is(arcanum.api.Objects.Self) } == true
 
-    private fun commutes(r: Replacement): Boolean = r.prevention == null && r.mechanic.instead == null && r.mechanic.modify.all {
-        it is Modification.EntersTapped || it is Modification.EntersWithCounters || it is Modification.EntersWithAbilities ||
-            it is Modification.AsEnters || it is Modification.EntersAs ||
-            // afr: one more die each, the same whichever applies first (CR 616.1)
-            it == Modification.RollExtraIgnoreLowest
-    }
+    /** Whether [all] give the same result in any order: each only adds to how something enters. cr 41, CR 616.1e: "enters untapped" too, but not
+     * with one that may have it enter tapped, where the last to apply decides. */
+    private fun commute(all: List<Replacement>): Boolean = all.all { r -> r.prevention == null && r.mechanic.instead == null && r.mechanic.modify.all(::addsToEntering) } &&
+        (all.none { r -> Modification.EntersUntapped in r.mechanic.modify } || all.none { r -> r.mechanic.modify.any(::mayTap) })
+
+    private fun addsToEntering(m: Modification): Boolean = m is Modification.EntersTapped || m is Modification.EntersWithCounters ||
+        m is Modification.EntersWithAbilities || m is Modification.AsEnters || m is Modification.EntersAs || m is Modification.EntersMarked ||
+        m == Modification.EntersAttacking || m == Modification.EntersUntapped ||
+        // afr: one more die each, the same whichever applies first (CR 616.1)
+        m == Modification.RollExtraIgnoreLowest
+
+    /** "Enters tapped", as such or among the steps of an "as this enters" ("you may pay 2 life. If you don't, it enters tapped"). */
+    private fun mayTap(m: Modification): Boolean = m == Modification.EntersTapped ||
+        m is Modification.AsEnters && "${Modification.EntersTapped}" in m.steps.toString()
+
+    /** cr 41: whether [r] changes how each token of a creation event enters (CR 701.7b): a replacement of its entering, or one of the creation that says
+     * how the tokens enter. An "instead" applies to the creation; whose control it enters under and what it enters as a copy of come before
+     * (CR 616.1b, c). */
+    fun changesTokenEntering(r: Mechanic.Replacement): Boolean = r.instead == null &&
+        r.modify.none { it is Modification.EntersUnderControlOf || it is Modification.EntersAsCopy } &&
+        (r.event is arcanum.api.EventPattern.ZoneChange || r.event is arcanum.api.EventPattern.CreateToken && r.modify.any(::addsToEntering))
 
     /** What a player reads for [r]: its ability's printed text, else plain words (API review 3). */
     fun describe(r: Replacement): String = r.text ?: if (r.prevention != null) "Prevent damage" else "A replacement effect"
+
+    /** cr 41: the object a question shows as [r]'s source: for one of the [token]'s own what creates it ([about]), as it doesn't exist yet. */
+    private fun sourceShown(r: Replacement, about: ObjectId?, token: ObjectId?): ObjectId? = if (token != null && r.source == token) about else r.source
 
     /** The question an optional replacement asks its controller. Emn: about another object than its source it names that one: of two cards discarded at
      * once, each is asked about ("you may reveal that card and put it on top of your library"). */
@@ -410,14 +447,16 @@ internal class ProposedBoard(private val base: Board, private val extra: Map<Obj
 }
 
 /**
- * reaudit cr 07: a [base] board on which the object [id] about to enter the battlefield is as it will exist there (CR 614.12): its
- * [characteristics] and [controller] there (null: as it is now), so other objects' replacements of its entering judge that permanent.
+ * reaudit cr 07: a [base] board on which the object [id] about to enter the battlefield under [player] is as it will exist there (CR 614.12): its
+ * characteristics and controller [there] (null: as it is now), so other objects' replacements of its entering judge that permanent. cr 41: worked
+ * out only when one of them reads it.
  */
 internal class EnteringBoard(
-    private val base: Board, private val id: ObjectId, private val characteristics: Characteristics?, private val controller: PlayerId?,
+    private val base: Board, private val id: ObjectId, private val player: PlayerId, there: () -> arcanum.engine.view.ObjectView?,
 ) : Board by base {
-    override fun characteristics(id: ObjectId): Characteristics? =
-        if (id == this.id && characteristics != null) characteristics else base.characteristics(id)
+    private val there by lazy(LazyThreadSafetyMode.NONE, there)
 
-    override fun controller(id: ObjectId): PlayerId? = if (id == this.id && controller != null) controller else base.controller(id)
+    override fun characteristics(id: ObjectId): Characteristics? = (if (id == this.id) there?.characteristics else null) ?: base.characteristics(id)
+
+    override fun controller(id: ObjectId): PlayerId? = if (id == this.id) there?.controller ?: player else base.controller(id)
 }

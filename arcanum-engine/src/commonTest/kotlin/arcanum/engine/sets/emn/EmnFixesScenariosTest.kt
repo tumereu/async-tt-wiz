@@ -252,15 +252,21 @@ class EmnFixesScenariosTest {
         assertEquals(0, state.objOrThrow(card(seer)).counters.sumOf { it.count })
     }
 
-    // CR 700.2, 603.3c: no Lesson card, so no mode can be chosen and the ability is removed from the Stack; with one, choosing none is a real choice, asked
+    // CR 700.2, 603.3c: no Lesson card, so no mode can be chosen and the ability is removed from the Stack
     @Test
     fun upToNoModesAsksForNone() = scenario {
-        alice.hand(scholar, scholar)
+        alice.hand(scholar)
         alice.castsWithoutCosts(scholar)
         resolve()
         assertNull(pending)
         assertEquals(0, state.stack.size)
+    }
+
+    // CR 700.2: with one Lesson card choosing none is a real choice: asked
+    @Test
+    fun upToOneModeIsAsked() = scenario {
         alice.graveyard(lesson)
+        alice.hand(scholar)
         alice.castsWithoutCosts(scholar)
         resolve()
         val d = decision<Decision.Modes>()

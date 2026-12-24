@@ -160,14 +160,14 @@ internal object Loops {
         state.effects.keys.forEach { canon.known(it.value) }
         state.delayedTriggers.keys.forEach { canon.known(it.value) }
         ended(light).forEach { canon.known(it.value) }
-        val text = canon.rewrite(json.encodeToJsonElement(GameState.serializer(), light)).toString() + canon.rewrite(transformedSince(state))
+        val text = canon.rewrite(json.encodeToJsonElement(GameState.serializer(), light)).toString() + transformedSince(state, canon)
         return LoopKey(hash(text))
     }
 
     /** emn fixes, CR 701.27g: a permanent's own ability transforms it only if it hasn't transformed since the ability was put on the Stack or, a delayed triggered one,
      * created. Two timestamps decide that, so a key, which leaves them out, says it itself: each ability of [state] on the Stack, triggered or delayed (by its place
-     * among them) whose source has transformed since, with that source. */
-    private fun transformedSince(state: GameState): JsonArray {
+     * among them) whose source has transformed since, with that source; nothing when there is none. */
+    private fun transformedSince(state: GameState, canon: Canon): String {
         fun since(source: ObjectId?, time: Long?): Boolean {
             val transformed = source?.let { state.obj(it)?.lastTransformed } ?: return false
             return time != null && transformed > time
@@ -175,8 +175,9 @@ internal object Loops {
         val triggered = state.triggered + (state.pending?.continuation as? Continuation.PlacingTriggers)?.waiting.orEmpty()
         val waiting = state.stack.mapNotNull { state.stackItems[it] }.map { it.source to (it.delayedSince ?: it.timestamp) } +
             triggered.map { it.source to it.delayedSince } + state.delayedTriggers.values.map { it.source to it.timestamp }
-        return JsonArray(waiting.withIndex().filter { (_, w) -> since(w.first, w.second) }
-            .flatMap { (i, w) -> listOf(JsonPrimitive(i), JsonPrimitive(id(w.first!!))) })
+        val outdated = waiting.withIndex().filter { (_, w) -> since(w.first, w.second) }
+            .flatMap { (i, w) -> listOf(JsonPrimitive(i), JsonPrimitive(id(w.first!!))) }
+        return if (outdated.isEmpty()) "" else canon.rewrite(JsonArray(outdated)).toString()
     }
 
     /** emn: the ids (made of timestamps) of effects and delayed triggers that may be gone and are still named in [state]: by a delayed triggered
@@ -320,7 +321,7 @@ internal object Loops {
             else -> {}
         }
         val text = canon.rewrite(json.encodeToJsonElement(GameState.serializer(), light)).toString() + "\n" +
-            canon.rewrite(json.encodeToJsonElement(arcanum.engine.view.View.serializer(), seen)).toString() + canon.rewrite(transformedSince(state))
+            canon.rewrite(json.encodeToJsonElement(arcanum.engine.view.View.serializer(), seen)).toString() + transformedSince(state, canon)
         return text to canon.named()
     }
 

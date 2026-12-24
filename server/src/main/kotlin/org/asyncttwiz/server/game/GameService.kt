@@ -396,6 +396,8 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
                 // I-D56 §8 (LOB-116): the assumer hears that the other player answered differently, once per branch
                 else if (engine.branched) org.asyncttwiz.server.activity.ActivityService.record(sql, opponent, ActivityKind.GAME,
                     game.id, uuid(command.requestId), inbox.accountId, yourMove = waited, move = waited, branched = true)
+                // HIS-297: the answer is undone before the assumer heard of it, and their actions stand again as they were: nothing to tell
+                else if (engine.stands && org.asyncttwiz.server.activity.ActivityService.branchWithdrawn(sql, opponent, game.id, waited)) {}
                 else if (opponent.toString() in engine.newWaits) org.asyncttwiz.server.activity.ActivityService.record(sql, opponent,
                     ActivityKind.GAME, game.id, uuid(command.requestId), inbox.accountId,
                     time = engine.stopTimes[opponent.toString()] ?: java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC), yourMove = true, move = true,

@@ -147,8 +147,20 @@ object Host {
     }
 
     /**
-     * Whether [a] and [b] are the same game position: equal in everything but the tagged events they keep, the timestamp counter
-     * and the order of the libraries (the host's randomness, D25). Everything else the engine decides with (the objects, zones,
+     * Asks [player] every choice of theirs from now on ([on]), or as usual again: also one with a single possible answer, which the engine otherwise makes
+     * itself (P5). For a host where what a player chose matters as such, as when their play is recorded to be made again on another board, where the same
+     * choice may have more answers. Nothing is asked where there is nothing to choose, nor of the order of one thing, counters of one kind or damage
+     * that can be divided one way only; a payment's mana abilities ask nothing new. A [Change.AskedEveryChoice], kept in the state
+     * ([GameState.askedEveryChoice]) so that every copy of the game asks alike; null when it is so already, and while a decision is open (its step is redone
+     * from the start with the answers so far, D29, and has to ask the same). While another player controls [player] (CR 724), the controller's
+     * setting counts ([decider]).
+     */
+    fun askEveryChoice(state: GameState, player: PlayerId, on: Boolean): Change.AskedEveryChoice? =
+        if (state.pending != null || (player in state.askedEveryChoice) == on) null else Change.AskedEveryChoice(player, !on, on)
+
+    /**
+     * Whether [a] and [b] are the same game position: equal in everything but the tagged events they keep, the timestamp counter,
+     * which players are asked every choice ([askEveryChoice]) and the order of the libraries (the host's randomness, D25). Everything else the engine decides with (the objects, zones,
      * Stack, effects, turn, priority, statuses, the open decision, its bookkeeping, the input count) is compared: a host that
      * keeps a decision asked on one state for another asks this.
      */

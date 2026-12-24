@@ -167,7 +167,8 @@ internal object Casting {
         return Progress.Done
     }
 
-    /** Asks the next question, answering those with one possible answer (P5), or finishes when nothing is left. */
+    /** Asks the next question, answering those with one possible answer (P5) unless the player is asked those too ([Answers.askedAnyway]), or finishes when
+     * nothing is left. */
     internal fun advance(recorder: Recorder, start: Continuation.Announcing, from: Int): Progress {
         var c = start
         while (true) {
@@ -191,7 +192,7 @@ internal object Casting {
                 q is Question.OneOf && q.part.options.none { option -> Answers.payable(plan, option.parts) } ->
                     throw IllegalArgumentException("None of ${q.labels} can be paid")
             }
-            val auto = Answers.automatic(plan, q)
+            val auto = Answers.automatic(plan, q)?.takeIf { !Answers.askedAnyway(plan, q) }
             if (auto != null) {
                 c = c.copy(choices = Answers.apply(plan, q, auto))
                 continue
@@ -205,9 +206,10 @@ internal object Casting {
      * [player] casts [card] while a spell or ability resolves (CR 608.2g): the steps of CR 601.2a–i on the same [Plan] as
      * [cast], on the effect's terms: without paying its mana cost ([withoutPaying], an alternative cost, CR 118.9; X is
      * then 0, CR 107.3b), for [cost] instead of its mana cost ([keyword]'s: madness, CR 702.35a), or else for its own mana cost or an
-     * alternative cost the player announces ([chooseAlternative], CR 601.2b). Its face is chosen when it has several to
-     * cast (CR 709.3, 716.3, 712.8); modes, optional and additional costs, X, targets, objects for costs and mana are
-     * asked with [act]'s decisions, redone with their answers (D29); a target slot with only as many legal targets as it needs takes them without asking (P5). Nobody gets priority afterwards.
+     * alternative cost the player announces ([alternativesToCast], CR 601.2b). Its face is chosen when it has several to
+     * cast (CR 709.3, 716.3, 712.8), and what it is cast for when there are several costs, among those with which it can be cast; modes, optional and additional costs, X, targets,
+     * objects for costs and mana are asked with [act]'s decisions, redone with their answers (D29); a target slot with only as many legal targets as it needs takes them without asking (P5; but
+     * [Answers.askedAnyway]). Nobody gets priority afterwards.
      * Returns the spell, or null when it can't be cast (a prohibition, too few legal targets or objects for its costs, no
      * mana to pay with; CR 101.2, 601.2c, 601.2h, 118.3): then nothing about it happened and the card stays where it is.
      */
@@ -227,89 +229,199 @@ internal object Casting {
         val fusable = fusedAllowed && !castTransformed && o.zone == Zone.Hand && o.owner == player && Legality.fusable(o) &&
             o.definition.faces.indices.all { Legality.cantCastByEffect(snap, player, card, it) == null }
         if (faces.isEmpty() && !fusable) return null
-        val names = faces.map { o.definition.faces[it].name } + listOfNotNull(fusedName(o).takeIf { fusable })
-        val chosen = if (names.size == 1) 0 else names.indexOf(act.chooseOption(player, card, names))
-        require(chosen >= 0) { "Not a face of ${o.definition.faces.firstOrNull()?.name}" }
-        val fused = fusable && chosen == faces.size
-        val face = if (fused) 0 else faces[chosen]
-        val alternative = chooseAlternative(act, snap, player, card, face, withoutPaying || cost != null, fused)
-        val mark = act.recorder.changes.size
-        fun cannot(): ObjectId? {
-            act.recorder.rollback(mark)
-            return null
-        }
-        // CR 601.2a: the card moves to the Stack with the face cast up
-        act.record(Changes.move(act.state, listOf(card), Zone.Stack, controller = player))
-        val onStack = (card as ObjectId.Card).next()
-        val now = act.state.objOrThrow(onStack)
-        if (face != now.face) act.record(Change.Face(onStack, now.face, face))
-        // As for a cast with priority: from here on it is a spell cast from where its card was (CR 601.2a), so an
-        // alternative cost for "a spell you cast from exile" still applies as its costs are determined (CR 601.2b, f)
-        arcanum.engine.change.Changes.cast(act.state, onStack, now.castOrNone.copy(castFrom = o.zone, fused = fused,
-            // dmr: no player has priority while something resolves, so no sorcery could have been cast (CR 307.1, 608.2)
-            outsideSorceryTiming = true,
-            // khm chunk 01: "if this spell was foretold" (CR 702.143c)
-            marksAsCast = o.marks))?.let(act::record)
         // fin: "mana of any type can be spent to cast that spell" (CR 609.4b)
         val terms = arcanum.api.Mechanic.MayPlay(o.zone, PlayKind.Cast, cost = cost, withoutPaying = withoutPaying && cost == null,
             holder = arcanum.api.PlayerFilter.You, manaAsAnyColor = manaAsAnyType,
             // stx: "It costs {4} less to cast this way" (CR 601.2f)
             costChange = costChange, viaAlternative = keyword)
-        var asked = false
-        // gtc: a fused split spell is both halves, left then right (CR 702.102d): as its two "modes", both chosen
-        var c = Continuation.Announcing(player, Announced.Spell(onStack, CastWay(face, alternative = alternative, fused = fused), terms, byEffect = true),
-            AnnounceStage.Modes, if (!fused) Choices(from = o.zone)
-                else Choices(names = Bindings.EMPTY.with(Plan.MODES_ASKED, NamedValue.Number(1)), modes = listOf(0, 1), from = o.zone))
+        /** CR 601.2a: the card moves to the Stack with the face cast up. */
+        fun begin(recorder: Recorder, offered: Offered): Continuation.Announcing {
+            val way = offered.way
+            recorder.record(Changes.move(recorder.state, listOf(card), Zone.Stack, controller = player))
+            val onStack = (card as ObjectId.Card).next()
+            val now = recorder.state.objOrThrow(onStack)
+            if (way.face != now.face) recorder.record(Change.Face(onStack, now.face, way.face))
+            // As for a cast with priority: from here on it is a spell cast from where its card was (CR 601.2a), so an
+            // alternative cost for "a spell you cast from exile" still applies as its costs are determined (CR 601.2b, f)
+            Changes.cast(recorder.state, onStack, now.castOrNone.copy(castFrom = o.zone, fused = way.fused,
+                // dmr: no player has priority while something resolves, so no sorcery could have been cast (CR 307.1, 608.2)
+                outsideSorceryTiming = true,
+                // khm chunk 01: "if this spell was foretold" (CR 702.143c)
+                marksAsCast = o.marks))?.let { recorder.record(it) }
+            // gtc: a fused split spell is both halves, left then right (CR 702.102d): as its two "modes", both chosen
+            return Continuation.Announcing(player, Announced.Spell(onStack, way, terms, byEffect = true, alternativeAsCast = offered.alternative),
+                AnnounceStage.Modes, if (!way.fused) Choices(from = o.zone)
+                    else Choices(names = Bindings.EMPTY.with(Plan.MODES_ASKED, NamedValue.Number(1)), modes = listOf(0, 1), from = o.zone))
+        }
+        val ways = (faces.map { CastWay(it) } + listOf(CastWay(fused = true)).filter { fusable }).flatMap { way ->
+            val name = if (way.fused) fusedName(o) else o.definition.faces[way.face].name
+            listOf(Offered(name, manaCostToCast(snap, card, way), way, null)) + (if (withoutPaying || cost != null) emptyList() else alternativesToCast(snap, player, card, way))
+                .map { (label, by) -> Offered(name, label, way.copy(alternative = by.first.origin), by.second) }
+        }
+        // Of several, only those the spell can be cast in are offered (CR 601.2c, 601.2h, 608.2d): they can't take the choice back, and in another the spell wouldn't be cast
+        val open = if (ways.size == 1) ways else ways.filter { offered ->
+            val looking = Recorder(act.state.deepCopy(), act.view(), act.recorder.prefs)
+            val c = begin(looking, offered)
+            val none = look(looking.state, c) as? Ways.None
+            // For a host's log: they aren't told of a way that isn't offered
+            if (none != null) act.recorder.notes += "${offered.name} isn't offered for \"${offered.cost}\": it can't be cast that way (${none.why})"
+            none == null
+        }
+        if (open.isEmpty()) return null
+        /** Asked only where the card itself has several, though only one of them is left ([arcanum.engine.action.Act.chooseOption]). */
+        fun choose(all: List<Offered>, left: List<Offered>, text: (Offered) -> String): String =
+            if (all.distinctBy(text).size == 1) text(all.first()) else act.chooseOption(player, card, left.map(text).distinct())
+        val name = choose(ways, open) { it.name }
+        val asIt = open.filter { it.name == name }
+        require(asIt.isNotEmpty()) { "Not a face of ${o.definition.faces.firstOrNull()?.name}" }
+        val payment = choose(ways.filter { it.name == name }, asIt) { it.cost }
+        val offered = requireNotNull(asIt.firstOrNull { it.cost == payment }) { "Not a way to pay for it: ${asIt.map { it.cost }}" }
+        val mark = act.recorder.changes.size
+        fun cannot(why: String): ObjectId? {
+            act.recorder.rollback(mark)
+            act.recorder.notes += "${offered.name} isn't cast, as it can't be: $why"
+            return null
+        }
+        var c = begin(act.recorder, offered)
+        val onStack = (card as ObjectId.Card).next()
+        // Whether the last question asked has an answer known to get the spell cast ([look]): one that doesn't is then refused (CR 601.2, 734.1), for they can still give
+        // that one. Else the spell isn't cast, as when it is blocked from the start: they can't cancel it, as a cast with priority, and would be left with a question
+        // that takes no answer
+        var another = { false }
+        fun blocked(why: String): ObjectId? = if (another()) throw IllegalArgumentException(why) else cannot(why)
         while (true) {
             val plan = Plan(act.state, c)
             val q = plan.next()
-            // Blocked from the start, it can't be cast; blocked by an answer, that answer is refused (CR 601.2, 734)
-            plan.blocker(q)?.let { why -> if (asked) throw IllegalArgumentException(why) else return cannot() }
-            // isd: an unpayable cost (CR 118.6) can't be paid: the spell isn't cast, or the answer that made it so is refused
-            plan.unpayable?.let { why -> if (asked) throw IllegalArgumentException(why) else return cannot() }
+            // isd: an unpayable cost (CR 118.6) can't be paid either
+            (plan.blocker(q) ?: plan.unpayable)?.let { why -> return blocked(why) }
             if (q == null) break
             if (q is Question.Pay) {
-                // CR 118.3: a cost that can't be paid isn't; the spell then can't be cast
-                if (!arcanum.engine.mana.Mana.mayPay(plan.snap, player, q.cost, plan.itemId, plan.manaWays, !plan.cantSpendMana, plan.manaAsAnyColor, plan.reserved, xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom)) return cannot()
+                // CR 118.3: a cost that can't be paid isn't: the spell then can't be cast, or not with the kicker or the X they said
+                if (!mayPay(plan, q)) return blocked(NO_MANA)
                 val uses = (act.ask { plan.decision(q, it) } as? Answer.ManaPayment)?.uses
                     ?: throw IllegalArgumentException("Expected a mana payment")
-                Payment.finish(act.recorder, c, uses, mark)
+                Payment.finishWithin(act, c, uses)
                 return onStack
             }
-            val answer = Answers.automatic(plan, q) ?: forcedByEffect(plan, q) ?: act.ask { plan.decision(q, it) }.also { asked = true }
+            val only = Answers.automatic(plan, q) ?: forcedByEffect(plan, q)
+            if (only != null && !Answers.askedAnyway(plan, q)) {
+                // The only targets there are may not go together (CR 601.2c)
+                c = c.copy(choices = try { Answers.apply(plan, q, only) } catch (refused: IllegalArgumentException) { return blocked(refused.message ?: NO_ANSWER) })
+                continue
+            }
+            val here = c
+            // Nothing is asked for a spell that can't be cast whatever they answer. Seen again each time this is redone with more answers (D29): those may be to what the effect asks after it
+            val ahead = look(act.state, here)
+            if (ahead is Ways.None) return blocked(ahead.why)
+            val answer = act.ask { id ->
+                val d = plan.decision(q, id)
+                // An optional cost whose mana isn't there can only be declined, as one with too few objects ([Decision.May.payable], CR 601.2b, 601.2h)
+                if (d is Decision.May && q is Question.OptionalCost && d.payable && look(act.state, here.copy(choices = Answers.apply(plan, q, Answer.YesNo(true)))) is Ways.None)
+                    d.copy(payable = false) else d
+            }
+            another = { ahead == Ways.Known }
             c = c.copy(choices = Answers.apply(plan, q, answer))
         }
-        Payment.finish(act.recorder, c, emptyList(), mark)
+        Payment.finishWithin(act, c, emptyList())
         return onStack
     }
 
+    /** One [way] an effect's spell may be cast ([castByEffect]): as [name], for [cost], both as the player is asked about them; [alternative]: that cost unless it is its mana cost. */
+    private class Offered(val name: String, val cost: String, val way: CastWay, val alternative: arcanum.api.Mechanic.AlternativeCost?)
+
+    /** What [look] finds of the ways through the questions still to come. */
+    private sealed interface Ways {
+        /** With some answers the spell is cast. */
+        data object Known : Ways
+        /** Whatever is answered it can't be cast: [why], and whether with some answers it is for mana they can't pay ([mana]). */
+        data class None(val why: String, val mana: Boolean = false) : Ways
+        /** No such answers were found, but there are others than those tried. */
+        data object Unsure : Ways
+    }
+
     /**
-     * The alternative cost [player] announces for a spell cast by an effect (CR 601.2b, 118.9), as for a cast with
-     * priority ([Legality.alternativeCosts]: the card's own and those another object gives the spells its controller
-     * casts, each within its limit each turn), or null for its mana cost. None when the effect's terms already are an
-     * alternative cost ([effectsCost]: without paying its mana cost, madness; only one may be used, CR 118.9a), and no
-     * face-down one (a card cast by an effect is cast face up). Asked only when there is one to choose.
+     * Whether the spell an effect casts can still be cast from [start] on (CR 601.2c, 601.2h, 118.3): with [Answers.tries] of each question still to come, in every combination, until
+     * one gets to the end; the others end blocked ([Plan.blocker], [Plan.slotWithoutTargets]) or at mana that can't be paid. At most [MAX_LOOKS] are tried.
      */
-    private fun chooseAlternative(act: arcanum.engine.action.Act, snap: Snapshot, player: arcanum.engine.state.PlayerId,
-                                  card: ObjectId, face: Int, effectsCost: Boolean, fused: Boolean = false): arcanum.engine.view.AbilityOrigin? {
-        if (effectsCost) return null
-        // cr 03: a fused spell is both halves as they are (CR 702.102a): not for a cost that makes it something else (bestow, prototype)
-        val alternatives = Legality.alternativeCosts(snap, card, player).filter { !it.second.faceDown &&
-            !(fused && (it.second.keyword == arcanum.api.Keyword.Bestow.Kind || it.second.keyword == arcanum.api.Keyword.Prototype.Kind)) }
-        if (alternatives.isEmpty()) return null
-        // a fused spell's mana cost is both halves' (CR 709.4b, d), as the card in the hand has it
-        val manaCost = if (fused) snap.view[card]?.characteristics?.manaCost else snap.state.obj(card)?.definition?.faces?.getOrNull(face)?.manaCost
-        val labels = listOf(if (manaCost != null) "Pay its mana cost $manaCost" else "Pay no mana cost") + alternatives.map { (inst, m) ->
+    private fun look(state: arcanum.engine.state.GameState, start: Continuation.Announcing): Ways {
+        var looks = 0
+        fun from(c: Continuation.Announcing): Ways {
+            looks++
+            val plan = Plan(state, c)
+            val q = plan.next()
+            (plan.blocker(q) ?: plan.unpayable ?: plan.slotWithoutTargets(q))?.let { return Ways.None(it) }
+            if (q == null) return Ways.Known
+            if (q is Question.Pay) return if (mayPay(plan, q)) Ways.Known else Ways.None(NO_MANA, mana = true)
+            // No target or object is tried where the mana isn't there whatever is still chosen (CR 601.2h), as for a cast with priority
+            if (!arcanum.engine.Options.payableYet(plan)) return Ways.None(NO_MANA, mana = true)
+            val tries = (Answers.automatic(plan, q) ?: forcedByEffect(plan, q))?.let { Answers.Tries(sequenceOf(it)) } ?: Answers.tries(plan, q)
+            var why = NO_ANSWER
+            var mana = false
+            var unsure = false
+            for (answer in tries.answers) {
+                if (looks >= MAX_LOOKS) return Ways.Unsure
+                val choices = try { Answers.apply(plan, q, answer) } catch (refused: IllegalArgumentException) {
+                    looks++
+                    why = refused.message ?: why
+                    continue
+                }
+                when (val ways = from(c.copy(choices = choices))) {
+                    Ways.Known -> return ways
+                    Ways.Unsure -> unsure = true
+                    is Ways.None -> {
+                        why = ways.why
+                        mana = mana || ways.mana
+                        if (ways.mana && tries.rising) break
+                    }
+                }
+            }
+            val all = when (tries.rest) {
+                Answers.Tries.Rest.None -> true
+                Answers.Tries.Rest.More -> !mana
+                Answers.Tries.Rest.Open -> false
+            }
+            return if (all && !unsure) Ways.None(why, mana) else Ways.Unsure
+        }
+        return from(start)
+    }
+
+    /** Whether the mana [q] asks of [plan]'s player for a spell an effect casts could be paid now (CR 118.3): with what they have, what their permanents make and the spell's
+     * other ways. */
+    private fun mayPay(plan: Plan, q: Question.Pay): Boolean = arcanum.engine.mana.Mana.mayPay(plan.snap, plan.player, q.cost, plan.itemId, plan.manaWays, !plan.cantSpendMana,
+        plan.manaAsAnyColor, plan.reserved, xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom)
+
+    /** How many questions and answers [look] looks at. */
+    private const val MAX_LOOKS = 200
+
+    private const val NO_MANA = "There isn't enough mana to cast it that way"
+    private const val NO_ANSWER = "There is nothing to choose that works"
+
+    /** How paying the mana cost of [card], cast [way], is offered beside its alternative costs. A fused spell's is both halves' (CR 709.4b, d), as the card in the hand has it. */
+    private fun manaCostToCast(snap: Snapshot, card: ObjectId, way: CastWay): String =
+        (if (way.fused) snap.view[card]?.characteristics?.manaCost else snap.state.obj(card)?.definition?.faces?.getOrNull(way.face)?.manaCost)
+            ?.let { "Pay its mana cost $it" } ?: "Pay no mana cost"
+
+    /**
+     * The alternative costs [player] may cast [card] for as the face of [way] when an effect casts it (CR 601.2b, 118.9), each as it is offered, as for a cast with
+     * priority ([Legality.alternativeCosts]: the card's own and those another object gives the spells its controller
+     * casts, each within its limit each turn; and [Legality.cantCast]'s conditions on them: one printed on another face isn't this one's, CR 709.3a, 712.8c, 716.3a; one for a card cast from one
+     * zone only is for that, CR 702.185a; one of one step only for then, CR 702.190a). No
+     * face-down one (a card cast by an effect is cast face up).
+     */
+    private fun alternativesToCast(snap: Snapshot, player: arcanum.engine.state.PlayerId, card: ObjectId, way: CastWay): List<Pair<String, Pair<arcanum.engine.view.AbilityInstance, arcanum.api.Mechanic.AlternativeCost>>> =
+        Legality.alternativeCosts(snap, card, player).filter { (inst, m) -> !m.faceDown &&
+            // cr 03: a fused spell is both halves as they are (CR 702.102a): not for a cost that makes it something else (bestow, prototype)
+            !(way.fused && (m.keyword == arcanum.api.Keyword.Bestow.Kind || m.keyword == arcanum.api.Keyword.Prototype.Kind)) &&
+            (inst.origin.root as? arcanum.engine.view.AbilityOrigin.Printed)?.let { it.face == way.face } != false &&
+            (m.from == null || m.from == snap.state.obj(card)?.zone) &&
+            (m.duringYour == null || snap.state.turn.active == player && snap.state.turn.step == m.duringYour)
+        }.map { (inst, m) ->
             val by = (inst.origin as? arcanum.engine.view.AbilityOrigin.FromAbility)?.source?.let { snap.view[it]?.characteristics?.name }
             val what = m.keyword?.let { "${it.id.replace('-', ' ').replaceFirstChar { c -> c.uppercase() }} " +
                 arcanum.engine.resolution.Costs.describe(m.cost) }
                 ?: "Pay ${arcanum.engine.resolution.Costs.describe(m.cost)} rather than its mana cost"
-            if (by != null) "$what ($by)" else what
+            (if (by != null) "$what ($by)" else what) to (inst to m)
         }
-        val chosen = labels.indexOf(act.chooseOption(player, card, labels))
-        require(chosen >= 0) { "Not a way to pay for it: $labels" }
-        return if (chosen == 0) null else alternatives[chosen - 1].first.origin
-    }
 
     /** The name a fused split spell is offered by: both halves' names, "Reel // Rend (fused)" (CR 702.102a). */
     private fun fusedName(o: arcanum.engine.state.GameObject): String = o.definition.faces.joinToString(" // ") { it.name } + " (fused)"

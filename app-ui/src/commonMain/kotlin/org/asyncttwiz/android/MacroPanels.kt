@@ -16,6 +16,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.DropdownMenu
@@ -40,6 +41,7 @@ import org.asyncttwiz.protocol.game.MacroAsk
 import org.asyncttwiz.protocol.game.MacroCause
 import org.asyncttwiz.protocol.game.MacroCommand
 import org.asyncttwiz.protocol.game.MacroDraft
+import org.asyncttwiz.protocol.game.MacroLine
 import org.asyncttwiz.protocol.game.MacroPick
 import org.asyncttwiz.protocol.game.MacroPlayback
 import org.asyncttwiz.protocol.game.MacroSlot
@@ -53,30 +55,36 @@ object MacroWords {
     fun stepCount(count: Int): String = if (count == 1) "1 step" else "$count steps"
 
     /** STK-271: the recording bar. */
-    fun recording(steps: Int): String = "Recording · ${stepCount(steps)}"
+    fun recording(steps: Int): String = if (steps == 0) "Recording" else "Recording · ${stepCount(steps)}"
 
-    /** STK-271: under it, the step made last, as the review lists it, or that the round holds more than a macro may. */
+    /** STK-271, STK-246: how many of [steps] the bar counts while recording: what the player did and chose, no pass. */
+    fun counted(steps: List<MacroStep>): Int = steps.count { it.input !is arcanum.engine.input.Input.PassPriority }
+
+    /** STK-271: under it, what came last, as the review lists it, or that the round holds more than a macro may. */
     fun latest(steps: List<MacroStep>, tooLong: Boolean, name: (PlayerId) -> String): String = when {
         tooLong -> "Too long: a macro holds at most ${Macros.MAX_STEPS} steps"
         steps.isEmpty() -> "Play one round: each thing you do is a step"
-        else -> step(steps.lastIndex, steps.last(), name)
+        else -> when (val line = Macros.lines(steps).last()) {
+            is MacroLine.Step -> if (counted(steps) == 0) Macros.passed(listOf(line.step)) else step(line.number, line.step, name)
+            is MacroLine.Passes -> line.text
+        }
     }
 
-    /** STK-249: a step as the review lists it: its place, what it does and what it chose, a player by [name]. */
-    fun step(index: Int, step: MacroStep, name: (PlayerId) -> String): String = "${index + 1} · ${Macros.words(step, name)}"
+    /** STK-249: a step as the review lists it: its [number], what it does and what it chose, a player by [name]. */
+    fun step(number: Int, step: MacroStep, name: (PlayerId) -> String): String = "$number · ${Macros.words(step, name)}"
 
     /** STK-247 (owner 2026-12-23): what the player is asked of a choice that can be meant in several ways, of [objects] objects. */
     fun question(objects: Int): String = if (objects == 1) "Which one each round?" else "Which $objects each round?"
 
     /** STK-247: under the question, the step it is about and how many there were to choose from. */
-    fun about(index: Int, step: MacroStep, pick: MacroPick, name: (PlayerId) -> String): String {
+    fun about(number: Int, step: MacroStep, pick: MacroPick, name: (PlayerId) -> String): String {
         val chosen = pick.slots.size
         val among = when {
             pick.copies > chosen -> "There were ${pick.copies} to choose from."
             chosen == 1 -> "It was the only one this time."
             else -> "They were the only ones this time."
         }
-        return "Step ${index + 1}: ${Macros.words(step, name)}. $among"
+        return "Step $number: ${Macros.words(step, name)}. $among"
     }
 
     /** HIS-279: the other player's repeat, by [name]. */
@@ -103,6 +111,12 @@ object MacroWords {
 
     /** STK-249: the review's repeat button. */
     fun repeat(rounds: Int): String = "Repeat ×$rounds"
+
+    /** STK-252 (owner, 2026-12-24): the rounds left of the player's repeat after another player responded in it. */
+    fun rest(rounds: Int): String = "Repeat $rounds more"
+
+    /** STK-249, STK-250: a macro whose choices aren't all said to be meant yet. */
+    fun toSay(questions: Int): String = if (questions == 1) "1 choice still to say what you mean by" else "$questions choices still to say what you mean by"
 }
 
 /** Macros on [routes]' game: [command] made where its device is, logged. */
@@ -113,8 +127,8 @@ fun macroCommand(routes: EngineTableRoutes, command: MacroCommand) {
     routes.pump()
 }
 
-/** What a macro slot's card is drawn as: the card [slot] names on [play]'s board, else one named so there (a token gone since),
- * else a card named so. */
+/** What a macro slot's card is drawn as: the card [slot] names on [play]'s board (a token gone since as it was last drawn, [withGone]), else one named so there (a token gone before
+ * the app was opened), else a card named so. */
 private fun macroCard(play: TableBoard, viewer: String, key: String, slot: MacroSlot): ChoiceCardData {
     val onBoard = slot.card?.takeIf { id -> play.board.cards.any { it.id == id } }
         ?: play.board.cards.firstOrNull { card ->
@@ -169,20 +183,22 @@ private fun playerNamer(viewer: String): (PlayerId) -> String {
 /** Whether [step] holds a choice a chip can change. */
 private fun changeable(step: MacroStep): Boolean = step.picks.isNotEmpty() || step.answerChoices.size > 1
 
-/** A step's choices with their chips (STK-266): what it chose drawn as cards, beside them the chip saying how a later round
+/** The choices of the step at [index] of [steps] with their chips (STK-266): what it chose drawn as cards, beside them the chip saying how a later round
  * chooses, and the chip of a payment. [skip]: the choice asked about now, drawn with its question instead. */
 @Composable
-private fun StepChoices(routes: EngineTableRoutes, play: TableBoard, viewer: String, index: Int, step: MacroStep, inspector: ChoiceInspector,
+private fun StepChoices(routes: EngineTableRoutes, play: TableBoard, viewer: String, steps: List<MacroStep>, index: Int, inspector: ChoiceInspector,
     skip: MacroAsk? = null) {
+    val step = steps[index]
+    val number = Macros.number(steps, index)
     for (pick in step.picks) if (skip == null || skip.step != index || skip.slots != pick.slots)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             for (j in pick.slots.take(4)) SlotCard(play, viewer, "macro/$index/$j", step.slots[j], inspector)
-            MacroChip(Macros.label(pick.slots.map { step.slots[it].qualifier }), pick.readings.map { Macros.label(it) }, "Step ${index + 1} ${pick.name}") {
+            MacroChip(Macros.label(pick.slots.map { step.slots[it].qualifier }, steps), pick.readings.map { Macros.label(it, steps) }, "Step $number ${pick.name}") {
                 macroCommand(routes, MacroCommand.SetQualifier(index, pick.slots, pick.readings[it]))
             }
         }
     step.answer?.takeIf { step.answerChoices.size > 1 }?.let { answer ->
-        MacroChip(Macros.answerLabel(step, answer), step.answerChoices.map { Macros.answerLabel(step, it) }, "Step ${index + 1} answer") {
+        MacroChip(Macros.answerLabel(step, answer), step.answerChoices.map { Macros.answerLabel(step, it) }, "Step $number answer") {
             macroCommand(routes, MacroCommand.SetQualifier(index, emptyList(), listOf(step.answerChoices[it])))
         }
     }
@@ -194,12 +210,13 @@ private fun StepChoices(routes: EngineTableRoutes, play: TableBoard, viewer: Str
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MeaningQuestion(routes: EngineTableRoutes, play: TableBoard, viewer: String, index: Int, step: MacroStep, pick: MacroPick,
+private fun MeaningQuestion(routes: EngineTableRoutes, play: TableBoard, viewer: String, steps: List<MacroStep>, index: Int, pick: MacroPick,
     inspector: ChoiceInspector, numbered: Boolean) {
-    val about = MacroWords.about(index, step, pick, playerNamer(viewer))
+    val step = steps[index]
+    val about = MacroWords.about(Macros.number(steps, index), step, pick, playerNamer(viewer))
     LaunchedEffect(index, pick.slots, step.input) {
         AppLog.info("macro", "Asked at the table: ${MacroWords.question(pick.slots.size)} ${pick.name}, $about " +
-            "Ways: ${pick.readings.joinToString(" | ") { Macros.label(it) }}")
+            "Ways: ${pick.readings.joinToString(" | ") { Macros.label(it, steps) }}")
     }
     RecordShown("${MacroWords.question(pick.slots.size)} ${pick.name}")
     ChoiceHead(MacroWords.question(pick.slots.size), null, inspector,
@@ -210,7 +227,7 @@ private fun MeaningQuestion(routes: EngineTableRoutes, play: TableBoard, viewer:
     fun answer(i: Int) = macroCommand(routes, MacroCommand.SetQualifier(index, pick.slots, pick.readings[i]))
     if (numbered) NumberedOptions(pick.readings.indices.map { i -> { answer(i) } })
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for ((i, reading) in pick.readings.withIndex()) ChoiceButton(Macros.label(reading), Icons.Outlined.RadioButtonUnchecked, primary = i == 0) { answer(i) }
+        for ((i, reading) in pick.readings.withIndex()) ChoiceButton(Macros.label(reading, steps), Icons.Outlined.RadioButtonUnchecked, primary = i == 0) { answer(i) }
     }
 }
 
@@ -225,7 +242,7 @@ private fun StopRecording(routes: EngineTableRoutes) =
 private fun RecordingBar(routes: EngineTableRoutes, play: TableBoard, viewer: String, d: MacroDraft) {
     val inspector = remember { ChoiceInspector() }
     val chosen = d.steps.withIndex().filter { (_, s) -> changeable(s) }
-    val words = MacroWords.recording(d.steps.size)
+    val words = MacroWords.recording(MacroWords.counted(d.steps))
     val latest = MacroWords.latest(d.steps, d.tooLong, playerNamer(viewer))
     RecordShown("$words: $latest")
     AutomatumDockBar(words) {
@@ -244,9 +261,9 @@ private fun RecordingBar(routes: EngineTableRoutes, play: TableBoard, viewer: St
                 LaunchedEffect(chosen.size, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
                 Row(Modifier.fillMaxWidth().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    for ((i, s) in chosen) {
-                        Text("${i + 1}", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MacroQuiet)
-                        StepChoices(routes, play, viewer, i, s, inspector)
+                    for ((i, _) in chosen) {
+                        Text("${Macros.number(d.steps, i)}", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MacroQuiet)
+                        StepChoices(routes, play, viewer, d.steps, i, inspector)
                     }
                 }
             }
@@ -263,7 +280,7 @@ private fun QuestionPanel(routes: EngineTableRoutes, play: TableBoard, viewer: S
     val inspector = remember(ask.step, ask.slots) { ChoiceInspector() }
     var hidden by remember(ask.step, ask.slots) { mutableStateOf(false) }
     AutomatumDockPanel("Macro question", hidden, { hidden = !hidden }, "macro question", buttons = { StopRecording(routes) }) {
-        MeaningQuestion(routes, play, viewer, ask.step, step, pick, inspector, numbered = !hidden)
+        MeaningQuestion(routes, play, viewer, d.steps, ask.step, pick, inspector, numbered = !hidden)
     }
     ChoiceInspection(inspector, play, viewer)
 }
@@ -301,7 +318,7 @@ private fun RepeatNotice(routes: EngineTableRoutes, name: String, p: MacroPlayba
     }
 }
 
-/** A one-line macro bar above the hand: [text], [detail] small under it, and its button. */
+/** A one-line macro bar above the hand: [text], [detail] small under it, and its button (or two). */
 @Composable
 private fun MacroBar(text: String, detail: String?, button: @Composable () -> Unit) {
     RecordShown(text)
@@ -310,7 +327,7 @@ private fun MacroBar(text: String, detail: String?, button: @Composable () -> Un
             Text(text, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, color = MacroInk)
             if (detail != null) Text(detail, fontSize = 12.sp, lineHeight = 14.sp, color = MacroQuiet)
         }
-        button()
+        Row(Modifier.padding(start = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { button() }
     }
 }
 
@@ -324,7 +341,9 @@ private fun MacroBar(text: String, detail: String?, button: @Composable () -> Un
 @Composable
 fun MacroBandsHost(routes: EngineTableRoutes, play: TableBoard, scene: TableScene, names: Map<String, String>) {
     val macros by remember(routes) { derivedStateOf { routes.engine?.observedShown?.macros } }
+    val gone by remember(routes) { derivedStateOf { routes.engine?.observedShown?.macroTokens.orEmpty() } }
     val shown = macros ?: return
+    val drawn = remember(play, gone) { play.withGone(gone) }
     val viewer = routes.viewer
     fun name(id: String) = org.asyncttwiz.automatum.PlayerNames.of(names, id, "The other player", "MacroPanels")
     val hand = handRow(scene, viewer)
@@ -338,20 +357,24 @@ fun MacroBandsHost(routes: EngineTableRoutes, play: TableBoard, scene: TableScen
             playback != null -> AboveHand(hand, PromptPlace.MainButton, givesWay = true) { RepeatNotice(routes, name(playback.author), playback) }
             recording != null -> recording.ask.let { ask ->
                 AboveHand(hand, givesWay = true) {
-                    if (ask != null) QuestionPanel(routes, play, viewer, recording, ask) else RecordingBar(routes, play, viewer, recording)
+                    if (ask != null) QuestionPanel(routes, drawn, viewer, recording, ask) else RecordingBar(routes, drawn, viewer, recording)
                 }
             }
             notice != null -> AboveHand(hand, givesWay = true) { MacroBar(Macros.said(notice, PlayerId(viewer)) { name(it.value) }, null) { CloseBar(routes) } }
             run != null -> AboveHand(hand, givesWay = true) {
                 val ended = Macros.ended(run, PlayerId(viewer)) { name(it.value) }
-                if (ended != null) MacroBar(ended, null) { CloseBar(routes) }
+                val rest = run.rest
+                if (ended != null) MacroBar(ended, null) {
+                    if (rest != null) ChoiceButton(MacroWords.rest(rest), Icons.Outlined.Repeat, primary = true) { macroCommand(routes, MacroCommand.RepeatRest) }
+                    CloseBar(routes)
+                }
                 else MacroBar(MacroWords.running(run.steps, run.rounds), MacroWords.round(run.round, run.rounds)) {
                     ChoiceButton("Stop", Icons.Outlined.StopCircle) { macroCommand(routes, MacroCommand.StopRun) }
                 }
             }
         }
     }
-    shown.recording?.takeIf { it.reviewing }?.let { MacroReviewPanel(routes, play, viewer, it, names) }
+    shown.recording?.takeIf { it.reviewing }?.let { MacroReviewPanel(routes, drawn, viewer, it, names) }
 }
 
 /** The Close of a macro bar that only tells something. */
@@ -368,28 +391,28 @@ private fun Rounds(rounds: Int, onChange: (Int) -> Unit) {
 }
 
 /**
- * STK-249, STK-269, STK-270 (owner 2026-12-06, 2026-12-23): a macro under review, just recorded or a saved one: each step in words with what it chose
+ * STK-249, STK-269, STK-270 (owner 2026-12-06, 2026-12-23, 2026-12-24): a macro under review, just recorded or a saved one: each step in words with what it chose
  * drawn as cards and the chips saying how a later round chooses, still changeable (a choice not yet said to be meant asks for it at
- * its step); always in sight under them the rounds, Repeat ×N and Cancel (Close for a saved one). Why the Repeat just asked for
- * couldn't begin is told there and at its step.
+ * its step), the passes between two steps a thin line; always in sight under them the rounds, Repeat ×N and Close, which keeps the macro in Table actions → Macros. Why its
+ * next round can't be made here now is told there and at its step, without a press.
  */
 @Composable
 fun MacroReviewPanel(routes: EngineTableRoutes, play: TableBoard, viewer: String, d: MacroDraft, names: Map<String, String>) {
     val inspector = remember { ChoiceInspector() }
-    var rounds by remember { mutableIntStateOf(10) }
-    val cancel = { macroCommand(routes, MacroCommand.CancelRecording) }
+    var rounds by remember(d.saved, d.rounds) { mutableIntStateOf(d.rounds ?: 10) }
+    val close = { macroCommand(routes, MacroCommand.CloseReview) }
     fun why(cause: MacroCause, step: Boolean) = Macros.why(cause, PlayerId(viewer), step) {
         org.asyncttwiz.automatum.PlayerNames.of(names, it.value, "The other player", "MacroPanels") }
     LaunchedEffect(d.saved) { AppLog.info("macro", "Review opened${if (d.saved != null) " (a saved macro)" else ""}: ${Macros.describe(Macro(d.saved ?: "review", d.steps))}".take(1200)) }
     val refused = d.refused
     val ask = d.ask
     val told = when {
-        ask != null -> "First say what you mean in step ${ask.step + 1}."
+        ask != null -> "First say what you mean in step ${Macros.number(d.steps, ask.step)}."
         refused != null -> "Can't repeat it now: ${why(refused, true)}"
         else -> null
     }
     LaunchedEffect(told) { if (told != null) AppLog.info("macro", "Review: $told") }
-    TableMenuPanel(cancel, width = 520.dp, title = "Macro · ${MacroWords.stepCount(d.steps.size)}", gap = 6.dp, footer = {
+    TableMenuPanel(close, width = 520.dp, title = "Macro · ${MacroWords.stepCount(Macros.count(d.steps))}", gap = 6.dp, footer = {
         if (told != null) {
             RecordShown(told)
             Text(told, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
@@ -397,26 +420,38 @@ fun MacroReviewPanel(routes: EngineTableRoutes, play: TableBoard, viewer: String
         }
         Rounds(rounds) { rounds = it }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            MenuButton(if (d.saved != null) "Close" else "Cancel", Modifier.weight(1f)) { cancel() }
-            MenuButton(MacroWords.repeat(rounds), Modifier.weight(1f), enabled = ask == null, fill = AutomatumViolet, refused = told.takeIf { ask != null }) {
+            MenuButton("Close", Modifier.weight(1f)) { close() }
+            MenuButton(MacroWords.repeat(rounds), Modifier.weight(1f), enabled = told == null, fill = AutomatumViolet, refused = told) {
                 macroCommand(routes, MacroCommand.Repeat(rounds))
             }
         }
     }) {
         Text("Every round makes these steps again. A chip says how a later round chooses; tap it to change it.", fontSize = 12.sp, lineHeight = 15.sp,
             color = MacroQuiet)
-        for ((i, step) in d.steps.withIndex()) ReviewStep(routes, play, viewer, i, step, inspector, ask?.takeIf { it.step == i },
-            refused?.takeIf { it.step == i }?.let { why(it, false) })
+        for (line in Macros.lines(d.steps)) when (line) {
+            is MacroLine.Step -> ReviewStep(routes, play, viewer, d.steps, line, inspector, ask?.takeIf { it.step == line.index },
+                refused?.takeIf { it.step == line.number - 1 }?.let { why(it, false) })
+            is MacroLine.Passes -> PassLine(line.text)
+        }
     }
     ChoiceInspection(inspector, play, viewer)
 }
 
-/** One step of the review: in words, its choices with their chips; [ask]: its question open; [problem]: why the repeat couldn't begin
+/** STK-246: the passes between two steps of the review, one thin line saying what they let happen ([text]). */
+@Composable
+private fun PassLine(text: String) = Row(Modifier.fillMaxWidth().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Box(Modifier.size(2.dp, 14.dp).background(MacroQuiet.copy(alpha = .35f), RoundedCornerShape(1.dp)))
+    Text(text, fontSize = 12.sp, lineHeight = 14.sp, color = MacroQuiet)
+}
+
+/** One step of the review ([at] its place among [steps]): in words, its choices with their chips; [ask]: its question open; [problem]: why the round can't be made
  * there. Either is scrolled into view. */
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ReviewStep(routes: EngineTableRoutes, play: TableBoard, viewer: String, index: Int, step: MacroStep, inspector: ChoiceInspector,
+private fun ReviewStep(routes: EngineTableRoutes, play: TableBoard, viewer: String, steps: List<MacroStep>, at: MacroLine.Step, inspector: ChoiceInspector,
     ask: MacroAsk?, problem: String?) {
+    val step = at.step
     val view = remember { BringIntoViewRequester() }
     LaunchedEffect(ask, problem) { if (ask != null || problem != null) view.bringIntoView() }
     val open = ask?.let { a -> step.picks.firstOrNull { it.slots == a.slots } }
@@ -425,35 +460,38 @@ private fun ReviewStep(routes: EngineTableRoutes, play: TableBoard, viewer: Stri
         .background(if (problem != null) Color(0xfffdf1f0) else if (open != null) Color(0xfff6f3fb) else Color(0xfff8f8f8), RoundedCornerShape(8.dp))
         .then(if (marked) Modifier.border(1.dp, if (problem != null) MacroRecording else AutomatumViolet, RoundedCornerShape(8.dp)) else Modifier)
         .padding(horizontal = 8.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(MacroWords.step(index, step, playerNamer(viewer)), fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, color = MacroInk)
+        Text(MacroWords.step(at.number, step, playerNamer(viewer)), fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, color = MacroInk)
         if (problem != null) Text(problem.replaceFirstChar { it.uppercase() }, fontSize = 12.sp, lineHeight = 15.sp, color = MacroRecording)
         if (changeable(step)) FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            StepChoices(routes, play, viewer, index, step, inspector, skip = ask)
+            StepChoices(routes, play, viewer, steps, at.index, inspector, skip = ask)
         }
-        if (open != null) MeaningQuestion(routes, play, viewer, index, step, open, inspector, numbered = false)
+        if (open != null) MeaningQuestion(routes, play, viewer, steps, at.index, open, inspector, numbered = false)
     }
 }
 
 /**
  * STK-250: Table actions → Macros: the macros saved in this game, the newest first, each drawn with its steps' cards, to repeat again with a
- * number of rounds, review (its steps and what their choices mean) or delete.
+ * number of rounds, review (its steps and what their choices mean) or delete. [gone]: the tokens they name that have left the board.
  */
 @Composable
-fun MacrosPanel(play: TableBoard, viewer: String, macros: List<Macro>, onRepeat: (Macro, Int) -> Unit, onReview: (Macro) -> Unit,
+fun MacrosPanel(board: TableBoard, viewer: String, macros: List<Macro>, gone: Map<String, GoneToken>, onRepeat: (Macro, Int) -> Unit, onReview: (Macro) -> Unit,
     onDelete: (Macro) -> Unit, onDismiss: () -> Unit) {
     val inspector = remember { ChoiceInspector() }
+    val play = remember(board, gone) { board.withGone(gone) }
     val name = playerNamer(viewer)
-    LaunchedEffect(Unit) { AppLog.info("macro", "Macros opened: ${macros.size} saved" + macros.joinToString("") { "; ${it.id.take(8)} ${it.steps.size} steps" }) }
+    LaunchedEffect(Unit) { AppLog.info("macro", "Macros opened: ${macros.size} saved" + macros.joinToString("") { "; ${it.id.take(8)} ${Macros.count(it.steps)} steps" }) }
     TableMenuPanel(onDismiss, width = 520.dp, title = "Macros (experimental)", gap = 8.dp) {
         if (macros.isEmpty()) Text("No macros in this game yet. Table actions → Record macro (experimental) records one round of your own actions to repeat.",
             fontSize = 12.sp, lineHeight = 15.sp, color = MacroQuiet)
         for ((m, macro) in macros.withIndex().reversed()) key(macro.id) {
             var rounds by remember { mutableIntStateOf(10) }
             Column(Modifier.fillMaxWidth().background(Color(0xfff6f3fb), RoundedCornerShape(8.dp)).border(1.dp, Color(0x22000000), RoundedCornerShape(8.dp))
-                .padding(8.dp).semantics(mergeDescendants = false) { contentDescription = "Macro of ${MacroWords.stepCount(macro.steps.size)}" },
+                .padding(8.dp).semantics(mergeDescendants = false) { contentDescription = "Macro of ${MacroWords.stepCount(Macros.count(macro.steps))}" },
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("${MacroWords.stepCount(macro.steps.size)}: " + macro.steps.joinToString(" · ") { Macros.words(it, name) }, fontSize = 12.sp, lineHeight = 15.sp, color = MacroInk, maxLines = 3,
-                    overflow = TextOverflow.Ellipsis)
+                Text("${MacroWords.stepCount(Macros.count(macro.steps))}: " + Macros.lines(macro.steps).filterIsInstance<MacroLine.Step>().joinToString(" · ") { Macros.words(it.step, name) },
+                    fontSize = 12.sp, lineHeight = 15.sp, color = MacroInk, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                // Its Repeat opens the review at them first
+                if (macro.open.isNotEmpty()) Text(MacroWords.toSay(macro.open.size), fontSize = 12.sp, lineHeight = 15.sp, color = AutomatumViolet, fontWeight = FontWeight.Medium)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     val shown = macro.steps.flatMap { it.slots }.distinctBy { it.card ?: it.name }.take(8)
                     for ((j, slot) in shown.withIndex()) SlotCard(play, viewer, "macros/$m/$j", slot, inspector)
@@ -473,26 +511,27 @@ fun MacrosPanel(play: TableBoard, viewer: String, macros: List<Macro>, onRepeat:
 /**
  * Macros on this table (owner, 2026-12-06): the viewer's saved macros ([saved], from their settings for the game) and what Table
  * actions does with them: [record] a round (while [recordable]; else greyed, holding it says [notRecordable]), [repeat] a saved
- * one, [review] one, [delete] one.
+ * one, [review] one, [delete] one. [gone]: the tokens the saved ones name that have left the board ([EngineGame.Shown.macroTokens]).
  */
-class MacroAccess(val viewer: String, val saved: List<Macro>, val recordable: Boolean, val notRecordable: String?,
+class MacroAccess(val viewer: String, val saved: List<Macro>, val gone: Map<String, GoneToken>, val recordable: Boolean, val notRecordable: String?,
     val record: () -> Unit, val repeat: (Macro, Int) -> Unit, val review: (Macro) -> Unit, val delete: (Macro) -> Unit)
 
 /** [MacroAccess] of [routes]' game (null: no game on engine state here), made again only when what it reads changes. */
 @Composable
 fun rememberMacroAccess(routes: EngineTableRoutes?): MacroAccess? {
     val saved by remember(routes) { derivedStateOf { routes?.engine?.observedShown?.settings?.macros } }
+    val gone by remember(routes) { derivedStateOf { routes?.engine?.observedShown?.macroTokens.orEmpty() } }
     val busy by remember(routes) { derivedStateOf { routes?.engine?.observedShown?.let { s ->
         when {
-            s.macros?.recording != null -> "A recording goes on."
+            s.macros?.recording?.reviewing == false -> "A recording goes on."
             s.macros?.run?.let { it.ended == null } == true -> "A repeat goes on."
             s.behind -> "Catch up first: a recording starts where the game is."
             s.drafting -> "Finish what you are doing first."
             else -> null
         }
     } } }
-    return remember(routes, saved, busy) {
-        routes?.takeIf { saved != null }?.let { r -> MacroAccess(r.viewer, saved.orEmpty(), busy == null, busy,
+    return remember(routes, saved, gone, busy) {
+        routes?.takeIf { saved != null }?.let { r -> MacroAccess(r.viewer, saved.orEmpty(), gone, busy == null, busy,
             record = { macroCommand(r, MacroCommand.Record) },
             repeat = { m, n -> macroCommand(r, MacroCommand.RepeatSaved(m.id, n)) },
             review = { m -> macroCommand(r, MacroCommand.Review(m.id)) },

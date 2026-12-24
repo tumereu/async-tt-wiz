@@ -1,6 +1,8 @@
 package org.asyncttwiz.protocol.game
 
 import arcanum.api.TurnStep
+import arcanum.engine.decision.Answer
+import arcanum.engine.decision.DecisionId
 import arcanum.engine.input.Input
 import arcanum.engine.state.CardId
 import arcanum.engine.state.ObjectId
@@ -42,7 +44,7 @@ class MacroTextTest {
         assertEquals(listOf("Autotap mana", "The same sources"), payment.answerChoices.map { Macros.answerLabel(payment, it) })
     }
 
-    // STK-252: why a repeat stopped: the step first, counted from 1; what would come after a step said so
+    // STK-252, STK-279, STK-280: why a repeat stopped: the step first, counted from 1; what would come after a step said so
     @Test fun whyARepeatStopped() {
         assertEquals("step 3, the Thopter is gone", why(MacroCause.Gone(2, "Thopter")))
         assertEquals("step 3, there is no 2nd newest Thopter to choose", why(MacroCause.NoneToChoose(2, Qualifier.Newest(2, "Thopter"))))
@@ -67,8 +69,45 @@ class MacroTextTest {
         assertEquals("step 3, the game doesn't ask for it this time", why(MacroCause.NoQuestion(2, "")))
         assertEquals("a round begins in Precombat main, and this is Declare attackers", why(MacroCause.Elsewhere(TurnPosition.PRECOMBAT_MAIN, TurnPosition.DECLARE_ATTACKERS)))
         assertEquals("after step 3, the game would go on to the next step (End step)", why(MacroCause.WentOn(2, TurnPosition.END_STEP)))
-        assertEquals("after step 3, the game would end", why(MacroCause.GameEnds(2)))
+        // STK-251, STK-252 (owner, 2026-12-24): only a round the repeating player would lose by, or a draw, isn't made
+        assertEquals("after step 3, you would lose the game", why(MacroCause.GameEnds(2, alice)))
+        assertEquals("after step 3, Alice would lose the game", why(MacroCause.GameEnds(2, alice), viewer = bob))
+        assertEquals("after step 3, the game would end in a draw", why(MacroCause.GameEnds(2, null)))
+        // STK-266, STK-252 (owner, 2026-12-24): a payment that would take more than the recorded one did
+        assertEquals("step 3, paying the mana would cost 1 life this time", why(MacroCause.Costlier(2, "1 life")))
+        assertEquals("step 3, paying the mana would cost Treasure Token this time", why(MacroCause.Costlier(2, "Treasure Token")))
         assertEquals("the Thopter is gone", why(MacroCause.Gone(2, "Thopter"), step = false))
+    }
+
+    // STK-278, STK-246, STK-249, STK-250, HIS-279 (owner, 2026-12-24): a macro's steps are what its player did and chose; the passes between two of them are one line that
+    // says what they let happen, and every number told is that of a step so counted
+    @Test fun passesAreNoSteps() {
+        fun pass(item: String? = null) = MacroStep(Input.PassPriority(alice), "Pass", text = item?.let { "Pass: $it resolves" } ?: "Pass, nothing on the Stack", idle = item == null)
+        fun did(text: String) = MacroStep(Input.Answer(DecisionId("d1"), Answer.Objects(emptyList())), "ChooseObjects", text = text)
+        fun lines(vararg steps: MacroStep) = Macros.lines(steps.toList()).map { if (it is MacroLine.Step) "${it.number} ${it.step.text} (${it.index})" else (it as MacroLine.Passes).text }
+        val steps = listOf(pass("Opal Chime's ability"), did("Activate Opal Altar"), pass("Opal Altar's ability"), pass("Opal Piper's ability"), pass("Opal Piper's ability"),
+            did("Cast Cub"), pass("Cub"), pass(), pass())
+        assertEquals(listOf("Opal Chime's ability resolves", "1 Activate Opal Altar (1)", "Opal Altar's ability and Opal Piper's ability ×2 resolve", "2 Cast Cub (5)",
+            "Cub resolves, then the turn goes on"), lines(*steps.toTypedArray()))
+        assertEquals(2, Macros.count(steps))
+        assertEquals(listOf(0, 1, 1, 1, 1, 2, 2, 2, 2), steps.indices.map { Macros.number(steps, it) })
+        // A round of passes alone has them for steps, as there is nothing else to count
+        val alone = listOf(pass("Opal Chime's ability"), pass("Opal Chime's ability"))
+        assertEquals(listOf("1 Pass: Opal Chime's ability resolves (0)", "2 Pass: Opal Chime's ability resolves (1)"), lines(*alone.toTypedArray()))
+        assertEquals(2, Macros.count(alone))
+        // What a pass let resolve was made by the step before it
+        assertEquals("Made this round, by step 1", Macros.label(Qualifier.MadeThisRound(2, 0, "Thopter"), steps))
+        assertEquals("Made this round, by steps 1 and 2", Macros.label(listOf(Qualifier.MadeThisRound(3, 0), Qualifier.MadeThisRound(6, 0)), steps))
+        assertEquals("Made this round", Macros.label(Qualifier.MadeThisRound(0, 0, "Thopter"), steps))
+        assertEquals("As chosen in step 2", Macros.label(Qualifier.AsChosen(5, 0), steps))
+        fun told(cause: MacroCause) = why(Macros.counted(cause, steps))
+        assertEquals("step 2, the Thopter is gone", told(MacroCause.Gone(5, "Thopter")))
+        assertEquals("step 2, step 1 made no Thopter to choose this time", told(MacroCause.NoneToChoose(5, Qualifier.MadeThisRound(4, 0, "Thopter"))))
+        assertEquals("step 2, the round made no Thopter to choose this time", told(MacroCause.NoneToChoose(5, Qualifier.MadeThisRound(0, 0, "Thopter"))))
+        assertEquals("after step 1, Bob would have a choice to make", told(MacroCause.TheirChoice(3, bob)))
+        assertEquals("step 1, “Opal Altar's ability resolves” isn't possible", told(MacroCause.NotAllowed(2, "Pass: Opal Altar's ability resolves")))
+        assertEquals("“Opal Chime's ability resolves” isn't possible", told(MacroCause.NotAllowed(0, "Pass: Opal Chime's ability resolves")))
+        assertEquals("the game is over", told(MacroCause.GameOver))
     }
 
     // STK-273, CR 603.3b (owner, 2026-12-23): the triggers there now in the order the recorded ones had, however they are listed; more or fewer alike together
@@ -105,6 +144,15 @@ class MacroTextTest {
         assertNull(Macros.problem(Macro("m", listOf(step(500), step(500)))))
         assertNotNull(Macros.problem(Macro("m", List(3) { step(Macros.MAX_SLOTS / 2) })))
         assertNotNull(Macros.problem(Macro("m", List(Macros.MAX_STEPS + 1) { step(0) })))
+        // The passes between the steps count only for how many inputs it holds
+        fun act(objects: Int) = MacroStep(Input.Answer(DecisionId("d1"), Answer.Objects(emptyList())), "ChooseObjects", List(objects) { MacroSlot(id("a$it"), Qualifier.AnyFits, "Thopter") })
+        assertNull(Macros.problem(Macro("m", List(Macros.MAX_STEPS) { act(0) } + List(Macros.MAX_STEPS) { step(0) })))
+        assertNotNull(Macros.problem(Macro("m", List(Macros.MAX_STEPS + 1) { act(0) })))
+        assertNotNull(Macros.problem(Macro("m", listOf(act(0)) + List(Macros.MAX_INPUTS) { step(0) })))
+        // STK-249 (owner, 2026-12-24): the questions still open in it are of choices it makes
+        assertNull(Macros.problem(Macro("m", listOf(act(1)), listOf(MacroAsk(0, listOf(0))))))
+        assertNotNull(Macros.problem(Macro("m", listOf(act(1)), listOf(MacroAsk(1, listOf(0))))))
+        assertNotNull(Macros.problem(Macro("m", listOf(act(1)), listOf(MacroAsk(0, listOf(3))))))
     }
 
     // STK-252, HIS-280 (owner 2026-12-23): the same end told to each player from their own side
@@ -119,6 +167,9 @@ class MacroTextTest {
         assertEquals("Stopped after 12 of 100: you stopped it", ended(alice, MacroCause.ByHand(alice)))
         assertEquals("Stopped after 12 of 100: Alice stopped it", ended(bob, MacroCause.ByHand(alice)))
         assertEquals("Stopped after 12 of 100: Alice did something else", ended(bob, MacroCause.Acted(alice)))
+        // HIS-297 (owner, 2026-12-24): a response that ended it and was undone since
+        assertEquals("Stopped after 12 of 100: Bob responded, and that was undone", ended(alice, MacroCause.Interrupted(bob)))
+        assertEquals("Stopped after 12 of 100: you responded, and that was undone", ended(bob, MacroCause.Interrupted(bob)))
         // An end told before each player read their own words
         assertEquals("Stopped after 12 of 100: step 3, the Thopter is gone",
             Macros.ended(MacroMark("run", 6, 100, 12, MacroEnd.Stopped("step 3, the Thopter is gone")), bob, this::name))

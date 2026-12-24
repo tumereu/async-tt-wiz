@@ -77,6 +77,8 @@ internal val ENGINE_REASONS = setOf("stale", "revealsHidden", "rewindRequested",
  * carries for its viewer's take-back (a longer one opens at the point the game went back to: a plain catch-up after a
  * branch, the board after an undo without its animation). */
 private const val MAX_TAKEN_BACK = 200
+/** HIS-297: the most characters of events a rewind sends of the line that stands again. */
+private const val MAX_LINE_SENT = 2_000_000L
 
 /** How many of a play's duplicate submissions [EngineGames] keeps (the latest ones: a device's next submissions follow). */
 private const val MAX_ALIASES = 16
@@ -110,6 +112,8 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         if (fixed != null) return java.util.HexFormat.of().parseHex(fixed).also { require(it.size == 32) { "TEST_GAME_SECRET_FILE: 32 bytes" } }
         return ByteArray(32).also(random::nextBytes)
     }
+    /** The most characters of events a rewind sends of the line that stands again ([MAX_LINE_SENT]; tests set fewer). */
+    internal var lineSent = MAX_LINE_SENT
     /** Seats whose next stop, wait and resume point were worked out so far (tests count the work of a refresh). */
     internal val seatsWorkedOut = java.util.concurrent.atomic.AtomicLong()
     private val plays = object : LinkedHashMap<UUID, EngineHistoryStore.Shared>(16, 0.75f, true) {
@@ -220,10 +224,14 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         val autoplays: Map<String, org.asyncttwiz.protocol.game.Autoplay> = emptyMap(),
         /** Macros (owner 2026-12-23): the player whose own local head this change moved back ([EngineUpdate.steppedBack]). */
         val steppedBack: String? = null,
+        /** HIS-297: the line standing again is too long to send: devices load the game again ([EngineUpdate.reload]). */
+        val reload: Boolean = false,
+        /** HIS-297: a rewind of an answer brought back the line it had left: the other player's actions stand again. */
+        val stands: Boolean = false,
     ) {
         /** Whose move the game is for the stored summary: a player the game waits for (each viewer sees their own first). */
         val attention: String? get() = moves.entries.firstOrNull { it.value }?.key
-        val update: EngineUpdate get() = EngineUpdate(events.drop(1), target, heads, lines, request, confirmed, moves, activity, rewoundBy, modes, assumes, lineBranch, autoplays, steppedBack)
+        val update: EngineUpdate get() = EngineUpdate(events.drop(1), target, heads, lines, request, confirmed, moves, activity, rewoundBy, modes, assumes, lineBranch, autoplays, steppedBack, reload)
     }
 
     private fun take(play: UUID): LiveState? = synchronized(warm) { warm.remove(play) }
@@ -345,23 +353,21 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
             }
             is Acceptance.Accepted -> {
                 val event = result.event
-                if (result.discarded != null) {
-                    // The discarded line stays in storage, shown to nobody; local heads on it fall back to the branch point,
-                    // remembering where they stood (HIS-106: a device opening the game later shows the take-back)
-                    val gone = MainLine.after(history, head, event.parentId).orEmpty().map { it.id }.toSet()
-                    for (seat in seats) if (seat.head in gone) takeBack(sql, play, seat.account, event.parentId, seat.head)
-                }
+                val gone = if (result.discarded != null) MainLine.after(history, head, event.parentId).orEmpty().map { it.id }.toSet() else emptySet()
+                // The discarded line stays in storage, shown to nobody; local heads on it fall back to the branch point,
+                // remembering where they stood (HIS-106: a device opening the game later shows the take-back)
+                for (seat in seats) if (seat.head in gone) takeBack(sql, play, seat.account, event.parentId, seat.head)
                 event.startsLine?.let { sql.update(ENGINE_PLAY).set(ENGINE_PLAY.LINES, it).set(ENGINE_PLAY.LINE_BRANCH, result.discarded != null)
                     .where(ENGINE_PLAY.PLAY_ID.eq(play)).execute() }
-                store.append(history, event, author, result.live.model)
+                // HIS-297: which line it left, for when the answer is undone, with the undo request that goes with that line (below)
+                val went = row.request?.takeIf { r -> Acceptance.requestDiscarded(r, seats.associate { PlayerId(it.account.toString()) to it.head }, gone) }
+                store.append(history, event, author, result.live.model, discarded = head.takeIf { result.discarded != null }, request = went)
                 if (result.authorHead) setHead(sql, play, author, event.id)
                 // A concession ends an open undo request (I-D56 §10); so does a branch that discards the point it was asked from
                 // (HIS-210, HIS-187: assumptions are conditions, the request a move at the tip of its line; owner 2026-12-12)
                 if (row.request != null) {
                     val concession = event.engine?.steps.orEmpty().any { it.input is Input.Concede }
-                    val gone = if (result.discarded != null) MainLine.after(history, head, event.parentId).orEmpty().map { it.id }.toSet() else emptySet()
-                    val heads = seats.associate { PlayerId(it.account.toString()) to it.head }
-                    val discarded = Acceptance.requestDiscarded(row.request, heads, gone)
+                    val discarded = went != null
                     org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info(
                         "Undo request by {} to {} in play {} {} by {}'s event {} on {}: {}", row.request.by, row.request.target, play,
                         if (concession || discarded) "cleared" else "kept", author, event.id, event.parentId,
@@ -493,7 +499,8 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
      * ("requestNeeded"). The events after the target are deleted (popped off the main line: nothing is added for the
      * rewind itself); a new line is due (the line counter moves on; the next event made there starts it with its
      * reshuffle, [Rewind.lineDue]); the other player's table-only events that may stand are added again after it while
-     * they apply, the first starting the line; local heads past the target move to the new head.
+     * they apply, the first starting the line; local heads past the target move to the new head. Where only their own answer at
+     * an assumption goes, the line it had left stands again after it (HIS-297, [standsAgain]).
      */
     fun rewind(sql: DSLContext, play: UUID, account: UUID, target: String, live: (UUID) -> Boolean, approved: Boolean = false,
         passes: Boolean = false, reshuffle: Boolean = true, branch: Boolean = false, opens: EngineRewindRequest? = null): Outcome? {
@@ -519,10 +526,24 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
             after.size - judged.size, branchAt.id, branchAt.assumed?.input, judged.size)
         val warm = take(play)
         val model = if (warm == null) history.stateAt(target) else history.move(warm.model, warm.at, target)
+        if (!approved && !branch && Rewind.madeAlready(model, target, after, seats.firstOrNull { it.account == account }?.head, row.lines)) {
+            org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info("Rewind of play {} to {} by {} refused: they stand there since an undo of theirs, " +
+                "the {} event(s) after it are the line it brought back (line {} due)", play, target, account, after.size, row.lines)
+            keepWarm(play, history, LiveState(target, model), head)
+            throw Refusal("noChange")
+        }
         if (!approved) Rewind.judge(model.copy(), target, judged, me, seats.filter { it.account != account }.map { it.head }, passes,
             seats.firstOrNull { it.account == account }?.head)
             .also { org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info("Rewind of play {} to {} by {} judged: {}", play, target, account, it.why) }
             .reason?.let { keepWarm(play, history, LiveState(target, model), head); throw Refusal("requestNeeded") }
+        if (branchAt == null && !branch) store.discardedBy(after.map { it.id }).takeIf { it.isNotEmpty() }?.let { left ->
+            when (val line = Rewind.standsAgain(model.copy(), after, me) { left[it] }) {
+                is Rewind.Left.Again -> return standsAgain(sql, play, history, store, account, target, after, line, model, row, seats, live, reshuffle)
+                is Rewind.Left.Away -> org.slf4j.LoggerFactory.getLogger(EngineGames::class.java).info(
+                    "Rewind of play {} to {} by {}: the line up to {} that an answer had left stays away: {}", play, target, account, line.head, line.why)
+                null -> {}
+            }
+        }
         store.delete(after.map { it.id })
         // A new line (§9), kept as the line counter: no event of the rewind's own (owner's rule 2026-11-04); [branch]: a
         // branch's (HIS-194, HIS-042: its reshuffle follows "Reshuffle libraries on branch")
@@ -554,6 +575,64 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         if (approved || row.request != null) clearRequest(sql, play)
         opens?.let { openRequest(sql, play, it) }
         return refresh(sql, play, history, LiveState(newHead, model), events, live, target = target, rewoundBy = account.toString())
+    }
+
+    /**
+     * HIS-297 (owner, 2026-12-24): [account]'s rewind to [target] takes back only their own answer at an assumption about them, with what came of it
+     * ([Rewind.standsAgain]: [left] of the events [after] the target): those events are deleted, and the line the answer had left is the main line again as it
+     * was, its last event the head. The next event made there starts a new line, as after any undo. Another player's table-only events since the
+     * answer are made again at that head, and an undo request of theirs that went with the line (HIS-210) is open again. [account] stands at [target];
+     * another player at their own last event of the line ([Rewind.standsAt]), nothing having happened for them, but where they were shown the
+     * answer their device shows it taken back first (HIS-108). [model]: the state at [target], used up. Logged in full.
+     */
+    private fun standsAgain(sql: DSLContext, play: UUID, history: GameHistory, store: EngineHistoryStore, account: UUID, target: String,
+        after: List<GameEvent>, left: Rewind.Left.Again, model: GameModel, row: PlayRow, seats: List<SeatRow>, live: (UUID) -> Boolean,
+        reshuffle: Boolean): Outcome {
+        val log = org.slf4j.LoggerFactory.getLogger(EngineGames::class.java)
+        val stays = after.take(left.at)
+        val gone = after.drop(left.at)
+        val base = stays.lastOrNull()?.id ?: target
+        val old = checkNotNull(MainLine.after(history, left.head, base)?.takeIf { it.isNotEmpty() }) { "The line up to ${left.head} doesn't follow $base" }
+        val asked = store.requestLeft(gone.first().id)
+        store.delete(gone.map { it.id })
+        val line = row.lines + 1
+        sql.update(ENGINE_PLAY).set(ENGINE_PLAY.LINES, line).set(ENGINE_PLAY.LINE_BRANCH, false).where(ENGINE_PLAY.PLAY_ID.eq(play)).execute()
+        val state = history.move(model, target, left.head)
+        store.raise(left.head)
+        val kept = Rewind.again(state, left.head, gone, PlayerId(account.toString()), line, { UUID.randomUUID().toString() }, reshuffle = reshuffle, dropped = { event, why ->
+            log.info("Rewind of play {} to {} by {}: {}'s table-only event {} doesn't stand: {}", play, target, account, event.author, event.id, why)
+        }) { event -> store.append(history, event, UUID.fromString(event.author), state) }
+        val events = stays + old + kept
+        val newHead = kept.lastOrNull()?.id ?: left.head
+        log.info("Rewind of play {} to {} by {}: their answer {} and {} event(s) after it taken back; the line of {} event(s) it had left after {} stands again " +
+            "up to {}, {} table-only event(s) made again after it, line {} due ({})", play, target, account, gone.first().id, gone.size - 1, old.size, base, left.head,
+            kept.size, line, if (reshuffle) "reshuffling the libraries" else "the libraries kept: the game's switch is off")
+        for (seat in seats) {
+            if (seat.account == account) { setHead(sql, play, account, target); continue }
+            // HIS-210: their undo request, open again below, is where their local head is: that is where they asked from. Where the answer had left the line it would hold
+            // the other player at the very decision they are at again
+            val asks = asked?.by == seat.account.toString()
+            // HIS-108, as for any undo: what they were shown of what goes stays with their seat
+            val seen = if (asks) emptyList() else gone.take(gone.indexOfFirst { it.id == seat.head } + 1)
+            val shows = seen.isNotEmpty() && seen.size <= MAX_TAKEN_BACK
+            val to = Rewind.standsAt(PlayerId(seat.account.toString()), seat.takenBackFrom ?: seat.head, base, events)
+            if (shows) undone(sql, play, seat.account, base, account, seen.map(store.codec::encodeEvent)) else setHead(sql, play, seat.account, to)
+            log.info("Rewind of play {} to {} by {}: {}'s local head {} → {}{}", play, target, account, seat.account, seat.takenBackFrom ?: seat.head, if (shows) base else to, when {
+                shows -> " (the undo to show first, ${seen.size} event(s) of it seen; then $to)"
+                asks -> " (where their undo request was asked from; the undo isn't shown first)"
+                else -> ""
+            })
+        }
+        clearRequest(sql, play)
+        if (asked != null) {
+            openRequest(sql, play, asked)
+            log.info("Rewind of play {} to {} by {}: the undo request by {} to {} that had gone with the line is open again", play, target, account, asked.by, asked.target)
+        }
+        // A repeat of a macro is over a thousand events: more than a revision is meant to carry is read from the game's head instead
+        val size = events.sumOf { store.codec.encodeEvent(it).length.toLong() }
+        if (size > lineSent) log.info("Rewind of play {} to {} by {}: the line standing again ({} events, {} characters) isn't sent, the devices load the game again",
+            play, target, account, events.size, size)
+        return refresh(sql, play, history, LiveState(newHead, state), events, live, target = target, rewoundBy = account.toString(), reload = size > lineSent, stands = true)
     }
 
     /**
@@ -778,7 +857,7 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
      */
     private fun refresh(sql: DSLContext, play: UUID, history: GameHistory, state: LiveState, events: List<GameEvent>, live: (UUID) -> Boolean,
         target: String? = null, confirmed: String? = null, branched: Boolean = false, rewoundBy: String? = null, only: UUID? = null,
-        alias: Pair<String, String>? = null, steppedBack: String? = null): Outcome {
+        alias: Pair<String, String>? = null, steppedBack: String? = null, reload: Boolean = false, stands: Boolean = false): Outcome {
         val head = state.at
         val seats = seats(sql, play)
         val row = playRow(sql, play)
@@ -865,7 +944,7 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
         val ended = result != null && (conceded != null || agreed ||
             seats.all { PlayerId(it.account.toString()) in table.resultOks })
         val agreement = if (ended && conceded == null) agreement(history, head) else null
-        return Outcome(play, events.map(history.codec::encodeEvent), state, target, confirmed, ended,
+        return Outcome(play, if (reload) emptyList() else events.map(history.codec::encodeEvent), state, target, confirmed, ended,
             seats.associate { it.account.toString() to it.head }, moves, newStops, row.request, row.lines, stopTimes, activity,
             history.store as? EngineHistoryStore, branched,
             if (ended) record(result, conceded, agreement?.first, seats.map { it.account.toString() }) else null,
@@ -878,7 +957,7 @@ internal class EngineGames(private val capacity: Int = warmCapacity()) {
             seats.associate { it.account.toString() to it.settings.mode },
             seats.associate { it.account.toString() to it.settings.assume },
             if (ended) MatchFacts.of(engine, result, conceded, agreement, mulligans) else null, alias, row.lineBranch,
-            seats.associate { it.account.toString() to it.settings.autoplay }, steppedBack)
+            seats.associate { it.account.toString() to it.settings.autoplay }, steppedBack, reload, stands)
     }
 
     /** Each player's mulligans taken in the opening (CR 103.5), from the engine's log of this and last turn. */

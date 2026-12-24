@@ -174,17 +174,18 @@ internal object Effects {
                 var removed = 0
                 // rna chunk 07a: "remove any number of +1/+1 counters from among creatures you control": that many in all, the effect's controller
                 // picking each counter where there is a choice (CR 608.2d), as many as there are when fewer (CR 609.3)
+                val counted = arcanum.engine.casting.CounterCosts.counted(effect.amount)
                 if (effect.distributed) {
                     val ids = onBattlefield(scope, effect.objects)
                     val available = ids.sumOf { id -> act.state.objOrThrow(id).counters.filter { effect.kind == null || it.kind == effect.kind }.sumOf { maxOf(it.count, 0) } }
                     removed = Actions.removeChosenCountersAmong(act, scope.you, scope.self, ids, minOf(scope.value(effect.amount), available), distributed = true,
-                        kind = effect.kind)
+                        kind = effect.kind, counted = counted)
                     effect.bind?.let { scope.bind(it, NamedValue.Number(removed)) }
                     return
                 }
                 scope.objects(effect.objects).distinct().filter { act.state.obj(it) != null }.forEach { id ->
                     // CR 608.2d: of no named kind, the effect's controller chooses which counters (mh3 chunk 11, mom)
-                    removed += Actions.removeChosenCounters(act, scope.you, scope.self, id, effect.kind, scope.value(effect.amount))
+                    removed += Actions.removeChosenCounters(act, scope.you, scope.self, id, effect.kind, scope.value(effect.amount), counted = counted)
                 }
                 // mh3 chunk 12: a player's counters ("… from another target permanent or opponent"), of a kind the effect's controller chooses
                 // when they have several (CR 122.1, 608.2d)
@@ -198,9 +199,10 @@ internal object Effects {
                     repeat(scope.value(effect.amount)) {
                         val have = act.state.player(p).counters.filter { it.count > 0 && (effect.kind == null || it.kind == effect.kind) }.map { it.kind }
                         if (have.isEmpty()) return@forEach
-                        val kind = if (have.size == 1) have.single() else {
+                        val chooser = cause?.controller ?: act.state.turn.active
+                        val kind = if (have.size == 1 && !(effect.kind == null && counted && act.asksEvery(chooser))) have.single() else {
                             val labels = have.map { counterLabel(it) }
-                            have[labels.indexOf(act.chooseOption(cause?.controller ?: act.state.turn.active, null, labels,
+                            have[labels.indexOf(act.chooseOption(chooser, null, labels,
                                 text = "Choose the kind of counter to remove")).coerceAtLeast(0)]
                         }
                         removed += Actions.removeCounters(act, TargetRef.Player(p), kind, 1)
@@ -425,7 +427,7 @@ internal object Effects {
                             val have = act.state.objOrThrow(from).counters(k)
                             val laterHave = kinds.drop(i + 1).sumOf { act.state.objOrThrow(from).counters(it) }
                             val min = (atLeast - moved - laterHave).coerceIn(0, have)
-                            val n = if (have == min) have else act.chooseNumber(cause?.controller ?: act.state.turn.active, cause?.source, min, have)
+                            val n = act.chooseNumber(cause?.controller ?: act.state.turn.active, cause?.source, min, have)
                             if (n > 0) {
                                 val removed = Actions.removeCounters(act, TargetRef.Object(from), k, n)
                                 Actions.putCounters(act, cause, TargetRef.Object(to), k, removed)
@@ -615,8 +617,7 @@ internal object Effects {
                     val locked = arcanum.engine.room.Rooms.locked(act.view()[id])
                     val door = effect.door?.takeIf { it in locked } ?: when (locked.size) {
                         0 -> null
-                        1 -> if (effect.door == null) locked.single() else null
-                        else -> chooseDoor(scope, effect.chooser, id, locked, "Unlock which door?")
+                        else -> if (effect.door == null) chooseDoor(scope, effect.chooser, id, locked, "Unlock which door?") else null
                     } ?: return@filter false
                     arcanum.engine.room.Rooms.unlock(act, id, door, scope.players(effect.chooser).firstOrNull())
                     true
@@ -628,11 +629,8 @@ internal object Effects {
                 val o = act.state.objOrThrow(id)
                 if (!arcanum.engine.room.Rooms.isRoom(act.view()[id]?.copiable)) return@forEach
                 val open = listOf(arcanum.api.Door.Left, arcanum.api.Door.Right).filter { arcanum.engine.room.Rooms.unlocked(o, it) }
-                val door = when (open.size) {
-                    0 -> return@forEach
-                    1 -> open.single()
-                    else -> chooseDoor(scope, effect.chooser, id, open, "Lock which door?")
-                }
+                if (open.isEmpty()) return@forEach
+                val door = chooseDoor(scope, effect.chooser, id, open, "Lock which door?")
                 arcanum.engine.room.Rooms.lock(act, id, door)
             }
             // The counters [of] has (as it last existed), each kind and number, put on each object
@@ -1052,7 +1050,7 @@ internal object Effects {
      * planeswalker a defending player controls or a battle one protects (asked only when there is more than one, any number of players). */
     internal fun chosenAttackTarget(act: arcanum.engine.action.Act, player: PlayerId, source: ObjectId?): TargetRef? {
         val options = arcanum.engine.combat.CombatRules.attackTargets(arcanum.engine.casting.Snapshot(act.state), player)
-        return if (options.size <= 1) options.firstOrNull() else act.chooseTargets(player, source, ATTACKING_SLOT, options, 1, 1).single()
+        return act.chooseOne(player, source, ATTACKING_SLOT, options)
     }
 
     /** The [arcanum.engine.decision.Decision.Targets] slot of [chosenAttackTarget]. */
@@ -1078,7 +1076,7 @@ internal object Effects {
                     is TargetRef.Object -> act.controllerOf(ref.id) in players &&
                         act.view()[ref.id]?.characteristics?.isType(CardType.Planeswalker) == true
                 } }
-            if (options.size <= 1) options.firstOrNull() else act.chooseTargets(attacker, scope.self, ATTACKING_SLOT, options, 1, 1).single()
+            act.chooseOne(attacker, scope.self, ATTACKING_SLOT, options)
         }
     }
 
@@ -1608,7 +1606,7 @@ internal object Effects {
                 if (kind.combination && kind.different) mutableListOf<Color>().also { chosen ->
                     repeat(minOf(amount, among.size)) { chosen += act.chooseColor(player, scope.self, among - chosen.toSet()) } }
                 else if (kind.combination) List(amount) { act.chooseColor(player, scope.self, among) }
-                else act.chooseColor(player, scope.self, among).let { c -> List(amount) { c } }
+                else (if (among.size == 1 && arcanum.engine.mana.Mana.colorSaid(kind)) among.single() else act.chooseColor(player, scope.self, among)).let { c -> List(amount) { c } }
             }
             is ManaKind.SameAsProduced, is ManaKind.AsCouldProduce -> {
                 val amount = e.value(if (kind is ManaKind.SameAsProduced) kind.amount else (kind as ManaKind.AsCouldProduce).amount)
@@ -2008,7 +2006,7 @@ internal object Effects {
                 Targeting.legal(act, s, fixed, item.controller, item.source, item.names, item, item.targetPlayers[slot]?.getOrNull(i)) }.map { slot to it }
         }
         val refs = places.map { (slot, i) -> item.targets[slot]!![i] }.distinct()
-        val ref = if (refs.size <= 1) refs.firstOrNull() ?: return item.targets else act.chooseTargets(chooser, id, CHANGED_TARGET_SLOT, refs, 1, 1).single()
+        val ref = act.chooseOne(chooser, id, CHANGED_TARGET_SLOT, refs) ?: return item.targets
         // The same object targeted in several places: the first of them (one change either way)
         val (slot, i) = places.first { (slot, i) -> item.targets[slot]!![i] == ref }
         return replaced(slot, i)
@@ -2562,7 +2560,7 @@ internal object Effects {
         val act = scope.act
         val top = act.state.player(player).library.take(2)
         act.show(player, top)
-        val chosen = if (top.size <= 1) top else act.chooseObjects(player, scope.self, top, 1, 1, "Manifest which card?")
+        val chosen = act.chooseObjects(player, scope.self, top, 1, 1, "Manifest which card?")
         val moved = if (chosen.isEmpty()) emptyMap() else Actions.move(act, scope.cause, chosen.map {
             PlannedMove(it, Zone.Battlefield, controller = player, faceDown = true)
         })

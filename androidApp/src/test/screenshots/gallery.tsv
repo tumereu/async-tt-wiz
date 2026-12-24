@@ -682,3 +682,7 @@ number	item	screenshot	catalog	decisions	sequence
 1082	A response there: the repeating player's bar says in which round	macros/other-player/responded.png	STK-252 HIS-279		Macros: the other player's repeat
 1083	The other player's repeat in landscape	macros/other-player/told-landscape.png	HIS-279 STK-044		Macros: the other player's repeat
 1084	The other player's repeat on the desktop table	macros/other-player/told-desktop.png	HIS-279 WEB-019		Macros: the other player's repeat
+1085	Recording a macro: the response mode is Control and can't be changed; holding its cell says why	macros/mode-while-recording.png	STK-277 TRN-059
+1086	Stopped before saying what a choice means: the review asks it at its step	macros/review-to-say.png	STK-249		Macros: a choice still to be said
+1087	That review closed: the macro kept, its line saying a choice is still to be said	macros/list-to-say.png	STK-250		Macros: a choice still to be said
+1088	The other player's response and its round dealt with: the rounds left offered	macros/rest.png	STK-282 STK-252

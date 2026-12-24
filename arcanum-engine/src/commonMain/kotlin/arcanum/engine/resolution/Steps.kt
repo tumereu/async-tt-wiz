@@ -402,7 +402,7 @@ internal object Steps {
     private fun choose(scope: Scope, step: Step.Choose, sacrificing: Boolean = false) {
         val act = scope.act
         // inr sweep: "an opponent chooses" with several opponents: the controller picks which one chooses (CR 102.3), not the first
-        val chooser = scope.players(step.chooser).let { all -> act.choosePlayer(scope.you, scope.self, all) } ?: return
+        val chooser = scope.players(step.chooser).let { all -> act.whoChooses(scope.you, scope.self, all) } ?: return
         val e = scope.eval()
         val source = scope.self
         // 6QKG9L: a secret choice's decision says so (Pending.secret), so a host shows its answer only to who knows it
@@ -556,7 +556,7 @@ internal object Steps {
             var payable = false
             chosenCost(scope, step) { hidden = Costs.hiddenDecides(scope, payer, cost); payable = Costs.canPay(scope, payer, cost) }
             when {
-                !payable -> PayOutcome.CouldNotPay.also { act.cannotPay(payer, scope.self, text, cost, hidden) }
+                !payable -> PayOutcome.CouldNotPay.also { act.cannotPay(payer, scope.self, text, cost, hidden, may = !step.mandatory) }
                 !step.mandatory && !act.yesNo(payer, scope.self, text, cost) -> PayOutcome.Declined
                 else -> { withActor(scope, payer) { chosenCost(scope, step) { Costs.pay(scope, payer, cost) } }; PayOutcome.Paid }
             }

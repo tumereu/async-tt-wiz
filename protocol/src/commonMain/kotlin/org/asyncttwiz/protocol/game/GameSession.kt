@@ -1,5 +1,6 @@
 package org.asyncttwiz.protocol.game
 
+import arcanum.engine.change.Change
 import arcanum.engine.input.Input
 import arcanum.engine.state.GameState
 import arcanum.engine.state.PlayerId
@@ -134,7 +135,18 @@ class GameSession(base: GameModel, baseId: String, events: List<GameEvent>, loca
 
     /** Ends the draft: it becomes a pending event, and the submission to send for it. A branch discards the buffered
      * events (they are the line it replaces). */
-    fun send(): Submission = Submission.of(sendEvent())
+    fun send(): Submission = submission(sendEvent())
+
+    /**
+     * What to send for [event], the last of the [pending] ones or one made beside them: with whether its author is asked every choice also where an event still waiting before it
+     * said that ([GameEvent.everyChoice]), or one there leaves them asked: the server may take another player's same event in the place of that one ([Acceptance.Confirmed.alias]), which says
+     * nothing of it, or ends it where it starts a line. Where the state has it already it changes nothing ([arcanum.engine.Host.askEveryChoice]).
+     */
+    fun submission(event: GameEvent): Submission = Submission.of(event).let { own ->
+        val before = waiting.takeWhile { it.id != event.id }
+        if (own.everyChoice != null || own.acts.none { it is Act.Perform } || before.isEmpty()) own
+        else own.copy(everyChoice = before.lastOrNull { it.everyChoice != null }?.everyChoice ?: true.takeIf { me in model.engine.askedEveryChoice })
+    }
 
     /** [send], returning the event made. */
     fun sendEvent(): GameEvent {
@@ -298,7 +310,8 @@ class GameSession(base: GameModel, baseId: String, events: List<GameEvent>, loca
      * pending event as the duplicate and takes the events made on it on [event]). It takes the pending event's place:
      * shown, with the board, the later pending events and the open draft as they are (nothing taken back or made
      * again); the next pending event, or the draft, is now made on it. Null when it isn't such an event, or when its
-     * changes differ from the pending event's after all (then it is dropped as any event on [head] drops them).
+     * changes differ from the pending event's after all (then it is dropped as any event on [head] drops them). All they may differ
+     * in is which players are asked every choice from it on (STK-277: each says that only of themselves).
      */
     private fun adopt(event: GameEvent): Received.Adopted? {
         val mine = waiting.firstOrNull() ?: return null
@@ -308,14 +321,47 @@ class GameSession(base: GameModel, baseId: String, events: List<GameEvent>, loca
         // Their assumption of the player's own first input, or the player's assumption of their own first input
         val crossed = (theirs != null && own == null && theirs.assumedBy != me) || (theirs == null && own?.assumedBy == me)
         if (!crossed || !Acceptance.duplicate(Submission.of(mine), event)) return null
-        if (event.engine?.timestampBefore != mine.engine?.timestampBefore || event.engine?.changes != mine.engine?.changes ||
-            event.table != mine.table) return null
+        fun rest(e: GameEvent) = e.engine?.changes.orEmpty().filterNot { it is Change.AskedEveryChoice }
+        if (event.engine?.timestampBefore != mine.engine?.timestampBefore || rest(event) != rest(mine) || event.table != mine.table) return null
         waiting.removeAt(0)
         line += event
         shown++
         if (waiting.isNotEmpty()) waiting[0] = waiting[0].copy(parentId = event.id)
         else draft?.let { it.parentId = event.id; draftAt = event.id }
+        askedAsIn(event, mine)
         return Received.Adopted(mine)
+    }
+
+    /**
+     * [event] took the place of the device's [mine] ([adopt]): who is asked every choice from here on is as [event] left it. What [mine] said of the player themselves the next of
+     * the events made on it says now, as the server makes that one ([submission]); with none there to say it, the state goes back and their next event says it.
+     */
+    private fun askedAsIn(event: GameEvent, mine: GameEvent) {
+        fun said(e: GameEvent) = e.engine?.changes.orEmpty().filterIsInstance<Change.AskedEveryChoice>().associateBy { it.player }
+        val was = said(mine)
+        val now = said(event)
+        for (player in was.keys + now.keys) {
+            // Both were made on the same state
+            val before = (was[player] ?: now.getValue(player)).before
+            val after = was[player]?.after ?: before
+            val theirs = now[player]?.after ?: before
+            if (after == theirs) continue
+            val change = Change.AskedEveryChoice(player, before = theirs, after = after)
+            if (player == me && sayNext(change)) continue
+            draft?.forgetKept()
+            model.changing()
+            model.engine.apply(change.inverse())
+        }
+    }
+
+    /** The first of the [pending] events that can, else the open draft, says [said] ([saying]): the state after them stays as it is. */
+    private fun sayNext(said: Change.AskedEveryChoice): Boolean {
+        for ((i, event) in waiting.withIndex()) {
+            val part = event.engine ?: continue
+            waiting[i] = event.copy(engine = part.copy(steps = saying(part.steps, said) ?: continue))
+            return true
+        }
+        return draft?.say(said) == true
     }
 
     /** What [reapplied] did: [takenBack] are the old line's events the player had been shown and that weren't made again
@@ -392,6 +438,10 @@ class GameSession(base: GameModel, baseId: String, events: List<GameEvent>, loca
 
     /** The server made the player's own undos shown here ([undoLocally]): what they took back is gone there too. */
     fun undone() = ghosts.clear()
+
+    /** HIS-297: [events], a line that stands again after an undo of the player's own, which they went back past meanwhile: they are ghosts as what
+     * that further undo took back is, until the server's rewind for it comes. */
+    fun ignore(events: List<GameEvent>) { events.mapTo(ghosts) { it.id } }
 
     /** Cuts the line to its first [keep] events, the model going back when it showed more: null when it can't exactly. */
     private fun cut(keep: Int): Received.Changed? {

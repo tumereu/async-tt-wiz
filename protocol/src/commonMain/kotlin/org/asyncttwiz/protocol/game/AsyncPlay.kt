@@ -35,7 +35,7 @@ object NextStop {
             // are told of it; the points after it aren't named here: whoever has got past the first is at the table, and up to
             // 200 rounds of them would be worked out again after every event
             if (input != null && step.assumedBy != player && aboutPlayer(model.engine, input, step.assumedBy, player) &&
-                (event.macro?.first ?: stopsAt(model.engine, input, player, mode))) return Stop(at, event.id)
+                (event.macro?.first ?: stopsAt(model.engine, input, player, Stops.mode(model.engine, player, mode)))) return Stop(at, event.id)
             model.apply(event)
             at = event.id
             if (Engine.result(model.engine) != null && player !in model.table.resultOks) return Stop(at, null)
@@ -264,7 +264,7 @@ object Rewind {
                     if (after.any { it.input != null }) {
                         val state = model.engine.deepCopy()
                         engine.steps.take(first + 1).forEach { step -> step.changes.forEach { state.apply(it) } }
-                        othersInput(state, EnginePart(engine.timestampBefore, after))?.let {
+                        othersInput(state, EnginePart(engine.timestampBefore, after), player)?.let {
                             return request("otherPlayersInput", event, "their ${it.toString().substringBefore('(')} after their guess about you")
                         }
                         if (passes && after.any { (it.input as? Input.PassPriority)?.player.let { p -> p != null && p != player } })
@@ -272,8 +272,8 @@ object Rewind {
                     }
                 }
                 // Owner problem report VXSGKH: their passes (tapped, by their device, assumed and confirmed) never count
-                else if (othersInput(model.engine, engine) != null) {
-                    val input = othersInput(model.engine, engine)
+                else if (othersInput(model.engine, engine, player) != null) {
+                    val input = othersInput(model.engine, engine, player)
                     return request("otherPlayersInput", event, "their ${input.toString().substringBefore('(')}")
                 }
                 // HIS-232: their assumption of your own pass (every pass in it yours) is your pass, not theirs
@@ -330,9 +330,9 @@ object Rewind {
     /**
      * The first input of another player's [engine] part, made on [before], that is neither a pass ([Input.PassPriority],
      * whoever's) nor the host's answer to a random decision (no player's choice; [judge] takes its result as something
-     * shown), or null: the part is only passes.
+     * shown) nor the only answer to a question of [player]'s own, which any device gives while they are on Quick (SYS-063), or null: the part is only passes.
      */
-    private fun othersInput(before: GameState, engine: EnginePart): Input? {
+    private fun othersInput(before: GameState, engine: EnginePart, player: PlayerId): Input? {
         val inputs = engine.steps.mapNotNull { it.input }
         inputs.firstOrNull { it !is Input.PassPriority && it !is Input.Answer }?.let { return it }
         if (inputs.none { it is Input.Answer }) return null
@@ -340,13 +340,72 @@ object Rewind {
         for (step in engine.steps) {
             val input = step.input
             if (input is Input.Answer) {
-                val d = state.pending?.decision
-                if (d !is arcanum.engine.decision.Decision.Random || d.id != input.decision) return input
+                val d = state.pending?.decision?.takeIf { it.id == input.decision } ?: return input
+                val theirs = step.assumedBy == null && Host.decider(state, d.player) == player
+                if (d !is arcanum.engine.decision.Decision.Random && !theirs) return input
             }
             step.changes.forEach { state.apply(it) }
         }
         return null
     }
+
+    /** HIS-297: what becomes of a line an answer among the events a rewind takes back had left ([standsAgain]). */
+    sealed interface Left {
+        /** The line that ended at [head] stands again: the event at [at] of those after the target left it. */
+        data class Again(val at: Int, val head: String) : Left
+        /** It stays away, for [why]. */
+        data class Away(val head: String, val why: String) : Left
+    }
+
+    /**
+     * HIS-297 (owner, 2026-12-24): whether [player]'s rewind to the point [model] is at (used up) takes back only their own answer at an
+     * assumption about them and what came of it, so that the line it left stands again: the events after the target are then those up to the
+     * answer, on that line too, and the line's own. [after]: the main line's events after the target; [left]: the last event of the line the
+     * branch of an event discarded ([Acceptance.Accepted.discarded]), null for any other event. Something else happened where, up to the
+     * answer, there is anything but other players' passes (the player's own, assumed), or where, after it, another player did more than pass or
+     * arrange cards. Null: nothing after the target had left a line.
+     */
+    fun standsAgain(model: GameModel, after: List<GameEvent>, player: PlayerId, left: (String) -> String?): Left? {
+        val at = after.indexOfFirst { left(it.id) != null }.takeIf { it >= 0 } ?: return null
+        val answer = after[at]
+        val head = left(answer.id) ?: return null
+        fun away(why: String) = Left.Away(head, why)
+        if (answer.author != player.value) return away("${answer.author.take(8)}'s answer ${answer.id.take(8)} left it")
+        // The opening's answers make the line again instead ([reapplies])
+        if (model.engine.turn.number == 0) return away("in the opening")
+        for ((i, event) in after.withIndex()) {
+            if (event.author == player.value) {
+                if (i < at) return away("their own ${event.id.take(8)} before the answer ${answer.id.take(8)} goes too")
+            } else event.engine?.let { othersInput(model.engine, it, player) }?.let { input ->
+                return away("${event.author.take(8)}'s ${input.toString().substringBefore('(')} (${event.id.take(8)}) " +
+                    (if (i < at) "before the answer goes too" else "came after the answer"))
+            }
+            model.apply(event)
+        }
+        return Left.Again(at, head)
+    }
+
+    /**
+     * HIS-297: whether an undo to [target] is one its player made already, asked for twice (a second tap before the first's effect was shown): their local head [own] is at
+     * the target, and the first event [after] it is older than the last time the game went back ([lines], the line counter), so it is of the line that undo
+     * brought back. Nothing of theirs is there to take back, only the other player's moves. [model]: the state at [target].
+     */
+    fun madeAlready(model: GameModel, target: String, after: List<GameEvent>, own: String?, lines: Int): Boolean =
+        own == target && after.isNotEmpty() && (after.first().startsLine ?: model.table.line.number) < lines
+
+    /** HIS-297: where [player] stands once the line of [events] after [base] stands again, their local head having been [head]: at their own last event of
+     * it, as they made it before the answer that left it, or where they were when that is further on; [base] where neither is on it. */
+    fun standsAt(player: PlayerId, head: String, base: String, events: List<GameEvent>): String =
+        events.getOrNull(maxOf(events.indexOfLast { it.author == player.value }, events.indexOfFirst { it.id == head }))?.id ?: base
+
+    /** HIS-297: how many events the line standing again after a rewind ([events], after its target) begins with that a device had there already
+     * ([line]): those up to the answer the rewind took back, which stay as they are. */
+    fun shared(line: List<GameEvent>, events: List<GameEvent>): Int = line.zip(events).takeWhile { (had, now) -> had.id == now.id }.size
+
+    /** HIS-297: whether [events], those a rewind left after its target, are a line that stands again ([standsAgain]): it holds inputs, where any
+     * other rewind keeps only table changes ([again]) or makes events anew ([GameEvent.carriedFrom], HIS-115). */
+    fun standsAgain(events: List<GameEvent>): Boolean =
+        events.none { it.carriedFrom != null } && events.any { e -> e.engine?.steps.orEmpty().any { it.input != null } }
 
     /**
      * HIS-042 (owner 2026-11-19, playtest N4): the players whose library cards the inputs of [events] (the events a rewind

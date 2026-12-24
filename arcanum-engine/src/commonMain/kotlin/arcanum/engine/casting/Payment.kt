@@ -89,6 +89,12 @@ internal object Payment {
         }
     }
 
+    /** [finish] for a spell cast while something else resolves (CR 608.2g): what paying asks (which of two replacements applies to a creature sacrificed for it, CR 616.1) is asked by that,
+     * by [act], which is redone with the answer as for its other questions (D29). */
+    fun finishWithin(act: Act, c: Continuation.Announcing, uses: List<ManaUse>) {
+        pay(Act(act.recorder, act.asker), c, uses)
+    }
+
     /** [nested]: a mana ability activated while another payment is made (CR 605.3a): it resolves at once and its asks go on [act]. */
     private fun pay(act: Act, c: Continuation.Announcing, uses: List<ManaUse>, nested: Boolean = false, triggered: List<Color> = emptyList()): Progress {
         val recorder = act.recorder
@@ -143,7 +149,7 @@ internal object Payment {
             refuse("Life pays only Phyrexian mana (CR 107.4f) or what an effect lets life pay")
         }
         // CR 601.2g: mana abilities are activated before costs are paid
-        val funds = activateAll(act, player, uses, chosenPool, Mana.needs(cost, lifeFor))
+        val funds = recorder.ownAction { activateAll(act, player, uses, chosenPool, Mana.needs(cost, lifeFor)) }
         val poolNow = recorder.state.player(player).manaPool
         val specials = uses.filterIsInstance<ManaUse.Special>()
         // tla: CR 701.67b: tapping pays only the generic mana of the waterbend cost
@@ -165,7 +171,7 @@ internal object Payment {
             val life = 2 * lifeFor.size
             if (recorder.state.player(player).life < life) refuse("Not enough life to pay $life")
             if (Actions.cantLoseLife(act, player)) refuse("Can't pay life (CR 119.8)") // mh3
-            Actions.payLife(act, Cause(player, null, key = "life:${recorder.state.nextTimestamp()}"), player, life)
+            recorder.ownAction { Actions.payLife(act, Cause(player, null, key = "life:${recorder.state.nextTimestamp()}"), player, life) }
             // CR 702.150a: compleated reads how many Phyrexian symbols of a spell were paid with life
             if (plan.isSpell) recorder.state.obj(plan.itemId)?.let { o ->
                 arcanum.engine.change.Changes.cast(recorder.state, plan.itemId, o.castOrNone.copy(phyrexianPaidWithLife = lifeFor.count { i ->
@@ -206,8 +212,8 @@ internal object Payment {
         if (!Mana.lifeSymbols(recorder.snapshot(), player, cost, spell?.lifeBarred == true).containsAll(lifeFor)) {
             refuse("Life pays only Phyrexian mana (CR 107.4f) or what an effect lets life pay")
         }
-        // CR 605.3a: every payment may use mana abilities, also one a spell or ability asks as it resolves
-        val funds = activateAll(act, player, uses, chosenPool, Mana.needs(cost, lifeFor))
+        // CR 605.3a: every payment may use mana abilities, also one a spell or ability asks as it resolves, which doesn't make what they cost
+        val funds = recorder.ownAction { activateAll(act, player, uses, chosenPool, Mana.needs(cost, lifeFor)) }
         val poolNow = recorder.state.player(player).manaPool
         val board = spell?.let { Plan(recorder.state, it.c).snap } ?: recorder.snapshot()
         val payers = Mana.poolPayers(board, player, spell?.itemId, funds, xCost = xCost, manaFrom = spell?.manaFrom)
@@ -216,7 +222,7 @@ internal object Payment {
             val life = 2 * lifeFor.size
             if (recorder.state.player(player).life < life) refuse("Not enough life to pay $life")
             if (Actions.cantLoseLife(act, player)) refuse("Can't pay life (CR 119.8)") // mh3
-            Actions.payLife(act, Cause(player, null, key = "life:${recorder.state.nextTimestamp()}"), player, life)
+            recorder.ownAction { Actions.payLife(act, Cause(player, null, key = "life:${recorder.state.nextTimestamp()}"), player, life) }
         }
         val usedIndices = used.mapNotNull { (it.use as? ManaUse.Pool)?.index }.toSet()
         if (usedIndices.isNotEmpty()) {
@@ -274,7 +280,7 @@ internal object Payment {
             arcanum.engine.decision.Choices(item = id))
         val queue = use.answers.toMutableList()
         while (true) {
-            val plan = Plan(recorder.state, c)
+            val plan = Plan(recorder.state, c, every = false)
             val q = plan.next() ?: return Readied(c, null)
             plan.blocker(q)?.let { refuse(it) }
             if (q is Question.Pay) return if (Mana.assign(Mana.needs(q.cost), Mana.poolPayers(plan.snap, player, plan.itemId, funds, plan.manaAsAnyColor, xCost = plan.total.hasX, manaFrom = plan.manaFrom)) != null) Readied(c, q.cost) else null

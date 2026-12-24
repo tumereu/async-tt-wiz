@@ -106,7 +106,14 @@ internal sealed interface Question {
  * Stack item as chosen so far (put on a copy of the state, so filters that ask about "this spell" see it), its total
  * cost, and the next question. Recomputed on every call, so answers are read against the same question that was asked.
  */
-internal class Plan(private val base: GameState, val c: Continuation.Announcing) {
+internal class Plan(private val base: GameState, val c: Continuation.Announcing, every: Boolean? = null) {
+    /** Whether a question with a single possible answer is asked too: of a player asked every choice ([GameState.askedEveryChoice]), not for a mana ability
+     * that only pays for something (its answers come with the payment). */
+    val every: Boolean = every ?: base.asksEvery(c.player)
+
+    /** [every], of [who] instead: a player who chooses a target of it for its controller ([Question.Target.chooser]). */
+    fun asksEvery(who: PlayerId): Boolean = if (who == player) every else base.asksEvery(who)
+
     val player: PlayerId = c.player
     val choices = c.choices
     val isSpell = c.what is Announced.Spell
@@ -447,8 +454,9 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
 
     /** How often the optional cost of [inst] was chosen; null while not asked. */
     /** tdm: the spell could be cast now without an additional cost that gives it flash: sorcery timing apart from the spell itself on the
-     * Stack (CR 307.1), or an instant. */
+     * Stack (CR 307.1), or an instant; or one an effect casts, whose timing doesn't matter (CR 608.2g). */
     fun flashWithoutCost(): Boolean {
+        if (byEffect) return true
         val s = base
         val sorceryTime = s.turn.active == player && s.stack.all { it == itemId } &&
             (s.turn.step == arcanum.api.TurnStep.PrecombatMain || s.turn.step == arcanum.api.TurnStep.PostcombatMain)
@@ -888,7 +896,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             }
             // mh3 sweep: which counters a "remove N counters" cost of no one kind takes, once its objects are known (CR 118.3)
             if (part is CostPart.RemoveCounters && part.kind == null)
-                (counterProgress(kp.key, part) as? CounterCosts.Progress.Ask)?.let { return Question.CounterPick(kp.key, it.labels) }
+                (counterProgress(kp.key, part, every && CounterCosts.counted(part.amount)) as? CounterCosts.Progress.Ask)?.let { return Question.CounterPick(kp.key, it.labels) }
             val choice = Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) } ?: return@forEach
             if (choices.names[OBJECTS + kp.key] == null) return Question.Objects(kp.key, choice)
         }
@@ -906,15 +914,15 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     }
 
     /** mh3 sweep: where choosing the counters of [part] (a "remove N counters" cost of no one kind, keyed [key]) stands; null before its
-     * objects are chosen. */
-    fun counterProgress(key: String, part: CostPart.RemoveCounters): CounterCosts.Progress? {
+     * objects are chosen. [every]: a counter that is the only one to pick is asked too. */
+    fun counterProgress(key: String, part: CostPart.RemoveCounters, every: Boolean = false): CounterCosts.Progress? {
         val ids = when (val from = part.from) {
             arcanum.api.CostObjects.Self -> listOf(sourceId)
             is arcanum.api.CostObjects.These -> eval.objects(from.objects)
             is arcanum.api.CostObjects.Choose -> (choices.names[OBJECTS + key] as? NamedValue.Objects)?.ids ?: return null
         }
         val picks = (choices.names[COUNTERS + key] as? NamedValue.Names)?.names.orEmpty()
-        return CounterCosts.progress(snap.state, ids, eval.value(part.amount), part.distributed, picks) { id ->
+        return CounterCosts.progress(snap.state, ids, eval.value(part.amount), part.distributed, picks, every = every) { id ->
             snap.view[id]?.characteristics?.name ?: id.toString()
         }
     }
@@ -1052,6 +1060,40 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         }
     }
 
+    /**
+     * Why a target slot still to come can't have its targets whatever is chosen before it (CR 601.2c), or null: too few are legal, or they can't be chosen together. Only of
+     * slots that read neither the targets of an earlier slot nor a value not announced yet (those are seen as they come, [blocker]), once the modes and the optional
+     * costs are chosen ([next] is past them) and when several slots are left ([blocker] sees a single one).
+     */
+    fun slotWithoutTargets(next: Question?): String? {
+        if (next == null || next.stage == AnnounceStage.Modes) return null
+        val open = targetSlots().filter { it.key !in choices.targets }
+        if (open.size < 2) return null
+        val announced = instructions.announced.all { it in choices.announced } && (!Costs.mentionsX(contributions) || "X" in choices.announced)
+        for (s in open) {
+            if (s.slot.perPlayer != null) continue
+            val reads = written(s)
+            if (!announced && "\"announced\"" in reads || open.any { it.key != s.key && isAboutSlot(reads, it.slot.name) }) continue
+            val q = targetQuestion(s, null) ?: continue
+            if (!arcanum.engine.action.Targeting.possible(s.slot, q.options, q.min, eval)) return "Not enough legal targets for ${s.key}: ${q.options.size} of ${q.min}"
+        }
+        return null
+    }
+
+    /** Whether a target slot still to come may have more to choose from the more is chosen for [q]: it is about the targets of [q]'s slot ("two target artifacts their controllers control"),
+     * or for an optional cost about how many times one was paid. */
+    fun opensLaterSlots(q: Question): Boolean = Targets.slots(instructions, choices.modes).any { s ->
+        s.key !in choices.targets && if (q is Question.Target) s.key != q.slot.key && isAboutSlot(written(s), q.slot.slot.name) else "\"times-paid\"" in written(s)
+    }
+
+    /** What the slot [s] is about, serialized. */
+    private fun written(s: SlotOf): String =
+        kotlinx.serialization.json.Json.encodeToString(arcanum.api.TargetSlot.serializer(), s.slot.copy(name = "", distinctFrom = emptyList()))
+
+    /** Whether the serialized [slot] is about the targets of the slot named [name] ([arcanum.api.Objects.Target], [arcanum.api.Players.Target]), or about whether some slots' are legal
+     * ([arcanum.api.Condition.TargetsLegal]). The name alone says nothing: "creature" is a card type too. */
+    private fun isAboutSlot(slot: String, name: String): Boolean = "\"slot\":\"$name\"" in slot || "\"slots\":[" in slot
+
     /** CR 601.2d: a divided amount with a single target in its slot goes all to that target, without asking. */
     fun wholeShares(): List<arcanum.engine.state.DividedShare> = targetSlots().mapNotNull { slot ->
         val divided = slot.slot.divided ?: return@mapNotNull null
@@ -1117,15 +1159,18 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             // "In any combination of colors": a colour for each mana, else one for all of it
             val combination = (add.mana.kind as? ManaKind.Choose)?.combination == true
             if (choices.names[key] != null && !combination) return@forEachIndexed
-            val yields = Mana.yields(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(Mana.withChosenColors(a, step)))), manaNames())
+            val choosing = Mana.withChosenColors(a, step)
+            val yields = Mana.yields(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(choosing))), manaNames())
             if (combination && chosen.size >= yields.sumOf { it.amount }) return@forEachIndexed
             // thb chunk 07a: an amount that depends on the colour chosen: every colour is offered (CR 605.3b)
-            val offered = Mana.colorsChosenFirst(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(Mana.withChosenColors(a, step)))),
+            val offered = Mana.colorsChosenFirst(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(choosing))),
                 manaNames()) ?: yields.flatMap { it.colors }.filterNotNull().distinct()
             // war chunk 04: "two mana of different colors": a colour chosen for one of them isn't offered again (CR 106.1a)
             val different = (add.mana.kind as? ManaKind.Choose)?.different == true
             val among = if (different) offered - chosen.toSet() else offered
-            if (among.size > 1 || different && chosen.isNotEmpty() && among.size == 1) return Question.ManaColor(key, among)
+            // "Mana of the chosen color" has nothing left to choose
+            val asked = every && !Mana.colorSaid(choosing) || different && chosen.isNotEmpty()
+            if (among.size > 1 || asked && among.size == 1) return Question.ManaColor(key, among)
         }
         return null
     }
@@ -1178,7 +1223,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         is Question.Target -> if (q.slot.slot.atRandom) Decision.Random(id, player, sourceId, arcanum.engine.decision.RandomKind.Die(q.options.size, 1))
             else Decision.Targets(id, q.chooser ?: player, sourceId, q.slot.key + (q.forPlayer?.let { ":$it" } ?: ""), q.options, q.min, q.max)
         is Question.Divide -> Decision.Divide(id, player, sourceId, q.amount, q.among, minEach = 1)
-        is Question.OneOf -> Decision.ChooseOption(id, player, sourceId, q.labels)
+        // CR 118.3, 601.2h: an option that can't be paid isn't one
+        is Question.OneOf -> Decision.ChooseOption(id, player, sourceId, q.labels.filterIndexed { i, _ -> Answers.payable(this, q.part.options[i].parts) })
         is Question.CounterPick -> Decision.ChooseOption(id, player, sourceId, q.labels, "Choose a counter to remove")
         is Question.Objects -> Decision.ChooseObjects(id, player, sourceId, q.choice.options, q.choice.min, q.choice.max, q.choice.text,
             q.choice.total?.let { arcanum.api.Total(it.property, arcanum.api.Value.Fixed(eval.value(it.atLeast)), it.exactly) },

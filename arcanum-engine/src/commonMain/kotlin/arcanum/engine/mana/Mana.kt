@@ -273,6 +273,12 @@ internal object Mana {
         return Step.Do(add.copy(mana = add.mana.copy(kind = kind.copy(colors = among))))
     }
 
+    /** Whether the colour of the mana [step] adds is one said before ("mana of the chosen color"), so nothing is chosen as the mana is made. */
+    fun colorSaid(step: Step): Boolean = (((step as? Step.Do)?.effect as? Effect.AddMana)?.mana?.kind as? ManaKind.Choose)?.let { colorSaid(it) } == true
+
+    fun colorSaid(kind: ManaKind.Choose): Boolean =
+        kind.colors?.let { refs -> refs.isNotEmpty() && refs.all { it is arcanum.api.ColorRef.Chosen || it is arcanum.api.ColorRef.Remembered } } == true
+
     /** thb chunk 07a: what each of [colors] would make when [amount] reads a colour that is chosen as the mana is made and not chosen yet
      * ("an amount of mana of that color equal to your devotion to that color", CR 605.3b, 700.5); null when it reads none. thb sweep: any
      * amount that reads it ("equal to the number of permanents you control of that color"), not only devotion. */

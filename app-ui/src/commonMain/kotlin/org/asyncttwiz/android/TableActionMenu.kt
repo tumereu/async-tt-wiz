@@ -67,7 +67,7 @@ fun TableActionMenu(play: TableBoard, controller: TableActionController, onDismi
     if (reporting) ProblemReportDialog(reportToken) { reporting = false; onDismiss() }
     if (setting && settings != null) GameSettingsPanel(settings.game, settings.accountId, settings.change) { setting = false; onDismiss() }
     if (autoplaying && autoplay != null) AutoplayPanel(play, autoplay.viewer, autoplay) { autoplaying = false; onDismiss() }
-    if (listing && macros != null) MacrosPanel(play, macros.viewer, macros.saved, { m, n -> listing = false; onDismiss(); macros.repeat(m, n) },
+    if (listing && macros != null) MacrosPanel(play, macros.viewer, macros.saved, macros.gone, { m, n -> listing = false; onDismiss(); macros.repeat(m, n) },
         { m -> listing = false; onDismiss(); macros.review(m) }, macros.delete) { listing = false; onDismiss() }
     if (!ending && !conceding && !reporting && !setting && !autoplaying && !listing) TableMenuPanel(onDismiss, width = if (landscape) 776.dp else 400.dp, title = "Table actions") {
         for (row in entries.chunked(if (landscape) 3 else 2)) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

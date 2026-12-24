@@ -6,9 +6,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import org.asyncttwiz.automatum.CardPlays
 import org.asyncttwiz.automatum.ComputedBoard
+import org.asyncttwiz.automatum.ComputedCard
 import org.asyncttwiz.automatum.HandPlays
 import org.asyncttwiz.protocol.CounterColor
 import org.asyncttwiz.protocol.EngineRewindRequest
+import org.asyncttwiz.protocol.PlayCard
 import org.asyncttwiz.protocol.PlayLink
 import org.asyncttwiz.protocol.ProjectionLink
 import org.asyncttwiz.protocol.SubmittedDefinition
@@ -80,6 +82,8 @@ class ShownWire(
     val entries: Map<String, org.asyncttwiz.protocol.game.EntryStep> = emptyMap(),
     /** Macros: the recording, the own repeat and the other player's played back (the app's `EngineGame.Shown.macros`). */
     val macros: org.asyncttwiz.protocol.game.MacroShown? = null,
+    /** The tokens the player's macros name that have left the board (the app's `EngineGame.Shown.macroTokens`). */
+    val macroTokens: List<GoneTokenWire> = emptyList(),
     /** TBL-249: the coins flipped in the events shown lately (the app's `EngineGame.Shown.coins`). */
     val coins: List<CoinWire> = emptyList(),
 ) {
@@ -129,6 +133,10 @@ class TableBoardWire(
         const val SAME_BOARD = 2
     }
 }
+
+/** A token that has left the board as the table last drew it (the app's `GoneToken`), its card data among those the page holds. */
+@Serializable
+class GoneTokenWire(val card: PlayCard, val values: ComputedCard? = null)
 
 /** A transition (the app's `EngineGame.Transition`): whole when new, else [known] (the page has the one of [serial]). */
 @Serializable

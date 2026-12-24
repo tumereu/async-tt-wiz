@@ -3,7 +3,6 @@ package org.asyncttwiz.protocol.game
 import arcanum.api.TurnStep
 import arcanum.api.Zone
 import arcanum.engine.Engine
-import arcanum.engine.cards.Cards
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.decision.Share
@@ -28,245 +27,7 @@ import org.asyncttwiz.protocol.GameAction
  * (owner, 2026-12-12): where a round would wait (Bob's question, remembered or not, a step the information rule holds back) it
  * stops before that round.
  */
-class MacroDeviceTest {
-    private val revenant = Cards.invent("Opal Revenant", "{0}", "Creature — Spirit",
-        "Persist (When this creature dies, if it had no -1/-1 counters on it, return it to the battlefield under its owner's control with a -1/-1 counter on it.)", "2/2")
-    private val altar = Cards.invent("Opal Altar", "{0}", "Artifact", "Sacrifice a creature: You gain 1 life.")
-    private val mender = Cards.invent("Opal Mender", "{0}", "Artifact", "{1}: Remove a -1/-1 counter from target creature.")
-    private val freeMender = Cards.invent("Opal Salvemender", "{0}", "Artifact", "{0}: Remove a -1/-1 counter from target creature.")
-    private val well = Cards.invent("Opal Well", "{0}", "Artifact", "{T}: Add {C}.")
-    private val pup = Cards.invent("Opal Cub", "{0}", "Creature — Dog", "", "1/1")
-    private val witness = Cards.invent("Opal Witness", "{0}", "Enchantment", "Whenever a creature enters, you may gain 1 life.")
-    private val station = Cards.invent("Opal Station", "{0}", "Artifact",
-        "{T}, Sacrifice an artifact: You gain 1 life.\nWhenever an artifact you control enters, you may untap this artifact.")
-    private val recycler = Cards.invent("Opal Recycler", "{0}", "Artifact",
-        "Whenever an artifact you control is put into a graveyard from the battlefield, create a 1/1 colorless Thopter artifact creature token with flying.")
-    private val crane = Cards.invent("Opal Crane", "{0}", "Artifact", "{1}: Return target artifact card from your graveyard to the battlefield.")
-    private val trinket = Cards.invent("Opal Trinket", "{0}", "Artifact", "")
-    private val ruins = Cards.invent("Opal Ruins", null, "Land", "{T}: Add {R}.")
-    private val pit = Cards.invent("Opal Pit", "{0}", "Artifact", "Sacrifice a land: You gain 1 life.")
-    private val excavator = Cards.invent("Opal Excavator", "{0}", "Artifact", "{1}: Return target land card from your graveyard to the battlefield.")
-    private val lens = Cards.invent("Opal Lens", "{0}", "Artifact", "{0}: Target player reveals their hand.")
-    private val snare = Cards.invent("Opal Snare", "{0}", "Instant", "Destroy target artifact.")
-    private val herald = Cards.invent("Opal Herald", "{0}", "Artifact", "{0}: Reveal a card from your hand.")
-    private val ember = Cards.invent("Opal Ember", "{0}", "Artifact", "{0}: Put a +1/+1 counter on target creature.")
-    private val press = Cards.invent("Opal Press", "{0}", "Artifact", "Sacrifice two creatures: You gain 1 life.")
-    private val chime = Cards.invent("Opal Chime", "{0}", "Artifact", "{0}: You gain 1 life.")
-    private val brand = Cards.invent("Opal Brand", "{0}", "Artifact", "{0}: Each opponent loses 4 life.")
-    private val vial = Cards.invent("Opal Vial", "{0}", "Artifact", "{T}, Sacrifice this artifact: You gain 1 life.")
-    private val forge = Cards.invent("Opal Forge", "{0}", "Artifact", "Sacrifice an artifact: You gain 1 life.")
-    private val golem = Cards.invent("Opal Golem", "{0}", "Artifact Creature — Golem", "", "1/1")
-    private val mourner = Cards.invent("Opal Mourner", "{0}", "Enchantment", "Whenever a creature you control dies, you gain 1 life.")
-    private val kiln = Cards.invent("Opal Kiln", "{0}", "Artifact", "Discard a card: You gain 1 life.")
-    private val cradle = Cards.invent("Opal Cradle", "{0}", "Artifact",
-        "{T}: Create a 1/1 colorless Thopter artifact creature token with flying.\nWhenever a creature enters, you may untap this artifact.")
-    private val banner = Cards.invent("Opal Banner", "{0}", "Enchantment", "Whenever a creature you control dies, put a +1/+1 counter on each creature you control.")
-    private val phantom = Cards.invent("Opal Phantom", "{0}", "Creature — Spirit", "You may cast this card from your graveyard.", "1/1")
-    private val lender = Cards.invent("Opal Lender", "{0}", "Artifact", "{0}: Until end of turn, target creature gains \"Sacrifice this creature: You gain 1 life.\"")
-    private val nest = Cards.invent("Opal Nest", "{0}", "Artifact", "{0}: Create two 1/1 green Dog creature tokens.")
-    private val spark = Cards.invent("Opal Spark", "{0}", "Artifact", "{0}: This artifact deals 3 damage divided as you choose among one, two, or three targets.")
-    private val drums = Cards.invent("Opal Drums", "{0}", "Artifact",
-        "{0}: Untap all creatures you control. After this main phase, there is an additional combat phase followed by an additional main phase. Activate only as a sorcery.")
-    private val racer = Cards.invent("Opal Racer", "{0}", "Creature — Dog", "Haste", "1/1")
-    private val gift = Cards.invent("Opal Gift", "{0}", "Artifact", "{0}: Target opponent creates a 1/1 colorless Spirit creature token.")
-    private val tower = Cards.invent("Opal Tower", "{0}", "Artifact", "{33}: You gain 1 life.")
-    private val spring = Cards.invent("Opal Spring", "{0}", "Artifact", "{0}: Untap all nonland permanents you control.")
-    private val keener = Cards.invent("Opal Keener", "{0}", "Creature — Spirit", "Whenever another creature you control dies, you may gain 1 life.", "1/1")
-    private val reaver = Cards.invent("Opal Reaver", "{0}", "Creature — Spirit", "Whenever another creature you control dies, you may draw a card.", "1/1")
-
-    private val rouser = Cards.invent("Opal Rouser", "{0}", "Creature — Dog", "Haste\nWhenever this creature deals combat damage to a player, untap all nonland permanents you control.", "1/1")
-    private val seer = Cards.invent("Opal Seer", "{0}", "Creature — Spirit", "Haste\nWhenever this creature deals combat damage to a player, draw a card.", "1/1")
-    private val chanter = Cards.invent("Opal Chanter", "{0}", "Artifact", "{1}: You gain 1 life.")
-    private val surge = Cards.invent("Opal Surge", "{X}", "Sorcery", "You gain X life.")
-    private val wall = Cards.invent("Opal Wall", "{0}", "Creature — Wall", "Defender, haste", "0/4")
-    private val shade = Cards.invent("Opal Shade", "{0}", "Creature — Spirit",
-        "Persist (When this creature dies, if it had no -1/-1 counters on it, return it to the battlefield under its owner's control with a -1/-1 counter on it.)", "2/2")
-    private val scales = Cards.invent("Opal Scales", "{0}", "Enchantment",
-        "If one or more +1/+1 counters would be put on a creature you control, that many plus one +1/+1 counters are put on it instead.")
-    private val grove = Cards.invent("Opal Grove", "{0}", "Enchantment",
-        "If one or more +1/+1 counters would be put on a creature you control, twice that many +1/+1 counters are put on that creature instead.")
-    private val marshal = Cards.invent("Opal Marshal", "{0}", "Enchantment",
-        "Whenever a Golem you control dies, tap target creature.\nWhenever a Dog you control dies, untap target creature.")
-    private val loaner = Cards.invent("Opal Loaner", "{0}", "Artifact",
-        "{0}: Until end of turn, target creature gains \"{1}, Sacrifice this creature: You gain 1 life.\"")
-    private val swarm = Cards.invent("Opal Swarm", "{0}", "Artifact", "{0}: Create twenty 1/1 green Dog creature tokens. Activate only as a sorcery.")
-    private val cheer = Cards.invent("Opal Cheer", "{0}", "Enchantment", "Whenever a creature you control enters, you gain 1 life.")
-    private val breeder = Cards.invent("Opal Breeder", "{0}", "Enchantment", "Whenever a Dog you control enters, you may create a 1/1 green Dog creature token.")
-    private val ledger = Cards.invent("Opal Ledger", "{0}", "Enchantment", "Whenever you gain life, you may draw a card.")
-    private val demand = Cards.invent("Opal Demand", "{0}", "Sorcery", "Target player discards a card.")
-    private val crucible = Cards.invent("Opal Crucible", "{0}", "Artifact", "Sacrifice a creature: Add {C}.")
-    private val tinker = Cards.invent("Opal Tinker", "{0}", "Artifact Creature — Construct", "Modular 1", "0/0")
-    private val glider = Cards.invent("Opal Glider", "{0}", "Artifact Creature — Thopter", "Flying\nModular 1", "0/0")
-    private val piper = Cards.invent("Opal Piper", "{0}", "Creature — Dog", "Whenever a creature you control dies, put a +1/+1 counter on each creature you control.", "1/1")
-    private val carver = Cards.invent("Opal Carver", "{0}", "Creature — Dog", "Whenever a creature you control dies, create a 1/1 green Dog creature token.", "1/1")
-    private val envoy = Cards.invent("Opal Envoy", "{1}", "Creature — Human", "Cascade", "1/1")
-
-    private fun names(sim: DeviceSim, p: PlayerId): List<String> = sim.device(p).model.let { m ->
-        m.engine.player(p).hand.map { Macros.nameOf(m, it) } }
-
-    private fun onField(m: GameModel, name: String): ObjectId = m.engine.battlefield.first { Macros.nameOf(m, it) == name }
-
-    private fun mainOf(sim: DeviceSim, p: PlayerId) = sim.server.state().engine.let {
-        it.turn.active == p && it.turn.step == TurnStep.PrecombatMain && it.stack.isEmpty() && it.pending == null }
-
-    /** A game where Alice holds every card of [needed] (the first seed that deals them), both kept, in Alice's turn 1. */
-    private fun game(alice: List<String>, needed: List<String>, bob: List<String> = List(30) { pup }, hand: Int = alice.size - 3): DeviceSim {
-        for (seed in 1L..200L) {
-            val sim = DeviceSim(EngineGames(seed, alice to bob))
-            sim.start(sim.alice, handSizes = mapOf(sim.alice to hand))
-            val held = names(sim, sim.alice).toMutableList()
-            if (!needed.all { held.remove(it) }) continue
-            for (p in listOf(sim.alice, sim.bob)) { assertIs<GameDevice.Acted.Sent>(sim.device(p).act(sim.keep(p))); sim.settle() }
-            assertTrue(mainOf(sim, sim.alice), "Alice's main")
-            return sim
-        }
-        error("No seed deals $needed")
-    }
-
-    private fun cast(sim: DeviceSim, name: String) {
-        val d = sim.device(sim.alice)
-        val card = d.model.engine.player(sim.alice).hand.first { Macros.nameOf(d.model, it) == name }
-        assertIs<GameDevice.Acted.Sent>(d.act(Input.Cast(sim.alice, card)), "cast $name: ${d.recentRecord(4)}")
-        sim.settle()
-        resolve(sim)
-    }
-
-    /** Alice presses Resolve over her spells, abilities and triggers where her device doesn't pass by itself, answering her own
-     * "you may" yes; Bob answers his question. */
-    private fun resolve(sim: DeviceSim) {
-        val d = sim.device(sim.alice)
-        repeat(20) {
-            bobAnswers(sim)
-            while (asked(sim) != null) says(sim)
-            // Her own "you may untap" answered yes
-            (d.model.engine.pending?.decision as? Decision.May)?.takeIf { it.player == sim.alice }?.let { may ->
-                assertIs<GameDevice.Acted.Sent>(d.act(Input.Answer(may.id, Answer.YesNo(true))), "may: ${d.status} ${d.recentRecord(5)}"); sim.settle(); return@repeat }
-            val st = d.model.engine
-            if (st.stack.isEmpty() || st.pending != null || st.priority.holder != sim.alice || d.status != GameDevice.Status.YourMove) return
-            assertIs<GameDevice.Acted.Sent>(d.act(Input.PassPriority(sim.alice)), "pass: ${d.recentRecord(5)}")
-            sim.settle()
-        }
-    }
-
-    /** What Alice is asked about her recording now. */
-    private fun asked(sim: DeviceSim): MacroAsk? = sim.device(sim.alice).macroShown()?.recording?.takeIf { !it.reviewing }?.ask
-
-    /** The readings offered for what she is asked about. */
-    private fun readings(sim: DeviceSim): List<List<Qualifier>> = assertNotNull(sim.device(sim.alice).macroShown()?.recording).let { draft ->
-        val ask = assertNotNull(draft.ask, "asked: ${sim.device(sim.alice).recentRecord(5)}")
-        draft.steps[ask.step].picks.single { it.slots == ask.slots }.readings }
-
-    /** Alice says what she means by the choice she is asked about: the reading said as [meaning]. */
-    private fun says(sim: DeviceSim, meaning: String? = this.meaning) {
-        val d = sim.device(sim.alice)
-        val ask = assertNotNull(asked(sim))
-        val said = readings(sim).let { all -> if (meaning == null) all.first() else assertNotNull(all.firstOrNull { Macros.label(it) == meaning }, "$meaning in ${all.map(Macros::label)}") }
-        assertTrue(d.macro(MacroCommand.SetQualifier(ask.step, ask.slots, said)), "${d.recentRecord(5)}")
-        sim.settle()
-    }
-
-    /** What Alice means where she is asked as a test plays on (null: the reading offered first). */
-    private var meaning: String? = null
-
-    /** The words Alice's band has for her repeat ended. */
-    private fun ended(sim: DeviceSim): String? = sim.device(sim.alice).macroShown()?.run?.let { Macros.ended(it, sim.alice) { _ -> "Bob" } }
-
-    /** The review's reason why the repeat asked for couldn't begin, as Alice reads it. */
-    private fun refused(sim: DeviceSim): String? = sim.device(sim.alice).macroShown()?.recording?.refused?.let { Macros.why(it, sim.alice) { _ -> "Bob" } }
-
-    /** Alice's answers in her flows: the Revenant to sacrifice or target, the suggested payment. */
-    private fun answers(sim: DeviceSim, target: String = "Opal Revenant"): (GameModel) -> Input? = { m ->
-        val d = m.engine.pending?.decision
-        fun named(id: ObjectId) = Macros.nameOf(m, id).startsWith(target)
-        if (d == null || d.player != sim.alice || d is Decision.Random) null else when (d) {
-            is Decision.ChooseObjects -> Input.Answer(d.id, Answer.Objects(listOf(d.options.first(::named))))
-            is Decision.Targets -> Input.Answer(d.id, Answer.Targets(listOf(d.options.filterIsInstance<TargetRef.Object>().first { named(it.id) })))
-            is Decision.ManaPayment -> Input.Answer(d.id, Answer.ManaPayment(d.suggestion))
-            else -> null
-        }
-    }
-
-    private fun activate(sim: DeviceSim, source: String, follow: (GameModel) -> Input?) {
-        use(sim, source, follow = follow)
-        // A question that comes once the ability is on the Stack (the order of triggers)
-        val d = sim.device(sim.alice)
-        follow(d.model)?.let { assertIs<GameDevice.Acted.Sent>(d.act(it, follow = follow), "$it: ${d.recentRecord(5)}"); sim.settle() }
-        resolve(sim)
-    }
-
-    /** Alice activates [source]'s ability and presses nothing more ([only]: whose devices go on then). */
-    private fun use(sim: DeviceSim, source: String, only: List<PlayerId> = listOf(sim.alice, sim.bob), follow: (GameModel) -> Input?) {
-        val d = sim.device(sim.alice)
-        val s = d.model.engine
-        val id = onField(d.model, source)
-        val input = Engine.options(s, sim.alice, EnginePreferences.of(s)).filterIsInstance<Input.Activate>().first { it.source == id }
-        assertIs<GameDevice.Acted.Sent>(d.act(input, follow = follow), "activate $source")
-        sim.settle(only = only)
-    }
-
-    private fun life(sim: DeviceSim, p: PlayerId) = sim.server.state().engine.player(p).life
-
-    /** [p]'s device shown up to the head, confirming the other player's assumptions about them on the way. */
-    private fun catchUp(sim: DeviceSim, p: PlayerId) {
-        val d = sim.device(p)
-        repeat(50) {
-            if (!d.session.behind) return
-            if (d.status == GameDevice.Status.CatchUp) d.play()
-            (d.status as? GameDevice.Status.Stopped)?.let { d.act(it.assumed) } ?: d.playToStop()
-            sim.settle()
-        }
-    }
-
-    /** Bob's device waits for him wherever he could pass, so Alice's assumes his pass only where her own setting says so. */
-    private fun bobInControl(sim: DeviceSim) {
-        val bobs = sim.device(sim.bob)
-        bobs.settings(bobs.settings.copy(mode = ResponseMode.FullControl)); sim.settle()
-        assertEquals(ResponseMode.FullControl, sim.device(sim.alice).opponentMode)
-    }
-
-    /** Bob passes by hand where he stands, his device again by itself from there on. */
-    private fun bobPasses(sim: DeviceSim) {
-        val bobs = sim.device(sim.bob)
-        bobs.settings(bobs.settings.copy(mode = ResponseMode.AutoSkip)); sim.settle()
-        catchUp(sim, sim.bob)
-        assertIs<GameDevice.Acted.Sent>(bobs.act(Input.PassPriority(sim.bob)), "${bobs.status} ${bobs.recentRecord(5)}"); sim.settle()
-        catchUp(sim, sim.alice)
-    }
-
-    /** Bob answers his Witness's "you may gain 1 life" yes with Remember on, when it is asked. */
-    private fun bobAnswers(sim: DeviceSim) {
-        val bobs = sim.device(sim.bob)
-        val asked = (bobs.model.engine.pending?.decision as? Decision.May)?.takeIf { it.player == sim.bob } ?: return
-        val entry = assertNotNull(Autoplays.entry(bobs.model, asked, Answer.YesNo(true)))
-        bobs.settings(bobs.settings.copy(autoplay = bobs.settings.autoplay.with(entry)))
-        assertIs<GameDevice.Acted.Sent>(bobs.act(Input.Answer(asked.id, Answer.YesNo(true))))
-        sim.settle()
-        catchUp(sim, sim.alice)
-        sim.settle()
-    }
-
-    /** The persist loop's game: Alice casts the Revenant, the Altar, the Mender and [wells] Wells, then records one round:
-     * the Altar sacrificing the Revenant (it persists back with a -1/-1 counter), the Mender removing the counter. */
-    private fun recorded(wells: Int, bob: List<String> = List(30) { pup }, beforeRecording: (DeviceSim) -> Unit = {}): DeviceSim {
-        // A Cub beside the Revenant makes the Altar's sacrifice a choice
-        val cards = listOf(revenant, altar, mender, pup) + List(wells) { well }
-        val sim = game(cards + List(8) { pup }, cards, bob)
-        for (name in cards) cast(sim, name)
-        beforeRecording(sim)
-        val alices = sim.device(sim.alice)
-        assertTrue(alices.macro(MacroCommand.Record), "${alices.recentRecord(6)}")
-        activate(sim, altar, answers(sim))
-        bobAnswers(sim)
-        assertTrue(mainOf(sim, sim.alice), "back at Alice's main after the Altar: stack ${sim.server.state().engine.stack}, " +
-            "priority ${sim.server.state().engine.priority}, ${alices.status}, ${alices.recentRecord(8)}")
-        activate(sim, mender, answers(sim))
-        bobAnswers(sim)
-        assertTrue(mainOf(sim, sim.alice), "back at Alice's main after the Mender")
-        assertTrue(alices.macro(MacroCommand.StopRecording), "${alices.recentRecord(6)}")
-        assertNull(alices.macroShown()?.recording?.ask)
-        return sim
-    }
-
+internal class MacroDeviceTest : MacroTable() {
     // STK-246, STK-247, STK-249, STK-266, CR 733.2a, CR 400.7 (owner, 2026-12-23): the recorded round's steps; a card with no other copy to choose
     // beside it is "Exactly this one" with no question (the Revenant's card followed through its persist return), the payment
     // "Anything that fits"
@@ -292,16 +53,6 @@ class MacroDeviceTest {
         assertTrue("Pass: ${altar}'s ability resolves" in draft.steps.map { it.text }, "${draft.steps.map { it.text }}")
         assertTrue("Choose a target for $mender" in draft.steps.map { it.text }, "${draft.steps.map { it.text }}")
     }
-
-    /** Alice sacrifices exactly [ids] to [source]'s ability, and it resolves. */
-    private fun sacrifices(sim: DeviceSim, source: String, ids: List<ObjectId>) = activate(sim, source, sacrificing(sim, ids))
-
-    private fun sacrificing(sim: DeviceSim, ids: List<ObjectId>): (GameModel) -> Input? = { m ->
-        (m.engine.pending?.decision as? Decision.ChooseObjects)?.takeIf { it.player == sim.alice }?.let { Input.Answer(it.id, Answer.Objects(ids)) } }
-
-    /** Alice's creatures named [name], the one that entered first first. */
-    private fun byAge(sim: DeviceSim, name: String): List<ObjectId> = sim.device(sim.alice).model.let { m ->
-        m.engine.battlefield.filter { Macros.nameOf(m, it) == name && m.engine.obj(it)?.owner == sim.alice }.sortedBy { m.engine.obj(it)!!.timestamp } }
 
     // STK-247, STK-248, STK-268 (owner, 2026-12-23: "this token exactly, kth newest copy, pth oldest copy, the system should ask what you mean ...
     // as you are making the choice"): the Thopter sacrificed is asked about as it is chosen, before the game goes on; her device
@@ -364,7 +115,7 @@ class MacroDeviceTest {
             sim.settle()
             assertEquals(life + 1, life(sim, sim.alice))
             assertEquals(listOf(listOf(cubs[0], cubs[2])[left]), byAge(sim, pup), word)
-            assertEquals("Stopped after 1 of 5: step ${step + 1}, there is no ${word.removePrefix("The ")} $pup to choose", ended(sim))
+            assertEquals("Stopped after 1 of 5: step 2, there is no ${word.removePrefix("The ")} $pup to choose", ended(sim))
         }
     }
 
@@ -483,11 +234,12 @@ class MacroDeviceTest {
 
         assertTrue(alices.macro(MacroCommand.Record))
         assertNull(alices.macroShown()?.notice, "a new recording closes it")
-        repeat(Macros.MAX_STEPS / 2) { activate(sim, chime) { null } }
+        // The passes that let them resolve are no steps (owner, 2026-12-24)
+        repeat(Macros.MAX_STEPS) { activate(sim, chime) { null } }
         assertTrue(!assertNotNull(alices.macroShown()?.recording).tooLong)
         activate(sim, chime) { null }
         assertTrue(assertNotNull(alices.macroShown()?.recording).tooLong)
-        assertEquals(Macros.MAX_STEPS, assertNotNull(alices.macroShown()?.recording).steps.size)
+        assertNotNull(alices.macroShown()?.recording).steps.let { assertEquals(listOf(Macros.MAX_STEPS, 2 * Macros.MAX_STEPS), listOf(Macros.count(it), it.size)) }
         assertTrue(alices.macro(MacroCommand.StopRecording))
         assertEquals("Nothing recorded: the round is too long (a macro holds at most 64 steps)", told())
         assertTrue(alices.settings.macros.isEmpty())
@@ -682,7 +434,7 @@ class MacroDeviceTest {
         assertTrue(mainOf(sim, sim.alice))
         val head = sim.server.head
         assertTrue(!alices.macro(MacroCommand.Repeat(10)))
-        assertEquals("step 1, “${draft(sim).single().text}” isn't possible", refused(sim))
+        assertEquals("step 1, “$chime's ability resolves” isn't possible", refused(sim))
         sim.settle()
         assertEquals(head, sim.server.head, "nothing made")
         // Nor with another ability she has passed over, only Bob still to pass: his pass is no round of hers
@@ -694,7 +446,7 @@ class MacroDeviceTest {
         alices.settings(alices.settings.assuming(AssumeResolves.Always))
         assertEquals(1, alices.model.engine.stack.size, "${alices.status}")
         assertTrue(!alices.macro(MacroCommand.Repeat(10)))
-        assertEquals("step 1, “${draft(sim).single().text}” isn't possible", refused(sim))
+        assertEquals("step 1, “$chime's ability resolves” isn't possible", refused(sim))
     }
 
     // STK-272, STK-246, CR 117.4 (owner, 2026-12-23): the recording begun while Bob was still to pass over the upper of two triggers: the game passed over the lower one for her, so her
@@ -708,10 +460,13 @@ class MacroDeviceTest {
         alices.settings(alices.settings.assuming(AssumeResolves.Never))
         fun sacrifice() {
             bobInControl(sim)
-            val order = resolvingFirst(sim, mourner) { null }
+            // While she records the only creature there is to sacrifice is asked for too (STK-277)
+            val order = resolvingFirst(sim, mourner, answers(sim))
             use(sim, crucible, only = listOf(sim.alice), follow = order)
             order(alices.model)?.let { assertIs<GameDevice.Acted.Sent>(alices.act(it), "${alices.recentRecord(5)}"); sim.settle(only = listOf(sim.alice)) }
-            assertEquals(2, alices.model.engine.stack.size, "her triggers, Bob to pass: ${alices.status} ${alices.recentRecord(5)}")
+            // While she records the passes are hers to make (STK-277)
+            if (alices.status == GameDevice.Status.YourMove) { assertIs<GameDevice.Acted.Sent>(alices.act(Input.PassPriority(sim.alice)), "${alices.recentRecord(5)}"); sim.settle(only = listOf(sim.alice)) }
+            assertEquals(2 to sim.bob, alices.model.engine.let { it.stack.size to it.priority.holder }, "her triggers, Bob to pass: ${alices.status} ${alices.recentRecord(5)}")
         }
         sacrifice()
         assertTrue(alices.macro(MacroCommand.Record))
@@ -888,9 +643,13 @@ class MacroDeviceTest {
         assertTrue(alices.macro(MacroCommand.Record))
         activate(sim, station, answers(sim, trinket))
         assertTrue(alices.macro(MacroCommand.StopRecording))
-        assertTrue(!alices.macro(MacroCommand.Repeat(1)), "the Trinket is in the graveyard")
-        assertNotNull(refused(sim))
-        assertTrue(alices.macro(MacroCommand.CancelRecording))
+        // STK-269 (owner, 2026-12-24): the review says at once that it can't be made here now
+        assertNotNull(refused(sim), "the Trinket is in the graveyard")
+        assertTrue(!alices.macro(MacroCommand.Repeat(1)))
+        // STK-249 (owner, 2026-12-24): the review closed keeps the macro in the list, where it can be deleted
+        assertTrue(alices.macro(MacroCommand.CloseReview))
+        assertEquals(2, alices.settings.macros.size)
+        assertTrue(alices.macro(MacroCommand.Delete(alices.settings.macros.last().id)))
         activate(sim, crane, answers(sim, trinket))
         assertTrue(alices.macro(MacroCommand.Record))
         activate(sim, station, answers(sim, "Thopter"))
@@ -909,7 +668,7 @@ class MacroDeviceTest {
         sim.settle()
         assertEquals(listOf(first.id, second.id), alices.settings.macros.map { it.id })
         assertEquals(newest.single(), alices.settings.macros.first().steps[i].slots.single().qualifier)
-        assertTrue(alices.macro(MacroCommand.CancelRecording))
+        assertTrue(alices.macro(MacroCommand.CloseReview))
         assertNull(alices.macroShown())
         // Its Trinket gone: from the list, the band says why
         activate(sim, station, answers(sim, trinket))
@@ -919,40 +678,6 @@ class MacroDeviceTest {
         assertTrue(alices.macro(MacroCommand.StopRun), "closed")
         assertNull(alices.macroShown())
     }
-
-    /** Alice's persist loop repeated [rounds] times while Bob, holding [bob]'s cards and in [mode], was away; then everything reaches him. */
-    private fun repeatedWhileAway(rounds: Int, mode: ResponseMode, bob: List<String> = List(30) { snare }): DeviceSim {
-        val sim = recorded(wells = rounds + 1, bob = bob)
-        val bobs = sim.device(sim.bob)
-        // He has seen all that came before it
-        catchUp(sim, sim.bob)
-        assertTrue(!bobs.session.behind, "${bobs.recentRecord(5)}")
-        bobs.settings(bobs.settings.copy(mode = mode))
-        sim.settle()
-        assertTrue(sim.device(sim.alice).macro(MacroCommand.Repeat(rounds)))
-        sim.settle(only = listOf(sim.alice))
-        sim.flush(sim.bob)
-        sim.deliver(sim.bob)
-        return sim
-    }
-
-    /** What Bob's device sends goes to the server and its answers come back to him. */
-    private fun bobSends(sim: DeviceSim) { sim.flush(sim.bob); sim.deliver(sim.bob) }
-
-    /** Bob's stop now: the assumed event he stands before. */
-    private fun bobAt(sim: DeviceSim): GameEvent = sim.device(sim.bob).let { d ->
-        assertIs<GameDevice.Status.Stopped>(d.status, "${d.recentRecord(5)}").event }
-
-    /** Bob presses Resolve where he stands and plays on to his next stop. */
-    private fun bobResolves(sim: DeviceSim) {
-        val d = sim.device(sim.bob)
-        assertIs<GameDevice.Acted.Confirmed>(d.act(Input.PassPriority(sim.bob)))
-        d.playToStop()
-        bobSends(sim)
-    }
-
-    /** The events of [round] of the repeat assumed about Bob, in order: his points of it. */
-    private fun points(sim: DeviceSim, round: Int) = sim.server.line().filter { it.macro?.round == round && it.assumed?.assumedBy == sim.alice }
 
     // HIS-279, HIS-095, CR 733.2a (owner, 2026-12-23): Bob is told of the repeat at its first point of his, where his playback stops
     // whatever his response mode, Quick with nothing to respond with included, and the server names it as his next stop; pressing
@@ -1200,8 +925,8 @@ class MacroDeviceTest {
         assertTrue(sim.leaks.isEmpty(), "${sim.leaks}")
     }
 
-    // HIS-279, HIS-294, HIS-295 (owner, 2026-12-23): his own response there taken back lands him at the same point, and Undo goes on back from it; once
-    // he has seen what Alice did after the repeat, Undo is the ordinary one (HIS-087)
+    // HIS-279, HIS-294, HIS-295, HIS-297 (owner, 2026-12-23, 2026-12-24): his own response there taken back lands him at the same point with the repeat's later rounds back, and
+    // Undo goes on back from it; once he has seen what Alice did after the repeat, Undo is the ordinary one (HIS-087)
     @Test
     fun undoAfterAResponseAndAfterTheRepeat() {
         val sim = repeatedWhileAway(5, ResponseMode.FullControl)
@@ -1209,15 +934,19 @@ class MacroDeviceTest {
         bobs.playToStop()
         bobResolves(sim)
         val at = bobAt(sim)
+        val end = sim.server.head
         val held = bobs.model.engine.player(sim.bob).hand.first { Macros.nameOf(bobs.model, it) == snare }
         val target = onField(bobs.model, altar)
         assertIs<GameDevice.Acted.Sent>(bobs.act(Input.Cast(sim.bob, held)) { m ->
             (m.engine.pending?.decision as? Decision.Targets)?.takeIf { it.player == sim.bob }?.let { d ->
                 Input.Answer(d.id, Answer.Targets(listOf(TargetRef.Object(target)))) } })
         bobSends(sim)
+        assertTrue(sim.server.line().none { it.id == end }, "his response discarded the rounds after it")
         assertEquals(GameDevice.Undo.Free(at.parentId), bobs.undoTap())
+        assertEquals(at.parentId, bobs.session.localHead, "at the point he responded at, before the rounds are back")
         bobSends(sim)
-        assertEquals(at.parentId, sim.server.head)
+        assertEquals(end, sim.server.head, "all of them back")
+        assertEquals(at.id, bobAt(sim).id)
         assertEquals(1, sim.rewinds)
         val first = sim.server.line().first { it.macro?.first == true }
         assertEquals(first.parentId, bobs.undoTarget())
@@ -1448,6 +1177,8 @@ class MacroDeviceTest {
         val follow = { m: GameModel -> (m.engine.pending?.decision as? Decision.ChooseObjects)?.takeIf { it.player == sim.alice }?.let {
             Input.Answer(it.id, Answer.Objects(it.options.take(1))) } }
         activate(sim, herald, follow)
+        // Asked as the ability resolves, after the pass she makes by hand while she records (STK-277)
+        follow(alices.model)?.let { assertIs<GameDevice.Acted.Sent>(alices.act(it), "${alices.recentRecord(5)}"); sim.settle(); resolve(sim) }
         catchUp(sim, sim.bob)
         while (bobs.dismissReveal()) sim.settle()
         catchUp(sim, sim.bob)
@@ -1503,7 +1234,8 @@ class MacroDeviceTest {
             assertEquals(bobLife, life(sim, sim.bob))
             val why = assertNotNull(refused(sim))
             assertTrue(why.startsWith("after step ") && why.endsWith(", Bob would have a choice to make"), why)
-            assertTrue(alices.settings.macros.isEmpty(), "not saved")
+            // STK-249 (owner, 2026-12-24): kept, whatever comes of its review
+            assertEquals(1, alices.settings.macros.size)
         }
     }
 
@@ -1527,11 +1259,6 @@ class MacroDeviceTest {
         val why = assertNotNull(refused(sim))
         assertTrue(why.endsWith("it would reveal something while Bob can still respond"), why)
     }
-
-    /** Alice puts her triggers on the Stack so that [first]'s resolves first (CR 603.3b), [others] her other answers. */
-    private fun resolvingFirst(sim: DeviceSim, first: String, others: (GameModel) -> Input?): (GameModel) -> Input? = { m ->
-        (m.engine.pending?.decision as? Decision.OrderTriggers)?.takeIf { it.player == sim.alice }?.let { d ->
-            Input.Answer(d.id, Answer.Order(d.triggers.sortedBy { t -> t.source?.let { Macros.nameOf(m, it) } == first }.map { it.index })) } ?: others(m) }
 
     // STK-273, STK-249, CR 603.3b, CR 704.5q (owner, 2026-12-23): the Revenant persists before the Banner's counter comes, which takes its -1/-1 counter away. The game
     // lists the two triggers by what is on the battlefield, the other way round once the Revenant has returned: each round keeps the
@@ -1578,7 +1305,8 @@ class MacroDeviceTest {
         cast(sim, reaver)
         assertTrue(!alices.macro(MacroCommand.Repeat(2)))
         val why = assertNotNull(refused(sim))
-        assertTrue(why.startsWith("step ${may + 1}, the game asks for “") && why.endsWith("draw a card” at this point, which it didn't in the recorded round"), why)
+        // STK-278: her pass before it isn't counted
+        assertTrue(why.startsWith("step 3, the game asks for “") && why.endsWith("draw a card” at this point, which it didn't in the recorded round"), why)
     }
 
     /** Alice casts [name] out of her graveyard, and it resolves. */
@@ -1709,23 +1437,6 @@ class MacroDeviceTest {
         assertTrue(dogs().none { it in before }, "the two oldest of each round")
     }
 
-    /** Alice goes from her main phase to combat, attacks Bob with [name], and is at her next main phase. */
-    private fun attacks(sim: DeviceSim, name: String) {
-        val d = sim.device(sim.alice)
-        assertIs<GameDevice.Acted.Sent>(d.act(Input.PassPriority(sim.alice)), "${d.recentRecord(5)}")
-        sim.settle()
-        assertEquals(TurnStep.DeclareAttackers, d.model.engine.turn.step, "${d.recentRecord(5)}")
-        assertIs<GameDevice.Acted.Sent>(d.act(Input.DeclareAttackers(sim.alice, listOf(Attack(onField(d.model, name), TargetRef.Player(sim.bob))))), "${d.recentRecord(5)}")
-        sim.settle()
-        // Her phone waits for her on the way (once no more blocks can come)
-        repeat(5) {
-            if (d.model.engine.turn.step == TurnStep.PostcombatMain || d.status != GameDevice.Status.YourMove) return@repeat
-            assertIs<GameDevice.Acted.Sent>(d.act(Input.PassPriority(sim.alice)), "${d.recentRecord(5)}")
-            sim.settle()
-        }
-        assertEquals(TurnStep.PostcombatMain, d.model.engine.turn.step, "${d.status} ${d.recentRecord(5)}")
-    }
-
     // STK-274, STK-251, CR 500.8, CR 508.1, CR 509.1 (owner, 2026-12-23): a round through a combat phase, the attack one of its steps; once Bob has a creature that could block, the
     // blocks would be his to choose, so the repeat doesn't begin
     @Test
@@ -1838,9 +1549,11 @@ class MacroDeviceTest {
         assertTrue(alices.macro(MacroCommand.StopRecording))
         val head = sim.server.head
         assertTrue(!alices.macro(MacroCommand.Repeat(3)))
-        assertEquals("after step 1, the game would go on to the next step (End step)", refused(sim))
+        // Before the round's first step, the attack
+        assertEquals("the game would go on to the next step (End step)", refused(sim))
         assertEquals(head, sim.server.head, "nothing of the round made")
-        assertTrue(alices.macro(MacroCommand.CancelRecording))
+        assertTrue(alices.macro(MacroCommand.CloseReview))
+        assertTrue(alices.macro(MacroCommand.Delete(alices.settings.macros.single().id)))
 
         assertTrue(alices.macro(MacroCommand.Record))
         activate(sim, drums) { null }
@@ -1921,44 +1634,35 @@ class MacroDeviceTest {
         assertEquals(1, sim.server.state().engine.stack.size)
     }
 
-    // STK-276 (owner, 2026-12-23): a round made in one turn step has no place of its own in the turn, wherever she pressed Record: begun in Bob's main phase, its one activation made
-    // in his end step, it is repeated in her own main phase
+    // STK-276 (owner, 2026-12-23): a round made in one turn step has no place of its own in the turn, wherever she pressed Record: begun in her main phase with only Bob still to pass
+    // there, its one activation made in her beginning of combat, it is repeated in her second main phase
     @Test
     fun aRoundMadeInOneTurnStepIsRepeatedInAnother() {
         val sim = game(listOf(chime) + List(9) { pup }, listOf(chime))
         cast(sim, chime)
         val alices = sim.device(sim.alice)
         val bobs = sim.device(sim.bob)
-        /** Both watch what came and pass wherever their device waits for them, until [there]. */
-        fun on(there: () -> Boolean) {
-            repeat(20) {
-                for (p in listOf(sim.alice, sim.bob)) catchUp(sim, p)
-                if (there()) return
-                val p = listOf(sim.alice, sim.bob).firstOrNull { sim.device(it).status == GameDevice.Status.YourMove }
-                assertNotNull(p, "${alices.status} ${bobs.status} ${sim.server.state().engine.turn} ${alices.recentRecord(5)}")
-                assertIs<GameDevice.Acted.Sent>(sim.device(p).act(Input.PassPriority(p)), "$p ${sim.device(p).recentRecord(5)}"); sim.settle()
-            }
-            assertTrue(there(), "${alices.status} ${sim.server.state().engine.turn}")
-        }
-        alices.endTurn(sim.now); sim.settle()
-        assertTrue(mainOf(sim, sim.bob), "${sim.server.state().engine.turn}")
-        // A card fewer in his hand: nothing to discard as his turn ends
-        assertIs<GameDevice.Acted.Sent>(bobs.act(Input.Cast(sim.bob, bobs.model.engine.player(sim.bob).hand.first()))); sim.settle()
-        on { mainOf(sim, sim.bob) }
-        alices.settings(alices.settings.copy(mode = ResponseMode.Normal)); sim.settle()
+        // Her own mode is Control: Bob's phone takes no pass of hers for granted
+        alices.settings(alices.settings.assuming(AssumeResolves.Never).copy(mode = ResponseMode.FullControl))
+        bobs.settings(bobs.settings.assuming(AssumeResolves.Never))
+        bobInControl(sim)
+        assertIs<GameDevice.Acted.Sent>(alices.act(Input.PassPriority(sim.alice)), "${alices.recentRecord(5)}"); sim.settle()
+        assertEquals(TurnStep.PrecombatMain to sim.bob, sim.server.state().engine.let { it.turn.step to it.priority.holder }, "${alices.recentRecord(5)}")
         assertTrue(alices.macro(MacroCommand.Record), "${alices.recentRecord(5)}")
-        bobs.endTurn(sim.now); sim.settle()
-        assertEquals(TurnStep.End to sim.bob, alices.model.engine.turn.let { it.step to it.active }, "her pause in his end step: ${alices.status} ${alices.recentRecord(5)}")
-        activate(sim, chime) { null }
+        assertIs<GameDevice.Acted.Sent>(bobs.act(Input.PassPriority(sim.bob)), "${bobs.recentRecord(5)}"); sim.settle()
+        assertEquals(TurnStep.BeginningOfCombat to GameDevice.Status.YourMove, alices.model.engine.turn.step to alices.status, "${alices.recentRecord(5)}")
+        use(sim, chime) { null }
+        bothPass(sim)
         assertTrue(alices.macro(MacroCommand.StopRecording))
-        assertTrue(draft(sim).first().came.let { it.size > 1 && it.last() == TurnStep.End }, "${draft(sim).map { "${it.text} ${it.came}" }}")
-        on { mainOf(sim, sim.alice) }
+        assertEquals(listOf(TurnStep.PrecombatMain, TurnStep.BeginningOfCombat), draft(sim).first().came, "${draft(sim).map { "${it.text} ${it.came}" }}")
+        bothPass(sim) { it.engine.turn.step == TurnStep.PostcombatMain }
+        alices.settings(alices.settings.assuming(AssumeResolves.Always)); sim.settle()
         val life = life(sim, sim.alice)
         assertTrue(alices.macro(MacroCommand.Repeat(2)), "${refused(sim)}")
         sim.settle()
         assertEquals("Repeated 2 times", ended(sim))
         assertEquals(life + 2, life(sim, sim.alice))
-        assertTrue(mainOf(sim, sim.alice))
+        assertEquals(TurnStep.PostcombatMain, sim.server.state().engine.turn.step)
     }
 
     /** Alice at her Breeder's "you may create a Dog", which comes again for each Dog her yes makes; [held]: the cards left in her hand. */
@@ -1972,14 +1676,6 @@ class MacroDeviceTest {
         return sim
     }
 
-    private fun answersMay(sim: DeviceSim, yes: Boolean, only: List<PlayerId> = listOf(sim.alice, sim.bob)) {
-        val d = sim.device(sim.alice)
-        val may = assertIs<Decision.May>(d.model.engine.pending?.decision, "${d.status} ${d.recentRecord(5)}")
-        assertIs<GameDevice.Acted.Sent>(d.act(Input.Answer(may.id, Answer.YesNo(yes))), "${d.recentRecord(5)}"); sim.settle(only = only)
-    }
-
-    private fun tokens(sim: DeviceSim) = sim.server.state().let { m -> m.engine.battlefield.count { m.engine.obj(it)?.token == true } }
-
     // STK-251, STK-272 (owner, 2026-12-23): a round of nothing but her answer: recorded from the game's question to the next one, it ends at the question each
     // time, whether the passes in between were hers (with cards in her hand) or the game's
     @Test
@@ -1989,6 +1685,8 @@ class MacroDeviceTest {
             val alices = sim.device(sim.alice)
             assertTrue(alices.macro(MacroCommand.Record), "${alices.recentRecord(5)}")
             answersMay(sim, true)
+            // While she records the pass that lets the next one ask is hers to make, where she could do something else (STK-277)
+            if (held > 0) passes(sim)
             assertIs<Decision.May>(alices.model.engine.pending?.decision, "${alices.recentRecord(5)}")
             assertTrue(alices.macro(MacroCommand.StopRecording))
             assertEquals(if (held == 0) listOf("May") else listOf("May", "Pass"), draft(sim).map { it.kind })
@@ -2011,9 +1709,10 @@ class MacroDeviceTest {
             val sim = asking(held = 3)
             val alices = sim.device(sim.alice)
             bobInControl(sim)
-            alices.settings(alices.settings.copy(mode = if (passed) ResponseMode.AutoSkip else ResponseMode.FullControl).assuming(AssumeResolves.Never))
+            alices.settings(alices.settings.assuming(AssumeResolves.Never))
             assertTrue(alices.macro(MacroCommand.Record), "${alices.recentRecord(5)}")
             answersMay(sim, true, only = listOf(sim.alice))
+            if (passed) { assertIs<GameDevice.Acted.Sent>(alices.act(Input.PassPriority(sim.alice)), "${alices.status} ${alices.recentRecord(5)}"); sim.settle(only = listOf(sim.alice)) }
             assertTrue(alices.macro(MacroCommand.StopRecording))
             assertEquals(if (passed) listOf("May", "Pass") else listOf("May"), draft(sim).map { it.kind })
             assertNull(draft(sim).last().ends, "$passed")
@@ -2065,7 +1764,7 @@ class MacroDeviceTest {
         meaning = "Any $pup"
         activate(sim, altar, answers(sim, pup))
         assertTrue(alices.macro(MacroCommand.StopRecording))
-        val steps = draft(sim).size
+        val steps = Macros.count(draft(sim))
         cast(sim, ledger)
         val head = sim.server.head
         assertTrue(!alices.macro(MacroCommand.Repeat(2)))
@@ -2207,7 +1906,7 @@ class MacroDeviceTest {
         val first = draft(other).indexOfFirst { it.kind == "ChooseReplacement" }
         assertTrue(!other.device(other.alice).macro(MacroCommand.Repeat(1)))
         val why = assertNotNull(refused(other))
-        assertTrue(why.startsWith("step ${first + 1}, the game asks for which effect applies first for $pup at this point"), why)
+        assertTrue(why.startsWith("step ${Macros.number(draft(other), first)}, the game asks for which effect applies first for $pup at this point"), why)
         assertEquals(3, counters(other, pup), "nothing of the round made")
     }
 
@@ -2280,7 +1979,7 @@ class MacroDeviceTest {
         assertTrue(order > 0, "${draft(sim).map { it.text }}")
         cast(sim, banner)
         assertTrue(!alices.macro(MacroCommand.Repeat(2)))
-        assertEquals("step ${order + 1}, the game offers other choices for the order of triggers than in the recorded round", refused(sim))
+        assertEquals("step ${Macros.number(draft(sim), order)}, the game offers other choices for the order of triggers than in the recorded round", refused(sim))
     }
 
     // STK-273, STK-252 (owner, 2026-12-23): a card's two abilities ask alike, each for a target creature: the other one's question isn't the recorded one
@@ -2297,11 +1996,11 @@ class MacroDeviceTest {
             ?: answers(sim)(m) }
         assertTrue(mainOf(sim, sim.alice), "${alices.model.engine.pending?.decision}")
         assertTrue(alices.macro(MacroCommand.StopRecording))
-        val targets = draft(sim).indexOfFirst { it.kind == "Targets" }
+        val targets = draft(sim).indexOfFirst { it.kind == "Targets" }.let { Macros.number(draft(sim), it) }
         assertTrue(targets > 0, "${draft(sim).map { it.text }}")
         assertTrue(alices.macro(MacroCommand.Repeat(10)), "${refused(sim)}")
         sim.settle()
-        assertEquals("Stopped after 1 of 10: step ${targets + 1}, the game asks for targets for $marshal at this point, which it didn't in the recorded round", ended(sim))
+        assertEquals("Stopped after 1 of 10: step $targets, the game asks for targets for $marshal at this point, which it didn't in the recorded round", ended(sim))
         assertEquals(1, byAge(sim, pup).size, "the Cub isn't sacrificed")
     }
 
@@ -2323,10 +2022,10 @@ class MacroDeviceTest {
         sim.settle()
         resolve(sim)
         assertTrue(alices.macro(MacroCommand.StopRecording))
-        val step = draft(sim).indexOfLast { it.kind == "Activate" }
+        val step = Macros.number(draft(sim), draft(sim).indexOfLast { it.kind == "Activate" })
         assertTrue(alices.macro(MacroCommand.Repeat(5)), "${refused(sim)}")
         sim.settle()
-        assertEquals("Stopped after 1 of 5: step ${step + 1}, not enough mana for $name's ability", ended(sim))
+        assertEquals("Stopped after 1 of 5: step $step, not enough mana for $name's ability", ended(sim))
     }
 
     // STK-250, STK-252, CR 603.3b (owner, 2026-12-23): a round is as long as it takes: one activation with sixty triggers, each resolved by the game's own passes. Between
@@ -2418,32 +2117,6 @@ class MacroDeviceTest {
         assertEquals(life + 2, life(sim, sim.alice))
     }
 
-    /** The artifact loop's game: Alice casts the Station, the Recycler, the Crane, the Trinket and [wells] Wells, then records one
-     * round: the Station sacrificing the Trinket (the Recycler makes a Thopter, whose entering untaps the Station), the Station
-     * sacrificing that Thopter (another one made), the Crane returning the Trinket from her graveyard. */
-    private fun artifacts(wells: Int, meaning: String? = null): DeviceSim {
-        this.meaning = meaning
-        val cards = listOf(station, recycler, crane, trinket) + List(wells) { well }
-        val sim = game(cards + List(6) { pup }, cards)
-        for (name in cards) cast(sim, name)
-        val alices = sim.device(sim.alice)
-        assertTrue(alices.macro(MacroCommand.Record), "${alices.recentRecord(6)}")
-        activate(sim, station, answers(sim, trinket))
-        activate(sim, station, answers(sim, "Thopter"))
-        activate(sim, crane, answers(sim, trinket))
-        assertTrue(mainOf(sim, sim.alice), "back at Alice's main")
-        assertTrue(alices.macro(MacroCommand.StopRecording), "${alices.recentRecord(6)}")
-        return sim
-    }
-
-    private fun thopters(sim: DeviceSim) = sim.server.state().let { m -> m.engine.battlefield.count { Macros.nameOf(m, it).startsWith("Thopter") } }
-
-    /** The steps of the recording under review. */
-    private fun draft(sim: DeviceSim) = assertNotNull(sim.device(sim.alice).macroShown()?.recording).steps
-
-    /** The step sacrificing the Thopter and its slot. */
-    private fun thopterChoice(sim: DeviceSim): Int = draft(sim).indexOfFirst { s -> s.kind == "ChooseObjects" && s.slots.single().token }
-
     // STK-247, STK-248, STK-249, CR 733.2a, CR 400.7 (spec point 3): several cards and tokens in a round: the Thopter the first Station activation made
     // meant as "Made this round", the Trinket returned from the graveyard "Exactly this one"; repeated, each round makes a Thopter
     // more and gains 2 life
@@ -2502,8 +2175,8 @@ class MacroDeviceTest {
         assertTrue(!alices.macro(MacroCommand.Repeat(5)))
         sim.settle()
         assertEquals(head, sim.server.head, "nothing of the round made")
-        assertEquals("step ${i + 1}, the ${slot.name} is gone", refused(sim))
-        assertTrue(alices.settings.macros.isEmpty() && alices.macroShown()?.run == null)
+        assertEquals("step 5, the ${slot.name} is gone", refused(sim), "her two passes before it aren't counted (STK-278)")
+        assertNull(alices.macroShown()?.run)
         assertTrue(alices.macro(MacroCommand.SetQualifier(i, listOf(0), listOf(assertNotNull(slot.made)))))
         assertNull(refused(sim), "the reason goes with the change")
         assertTrue(alices.macro(MacroCommand.Repeat(1)), "${refused(sim)}")
@@ -2535,19 +2208,25 @@ class MacroDeviceTest {
         assertTrue(sim.server.state().let { m -> m.engine.battlefield.any { Macros.nameOf(m, it) == ruins } }, "the Ruins back on the battlefield")
     }
 
-    // STK-251, STK-249 (spec point 6): a question no longer asked: with the Cub gone the Altar's sacrifice has one choice (the engine makes
-    // it), so the recorded step answering it finds no question: the repeat doesn't begin and the review says why
+    // STK-251, STK-249 (spec point 6): a question no longer asked: with the Keener gone nothing asks "you may gain 1 life" as a Cub dies, so the recorded yes finds no question: the
+    // repeat doesn't begin and the review says why
     @Test
     fun aQuestionNoLongerAskedStops() {
-        val sim = recorded(wells = 4)
+        val cards = listOf(altar, keener, pup, pup, pup)
+        val sim = game(cards + List(7) { pup }, cards)
+        for (name in cards) cast(sim, name)
         val alices = sim.device(sim.alice)
-        val choice = draft(sim).indexOfFirst { it.kind == "ChooseObjects" }
+        assertTrue(alices.macro(MacroCommand.Record))
+        meaning = "Any $pup"
         activate(sim, altar, answers(sim, pup))
+        assertTrue(alices.macro(MacroCommand.StopRecording))
+        val may = draft(sim).single { it.kind == "May" }
+        activate(sim, altar, answers(sim, keener))
         val head = sim.server.head
         assertTrue(!alices.macro(MacroCommand.Repeat(3)))
         sim.settle()
         assertEquals(head, sim.server.head, "nothing of the round made")
-        assertEquals("step ${choice + 1}, the game doesn't ask for “${draft(sim)[choice].text}” this time", refused(sim))
+        assertEquals("step 3, the game doesn't ask for “${may.text}” this time", refused(sim))
     }
 
     // STK-253, STK-251 (spec points 10, 11): a repeat of 200 rounds (the most; 201 refused) made and played back on the other

@@ -208,7 +208,9 @@ const val GAME_PROTOCOL_MINOR = 15
     val autoplays: Map<String, org.asyncttwiz.protocol.game.Autoplay> = emptyMap(),
     /** Macros (owner 2026-12-23): the account whose local head this change moved back ([GameAction.EngineStepBack]), to where
      * [localHeads] says: their other devices go back with it; null for every other change. */
-    val steppedBack: String? = null)
+    val steppedBack: String? = null,
+    /** HIS-297: the line standing again after a rewind's [target] is too long to send ([events] holds none of it): devices load the game again. */
+    val reload: Boolean = false)
 @Serializable @SerialName("revision") data class GameRevision(val gameId: String, val baseRevision: String,
     val resultRevision: String, val requestId: String, val author: String, val scope: GameScope,
     val summary: GameSummary, val preparation: LobbyPreparation? = null, val play: PlayState? = null,

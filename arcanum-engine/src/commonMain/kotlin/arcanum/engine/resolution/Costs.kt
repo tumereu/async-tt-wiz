@@ -296,7 +296,8 @@ internal object Costs {
                 val kind = part.kind
                 if (kind != null) ids.forEach { id -> Actions.removeCounters(act, TargetRef.Object(id), kind, scope.value(part.amount)) }
                 // of no named kind, the payer picks each counter where there is a choice (CR 118.3, 601.2h, 608.2d)
-                else Actions.removeChosenCountersAmong(act, payer, scope.self, ids, scope.value(part.amount), part.distributed)
+                else Actions.removeChosenCountersAmong(act, payer, scope.self, ids, scope.value(part.amount), part.distributed,
+                    counted = arcanum.engine.casting.CounterCosts.counted(part.amount))
             }
             // msh: "Get five poison counters" (ward, CR 122.1)
             is CostPart.GetCounters -> Actions.putCounters(act, cause, TargetRef.Player(payer), part.kind, scope.value(part.amount), listOf(Meaning.Paid))

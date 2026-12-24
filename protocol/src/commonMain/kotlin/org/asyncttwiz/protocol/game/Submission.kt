@@ -28,13 +28,15 @@ data class Submission(val id: String, val parentId: String, val acts: List<Act> 
     /** The main button press the event records ([GameEvent.press]). */
     val press: MainPress? = null,
     /** The repeat of a macro the event is part of ([GameEvent.macro]). */
-    val macro: MacroMark? = null) {
+    val macro: MacroMark? = null,
+    /** Whether the author is asked every choice of theirs from this event on ([EventBuilder.everyChoice]). */
+    val everyChoice: Boolean? = null) {
     companion object {
         /** What a device sends for [event], an event it made itself ([EventBuilder]). */
         fun of(event: GameEvent): Submission = Submission(event.id, event.parentId,
             listOfNotNull(event.startsLine?.let { Act.NewLine(it) }) + event.engine?.steps.orEmpty().mapNotNull { step ->
                 step.input?.let { Act.Perform(it, assumed = step.assumedBy != null) }
-            }, event.table.filter { it !is TableChange.LineMoved }, event.mode, event.press, event.macro)
+            }, event.table.filter { it !is TableChange.LineMoved }, event.mode, event.press, event.macro, event.everyChoice)
     }
 }
 
@@ -99,6 +101,8 @@ object Authority {
         // Macros (owner 2026-12-06): a repeat's mark is checked (at most Macros.MAX_ROUNDS rounds, spec point 10)
         submission.macro?.let { mark -> Macros.problem(mark)?.let { throw Refusal("macro: $it") } }
         builder.macro = submission.macro
+        // Theirs to say of themselves: it only asks them more
+        builder.everyChoice = submission.everyChoice
         try {
             var performed = 0
             var assumed = false
@@ -263,8 +267,9 @@ object WhoActs {
         if (input !is Input.Answer || decision == null || decision.player != player) return false
         if (input == earlyAnswer(model, decision)) return true
         // (d) SYS-063, item a819b9ffdd (owner 2026-11-19): a one-answer question of a player on Quick, answered by any device
-        // (its only answer judged with every card, the hidden ones included: phones may hold what they never show)
-        return player in quick && input == quickAnswer(model, decision)
+        // (its only answer judged with every card, the hidden ones included: phones may hold what they never show). Not of one who records or
+        // repeats a macro: they are in Control then (STK-277)
+        return player in quick && player !in model.engine.askedEveryChoice && input == quickAnswer(model, decision)
     }
 
     /**
@@ -481,7 +486,7 @@ object WhoActs {
         // device gives for them as an assumption of their answer (so their Control playback may stop there and branch, HIS-095)
         val d = (input as? Input.Answer)?.let { a -> state.pending?.decision?.takeIf { it.id == a.decision } }
         if (d != null && (d is Decision.May || d is Decision.OrderTriggers) && d.player == player)
-            return if (Autoplays.answerOf(model, d, autoplay[player]) == input) null else Authority.AUTOPLAY_CHANGED
+            return if (player !in state.askedEveryChoice && Autoplays.answerOf(model, d, autoplay[player]) == input) null else Authority.AUTOPLAY_CHANGED
         return assumable(state, input, player, author)
     }
 
@@ -551,6 +556,11 @@ object Stops {
             ResponseMode.AutoSkip -> !pause(state, player) || ownSkipOn()
         }
     }
+
+    /** The response mode [player], who [set] one, acts in on [state]: Control while they are asked every choice of theirs (they record a macro or
+     * repeat one: owner, 2026-12-24, STK-277). */
+    fun mode(state: GameState, player: PlayerId, set: ResponseMode): ResponseMode =
+        if (player in state.askedEveryChoice) ResponseMode.FullControl else set
 
     /** [player]'s pause on [state]: the other player's spell or ability on top of the Stack, the other player's attack,
      * blocks (both players), the other player's end step. */

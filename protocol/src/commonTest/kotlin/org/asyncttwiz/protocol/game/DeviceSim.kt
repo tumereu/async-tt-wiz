@@ -190,6 +190,15 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
         for (action in device(p).take(now)) handle(p, action)
     }
 
+    private val seconds = mutableMapOf<PlayerId, GameDevice>()
+
+    /** The game opened on another device of [p]'s beside `device(p)`: from here on the server's revisions reach both; what it has to send goes with [flushOther]. */
+    fun second(p: PlayerId): GameDevice {
+        check(pendingDeliveries(p) == 0) { "messages on their way to $p" }
+        val first = device(p)
+        return load(p).also { devices[p] = first; seconds[p] = it }
+    }
+
     /** What [device], another device of [p]'s beside [device] (`device(p)` is their first), has to send goes to the server
      * as [p]'s (its own deliveries aren't kept: the server's answers reach `device(p)`). */
     fun flushOther(p: PlayerId, device: GameDevice) {
@@ -246,7 +255,9 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
                 val branch = server.request?.let { Acceptance.undoBranch(server.history, server.head, p, server.heads, it) }
                 when {
                     server.request != null && branch == null -> refuse(p, action, "rewindRequested")
-                    MainLine.after(server.history, server.head, action.target).isNullOrEmpty() -> refuse(p, action, "inapplicable")
+                    MainLine.after(server.history, server.head, action.target)?.isEmpty() == true -> refuse(p, action, "noChange")
+                    MainLine.after(server.history, server.head, action.target) == null -> refuse(p, action, "inapplicable")
+                    server.madeAlready(p, action.target) -> refuse(p, action, "noChange")
                     server.rewindNeeds(p, action.target, before = branch?.id) != null -> refuse(p, action, "requestNeeded")
                     else -> rewind(p, action.target)
                 }
@@ -297,7 +308,7 @@ internal class DeviceSim(val games: EngineGames, every: Int = 16) {
         var n = 0
         while (queue.isNotEmpty() && (count == null || n < count)) {
             when (val d = queue.removeFirst()) {
-                is Delivery.Revision -> device(p).revision(d.events, d.update)
+                is Delivery.Revision -> { device(p).revision(d.events, d.update); seconds[p]?.revision(d.events, d.update) }
                 is Delivery.Refusal -> device(p).refused(d.action, d.reason)
             }
             n++

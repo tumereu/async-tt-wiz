@@ -650,6 +650,23 @@ class CastabilityTest {
 
     private fun ManaUse.isOf(id: arcanum.engine.state.ObjectId) = (this as? ManaUse.Ability)?.source == id
 
+    private val scrapImp = Cards.invent("Cast Scrap Imp", "{1}{B}", "Creature — Imp", "Discard a card: Add {B}.", "1/1")
+    private val keepsake = Cards.invent("Cast Bitter Keepsake", "{2}{U}", "Sorcery",
+        "Draw a card.\nWhen a spell or ability an opponent controls causes you to discard this card, that player loses 5 life.")
+
+    // CR 605.3a, 118.12, 603.2: the mana ability Alice activates to pay what Bob's spell asks is her own doing: his spell doesn't cause the discard it costs
+    @Test fun whatAManaAbilityCostsIsntCausedByWhatResolves() = scenario {
+        alice.battlefield(scrapImp)
+        alice.hand(keepsake)
+        val payment = taxedPayment()
+        answer(Answer.ManaPayment(listOf(payment.options.first { it.isOf(card(scrapImp)) })))
+        assertEquals(1, state.stack.size, "her Spark alone: nothing triggered")
+        expect {
+            alice.graveyard has keepsake
+            bob.life shouldBe 20
+        }
+    }
+
     // CR 605.3a: every payment works this way (each kind by Autotap and by hand, while a spell resolves)
     @Test fun aLandRemovingACounterPaysDuringResolution() = scenario {
         alice.battlefield(counterLand, counters = listOf(CounterKind.Named("charge") to 1))

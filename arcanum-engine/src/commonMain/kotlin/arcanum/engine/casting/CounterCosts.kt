@@ -21,11 +21,17 @@ internal object CounterCosts {
         data object Unpayable : Progress
     }
 
+    /** Whether [amount] says how many counters come off (a number printed, announced or chosen), so that which ones is a choice (CR 608.2d), not all of them
+     * ("remove all counters from it"). */
+    fun counted(amount: arcanum.api.Value): Boolean =
+        amount is arcanum.api.Value.Fixed || amount is arcanum.api.Value.Announced || amount is arcanum.api.Value.Bound
+
     /**
      * The counters [n] are taken from: from each of [ids] ([distributed] false) or from among them, after [picks] (labels of earlier
-     * answers, in order); rna: only counters of [kind] when given. [name] names an object in a label when there are several.
+     * answers, in order); rna: only counters of [kind] when given. [name] names an object in a label when there are several. [every]: each counter
+     * whose kind or object is the payer's to choose is asked, also where only one can be picked ([arcanum.engine.state.GameState.askedEveryChoice]).
      */
-    fun progress(state: GameState, ids: List<ObjectId>, n: Int, distributed: Boolean, picks: List<String>, kind: CounterKind? = null,
+    fun progress(state: GameState, ids: List<ObjectId>, n: Int, distributed: Boolean, picks: List<String>, kind: CounterKind? = null, every: Boolean = false,
                  name: (ObjectId) -> String): Progress {
         val left = ids.distinct().associateWith { id ->
             state.obj(id)?.counters.orEmpty().filter { it.count > 0 && (kind == null || it.kind == kind) }.associate { it.kind to it.count }.toMutableMap()
@@ -49,7 +55,7 @@ internal object CounterCosts {
             val pool = group.flatMap { id -> left.getValue(id).filterValues { it > 0 }.map { (kind, count) -> Triple(id, kind, count) } }
             val available = pool.sumOf { it.third }
             if (available < need) return Progress.Unpayable
-            if (pool.size == 1 || available == need) pool.forEach { (id, kind, count) -> take(id, kind, if (pool.size == 1) need else count) }
+            if (!(every && (kind == null || distributed)) && (pool.size == 1 || available == need)) pool.forEach { (id, kind, count) -> take(id, kind, if (pool.size == 1) need else count) }
             else return Progress.Ask(pool.map { (id, kind, _) -> labels.getValue(id to kind) })
         }
         return Progress.Done(taken.flatMap { (id, kinds) -> kinds.filterValues { it > 0 }.map { (kind, count) -> Triple(id, kind, count) } })

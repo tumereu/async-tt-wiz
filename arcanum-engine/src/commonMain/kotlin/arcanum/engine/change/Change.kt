@@ -340,6 +340,14 @@ sealed interface Change {
         override val isEvent: Boolean get() = false
     }
 
+    /** The host asks [player] every choice of theirs from now on, or no more ([after], [arcanum.engine.Host.askEveryChoice]): a setting of the game as it is
+     * played, not an event. */
+    @Serializable @SerialName("asked-every-choice")
+    data class AskedEveryChoice(val player: PlayerId, val before: Boolean, val after: Boolean) : Change {
+        override fun inverse() = copy(before = after, after = before)
+        override val isEvent: Boolean get() = false
+    }
+
     /** The mana [player] spent to cast spells this turn (CR 700.14) changes: the engine's bookkeeping, not an event (the
      * [GameEvent.SpentOnSpells] event says it). */
     @Serializable @SerialName("spent")

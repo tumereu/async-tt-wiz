@@ -1,0 +1,1 @@
+2: When the other player takes back a response and nothing else has happened, everything you had done after it comes back, the rounds of a repeated macro too.

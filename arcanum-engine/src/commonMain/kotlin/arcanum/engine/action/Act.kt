@@ -208,10 +208,13 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
      * choice" off and the skip depends on cards only they may see ([hiddenDecides]). */
     fun asksAnyway(player: PlayerId, hiddenDecides: Boolean): Boolean = hiddenDecides && !recorder.prefs.skipsWhenNoChoice(player)
 
-    /** A cost [player] can't pay ("you may discard a land card", CR 118.3): asked anyway when [asksAnyway] (I-D18), with
-     * only "no" accepted ([Decision.May.payable]). */
-    fun cannotPay(player: PlayerId, source: ObjectId?, text: String, cost: arcanum.api.Cost?, hiddenDecides: Boolean) {
-        if (!asksAnyway(player, hiddenDecides)) return
+    /** Whether [player] is asked a choice with a single possible answer too ([GameState.askedEveryChoice]). */
+    fun asksEvery(player: PlayerId): Boolean = state.asksEvery(player)
+
+    /** A cost [player] can't pay ("you may discard a land card", CR 118.3): asked anyway when [asksAnyway] (I-D18), or when paying is theirs to choose ([may])
+     * and they [asksEvery], with only "no" accepted ([Decision.May.payable]). */
+    fun cannotPay(player: PlayerId, source: ObjectId?, text: String, cost: arcanum.api.Cost?, hiddenDecides: Boolean, may: Boolean) {
+        if (!asksAnyway(player, hiddenDecides) && !(may && asksEvery(player))) return
         val yes = (ask { Decision.May(it, player, source, text, cost, payable = false) } as Answer.YesNo).yes
         require(!yes) { "The cost can't be paid" }
     }
@@ -233,8 +236,8 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     /**
      * Chooses [min]..[max] of [options]; with no more options than [min] all are chosen without asking (CR 609.3: the one
      * combination that is legal), and with none nothing is asked, unless [asksAnyway] for [hiddenDecides] (I-D18): then the forced
-     * choice is asked with only that answer (all of them, or none). Any other count leaves more than one combination ("up to",
-     * a "you may", more options than are chosen) and is asked. [others]: the cards of the group chosen from that can't be chosen
+     * choice is asked with only that answer (all of them, or none); a player who [asksEvery] is asked it too where there is something to
+     * choose. Any other count leaves more than one combination ("up to", a "you may", more options than are chosen) and is asked. [others]: the cards of the group chosen from that can't be chosen
      * ([Decision.ChooseObjects.others]); [among]: the choice is from among such a group ([Decision.ChooseObjects.among]), and one
      * made without asking is recorded as [GameEvent.ChosenWithoutAsking] for the hosts to show. [they]: the players [text]'s "they"
      * means ([Decision.ChooseObjects.they]).
@@ -250,7 +253,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
             else -> null
         }
         if (forced != null) {
-            if (!asksAnyway(player, hiddenDecides)) {
+            if (!asksAnyway(player, hiddenDecides) && !(forced.isNotEmpty() && asksEvery(player))) {
                 if (among) record(Change.Happened(GameEvent.ChosenWithoutAsking(player, forced, options, others, text)))
                 return forced
             }
@@ -286,31 +289,36 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     var colorsAhead: MutableList<Color>? = null
 
     fun chooseColor(player: PlayerId, source: ObjectId?, among: List<Color>): Color {
-        if (among.size == 1) return among.single()
+        // A payment asks nothing new ([asksEvery] is for choices of their own)
+        if (among.size == 1 && (colorsAhead != null || !asksEvery(player))) return among.single()
         colorsAhead?.firstOrNull { it in among }?.let { said -> colorsAhead?.remove(said); return said }
         return (ask { Decision.ChooseColor(it, player, source, among) } as Answer.ColorChoice).color
     }
 
     fun chooseNumber(player: PlayerId, source: ObjectId?, min: Int, max: Int?): Int =
-        if (max == min) min else (ask { Decision.ChooseNumber(it, player, source, min, max) } as Answer.Number).value
+        if (max == min && !(max > 0 && asksEvery(player))) min else (ask { Decision.ChooseNumber(it, player, source, min, max) } as Answer.Number).value
 
-    fun choosePlayer(player: PlayerId, source: ObjectId?, options: List<PlayerId>): PlayerId? = when (options.size) {
-        0 -> null
-        1 -> options.single()
+    fun choosePlayer(player: PlayerId, source: ObjectId?, options: List<PlayerId>): PlayerId? = when {
+        options.isEmpty() -> null
+        options.size == 1 && !asksEvery(player) -> options.single()
         else -> (ask { Decision.ChoosePlayer(it, player, source, options) } as Answer.Player).player
     }
+
+    /** Which of [options] makes a choice ("an opponent chooses"): [player] picks one of several (CR 102.3). Whose choice it is isn't one of theirs where only
+     * one could make it, so that is never asked ([asksEvery]). */
+    fun whoChooses(player: PlayerId, source: ObjectId?, options: List<PlayerId>): PlayerId? = options.singleOrNull() ?: choosePlayer(player, source, options)
 
     /** [naming]: the object an option names ([Decision.ChooseOption.naming]); [piles]: the piles a pile choice is between
      * ([Decision.ChooseOption.piles]). */
     fun chooseOption(player: PlayerId, source: ObjectId?, options: List<String>, naming: Map<String, ObjectId> = emptyMap(), text: String? = null,
         piles: Decision.Piles? = null): String =
-        if (options.size == 1) options.single() else (ask { Decision.ChooseOption(it, player, source, options, text, naming, piles) } as Answer.Option).chosen
+        if (options.size == 1 && !asksEvery(player)) options.single() else (ask { Decision.ChooseOption(it, player, source, options, text, naming, piles) } as Answer.Option).chosen
 
     fun chooseSubtype(player: PlayerId, source: ObjectId?, among: List<Subtype>?): Subtype =
         (ask { Decision.ChooseSubtype(it, player, source, among) } as Answer.SubtypeChoice).subtype
 
     fun chooseCardType(player: PlayerId, source: ObjectId?, among: List<CardType>): CardType =
-        if (among.size == 1) among.single() else (ask { Decision.ChooseCardType(it, player, source, among) } as Answer.CardTypeChoice).cardType
+        if (among.size == 1 && !asksEvery(player)) among.single() else (ask { Decision.ChooseCardType(it, player, source, among) } as Answer.CardTypeChoice).cardType
 
     fun chooseCardName(player: PlayerId, source: ObjectId?, filter: ObjectFilter): String =
         (ask { Decision.ChooseCardName(it, player, source, filter) } as Answer.CardName).name
@@ -321,6 +329,10 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         require(chosen.all { it in options }) { "Not a legal target: $chosen" }
         return chosen
     }
+
+    /** Chooses one of [options] for [slot] where only several leave a choice (or one, of a player who [asksEvery]); null with none. */
+    fun chooseOne(player: PlayerId, source: ObjectId?, slot: String, options: List<TargetRef>): TargetRef? =
+        if (options.isEmpty() || options.size == 1 && !asksEvery(player)) options.firstOrNull() else chooseTargets(player, source, slot, options, 1, 1).single()
 
     /** A random result, answered by the host at once (D25). */
     fun random(player: PlayerId, source: ObjectId?, what: RandomKind): Answer = ask { Decision.Random(it, player, source, what) }

@@ -96,7 +96,7 @@ internal object Dungeons {
         }
         // CR 701.49b: an adjacent room following an arrow, chosen among several
         val names = next.map { rooms[it].name }
-        val chosen = if (next.size == 1) next.single() else next[names.indexOf(act.chooseOption(player, dungeon.id, names)).coerceAtLeast(0)]
+        val chosen = next[names.indexOf(act.chooseOption(player, dungeon.id, names)).coerceAtLeast(0)]
         moveMarker(act, player, dungeon.id, chosen)
     }
 

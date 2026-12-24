@@ -416,10 +416,10 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
 
         private fun seeds() = CastFlow.Seeds { DeviceRandom.seed() }
 
-        /** Where a cast on [play] runs: the game's own engine state. */
+        /** Where a cast on [play] runs: the game's own engine state, as the player's action begins from it. */
         private fun source(play: TableBoard): CastFlow.Source {
             val engine = requireNotNull(play.engine) { "No board to cast on" }
-            return CastFlow.Source.engine(engine.state, play.board, play.gameId)
+            return CastFlow.Source.engine(engine.acting, play.board, play.gameId)
         }
     }
 

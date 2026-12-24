@@ -333,10 +333,10 @@ class ViewerKeyTest {
         private const val STEPS = 40
         private const val SEED = 9_100L
         private val BASICS = listOf("Plains", "Island", "Swamp", "Mountain", "Forest")
-        /** Counters (the input count, a timestamp), a look (shown, never part of the state: the information rule counts it),
+        /** Counters (the input count, a timestamp), how a player is asked, a look (shown, never part of the state: the information rule counts it),
          * a shuffle (a library's order, which nobody may see) and which places in a library are known (of cards the viewer can't
          * see: a card they may look at shows by its place in the library itself). */
-        private val NO_POSITION = setOf("inputs", "restamped", "shown", "shuffle", "library-places")
+        private val NO_POSITION = setOf("inputs", "restamped", "shown", "shuffle", "library-places", "asked-every-choice")
         /** Changes that are only their log entry (an event that happened, damage dealt). */
         private val LOG_ONLY = setOf("happened", "damage")
     }

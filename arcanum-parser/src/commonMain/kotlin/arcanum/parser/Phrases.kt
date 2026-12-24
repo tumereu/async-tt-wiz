@@ -1121,6 +1121,7 @@ internal object Events {
         LciPhrases.event(text, self)?.let { return it } // lci
         DomPhrases.event(text)?.let { return it } // dom
         AerPhrases.event(text)?.let { return it } // aer
+        SoiPhrases.event(text, self)?.let { return it } // soi
         // bro chunk 05: "you choose to put one or more cards on the bottom of your library while scrying" (CR 701.22a)
         Bro.SCRIED_TO_BOTTOM.matchEntire(text)?.let { m -> return EventPattern.ScriedToBottom(when (m.groupValues[1]) {
             "you" -> PlayerFilter.You
@@ -1972,9 +1973,7 @@ internal object Conditions {
             // iko chunk 05b: "The Ozolith has counters on it" (one or more, of any kind)
             return Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(kind, atLeast = if (m.groupValues[2].isEmpty()) 1 else Numbers.count(m.groupValues[2]) ?: return null))
         }
-        // dsk chunk 13: "you sacrificed one or more permanents this turn" (a sacrificed permanent is its controller's, CR 701.21a)
-        if (text == "you sacrificed one or more permanents this turn")
-            return Condition.HappenedThisTurn(EventPattern.Sacrifice(ObjectFilter.ControlledBy(PlayerFilter.You)), atLeast = 1, measure = arcanum.api.Measure.Objects)
+        SoiPhrases.condition(text)?.let { return it } // soi
         // dsk chunk 13: "a land entered the battlefield under your control this turn"; afr chunk 01: "you had a land enter the battlefield under
         // your control this turn"
         ENTERED_UNDER_YOUR_CONTROL_THIS_TURN.matchEntire(text)?.let { m ->

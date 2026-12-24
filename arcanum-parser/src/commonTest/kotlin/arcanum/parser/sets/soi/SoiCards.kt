@@ -206,6 +206,8 @@ val soldier: TokenSpec = creatureToken("Soldier", listOf(Color.White), 1, 1)
 val clue: TokenSpec = TokenSpec.Predefined("Clue")
 val food: TokenSpec = TokenSpec.Predefined("Food")
 val sacrificeIt: Step = Step.Do(Effect.Sacrifice(Objects.Self, by = Players.You))
+/** "investigate", "investigate three times" (CR 701.16a) */
+fun investigate(times: Value = n(1)): Step = Step.Do(Effect.Action(KeywordAction.Investigate(times)))
 /** "When you do, …" (CR 603.12) */
 fun reflexive(vararg steps: Step, targets: List<TargetSlot> = emptyList()): Step =
     Step.Do(Effect.ReflexiveTrigger(Instructions(targets = targets, steps = steps.toList())))

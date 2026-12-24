@@ -1,5 +1,13 @@
 package arcanum.parser
 
+import arcanum.api.Condition
+import arcanum.api.DamageOccurrence
+import arcanum.api.EventPattern
+import arcanum.api.Measure
+import arcanum.api.ObjectFilter
+import arcanum.api.PlayerFilter
+import arcanum.api.RecipientFilter
+
 /** Regular expressions of Shadows over Innistrad (soi) wordings read in [Sentences] and [Values]. */
 internal object Soi {
     // soi chunk 01: "Search the graveyard, hand, and library of that spell's controller for any number of cards with the same name as that spell, exile
@@ -11,4 +19,60 @@ internal object Soi {
         """(?: and exile them|, exile (?:them|those cards))(, then that player shuffles)?\.""")
     // soi chunk 02: "the total number of cards in all players' hands" (Sage of Ancient Lore), "the number of cards in all graveyards" (Lord of Extinction)
     val CARDS_IN_EVERY_ZONE = Regex("""the (?:total )?number of cards in all (?:players' )?(libraries|hands|graveyards)""")
+    // soi chunk 03: "Investigate.", "Investigate three times." (Confirm Suspicions), "investigate an additional time." (Erdwal Illuminator); also "twice",
+    // "X times", "that many times"
+    val INVESTIGATE = Regex("""[Ii]nvestigate(?: (once|twice|that many times|an additional time|\w+ (?:additional )?times))?\.""")
+    // soi chunk 03: "That player investigates for each nontoken creature exiled this way." (Declaration in Stone)
+    val INVESTIGATES_FOR_EACH_THIS_WAY = Regex("""(?:(.+) investigates|(?:You )?[Ii]nvestigate) (?:once )?for each (.+) (exiled|destroyed) this way\.""")
+}
+
+/** soi: phrases read by [Events] and [Conditions]. */
+internal object SoiPhrases {
+    // soi chunk 03: "this creature deals damage to one or more creatures" (Briarbridge Patrol), "one or more creatures you control deal combat damage to one
+    // or more players"
+    private val DEALS_DAMAGE_TO_ONE_OR_MORE = Regex("""(.+?) deals? (combat |noncombat )?damage to one or more (.+)""")
+    private val A_SOURCE = Regex("""an? (?:(.+) )?source (you control|an opponent controls)""")
+    // soi chunk 03: "you sacrificed three or more Clues this turn" (Briarbridge Patrol), "you've sacrificed two or more permanents this turn"
+    private val YOU_SACRIFICED_N_OR_MORE = Regex("""you(?:'ve)? sacrificed (\w+) or more (.+) this turn""")
+
+    /** An event a trigger watches. */
+    fun event(text: String, self: Set<String>): EventPattern? {
+        // All the damage the source deals to such recipients at once is one occurrence: its combat damage to several blockers (CR 510.2, 603.2c). "One or
+        // more" sources are one batch besides, however many recipients each has ([arcanum.api.Trigger.On.oneOrMore], set where the trigger is read)
+        DEALS_DAMAGE_TO_ONE_OR_MORE.matchEntire(text)?.let { m ->
+            val (source, kind, recipients) = m.destructured
+            return EventPattern.Damage(damageSource(source, self) ?: return null, damaged(recipients) ?: return null,
+                combat = when (kind) { "combat " -> true; "noncombat " -> false; else -> null },
+                per = if (source.startsWith("one or more ")) DamageOccurrence.SourceAndRecipient else DamageOccurrence.Source)
+        }
+        return null
+    }
+
+    /** "a source you control", "a red source you control" (any object, a spell too, CR 120.7), or an object described another way. */
+    private fun damageSource(text: String, self: Set<String>): ObjectFilter? {
+        val m = A_SOURCE.matchEntire(text) ?: return Events.subjectOf(text, self)
+        val controlled = ObjectFilter.ControlledBy(if (m.groupValues[2] == "you control") PlayerFilter.You else PlayerFilter.Opponent)
+        return if (m.groupValues[1].isEmpty()) controlled else Filters.all(Filters.noun(m.groupValues[1]) ?: return null, controlled)
+    }
+
+    /** Those dealt damage: "creatures", "players", "of your opponents", "permanents and/or players". */
+    private fun damaged(text: String): RecipientFilter? = when (text) {
+        "players" -> RecipientFilter(players = PlayerFilter.Any)
+        "opponents", "of your opponents" -> RecipientFilter(players = PlayerFilter.Opponent)
+        else -> Filters.noun(text.removeSuffix(" and/or players"))?.let { objects ->
+            RecipientFilter(objects = objects, players = PlayerFilter.Any.takeIf { text.endsWith(" and/or players") })
+        }
+    }
+
+    /** A condition ("if …"). */
+    fun condition(text: String): Condition? {
+        // Each of them counts, whichever events they were sacrificed in; a sacrificed permanent is its controller's (CR 701.21a). dsk chunk 13: "you sacrificed
+        // one or more permanents this turn"
+        YOU_SACRIFICED_N_OR_MORE.matchEntire(text)?.let { m ->
+            val yours = ObjectFilter.ControlledBy(PlayerFilter.You)
+            val sacrificed = if (m.groupValues[2] == "permanents") yours else Filters.all(Filters.noun(m.groupValues[2]) ?: return null, yours)
+            return Condition.HappenedThisTurn(EventPattern.Sacrifice(sacrificed), atLeast = Numbers.count(m.groupValues[1]) ?: return null, measure = Measure.Objects)
+        }
+        return null
+    }
 }

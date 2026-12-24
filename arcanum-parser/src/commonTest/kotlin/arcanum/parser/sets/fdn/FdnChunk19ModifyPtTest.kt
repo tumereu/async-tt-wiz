@@ -181,7 +181,7 @@ class FdnChunk19ModifyPtTest {
         lord(ObjectFilter.OfColor(ColorRef.Literal(Color.Green)), creature, you),
         lord(ObjectFilter.OfColor(ColorRef.Literal(Color.White)), creature, you),
         Ability.Static(listOf(Mechanic.Replacement(
-            EventPattern.Discard(ObjectFilter.Is(Objects.Self), PlayerFilter.You, causedBy = ObjectFilter.ControlledBy(PlayerFilter.Opponent)),
+            EventPattern.Discard(ObjectFilter.Is(Objects.Self), PlayerFilter.You, causedBy = ObjectFilter.ControlledBy(PlayerFilter.Opponent), to = Zone.Graveyard),
             modify = listOf(Modification.ChangeDestination(Destination(Zone.Battlefield))))),
             affects = Affected.Objects(Objects.Self), functionsIn = listOf(Zone.Hand)),
     )

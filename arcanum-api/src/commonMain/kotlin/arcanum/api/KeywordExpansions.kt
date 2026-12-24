@@ -367,7 +367,9 @@ object KeywordExpansions {
         // CR 702.35a: discarded into exile instead of the graveyard; "When this card is exiled this way, its owner may
         // cast it by paying [cost] rather than paying its mana cost. If that player doesn't, they put this card into
         // their graveyard."
-        is Keyword.Madness -> listOf(Ability.Static(listOf(Mechanic.Replacement(EventPattern.Discard(ObjectFilter.Is(Objects.Self), players = PlayerFilter.Any),
+        // emn: "exiles it instead of putting it into their graveyard": not once another replacement put it elsewhere (CR 702.35a, 616.1f)
+        is Keyword.Madness -> listOf(Ability.Static(listOf(Mechanic.Replacement(EventPattern.Discard(ObjectFilter.Is(Objects.Self), players = PlayerFilter.Any,
+            to = Zone.Graveyard),
             modify = listOf(Modification.ChangeDestination(Destination(Zone.Exile))),
             whenApplied = Instructions(steps = listOf(
                 Step.Pay(steps = listOf(Step.Do(Effect.Cast(Objects.EventObject(EventRole.After), cost = keyword.cost,

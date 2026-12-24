@@ -48,6 +48,23 @@ internal object Costs {
          * permission's, a mode's, a cost the engine makes). */
         val printed: Printed? = null)
 
+    // emn
+    /**
+     * CR 118.1, 608.2f: [parts] as they are paid, one event each: a part one instruction names with the part of its kind before it ("Sacrifice this
+     * creature and any number of other creatures", [CostPart.Sacrifice.together], [CostPart.Exile.together]) goes in that one's event, so "whenever one
+     * or more creatures die" triggers once (CR 603.2c); the others are paid one after another (CR 601.2h).
+     */
+    fun <T> events(parts: List<T>, part: (T) -> CostPart): List<List<T>> {
+        val events = mutableListOf<MutableList<T>>()
+        parts.forEach { p ->
+            val before = events.lastOrNull()?.last()?.let(part)
+            val here = part(p)
+            val joins = here is CostPart.Sacrifice && here.together && before is CostPart.Sacrifice || here is CostPart.Exile && here.together && before is CostPart.Exile
+            if (joins) events.last().add(p) else events.add(mutableListOf(p))
+        }
+        return events
+    }
+
     /** [Contribution.printed]: the cost is [ability]'s (null: the ability being activated). */
     data class Printed(val ability: arcanum.engine.view.AbilityOrigin?)
 
@@ -372,10 +389,10 @@ internal object Costs {
         val candidates: List<ObjectId> = when (part) {
             is CostPart.Sacrifice, is CostPart.ReturnToHand, is CostPart.TapObjects, is CostPart.UntapObjects, is CostPart.RemoveCounters, is CostPart.PutCounters ->
                 s.phasedIn.filter { snap.board.controller(it) == player }
-            is CostPart.Discard, is CostPart.Reveal -> s.player(player).hand
-            is CostPart.Action -> (if (part.action is arcanum.api.KeywordAction.Blight) emptyList() else s.player(player).hand) +
+            is CostPart.Discard, is CostPart.Reveal -> s.cardsIn(Zone.Hand, player)
+            is CostPart.Action -> (if (part.action is arcanum.api.KeywordAction.Blight) emptyList() else s.cardsIn(Zone.Hand, player)) +
                 s.phasedIn.filter { snap.board.controller(it) == player }
-            is CostPart.PutOnBottomOfLibrary -> s.zone(part.from, player)
+            is CostPart.PutOnBottomOfLibrary -> s.cardsIn(part.from, player)
             // lci: craft exiles from among permanents you control and/or cards in your graveyard (CR 702.167a)
             is CostPart.Exile -> (listOf(part.from) + part.alsoFrom).flatMap { from ->
                 when (from) {
@@ -383,7 +400,7 @@ internal object Costs {
                     // rtr chunk 11: spells the payer controls ("Exile an instant or sorcery spell you control")
                     Zone.Stack -> s.stack.filter { s.stackItems[it]?.controller == player }
                     Zone.Exile, Zone.Command -> emptyList()
-                    else -> s.zone(from, player)
+                    else -> s.cardsIn(from, player)
                 }
             }
             else -> emptyList()

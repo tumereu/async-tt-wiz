@@ -16,7 +16,6 @@ import arcanum.engine.decision.Continuation
 import arcanum.engine.decision.Decision
 import arcanum.engine.decision.Share
 import arcanum.engine.input.Attack
-import arcanum.engine.input.Block
 import arcanum.engine.input.CastWay
 import arcanum.engine.input.Input
 import arcanum.engine.mana.Mana
@@ -594,12 +593,8 @@ internal object Options {
             }
             // reaudit cr 09, CR 802.4: one defending player at a time, in APNAP order
             player == Combat.nextDefender(snap) -> {
-                // CR 509.1c: from the least that obeys the requirements (none without any), one more block
-                val base = CombatRules.requiredBlock(snap, player)
-                val more = s.battlefield.flatMap { b ->
-                    s.combat!!.attackers.filter { CombatRules.canBlock(snap, player, b, it.id) }.map { a -> base + Block(b, a.id) }
-                }
-                (listOf(base) + more).distinct().filter { CombatRules.illegalBlock(snap, player, it) == null }
+                // CR 509.1c: from the least that obeys the requirements (none without any), one more block, or another way to obey them
+                CombatRules.blockDeclarations(snap, player)
                     // CR 509.1d: a declaration whose cost to block can't be paid isn't made
                     .filter { CombatRules.canPayToBlock(snap, player, it) }
                     .map { Input.DeclareBlockers(player, it) }

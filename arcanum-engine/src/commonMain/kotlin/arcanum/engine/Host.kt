@@ -84,7 +84,8 @@ object Host {
      * the Stack (CR 701.20a: "Whenever you reveal …", miracle). A host shows a player what [state] knows
      * of these and nothing of the rest: of the others' cards, of [GameState.pending] decisions of other players over
      * cards not among these, and of [arcanum.engine.change.Change.Shown]s to other players. While [player] controls
-     * another player ([decider]), also what that player may see of objects in the game (CR 724.4).
+     * another player ([decider]), also what that player may see of objects in the game, those [arcanum.engine.change.Change.Shown] to them included
+     * (CR 724.4).
      */
     fun visible(state: GameState, player: PlayerId): Set<arcanum.engine.state.ObjectId> =
         arcanum.engine.action.Knowledge.visible(state, Engine.view(state), player)
@@ -98,7 +99,7 @@ object Host {
      * The cards whose identity [changes] (made on [before] in order, such as an [Outcome]'s) show [viewer] at some moment
      * that [visible] didn't give them in [before]: put where they may see them (a hand they own, a public zone face up),
      * turned face up or revealed (CR 701.20, 708.9), looked at ([Change.Shown]: a search, scry, look, the cards of a choice
-     * among hidden cards), or that they may look at once the changes are made (CR 401.5). Compared by card, so a card
+     * among hidden cards), also by the player [viewer] controls at that moment (CR 724.4), or that they may look at once the changes are made (CR 401.5). Compared by card, so a card
      * changing zones (a new object, CR 400.7) isn't new; cards that didn't exist in [before] (tokens, copies) were hidden
      * from nobody and aren't counted. Works on a copy: [before] isn't changed. A host uses it to keep a player from learning hidden cards
      * by going on (ATW's async play, I-D56) or to tell whether taking an event back would forget something seen.

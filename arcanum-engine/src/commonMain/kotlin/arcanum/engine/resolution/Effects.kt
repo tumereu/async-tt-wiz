@@ -530,7 +530,8 @@ internal object Effects {
             // fin: CR 725.1a, b: waiting triggers cease to exist and every other object on the Stack is exiled; the resolving one is exiled as it
             // leaves ([Resolution.finish]) and the turn goes on from its cleanup step ([arcanum.engine.turn.Steps.endTheTurn])
             Effect.EndTurn -> {
-                act.state.triggered.toList().let { waiting -> if (waiting.isNotEmpty()) act.record(Change.TriggersWaiting(waiting, emptyList())) }
+                // CR 725.1a; an "until" return still waiting (CR 610.3) is no triggered ability
+                act.state.triggered.toList().let { waiting -> if (waiting.any { !it.oneShot }) act.record(Change.TriggersWaiting(waiting, waiting.filter { it.oneShot })) }
                 act.state.stack.filter { it != scope.cause.item?.id }.forEach { id ->
                     val item = act.state.stackItems[id] ?: return@forEach
                     if (act.state.obj(id) != null && item.kind == arcanum.engine.state.StackItemKind.Spell) {
@@ -671,9 +672,8 @@ internal object Effects {
                 scope.players(effect.players).forEach { p ->
                     val control = arcanum.engine.state.PlayerControl(p, controller, combatOnly = effect.combatPhase, thenExtraTurn = effect.thenExtraTurn)
                     val turn = act.state.turn
-                    // tla: only their next combat phase (CR 724.2): this turn's when it is theirs and its combat is still to come
-                    val now = effect.combatPhase && turn.active == p && turn.step in BEFORE_COMBAT
-                    act.record(Changes.step(act.state, if (now) turn.copy(controlled = control, controlledBefore = turn.controlledBefore + listOfNotNull(turn.controlled)) else turn.copy(controlNext = turn.controlNext + control)))
+                    // tla: only their next combat phase (CR 724.2), this turn's too: it waits until one begins (turn/Steps)
+                    act.record(Changes.step(act.state, turn.copy(controlNext = turn.controlNext + control)))
                 }
             }
             // CR 702.179c: speed increases (from none to the amount), at most 4
@@ -2120,9 +2120,12 @@ internal object Effects {
     /** CR 726.1, 727.1: one monarch, one player with the initiative. */
     private fun designate(scope: Scope, player: PlayerId, designation: Designation) {
         val act = scope.act
-        act.state.players.filter { it.id != player && designation in it.designations }.forEach {
-            act.record(arcanum.engine.change.Changes.designation(it.id, designation, false))
-        }
+        // CR 726.3, 727.3: only one player is the monarch or has the initiative; cr 20, CR 702.131c, 702.195b: any number have the city's blessing
+        // or an enduring story, each for the rest of the game
+        if (designation == Designation.Monarch || designation == Designation.Initiative)
+            act.state.players.filter { it.id != player && designation in it.designations }.forEach {
+                act.record(arcanum.engine.change.Changes.designation(it.id, designation, false))
+            }
         if (designation !in act.state.player(player).designations) act.record(arcanum.engine.change.Changes.designation(player, designation, true))
         // CR 727.2, 727.5: taking the initiative triggers, also for the player who has it
         if (designation == Designation.Initiative) act.record(Change.Happened(GameEvent.TookInitiative(player)))
@@ -2613,8 +2616,6 @@ internal object Effects {
         act.record(Change.Happened(GameEvent.KeywordActionDone(KeywordActionKind.Airbend, scope.actor, exiled)))
     }
 
-    private val BEFORE_COMBAT = setOf(arcanum.api.TurnStep.Untap, arcanum.api.TurnStep.Upkeep, arcanum.api.TurnStep.Draw,
-        arcanum.api.TurnStep.PrecombatMain)
     private const val POPULATED = "\$populated"
     private const val EXERTED = "\$exerted"
 }

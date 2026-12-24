@@ -1,0 +1,1 @@
+3: Rules fixes: getting the city's blessing no longer takes it from other players; abilities that trigger while a spell ends the turn wait for the cleanup step; control of a player during their next combat phase lasts for just that one combat phase; when a mutated creature leaves the battlefield, abilities and effects about cards see each of its cards.

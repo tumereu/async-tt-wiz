@@ -267,11 +267,15 @@ internal object Triggers {
         fun on(e: Evaluator?, part: Change?) = if (e == null || part == null) emptyList() else EventMatcher.instances(e, pattern, part, door = door)
         if (change !is Change.ZoneChange) return if (looksBackFor(pattern, change)) on(sight.back, change) else on(sight.ahead, change)
         val fromAnywhere = pattern is arcanum.api.EventPattern.ZoneChange && pattern.from == null && pattern.to != Zone.Battlefield
-        val (back, ahead) = change.moves.partition { m ->
+        // cr 20, CR 603.6c, 731.3, 713.8: the cards of a merged or melded permanent each put into a zone "from anywhere": no look back, each as it is
+        // there, but never the move that made the ability's own object
+        val split = if (pattern is arcanum.api.EventPattern.ZoneChange && EventMatcher.eachCard(pattern)) change.moves.filter { it.parts.isNotEmpty() } else emptyList()
+        val cards = split.flatMap { EventMatcher.components(it) }.filter { it.after.id != sight.self }
+        val (back, ahead) = change.moves.filter { it !in split }.partition { m ->
             looksBack(m) && !(sight.self != null && fromAnywhere && m.after.id != sight.self) || leavesGraveyard(pattern, m)
         }
         fun part(moves: List<arcanum.engine.change.Move>) = if (moves.size == change.moves.size) change else moves.takeIf { it.isNotEmpty() }?.let { change.copy(moves = it) }
-        return on(sight.back, part(back)) + on(sight.ahead, part(ahead))
+        return on(sight.back, part(back)) + on(sight.ahead, if (cards.isEmpty()) part(ahead) else change.copy(moves = ahead + cards))
     }
 
     /** An event other than a zone change that looks back for [pattern]: control passing looks back for "loses control of" and "gains
@@ -589,6 +593,8 @@ internal object Triggers {
                 runOneShots(act)
                 return Progress.Done
             }
+            // cr 20, CR 725.1c, f: while the turn is being ended no triggered ability is put on the Stack: those that trigger wait for the cleanup step
+            if (recorder.state.turn.endingTurn) return Progress.Done
             recorder.record(Change.TriggersWaiting(waiting, emptyList()))
             // CR 603.3b: APNAP order: the active player's go on the Stack first, so they resolve last
             fun put(triggers: List<WaitingTrigger>) = act.state.apnap().forEach { player ->

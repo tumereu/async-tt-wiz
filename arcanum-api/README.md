@@ -258,9 +258,17 @@ The definition model (overview in `Definitions.kt`):
 - Dominaria (set `dom`): `Effect.FlipCoin.called` (false for flips where only heads or tails matters: nobody wins or loses them,
   so "whenever you win a coin flip" doesn't trigger, and `Value.FlipsWon`/`FlipsLost` and `Condition.WonFlip` count heads and
   tails; the engine's `GameEvent.CoinFlipped.called` says the same, CR 705.2).
+- Eldritch Moon (set `emn`): `Mechanic.MustBeBlockedBy(blockers)` ("must be blocked by an Eldrazi if able", CR 509.1c),
+  `EventPattern.Discard.to` (a discard replaced "instead of putting it into your graveyard", madness's too, only while the card would go
+  there, CR 616.1f, 702.35a), `Modification.ChangeDestination.reveal` ("reveal that card and put it on top of your library", CR 701.20a),
+  `CostPart.Sacrifice.together` and `CostPart.Exile.together` (a part named by one instruction with the part before it: "Sacrifice this creature
+  and any number of other creatures" is one event, CR 118.1, 608.2f) and `EventPattern.Sacrifice.whileCasting` ("when you sacrifice this creature
+  while casting a spell with emerge", CR 601.2).
 - Guilds of Ravnica (set `grn`): `ObjectFilter.CouldBeTargetedBy` ("other creatures that spell could target": a legal target for
   each of its targets, CR 707.10d) and `Instructions.announcedChoices` with `AnnouncedChoice` ("X target creatures of the creature
-  type of your choice": the type chosen as the spell is cast, after X and before the targets, CR 601.2c).
+  type of your choice": the type chosen as the spell is cast, after X and before the targets, CR 601.2c); the grn sweep added
+  `DefinitionChecks.eventRoles` (the roles an event pattern gives its objects), and the role check asks a trigger on several events for
+  a role every one of them has (CR 603.2).
 - Aether Revolt (set `aer`): `Mechanic.AbilityAlternativeCost` also for one object's own ability, named by its source, and with any cost
   ("You may remove a loyalty counter from a planeswalker you control rather than pay ~'s crew cost"): the player announces which cost they
   pay as they activate it (CR 118.9, 601.2b, 602.2b), while a free one is used without asking. `EventPattern.Countered.causedBy` ("Whenever

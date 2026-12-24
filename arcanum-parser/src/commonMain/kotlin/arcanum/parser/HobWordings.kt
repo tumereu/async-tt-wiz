@@ -38,7 +38,8 @@ internal object Hob {
     val IT_GETS_FOR_EACH = Regex("""(It|.+?) gets (?:an additional )?([+-]\d+)/([+-]\d+) until end of turn for each (.+)\.""")
     // m21 chunk 04a: also "a creature of their choice with flying"
     // war chunk 06: also "a creature of their choice that attacked or blocked this turn"
-    val TARGET_OPPONENT_SACRIFICES = Regex("""Target opponent sacrifices an? (.+?) of their choice( with [^.]+| that [^.]+)?\.""")
+    // emn chunk 02: also several ("three creatures of their choice")
+    val TARGET_OPPONENT_SACRIFICES = Regex("""Target opponent sacrifices ((?:${Numbers.WORD_PATTERN}) .+?) of their choice( with [^.]+| that [^.]+)?\.""")
     val IF_THAT_CREATURE_IS_COUNTER_ON_IT = Regex("""If that creature is an? (.+?), put an? (\S+) counter on it\.""")
     // otj chunk 12: also "target opponent" and "lose first strike and double strike"
     val CREATURES_TARGET_PLAYER_CONTROLS_GET = Regex("""(Creatures) target (player|opponent) controls (?:get ([+-]\d+)/([+-]\d+)|lose (.+?)) until end of turn\.""")
@@ -65,7 +66,8 @@ internal object Hob {
     val TAP_ONE_OR_TWO = Regex("""Tap (one or two|two) target (creatures|(?:nonland )?permanents|artifacts)\.""") // stx chunk 04: permanents
     // otj chunk 02: also without "that share a card type" (Shifting Grift); war chunk 05: also "that share a permanent type" (Role Reversal)
     val EXCHANGE_CONTROL_SHARING = Regex("""Exchange control of two target (.+?)( that share a (card|permanent) type)?\.""")
-    val EXILE_TWO_RETURN = Regex("""Exile (up to )?(two|three|four|five) target (.+?), then return (?:them|those cards) to the battlefield under their owner's control\.""") // aer chunk 02: "up to", "those cards"
+    // emn chunk 03, aer chunk 02: Displace, Illusionist's Stratagem: also "up to two", "those cards" and "under your control"
+    val EXILE_TARGETS_RETURN = Regex("""Exile (two|three|four|five|up to (?:two|three|four|five)|any number of) target (.+?), then return (?:them|those cards) to the battlefield under (their owner's|their owners'|your) control\.""")
     val LOOK_EXILE_FACE_DOWN_PLAY_IF = Regex("""Look at the top (\w+) cards of your library and exile them face down\. For as long as they remain exiled, you may play them if you control an? (.+)\.""")
     val CREATE_X_TOKENS = Regex("""Create X (.+) tokens\.""")
     val YOU_MAY_PLAY_ADDITIONAL_LAND = Regex("""You may play an additional land this turn\.""")
@@ -129,7 +131,8 @@ internal object Hob {
     val CHOOSE_ODD_OR_EVEN = Regex("""As (.+?) enters, choose (\w+) or (\w+)\.""")
     val OPPONENT_CASTS_CHOSEN_QUALITY = Regex("""an opponent casts a spell with mana value of the chosen quality""")
     val PLAY_EXILED_TOP_X_PAY_LIFE = Regex("""Exile the top X cards of target opponent's library\. You may play those cards this turn\. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost\.""")
-    val THAT_PLAYER_MILLS_THAT_MANY = Regex("""That player mills that many cards\.""")
+    // hou chunk 05: also "That player discards that many cards."
+    val THAT_PLAYER_MILLS_THAT_MANY = Regex("""That player (mills|discards) that many cards\.""")
     val YOU_DRAW_AND_LOSE = Regex("""You draw (a|\w+) cards? and lose (\d+) life\.""")
     val MAY_SACRIFICE_COUNTERS_EQUAL_POWER = Regex("""You may sacrifice (another .+?)\. If you do, put a number of \+1/\+1 counters on (.+?) equal to the sacrificed creature's power\.""")
     val SUPPER = Regex("""Put onto the battlefield under your control all (.+?) in your opponents' graveyards that were put there from the battlefield this turn\. They are (\w+) artifacts with "(.+)"""")

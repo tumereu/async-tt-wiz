@@ -130,7 +130,7 @@ internal object Triggers {
                 }
                 (if (dt.repeats) holding else holding.take(1)).forEach { instance ->
                     found += WaitingTrigger(dt.controller, ability, null, dt.source, dt.snapshots.firstOrNull { it.id == dt.source },
-                        instance, delayedTrigger = dt.id, names = dt.names, snapshots = dt.snapshots, oneShot = dt.oneShot)
+                        instance, delayedTrigger = dt.id, names = dt.names, snapshots = dt.snapshots, oneShot = dt.oneShot, delayedSince = dt.timestamp)
                 }
                 if (!dt.repeats) delayedFired += dt
             }
@@ -269,11 +269,15 @@ internal object Triggers {
         fun on(e: Evaluator?, part: Change?) = if (e == null || part == null) emptyList() else EventMatcher.instances(e, pattern, part, door = door)
         if (change !is Change.ZoneChange) return if (looksBackFor(pattern, change)) on(sight.back, change) else on(sight.ahead, change)
         val fromAnywhere = pattern is arcanum.api.EventPattern.ZoneChange && pattern.from == null && pattern.to != Zone.Battlefield
-        val (back, ahead) = change.moves.partition { m ->
+        // cr 20, CR 603.6c, 731.3, 713.8: the cards of a merged or melded permanent each put into a zone "from anywhere": no look back, each as it is
+        // there, but never the move that made the ability's own object
+        val split = if (pattern is arcanum.api.EventPattern.ZoneChange && EventMatcher.eachCard(pattern)) change.moves.filter { it.parts.isNotEmpty() } else emptyList()
+        val cards = split.flatMap { EventMatcher.components(it) }.filter { it.after.id != sight.self }
+        val (back, ahead) = change.moves.filter { it !in split }.partition { m ->
             looksBack(m) && !(sight.self != null && fromAnywhere && m.after.id != sight.self) || leavesGraveyard(pattern, m)
         }
         fun part(moves: List<arcanum.engine.change.Move>) = if (moves.size == change.moves.size) change else moves.takeIf { it.isNotEmpty() }?.let { change.copy(moves = it) }
-        return on(sight.back, part(back)) + on(sight.ahead, part(ahead))
+        return on(sight.back, part(back)) + on(sight.ahead, if (cards.isEmpty()) part(ahead) else change.copy(moves = ahead + cards))
     }
 
     /** An event other than a zone change that looks back for [pattern]: control passing looks back for "loses control of" and "gains
@@ -591,6 +595,8 @@ internal object Triggers {
                 runOneShots(act)
                 return Progress.Done
             }
+            // cr 20, CR 725.1c, f: while the turn is being ended no triggered ability is put on the Stack: those that trigger wait for the cleanup step
+            if (recorder.state.turn.endingTurn) return Progress.Done
             recorder.record(Change.TriggersWaiting(waiting, emptyList()))
             // CR 603.3b: APNAP order: the active player's go on the Stack first, so they resolve last
             fun put(triggers: List<WaitingTrigger>) = act.state.apnap().forEach { player ->
@@ -685,6 +691,7 @@ internal object Triggers {
             origin = t.origin, targets = choices.second, targetPlayers = targetPlayers, modes = choices.first, modesChooser = modesChooser.takeIf { choices.first.isNotEmpty() }, names = t.names,
             divided = divide(act, t, ability, choices.first, choices.second),
             snapshots = (listOfNotNull(t.sourceSeen) + t.snapshots).distinctBy { it.id }, event = t.event, delayedTrigger = t.delayedTrigger,
+            delayedSince = t.delayedSince,
             timestamp = act.state.nextTimestamp(),
         )
         placing.current = null

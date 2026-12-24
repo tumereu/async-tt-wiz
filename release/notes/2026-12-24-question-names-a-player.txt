@@ -1,0 +1,1 @@
+3: A question that names the other player is now always shown whole in the bar for choosing on the table.

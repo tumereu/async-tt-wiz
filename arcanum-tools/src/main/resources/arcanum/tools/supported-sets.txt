@@ -14,6 +14,7 @@ EOE Edge of Eternities
 FDN Foundations
 FIN Final Fantasy
 FRA Reality Fracture
+GRN Guilds of Ravnica
 GTC Gatecrash
 HOB The Hobbit
 IKO Ikoria: Lair of Behemoths
@@ -22,6 +23,7 @@ ISD Innistrad
 KHM Kaldheim
 LCI The Lost Caverns of Ixalan
 LTR The Lord of the Rings: Tales of Middle-earth
+M19 Core Set 2019
 M20 Core Set 2020
 M21 Core Set 2021
 MH1 Modern Horizons

@@ -145,6 +145,10 @@ internal data class Context(
     /** The object whose static ability gives the keyword a spell is being cast with ("each card in your graveyard has beam me up"):
      * [Objects.Granter] in that permission's cost (CR 702.196b). */
     val granter: ObjectId? = null,
+    // cr 18
+    /** What the ability read here comes from, when it isn't on the Stack yet ([stackItem] says it then): a keyword's trigger counts only the
+     * payments made for that instance of the keyword ([arcanum.engine.state.PaidCost.instance]). */
+    val origin: arcanum.engine.view.AbilityOrigin? = null,
 )
 
 /**
@@ -845,6 +849,14 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     /** What happened to [id] as an object: a card's facts, a copy of a spell's own (CR 707.10), or as it last existed. */
     private fun facts(id: ObjectId) = state.obj(id)?.cast ?: copyFacts(id) ?: lki(id)?.cast
 
+    /** cr 18: whether [paid] counts for the ability being read: a keyword's own ability counts only the payments made for that instance of the
+     * keyword (CR 702.56b, 702.157b); any other ability ("if its offspring cost was paid") counts all of them. */
+    private fun ofThisInstance(paid: arcanum.engine.state.PaidCost): Boolean {
+        val instance = paid.instance ?: return true
+        val from = ((ctx.origin ?: ctx.stackItem?.origin) as? arcanum.engine.view.AbilityOrigin.Expansion)?.keyword?.key ?: return true
+        return from == instance
+    }
+
     /** otj: the zone [id] was cast from, also once the spell has left the Stack (its last known information, CR 608.2h). */
     fun castFrom(id: ObjectId): arcanum.api.Zone? = facts(id)?.castFrom
 
@@ -1111,7 +1123,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             }
         }
         is Value.TimesPaid -> objects(value.of).sumOf { id ->
-            facts(id)?.paid.orEmpty().filter { it.keyword == value.keyword }.sumOf { it.times }
+            facts(id)?.paid.orEmpty().filter { it.keyword == value.keyword && ofThisInstance(it) }.sumOf { it.times }
         }
         is Value.AbilityUsesThisTurn -> boundNumber(ctx.names[if (value.resolved) USES_RESOLVED else USES_ACTIVATED])
         is Value.Excess -> boundNumber(ctx.names[EXCESS_PREFIX + value.name])
@@ -1359,7 +1371,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             // stx chunk 03: an alternative cost without a keyword only when the condition names it so ("If the {2}{U} cost was paid")
             val paid = (if (condition.alternative) listOfNotNull(facts.alternative)
                 else facts.paid + listOfNotNull(facts.alternative?.takeIf { condition.keyword != null }))
-                .filter { it.keyword == condition.keyword && (condition.costIndex == null || it.costIndex == condition.costIndex) }
+                .filter { it.keyword == condition.keyword && (condition.costIndex == null || it.costIndex == condition.costIndex) && ofThisInstance(it) }
             paid.sumOf { it.times } >= condition.times
         }
         // woe, otj: held as the spell became cast (CR 601.2i); a copy wasn't cast (CR 707.10)

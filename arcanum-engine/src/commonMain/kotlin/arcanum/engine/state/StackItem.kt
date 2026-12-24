@@ -51,6 +51,8 @@ data class StackItem(
     val event: TriggerEvent? = null,
     /** For a delayed triggered ability: the delayed trigger that created it. */
     val delayedTrigger: EffectId? = null,
+    /** emn: with [delayedTrigger]: when that delayed triggered ability was created (CR 701.27g). */
+    val delayedSince: Long? = null,
     /** CR 613.7d: when it was put on the Stack. */
     val timestamp: Long,
     /** For a copy of a spell (CR 707.10): its own cast facts, as a spell card's are on its object. It copies X, the modes

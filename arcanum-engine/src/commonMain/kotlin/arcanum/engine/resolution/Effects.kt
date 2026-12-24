@@ -5,6 +5,7 @@ import arcanum.engine.state.withStatus
 import arcanum.engine.state.copyOfCard
 import arcanum.engine.state.deathtouchDamage
 import arcanum.engine.state.goadedBy
+import arcanum.engine.state.lastTransformed
 import arcanum.engine.state.mergedBelow
 import arcanum.api.Affected
 import arcanum.api.CardDefinition
@@ -227,10 +228,14 @@ internal object Effects {
             // represents it decides, not its copiable values (CR 712.7): a double-faced token does, a copy on a one-faced card doesn't
             is Effect.Transform -> {
                 val transformed = mutableListOf<ObjectId>()
+                // emn chunk 05, CR 701.27g: a permanent's own activated or triggered ability transforms it only if it hasn't transformed since
+                // the ability was put on the Stack (a delayed triggered ability: since it was created)
+                val ownAbility = scope.cause.item?.takeIf { it.ability is arcanum.api.Ability.Activated || it.ability is arcanum.api.Ability.Triggered }
                 Actions.inTimestampOrder(act.state, onBattlefield(scope, effect.objects), act::controllerOf).forEach { id ->
                     val o = act.state.objOrThrow(id)
                     // CR 701.27, 101.2: "can't transform" wins over the instruction
                     if (act.view()[id]?.has { it == Mechanic.CantTransform } == true) return@forEach
+                    if (ownAbility != null && ownAbility.source == id && (o.lastTransformed ?: 0L) > (ownAbility.delayedSince ?: ownAbility.timestamp)) return@forEach
                     // cr 04, CR 712.12a: a face-down double-faced permanent can't transform
                     if (o.faceDown) return@forEach
                     // mid sweep: daybound and nightbound say "This permanent can't transform except due to its daybound (nightbound) ability"
@@ -241,9 +246,7 @@ internal object Effects {
                     if (layout != Layout.Transform && layout != Layout.ModalDoubleFaced) return@forEach
                     val other = o.definition.faces.getOrNull(1 - o.face) ?: return@forEach
                     if (layout == Layout.ModalDoubleFaced && (arcanum.api.CardType.Instant in other.types || arcanum.api.CardType.Sorcery in other.types)) return@forEach
-                    act.record(Change.Face(id, o.face, 1 - o.face, listOf(Meaning.Transformed)))
-                    act.record(Change.Restamped(id, o.timestamp, act.state.nextTimestamp()))
-                    asTransforms(act, id)
+                    turnOver(act, id)
                     transformed += id
                 }
                 // mid fixes: "if this creature didn't transform this way" (CR 701.27d)
@@ -1374,6 +1377,18 @@ internal object Effects {
             if (combat != null && attackers.isNotEmpty()) act.record(Change.Combat(combat, arcanum.engine.combat.Combat.withAttackers(combat, attackers)))
         }
         scope.bind(bind, NamedValue.Objects(created))
+    }
+
+    /** emn chunk 05: the double-faced permanent [id] transforms (CR 701.27a), by an effect or by day and night: its other face up, a new timestamp
+     * (CR 613.7g), when it did kept on it (CR 701.27g), and what it does as it transforms ([asTransforms]). */
+    internal fun turnOver(act: arcanum.engine.action.Act, id: ObjectId) {
+        val o = act.state.objOrThrow(id)
+        val ts = act.state.nextTimestamp()
+        act.record(Change.Face(id, o.face, 1 - o.face, listOf(Meaning.Transformed)))
+        act.record(Change.Restamped(id, o.timestamp, ts))
+        val status = arcanum.engine.state.ObjectStatus.LastTransformed(ts)
+        arcanum.engine.change.Changes.status(act.state, id, status.key, status)?.let(act::record)
+        asTransforms(act, id)
     }
 
     /** CR 707.10: a copy of a spell or ability is put on the Stack (not cast); it may get new targets. */

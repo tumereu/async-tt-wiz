@@ -540,7 +540,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
 
     /** hob: the alternative activation costs the player has for this ability ([Mechanic.AbilityAlternativeCost]), each within its
      * "first … each turn" (the abilities matching it activated earlier this turn, by the keyword they stand for). */
-    private fun alternativeCosts(): List<Cost> = snap.view.players[player]?.mechanics.orEmpty().mapNotNull { applied ->
+    internal fun alternativeCosts(): List<Cost> = snap.view.players[player]?.mechanics.orEmpty().mapNotNull { applied ->
         val m = applied.mechanic as? Mechanic.AbilityAlternativeCost ?: return@mapNotNull null
         val e = snap.evaluator(applied.controller, self = applied.source, names = applied.names)
         if (!e.matches(m.abilities, itemId)) return@mapNotNull null
@@ -574,6 +574,10 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         val reductions = mutableListOf<Pair<ManaCost, Int>>()
         val coloredOnlyReductions = mutableListOf<ManaCost>()
         val chosen = chosenCostObjects()
+        // afr chunk 10: "This effect reduces only the amount of colored mana you pay" (no generic mana for a missing colour, unlike CR 118.7b, c)
+        fun change(m: Mechanic.CostChange, mana: ManaCost) {
+            if (m.change is CostChange.More) increases += mana else if (m.coloredOnly) coloredOnlyReductions += mana else reductions += mana to m.minimum
+        }
         // woe chunk 04: the spell's own reductions on a condition about its optional costs ("This spell costs {2} less to cast if it's bargained"),
         // read from the choices made (CR 601.2b comes before 601.2f); the game's view can't know them before the spell is cast
         val ownOnChoices = if (!isSpell) emptyList() else withGrantedAsSpell().filter { inst ->
@@ -582,10 +586,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             val static = inst.ability as Ability.Static
             if (!holdsAsCast(static.condition!!)) return@forEach
             val e = snap.evaluator(player, self = itemId, names = chosen)
-            static.mechanics.filterIsInstance<Mechanic.CostChange>().filter { e.matches(it.what, itemId) }.forEach { m ->
-                val mana = Costs.expand(m.change, e)
-                if (m.change is CostChange.More) increases += mana else reductions += mana to m.minimum
-            }
+            static.mechanics.filterIsInstance<Mechanic.CostChange>().filter { e.matches(it.what, itemId) }.forEach { change(it, Costs.expand(it.change, e)) }
         }
         snap.view.game.rules.forEach { applied: AppliedMechanic ->
             val m = applied.mechanic as? Mechanic.CostChange ?: return@forEach
@@ -597,19 +598,14 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             // "The next spell …" (CR 611.2f): only a spell it is still waiting for
             if (!NextSpells.appliesTo(snap.state, applied.effect, e, itemId)) return@forEach
             // rvr chunk 04: the count may be about the spell itself ("for each of the chosen colors it is")
-            val mana = Costs.expand(m.change, e.with(e.ctx.copy(tested = itemId)))
-            // afr chunk 10: "This effect reduces only the amount of colored mana you pay" (no generic mana for a missing colour, unlike CR 118.7b, c)
-            if (m.change is CostChange.More) increases += mana else if (m.coloredOnly) coloredOnlyReductions += mana else reductions += mana to m.minimum
+            change(m, Costs.expand(m.change, e.with(e.ctx.copy(tested = itemId))))
         }
         // tmt backfill: "the next noncreature spell you cast this turn has affinity for artifacts": a keyword an effect
         // grants the next spells whose meaning changes the spell's cost applies as that spell is cast (CR 601.2f, 611.2f)
         val own = snap.evaluator(player, self = itemId)
         grantedByNextSpells().filterIsInstance<Ability.Static>().flatMap { it.mechanics }.filterIsInstance<Mechanic.CostChange>()
             .filter { own.matches(it.what, itemId) }
-            .forEach { cc ->
-                val mana = Costs.expand(cc.change, own)
-                if (cc.change is CostChange.More) increases += mana else reductions += mana to cc.minimum
-            }
+            .forEach { change(it, Costs.expand(it.change, own)) }
         // eoe: "Each spell cast this way costs {1} more to cast" (the permission it is cast with, CR 601.2f)
         permission?.first?.costChange?.let { ch ->
             val mana = Costs.expand(ch, eval)

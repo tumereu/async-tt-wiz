@@ -208,7 +208,7 @@ class WoeChunk08ConditionsAndCostsTest {
             spell(
                 doing(Effect.Move(target("permanent"), Destination(Zone.Exile), preBind = "exiled permanent")),
                 doing(Effect.Search(player, ObjectFilter.SameNameAs(exiled), max = count(and(ObjectFilter.OwnedBy(PlayerFilter.Is(player)),
-                    ObjectFilter.Or(zones.map { ObjectFilter.InZone(it) }))), zones = zones, bind = "found", searcher = Players.You)),
+                    ObjectFilter.Or(zones.map { ObjectFilter.InZone(it) }))), zones = zones, bind = "found", searcher = Players.You, min = n(0))),
                 Step.Bind(Objects.Where(Objects.Bound("found"), inZone(Zone.Hand)), "from hand"),
                 move(Objects.Bound("found"), Zone.Exile),
                 doing(Effect.Shuffle(player)),

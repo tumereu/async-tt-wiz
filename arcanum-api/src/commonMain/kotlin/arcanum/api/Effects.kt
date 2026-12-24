@@ -65,6 +65,10 @@ sealed interface Effect {
         /** With [untilLeaves]: run right after the cards return, the returned objects bound as `returned` ("When an exiled card enters
          * under your control this way, put two +1/+1 counters on it": a reflexive trigger of the return, CR 603.12, 610.3). */
         val whenReturned: Instructions? = null,
+        // reaudit7 cr 23
+        /** Cards the same action puts on top of their library ("put up to two of them back on top of your library in any order and the rest into your
+         * graveyard"; their order is chosen by a following [Reorder]): a shuffle a replacement makes of this move leaves them there (CR 701.24g). */
+        val keptOnTop: Objects? = null,
     ) : Effect
     @Serializable @SerialName("draw") data class Draw(
         val players: Players, val count: Value, val preBind: String? = null, val postBind: String? = null,
@@ -106,6 +110,12 @@ sealed interface Effect {
          * isn't searched, so a library left alone isn't shuffled ("If you search your library this way, shuffle", [Condition.Searched]) and
          * "whenever a player searches their library" doesn't trigger (CR 701.23a, 701.23f). False: every one of [zones] is searched. */
         val zonesChosen: Boolean = false,
+        // reaudit7 cr 23
+        /** The fewest cards the instruction lets the searcher find, where they must find cards: cards of a stated quality in a public zone (a
+         * graveyard, CR 701.23b), and cards of no stated quality in any zone (701.23d). Null: [max] ("a card", "three cards"); 0 for "up to three
+         * cards" and "any number of", 1 for "a card named A and/or a card named B". Cards of a stated quality in a hidden zone needn't be found
+         * whatever it says, so a search of hidden zones only for those leaves it null. */
+        val min: Value? = null,
     ) : Effect
     /** Shuffle [library]'s library, leaving out [except] (cards just found by a search: "then shuffle and put that card
      * on top", CR 701.24b); the cards left out keep their identity. */

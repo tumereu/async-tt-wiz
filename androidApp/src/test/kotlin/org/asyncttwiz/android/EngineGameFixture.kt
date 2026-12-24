@@ -270,7 +270,17 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val HATCHLING = "Ember Hatchling"
         /** Problem report 9RSRF5: a free 1/1 with kicker {R} and offspring {R}: with one red source, either extra but not both. */
         const val PAIRLING = "Ember Pairling"
+        /** CR 702.94a (owner, 2026-12-23): a {3}{R} instant with miracle {R}: drawn first in a turn, "You may reveal this card as you draw
+         * it." is a yes or no about it. */
+        const val EPIPHANY = "Ember Epiphany"
+        /** CR 701.20a (owner, 2026-12-23; God-Eternal Kefnet's wording): a free creature letting its controller reveal the first card they
+         * draw each turn as they draw it: a yes or no about that card, asked by the creature. */
+        const val PRIEST = "Ember Oracle-Priest"
     }
+    private val EPIPHANY_TEXT = "Ember Epiphany deals 3 damage to any target.\nMiracle {R} (You may cast this card for its miracle cost when you " +
+        "draw it if it's the first card you drew this turn.)"
+    private val PRIEST_TEXT = "You may reveal the first card you draw each turn as you draw it. Whenever you reveal an instant or sorcery " +
+        "card this way, copy that card and you may cast the copy. That copy costs {2} less to cast."
     private val DEFILER_TEXT = "As an additional cost to cast red permanent spells, you may pay 2 life. Those spells cost {R} less to cast " +
         "if you paid life this way. This effect reduces only the amount of red mana you pay."
     private val REBUKE_TEXT = "This spell costs {2} less to cast if it targets a tapped creature.\nExile target creature."
@@ -416,6 +426,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("pairling", Choices.PAIRLING, "Creature — Elemental", "Kicker {R} (You may pay an additional {R} as you cast this spell.)\n" +
             "Offspring {R} (You may pay an additional {R} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)", "1", "1"),
         free("waymark", Choices.WAYMARK, "Enchantment", "Landfall — Whenever a land you control enters, you gain 1 life.\nWhenever a land you control enters, each opponent loses 1 life."),
+        Invented(DefinitionFace("epiphany", Choices.EPIPHANY, typeLine = "Instant", manaCost = "{3}{R}", rulesText = EPIPHANY_TEXT),
+            OracleCard(Choices.EPIPHANY, "{3}{R}", "Instant", EPIPHANY_TEXT)),
+        free("priest", Choices.PRIEST, "Creature — Human Cleric", PRIEST_TEXT, "1", "3"),
         free("twin", Choices.TWIN, "Creature — Elemental", "When this creature enters, you gain 1 life.\nWhen this creature enters, you may draw a card.", "1", "1"),
         free("tollkeeper", Choices.TOLLKEEPER, "Creature — Elemental", "When this creature enters, you may pay {1}. If you do, draw a card.", "1", "1"),
         Invented(DefinitionFace("broodraider", Choices.BROODRAIDER, typeLine = "Creature — Elemental Warrior", manaCost = "{2}{R}",

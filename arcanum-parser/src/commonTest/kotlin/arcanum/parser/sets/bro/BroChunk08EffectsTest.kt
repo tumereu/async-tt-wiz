@@ -280,7 +280,8 @@ class BroChunk08EffectsTest {
             Step.If(Condition.Did("paid"), then = listOf(reflexive(destroy(target("permanent")), targets = listOf(slot("permanent", and(nonland, permanentFilter))))))),
         triggered(diesSelf,
             Step.Pay(steps = listOf(doing(Effect.GainLife(Players.You, count(inYourGraveyard(creature))))), bind = "paid", payer = Players.You),
-            Step.If(Condition.Did("paid"), then = listOf(move(Objects.EventObject(EventRole.After), Zone.Exile)))),
+            // aer fixes: only from "your graveyard" (CR 109.5)
+            Step.If(Condition.Did("paid"), then = listOf(move(Objects.Where(Objects.EventObject(EventRole.After), inYourGraveyard()), Zone.Exile)))),
     )
 
     // CR 614.12, 614.1c: the reveal and the check happen as it enters

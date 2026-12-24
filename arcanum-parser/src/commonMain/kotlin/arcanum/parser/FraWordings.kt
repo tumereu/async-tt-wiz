@@ -138,7 +138,7 @@ internal object Fra {
     val COUNTER_ON_EQUIP_TARGET = Regex("""(\S+) counter on the creature it targets""")
     val EXILE_EACH_TYPE_COPY_CAST = Regex("""When (.+?) enters, if you cast (?:him|her|it), exile up to one target (.+?) card of each card type from your graveyard\. Copy those cards\. You may cast any number of spells with total mana value (\d+) or less from among the copies without paying their mana costs\.""")
     val PUT_ITS_COUNTERS_ON = Regex("""Put its counters on (up to one )?target (.+)\.""")
-    val PUT_N_COUNTERS_ON_EACH = Regex("""Put (X|two|three|four) (\S+) counters on each (.+)\.""")
+    val PUT_N_COUNTERS_ON_EACH = Regex("""Put (X|two|three|four|five|six|seven|eight|nine|ten) (\S+) counters on each (.+)\.""") // aer chunk 02: five and more
     // otj chunk 10: "it becomes a copy of up to one other target creature until end of turn"
     // otj chunk 11: ", except he has hexproof"
     val BECOMES_COPY_OF_TARGET_UNTIL_EOT = Regex("""(.+?) becomes a copy of (up to one )?(other |another )?target (.+?) until end of turn(?:, except (?:it|he|she|they) (has .+))?\.""")

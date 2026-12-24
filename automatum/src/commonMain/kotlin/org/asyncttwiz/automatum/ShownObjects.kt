@@ -221,20 +221,23 @@ internal class ShownObjects(
         if (pictures.any { it == null } && tokenArt.ready()) missing("token face", token.definition.name, token)
         if (pictures.all { it == null }) return token
         val card = token.definition.copy(faces = faces.mapIndexed { i, face ->
-            pictures[i]?.let { p -> face.copy(scryfallId = p.scryfallId, sourceData = sided(face.sourceData, p.side)) } ?: face })
+            pictures[i]?.let { p -> face.copy(scryfallId = p.scryfallId, sourceData = sided(face.sourceData, p.side, p.turned)) } ?: face })
         return SubmittedDefinition(DeckJson.digest(card), card)
     }
 
-    /** [sourceData] with the token printing's [side] ("b": its back's picture is drawn); as it is for a front side. */
-    private fun sided(sourceData: String?, side: String): String? {
+    /** [sourceData] with the token printing's [side] ("b": its back's picture is drawn) and, for a picture whose upside-down
+     * half this face is, `"turned": true` (SYS-072: drawn turned 180°); as it is for a front side. */
+    private fun sided(sourceData: String?, side: String, turned: Boolean): String? {
         if (side.isEmpty() || side == "a") return sourceData
         val source = sourceData?.let { runCatching { DeckJson.format.parseToJsonElement(it) as? JsonObject }.getOrNull() }
-        return JsonObject((source ?: JsonObject(emptyMap())) + ("side" to JsonPrimitive(side))).toString()
+        val marks = listOfNotNull("side" to JsonPrimitive(side), ("turned" to JsonPrimitive(true)).takeIf { turned })
+        return JsonObject((source ?: JsonObject(emptyMap())) + marks).toString()
     }
 
     /** SYS-072, LOB-283: one Automatum log line per kind of token: its faces' pictures (problem reports U93P7L, YVXYVD). */
     private fun noteToken(name: String, pictures: List<TokenPicture?>) {
-        val line = "$name: ${pictures.size} faces, pictures ${pictures.map { p -> p?.let { "${it.scryfallId} side ${it.side.ifEmpty { "a" }}" } ?: "none" }}"
+        val line = "$name: ${pictures.size} faces, pictures ${pictures.map { p -> p?.let { "${it.scryfallId} side ${it.side.ifEmpty { "a" }}" +
+            (if (it.turned) " turned 180°" else "") } ?: "none" }}"
         if (!firstTokenLine(line)) return
         AutomatumLog.flow("", "token picture", line)
     }

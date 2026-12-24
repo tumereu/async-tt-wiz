@@ -1,0 +1,1 @@
+2: When an attack or a block isn't allowed, the main button now says why in plain words, such as "Ember Cub must attack if able." Tapping a creature that can't attack or block says why too, such as "Ember Cub is tapped."

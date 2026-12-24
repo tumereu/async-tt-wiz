@@ -646,6 +646,8 @@ sealed interface Doubled {
  * own effect type above (destroy, scry, mill, fight, …) are not repeated here. */
 @Serializable
 sealed interface KeywordAction {
+    /** Investigate [count] times ("investigate twice", "that many times"): one after another, each creating its own Clue token (CR 701.16a). Another
+     * player who does so several times: a [Step.Repeat] of a joint loop ([Step.ForEach.together]) with one investigation in it. */
     @Serializable @SerialName("investigate") data class Investigate(val count: Value) : KeywordAction
     @Serializable @SerialName("proliferate") data object Proliferate : KeywordAction
     @Serializable @SerialName("populate") data object Populate : KeywordAction

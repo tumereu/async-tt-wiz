@@ -178,7 +178,9 @@ class NeoChunk05CrewTest {
         activated(
             cost(mana("{5}"),
                 CostPart.Exile(CostObjects.Self, from = Zone.Battlefield, remember = "exiled"),
-                CostPart.Exile(CostObjects.Choose(and(another, or(and(artifact, creature), vehicle)), count = n(4)), from = Zone.Battlefield, remember = "exiled")),
+                // CR 118.1, 608.2f: one instruction, so all are exiled at once
+                CostPart.Exile(CostObjects.Choose(and(another, or(and(artifact, creature), vehicle)), count = n(4)), from = Zone.Battlefield, remember = "exiled",
+                    together = true)),
             doing(Effect.CreateToken(TokenSpec.Defined(FaceDefinition(name = "Titanframe", colorIndicator = allColors, supertypes = listOf(Supertype.Legendary),
                 types = listOf(CardType.Artifact, CardType.Creature), subtypes = listOf(Subtype("Construct")),
                 power = PrintedNumber.Fixed(10), toughness = PrintedNumber.Fixed(10),

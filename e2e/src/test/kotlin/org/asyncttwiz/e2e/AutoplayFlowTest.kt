@@ -7,12 +7,16 @@ import androidx.compose.ui.test.performClick
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
 import arcanum.engine.input.Input
+import org.asyncttwiz.android.AppLog
+import org.asyncttwiz.android.EngineShownProbe
 import org.asyncttwiz.protocol.game.AssumeResolves
 import org.asyncttwiz.protocol.game.GameDevice
 import org.asyncttwiz.protocol.game.PlaySettings
 import org.asyncttwiz.protocol.game.Remembered
 import org.asyncttwiz.protocol.game.ResponseMode
+import org.junit.After
 import org.junit.Test
+import java.util.Collections
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -24,6 +28,9 @@ import kotlin.test.assertTrue
  */
 class AutoplayFlowTest : E2e() {
     private val order = hasText("Order triggers") and isHeading()
+    private val aliceEngine = HeldWorker()
+
+    @After fun noProbes() { EngineShownProbe.all = null; AppLog.observer = null; aliceEngine.release() }
 
     private fun E2ePlayer.remembered(): List<Remembered> = engine { device.settings.autoplay.remembered }
     private fun E2ePlayer.orders(): List<List<Int>> = engine { device.session.events + device.session.pending }
@@ -172,6 +179,58 @@ class AutoplayFlowTest : E2e() {
         assertEquals(null, panelSeen, "no order panel of hers opened in her catch-up")
         org.asyncttwiz.android.TableProbes.composedWith = null
         assertEquals(3, alice.orders().size, "her three orders, two given for her")
+        assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")
+    }
+
+    // STK-261, STK-237, SYS-025, STK-185 (problem report 6NTXY5): Alice plays a Mountain with her Ember Waymark out and orders its three
+    // landfall triggers (their order matters, so Quick asks) with Remember on. On her next turn her land play's order is hers by
+    // Autoplay, folded into the land play's own event:
+    // her table draws the land play's own board (SYS-025; held there here, as on a busy phone, until her table has judged it) without
+    // her order panel opening (it flashed open for 30–81 ms), and the log says why
+    @Test fun aRememberedOrderOpensNoPanelOnHerOwnLandPlaysBoard() {
+        startGame(TestDeck("Waymarks", listOf(TestCards.waymark to 8, TestCards.mountain to 32)), TestDeck("Mountains", listOf(TestCards.mountain to 40)),
+            aliceWorker = aliceEngine, deal = { a, _ -> "Ember Waymark" in hand(a) && hand(a).count { it == "Mountain" } >= 2 })
+        bothOpen()
+        bothKeep(bobAway = false)
+        fun life() = alice.state.player(alice.me).life
+        alice.playFromHand("Ember Waymark", this)
+        waitUntil("the Waymark on Alice's battlefield", along = listOf(bob)) { alice.field("Ember Waymark").isNotEmpty() && alice.inOwnMain() }
+        alice.playFromHand("Mountain", this)
+        waitUntil("Alice asked the order of her Waymark's triggers", along = listOf(bob)) { alice.shows(order) && alice.settled(this) }
+        alice.described("Remember").performClick()
+        waitUntil("Remember on") { alice.shows(androidx.compose.ui.test.hasContentDescription("Remember") and isOn()) }
+        alice.tapDecided { alice.text("OK").performClick() }
+        waitUntil("her order remembered and her triggers resolved", along = listOf(bob)) {
+            alice.remembered().singleOrNull() is Remembered.Order && life() == 21 && alice.inOwnMain() && alice.engine { device.session.pending.isEmpty() }
+        }
+        alice.hold("To combat")
+        waitUntil("Bob's Main 1", along = listOf(alice)) { bob.inOwnMain() && bob.state.turn.active == bob.me }
+        // A land of his played: seven cards at his cleanup, none to discard
+        bob.playFromHand("Mountain", this)
+        waitUntil("Bob's Mountain", along = listOf(alice)) { bob.field("Mountain").isNotEmpty() && bob.inOwnMain() }
+        bob.hold("To combat")
+        waitUntil("Alice's next Main 1", along = listOf(bob)) { alice.inOwnMain() && alice.state.turn.number == 3 && alice.settled(this) }
+        // Her land play's own board stays the one her table draws ([HeldWorker]: what follows it waits) until her table has judged
+        // the question open on it: its panel opened, or the question passed by with the log saying why
+        val her = alice.me.value.take(8)
+        val lines = Collections.synchronizedList(mutableListOf<String>())
+        AppLog.observer = { _, line -> if ("Choice panel of OrderTriggers" in line || "Own question OrderTriggers" in line) lines += line }
+        EngineShownProbe.all = { me, shown, _ -> if (me == alice.id && shown.ownActionShown) aliceEngine.holding = true }
+        alice.playFromHand("Mountain", this)
+        // The panel's own line ends in "opens" ("… opens: nothing before it plays any more" is its hold ending, not the panel)
+        fun opened(line: String) = line.endsWith(" of $her opens") || " of $her closes after " in line
+        waitUntil("her land play's own board judged on her table: ${synchronized(lines) { lines.toList() }}") {
+            synchronized(lines) { lines.any(::opened) || lines.any { "passes by" in it && "early board" in it } }
+        }
+        assertTrue(alice.game?.shown?.ownActionShown == true, "her table still on her land play's own board")
+        EngineShownProbe.all = null
+        aliceEngine.release()
+        waitUntil("her order given for her and her triggers resolved", along = listOf(bob)) {
+            life() == 22 && alice.inOwnMain() && alice.engine { device.session.pending.isEmpty() }
+        }
+        AppLog.observer = null
+        assertEquals(emptyList(), synchronized(lines) { lines.filter(::opened) }, "no order panel of hers opened: ${synchronized(lines) { lines.toList() }}")
+        assertEquals(2, alice.orders().size, "her two orders, the second given by Autoplay")
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")
     }
 

@@ -694,3 +694,4 @@ number	item	screenshot	catalog	decisions	sequence
 1114	Declaring attackers: creatures that must attack and aren't staged yet carry the badge "must attack"	keyword-badges/must-attack.png	CMB-107 CMB-103 CMB-106		Must attack, must block
 1115	Declaring blockers: a creature that must block and doesn't yet carries "must block" (here with "In combat" Icons)	keyword-badges/must-block.png	CMB-107 CMB-103 CMB-106		Must attack, must block
 1116	Question: a cost with several ways to pay it, each button saying what its way takes	questions/ways-to-pay.png	STK-182	ChooseOption
+1120	Question: a cost only a loyalty counter can pay now, asked in Normal and Control, the way that can't be paid greyed	cast-panel/loyalty-counter-asked.png	STK-283 STK-284	ChooseOption

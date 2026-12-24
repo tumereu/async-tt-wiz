@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 316
+    const val VERSION: Int = 320
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -671,7 +671,9 @@ object OracleParser {
             when (step) {
                 is arcanum.api.Step.Do -> {
                     val move = step.effect as? arcanum.api.Effect.Move
-                    if (move == null || move.to.zone != arcanum.api.Zone.Exile || move.objects in self) listOf(step) else {
+                    // aer fixes: this card "from your graveyard" ([whileInYourGraveyard]) is this card too
+                    val itself = move != null && ((move.objects as? arcanum.api.Objects.Where)?.objects ?: move.objects) in self
+                    if (move == null || move.to.zone != arcanum.api.Zone.Exile || itself) listOf(step) else {
                         val bind = move.postBind ?: LINKED_EXILE
                         listOf(arcanum.api.Step.Do(move.copy(postBind = bind)), arcanum.api.Step.Do(arcanum.api.Effect.Remember(EXILED_WITH, arcanum.api.Objects.Bound(bind))))
                     }

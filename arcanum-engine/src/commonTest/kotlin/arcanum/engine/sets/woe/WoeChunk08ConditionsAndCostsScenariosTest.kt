@@ -2,7 +2,10 @@ package arcanum.engine.sets.woe
 
 import arcanum.api.Color
 import arcanum.api.CounterKind
+import arcanum.api.Duration
 import arcanum.api.Keyword
+import arcanum.api.Mechanic
+import arcanum.api.Players
 import arcanum.api.TurnStep
 import arcanum.api.Zone
 import arcanum.engine.Engine
@@ -286,6 +289,25 @@ class WoeChunk08ConditionsAndCostsScenariosTest {
         alice.casts(darkknight, way = fromExile.way)
         resolveAll()
         expect { darkknight.zone shouldBe Zone.Battlefield }
+    }
+
+    // CR 109.5, 400.3: Bob controls Alice's creature as it dies, so the ability is his, but the card is in her graveyard, not "your graveyard":
+    // in his own main phase, with the mana for it, he can't cast it
+    @Test
+    fun mosswoodDreadknightIsntCastFromAnotherPlayersGraveyard() = scenario(players = 3) {
+        turn(active = bob, priority = alice)
+        bob.battlefield("Swamp", "Swamp")
+        alice.battlefield(darkknight, "Mountain")
+        alice.hand(jab)
+        effect(bob, Mechanic.ControlledBy(Players.You), on = listOf(darkknight), duration = Duration.Indefinitely)
+        alice.casts(jab, target = darkknight)
+        resolveAll()
+        expect {
+            alice.graveyard has darkknight
+            stack.size shouldBe 0
+        }
+        assertEquals(bob.id, state.priority.holder)
+        assertTrue(Engine.options(state, bob.id).filterIsInstance<Input.Cast>().none { it.card == card(darkknight) })
     }
 
     // CR 608.2h: X is the 2 life lost when the ability resolves; losing 2 more later doesn't raise it: {3}{B} costs {1}{B}, one Swamp isn't enough

@@ -1,0 +1,1 @@
+3: An extra cost that asks for a total you can't reach right now, such as teamwork or collecting evidence, can no longer be chosen.

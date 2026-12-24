@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import coil3.compose.LocalPlatformContext
@@ -70,14 +71,17 @@ fun tableArtworkPixels(pixels: Int): Int =
 
 const val TABLE_ARTWORK_STEP = 32
 
-/** Uniform scale and centered clipping, never independent width/height stretching. */
-fun DrawScope.drawTableArtwork(image: ImageBitmap, bounds: TableBounds) {
+/** Uniform scale and centered clipping, never independent width/height stretching; [turned] (SYS-072, the upside-down half
+ * of a flip-layout token printing, [org.asyncttwiz.storage.ArtworkReference.turned]): turned 180° about the bounds' centre. */
+fun DrawScope.drawTableArtwork(image: ImageBitmap, bounds: TableBounds, turned: Boolean = false) {
     val left = bounds.x * density; val top = bounds.y * density
     val width = bounds.width * density; val height = bounds.height * density
     val factor = maxOf(width / image.width, height / image.height)
     clipRect(left, top, left + width, top + height) {
-        translate(left + (width - image.width * factor) / 2, top + (height - image.height * factor) / 2) {
-            scale(factor, factor, Offset.Zero) { drawImage(image) }
+        rotate(if (turned) 180f else 0f, Offset(left + width / 2, top + height / 2)) {
+            translate(left + (width - image.width * factor) / 2, top + (height - image.height * factor) / 2) {
+                scale(factor, factor, Offset.Zero) { drawImage(image) }
+            }
         }
     }
 }

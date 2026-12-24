@@ -149,7 +149,8 @@ class LobbyService(private val runtime: ServiceRuntime) {
             game.revision.toString(), game.currentPlay?.toString(),
             holder,
             activity ?: game.updatedAt!!.toInstant().toString(), game.podId?.toString(), game.podName, game.podInvitationHeld == true, assumeReveals(game),
-            resultNotice(game), org.asyncttwiz.server.decks.Lending.settings(game), game.podOrphaned == true, podMatch(game.id, identities.value9()))
+            resultNotice(game), org.asyncttwiz.server.decks.Lending.settings(game), game.podOrphaned == true, podMatch(game.id, identities.value9()),
+            game.lastMatchEndAt != null)
     }
 
     /**
@@ -266,7 +267,8 @@ class LobbyService(private val runtime: ServiceRuntime) {
                 game.revision.toString(), game.currentPlay?.toString(),
                 holder,
                 activity ?: game.updatedAt!!.toInstant().toString(), game.podId?.toString(), game.podName, game.podInvitationHeld == true, assumeReveals(game),
-            resultNotice(game), org.asyncttwiz.server.decks.Lending.settings(game), game.podOrphaned == true, podMatch(game.id, row.value10()))
+            resultNotice(game), org.asyncttwiz.server.decks.Lending.settings(game), game.podOrphaned == true, podMatch(game.id, row.value10()),
+            game.lastMatchEndAt != null)
         } }
     }
 

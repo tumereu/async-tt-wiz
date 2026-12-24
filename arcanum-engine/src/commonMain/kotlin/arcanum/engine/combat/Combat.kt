@@ -195,6 +195,15 @@ internal object Combat {
             blockersDeclaredBy = combat.blockersDeclaredBy + player)), listOf(Meaning.BlockersDeclared)))
     }
 
+    /** reaudit cr 16, CR 800.4a, 509.1h: a player left the game during the declare blockers step: when the other defending players have all
+     * declared blockers, their declarations stand and the attackers become blocked or unblocked now. */
+    fun defenderLeft(recorder: Recorder) {
+        val combat = recorder.state.combat ?: return
+        if (recorder.state.turn.step != TurnStep.DeclareBlockers) return
+        val after = decided(Snapshot(recorder.state), combat)
+        if (after != combat) recorder.record(Change.Combat(combat, after, listOf(Meaning.BlockersDeclared)))
+    }
+
     /** CR 509.1h: once every defending player has declared blockers, an attacker with blockers is blocked, one without
      * is unblocked; [combat] as it is until then. */
     private fun decided(snap: Snapshot, combat: CombatState): CombatState {
@@ -268,9 +277,11 @@ internal object Combat {
             else -> combat
         }
         if (updated != combat) recorder.record(Change.Combat(combat, updated))
-        // CR 510.1: the active player's attackers first, then the blockers
+        // CR 510.1, reaudit cr 16: 802.5: the active player's attackers first, then the blockers, their players' in APNAP order
+        val apnap = s.apnap()
         val ordered = dealers.filter { id -> updated.attackers.any { it.id == id } } +
             dealers.filter { id -> updated.blockers.any { it.id == id } && updated.attackers.none { it.id == id } }
+                .sortedBy { id -> apnap.indexOf(updated.blockers.first { it.id == id }.player ?: snap.board.controller(id)) }
         val assigned = mutableListOf<Assignment>()
         val toDecide = mutableListOf<ObjectId>()
         ordered.forEach { id ->

@@ -179,10 +179,11 @@ internal object EventMatcher {
         }.orEmpty()
         is EventPattern.Destroyed -> moves(change).filter { Meaning.Destroyed in it.meanings && Evaluator(LastKnownBoard(e.board), e.ctx).matches(pattern.objects, it.before.id) }
             .map { m -> moveEvent(e, m, proposed, Zone.Battlefield, EventRole.Before) }
-        is EventPattern.Countered -> moves(change).filter { Meaning.Countered in it.meanings && e.matches(pattern.objects, it.before.id) }
-            .map { m -> moveEvent(e, m, proposed, Zone.Stack, EventRole.Before) } +
-            ((change as? Change.StackItemRemoved)?.takeIf { Meaning.Countered in it.meanings && e.matches(pattern.objects, it.item.id) }
-                ?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.item.id))), listOf(it.item.controller))) }.orEmpty())
+        // aer chunk 02: a countered spell or ability leaves the Stack once (its card's move to a graveyard is a second change of the same event,
+        // which would trigger again); by a spell or ability matching causedBy (CR 701.6a)
+        is EventPattern.Countered -> (change as? Change.StackItemRemoved)?.takeIf { Meaning.Countered in it.meanings && e.matches(pattern.objects, it.item.id) &&
+            causedBy(e, change, pattern.causedBy) }
+            ?.let { listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(it.item.id))), listOf(it.item.controller))) }.orEmpty()
         // vow chunk 01: a named object ("a card exiled with this creature") is the card before it moved (CR 400.7)
         is EventPattern.PlayLand -> moves(change).filter { Meaning.PlayedLand in it.meanings &&
             (e.matches(pattern.lands, it.after.id) || pattern.lands is ObjectFilter.Is && e.matches(pattern.lands, it.before.id)) &&
@@ -537,7 +538,10 @@ internal object EventMatcher {
     private fun causedBy(e: Evaluator, change: Change, filter: arcanum.api.ObjectFilter?): Boolean {
         // rtr chunk 06: also a move's cause (a discard caused by a spell or ability)
         // dom chunk 05: also a gain of life's cause
-        val by = when (change) { is Change.Counters -> change.by; is Change.ZoneChange -> change.by; is Change.Life -> change.by; else -> null }
+        // aer chunk 02: also what countered a spell or ability
+        val by = when (change) {
+            is Change.Counters -> change.by; is Change.ZoneChange -> change.by; is Change.Life -> change.by; is Change.StackItemRemoved -> change.by; else -> null
+        }
         // cr 08: "if you would put counters" is about the player who puts them, not the controller of the effect: the player a permanent enters
         // under for the counters it enters with (CR 122.6a)
         if (by != null && change is Change.Counters && filter is arcanum.api.ObjectFilter.ControlledBy) return e.matches(filter.players, by.controller)

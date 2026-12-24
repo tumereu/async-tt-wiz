@@ -103,8 +103,8 @@ internal object Answers {
                 }
                 ch.total?.let { total ->
                     val sum = chosen.sumOf { plan.eval.property(total.property, it) }
-                    if (sum < plan.eval.value(total.atLeast)) refuse("Their total ${total.property} must be at least ${plan.eval.value(total.atLeast)}")
-                    if (total.exactly && sum != plan.eval.value(total.atLeast)) refuse("Their total ${total.property} must be exactly ${plan.eval.value(total.atLeast)}")
+                    if (sum < plan.eval.value(total.atLeast)) refuse("Their total ${arcanum.engine.decision.Texts.property(total.property)} must be at least ${plan.eval.value(total.atLeast)}")
+                    if (total.exactly && sum != plan.eval.value(total.atLeast)) refuse("Their total ${arcanum.engine.decision.Texts.property(total.property)} must be exactly ${plan.eval.value(total.atLeast)}")
                 }
                 c.copy(names = c.names.with(Plan.OBJECTS + q.key, NamedValue.Objects(chosen)))
             }
@@ -113,6 +113,14 @@ internal object Answers {
                 if (color !in q.among) refuse("It can't make $color")
                 val before = (c.names[q.key] as? NamedValue.Colors)?.colors.orEmpty()
                 c.copy(names = c.names.with(q.key, NamedValue.Colors(before + color)))
+            }
+            // war chunk 04: CR 106.1a: each mana a different colour
+            is Question.ManaColors -> {
+                val colors = (answer as? Answer.Colors)?.chosen ?: refuse("Expected colours")
+                colors.firstOrNull { it !in q.among }?.let { refuse("It can't make $it") }
+                if (colors.distinct().size != colors.size) refuse("The colours must be different: $colors")
+                if (colors.size != q.count) refuse("Choose ${q.count} colours, not ${colors.size}")
+                c.copy(names = c.names.with(q.key, NamedValue.Colors(colors)))
             }
             is Question.Pay -> refuse("Mana is paid when the cast finishes")
             // CR 702.132a: assist
@@ -171,6 +179,8 @@ internal object Answers {
         is Question.Announce -> if (q.name == "X" && q.min == 0 && plan.xOnlyZero()) Answer.Number(0) else null
         // assist: nobody to choose
         is Question.Assist -> if (q.among.isEmpty()) Answer.Option(Plan.NOBODY) else null
+        // CR 106.1a: as many colours offered as mana made: each of them
+        is Question.ManaColors -> if (q.among.size <= q.count) Answer.Colors(q.among) else null
         else -> null
     }
 
@@ -180,8 +190,8 @@ internal object Answers {
     fun optionalPayable(plan: Plan, parts: List<CostPart>): Boolean =
         parts.any { it is CostPart.Choose || it is CostPart.ChoosePlayer } || payable(plan, parts)
 
-    /** Whether cost [parts] could be paid: enough objects to choose, enough life (CR 119.4), energy, cards to mill,
-     * counters to remove from the objects it names (CR 118.3). */
+    /** Whether cost [parts] could be paid: enough objects to choose (aer chunk 01: also for the total they must reach, crew's power,
+     * [Plan.shortfall]), enough life (CR 119.4), energy, cards to mill, counters to remove from the objects it names (CR 118.3). */
     fun payable(plan: Plan, parts: List<CostPart>): Boolean = parts.all { part ->
         val you = plan.snap.state.player(plan.player)
         when (part) {
@@ -194,9 +204,7 @@ internal object Answers {
             // mkm fix: "Reveal the creature type you chose": only a choice the source keeps (CR 118.3)
             is CostPart.RevealChoice -> plan.snap.state.obj(plan.sourceId)?.linked?.get(arcanum.engine.query.GrantedMemory.ownKey(plan.names, part.key)) != null
             is CostPart.RemoveCounters -> when (val from = part.from) {
-                is arcanum.api.CostObjects.Choose -> Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval, plan.tappedByCost,
-                    castOrActivate = !plan.isSpecialAction, manaAbility = plan.isManaAbility)
-                    .let { choice -> choice == null || choice.options.size >= choice.min }
+                is arcanum.api.CostObjects.Choose -> choosable(plan, part)
                 arcanum.api.CostObjects.Self -> enoughCounters(plan, part, listOf(plan.sourceId))
                 is arcanum.api.CostObjects.These -> enoughCounters(plan, part, plan.eval.objects(from.objects))
             }
@@ -204,17 +212,20 @@ internal object Answers {
             is CostPart.Sacrifice -> when (val what = part.what) {
                 arcanum.api.CostObjects.Self -> sacrificable(plan, listOf(plan.sourceId))
                 is arcanum.api.CostObjects.These -> sacrificable(plan, plan.eval.objects(what.objects))
-                is arcanum.api.CostObjects.Choose -> Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval, plan.tappedByCost,
-                    castOrActivate = !plan.isSpecialAction, manaAbility = plan.isManaAbility)
-                    .let { choice -> choice == null || choice.options.size >= choice.min }
+                is arcanum.api.CostObjects.Choose -> choosable(plan, part)
             }
-            else -> {
-                val choice = Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval, plan.tappedByCost,
-                    castOrActivate = !plan.isSpecialAction, manaAbility = plan.isManaAbility)
-                choice == null || choice.options.size >= choice.min
-            }
+            // aer chunk 01: one that can be paid in several ways, when one of them can; a keyword action as the cost it stands for ("you may collect
+            // evidence 6": not with less in the graveyard, CR 701.59b; foraging is either of two costs, CR 701.61a)
+            is CostPart.OneOf -> part.options.any { payable(plan, it.parts) }
+            is CostPart.Action -> Costs.asCostPart(part).let { p -> if (p is CostPart.Action) choosable(plan, p) else payable(plan, listOf(p)) }
+            else -> choosable(plan, part)
         }
     }
+
+    /** Whether the objects [part] asks its payer to choose can be found ([Plan.shortfall]); true for a part that asks for none. */
+    private fun choosable(plan: Plan, part: CostPart): Boolean =
+        Costs.objectChoice(plan.snap, plan.player, if (plan.isSpell) plan.itemId else null, part, plan.eval, plan.tappedByCost,
+            castOrActivate = !plan.isSpecialAction, manaAbility = plan.isManaAbility)?.let { plan.shortfall(it) == null } ?: true
 
     /** Whether none of [ids] can't be sacrificed ([arcanum.api.Mechanic.CantBeSacrificed], CR 701.21a; znr chunk 07b: or can't for this cost,
      * [Costs.sacrificeBarred]). */

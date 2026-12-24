@@ -155,6 +155,41 @@ class QuestionPanelsTest {
         assertEquals(listOf<Answer>(Answer.ColorChoice(arcanum.api.Color.Green)), q.answers)
     }
 
+    // STK-263 (owner, 2026-12-23), CR 106.1a: two mana of different colours: one panel where two colours are tapped on, then OK; OK
+    // waits for exactly two, and a tap takes a colour back off
+    @Test fun twoDifferentColours() {
+        kit.opening()
+        val line = "{T}: Add two mana of different colors."
+        val q = show(Decision.ChooseColors(id("colors"), kit.me, spark(), arcanum.api.Color.all, 2, 2), line)
+        compose.onNode(hasText("Choose two colours") and isHeading()).assertExists()
+        compose.onNodeWithText("Tap two different colours, then OK.").assertExists()
+        compose.onNodeWithText("Red").performClick()
+        compose.onNodeWithText("OK").assertIsNotEnabled()
+        compose.onNodeWithText("Blue").performClick()
+        compose.onNodeWithText("Blue").performClick()
+        compose.onNodeWithText("Green").performClick()
+        compose.waitForIdle()
+        compose.onRoot().captureShot("$SCREENSHOTS/questions/colors-two.png",
+            "Two mana of different colours: the panel is titled \"Choose two colours\" with the ability under it, \"Tap two different colours, then OK.\", a chip with a swatch for each colour, Red and Green tapped on (Blue tapped on and off again), and OK.")
+        compose.onNodeWithText("OK").assertIsEnabled().performClick()
+        assertEquals(listOf<Answer>(Answer.Colors(listOf(arcanum.api.Color.Red, arcanum.api.Color.Green))), q.answers)
+    }
+
+    // STK-263 (owner, 2026-12-23), CR 105.1: the color or colors of your choice: any number of colours but none, then OK
+    @Test fun oneOrMoreColours() {
+        kit.opening()
+        val line = "{T}: Target creature becomes the color or colors of your choice until end of turn."
+        val q = show(Decision.ChooseColors(id("colors-any"), kit.me, spark(), arcanum.api.Color.all, 1, 5), line)
+        compose.onNode(hasText("Choose one or more colours") and isHeading()).assertExists()
+        compose.onNodeWithText("OK").assertIsNotEnabled()
+        for (color in listOf("White", "Blue", "Black")) compose.onNodeWithText(color).performClick()
+        compose.waitForIdle()
+        compose.onRoot().captureShot("$SCREENSHOTS/questions/colors-any.png",
+            "The color or colors of your choice: the panel is titled \"Choose one or more colours\" with the ability under it, \"Tap one or more colours, then OK.\", and White, Blue and Black tapped on.")
+        compose.onNodeWithText("OK").performClick()
+        assertEquals(listOf<Answer>(Answer.Colors(listOf(arcanum.api.Color.White, arcanum.api.Color.Blue, arcanum.api.Color.Black))), q.answers)
+    }
+
     // STK-030, STK-181, STK-041, STK-194: a creature type: the sentence, a field narrowing every creature type of the rules
     @Test fun aCreatureType() {
         kit.opening()

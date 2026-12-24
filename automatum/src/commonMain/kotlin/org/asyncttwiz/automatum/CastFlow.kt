@@ -282,6 +282,7 @@ class CastFlow private constructor(
             val parts = mutableListOf<String>()
             if (way.way.fused) fusedName(definition)?.let { parts += it }
             else if (way.way.face != 0 || (definition?.faces?.size ?: 1) > 1) definition?.faces?.getOrNull(way.way.face)?.name?.let { parts += it }
+            if (way.way.prototyped) prototypeText(definition)?.let { parts += it }
             way.way.alternative?.let { parts += abilityText(definition, it) ?: unnamedWay("alternative cost without its ability's text", definition, way) }
             permissionPart(definition, way)?.let { parts += it }
             return parts.joinToString(" · ").ifEmpty { null }
@@ -312,6 +313,11 @@ class CastFlow private constructor(
             if (permission.source != cast.card) return null
             return permission.ability?.let { abilityText(definition, it) }?.ifBlank { null }
         }
+
+        /** The prototype of a card cast prototyped for another alternative cost ([arcanum.engine.input.CastWay.prototyped], CR 719.3) by its
+         * printed text ("Prototype {1}{B}{B} — 3/3"). */
+        internal fun prototypeText(definition: CardDefinition?): String? =
+            definition?.faces?.firstOrNull()?.abilities?.firstOrNull { it is arcanum.api.Keyword.Prototype }?.let(::text)
 
         /** The printed text (or keyword) of the ability at [origin] of [definition]. */
         fun abilityText(definition: CardDefinition?, origin: AbilityOrigin): String? = when (origin) {

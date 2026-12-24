@@ -8,9 +8,10 @@ if grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null; then
 fi
 # Run builds (and the Gradle/Kotlin daemons and test JVMs they start) in their own capped user slice, so
 # memory pressure kills a build instead of the whole terminal session that launched it.
-# ATW_NO_BUILD_SLICE=1 opts out.
+# ATW_NO_BUILD_SLICE=1 opts out. OOMPolicy=continue: an OOM kill ends only the killed process, not the whole scope, since
+# the Gradle and Kotlin daemons other builds share live in the scope of whichever build started them.
 if [[ -z ${ATW_NO_BUILD_SLICE:-} ]] && ! grep -q atw-build.slice /proc/self/cgroup 2>/dev/null &&
     command -v systemd-run >/dev/null && systemctl --user cat atw-build.slice >/dev/null 2>&1; then
-    exec systemd-run --user --scope --quiet --collect --slice=atw-build.slice ./gradlew "$@"
+    exec systemd-run --user --scope --quiet --collect --slice=atw-build.slice -p OOMPolicy=continue ./gradlew "$@"
 fi
 exec ./gradlew "$@"

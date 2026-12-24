@@ -46,8 +46,9 @@ class TokenArtTest {
         for ((code, date, records) in sets) data.add(code, JsonObject().apply {
             addProperty("code", code); addProperty("name", "Invented $code"); addProperty("type", "expansion")
             addProperty("releaseDate", date)
-            add("cards", JsonArray().apply { records.filter { it.get("layout").asString != "token" }.forEach(::add) })
-            add("tokens", JsonArray().apply { records.filter { it.get("layout").asString == "token" }.forEach(::add) })
+            // Tokens are numbered "T…" ([token]): a token printing's layout may be another than "token" (a flip-layout pair of Roles)
+            add("cards", JsonArray().apply { records.filter { !it.get("number").asString.startsWith("T") }.forEach(::add) })
+            add("tokens", JsonArray().apply { records.filter { it.get("number").asString.startsWith("T") }.forEach(::add) })
         })
         val root = JsonObject().apply {
             add("meta", JsonObject().apply { addProperty("date", "2026-11-01"); addProperty("version", "5.3.0") })
@@ -179,5 +180,29 @@ class TokenArtTest {
         assertNull(repository.tokenArt(face("Fledgling", "Enchant creature\nEnchanted creature gets +2/+2."), null, null) { why = it })
         assertTrue(why.orEmpty().contains("Gallant // Fledgling of ROL T62 side b: differs in rules text"), "$why")
         assertTrue(why.orEmpty().contains("Gallant // Fledgling of ROL T61 side a: its face is gallant"), "$why")
+    }
+
+    // SYS-072 (problem report YGBZ39, owner 2026-12-23): a token printing of two Roles, one at each end, is a flip-layout printing whose
+    // picture is the whole card: its second half is upside down in it, so a token drawn with that half is turned 180°; its first
+    // half, and a double-faced token's back (a picture of its own), are not
+    @Test fun theSecondHalfOfAFlipLayoutTokenPrintingIsUpsideDown() {
+        val text = "Enchant creature\nEnchanted creature gets +1/+1."
+        fun role(n: Int, face: String, side: String, other: Int) = token(n, "ROL", name = "Gallant // Fledgling",
+            type = "Token Enchantment — Aura Role", colors = emptyList(), power = null, toughness = null, text = text, side = side).apply {
+            addProperty("faceName", face); add("otherFaceIds", strings(listOf(id(other)))); addProperty("layout", "flip")
+        }
+        fun incubator(n: Int, face: String, side: String, other: Int) = token(n, "MOM", name = "Incubator // Phyrexian",
+            type = "Token Artifact — Incubator", colors = emptyList(), power = null, toughness = null, side = side).apply {
+            addProperty("faceName", face); add("otherFaceIds", strings(listOf(id(other)))); addProperty("layout", "token")
+        }
+        install(Triple("ROL", "2023-09-08", listOf(role(71, "Gallant", "a", 72), role(72, "Fledgling", "b", 71))),
+            Triple("MOM", "2023-04-21", listOf(incubator(73, "Incubator", "a", 74), incubator(74, "Phyrexian", "b", 73))))
+        fun face(name: String) = DefinitionFace("face", name, typeLine = "Token Enchantment — Aura Role", rulesText = text)
+        val second = requireNotNull(repository.tokenArt(face("Fledgling"), null, null))
+        assertEquals("b", second.side)
+        assertTrue(second.upsideDownHalf(), "the second half, upside down in the picture")
+        assertFalse(requireNotNull(repository.tokenArt(face("Gallant"), null, null)).upsideDownHalf(), "the first half")
+        val phyrexian = DefinitionFace("back", "Phyrexian", typeLine = "Token Artifact — Incubator")
+        assertFalse(requireNotNull(repository.tokenOtherSide(id(73), phyrexian)).upsideDownHalf(), "a double-faced token's back")
     }
 }

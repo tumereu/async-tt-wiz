@@ -30,6 +30,8 @@ sealed interface Answer {
     @Serializable @SerialName("option") data class Option(val chosen: String) : Answer
     /** [Decision.ChooseColor]. */
     @Serializable @SerialName("color") data class ColorChoice(val color: Color) : Answer
+    /** [Decision.ChooseColors]: the colours chosen, each once. */
+    @Serializable @SerialName("colors") data class Colors(val chosen: List<Color>) : Answer
     /** [Decision.ChooseSubtype]. */
     @Serializable @SerialName("subtype") data class SubtypeChoice(val subtype: Subtype) : Answer
     /** [Decision.ChooseCardType]. */

@@ -1,0 +1,1 @@
+3: Rules fixes: a creature that enters as a copy of a Clone-like creature may then copy another creature, and so may a token copy of one; "the first time you flip one or more coins" covers every coin flipped together; undying and persist see the counters a creature had before +1/+1 and -1/-1 counters cancelled out; an Aura that becomes a creature goes to the graveyard.

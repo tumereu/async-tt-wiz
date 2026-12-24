@@ -18,6 +18,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import org.asyncttwiz.automatum.DamageDivision
@@ -106,8 +107,12 @@ class CombatDivisionPanelTest {
             mapOf(among[0] to 1, among[1] to life), MtgRef.Player(f.b))
         render(division, f.a, power = life + 1, keywords = listOf("Trample", "Lifelink"))
         compose.onNodeWithContentDescription("Tramples $life to Bob").assert(hasStateDescription("lethal"))
+        // CMB-092 (independent review and owner, 2026-12-24: "≡", "1." and "Drag to reorder" stood by the only creature)
+        compose.onNodeWithText("Lethal damage first, the rest tramples over to Bob.").assertExists()
+        compose.onAllNodesWithContentDescription("Drag to reorder").assertCountEquals(0)
+        compose.onAllNodes(hasText("1. ", substring = true)).assertCountEquals(0)
         captureShot("$SCREENSHOTS/combat-division/trample-lethal.png",
-            "Alice's trampler with lifelink deals 1 to its one blocker (a red ☠ chip) and tramples over the rest, as much as Bob's life: the bottom line's chip is red with ☠, \"Tramples $life → Bob\".")
+            "Alice's trampler with lifelink deals 1 to its one blocker (a red ☠ chip) and tramples over the rest, as much as Bob's life: the bottom line's chip is red with ☠, \"Tramples $life → Bob\"; with one creature there is no place number and no handle, and the hint says lethal damage goes first and the rest tramples over to Bob.")
     }
 
     // CMB-033, CMB-092, STK-033, STK-101, CR 702.2c (owner playtest 2026-11-06): with deathtouch 1 damage is lethal: a 1-power attacker

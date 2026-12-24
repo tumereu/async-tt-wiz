@@ -1,0 +1,1 @@
+2: A choice made while a spell or ability resolves now shows the sentence of the card that asks for it. Some showed only "Choose", or a different sentence of the card.

@@ -77,6 +77,8 @@ internal object EventMatcher {
                     (!pattern.resolving || Meaning.Resolved in m.meanings) &&
                     // lci: moved to pay that keyword's cost (CR 702.167a)
                     (pattern.forCost == null || m.meanings.any { it is Meaning.PaidFor && it.keyword == pattern.forCost }) &&
+                    // hou chunk 06: "and it wasn't cycled": not the discard paying a cycling cost (CR 702.29c, 702.29f)
+                    (!pattern.notCycled || Meaning.Cycled !in m.meanings) &&
                     (asOf.matches(pattern.objects, tested) ||
                     // ltr chunk 08: a named object ("When you play a card this way") is the object that moved, before it moved (CR 400.7)
                     (pattern.objects is ObjectFilter.Is && !proposed && back.matches(pattern.objects, m.before.id)) ||

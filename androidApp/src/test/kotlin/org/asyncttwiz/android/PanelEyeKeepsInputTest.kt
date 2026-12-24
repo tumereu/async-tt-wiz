@@ -136,6 +136,20 @@ class PanelEyeKeepsInputTest {
         assertEquals(listOf<Answer>(Answer.Division(listOf(Share(bob, 1), Share(alice, 2)))), q.answers)
     }
 
+    // STK-176, STK-139 (independent review, 2026-12-24): a number still being written in its numeric input is there as it was after the
+    // eye, and OK takes it
+    @Test fun aNumberBeingWrittenStaysThroughTheEye() {
+        kit.opening()
+        val q = show(Decision.ChooseNumber(id("number"), kit.me, spark(), 0, 20))
+        compose.onNodeWithContentDescription("Value 0").performClick()
+        compose.onNodeWithContentDescription("Number").performTextReplacement("12")
+        compose.waitForIdle()
+        hideAndShow("Automatum panel", hasContentDescription("Number"))
+        compose.onNodeWithContentDescription("Number").assertTextContains("12")
+        compose.onNodeWithText("OK").performClick()
+        assertEquals(listOf<Answer>(Answer.Number(12)), q.answers)
+    }
+
     // STK-176, STK-023, STK-138: the X set in the cast panel is there as it was after the eye, and Cast answers it
     @Test fun anXStaysSetThroughTheEye() {
         val kit = EngineTableKit(EngineCombatScenario(EngineGameFixture(aliceCards = listOf(Choices.BURST, "Mountain"))))

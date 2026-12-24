@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.asyncttwiz.automatum.CombatShown
 import org.asyncttwiz.automatum.ComputedCard
 import org.asyncttwiz.protocol.TurnPosition
 import org.asyncttwiz.protocol.TurnState
@@ -89,8 +90,8 @@ sealed interface BadgeStyle : OutsideCombatBadges {
     }
 }
 
-/** One keyword badge: the [keyword] as the engine names it ("First strike", "Ward") and the [words] its badge shows and is read
- * aloud with ("first strike", "ward {2}"). */
+/** One keyword badge: the [keyword] as the engine names it ("First strike", "Ward"; CMB-107: or [KeywordBadges.MUST_ATTACK]'s,
+ * [KeywordBadges.MUST_BLOCK]'s) and the [words] its badge shows and is read aloud with ("first strike", "ward {2}"). */
 data class KeywordBadge(val keyword: String, val words: String)
 
 /** CMB-064, CMB-103, CMB-104 (owner, 2026-12-14, 2026-12-23): which keyword badges a creature shows, and where. */
@@ -98,6 +99,20 @@ object KeywordBadges {
     /** CMB-103: the keywords with a badge, in the order they show. */
     val KEYWORDS = listOf("Flying", "Reach", "Menace", "Trample", "First strike", "Double strike", "Deathtouch", "Lifelink", "Vigilance",
         "Haste", "Hexproof", "Ward", "Indestructible", "Defender")
+
+    /** CMB-107 (owner, 2026-12-24): on a creature that must attack or block and isn't declared to yet, after its keywords' badges, so those
+     * stay where they are when it goes. */
+    val MUST_ATTACK = KeywordBadge("Must attack", "must attack")
+    val MUST_BLOCK = KeywordBadge("Must block", "must block")
+
+    /**
+     * CMB-107 (owner, 2026-12-24; CR 508.1d, 509.1c): the creatures that carry [MUST_ATTACK] or [MUST_BLOCK] while [shown]'s declaration is made:
+     * those that must be in it and aren't among the [declared] attackers or blockers yet. None once it may be made as it stands: where only some
+     * of them can attack, the others needn't.
+     */
+    fun must(shown: CombatShown, declared: Set<String>): Map<String, KeywordBadge> =
+        if (shown.choices.declaring == null || shown.draftRefusal == null) emptyMap()
+        else (shown.choices.must - declared).associateWith { if (shown.choices.attackers) MUST_ATTACK else MUST_BLOCK }
 
     /** The badges of [card] as Automatum works it out now (its keywords gained and lost included), in [KEYWORDS]' order, each
      * keyword once; a ward with a mana cost carries its cost ("ward {2}"), one badge for each different ward. */
@@ -260,7 +275,8 @@ fun KeywordIconBadge(badge: KeywordBadge, size: Float, modifier: Modifier = Modi
  * badge's colour): wings for flying, a bow with an arrow up for reach, two figures for menace, a boot over the ground for
  * trample, one sword for first strike, two for double strike, a skull for deathtouch, a heart with a plus for lifelink, an
  * eye for vigilance, a lightning bolt for haste, shields for hexproof (a hexagon on it), ward (a wave across it) and
- * indestructible (solid), a brick wall for defender.
+ * indestructible (solid), a brick wall for defender. CMB-107 (owner, 2026-12-24): an exclamation mark in a broad arrow up for a
+ * creature that must attack, in a solid shield for one that must block.
  */
 fun DrawScope.keywordGlyph(keyword: String, box: Size, ink: Color, hole: Color) {
     val w = box.width
@@ -285,6 +301,11 @@ fun DrawScope.keywordGlyph(keyword: String, box: Size, ink: Color, hole: Color) 
         drawRect(ink, p(cx - guard, .6f), Size(guard * 2 * w, .1f * h))
         drawRect(ink, p(cx - half * .55f, .7f), Size(half * 1.1f * w, .18f * h))
         drawCircle(ink, half * .85f * w, p(cx, .92f))
+    }
+    /** An exclamation mark cut out of the glyph, its stroke from [top] to [bottom] and its dot at [dot]. */
+    fun exclamation(top: Float, bottom: Float, dot: Float) {
+        drawLine(hole, p(.5f, top), p(.5f, bottom), w * .15f, cap = StrokeCap.Round)
+        drawCircle(hole, .085f * w, p(.5f, dot))
     }
     when (keyword) {
         "Flying" -> drawPath(Path().apply {
@@ -378,6 +399,12 @@ fun DrawScope.keywordGlyph(keyword: String, box: Size, ink: Color, hole: Color) 
             for ((x, y0, y1) in listOf(Triple(.5f, .16f, .41f), Triple(.28f, .41f, .67f), Triple(.72f, .41f, .67f), Triple(.5f, .67f, .92f)))
                 drawLine(hole, p(x, y0), p(x, y1), mortar)
         }
+        KeywordBadges.MUST_ATTACK.keyword -> {
+            // A broad arrow up, towards the other player
+            drawPath(path(.5f to 0f, .98f to .46f, .78f to .46f, .78f to 1f, .22f to 1f, .22f to .46f, .02f to .46f), ink)
+            exclamation(.3f, .6f, .82f)
+        }
+        KeywordBadges.MUST_BLOCK.keyword -> { drawPath(shield(), ink); exclamation(.24f, .54f, .75f) }
         else -> drawCircle(ink, .3f * w, p(.5f, .5f))
     }
 }

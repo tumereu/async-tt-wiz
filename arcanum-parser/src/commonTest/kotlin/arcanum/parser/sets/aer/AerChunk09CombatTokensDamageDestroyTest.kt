@@ -33,7 +33,7 @@ import kotlin.test.Test
 
 /** AER chunk 09: scry, a mana ability needing an artifact, blocking rules, artifact tokens and copies, damage and destroying. */
 class AerChunk09CombatTokensDamageDestroyTest {
-    private val artifactCreatureTypes = listOf(CardType.Artifact, CardType.Creature)
+    private val artifactCreatureTypes: List<CardType> = listOf(CardType.Artifact, CardType.Creature)
     private val thopter = creatureToken("Thopter", emptyList(), 1, 1, abilities = listOf(Keyword.Flying), types = artifactCreatureTypes)
     private val gremlin = creatureToken("Gremlin", listOf(Color.Red), 2, 2)
     private val x = Value.Announced("X")

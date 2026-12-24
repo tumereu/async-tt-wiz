@@ -1,0 +1,1 @@
+3: A tap that isn't allowed while you attack or block now shakes the card and says why beside it, as a drag does.

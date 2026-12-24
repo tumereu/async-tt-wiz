@@ -135,6 +135,23 @@ class RefusalWordsTest {
         assertNull(bubbles.bubble)
     }
 
+    // TBL-212, TBL-118 (independent review, 2026-12-24): the engine's reason, worked out a moment after the refusal, takes the place of the
+    // bubble's words; one whose bubble is gone, or gave way to a newer one, shows nowhere
+    @Test fun aReasonThatComesLaterTakesTheBubblesWordsPlace() {
+        val bubbles = RefusalBubbles()
+        bubbles.show("Not now.", null)
+        val shown = bubbles.bubble!!.serial
+        bubbles.reword("Not now.", "It is tapped.")
+        assertEquals("It is tapped.", bubbles.bubble?.text)
+        assertEquals(shown, bubbles.bubble?.serial, "the same bubble")
+        bubbles.show("Newer", null)
+        bubbles.reword("Not now.", "It is tapped.")
+        assertEquals("Newer", bubbles.bubble?.text)
+        bubbles.expire(bubbles.bubble!!.serial)
+        bubbles.reword("Newer", "Too late.")
+        assertNull(bubbles.bubble)
+    }
+
     // HIS-235: the dialogs' line names whose library the undo reshuffles; none touched, no line
     @Test fun theReshuffleWarningNamesTheLibraries() {
         val names = mapOf("a" to "Alice", "b" to "Bob")

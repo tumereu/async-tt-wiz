@@ -113,6 +113,18 @@ class AnswerTextTest {
         assertEquals("Bob chose (assumed) · Bob's Ember Cub: pay 4 life", read(event, "alice"))
     }
 
+    // STK-182, HIS-288 (owner, 2026-12-24), CR 118.12: a way to pay a cost reads as what its payer does, from the reader's side; an option that is
+    // only a word stays as it is
+    @Test fun aWayToPayReadsAsWhatItsPayerDoes() {
+        fun chose(option: String, viewer: String) = read(event("bob", Answer.Option(option),
+            Pending(Decision.ChooseOption(DecisionId("d"), bob, wave, listOf(option, "other")), Continuation.StateBased()), null), viewer)
+        assertEquals("Bob chose to sacrifice a creature", chose("sacrifice a creature", "alice"))
+        assertEquals("You chose to pay 5 life", chose("pay 5 life", "bob"))
+        assertEquals("Bob chose to tap an untapped artifact they control", chose("tap an untapped artifact you control", "alice"))
+        assertEquals("You chose to tap an untapped artifact you control", chose("tap an untapped artifact you control", "bob"))
+        assertEquals("Bob chose tap", chose("tap", "alice"))
+    }
+
     // HIS-288: answers that aren't asked once per object say what was chosen
     @Test fun anAnswerSaysWhatWasChosen() {
         fun one(decision: Decision, answer: Answer, viewer: String = "alice", secret: Boolean = false) =

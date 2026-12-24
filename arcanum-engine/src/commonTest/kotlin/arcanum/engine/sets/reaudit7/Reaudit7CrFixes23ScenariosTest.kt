@@ -279,7 +279,7 @@ class Reaudit7CrFixes23ScenariosTest {
     // ---- 5. A shuffle at the same time leaves the cards put on top there (CR 701.24g)
 
     private val titan = Cards.invent("Deepvault Titan C23", "{7}", "Creature — Giant",
-        "If this creature would be put into a graveyard from anywhere, reveal it and shuffle it into its owner's library instead.", "8/8")
+        "If Deepvault Titan C23 would be put into a graveyard from anywhere, reveal Deepvault Titan C23 and shuffle it into its owner's library instead.", "8/8")
 
     // CR 701.24g, 701.25a: the Titan is shuffled into the library as the other two go on top in the chosen order
     @Test

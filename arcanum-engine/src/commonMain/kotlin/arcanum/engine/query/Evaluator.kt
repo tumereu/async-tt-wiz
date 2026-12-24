@@ -212,10 +212,11 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         else -> false
     }
 
-    /** xln fixes: this evaluator reading [Objects.Tested] as [id] when [players] name it, wherever the filter is matched ("a spell they don't
-     * own", "from their hand": the spell's controller, its caster as it is cast, CR 601.2a). */
+    /** xln fixes: this evaluator reading [Objects.Tested] as [id] when [players] name it and no enclosing filter or value has bound it ("a spell
+     * they don't own", "from their hand" in a cast trigger: the spell's controller, its caster as it is cast, CR 601.2a); once bound it stays
+     * the outer object ("the number of cards in its controller's graveyard" counts the graveyard of the object measured, CR 404.1). */
     private fun testing(id: ObjectId, players: arcanum.api.PlayerFilter): Evaluator =
-        if (ctx.tested != id && playerFilterNamesTested(players)) with(ctx.copy(tested = id)) else this
+        if (ctx.tested == null && playerFilterNamesTested(players)) with(ctx.copy(tested = id)) else this
 
     private fun playerFilterNamesTested(filter: arcanum.api.PlayerFilter): Boolean =
         (filter as? arcanum.api.PlayerFilter.Is)?.players?.let(::playersNameTested) == true

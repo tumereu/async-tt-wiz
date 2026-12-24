@@ -1945,9 +1945,10 @@ internal object Actions {
      * they draw in this turn, each [Mechanic.RevealFirstDraw] that applies reveals it, if they choose to (CR 701.20a, 701.20c), as that
      * ability's object's reveal ([arcanum.engine.change.CausedBy.source]: only that object's "Whenever you reveal … this way" triggers on it,
      * CR 607.2h): the card's own, working in the hand (miracle, CR 702.94a), then those on the player (God-Eternal Kefnet). A draw outside a
-     * turn (the opening hand, CR 103.5) or one a replacement sent elsewhere reveals nothing. Each is asked as a choice of the card as it was
-     * in the library, an object of the position the decision waits in (the draw is redone once answered, D29), shown to the drawing player
-     * only; no text names it. */
+     * turn (the opening hand, CR 103.5) or one a replacement sent elsewhere reveals nothing. Each is asked as a yes or no about the card as it
+     * was in the library, an object of the position the decision waits in (the draw is redone once answered, D29): only that one card can be
+     * offered, cards being drawn one at a time (CR 121.2); miracle's of the card itself (its source), another's of its ability's object about
+     * the card ([Decision.May.about]); no text names it. */
     private fun revealAsDrawn(act: Act, player: PlayerId, drawn: ObjectId, card: ObjectId) {
         if (act.state.turn.number < 1 || act.state.obj(card)?.zone != Zone.Hand) return
         val view = act.view()
@@ -1956,8 +1957,10 @@ internal object Actions {
         val given = view.players[player]?.mechanics.orEmpty().filter { it.mechanic is Mechanic.RevealFirstDraw }.mapNotNull { it.source }
         if (own.isEmpty() && given.isEmpty() || drawsThisTurn(act, player) != 1) return
         (own + given).forEach { source ->
-            val text = if (source == card) "Reveal this card as you draw it" else "Reveal the first card you draw each turn as you draw it"
-            if (act.chooseObjects(player, if (source == card) drawn else source, listOf(drawn), 0, 1, text).isEmpty()) return@forEach
+            val itself = source == card
+            // The ability's own "you may" sentence (miracle's, CR 702.94a, as it asks of this one card)
+            val text = if (itself) "You may reveal this card as you draw it." else "You may reveal the first card you draw each turn as you draw it."
+            if (!act.yesNo(player, if (itself) drawn else source, text, about = if (itself) emptyList() else listOf(drawn))) return@forEach
             act.record(Change.Happened(arcanum.engine.change.GameEvent.Revealed(player, listOf(card)),
                 arcanum.engine.change.CausedBy(source, act.view()[source]?.characteristics?.name, player)))
         }

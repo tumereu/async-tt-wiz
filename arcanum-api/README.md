@@ -266,7 +266,9 @@ The definition model (overview in `Definitions.kt`):
   while casting a spell with emerge", CR 601.2).
 - Guilds of Ravnica (set `grn`): `ObjectFilter.CouldBeTargetedBy` ("other creatures that spell could target": a legal target for
   each of its targets, CR 707.10d) and `Instructions.announcedChoices` with `AnnouncedChoice` ("X target creatures of the creature
-  type of your choice": the type chosen as the spell is cast, after X and before the targets, CR 601.2c).
+  type of your choice": the type chosen as the spell is cast, after X and before the targets, CR 601.2c); the grn sweep added
+  `DefinitionChecks.eventRoles` (the roles an event pattern gives its objects), and the role check asks a trigger on several events for
+  a role every one of them has (CR 603.2).
 - Aether Revolt (set `aer`): `Mechanic.AbilityAlternativeCost` also for one object's own ability, named by its source, and with any cost
   ("You may remove a loyalty counter from a planeswalker you control rather than pay ~'s crew cost"): the player announces which cost they
   pay as they activate it (CR 118.9, 601.2b, 602.2b), while a free one is used without asking. `EventPattern.Countered.causedBy` ("Whenever

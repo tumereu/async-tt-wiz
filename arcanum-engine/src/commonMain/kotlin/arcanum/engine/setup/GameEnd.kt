@@ -271,14 +271,15 @@ internal object GameEnd {
     }
 
     /** CR 727.4: when [player], leaving, has the initiative, the active player takes it at the same time; if the active player is
-     * the one leaving, the next player in turn order does. Taking it is a [GameEvent.TookInitiative] (its venture into Undercity
+     * leaving too or has left, the next player in turn order after them does. Taking it is a [GameEvent.TookInitiative] (its venture into Undercity
      * triggers, CR 727.2). */
     private fun passInitiative(recorder: Recorder, player: PlayerId) {
         val s = recorder.state
         val initiative = arcanum.api.Designation.Initiative
         if (initiative !in s.player(player).designations) return
         recorder.record(arcanum.engine.change.Changes.designation(player, initiative, false))
-        val taker = s.turn.active.takeIf { it != player && !s.player(it).lost } ?: Priority.nextPlayer(s, player)
+        // cr 20, CR 800.4j: the next player in turn order is counted from the active player, who is leaving or gone
+        val taker = s.turn.active.takeIf { it != player && !s.player(it).lost } ?: Priority.nextPlayer(s, s.turn.active)
         if (taker == player) return
         recorder.record(arcanum.engine.change.Changes.designation(taker, initiative, true))
         recorder.record(Change.Happened(GameEvent.TookInitiative(taker)))

@@ -714,7 +714,7 @@ class EngineTableScreenshotTest {
     // HIS-083, HIS-099, HIS-207, HIS-235
     @Test @Config(qualifiers = "w892dp-h412dp-land-mdpi") fun undoDialogInLandscape() = undoDialog(true, "rewind-dialog-landscape")
 
-    // TBL-118, TBL-212, ZON-079 (owner 2026-11-19, the "can't do" explainer): Alice taps Storm Spark with no land out: it shakes
+    // TBL-118, TBL-212, TBL-252, ZON-079 (owner 2026-11-19, the "can't do" explainer): Alice taps Storm Spark with no land out: it shakes
     // and a small bubble rises from it saying why, in the card menu's words
     @Test fun aShakeSaysWhyInABubble() {
         val game = aliceAtMain()
@@ -726,10 +726,10 @@ class EngineTableScreenshotTest {
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(400)
         compose.waitForIdle()
-        assertEquals("Storm Spark can't be cast now.", toolkit!!.shaking?.reason)
+        assertEquals("Not enough mana.", toolkit!!.shaking?.reason)
         compose.onNodeWithTag("refusal-bubble").assertExists()
         captureShot("$SCREENSHOTS/engine/refusal-bubble.png",
-            "Alice, in her first main phase with no land out, tapped Storm Spark in her hand: it shakes instead of rising, and a small dark bubble rises from it saying \"Storm Spark can't be cast now.\" for about two seconds.")
+            "Alice, in her first main phase with no land out, tapped Storm Spark in her hand: it shakes instead of rising, and a small dark bubble rises from it saying \"Not enough mana.\" for about two seconds.")
         compose.mainClock.advanceTimeBy(REFUSAL_BUBBLE_MILLIS + 500)
         compose.waitForIdle()
         compose.onNodeWithTag("refusal-bubble").assertDoesNotExist()

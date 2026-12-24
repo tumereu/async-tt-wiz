@@ -223,8 +223,13 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
         fun handChoice(f: CastFlow, op: CastOp.HandChoice): Outcome {
             val play = board()
             val c = op.choices
-            val options = HandCasts.options(source(play), AutomatumBoards.definitions(play), viewer, f.cardId,
-                AutomatumBoards.handPlays(play, viewer).of(f.cardId), op.way, op.times, seeds(), op.keys) ?: return Outcome.Refuse(NOT_ALLOWED)
+            val offered = AutomatumBoards.handPlays(play, viewer).of(f.cardId)
+            // ZON-113 (owner, 2026-12-24): another way keeps the extras it has too, as long as they can be paid
+            val times = HandCasts.keptExtras(source(play), viewer, offered, f, op.way, op.times, seeds())
+            if (times != op.times) AppLog.info("cast", "${f.cardId}: way ${op.way} chosen with its extras paid $times times (the way before: ${op.times})")
+            // STK-140: the counts as sent reach their extras by name; those kept for another way are in the order of its own extras
+            val options = HandCasts.options(source(play), AutomatumBoards.definitions(play), viewer, f.cardId, offered, op.way, times, seeds(),
+                op.keys.takeIf { times == op.times }) ?: return Outcome.Refuse(NOT_ALLOWED)
             val next = try { f.withChoice(options.chosen.input, options.times, options.extras.map { it.key }) } catch (_: IllegalArgumentException) {
                 return Outcome.Refuse(NOT_ALLOWED)
             }
@@ -245,7 +250,9 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
                 AutomatumLog.refusal(f.source.gameId, "cast step", problem.message.orEmpty())
                 return Outcome.Refuse(NOT_ALLOWED)
             }
-            return settle(next, fresh = false, auto = true, c.autotap, c.keep, c.custom, picks = c.taps.taps())
+            if (op.stops && (next.complete || next.pending is Decision.ManaPayment)) AppLog.info("cast",
+                "${f.cardId}: only its payment is left; its panel, opened from the raised hand card, waits for Cast")
+            return settle(next, fresh = false, auto = !op.stops, c.autotap, c.keep, c.custom, picks = c.taps.taps())
         }
 
         /** STK-024 (owner 2026-11-14): the payment the open question comes to with [CastOp.Preview.answer] (the X being set),

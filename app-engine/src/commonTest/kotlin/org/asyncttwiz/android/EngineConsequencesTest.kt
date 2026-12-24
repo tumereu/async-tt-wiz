@@ -79,6 +79,17 @@ class EngineConsequencesTest {
         assertEquals(listOf("Bob" to "bob", " lost 3 life (17)" to null), lines(e, "alice")[1].pieces)
     }
 
+    // HIS-240, HIS-246, CR 613.1b (push review 2026-12-24): a creature Alice gained control of dies in her colour; one that is face down has its
+    // name to her, who may look at it (CR 708.5)
+    @Test fun aCreatureTakenOverIsInItsControllersColour() {
+        val hers = cub.copy(controlSince = arcanum.engine.state.ControlSince(alice, 2))
+        val dies = event(Change.ZoneChange(listOf(moved(hers, Zone.Graveyard, Meaning.Died))))
+        assertEquals(listOf("Ember Cub" to "alice", " died" to null), lines(dies, "bob").single().pieces)
+        val masked = obj("Ember Mask", bob, Zone.Battlefield, faceDown = true).copy(controlSince = arcanum.engine.state.ControlSince(alice, 2))
+        val bounced = event(Change.ZoneChange(listOf(moved(masked, Zone.Hand, Meaning.ReturnedToHand, faceDown = false)), spark))
+        assertEquals(listOf("Ember Mask returned to Bob's hand"), texts(bounced, "alice"))
+    }
+
     // HIS-246: leaving the battlefield by where it went; a sacrifice reads "died" (owner 2026-11-22); several of a kind share a line
     @Test fun whereTheyWent() {
         val e = event(Change.ZoneChange(listOf(moved(cub, Zone.Exile, Meaning.Exiled), moved(sage, Zone.Exile, Meaning.Exiled)), spark),
@@ -89,6 +100,20 @@ class EngineConsequencesTest {
         assertEquals(listOf("Ember Cub died"), texts(sacrificed, "alice"))
         val library = event(Change.ZoneChange(listOf(moved(cub, Zone.Library, Meaning.PutIntoLibrary)), spark))
         assertEquals(listOf("Ember Cub was put into Bob's library"), texts(library, "alice"))
+    }
+
+    // HIS-062, CR 401.4 (push review 2026-12-24): the order Bob put his creatures into his library in isn't revealed: the line names them the
+    // same whichever moved first, also when it names only three of them
+    @Test fun theOrderCardsWentIntoALibraryIsNotTold() {
+        val bones = obj("Ember Bones", bob, Zone.Battlefield)
+        val wisp = obj("Ember Wisp", bob, Zone.Battlefield)
+        fun put(vararg cards: GameObject) = texts(event(Change.ZoneChange(cards.map { moved(it, Zone.Library, Meaning.PutIntoLibrary) }, spark)), "alice")
+        assertEquals(listOf("Ember Cub and Ember Sage were put into Bob's library"), put(cub, sage))
+        assertEquals(listOf("Ember Cub and Ember Sage were put into Bob's library"), put(sage, cub))
+        assertEquals(listOf("Ember Bones, Ember Cub, Ember Sage and 1 more were put into Bob's library"), put(wisp, sage, cub, bones))
+        // Elsewhere there is no order to tell: as they left
+        assertEquals(listOf("Ember Sage and Ember Cub died"),
+            texts(event(Change.ZoneChange(listOf(moved(sage, Zone.Graveyard, Meaning.Died), moved(cub, Zone.Graveyard, Meaning.Died)))), "alice"))
     }
 
     // HIS-249, HIS-062: a face-down creature returned to its owner's hand stays hidden from the other player; one put into a

@@ -18,7 +18,9 @@ data class StackItem(
     /** The spell's card object, or [ObjectId.StackItem] for an ability or a copy (D35). */
     val id: ObjectId,
     val kind: StackItemKind,
-    /** Captured when it was put on the Stack ("you", D19); a control change of a spell updates it (CR 110.2b). */
+    /** The player who put it on the Stack ("you", D19): a spell's controller by default (CR 112.2), and the default controller of the
+     * permanent it becomes (CR 110.2b). A control change of a spell doesn't change it: it applies in layer 2 of the view, and a spell's
+     * controller now is [arcanum.engine.resolution.Resolution.controllerOf] (reaudit cr 13). */
     val controller: PlayerId,
     /** Where it came from: the card of a spell, the object of an ability. May be stale; [snapshots] holds its last
      * known information (CR 113.7a, 608.2h). */
@@ -51,6 +53,9 @@ data class StackItem(
     val event: TriggerEvent? = null,
     /** For a delayed triggered ability: the delayed trigger that created it. */
     val delayedTrigger: EffectId? = null,
+    /** emn: for a delayed or reflexive triggered ability: when it was created (CR 701.27g, 603.12); null for a copy of one, created as it
+     * was put on the Stack ([timestamp]). */
+    val delayedSince: Long? = null,
     /** CR 613.7d: when it was put on the Stack. */
     val timestamp: Long,
     /** For a copy of a spell (CR 707.10): its own cast facts, as a spell card's are on its object. It copies X, the modes
@@ -135,8 +140,8 @@ data class ObjectSnapshot(
     val cast: CastFacts? = null,
     /** Its card memory (D22): what its linked abilities remembered (CR 607.2a), e.g. the card it exiled. */
     val linked: Bindings = Bindings.EMPTY,
-    /** Its statuses ([GameObject.statuses]) but those of copying and merging, which its [characteristics] already show
-     * ([snapshotStatuses]). */
+    /** Its statuses ([GameObject.statuses]) but those of copying and merging, which its [characteristics] already show, and when it last
+     * transformed ([snapshotStatuses]). */
     val statuses: List<ObjectStatus> = emptyList(),
     // fra
     /** It was an attacking creature ("if it wasn't attacking", CR 608.2h). */
@@ -153,7 +158,9 @@ data class ObjectSnapshot(
     val attachments: List<ObjectId> = emptyList(),
 )
 
-/** The statuses of [o] an [ObjectSnapshot] keeps: all but those of copying and merging, which its characteristics show. */
+/** The statuses of [o] an [ObjectSnapshot] keeps: all but those of copying and merging, which its characteristics show, and when it last
+ * transformed, which nothing asks once it has left (CR 701.27g). */
 internal fun snapshotStatuses(o: GameObject): List<ObjectStatus> =
     if (o.statuses.isEmpty()) o.statuses
-    else o.statuses.filter { it !is ObjectStatus.Merged && it !is ObjectStatus.FixedCopies && it !is ObjectStatus.GainedInCopying && it !is ObjectStatus.FaceParts }
+    else o.statuses.filter { it !is ObjectStatus.Merged && it !is ObjectStatus.FixedCopies && it !is ObjectStatus.GainedInCopying && it !is ObjectStatus.FaceParts &&
+        it !is ObjectStatus.LastTransformed }

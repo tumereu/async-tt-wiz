@@ -241,22 +241,24 @@ private fun PanelWithGoOn(content: @Composable () -> Unit) {
  */
 @Composable
 fun DesktopPrompt(geometry: DesktopGeometry, place: PromptPlace, content: @Composable () -> Unit) {
-    val docked = dockedPanelReporter()
+    val docked = rememberDockedPanel()
     if (place == PromptPlace.Board) {
-        Layout(content = { DesktopFittedScale(DesktopTable.UI_SCALE) { PanelWithGoOn(content) } }, modifier = Modifier.fillMaxSize()) { measurables, constraints ->
+        Layout(content = { CompositionLocalProvider(LocalDockedPanel provides docked) {
+            DesktopFittedScale(DesktopTable.UI_SCALE) { PanelWithGoOn(content) } } }, modifier = Modifier.fillMaxSize()) { measurables, constraints ->
             val bottom = geometry.seatTop.dp.roundToPx().coerceIn(0, constraints.maxHeight)
             val tableRight = geometry.tableRight.dp.roundToPx().coerceAtMost(constraints.maxWidth)
             val width = minOf(DesktopTable.PROMPT_WIDTH.dp.roundToPx(), tableRight - 16.dp.roundToPx()).coerceAtLeast(0)
             val placeable = measurables.firstOrNull()?.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = bottom))
-            docked((placeable?.height ?: 0).toDp().value)
+            val height = placeable?.height ?: 0
+            docked.stands(TableBounds(((tableRight - width) / 2).toDp().value, (bottom - height).toDp().value, width.toDp().value, height.toDp().value))
             layout(constraints.maxWidth, constraints.maxHeight) { placeable?.place((tableRight - width) / 2, bottom - placeable.height) }
         }
         return
     }
     val dim = remember { PromptDim() }
-    SideEffect { docked(0f) }
     val shade = Color.Black.copy(alpha = OVERLAY_DIM * dim.shown)
     val blocking = dim.shown > .5f
+    SideEffect { docked.overlay(blocking) }
     // The battlefields (your seat header and hand floating over their bottom) and the dock, not the action area (its main
     // button is the go-on too) nor the top row (outside the surface)
     val parts = listOf(TableBounds(0f, 0f, geometry.tableRight, geometry.seatTop),

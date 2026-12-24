@@ -35,11 +35,10 @@ import arcanum.engine.state.StackItemKind
 internal object Epic {
     const val SPELL: String = "\$epic-spell"
 
-    /** CR 702.50a, b: [item], a spell or a copy of one with epic, resolves. */
-    fun resolves(act: Act, item: StackItem) {
+    /** CR 702.50a, b: [item], a spell or a copy of one with epic, resolves; [player] controls it as it does (reaudit cr 13, CR 112.2). */
+    fun resolves(act: Act, item: StackItem, player: arcanum.engine.state.PlayerId) {
         if (item.kind != StackItemKind.Spell && item.kind !is StackItemKind.SpellCopy) return
         if (act.view()[item.id]?.characteristics?.hasKeyword(Keyword.Epic) != true) return
-        val player = item.controller
         act.record(Changes.effect(act.state) { ts ->
             EffectObject(id = EffectId("E$ts"), mechanics = listOf(Mechanic.CantCast(ObjectFilter.Any)), affects = Affected.Players(Players.You),
                 lockedPlayers = listOf(player), source = item.id, controller = player, timestamp = ts, createdTurn = act.state.turn.number,

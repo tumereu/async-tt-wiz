@@ -60,7 +60,9 @@ class KhmChunk13ReplacementTest {
     ) parsesTo abilities(
         entersTapped,
         activated(cost(tap), addMana("{B}")),
-        activated(cost(mana("{W}{W}{B}"), tap, sacrificeSelf, sacrificeA(creatureYouControl)),
+        // CR 118.1, 608.2f: one instruction, so both are sacrificed at once
+        activated(cost(mana("{W}{W}{B}"), tap, sacrificeSelf,
+            arcanum.api.CostPart.Sacrifice(arcanum.api.CostObjects.Choose(creatureYouControl, count = n(1)), together = true)),
             create(creatureToken("Angel Warrior", listOf(Color.White), 4, 4, listOf(Keyword.Flying, Keyword.Vigilance))), rules = asSorcery),
     )
 

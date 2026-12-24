@@ -28,7 +28,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   bind the outer event's object first (`Step.Bind(EventObject(After), "<name>")`) and use `Bound` inside (CR 603.7c);
   a step-begins delayed trigger does it itself (`Sentences.delayedEventReferences`: the target named before, else a
   `Step.Bind` of the event role), so a rule reading it needs no own bind. An "if" right after its event ("at the
-  beginning of the next end step, if those cards remain exiled") is `CreateDelayedTrigger.interveningIf` (CR 603.4).
+  beginning of the next end step, if those cards remain exiled") is `CreateDelayedTrigger.interveningIf` (CR 603.4). A
+  sentence after one that makes a delayed trigger keeps the outer "it" (what the delayed body binds exists only as that
+  trigger resolves); "[A] at end of combat, then [B]." puts both in the delayed trigger.
 - "[A], then [B]" where A moves a target to exile, graveyard or battlefield binds the moved object (`Sentences.
   movedTargetThen`): "it"/"that card" in B is it (CR 400.7j). "Its mana value" after "you may put target ... If you do"
   is the target (CR 608.2h).
@@ -56,6 +58,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   (CR 608.2h). In a self-enters/leaves trigger "that creature"/"its controller" after a target is the target
   (`Context.targetInSelfZoneChange`); a self-dies trigger's "X is its power" is `EventObject(Before)` and its "you may exile
   this card" the graveyard card (`SelfAfter`, CR 400.7), so a later "When you do" can happen.
+- "It" as an instruction's subject ("It deals damage equal to its power to ...") has one reading, `Sentences.itSubject`
+  (the trigger's other object, else what the instructions named or targeted before, else this object; CR 608.2c, 608.2h),
+  asked before a rule adds its own target slots; "its <number>" reads `Context.its()`. New rules use both.
 - "that spell" in a cast-or-copy trigger is `EventObject(EventRole.Object)`. "Each opponent may X. If they don't/do, Y" runs
   Y per opponent inside the loop, whatever Y's subject (CR 608.2c). "for each ..., <one token/draw/damage/life/mill/discard/
   counter instruction>" is that instruction with the count as its amount (`Sentences.scaledByCount`), never a `Repeat`.
@@ -65,20 +70,23 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - An additional cost's objects read by the spell's own cast trigger need a `KeywordExpansions.COST_NAMES` name. A token
   that keeps the card its creating ability exiled: `Effect.Remember(on = token)`. "a permanent entering causes a triggered
   ability to trigger" = `EventPattern.AbilityTriggers(cause = ZoneChange(to = Battlefield))`.
-- A reflexive "When you do" after an "any number" or "up to N" choice is `If(NonEmpty(bind))`: choosing nothing is no
-  event (CR 603.12). "You may X. If you do, Y. If you don't, Z." is one `If(Did, then = Y, otherwise = Z)`.
+- A reflexive "When you do" needs its action done (CR 603.12): `Blb.DO_THEN_WHEN_YOU_DO`'s `done` list gives the action a
+  postBind + `If(NonEmpty)` (add there any action that can do nothing: an empty library mills and draws nothing, CR
+  701.17b); an "any number"/"up to N" choice is `If(NonEmpty(bind))`, an attach `If(Exists(...))`, a search
+  `If(Searched(...))`. "You may X. If you do, Y. If you don't, Z." is one `If(Did, then = Y, otherwise = Z)`.
 - An exile on a card that refers to cards "exiled with" it remembers them (`Sentences.remembersExile`, CR 607.2a), a
   replacement's exiles too (`ChangeDestination.remember`); on a transforming card every exile on either face links to
   "exiled with" on the other (one object, CR 607.1b). "target card exiled with <self>" needs `InZone(Exile)` or the engine
   looks only on the battlefield. A number kept for later ("the chosen number", noted as it enters) is `Effect.Note(key,
   value)` read by `Value.Remembered(key)`.
 - "that creature"/"it" in a damage trigger goes through `Sentences.damageThatRole` (the damaged one when this object dealt
-  it); in a block trigger it is `EventRole.OtherCombatant`. "Blocks a Y" triggers are `perAttacker`, "becomes blocked by a
-  Y" `perBlocker` (CR 509.3b-c). "That player" of a permanent entering is its controller, of a card put into a graveyard
-  that graveyard's owner (CR 110.2, 404.1). After "Choose target opponent." a later "that player controls" is the chosen
-  player; after "Exile target card from a graveyard." "it" is the target and "that player" its owner. "That player" in
-  a trigger on what a spell or ability "an opponent controls" did (targeted you, made you discard) is that source's
-  controller, `ControllerOf(EventObject(Source))`, not the event's player.
+  it, the source when only it is named a creature); in a block trigger it is `EventRole.OtherCombatant`. "Blocks a Y"
+  triggers are `perAttacker`, "becomes blocked by a Y" `perBlocker` (CR 509.3b-c). "That player" of a permanent entering
+  is its controller, of a card put into a graveyard that graveyard's owner (CR 110.2, 404.1). After "Choose target
+  opponent." a later "that player controls" is the chosen player; after "Exile target card from a graveyard." "it" is the
+  target and "that player" its owner. "That player" in a trigger on what a spell or ability "an opponent controls" did
+  (targeted you, made you discard) is that source's controller, `ControllerOf(EventObject(Source))`, not the event's
+  player; in "an opponent attacks" it is `Players.Active` (CR 506.2: the attack event's player defends).
 - "If you don't ..."/"If they do ..."/"you may play that card" after an optional action needs that action recorded: make
   it `Step.Pay(mandatory = false, bind = ...)` (or a bound May), never a bare May the later sentence can't see (CR 608.2c).
   "Target opponent may have this deal N damage to them. If they don't, ..." is a `Step.Pay` with that player as payer,
@@ -118,7 +126,10 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - "If ... would ... this turn, ... instead." or "Until end of turn, if ... instead." inside an effect is a replacement
   lasting until end of turn; an amount in it ("plus X") is fixed as the effect resolves (CR 608.2h).
 - "permanent spell" and "permanent card" (in a graveyard, hand, library) mean permanent types (CR 110.4a-b), never
-  `Category(Permanent)`, which matches only the battlefield: go through `Filters.noun`/`Filters.spellKind`.
+  `Category(Permanent)`, which matches only the battlefield: go through `Filters.noun`/`Filters.spellKind`, a searched
+  card's noun through `Filters.searchedCard`. An ability's source named by a card type ("activated abilities of
+  artifacts", "abilities of creatures you control cost {1} less") is a permanent unless the words say card, spell,
+  source or permanent (CR 109.2): every rule naming one reads it with `Filters.abilitySource`/`abilitySourceOf`.
 - Ability-word patterns accept digits ("Descend 4 — ..."); "<player> <keyword action>s" = `ForEach` over that player.
 - A trigger with several events ("when you cycle this card or cycle another card") works in each event's own zone
   (`Functioning.eventZones`, CR 113.6): the self event from hand or stack, the other object's only on the battlefield.
@@ -141,8 +152,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   `permanent`; "player or planeswalker" is `TargetKind.Either(planeswalker, PlayerFilter.Any)`.
 - "you don't control" = `ControlledBy(PlayerFilter.Not(You))`; "that player controls" in a trigger = `ControlledBy(
   PlayerFilter.Is(Players.EventPlayer))`, in a spell or activated ability the chosen or targeted player (no event, CR
-  608.2c); "its controller creates" = `CreateToken(controller = Players.ControllerOf(target(slot)))`. "its controller" of
-  a creature that died is its last controller on the battlefield (`EventObject(Before)`, CR 603.10a), not the owner.
+  608.2c: `DefinitionChecks.readsEventPlayerWithoutEvent` refuses one there, `thatPlayerOfTheTarget` reads the target's
+  controller); "its controller creates" = `CreateToken(controller = Players.ControllerOf(target(slot)))`. "its controller"
+  of a creature that died is its last controller on the battlefield (`EventObject(Before)`, CR 603.10a), not the owner.
 - `And` filter order matters for equality: "another" (`Not(Is(Self))`) first, status words (attacking, tapped) before the
   type, then power, then control. Copy the order from the nearest test.
 - A tap or sacrifice cost "an untapped creature you control" = `CostObjects.Choose(creature, n)`: control and untapped are
@@ -160,9 +172,11 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Type-setting (CR 205.1a-b): "becomes a ... creature" replaces card types; "artifact creature", "still a <type>" and "in
   addition to its other types" keep all prior types and subtypes; "[creature type] artifact creature" replaces creature
   types only (`replaceSubtypes` is per kind), also beside "still a land"; a copy exception "it's a ... creature" sets types.
-- "other target"/"another target X card" after an earlier target in the same zone is `distinctFrom` that slot, even with
-  a different filter (CR 115.3), not `Not(Is(Self))`. A condition judged
-  "as you cast" is `Condition.AsCast` (copies aren't cast); a spell's own cost reduction may read its cast choices.
+- "other target"/"another target X card" after an earlier target in the same zone is `distinctFrom` that slot, even with a
+  different filter (CR 115.3), not `Not(Is(Self))`; "any other target" with no object target before it is other than this
+  object. A condition judged "as you cast" is `Condition.AsCast` (copies aren't cast); a spell's own cost reduction may
+  read its cast choices. "deals damage to each <players> equal to <... that player ...>" = `ForEach(Each.Players(...),
+  "player", together = true)` with the amount's event player `Bound("player")`.
 - Replacements: "dealt damage this way would die this turn, exile it instead" covers only objects actually dealt damage
   (prevented damage isn't dealt, CR 615.1a): any "a creature dealt damage this way" is `DealDamage.postBind`, never
   `Objects.Target`; "if you would pay life" is `EventPattern.PayLife` with a
@@ -320,11 +334,11 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   A Saga chapter with targets after `loreChapter`: `while (pending !is Decision.Targets) resolve()`.
 - First or double strike: `hits(...)` stops after the first damage step, `advanceTo(TurnStep.EndOfCombat)` for the
   second. A spell's divided amount has no suggestion: `answer(Answer.Division(listOf(Share(target(a), 2), ...)))`.
-- Objects that left are judged by last known information: a token "copy of it" copies the last known copiable values
-  (a clone copies what it copied, CR 707.2); events and this-turn history read a gone object as it last was, controller
-  and marks included, and an entered object as it entered (face down stays face down, CR 608.2h, 603.4); a copy of
-  nothing (no object, no last known information) creates no token (CR 609.3). "For as long
-  as" durations never read it: they end when the object leaves (CR 611.2b). Test with 3 players and a control change.
+- Objects that left are judged by last known information: a token "copy of it" copies the last known copiable values (a
+  clone copies what it copied, CR 707.2); events and this-turn history read a gone object as it last was, controller and
+  marks included, and an entered object as it entered (face down stays face down, CR 608.2h, 603.4); a copy of nothing (no
+  object, no last known information) creates no token (CR 609.3). "For as long as" durations never read it: they end when
+  the object leaves (CR 611.2b). Test with 3 players and a control change (setup's `effect(... ControlledBy ...)`, above).
 - Damage results (life loss, infect/toxic poison, wither and infect -1/-1 counters) go through `Actions.loseLife` and
   `Actions.putCounters` with the source's controller as giver, so replacements apply (CR 120.3, 614.1a); a replacement
   that multiplies or raises an amount touches only the part of the event it names.
@@ -333,7 +347,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Target-group limits (single graveyard, same controller, sharing, different) are one check for spells, activated and
   triggered abilities, copies and changed targets; a trigger with no legal group is removed (CR 603.3d). A divided
   amount caps its slot's targets at the amount (CR 601.2d); zero targets for "up to" stays legal (CR 115.6). Test them on a
-  trigger too. A mark is read with `state.obj(card(x))?.marks?.contains(ObjectMark.Suspected)`.
+  trigger too. A per-player slot ("for each opponent, ... target permanent that player controls") skips a player with
+  nothing to target while another has one, on spells and abilities alike (CR 601.2c). A mark is read with
+  `state.obj(card(x))?.marks?.contains(ObjectMark.Suspected)`.
 - A step that runs without priority (untap-step choices, end-step triggers): loop `resolve()` while `pending == null`.
   After answering a resolving trigger, `while (state.stack.isNotEmpty() && pending == null) allPass()`: a plain `allPass()`
   on an empty Stack moves to the next step. Same-kind replacements ask `Decision.ChooseReplacement` (`Answer.Replacement(i)`).
@@ -370,15 +386,19 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   controller the order one at a time: answer with `alice.chooses(name)`.
 - Player names in `target(...)`/`defender =` are lowercase ("carol"); `card(x)` inside `expect {}` is a
   CardRef. `battlefield(...)` doesn't apply "enters with N counters": pass `counters =`. Coin flips: `scenario(seed = n)`.
-- "Put onto the battlefield tapped and attacking" asks its controller `Decision.Targets` slot "attacking" when several
-  players, planeswalkers or battles could be attacked (CR 508.4). A mana ability's choice of objects counting its mana
-  is asked on activation.
+- "Put onto the battlefield tapped and attacking" (or a token "that's attacking") asks its controller `Decision.Targets`
+  slot "attacking", once per object, when several players, planeswalkers or battles could be attacked (CR 508.4). A mana
+  ability's choice of objects counting its mana is asked on activation.
 - Engine facts: a search for N plain cards in a hidden zone finds min(N, available) (CR 701.23d), so give the library
   more cards when the test needs the choice; a cost or effect moving a library card makes an ability no mana ability
   (CR 605.1a); an "instead" replacement of one card in a multi-card move replaces only that card (CR 614.6).
-- `castsWithoutCosts` skips target legality and doesn't use up "the next spell" effects: test those with `casts(name)`
-  and `decision<Decision.Targets>().options`. Castability: `Engine.options(state, id).filterIsInstance<Input.Cast>()`
-  (`casts` starts even an unaffordable cast). `paying = listOf("Island")` may pick another player's Island.
+- `castsWithoutCosts` skips target legality and doesn't use up "the next spell" effects: test those with `casts(name)` and
+  `decision<Decision.Targets>().options`. Castability: `Engine.options(state, id).filterIsInstance<Input.Cast>()` (`casts`
+  starts even an unaffordable cast); activatability: `.any { it is Input.Activate && it.source == card(x) }` while that
+  player holds priority (assert the controller's is listed, or the test is vacuous). `paying = listOf("Island")` may pick
+  another player's Island.
+- Reveal as drawn (miracle, "reveal the first card you draw") = `Mechanic.RevealFirstDraw` + a linked `Reveal(thisWay =
+  true)` trigger (CR 607.2h): `Actions.draw` asks `ChooseObjects` of the card still in the library (`chooses(name)`).
 
 - Effects that change how a dying object triggers (one that stops it, one that makes it trigger an additional time) are
   judged with the board just before the deaths as well (CR 603.10a): a doubler dying in the same wrath still doubles.

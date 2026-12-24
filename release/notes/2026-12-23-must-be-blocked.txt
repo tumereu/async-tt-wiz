@@ -1,0 +1,1 @@
+2: Attackers that must be blocked: when several attack, each of them now needs a blocker of its own if you have enough, and your other creatures are free to block any attacker instead of all being sent to the same one.

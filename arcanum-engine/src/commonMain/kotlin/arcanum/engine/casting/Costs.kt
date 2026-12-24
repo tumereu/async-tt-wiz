@@ -421,7 +421,9 @@ internal object Costs {
         val text = describe(part)
         // rtr chunk 07: only objects with enough others sharing the quality can be among the chosen
         val sharing = choose.shared?.let { q -> options.filter { a -> options.count { b -> b != a && eval.shares(q, a, b) } >= (count ?: 1) - 1 } } ?: options
-        return if (choose.total != null) ObjectChoice(sharing, 1, null, text, choose.total, choose.shared, choose.distinct)
+        // cr 24, CR 701.59a: any number of cards with total mana value 0 or greater can be none; "one or more … with total mana value X" is exact
+        val none = choose.total?.let { t -> !t.exactly && eval.value(t.atLeast) <= 0 } == true
+        return if (choose.total != null) ObjectChoice(sharing, if (none) 0 else 1, null, text, choose.total, choose.shared, choose.distinct)
             // lci: "one or more", "four or more" (craft, CR 702.167a)
             else ObjectChoice(sharing, if (choose.upTo) 0 else count ?: choose.atLeast ?: 0, count, text, null, choose.shared, choose.distinct)
     }

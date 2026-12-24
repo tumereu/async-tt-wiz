@@ -737,14 +737,15 @@ object KeywordExpansions {
                 Step.If(Condition.Not(Condition.Did("discover-cast")), listOf(Step.Do(Effect.Move(Objects.Bound("discovered"), Destination(Zone.Hand))))),
                 Step.Do(Effect.Move(Objects.Bound("discover-rest"), Destination(Zone.Library, libraryPosition = -1, randomOrder = true))))
         }
-        // CR 701.63a: its controller puts N +1/+1 counters on it or creates an N/N white Spirit creature token (counters only while it is
-        // on the battlefield); enduring 0 does nothing (701.63b)
+        // CR 701.63a: its controller puts N +1/+1 counters on it, or creates an N/N white Spirit creature token unless they did (also when no
+        // counter could be put on it, or it is gone); enduring 0 does nothing (701.63b). One permanent's: an engine has each of several choose
         is KeywordAction.Endure -> listOf(Step.If(Condition.Compare(action.count, Comparison.Greater, Value.Fixed(0)), then = listOf(
             Step.Choose(Choice.Option(listOf(ENDURE_COUNTERS, ENDURE_SPIRIT)), bind = "endure", chooser = Players.ControllerOf(action.objects)),
             Step.If(Condition.And(listOf(Condition.Chose("endure", ENDURE_COUNTERS), Condition.ObjectMatches(action.objects, ObjectFilter.InZone(Zone.Battlefield)))),
-                then = listOf(Step.Do(Effect.PutCounters(action.objects, CounterKind.PowerToughness(1, 1), action.count))),
-                otherwise = listOf(Step.Do(Effect.CreateToken(TokenSpec.Defined(SPIRIT_TOKEN, power = action.count, toughness = action.count), Value.Fixed(1),
-                    Players.ControllerOf(action.objects))))))))
+                then = listOf(
+                    Step.Do(Effect.PutCounters(action.objects, CounterKind.PowerToughness(1, 1), action.count, postBind = "endured")),
+                    Step.If(Condition.Not(Condition.NonEmpty("endured")), then = listOf(spiritFor(action)))),
+                otherwise = listOf(spiritFor(action))))))
         // CR 701.48a: you may reveal a Lesson card you own from outside the game and put it into your hand, or discard a card to draw a
         // card
         KeywordAction.Learn -> listOf(
@@ -796,8 +797,16 @@ object KeywordExpansions {
         Step.Do(Effect.Reveal(Objects.Bound("lesson"))),
         Step.Do(Effect.Move(Objects.Bound("lesson"), Destination(Zone.Hand))))
 
-    private const val ENDURE_COUNTERS = "+1/+1 counters"
-    private const val ENDURE_SPIRIT = "Spirit token"
+    /** The two ways to endure (CR 701.63a), as the options of the choice. */
+    const val ENDURE_COUNTERS = "+1/+1 counters"
+    const val ENDURE_SPIRIT = "Spirit token"
+
+    private fun spiritFor(action: KeywordAction.Endure): Step =
+        Step.Do(Effect.CreateToken(enduredSpirit(action.count), Value.Fixed(1), Players.ControllerOf(action.objects)))
+
+    /** The [count]/[count] white Spirit creature token enduring creates (CR 701.63a). */
+    fun enduredSpirit(count: Value): TokenSpec = TokenSpec.Defined(SPIRIT_TOKEN, power = count, toughness = count)
+
     private const val LEARN_LESSON = "a Lesson card from outside the game"
     private const val LEARN_RUMMAGE = "discard a card to draw a card"
     private const val LEARN_NOTHING = "nothing"

@@ -241,11 +241,11 @@ internal object Effects {
                     // mid sweep: daybound and nightbound say "This permanent can't transform except due to its daybound (nightbound) ability"
                     // (CR 702.145b, e): only day and night transform it ([arcanum.engine.turn.DayNight.check])
                     if (act.view()[id]?.characteristics?.abilities.orEmpty().any { it.ability == arcanum.api.Keyword.Daybound || it.ability == arcanum.api.Keyword.Nightbound }) return@forEach
-                    // msh: a modal double-faced permanent transforms too (CR 701.27a), not into an instant or sorcery face (701.27d)
+                    // msh: a modal double-faced permanent transforms too (CR 701.27a); no permanent into an instant or sorcery face (701.27e)
                     val layout = o.definition.layout
                     if (layout != Layout.Transform && layout != Layout.ModalDoubleFaced) return@forEach
                     val other = o.definition.faces.getOrNull(1 - o.face) ?: return@forEach
-                    if (layout == Layout.ModalDoubleFaced && (arcanum.api.CardType.Instant in other.types || arcanum.api.CardType.Sorcery in other.types)) return@forEach
+                    if (arcanum.api.CardType.Instant in other.types || arcanum.api.CardType.Sorcery in other.types) return@forEach
                     turnOver(act, id)
                     transformed += id
                 }
@@ -1009,7 +1009,7 @@ internal object Effects {
             batch += Batched(scope, moves, effect.postBind, then = { after -> moved(scope, effect, from, after, arranged) })
             return
         }
-        val moved = Actions.move(act, scope.cause, moves)
+        val moved = act.keepingOnTop(effect.keptOnTop?.let { scope.objects(it) }.orEmpty()) { Actions.move(act, scope.cause, moves) }
         val after = moves.flatMap { moved.all(it.id) }
         scope.bind(effect.postBind, NamedValue.Objects(after))
         moved(scope, effect, from, after, arranged)
@@ -1171,9 +1171,11 @@ internal object Effects {
         }
         act.show(player, top)
         val toGraveyard = act.chooseObjects(player, scope.self, top, 0, top.size, "Put into your graveyard")
-        val moved = Actions.moveTo(act, scope.cause, toGraveyard, Zone.Graveyard)
         val kept = top.filter { it !in toGraveyard }
+        // CR 608.2f, 101.4: chosen before anything moves, then all of it happens at once
         val ordered = act.order(player, scope.self, kept, "Order on top, first on top")
+        // reaudit7 cr 23, CR 701.24g: a shuffle a replacement makes of the move into the graveyard leaves the cards put on top there
+        val moved = act.keepingOnTop(kept) { Actions.moveTo(act, scope.cause, toGraveyard, Zone.Graveyard) }
         val library = act.state.player(player).library
         if (ordered != kept && act.state.cardsIn(Zone.Library, player).take(kept.size) == kept) {
             act.record(Change.Reorder(Zone.Library, player, library, ordered + library.filter { it !in kept }))
@@ -1218,8 +1220,9 @@ internal object Effects {
         else -> zone.toString().lowercase()
     }
 
-    /** CR 701.23: the searcher looks at the zones and finds up to N matching cards (finding none is allowed, 701.23b); a search of
-     * hidden zones simply for a quantity of cards ("three cards") must find that many, or as many as there are (701.23d). */
+    /** CR 701.23: the searcher looks at the zones and finds up to N matching cards. In a hidden zone cards of a stated quality needn't be found
+     * (701.23b); those in a public zone must be, and so must cards when only a quantity is asked for ("three cards", 701.23d): that many, or as
+     * many as there are, unless the instruction itself allows fewer ("up to", [Effect.Search.min]). */
     private fun search(scope: Scope, effect: Effect.Search) {
         val act = scope.act
         val searcher = scope.players(effect.searcher).firstOrNull() ?: scope.actor
@@ -1232,15 +1235,33 @@ internal object Effects {
             val zones = if (effect.zonesChosen) searchedZones(scope, searcher, allowed) else allowed
             val cards = zones.flatMap { act.state.cardsIn(it, owner) }
             act.show(searcher, cards)
-            if (Zone.Library in zones) act.record(Change.Happened(GameEvent.Searched(searcher, owner)))
+            // CR 701.23h: several searches of a library before it is shuffled are one search, for all those cards: a card is found once
+            val before = act.searches.firstOrNull { it.searcher == searcher && it.library == owner }
+            if (Zone.Library in zones && before == null) act.record(Change.Happened(GameEvent.Searched(searcher, owner)))
             zones.forEach { z -> scope.bind(Evaluator.SEARCHED_PREFIX + (effect.bind ?: "") + ":" + z, NamedValue.Number(1)) }
             val e = scope.eval()
-            var options = cards.filter { e.matches(effect.filter, it) }
+            var options = cards.filter { it !in before?.found.orEmpty() && e.matches(effect.filter, it) }
             val max = scope.value(effect.max)
-            val quantityOnly = (effect.filter == ObjectFilter.Any || effect.filter == ObjectFilter.Category(arcanum.api.ObjectCategory.Card)) &&
-                effect.zones.all { it == Zone.Library || it == Zone.Hand }
-            val chosen = act.chooseObjects(searcher, scope.self, options, if (quantityOnly) minOf(max, options.size) else 0, max,
+            val least = effect.min?.let { scope.value(it) } ?: max
+            val quantityOnly = effect.filter == ObjectFilter.Any || effect.filter == ObjectFilter.Category(arcanum.api.ObjectCategory.Card)
+            val mustFind = options.filter { id ->
+                when (act.state.obj(id)?.zone) {
+                    Zone.Outside, null -> false // CR 701.23j: "may choose"
+                    Zone.Library, Zone.Hand -> quantityOnly
+                    else -> true
+                }
+            }
+            // of cards that must differ, one of each name or number
+            fun kind(id: ObjectId): Any? = if (effect.differentNames) e.characteristics(id)?.name else effect.differentIn?.let { e.property(it, id) } ?: id
+            val min = if (effect.totalAtMost != null) 0 else minOf(least, max, mustFind.distinctBy(::kind).size)
+            val chosen = act.chooseObjects(searcher, scope.self, options, min, max,
                 arcanum.engine.decision.Texts.sentence(scope.cause.item, "search", "Search"))
+            if (min > 0 && chosen.size < least) {
+                val kinds = chosen.map(::kind)
+                require(mustFind.all { kind(it) in kinds }) { "A matching card in a public zone must be found (CR 701.23b)" }
+            }
+            if (Zone.Library in zones) act.searches = act.searches - listOfNotNull(before).toSet() +
+                arcanum.engine.decision.LibrarySearch(searcher, owner, before?.found.orEmpty() + chosen)
             if (effect.differentNames) {
                 val names = chosen.map { e.characteristics(it)?.name }
                 require(names.distinct().size == names.size) { "The cards must have different names" }

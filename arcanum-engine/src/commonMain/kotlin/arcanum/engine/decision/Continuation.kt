@@ -56,6 +56,9 @@ sealed interface Continuation {
         val answers: List<Answer> = emptyList(),
         val left: arcanum.engine.state.StackItem? = null,
         override val then: Continuation? = null,
+        // reaudit7 cr 23
+        /** The library searches of the steps so far that go on, those libraries not shuffled since (CR 701.23h). */
+        val searches: List<LibrarySearch> = emptyList(),
     ) : Continuation
 
     /** Triggered abilities waiting to be put on the Stack (CR 603.3), next time a player would get priority; asks for
@@ -216,6 +219,11 @@ data class WaitingTrigger(
     val enteringCaused: Boolean = false,
     val delayedSince: Long? = null,
 )
+
+/** reaudit7 cr 23: [searcher] is searching [library]'s library and has [found] these cards so far: until it is shuffled, further
+ * instructions to search it are the same search (CR 701.23h), each finding cards not found yet. */
+@Serializable
+data class LibrarySearch(val searcher: PlayerId, val library: PlayerId, val found: List<ObjectId>)
 
 /** A turn-based action waiting for a choice (CR 703). */
 @Serializable

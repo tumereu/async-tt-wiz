@@ -8,8 +8,8 @@ import arcanum.api.FaceDefinition
 import arcanum.api.Layout
 import arcanum.api.ManaCost
 import arcanum.api.PrintedNumber
-import arcanum.api.Subtype
 import arcanum.api.Supertype
+import arcanum.parser.TypeLine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -67,7 +67,7 @@ object PrintedCards {
             colorIndicator = colorIndicator?.mapNotNull(Color::of)?.distinct()?.takeIf { it.isNotEmpty() },
             supertypes = words.mapNotNull(SUPERTYPES::get),
             types = words.mapNotNull(TYPES::get),
-            subtypes = back.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.map(::Subtype),
+            subtypes = TypeLine.subtypes(back),
             power = number(power), toughness = number(toughness), loyalty = number(loyalty), defense = number(defense),
             abilities = listOfNotNull(rulesText.trim().takeIf { it.isNotEmpty() }?.let(Ability::Unparsed)),
         )

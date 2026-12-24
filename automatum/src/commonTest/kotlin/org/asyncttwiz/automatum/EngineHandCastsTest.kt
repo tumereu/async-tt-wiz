@@ -190,6 +190,18 @@ class EngineHandCastsTest {
         assertEquals(HandCasts.Announceable(3), stepper(volley))
     }
 
+    // STK-023, STK-138, CR 107.3a, 601.2h, 702.34a: the same of an X in a flashback cost, looked at value by value because of a rule about some spells: with three cards in hand 3 is the most
+    @Test fun anXOfAFlashbackCostEndsAtTheCardsThereAre() {
+        val cards = arcanum.engine.cards.Cards
+        table.put(alice, Zone.Battlefield, "Mountain", "Mountain", cards.invent("Hand Austere Shrine", "{1}", "Enchantment", "You can't cast permanent spells."))
+        table.put(alice, Zone.Hand, "Mountain", "Mountain", "Mountain")
+        val (embers) = table.put(alice, Zone.Graveyard, cards.invent("Hand Spread Embers", "{X}{X}{R}", "Sorcery",
+            "Hand Spread Embers deals X damage divided as you choose among any number of targets.\nFlashback—{R}{R}, Discard X cards."))
+        val state = table.state()
+        val begin = arcanum.engine.Engine.options(state, arcanum.engine.state.PlayerId(alice)).filterIsInstance<Input.Cast>().single { it.card == table.obj(embers) }
+        assertEquals(HandCasts.Announceable(3), stepper(state, begin))
+    }
+
     // STK-052, STK-138, CR 601.2b, 601.2h: "sacrifice an artifact or creature with mana value X" with ones of 2 and 5: X can be those, with nothing to pay with at the values below and between
     @Test fun anXThatSaysWhatIsSacrificedIsLookedThrough() {
         val cards = arcanum.engine.cards.Cards

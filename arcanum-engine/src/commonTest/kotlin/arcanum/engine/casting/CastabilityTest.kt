@@ -1414,6 +1414,34 @@ class CastabilityTest {
         }
     }
 
+    /** A creature tapped for its mana leaves another to be tapped for the waterbend cost, whichever of them came first; one creature doesn't do both. */
+    // CR 601.2g, 601.2h, 701.67b
+    @Test fun aCreatureTappedForManaLeavesAnotherForTheWaterbendCost() {
+        val adept = Cards.invent("Cast Brook Adept", "{1}{U}", "Creature — Human Druid", "{T}: Add {U}.", "1/1")
+        val swell = Cards.invent("Cast Rising Swell", "{U}{U}", "Sorcery", "As an additional cost to cast this spell, waterbend {1}.\nDraw a card.")
+        val tide = Cards.invent("Cast Rising Tide", "{U}{U}", "Sorcery", "As an additional cost to cast this spell, waterbend {X}.\nDraw X cards.")
+        for (creatures in listOf(listOf(adept, bear), listOf(bear, adept))) {
+            scenario {
+                alice.battlefield(*creatures.toTypedArray(), "Island")
+                alice.hand(swell)
+                assertTrue(swell in casts(alice), "$creatures")
+                castByAutotap(swell)
+            }
+            scenario {
+                alice.battlefield(*creatures.toTypedArray(), "Island")
+                alice.hand(tide)
+                perform(Input.Cast(alice.id, card(tide)))
+                assertTrue(CastScreen.finishableWith(state, Answer.Number(1)), "$creatures")
+                assertFalse(CastScreen.finishableWith(state, Answer.Number(2)), "nothing is left for the second")
+            }
+        }
+        scenario {
+            alice.battlefield(adept, "Island")
+            alice.hand(swell)
+            assertFalse(swell in casts(alice))
+        }
+    }
+
     /** A mode is chosen before X is: one whose target X says isn't ruled out by what X isn't yet, and X then needs a target there. */
     // CR 601.2b, 601.2c, 700.2a
     @Test fun aModeWhoseTargetReadsXIsChosenBeforeX() = scenario {

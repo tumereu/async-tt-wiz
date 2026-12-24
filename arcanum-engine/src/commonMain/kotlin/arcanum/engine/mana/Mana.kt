@@ -1039,9 +1039,8 @@ internal object Mana {
 
     /** tla: at most as many waterbend payers as the waterbend cost has generic mana (CR 701.67b). */
     private fun capped(payers: List<Payer>, ways: List<ManaPaymentWay>): List<Payer> {
-        val cap = ways.count { it == ManaPaymentWay.Waterbend }
-        val waterbend = payers.filter { (it.use as? ManaUse.Special)?.way == ManaPaymentWay.Waterbend }
-        return payers.filter { it !in waterbend } + waterbend.take(cap)
+        val (waterbend, others) = payers.partition { (it.use as? ManaUse.Special)?.way == ManaPaymentWay.Waterbend }
+        return if (waterbend.isEmpty()) payers else others + waterbend.take(ways.count { it == ManaPaymentWay.Waterbend })
     }
 
     private fun untapped(snap: Snapshot, player: PlayerId, type: CardType): List<ObjectId> = snap.state.battlefield.filter { id ->
@@ -1227,7 +1226,8 @@ internal object Mana {
         private val phyrexian = lifeSymbols(snap, player, cost, lifeBarred)
         private val mustLife = pinned.filterIsInstance<ManaUse.Life>().map { it.symbol }.toSet()
         private val noLife = removed.filterIsInstance<ManaUse.Life>().map { it.symbol }.toSet()
-        private val specials: List<Payer> = capped(specialPayers(snap, player, ways, reserved.tapped).filter { p -> removed.none { it == p.use } }, ways)
+        /** Every other way it may be paid; how many of the waterbend ones a payment takes is counted once those used for mana are left out ([Search]). */
+        private val specials: List<Payer> = specialPayers(snap, player, ways, reserved.tapped).filter { p -> removed.none { it == p.use } }
         /** Anything that may change what a source's damage does to its controller means its damage can't deny anything (CR 615, 616, 702.15,
          * 702.16e): a replacement of damage, prevention (static or an effect's, a shield too, CR 615.7), a player's protection, lifelink on a source. */
         val damageSure = snap.view.game.rules.none { it.mechanic is Mechanic.Prevention || (it.mechanic as? Mechanic.Replacement)?.event is arcanum.api.EventPattern.Damage } &&
@@ -1306,14 +1306,15 @@ internal object Mana {
         private fun tooLittle(sources: Collection<List<Source>>, stopped: () -> Unit = {}): Boolean {
             // More mana than everything nets isn't worked out symbol by symbol (a huge X), however much life there may be: the symbols it can pay aren't in it
             val least = leastMana(cost, phyrexian)
-            val net = pool.size + poolForAbilities.size + specials.size + sources.sumOf { same ->
+            val special = capped(specials, ways)
+            val net = pool.size + poolForAbilities.size + special.size + sources.sumOf { same ->
                 same.maxOf { s -> maxOf(0L, s.amount.toLong() - (s.ownCost?.let { leastMana(it) } ?: 0L)) * minOf(s.limit.toLong(), least + 1) }
             }
             if (least > net) return true
             // With more life more of it could be paid that way ([lifeWays])
             if (lifeMayGrow && (phyrexian.isNotEmpty() || reserved.paidLife > life)) return false
             if (lifeWays.isEmpty()) return true
-            val gross = pool + specials + sources.flatMap(::allPayersOf)
+            val gross = pool + special + sources.flatMap(::allPayersOf)
             var cut = false
             val found = lifeWays.any { assign(needs(cost, it), gross) { cut = true } != null }
             if (cut) stopped()
@@ -1602,7 +1603,8 @@ internal object Mana {
             // CR 601.2g before 601.2h: what was tapped or taken away for mana, by its own ability or another's, can't pay another way any more (convoke, CR 702.51a)
             val from = if (base.none { it.use is ManaUse.Special }) base else {
                 val used = chosen.flatMap { c -> c.source.taps + c.source.leaves + listOfNotNull(c.source.id.takeIf { c.source.exclusive }) }.toSet()
-                base.filter { b -> (b.use as? ManaUse.Special)?.objects?.none { it in used } != false }
+                // CR 701.67b: and of what is left as many as the waterbend cost has generic mana
+                capped(base.filter { b -> (b.use as? ManaUse.Special)?.objects?.none { it in used } != false }, p.ways)
             }
             val (funded, free) = chosen.partition { it.source.ownCost != null }
             if (funded.isEmpty()) {

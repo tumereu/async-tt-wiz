@@ -331,8 +331,12 @@ internal object Costs {
     /** Whether an announced value says which objects may be chosen for [part] ("Sacrifice a creature with mana value X"), not only how many or how much of them. */
     fun choosesByAnnounced(part: CostPart): Boolean {
         val choose = named(part) as? CostObjects.Choose ?: return false
-        return READS_ANNOUNCED in kotlinx.serialization.json.Json.encodeToString(CostObjects.serializer(), choose.copy(count = null, total = choose.total?.takeIf { it.exactly }))
+        return readsX(kotlinx.serialization.json.Json.encodeToString(CostObjects.serializer(), choose.copy(count = null, total = choose.total?.takeIf { it.exactly })))
     }
+
+    /** Whether [written], a cost as it is serialized, reads an announced value: as [arcanum.api.Value.Announced], or the spell's X in a cost that isn't part of its text's instructions, a
+     * flashback cost's ([arcanum.api.Value.CastX]). */
+    fun readsX(written: String): Boolean = READS_ANNOUNCED in written || "\"cast-x\"" in written
 
     /** What a serialized definition holds when it reads an announced value ([arcanum.api.Value.Announced]). */
     const val READS_ANNOUNCED = "\"announced\""
@@ -350,6 +354,8 @@ internal object Costs {
     /** Whether [value] is bigger with a bigger announced value. */
     private fun grows(value: arcanum.api.Value): Boolean = when (value) {
         is arcanum.api.Value.Announced -> true
+        // The spell's own X in a cost that isn't part of its text's instructions ("Flashback—{R}{R}, Discard X cards", CR 107.3a)
+        is arcanum.api.Value.CastX -> value.of == arcanum.api.Objects.Self
         is arcanum.api.Value.Times -> value.factor > 0 && grows(value.value)
         is arcanum.api.Value.Sum -> value.parts.any(::grows) && value.parts.all { it is arcanum.api.Value.Fixed || grows(it) }
         else -> false

@@ -1053,7 +1053,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing,
         // tdm: objects a cost names by a value still to be announced ("Sacrifice a creature you control with mana value X") are
         // checked once it is (CR 601.2b before 601.2h)
         val unannounced = instructions.announced.any { it !in choices.announced } &&
-            Costs.READS_ANNOUNCED in kotlinx.serialization.json.Json.encodeToString(CostPart.serializer(), part)
+            Costs.readsX(kotlinx.serialization.json.Json.encodeToString(CostPart.serializer(), part))
         if (unannounced) return null
         if (choices.names[OBJECTS + kp.key] == null) {
             Costs.objectChoice(snap, player, if (isSpell) itemId else null, part, eval, tappedByCost)?.let { notUsedByOthers(kp, it) }?.let { choice ->

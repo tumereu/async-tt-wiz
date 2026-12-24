@@ -55,7 +55,7 @@ class LoyaltyCounterPanelTest {
         assertEquals(mode, kit.alice.shown!!.settings.mode)
     }
     private fun GameState.loyalty(name: String = Choices.REGENT): Int = objOrThrow(kit.field(name).single()).counters(CounterKind.Loyalty)
-    private fun GameState.crewed(): Boolean = CardType.Creature in Engine.view(this)[kit.field(Choices.GALLEY).single()]!!.characteristics.types
+    private fun GameState.crewed(): Boolean = CardType.Creature in Engine.view(this)[kit.field(Choices.GALLEY).single()]!!.characteristics!!.types
 
     /** One tap activates the Galley's only ability (TBL-122). */
     private fun tapGalley() = kit.tap(kit.item(kit.atw(kit.field(Choices.GALLEY).single())))

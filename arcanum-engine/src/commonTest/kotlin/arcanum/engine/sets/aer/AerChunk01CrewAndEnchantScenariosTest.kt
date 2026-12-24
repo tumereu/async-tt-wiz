@@ -346,21 +346,26 @@ class AerChunk01CrewAndEnchantScenariosTest {
     fun onlyACounterThatCouldBeRemovedIsAskedAbout() = scenario(players = 3) {
         alice.battlefield(pride, ox)
         alice.battlefield(hearthWarden, counters = listOf(loyalty to 3))
+        bob.battlefield(rivalWarden, counters = listOf(loyalty to 4))
         alice.activates(pride)
         assertEquals(emptyList(), decision<Decision.ChooseOption>().unpayable)
         perform(Input.Cancel(alice.id))
         move(hearthWarden, Zone.Graveyard)
-        bob.battlefield(rivalWarden, counters = listOf(loyalty to 4))
         alice.activates(pride)
         assertEquals(listOf(card(ox)), decision<Decision.ChooseObjects>().options)
     }
 
-    /** An equip cost of {3} that Alice's one Forest can't pay is told apart the same way; with three Forests both can be paid. */
+    /** With three lands both the equip cost of {3} and the counter can pay; with only the Forest left the mana is told apart the same way. */
     // CR 118.3, 118.9, 602.2b, 702.6a
     @Test
     fun manaThatIsntThereIsAWayThatCantBePaid() = scenario {
-        alice.battlefield(harness, ox, "Forest")
+        alice.battlefield(harness, ox, "Forest", "Plains", "Island")
         alice.battlefield(hearthWarden, counters = listOf(loyalty to 3))
+        alice.activates(harness)
+        assertEquals(emptyList(), decision<Decision.ChooseOption>().unpayable)
+        perform(Input.Cancel(alice.id))
+        move("Plains", Zone.Graveyard)
+        move("Island", Zone.Graveyard)
         alice.activates(harness)
         assertEquals(listOf("Pay {3}"), decision<Decision.ChooseOption>().unpayable)
         assertEquals(listOf(Answer.Option(COUNTER)), Engine.options(state, alice.id).filterIsInstance<Input.Answer>().map { it.answer })
@@ -372,9 +377,6 @@ class AerChunk01CrewAndEnchantScenariosTest {
             ox.power shouldBe 6
             "Forest".tapped shouldBe false
         }
-        alice.battlefield("Plains", "Plains")
-        alice.activates(harness)
-        assertEquals(emptyList(), decision<Decision.ChooseOption>().unpayable)
     }
 
     /** A spell's own cost that a loyalty counter can pay asks the same way, here of a spell cast while another resolves: Alice has no mana left for

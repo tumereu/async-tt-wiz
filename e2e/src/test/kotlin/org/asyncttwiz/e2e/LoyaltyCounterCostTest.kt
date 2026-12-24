@@ -22,7 +22,7 @@ import kotlin.test.assertTrue
 class LoyaltyCounterCostTest : E2e() {
     private fun loyalty(player: E2ePlayer) = player.state.obj(player.field("Ember Sage", alice.me).single())!!.counters(CounterKind.Loyalty)
     private fun crewed(player: E2ePlayer) =
-        CardType.Creature in Engine.view(player.state)[player.field("Ember Galley", alice.me).single()]!!.characteristics.types
+        CardType.Creature in Engine.view(player.state)[player.field("Ember Galley", alice.me).single()]!!.characteristics!!.types
 
     /** Alice taps her Galley, whose one ability is its crew (TBL-122). */
     private fun tapsGalley() {

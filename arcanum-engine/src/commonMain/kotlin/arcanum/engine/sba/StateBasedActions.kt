@@ -208,8 +208,12 @@ internal object StateBasedActions {
                 toGraveyard += ids.filter { it != kept }
             }
 
+        // aer chunk 02: CR 614.1a, 704.7: "If you would lose the game, instead exile this creature and …": one replacement for every reason the
+        // player would lose now. Its instructions run first; an object they moved isn't there for this check's other actions (a creature with
+        // lethal damage exiled so isn't destroyed: a move skips what is gone, the rest is for what is still [there])
+        val lost = losers.mapNotNull { (player, reason) -> Actions.loss(act, null, player, reason) }
         // CR 704.3: all at once
-        losers.forEach { (player, reason) -> act.record(Change.Lost(player, null, reason)) }
+        lost.forEach(act::record)
         emptyDraws.forEach { p -> act.record(Change.EmptyLibraryDraw(p, true, false)) }
         if (strayTokens.isNotEmpty()) act.record(Change.Removed(strayTokens.map { Placed(it, state.positionOf(it.id)) }
             .sortedByDescending { it.index }.let { placed -> recomputeIndexes(act, placed) }))

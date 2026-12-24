@@ -373,6 +373,22 @@ class EngineBoardTest {
         assertTrue("\"side\":\"b\"" in assertNotNull(shown.sourceData))
     }
 
+    // SYS-072 (problem report YGBZ39, owner 2026-12-23): a token drawn with the upside-down half of a flip-layout token printing
+    // (the Young Hero Role on the bottom of a two-Role token) is marked turned in its card data, so it is drawn turned 180°; a
+    // double-faced token's back is a picture of its own, never turned
+    @Test fun aTokenOnTheUpsideDownHalfOfItsPrintingIsDrawnTurned() {
+        val role = arcanum.api.CardDefinition(arcanum.api.Layout.Normal, listOf(arcanum.api.FaceDefinition("Young Hero",
+            types = listOf(arcanum.api.CardType.Enchantment), subtypes = listOf(arcanum.api.Subtype("Role")))))
+        val table = EngineTable().apply { putToken(alice, role) }
+        val roles = TokenArt { query -> if (query.face.name == "Young Hero") TokenPicture("roles-picture", "b", "roles-b", turned = true) else null }
+        val (faces, _) = faults { drawnFaces(table.state(), table, roles) }
+        val data = assertNotNull(faces.single().sourceData)
+        assertTrue("\"side\":\"b\"" in data && "\"turned\":true" in data, data)
+        val incubator = EngineTable().apply { putToken(alice, incubator()) }
+        val (backs, _) = faults { drawnFaces(incubator.state(), incubator, incubatorArt) }
+        assertTrue(backs.none { "\"turned\"" in it.sourceData.orEmpty() }, "${backs.map { it.sourceData }}")
+    }
+
     // SYS-072 (prod report: a Pest token drawn with the plain frame two turns after it was made): what made a token is kept after the
     // engine's log forgets it, so a token looked up again then (the card records arriving, its plain frame forgotten) is still
     // looked up with its maker

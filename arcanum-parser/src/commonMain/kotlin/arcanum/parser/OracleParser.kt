@@ -671,7 +671,9 @@ object OracleParser {
             when (step) {
                 is arcanum.api.Step.Do -> {
                     val move = step.effect as? arcanum.api.Effect.Move
-                    if (move == null || move.to.zone != arcanum.api.Zone.Exile || move.objects in self) listOf(step) else {
+                    // aer fixes: this card "from your graveyard" ([whileInYourGraveyard]) is this card too
+                    val itself = move != null && ((move.objects as? arcanum.api.Objects.Where)?.objects ?: move.objects) in self
+                    if (move == null || move.to.zone != arcanum.api.Zone.Exile || itself) listOf(step) else {
                         val bind = move.postBind ?: LINKED_EXILE
                         listOf(arcanum.api.Step.Do(move.copy(postBind = bind)), arcanum.api.Step.Do(arcanum.api.Effect.Remember(EXILED_WITH, arcanum.api.Objects.Bound(bind))))
                     }

@@ -25,8 +25,18 @@ cleanup() {
 }
 trap cleanup EXIT
 dir=$PWD
+# A --from snapshot depends only on the commit's code, so it is kept in a cache by tree: lanes syncing to the same master
+# commit take it once instead of once each.
+cache=$C/snapshot-cache; cached=
 if [ -n "$ref" ]; then
   commit=$(git rev-parse --verify --quiet "$ref^{commit}") || { echo "base-snapshot.sh: no commit '$ref'" >&2; exit 2; }
+  cached=$cache/$(git rev-parse "$commit^{tree}").snapshot
+fi
+if [ -n "$ref" ] && [ -s "$cached" ]; then
+  echo "Snapshot of $ref ($(git rev-parse --short "$commit")) from the cache"
+  cp -- "$cached" "$tmp/parser-models.snapshot" && echo "Parsed (cached snapshot $(basename "$cached"))" >"$tmp/gradle.log"
+else
+if [ -n "$ref" ]; then
   wt=$(mktemp -d "$C/snapshot-worktree.XXXXXX") && rmdir "$wt"
   git worktree add --detach --quiet "$wt" "$commit" || { wt=; echo "base-snapshot.sh: can't make a worktree of $ref" >&2; exit 1; }
   dir=$wt
@@ -40,7 +50,12 @@ if [ $rc != 0 ] || [ ! -s "$tmp/parser-models.snapshot" ]; then
   echo "base-snapshot.sh: the snapshot failed; $plan/parser-base.snapshot is unchanged" >&2
   exit 1
 fi
-grep -E "^Parsed " "$log"
+if [ -n "$ref" ]; then
+  mkdir -p "$cache" && cp -- "$tmp/parser-models.snapshot" "$cached.$$" && mv -f -- "$cached.$$" "$cached"
+  ls -t "$cache"/*.snapshot 2>/dev/null | tail -n +31 | xargs -r rm -f --
+fi
+fi
+grep -E "^Parsed " "$tmp/gradle.log"
 [ -f "$plan/parser-base.snapshot" ] && mv -f -- "$plan/parser-base.snapshot" "$plan/parser-base.previous.snapshot"
 mv -- "$tmp/parser-models.snapshot" "$plan/parser-base.snapshot"
 if [ -n "$ref" ]; then echo "$commit" >"$plan/parser-base.ref"; else rm -f -- "$plan/parser-base.ref"; fi

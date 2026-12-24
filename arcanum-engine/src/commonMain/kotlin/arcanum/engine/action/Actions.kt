@@ -1392,6 +1392,18 @@ internal object Actions {
         return if (replaced) 0 else final
     }
 
+    /**
+     * aer chunk 02: [player] would lose the game for [reason] (CR 104.3): the loss, for the caller to record, or null when a replacement took its
+     * place ("If you would lose the game, instead …", CR 614.1a, [arcanum.api.EventPattern.LoseGame]) and its instructions have run.
+     */
+    fun loss(act: Act, cause: Cause?, player: PlayerId, reason: arcanum.engine.setup.LossReason): Change.Lost? {
+        val linked = mutableListOf<WaitingTrigger>()
+        val lost = Replacements.apply(act, cause, Change.Lost(player, null, reason), player, null, proposed = { it }, modify = { lost, _, _ -> lost },
+            instead = { r, instance -> runInstead(act, r, instance) }, linked = linked)
+        Replacements.addLinked(act, linked)
+        return lost
+    }
+
     /** mh3: [player] can't lose life (CR 119.8). */
     fun cantLoseLife(act: Act, player: PlayerId): Boolean =
         act.view().players[player]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantLoseLife }

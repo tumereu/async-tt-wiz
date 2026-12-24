@@ -89,8 +89,8 @@ internal object Texts {
 
     private val PAY = Regex("""\bpay""", RegexOption.IGNORE_CASE)
 
-    /** A sentence telling what follows a choice to pay ("If you do, …", "When you do, …", "If they don't, …"). */
-    private val FOLLOW = Regex("""^(If|When)\s+(you|they|that player)\s+(do|does|don't|doesn't|did|didn't)\b""")
+    /** A sentence telling what follows a choice to pay ("If you do, …", "When you do, …", "If they don't, …"; aer chunk 02: "If you pay, …"). */
+    private val FOLLOW = Regex("""^(If|When)\s+(you|they|that player)\s+(do|does|don't|doesn't|did|didn't|pay|pays)\b""")
 
     /** A triggered ability's trigger condition before its first comma ("When this creature enters, "). */
     private val CONDITION = Regex("""^(When|Whenever|At)\b[^,]*,\s+""")
@@ -242,6 +242,16 @@ internal object Texts {
         is CostPart.Waterbend -> "Waterbend"
         is CostPart.Manual -> "Manual"
         is CostPart.RevealChoice -> "RevealChoice"
+    }
+
+    /** aer chunk 01: the number chosen objects must add up to, in words, for a refusal about it: crew's and saddle's is power (CR 702.122a,
+     * 702.171a), whatever each creature counts for. */
+    fun property(property: arcanum.api.NumericProperty): String = when (property) {
+        arcanum.api.NumericProperty.Power, arcanum.api.NumericProperty.BasePower, is arcanum.api.NumericProperty.PowerFor -> "power"
+        arcanum.api.NumericProperty.Toughness -> "toughness"
+        arcanum.api.NumericProperty.ManaValue -> "mana value"
+        arcanum.api.NumericProperty.Loyalty -> "loyalty"
+        else -> "number"
     }
 
     /** "CopySpell" → "copy spell". */

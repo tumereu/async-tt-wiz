@@ -407,7 +407,7 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   (CR 614, 616): own replacements first, control, copy, transformed, then the affected player's
   order when it matters, prevention effects among them (CR 616.1: not asked when one prevents all
   and the others only change the amount, or when only prevention is left: shields last; identical effects, two copies of
-  one card under one controller, are one option and never asked among themselves, `Outcome.notes` saying so); each once per event; "instead", modifications, optional ones, linked
+  one card under one controller, are one option and never asked among themselves, `Outcome.notes` saying so); each once per event, a one-use prevention used up by all of it (CR 615.8); "instead" (one that goes on with the moving object, "exile it instead and create …", changes where it goes in that same event, CR 614.6), modifications, optional ones, linked
   "when applied" triggers (not when a later replacement put the card elsewhere: a madness card on top of the library isn't cast, CR 603.11), one-use shields and
   regeneration (D26); a shield two or more sources would deal more damage to at once
   asks its player a source at a time (CR 615.7), damage a redirection moved keeps the replacements already applied (CR 614.5), and

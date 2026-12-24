@@ -179,6 +179,9 @@ internal object EclPhrases {
 
     fun value(text: String): Value? {
         if (text == "the number of colors among permanents you control") return colorsAmongPermanents
+        // ogw chunk 02: General Tazri: "the number of colors among Ally creatures you control" (each color once, a colorless one none, CR 105.2)
+        if (text.startsWith("the number of colors among "))
+            Filters.objects(text.removePrefix("the number of colors among "))?.let { return Value.CountDistinct(it, SharedQuality.Color) }
         // ecl chunk 10
         if (text == "your life total") return Value.LifeOf(Players.You)
         ENTERED_UNDER_YOUR_CONTROL.matchEntire(text)?.let { m ->

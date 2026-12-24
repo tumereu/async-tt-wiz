@@ -246,7 +246,7 @@ internal object Fin {
     val EXILE_TOP_SACRIFICE_PLAY_ANY_TYPE = Regex("""Exile the top card of that player's library\. Then you may (sacrifice .+?)\. If you do, you may play the exiled card this turn, and mana of any type can be spent to cast it\.""")
     val PLAYER_GAINS_CONTROL_DRAW_TREASURE_LOSE = Regex("""That player gains control of (.+?)\. If they do, you draw that many cards, create that many tapped Treasure tokens, then lose that much life\.""")
     val HAS_A_COUNTER_ATTACK_DESPITE_DEFENDER = Regex("""As long as (.+?) has a counter on it, it can attack as though it didn't have defender\.""")
-    val WOULD_DIE_INSTEAD_EXILE_GAIN = Regex("""If an? (.+?) would die, instead exile it and you gain (\d+) life\.""")
+    val WOULD_DIE_INSTEAD_EXILE_AND = Regex("""If an? (.+?) would die, instead exile (?:it|that card) and (.+)\.""")
     val PUT_TARGET_EXILED_WITH_ONTO_BATTLEFIELD = Regex("""(.+?): Put target (.+?) exiled with (.+?) onto the battlefield tapped under your control with (\w+) additional \+1/\+1 counters on it\.""")
     val PLAYER_SACRIFICES = Regex("""a player sacrifices (another creature|a creature)""")
     // fin chunk 12

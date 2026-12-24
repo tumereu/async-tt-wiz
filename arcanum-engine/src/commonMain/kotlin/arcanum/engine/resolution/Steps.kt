@@ -335,6 +335,13 @@ internal object Steps {
         together(scope) { scopes.forEach { it.batch = scope.batch; askingFor(it, bind, scopes) { run(it, s, sacrificing) }; it.batch = null } }
     }
 
+    /** ogw chunk 02: [steps] one after another, each for all of [scopes] at once, its zone changes and tokens one event (CR 608.2f): what a replacement
+     * does instead for several objects of one event (CR 614.6). [scope]: the replacement's own. */
+    fun runTogether(scope: Scope, scopes: List<Scope>, steps: List<Step>) {
+        if (scopes.size == 1) return run(scopes.single(), steps)
+        steps.forEachIndexed { i, step -> stepTogether(scope, scopes, step, bind = "", sacrificing = sacrificedNext(steps, i)) }
+    }
+
     /**
      * Problem report 6QKG9L (Killing Wave): runs [block] for the repetition of a "for each" step [sc] is, its object or player
      * bound as [bind]: a decision [block] asks is asked for that repetition's objects ([arcanum.engine.Pending.about]: "For each
@@ -363,7 +370,8 @@ internal object Steps {
     private fun actorOf(scope: Scope, value: NamedValue): PlayerId =
         (value as? NamedValue.Players)?.ids?.firstOrNull() ?: scope.actor
 
-    private fun group(parts: List<NamedValue>): NamedValue? {
+    /** One name's values in several loops or scopes as one: the group of all of them. */
+    fun group(parts: List<NamedValue>): NamedValue? {
         if (parts.isEmpty()) return null
         return when (val first = parts.first()) {
             is NamedValue.Objects -> NamedValue.Objects(parts.filterIsInstance<NamedValue.Objects>().flatMap { it.ids })

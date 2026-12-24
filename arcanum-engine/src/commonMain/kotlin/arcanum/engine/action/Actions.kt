@@ -138,6 +138,9 @@ internal object Actions {
         // CR 614.6: an "instead" replacing one object's move replaces only that part of the event: its instructions run after the
         // other objects have moved (a shuffle among them would otherwise make the library cards still to be milled new objects)
         val insteads = mutableListOf<Pair<Replacement, TriggerEvent>>()
+        // ogw chunk 02, CR 614.6: one that goes on with the object itself ("instead exile that card and create …") changes where it goes in this same event,
+        // sacrificed or destroyed as it was to be, so what leaves together sees each other leave (CR 603.10a); its other instructions follow the event
+        val goingOn = LinkedHashMap<String, GoesOn>()
         // CR 707.10a: a copy of a spell put into another zone ceases to exist (no card moves)
         planned.forEach { pm ->
             val copy = act.state.stackItems[pm.id]?.takeIf { it.kind is arcanum.engine.state.StackItemKind.SpellCopy && act.obj(pm.id) == null }
@@ -216,7 +219,10 @@ internal object Actions {
                 // rtr chunk 06: the proposed move names its cause, for "a spell or ability an opponent controls causes you to discard"
                 proposed = { m -> Changes.move(act.state, listOf(m.id), m.to, meanings = m.meanings).let { c ->
                     if (cause == null) c else c.causedBy(arcanum.engine.change.CausedBy(cause.source, null, cause.controller, cause.item?.id)) } },
-                modify = { m, r, _ -> modifyMove(act, m, r, linked) },
+                modify = { m, r, instance ->
+                    goingOn[r.key]?.moves?.add(m.id to instance)
+                    modifyMove(act, m, r, linked)
+                },
                 instead = { r, instance -> insteads += r to instance },
                 linked = linked,
                 board = asEntering,
@@ -236,7 +242,9 @@ internal object Actions {
                 // cr 03, CR 614.12, 110.2: its own replacements of its entering are applied by the player it enters under (tribute's "choose an
                 // opponent", a Clone's "you may"), not by its owner where it is now
                 adjust = { r, m -> if (m.to == Zone.Battlefield && m.controller != null && r.source == m.id && r.effect == null && !r.own)
-                    r.copy(controller = m.controller) else r },
+                    r.copy(controller = m.controller) else goesOn(act, r, m.id)?.let { on ->
+                        r.copy(mechanic = r.mechanic.copy(instead = null, modify = listOf(goingOn.getOrPut(r.key) { on }.to)))
+                    } ?: r },
                 // emn, CR 603.11, 702.35a: madness's "when this card is exiled this way" only if it is: another replacement may put it elsewhere after it
                 stands = { r, m -> sendsTo(r)?.let { it.to.zone == m?.to } ?: true },
             )
@@ -262,6 +270,7 @@ internal object Actions {
             .forEach { attach(act, it, null) }
         final.forEach { pm -> pm.rememberedBy.forEach { (keeper, key) -> result.all(pm.id).filter { act.state.obj(it)?.zone == pm.to }.forEach { remember(act, keeper, key, it) } } }
         insteads.forEach { (r, instance) -> runInstead(act, r, instance) }
+        goingOn.values.forEach { goOn(act, it, result) }
         final.filter { it.randomOrder }.mapNotNull { result[it.id] }.filter { act.state.obj(it)?.zone == Zone.Library }
             .takeIf { it.size > 1 }?.let { LibraryPlaces.group(act.recorder, it) }
         sagasEnter(act, cause, final.filter { it.to == Zone.Battlefield }.mapNotNull { result[it.id] })
@@ -645,17 +654,51 @@ internal object Actions {
     }
 
     /** Runs a replacement's "instead" instructions with the replaced event's objects (CR 614.1a). */
-    fun runInstead(act: Act, r: Replacement, instance: TriggerEvent) {
+    fun runInstead(act: Act, r: Replacement, instance: TriggerEvent) = doInstead(act, r) { cause ->
+        listOf(Scope(act, cause, r.names, instance)).onEach { Steps.run(it, r.mechanic.instead!!.steps) }
+    }
+
+    /** Runs what [r] does instead: [run], which returns the scopes it used. */
+    private fun doInstead(act: Act, r: Replacement, run: (Cause) -> List<Scope>) {
         val cause = Cause(r.controller, r.source, key = "instead:${act.state.nextTimestamp()}")
         // CR 614.5: it doesn't apply again to the events its own instructions make
         val added = act.replacing.add(r.key)
         try {
-            val scope = Scope(act, cause, r.names, instance)
-            Steps.run(scope, r.mechanic.instead!!.steps)
+            val scopes = run(cause)
             // hob: what the spell's own replacement named is the spell's to read afterwards
-            if (r.own) scope.names.values.forEach { (name, value) -> if (r.names.values[name] != value) act.ownInsteadBinds[name] = value }
+            if (r.own) scopes.flatMap { it.names.values.entries }.filter { (name, value) -> r.names.values[name] != value }.groupBy({ it.key }, { it.value })
+                .forEach { (name, values) -> Steps.group(values)?.let { act.ownInsteadBinds[name] = it } }
         } finally {
             if (added) act.replacing.remove(r.key)
+        }
+    }
+
+    /** ogw chunk 02: a replacement [r] whose "instead" goes on with the moving object itself: [to] where, what its instructions call it there ([name]) and the
+     * [rest] of them, for the [moves] of an event it changed (each object with its part of the event). */
+    private class GoesOn(val r: Replacement, val to: Modification.ChangeDestination, val name: String?, val rest: List<arcanum.api.Step>) {
+        val moves = mutableListOf<Pair<ObjectId, TriggerEvent>>()
+    }
+
+    /** ogw chunk 02: [r]'s [GoesOn] for the moving object [id] ("instead exile that card and create …", "reveal it and shuffle it into its owner's library
+     * instead"); null when it does anything else first, or leaves the object in its zone. */
+    private fun goesOn(act: Act, r: Replacement, id: ObjectId): GoesOn? {
+        val steps = r.mechanic.instead?.steps ?: return null
+        val effects = steps.map { (it as? arcanum.api.Step.Do)?.effect }
+        fun itself(objects: Objects) = objects == Objects.EventObject(arcanum.api.EventRole.Before) || objects == Objects.Self && r.source == id
+        val reveals = effects.takeWhile { it is arcanum.api.Effect.Reveal && it.bind == null && itself(it.objects) }.size
+        val move = effects.getOrNull(reveals) as? arcanum.api.Effect.Move ?: return null
+        if (!itself(move.objects) || move != arcanum.api.Effect.Move(move.objects, move.to, postBind = move.postBind)) return null
+        if (move.to.zone == Zone.Battlefield || move.to.zone == act.obj(id)?.zone) return null
+        return GoesOn(r, Modification.ChangeDestination(move.to, reveal = reveals > 0), move.postBind, steps.drop(reveals + 1))
+    }
+
+    /** ogw chunk 02: once the event has happened, the rest of what [on]'s replacement does instead, for all the objects whose move it changed ([result]) at once:
+     * the tokens created for each of them are one event (CR 614.6, 608.2f). */
+    private fun goOn(act: Act, on: GoesOn, result: Moved) {
+        if (on.moves.isEmpty()) return
+        doInstead(act, on.r) { cause ->
+            on.moves.map { (id, instance) -> Scope(act, cause, on.r.names, instance).apply { bind(on.name, NamedValue.Objects(result.all(id))) } }
+                .also { Steps.runTogether(Scope(act, cause, on.r.names, null), it, on.rest) }
         }
     }
 
@@ -1020,6 +1063,8 @@ internal object Actions {
      */
     fun damage(act: Act, cause: Cause?, parts: List<DamageDealt>, cantBePrevented: Boolean = false): DamageResult {
         val linked = mutableListOf<WaitingTrigger>()
+        // ogw chunk 02, CR 615.8: "The next time that creature would deal damage, prevent that damage" is used up by the whole event, not by its first part
+        val eventUses = mutableSetOf<EffectId>()
         // dsk gaps: prevention effects' additional effects, done immediately after the damage event (CR 615.5)
         val afterwards = mutableListOf<() -> Unit>()
         val prevented = mutableMapOf<String, Int>()
@@ -1045,6 +1090,7 @@ internal object Actions {
                 },
                 instead = { r, instance -> runInstead(act, r, instance) },
                 linked = linked,
+                eventUses = eventUses,
                 // CR 615.12: damage that can't be prevented isn't, but a prevention effect's additional effect still
                 // applies to it, once (615.12a)
                 // snc sweep: a shield counter's "and remove a shield counter from it" is such an additional effect (CR 122.1c)
@@ -1065,6 +1111,7 @@ internal object Actions {
             redirected.clear()
             replacedParts = replacedParts + moved.filter { it.first.amount > 0 }.mapNotNull { (part, already) -> replaced(part, null, already) }
         }
+        Replacements.endEvent(act, eventUses)
         val after = replacedParts.filter { recipientExists(act, it.recipient) && it.amount > 0 }
         if (after.isEmpty()) {
             afterwards.forEach { it() }

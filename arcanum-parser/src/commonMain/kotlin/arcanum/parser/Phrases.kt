@@ -1849,6 +1849,7 @@ internal object Conditions {
         AfrPhrases.condition(text)?.let { return it } // afr
         StxPhrases.condition(text)?.let { return it } // stx
         DomPhrases.condition(text, self)?.let { return it } // dom
+        OgwKeyword.condition(text)?.let { return it } // ogw
         // vow chunk 06: "an Equipment named Groom's Finery is attached to a creature you control" (any such permanent, CR 201.2, 301.5)
         Vow.NAMED_IS_ATTACHED_TO.matchEntire(text)?.let { m ->
             val to = Filters.noun(m.groupValues[3]) ?: return@let

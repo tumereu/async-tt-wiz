@@ -189,7 +189,7 @@ internal object Options {
 
     /** [manaFound], or a choice still to come may lower the cost ([Plan.costMayFall]) by enough: a cost that doesn't pay even at the most it
      * can fall ([Plan.mostFall]) is proof without trying every choice. */
-    private fun payableYet(plan: Plan): Boolean = manaFound(plan) || (plan.costMayFall && paysAtTheMostItCanFall(plan))
+    internal fun payableYet(plan: Plan): Boolean = manaFound(plan) || (plan.costMayFall && paysAtTheMostItCanFall(plan))
 
     private fun paysAtTheMostItCanFall(plan: Plan): Boolean = plan.mostFall.let { most ->
         most == null || Mana.mayPay(plan.snap, plan.player, arcanum.engine.casting.Costs.reduce(plan.manaToPay, most), plan.itemId, plan.manaWays, !plan.cantSpendMana, plan.manaAsAnyColor, plan.reserved, xCost = plan.total.hasX, lifeBarred = plan.lifeBarred, manaFrom = plan.manaFrom)
@@ -433,7 +433,7 @@ internal object Options {
         is Decision.ChooseColor -> d.among.map { Answer.ColorChoice(it) }
         // Every set of different colours (at most the 31 of the five, CR 105.1)
         is Decision.ChooseColors -> selections(d.among, d.min, d.max).map { Answer.Colors(it) }.toList()
-        is Decision.ChooseOption -> d.options.map { Answer.Option(it) }
+        is Decision.ChooseOption -> (d.options - d.unpayable.toSet()).map { Answer.Option(it) }
         is Decision.ChoosePlayer -> d.options.map { Answer.Player(it) }
         // The least, and a few more ([announced] picks those that work in a cast or activation)
         is Decision.Announce -> (d.min..(d.max ?: Int.MAX_VALUE).coerceAtMost(d.min + NUMBERS - 1)).map { Answer.Number(it) }

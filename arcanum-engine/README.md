@@ -289,6 +289,10 @@ rework, 2026-11-12). Hidden information is display: what a host shows each playe
 - **The pile choice** (two separated piles, an `Effect.SeparatePiles`) is a `Decision.ChooseOption` with options "first" and
   "second" and `piles` naming both piles' cards, `secondFaceDown` when the second is face down: a host shows the face-up piles'
   cards and only the count of a face-down one, whose cards only the separator has seen.
+- **A way to pay that is the only one** ("you may remove a loyalty counter from a planeswalker you control rather than pay ~'s crew cost",
+  too weak to crew it) is taken without asking, but for one that removes a loyalty counter (`casting/Answers.askedAnyway`): the player is asked
+  with every way as an option, `Decision.ChooseOption.unpayable` naming those that can't be paid now, which are refused. A host may answer it
+  itself for a player who doesn't want to be asked, and an activation is cancelled rather than answered to pay nothing.
 - **A card by name:** "create a copy of the card with the chosen name" asks the host for that card
   (`Decision.NamedCard`, answered `Answer.NamedCard(definition)`, like a random result): the engine has no cards of its own.
 - Foretelling (CR 702.143) is a special action the rules give a card in a hand (`AbilityOrigin.Rule("foretell")`), taken

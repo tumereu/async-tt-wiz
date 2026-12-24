@@ -214,6 +214,12 @@ internal object Answers {
                 is arcanum.api.CostObjects.These -> sacrificable(plan, plan.eval.objects(what.objects))
                 is arcanum.api.CostObjects.Choose -> choosable(plan, part)
             }
+            // cr 25: nor counters put on what can't get them (CR 118.3, 614.17b)
+            is CostPart.PutCounters -> when (val on = part.on) {
+                arcanum.api.CostObjects.Self -> takesCounters(plan, part, listOf(plan.sourceId))
+                is arcanum.api.CostObjects.These -> takesCounters(plan, part, plan.eval.objects(on.objects))
+                is arcanum.api.CostObjects.Choose -> choosable(plan, part)
+            }
             // aer chunk 01: one that can be paid in several ways, when one of them can; a keyword action as the cost it stands for ("you may collect
             // evidence 6": not with less in the graveyard, CR 701.59b; foraging is either of two costs, CR 701.61a)
             is CostPart.OneOf -> part.options.any { payable(plan, it.parts) }
@@ -231,6 +237,10 @@ internal object Answers {
      * [Costs.sacrificeBarred]). */
     private fun sacrificable(plan: Plan, ids: List<arcanum.engine.state.ObjectId>): Boolean =
         ids.none { id -> Costs.sacrificeBarred(plan.snap, plan.player, id, !plan.isSpecialAction, plan.isManaAbility) }
+
+    /** Whether the counters [part] puts can be put on each of [ids] ([Costs.countersBarred]). */
+    private fun takesCounters(plan: Plan, part: CostPart.PutCounters, ids: List<arcanum.engine.state.ObjectId>): Boolean =
+        plan.eval.value(part.amount) <= 0 || Costs.countersBarred(plan.snap, plan.player, plan.sourceId).let { barred -> ids.none { barred(it, part.kind) } }
 
     /** Whether each of [ids] has the counters [part] removes (of its kind; mh3 sweep: else of any kinds, CR 118.3). */
     private fun enoughCounters(plan: Plan, part: CostPart.RemoveCounters, ids: List<arcanum.engine.state.ObjectId>): Boolean {

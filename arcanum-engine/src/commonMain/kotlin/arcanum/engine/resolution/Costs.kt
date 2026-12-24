@@ -111,7 +111,9 @@ internal object Costs {
             }
             // khm fixes: counters on the source itself go wherever it is ("you may put a voyage counter on it" of a card in exile, CR 122.1),
             // and can't be put once it is gone (CR 400.7)
-            is CostPart.PutCounters -> part.on != CostObjects.Self || scope.self?.let { state.obj(it) } != null
+            // cr 25: nor where they can't be put (CR 118.3, 614.17b)
+            is CostPart.PutCounters -> part.on != CostObjects.Self || scope.self?.let { state.obj(it) }?.let { o ->
+                scope.value(part.amount) <= 0 || Actions.canPutCounters(scope.act, scope.cause.copy(controller = payer), TargetRef.Object(o.id), part.kind) } == true
             is CostPart.GetCounters -> true
             is CostPart.Loyalty -> scope.value(part.amount) >= 0 ||
                 (scope.self?.let { state.obj(it)?.counters(CounterKind.Loyalty) } ?: 0) >= -scope.value(part.amount)

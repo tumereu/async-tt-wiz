@@ -541,6 +541,8 @@ internal object Mana {
                 is CostPart.PayLife -> { life += eval.value(part.amount); tier = maxOf(tier, 1) }
                 is CostPart.PayEnergy -> eval.value(part.amount).let { n -> if (n > 0) limit = minOf(limit, you.counters(arcanum.api.CounterKind.Energy) / n); tier = maxOf(tier, 1) }
                 is CostPart.PutCounters -> if (part.on != CostObjects.Self) unknown = true
+                    // cr 25: counters that can't be put on it can't pay (CR 118.3, 614.17b)
+                    else if (arcanum.engine.casting.Costs.countersBarred(snap, player, id)(id, part.kind)) return emptyList()
                 is CostPart.RemoveCounters -> if (part.from == CostObjects.Self) {
                     val n = eval.value(part.amount)
                     val o = snap.state.obj(id)

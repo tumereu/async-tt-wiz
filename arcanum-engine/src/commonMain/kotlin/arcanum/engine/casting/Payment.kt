@@ -146,6 +146,8 @@ internal object Payment {
         val funds = activateAll(act, player, uses, chosenPool, Mana.needs(cost, lifeFor))
         val poolNow = recorder.state.player(player).manaPool
         val specials = uses.filterIsInstance<ManaUse.Special>()
+        // aer chunk 04: CR 601.2h: tapped or exiled once, an object pays for one mana, whichever ways could use it (convoke and improvise)
+        if (specials.flatMap { it.objects }.let { it.size != it.distinct().size }) refuse("A permanent or card can pay for only one mana")
         // tla: CR 701.67b: tapping pays only the generic mana of the waterbend cost
         if (specials.filter { it.way == ManaPaymentWay.Waterbend }.sumOf { it.objects.size } > plan.total.waterbend)
             refuse("Tapping pays only the generic mana of the waterbend cost")

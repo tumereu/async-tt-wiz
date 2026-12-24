@@ -7,7 +7,6 @@ import arcanum.api.Zone
 import arcanum.engine.change.Change
 import arcanum.engine.change.GameEvent
 import arcanum.engine.change.Recorder
-import arcanum.engine.state.ControlSince
 import arcanum.engine.state.EffectId
 import arcanum.engine.state.EffectObject
 import arcanum.engine.state.GameState
@@ -34,7 +33,7 @@ internal object ControlChanges {
         if (changed.isEmpty()) return
         val before = justBefore(state, changed.associate { (id, since) -> id to since.player })
         changed.forEach { (id, since, now) ->
-            recorder.record(Change.ControlStart(id, since, ControlSince(now, state.turn.number)))
+            recorder.record(Change.ControlStart(id, since, state.turn.controlStarts(now)))
             recorder.record(Change.Happened(GameEvent.ControlChanged(id, since.player, now)), before)
         }
     }

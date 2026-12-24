@@ -422,13 +422,17 @@ internal object EventMatcher {
 
     /** Zone-change parts of [change]: moves, and tokens and emblems coming into existence (CR 111.1, 603.6a). */
     private fun moves(change: Change): List<Move> = when (change) {
-        is Change.ZoneChange -> change.moves
+        // reaudit cr 17, CR 603.6c, 702.26k: a phased-out permanent leaves only as a player leaves the game, and that isn't a zone change
+        // to any ability
+        is Change.ZoneChange -> if (change.moves.none(::phasedOutLeaving)) change.moves else change.moves.filterNot(::phasedOutLeaving)
         is Change.Created -> change.objects.map { p ->
             // A created token comes from nowhere; its "before" is itself, never matched as a leaving object.
             Move(p.obj.copy(zone = Zone.Outside), p.obj, -1, p.index, change.meanings + Meaning.Entered)
         }
         else -> emptyList()
     }
+
+    private fun phasedOutLeaving(m: Move): Boolean = m.from == Zone.Battlefield && m.before.phasedOut
 
     /** Leaving the battlefield and the other public-zone moves of CR 603.10a look back; entering looks at the new object. */
     /** The object a move pattern tests: as it was for leaving the battlefield and moves "from" a zone, but the permanent
@@ -640,6 +644,8 @@ internal object EventMatcher {
         val c = change as? Change.Attached ?: return emptyList()
         val from = c.before ?: return emptyList()
         if (c.after == from) return emptyList()
+        // reaudit cr 17, CR 702.26j: one becoming unattached as it phases in
+        if (e.board.state.obj(c.id)?.phasedOut == true) return emptyList()
         val fromId = (from as? TargetRef.Object)?.id
         if (!e.matches(pattern.objects, c.id) || (fromId != null && !e.matches(pattern.from, fromId))) return emptyList()
         return listOf(TriggerEvent(listOf(RoleObjects(EventRole.Object, listOf(c.id))) +

@@ -735,7 +735,8 @@ object KeywordExpansions {
         // on the battlefield); enduring 0 does nothing (701.63b)
         is KeywordAction.Endure -> listOf(Step.If(Condition.Compare(action.count, Comparison.Greater, Value.Fixed(0)), then = listOf(
             Step.Choose(Choice.Option(listOf(ENDURE_COUNTERS, ENDURE_SPIRIT)), bind = "endure", chooser = Players.ControllerOf(action.objects)),
-            Step.If(Condition.And(listOf(Condition.Chose("endure", ENDURE_COUNTERS), Condition.ObjectMatches(action.objects, ObjectFilter.InZone(Zone.Battlefield)))),
+            Step.If(Condition.And(listOf(Condition.Chose("endure", ENDURE_COUNTERS), Condition.ObjectMatches(action.objects,
+                ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Battlefield), ObjectFilter.Not(ObjectFilter.HasStatus(Status.PhasedOut))))))),
                 then = listOf(Step.Do(Effect.PutCounters(action.objects, CounterKind.PowerToughness(1, 1), action.count))),
                 otherwise = listOf(Step.Do(Effect.CreateToken(TokenSpec.Defined(SPIRIT_TOKEN, power = action.count, toughness = action.count), Value.Fixed(1),
                     Players.ControllerOf(action.objects))))))))

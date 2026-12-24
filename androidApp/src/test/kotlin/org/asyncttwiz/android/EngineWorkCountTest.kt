@@ -78,7 +78,8 @@ class EngineWorkCountTest {
     // PLAYS_ON) to his upkeep, where the order of his three Clerics' triggers is his own question (this device doesn't know him to be
     // on Quick, SYS-206). Its work grew with the turn it now covers and that judgement (layer runs 31 to 86, state copies 73 to 137,
     // option searches 10 to 16) and so did its events' bytes, more events in the same format (18,020 to 54,805); the checkpoint, now
-    // of a new turn, shrank (176,389 to 91,860)
+    // of a new turn, shrank (176,389 to 91,860). CR 702.30a (reaudit CR fixes 17): each stored turn state counts the upkeep steps each
+    // player has had (TurnState.upkeeps, for echo; 53 bytes, 94 once both have had one): 54,805 to 55,694 and 91,860 to 93,108
     @Test fun endTurnOnTheHeavyBoard() {
         val board = BenchBoard("heavy", BenchBoard.HEAVY)
         val game = board.game()
@@ -90,7 +91,7 @@ class EngineWorkCountTest {
                 "stack ${s.stack.size}"
         }
         assertEquals("turn 2 Upkeep, Bob's, priority null, decision OrderTriggers, stack 0", at, "where End turn stops")
-        assertWork(Work(layers = 86, copies = 137, searches = 16, eventBytes = 54_805, checkpointBytes = 91_860), work)
+        assertWork(Work(layers = 86, copies = 137, searches = 16, eventBytes = 55_694, checkpointBytes = 93_108), work)
     }
 
     // On the heavy board, Alice casts Storm Spark at Bob's Thornback Brute: she chooses its target; the device pays its
@@ -124,8 +125,9 @@ class EngineWorkCountTest {
         // its target has then (layer 2): the layer runs for that view (747 to 749), and the
         // stored crime marker, 17 bytes in its event and in the checkpoint's log (26,754 to 26,771 and 172,631 to 172,648).
         // CR 106.3 (SNC fixes 4): each mana keeps its source as it was when it made the mana (ManaUnit.sourceThen, the cast's
-        // CastFacts.manaSourcesThen), the Mountain's characteristics in its events and checkpoint (26,771 to 27,805, 172,648 to 173,551)
-        assertWork(Work(layers = 749, copies = 1_008, searches = 12, eventBytes = 27_805, checkpointBytes = 173_551), work)
+        // CastFacts.manaSourcesThen), the Mountain's characteristics in its events and checkpoint (26,771 to 27,805, 172,648 to 173,551).
+        // CR 702.30a (reaudit CR fixes 17): the upkeep count in the checkpoint's turn states (TurnState.upkeeps, 6 of 53 bytes): 173,551 to 173,869
+        assertWork(Work(layers = 749, copies = 1_008, searches = 12, eventBytes = 27_805, checkpointBytes = 173_869), work)
     }
 
     // MassDeathTriggersScenariosTest's 30-creature board wipe: Alice with four Plains, a Ledger of Debts and 15 creatures,
@@ -161,7 +163,8 @@ class EngineWorkCountTest {
             assertEquals(70, s.player(a).life)
         }
         // CR 106.3 (SNC fixes 4): the four Plains' characteristics kept with their mana and in the wipe's cast facts
-        // (ManaUnit.sourceThen, CastFacts.manaSourcesThen): 362,348 to 366,092 and 298,518 to 301,814
-        assertWork(Work(layers = 599, copies = 728, searches = 67, eventBytes = 366_092, checkpointBytes = 301_814), work)
+        // (ManaUnit.sourceThen, CastFacts.manaSourcesThen): 362,348 to 366,092 and 298,518 to 301,814.
+        // CR 702.30a (reaudit CR fixes 17): the upkeep count in the checkpoint's turn states (TurnState.upkeeps, 6 of 53 bytes): 301,814 to 302,132
+        assertWork(Work(layers = 599, copies = 728, searches = 67, eventBytes = 366_092, checkpointBytes = 302_132), work)
     }
 }

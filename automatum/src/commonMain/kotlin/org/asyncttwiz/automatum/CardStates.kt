@@ -25,12 +25,14 @@ internal object CardStates {
         var goadedBy: List<arcanum.engine.state.PlayerId> = emptyList()
         var protector: arcanum.engine.state.PlayerId? = null
         var level: Int? = null
+        var echo = false
 
         init {
             for (status in statuses) when (status) {
                 is ObjectStatus.Goaded -> goadedBy = status.by
                 is ObjectStatus.Protector -> protector = status.player
                 is ObjectStatus.ClassLevel -> level = status.level
+                ObjectStatus.EchoDue -> echo = true
                 // Shown otherwise (a Ring-bearer by its mark, a dungeon's room by its chip) or not a state a player sees on the card
                 is ObjectStatus.RingBearer, is ObjectStatus.VentureRoom, ObjectStatus.CopyOfCard, is ObjectStatus.PrepareSpellOf,
                 ObjectStatus.DeathtouchDamage, is ObjectStatus.Merged, ObjectStatus.Flipped, is ObjectStatus.GainedInCopying,
@@ -52,6 +54,7 @@ internal object CardStates {
         if (shown.goadedBy.isNotEmpty()) add("Goaded")
         if (o.phasedOut) add("Phased out")
         for (mark in o.marks) word(mark)?.let(::add)
+        if (shown.echo) add("Echo")
         doors(o)?.let(::add)
         shown.level?.takeIf { it > 1 }?.let { add("Level $it") }
     }

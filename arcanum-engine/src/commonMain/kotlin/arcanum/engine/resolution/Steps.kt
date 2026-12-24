@@ -74,6 +74,11 @@ internal class Scope(
         val n = value(o.count).coerceAtLeast(0)
         return if (among.size <= n) among else act.randomObjects(actor, self, among, n)
     }
+    // reaudit cr 17
+    /** The objects [o] means now that an effect can do something to: not a phased-out permanent, however it is named ("it", "this creature";
+     * CR 702.26b: it's treated as though it doesn't exist). */
+    fun affected(o: arcanum.api.Objects): List<ObjectId> = objects(o).filter { act.state.obj(it)?.phasedOut != true }
+
     fun players(p: arcanum.api.Players): List<PlayerId> = eval().players(p)
     fun value(v: arcanum.api.Value): Int = eval().value(v)
     fun holds(c: arcanum.api.Condition): Boolean = eval().holds(c)

@@ -36,6 +36,20 @@ internal object Phasing {
         Changes.status(recorder.state, id, status.key, status)?.let(recorder::record)
     }
 
+    // reaudit cr 17
+    /** [id], phased out directly, is about to phase in: what it was attached to as it phased out is no longer in the same zone, or that player
+     * has left the game, so it phases in unattached (CR 702.26i). Done while it is still phased out: nothing triggers (CR 702.26j,
+     * [arcanum.engine.trigger.EventMatcher]). */
+    fun unattachFromGone(recorder: Recorder, id: ObjectId) {
+        val s = recorder.state
+        val o = s.obj(id) ?: return
+        val there = when (val host = o.attachedTo ?: return) {
+            is TargetRef.Object -> s.obj(host.id) != null
+            is TargetRef.Player -> !s.player(host.id).lost
+        }
+        if (!there) recorder.record(Change.Attached(id, o.attachedTo, null, o.timestamp, o.timestamp))
+    }
+
     /** [indirect] phase out with the permanents they are attached to (CR 702.26g). */
     fun phaseOutIndirectly(recorder: Recorder, indirect: Collection<ObjectId>) = indirect.forEach { id ->
         val o = recorder.state.obj(id)?.takeIf { !it.phasedOut && it.zone == Zone.Battlefield } ?: return@forEach

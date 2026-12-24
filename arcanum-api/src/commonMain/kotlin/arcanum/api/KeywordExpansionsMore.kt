@@ -76,14 +76,13 @@ internal object KeywordExpansionsMore {
                 delayedAsEnters(steps(Effect.Sacrifice(Objects.SelfAfter, by = Players.You)), paid))
         }
         // CR 702.30a: "At the beginning of your upkeep, if this permanent came under your control since the beginning of your last
-        // upkeep, sacrifice it unless you pay [cost]." (it enters marked as due; the upkeep that asks for the echo removes the mark)
+        // upkeep, sacrifice it unless you pay [cost]."
         is Keyword.Echo -> listOf(
-            Ability.Static(listOf(Mechanic.Replacement(entersSelfEvent, modify = listOf(Modification.EntersMarked(ECHO_DUE)))), affects = self),
             Ability.Triggered(yourUpkeep, Instructions(steps = listOf(
-                Step.Do(Effect.Mark(Objects.Self, ECHO_DUE, remove = true)),
                 Step.Pay(keyword.cost, payer = Players.You, bind = "echo"),
                 Step.If(Condition.Not(Condition.Did("echo")), listOf(Step.Do(Effect.Sacrifice(Objects.Self, by = Players.You)))))),
-                interveningIf = Condition.ObjectMatches(Objects.Self, ObjectFilter.HasStatus(Status.Marked(ECHO_DUE)))))
+                interveningIf = Condition.ObjectMatches(Objects.Self, ObjectFilter.And(listOf(ObjectFilter.ControlledBy(PlayerFilter.You),
+                    ObjectFilter.HasStatus(Status.CameUnderControlSinceLastUpkeep))))))
         // CR 702.24a: "At the beginning of your upkeep, if this permanent is on the battlefield, put an age counter on this permanent. Then
         // you may pay [cost] for each age counter on it. If you don't, sacrifice it."
         is Keyword.CumulativeUpkeep -> {
@@ -398,8 +397,6 @@ internal object KeywordExpansionsMore {
     /** A creature whose tribute was paid (CR 702.104b). */
     val TRIBUTE_PAID: ObjectMark = ObjectMark.Named("tribute paid")
 
-    /** A mark for a permanent with echo that came under its controller's control since their last upkeep. */
-    private val ECHO_DUE = ObjectMark.Named("echo")
     private val AGE = CounterKind.Named("age")
     private const val RIOT_COUNTER = "+1/+1 counter"
     private const val RIOT_HASTE = "haste"

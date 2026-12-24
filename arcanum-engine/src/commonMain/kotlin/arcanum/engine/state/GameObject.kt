@@ -119,9 +119,10 @@ data class CounterEntry(val kind: CounterKind, val count: Int, val timestamp: Lo
 @Serializable
 data class CountedAsCast(val value: arcanum.api.Value, val amount: Int)
 
-/** [player] has controlled the object continuously since the start of turn [turn] (CR 302.6). */
+/** [player] has controlled the object continuously since the start of turn [turn] (CR 302.6). reaudit cr 17: [upkeeps] of that player's upkeeps
+ * had begun by then ([TurnState.upkeeps]; echo, CR 702.30a); null: since before the game kept count, so not since their last one. */
 @Serializable
-data class ControlSince(val player: PlayerId, val turn: Int)
+data class ControlSince(val player: PlayerId, val turn: Int, val upkeeps: Int? = null)
 
 /**
  * Facts about how an object was cast (D22, D41): where from, X, the mana and the costs paid, the modes chosen. A permanent keeps

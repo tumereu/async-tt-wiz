@@ -120,7 +120,9 @@ internal object Layers {
     fun active(state: GameState, board: Board, effect: EffectObject): Boolean = when (val d = effect.duration) {
         // mkm fix: tracked continuously, never through last known information: "for as long as this artifact remains tapped" ends
         // once it leaves the battlefield (CR 611.2b, 400.7: it is a new object), though it left tapped
-        is Duration.AsLongAs -> Evaluator(arcanum.engine.trigger.CurrentBoard(board), Context(effect.controller, effect.source, followed(state, effect))).holds(d.condition)
+        // reaudit cr 17, CR 702.26f: one tracking a permanent ends as it phases out, no longer seeing it
+        is Duration.AsLongAs -> Evaluator(arcanum.engine.trigger.CurrentBoard(board), Context(effect.controller, effect.source, followed(state, effect)))
+            .let { it.holds(d.condition) && !tracksPhasedOut(state, it, d.condition) }
         is Duration.UntilLeaves -> Evaluator(board, Context(effect.controller, effect.source, effect.names)).objects(d.objects)
             .any { state.obj(it)?.zone == Zone.Battlefield }
         // fra: while the card is where it was, or on the Stack being cast but not cast yet (CR 601.2a, 601.2i)
@@ -140,6 +142,15 @@ internal object Layers {
         is Duration.DuringNextTurnOf -> effect.createdTurn < state.turn.number &&
             state.turn.active in Evaluator(board, Context(effect.controller, effect.source, effect.names)).players(d.players)
         else -> true
+    }
+
+    /** Whether [condition] of a "for as long as" duration tracks a phased-out permanent (CR 702.26f); of alternatives, only when each does. */
+    private fun tracksPhasedOut(state: GameState, e: Evaluator, condition: arcanum.api.Condition): Boolean = when (condition) {
+        is arcanum.api.Condition.ObjectMatches -> e.objects(condition.objects).any { state.obj(it)?.phasedOut == true }
+        is arcanum.api.Condition.And -> condition.all.any { tracksPhasedOut(state, e, it) }
+        is arcanum.api.Condition.Or -> condition.any.isNotEmpty() && condition.any.all { tracksPhasedOut(state, e, it) }
+        is arcanum.api.Condition.Not -> tracksPhasedOut(state, e, condition.condition)
+        else -> false
     }
 
     /** An effect on a spell and the permanent it becomes (CR 400.7d): its names mean whichever of the two exists now. */
@@ -907,7 +918,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 id = o.id, owner = o.owner, controller = controller, zone = o.zone,
                 characteristics = board.work[o.id]?.chars?.let { withAdditionalCosts(it, objectMechanics[o.id]) }, mechanics = objectMechanics[o.id].orEmpty(),
                 summoningSick = evaluator.summoningSick(o, controller), obj = o, base = initial[o.id], copiable = copiable.values(o.id),
-                basePower = board.basePowers[o.id], statuses = viewStatuses(o, board.work[o.id]?.chars), links = links[o.id].orEmpty(),
+                basePower = board.basePowers[o.id], statuses = viewStatuses(o, board.work[o.id]?.chars, evaluator), links = links[o.id].orEmpty(),
             )
         }
         state.stackItems.values.filter { it.kind is StackItemKind.SpellCopy }.forEach { item ->
@@ -987,10 +998,27 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
     }
 
     /** [o]'s statuses with those the view derives: level 1 for a Class on the battlefield, a copy too, that has gained none (CR 717.2a, d). */
-    private fun viewStatuses(o: arcanum.engine.state.GameObject, chars: Characteristics?): List<arcanum.engine.state.ObjectStatus> {
+    private fun viewStatuses(o: arcanum.engine.state.GameObject, chars: Characteristics?, e: Evaluator): List<arcanum.engine.state.ObjectStatus> {
+        val echoes = if (o.zone != Zone.Battlefield) emptyList() else chars?.abilities.orEmpty().filter { it.ability is arcanum.api.Keyword.Echo }.map { it.origin }
+        if (echoes.isNotEmpty() && echoDue(o.id, echoes, e))
+            return (o.statuses + arcanum.engine.state.ObjectStatus.EchoDue).sortedBy { it.key }
         if (o.zone != Zone.Battlefield || o.statuses.any { it is arcanum.engine.state.ObjectStatus.ClassLevel } ||
             arcanum.api.Subtype("Class") !in chars?.subtypes.orEmpty()) return o.statuses
         return (o.statuses + arcanum.engine.state.ObjectStatus.ClassLevel(1)).sortedBy { it.key }
+    }
+
+    /** reaudit cr 17: whether the echo of [id], a permanent with echo, is still to be asked for ([arcanum.engine.state.ObjectStatus.EchoDue]):
+     * in its controller's upkeep, not once the ability of one of its [echoes] has left the Stack since that upkeep began. */
+    private fun echoDue(id: ObjectId, echoes: List<AbilityOrigin>, e: Evaluator): Boolean {
+        if (!e.matches(arcanum.api.ObjectFilter.HasStatus(arcanum.api.Status.CameUnderControlSinceLastUpkeep), id)) return false
+        if (state.turn.step != arcanum.api.TurnStep.Upkeep || state.turn.active != e.controllerOf(id)) return true
+        reads.log = true
+        val events = state.eventsOf(state.turn.number)
+        val began = events.indexOfLast { it is arcanum.engine.change.Change.Step && it.after.upkeeps != it.before.upkeeps }
+        return events.drop(began + 1).none { change ->
+            change is arcanum.engine.change.Change.StackItemRemoved && change.item.source == id &&
+                (change.item.origin as? AbilityOrigin.Expansion)?.keyword in echoes
+        }
     }
 
     /** The objects a rule applies to; a permission "any player may …" ([arcanum.api.Players.Holder]) to the cards each

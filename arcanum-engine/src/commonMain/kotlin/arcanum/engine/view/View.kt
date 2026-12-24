@@ -65,7 +65,8 @@ data class ObjectView(
      * noncreature. */
     val basePower: Int? = null,
     /** Its statuses ([GameObject.statuses]) with those the view derives: a Class on the battlefield that has gained no level
-     * shows level 1 ([arcanum.engine.state.ObjectStatus.ClassLevel], CR 717.2a). */
+     * shows level 1 ([arcanum.engine.state.ObjectStatus.ClassLevel], CR 717.2a), and an echo still to be asked for
+     * ([arcanum.engine.state.ObjectStatus.EchoDue], CR 702.30a). */
     val statuses: List<arcanum.engine.state.ObjectStatus> = emptyList(),
     /** The objects the rules link to it now, both ways, one [ObjectLink] per kind ([LinkKind]): the cards its linked abilities
      * remember and the objects that remember it (CR 607.2a: "exiled with", imprint, hideaway, craft), what it exiled until it

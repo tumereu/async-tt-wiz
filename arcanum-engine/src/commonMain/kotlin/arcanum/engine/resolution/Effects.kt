@@ -79,8 +79,8 @@ internal object Effects {
             is Effect.DealDamage -> dealDamage(scope, effect)
             is Effect.Fight -> {
                 // CR 701.14: each deals damage equal to its power to the other, as one event
-                val a = scope.objects(effect.first).firstOrNull { creatureOnBattlefield(scope, it) }
-                val b = scope.objects(effect.second).firstOrNull { creatureOnBattlefield(scope, it) }
+                val a = scope.affected(effect.first).firstOrNull { creatureOnBattlefield(scope, it) }
+                val b = scope.affected(effect.second).firstOrNull { creatureOnBattlefield(scope, it) }
                 if (a != null && b != null) {
                     val e = scope.eval()
                     val result = Actions.damage(act, cause, listOf(
@@ -182,7 +182,7 @@ internal object Effects {
                     effect.bind?.let { scope.bind(it, NamedValue.Number(removed)) }
                     return
                 }
-                scope.objects(effect.objects).distinct().filter { act.state.obj(it) != null }.forEach { id ->
+                scope.affected(effect.objects).distinct().filter { act.state.obj(it) != null }.forEach { id ->
                     // CR 608.2d: of no named kind, the effect's controller chooses which counters (mh3 chunk 11, mom)
                     removed += Actions.removeChosenCounters(act, scope.you, scope.self, id, effect.kind, scope.value(effect.amount))
                 }
@@ -258,7 +258,7 @@ internal object Effects {
                     else Change.Status(id, StatusFlag.Flipped, false, true, listOf(Meaning.Flipped)))
             }
             // CR 116.2b, j: every way a permanent or a conspiracy in the command zone is turned face up, special actions included (CR 702.37e, 702.106c)
-            is Effect.TurnFaceUp -> Actions.inTimestampOrder(act.state, scope.objects(effect.objects).distinct().filter { act.state.obj(it)?.zone.let { z ->
+            is Effect.TurnFaceUp -> Actions.inTimestampOrder(act.state, scope.affected(effect.objects).distinct().filter { act.state.obj(it)?.zone.let { z ->
                 z == Zone.Battlefield || z == Zone.Command || z == Zone.Exile } }, act::controllerOf).forEach { id ->
                 val o = act.state.objOrThrow(id)
                 if (!o.faceDown) return@forEach
@@ -304,7 +304,7 @@ internal object Effects {
                 val until = effect.untilLeaves?.let { scope.objects(it) }
                 if (until != null && until.none { act.state.obj(it)?.zone == Zone.Battlefield }) { scope.bind(effect.bind, NamedValue.Objects(emptyList())); return }
                 // m21: what is attached to them phases out with them, indirectly, also when it would phase out directly too (CR 702.26g-h)
-                val all = onBattlefield(scope, effect.objects).filter { act.state.obj(it)?.phasedOut == false }
+                val all = onBattlefield(scope, effect.objects)
                 val indirect = arcanum.engine.action.Phasing.attachedTo(act.state, all)
                 val phased = all - indirect
                 arcanum.engine.action.Phasing.phaseOutIndirectly(act.recorder, indirect)
@@ -333,6 +333,7 @@ internal object Effects {
             is Effect.PhaseIn -> scope.objects(effect.objects).filter { act.state.obj(it)?.phasedOut == true && !cantPhaseIn(act.state, it) }
                 .takeIf { act.view().game.rules.none { it.mechanic == Mechanic.PermanentsCantPhaseIn } }.orEmpty().also { phasing ->
                 phasing.forEach {
+                    arcanum.engine.action.Phasing.unattachFromGone(act.recorder, it)
                     Actions.tapStatus(act, it, StatusFlag.PhasedOut, false, listOf(Meaning.PhasedIn))
                     arcanum.engine.change.Changes.status(act.state, it, arcanum.engine.state.ObjectStatus.HeldPhasedOut.key, null)?.let(act::record)
                     arcanum.engine.change.Changes.status(act.state, it, "held-phased-out-while", null)?.let(act::record)
@@ -344,7 +345,7 @@ internal object Effects {
             // A mark goes only where it can live (a warped or plotted card in exile, CR 702.185b, 702.170c; a suspected permanent, 701.60b)
             is Effect.Mark -> {
                 val zones = arcanum.api.MarkRules.of(effect.mark).zones
-                scope.objects(effect.objects).filter { act.state.obj(it)?.zone in zones }.distinct()
+                scope.affected(effect.objects).filter { act.state.obj(it)?.zone in zones }.distinct()
                     // mkm: "can't become suspected" (CR 701.60a): giving it the mark does nothing; taking it off still works
                     .filter { effect.remove || act.view()[it]?.has { m -> m == Mechanic.CantBecomeMarked(effect.mark) } != true }
                     .forEach { Actions.setMark(act, it, effect.mark, !effect.remove, listOfNotNull(effect.cost)) }
@@ -608,8 +609,8 @@ internal object Effects {
                     act.record(Change.Memory(exiled, arcanum.api.Keyword.Haunt.id, null, arcanum.engine.state.NamedValue.Objects(listOf(creature))))
             }
             // CR 702.95a, c: soulbond's pairing
-            is Effect.Pair -> scope.objects(effect.objects).firstOrNull()?.let { first ->
-                arcanum.engine.soulbond.Soulbond.pair(act, scope.actor, scope.self, first, scope.objects(effect.with))
+            is Effect.Pair -> scope.affected(effect.objects).firstOrNull()?.let { first ->
+                arcanum.engine.soulbond.Soulbond.pair(act, scope.actor, scope.self, first, scope.affected(effect.with))
             }
             is Effect.CreateEmblem -> scope.players(effect.players).forEach { p -> createEmblem(scope, p, effect.abilities) }
             is Effect.Action -> keywordAction(scope, effect.action, effect.bind)
@@ -771,14 +772,18 @@ internal object Effects {
         return faces.any { f -> f.types.any { it == CardType.Instant || it == CardType.Sorcery } }
     }
 
-    /** The current objects among [objects] on the battlefield (CR 400.7: stale ids can't be acted on). */
+    /** The current phased-in objects among [objects] on the battlefield (CR 400.7: stale ids can't be acted on). */
     private fun onBattlefield(scope: Scope, objects: Objects): List<ObjectId> =
-        scope.objects(objects).filter { scope.act.state.obj(it)?.zone == Zone.Battlefield }.distinct()
+        scope.affected(objects).filter { scope.act.state.obj(it)?.zone == Zone.Battlefield }.distinct()
+
+    /** Whether [id] is on the battlefield and not phased out (CR 702.26b). */
+    private fun phasedIn(act: arcanum.engine.action.Act, id: ObjectId): Boolean = act.state.obj(id)?.let { it.zone == Zone.Battlefield && !it.phasedOut } == true
 
     private fun creatureOnBattlefield(scope: Scope, id: ObjectId): Boolean =
         scope.act.state.obj(id)?.zone == Zone.Battlefield && scope.act.view()[id]?.characteristics?.isType(CardType.Creature) == true
 
-    private fun recipients(scope: Scope, r: arcanum.api.Recipients): List<TargetRef> = Actions.recipientsOf(scope.eval(), r)
+    private fun recipients(scope: Scope, r: arcanum.api.Recipients): List<TargetRef> =
+        Actions.recipientsOf(scope.eval(), r).filter { it !is TargetRef.Object || scope.act.state.obj(it.id)?.phasedOut != true }
 
     private fun moveOrBatch(scope: Scope, moves: List<PlannedMove>, postBind: String?) {
         val batch = scope.batch
@@ -948,7 +953,7 @@ internal object Effects {
         val act = scope.act
         val e = scope.eval()
         val dest = effect.to
-        val ids = scope.objects(effect.objects).filter { act.state.obj(it) != null }.distinct()
+        val ids = scope.affected(effect.objects).filter { act.state.obj(it) != null }.distinct()
         if (effect.untilLeaves != null && scope.objects(effect.untilLeaves!!).none { act.state.obj(it)?.zone == Zone.Battlefield }) {
             // CR 610.3a, 610.3b: if the object has already left the battlefield, nothing is exiled
             return
@@ -1326,7 +1331,7 @@ internal object Effects {
 
     private fun putCounters(scope: Scope, effect: Effect.PutCounters) {
         val act = scope.act
-        val ids = scope.objects(effect.objects).filter { act.state.obj(it) != null }.distinct()
+        val ids = scope.affected(effect.objects).filter { act.state.obj(it) != null }.distinct()
         val divided = scope.cause.item?.divided.orEmpty()
         if (effect.distributed && divided.isEmpty() && ids.size > 1) {
             // CR 608.2d: distributed as the controller chooses, at least one each
@@ -1720,6 +1725,8 @@ internal object Effects {
         val lockedObjects = (locked ?: if (layered && affects is Affected.Objects) e.objects(affects.objects).map { id ->
             if (affects.objects is Objects.Target) arcanum.engine.query.Lki.newObject(act.state, id) ?: id else id
         } else null)?.let { followingSpells(act.state, it) }
+            // reaudit cr 17, CR 702.26e: nor is a phased-out permanent, unless the effect is about it being phased out
+            ?.filter { act.state.obj(it)?.phasedOut != true || Mechanic.CantPhaseIn in fixed }
         val lockedPlayers = (affects as? Affected.Players)?.let { e.players(it.players) }
         // CR 707.2b: a copy effect has the original's copiable values as it starts; changing the original later doesn't change it
         val copiedValues = fixed.filterIsInstance<Mechanic.CopyOf>().firstOrNull()?.let { copy ->
@@ -2296,7 +2303,7 @@ internal object Effects {
         is KeywordAction.Detain -> onBattlefield(scope, action.objects).map { scope.actor to listOf(it) }
         is KeywordAction.Regenerate -> onBattlefield(scope, action.objects).map { scope.actor to listOf(it) }
         is KeywordAction.Monstrosity, is KeywordAction.Adapt ->
-            listOfNotNull(scope.self?.takeIf { scope.act.state.obj(it)?.zone == Zone.Battlefield }).mapNotNull(lastControlled(scope))
+            listOfNotNull(scope.self?.takeIf { phasedIn(scope.act, it) }).mapNotNull(lastControlled(scope))
         else -> listOf(scope.actor to emptyList())
     }
 
@@ -2421,7 +2428,7 @@ internal object Effects {
                 if (scope.you !in o.goadedBy) act.record(Change.ObjectUpdated(o, arcanum.engine.state.ObjectStatus.Goaded(o.goadedBy + scope.you).let { o.withStatus(it.key, it) }))
             }
             // CR 701.37a: if it isn't monstrous, put N +1/+1 counters on it and it becomes monstrous
-            is KeywordAction.Monstrosity -> scope.self?.takeIf { act.state.obj(it)?.zone == Zone.Battlefield }?.let { id ->
+            is KeywordAction.Monstrosity -> scope.self?.takeIf { phasedIn(act, it) }?.let { id ->
                 if (ObjectMark.Monstrous in act.state.objOrThrow(id).marks) return
                 val n = scope.value(action.count)
                 Actions.putCounters(act, cause, TargetRef.Object(id), CounterKind.PowerToughness(1, 1), n)
@@ -2429,7 +2436,7 @@ internal object Effects {
                 Actions.tapStatus(act, id, StatusFlag.Marked(ObjectMark.Monstrous), true, listOf(Meaning.CostX(n)))
             }
             // CR 701.46a: if it has no +1/+1 counters, put N on it
-            is KeywordAction.Adapt -> scope.self?.takeIf { act.state.obj(it)?.zone == Zone.Battlefield }?.let { id ->
+            is KeywordAction.Adapt -> scope.self?.takeIf { phasedIn(act, it) }?.let { id ->
                 // rna chunk 07a: "The next time target creature adapts this turn, it adapts as though it had no +1/+1 counters on it": such an
                 // effect applies to this adapt, counters or not, and is used up by it
                 val asThoughNone = act.view()[id]?.mechanics.orEmpty().filter { it.mechanic == Mechanic.AdaptsAsThoughNoCounters }
@@ -2548,7 +2555,7 @@ internal object Effects {
      * 701.44c) and they may put the card into their graveyard. CR 701.44b: it has explored once that is done, even if some of it was impossible. */
     private fun explore(scope: Scope, explorer: ObjectId, controller: PlayerId) {
         val act = scope.act
-        fun counter() { if (act.state.obj(explorer)?.zone == Zone.Battlefield) Actions.putCounters(act, scope.cause, TargetRef.Object(explorer), CounterKind.PowerToughness(1, 1), 1) }
+        fun counter() { if (phasedIn(act, explorer)) Actions.putCounters(act, scope.cause, TargetRef.Object(explorer), CounterKind.PowerToughness(1, 1), 1) }
         val top = act.state.player(controller).library.firstOrNull()
         var revealed = top
         if (top == null) counter()
@@ -2623,7 +2630,7 @@ internal object Effects {
      * rather than its mana cost for as long as it stays there (a new object leaving exile, the effect has nothing left to apply to). */
     private fun airbend(scope: Scope, action: KeywordAction.Airbend, bind: String?) {
         val act = scope.act
-        val ids = scope.objects(action.objects).filter { act.state.obj(it)?.let { o -> o.zone == Zone.Battlefield || o.zone == Zone.Stack } == true }.distinct()
+        val ids = scope.affected(action.objects).filter { act.state.obj(it)?.let { o -> o.zone == Zone.Battlefield || o.zone == Zone.Stack } == true }.distinct()
         if (ids.isEmpty()) { scope.bind(bind, NamedValue.Objects(emptyList())); return }
         val moved = Actions.move(act, scope.cause, ids.map { PlannedMove(it, Zone.Exile, meanings = listOf(Meaning.Exiled)) })
         val exiled = ids.flatMap { moved.all(it) }.filter { act.state.obj(it)?.zone == Zone.Exile && act.state.obj(it)?.token == false }

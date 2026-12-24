@@ -36,7 +36,6 @@ import arcanum.engine.query.Evaluator
 import arcanum.engine.resolution.Scope
 import arcanum.engine.resolution.Steps
 import arcanum.engine.state.Bindings
-import arcanum.engine.state.ControlSince
 import arcanum.engine.state.CounterEntry
 import arcanum.engine.state.EffectId
 import arcanum.engine.state.EffectObject
@@ -1654,7 +1653,7 @@ internal object Actions {
         fun made(f: arcanum.engine.state.CopiableValues, id: ObjectId.Card, timestamp: Long) = GameObject(
             id = id, owner = controller, controller = controller,
             zone = Zone.Battlefield, definition = f.definition, face = f.up, token = true, tapped = tapped,
-            timestamp = timestamp, controlSince = ControlSince(controller, act.state.turn.number), attachedTo = attachTo,
+            timestamp = timestamp, controlSince = act.state.turn.controlStarts(controller), attachedTo = attachTo,
             cast = arcanum.engine.state.castFacts(fromSpellCopy),
             statuses = listOfNotNull(arcanum.engine.state.ObjectStatus.GainedInCopying(f.gained).takeIf { f.gained.isNotEmpty() },
                 // isd: what its abilities' "Gutter Grime" means: the object that created it, or the original's creator for a copy (CR 201.5a)
@@ -1756,7 +1755,7 @@ internal object Actions {
                 Replacements.useUp(act, r, eventUses)
                 val e = Evaluator(boardWith(shaped), Context(you = r.controller, self = r.source ?: shaped.id, names = r.names))
                 r.mechanic.modify.filterIsInstance<Modification.EntersUnderControlOf>().firstNotNullOfOrNull { e.players(it.players).firstOrNull() }
-                    ?.let { p -> shaped = shaped.copy(controller = p, controlSince = ControlSince(p, act.state.turn.number)) }
+                    ?.let { p -> shaped = shaped.copy(controller = p, controlSince = act.state.turn.controlStarts(p)) }
             }
             // cr 12: and its own "enter as a copy of", as created or as the copy it enters as by now (a token that's a copy of a Clone, CR 707.5),
             // each copied object's once (CR 614.5); a later copy effect replaces the counters an earlier one's exception gives (CR 707.9e)

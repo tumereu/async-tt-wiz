@@ -247,7 +247,9 @@ internal object Steps {
 
     private fun begin(recorder: Recorder, step: TurnStep) {
         val s = recorder.state
-        recorder.record(Changes.step(s, s.turn.copy(step = step), listOf(Meaning.StepBegan)))
+        // reaudit cr 17, CR 702.30a: control that changed during the untap step changed before the upkeep began
+        if (step == TurnStep.Upkeep) arcanum.engine.sba.ControlChanges.notice(recorder)
+        recorder.record(Changes.step(s, s.turn.begun(step), listOf(Meaning.StepBegan)))
         // CR 500.4: effects that last until this step end as it begins
         endEffects(recorder) { d, you -> d is Duration.UntilStep && d.step == step && untilStepMatches(recorder.state, d, you) }
     }
@@ -302,7 +304,8 @@ internal object Steps {
             skippedTurns = skipped,
             controlNext = waiting, controlled = taken.lastOrNull(), controlledBefore = taken.dropLast(1),
             orderFrom = if (extra != null) orderFrom else null,
-        )
+            upkeeps = s.turn.upkeeps,
+        ).begun(first)
         // CR 800.4m: players who left and whose turn would have begun now (passed over in turn order)
         val passedOver = if (extra == null) leftPlayersBetween(s, orderFrom, next) else emptyList()
         recorder.record(Changes.step(s, turn, listOf(Meaning.TurnBegan, Meaning.StepBegan)))
@@ -313,6 +316,11 @@ internal object Steps {
             recorder.record(Change.Ledger(next, arcanum.engine.query.Evaluator.EXTRA_TURN_BEGUN, before, before + 1))
         }
         // Their effects lasting until their next turn, or until a point in it, end as that turn would have begun
+        // reaudit cr 17, CR 702.26n: what phased out under one of them phases in during the next untap step, this turn's or a later one
+        if (passedOver.isNotEmpty()) recorder.state.battlefield.toList().forEach { id ->
+            val under = recorder.state.obj(id)?.phasedOutUnder?.takeIf { it.player in passedOver && !it.turnPassed } ?: return@forEach
+            Changes.status(recorder.state, id, under.key, under.copy(turnPassed = true))?.let(recorder::record)
+        }
         passedOver.forEach { left -> endEffects(recorder, onlyController = left) { d, _ -> keyedToYourNextTurn(d) } }
         // "Until your next turn" ends as that player's next turn begins (CR 611.2b); so does their goading (CR 701.15a)
         endEffects(recorder, onlyController = next) { d, _ -> d == Duration.UntilYourNextTurn }
@@ -398,13 +406,15 @@ internal object Steps {
         s.battlefield.toList().forEach { id ->
             val o = s.obj(id) ?: return@forEach
             // reaudit cr 01: the player who controlled it as it phased out (CR 502.1, 702.26a), not the one it entered under
-            val controller = o.phasedOutUnder ?: o.controller ?: o.owner
+            val under = o.phasedOutUnder
+            val due = under?.turnPassed == true || (under?.player ?: o.controller ?: o.owner) == active
             // dmu: held out while a player controls an object (CR 611.2b, 702.26b)
             val heldWhile = o.heldPhasedOutWhile?.takeIf { h -> s.obj(h.source)?.let { it.zone == Zone.Battlefield && !it.phasedOut && snap.board.controller(h.source) == h.player } == true }
             // m21: one that phased out indirectly phases in with its permanent, not by itself (CR 702.26g)
-            if (o.phasedOut && controller == active && !o.heldPhasedOut /* mh2 */ && heldWhile == null && !o.phasedOutIndirectly &&
+            if (o.phasedOut && due && !o.heldPhasedOut /* mh2 */ && heldWhile == null && !o.phasedOutIndirectly &&
                 !arcanum.engine.resolution.Effects.cantPhaseIn(s, id) /* m21 */) {
                 if (cantPhaseIn) return@forEach
+                arcanum.engine.action.Phasing.unattachFromGone(recorder, id)
                 recorder.record(Change.Status(id, StatusFlag.PhasedOut, true, false, listOf(Meaning.PhasedIn)))
                 phasedIn += id
                 if (o.heldPhasedOutWhile != null) arcanum.engine.change.Changes.status(recorder.state, id, "held-phased-out-while", null)?.let(recorder::record)

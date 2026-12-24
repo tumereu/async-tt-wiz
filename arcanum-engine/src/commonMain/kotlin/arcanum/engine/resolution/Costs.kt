@@ -125,7 +125,7 @@ internal object Costs {
                 // fra: something to behold (CR 701.4a)
                 is arcanum.api.KeywordAction.Behold -> Effects.beholdable(scope, payer, action.filter).size >= scope.value(action.count)
                 // khm chunk 04: CR 701.3d: only an attached object can be unattached
-                is arcanum.api.KeywordAction.Unattach -> scope.objects(action.objects).any { state.obj(it)?.zone == Zone.Battlefield && state.obj(it)?.attachedTo != null }
+                is arcanum.api.KeywordAction.Unattach -> scope.affected(action.objects).any { state.obj(it)?.zone == Zone.Battlefield && state.obj(it)?.attachedTo != null }
                 // ecl: CR 701.68b: blighting needs a creature to put the counters on
                 is arcanum.api.KeywordAction.Blight -> Effects.blightable(scope, payer).isNotEmpty()
                 // CR 701.59b: collecting evidence needs that total mana value in the graveyard
@@ -377,8 +377,8 @@ internal object Costs {
     private fun candidates(scope: Scope, payer: PlayerId, what: CostObjects, zone: Zone, extra: (ObjectId) -> Boolean = { true }): List<ObjectId> {
         val state = scope.act.state
         return when (what) {
-            CostObjects.Self -> listOfNotNull(scope.self?.takeIf { state.obj(it)?.zone == zone })
-            is CostObjects.These -> scope.objects(what.objects).filter { state.obj(it)?.zone == zone }
+            CostObjects.Self -> listOfNotNull(scope.self?.takeIf { state.obj(it)?.let { o -> o.zone == zone && !o.phasedOut } == true }) // reaudit cr 17: CR 702.26b
+            is CostObjects.These -> scope.affected(what.objects).filter { state.obj(it)?.zone == zone }
             is CostObjects.Choose -> {
                 val e = scope.eval()
                 // reaudit cr 07, CR 614.13a: not the object becoming the entering permanent, nor another entering or leaving a zone with it

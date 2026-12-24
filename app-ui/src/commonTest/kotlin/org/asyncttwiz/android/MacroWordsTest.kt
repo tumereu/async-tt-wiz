@@ -64,7 +64,7 @@ class MacroWordsTest {
         assertEquals("Alice repeats an 8-step macro ×3", MacroWords.playback("Alice", 8, 3))
         assertEquals("Repeating an 18-step macro ×2", MacroWords.running(18, 2))
         assertEquals("Round 12 of 100", MacroWords.round(12, 100))
-        val at = MacroPlayback("alice", 6, 100, 12)
+        val at = MacroPlayback("alice", "run", 6, 100, 12)
         assertEquals("Round 12 of 100", MacroWords.place(at))
         assertEquals("Round 12 of 100 · the next rounds are still to come", MacroWords.place(at.copy(more = false)))
         assertEquals("Round 12 of 100 · skipping on as the next rounds come", MacroWords.place(at.copy(skipping = true, more = false)))

@@ -236,7 +236,10 @@ class MacroFlowTest : E2e() {
         alice.text("Close").performClick()
         waitUntil("the band closed") { alice.macros()?.run == null }
         logSays(alice, "Stopped after 2 of 10: step ")
-        // Bob's playback caught up (his stops at Alice's passes before the repeat confirmed), then his log says it too
+        // HIS-279, HIS-292: Bob is told of her repeat at its first point, where his playback waits for him (his stops at Alice's moves before it passed on); he skips
+        // to its end, and his log says it too
+        waitUntil("Bob told of the repeat", timeoutSeconds = 120) { bobPlaysOn(); bob.showsText("Skip to end") }
+        bob.text("Skip to end").performClick()
         waitUntil("Bob caught up", timeoutSeconds = 120) { bobPlaysOn(); bob.game?.shown?.behind == false }
         logSays(bob, "Stopped after 2 of 10: step ")
         assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts} ${bob.shownTexts}")

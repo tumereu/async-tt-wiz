@@ -1,5 +1,6 @@
 package org.asyncttwiz.protocol.game
 
+import arcanum.api.TurnStep
 import arcanum.engine.input.Input
 import arcanum.engine.state.CardId
 import arcanum.engine.state.ObjectId
@@ -56,6 +57,15 @@ class MacroTextTest {
         assertEquals("step 3, not enough mana for Opal Crane's ability", why(MacroCause.Unpayable(2, "Opal Crane's ability")))
         assertEquals("step 3, not enough mana", why(MacroCause.Unpayable(2)))
         assertEquals("step 3, the game asks for modes for Opal Charm at this point, which it didn't in the recorded round", why(MacroCause.NewQuestion(2, "modes for Opal Charm")))
+        assertEquals("after step 3, the game asks for modes for Opal Charm at this point, which it didn't in the recorded round",
+            why(MacroCause.NewQuestion(2, "modes for Opal Charm", after = true)))
+        assertEquals("step 3, the game offers other choices for the order of triggers than in the recorded round", why(MacroCause.OtherChoices(2, "the order of triggers")))
+        assertEquals("step 3, “Sacrifice a creature” isn't possible", why(MacroCause.NotAllowed(2, "Sacrifice a creature")))
+        assertEquals("step 3, the game doesn't ask for “Sacrifice a creature” this time", why(MacroCause.NoQuestion(2, "Sacrifice a creature")))
+        // Where the step's words would name a card the other player can't see
+        assertEquals("step 3, it isn't possible this time", why(MacroCause.NotAllowed(2, "")))
+        assertEquals("step 3, the game doesn't ask for it this time", why(MacroCause.NoQuestion(2, "")))
+        assertEquals("a round begins in Precombat main, and this is Declare attackers", why(MacroCause.Elsewhere(TurnPosition.PRECOMBAT_MAIN, TurnPosition.DECLARE_ATTACKERS)))
         assertEquals("after step 3, the game would go on to the next step (End step)", why(MacroCause.WentOn(2, TurnPosition.END_STEP)))
         assertEquals("after step 3, the game would end", why(MacroCause.GameEnds(2)))
         assertEquals("the Thopter is gone", why(MacroCause.Gone(2, "Thopter"), step = false))
@@ -70,6 +80,23 @@ class MacroTextTest {
         assertEquals(listOf(0), Macros.sameOrder(listOf("a", "b", "b"), listOf("b")))
         assertNull(Macros.sameOrder(listOf("a"), listOf("a", "c")), "one not among the recorded")
         assertNull(Macros.sameOrder(listOf("b", "a", "b"), listOf("b", "a")), "those alike were apart")
+    }
+
+    // STK-276, CR 500.1, CR 505.1a (owner, 2026-12-23): how far a round is behind the recorded one's turn steps: at the same one, before it, past it, or gone
+    // another way; an additional main phase stands for the first
+    @Test fun howFarARoundIsThroughItsTurnSteps() {
+        val way = listOf(TurnStep.PrecombatMain, TurnStep.BeginningOfCombat, TurnStep.DeclareAttackers)
+        assertEquals(0, Macros.ahead(way, way))
+        assertEquals(1, Macros.ahead(way, listOf(TurnStep.PostcombatMain, TurnStep.BeginningOfCombat)))
+        assertEquals(-1, Macros.ahead(way, way + TurnStep.DeclareBlockers))
+        assertEquals(0, Macros.ahead(emptyList(), emptyList()))
+        assertNull(Macros.ahead(way, listOf(TurnStep.PostcombatMain, TurnStep.End)))
+        assertNull(Macros.ahead(way, listOf(TurnStep.BeginningOfCombat)))
+        // One with no step yet may begin anywhere on the way
+        assertEquals(1, Macros.ahead(way, TurnStep.BeginningOfCombat))
+        assertEquals(2, Macros.ahead(way, TurnStep.PostcombatMain))
+        assertEquals(0, Macros.ahead(way + TurnStep.PostcombatMain, TurnStep.PrecombatMain))
+        assertNull(Macros.ahead(way, TurnStep.CombatDamage))
     }
 
     // STK-275 (owner, 2026-12-23): the objects a macro names are counted over all its steps, not one by one

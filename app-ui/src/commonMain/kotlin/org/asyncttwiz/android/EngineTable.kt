@@ -175,6 +175,9 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
     fun acknowledgeResult() = acknowledge()
     val engine: EngineGame? get() = game()
 
+    /** HIS-279: the rounds to skip the player set in the notice of the other player's repeat (its run to them), kept while the notice
+     * makes way for another panel or the timeline. */
+    var skipRounds by mutableStateOf<Pair<String, Int>?>(null)
     /** The rewind dialog (hold Undo, or an undo that needs the other player's approval): its chosen target. */
     var rewind by mutableStateOf<RewindChoice?>(null)
     /** The note shown now (SYS-012's refusal note, HIS-115's "<name> took a mulligan · your turn stands", …), each told once. */

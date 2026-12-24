@@ -270,14 +270,14 @@ private fun QuestionPanel(routes: EngineTableRoutes, play: TableBoard, viewer: S
 
 /**
  * HIS-279 (owner 2026-12-23): the other player's repeat, told above the main button from its first point on: who repeats what how
- * many times, the round the viewer is at, and the skips: N rounds on (N set with − and + or typed) and to its end. Resolve on the
+ * many times, the round the viewer is at, and the skips: N rounds on (N set with − and + or typed, kept for this repeat) and to its end. Resolve on the
  * main button goes on as in normal play.
  */
 @Composable
 private fun RepeatNotice(routes: EngineTableRoutes, name: String, p: MacroPlayback) {
     val words = MacroWords.playback(name, p.steps, p.rounds)
     var hidden by remember(words) { mutableStateOf(false) }
-    var asked by remember(words) { mutableIntStateOf(MacroWords.SKIP_ROUNDS) }
+    val asked = routes.skipRounds?.takeIf { it.first == p.run }?.second ?: MacroWords.SKIP_ROUNDS
     val most = (p.rounds - p.round).coerceAtLeast(1)
     val rounds = asked.coerceIn(1, most)
     LaunchedEffect(words) { AppLog.info("macro", "Notice above the main button: $words, ${MacroWords.place(p)}") }
@@ -296,7 +296,7 @@ private fun RepeatNotice(routes: EngineTableRoutes, name: String, p: MacroPlayba
                 Text(words, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold, color = MacroInk)
                 Text(MacroWords.place(p), fontSize = 12.sp, lineHeight = 15.sp, color = MacroQuiet)
             }
-            Stepper(rounds, 1, most) { asked = it }
+            Stepper(rounds, 1, most) { routes.skipRounds = p.run to it }
         }
     }
 }

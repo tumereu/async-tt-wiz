@@ -61,6 +61,8 @@ class MacroUiTest {
     private var version by mutableIntStateOf(0)
     /** Bob's table shown instead of Alice's. */
     private var bobView by mutableStateOf(false)
+    /** The table shown as with the timeline open. */
+    private var timeline by mutableStateOf(false)
 
     private enum class Screen { Portrait, Landscape, Desktop }
 
@@ -81,7 +83,7 @@ class MacroUiTest {
                     val table = @androidx.compose.runtime.Composable {
                         TableSurface(kit.f.game, play, viewer, screen != Screen.Portrait, Modifier.fillMaxSize(), connected = true,
                             onIntent = toolkit::handle, toolkit = toolkit,
-                            runtime = TableRuntimeHooks(navigation = {}, chat = {}, undo = { routes.undo() }, controlsConnected = true))
+                            runtime = TableRuntimeHooks(navigation = {}, chat = {}, undo = { routes.undo() }, controlsConnected = true, reviewing = timeline))
                     }
                     if (screen == Screen.Desktop) CompositionLocalProvider(LocalAppLayout provides AppLayout.Desktop, LocalEngineRoutes provides routes,
                         LocalDesktopFrame provides DesktopFrame(false)) {
@@ -403,6 +405,14 @@ class MacroUiTest {
         captureShot("$SCREENSHOTS/macros/other-player/told.png", "Bob is back while Alice repeats a macro ×100: he stands at the first point he may respond " +
             "at, and over the main button he is told of the repeat and the round, with − and + for how many rounds to skip, Skip to end and " +
             "Skip 10 rounds; Resolve goes on as in normal play.")
+        // The number he sets is this repeat's, there again once the notice is back after the timeline
+        repeat(2) { compose.onNodeWithContentDescription("One more").performClick(); compose.waitForIdle() }
+        compose.onNodeWithText("Skip 12 rounds").assertIsDisplayed()
+        timeline = true; compose.waitForIdle()
+        compose.onNodeWithText("Skip 12 rounds").assertDoesNotExist()
+        timeline = false; compose.waitForIdle()
+        compose.onNodeWithText("Skip 12 rounds").assertIsDisplayed()
+        repeat(2) { compose.onNodeWithContentDescription("One less").performClick(); compose.waitForIdle() }
         val first = assertIs<GameDevice.Status.Stopped>(kit.bob.device.status).event
         compose.onNodeWithText("Skip 10 rounds").performClick()
         kit.scenario.settle(); version++; compose.waitForIdle()

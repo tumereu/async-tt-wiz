@@ -1,6 +1,5 @@
 package arcanum.parser.sets.aer
 
-import arcanum.api.CardType
 import arcanum.api.Combine
 import arcanum.api.CostObjects
 import arcanum.api.CostPart
@@ -13,10 +12,6 @@ import arcanum.api.ObjectFilter
 import arcanum.api.Objects
 import arcanum.api.PlayerFilter
 import arcanum.api.Players
-import arcanum.api.Recipients
-import arcanum.api.TargetKind
-import arcanum.api.TargetSlot
-import arcanum.api.TokenSpec
 import arcanum.api.Trigger
 import arcanum.api.Value
 import arcanum.api.Zone
@@ -30,8 +25,6 @@ import kotlin.test.Test
  * activation cost or on resolution ("you may pay {E}{E}. If you do, …", CR 118.12).
  */
 class AerChunk06EnergyTest {
-    /** "a 1/1 colorless Servo artifact creature token" */
-    private val servo: TokenSpec = creatureToken("Servo", emptyList(), 1, 1, types = listOf(CardType.Artifact, CardType.Creature))
     /** "Whenever this creature attacks, you may pay {E}{E}. If you do, create a 1/1 colorless Servo artifact creature token." */
     private val attacksMayPayForAServo = triggered(attacksSelf, *mayPayEnergy(2, create(servo)))
 
@@ -189,8 +182,8 @@ class AerChunk06EnergyTest {
         """,
     ) parsesTo abilities(
         activated(cost(tap), getEnergy(1)),
-        activated(cost(tap, payEnergy(3)), damage(2, Recipients(target = "player or planeswalker")),
-            targets = listOf(TargetSlot("player or planeswalker", TargetKind.Either(planeswalker, PlayerFilter.Any), min = n(1), max = n(1)))),
+        activated(cost(tap, payEnergy(3)), damage(2, toPlayerOrPlaneswalker),
+            targets = listOf(playerOrPlaneswalker)),
     )
 
     // CR 509.3a: once each time it blocks, whatever it blocks

@@ -1,13 +1,9 @@
 package arcanum.parser.sets.aer
 
 import arcanum.api.Choice
-import arcanum.api.Comparison
 import arcanum.api.Destination
 import arcanum.api.Effect
-import arcanum.api.ObjectFilter
 import arcanum.api.Objects
-import arcanum.api.PlayKind
-import arcanum.api.PlayerFilter
 import arcanum.api.Players
 import arcanum.api.Step
 import arcanum.api.Zone
@@ -19,16 +15,6 @@ import kotlin.test.Test
 /** AER chunk 07: moving permanents and cards: returns to hand (CR 400.3), an exile until the enchantment leaves (CR 610.3), exile and return
  * (CR 400.7), the bottom of the library (CR 401.4) and cards back from the graveyard. */
 class AerChunk07MoveTest {
-    /** "You may cast a spell with mana value [most] or less from your hand without paying its mana cost." (CR 601.3e, 608.2g; rulings register) */
-    private fun mayCastFromHand(most: Int): Step = doing(Effect.Cast(
-        Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))),
-        PlayKind.Cast,
-        withoutPaying = true,
-        caster = Players.You,
-        resultingSpell = and(nonland, manaValue(Comparison.AtMost, most)),
-        upTo = 1,
-    ))
-
     // CR 602.1, 115.1c, 400.3
     @Test
     fun gatewardenAutomaton() = card(

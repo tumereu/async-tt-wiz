@@ -3,7 +3,6 @@ package arcanum.parser.sets.aer
 import arcanum.api.Ability
 import arcanum.api.Choice
 import arcanum.api.Combine
-import arcanum.api.Comparison
 import arcanum.api.Condition
 import arcanum.api.CostObjects
 import arcanum.api.CostPart
@@ -16,7 +15,6 @@ import arcanum.api.Mechanic
 import arcanum.api.NumericProperty
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
-import arcanum.api.PlayKind
 import arcanum.api.PlayerFilter
 import arcanum.api.Players
 import arcanum.api.Recipients
@@ -99,14 +97,7 @@ class AerChunk10DrawLifeCountersTest {
     ) parsesTo abilities(
         spell(
             doing(Effect.Draw(Players.You, Value.Of(NumericProperty.Power, Objects.Each(creatureYouControl), Combine.Greatest))),
-            doing(Effect.Cast(
-                Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))),
-                PlayKind.Cast,
-                withoutPaying = true,
-                caster = Players.You,
-                resultingSpell = and(nonland, manaValue(Comparison.AtMost, 5)),
-                upTo = 1,
-            )),
+            mayCastFromHand(5),
         ),
     )
 

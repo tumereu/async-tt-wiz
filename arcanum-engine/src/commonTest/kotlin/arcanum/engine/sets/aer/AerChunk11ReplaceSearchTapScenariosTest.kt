@@ -8,6 +8,7 @@ import arcanum.api.Zone
 import arcanum.engine.cards.Cards
 import arcanum.engine.decision.Answer
 import arcanum.engine.decision.Decision
+import arcanum.engine.scenario.CardRef
 import arcanum.engine.scenario.Scenario
 import arcanum.engine.scenario.scenario
 import arcanum.engine.sets.blb.may
@@ -15,6 +16,7 @@ import arcanum.engine.sets.blb.resolveAll
 import arcanum.engine.sets.blb.targets
 import arcanum.engine.sets.dgm.payIfAsked
 import arcanum.engine.sets.ltr.playOut
+import arcanum.engine.sets.ltr.tokens
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -70,6 +72,7 @@ class AerChunk11ReplaceSearchTapScenariosTest {
     private val ruin = Cards.invent("Aer11 Ruin", "{1}{B}", "Instant", "Destroy target creature.")
     private val lesson = Cards.invent("Aer11 Lesson", "{1}{U}", "Sorcery", "Draw a card.")
     private val elfCall = Cards.invent("Aer11 Elf Call", "{G}", "Sorcery", "Create a 1/1 green Elf Warrior creature token.")
+    private val twinning = Cards.invent("Aer11 Twinning", "{U}", "Sorcery", "Create a token that's a copy of target creature you control.")
     private val muster = Cards.invent("Aer11 Grave Muster", "{4}{W}{W}", "Sorcery", "Return all creature cards from your graveyard to the battlefield.")
 
     private val p1p1 = CounterKind.PowerToughness(1, 1)
@@ -165,6 +168,26 @@ class AerChunk11ReplaceSearchTapScenariosTest {
         }
         expect {
             listOf(card(impostor, 0), card(impostor, 1)).map { it.counters(p1p1) }.sorted() shouldBe listOf(0, 1)
+        }
+    }
+
+    // CR 614.12, 616.1f, 707.2: a token copy asks for a type of its own. The one that names Goblin enters without a counter; the one that names Elf
+    // enters with the counter of the Impostor that named Elf, and none for the Goblin one
+    @Test
+    fun aTokenCopyOfAnImpostorNamingTheSameTypeEntersWithACounter() = scenario {
+        alice.battlefield("Forest", "Forest")
+        alice.hand(impostor, twinning, twinning)
+        alice.casts(impostor)
+        allPass()
+        names("Elf")
+        listOf("Goblin", "Elf").forEach { type ->
+            alice.castsWithoutCosts(twinning, target = impostor)
+            resolve()
+            names(type)
+        }
+        expect {
+            tokens(impostor).map { CardRef(it, "a copy").counters(p1p1) }.sorted() shouldBe listOf(0, 1)
+            card(impostor, 0).counters(p1p1) shouldBe 0
         }
     }
 

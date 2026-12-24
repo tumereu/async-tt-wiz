@@ -1,7 +1,6 @@
 package arcanum.parser.sets.aer
 
 import arcanum.api.Affected
-import arcanum.api.CardType
 import arcanum.api.Comparison
 import arcanum.api.Condition
 import arcanum.api.Duration
@@ -11,7 +10,6 @@ import arcanum.api.Keyword
 import arcanum.api.Mechanic
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
-import arcanum.api.PlayKind
 import arcanum.api.PlayerFilter
 import arcanum.api.Players
 import arcanum.api.Step
@@ -24,16 +22,6 @@ import kotlin.test.Test
 /** AER chunk 05: effects that last until end of turn or for as long as something is true (CR 611.2): bonuses, granted keywords and abilities,
  * control for a turn, and two Expertises with a spell cast for free from the hand (CR 608.2g). */
 class AerChunk05ApplyTest {
-    /** "You may cast a spell with mana value [most] or less from your hand without paying its mana cost." (CR 601.3e, 608.2g; rulings register) */
-    private fun mayCastFromHand(most: Int): Step = doing(Effect.Cast(
-        Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))),
-        PlayKind.Cast,
-        withoutPaying = true,
-        caster = Players.You,
-        resultingSpell = and(nonland, manaValue(Comparison.AtMost, most)),
-        upTo = 1,
-    ))
-
     // CR 700.2 (choose one), 613.4c, 400.3 (its owner's hand)
     @Test
     fun backstreetDodge() = card(
@@ -202,7 +190,7 @@ class AerChunk05ApplyTest {
     ) parsesTo abilities(
         spell(
             gains(target("permanent"), Keyword.Indestructible),
-            create(creatureToken("Servo", emptyList(), 1, 1, types = listOf(CardType.Artifact, CardType.Creature))),
+            create(servo),
             targets = listOf(slot("permanent", permanentFilter)),
         ),
     )

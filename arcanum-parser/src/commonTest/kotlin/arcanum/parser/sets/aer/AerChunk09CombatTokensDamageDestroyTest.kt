@@ -15,10 +15,8 @@ import arcanum.api.ManaKind
 import arcanum.api.Mechanic
 import arcanum.api.ObjectFilter
 import arcanum.api.Objects
-import arcanum.api.PlayKind
 import arcanum.api.PlayerFilter
 import arcanum.api.Players
-import arcanum.api.Recipients
 import arcanum.api.Step
 import arcanum.api.TargetKind
 import arcanum.api.TargetSlot
@@ -36,11 +34,8 @@ import kotlin.test.Test
 class AerChunk09CombatTokensDamageDestroyTest {
     private val artifactCreatureTypes = listOf(CardType.Artifact, CardType.Creature)
     private val thopter = creatureToken("Thopter", emptyList(), 1, 1, abilities = listOf(Keyword.Flying), types = artifactCreatureTypes)
-    private val servo = creatureToken("Servo", emptyList(), 1, 1, types = artifactCreatureTypes)
     private val gremlin = creatureToken("Gremlin", listOf(Color.Red), 2, 2)
     private val x = Value.Announced("X")
-    private val playerOrPlaneswalker = TargetSlot("player or planeswalker", TargetKind.Either(planeswalker, PlayerFilter.Any), min = n(1), max = n(1))
-    private val toPlayerOrPlaneswalker = Recipients(target = "player or planeswalker")
 
     // ---- Scry
 
@@ -199,14 +194,7 @@ class AerChunk09CombatTokensDamageDestroyTest {
     ) parsesTo abilities(
         spell(
             create(servo, n(3)),
-            doing(Effect.Cast(
-                Objects.Each(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))),
-                PlayKind.Cast,
-                withoutPaying = true,
-                caster = Players.You,
-                resultingSpell = and(nonland, manaValue(Comparison.AtMost, 3)),
-                upTo = 1,
-            )),
+            mayCastFromHand(3),
         ),
     )
 

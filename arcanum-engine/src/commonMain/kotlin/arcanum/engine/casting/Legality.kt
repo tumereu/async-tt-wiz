@@ -45,10 +45,8 @@ internal object Legality {
     /** Why [player] can't play the land [card] now, or null when they can (CR 305.1–305.3). */
     fun cantPlayLand(snap: Snapshot, player: PlayerId, card: ObjectId, face: Int = 0): String? {
         val o = snap.state.obj(card) ?: return "no such card"
-        if (face != 0 && (o.definition.layout != Layout.ModalDoubleFaced || face !in o.definition.faces.indices)) return "no face $face to play"
-        // woe: a card exiled face down has no characteristics, but it's turned face up as it's played (CR 406.3a): its card's types
-        val types = if (face == 0 && !(o.faceDown && o.zone == Zone.Exile)) snap.view[card]?.characteristics?.types.orEmpty() else o.definition.faces[face].types
-        if (CardType.Land !in types) return "not a land"
+        if (face !in playableFaces(o)) return "no face $face to play"
+        if (!isLandAs(snap, o, face)) return "not a land"
         if (o.zone != Zone.Hand || o.owner != player) {
             if (permissions(snap, player, card, PlayKind.Play).isEmpty()) return "no permission to play it from ${o.zone}"
         }
@@ -58,6 +56,22 @@ internal object Legality {
         if (snap.state.turn.landsPlayed[player] ?: 0 >= landPlays(snap, player)) return "no land plays left this turn (CR 305.2)"
         return null
     }
+
+    /** The faces a card may be played as: the front, or either of a modal double-faced card (CR 712.9). */
+    private fun playableFaces(o: GameObject): List<Int> =
+        if (o.definition.layout == Layout.ModalDoubleFaced) o.definition.faces.indices.toList() else listOf(0)
+
+    /** Whether [o] is a land as it is played with [face] up. */
+    private fun isLandAs(snap: Snapshot, o: GameObject, face: Int): Boolean {
+        // woe: a card exiled face down has no characteristics, but it's turned face up as it's played (CR 406.3a): its card's types
+        val types = if (face == 0 && !(o.faceDown && o.zone == Zone.Exile)) snap.view[o.id]?.characteristics?.types.orEmpty() else o.definition.faces[face].types
+        return CardType.Land in types
+    }
+
+    // cr 43
+    /** The faces [card] can be played as a land with, whether or not anyone may now (CR 305.1, 712.9). */
+    fun landFaces(snap: Snapshot, card: ObjectId): List<Int> =
+        snap.state.obj(card)?.let { o -> playableFaces(o).filter { isLandAs(snap, o, it) } }.orEmpty()
 
     /** Lands [player] may play this turn: one plus extra land plays (CR 305.2); [Int.MAX_VALUE] for any number. */
     fun landPlays(snap: Snapshot, player: PlayerId): Int {
@@ -82,7 +96,9 @@ internal object Legality {
         }
     }
 
-    /** The [Mechanic.MayPlay] permissions [player] has for [card] in its zone (CR 601.3a, D41), with how ([kind]). */
+    /** The [Mechanic.MayPlay] permissions [player] has for [card] in its zone (CR 601.3a, D41) to cast it ([kind] [PlayKind.Cast]) or to play it as
+     * a land (any other [kind]). cr 43: one to play lands only lets nobody cast it (CR 305.1, 601.3), one to cast it never lets it be played as a
+     * land (CR 305.9). */
     fun permissions(snap: Snapshot, player: PlayerId, card: ObjectId, kind: PlayKind): List<Pair<Permission, AppliedMechanic>> {
         val o = snap.state.obj(card) ?: return emptyList()
         return snap.view[card]?.mechanics.orEmpty().mapNotNull { applied ->
@@ -90,7 +106,7 @@ internal object Legality {
             if (m.from != o.zone) return@mapNotNull null
             // A card in a hand is cast by its owner (CR 601.2, "from their hand")
             if (o.zone == Zone.Hand && o.owner != player) return@mapNotNull null
-            if (kind == PlayKind.Play && m.how != PlayKind.Play) return@mapNotNull null
+            if (m.how == (if (kind == PlayKind.Cast) PlayKind.Land else PlayKind.Cast)) return@mapNotNull null
             val eval = snap.evaluator(applied.controller, self = applied.source, names = applied.names, holder = player)
             if (!eval.matches(m.holder, player)) return@mapNotNull null
             // hob: "you may play them if you control a Wizard"
@@ -369,9 +385,9 @@ internal object Legality {
     }
 
     /** reaudit fixes 22: whether the permission [applied] may let [player] cast [card] some way ([permitsSpell], not [precise][permitsSpell]):
-     * a face that isn't a land (CR 305.9) cast face up, or for an alternative cost that changes what the spell is (face down, bestowed). */
+     * a face that isn't a land (CR 305.9) cast face up, or for an alternative cost that changes what the spell is (face down, bestowed). cr 43:
+     * false for a land with no such way, whatever spells the permission is for. */
     fun permitsSomeSpell(snap: Snapshot, player: PlayerId, card: ObjectId, applied: AppliedMechanic): Boolean {
-        if ((applied.mechanic as? Mechanic.MayPlay)?.resultingSpell == null) return true
         val o = snap.state.obj(card) ?: return false
         if (castableFaces(o).any { f -> CardType.Land !in o.definition.faces[f].types && permitsSpell(snap, player, card, f, null, applied, precise = false) }) return true
         return alternativeCosts(snap, card, player).any { (_, alt) ->

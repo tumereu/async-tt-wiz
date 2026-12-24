@@ -141,7 +141,7 @@ class M21Chunk12DamageDestroyDiscardTest {
         """) parsesTo abilities(
         static(has(Keyword.FirstStrike), condition = Condition.YourTurn),
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))),
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You), affects = Objects.Each(and(land, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Land, topOnly = true, holder = PlayerFilter.You), affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         activated(cost(mana("{4}{R}{G}")), untilEndOfTurn(Objects.Self, Mechanic.ModifyPowerToughness(count(and(land, you)), count(and(land, you))))),
     )
 

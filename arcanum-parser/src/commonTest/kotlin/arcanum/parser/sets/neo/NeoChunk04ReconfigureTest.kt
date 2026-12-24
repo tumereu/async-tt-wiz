@@ -99,10 +99,10 @@ class NeoChunk04ReconfigureTest {
         """,
     ) parsesTo abilities(
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))),
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You),
-            affects = Objects.Each(and(land, inZone(Zone.Library), yours)), condition = attachedToACreature),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Land, topOnly = true, holder = PlayerFilter.You),
+            affects = Objects.Each(and(inZone(Zone.Library), yours)), condition = attachedToACreature),
         static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You),
-            affects = Objects.Each(and(nonland, inZone(Zone.Library), yours)), condition = attachedToACreature),
+            affects = Objects.Each(and(inZone(Zone.Library), yours)), condition = attachedToACreature),
         reconfigure("{2}{U}"),
     )
 

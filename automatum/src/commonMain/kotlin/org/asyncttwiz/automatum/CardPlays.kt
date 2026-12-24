@@ -130,8 +130,9 @@ data class CardPlay(
 
 /**
  * What a player may do with each card through the engine now (§3 I4): every card they can see in the hand, on the
- * battlefield, in a graveyard or in exile, with the engine's casts, land plays, activated abilities and special actions
- * ([Engine.options]: exactly what it accepts), and the abilities it doesn't allow now greyed with the reason. Cards of
+ * battlefield, in a graveyard, in exile or in a library (its top card under "you may play lands from the top of your library"), with the
+ * engine's casts, land plays, activated abilities and special actions ([Engine.options]: exactly what it accepts), and what it doesn't
+ * allow now greyed with the reason. Cards of
  * other players list their abilities greyed ([CardPlay.Refusal.NotYours]); cards hidden from the player list nothing
  * (I-D27: a menu never tells what a hidden card can do).
  */
@@ -188,11 +189,19 @@ class CardPlays private constructor(
                 // ZON-107, TBL-118 (prod fault TP6NRM: a flashback card in the graveyard shook without a reason): a card outside the
                 // hand that a permission lets the viewer cast or play (their hand row's, ZON-105), with no cast or play offered now:
                 // greyed, with the engine's reason, as a hand card is
-                if (o.zone != Zone.Hand && byCard[ids.atw(id.card)].isNullOrEmpty() &&
-                    shown.statuses.any { s -> s is arcanum.engine.state.ObjectStatus.Playable && s.by.any { it.player == me && it.how != null } }) {
-                    val land = CardType.Land in characteristics.types
-                    val input = if (land) Input.PlayLand(me, id) else Input.Cast(me, id)
-                    add(id, CardPlay(if (land) CardPlay.Kind.Play else CardPlay.Kind.Cast, if (land) "Play" else "Cast", null, refusal(state, view, input)))
+                val how = if (o.zone == Zone.Hand || !byCard[ids.atw(id.card)].isNullOrEmpty()) null else
+                    shown.statuses.filterIsInstance<arcanum.engine.state.ObjectStatus.Playable>().flatMap { it.by }.firstOrNull { it.player == me }?.how
+                if (how != null) {
+                    // As the part of the card the permission is for: the face that is a land played, else the card, or a land's Adventure, cast
+                    val land = if (how == arcanum.api.PlayKind.Cast) null else HandCasts.landFace(o.definition)
+                    if (land != null) {
+                        val play = Input.PlayLand(me, id, land)
+                        add(id, CardPlay(CardPlay.Kind.Play, HandCasts.wayName(o.definition, play), null, refusal(state, view, play)))
+                    } else {
+                        val cast = Input.Cast(me, id, HandCasts.plainWay(o.definition, characteristics.abilities))
+                        val label = if (cast.way == arcanum.engine.input.CastWay()) null else CastFlow.wayLabel(o.definition, cast)
+                        add(id, CardPlay(CardPlay.Kind.Cast, label ?: "Cast", null, refusal(state, view, cast)))
+                    }
                 }
                 val instantOrSorcery = CardType.Instant in characteristics.types || CardType.Sorcery in characteristics.types
                 val listed = mutableSetOf<AbilityOrigin>()
@@ -247,7 +256,9 @@ class CardPlays private constructor(
             }
         }
 
-        private val ZONES = setOf(Zone.Hand, Zone.Battlefield, Zone.Graveyard, Zone.Exile)
+        /** The zones whose cards list what they can't do now too. The library since cr 43 (TBL-212, ZON-105): its top card, which a permission
+         * lets the viewer play, shook in their hand row without a reason. */
+        private val ZONES = setOf(Zone.Hand, Zone.Battlefield, Zone.Graveyard, Zone.Exile, Zone.Library)
 
         private fun kind(ability: Ability): CardPlay.Kind = when {
             ability is Ability.SpecialAction -> CardPlay.Kind.Special

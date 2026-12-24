@@ -241,8 +241,8 @@ class WarChunk06TriumphsAndWalkersTest {
             shuffle),
     )
 
-    // CR 120.3, 119.1; CR 508.1, 603.2c (one trigger for the declaration, however many creatures attack and however many of your planeswalkers
-    // they attack), 506.2, 508.1a ("that player": the attacking player, the active player)
+    // CR 120.3, 119.1; CR 508.3e, 603.2c (cr 43: one trigger for each of your planeswalkers attacked, however many creatures attack it), 506.2,
+    // 508.1a ("that player": the attacking player, the active player)
     @Test
     fun vowOfKaya() = card(
         name = "Vow of Kaya",
@@ -254,8 +254,8 @@ class WarChunk06TriumphsAndWalkersTest {
         """,
     ) parsesTo abilities(
         triggered(entersSelf, damage(3, toAny), gainLife(3), targets = listOf(anyTarget)),
-        triggered(Trigger.On(listOf(EventPattern.Attack(opponents, target = RecipientFilter(objects = and(planeswalker, you)))), oneOrMore = true),
-            damage(2, Recipients(players = Players.Active)), gainLife(2)),
+        triggered(Trigger.On(listOf(EventPattern.Attack(opponents, target = RecipientFilter(objects = and(planeswalker, you)))), oneOrMore = true,
+            batchPerPlayer = true), damage(2, Recipients(players = Players.Active)), gainLife(2)),
     )
 
     // CR 122.1, 603.2c (one trigger for each removal, however many counters it removes: a loyalty cost, damage), 120.3c; CR 115.1 (target

@@ -226,7 +226,7 @@ class OneChunk07MillScryConditionsTest {
             {T}: Choose target nonland permanent card in your graveyard. If you haven't cast a spell this turn, you may cast that card. If you do, you can't cast additional spells this turn. Activate only as a sorcery.
         """,
     ) parsesTo abilities(
-        Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Play, holder = PlayerFilter.You)), affects = Affected.Objects(Objects.Each(and(land, inZone(Zone.Graveyard),
+        Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Land, holder = PlayerFilter.You)), affects = Affected.Objects(Objects.Each(and(inZone(Zone.Graveyard),
             ObjectFilter.OwnedBy(PlayerFilter.You))))),
         activated(cost(tap),
             Step.If(Condition.Not(Condition.HappenedThisTurn(EventPattern.Cast(ObjectFilter.Any, PlayerFilter.You), atLeast = 1, measure = Measure.Events)), then = listOf(

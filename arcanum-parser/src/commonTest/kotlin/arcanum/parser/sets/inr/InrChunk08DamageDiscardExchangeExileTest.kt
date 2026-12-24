@@ -304,8 +304,7 @@ class InrChunk08DamageDiscardExchangeExileTest {
         """,
     ) parsesTo abilities(
         static(pt(-1, 0), affects = Objects.Each(and(creature, attacking,
-            ObjectFilter.Where(Condition.PlayerMatches(Players.DefendingPlayerOf(Objects.Tested), PlayerFilter.You)),
-            ObjectFilter.Where(Condition.Compare(Value.Count(Objects.AttackedBy(Objects.Tested)), Comparison.Equal, n(0)))))),
+            ObjectFilter.Where(Condition.PlayerMatches(Players.AttackedBy(Objects.Tested), PlayerFilter.You))))),
         triggered(stepBegins(TurnStep.End, PlayerFilter.Any), move(Objects.Self, Zone.Exile),
             interveningIf = Condition.HappenedThisTurn(EventPattern.Damage(ObjectFilter.Any, RecipientFilter(players = PlayerFilter.You)), atLeast = 4,
                 measure = Measure.Amount)),

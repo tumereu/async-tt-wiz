@@ -163,8 +163,8 @@ class ZnrChunk12GainAbilitiesLifeLookTest {
         If a land entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.
     """) parsesTo abilities(
         Keyword.Reach,
-        Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Play, holder = PlayerFilter.You)),
-            affects = Affected.Objects(Objects.Each(inYourGraveyard(land)))),
+        Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Land, holder = PlayerFilter.You)),
+            affects = Affected.Objects(Objects.Each(inYourGraveyard()))),
         static(Mechanic.TriggersAdditionalTime(EventPattern.ZoneChange(land, to = Zone.Battlefield), and(permanentFilter, you))),
     )
 

@@ -29,7 +29,9 @@ sealed interface Objects {
     @Serializable @SerialName("self-after") data object SelfAfter : Objects
     /** Inside an [ObjectFilter]: the object being tested ("creatures whose power is greater than their toughness"). */
     @Serializable @SerialName("tested") data object Tested : Objects
-    /** The planeswalkers or battles [attackers] are attacking ("the planeswalker it's attacking"). */
+    /** The planeswalkers or battles [attackers] are attacking ("the planeswalker it's attacking"); for a creature that left the battlefield or
+     * phased out, what it was attacking as it last existed there (CR 608.2h). None for one that isn't or wasn't attacking then, or whose
+     * planeswalker or battle was removed from combat (CR 506.4c). */
     @Serializable @SerialName("attacked-by") data class AttackedBy(val attackers: Objects) : Objects
     /** Objects attached to [of] ("Auras attached to it"). */
     @Serializable @SerialName("attachments") data class AttachmentsOf(val of: Objects, val filter: ObjectFilter) : Objects
@@ -497,7 +499,8 @@ sealed interface Players {
     @Serializable @SerialName("chosen-as-cost") data class ChosenAsCost(val of: Objects) : Players
     // m20
     /** The players [attackers] are attacking directly ("the player or planeswalker it's attacking": a planeswalker's controller or a battle's
-     * protector isn't one, CR 506.3, 508.1b); none for an attacker that isn't attacking. */
+     * protector isn't one, CR 506.3, 508.1b); for a creature that left the battlefield or phased out, the one it was attacking as it last
+     * existed there (CR 608.2h). None for one that isn't or wasn't attacking then. */
     @Serializable @SerialName("attacked-by") data class AttackedBy(val attackers: Objects) : Players
 }
 

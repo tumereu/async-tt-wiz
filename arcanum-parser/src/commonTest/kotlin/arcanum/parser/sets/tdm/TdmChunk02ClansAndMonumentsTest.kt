@@ -320,8 +320,8 @@ class TdmChunk02ClansAndMonumentsTest {
             triggersOnlyIf = Condition.RememberedOption(key = "option", option = "Temur"),
         ),
         Ability.Static(
-            mechanics = listOf(Mechanic.MayPlay(from = Zone.Graveyard, how = PlayKind.Play, holder = PlayerFilter.You)),
-            affects = Affected.Objects(objects = Objects.Each(filter = and(land, inZone(Zone.Graveyard), ownedByYou))),
+            mechanics = listOf(Mechanic.MayPlay(from = Zone.Graveyard, how = PlayKind.Land, holder = PlayerFilter.You)),
+            affects = Affected.Objects(objects = Objects.Each(filter = and(inZone(Zone.Graveyard), ownedByYou))),
             condition = Condition.RememberedOption(key = "option", option = "Sultai"),
         ),
     )

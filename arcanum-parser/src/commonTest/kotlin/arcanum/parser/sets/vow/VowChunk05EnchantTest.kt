@@ -31,8 +31,7 @@ class VowChunk05EnchantTest {
     ) parsesTo abilities(
         enchantPlayer,
         static(has(Keyword.Trample), affects = Objects.Each(and(creature, attacking,
-            ObjectFilter.Where(Condition.PlayerMatches(Players.DefendingPlayerOf(Objects.Tested), PlayerFilter.Is(enchantedPlayer))),
-            ObjectFilter.Where(Condition.Compare(Value.Count(Objects.AttackedBy(Objects.Tested)), Comparison.Equal, n(0)))))),
+            ObjectFilter.Where(Condition.PlayerMatches(Players.AttackedBy(Objects.Tested), PlayerFilter.Is(enchantedPlayer)))))),
         triggered(on(EventPattern.Damage(creature, RecipientFilter(players = PlayerFilter.Is(enchantedPlayer)), combat = true)),
             move(Objects.LibraryCards(Players.EventPlayer, n(1), fromTop = true), Zone.Exile, postBind = "exiled"),
             Step.ForEach(Each.Players(Players.ControllerOf(Objects.EventObject(EventRole.Source))), bind = "player", together = true, steps = listOf(

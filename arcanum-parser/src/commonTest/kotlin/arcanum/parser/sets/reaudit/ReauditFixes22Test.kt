@@ -104,7 +104,7 @@ class ReauditFixes22Test {
         name = "Wandering Roc Rider", cost = "{2}{G}", type = "Creature — Bird", pt = "3/2",
         text = "You may play lands and cast Bird spells from the top of your library.",
     ) parsesTo abilities(
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You), affects = Objects.Each(and(land, inZone(Zone.Library), owned))),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Land, topOnly = true, holder = PlayerFilter.You), affects = cardsIn(Zone.Library)),
         static(cast(Zone.Library, sub("Bird")), affects = cardsIn(Zone.Library)),
     )
 
@@ -114,7 +114,7 @@ class ReauditFixes22Test {
         name = "Bogwise Augur", cost = "{B}{G}{U}", type = "Legendary Creature — Frog Wizard Noble", pt = "2/4",
         text = "You may play lands and cast spells with mana value 4 or greater from the top of your library.",
     ) parsesTo abilities(
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You), affects = Objects.Each(and(land, inZone(Zone.Library), owned))),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Land, topOnly = true, holder = PlayerFilter.You), affects = cardsIn(Zone.Library)),
         static(cast(Zone.Library, manaValue(Comparison.AtLeast, 4)), affects = cardsIn(Zone.Library)),
     )
 
@@ -141,13 +141,13 @@ class ReauditFixes22Test {
             affects = cardsIn(Zone.Graveyard), condition = Condition.YourTurn),
     )
 
-    // Muldrotha, the Gravetide: one permission for a land card and one for a spell of each permanent type, the type the spell's (CR 601.3e)
+    // Muldrotha, the Gravetide: one permission for a land and one for a spell of each permanent type, the type the spell's (CR 601.3e)
     @Test
     fun aPermanentSpellOfEachTypeFromGraveyard() = card(
         name = "Gravetide Colossus", cost = "{3}{B}{G}{U}", type = "Legendary Creature — Elemental Avatar", pt = "6/6",
         text = "During each of your turns, you may play a land and cast a permanent spell of each permanent type from your graveyard.",
     ) parsesTo abilities(
-        static(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Play, perTurn = 1, holder = PlayerFilter.You), affects = Objects.Each(and(land, *yourGraveyard.toTypedArray())),
+        static(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Land, perTurn = 1, holder = PlayerFilter.You), affects = cardsIn(Zone.Graveyard),
             condition = Condition.YourTurn),
         *listOf(artifact, battle, creature, enchantment, planeswalker).map { type ->
             static(cast(Zone.Graveyard, type, perTurn = 1), affects = cardsIn(Zone.Graveyard), condition = Condition.YourTurn)

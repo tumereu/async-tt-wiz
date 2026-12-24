@@ -89,7 +89,8 @@ class M19Chunk01EquipMillAndWordingsTest {
     )
 
     // CR 606.4 (loyalty abilities), 701.17c (a milled card is found where it went), 608.2h (X counted as it resolves), 611.2c (the permission
-    // changes no characteristics: it covers Zombie cards put into your graveyard later this turn, and any number of them)
+    // changes no characteristics: it covers cards put into your graveyard later this turn, and any number of them); cr 43: the spell cast is the
+    // Zombie, not the card it is cast from (CR 601.3e)
     @Test
     fun velkaGraveMatron() = card(
         name = "Velka, Grave Matron", cost = "{2}{B}{B}", type = "Legendary Planeswalker — Liliana", loyalty = "4",
@@ -104,8 +105,8 @@ class M19Chunk01EquipMillAndWordingsTest {
                 loseLife(2, Players.Each(PlayerFilter.Opponent)), gainLife(2))),
         loyalty(-2, untilEndOfTurn(target("creature"), Mechanic.ModifyPowerToughness(Value.Times(zombiesYouControl, -1), Value.Times(zombiesYouControl, -1))),
             targets = listOf(slot("creature", creature))),
-        loyalty(-3, doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, holder = PlayerFilter.You)),
-            Affected.Objects(Objects.Each(and(sub("Zombie"), inZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))), Duration.EndOfTurn))),
+        loyalty(-3, doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, holder = PlayerFilter.You, resultingSpell = sub("Zombie"))),
+            Affected.Objects(Objects.Each(inYourGraveyard())), Duration.EndOfTurn))),
     )
 
     // CR 503.1a (an upkeep trigger), 701.17a, 400.7 (only land cards that are in their graveyard count)

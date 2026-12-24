@@ -285,8 +285,8 @@ class SncChunk09EffectsTest {
         """,
     ) parsesTo abilities(
         shieldOnEntering,
-        triggered(Trigger.On(EventPattern.Attack(and(creature, power(Comparison.AtMost, 1), you), target = RecipientFilter(objects = planeswalker,
-            players = PlayerFilter.Any)), oneOrMore = true), draw(1)),
+        triggered(Trigger.On(listOf(EventPattern.Attack(and(creature, power(Comparison.AtMost, 1), you), target = RecipientFilter(objects = planeswalker,
+            players = PlayerFilter.Any))), oneOrMore = true, batchPerPlayer = true), draw(1)),
     )
 
     // CR 120.4a (excess damage), 603.12 (reflexive trigger), 601.2c

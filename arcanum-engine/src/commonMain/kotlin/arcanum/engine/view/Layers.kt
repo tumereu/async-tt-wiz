@@ -956,19 +956,18 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             if (usable.isNotEmpty()) uses.getOrPut(id) { HashMap() }[player] = usable.map { it.origin }
         }
         val permitted = held.associate { o ->
-            val definition = o.obj!!.definition
-            val lands = definition.faces.isNotEmpty() && definition.faces.all { arcanum.api.CardType.Land in it.types }
-            val anyLand = definition.faces.any { arcanum.api.CardType.Land in it.types }
+            val playedAsLand = arcanum.engine.casting.Legality.landFaces(snap, o.id).isNotEmpty()
             o.id to players.associateWith { player ->
                 // reaudit fixes 22: a permission for some spells only names a card one of whose ways of casting may make such a spell (CR
-                // 601.3e); a play permission names a land with one whatever spells it is for
+                // 601.3e); cr 43: one to play it as a land names it when it can be (CR 305.1, 712.9), whatever spells it is for, and one to cast
+                // it when it can be cast some way: a land with an Adventure or disguise too (CR 716.3a, 702.168b), no other land (CR 305.9)
                 val kinds = arcanum.engine.casting.Legality.permissions(snap, player, o.id, arcanum.api.PlayKind.Cast)
-                    .filter { (_, applied) -> anyLand && (applied.mechanic as arcanum.api.Mechanic.MayPlay).how == arcanum.api.PlayKind.Play ||
-                        arcanum.engine.casting.Legality.permitsSomeSpell(snap, player, o.id, applied) }
+                    .filter { (_, applied) -> arcanum.engine.casting.Legality.permitsSomeSpell(snap, player, o.id, applied) }
                     .map { (it.second.mechanic as arcanum.api.Mechanic.MayPlay).how }
                 when {
+                    playedAsLand && arcanum.engine.casting.Legality.permissions(snap, player, o.id, arcanum.api.PlayKind.Land).isNotEmpty() -> arcanum.api.PlayKind.Play
                     arcanum.api.PlayKind.Play in kinds -> arcanum.api.PlayKind.Play
-                    kinds.isNotEmpty() && !lands -> arcanum.api.PlayKind.Cast
+                    kinds.isNotEmpty() -> arcanum.api.PlayKind.Cast
                     else -> null
                 }
             }

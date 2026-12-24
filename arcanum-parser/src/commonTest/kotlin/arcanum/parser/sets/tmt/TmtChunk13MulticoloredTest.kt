@@ -196,8 +196,8 @@ class TmtChunk13MulticoloredTest {
     ) parsesTo abilities(
         Keyword.Ward(manaCost("{2}")),
         playerStatic(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))),
-        static(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You),
-            affects = Objects.Each(and(land, inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
+        static(Mechanic.MayPlay(Zone.Library, PlayKind.Land, topOnly = true, holder = PlayerFilter.You),
+            affects = Objects.Each(and(inZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))),
         static(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, spellGets = listOf(Mechanic.Replacement(
                 EventPattern.ZoneChange(and(ObjectFilter.Is(Objects.Affected), creature), to = Zone.Battlefield),
                 modify = listOf(Modification.EntersWithCounters(p1p1, n(1))))), resultingSpell = or(mutant, ninja, turtle)),

@@ -481,6 +481,50 @@ class EngineHandCastsTest {
         } finally { org.asyncttwiz.protocol.Faults.sink = sink }
     }
 
+    // ZON-107, ZON-080 (CR 701.18b, 712.9, 716.3a): the ways of a card of the hand row from another zone are those its permission is for: a modal
+    // double-faced card's land back in the graveyard is played ("Play" with that face's name), greyed when it can't be now; a land's
+    // Adventure under "You may cast spells from the top" is cast, not the land
+    @Test fun aCardFromAnotherZoneHasTheWaysItsPermissionIsFor() {
+        val reef = arcanum.engine.cards.Cards.inventFaces("ModalDoubleFaced",
+            arcanum.engine.cards.face("Ways Scholar", "{1}{U}", "Creature — Human Wizard", "", "2/1", null, null),
+            arcanum.engine.cards.face("Ways Reef", null, "Land", "{T}: Add {U}.", null, null, null))
+        val harbor = arcanum.engine.cards.Cards.inventFaces("Adventure",
+            arcanum.engine.cards.face("Ways Harbor", null, "Land — Town", "{T}: Add {U}.", null, null, null),
+            arcanum.engine.cards.face("Ways Aria", "{4}{U}{U}", "Sorcery — Adventure", "Draw two cards.", null, null, null))
+        val archivist = arcanum.engine.cards.Cards.invent("Ways Archivist", "{4}{G}{G}", "Creature — Elf Druid", "You may play lands from your graveyard.", "4/4")
+        val tally = arcanum.engine.cards.Cards.invent("Ways Tally", "{1}{G}{W}{U}", "Enchantment", LOOK_AT_TOP +
+            "You may cast spells from the top of your library by removing a counter from a creature you control in addition to paying their other costs.")
+        waysAre(Ways(archivist, Zone.Graveyard, reef, listOf("Play Ways Reef")), affordable = true)
+        waysAre(Ways(archivist, Zone.Graveyard, harbor, listOf("Play")), affordable = true)
+        waysAre(Ways(tally, Zone.Library, harbor, listOf("Ways Aria")), affordable = false)
+    }
+
+    // ZON-107, ZON-080 (CR 701.18b): a card "you may play" that is no land is cast: no greyed "Play" beside its Cast
+    @Test fun aCardToBePlayedThatIsNoLandHasNoPlay() {
+        val bear = arcanum.engine.cards.Cards.invent("Ways Bear", "{1}{G}", "Creature — Bear", "", "2/2")
+        val courage = arcanum.engine.cards.Cards.invent("Ways Courage", "{3}{G}{G}{G}", "Enchantment", LOOK_AT_TOP + "You may play cards from the top of your library.")
+        waysAre(Ways(courage, Zone.Library, bear, listOf("Cast")), affordable = true)
+    }
+
+    /** The ways of a card outside Alice's hand that a permission of hers is for are [ways]' names, on her turn ([affordable] then) and greyed on Bob's. */
+    private fun waysAre(ways: Ways, affordable: Boolean) {
+        val (permission, zone, card, names) = ways
+        for (own in listOf(true, false)) {
+            val table = EngineTable().apply { if (!own) active = bob }
+            table.put(alice, Zone.Battlefield, permission, "Forest", "Forest", "Forest", "Forest")
+            val (id) = table.put(alice, zone, card)
+            val state = table.state()
+            val chips = assertNotNull(HandCasts.chips(table.source(state), table.definitions, alice, id, HandPlays.of(state, alice, null).of(id),
+                CastFlow.Seeds(table::seed)), "$card under $permission")
+            assertEquals(names, chips.chips.map { it.name }, "$card under $permission, ${if (own) "her" else "Bob's"} turn")
+            assertEquals(own && affordable, chips.chips.single().affordable, "$card under $permission, ${if (own) "her" else "Bob's"} turn")
+        }
+    }
+
+    private data class Ways(val permission: String, val zone: Zone, val card: String, val names: List<String>)
+
+    private companion object { const val LOOK_AT_TOP = "You may look at the top card of your library any time.\n" }
+
     private val stage = arcanum.engine.cards.Cards.inventFaces("Split",
         arcanum.engine.cards.face("Gilded Stage", "{3}{W}", "Enchantment — Room", "Creature spells you cast have convoke.", null, null, null),
         arcanum.engine.cards.face("Prop Closet", "{2}{W}", "Enchantment — Room",

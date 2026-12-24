@@ -1250,8 +1250,13 @@ internal object Effects {
             // of cards that must differ, one of each name or number
             fun kind(id: ObjectId): Any? = if (effect.differentNames) e.characteristics(id)?.name else effect.differentIn?.let { e.property(it, id) } ?: id
             val min = if (effect.totalAtMost != null) 0 else minOf(least, max, mustFind.distinctBy(::kind).size)
+            // cr 43 (owner, 2026-12-24), CR 701.23a: a search looks at every card in the zone: those of another player's library or hand, which
+            // the searcher can't look at otherwise, are shown beside the choice, also when nothing there can be found or what is found is in
+            // another searched zone and nothing is asked ([GameEvent.ChosenWithoutAsking]). Their own library needs no showing
+            val shows = owner != searcher && cards.isNotEmpty() && zones.any { it == Zone.Library || it == Zone.Hand }
             val chosen = act.chooseObjects(searcher, scope.self, options, min, max,
-                arcanum.engine.decision.Texts.sentence(scope.cause.item, "search", "Search"))
+                arcanum.engine.decision.Texts.sentence(scope.cause.item, "search", "Search"),
+                others = if (shows) cards - options.toSet() else emptyList(), among = shows)
             if (min > 0 && chosen.size < least) {
                 val kinds = chosen.map(::kind)
                 require(mustFind.all { kind(it) in kinds }) { "A matching card in a public zone must be found (CR 701.23b)" }

@@ -292,8 +292,8 @@ class WarChunk06TriumphsAndWalkersScenariosTest {
         expect { bob.battlefield has whelp }
     }
 
-    // CR 508.1, 603.2c: bob attacks both of alice's planeswalkers and carol: one trigger, 2 damage to bob (the attacking player, CR 506.2) and
-    // 2 life for alice
+    // CR 508.3e, 603.2c (cr 43): bob attacks both of alice's planeswalkers and carol: a trigger for each planeswalker, each 2 damage to bob (the
+    // attacking player, CR 506.2) and 2 life for alice
     @Test
     fun vowOfKayaPunishesAnAttackOnYourPlaneswalkers() = scenario(players = 3) {
         alice.battlefield(vow)
@@ -306,8 +306,8 @@ class WarChunk06TriumphsAndWalkersScenariosTest {
             Attack(card(elk), TargetRef.Object(card(mystic))), Attack(card(whelp), TargetRef.Player(carol.id)))))
         resolveAll()
         expect {
-            bob.life shouldBe 18
-            alice.life shouldBe 22
+            bob.life shouldBe 16
+            alice.life shouldBe 24
             carol.life shouldBe 20
         }
     }

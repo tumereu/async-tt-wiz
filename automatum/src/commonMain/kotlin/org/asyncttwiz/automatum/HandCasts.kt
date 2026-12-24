@@ -370,8 +370,9 @@ object HandCasts {
      * ZON-079 (owner, 2026-11-12): the ways of [card], a card of [viewer]'s hand row outside their hand, as a hand card's: what
      * the engine lists now ([offered]) first, then each use the engine's [ObjectStatus.Playable] names for [viewer] that isn't
      * listed now, greyed: a cast under the card's own permission (flashback, escape; else a plain cast under whichever
-     * permission applies), a land's play, then its activated abilities and special actions usable from its zone (unearth,
-     * embalm, "Return this card from your graveyard to your hand"), in the status's order. [offered] alone without [card].
+     * permission applies, [plainWay]), the play of its face that is a land ([landFace]), then its activated abilities and special actions
+     * usable from its zone (unearth, embalm, "Return this card from your graveyard to your hand"), in the status's order. [offered] alone
+     * without [card].
      */
     private fun elsewhere(state: arcanum.engine.state.GameState, viewer: String, card: arcanum.engine.state.ObjectId?,
         offered: List<Input>): List<Input> {
@@ -381,7 +382,8 @@ object HandCasts {
         val by = shown.statuses.filterIsInstance<ObjectStatus.Playable>().firstOrNull()?.by?.firstOrNull { it.player == player }
             ?: return offered
         val own = when (by.how) {
-            arcanum.api.PlayKind.Play -> listOf(Input.PlayLand(player, card))
+            // a card one may play that is no land is cast (CR 701.18b)
+            arcanum.api.PlayKind.Play, arcanum.api.PlayKind.Land -> listOfNotNull(landFace(o.definition)?.let { Input.PlayLand(player, card, it) })
             arcanum.api.PlayKind.Cast -> shown.mechanics.filter { applied ->
                 val m = applied.mechanic as? Mechanic.MayPlay
                 applied.source == card && o.owner == player && m != null && m.from == o.zone && m.how == arcanum.api.PlayKind.Cast
@@ -389,9 +391,28 @@ object HandCasts {
             null -> emptyList()
         }
         val casts = (own + offered.filter { it !is Input.Activate && it !in own })
-            .ifEmpty { if (by.how == arcanum.api.PlayKind.Cast) listOf(Input.Cast(player, card)) else emptyList() }
+            .ifEmpty { if (by.how != null) listOf(Input.Cast(player, card, plainWay(o.definition, shown.characteristics?.abilities.orEmpty()))) else emptyList() }
         val activations = by.abilities.map { Input.Activate(player, card, it) }
         return casts + activations + offered.filterIsInstance<Input.Activate>().filter { it !in activations }
+    }
+
+    /** The face a card of [definition] is played as a land with: its front, or a modal double-faced card's other face (CR 712.9); null when it
+     * can't be played as a land. */
+    internal fun landFace(definition: CardDefinition): Int? = definition.faces.indices.firstOrNull { face ->
+        arcanum.api.CardType.Land in definition.faces[face].types && (face == 0 || definition.layout == arcanum.api.Layout.ModalDoubleFaced) }
+
+    /** The plain way to cast a card of [definition] with [abilities] where it is: as its front face; a land, never cast itself (CR 305.9), as its
+     * Adventure (CR 716.3a) or its other half or face that isn't one, else face down for its disguise or the like (CR 702.168b). */
+    internal fun plainWay(definition: CardDefinition, abilities: List<AbilityInstance>): arcanum.engine.input.CastWay {
+        fun land(face: Int) = arcanum.api.CardType.Land in definition.faces.getOrNull(face)?.types.orEmpty()
+        if (!land(0)) return arcanum.engine.input.CastWay()
+        val others = when (definition.layout) {
+            arcanum.api.Layout.Split, arcanum.api.Layout.Adventure, arcanum.api.Layout.ModalDoubleFaced, arcanum.api.Layout.Omen -> definition.faces.indices.drop(1)
+            else -> emptyList()
+        }
+        others.firstOrNull { !land(it) }?.let { return arcanum.engine.input.CastWay(it) }
+        return arcanum.engine.input.CastWay(alternative = abilities.firstOrNull { instance ->
+            (instance.ability as? Ability.Static)?.mechanics.orEmpty().any { it is Mechanic.AlternativeCost && it.faceDown } }?.origin)
     }
 
     /** The alternative costs printed on face [face] of [definition] (CR 118.9), as the engine names them: a static ability

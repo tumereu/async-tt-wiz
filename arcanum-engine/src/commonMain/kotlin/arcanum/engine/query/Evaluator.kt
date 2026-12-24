@@ -267,8 +267,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         // snc: the resolving activated ability, for what was spent to activate it (CR 602.2b)
         Objects.ThisAbility -> listOfNotNull(ctx.stackItem?.id)
         is Objects.AttackedBy -> {
-            val attackers = objects(objects.attackers).toSet()
-            state.combat?.attackers.orEmpty().filter { it.id in attackers }.mapNotNull { (it.target as? TargetRef.Object)?.id }
+            objects(objects.attackers).toSet().mapNotNull { (attackOf(it)?.target as? TargetRef.Object)?.id }
         }
         is Objects.AttachmentsOf -> {
             val hosts = objects(objects.of).toSet()
@@ -425,17 +424,33 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     }
 
     /** dmu sweep: how [id] attacked this combat before it was removed from combat (left the battlefield, CR 506.4), from the log; null when it
-     * didn't attack this combat. */
-    private fun attackedBefore(id: ObjectId): arcanum.engine.state.Attacker? {
+     * didn't attack this combat. cr 43: with [untilPhasedOut] only when phasing out removed it: its latest phasing out is logged just before
+     * the removal it causes ([arcanum.engine.combat.Combat.removeWhatLeft]), so one removed from combat earlier is null. */
+    private fun attackedBefore(id: ObjectId, untilPhasedOut: Boolean = false): arcanum.engine.state.Attacker? {
         if (state.combat == null) return null
         board.readingLog()
         for (i in state.log.indices.reversed()) {
-            val change = state.log[i].change as? arcanum.engine.change.Change.Combat ?: continue
+            val logged = state.log[i].change
+            if (untilPhasedOut && logged is arcanum.engine.change.Change.Status && logged.id == id && logged.after &&
+                logged.flag == arcanum.engine.state.StatusFlag.PhasedOut) return null
+            val change = logged as? arcanum.engine.change.Change.Combat ?: continue
             change.before?.attackers?.firstOrNull { it.id == id }?.let { return it }
             if (change.before == null) return null
         }
         return null
     }
+
+    // cr 43
+    /** How [id] is attacking (CR 506.3), or, when it left the battlefield or phased out while attacking, how it was as it last existed there
+     * (CR 608.2h, 702.26b). Null for a creature that isn't attacking: one removed from combat attacks nothing, still on the battlefield or gone
+     * since (CR 506.4); and null once the planeswalker or battle it attacks was removed from combat (CR 506.4c). */
+    private fun attackOf(id: ObjectId): arcanum.engine.state.Attacker? =
+        (state.combat?.attackers?.firstOrNull { it.id == id } ?: when {
+            state.combat == null -> null
+            state.obj(id)?.phasedOut == true -> attackedBefore(id, untilPhasedOut = true)
+            lki(id)?.attacking == true -> attackedBefore(id)
+            else -> null
+        })?.takeIf { !it.targetRemoved }
 
     // ---- Players
 
@@ -468,9 +483,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
         // mom: the player protecting each battle (CR 310.8)
         is Players.ProtectorOf -> objects(players.battles).mapNotNull { state.obj(it)?.protector }.distinct()
         // m20: the players attacked directly, not a planeswalker's controller or a battle's protector (CR 506.3)
-        is Players.AttackedBy -> objects(players.attackers).toSet().let { attackers ->
-            state.combat?.attackers.orEmpty().filter { it.id in attackers }.mapNotNull { (it.target as? TargetRef.Player)?.id }.distinct()
-        }
+        is Players.AttackedBy -> objects(players.attackers).mapNotNull { (attackOf(it)?.target as? TargetRef.Player)?.id }.distinct()
         Players.Holder -> listOfNotNull(ctx.holder)
         Players.Tested -> listOfNotNull(ctx.testedPlayer)
         Players.SlotPlayer -> listOfNotNull(ctx.slotPlayer)

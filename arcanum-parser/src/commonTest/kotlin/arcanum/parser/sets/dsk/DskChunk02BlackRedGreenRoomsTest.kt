@@ -389,8 +389,8 @@ class DskChunk02BlackRedGreenRoomsTest {
             text = "You may play lands from your graveyard.",
         ) to abilities(
             Ability.Static(
-                mechanics = listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Play, holder = PlayerFilter.You)),
-                affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.Type(CardType.Land)) + yourGraveyard))),
+                mechanics = listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Land, holder = PlayerFilter.You)),
+                affects = Affected.Objects(Objects.Each(ObjectFilter.And(yourGraveyard))),
             ),
         ),
         door(

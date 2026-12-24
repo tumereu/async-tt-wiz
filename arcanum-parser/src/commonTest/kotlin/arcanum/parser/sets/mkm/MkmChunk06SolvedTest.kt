@@ -155,7 +155,7 @@ class MkmChunk06SolvedTest {
         playerStatic(Mechanic.ExtraLandPlays(1)),
         toSolve(youControl(land, atLeast = 7)),
         solved(Ability.Static(listOf(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, n(1), fromTop = true))), affects = Affected.Players(Players.You))),
-        solved(yourLibraryTop(land, PlayKind.Play)),
+        solved(yourLibraryTop(null, PlayKind.Land)),
         solved(yourLibraryTop(null, PlayKind.Cast, kind = or(creature, enchantment))),
     )
 

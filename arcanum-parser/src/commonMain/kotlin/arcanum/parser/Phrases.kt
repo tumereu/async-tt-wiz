@@ -513,6 +513,16 @@ internal object Filters {
             val zone = m.groupValues[2].takeIf { it.isNotEmpty() }?.let { if (it == " in each graveyard") ObjectFilter.InZone(Zone.Graveyard) else return null }
             return listOfNotNull(ObjectFilter.Named(m.groupValues[1]), zone).let { it.singleOrNull() ?: all(*it.toTypedArray()) }
         }
+        // cr 43: Pyromancer's Gauntlet: "red instant or sorcery spell you control or a red planeswalker": an alternative with an article of its own is
+        // a noun of its own; what stands beside the other alternatives' "or" (a colour, "spell", "you control") describes each of those, and only
+        // those (CR 105.2). A list with commas alone ("an artifact, an enchantment, or a land") is split below
+        if (phrase.contains(" or ")) {
+            val own = phrase.split(OR_WITH_ARTICLE)
+            if (own.size > 1 && own.any { " or " in it } && own.all { ", " !in it || " or " in it }) {
+                val nouns = own.map { noun(it.removeArticle()) }
+                if (null !in nouns) return ObjectFilter.Or(nouns.flatMap { (it as? ObjectFilter.Or)?.any ?: listOfNotNull(it) })
+            }
+        }
         // chunk 26: "blue or black creature": colours as alternatives, the noun for all of them
         COLOR_ALTERNATIVES.matchEntire(phrase)?.let { m ->
             val colors = m.groupValues[1].split(LazyRegexes.OR_LIST).map { ObjectFilter.OfColor(COLORS[it] ?: return null) }
@@ -962,6 +972,7 @@ internal object Filters {
     // trk sweep: every "with …" qualifier, not only mana value, power or toughness and keywords (counters, {X}, total power and toughness)
     private val OR_AN_ALTERNATIVE = Regex(" or an? | card or ")
     private val OR_LIST_NOT_COMPARISON = Regex(""",? or (?!less\b|greater\b|more\b|fewer\b)|, """)
+    private val OR_WITH_ARTICLE = Regex(""",? or (?=an? )""") // cr 43
     // vow chunk 01: also "with flying, deathtouch, or lifelink"
     private val WITH_KEYWORDS = Regex("""(.+?) with ([a-z ]+(?:(?:,| or|, or) [a-z ]+)+|[a-z]+)""")
     // chunk 47

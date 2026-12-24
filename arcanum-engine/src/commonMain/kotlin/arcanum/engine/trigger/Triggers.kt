@@ -383,8 +383,15 @@ internal object Triggers {
     private fun damagedObject(trigger: Trigger.On, unit: TriggerEvent): Any? =
         if (trigger.events.all { it is arcanum.api.EventPattern.Damage }) unit.objects.firstOrNull { it.role == EventRole.Object }?.ids else null
 
-    /** What a [Trigger.On.batchPerPlayer] batch is about: its player, or the object (battle) it was dealt damage to (CR 310.6). */
-    private fun batchKey(trigger: Trigger.On, unit: TriggerEvent): Any? = unit.players.firstOrNull() ?: damagedObject(trigger, unit)
+    // cr 43
+    /** The planeswalker or battle an attack event of [trigger] is on, when it isn't on a player (CR 508.1b). */
+    private fun attackedObject(trigger: Trigger.On, unit: TriggerEvent): Any? =
+        if (trigger.events.all { it is arcanum.api.EventPattern.Attack }) unit.objects.firstOrNull { it.role == EventRole.Defender }?.ids else null
+
+    /** What a [Trigger.On.batchPerPlayer] batch is about: the planeswalker or battle attacked (an attack's player is the one defending it, so
+     * two planeswalkers of one player are two batches, CR 508.3e, 603.2c), else its player, or the object (battle) it was dealt damage to (CR 310.6). */
+    private fun batchKey(trigger: Trigger.On, unit: TriggerEvent): Any? =
+        attackedObject(trigger, unit) ?: unit.players.firstOrNull() ?: damagedObject(trigger, unit)
 
     /** The instances of [trigger] in [change] (CR 603.2): one per event, or one per batch ([Trigger.On.oneOrMore], CR
      * 603.2c by wording), the nth this turn only ([Trigger.On.nthThisTurn], counting the same units: earlier instances,

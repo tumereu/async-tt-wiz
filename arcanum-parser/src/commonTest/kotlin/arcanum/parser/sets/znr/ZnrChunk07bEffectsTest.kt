@@ -113,7 +113,7 @@ class ZnrChunk07bEffectsTest {
         activated(manaCost("{2}"), addMana(ManaKind.Choose(n(1)))),
     )
 
-    // CR 508.1 (you attack a player with an equipped creature), 701.3d (unattach), 701.26a (tap), 702.12b (indestructible), 611.2a
+    // CR 508.3e (cr 43: once for each player attacked with equipped creatures), 701.3d (unattach), 701.26a (tap), 702.12b (indestructible), 611.2a
     @Test
     fun akiriFearlessVoyager() = card(
         name = "Talira, Unbroken Rover",
@@ -125,8 +125,8 @@ class ZnrChunk07bEffectsTest {
             {W}: You may unattach an Equipment from a creature you control. If you do, tap that creature and it gains indestructible until end of turn.
         """,
     ) parsesTo abilities(
-        triggered(Trigger.On(EventPattern.Attack(and(ObjectFilter.Attached(attachments = equipment), creature, you), target = RecipientFilter(players = PlayerFilter.Any)),
-            oneOrMore = true), draw(1)),
+        triggered(Trigger.On(listOf(EventPattern.Attack(and(ObjectFilter.Attached(attachments = equipment), creature, you), target = RecipientFilter(players = PlayerFilter.Any))),
+            oneOrMore = true, batchPerPlayer = true), draw(1)),
         activated(manaCost("{W}"),
             choose(and(equipment, ObjectFilter.Attached(to = Objects.Each(creatureYouControl))), 0, 1, "unattached"),
             Step.Bind(Objects.AttachedTo(bound("unattached")), "creature"),

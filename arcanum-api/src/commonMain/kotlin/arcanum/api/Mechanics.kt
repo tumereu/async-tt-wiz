@@ -314,7 +314,7 @@ sealed interface Mechanic {
     /**
      * The permission to play or cast cards from [from] ("you may cast ~ from your graveyard", "until end of turn, you may
      * play those cards", "you may look at and play the top card of your library"). [how]: play (lands too, using a land
-     * play, CR 305.1) or cast (spells only, CR 601). Which cards: [Static.affects] or the effect's affected objects (for a
+     * play, CR 305.1), cast (spells only, CR 601) or lands only ([PlayKind.Land]). Which cards: [Static.affects] or the effect's affected objects (for a
      * static ability on the card itself, the card); [resultingSpell] only conditions the spell it becomes ("if the
      * resulting spell is an instant or sorcery", CR 702.34a). [topOnly]: only the top card of a library; [cost] replaces
      * the mana cost (flashback, escape); [then] is where it goes when it leaves the Stack (flashback: exile);
@@ -882,11 +882,18 @@ sealed interface ManaPaymentWay {
     @Serializable @SerialName("waterbend") data object Waterbend : ManaPaymentWay
 }
 
-/** Whether a permission lets a card be played (lands included) or only cast. */
+/** Whether a permission lets a card be played (lands included), only cast, or only played as a land. */
 @Serializable
 sealed interface PlayKind {
+    /** Played: as a land or cast as a spell ("you may play that card", CR 701.18b). */
     @Serializable @SerialName("play") data object Play : PlayKind
+    /** Cast as a spell only, never played as a land (CR 305.9). */
     @Serializable @SerialName("cast") data object Cast : PlayKind
+    // cr 43
+    /** Played as a land only ("You may play lands from your graveyard", CR 305.1): it lets nobody cast anything, so neither a land card's
+     * Adventure (CR 716.3a) nor a land face down for disguise (CR 702.168b). Which face is a land is judged as it is played (a modal
+     * double-faced card's back, CR 712.9), so a [Mechanic.MayPlay] with it needs no filter for lands on the cards it affects. */
+    @Serializable @SerialName("land") data object Land : PlayKind
 }
 
 /** A word a text-changing effect replaces (CR 612.2): a colour word or a basic land type. */

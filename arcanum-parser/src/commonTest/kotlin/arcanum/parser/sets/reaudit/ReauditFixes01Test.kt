@@ -134,8 +134,7 @@ class ReauditFixes01Test {
     ) parsesTo abilities(
         activated(cost(mana("{W}"), sacrificeSelf), move(target("permanent"), Zone.Exile),
             targets = listOf(slot("permanent", and(creature, attacking, ObjectFilter.Where(Condition.Or(listOf(
-                Condition.And(listOf(Condition.PlayerMatches(Players.DefendingPlayerOf(Objects.Tested), PlayerFilter.You),
-                    Condition.Compare(Value.Count(Objects.AttackedBy(Objects.Tested)), Comparison.Equal, n(0)))),
+                Condition.PlayerMatches(Players.AttackedBy(Objects.Tested), PlayerFilter.You),
                 Condition.Compare(Value.Count(Objects.Where(Objects.AttackedBy(Objects.Tested), and(ObjectFilter.Type(CardType.Planeswalker), you))),
                     Comparison.AtLeast, n(1))))))))),
     )

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.performClick
 import arcanum.engine.decision.Decision
 import org.junit.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -87,5 +88,37 @@ class LibrarySearchTest : E2e() {
             alice.state.player(alice.me).hand.size == hand + 1 && alice.engine { device.session.pending.isEmpty() }
         }
         assertFalse(alice.refusalSeen, "no refusal: ${alice.shownTexts}")
+    }
+
+    // STK-190, STK-242, STK-243, CR 701.23a (owner, 2026-12-24: "If you search the opponent's library, you must be shown the library"): Alice
+    // searches Bob's library for a creature card and there is none: nothing is asked, but her panel shows her every card of it, until her OK;
+    // Bob, who sees none of it, gets no panel
+    @Test fun aSearchOfTheOtherPlayersLibraryThatFindsNothingShowsItsCards() {
+        startGame(TestDeck("Raids", listOf(TestCards.mountain to 20, TestCards.raid to 20)),
+            TestDeck("Sparks", listOf(TestCards.mountain to 20, TestCards.spark to 20)), deal = { a, _ -> "Zinc Raid" in hand(a) })
+        bothOpen()
+        bothKeep(bobAway = false)
+        waitUntil("Alice's Main 1", along = listOf(bob)) { alice.inOwnMain() }
+        alice.playFromHand("Zinc Raid", this)
+        waitUntil("Alice's panel of Bob's library") {
+            if (alice.shows(hasText("Choose target opponent") and isHeading()))
+                alice.once { alice.node(hasContentDescription("${bob.name}, life 20", substring = true)).performClick() }
+            // Alice passes her own spell on (STK-026) as the main button says
+            if (alice.stepArrow() == "Resolve" || alice.stepArrow() == "Pass") alice.once { alice.tap(alice.stepArrow()!!) }
+            alice.shown.reveal?.choice != null && alice.showsText("No card could be chosen")
+        }
+        val inAnswered = hasAnyAncestor(hasContentDescription("Choice"))
+        assertTrue(alice.shows(hasText("Other cards") and isHeading()), "Other cards: ${alice.screen()}")
+        assertTrue(alice.shows(hasContentDescription("Storm Spark") and inAnswered), "a Storm Spark of Bob's library: ${alice.screen()}")
+        assertTrue(alice.shows(hasContentDescription("Mountain") and inAnswered), "a Mountain of Bob's library: ${alice.screen()}")
+        val shown = alice.shown.reveal?.cards.orEmpty().map { it.value }.toSet()
+        assertEquals(alice.state.player(bob.me).library.map(::atw).toSet(), shown, "every card of Bob's library")
+        alice.revealOk()
+        waitUntil("Alice's panel closed, her spell in her graveyard", along = listOf(bob)) {
+            !alice.showsRevealOk() && alice.state.player(alice.me).graveyard.any { cardName(alice.state, it) == "Zinc Raid" } &&
+                alice.engine { device.session.pending.isEmpty() }
+        }
+        assertFalse(bob.showsRevealOk(), "Bob's library isn't shown to him: ${bob.screen()}")
+        assertFalse(alice.refusalSeen || bob.refusalSeen, "no refusal: ${alice.shownTexts}")
     }
 }

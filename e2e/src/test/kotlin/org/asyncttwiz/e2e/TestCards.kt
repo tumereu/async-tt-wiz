@@ -427,6 +427,10 @@ object TestCards {
         "When this creature enters, you may search your library for a creature card with toughness 2 or less, reveal it, put it into your hand, then shuffle.",
         "1", "1")
 
+    /** STK-190, STK-242 (owner, 2026-12-24): a free sorcery searching the other player's library (CR 701.23a), worded as real such cards. */
+    val raid = card("Zinc Raid", "Sorcery", "{0}", "Search target opponent's library for a creature card and put that card onto the battlefield " +
+        "under your control. Then that player shuffles.")
+
     /** A free source of two colours (STK-024, STK-161: its ways to pay). */
     val fork = card("Ember Fork", "Artifact", "{0}", "{T}: Add {R} or {U}.")
     /** STK-024, STK-162 (owner, 2026-11-14): a free creature whose mana ability taps other creatures (worded as a real such card). */

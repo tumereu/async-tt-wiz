@@ -2,6 +2,7 @@ package org.asyncttwiz.automatum
 
 import arcanum.api.Zone
 import arcanum.engine.cards.Cards
+import arcanum.engine.cards.face
 import arcanum.engine.state.ControlSince
 import arcanum.engine.state.PlayerId
 import kotlin.test.Test
@@ -151,4 +152,49 @@ class CardPlayRefusalsTest {
         val offered = table.plays().of(card)
         assertEquals(true, offered.isNotEmpty() && offered.all { it.legal && it.refusal == null }, "$offered")
     }
+
+    private val reef = Cards.inventFaces("ModalDoubleFaced",
+        face("Plays Scholar", "{1}{U}", "Creature — Human Wizard", "", "2/1", null, null),
+        face("Plays Reef", null, "Land", "{T}: Add {U}.", null, null, null))
+    private val harbor = Cards.inventFaces("Adventure",
+        face("Plays Harbor", null, "Land — Town", "{T}: Add {U}.", null, null, null),
+        face("Plays Aria", "{4}{U}{U}", "Sorcery — Adventure", "Draw two cards.", null, null, null))
+    private val orchard = Cards.invent("Plays Orchard", null, "Land", "{T}: Add {G}.\nDisguise {3}")
+    private val archivist = Cards.invent("Plays Archivist", "{4}{G}{G}", "Creature — Elf Druid", "You may play lands from your graveyard.", "4/4")
+    private val seer = Cards.invent("Plays Seer", "{3}{U}{U}{U}", "Enchantment",
+        "You may look at the top card of your library any time.\nYou may play lands and cast spells from the top of your library.")
+    private val tally = Cards.invent("Plays Tally", "{1}{G}{W}{U}", "Enchantment", "You may look at the top card of your library any time.\n" +
+        "You may cast spells from the top of your library by removing a counter from a creature you control in addition to paying their other costs.")
+    private val scout = Cards.invent("Plays Scout", "{G}", "Enchantment", "You may play lands from the top of your library.")
+
+    /** What [card], in Alice's [zone] with [permission] on her battlefield, lists on Bob's turn (nothing is offered). */
+    private fun listed(permission: String, zone: Zone, card: String): List<CardPlay> {
+        val table = EngineTable().apply { active = bob }
+        table.put(table.alice, Zone.Battlefield, permission)
+        val (id) = table.put(table.alice, zone, card)
+        return table.plays().of(id)
+    }
+
+    /** [listed] is one greyed way: [kind] with [text], "only in your main phase". */
+    private fun greyed(permission: String, zone: Zone, card: String, kind: CardPlay.Kind, text: String) =
+        assertEquals(listOf(CardPlay(kind, text, null, CardPlay.Refusal.Timing)), listed(permission, zone, card), "$card under $permission")
+
+    // ZON-107, TBL-118 (CR 712.9, 305.9): a card outside the hand is greyed as the part of it a permission is for, with that part's reason: a
+    // modal double-faced card's land back under "You may play lands", its creature front not
+    @Test fun aCardIsGreyedAsThePartItsPermissionIsFor() {
+        greyed(archivist, Zone.Graveyard, reef, CardPlay.Kind.Play, "Play Plays Reef")
+        greyed(archivist, Zone.Graveyard, harbor, CardPlay.Kind.Play, "Play")
+    }
+
+    // TBL-212, ZON-105, ZON-107 (CR 716.3a, 702.168b): so is the top card of the library, which listed nothing, so its card in the hand row shook
+    // without a reason: a land, or under "You may cast spells" its Adventure or the land face down for its disguise, the land itself not
+    @Test fun theTopCardOfTheLibraryIsGreyedWithItsReason() {
+        greyed(seer, Zone.Library, harbor, CardPlay.Kind.Play, "Play")
+        greyed(tally, Zone.Library, harbor, CardPlay.Kind.Cast, "Plays Aria")
+        greyed(tally, Zone.Library, orchard, CardPlay.Kind.Cast, "Disguise")
+    }
+
+    // ZON-105 (CR 401.5): a top card its player may play but not see lists nothing: it would tell what the card is. Passes before the fix too
+    @Test fun aTopCardThatCantBeSeenListsNothing() =
+        assertEquals(emptyList(), listed(scout, Zone.Library, harbor))
 }

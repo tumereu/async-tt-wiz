@@ -409,11 +409,11 @@ class Chunk45GraveyardCastingAndCantBlockTest {
         Ability.Static(
             mechanics = listOf(Mechanic.MayPlay(
                 Zone.Library,
-                PlayKind.Play,
+                PlayKind.Land,
                 topOnly = true,
                 holder = PlayerFilter.You,
             )),
-            affects = Affected.Objects(Objects.Each(yourCards(land, Zone.Library))),
+            affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))))),
         ),
         Ability.Static(
             abilityWord = "Coven",

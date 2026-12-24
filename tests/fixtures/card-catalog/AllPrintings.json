@@ -7181,6 +7181,33 @@
      "manaCost": "{0}",
      "power": "4",
      "toughness": "3"
+    },
+    {
+     "uuid": "609fee22-1daf-380e-bc92-d18842cdb02c",
+     "name": "Zinc Raid",
+     "setCode": "E2E",
+     "number": "225",
+     "language": "English",
+     "layout": "normal",
+     "type": "Sorcery",
+     "colors": [],
+     "colorIdentity": [],
+     "rarity": "common",
+     "availability": [
+      "paper"
+     ],
+     "legalities": {
+      "commander": "Legal",
+      "legacy": "Legal",
+      "modern": "Legal",
+      "vintage": "Legal",
+      "pauper": "Not Legal"
+     },
+     "identifiers": {
+      "scryfallOracleId": "f3adb4e0-ed25-3494-a313-ca270cb41c9d"
+     },
+     "manaCost": "{0}",
+     "text": "Search target opponent's library for a creature card and put that card onto the battlefield under your control. Then that player shuffles."
     }
    ],
    "tokens": [

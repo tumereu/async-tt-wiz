@@ -119,6 +119,8 @@ internal object InrPhrases {
     private val YOU_WERE_DEALT_DAMAGE_THIS_TURN = Regex("""you were dealt (?:(\d+) or more )?damage this turn""")
     // inr chunk 08: Boarded Window "Creatures attacking you": attacking you, not a planeswalker or battle (CR 506.3, 508.1b)
     // vow chunk 05: "Creatures attacking enchanted player" (a Curse's player, CR 303.4e)
+    // cr 43: the player it attacks, not the defending player: an attacker whose planeswalker or battle left the battlefield attacks nothing (CR
+    // 506.4c), though it still has that defending player (CR 508.5)
     private val ATTACKING_YOU = Regex("""(.+?) attacking (you|enchanted player)""")
 
     // inr chunk 09: Falkenrath Gorger "Vampire creature card you own that isn't on the battlefield" (in any other zone, CR 400.1)
@@ -134,9 +136,8 @@ internal object InrPhrases {
         ATTACKING_YOU.matchEntire(phrase)?.let { m ->
             val noun = Filters.noun(m.groupValues[1]) ?: return null
             return Filters.all(noun, ObjectFilter.HasStatus(arcanum.api.Status.Attacking),
-                ObjectFilter.Where(Condition.PlayerMatches(Players.DefendingPlayerOf(Objects.Tested),
-                    if (m.groupValues[2] == "you") PlayerFilter.You else PlayerFilter.Is(Players.AttachedTo(Objects.Self)))),
-                ObjectFilter.Where(Condition.Compare(Value.Count(Objects.AttackedBy(Objects.Tested)), Comparison.Equal, Value.Fixed(0))))
+                ObjectFilter.Where(Condition.PlayerMatches(Players.AttackedBy(Objects.Tested),
+                    if (m.groupValues[2] == "you") PlayerFilter.You else PlayerFilter.Is(Players.AttachedTo(Objects.Self)))))
         }
         return null
     }

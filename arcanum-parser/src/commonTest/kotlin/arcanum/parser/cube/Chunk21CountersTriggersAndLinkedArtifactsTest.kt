@@ -538,9 +538,8 @@ class Chunk21CountersTriggersAndLinkedArtifactsTest {
     ) parsesTo abilities(
         // CR 305.1: playing a land this way still uses a land play
         Ability.Static(
-            mechanics = listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Play, holder = PlayerFilter.You)),
+            mechanics = listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Land, holder = PlayerFilter.You)),
             affects = Affected.Objects(Objects.Each(ObjectFilter.And(listOf(
-                ObjectFilter.Type(CardType.Land),
                 ObjectFilter.InZone(Zone.Graveyard),
                 ObjectFilter.OwnedBy(PlayerFilter.You),
             )))),

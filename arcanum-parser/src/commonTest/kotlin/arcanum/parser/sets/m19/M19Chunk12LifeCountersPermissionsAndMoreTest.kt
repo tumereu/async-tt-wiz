@@ -98,7 +98,7 @@ class M19Chunk12LifeCountersPermissionsAndMoreTest {
         name = "Kiln of Ages", cost = "{3}", type = "Artifact",
         text = "You may play lands from your graveyard.",
     ) parsesTo abilities(
-        static(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Play, holder = PlayerFilter.You), affects = Objects.Each(inYourGraveyard(land))),
+        static(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Land, holder = PlayerFilter.You), affects = Objects.Each(inYourGraveyard())),
     )
 
     // CR 118.9, 601.2f: an alternative cost of nothing, from the hand

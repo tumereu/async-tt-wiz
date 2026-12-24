@@ -147,13 +147,12 @@ internal class Sentences(
         // permission each turn for a land and for each permanent type (CR 110.4); a card of several types uses the one its player picks
         if (Fdn.PLAY_LAND_AND_EACH_PERMANENT_TYPE_FROM_GRAVEYARD.matches(line)) {
             // reaudit fixes 22: "a permanent spell of each permanent type": the spell's type, judged as the face cast (CR 601.3e), the permission's
-            // resulting spell; the land permission is for land cards
-            fun each(how: PlayKind, type: CardType) = Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, perTurn = 1, how = how, holder = PlayerFilter.You,
-                resultingSpell = ObjectFilter.Type(type).takeIf { how == PlayKind.Cast })),
-                condition = arcanum.api.Condition.YourTurn, affects = Affected.Objects(Objects.Each(Filters.all(*listOfNotNull(ObjectFilter.Type(type).takeIf { how == PlayKind.Play },
-                    ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)).toTypedArray()))))
-            return listOf(each(PlayKind.Play, CardType.Land)) +
-                listOf(CardType.Artifact, CardType.Battle, CardType.Creature, CardType.Enchantment, CardType.Planeswalker).map { each(PlayKind.Cast, it) }
+            // resulting spell
+            fun each(type: CardType) = Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, perTurn = 1, how = PlayKind.Cast, holder = PlayerFilter.You,
+                resultingSpell = ObjectFilter.Type(type))), condition = arcanum.api.Condition.YourTurn,
+                affects = Affected.Objects(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))))
+            return listOf(playLands(Zone.Graveyard, perTurn = 1, condition = arcanum.api.Condition.YourTurn)) +
+                listOf(CardType.Artifact, CardType.Battle, CardType.Creature, CardType.Enchantment, CardType.Planeswalker).map(::each)
         }
         // fdn chunk 09: "During your turn, you may play cards you don't own with stash counters on them from exile, and mana of any type can be spent
         // to cast those spells.": a permission on those cards and the any-type payment for spells cast from exile you don't own (CR 118.14, 609.4b)
@@ -258,13 +257,10 @@ internal class Sentences(
         // blb chunk 12: "You may play lands and cast spells with mana value 4 or greater from the top of your library." (two
         // permissions, CR 601.2a, 305.1)
         Blb.MAY_PLAY_LANDS_AND_CAST_FROM_TOP.matchEntire(line)?.let { m ->
-            fun top(cards: ObjectFilter, how: PlayKind) = Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, how, topOnly = true, holder = PlayerFilter.You)),
-                affects = Affected.Objects(Objects.Each(Filters.all(cards, ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))))
             val comparison = if (m.groupValues[2] == "greater") arcanum.api.Comparison.AtLeast else arcanum.api.Comparison.AtMost
             // reaudit fixes 22: the mana value is the spell's, judged as the face cast (CR 601.3e): the permission's resulting spell
-            val cast = top(ObjectFilter.Any, PlayKind.Cast)
-            return listOf(top(ObjectFilter.Type(arcanum.api.CardType.Land), PlayKind.Play), cast.copy(
-                mechanics = cast.mechanics.map { (it as Mechanic.MayPlay).copy(resultingSpell = ObjectFilter.ManaValue(comparison, Value.Fixed(m.groupValues[1].toInt()))) },
+            return listOf(playLands(Zone.Library), Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You,
+                resultingSpell = ObjectFilter.ManaValue(comparison, Value.Fixed(m.groupValues[1].toInt())))),
                 affects = Affected.Objects(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))))))
         }
         // vow chunk 06: "Equipped creature gets +2/+0. It gets an additional +0/+2 and has first strike as long as …": two static abilities, "it" being
@@ -2314,6 +2310,7 @@ internal class Sentences(
             if (how == arcanum.api.PlayKind.Cast) return Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, how, holder = PlayerFilter.You, resultingSpell = spellKind(noun))),
                 affects = arcanum.api.Affected.Objects(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))))
             val filter = asCards(noun)
+            if (areLands(filter)) return playLands(Zone.Graveyard, filter)
             return Ability.Static(listOf(Mechanic.MayPlay(Zone.Graveyard, how, holder = PlayerFilter.You)), affects = arcanum.api.Affected.Objects(Objects.Each(
                 Filters.all(filter, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)))))
         }
@@ -2631,6 +2628,7 @@ internal class Sentences(
                 else Filters.noun(m.groupValues[2].removeSuffix(" spells").replace(Regex("^spells with "), "cards with ")) ?: return null // mom chunk 17: a card in the library is no spell yet
             // bro sweep: "creature spells of the chosen type": the cards in the library that would become them (CR 601.2a), not spells
             val cards = asCards(named)
+            if (how == arcanum.api.PlayKind.Play && areLands(cards)) return playLands(Zone.Library, cards)
             return Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, how, topOnly = true, holder = PlayerFilter.You)), affects = arcanum.api.Affected.Objects(Objects.Each(
                 Filters.all(cards, ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))))
         }
@@ -3737,12 +3735,13 @@ internal class Sentences(
         fraTrigger(events)?.let { return it to onlyIf } // fra
         m20Trigger(events)?.let { return it to onlyIf } // m20
         // stx chunk 08: Mila, "an opponent attacks one or more planeswalkers you control" (once for the declaration, CR 508.1b, 508.3d)
-        // war chunk 06: Oath of Kaya, also "an opponent attacks a planeswalker you control with one or more creatures" (once for the declaration,
-        // however many of them attack and however many such planeswalkers are attacked)
-        if (events == "an opponent attacks one or more planeswalkers you control" || events == "an opponent attacks a planeswalker you control with one or more creatures")
-            return arcanum.api.Trigger.On(
+        // war chunk 06: Oath of Kaya, also "an opponent attacks a planeswalker you control with one or more creatures": cr 43: once for each
+        // planeswalker attacked, however many creatures attack it (CR 603.2c, 508.3e)
+        val eachWalker = events == "an opponent attacks a planeswalker you control with one or more creatures"
+        if (eachWalker || events == "an opponent attacks one or more planeswalkers you control")
+            return arcanum.api.Trigger.On(listOf(
             EventPattern.Attack(ObjectFilter.ControlledBy(PlayerFilter.Opponent), target = RecipientFilter(objects = Filters.all(ObjectFilter.Type(CardType.Planeswalker),
-                ObjectFilter.ControlledBy(PlayerFilter.You)))), oneOrMore = true) to onlyIf
+                ObjectFilter.ControlledBy(PlayerFilter.You))))), oneOrMore = true, batchPerPlayer = eachWalker) to onlyIf
         // war chunk 06: Chandra, Fire Artisan: "one or more loyalty counters are removed from Chandra": once for each removal however many counters it
         // removes, counters removed at once by several sources' damage included; "that much" is their number (CR 120.3c, 122.1, 603.2c)
         War.COUNTERS_ARE_REMOVED_FROM.matchEntire(events)?.takeIf { isSelf(it.groupValues[2]) }?.let { m ->
@@ -4112,6 +4111,25 @@ internal class Sentences(
         // read as a spell's: "permanent" is the permanent types but land (CR 110.4b)
         val parts = (Filters.all(spells, ObjectFilter.Category(arcanum.api.ObjectCategory.Spell)) as ObjectFilter.And).all.filterNot(::kindless)
         return parts.singleOrNull() ?: parts.takeIf { it.isNotEmpty() }?.let { ObjectFilter.And(it) }
+    }
+
+    // cr 43
+    /** Whether [cards] are lands, "lands" or "Desert lands" ("You may play lands from your graveyard"), rather than any card one may play. */
+    private fun areLands(cards: ObjectFilter): Boolean =
+        ObjectFilter.Type(CardType.Land).let { land -> cards == land || cards is ObjectFilter.And && land in cards.all }
+
+    /**
+     * cr 43: "You may play [lands] from your graveyard" or "from the top of your library" ([from]): a permission to play lands only
+     * ([PlayKind.Land], CR 305.1, 601.3): nothing is cast with it, neither a land card's Adventure (CR 716.3a) nor a land face down for its
+     * disguise (CR 702.168b). For "lands" it is on every card of the zone: which face is a land is judged as it is played (a modal
+     * double-faced card's back, CR 712.9). A noun that says more ("Desert lands") is on the cards that are those lands.
+     */
+    private fun playLands(from: Zone, lands: ObjectFilter = ObjectFilter.Type(CardType.Land), perTurn: Int? = null,
+                          condition: arcanum.api.Condition? = null): Ability.Static {
+        val kind = lands.takeIf { it != ObjectFilter.Type(CardType.Land) }
+        return Ability.Static(listOf(Mechanic.MayPlay(from, PlayKind.Land, topOnly = from == Zone.Library, perTurn = perTurn, holder = PlayerFilter.You)),
+            condition = condition, affects = Affected.Objects(Objects.Each(Filters.all(*listOfNotNull(kind, ObjectFilter.InZone(from),
+                ObjectFilter.OwnedBy(PlayerFilter.You)).toTypedArray()))))
     }
 
     private fun asCards(filter: ObjectFilter): ObjectFilter = when (filter) {
@@ -6089,7 +6107,8 @@ internal class Sentences(
             return listOf(dftUntilEndOfTurn(Objects.EventObject(EventRole.Object), listOf(Mechanic.GainAbilities(tdmKeywords(m.groupValues[1]) ?: return null))))
         }
         // m20 chunk 03a: Scorch Spitter: "it deals 1 damage to the player or planeswalker it's attacking." in an attack trigger: the attacker's
-        // player or planeswalker as the ability resolves (a battle it attacks is neither; one no longer attacking attacks nothing, CR 506.3, 506.4)
+        // player or planeswalker as the ability resolves (a battle it attacks is neither, CR 506.3); one that left the battlefield while attacking:
+        // what it attacked then (cr 43: CR 608.2h); one removed from combat attacks nothing (CR 506.4)
         // rna chunk 06a: Cavalcade of Calamity "this enchantment deals 1 damage to the player or planeswalker that creature is attacking." (the
         // event's attacker); Rakdos Roustabout "Whenever this creature becomes blocked, it deals 1 damage to …" (the event's object is the attacker,
         // still attacking once blocked, CR 506.4, 509.1h)
@@ -6212,10 +6231,11 @@ internal class Sentences(
     private fun m19Effect(sentence: String, context: Context): List<Step>? {
         // m19 chunk 01: Liliana, Untouched by Death: "You may cast Zombie spells from your graveyard this turn." Any number of them, and cards put
         // into your graveyard later this turn too: the permission changes no characteristics (CR 611.2c, 601.2a)
+        // cr 43: the kind is the spell's, judged as the face cast (CR 601.3e, 716.3a, 712.8c): the permission's resulting spell
         M19.MAY_CAST_SPELLS_FROM_YOUR_GRAVEYARD_THIS_TURN.matchEntire(sentence)?.let { m ->
-            val noun = if (m.groupValues[1].isEmpty()) null else Filters.noun("${m.groupValues[1]} card") ?: return null
-            val cards = Filters.all(*listOfNotNull(noun, ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You)).toTypedArray())
-            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, holder = PlayerFilter.You)),
+            val kind = if (m.groupValues[1].isEmpty()) null else spellKind(Filters.noun("${m.groupValues[1]} spell") ?: return null)
+            val cards = Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.You))
+            return listOf(Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, holder = PlayerFilter.You, resultingSpell = kind)),
                 Affected.Objects(Objects.Each(cards)), arcanum.api.Duration.EndOfTurn)))
         }
         // m19 chunk 01: Detection Tower: "Until end of turn, your opponents and creatures your opponents control with hexproof can be the targets of
@@ -9162,8 +9182,9 @@ internal class Sentences(
             val mill = (attempt(context) { effect("${m.groupValues[1]} mills that many cards.", context) }?.singleOrNull() as? Step.Do)?.effect as? Effect.Mill ?: return@let
             val exiled = Objects.Bound("exiled")
             return listOf(Step.Do(Effect.Move(Objects.LibraryCards(mill.players, mill.count, fromTop = true), Destination(Zone.Exile), postBind = "exiled")),
-                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You)),
-                    Affected.Objects(Objects.Where(exiled, ObjectFilter.Type(CardType.Land))), arcanum.api.Duration.Indefinitely)))
+                // cr 43: lands only: nothing of theirs is cast (CR 305.1, 716.3a)
+                Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Land, holder = PlayerFilter.You)),
+                    Affected.Objects(exiled), arcanum.api.Duration.Indefinitely)))
         }
         // khm fixes: Cosima: the exiled card gains the quoted ability; "Cosima" in it is that card (CR 201.5)
         Khm.MAY_EXILE_SELF_IT_GAINS_QUOTED.matchEntire(text)?.takeIf { isSelf(it.groupValues[1]) }?.let { m ->
@@ -14294,14 +14315,14 @@ internal class Sentences(
                 condition = arcanum.api.Condition.Compare(smaller, arcanum.api.Comparison.Less, larger))
         }
         // snc chunk 07: "You may cast spells from the top of your library by removing a counter from a creature you control in addition to paying their
-        // other costs." (an additional cost, CR 601.2f; nonland cards: only the top card of the library, cast as spells, CR 601.2a)
+        // other costs." (an additional cost, CR 601.2f; only the top card of the library, cast as a spell, CR 601.2a; cr 43: a land card too, as its
+        // Adventure or face down for its disguise, CR 716.3a, 702.168b)
         Snc.CAST_FROM_TOP_BY_ADDITIONAL.matchEntire(line)?.let { m ->
             val verb = when (m.groupValues[1]) { "removing" -> "Remove"; "sacrificing" -> "Sacrifice"; "discarding" -> "Discard"; "exiling" -> "Exile"
                 "tapping" -> "Tap"; else -> "Pay" }
             val extra = costPart("$verb ${m.groupValues[2]}") ?: return null
             return Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, additionalCost = Cost(extra))),
-                affects = Affected.Objects(Objects.Each(Filters.all(ObjectFilter.Not(ObjectFilter.Type(CardType.Land)), ObjectFilter.InZone(Zone.Library),
-                    ObjectFilter.OwnedBy(PlayerFilter.You)))))
+                affects = Affected.Objects(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))))
         }
         // snc chunk 09: "Once during each of your turns, you may cast an instant or sorcery spell from your graveyard by sacrificing a creature in
         // addition to paying its other costs. If a spell cast this way would be put into your graveyard, exile it instead." (an additional cost,
@@ -23529,10 +23550,12 @@ internal class Sentences(
         }
         // tla chunk 03: "you attack a player with one or more creatures with power 4 or greater"
         // snc chunk 09: "you attack a player or planeswalker with one or more creatures with power 1 or less" (not a battle, CR 508.1b)
+        // cr 43: once for each player or planeswalker attacked so, however many of those creatures attack it (CR 508.3e, 603.2c)
         Tla.ATTACK_A_PLAYER_WITH.matchEntire(events)?.let { m ->
             val attackers = Filters.all(Filters.noun(m.groupValues[2]) ?: return null, ObjectFilter.ControlledBy(PlayerFilter.You))
             val planeswalker = ObjectFilter.Type(CardType.Planeswalker).takeIf { m.groupValues[1].isNotEmpty() }
-            return arcanum.api.Trigger.On(EventPattern.Attack(attackers, target = RecipientFilter(objects = planeswalker, players = PlayerFilter.Any)), oneOrMore = true)
+            return arcanum.api.Trigger.On(listOf(EventPattern.Attack(attackers, target = RecipientFilter(objects = planeswalker, players = PlayerFilter.Any))),
+                oneOrMore = true, batchPerPlayer = true)
         }
         // tla chunk 02: "an opponent searches their library" (CR 701.23)
         if (Tla.OPPONENT_SEARCHES.matches(events)) return arcanum.api.Trigger.On(EventPattern.Search(PlayerFilter.Opponent, ownLibrary = true))
@@ -24693,10 +24716,10 @@ internal class Sentences(
             val counter = Mechanic.Replacement(EventPattern.ZoneChange(Filters.all(ObjectFilter.Is(Objects.Affected), ObjectFilter.Type(CardType.Creature)), to = Zone.Battlefield),
                 modify = listOf(Modification.EntersWithCounters(tmtP1P1, Value.Fixed(1))))
             // reaudit fixes 22: the spells' kind is the spell's, judged as the face cast (CR 601.3e): the permission's resulting spell
-            fun top(cards: ObjectFilter?, how: PlayKind, gets: List<Mechanic>, kind: ObjectFilter? = null) = Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, how,
-                topOnly = true, holder = PlayerFilter.You, spellGets = gets, resultingSpell = kind)), affects = Affected.Objects(Objects.Each(Filters.all(
-                *listOfNotNull(cards, ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)).toTypedArray()))))
-            return null.also { tmtTwo = listOf(top(ObjectFilter.Type(CardType.Land), PlayKind.Play, emptyList()), top(null, PlayKind.Cast, listOf(counter), spellKind(spells))) }
+            val cast = Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, spellGets = listOf(counter),
+                resultingSpell = spellKind(spells))),
+                affects = Affected.Objects(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)))))
+            return null.also { tmtTwo = listOf(playLands(Zone.Library), cast) }
         }
         return null
     }
@@ -27461,16 +27484,17 @@ internal class Sentences(
     }
 
     /** "Until end of turn, you may look at the top card of your library any time and you may play cards from the top of your library": a
-     * look permission and two play permissions, spells cast for [castCost] when given (CR 118.9, 305.1, 601.2a). */
+     * look permission and two play permissions, lands played and spells cast, for [castCost] when given (CR 118.9, 305.1, 601.2a), each on any
+     * card there: a land card's Adventure is a spell too (CR 716.3a). */
     private fun untilEotLookAndPlayFromTop(castCost: Cost? = null): List<Step> {
         val top = Filters.all(ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You))
         val eot = arcanum.api.Duration.EndOfTurn
         return listOf(
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayLookAt(Objects.LibraryCards(Players.You, Value.Fixed(1), fromTop = true))), Affected.Players(Players.You), eot)),
-            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Play, topOnly = true, holder = PlayerFilter.You)),
-                Affected.Objects(Objects.Each(Filters.all(ObjectFilter.Type(CardType.Land), top))), eot)),
+            Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Land, topOnly = true, holder = PlayerFilter.You)),
+                Affected.Objects(Objects.Each(top)), eot)),
             Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You, cost = castCost)),
-                Affected.Objects(Objects.Each(Filters.all(ObjectFilter.Not(ObjectFilter.Type(CardType.Land)), top))), eot)))
+                Affected.Objects(Objects.Each(top)), eot)))
     }
 
     // ---- lci
@@ -37311,16 +37335,13 @@ internal class Sentences(
         }
         // fin chunk 13: "You may play lands and cast Bird spells from the top of your library." (two permissions, CR 305.1, 601.2a)
         // mkm chunk 06: "… and cast creature and enchantment spells from the top of your library" (any spell noun); bro chunk 09: "You may play
-        // lands and cast spells from the top of your library." (any nonland card can be cast)
+        // lands and cast spells from the top of your library." (any spell, a land card's Adventure or disguise too, CR 716.3a, 702.168b)
         Fin.PLAY_LANDS_AND_CAST_SUBTYPE_FROM_TOP.matchEntire(line)?.let { m ->
-            val spells = if (m.groupValues[1].isEmpty()) ObjectFilter.Not(ObjectFilter.Type(arcanum.api.CardType.Land))
-                else Filters.noun(m.groupValues[1].replace(" and ", " or ")) ?: return null
             // reaudit fixes 22: a kind of spells is the spell's, judged as the face cast (CR 601.3e): the permission's resulting spell
-            fun top(cards: ObjectFilter?, how: PlayKind, kind: ObjectFilter? = null) = Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, how, topOnly = true,
-                holder = PlayerFilter.You, resultingSpell = kind)), affects = arcanum.api.Affected.Objects(Objects.Each(Filters.all(
-                *listOfNotNull(cards, ObjectFilter.InZone(Zone.Library), ObjectFilter.OwnedBy(PlayerFilter.You)).toTypedArray()))))
-            return listOf(top(ObjectFilter.Type(arcanum.api.CardType.Land), PlayKind.Play),
-                if (m.groupValues[1].isEmpty()) top(spells, PlayKind.Cast) else top(null, PlayKind.Cast, spellKind(spells)))
+            val kind = if (m.groupValues[1].isEmpty()) null else spellKind(Filters.noun(m.groupValues[1].replace(" and ", " or ")) ?: return null)
+            return listOf(playLands(Zone.Library), Ability.Static(listOf(Mechanic.MayPlay(Zone.Library, PlayKind.Cast, topOnly = true, holder = PlayerFilter.You,
+                resultingSpell = kind)), affects = arcanum.api.Affected.Objects(Objects.Each(Filters.all(ObjectFilter.InZone(Zone.Library),
+                ObjectFilter.OwnedBy(PlayerFilter.You))))))
         }
         // fin-multi-end
         return null

@@ -147,15 +147,17 @@ sealed interface ObjectStatus {
      * abilities its activation checks first (where they function, who may activate them, their condition and uses), so that
      * [arcanum.engine.Engine.options] lists no cast, land play or activation of a card outside a hand, the Stack and the
      * battlefield that this doesn't name. Only in the view ([arcanum.engine.view.ObjectView.statuses]), never stored; on a card
-     * outside a hand, the Stack and the battlefield; a card whose every face is a land is cast or played only by a player with
-     * a permission to play it (CR 305.9).
+     * outside a hand, the Stack and the battlefield; a land is named for a permission to play lands, or for one to cast it only when it can
+     * be cast some way (its Adventure, face down for disguise; CR 305.9, 716.3a, 702.168b), and a permission to play lands names only
+     * cards with a face that is a land (CR 712.9).
      */
     @Serializable @SerialName("playable") data class Playable(val by: List<PlayableBy>) : ObjectStatus { override val key: String get() = "playable" }
 }
 
 /**
  * One player [ObjectStatus.Playable] names. [how]: [arcanum.api.PlayKind.Play] when a permission lets them play it (a land
- * too), [arcanum.api.PlayKind.Cast] when one lets them cast it, null when none does. [abilities]: the activated abilities and
+ * too, also when it is for lands only, [arcanum.api.PlayKind.Land]), [arcanum.api.PlayKind.Cast] when one lets them only cast it, null
+ * when none does. [abilities]: the activated abilities and
  * special actions of the card they may use where it is (as [arcanum.engine.input.Input.Activate.ability] names them), in the
  * order the options try them; empty when none.
  */

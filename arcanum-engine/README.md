@@ -286,6 +286,8 @@ rework, 2026-11-12). Hidden information is display: what a host shows each playe
   no more than the minimum, or none when nothing can be chosen); "up to", a "you may" or more options than are chosen always ask.
   A group choice made without asking records `Change.Happened(GameEvent.ChosenWithoutAsking(player, chosen, options, others, text))`,
   no event (nothing triggers on it, and it counts as nothing done), so a host can show the choice its chooser wasn't asked.
+  A search of another player's library or hand is such a group choice, with every card searched, also when none can be found (CR 701.23a);
+  a player's search of their own library isn't.
 - **The pile choice** (two separated piles, an `Effect.SeparatePiles`) is a `Decision.ChooseOption` with options "first" and
   "second" and `piles` naming both piles' cards, `secondFaceDown` when the second is face down: a host shows the face-up piles'
   cards and only the count of a face-down one, whose cards only the separator has seen.

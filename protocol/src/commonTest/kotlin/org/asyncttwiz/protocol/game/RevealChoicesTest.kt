@@ -246,6 +246,66 @@ class RevealChoicesTest {
         assertTrue(his(forests[0]) != his(forests[1]), "not alike to Bob, who can't")
     }
 
+    private val raid = Cards.invent("Ember Raid", "{0}", "Sorcery", "Search target opponent's library for a creature card and put that card onto the " +
+        "battlefield under your control. Then that player shuffles.")
+    private val quarry = Cards.invent("Ember Quarry", "{0}", "Sorcery", "Search your library for a creature card, reveal it, put it into your hand, then shuffle.")
+
+    /** Bob's hand of [spell]s against Alice's deck of [deck]; both playing live, Bob in his main phase, his first [spell] cast (at Alice when it
+     * targets) and resolved as far as it goes. */
+    private fun searching(spell: String, deck: List<String>): DeviceSim {
+        val sim = DeviceSim(EngineGames(3, deck to List(40) { spell }))
+        sim.start(sim.bob)
+        sim.keepWhileAway(sim.bob)
+        sim.device(sim.alice).play()
+        sim.settle()
+        sim.bobCasts(spell)
+        return sim
+    }
+
+    // STK-190, STK-242, STK-243, CR 701.23a (owner, 2026-12-24): Bob searches Alice's library, which holds nothing to find: nothing is asked, but
+    // he looked at all of it, so his panel shows it, every card another card and no answer; Alice, who sees none of it, gets no panel
+    @Test
+    fun aSearchOfTheOtherPlayersLibraryThatFindsNothingShowsItToTheSearcher() {
+        val sim = searching(raid, List(40) { "Forest" })
+        val bobs = sim.device(sim.bob)
+        assertNull(bobs.model.engine.pending?.decision, "nothing asked")
+        val panel = assertNotNull(bobs.reveal, "Bob's panel: ${bobs.recentRecord(8).joinToString("\n")}")
+        val choice = assertNotNull(panel.choice)
+        assertEquals(sim.bob, choice.chooser)
+        assertTrue(choice.options.isEmpty() && choice.chosen == emptyList<CardId>() && choice.forced, "$choice")
+        assertTrue(choice.text.startsWith("Search target opponent's library for a creature card"), choice.text)
+        val library = bobs.model.engine.player(sim.alice).library.map { (it as ObjectId.Card).card }
+        assertEquals(library.toSet(), panel.cards.toSet(), "Alice's whole library")
+        assertEquals(1, bobs.openReveals.size)
+        assertNull(sim.device(sim.alice).reveal, "her library isn't shown to her")
+        assertTrue(bobs.dismissReveal())
+        assertNull(bobs.reveal)
+    }
+
+    // STK-190, STK-225, CR 701.23a: with creatures to find Bob is asked, the library's other cards beside them; that is his one panel
+    @Test
+    fun aSearchOfTheOtherPlayersLibraryShowsItsOtherCardsBesideTheChoice() {
+        val sim = searching(raid, List(20) { "Forest" } + List(20) { wolf })
+        val bobs = sim.device(sim.bob)
+        val d = assertIs<Decision.ChooseObjects>(bobs.model.engine.pending?.decision, "Bob is asked")
+        assertNull(bobs.reveal)
+        assertEquals(bobs.model.engine.player(sim.alice).library.toSet(), (d.options + d.others).toSet())
+        assertEquals(setOf<String?>("Forest"), names(bobs.model, d.others.map { (it as ObjectId.Card).card }).toSet())
+        assertIs<GameDevice.Acted.Sent>(bobs.act(Input.Answer(d.id, Answer.Objects(listOf(d.options.first())))))
+        sim.settle()
+        assertNull(bobs.reveal, "his own answer opens no panel of his")
+        assertEquals(sim.bob, bobs.model.engine.battlefield.mapNotNull { bobs.model.engine.obj(it) }.single { it.definition.faces.first().name == wolf }.controller)
+    }
+
+    // STK-190 (owner, 2026-12-24): Bob's own library with nothing to find opens no panel: he can look at it any time. Passes before the change too
+    @Test
+    fun aSearchOfTheSearchersOwnLibraryThatFindsNothingOpensNoPanel() {
+        val sim = searching(quarry, List(40) { "Forest" })
+        assertNull(sim.device(sim.bob).model.engine.pending?.decision, "nothing asked")
+        assertNull(sim.device(sim.bob).reveal)
+        assertNull(sim.device(sim.alice).reveal)
+    }
+
     /** Bob's Ember Gleaning ("Mill four cards. You may put a creature card from among them into your hand.") resolved up to his choice
      * with a Gray Wolf to choose, on the first seed that mills one; Alice live with her panel of the choice open. */
     private fun gleaningUpToHisChoice(): Pair<DeviceSim, Decision.ChooseObjects> {

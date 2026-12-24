@@ -68,8 +68,8 @@ class XlnFixesScenariosTest {
         assertEquals(alice.id, state.obj(card(avatar))?.controller)
     }
 
-    // CR 603.4, 601.2a, 608.3a: Bob cast the Avatar from his hand, but it enters under Alice's control after she gained control of the
-    // spell: "you" is Alice, who didn't cast it, so nothing is destroyed
+    // CR 603.4, 601.2a, 110.2b: Bob cast the Avatar from his hand, but Alice gained control of the spell and so controls the permanent:
+    // "you" is Alice, who didn't cast it, so nothing is destroyed
     @Test
     fun aStolenAvatarSpellDestroysNothing() = scenario(players = 3) {
         alice.battlefield("Island", "Island", footman)
@@ -179,8 +179,8 @@ class XlnFixesScenariosTest {
         expect { "Treasure Token".controller shouldBe alice.id }
     }
 
-    // CR 603.2, 601.2a: Bob cast the Bonewalker from his graveyard, but Alice gained control of the spell: it entered from the Stack
-    // under her control and she didn't cast it, so her Warden doesn't draw
+    // CR 603.2, 601.2a, 110.2b: Bob cast the Bonewalker from his graveyard, but Alice gained control of the spell: it entered from the
+    // Stack as hers and she didn't cast it, so her Warden doesn't draw
     @Test
     fun aStolenSpellCastFromAGraveyardIsNotOneYouCast() = scenario(players = 3) {
         alice.battlefield("Island", "Island", warden)

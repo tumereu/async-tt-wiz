@@ -22,7 +22,7 @@ import kotlin.test.Test
 class AerChunk04ImproviseTest {
     private val improvise = "Improvise (Your artifacts can help cast this spell. Each artifact you tap after you're done activating mana abilities pays for {1}.)"
     private val x = Value.Announced("X")
-    private val artifactCreature = listOf(CardType.Artifact, CardType.Creature)
+    private val artifactCreature: List<CardType> = listOf(CardType.Artifact, CardType.Creature)
 
     // CR 508.1d
     @Test

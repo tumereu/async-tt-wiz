@@ -119,20 +119,21 @@ internal object Options {
      * payment is found for its mana cost as it stands (CR 601.2g–h, 605.3a; values not announced yet as 0) unless a choice
      * still to come may lower it ([Plan.costMayFall]), and its open decision has an answer after which it goes on in turn
      * (a later target that depends on an earlier one or on X, CR 601.2c; a cost the payment can't make, CR 118.3; the
-     * target that makes it cheap enough, CR 601.2f), looking ahead within [budget].
+     * target that makes it cheap enough, CR 601.2f), looking ahead within [budget]. With [anyCost] only what the rules allow counts,
+     * as if its player could pay any mana cost.
      */
-    private fun goesOn(state: GameState, pending: Pending?, budget: Budget = Budget(), prefs: Preferences = Preferences()): Boolean {
+    private fun goesOn(state: GameState, pending: Pending?, budget: Budget = Budget(), prefs: Preferences = Preferences(), anyCost: Boolean = false): Boolean {
         val c = pending?.continuation as? Continuation.Announcing ?: return true
         if (c.choices.paying != null) return true
-        if (!payableYet(Plan(state, c))) return false
+        if (!anyCost && !payableYet(Plan(state, c))) return false
         val d = pending.decision
         if (d is Decision.Random || d is Decision.NamedCard) return true
         // The payment itself: [payableYet] says a way may exist; finding it is the player's and Autotap's (CR 601.2g-h)
         if (d is Decision.ManaPayment) return true
         val snap = Snapshot(state, prefs = prefs)
-        if (d is Decision.Announce) return announced(snap, pending, 1, budget).isNotEmpty()
+        if (d is Decision.Announce) return anyCost || announced(snap, pending, 1, budget).isNotEmpty()
         // A sample that fails isn't proof (deny only with proof)
-        return tries(snap, pending).any { goesOnAfter(snap, pending, it, budget) } || !everyTried(d, pending)
+        return tries(snap, pending).any { goesOnAfter(snap, pending, it, budget, anyCost) } || !everyTried(d, pending)
     }
 
     /** Whether [tries] of [d] is every answer it has, not a sample: creature types and card names found in the game, a few divisions, a number's ends. */
@@ -143,12 +144,12 @@ internal object Options {
         else -> true
     }
 
-    /** Whether [answer] to the open decision of a cast or activation is accepted and it [goesOn] after it; with the [budget] spent,
-     * it is taken to (deny only with proof). */
-    private fun goesOnAfter(snap: Snapshot, pending: Pending, answer: Answer, budget: Budget = Budget()): Boolean {
+    /** Whether [answer] to the open decision of a cast or activation is accepted and it [goesOn] after it ([anyCost] as there); with
+     * the [budget] spent, it is taken to (deny only with proof). */
+    private fun goesOnAfter(snap: Snapshot, pending: Pending, answer: Answer, budget: Budget = Budget(), anyCost: Boolean = false): Boolean {
         if (budget.left-- <= 0) return true
         val (after, next) = performed(snap, Input.Answer(pending.decision.id, answer)) ?: return false
-        return goesOn(after, next, budget, snap.prefs)
+        return goesOn(after, next, budget, snap.prefs, anyCost)
     }
 
     /**
@@ -264,32 +265,40 @@ internal object Options {
         if (plan == null) return Selection(options, picked.size in min..max && (d !is Decision.ChooseObjects ||
             arcanum.engine.decision.AnswerCheck.reachesTotal(state, d, picked.mapNotNull { (it as? arcanum.engine.state.TargetRef.Object)?.id })))
         val snap = Snapshot(state)
-        val budget = Budget(SELECTION)
         val done = picked.size in min..max && goesOnAfter(snap, pending, answerOf(picked))
         // Targets all alike, the next thing being the payment: nothing to work out per candidate (objects a cost uses do change what can pay, Plan.reserved)
         if (d is Decision.Targets && !plan.costMayVary && !limits && min <= 1 && options.isNotEmpty() &&
             performed(snap, Input.Answer(d.id, answerOf(listOf(options.first()))))?.second?.decision.let { it == null || it is Decision.ManaPayment }) return Selection(options, done)
         val rest = options.filter { it !in picked }
-        val undecided = rest.toMutableList()
-        val selectable = picked.toMutableSet()
-        // Each round: a candidate with [extra] others beside the picks
-        var extra = 0
-        while (undecided.isNotEmpty() && budget.left > 0 && picked.size + 1 + extra <= max) {
-            val iterator = undecided.iterator()
-            while (iterator.hasNext() && budget.left > 0) {
-                val candidate = iterator.next()
-                val others = rest.filter { it != candidate }
-                if (picked.size + 1 + extra < min) continue
-                if (subsets(others, extra).any { more -> goesOnAfter(snap, pending, answerOf(picked + candidate + more), budget) }) {
-                    selectable += candidate
-                    iterator.remove()
+        // Those of [among] that finish with the picks and some others, and those the search didn't get to
+        fun search(among: List<arcanum.engine.state.TargetRef>, budget: Budget, anyCost: Boolean): Pair<List<arcanum.engine.state.TargetRef>, List<arcanum.engine.state.TargetRef>> {
+            val undecided = among.toMutableList()
+            val found = mutableListOf<arcanum.engine.state.TargetRef>()
+            // Each round: a candidate with [extra] others beside the picks
+            var extra = 0
+            while (undecided.isNotEmpty() && budget.left > 0 && picked.size + 1 + extra <= max) {
+                val iterator = undecided.iterator()
+                while (iterator.hasNext() && budget.left > 0) {
+                    val candidate = iterator.next()
+                    val others = rest.filter { it != candidate }
+                    if (picked.size + 1 + extra < min) continue
+                    if (subsets(others, extra).any { more -> goesOnAfter(snap, pending, answerOf(picked + candidate + more), budget, anyCost) }) {
+                        // The last one found as the budget ran out isn't shown to finish
+                        if (!anyCost || budget.left >= 0) found += candidate
+                        iterator.remove()
+                    }
                 }
+                extra++
             }
-            extra++
+            return found to if (budget.left <= 0) undecided else emptyList()
         }
+        val (payable, unlooked) = search(rest, Budget(SELECTION), anyCost = false)
         // A bound keeps a candidate selectable (the final check is exact)
-        if (budget.left <= 0) selectable += undecided
-        return Selection(options.filter { it in selectable }, done)
+        val selectable = picked + payable + unlooked
+        // What only its cost leaves out (CR 601.2f): legal were every cost payable. Targets that change no cost are left out by the rules alone
+        val left = if (d is Decision.Targets && !plan.costMayVary) emptyList() else options.filter { it !in selectable }
+        val unpayable = if (left.isEmpty()) emptyList() else search(left, Budget(), anyCost = true).first
+        return Selection(options.filter { it in selectable }, done, options.filter { it in unpayable })
     }
 
     /** [CastScreen.castCosts]: see there. */

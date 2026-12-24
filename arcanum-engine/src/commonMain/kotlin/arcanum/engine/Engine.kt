@@ -162,8 +162,9 @@ data class Pending(
 }
 
 /** What [CastScreen.selection] says of an open choice of targets or objects: the [candidates] that may be picked with what is picked
- * so far, and whether the picks so far are a selection that is [done]: legal and able to be paid. */
-data class Selection(val candidates: List<arcanum.engine.state.TargetRef>, val done: Boolean)
+ * so far, and whether the picks so far are a selection that is [done]: legal and able to be paid. [unpayable]: the options that aren't
+ * candidates only because of what they would cost (CR 601.2f): legal with the picks so far, but no selection with them can be paid. */
+data class Selection(val candidates: List<arcanum.engine.state.TargetRef>, val done: Boolean, val unpayable: List<arcanum.engine.state.TargetRef> = emptyList())
 
 /**
  * What [CastScreen.castCosts] says of an open cast or activation: [least] the lowest mana cost among the ways through its open choices

@@ -22,7 +22,7 @@ object CastScreen {
      * selection is payable right now, since a cost can fall as more are picked. A search bound keeps a candidate listed;
      * [Selection.done] is for [picked] itself, false until a total the choice asks is reached (at any later point too, CR 701.59a:
      * [arcanum.engine.decision.Decision.ChooseObjects.total]). Blocking: run it off the main thread. Picked candidates stay listed
-     * (they can be taken back).
+     * (they can be taken back). What only its cost leaves out is told apart ([Selection.unpayable]), so a host can say why.
      */
     fun selection(state: GameState, picked: List<arcanum.engine.state.TargetRef>): Selection = Options.selection(state, picked)
 

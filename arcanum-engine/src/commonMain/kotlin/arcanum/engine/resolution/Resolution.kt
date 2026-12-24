@@ -138,6 +138,8 @@ internal object Resolution {
                     if (once && c.step == actionStep(steps) && actionDone(steps[c.step], scope, changedSince(recorder, mark))) {
                         actionTakenBy(act, item)
                     }
+                    // CR 701.20a, 701.20e: what the step showed a player stays shown to them for the steps left
+                    c = c.copy(shown = arcanum.engine.action.Knowledge.shownSoFar(recorder, mark, c.shown))
                     // Its card may have left the Stack (CR 400.7): the item stays with the flow for the steps left
                     val left = c.left ?: item.takeIf { it.id !in recorder.state.stackItems }
                     c = c.copy(step = c.step + 1, names = scope.names, answers = emptyList(), left = left)

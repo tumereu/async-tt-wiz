@@ -47,7 +47,10 @@ sealed interface Continuation {
      * of earlier steps). A step that needs decisions is redone from its start with [answers] so far (D29, D31); steps
      * before it are committed. [left] is the item once its card has left the Stack during its own resolution (a spell
      * shuffled into its library by its own steps, CR 400.7): it is then in no zone and not in `stackItems`, and its
-     * remaining steps still run. */
+     * remaining steps still run. [shown]: the hidden cards the committed steps showed, looked at by one player or revealed to
+     * everyone ([Change.Shown]), each while it is the same object: a card stays revealed, or looked at by that player, for as long
+     * as the parts of the effect it is relevant to take (CR 701.20a, 701.20e), so a host may show it to them with what a later step
+     * asks ("Look at the top card of target player's library. You may …"). */
     @Serializable @SerialName("resolving")
     data class Resolving(
         val item: ObjectId,
@@ -55,6 +58,7 @@ sealed interface Continuation {
         val names: Bindings = Bindings.EMPTY,
         val answers: List<Answer> = emptyList(),
         val left: arcanum.engine.state.StackItem? = null,
+        val shown: List<Change.Shown> = emptyList(),
         override val then: Continuation? = null,
     ) : Continuation
 

@@ -175,7 +175,9 @@ class CastController(
      * is worked out again with it (not answered; a later step or preview replaces it), without making the panel busy. */
     override fun preview(decision: Decision, value: Int) {
         val f = flow ?: return
-        if (decision !is Decision.Announce || f.pending?.id != decision.id || busy) return
+        if (decision !is Decision.Announce || f.pending?.id != decision.id) return
+        setting = value
+        if (busy) { previewDue = true; return }
         val run = ++generation
         AppLog.info("cast", "X set to $value in the panel: the payment worked out with it (version ${f.version})")
         port.ask(CastRequest(session, f.version, null, CastOp.Preview(Answer.Number(value), choices())), null, { current()?.let(stacks) }) { answer ->
@@ -185,6 +187,22 @@ class CastController(
             apply(answer, null, f)
         }
     }
+
+    /** The X being set for the open question ([preview]), null while none has been. */
+    private var setting: Int? = null
+    /** The payment is still to be worked out with [setting]: it was set while a step was worked out, or kept on a new board (STK-055). */
+    private var previewDue = false
+    private fun previewNow() {
+        if (!previewDue || busy) return
+        previewDue = false
+        val open = flow?.pending ?: return
+        setting?.let { preview(open, it) }
+    }
+
+    /** STK-055: the open question's id as first asked, while the cast is worked out again on new boards ([follow]) and asks the same; null: its own. */
+    private var firstAsked by mutableStateOf<arcanum.engine.decision.DecisionId?>(null)
+    override fun asked(decision: Decision): arcanum.engine.decision.DecisionId =
+        firstAsked?.takeIf { decision.id == flow?.pending?.id } ?: decision.id
 
     /** STK-052: a value of an X known not to be payable (a gap a reduction leaves) greys Cast at the X step. */
     override fun payable(decision: Decision, value: Int): Boolean = announcedMost[decision.id]?.unpayable?.contains(value) != true
@@ -410,10 +428,21 @@ class CastController(
         val target = targetOf(f, pick.options, item) ?: return false
         fail(null)
         val max = pick.max
-        if (max == 1 && pick.min <= 1) return answer(pick.answer(listOf(target)))
+        if (max == 1 && pick.min <= 1) return sending { answer(pick.answer(listOf(target))) }
         picked = if (target in picked) picked - target else picked + target
         reselect(f)
         return true
+    }
+
+    /** TBL-212: why a tap on [item], which the open pick doesn't take, shakes it: a legal target that only costs more than can be paid says
+     * that (TBL-118, STK-149), as does a pile holding one. */
+    fun refusedPick(item: TableItem): String {
+        val f = flow ?: return NOT_A_TARGET
+        val play = current() ?: return NOT_A_TARGET
+        val costly = selection?.unpayable.orEmpty().takeIf { it.isNotEmpty() } ?: return NOT_A_TARGET
+        val at = targetGlow(play, costly.map(f::ref))
+        val unpaid = item.id in at || item.sourceId in at || item.cardId in at || (item.zone == PlayZone.STACK && CombatStackRules.stack(play.board).id in at)
+        return if (unpaid) CANT_PAY else NOT_A_TARGET
     }
 
     /** Castability §3: the same for a choice of cards in the panel. */
@@ -425,8 +454,8 @@ class CastController(
     }
 
     /** Castability §3: selecting or unselecting re-evaluates every candidate where the flow runs. With as many picked as the
-     * choice takes and those payable, it is confirmed. */
-    private fun reselect(f: CastShown) {
+     * choice takes and those payable, it is confirmed ([confirm]: by the player's own tap only, never by a new board). */
+    private fun reselect(f: CastShown, confirm: Boolean = true) {
         val now = picked
         val run = ++selectionRun
         port.ask(CastRequest(session, f.version, op = CastOp.Selection(now)), null, { null }) { answer ->
@@ -435,7 +464,7 @@ class CastController(
                 selection = result
                 selectionFor = now
                 val max = pick?.max
-                if (max != null && now.size >= max && result.done) confirmTargets()
+                if (confirm && max != null && now.size >= max && result.done) confirmTargets()
             }
         }
     }
@@ -444,7 +473,7 @@ class CastController(
     fun confirmTargets(): Boolean {
         val open = pick
         if (open == null || !pickDone) return false
-        return answer(open.answer(picked))
+        return sending { answer(open.answer(picked)) }
     }
 
     /** STK-024 (owner 2026-11-08, partial override): adds a mana source to the cast's payment or takes it out (a pool or life chip in
@@ -582,6 +611,18 @@ class CastController(
         return payment?.options.orEmpty().mapNotNull { tableCard(it) }.toSet()
     }
 
+    /** STK-140: the panel's Cast pressed: it gives the choice built up in the panel ([answering]: an X, several modes, a division), which goes
+     * on, out too with only the payment left; without one it casts ([cast]). */
+    fun press(answering: (() -> Unit)?) {
+        if (answering == null) cast() else sending(answering)
+    }
+    /** The answer being given sends a hand card's cast once only its payment is left: Cast's own ([press]) or a target picked on the table (STK-155). */
+    private var sends = false
+    private fun <T> sending(answer: () -> T): T {
+        sends = true
+        return try { answer() } finally { sends = false }
+    }
+
     /** "Cast": pays with the chosen mana (when the cast is at its payment) and sends the whole flow. In a hand card's
      * panel still choosing its way, it goes on to the targets first. Nothing is sent while the player can't act (the
      * timeline reviewed, offline): the cast stays open. */
@@ -625,7 +666,7 @@ class CastController(
         flow = null; ways = emptyList(); mana = emptyList(); paid = false; picked = emptyList(); hidden = false; abilityText = null
         payment = null; fieldSources = emptySet(); custom = false; hand = null; choosing = false
         taps = ManaTaps(); selection = null; selectionFor = emptyList(); selectionRun++; costPick = null
-        announcedMost = emptyMap()
+        announcedMost = emptyMap(); setting = null; previewDue = false; firstAsked = null
         listed = emptyList(); visible = emptySet()
     }
 
@@ -747,6 +788,7 @@ class CastController(
             busy = false
             result = apply(answer, play, base)
             nextTap()
+            previewNow()
         }
         return result
     }
@@ -762,12 +804,27 @@ class CastController(
         is CastAnswer.Show -> {
             val p = answer.panel
             val shown = shownOf(p.flow, play, base)
+            // STK-055 (push review 2026-12-24): worked out again on a new board and asking what it asked before, it keeps what the player had
+            // picked or set for that so far, as far as it still fits
+            val again = base != null && p.flow.fresh && asksTheSame(base, shown)
+            val candidates = p.selection?.candidates.orEmpty()
+            val kept = if (again) picked.filter { it in candidates } else emptyList()
+            if (again) AppLog.info("cast", "Cast of ${shown.cardId} worked out again on a new board: the same question (${shown.pending?.id?.value}, asked " +
+                "as ${firstAsked ?: base?.pending?.id}); ${kept.size} of ${picked.size} picks kept" + (setting?.let { ", X set to $it" } ?: ""))
+            // STK-024: the payment with the X being set, on this board too
+            if (again) previewDue = setting != null
+            else if (shown.pending?.id != base?.pending?.id) { setting = null; previewDue = false }
+            firstAsked = when {
+                again -> firstAsked ?: base?.pending?.id
+                shown.pending?.id == base?.pending?.id -> firstAsked
+                else -> null
+            }
             starting = null
             notice = null
             p.ways?.let { ways = it }
             if (p.ways != null) AutomatumLog.flow(shown.gameId, "cast", "started", shown.cardId)
             listed = p.listed; visible = p.visible
-            flow = shown; mana = p.mana; paid = p.paid; picked = emptyList()
+            flow = shown; mana = p.mana; paid = p.paid; picked = kept
             announcedMost = p.most.associate { it.decision to HandCasts.Announceable(it.most, it.unpayable) }
             selection = p.selection?.selection(); selectionFor = emptyList(); selectionRun++
             payment = p.payment; fieldSources = p.fieldSources
@@ -778,6 +835,7 @@ class CastController(
             p.hand?.let { hand = it }
             p.choosing?.let { choosing = it }
             if (p.clear) fail(null)
+            if (kept.isNotEmpty()) reselect(shown, confirm = false)
             follow()
             true
         }
@@ -824,9 +882,12 @@ class CastController(
         flow ?: return false
         if (busy) return false
         val c = choices()
+        // STK-023 (push review 2026-12-24): a raised hand card's panel stops at the payment until Cast: a tap in it (a mode, an option, a
+        // colour, "Change") only gives that answer. What Cast answers itself (STK-140) and the last target on the table (STK-155) send it
+        val stops = hand != null && !sends
         // An answer goes on past a hand card's way: its targets are picked on the table from here
         choosing = false
-        return step(CastOp.Update(change, c), null)
+        return step(CastOp.Update(change, c, stops), null)
     }
 
     private fun targetOf(f: CastShown, options: List<TargetRef>, item: TableItem): TargetRef? {
@@ -901,6 +962,25 @@ class CastController(
             return if (land(play, cardId)) "Play" else "Cast"
         }
     }
+}
+
+/**
+ * STK-055: whether the cast [now], [before] worked out again on a new board ([CastController.follow]), asks what it asked there: every answer
+ * given is still there, and the open question is the same one, whatever its id (the game may have had other inputs meanwhile). A question the
+ * new board skips, or an answer it no longer takes, leaves another one open.
+ */
+internal fun asksTheSame(before: CastShown, now: CastShown): Boolean {
+    val was = before.pending ?: return false
+    val open = now.pending ?: return false
+    return before.begin == now.begin && before.steps.map { it.second } == now.steps.map { it.second } &&
+        was.kind == open.kind && was.player == open.player && when (was) {
+            is Decision.Targets -> was.slot == (open as Decision.Targets).slot
+            is Decision.ChooseObjects -> (open as Decision.ChooseObjects).let { it.cost == was.cost && it.text == was.text }
+            is Decision.Modes -> (open as Decision.Modes).options.map { it.text } == was.options.map { it.text }
+            is Decision.Announce -> was.name == (open as Decision.Announce).name
+            is Decision.Divide -> was.among == (open as Decision.Divide).among
+            else -> true
+        }
 }
 
 /**

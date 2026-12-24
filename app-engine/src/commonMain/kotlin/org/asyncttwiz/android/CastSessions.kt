@@ -245,7 +245,9 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
                 AutomatumLog.refusal(f.source.gameId, "cast step", problem.message.orEmpty())
                 return Outcome.Refuse(NOT_ALLOWED)
             }
-            return settle(next, fresh = false, auto = true, c.autotap, c.keep, c.custom, picks = c.taps.taps())
+            if (op.stops && (next.complete || next.pending is Decision.ManaPayment)) AppLog.info("cast",
+                "${f.cardId}: only its payment is left; its panel, opened from the raised hand card, waits for Cast")
+            return settle(next, fresh = false, auto = !op.stops, c.autotap, c.keep, c.custom, picks = c.taps.taps())
         }
 
         /** STK-024 (owner 2026-11-14): the payment the open question comes to with [CastOp.Preview.answer] (the X being set),

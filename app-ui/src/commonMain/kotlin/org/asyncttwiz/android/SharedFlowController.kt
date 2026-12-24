@@ -609,9 +609,10 @@ class SharedFlowController(
         }
     }
 
-    /** I-D27: the viewer sees what the rules let them see; the deciding player also the cards their own choice offers in
-     * zones that aren't public (their library during a search). An object that left a public zone face up (a trigger's
-     * source that died) shows what it was there (CR 608.2h). Objects in public zones are named only when visible to
+    /** I-D27: the viewer sees what the rules let them see; the deciding player also the cards their own choice offers or names in
+     * zones that aren't public (their library during a search, [SharedShown.offered]), never one that only comes with the question
+     * (HIS-062, CR 402.3; push review 2026-12-24: the card another player drew, in the event of a trigger to order). An object that
+     * left a public zone face up (a trigger's source that died) shows what it was there (CR 608.2h). Objects in public zones are named only when visible to
      * the viewer, so a face-down creature stays hidden from the player dividing damage onto it (#4). Someone choosing for
      * the other player sees that player's hidden cards only as hidden cards. An option that has left (STK-060) shows what it was.
      * Problem report JN5UQN: an option the same engine step made before asking (connive's drawn card, CR 701.50a: the step is
@@ -635,7 +636,7 @@ class SharedFlowController(
                 if (own) "shown to its owner face up" else "hidden")
             return own
         }
-        return deciding && obj != null && obj.zone !in PUBLIC_ZONES
+        return deciding && obj != null && obj.zone !in PUBLIC_ZONES && id in flow.offered
     }
     /** The options [shown] logged as made in the step that asks about them (one line each). */
     private val loggedMade = mutableSetOf<String>()
@@ -760,6 +761,29 @@ class SharedShown(val value: SharedFlowValue, val play: TableBoard) {
     val payment: Decision.ManaPayment? get() = value.payment
     /** The top of the Stack, which resolves next (CR 405.5); null when the Stack is empty. */
     val top: StackItem? get() = state.stack.lastOrNull()?.let { state.stackItems[it] }
+
+    /**
+     * HIS-062, CR 402.3: the objects the open decision itself offers or names, which the player deciding it is shown whatever zone they
+     * are in (I-D27): its source, what a "you may" is about, a choice's options and the cards beside them, the rest of a zone it searches
+     * (STK-056), piles but a face-down one (STK-229), the sources of triggers and replacements to order, and what a question asked once
+     * per object is asked about (STK-254). Not what only comes with it: a trigger's event may hold the card another player drew.
+     */
+    val offered: Set<ObjectId> by lazy {
+        val open = decision ?: return@lazy emptySet<ObjectId>()
+        val own: List<ObjectId> = when (open) {
+            is Decision.May -> open.about
+            is Decision.ChooseObjects -> open.options + open.others +
+                (if (ObjectsShape.of(open).search) searchedOthers(state, open) else emptyList())
+            is Decision.ChooseOption -> open.naming.values.toList() +
+                open.piles?.let { piles -> if (piles.secondFaceDown) piles.first else piles.first + piles.second }.orEmpty()
+            is Decision.Targets -> open.options.filterIsInstance<TargetRef.Object>().map { it.id }
+            is Decision.OrderTriggers -> open.triggers.mapNotNull { it.source }
+            is Decision.ChooseReplacement -> open.options.mapNotNull { it.source }
+            else -> emptyList()
+        }
+        val asked = state.pending?.takeIf { it.decision.id == open.id }?.let { it.about + it.group.flatten() }.orEmpty()
+        (listOfNotNull(open.source) + own + asked).toSet()
+    }
 
     /** The printed text of [item]'s ability (a spell's text, an ability's line), when it has one. */
     fun text(item: StackItem): String? = org.asyncttwiz.automatum.CastFlow.text(item.ability)

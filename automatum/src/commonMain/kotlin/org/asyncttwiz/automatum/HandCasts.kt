@@ -107,6 +107,9 @@ data class CastChip(
     val asks: Boolean,
     /** Castability §2: it can have other costs than [cost], or the search couldn't finish: shown as "cost + {?}". */
     val more: Boolean = false,
+    /** TBL-212: the way as the card menu lists it, with why it can't be done now ([CardPlay.refusal]); null while it can be, and for
+     * a spell the engine would begin that nothing pays for. */
+    val refused: CardPlay? = null,
 ) {
     /** What the chip shows: its [cost], and with [more] "+ {?}" (our own notation, not MTG's). */
     val shownCost: String? get() = HandCasts.shownCost(cost, more)
@@ -131,6 +134,8 @@ data class HandCastChips(
     val affordable: Boolean,
     /** The sources Autotap would tap for the regular way's smallest cost (ZON-079, outlined while the card is raised). */
     val sources: Set<String>,
+    /** TBL-212: the regular way as [CastChip.refused], when none of the card's ways can be done now; null while one can. */
+    val refused: CardPlay? = null,
 ) {
     /** More complete ways than chips: a single "Cast…" chip. */
     val more: Boolean get() = count > HandCasts.MAX_CHIPS
@@ -206,10 +211,15 @@ object HandCasts {
         val count = combos.sumOf { it.size }
         // A way the engine won't begin now shows its printed cost (no payment says it); a free one none
         val costs = plays.indices.map { i -> plain[i].cost ?: printed[i].takeIf { !plain[i].affordable } }
+        // TBL-212 (review 2026-12-24): a greyed way says the engine's own reason, not always the mana
+        val state by lazy { source.run { error("No randomness while asking why a way can't be done") }.working }
+        fun refused(i: Int): CardPlay? = if (plays[i] is Input.Cast && begun[i] != null) null
+            else CardPlay(menuKind(cardDefinition, plays[i]), wayText(cardDefinition, plays[i]) ?: wayName(cardDefinition, plays[i]), null,
+                CardPlays.refusal(state, Engine.view(state), plays[i]))
         if (count > MAX_CHIPS) {
             val payable = plays.indices.filter { plain[it].affordable }
             val cheapest = (payable.ifEmpty { plays.indices.toList() }).minByOrNull { manaValue(costs[it]) }?.let { shownCost(costs[it], plain[it].more) }
-            return HandCastChips(cardId, emptyList(), count, cheapest, payable.isNotEmpty(), plain[0].sources)
+            return HandCastChips(cardId, emptyList(), count, cheapest, payable.isNotEmpty(), plain[0].sources, if (payable.isEmpty()) refused(0) else null)
         }
         val chips = plays.indices.flatMap { i ->
             combos[i].map { times ->
@@ -221,12 +231,12 @@ object HandCasts {
                     begun[i]?.let { granted(it, instance, text) } ?: text
                 }
                 CastChip(i, times, plays[i], name, probe.cost ?: costs[i].takeIf { times.none { it > 0 } }, texts.joinToString("\n").ifEmpty { null },
-                    probe.affordable, probe.sources, probe.asks, probe.more)
+                    probe.affordable, probe.sources, probe.asks, probe.more, if (probe.affordable) null else refused(i))
             }
         }
         val payable = chips.filter { it.affordable }
         val cheapest = payable.ifEmpty { chips }.minByOrNull { manaValue(it.cost) }?.shownCost
-        return HandCastChips(cardId, chips, count, cheapest, payable.isNotEmpty(), chips.first().sources)
+        return HandCastChips(cardId, chips, count, cheapest, payable.isNotEmpty(), chips.first().sources, chips.first().refused.takeIf { payable.isEmpty() })
     }
 
     /**
@@ -439,6 +449,13 @@ object HandCasts {
     }
 
     private fun manaOf(cost: arcanum.api.Cost): String? = cost.parts.filterIsInstance<CostPart.Mana>().joinToString("") { it.cost.toString() }.ifEmpty { null }
+
+    /** What a way is in the card menu ([CardPlay.kind]). */
+    private fun menuKind(definition: CardDefinition?, input: Input): CardPlay.Kind = when (input) {
+        is Input.PlayLand -> CardPlay.Kind.Play
+        is Input.Activate -> if (CastFlow.specialActionText(definition, input.ability) != null) CardPlay.Kind.Special else CardPlay.Kind.Ability
+        else -> CardPlay.Kind.Cast
+    }
 
     /** The printed text of a way, for its chip's details: its alternative cost's or special action's; null for a face. */
     private fun wayText(definition: CardDefinition?, input: Input): String? = when (input) {

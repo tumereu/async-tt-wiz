@@ -159,6 +159,18 @@ class CastChipsTest {
         assertEquals(card, toolkit.hand.raised)
     }
 
+    // TBL-212, ZON-111 (review 2026-12-24): a greyed chip held says the engine's reason: Shattered Reason's cycling with no land out
+    @Test fun aHeldGreyedChipSaysWhy() {
+        deck = listOf(Choices.REASON, Choices.SHARD, "Mountain")
+        kit.opening()
+        val card = kit.atw(kit.hand(Choices.REASON).first())
+        render()
+        raise(card)
+        toolkit.hand.held = 1
+        refresh()
+        compose.onNodeWithText("Not enough mana.").assertExists()
+    }
+
     // ZON-080, ZON-110 (owner 2026-11-07): the Broodraider's eight complete ways show as one "Cast…" chip with its cheapest cost the
     // mana pays (dash {R}); its tap opens the panel with both ways and both extras
     @Test fun moreThanFourWaysAreOneCastChip() {

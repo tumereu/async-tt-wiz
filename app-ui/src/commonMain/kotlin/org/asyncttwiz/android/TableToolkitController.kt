@@ -371,7 +371,7 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         cast = { card, chip -> error = null; castGesture = card; cast.start(card, chip.input, chip.times) },
         panel = { card, known -> error = null; castGesture = card; cast.startFromHand(card, known) },
         shake = { card, why -> shake(card, why) }, unplayable = { play, card -> AutomatumBoards.cachedCardPlays(play, viewer)?.let { unplayable(play, card) } },
-        refusal = { play, card -> handRefusal(play, card) },
+        refusal = { play, card, chips -> handRefusal(play, card, chips) },
         game = { (engine as? EngineTableRoutes)?.engine })
     val table = TableActionController(::current, ::enabled, this, atTable = { atTable() && current() != null })
     private val basic = BasicTableController(::current, ::enabled, ::enqueue)
@@ -449,10 +449,13 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
      * casting or playing it in the card menu's words (TBL-123), else for its first ability's; none known is a reported fault.
      * Null when it shakes not at all: ZON-137 (owner, 2026-12-01: "Nobody holds priority now." confuses) a refusal because
      * nobody holds priority means the row should have been inert ([handInert]): a gap logged as an error and reported.
+     * TBL-212 (review 2026-12-24): a card whose [chips] are worked out, whether or not the card menu is yet, says why its regular way
+     * can't be done; only a spell the engine would begin that nothing pays for blames its cost.
      */
-    fun handRefusal(play: TableBoard, cardId: String): String? {
+    fun handRefusal(play: TableBoard, cardId: String, chips: org.asyncttwiz.automatum.HandCastChips? = null): String? {
+        if (chips != null && chips.refused == null) return CANT_PAY
         val plays = AutomatumBoards.cachedCardPlays(play, viewer)?.of(cardId).orEmpty()
-        val first = plays.firstOrNull { it.refusal != null && (it.kind == org.asyncttwiz.automatum.CardPlay.Kind.Cast ||
+        val first = chips?.refused ?: plays.firstOrNull { it.refusal != null && (it.kind == org.asyncttwiz.automatum.CardPlay.Kind.Cast ||
             it.kind == org.asyncttwiz.automatum.CardPlay.Kind.Play) } ?: plays.firstOrNull { it.refusal != null }
         val name = CastController.cardName(play, cardId)
         val refusal = first?.refusal
@@ -882,7 +885,7 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
             // CMB-003 (owner playtest 2026-11-21): a combat copy's tap while targets are picked is its creature's
             if (item.viewport == "combat") AppLog.info("table", "Target tap on combat copy ${item.cardId} of ${item.sourceId}: " +
                 if (taken) "picked" else "not a legal target, shaken")
-            if (taken == false) shake(item.id, if (cast.targeting || flows.answering is arcanum.engine.decision.Decision.Targets) NOT_A_TARGET
+            if (taken == false) shake(item.id, if (cast.targeting) cast.refusedPick(item) else if (flows.answering is arcanum.engine.decision.Decision.Targets) NOT_A_TARGET
                 else NOT_A_CHOICE)
             return
         }

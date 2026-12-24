@@ -152,6 +152,9 @@ interface FlowQuestions {
     /** STK-052: whether [value] of the number [decision] asks may be answered: false for a value of a cast's X known not to
      * be payable (a gap a reduction leaves), so an earlier choice is never a dead end. */
     fun payable(decision: Decision, value: Int): Boolean = true
+    /** STK-055: the id what the player enters for [decision] in its panel is kept under: its own, or for a cast worked out again on a new
+     * board the one it had when first asked, so the same question asked again there keeps what was entered. */
+    fun asked(decision: Decision): arcanum.engine.decision.DecisionId = decision.id
 }
 
 /**
@@ -343,7 +346,7 @@ private fun CastPanel(cast: CastController, flow: CastShown, play: TableBoard, n
     val label = actionLabel(flow)
     val go = {
         AppLog.info("cast", "$label pressed in the cast panel of ${flow.cardId}: ${if (answering != null) "answers ${flow.pending?.kind}" else "casts"}")
-        answering?.invoke() ?: cast.cast(); Unit
+        cast.press(answering)
     }
     val onMain = MainButtonAction(MainAction(label, if (flow.activation) Icons.Outlined.Bolt else Icons.Outlined.AutoAwesome, refusal,
         "$label ${source.name}", run = go))
@@ -528,10 +531,11 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             // the most the cast can be paid with)
             val max = cast.most(decision)
             // STK-176: saved, so hiding the panel with the eye keeps it
-            var value by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "number/${decision.id.value}") { mutableStateOf(min) }
+            val asked = cast.asked(decision)
+            var value by androidx.compose.runtime.saveable.rememberSaveable(asked.value, key = "number/${asked.value}") { mutableStateOf(min) }
             KeptInput("${(decision as? Decision.Announce)?.name ?: "number"} of ${decision.id.value}", value)
-            // STK-052: a value in a gap of what can be paid greys Cast too
-            val payable = (max == null || max >= min) && cast.payable(decision, value)
+            // STK-052: a value in a gap of what can be paid greys Cast too; STK-055: so does one set before a new board left less to pay with
+            val payable = value >= min && (max == null || value <= max) && cast.payable(decision, value)
             Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
                 Stepper(value, min, max?.coerceAtLeast(min)) { value = it; cast.preview(decision, it) }
                 if (!payable) Text("It can't be paid now.", fontSize = 11.sp, color = Color(0xff4b5a5f))
@@ -575,7 +579,8 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
             // Pre-filled with the engine's suggestion when it has one (combat damage: lethal to each in turn, I-D29)
             val suggested = decision.suggested.associate { it.target to it.amount }
             // STK-176: each target's share in [Decision.Divide.among]'s order, saved, so hiding the panel with the eye keeps them
-            var amounts by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "divide/${decision.id.value}") {
+            val asked = cast.asked(decision)
+            var amounts by androidx.compose.runtime.saveable.rememberSaveable(asked.value, key = "divide/${asked.value}") {
                 mutableStateOf(decision.among.map { suggested[it] ?: decision.minEach }) }
             val shares = decision.among.zip(amounts).toMap()
             KeptInput("division of ${decision.id.value}", shares)
@@ -652,7 +657,14 @@ private fun ListedSection(cast: FlowQuestions, flow: FlowQuestions, play: TableB
 @Composable
 private fun ModesSection(cast: FlowQuestions, decision: Decision.Modes) {
     // STK-176: saved, so hiding the panel with the eye keeps them
-    var chosen by androidx.compose.runtime.saveable.rememberSaveable(decision.id.toString(), key = "modes/${decision.id.value}") { mutableStateOf(listOf<Int>()) }
+    val asked = cast.asked(decision)
+    var tapped by androidx.compose.runtime.saveable.rememberSaveable(asked.value, key = "modes/${asked.value}") { mutableStateOf(listOf<Int>()) }
+    // STK-055: a mode a new board no longer allows is no longer chosen
+    val open = decision.options.filter { it.available }.map { it.index }
+    fun chosenNow() = tapped.filter { it in open }
+    val chosen = chosenNow()
+    fun toggle(mode: Int) { chosenNow().let { now -> tapped = if (mode in now) now - mode else now + mode } }
+    fun add(mode: Int) { chosenNow().let { now -> if (now.size < decision.max) tapped = now + mode } }
     KeptInput("modes chosen of ${decision.id.value}", chosen)
     val pawprints = chosen.sumOf { i -> decision.options.firstOrNull { it.index == i }?.pawprints ?: 0 }
     val overLimit = decision.pawprintLimit?.let { pawprints > it } == true
@@ -660,27 +672,26 @@ private fun ModesSection(cast: FlowQuestions, decision: Decision.Modes) {
     // WEB-032: 1–9 tap the Nth mode, as a tap on its chip does
     NumberedOptions(decision.options.map { mode -> {
         if (!mode.available) Unit
-        else if (decision.repeatable) { if (chosen.size < decision.max) chosen = chosen + mode.index }
+        else if (decision.repeatable) add(mode.index)
         else if (decision.max == 1) cast.answer(Answer.Modes(listOf(mode.index)))
-        else chosen = if (mode.index in chosen) chosen - mode.index else chosen + mode.index
+        else toggle(mode.index)
     } })
     Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
         if (decision.repeatable) {
             for (mode in decision.options) {
                 val count = chosen.count { it == mode.index }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    FilterChip(count > 0, { if (chosen.size < decision.max) chosen = chosen + mode.index },
+                    FilterChip(count > 0, { add(mode.index) },
                         modifier = Modifier.weight(1f), enabled = mode.available, leadingIcon = { ModeMark(count > 0) },
                         label = { ModeLabel(mode, count) })
                     if (count > 0) TipIconButton(Icons.Outlined.Remove, "Choose one fewer: ${modeText(mode)}") {
-                        chosen = chosen.toMutableList().also { it.removeAt(it.lastIndexOf(mode.index)) }
+                        tapped = chosenNow().toMutableList().also { now -> now.lastIndexOf(mode.index).let { if (it >= 0) now.removeAt(it) } }
                     }
                 }
             }
         } else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (mode in decision.options) FilterChip(mode.index in chosen, {
-                if (decision.max == 1) cast.answer(Answer.Modes(listOf(mode.index)))
-                else chosen = if (mode.index in chosen) chosen - mode.index else chosen + mode.index
+                if (decision.max == 1) cast.answer(Answer.Modes(listOf(mode.index))) else toggle(mode.index)
             }, enabled = mode.available, leadingIcon = { ModeMark(mode.index in chosen) }, label = { ModeLabel(mode, 0) })
         }
         decision.pawprintLimit?.let { limit ->
@@ -689,9 +700,9 @@ private fun ModesSection(cast: FlowQuestions, decision: Decision.Modes) {
         if (decision.max != 1) {
             val fits = chosen.size in decision.min..decision.max && !overLimit
             if (decision.repeatable) DockButtons {
-                ChoiceButton("Clear", Icons.Outlined.ClearAll, enabled = chosen.isNotEmpty()) { chosen = emptyList() }
-                ChoiceOk(decision, fits) { cast.answer(Answer.Modes(chosen)) }
-            } else OkRow(decision, fits) { cast.answer(Answer.Modes(chosen)) }
+                ChoiceButton("Clear", Icons.Outlined.ClearAll, enabled = chosen.isNotEmpty()) { tapped = emptyList() }
+                ChoiceOk(decision, fits) { cast.answer(Answer.Modes(chosenNow())) }
+            } else OkRow(decision, fits) { cast.answer(Answer.Modes(chosenNow())) }
         }
     }
 }
@@ -704,10 +715,17 @@ private fun ModesSection(cast: FlowQuestions, decision: Decision.Modes) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColorsSection(cast: FlowQuestions, decision: Decision.ChooseColors) {
-    var chosen by remember(decision.id) { mutableStateOf(listOf<arcanum.api.Color>()) }
+    // STK-176: their places in [Decision.ChooseColors.among], saved, so hiding the panel with the eye keeps them
+    val asked = cast.asked(decision)
+    var picked by androidx.compose.runtime.saveable.rememberSaveable(asked.value, key = "colors/${asked.value}") { mutableStateOf(listOf<Int>()) }
+    fun chosenNow() = picked.mapNotNull { decision.among.getOrNull(it) }
+    val chosen = chosenNow()
+    fun said() = chosenNow().joinToString { it.symbol.toString() }
+    KeptInput("colours chosen of ${decision.id.value}", "[${said()}]")
     fun toggle(color: arcanum.api.Color) {
-        chosen = if (color in chosen) chosen - color else chosen + color
-        AppLog.info("decision", "Colours of ${decision.id.value} (${decision.min} to ${decision.max}): ${chosen.joinToString { it.symbol.toString() }}")
+        val place = decision.among.indexOf(color)
+        picked = if (place in picked) picked - place else picked + place
+        AppLog.info("decision", "Colours of ${decision.id.value} (${decision.min} to ${decision.max}): ${said()}")
     }
     NumberedOptions(decision.among.map { color -> { toggle(color) } })
     Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
@@ -719,7 +737,7 @@ private fun ColorsSection(cast: FlowQuestions, decision: Decision.ChooseColors) 
                 }
             }, trailingIcon = { ModeMark(color in chosen) }, label = { Text(colorName(color.symbol)) })
         }
-        OkRow(decision, chosen.size in decision.min..decision.max) { cast.answer(Answer.Colors(chosen)) }
+        OkRow(decision, chosen.size in decision.min..decision.max) { cast.answer(Answer.Colors(chosenNow())) }
     }
 }
 

@@ -47,8 +47,9 @@ sealed interface CastOp {
     @Serializable @SerialName("begin") data class Begin(val cardId: String, val input: Input, val autotap: Boolean = true) : CastOp
     /** A hand card's panel's way [way] with the extras [times] (ZON-080, ZON-082), on the board named. */
     @Serializable @SerialName("hand-choice") data class HandChoice(val way: Int, val times: List<Int>, val choices: CastChoices) : CastOp
-    /** The open question answered, an earlier one changed or opened again, or another way ([CastChange]). */
-    @Serializable @SerialName("update") data class Update(val change: CastChange, val choices: CastChoices) : CastOp
+    /** The open question answered, an earlier one changed or opened again, or another way ([CastChange]). [stops]: with only the payment
+     * left the panel shows it and waits for Cast (STK-023: a tap in a raised hand card's panel), else the cast goes out. */
+    @Serializable @SerialName("update") data class Update(val change: CastChange, val choices: CastChoices, val stops: Boolean = false) : CastOp
     /** STK-024: a source tapped (or a chip) whose uses are [ways]; [belongs] tells the payment's uses of it. */
     @Serializable @SerialName("tap") data class Tap(val ways: List<ManaUse>, val belongs: ManaBelongs, val what: String,
         val current: List<ManaUse>, val taps: ManaTapsWire, val autotap: Boolean) : CastOp
@@ -104,9 +105,9 @@ data class ManaTapsWire(val tapped: List<ManaUse> = emptyList(), val chosen: Lis
 
 /** Castability §3 ([arcanum.engine.Selection]) as it crosses. */
 @Serializable
-data class SelectionWire(val candidates: List<TargetRef>, val done: Boolean) {
-    fun selection() = arcanum.engine.Selection(candidates, done)
-    companion object { fun of(s: arcanum.engine.Selection) = SelectionWire(s.candidates, s.done) }
+data class SelectionWire(val candidates: List<TargetRef>, val done: Boolean, val unpayable: List<TargetRef> = emptyList()) {
+    fun selection() = arcanum.engine.Selection(candidates, done, unpayable)
+    companion object { fun of(s: arcanum.engine.Selection) = SelectionWire(s.candidates, s.done, s.unpayable) }
 }
 
 /** STK-023: the most an announced number ([decision]) may be so that the cast can still be paid, and the values known not

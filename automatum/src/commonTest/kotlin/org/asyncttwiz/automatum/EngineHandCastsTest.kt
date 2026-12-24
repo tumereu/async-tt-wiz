@@ -8,6 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -297,6 +298,26 @@ class EngineHandCastsTest {
         assertTrue(chips.chips.single().affordable)
         assertEquals(mountains.toSet(), chips.chips.single().sources)
         assertEquals(mountains.toSet(), chips.sources)
+    }
+
+    // TBL-212, ZON-112, CR 305.1, 307.1, 602.2b (review 2026-12-24): a greyed chip carries why it can't be used, as the card menu says it: a
+    // land's play and a sorcery in the other player's turn their timing, an ability its missing mana; a sorcery that only lacks its
+    // mana has no reason of its own; the card's own reason is its first chip's, once nothing of it can be done
+    @Test fun aGreyedChipCarriesWhyItCantBeUsed() {
+        val cards = arcanum.engine.cards.Cards
+        table.put(alice, Zone.Battlefield, "Mountain")
+        val (musing) = table.put(alice, Zone.Hand, cards.invent("Ember Musing", "{3}{R}", "Sorcery", "Draw two cards.\nCycling {1}"))
+        val (flats) = table.put(alice, Zone.Hand, cards.invent("Ash Flats", null, "Land", "{T}: Add {R}.\nCycling {2}"))
+        fun why(card: String) = assertNotNull(chips(card)).chips.map { it.refused?.refusal }
+        assertEquals(listOf(null, null), why(musing))
+        assertEquals(listOf(null, CardPlay.Refusal.Mana), why(flats))
+        table.active = table.bob
+        assertEquals(listOf(CardPlay.Refusal.Timing, null), why(musing))
+        assertEquals(listOf<CardPlay.Refusal?>(CardPlay.Refusal.Timing, CardPlay.Refusal.Mana), why(flats))
+        assertNull(assertNotNull(chips(musing)).refused, "it can be cycled")
+        assertEquals(CardPlay.Refusal.Timing, assertNotNull(chips(flats)).refused?.refusal)
+        table.priority = table.bob
+        assertEquals(List<CardPlay.Refusal?>(2) { CardPlay.Refusal.Priority(table.bob) }, why(musing))
     }
 
     // ZON-079, ZON-102 (owner 2026-11-07): a greyed way beside the regular cast is no choice (the raised card's tap casts it); a card

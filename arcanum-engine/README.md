@@ -21,7 +21,7 @@ CastScreen.finishable(state): Boolean // whether the open cast or activation can
 CastScreen.finishableWith(state, answer): Boolean // finishable once answer is given to the open decision
 CastScreen.anyReduction(state): Boolean // whether a reduction may come to apply to the open cast as its choices are made (what it costs needn't rise with X then)
 CastScreen.announcedMayPay(state, value): Boolean // false: proof that this X and every larger one can't be paid, even at the most every reduction could take
-CastScreen.selection(state, picked): Selection // the candidates that may be picked with these picked, and whether these are a finished selection, a total reached (CR 601.2c, 601.2f, 701.59a)
+CastScreen.selection(state, picked): Selection // the candidates that may be picked with these picked, those only their cost leaves out, and whether these are a finished selection, a total reached (CR 601.2c, 601.2f, 701.59a)
 CastScreen.castCosts(state): CastCosts // the smallest cost among the ways through the open choices, whether there can be others, Autotap's sources for it, the way to it
 CastScreen.fillPayment(state, pinned, removed, exact): List<ManaUse> // the open payment around a player's picks: pinned sources stay (their colour free), exact uses stay as given, removed aren't used, Autotap's order fills in the rest
 CastScreen.refusal(state, input[, view]): String?    // why perform refuses a land play, cast or activation at once, without performing it

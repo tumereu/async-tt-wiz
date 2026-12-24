@@ -434,7 +434,8 @@ object EngineConsequences {
             when (item) {
                 is Group.Triggered -> { list(item.names); plain(" triggered") }
                 is Group.Left -> {
-                    list(item.names)
+                    // HIS-062, CR 401.4 (push review 2026-12-24): a library's owner doesn't reveal the order cards went into it: by name, not as they moved
+                    list(if (item.to == Zone.Library) item.names.sortedBy { it.text } else item.names)
                     val many = item.names.size > 1
                     when (item.to) {
                         Zone.Graveyard -> plain(" died")
@@ -506,8 +507,8 @@ object EngineConsequences {
 
     private fun signed(n: Int) = if (n < 0) "$n" else "+$n"
 
-    /** Its controller on the battlefield or the Stack, else its owner (CR 108.4a). */
-    private val GameObject.ctl: PlayerId get() = controller ?: owner
+    /** Its controller on the battlefield or the Stack, who may have gained control of it since it came there (CR 613.1b), else its owner (CR 108.4a). */
+    private val GameObject.ctl: PlayerId get() = heldBy
 
     /** Names what an event's changes are about as [viewer] may see them. */
     private class Reader(val changes: List<Change>, val state: GameState?, val viewer: String, val names: Map<String, String>,
@@ -554,7 +555,7 @@ object EngineConsequences {
         /** A permanent leaving the battlefield in [m]: by its name, in its controller's colour; a face-down one the viewer
          * couldn't see and that stays hidden where it went as "Bob's face-down creature". */
         fun leaving(m: Move): Named {
-            val controller = m.before.ctl
+            val controller = m.seen?.controller ?: m.before.ctl
             val revealed = !m.before.faceDown || controller.value == viewer ||
                 (m.to in setOf(Zone.Graveyard, Zone.Exile, Zone.Stack) && !m.after.faceDown) || (m.to == Zone.Hand && m.after.owner.value == viewer)
             val name = seenName(m)?.takeIf { revealed }
@@ -597,7 +598,7 @@ object EngineConsequences {
         private fun movedFrom(id: ObjectId): GameObject? = changes.asSequence().filterIsInstance<Change.ZoneChange>()
             .flatMap { it.moves }.firstOrNull { it.before.id == id }?.before
 
-        private fun controllerOf(id: ObjectId): PlayerId? = state?.objects?.get(id)?.controller ?: movedFrom(id)?.controller
+        private fun controllerOf(id: ObjectId): PlayerId? = (state?.objects?.get(id)?.takeIf { it.controller != null } ?: movedFrom(id)?.takeIf { it.controller != null })?.ctl
             ?: state?.let { arcanum.engine.Inspect.lastKnown(it, id) }?.let { it.controller ?: it.owner } ?: departed[id]?.obj?.ctl
 
         /**

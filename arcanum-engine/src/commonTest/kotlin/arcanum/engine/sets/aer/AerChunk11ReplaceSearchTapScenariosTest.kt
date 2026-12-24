@@ -73,6 +73,8 @@ class AerChunk11ReplaceSearchTapScenariosTest {
     private val lesson = Cards.invent("Aer11 Lesson", "{1}{U}", "Sorcery", "Draw a card.")
     private val elfCall = Cards.invent("Aer11 Elf Call", "{G}", "Sorcery", "Create a 1/1 green Elf Warrior creature token.")
     private val twinning = Cards.invent("Aer11 Twinning", "{U}", "Sorcery", "Create a token that's a copy of target creature you control.")
+    private val mentor = Cards.invent("Aer11 Splice Mentor", "{2}{G}{U}", "Creature — Elf Wizard",
+        "Each other creature you control enters with a number of additional +1/+1 counters on it equal to this creature's power and as a Mutant in addition to its other types.", "2/4")
     private val muster = Cards.invent("Aer11 Grave Muster", "{4}{W}{W}", "Sorcery", "Return all creature cards from your graveyard to the battlefield.")
 
     private val p1p1 = CounterKind.PowerToughness(1, 1)
@@ -188,6 +190,27 @@ class AerChunk11ReplaceSearchTapScenariosTest {
         expect {
             tokens(impostor).map { CardRef(it, "a copy").counters(p1p1) }.sorted() shouldBe listOf(0, 1)
             card(impostor, 0).counters(p1p1) shouldBe 0
+        }
+    }
+
+    // CR 614.12, 616.1f: the Mentor makes the Cub and the Elf token Mutants as they enter, so the Impostor that named Mutant adds its counter to the
+    // Mentor's two
+    @Test
+    fun creaturesEnteringAsMutantsGetTheMutantNamingImpostorsCounter() = scenario {
+        alice.battlefield("Forest", "Forest")
+        alice.hand(impostor, mentor, cub, elfCall)
+        alice.casts(impostor)
+        allPass()
+        names("Mutant")
+        listOf(mentor, cub, elfCall).forEach {
+            alice.castsWithoutCosts(it)
+            resolve()
+        }
+        expect {
+            mentor.counters(p1p1) shouldBe 0
+            cub.counters(p1p1) shouldBe 3
+            "Elf Warrior Token".counters(p1p1) shouldBe 3
+            "Elf Warrior Token".subtypes.toSet() shouldBe setOf(Subtype("Elf"), Subtype("Warrior"), Subtype("Mutant"))
         }
     }
 

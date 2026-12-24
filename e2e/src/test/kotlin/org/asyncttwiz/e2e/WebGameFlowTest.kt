@@ -163,7 +163,8 @@ class WebGameFlowTest : E2e() {
                 // (the panel moves to its place as it opens: "+" is clicked once it stands still)
                 web.click(web.settledBox(web.control("One more")))
                 waitUntil("X at 1 in Alice's browser") { web.shows("div[role=button][aria-label='Value 1']") }
-                fun payer() = web.label("div[aria-label^='Pays {R}: ']")?.removePrefix("Pays {R}: ")
+                // (the chip names its card as the card's own label does: "Ember Shard, owner …, untapped, …")
+                fun payer() = web.label("div[aria-label^='Pays {R}: ']")?.removePrefix("Pays {R}: ")?.substringBefore(", owner ")
                 waitUntil("what pays X = 1 in Alice's browser") { payer() != null }
                 val first = payer()
                 val other = if (first == "Mountain") "Ember Shard" else "Mountain"

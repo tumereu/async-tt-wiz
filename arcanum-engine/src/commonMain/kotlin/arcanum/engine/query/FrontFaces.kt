@@ -6,6 +6,8 @@ import arcanum.api.Mechanic
 import arcanum.api.Zone
 import arcanum.engine.state.GameObject
 import arcanum.engine.state.GameState
+import arcanum.engine.state.faceParts
+import arcanum.engine.state.mergedBelow
 
 /** The mana value of objects that show a back face (CR 202.3b-c). */
 internal object FrontFaces {

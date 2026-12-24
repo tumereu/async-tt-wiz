@@ -139,7 +139,9 @@ class EmnChunk09FightMeldMillProwessScenariosTest {
     private val colossus = Cards.invent("Moorfen Colossus", "{10}", "Creature — Golem", "", "10/10")
     private val sevenDrop = Cards.invent("Moorfen Behemoth", "{7}", "Creature — Golem", "", "7/7")
     private val cull = Cards.invent("Moorfen Cull", "{W}", "Instant", "Destroy target creature.")
-    private val tally = Cards.invent("Moorfen Tally", "{2}{W}", "Enchantment", "Whenever a creature you control dies, you gain life equal to its mana value.")
+    private val tally = Cards.invent("Moorfen Tally", "{2}{W}", "Enchantment", """
+        Whenever a nontoken creature you control dies, mill two cards. Then return a creature card with lesser mana value than the creature that died from your graveyard to your hand.
+    """)
     private val zombieToken = "Zombie Token"
     private val horror = "Eldrazi Horror Token"
     /** A token copy of [scavengers]: it has only the front face. */
@@ -684,12 +686,14 @@ class EmnChunk09FightMeldMillProwessScenariosTest {
     fun aDeathTriggerReadsTheFrontFacesManaValue() = scenario {
         alice.battlefield(aldric, tally, "Plains")
         backFaceUp(aldric)
+        alice.graveyard(bear)
+        alice.library("Island", "Island", "Island")
         alice.hand(cull)
         alice.casts(cull, target = aldric)
         resolveAll()
         expect {
             alice.graveyard has aldric
-            alice.life shouldBe 25
+            alice.hand has bear
         }
     }
 

@@ -27,7 +27,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - A delayed trigger made by a triggered ability ("return it at the beginning of the next end step") has its own event:
   bind the outer event's object first (`Step.Bind(EventObject(After), "<name>")`) and use `Bound` inside (CR 603.7c);
   a step-begins delayed trigger does it itself (`Sentences.delayedEventReferences`: the target named before, else a
-  `Step.Bind` of the event role), so a rule reading it needs no own bind.
+  `Step.Bind` of the event role), so a rule reading it needs no own bind. An "if" right after its event ("at the
+  beginning of the next end step, if those cards remain exiled") is `CreateDelayedTrigger.interveningIf` (CR 603.4).
 - "[A], then [B]" where A moves a target to exile, graveyard or battlefield binds the moved object (`Sentences.
   movedTargetThen`): "it"/"that card" in B is it (CR 400.7j). "Its mana value" after "you may put target ... If you do"
   is the target (CR 608.2h).
@@ -80,6 +81,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   controller, `ControllerOf(EventObject(Source))`, not the event's player.
 - "If you don't ..."/"If they do ..."/"you may play that card" after an optional action needs that action recorded: make
   it `Step.Pay(mandatory = false, bind = ...)` (or a bound May), never a bare May the later sentence can't see (CR 608.2c).
+  "Target opponent may have this deal N damage to them. If they don't, ..." is a `Step.Pay` with that player as payer,
+  done once the damage is proposed, prevented or not (CR 118.12 checks the choice, not what happened).
 - "this card from your graveyard" in an ability whose trigger or cost puts it there (dies, put into a graveyard from
   anywhere, discard, sacrifice) works outside the graveyard (CR 113.6m) and means the new object
   (`selfAfterInGraveyard`, CR 400.7); a leaves-the-battlefield trigger stays graveyard-only.
@@ -119,6 +122,8 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Ability-word patterns accept digits ("Descend 4 — ..."); "<player> <keyword action>s" = `ForEach` over that player.
 - A trigger with several events ("when you cycle this card or cycle another card") works in each event's own zone
   (`Functioning.eventZones`, CR 113.6): the self event from hand or stack, the other object's only on the battlefield.
+  When each event is about another object, "it"/"that creature" is a role all of them have (`Sentences.sharedRole`:
+  `Object` for "enters or dies" and "enters or is turned face up", CR 603.2); with an event of this object it is this.
 - A cost that exiles the card from the graveyard, or a graveyard-return activated ability, needs no `functionsIn`;
   "When you cast this spell" reads with `functionsIn = null`.
 - Number words: `Numbers.WORD_PATTERN` (a..twenty), never a hand-written "one|two|..." list. Any additional cost that
@@ -130,8 +135,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - "enchanted player" = `Players.AttachedTo(Objects.Self)`; "Curses attached to you" = `ObjectFilter.Attached(toPlayers =
   ...)`. "<cost part choosing one object> and pay its mana cost" = `CostPart.ManaCostOf(Bound)`; a token's text naming
   the card that made it = `Objects.Creator`, kept by copies (CR 201.5a).
-- Slot names: one target card is `card`, "up to two target creature cards" is `cards`; a second "target creature" is
-  `second creature`; "and/or" slots take the last noun ("artifacts"); "creature or planeswalker you don't control" is
+- Slot names: one target card is `card`, "up to two target creature cards" is `cards`; a second and third "target
+  creature" are `second creature`, `third creature`, without `distinctFrom` (one creature may be each, CR 115.3);
+  "and/or" slots take the last noun ("artifacts"); "creature or planeswalker you don't control" is
   `permanent`; "player or planeswalker" is `TargetKind.Either(planeswalker, PlayerFilter.Any)`.
 - "you don't control" = `ControlledBy(PlayerFilter.Not(You))`; "that player controls" in a trigger = `ControlledBy(
   PlayerFilter.Is(Players.EventPlayer))`, in a spell or activated ability the chosen or targeted player (no event, CR
@@ -248,8 +254,10 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   = `ObjectFilter.CommanderOf(You)` (matches nothing: no commanders).
 
 ## Engine scenarios
-- All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`) comes before the first move; afterwards only
-  `move(name, zone)`, which fires no triggers: kill a creature with a damage spell to see a dies trigger.
+- All setup (`battlefield`, `hand`, `library`, `life`, `turn`, `attach`, `effect`, `put`) comes before the first move;
+  afterwards only `move(name, zone)`, which fires no triggers: kill a creature with a damage spell to see a dies trigger.
+  Face-down in exile: `put(alice, listOf(x), Zone.Exile, faceDown = true)`; another player's permanent: `effect(carol,
+  Mechanic.ControlledBy(Players.You), on = listOf(x), duration = Duration.Indefinitely)`.
 - `turn(step = Upkeep)` or `turn(step = End)` fires none of that step's triggers: start in `PrecombatMain` and
   `advanceTo(Upkeep, turn = n)` / `advanceTo(TurnStep.End)`. "In your opening hand": `table(cards(...))` + `startGame`. Going past
   turn 1 needs a library for each player who draws (an empty library loses the game).
@@ -268,14 +276,17 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   condition, or a cost with no object to sacrifice or discard; the refused cast or activation can leave its `Targets` or
   `ManaPayment` open, so test one refusal per scenario. A cost reduction shows in the lands tapped after the cast. Casting for a cost without X answers X = 0 by
   itself (CR 107.3b): no `x`. Test a target limit through `decision<Decision.Targets>().max`, not by over-supplying targets.
-- Auto-answers: a cast's lone legal target, a lone sacrifice or discard choice, a scry of a one-card library and a cast
-  with one possible payment ask nothing; add a second option to test the decision. An activated ability's targets and a
-  trigger's "up to one" slot are asked even with one option: `Answer.Targets(decision<Decision.Targets>().options)`.
+- Auto-answers: a cast's or a trigger's lone legal target (a trigger's May is then pending: `playOut(picks)`), a lone
+  sacrifice or discard choice, a scry of a one-card library and a cast with one possible payment ask nothing; add a
+  second option to test the decision. An activated ability's targets and a trigger's "up to one" slot are asked even
+  with one option: `Answer.Targets(decision<Decision.Targets>().options)`. An "up to N" slot with no legal target asks
+  nothing and `casts(target = x)` drops an illegal x silently: test a filter with a legal card beside it.
   A `Choice.Objects` with fewer cards available than its minimum takes them all without asking (CR 609.3).
   Searches always ask `chooses(...)`. A "library and/or graveyard" search first asks `ChooseOption` with lowercase labels: `playOut(..., options = listOf("graveyard"))`. An optional "you may pay" asks `YesNo`, then `ManaPayment` even for one land.
 - A trigger with targets or a "may": `resolveAll()` after the cast, then `Answer.Targets`, `allPass()`, then
   `Answer.YesNo`; an empty optional slot is `Answer.Targets(emptyList())`. `resolve()` resolves one item, to act before a
-  trigger resolves. Modes of a triggered ability with no legal target are unavailable (CR 700.2b).
+  trigger resolves. Modes of a triggered ability with no legal target are unavailable (CR 700.2b). Two triggers at once
+  ask `Decision.OrderTriggers` before any target, even when one will have no legal target (CR 603.3b, 603.3d).
   Casting several chosen cards asks "Order to cast" (`chooses(a, b)` again); several copies ask "Choose the next card" with
   ids no name shows: answer `ChooseObjects` with `options.first()`. Answering a cast's `Targets` or `Division` by hand leaves its `ManaPayment` open: finish with `playOut()`. Which ways a card can be
   cast now (free casts, permissions): `Engine.options(state, p.id).filterIsInstance<Input.Cast>()` lists payable ones.

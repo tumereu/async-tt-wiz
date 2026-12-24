@@ -78,6 +78,15 @@ class ChoiceWindowTest {
         assertEquals(emptyMap(), ChoiceWindow(room, TableBounds(0f, 110f, 400f, 490f)).counts(card("a", 50f, 500f)))
     }
 
+    // TBL-250, TBL-168: on the desktop table the glow is drawn as much larger as its panels are, and reaches as much deeper
+    @Test fun aLargerGlowReachesDeeperAndNeedsItsRoom() {
+        val panel = TableBounds(0f, 130f, 400f, 470f)
+        val under = listOf(card("a", 50f, 500f))
+        assertEquals(1f, ChoiceWindow(room, panel).glows(under).single().scale)
+        assertEquals(emptyList(), ChoiceWindow(room, panel, scale = DesktopTable.UI_SCALE).glows(under), "30 dp above the panel are too few")
+        assertEquals(DesktopTable.UI_SCALE, ChoiceWindow(room, panel.copy(y = 135f), scale = DesktopTable.UI_SCALE).glows(under).single().scale)
+    }
+
     /** Both players' two lands and three creatures, at the left of their rows, on the real table's layout; in landscape zoomed out to show
      * every row. */
     private val table = LiveTableFixture.play(hand = 3)

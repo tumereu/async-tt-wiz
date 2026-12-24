@@ -78,10 +78,11 @@ private fun SideGlow(side: WindowSide, glow: BorderGlow?) {
     val last = remember { arrayOfNulls<BorderGlow>(1) }
     if (glow != null) last[0] = glow
     val shown = last[0]?.takeIf { glow != null || visible } ?: return
-    Canvas(Modifier.fillMaxSize()) { for (line in shown.lines) borderGlow(side, line, level.value) }
+    val scale = shown.scale
+    Canvas(Modifier.fillMaxSize()) { for (line in shown.lines) borderGlow(side, line, level.value, scale) }
     Text("+${shown.count}", Modifier.layout { measurable, constraints ->
         val pill = measurable.measure(Constraints())
-        val x = shown.badge.x.dp.toPx(); val y = shown.badge.y.dp.toPx(); val off = BADGE_OFF.dp.toPx()
+        val x = shown.badge.x.dp.toPx(); val y = shown.badge.y.dp.toPx(); val off = BADGE_OFF.dp.toPx() * scale
         layout(constraints.maxWidth, constraints.maxHeight) {
             pill.place(when (side) {
                 WindowSide.Left -> x + off
@@ -95,17 +96,17 @@ private fun SideGlow(side: WindowSide, glow: BorderGlow?) {
         }
     }.graphicsLayer { alpha = level.value }.testTag(hiddenChoicesTag(side))
         .semantics { contentDescription = "${shown.count} ${if (shown.count == 1) "card" else "cards"} to pick out of view ${side.where}" }
-        .background(AutomatumViolet, CircleShape).border(1.dp, Color.White, CircleShape).padding(horizontal = 8.dp, vertical = 1.dp),
-        color = Color.White, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        .background(AutomatumViolet, CircleShape).border(1.dp, Color.White, CircleShape).padding(horizontal = 8.dp * scale, vertical = 1.dp * scale),
+        color = Color.White, fontSize = 13.sp * scale, lineHeight = 18.sp * scale, fontWeight = FontWeight.Bold, maxLines = 1)
 }
 
-/** How far (dp) the count lies from the border it is for. */
+/** How far (dp, × [BorderGlow.scale]) the count lies from the border it is for. */
 private const val BADGE_OFF = 5f
 
-/** A glow [level] strong along [line] of the window's border on [side], strongest on the border and gone [ChoiceWindow.GLOW_DEPTH] into the
- * window. */
-private fun DrawScope.borderGlow(side: WindowSide, line: TableBounds, level: Float) {
-    val deep = ChoiceWindow.GLOW_DEPTH.dp.toPx(); val edge = 2.dp.toPx()
+/** A glow [level] strong along [line] of the window's border on [side], strongest on the border and gone [ChoiceWindow.GLOW_DEPTH]
+ * (× [scale]) into the window. */
+private fun DrawScope.borderGlow(side: WindowSide, line: TableBounds, level: Float, scale: Float) {
+    val deep = ChoiceWindow.GLOW_DEPTH.dp.toPx() * scale; val edge = 2.dp.toPx() * scale
     val x = line.x.dp.toPx(); val y = line.y.dp.toPx(); val width = line.width.dp.toPx(); val height = line.height.dp.toPx()
     val near = AutomatumViolet.copy(alpha = .62f * level); val mid = AutomatumViolet.copy(alpha = .22f * level); val far = AutomatumViolet.copy(alpha = 0f)
     val out = arrayOf(0f to near, .45f to mid, 1f to far); val into = arrayOf(0f to far, .55f to mid, 1f to near)

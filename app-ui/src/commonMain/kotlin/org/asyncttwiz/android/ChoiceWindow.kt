@@ -35,19 +35,23 @@ fun TableScene.choicePlaces(picks: Set<String>): List<ChoicePlaces> {
 
 /**
  * TBL-250: the glow at one border of the window: [count] cards to pick lie out of view past it. It runs along [lines] (each a
- * stretch of the border, without width or height across it), its count by the middle of the longest, [badge].
+ * stretch of the border, without width or height across it), its count by the middle of the longest, [badge]. [scale]: how much
+ * larger than the phone's it is drawn ([ChoiceWindow]).
  */
-data class BorderGlow(val side: WindowSide, val count: Int, val lines: List<TableBounds>, val badge: TablePoint)
+data class BorderGlow(val side: WindowSide, val count: Int, val lines: List<TableBounds>, val badge: TablePoint, val scale: Float = 1f)
 
 /**
  * TBL-250, SYS-212 (owner, 2026-12-24): the battlefields' window: where on the table (dp) a battlefield card is in view. [bounds]:
  * the battlefields' room; [panel]: the Automatum panel or bar open over it (null while its eye hides it), whose top edge is the
  * window's bottom border where it stands; [covers]: what else always lies over the battlefields (the Stack, on the desktop table
  * the seat headers). [cardHeight]: a battlefield card's height now: a panel narrower than the window with less room than that
- * above it (a tall one in landscape) stands beside the window instead, its right edge the window's left border.
+ * above it (a tall one in landscape) stands beside the window instead, its right edge the window's left border. [scale]: how much
+ * larger than the phone's its glows are drawn (TBL-168: on the desktop table as much as the panels they stand by, WEB-019).
  */
 class ChoiceWindow(val bounds: TableBounds, val panel: TableBounds? = null, val covers: List<TableBounds> = emptyList(),
-    cardHeight: Float = 0f) {
+    cardHeight: Float = 0f, private val scale: Float = 1f) {
+    /** How deep the glow reaches into the window. */
+    private val depth = GLOW_DEPTH * scale
     /** The panel stands at the window's left, not under it. */
     private val beside = panel != null && panel.x <= bounds.x && panel.right < bounds.right && panel.y - bounds.y < cardHeight
     private val left = if (beside && panel != null) panel.right else bounds.x
@@ -111,7 +115,7 @@ class ChoiceWindow(val bounds: TableBounds, val panel: TableBounds? = null, val 
         val lines = by.keys.sorted().associateWith { clear(side, stretches[it]) }
         val badge = lines.getValue(lines.keys.maxBy { by.getValue(it) }).maxBy { maxOf(it.width, it.height) }.center
         val room = if (side == WindowSide.Top || side == WindowSide.Bottom) bottomAt(badge.x) - bounds.y else lines.values.flatten().maxOf { it.height }
-        if (room < GLOW_DEPTH) null else BorderGlow(side, cards.size, lines.values.flatten(), badge)
+        if (room < depth) null else BorderGlow(side, cards.size, lines.values.flatten(), badge, scale)
     }
 
     /** The stretches of the border on [side]. */
@@ -131,10 +135,10 @@ class ChoiceWindow(val bounds: TableBounds, val panel: TableBounds? = null, val 
         val across = side == WindowSide.Top || side == WindowSide.Bottom
         // As deep as the glow reaches into the window
         val band = when (side) {
-            WindowSide.Left -> line.copy(width = GLOW_DEPTH)
-            WindowSide.Right -> line.copy(x = line.x - GLOW_DEPTH, width = GLOW_DEPTH)
-            WindowSide.Top -> line.copy(height = GLOW_DEPTH)
-            WindowSide.Bottom -> line.copy(y = line.y - GLOW_DEPTH, height = GLOW_DEPTH)
+            WindowSide.Left -> line.copy(width = depth)
+            WindowSide.Right -> line.copy(x = line.x - depth, width = depth)
+            WindowSide.Top -> line.copy(height = depth)
+            WindowSide.Bottom -> line.copy(y = line.y - depth, height = depth)
         }
         var parts = listOf(line)
         for (cover in covers) {
@@ -231,7 +235,7 @@ class ChoiceWindow(val bounds: TableBounds, val panel: TableBounds? = null, val 
         const val MARGIN = 6f
         /** Pans whose cards show as much but for this much of one card count alike: the smaller is taken. */
         private const val SAME = .02f
-        /** TBL-250: how deep (dp) the glow reaches into the window from its border. */
+        /** TBL-250: how deep (dp, at the phone's size) the glow reaches into the window from its border. */
         const val GLOW_DEPTH = 26f
 
         /** The window of [scene] with [open] (where the open panels and bars not hidden with their eye stand) over it; null before
@@ -244,7 +248,8 @@ class ChoiceWindow(val bounds: TableBounds, val panel: TableBounds? = null, val 
             val bounds = TableBounds(room.x, clear.y, room.width, bottom - clear.y)
             val panel = open.minByOrNull { it.y }
             val covers = open.filter { it != panel } + listOfNotNull(scene.stackRegion) + scene.floats.map { it.first }
-            return ChoiceWindow(bounds, panel?.takeIf { it.intersection(bounds) != null }, covers.filter { it.intersection(bounds) != null }, scene.cardHeight)
+            return ChoiceWindow(bounds, panel?.takeIf { it.intersection(bounds) != null }, covers.filter { it.intersection(bounds) != null }, scene.cardHeight,
+                scale = if (scene.desktop) DesktopTable.UI_SCALE else 1f)
         }
     }
 }

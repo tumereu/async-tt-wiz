@@ -646,7 +646,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.AbilityOf -> matchesAbility(filter, id)
             is ObjectFilter.WasCast -> (facts(id)?.castFrom ?: prospectiveCastFrom(id))?.let { filter.from == null || it == filter.from } == true &&
                 // xln fixes: who cast it (CR 601.2a), the player about to when it is being cast
-                (filter.by?.let { by -> (facts(id)?.caster ?: prospectiveCastFrom(id)?.let { ctx.caster ?: ctx.you })?.let { matches(by, it) } == true } ?: true)
+                (filter.by?.let { by -> (casterOf(id) ?: prospectiveCastFrom(id)?.let { ctx.caster ?: ctx.you })?.let { matches(by, it) } == true } ?: true)
             // eoe: an alternative cost counts too ("a spell was warped this turn": cast for its warp cost, CR 702.185c)
             // dmu chunk 05: a spell being paid for, its optional costs chosen so far (on its provisional item)
             is ObjectFilter.WasPaid -> facts(id).let { f -> (f?.paid.orEmpty().ifEmpty { state.stackItems[id]?.cast?.paid.orEmpty() } + listOfNotNull(f?.alternative)) }
@@ -872,6 +872,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
     fun castFrom(id: ObjectId): arcanum.api.Zone? = facts(id)?.castFrom
 
     private fun copyFacts(id: ObjectId) = (state.stackItems[id] ?: ctx.stackItem?.takeIf { it.id == id })?.cast
+
+    /** xln fixes: the player who cast [id] (CR 601.2a), also once it has left (its last known information); null if it wasn't cast. */
+    private fun casterOf(id: ObjectId): PlayerId? = ownerOf(id)?.let { owner -> facts(id)?.caster(owner) }
 
     private fun counterList(id: ObjectId) = state.obj(id)?.counters ?: lki(id)?.counters
 
@@ -1392,7 +1395,7 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             val facts = facts(id) ?: return@any false
             val from = facts.castFrom ?: return@any false
             (condition.zone == null || from == condition.zone) &&
-                (condition.by?.let { by -> facts.caster?.let { matches(by, it) } == true } ?: true) &&
+                (condition.by?.let { by -> casterOf(id)?.let { matches(by, it) } == true } ?: true) &&
                 (condition.owner?.let { owner -> ownerOf(id)?.let { matches(owner, it) } == true } ?: true)
         }
         // dmr: "If you cast it any time a sorcery couldn't have been cast" (CR 307.1)

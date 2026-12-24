@@ -12,7 +12,7 @@ import kotlin.test.assertEquals
 
 /** XLN fixes: "if you cast it from your hand" asks who cast it and whose hand it was (CR 601.2a, 400.3). The invented names carry the
  * oracle texts of Wakening Sun's Avatar, a Myojin's divinity counter, a rebound sorcery, Thoughtsap Horror's cast from an opponent's
- * hand, a spell stolen on the Stack and "if that creature entered from a graveyard or you cast it from a graveyard". */
+ * hand, a spell stolen on the Stack, "if that creature entered from a graveyard or you cast it from a graveyard" and "if you cast it". */
 class XlnFixesScenariosTest {
     private val avatar = Cards.invent("Sunsear Avatar", "{5}{W}{W}{W}", "Creature — Dinosaur Avatar",
         "When this creature enters, if you cast it from your hand, destroy all non-Dinosaur creatures.", "7/7")
@@ -39,6 +39,8 @@ class XlnFixesScenariosTest {
     private val experimentation = Cards.invent("Wild Experimentation", "{3}{R}{G}", "Enchantment", "You can't play lands or cast spells from your hand.")
     private val magistrate = Cards.invent("Hushwarden Magistrate", "{1}{W}", "Creature — Human Wizard",
         "Your opponents can't cast spells from anywhere other than their hands.", "1/3")
+    private val courier = Cards.invent("Gleamtide Courier", "{3}{W}", "Creature — Human Cleric",
+        "When this creature enters, if you cast it, draw a card.", "2/2")
 
     /** Alice's Horror hits Bob; she casts Bob's card from his hand (3 players). */
     private fun arcanum.engine.scenario.Scenario.horrorCastsFromBobsHand(card: String) {
@@ -88,6 +90,34 @@ class XlnFixesScenariosTest {
             alice.battlefield has footman
             carol.battlefield has footman
         }
+    }
+
+    // CR 603.4, 601.2a: Alice cast Bob's card (from his hand), so "if you cast it" holds for her though Bob owns it: she draws. Its cast
+    // facts name her as its caster; a cast of one's own card names no one (its owner cast it), so it stores nothing more
+    @Test
+    fun aCardOfAnOpponentsYouCastIsOneYouCast() = scenario(players = 3) {
+        horrorCastsFromBobsHand(courier)
+        resolveAll()
+        expect {
+            courier.controller shouldBe alice.id
+            alice.library.size shouldBe 1
+        }
+        val facts = state.obj(card(courier))?.cast
+        assertEquals(alice.id, facts?.castBy)
+        assertEquals(alice.id, facts?.caster(bob.id))
+    }
+
+    @Test
+    fun aCardYouOwnAndCastNamesNoOtherCaster() = scenario(players = 3) {
+        alice.battlefield("Plains", "Plains", "Plains", "Plains")
+        alice.hand(courier)
+        alice.library("Island", "Island")
+        alice.casts(courier)
+        resolveAll()
+        expect { alice.library.size shouldBe 1 }
+        val facts = state.obj(card(courier))?.cast
+        assertEquals(null, facts?.castBy)
+        assertEquals(alice.id, facts?.caster(alice.id))
     }
 
     // CR 614.1c, 601.2a, 400.3: cast by Alice from her own hand, the Kami enters with its divinity counter; from Bob's hand it doesn't

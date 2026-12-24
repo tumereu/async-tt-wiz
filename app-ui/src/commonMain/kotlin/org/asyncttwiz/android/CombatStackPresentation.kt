@@ -113,7 +113,8 @@ object CombatStackPresentation {
         }
     }.toFloat() * fontSize * 1.06f
 
-    /** CMB-013 (owner playtest 2026-11-06): a target chip's height and text size (dp at zoom 1; it zooms with the band). */
+    /** CMB-013 (owner playtest 2026-11-06): a target chip's height and text size (dp at zoom 1; it zooms with the band); all of the
+     * chip's measures here are the phone's, the desktop table's chips are [DesktopTable.CHIPS] times as large (WEB-084). */
     const val CHIP_HEIGHT = 24f
     const val CHIP_FONT = 11f
     /** The most letters of a name a chip shows; a longer name is cut with "…" (holding the chip shows it whole). */
@@ -142,7 +143,7 @@ object CombatStackPresentation {
 
     /** Room for the chip with, when the target has one, the widest damage preview it can show (CMB-013, CMB-029), so the
      * lane never changes and nothing moves when the preview appears. */
-    fun laneWidth(lane: CombatLaneLabel) = 2 * lane.inset + chipWidth(lane.label, previewRoom(lane.value))
+    fun laneWidth(lane: CombatLaneLabel, chips: Float = 1f) = 2 * lane.inset + chipWidth(lane.label, previewRoom(lane.value)) * chips
 
     /** The widest text the chip may show after the name for [value] (CMB-013, owner gallery review 2026-11-07): a negative
      * result with a minus and as many digits as [value], at least two ("3 → −88", "20 → −88"), which also covers a
@@ -180,6 +181,9 @@ object CombatStackPresentation {
         /** CMB-028 (owner, 2026-11-08): the viewer declares attackers: the dashed slot for one more sits in the room each
          * lane with attackers keeps at its end (CMB-058), so choosing another target moves nothing. */
         attackerSlots: Boolean = false,
+        /** WEB-084: how much larger than the phone's the target chips are ([DesktopTable.CHIPS] on the desktop table), their row and
+         * the lanes' room for them with them. */
+        chips: Float = 1f,
         /** The board's point (its event), for the log of a combat copy left out ([drawable]). */
         head: String = ""): CombatGeometry {
         require(cardWidth > 0 && cardHeight >= cardWidth)
@@ -187,6 +191,7 @@ object CombatStackPresentation {
         val margin = cardGap(cardWidth)
         val padding = slotMargin(cardWidth)
         val rowHeight = cardHeight + margin * 2
+        val chipRow = CHIP_ROW * chips
         val cards = mutableListOf<OccurrenceDrawing>()
         val slots = mutableListOf<CombatSlot>()
         val targets = mutableListOf<CombatDropRegion>()
@@ -240,10 +245,10 @@ object CombatStackPresentation {
             val side = if (target == null) defender else board.containers.firstOrNull { it.id == targetCard?.containerId }?.accountId
             val lane = CombatLaneLabel(target, label, TableBounds(laneX, 0f, cardSpan, 0f),
                 artwork = avatar?.let { org.asyncttwiz.storage.ArtworkReference(it.scryfallId, it.face, "art_crop") },
-                accountId = defender.takeIf { target == null }, inset = laneLabelInset(cardWidth), value = value, side = side,
-                hidden = hidden)
+                fontSize = CHIP_FONT * chips, accountId = defender.takeIf { target == null }, inset = laneLabelInset(cardWidth),
+                value = value, side = side, hidden = hidden)
             // The chip (with its value and the damage preview) always fits its lane; wide lanes widen the area, which then pans.
-            val width = maxOf(cardSpan, laneWidth(lane))
+            val width = maxOf(cardSpan, laneWidth(lane, chips))
             // A lane wider than its pairs (for its chip) keeps them packed in its middle (CMB-008)
             for (pair in members) pairWidths[pair.id] = slotWidth(pair.blockers.size, pair.attackers.size, cardWidth)
             if (members.isNotEmpty()) lanePads[target] = (width - cardSpan) / 2
@@ -255,16 +260,16 @@ object CombatStackPresentation {
         // target, and each whole lane is one attacker drop (a creature dragged there is staged attacking its target)
         if (!open) {
             for (lane in lanes) targets += CombatDropRegion("New attacker pair attacking ${lane.label}",
-                TableBounds(lane.bounds.x, 0f, lane.bounds.width, CHIP_ROW),
+                TableBounds(lane.bounds.x, 0f, lane.bounds.width, chipRow),
                 CombatDestination(area.id, CombatRole.ATTACKER, pairGap = IdentityGap(area.pairs.lastOrNull()?.id, null),
                     attackTarget = lane.cardId), lane === lanes.first(), lane === lanes.last(),
-                TablePoint(lane.bounds.center.x, CHIP_ROW / 2), emptyLane = true)
-            return CombatGeometry(laneX, CHIP_ROW, emptyList(), emptyList(), targets,
-                lanes.map { headed(it.copy(bounds = it.bounds.copy(y = 0f, height = CHIP_ROW)), CHIP_PAD) },
-                emptyList(), CHIP_ROW, false)
+                TablePoint(lane.bounds.center.x, chipRow / 2), emptyLane = true)
+            return CombatGeometry(laneX, chipRow, emptyList(), emptyList(), targets,
+                lanes.map { headed(it.copy(bounds = it.bounds.copy(y = 0f, height = chipRow)), CHIP_PAD * chips, chips) },
+                emptyList(), chipRow, false)
         }
         // CMB-013 (owner gallery review 2026-11-06): the chips on top, each with its target's value on it
-        val labelHeight = CHIP_ROW
+        val labelHeight = chipRow
         // The defender's view mirrors the attacker's: attackers on top, blockers below, labels at the bottom.
         val mirrored = viewer.isNotEmpty() && CombatStackRules.defendingPlayer(board) == viewer
         val gap = arrowGap(cardHeight)
@@ -364,7 +369,7 @@ object CombatStackPresentation {
             lanes.map { lane ->
                 val top = if (mirrored) rowHeight * 2 + gap else 0f
                 // Mirrored, the chips sit at the very bottom (by the defender's battlefield)
-                headed(lane.copy(bounds = lane.bounds.copy(y = top, height = labelHeight)), top + CHIP_PAD)
+                headed(lane.copy(bounds = lane.bounds.copy(y = top, height = labelHeight)), top + CHIP_PAD * chips, chips)
             },
             laneDividers, labelHeight, mirrored, slots, TableBounds(0f, if (mirrored) rowHeight else labelHeight + rowHeight, x, gap))
     }
@@ -396,10 +401,10 @@ object CombatStackPresentation {
     @OptIn(kotlin.concurrent.atomics.ExperimentalAtomicApi::class)
     private val leftOut = kotlin.concurrent.atomics.AtomicReference<Set<String>>(emptySet())
 
-    /** [lane] with its chip (its name and value, CMB-013) centred in the lane at [chipY]. */
-    private fun headed(lane: CombatLaneLabel, chipY: Float): CombatLaneLabel {
-        val width = chipWidth(lane.label, lane.value)
-        return lane.copy(chip = TableBounds(lane.bounds.x + (lane.bounds.width - width) / 2, chipY, width, CHIP_HEIGHT))
+    /** [lane] with its chip (its name and value, CMB-013), [chips] times the phone's size, centred in the lane at [chipY]. */
+    private fun headed(lane: CombatLaneLabel, chipY: Float, chips: Float): CombatLaneLabel {
+        val width = chipWidth(lane.label, lane.value) * chips
+        return lane.copy(chip = TableBounds(lane.bounds.x + (lane.bounds.width - width) / 2, chipY, width, CHIP_HEIGHT * chips))
     }
 
     fun stack(board: BoardState, cardWidth: Float, cardHeight: Float): StackGeometry {

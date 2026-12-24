@@ -69,6 +69,7 @@ class InrTransformPart2ScenariosTest {
             {2}{B}: Exile target card from a graveyard. If it was a creature card, create a 2/2 black Zombie creature token.
         """.trimIndent(), colorIndicator = "B"))
     private val zap = Cards.invent("Dawnwatch Zap", "{R}", "Instant", "Dawnwatch Zap deals 1 damage to any target.")
+    private val turnabout = Cards.invent("Dawnwatch Turnabout", "{R}", "Instant", "Transform target creature you control.")
     private val bear = Cards.invent("Dawnwatch Bear", "{1}{G}", "Creature — Bear", "", "2/2")
     private val ox = Cards.invent("Dawnwatch Ox", "{3}{G}", "Creature — Ox", "", "2/4")
     private val stag = Cards.invent("Dawnwatch Stag", "{G}", "Creature — Elk", "", "1/1")
@@ -124,6 +125,39 @@ class InrTransformPart2ScenariosTest {
             alice.life shouldBe 20
             seraph.power shouldBe 6
         }
+    }
+
+    // CR 701.27g: two creatures dying make two delayed triggers; the first turns the Seraph over, the second doesn't turn it back
+    @Test
+    fun theSeraphTransformsOnceHoweverManyCreaturesDied() = scenario {
+        alice.battlefield(seraph, stag, bat, "Mountain", "Mountain")
+        alice.hand(zap, zap)
+        libraries()
+        alice.casts(zap, target = stag)
+        resolveAll()
+        alice.casts(zap, target = bat)
+        resolveAll()
+        advanceTo(TurnStep.Upkeep, turn = 2)
+        resolveAll()
+        assertEquals(1, face(seraph))
+        expect { bob.life shouldBe 17 }
+    }
+
+    // CR 701.27g: a delayed trigger counts from its creation: the Seraph transformed since then, so the upkeep doesn't turn it back
+    @Test
+    fun theSeraphTransformedMeanwhileStaysAsItIs() = scenario {
+        alice.battlefield(seraph, stag, "Mountain", "Mountain")
+        alice.hand(zap, turnabout)
+        libraries()
+        alice.casts(zap, target = stag)
+        resolveAll()
+        alice.casts(turnabout, target = seraph)
+        resolveAll()
+        assertEquals(1, face(seraph))
+        advanceTo(TurnStep.Upkeep, turn = 2)
+        resolveAll()
+        assertEquals(1, face(seraph))
+        expect { bob.life shouldBe 17 }
     }
 
     // CR 602.5b: "Activate only if you control five or more Vampires"; CR 613.4c: the back face's lord bonus

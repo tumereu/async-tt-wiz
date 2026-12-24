@@ -83,6 +83,10 @@ data class CombatChoices(
     val optional: Map<String, List<CombatCostShown>> = emptyMap(),
     /** CMB-038 (CR 702.22): the creatures that may attack with banding. */
     val banding: Set<String> = emptySet(),
+    /** CMB-107 (CR 508.1d, 509.1c): the creatures that must attack (or block) as effects on them say ("attacks each combat if able", goaded,
+     * "blocks each combat if able"), as far as they can without paying a cost. Where a restriction lets only some of them, all it could be. Not
+     * creatures needed only beside another one or by a requirement on the player or an attacker ("must be blocked if able"). */
+    val must: Set<String> = emptySet(),
 ) {
     companion object {
         val NONE = CombatChoices(null, attackers = false)
@@ -364,20 +368,26 @@ object CombatFlow {
                 val listed = declarations.filterIsInstance<Input.DeclareAttackers>()
                 val attacks = LinkedHashMap<String, MutableList<String?>>()
                 listed.flatMap { it.attacks }.distinct().forEach { a -> attacks.getOrPut(card(a.attacker)) { mutableListOf() } += lane(a.target) }
+                // Every declaration as small as the least one obeying the requirements obeys them too, by another choice of attackers
+                val least = listed.first().attacks
+                val must = if (least.isEmpty()) emptySet() else Engine.view(s).let { view ->
+                    listed.filter { it.attacks.size == least.size && CombatDeclarations.attackCosts(s, it.attacks, view).isEmpty() }.flatMap { it.attacks }
+                        .map { it.attacker }.filter { mustAttack(view, it) }.map(::card).toSet()
+                }
                 return attackExtras(call, p.id, CombatChoices(p.id.value, attackers = true, attacks = attacks,
-                    requiredAttacks = listed.first().attacks.map { LaneAttack(card(it.attacker), lane(it.target)) }))
+                    requiredAttacks = least.map { LaneAttack(card(it.attacker), lane(it.target)) }, must = must))
             }
             val listed = declarations.filterIsInstance<Input.DeclareBlockers>()
             val pairs = listed.flatMap { it.blocks }.distinct().toMutableList()
             // One more block on its own isn't listed when the attacker can't be blocked except by two or more (menace):
-            // each such pair is tried alone, and only a refusal that it can't block at all leaves it out
+            // each such pair is tried alone, and only a refusal for want of company leaves it in
             val view = Engine.view(s)
             val needCompany = s.combat?.attackers.orEmpty().map { it.id }.filter { a -> view[a]?.has { it is Mechanic.MinimumBlockers } == true }
             val creatures = s.battlefield.filter { (view[it]?.controller) == p.id }
             for (a in needCompany) for (b in creatures) {
                 if (pairs.any { it.blocker == b && it.attacker == a }) continue
                 val refused = refusal(s, Input.DeclareBlockers(p.id, listOf(Block(b, a))))
-                if (refused == null || "$b can't block $a" !in refused) pairs += Block(b, a)
+                if (refused == null || " can't be blocked except by " in refused) pairs += Block(b, a)
             }
             val blocks = LinkedHashMap<String, MutableList<String>>()
             pairs.forEach { b -> blocks.getOrPut(card(b.blocker)) { mutableListOf() } += card(b.attacker) }
@@ -389,11 +399,20 @@ object CombatFlow {
                     if (n > 1) card(b) to n else null
                 }
             }.toMap()
+            val least = listed.first().blocks
+            val must = if (least.isEmpty()) emptySet() else
+                listed.filter { it.blocks.size == least.size && CombatDeclarations.blockCosts(s, it.blocks, view).isEmpty() }.flatMap { it.blocks }
+                    .map { it.blocker }.filter { b -> view[b]?.has { it is Mechanic.MustBlock } == true }.map(::card).toSet()
             return CombatChoices(p.id.value, attackers = false, blocks = blocks,
-                requiredBlocks = listed.first().blocks.map { LaneBlock(card(it.blocker), card(it.attacker)) }, capacity = capacity)
+                requiredBlocks = least.map { LaneBlock(card(it.blocker), card(it.attacker)) }, capacity = capacity, must = must)
         }
         return CombatChoices.NONE
     }
+
+    /** Whether an effect on [creature] says it attacks if able (CR 508.1d), or it is goaded (CR 701.15b). */
+    private fun mustAttack(view: arcanum.engine.view.View, creature: ObjectId): Boolean = view[creature]?.let { v ->
+        v.has { it is Mechanic.MustAttack } || v.statuses.any { it is arcanum.engine.state.ObjectStatus.Goaded && it.by.isNotEmpty() }
+    } == true
 
     /**
      * The attacks and blocks ATW's lanes [area] hold (a client's draft of a declaration, or a combat declared by hand):
@@ -848,20 +867,28 @@ object CombatFlow {
         problem.message ?: "Not allowed"
     }
 
-    /** The engine's [message] for people: objects by name, players as "a player" or "you". */
+    /** TBL-212: the engine's [message] for people, one plain sentence: objects by name, no rule numbers, each player marked for the table to
+     * put their name there ([playersNamed]). */
     private fun reason(call: EngineRun, message: String): String {
         val s = call.working
         val view = Engine.view(s)
-        var text = message.removePrefix("Illegal attack: ").removePrefix("Illegal block: ")
+        var text = message.removePrefix("Illegal attack: ").removePrefix("Illegal block: ").replace(Regex(" \\(CR [^)]*\\)"), "")
         // TargetRef's own text first, then the objects inside it
         text = Regex("Object\\(id=([^)]+)\\)").replace(text) { it.groupValues[1] }
-        text = Regex("Player\\(id=([^)]+)\\)").replace(text) { "the defending player" }
+        text = Regex("Player\\(id=([^)]+)\\)").replace(text) { playerMark(it.groupValues[1]) }
         for (o in s.objects.keys.filterIsInstance<ObjectId.Card>()) {
             val shown = o.toString()
             if (shown in text) text = text.replace(shown, view[o]?.name ?: "a face-down creature")
         }
-        return text.replaceFirstChar { it.uppercase() }
+        return text.replaceFirstChar { it.uppercase() }.let { if (it.endsWith(".")) it else "$it." }
     }
+
+    /** How a refusal ([attackRefusal], [blockRefusal]) holds the player [accountId] it names: the engine's side doesn't know their names. */
+    fun playerMark(accountId: String) = "<player $accountId>"
+
+    /** TBL-212: the refusal [text] with each of [players] it names called what [name] gives. */
+    fun playersNamed(text: String, players: List<String>, name: (String) -> String): String =
+        if ("<player " !in text) text else players.fold(text) { t, p -> t.replace(playerMark(p), name(p)) }
 
     private fun division(s: GameState, ids: CardIds): DamageDivision? {
         val d = s.pending?.decision as? Decision.Divide ?: return null

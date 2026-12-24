@@ -263,12 +263,22 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
          * card" and "each opponent mills a card": their order is asked in that player's event (in Quick too: which card is drawn and which
          * milled depends on it, STK-185), and Autoplay may remember it. */
         const val SENTINEL = "Ember Sentinel"
+        /** Problem report 6NTXY5: a free enchantment with landfall triggers, "you gain 1 life", "draw a card" and "mill a card": their
+         * order is asked in the player's own land play's event (in Quick too: which card is drawn and which milled depends on it,
+         * STK-185), and Autoplay may remember it. */
+        const val WAYMARK = "Ember Waymark"
+        /** Problem report 9RSRF5: a free 1/1 with multikicker {R} (ZON-082: its extra counts "×N" in the cast panel). */
+        const val HATCHLING = "Ember Hatchling"
+        /** Problem report 9RSRF5: a free 1/1 with kicker {R} and offspring {R}: with one red source, either extra but not both. */
+        const val PAIRLING = "Ember Pairling"
         /** CR 702.94a (owner, 2026-12-23): a {3}{R} instant with miracle {R}: drawn first in a turn, "You may reveal this card as you draw
          * it." is a yes or no about it. */
         const val EPIPHANY = "Ember Epiphany"
         /** CR 701.20a (owner, 2026-12-23; God-Eternal Kefnet's wording): a free creature letting its controller reveal the first card they
          * draw each turn as they draw it: a yes or no about that card, asked by the creature. */
         const val PRIEST = "Ember Oracle-Priest"
+        /** STK-034 (CR 509.1a, 510.1d): a free creature that can block two attackers, whose combat damage its controller then divides. */
+        const val TWINGUARD = "Ember Twinguard"
     }
     private val EPIPHANY_TEXT = "Ember Epiphany deals 3 damage to any target.\nMiracle {R} (You may cast this card for its miracle cost when you " +
         "draw it if it's the first card you drew this turn.)"
@@ -414,9 +424,16 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         free("gale", Choices.GALE, "Enchantment", "Whenever a creature attacks, it gets -1/-0 until end of turn."),
         free("sentinel", Choices.SENTINEL, "Enchantment", "Whenever an opponent casts a spell, you gain 1 life.\nWhenever an opponent casts a spell, " +
             "each opponent draws a card.\nWhenever an opponent casts a spell, each opponent mills a card."),
+        free("hatchling", Choices.HATCHLING, "Creature — Elemental", "Multikicker {R} (You may pay an additional {R} any number of times as " +
+            "you cast this spell.)\nThis creature enters with a +1/+1 counter on it for each time it was kicked.", "1", "1"),
+        free("pairling", Choices.PAIRLING, "Creature — Elemental", "Kicker {R} (You may pay an additional {R} as you cast this spell.)\n" +
+            "Offspring {R} (You may pay an additional {R} as you cast this spell. If you do, when this creature enters, create a 1/1 token copy of it.)", "1", "1"),
+        free("waymark", Choices.WAYMARK, "Enchantment", "Landfall — Whenever a land you control enters, you gain 1 life.\nWhenever a land you " +
+            "control enters, draw a card.\nWhenever a land you control enters, mill a card."),
         Invented(DefinitionFace("epiphany", Choices.EPIPHANY, typeLine = "Instant", manaCost = "{3}{R}", rulesText = EPIPHANY_TEXT),
             OracleCard(Choices.EPIPHANY, "{3}{R}", "Instant", EPIPHANY_TEXT)),
         free("priest", Choices.PRIEST, "Creature — Human Cleric", PRIEST_TEXT, "1", "3"),
+        free("twinguard", Choices.TWINGUARD, "Creature — Elemental Soldier", "This creature can block an additional creature each combat.", "2", "3"),
         free("twin", Choices.TWIN, "Creature — Elemental", "When this creature enters, you gain 1 life.\nWhen this creature enters, you may draw a card.", "1", "1"),
         free("tollkeeper", Choices.TOLLKEEPER, "Creature — Elemental", "When this creature enters, you may pay {1}. If you do, draw a card.", "1", "1"),
         Invented(DefinitionFace("broodraider", Choices.BROODRAIDER, typeLine = "Creature — Elemental Warrior", manaCost = "{2}{R}",

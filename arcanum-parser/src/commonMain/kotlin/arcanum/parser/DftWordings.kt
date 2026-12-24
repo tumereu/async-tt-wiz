@@ -83,7 +83,8 @@ internal object Dft {
     val EXCHANGE_CONTROL_OF_TARGETS = Regex("""Exchange control of target (.+?) and target (.+)\.""")
     // otj chunk 01: also ", except it's a Shapeshifter Rogue in addition to its other types"
     val MAY_ENTER_AS_COPY = Regex("""You may have (.+?) enter as a copy of an? (.+?)(?:, except (.+))?\.""")
-    val ALL_LOSE_THEN_DESTROY_ALL = Regex("""All (.+?) lose (\w+) until end of turn, then destroy all (.+)\.""")
+    // hou chunk 06: Hour of Devastation, also without the destroy ("All creatures lose indestructible until end of turn.")
+    val ALL_LOSE_THEN_DESTROY_ALL = Regex("""All (.+?) lose (\w+) until end of turn(?:, then destroy all (.+))?\.""")
     val CREATE_X_TOKENS_WITH_QUOTED = Regex("""[Cc]reate X (\d+/\d+ .+? creature) tokens with "(.+)"\.?""")
     val WITH_MANA_VALUE_X = Regex("""(.+) with mana value X""")
     // dft chunk 11

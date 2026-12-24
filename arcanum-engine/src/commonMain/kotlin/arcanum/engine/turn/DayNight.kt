@@ -10,7 +10,6 @@ import arcanum.engine.action.Act
 import arcanum.engine.casting.Snapshot
 import arcanum.engine.change.Change
 import arcanum.engine.change.GameEvent
-import arcanum.engine.change.Meaning
 import arcanum.engine.change.Recorder
 import arcanum.engine.query.Context
 import arcanum.engine.query.Evaluator
@@ -75,10 +74,8 @@ internal object DayNight {
             val o = state.objOrThrow(id)
             if (o.definition.layout != Layout.Transform || o.definition.faces.size < 2) return@forEach
             if (view[id]?.has { it == arcanum.api.Mechanic.CantTransform } == true) return@forEach // CR 701.27, 101.2
-            act.record(Change.Face(id, o.face, 1 - o.face, listOf(Meaning.Transformed)))
-            act.record(Change.Restamped(id, o.timestamp, state.nextTimestamp()))
             // mid chunk 02: "As this permanent transforms into [face], …" happens as day or night transforms it too (CR 701.27i, 702.145c, f)
-            arcanum.engine.resolution.Effects.asTransforms(act, id)
+            arcanum.engine.resolution.Effects.turnOver(act, id)
         }
     }
 

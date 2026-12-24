@@ -31,10 +31,11 @@ class WarFixesScenariosTest {
     private val seer = Cards.invent("Ledger Seer WFX", "{0}", "Artifact", "{0}: Draw a card.")
     private val insight = Cards.invent("Sudden Insight WFX", "{3}{U}", "Instant", "You gain 3 life.\nMiracle {U}")
 
-    /** Answers the open choice to reveal the card being drawn: it, or nothing. */
+    /** Answers the open question whether the card being drawn is revealed: yes or no (owner, 2026-12-23: a yes or no, one card
+     * being drawn at a time, CR 121.2). */
     private fun Scenario.reveal(yes: Boolean) {
-        val d = decision<Decision.ChooseObjects>()
-        answer(Answer.Objects(if (yes) d.options else emptyList()))
+        decision<Decision.May>()
+        answer(Answer.YesNo(yes))
     }
 
     /** The sorcery drawn first is revealed: as the trigger resolves its copy is cast in the draw step for {R}, the one Mountain, and deals 3
@@ -48,10 +49,11 @@ class WarFixesScenariosTest {
         alice.library(jab, "Island")
         bob.library("Island", "Island")
         advanceTo(TurnStep.Draw, turn = 3)
-        val reveal = decision<Decision.ChooseObjects>()
+        val reveal = decision<Decision.May>()
         assertEquals(alice.id, reveal.player)
         assertEquals(card(tehuti), reveal.source)
-        assertEquals(listOf(card(jab)), reveal.options, "the card drawn, shown to its player")
+        assertEquals(listOf(card(jab)), reveal.about, "asked about the card drawn, shown to its player")
+        assertEquals("You may reveal the first card you draw each turn as you draw it.", reveal.text)
         reveal(true)
         resolveAll()
         may(true)
@@ -101,7 +103,7 @@ class WarFixesScenariosTest {
         while (state.priority.holder != alice.id) passPriority()
         alice.activates(seer)
         resolveAll()
-        assertEquals(alice.id, decision<Decision.ChooseObjects>().player)
+        assertEquals(alice.id, decision<Decision.May>().player)
         reveal(true)
         resolveAll()
         may(true)
@@ -151,10 +153,15 @@ class WarFixesScenariosTest {
         bob.library("Island", "Island")
         alice.activates(seer)
         resolveAll()
-        val own = decision<Decision.ChooseObjects>()
-        assertEquals(own.options, listOfNotNull(own.source), "miracle's own reveal first, of the card itself")
+        val own = decision<Decision.May>()
+        val drawn = kotlin.test.assertNotNull(own.source)
+        assertEquals(arcanum.api.Zone.Library, state.obj(drawn)?.zone, "miracle's own reveal first, of the card itself as it was in the library")
+        assertEquals(emptyList(), own.about)
+        assertEquals("You may reveal this card as you draw it.", own.text)
         reveal(false)
-        assertEquals(card(tehuti), decision<Decision.ChooseObjects>().source)
+        val tehutis = decision<Decision.May>()
+        assertEquals(card(tehuti), tehutis.source)
+        assertEquals(listOf(drawn), tehutis.about, "the same one card, asked again for Tehuti's reveal (CR 701.20c)")
         reveal(true)
         resolveAll()
         may(false)

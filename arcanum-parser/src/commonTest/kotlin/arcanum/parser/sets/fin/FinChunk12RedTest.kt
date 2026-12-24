@@ -158,7 +158,7 @@ class FinChunk12RedTest {
             targets = listOf(slot("creature", creature))),
     )
 
-    // CR 701.17, 603.7
+    // CR 701.17c (the milled cards wherever they went), 603.7
     @Test
     fun suddenEncounter() = card(
         name = "Sudden Encounter",
@@ -170,7 +170,7 @@ class FinChunk12RedTest {
         """,
     ) parsesTo abilities(
         spell(shuffle, mill(4, postBind = "milled"),
-            move(Objects.Where(Objects.Bound("milled"), and(creature, inZone(Zone.Graveyard))), Zone.Battlefield, postBind = "returned"),
+            move(Objects.Where(Objects.Bound("milled"), creature), Zone.Battlefield, postBind = "returned"),
             doing(Effect.ApplyMechanics(listOf(has(Keyword.Haste)), Affected.Objects(Objects.Bound("returned")), Duration.Indefinitely)),
             delayed(stepBegins(TurnStep.End, PlayerFilter.Any), move(Objects.Bound("returned"), Zone.Hand))),
         Keyword.Flashback(manaCost("{6}{R}{R}")),

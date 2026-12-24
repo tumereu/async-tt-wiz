@@ -33,6 +33,8 @@ data class TokenArtQuery(val face: DefinitionFace, val sourceName: String? = nul
     val otherSideOf: String? = null)
 
 /** The picture a token face is drawn with: the token printing [printingId]'s [scryfallId], its [side] ("" or "a" the front,
- * "b" the back of a double-faced token printing). */
+ * "b" the back of a double-faced token printing, or a later half of a token printing of several). [turned]: the picture is
+ * the whole printing and this face its upside-down half (a flip-layout token's second half, the Young Hero Role on the
+ * bottom of a two-Role token), so it is drawn turned 180° to read upright (SYS-072). */
 @kotlinx.serialization.Serializable
-data class TokenPicture(val scryfallId: String, val side: String = "", val printingId: String? = null)
+data class TokenPicture(val scryfallId: String, val side: String = "", val printingId: String? = null, val turned: Boolean = false)

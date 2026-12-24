@@ -1,0 +1,1 @@
+3: Choosing two mana of different colours, or one or more colours, is now one panel: tap the colours you want, then OK.

@@ -163,7 +163,8 @@ class WoeChunk08ConditionsAndCostsTest {
         ) to abilities(
             Keyword.Trample,
             triggered(diesSelf, doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, resultingSpell = adventure,
-                holder = PlayerFilter.You)), Affected.Objects(Objects.EventObject(EventRole.After)), Duration.UntilEndOfYourNextTurn))),
+                // aer fixes: only in "your graveyard" (CR 109.5)
+                holder = PlayerFilter.You)), Affected.Objects(Objects.Where(Objects.EventObject(EventRole.After), inYourGraveyard())), Duration.UntilEndOfYourNextTurn))),
         ),
         card(name = "Grim Murmurs", cost = "{1}{B}", type = "Sorcery — Adventure",
             text = "You draw a card and you lose 1 life. (Then exile this card. You may cast the creature later from exile.)",

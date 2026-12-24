@@ -586,7 +586,9 @@ internal object Effects {
             is Effect.WinGame -> scope.players(effect.players).forEach { winner ->
                 // CR 104.2b: an effect can't make a player win who can't win
                 if (act.view().players[winner]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantWinGame }) return@forEach
-                act.state.players.filter { it.id != winner && !it.lost }.forEach { lose(scope, it.id) }
+                // aer chunk 02: CR 104.1: the game ends at once with that winner. The others are recorded as having lost, but no effect makes them lose:
+                // neither "You can't lose the game" nor "If you would lose the game, instead …" stops it
+                act.state.players.filter { it.id != winner && !it.lost }.forEach { act.record(Change.Lost(it.id, null, lossReason(scope))) }
             }
             is Effect.LoseGame -> scope.players(effect.players).forEach { lose(scope, it) }
             is Effect.Cast -> Casts.castByEffect(scope, effect)
@@ -673,7 +675,7 @@ internal object Effects {
                     val turn = act.state.turn
                     // tla: only their next combat phase (CR 724.2): this turn's when it is theirs and its combat is still to come
                     val now = effect.combatPhase && turn.active == p && turn.step in BEFORE_COMBAT
-                    act.record(Changes.step(act.state, if (now) turn.copy(controlled = control) else turn.copy(controlNext = turn.controlNext + control)))
+                    act.record(Changes.step(act.state, if (now) turn.copy(controlled = control, controlledBefore = turn.controlledBefore + listOfNotNull(turn.controlled)) else turn.copy(controlNext = turn.controlNext + control)))
                 }
             }
             // CR 702.179c: speed increases (from none to the amount), at most 4
@@ -805,16 +807,21 @@ internal object Effects {
         val act = scope.act
         if (act.state.player(player).lost) return
         if (act.view().players[player]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantLoseGame }) return
-        // CR 104.3e: the loss names the effect's source, as the name it had while its instructions run
-        val card = act.recorder.by?.name ?: scope.cause.source?.let { act.view()[it]?.characteristics?.name }
-        act.record(Change.Lost(player, null, arcanum.engine.setup.LossReason.Effect(card)))
+        Actions.loss(act, scope.cause, player, lossReason(scope))?.let(act::record)
     }
+
+    /** CR 104.3e: the loss names the effect's source, as the name it had while its instructions run. */
+    private fun lossReason(scope: Scope) = arcanum.engine.setup.LossReason.Effect(
+        scope.act.recorder.by?.name ?: scope.cause.source?.let { scope.act.view()[it]?.characteristics?.name })
 
     // ---- Damage
 
     private fun dealDamage(scope: Scope, effect: Effect.DealDamage) {
         val act = scope.act
-        val parts = damageParts(scope, effect).let { parts -> effect.excessTo?.let { redirectExcess(scope, parts, it) } ?: parts }
+        val told = damageParts(scope, effect)
+        // rna chunk 09: the amount determined for the damage, before prevention and replacement, for a later "that much" (CR 608.2h)
+        scope.bind(effect.amountBind, NamedValue.Number(told.sumOf { it.amount }))
+        val parts = effect.excessTo?.let { redirectExcess(scope, told, it) } ?: told
         effect.postBind?.let { scope.bind(it, NamedValue.Objects(emptyList())) }
         if (parts.isEmpty() && scope.objects(effect.source).isEmpty()) return
         val result = Actions.damage(act, scope.cause, parts, effect.cantBePrevented)
@@ -899,6 +906,8 @@ internal object Effects {
         val act = scope.act
         val name = (scope.names[effect.name] as? NamedValue.Name)?.name ?: return scope.bind(effect.bind, NamedValue.Objects(emptyList()))
         val owner = scope.players(effect.owner).firstOrNull() ?: scope.actor
+        // reaudit cr 16, CR 800.4d
+        if (act.state.hasLeft(owner)) return scope.bind(effect.bind, NamedValue.Objects(emptyList()))
         val definition = (act.ask { Decision.NamedCard(it, owner, scope.self, name) } as Answer.NamedCard).definition
         val creator = TokenIds.created("named-copy", act.state.nextTimestamp())
         val copy = GameObject(id = ObjectId.Card(TokenIds.token(creator, 0), 0), owner = owner, zone = Zone.Exile, definition = definition,
@@ -910,6 +919,8 @@ internal object Effects {
     private fun copyCards(scope: Scope, effect: Effect.CopyCard) {
         val act = scope.act
         val owner = scope.players(effect.owner).firstOrNull() ?: scope.actor
+        // reaudit cr 16, CR 800.4d: nothing is created that a player who has left the game would own
+        if (act.state.hasLeft(owner)) return scope.bind(effect.bind, NamedValue.Objects(emptyList()))
         val creator = TokenIds.created("copy", act.state.nextTimestamp())
         val first = act.state.nextTimestamp()
         // trk: "Copy that card X times": X copies of each card
@@ -1435,6 +1446,8 @@ internal object Effects {
     private fun copySpell(scope: Scope, effect: Effect.CopySpell) {
         val act = scope.act
         val controller = scope.players(effect.controller).firstOrNull() ?: scope.you
+        // reaudit cr 16, CR 800.4b: no copy goes on the Stack under a player who has left the game
+        if (act.state.hasLeft(controller)) return scope.bind(effect.bind, NamedValue.Objects(emptyList()))
         val copies = mutableListOf<ObjectId>()
         scope.objects(effect.objects).forEach { id ->
             // epic: a spell that has left the Stack, as it last was there (CR 702.50a)
@@ -1569,6 +1582,7 @@ internal object Effects {
 
     private fun createEmblem(scope: Scope, player: PlayerId, abilities: List<arcanum.api.Ability>) {
         val act = scope.act
+        if (act.state.hasLeft(player)) return // reaudit cr 16, CR 800.4d
         val ts = act.state.nextTimestamp()
         val o = GameObject(
             id = ObjectId.Card(TokenIds.token(TokenIds.created("emblem", ts), 0), 0), owner = player, controller = player,
@@ -1611,9 +1625,8 @@ internal object Effects {
             is ManaKind.Choose -> {
                 val among = kind.colors?.flatMap { e.colors(it) }?.distinct()?.ifEmpty { null } ?: Color.all
                 val amount = e.value(kind.amount)
-                // war chunk 04: "two mana of different colors": each chosen among the colours not chosen yet (CR 106.1a)
-                if (kind.combination && kind.different) mutableListOf<Color>().also { chosen ->
-                    repeat(minOf(amount, among.size)) { chosen += act.chooseColor(player, scope.self, among - chosen.toSet()) } }
+                // war chunk 04: "two mana of different colors": a colour each, all different (CR 106.1a); (owner, 2026-12-23) chosen at once
+                if (kind.combination && kind.different) minOf(amount, among.size).coerceAtLeast(0).let { n -> act.chooseColors(player, scope.self, among, n, n) }
                 else if (kind.combination) List(amount) { act.chooseColor(player, scope.self, among) }
                 else act.chooseColor(player, scope.self, among).let { c -> List(amount) { c } }
             }
@@ -1999,7 +2012,7 @@ internal object Effects {
     }
 
     /** The pseudo slot of the choice of which target "change a target … to" changes (CR 115.7b). */
-    const val CHANGED_TARGET_SLOT = "to change"
+    const val CHANGED_TARGET_SLOT = arcanum.engine.decision.Decision.Targets.CHANGED_TARGET
 
     /** cr 05: "Change a target of target spell or ability to [fixed]" (CR 115.7b): one target, the [chooser]'s choice among those [fixed]
      * may take (a legal target there, not already one, the final set legal, CR 115.7a, e); unchanged when none. */

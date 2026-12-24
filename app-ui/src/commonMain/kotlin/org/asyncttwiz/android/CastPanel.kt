@@ -569,6 +569,7 @@ fun OpenSection(cast: FlowQuestions, flow: FlowQuestions, play: TableBoard, name
                 }
             }
         }
+        is Decision.ChooseColors -> ColorsSection(cast, decision)
         is Decision.ChooseObjects -> ObjectsSection(cast, flow, play, decision)
         is Decision.Divide -> {
             // Pre-filled with the engine's suggestion when it has one (combat damage: lethal to each in turn, I-D29)
@@ -692,6 +693,33 @@ private fun ModesSection(cast: FlowQuestions, decision: Decision.Modes) {
                 ChoiceOk(decision, fits) { cast.answer(Answer.Modes(chosen)) }
             } else OkRow(decision, fits) { cast.answer(Answer.Modes(chosen)) }
         }
+    }
+}
+
+/**
+ * STK-263 (owner, 2026-12-23): several different colours chosen at once ("two mana of different colors", "the color or colors of your
+ * choice"): a chip with its swatch for each colour, a tap (or its number key, WEB-032) turning it on or off, then OK once as many are
+ * on as the choice asks.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColorsSection(cast: FlowQuestions, decision: Decision.ChooseColors) {
+    var chosen by remember(decision.id) { mutableStateOf(listOf<arcanum.api.Color>()) }
+    fun toggle(color: arcanum.api.Color) {
+        chosen = if (color in chosen) chosen - color else chosen + color
+        AppLog.info("decision", "Colours of ${decision.id.value} (${decision.min} to ${decision.max}): ${chosen.joinToString { it.symbol.toString() }}")
+    }
+    NumberedOptions(decision.among.map { color -> { toggle(color) } })
+    Section(choiceWhat(decision), choiceHint(decision, desktopLayout())) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (color in decision.among) FilterChip(color in chosen, { toggle(color) }, leadingIcon = {
+                Canvas(Modifier.size(16.dp)) {
+                    drawCircle(colorSwatch(color.symbol))
+                    drawCircle(Color(0x66000000), style = Stroke(1f * density))
+                }
+            }, trailingIcon = { ModeMark(color in chosen) }, label = { Text(colorName(color.symbol)) })
+        }
+        OkRow(decision, chosen.size in decision.min..decision.max) { cast.answer(Answer.Colors(chosen)) }
     }
 }
 
@@ -949,14 +977,19 @@ private fun wayLabel(play: TableBoard, flow: CastShown, way: Input): String = wh
 
 /** A target bar's title (STK-044, STK-047): only the choice, in the card's own words ([targetPrompt]): "Choose any target",
  * "Choose another target player", "Choose up to two target creatures". */
-fun targetTitle(d: Decision.Targets, phrase: String? = null): String = targetPrompt(d, phrase).replaceFirstChar { it.uppercase() }
+fun targetTitle(d: Decision.Targets, phrase: String? = null, changeTo: String? = null): String =
+    targetPrompt(d, phrase, changeTo).replaceFirstChar { it.uppercase() }
 
 /**
  * STK-047 (owner rule, 2026-12-04: card-derived prompts use the card's own wording): what a pick of targets asks, "choose" and
  * the card's own [phrase] for the slot (the parser's span of it in the text: "another target player", "target creature you
  * don't control"); only where the text has no phrase for it (a keyword's target, "Equip") from the slot's name, which is logged.
+ * STK-264 (owner, 2026-12-23): which target "change a target of target spell or ability to this creature" changes says what it
+ * changes to, [changeTo] (the card doing it): "choose the target to change to Lure Mite".
  */
-fun targetPrompt(d: Decision.Targets, phrase: String? = null): String {
+fun targetPrompt(d: Decision.Targets, phrase: String? = null, changeTo: String? = null): String {
+    if (d.slot == Decision.Targets.CHANGED_TARGET) return "choose the target to change to " + (changeTo
+        ?: Faults.placeholder("CastPanel", "changed target without what it changes to", "this creature", mapOf("decision" to d.id.value)))
     phrase?.trim()?.takeIf { it.isNotEmpty() }?.let { return "choose ${it.replaceFirstChar { c -> c.lowercase() }}" }
     if (loggedSlotPrompts.add(d.id.value)) AppLog.info("cast", "Target prompt of ${d.id.value} from its slot \"${d.slot}\": no printed phrase")
     val slot = d.slot.substringBefore(':').substringBefore('@')
@@ -1002,6 +1035,7 @@ private fun sectionTitle(d: Decision): String = when (d) {
     is Decision.ChooseObjects -> d.text
     is Decision.ChooseOption -> "Choice"
     is Decision.ChooseColor -> "Colour"
+    is Decision.ChooseColors -> "Colours"
     is Decision.Divide -> "Division"
     is Decision.Manual -> "Skipped"
     else -> "Choice"
@@ -1017,6 +1051,7 @@ internal fun answerLabel(flow: FlowQuestions, play: TableBoard, names: Map<Strin
     is Answer.YesNo -> if (answer.yes) "Yes" else "No"
     is Answer.Option -> answer.chosen
     is Answer.ColorChoice -> colorName(answer.color.symbol)
+    is Answer.Colors -> answer.chosen.joinToString { colorName(it.symbol) }
     is Answer.Player -> org.asyncttwiz.automatum.PlayerNames.of(names, answer.player.value, "A player", "CastPanel")
     is Answer.Division -> answer.shares.joinToString { "${it.amount} to ${targetName(flow, play, names, it.target)}" }
     is Answer.Keep -> objectName(flow, play, answer.kept)

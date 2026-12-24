@@ -184,8 +184,8 @@ internal object Mkm {
     val CARDS_YOU_OWN_IN_EXILE_AND_GRAVEYARD_THAT_ARE = Regex("""the total number of cards you own in exile and in your graveyard that are (.+)""")
     // mkm chunk 10: "target opponent may sacrifice two nonland, nontoken permanents of their choice." (CR 118.12)
     val TARGET_OPPONENT_MAY_SACRIFICE = Regex("""[Tt]arget opponent may sacrifice (.+?) of their choice\.""")
-    // mkm chunk 10: "Tolsimir attacked this combat"
-    val ATTACKED_THIS_COMBAT = Regex("""(.+) attacked this combat""")
+    // mkm chunk 10: "Tolsimir attacked this combat"; aer chunk 01: "this Vehicle attacked or blocked this combat"
+    val ATTACKED_THIS_COMBAT = Regex("""(.+) attacked( or blocked)? this combat""")
     // mkm chunk 10: "They are 5/5 Elemental creatures in addition to their other types." (the cards returned before)
     // eld chunk 06a: also "If X is 6 or more, those permanents are 4/4 creatures in addition to their other types." (no subtype)
     val THEY_ARE_PT_CREATURES_IN_ADDITION = Regex("""(?:If X is (\d+) or more, (?=those ))?(?:They|those permanents) are (\d+)/(\d+) ((?:[A-Z]\w+ )*)creatures in addition to their other types\.""")

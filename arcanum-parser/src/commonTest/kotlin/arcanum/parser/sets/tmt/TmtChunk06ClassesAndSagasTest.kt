@@ -174,7 +174,8 @@ class TmtChunk06ClassesAndSagasTest {
             copyExcept(Objects.Bound("chosen"))),
     )
 
-    // CR 603.12: a reflexive trigger after the mill; CR 603.7c: a delayed trigger for the rest of the turn
+    // CR 603.12: a reflexive trigger after the mill, only when a card was milled (war fixes 3: this encoded it unchecked; an empty library
+    // mills nothing, CR 701.17a-b); CR 603.7c: a delayed trigger for the rest of the turn
     @Test
     fun theLoneSurvivorsTale() = card(
         name = "The Lone Survivor's Tale",
@@ -188,7 +189,8 @@ class TmtChunk06ClassesAndSagasTest {
         """,
     ) parsesTo abilities(
         chapter(1, destroy(Objects.Each(creature))),
-        chapter(2, mill(4), reflexive(move(target("card"), Zone.Hand), targets = listOf(slot("card", inYourGraveyard(creature))))),
+        chapter(2, mill(4, postBind = "done this way"), Step.If(Condition.NonEmpty("done this way"),
+            then = listOf(reflexive(move(target("card"), Zone.Hand), targets = listOf(slot("card", inYourGraveyard(creature))))))),
         chapter(3, doing(Effect.CreateDelayedTrigger(on(EventPattern.Attack(creatureYouControl, alone = true)), arcanum.api.Instructions(steps = listOf(
             counters(Objects.EventObject(arcanum.api.EventRole.Object), 3),
             gains(Objects.EventObject(arcanum.api.EventRole.Object), Keyword.Trample, Keyword.Lifelink, Keyword.Indestructible))),

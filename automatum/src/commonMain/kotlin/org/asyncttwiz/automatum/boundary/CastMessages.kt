@@ -46,7 +46,9 @@ sealed interface CastOp {
     /** What a card menu offers ([input]: a cast one way, a land play, an ability or special action), §3 I4. */
     @Serializable @SerialName("begin") data class Begin(val cardId: String, val input: Input, val autotap: Boolean = true) : CastOp
     /** A hand card's panel's way [way] with the extras [times] (ZON-080, ZON-082), on the board named. */
-    @Serializable @SerialName("hand-choice") data class HandChoice(val way: Int, val times: List<Int>, val choices: CastChoices) : CastOp
+    @Serializable @SerialName("hand-choice") data class HandChoice(val way: Int, val times: List<Int>, val choices: CastChoices,
+        /** STK-140: which extra each of [times] counts ([org.asyncttwiz.automatum.CastExtraChip.key]); null: by place. */
+        val keys: List<String>? = null) : CastOp
     /** The open question answered, an earlier one changed or opened again, or another way ([CastChange]). */
     @Serializable @SerialName("update") data class Update(val change: CastChange, val choices: CastChoices) : CastOp
     /** STK-024: a source tapped (or a chip) whose uses are [ways]; [belongs] tells the payment's uses of it. */
@@ -77,9 +79,10 @@ sealed interface CastOp {
 data class CastChoices(val autotap: Boolean = true, val keep: List<ManaUse>? = null, val custom: Boolean = false,
     val taps: ManaTapsWire = ManaTapsWire())
 
-/** A hand card's panel's chosen way and extras. */
+/** A hand card's panel's chosen way and extras ([keys]: which extra each of [times] counts, [org.asyncttwiz.automatum.CastExtraChip.key],
+ * STK-140: the counts reach their own extras on a board whose extras before them differ). */
 @Serializable
-data class HandChoiceWire(val way: Int, val times: List<Int>)
+data class HandChoiceWire(val way: Int, val times: List<Int>, val keys: List<String>? = null)
 
 /** A change to the open flow. */
 @Serializable

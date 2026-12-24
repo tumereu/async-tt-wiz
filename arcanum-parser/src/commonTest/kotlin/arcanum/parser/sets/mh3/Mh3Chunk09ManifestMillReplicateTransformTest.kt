@@ -152,7 +152,7 @@ class Mh3Chunk09ManifestMillReplicateTransformTest {
         ),
     )
 
-    // CR 701.17a, 118.12: the cost is paid on resolution; one of the milled cards still in the graveyard goes to your hand
+    // CR 118.12: the cost is paid on resolution; CR 701.17c: one of the milled cards, found where they went, goes to your hand
     @Test
     fun ripplesOfTheGrave() = card(
         name = "Ripples of the Grave",
@@ -164,7 +164,7 @@ class Mh3Chunk09ManifestMillReplicateTransformTest {
             mill(3, postBind = "milled"),
             Step.Pay(cost(mana("{1}"), CostPart.PayLife(n(3))), payer = Players.You, bind = "paid"),
             ifThen(Condition.Did("paid"),
-                Step.Choose(Choice.Objects(ObjectFilter.Any, n(1), n(1), from = Objects.Where(Objects.Bound("milled"), inZone(Zone.Graveyard))), bind = "chosen", chooser = Players.You),
+                Step.Choose(Choice.Objects(ObjectFilter.Any, n(1), n(1), from = Objects.Bound("milled")), bind = "chosen", chooser = Players.You),
                 move(Objects.Bound("chosen"), Zone.Hand))),
     )
 

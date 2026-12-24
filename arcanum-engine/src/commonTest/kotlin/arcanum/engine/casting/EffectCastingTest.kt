@@ -698,6 +698,29 @@ class EffectCastingTest {
         }
     }
 
+    private val dismissal = Cards.invent("Quarry Dismissal", "{0}", "Sorcery", "Return target creature of the creature type of your choice to its owner's hand.")
+
+    /** The creature type its target depends on is chosen before the target is looked for: with a creature out the spell is cast, with a type there is none of refused; with no creature
+     * it isn't cast, and nothing is asked. */
+    // CR 601.2c, 608.2g
+    @Test
+    fun theCreatureTypeItsTargetDependsOnIsChosenFirst() {
+        scenario {
+            bob.battlefield(cub)
+            cascadeInto(dismissal, "Forest", "Forest")
+            decision<Decision.ChooseSubtype>()
+            assertFails { answer(Answer.SubtypeChoice(Subtype("Boar"))) }
+            answer(Answer.SubtypeChoice(Subtype("Bear")))
+            answer(Answer.Targets(listOf(target(cub))))
+            expect { stack.names shouldBe listOf("Splintered Envoy", dismissal) }
+        }
+        scenario {
+            cascadeInto(dismissal, "Forest", "Forest")
+            assertNull(pending)
+            expect { stack.names shouldBe listOf("Splintered Envoy") }
+        }
+    }
+
     private val tribute = Cards.invent("Quarry Tribute", "{0}", "Sorcery", "As an additional cost to cast this spell, sacrifice a creature.\nYou gain 3 life.")
     private val shroud = Cards.invent("Quarry Shroud", "{0}", "Enchantment", "If a creature an opponent controls would die, exile it instead.")
     private val reaper = Cards.invent("Quarry Reaper", "{0}", "Enchantment", "If a nontoken creature an opponent controls would die, instead exile it and you gain 2 life.")

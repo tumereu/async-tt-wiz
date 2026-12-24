@@ -36,10 +36,10 @@ internal object Inr {
     // inr chunk 07: Triskaidekaphobia: "Each player with exactly 13 life loses the game" (CR 104.3e)
     val EACH_PLAYER_WITH_LIFE_LOSES = Regex("""Each player with (?:exactly (\d+)|(\d+) or (less|more)) life loses the game\.""")
     // inr chunk 07: Necroduality, Soul Separator: a copy of the object an earlier sentence or the trigger named (CR 707.2, 707.9b)
-    // vow chunk 03: also "enchanted creature" / "equipped creature" (the object this Aura or Equipment is attached to)
+    // vow chunk 03: also "enchanted creature" / "equipped creature" (the object this Aura or Equipment is attached to); aer chunk 01: "enchanted artifact"
     // neo chunk 10: also "that artifact"
     // afr fixes: also "a tapped and attacking token" (Delina, Wild Mage)
-    val CREATE_COPY_OF_THAT = Regex("""[Cc]reate a (tapped and attacking )?token that's a copy of (?:that card|that creature|that artifact|that permanent|it|(enchanted creature|equipped creature))(?:, except (.+))?\.""")
+    val CREATE_COPY_OF_THAT = Regex("""[Cc]reate a (tapped and attacking )?token that's a copy of (?:that card|that creature|that artifact|that permanent|it|((?:enchanted|equipped) (?:creature|artifact|land|permanent)))(?:, except (.+))?\.""")
     // inr chunk 07: Soul Separator: "Create a black Zombie creature token with power equal to that card's power and toughness equal to that card's
     // toughness." (values fixed as the token is created, CR 111.4)
     val CREATE_TOKEN_PT_EQUAL_TO_THAT_CARDS = Regex("""[Cc]reate an? (\w+(?: and \w+)? [A-Z][A-Za-z ]+? creature) token with power equal to that (?:card|creature)'s power and toughness equal to that (?:card|creature)'s toughness\.""")
@@ -53,7 +53,8 @@ internal object Inr {
     // inr chunk 07: Odric, Lunarch Marshal (CR 608.2h)
     val GAIN_IF_ONE_HAS_SAME_FOR = Regex("""(Creatures you control) gain ([a-z ]+) until end of turn if (an? .+?) has \2\. The same is true for (.+)\.""")
     // stx chunk 08: Thunderous Orator, "it gains flying until end of turn if you control a creature with flying. The same is true for …"
-    val IT_GAINS_IF_YOU_CONTROL_WITH_SAME_FOR = Regex("""[Ii]t gains ([a-z ]+) until end of turn if you control (an? .+?) with \1\. The same is true for (.+)\.""")
+    // hou chunk 06: Majestic Myriarch, "this creature gains …" (this object named)
+    val IT_GAINS_IF_YOU_CONTROL_WITH_SAME_FOR = Regex("""([Ii]t|.+?) gains ([a-z ]+) until end of turn if you control (an? .+?) with \2\. The same is true for (.+)\.""")
     // inr chunk 07: Tamiyo, Field Researcher (CR 603.7c)
     val CHOOSE_TARGETS_UNTIL_NEXT_TURN_WHENEVER_DEALS = Regex("""Choose up to (one|two|three) target (creatures?)\. Until your next turn, whenever (?:either of those creatures|any of those creatures|that creature) deals (combat damage(?: to a player)?), (.+)""")
     // inr chunk 07: Emrakul, the Promised End (CR 724.1, 500.7)

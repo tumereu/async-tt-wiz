@@ -31,6 +31,11 @@ sealed interface Effect {
         /** Names the objects this damage was actually dealt to, after prevention and replacement ("a creature dealt damage this way can't
          * block this turn": not one whose damage was all prevented, CR 120.1, 615.1a). */
         val postBind: String? = null,
+        // rna chunk 09
+        /** Names the amount [source] is told to deal, [amount] as this damage determines it, before prevention and replacement, for a later
+         * "that much" ("deals damage to target player equal to the number of cards that player owns in exile and you gain that much life":
+         * that number, even if more or less damage is dealt, CR 608.2h, 615, 614.1a). [bind] names the damage actually dealt instead. */
+        val amountBind: String? = null,
     ) : Effect
     /** [first] and [second] each deal damage equal to their power to the other (CR 701.14). */
     @Serializable @SerialName("fight") data class Fight(
@@ -60,6 +65,10 @@ sealed interface Effect {
         /** With [untilLeaves]: run right after the cards return, the returned objects bound as `returned` ("When an exiled card enters
          * under your control this way, put two +1/+1 counters on it": a reflexive trigger of the return, CR 603.12, 610.3). */
         val whenReturned: Instructions? = null,
+        // reaudit7 cr 23
+        /** Cards the same action puts on top of their library ("put up to two of them back on top of your library in any order and the rest into your
+         * graveyard"; their order is chosen by a following [Reorder]): a shuffle a replacement makes of this move leaves them there (CR 701.24g). */
+        val keptOnTop: Objects? = null,
     ) : Effect
     @Serializable @SerialName("draw") data class Draw(
         val players: Players, val count: Value, val preBind: String? = null, val postBind: String? = null,
@@ -101,6 +110,12 @@ sealed interface Effect {
          * isn't searched, so a library left alone isn't shuffled ("If you search your library this way, shuffle", [Condition.Searched]) and
          * "whenever a player searches their library" doesn't trigger (CR 701.23a, 701.23f). False: every one of [zones] is searched. */
         val zonesChosen: Boolean = false,
+        // reaudit7 cr 23
+        /** The fewest cards the instruction lets the searcher find, where they must find cards: cards of a stated quality in a public zone (a
+         * graveyard, CR 701.23b), and cards of no stated quality in any zone (701.23d). Null: [max] ("a card", "three cards"); 0 for "up to three
+         * cards" and "any number of", 1 for "a card named A and/or a card named B". Cards of a stated quality in a hidden zone needn't be found
+         * whatever it says, so a search of hidden zones only for those leaves it null. */
+        val min: Value? = null,
     ) : Effect
     /** Shuffle [library]'s library, leaving out [except] (cards just found by a search: "then shuffle and put that card
      * on top", CR 701.24b); the cards left out keep their identity. */
@@ -304,6 +319,10 @@ sealed interface Effect {
         /** "Flip a coin until you lose a flip" (CR 705): one coin after another, as long as each is won; [bind] then names all of them, read
          * with [Value.FlipsWon] (the flips won before the lost one) and [Value.FlipsLost] (one). */
         val untilLost: Boolean = false,
+        // cr 12
+        /** One coin for each of these objects, all flipped together ("flip a coin for each creature", CR 705.1), instead of [count]:
+         * [headsBind] and [tailsBind] name the objects whose coin came up heads (or was won) and tails (or was lost). */
+        val forEach: Objects? = null, val headsBind: String? = null, val tailsBind: String? = null,
     ) : Effect
     /** Exchange control of [first] and [second] (CR 701.12); nothing happens unless both can be exchanged (701.12a). */
     @Serializable @SerialName("exchange-control") data class ExchangeControl(val first: Objects, val second: Objects) : Effect
@@ -627,6 +646,8 @@ sealed interface Doubled {
  * own effect type above (destroy, scry, mill, fight, …) are not repeated here. */
 @Serializable
 sealed interface KeywordAction {
+    /** Investigate [count] times ("investigate twice", "that many times"): one after another, each creating its own Clue token (CR 701.16a). Another
+     * player who does so several times: a [Step.Repeat] of a joint loop ([Step.ForEach.together]) with one investigation in it. */
     @Serializable @SerialName("investigate") data class Investigate(val count: Value) : KeywordAction
     @Serializable @SerialName("proliferate") data object Proliferate : KeywordAction
     @Serializable @SerialName("populate") data object Populate : KeywordAction

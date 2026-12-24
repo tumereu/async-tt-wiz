@@ -1,0 +1,1 @@
+3: Deleting a game after its matches now says "Delete game" and that its finished matches stay in your stats, instead of calling it an unstarted game.

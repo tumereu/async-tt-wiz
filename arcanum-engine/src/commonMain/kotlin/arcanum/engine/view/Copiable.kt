@@ -167,7 +167,7 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
         val definition = o.definition
         var worked = CopiableValues(definition.layout, definition.faces, o.face, o.gainedInCopying, o.createdBy, o.faceParts).let { Worked(it, inEffect(it, o)) }
         // CR 719.3: cast prototyped, on the Stack and the battlefield its mana cost, colour, power and toughness are its prototype's
-        if (o.castOrNone.alternative?.keyword == arcanum.api.Keyword.Prototype.Kind && (o.zone == Zone.Stack || o.zone == Zone.Battlefield))
+        if (o.castOrNone.prototyped && (o.zone == Zone.Stack || o.zone == Zone.Battlefield))
             worked = worked.map(::prototyped)
         // CR 731.2a, 702.140e: a merged permanent has the characteristics of its topmost component and the abilities of all, a
         // copy effect timestamped as the objects merged (the latest merge)
@@ -249,7 +249,8 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
     private fun copyEffectsOn(id: ObjectId): List<Pair<EffectObject, Mechanic.CopyOf>> =
         // CR 611.2b: a copy effect lasting "for as long as" a condition holds stops applying as soon as it doesn't (the view doesn't wait for
         // the flow that notices to end the effect object)
-        (state.effects.values.filter { it.locked?.contains(id) == true && stillLasts(it) }
+        (state.effects.values.filter { it.locked?.contains(id) == true && stillLasts(it) &&
+            !arcanum.engine.resolution.Effects.followedElsewhere(state, it.locked, id) }
             .flatMap { e -> e.mechanics.filterIsInstance<Mechanic.CopyOf>().map { e to it } } + staticCopiesOn(id))
             .sortedBy { it.first.timestamp }
 
@@ -450,11 +451,17 @@ internal class Copiable(private val state: GameState, val reads: ViewReads = Vie
         /** CR 702.168a, 701.58a: a disguised or cloaked face-down object is a 2/2 creature with ward {2}. */
         val FACE_DOWN_WARD = FACE_DOWN.copy(abilities = listOf(arcanum.api.Keyword.Ward(arcanum.api.Cost.mana(arcanum.api.ManaCost.parse("{2}")!!))))
 
+        /** reaudit cr 13, CR 406.3a, 315.5b: a card face down outside the battlefield and the Stack (exiled face down, foretold, a hidden agenda
+         * conspiracy) has no characteristics. */
+        val NO_CHARACTERISTICS = FaceDefinition(name = "")
+
         /** The face-down values of [o] (CR 708.2a): with ward {2} while it is cloaked, or face down since it was cast disguised (not
          * once it has been turned face up: face down again, it is a plain 2/2); m19: the characteristics the instruction that put it
-         * onto the battlefield face down listed (CR 708.2), until it is turned face up. */
+         * onto the battlefield face down listed (CR 708.2), until it is turned face up. These are a face-down permanent's or spell's: one
+         * anywhere else has none ([NO_CHARACTERISTICS]). */
         fun faceDown(o: arcanum.engine.state.GameObject): FaceDefinition =
-            o.statuses.status<arcanum.engine.state.ObjectStatus.FaceDownAs>()?.takeIf { !o.turnedFaceUp }?.face
+            if (o.zone != Zone.Battlefield && o.zone != Zone.Stack) NO_CHARACTERISTICS
+            else o.statuses.status<arcanum.engine.state.ObjectStatus.FaceDownAs>()?.takeIf { !o.turnedFaceUp }?.face
                 ?: if (arcanum.api.ObjectMark.Cloaked in o.marks ||
                 (o.castOrNone.alternative?.keyword == arcanum.api.Keyword.Disguise.Kind && !o.turnedFaceUp)) FACE_DOWN_WARD
             else FACE_DOWN

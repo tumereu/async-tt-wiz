@@ -113,6 +113,18 @@ class AnswerTextTest {
         assertEquals("Bob chose (assumed) · Bob's Ember Cub: pay 4 life", read(event, "alice"))
     }
 
+    // STK-182, HIS-288 (owner, 2026-12-24), CR 118.12: a way to pay a cost reads as what its payer does, from the reader's side; an option that is
+    // only a word stays as it is
+    @Test fun aWayToPayReadsAsWhatItsPayerDoes() {
+        fun chose(option: String, viewer: String) = read(event("bob", Answer.Option(option),
+            Pending(Decision.ChooseOption(DecisionId("d"), bob, wave, listOf(option, "other")), Continuation.StateBased()), null), viewer)
+        assertEquals("Bob chose to sacrifice a creature", chose("sacrifice a creature", "alice"))
+        assertEquals("You chose to pay 5 life", chose("pay 5 life", "bob"))
+        assertEquals("Bob chose to tap an untapped artifact they control", chose("tap an untapped artifact you control", "alice"))
+        assertEquals("You chose to tap an untapped artifact you control", chose("tap an untapped artifact you control", "bob"))
+        assertEquals("Bob chose tap", chose("tap", "alice"))
+    }
+
     // HIS-288: answers that aren't asked once per object say what was chosen
     @Test fun anAnswerSaysWhatWasChosen() {
         fun one(decision: Decision, answer: Answer, viewer: String = "alice", secret: Boolean = false) =
@@ -126,6 +138,10 @@ class AnswerTextTest {
         assertEquals("Bob chose trample", one(Decision.ChooseOption(d, bob, wave, listOf("reach", "trample")), Answer.Option("trample")))
         assertEquals("Bob chose 3", one(Decision.ChooseNumber(d, bob, wave, 0, 5), Answer.Number(3)))
         assertEquals("Bob chose blue", one(Decision.ChooseColor(d, bob, wave, Color.all), Answer.ColorChoice(Color.Blue)))
+        // STK-263: several colours chosen at once, each named
+        assertEquals("Bob chose red and green", one(Decision.ChooseColors(d, bob, wave, Color.all, 2, 2), Answer.Colors(listOf(Color.Red, Color.Green))))
+        assertEquals("Bob chose white, blue, black, red and green",
+            one(Decision.ChooseColors(d, bob, wave, Color.all, 1, 5), Answer.Colors(Color.all)))
         assertEquals("Bob chose you", one(Decision.ChoosePlayer(d, bob, wave, listOf(alice, bob)), Answer.Player(alice)))
         assertEquals("Bob chose Bob's Ember Cub", one(Decision.ChooseObjects(d, bob, wave, listOf(cub), 1, 1, "Choose a creature"), Answer.Objects(listOf(cub))))
         val order = Decision.OrderTriggers(d, bob, null, emptyList())
@@ -147,6 +163,11 @@ class AnswerTextTest {
         val graveyard = "When this creature enters, you may put a creature card you control into your graveyard."
         assertEquals("Bob didn't put a creature card they control into their graveyard", one(Decision.May(d, bob, wave, graveyard), Answer.YesNo(false)))
         assertEquals("You didn't put a creature card you control into your graveyard", one(Decision.May(d, bob, wave, graveyard), Answer.YesNo(false), "bob"))
+        // The reveal of a card as it is drawn (miracle, CR 702.94a; owner, 2026-12-23: a yes or no): "you draw" reads "they draw"
+        val reveal = "You may reveal the first card you draw each turn as you draw it."
+        assertEquals("Bob didn't reveal the first card they draw each turn as they draw it", one(Decision.May(d, bob, wave, reveal), Answer.YesNo(false)))
+        assertEquals("You didn't reveal this card as you draw it", one(Decision.May(d, bob, wave, "You may reveal this card as you draw it."),
+            Answer.YesNo(false), "bob"))
         assertEquals("Bob chose the face-down pile (2 cards)", one(Decision.ChooseOption(d, bob, wave, listOf("first", "second"),
             piles = Decision.Piles(listOf(cub), listOf(sage, wave), secondFaceDown = true)), Answer.Option("second")))
     }

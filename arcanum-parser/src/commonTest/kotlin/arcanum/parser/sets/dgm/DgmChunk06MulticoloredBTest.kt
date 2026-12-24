@@ -373,10 +373,11 @@ class DgmChunk06MulticoloredBTest {
         ), rules = anyTime),
         Ability.Activated(costOf(CostPart.Loyalty(n(-2))), Instructions(targets = listOf(anyTarget),
             steps = listOf(Step.Do(Effect.DealDamage(Recipients(target = "any"), n(3), source = Objects.Self)))), rules = anyTime),
-        Ability.Activated(costOf(CostPart.Loyalty(n(-7))), steps(Step.Repeat(n(5), listOf(
-            Step.Do(Effect.FlipCoin(Players.You, bind = "flip", called = false)),
-            Step.If(Condition.WonFlip("flip"), then = listOf(Step.Do(Effect.ExtraTurn(Players.You)))),
-        ))), rules = anyTime),
+        Ability.Activated(costOf(CostPart.Loyalty(n(-7))), steps(
+            // CR 705.3: one instruction flips the five coins together
+            Step.Do(Effect.FlipCoin(Players.You, bind = "flips", count = n(5), called = false)),
+            Step.Repeat(Value.FlipsWon("flips"), listOf(Step.Do(Effect.ExtraTurn(Players.You)))),
+        ), rules = anyTime),
     )
 
     // CR 701.20, 701.23: the exiled cards' names are searched for in three zones, then the library is shuffled
@@ -399,7 +400,7 @@ class DgmChunk06MulticoloredBTest {
                     Step.Do(Effect.Search(opponent, ObjectFilter.SameNameAs(Objects.Bound("exiled")),
                         max = Value.Count(Objects.Each(ObjectFilter.And(listOf(owned, ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.InZone(Zone.Hand),
                             ObjectFilter.InZone(Zone.Library))))))),
-                        zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You)),
+                        zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You, min = n(0))),
                     Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile))),
                     Step.Do(Effect.Shuffle(opponent)),
                 ),

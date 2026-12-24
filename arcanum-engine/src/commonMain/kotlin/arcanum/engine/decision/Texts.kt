@@ -62,11 +62,11 @@ internal object Texts {
     private val EVENT_WORDS = Regex("\\b(?:when|whenever|the next time)\\b", RegexOption.IGNORE_CASE)
 
     /** The sentences of [text], one line or sentence each, a mode's bullet left out. */
-    private fun sentences(text: String): List<String> =
+    fun sentences(text: String): List<String> =
         text.lines().flatMap { line -> line.removePrefix("• ").split(Regex("""(?<=[.!?])\s+(?=[A-Z])""")) }
             .map { it.trim() }.filter { it.isNotEmpty() }
 
-    private val MAY = Regex("""\bmay\b""", RegexOption.IGNORE_CASE)
+    val MAY = Regex("""\bmay\b""", RegexOption.IGNORE_CASE)
 
     /**
      * The prompt of the "you may" [step] of [ability] (CR 608.2d): its sentence of the ability's text when the text has
@@ -89,8 +89,8 @@ internal object Texts {
 
     private val PAY = Regex("""\bpay""", RegexOption.IGNORE_CASE)
 
-    /** A sentence telling what follows a choice to pay ("If you do, …", "When you do, …", "If they don't, …"). */
-    private val FOLLOW = Regex("""^(If|When)\s+(you|they|that player)\s+(do|does|don't|doesn't|did|didn't)\b""")
+    /** A sentence telling what follows a choice to pay ("If you do, …", "When you do, …", "If they don't, …"; aer chunk 02: "If you pay, …"). */
+    private val FOLLOW = Regex("""^(If|When)\s+(you|they|that player)\s+(do|does|don't|doesn't|did|didn't|pay|pays)\b""")
 
     /** A triggered ability's trigger condition before its first comma ("When this creature enters, "). */
     private val CONDITION = Regex("""^(When|Whenever|At)\b[^,]*,\s+""")
@@ -157,13 +157,19 @@ internal object Texts {
         return chosen.singleOrNull()?.let { line -> sentences(line).joinToString(" ") } ?: otherwise
     }
 
+    /** [labels] of a choice's options, those that read alike with their place ("sacrifice (1)", "sacrifice (2)"). */
+    fun toldApart(labels: List<String>): List<String> = labels.mapIndexed { i, t -> if (labels.count { it == t } > 1) "$t (${i + 1})" else t }
+
+    /** Whether [step] is optional: a "you may", or a cost paid by choice. */
+    fun optional(step: Step): Boolean = step is Step.May || step is Step.Pay && !step.mandatory && step.cost == null
+
     private fun maySteps(step: Step): List<Step> = when (step) {
         is Step.May -> step.steps
         is Step.Pay -> step.steps
         else -> listOf(step)
     }
 
-    private fun instructionsOf(ability: Ability?): Instructions? = when (ability) {
+    fun instructionsOf(ability: Ability?): Instructions? = when (ability) {
         is Ability.Spell -> ability.instructions
         is Ability.Activated -> ability.instructions
         is Ability.Triggered -> ability.instructions
@@ -176,9 +182,10 @@ internal object Texts {
         val all = instructions.modes?.options.orEmpty().flatMap { it.instructions.steps } + instructions.steps
         val found = mutableListOf<Step>()
         fun walk(s: Step) {
+            if (optional(s)) found += s
             when (s) {
-                is Step.May -> { found += s; s.steps.forEach(::walk) }
-                is Step.Pay -> { if (!s.mandatory && s.cost == null) found += s; s.steps.forEach(::walk) }
+                is Step.May -> s.steps.forEach(::walk)
+                is Step.Pay -> s.steps.forEach(::walk)
                 is Step.Simultaneously -> s.steps.forEach(::walk)
                 is Step.If -> { s.then.forEach(::walk); s.otherwise.forEach(::walk) }
                 is Step.ForEach -> s.steps.forEach(::walk)
@@ -242,6 +249,16 @@ internal object Texts {
         is CostPart.Waterbend -> "Waterbend"
         is CostPart.Manual -> "Manual"
         is CostPart.RevealChoice -> "RevealChoice"
+    }
+
+    /** aer chunk 01: the number chosen objects must add up to, in words, for a refusal about it: crew's and saddle's is power (CR 702.122a,
+     * 702.171a), whatever each creature counts for. */
+    fun property(property: arcanum.api.NumericProperty): String = when (property) {
+        arcanum.api.NumericProperty.Power, arcanum.api.NumericProperty.BasePower, is arcanum.api.NumericProperty.PowerFor -> "power"
+        arcanum.api.NumericProperty.Toughness -> "toughness"
+        arcanum.api.NumericProperty.ManaValue -> "mana value"
+        arcanum.api.NumericProperty.Loyalty -> "loyalty"
+        else -> "number"
     }
 
     /** "CopySpell" → "copy spell". */

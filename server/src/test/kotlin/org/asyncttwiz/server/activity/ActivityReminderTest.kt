@@ -43,6 +43,98 @@ class ActivityReminderTest {
             while (now < seconds) { now++; at(now); each(now); delivery.deliverDue() }
         }
         fun reminders() = service.page(f.b, null).readyNotices!!.filter { it.notice?.reminder == true }
+        /** The game back in its lobby, the inviter Ready as [aliceReady] says and the recipient not. */
+        fun lobby(aliceReady: Boolean = true) {
+            f.sql("UPDATE game SET lifecycle = 'LOBBY' WHERE id = '${game.id}'")
+            f.sql("INSERT INTO player_preparation (game_id, account_id, ready) VALUES ('${game.id}', '${f.a.account.accountId}', $aliceReady), " +
+                "('${game.id}', '${f.b.account.accountId}', false) ON CONFLICT (game_id, account_id) DO UPDATE SET ready = excluded.ready")
+        }
+        /** LOB-290: the inviter's Ready waits for the recipient in the lobby, as GameService records it. */
+        fun waitInLobby() = f.runtime.transaction { connection ->
+            ActivityService.lobbyWaitStarted(DSL.using(connection, SQLDialect.POSTGRES), UUID.fromString(f.b.account.accountId),
+                UUID.fromString(game.id), UUID.randomUUID(), UUID.fromString(f.a.account.accountId), OffsetDateTime.ofInstant(clock.time, ZoneOffset.UTC))
+        }
+        /** The inviter is no longer Ready: GameService withdraws the recipient's wait. */
+        fun waitEnded() {
+            lobby(aliceReady = false)
+            f.runtime.transaction { connection ->
+                ActivityService.lobbyWaitEnded(DSL.using(connection, SQLDialect.POSTGRES), UUID.fromString(f.b.account.accountId),
+                    UUID.fromString(game.id), "the test's withdrawn Ready")
+            }
+        }
+        fun open() = f.runtime.transaction { connection ->
+            ActivityNotices.open(DSL.using(connection, SQLDialect.POSTGRES), UUID.fromString(f.b.account.accountId)) }
+    }
+
+    // LOB-290, LOB-075, LOB-242 (owner, 2026-12-23): Alice Ready in the lobby while Bob isn't is reminded as a move is: once, five
+    // minutes after, in the lobby's words ("Inviter is waiting for you in the lobby", no point to resume at), though the play
+    // before left a reminder of its own unanswered; the wait keeps the game's notification open while it holds, and withdrawing
+    // her Ready ends both
+    @Test fun `a wait in the lobby is reminded once five minutes on while it holds`() {
+        ActivityFixture().use { f ->
+            val s = Scenario(f)
+            s.move()
+            s.runUntil(300)
+            assertEquals(1, s.reminders().size, "the play's own reminder")
+            s.lobby()
+            assertTrue(s.reminders().isEmpty(), "the play's reminder ends with its play")
+            s.at(400); s.waitInLobby()
+            s.runUntil(699)
+            assertTrue(s.reminders().isEmpty())
+            s.runUntil(700)
+            val reminder = s.reminders().single()
+            assertEquals(s.sent.last().activityId, reminder.activityId, "pushed")
+            assertTrue(reminder.notice!!.lobbyWaiting); assertTrue(reminder.notice!!.yourMove); assertNull(reminder.notice!!.resumeAt)
+            assertEquals("Inviter is waiting for you in the lobby", ActivityTexts.gameText(reminder.notice!!))
+            assertEquals(NotificationKind.Reminders, NotificationKind.of(reminder))
+            s.runUntil(2000)
+            assertEquals(1, s.reminders().size, "one reminder a wait")
+            assertTrue("game:${s.game.id}" in s.open())
+            s.waitEnded()
+            assertTrue(s.reminders().isEmpty(), "withdrawn with her Ready")
+            assertFalse("game:${s.game.id}" in s.open(), "nothing waits for Bob")
+        }
+    }
+
+    // LOB-290, LOB-075: opening the lobby without getting Ready isn't an answer: Bob there at the mark delays the wait's reminder
+    // until five minutes after he leaves; a wait whose Ready is gone isn't reminded at all
+    @Test fun `a recipient in the lobby delays the wait's reminder and an ended wait has none`() {
+        ActivityFixture().use { f ->
+            val s = Scenario(f)
+            s.lobby(); s.waitInLobby()
+            s.runUntil(400) { now -> if (now >= 250 && now % 5 == 0L) s.service.heartbeat(f.b, s.recipient.copy(left = now == 400L)) }
+            assertTrue(s.reminders().isEmpty())
+            s.runUntil(699)
+            assertTrue(s.reminders().isEmpty())
+            s.runUntil(700)
+            assertEquals(1, s.reminders().size)
+            // A new wait whose Ready is cleared before its five minutes: no reminder
+            s.waitEnded(); s.lobby(); s.waitInLobby()
+            s.at(800); s.lobby(aliceReady = false)
+            s.runUntil(2000)
+            assertTrue(s.reminders().isEmpty(), "she is no longer Ready")
+            assertEquals(0L, f.number("SELECT count(*) FROM activity_summary WHERE reminder_activity_id IS NOT NULL"))
+        }
+    }
+
+    // LOB-290, LOB-076, LOB-276: the app's own reminders list a wait in the lobby once its notice would be due, in the lobby's
+    // words, and not while the account's Reminders are off
+    @Test fun `the app's own reminders list a wait in the lobby`() {
+        ActivityFixture().use { f ->
+            val s = Scenario(f)
+            s.lobby(); s.waitInLobby()
+            s.runUntil(120)
+            val listed = s.service.waiting(f.b).games.single()
+            assertEquals(s.game.id, listed.gameId)
+            assertTrue(listed.notice!!.lobbyWaiting); assertTrue(listed.notice!!.reminder); assertTrue(listed.notice!!.yourMove)
+            assertEquals("Inviter is waiting for you in the lobby", ActivityTexts.gameText(listed.notice!!))
+            s.service.heartbeat(f.b, s.recipient); s.service.heartbeat(f.b, s.recipient.copy(left = true))
+            assertTrue("game:${s.game.id}" in s.open(), "the app's reminder stays while the wait holds")
+            org.asyncttwiz.server.accounts.AccountSettingsService(f.runtime).set(f.b.account.accountId,
+                AccountSettings(notifications = NotificationSettings(reminders = false)))
+            assertTrue(s.service.waiting(f.b).games.isEmpty(), "Reminders off")
+            s.waitEnded()
+        }
     }
 
     // LOB-075

@@ -86,6 +86,9 @@ class ShownWire(
     val macroTokens: List<GoneTokenWire> = emptyList(),
     /** TBL-249: the coins flipped in the events shown lately (the app's `EngineGame.Shown.coins`). */
     val coins: List<CoinWire> = emptyList(),
+    /** STK-261: on an own action's early board the device answers the player's open question next (the app's
+     * `EngineGame.Shown.answerFollows`). */
+    val answerFollows: Boolean = false,
 ) {
     companion object {
         fun encode(wire: ShownWire): String = EngineMessages.json.encodeToString(serializer(), wire)
@@ -173,9 +176,10 @@ class UndoneWire(val by: String, val event: String? = null, val board: Long? = n
 class TurnChangeWire(val serial: Long, val known: Boolean = false, val player: String = "", val event: String = "", val at: Int = 0,
     val forward: List<String> = emptyList())
 
-/** TBL-249: a coin flipped in an event shown (the app's `ShownCoin`): the [serial]-th, [player] flipped and [won] or lost. */
+/** TBL-249: a coin flipped in an event shown (the app's `ShownCoin`): the [serial]-th, [player] flipped and [won] or lost; not [called],
+ * a flip nobody wins or loses (CR 705.2), [won] saying it came up heads. */
 @Serializable
-class CoinWire(val serial: Long, val player: String, val won: Boolean)
+class CoinWire(val serial: Long, val player: String, val won: Boolean, val called: Boolean)
 
 /** A take-back held for the player's tap (the app's `EngineGame.Held`). */
 @Serializable

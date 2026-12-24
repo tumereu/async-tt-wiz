@@ -1,0 +1,1 @@
+3: During combat, cards on the battlefield no longer carry an "attacking" or "blocking" label: the combat area shows who attacks and who blocks.

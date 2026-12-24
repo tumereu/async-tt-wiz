@@ -72,11 +72,25 @@ class EngineWorkCountTest {
         })
     }
 
-    // End turn on EndTurnBenchmark's heavy board (about 44 permanents a side), from Alice's first main phase
+    // End turn on EndTurnBenchmark's heavy board (about 44 permanents a side), from Alice's first main phase. STK-185 (owner,
+    // 2026-12-23): Quick puts her two Imps' end step triggers on without asking their order (either order ends the same, each order
+    // played out on a copy of the game), so End turn no longer stops at that question: it goes on into Bob's turn (his passes assumed,
+    // PLAYS_ON) to his upkeep, where the order of his three Clerics' triggers is his own question (this device doesn't know him to be
+    // on Quick, SYS-206). Its work grew with the turn it now covers and that judgement (layer runs 31 to 86, state copies 73 to 137,
+    // option searches 10 to 16) and so did its events' bytes, more events in the same format (18,020 to 54,805); the checkpoint, now
+    // of a new turn, shrank (176,389 to 91,860)
     @Test fun endTurnOnTheHeavyBoard() {
-        val game = BenchBoard("heavy", BenchBoard.HEAVY).game()
+        val board = BenchBoard("heavy", BenchBoard.HEAVY)
+        val game = board.game()
         val work = counted(game) { game.endTurn() }
-        assertWork(Work(layers = 31, copies = 73, searches = 10, eventBytes = 18_020, checkpointBytes = 176_389), work)
+        val at = game.read { d ->
+            val s = d.model.engine
+            fun who(p: PlayerId?) = when (p) { PlayerId(board.a) -> "Alice"; PlayerId(board.b) -> "Bob"; else -> "$p" }
+            "turn ${s.turn.number} ${s.turn.step}, ${who(s.turn.active)}'s, priority ${who(s.priority.holder)}, decision ${s.pending?.decision?.kind}, " +
+                "stack ${s.stack.size}"
+        }
+        assertEquals("turn 2 Upkeep, Bob's, priority null, decision OrderTriggers, stack 0", at, "where End turn stops")
+        assertWork(Work(layers = 86, copies = 137, searches = 16, eventBytes = 54_805, checkpointBytes = 91_860), work)
     }
 
     // On the heavy board, Alice casts Storm Spark at Bob's Thornback Brute: she chooses its target; the device pays its

@@ -3,9 +3,11 @@ package org.asyncttwiz.storage
 /** Retained definition consumers can construct this without consulting a newer local catalog.
  * Face is an explicit provider face index, not a name search or first-face guess.
  * These fields are what tells two pictures apart: a card's definition or the catalog's edition does not (LOB-097).
- * [faceName] stays because it can pick another picture than [face] alone (meld results, misnumbered faces). */
+ * [faceName] stays because it can pick another picture than [face] alone (meld results, misnumbered faces).
+ * [turned]: drawn turned 180° wherever it is drawn (SYS-072: a token drawn with the picture of a flip-layout token printing
+ * whose later, upside-down half it is, a Young Hero Role on the bottom of a two-Role token); the same picture, so not in [key]. */
 data class ArtworkReference(val printing: String?, val face: Int,
-    val size: String = "normal", val customUrl: String? = null, val faceName: String? = null) {
+    val size: String = "normal", val customUrl: String? = null, val faceName: String? = null, val turned: Boolean = false) {
     init { require(face in 0..15 && size in listOf("small", "normal", "large", "png", "art_crop")) }
     val key: String get() = "$printing|$face|$size|$customUrl|$faceName"
     companion object

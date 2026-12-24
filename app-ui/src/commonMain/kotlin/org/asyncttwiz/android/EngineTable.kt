@@ -344,6 +344,11 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
     override fun choiceHeld(): String? = choiceHold()
 
     override fun notAskedWhereItRests(decision: arcanum.engine.decision.Decision, play: TableBoard): String? {
+        // STK-261 (problem report 6NTXY5): the player's own action's early board, shown before the device answers the question it
+        // opened by itself (their remembered order of triggers after a land play): it never rests there
+        val published = game()?.observedShown
+        if (published != null && published.ownActionShown && published.answerFollows && published.engine.pending?.decision == decision)
+            return "the own action's early board v${published.version}: the device answers it by itself next, in the action's event"
         // The point the view comes to rest at ([real]): a stop in playback (an assumed answer in Control, STK-237) rests on its
         // question; with no rest point or landing ahead, the live board
         val real = real(play)

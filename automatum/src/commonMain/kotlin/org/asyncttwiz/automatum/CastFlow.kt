@@ -55,6 +55,10 @@ class CastFlow private constructor(
      * card menu).
      */
     val extras: List<Int>? = null,
+    /** STK-140 (problem report 9RSRF5): which extra each of [extras] counts, as the engine names it ([HandCasts.extraKeys]): the
+     * counts reach their own extras also where the extras before them differ (another permanent's extra offered or gone when
+     * the board changed, [on]); null: by place. */
+    val extraKeys: List<String>? = null,
 ) {
     /** The open question of the cast or land play itself, or null when it is complete and can be sent ([plan]). A
      * decision after it (the order or targets of triggers it caused, the legend rule) belongs to the shared flow that
@@ -110,11 +114,12 @@ class CastFlow private constructor(
     /** The same cast begun [input] with the optional extras [extras] (the cast panel's way and extra chips, ZON-080: times
      * each is paid, in the engine's order), keeping the answers that still fit.
      * @throws IllegalArgumentException when the engine refuses to begin it so. */
-    fun withChoice(input: Input, extras: List<Int>): CastFlow = replay(Context(source, player, seeds, extras), input, answers, strict = false)
+    fun withChoice(input: Input, extras: List<Int>, keys: List<String>? = null): CastFlow =
+        replay(Context(source, player, seeds, extras, keys), input, answers, strict = false)
 
     /** The flow replayed on [newPlay] (the board changed underneath, D32): the same answers while they still fit.
      * @throws IllegalArgumentException when the cast can't be begun there any more. */
-    fun on(newSource: Source): CastFlow = replay(Context(newSource, player, seeds, extras), begin, answers, strict = false)
+    fun on(newSource: Source): CastFlow = replay(Context(newSource, player, seeds, extras, extraKeys), begin, answers, strict = false)
 
     /** The board the flow was begun on. */
     val board: BoardState get() = source.board
@@ -161,7 +166,7 @@ class CastFlow private constructor(
             require(pending is Decision.ManaPayment) { "No payment is open" }
             answers + Answer.ManaPayment(payment)
         } else answers
-        val done = replay(Context(source, player, seeds, extras), begin, all, strict = true)
+        val done = replay(Context(source, player, seeds, extras, extraKeys), begin, all, strict = true)
         require(done.complete) { "The cast isn't complete" }
         return Sending(done)
     }
@@ -189,7 +194,7 @@ class CastFlow private constructor(
     fun atwCard(id: ObjectId): String? = (id as? ObjectId.Card)?.let { call.ids.atw(it.card) }
 
     private fun replayOn(begin: Input, answers: List<Answer>, strict: Boolean): CastFlow =
-        replay(Context(source, player, seeds, extras), begin, answers, strict)
+        replay(Context(source, player, seeds, extras, extraKeys), begin, answers, strict)
 
     /**
      * Where a flow runs: the [board] of the game [gameId] it is begun on and a fresh engine run on it for each replay
@@ -226,14 +231,16 @@ class CastFlow private constructor(
          * @throws IllegalArgumentException when the engine refuses to begin it, or one of [answers].
          */
         fun start(source: Source, player: String, begin: Input, seeds: Seeds, answers: List<Answer> = emptyList(),
-            extras: List<Int>? = null): CastFlow = replay(Context(source, player, seeds, extras), begin, answers, strict = true)
+            extras: List<Int>? = null, extraKeys: List<String>? = null): CastFlow =
+            replay(Context(source, player, seeds, extras, extraKeys), begin, answers, strict = true)
 
         /** Whether [continuation] is part of casting or playing the card (CR 601.2, 305.1), which the caster's device
          * keeps to itself (I-D11), rather than what follows it. */
         internal fun private(continuation: Continuation): Boolean =
             continuation is Continuation.Announcing || continuation is Continuation.Event
 
-        internal class Context(val source: Source, val player: String, val seeds: Seeds, val extras: List<Int>? = null)
+        internal class Context(val source: Source, val player: String, val seeds: Seeds, val extras: List<Int>? = null,
+            val extraKeys: List<String>? = null)
 
         internal fun replay(c: Context, begin: Input, answers: List<Answer>, strict: Boolean): CastFlow {
             val call = c.source.run(c.seeds.reader())
@@ -247,7 +254,7 @@ class CastFlow private constructor(
             }
             val given = mutableListOf<Answer>()
             val steps = mutableListOf<Pair<Decision, Answer>>()
-            fun chosen() { if (c.extras != null) HandCasts.answerExtras(call, c.extras) }
+            fun chosen() { if (c.extras != null) HandCasts.answerExtras(call, c.extras, c.extraKeys) }
             chosen()
             for (answer in answers) {
                 val open = call.pending?.takeIf { private(it.continuation) }?.decision ?: break
@@ -262,7 +269,7 @@ class CastFlow private constructor(
                 steps += open to answer
                 chosen()
             }
-            return CastFlow(c.source, c.player, begin, given, c.seeds, call, steps, stackBefore, c.extras)
+            return CastFlow(c.source, c.player, begin, given, c.seeds, call, steps, stackBefore, c.extras, c.extraKeys)
         }
 
         /** Problem-report rule (SQNUTD): a cast refused because a rule says its player can't cast it ("… can't cast it", CR 101.2) is
@@ -282,6 +289,7 @@ class CastFlow private constructor(
             val parts = mutableListOf<String>()
             if (way.way.fused) fusedName(definition)?.let { parts += it }
             else if (way.way.face != 0 || (definition?.faces?.size ?: 1) > 1) definition?.faces?.getOrNull(way.way.face)?.name?.let { parts += it }
+            if (way.way.prototyped) prototypeText(definition)?.let { parts += it }
             way.way.alternative?.let { parts += abilityText(definition, it) ?: unnamedWay("alternative cost without its ability's text", definition, way) }
             permissionPart(definition, way)?.let { parts += it }
             return parts.joinToString(" · ").ifEmpty { null }
@@ -312,6 +320,11 @@ class CastFlow private constructor(
             if (permission.source != cast.card) return null
             return permission.ability?.let { abilityText(definition, it) }?.ifBlank { null }
         }
+
+        /** The prototype of a card cast prototyped for another alternative cost ([arcanum.engine.input.CastWay.prototyped], CR 719.3) by its
+         * printed text ("Prototype {1}{B}{B} — 3/3"). */
+        internal fun prototypeText(definition: CardDefinition?): String? =
+            definition?.faces?.firstOrNull()?.abilities?.firstOrNull { it is arcanum.api.Keyword.Prototype }?.let(::text)
 
         /** The printed text (or keyword) of the ability at [origin] of [definition]. */
         fun abilityText(definition: CardDefinition?, origin: AbilityOrigin): String? = when (origin) {

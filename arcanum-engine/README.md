@@ -161,7 +161,11 @@ seeded random games of cube cards, failing on any open player decision without a
   `Step.Choose.text` when the definition gives one ("Choose an artifact you control." of "a permanent of each permanent
   type"), else its ability's sentence saying "choose", else its "may" sentence; `Decision.ChooseObjects.they` are the players
   its "they" means when not the chooser (`Step.Choose.they`), and `named` puts a host's names for them in brackets after it
-  ("… the nonland permanents they (Bob) control.").
+  ("… the nonland permanents they (Bob) control."). Several different colours are one `Decision.ChooseColors` of `min` to `max`
+  answered at once with `Answer.Colors` ("two mana of different colors", "choose two colors", "the color or colors of your choice",
+  CR 105.1, 106.1a), asked only when there is a choice. Which target "change a target of target spell or ability to this creature"
+  changes is a `Decision.Targets` of slot `Decision.Targets.CHANGED_TARGET` (CR 115.7b), its `source` the spell or ability whose
+  target changes, so a host can name what it changes to: the source of the ability resolving.
 - `view/` — `View`/`ObjectView`/`Characteristics` (`ObjectView.base`: the values after layer 1 only, to compare
   with), `AbilityOrigin` (an ability's path, D42/D44); `Explanation` (`Inspect.explain`, a host's Inspect): the values
   after layer 1, then each continuous effect that changed the object in the order applied, with its layer, timestamp,
@@ -271,7 +275,8 @@ The state always has full information, as a host knows the game (D60's per-viewe
 rework, 2026-11-12). Hidden information is display: what a host shows each player.
 
 - **What each player may see:** `Host.visible(state, player)`: public cards, their own hand and cards outside the
-  game, face-down cards they control, cards an ability lets them look at any time (CR 401.5). A face-down permanent
+  game, face-down cards they control, cards an ability lets them look at any time (CR 401.5; a library's new top card only
+  once the spell or ability whose casting or activation changed it has been cast or activated). A face-down permanent
   is a nameless 2/2 creature for everyone (CR 708.2a). `options` offers another player no answer naming cards hidden
   from them (P7). A pending decision over cards hidden from others (a search's matches) is shown only to its player.
 - **What a player looked at:** an effect that looks at hidden cards (a search, scry, surveil, look, reveal, the cards of
@@ -296,15 +301,15 @@ rework, 2026-11-12). Hidden information is display: what a host shows each playe
 
 `Effect.ControlNextTurn` records `PlayerControl(player, controller, combatOnly)` in `TurnState.controlNext`; as that player's
 next turn actually begins it becomes `TurnState.controlled` (724.1; the last one created wins, 724.1a; a skipped turn isn't
-taken, so it waits, 724.1b), until the next turn begins; "during their next combat phase" (724.2) applies only in that turn's
-combat phase, this turn's when it is their turn and its combat is still to come. The controlled player stays the active player
+taken, so it waits, 724.1b), until the next turn begins; "during their next combat phase" (724.2) applies only in the next combat phase
+they have, one still to come this turn or an additional one (500.8) included, and ends with it. The controlled player stays the active player
 and every decision, option and input stays theirs (`Decision.player`, `Input.player`), so only their resources pay (724.3,
 724.5a). The engine's part for a host:
 
 - `Host.decider(state, player)`: who makes `player`'s decisions now: the controller, else `player` (a controller goes on
   making their own, 724.8; a player controlling themselves decides as usual, 724.9; nobody controls a player who left).
 - `Host.visible(state, controller)` adds what the controlled player may see of objects in the game (their hand, face-down
-  permanents they control, cards they may look at), not their cards outside the game (724.4). `Knowledge.privateTo` (the
+  permanents they control, cards they may look at), not their cards outside the game (724.4); `Host.revealed` counts what they look at. `Knowledge.privateTo` (the
   "skip when I have no choice" rule) still counts only a player's own sight.
 - `Host.shouldPassFor` follows the decider's "Skip when I have no choice" setting.
 
@@ -383,19 +388,22 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   permissions, modal double-faced lands); casting (CR 601.2) and activating (CR 602, 606) as a
   continuation: modes, optional costs, X, targets with hexproof/shroud/protection, division,
   "A or B" costs, objects for costs, mana payment with a suggested tapping (§7.8; convoke and delve when mana alone doesn't pay), cancel; the
-  events of paying (sacrifice, discard, exile, return, mill, counters put, delve's exile) go through
+  events of paying (sacrifice, discard, exile, return, mill, counters put, delve's exile; what one
+  instruction of a cost sacrifices or exiles together is one event, CR 608.2f) go through
   the event pipeline, so replacements apply (unearth, madness, counter replacements), and a
   replacement decision while paying waits (`Choices.paying`, D29);
   alternative costs and permissions (evoke, flashback, escape, overload, retrace, morph, "rather
   than pay"), bestow (an Aura spell and permanent while bestowed, a creature once it stops being, CR 702.103b, e, f),
   splice (CR 702.47: cards in hand offered as the spell is cast, by an effect too, their text added after its own, their costs added, a
   card whose target names clash with the spell's not offered), collect evidence as a cost (CR 701.59a), convoke, delve, cost changes (CR 118.7; "the next … spell" effects apply to and are used up by the spells they wait for,
-  CR 611.2f), Phyrexian, hybrid, snow, restricted mana;
+  CR 611.2f; all coloured mana reduced comes off together, from as many of the cost's symbols as can be, CR 601.2f, 118.13a), Phyrexian, hybrid, snow,
+  restricted mana; an ability activated for an alternative cost when its own can't be paid (CR 118.9, 602.2b);
   mana abilities without the Stack (their other effects at once, what they ask stopping the activation, which is redone with
-  the answers, D29; "in any combination of colors" asks a colour per mana), triggered mana abilities at
+  the answers, D29; "in any combination of colors" asks a colour per mana, "of different colors" all of its colours at once), triggered mana abilities at
   once (CR 605.4a); special actions (CR 116: `casting/SpecialActions` lists what the rules give an object: unlocking a door, turning a manifested or cloaked card or a face-down card's own way up, foretelling; those of keywords are its abilities; any of them pays its cost and runs its steps through the step runner without the Stack, and every way of turning face up is one `Effect.TurnFaceUp`, which ends what `MarkClear.TurnedFaceUp` says); combat:
   declarations with their restrictions and as many requirements as they allow (CR 508.1d, 509.1c; goaded creatures
-  attack, a player other than the goader if able, until the goader's next turn, CR 701.15),
+  attack, a player other than the goader if able, until the goader's next turn, CR 701.15; each "must be blocked (by an Eldrazi) if
+  able" is a requirement of its own, and the blockers offered show every way to obey them, `CombatRules.blockDeclarations`),
   the last blockers declaration making attackers blocked or unblocked in the same change (CR 509.1h),
   removal from combat checked after every event (CR 506.4; an attacked planeswalker or battle that leaves or stops being
   one leaves its attackers attacking nothing, CR 506.4c), first/double strike steps, trample,
@@ -417,13 +425,16 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   order when it matters, prevention effects among them (CR 616.1: not asked when one prevents all
   and the others only change the amount, or when only prevention is left: shields last; identical effects, two copies of
   one card under one controller, are one option and never asked among themselves, `Outcome.notes` saying so); each once per event; "instead", modifications, optional ones, linked
-  "when applied" triggers, one-use shields and regeneration (D26); a shield two or more sources would deal more damage to at once
-  asks its player a source at a time (CR 615.7), damage a redirection moved keeps the replacements already applied (CR 614.5), and
+  "when applied" triggers (not when a later replacement put the card elsewhere: a madness card on top of the library isn't cast, CR 603.11), one-use shields and
+  regeneration (D26); a shield several sources deal damage to at once prevents what the effects before it leave of all their damage,
+  its player asked, a source at a time, only when it matters which (CR 615.7, 616.1f), a shield counter all of it (CR 122.1c); damage a
+  redirection moved keeps the replacements already applied (CR 614.5) and stays combat damage if it was (CR 614.9), and
   damage that can't be prevented uses up no prevention effect nor triggers "when damage is prevented this way" (CR 615.12, 615.13);
-  an entering object is judged by others' replacements as it will exist (controller, face down, a copy, back face, CR 614.12), a
+  an entering object, a token too, is judged by replacements as it will exist (controller, face down, a copy, back face, what the
+  instruction makes it, its own static abilities, counters and choices so far, CR 614.12, 611.2e), a
   move that can't happen takes only self-replacements (CR 614.17c), and a move's objects are left out of choices and of cards taken
   from a library while its replacements apply (CR 614.13a, b); a token enters under another's control or as a copy first (CR
-  616.1b, c). Resolution (CR 608): target
+  616.1b, c), then as its other replacements have it, in its controller's order where that matters (CR 616.1e). Resolution (CR 608): target
   re-check and fizzling (the card leaving through `Events.run`, so a replacement's order waits), partial
   legality, every `Step` and every `Effect` (keyword actions
   without a table entry are done directly or by hand), effect objects with locked sets (CR
@@ -436,8 +447,9 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   effect (CR 608.2g) with the casting flow's own plan (face, modes, optional costs, X, targets, cost objects, mana;
   without paying its mana cost with X 0, for another cost such as madness, or for its own or an alternative cost the
   card has or another object gives it, within its limit each turn, the player choosing which (CR 601.2b, 118.9; none
-  when the effect's terms are one, CR 118.9a, and none face down); offered are only the faces and costs it can be cast with, a single one
-  taken, and with none it isn't cast and nothing is asked), the card going to the graveyard/exile/battlefield (an
+  when the effect's terms are one, CR 118.9a, none face down, no warp or sneak cost, CR 702.185a, 702.190a, none of another face; bestowed it is judged as
+  the Aura spell, CR 702.103d); offered are only the faces and costs it can be cast with, a single one taken, and with none it isn't cast and nothing is
+  asked; nor is it cast with an X that makes it a spell its player can't cast, CR 601.2e), the card going to the graveyard/exile/battlefield (an
   Adventure to exile, castable from there as the creature, CR 716.4); mana paid on resolution as a
   `ManaPayment` decision, asked only when a payment is found (CR 118.3); an X nothing defines chosen by the payer as they pay, up
   to the most they may pay, and read as X by the rest (CR 107.3f); "its mana cost" the source's (X as 0 unless it is a spell, CR
@@ -658,6 +670,9 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   Effects that find "it" after a merged or melded permanent leaves find every card it became (`Moved.all`, `Lki.newObjects`,
   `EventRole.After`; 731.3c, 713.8c), which count as one object that moved (`ObjectStatus.ComponentOf`, `Merges.units`, 713.8e);
   put into a library, their owner arranges them (731.3a, 713.8a).
+  "A card is put into [zone] from anywhere" happens for each card (`EventMatcher.components`; 731.3, 713.8), "dies" once; the cards of a merged
+  permanent that is a token are moved by a replacement of a "card" being put into a zone, its tokens go where the permanent does
+  (`CardsApart`, 731.3e). In a graveyard they lie its own card first: their owner isn't asked to arrange them (404.3, asked nowhere).
   Not done: a copy of a mutating spell merging (it enters as a token), turning a merged permanent face down (731.2f, j). Epic (`epic/Epic`, CR 702.50, scenarios in
   `epic/EpicTest`): as a spell with epic finishes resolving, an effect object that its controller can't cast spells and a repeating
   delayed trigger at each of their upkeeps that copies the spell as it last was on the Stack (`NamedValue.Spell`: its choices
@@ -676,7 +691,7 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   `ObjectStatus.VentureRoom` says which room a dungeon's marker is on (a host's display). Every room effect of the dungeons in the card data is carried out
   (scenarios on invented rooms with the printed templates in `dungeon/DungeonRoomsTest`; `SUPPORT_VERSION` 9). The initiative's three inherent triggers (CR 727.2: upkeep, combat
   damage to its holder, taking it, `GameEvent.TookInitiative` also when retaken, 727.5) are sourceless waiting triggers of origin `AbilityOrigin.Rule("initiative")`; when
-  its holder leaves the game the active player (or, the active player leaving, the next player in turn order) takes it (727.4).
+  its holder leaves the game the active player (or, the active player leaving or gone, the next player in turn order after them) takes it (727.4).
   Banding (`combat/Banding`, CR 702.22, scenarios in `combat/BandingTest`): attackers declared with the same `Attack.band` form an
   attacking band (creatures with banding and at most one without, one target; kept as `Attacker.band` for the combat); a creature
   blocking a member blocks the whole band; the defending player assigns the damage of an attacker blocked by a creature with banding,

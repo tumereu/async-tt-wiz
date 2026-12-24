@@ -1037,6 +1037,7 @@ object Macros {
                 is Decision.Announce -> "${d.name} = ${(a as? Answer.Number)?.value}$from"
                 is Decision.ChooseNumber -> "Choose ${(a as? Answer.Number)?.value}$from"
                 is Decision.ChooseColor -> "Choose ${(a as? Answer.ColorChoice)?.color.toString().lowercase()}$from"
+                is Decision.ChooseColors -> "Choose ${listed((a as? Answer.Colors)?.chosen.orEmpty().map { it.toString().lowercase() })}$from"
                 is Decision.ChooseSubtype -> "Choose ${(a as? Answer.SubtypeChoice)?.subtype}$from"
                 is Decision.ChooseCardType -> "Choose ${(a as? Answer.CardTypeChoice)?.cardType.toString().lowercase()}$from"
                 is Decision.ChooseCardName -> "Name ${(a as? Answer.CardName)?.name}$from"
@@ -1049,7 +1050,7 @@ object Macros {
                 is Decision.ChooseReplacement -> "Choose which effect applies first" + (a as? Answer.Replacement)?.let { r ->
                     d.options.firstOrNull { it.index == r.index }?.source?.let { nameOf(m, it) }?.takeIf { it.isNotEmpty() }?.let { ": $it" } }.orEmpty()
                 is Decision.LegendRule -> "Keep one ${d.name} (the legend rule)"
-                // A question without words of its own here, by its kind ("ChooseColors": "Choose colors for Opal Prism")
+                // A question without words of its own here, by its kind
                 else -> (d?.kind?.replace(Regex("(?<=[a-z])(?=[A-Z])"), " ")?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Answer") + from
             }
         }

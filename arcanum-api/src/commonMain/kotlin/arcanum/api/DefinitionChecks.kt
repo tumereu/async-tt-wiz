@@ -22,7 +22,8 @@ import kotlinx.serialization.json.jsonPrimitive
  *   see the spell's target slots; abilities granted by the ability or on a token it creates are their own scope
  *   (seeing the names frozen when granted); X of the card's own spell elsewhere is [Value.CastX];
  * - [Value.DividedShare] without a divided target slot;
- * - an event role that the trigger's events don't have, each trigger (delayed ones too) checked against its own;
+ * - an event role that the trigger's events don't have, each trigger (delayed ones too) checked against its own; with several events, a
+ *   role every one of them has (grn sweep: one event that lacks it would name nothing, CR 603.2);
  * - "as enters" steps other than pay, choose, if and modify (CR 614.12), or with no pay or choose (then it is a plain
  *   modification with the static ability's condition);
  * - a pay with both or neither of a cost and steps; an "any target" slot not read whole with `Recipients.target`, or
@@ -76,11 +77,18 @@ object DefinitionChecks {
         // dmu fixes: the spell cast and the objects it targeted (CR 601.2c)
         "cast" to setOf("object", "targeted"),
     )
+    /** grn sweep: the roles the event [pattern] matches gives its objects, which [Objects.EventObject] in a trigger on it may name (CR 603.2; the
+     * parser picks the role "it" names in a trigger on several events by them). */
+    fun eventRoles(pattern: EventPattern): Set<EventRole> {
+        val type = json.encodeToJsonElement(EventPattern.serializer(), pattern).jsonObject.typeName()
+        return (roles[type] ?: setOf("object")).mapTo(mutableSetOf()) { json.decodeFromJsonElement(EventRole.serializer(), JsonObject(mapOf("type" to JsonPrimitive(it)))) }
+    }
+
     private val selfAffected = json.encodeToJsonElement(Affected.serializer(), Affected.Objects(Objects.Self))
     private val eventScoped =setOf("replacement", "prevention", "cost-change", "triggers-additional-time", "damage-cant-be-prevented")
     private val manyObjects = setOf("each", "union", "except", "library-cards", "remembered", "where")
     private val asEntersSteps = setOf("pay", "choose", "if", "modify")
-    private val nameKeys = listOf("bind", "preBind", "postBind", "foundBind", "restBind", "chosenBind", "otherBind", "payerBind", "onTop", "timesChosenAs", "countBind") // inr chunk 08: payerBind; lci chunk 04: onTop (surveil); mid chunk 10: timesChosenAs; reaudit2 fixes 05: countBind (draw)
+    private val nameKeys = listOf("bind", "preBind", "postBind", "foundBind", "restBind", "chosenBind", "otherBind", "payerBind", "onTop", "timesChosenAs", "countBind", "headsBind", "tailsBind", "amountBind") // inr chunk 08: payerBind; lci chunk 04: onTop (surveil); mid chunk 10: timesChosenAs; reaudit2 fixes 05: countBind (draw); rna chunk 09: amountBind (damage)
 
     /** Problems in [card], one readable line each; empty when it is fine. [keywordTable]: [card] holds abilities from
      * [KeywordExpansions], where keyword costs and keyword-only mechanics belong. */
@@ -471,7 +479,9 @@ object DefinitionChecks {
     }
 
     private fun checkRoles(events: List<String>, parts: List<JsonElement>, found: MutableList<String>) {
-        val allowed = events.flatMap { roles[it] ?: setOf("object") }.toSet()
+        // grn sweep: a role every event has: one an event lacks names nothing when that event triggers it ("Whenever a Detective you control
+        // enters or is turned face up, put a +1/+1 counter on it": turning face up makes no new object, CR 603.2, 708.8)
+        val allowed = events.map { roles[it] ?: setOf("object") }.reduceOrNull { a, b -> a intersect b }.orEmpty()
         val used = mutableSetOf<String>()
         fun visit(element: JsonElement) {
             when (element) {

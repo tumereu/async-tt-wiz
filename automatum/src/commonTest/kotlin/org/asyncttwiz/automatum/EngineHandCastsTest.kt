@@ -440,6 +440,20 @@ class EngineHandCastsTest {
         assertEquals(2, chips.chips.first().sources.size)
     }
 
+    // ZON-082, ZON-108 (owner 2026-12-01: card-derived text uses the card's wording): a multikicker's extra and its complete way say
+    // "Multikicker" as the card prints it, never "Kicker" (CR 702.33c: a kicker of its kind); it counts up ("×N")
+    @Test fun aMultikickerSaysMultikicker() {
+        val hatchling = arcanum.engine.cards.Cards.invent("Ember Hatchling", "{0}", "Creature — Elemental",
+            "Multikicker {R} (You may pay an additional {R} any number of times as you cast this spell.)\n" +
+                "This creature enters with a +1/+1 counter on it for each time it was kicked.", "1/1")
+        table.put(alice, Zone.Battlefield, "Mountain")
+        val (card) = table.put(alice, Zone.Hand, hatchling)
+        val extra = assertNotNull(options(card)).extras.single()
+        assertEquals("Multikicker" to "{R}", extra.name to extra.cost)
+        assertTrue(extra.repeatable)
+        assertEquals(listOf("Cast", "Cast with multikicker"), assertNotNull(chips(card)).chips.map { it.name })
+    }
+
     // ZON-080, ZON-110 (owner 2026-11-07): more than four complete ways (two ways × kicker × offspring) make one "Cast…" chip with
     // the cheapest cost the player can pay
     @Test fun moreThanFourWaysMakeOneCastChip() {
@@ -625,6 +639,35 @@ class EngineHandCastsTest {
         assertEquals("Pay 2 life", extra.name)
         assertEquals("From Vahor's Ember Defiler: As an additional cost to cast red permanent spells, you may pay 2 life. Those spells cost {R} " +
             "less to cast if you paid life this way. This effect reduces only the amount of red mana you pay.", extra.full)
+    }
+
+    // ZON-082, ZON-108, STK-140 (problem report 9RSRF5): the extras' counts the panel sends name their extras, so they reach the same
+    // extras on a board where the extras before them changed: with two Defilers out, the kicker and the second Defiler's life
+    // chosen; the first Defiler gone, the second's extra moves up a place and still counts once (by place it would count none)
+    @Test fun theExtrasCountsReachTheirExtrasWhenTheExtrasBeforeThemChange() {
+        fun defiler(name: String) = arcanum.engine.cards.Cards.invent(name, "{2}{R}", "Legendary Creature — Elemental",
+            "As an additional cost to cast red permanent spells, you may pay 2 life. Those spells cost {R} less to cast if you paid life this way. " +
+                "This effect reduces only the amount of red mana you pay.", "3/3")
+        val drake = arcanum.engine.cards.Cards.invent("Ember Kicked Drake", "{1}{R}", "Creature — Elemental Dragon",
+            "Kicker {1} (You may pay an additional {1} as you cast this spell.)", "2/2")
+        val (first) = table.put(alice, Zone.Battlefield, defiler("Vahor's Ember Defiler"))
+        table.put(alice, Zone.Battlefield, defiler("Kesh's Ember Defiler"))
+        table.put(alice, Zone.Battlefield, "Mountain", "Mountain", "Mountain", "Mountain")
+        val (card) = table.put(alice, Zone.Hand, drake)
+        val before = assertNotNull(options(card)).extras
+        fun place(extras: List<CastExtraChip>, from: String) = extras.indexOfFirst { it.full?.startsWith("From $from") == true }
+        val kicker = before.indexOfFirst { it.name == "Kicker" }
+        val second = place(before, "Kesh's")
+        assertTrue(kicker >= 0 && place(before, "Vahor's") in 0 until second, "the kicker, then the first Defiler's extra before the second's: ${before.map { it.key }}")
+        val times = before.indices.map { if (it == kicker || it == second) 1 else 0 }
+        val keys = before.map { it.key }
+        table.update(first) { it.copy(zone = Zone.Exile, controller = null) }
+        val after = assertNotNull(HandCasts.options(table.source(table.state()), table.definitions, alice, card,
+            HandPlays.of(table.state(), alice, null).of(card), 0, times, CastFlow.Seeds(table::seed), keys))
+        assertEquals(2, after.extras.size, "the first Defiler's extra gone")
+        assertEquals(after.extras.indices.map { if (it == after.extras.indexOfFirst { e -> e.name == "Kicker" } || it == place(after.extras, "Kesh's")) 1 else 0 },
+            after.times, "the kicker and the second Defiler's life still chosen")
+        assertEquals(assertNotNull(options(card, times = after.times)).total, after.total, "worked out with those extras paid")
     }
 
     // ZON-108: the chips' names of extras without a keyword: by what they cost after "paying", after the keywords' "with"

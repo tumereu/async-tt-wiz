@@ -13,7 +13,9 @@
 #   e2e      the e2e smoke set (E2E_SMOKE below) plus the e2e test classes the merge adds or changes
 # A conflict only in gallery.tsv (branches append rows there) is resolved by keeping both sides' rows ordered by number
 # (scripts/lib/gallery-merge.py), unless both sides used one number; one only in docs/backlog.md by dropping what either
-# side deleted; one only on the parser's VERSION line (OracleParser.kt; lanes bump it) by taking the higher plus one.
+# side deleted; one only on the parser's VERSION line (OracleParser.kt; lanes bump it) by taking the higher plus one; one
+# only in the parser's rule lists (Sentences.kt, Phrases.kt; lanes add rules at the same spot) by keeping what both sides
+# added, if neither changed or deleted a line there. Conflicts in several of these files are resolved together.
 # A merge that changes only documentation (docs/, release/notes/, *.md) runs only checkFeatureCatalog.
 # --light (set work's chunk merges, owner 2026-11-23: a chunk adds cards, the app's 30 minutes of checks after each one
 # are too slow): only the --extra checks run, no jvm, android, web or e2e stage; the set's close merges with the full
@@ -28,9 +30,11 @@
 # once what each one's own merge calls for (the checks above, each distinct --extra once: one full gate among them
 # brings the jvm, android, web and e2e stages), and if all pass moves master to the last merge and writes each
 # request's result into the queue. A gate whose request another one served prints the lines written for it and
-# exits with its result, as if it had run alone. When the checks fail together, each request runs alone, as before the
-# train: the serving gate's own at once, every other one by its own gate. A request whose gate stops (TaskStop, Ctrl-C,
-# a timeout) before master moves never lands, as before the train: the others are merged and checked again without it.
+# exits with its result, as if it had run alone. When the checks fail together and the failure points at one request (see
+# culprit), the others are merged and checked again without it, and it runs alone. When it doesn't, each request runs
+# alone, as before the train: the serving gate's own at once, every other one by its own gate. A request whose gate stops
+# (TaskStop, Ctrl-C, a timeout) before master moves never lands, as before the train: the others are merged and checked
+# again without it.
 # A gate killed while serving leaves the requests to their own gates, which wait on for the lock (the killed gate's
 # builds hold it until they end). Copies of this script from before the train only take the lock, and work alongside.
 # Environment: ATW_GATE_WORKTREE (default ~/projects/atw-wt/merge-gate-<repository folder>), ATW_GATE_LOGS (default
@@ -38,9 +42,9 @@
 # (default arcanum-tools/set-work/bin/gradle-slot.sh: the machine-wide two heavy-build slots).
 # After moving master it pushes master to origin (never forced; a failed push is reported, master stays moved).
 # Exit 0 merged (or already in master); 2 usage or setup; 3 master or its checkout not ready; 4 conflict with master;
-# 5 a check failed. The train's tests: scripts/merge-gate-test.sh.
+# 5 a check failed. Its tests: scripts/merge-gate-test.sh.
 set -u
-gate_lib=$(cd "$(dirname "$0")" && pwd)/lib # this copy's helpers (version-merge.py), whatever the merge's tree holds
+gate_lib=$(cd "$(dirname "$0")" && pwd)/lib # this copy's helpers, whatever the merge's tree holds
 usage() { sed -n '2,/^set -u/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
 
 # The e2e smoke set: the core loop, a combat with its close animation (CMB-001), undo, the catch-up and the rewind on
@@ -150,19 +154,21 @@ orphaned() { # when the gate serving the request has stopped without its result 
     say "the gate serving this request (pid $server) stopped before its end: this gate runs it itself"
     shown=$(wc -l <"$log")
 }
-until flock -w 10 7; do
+take() { # waits for the merge lock; with it this gate serves its own request, and the others queued that can go with it
+    until flock -w 10 7; do
+        answered
+        flush
+        orphaned
+    done
     answered
     flush
     orphaned
-done
-answered
-flush
-orphaned
-# This gate has the lock: it serves its own request, and the others queued that can go with it.
-serving=1
-rm -f "$req/claim"
-base=$(git rev-parse refs/heads/master)
-if git merge-base --is-ancestor "$tip_sha" "$base"; then say "$tip is already in master"; exit 0; fi
+    serving=1
+    rm -f "$req/claim"
+    base=$(git rev-parse refs/heads/master)
+    if git merge-base --is-ancestor "$tip_sha" "$base"; then say "$tip is already in master"; exit 0; fi
+}
+take
 
 fresh() { # the verify worktree at master: detached, kept between runs (its build outputs make the next run incremental)
     git worktree prune
@@ -180,15 +186,22 @@ fresh() { # the verify worktree at master: detached, kept between runs (its buil
 gallery=androidApp/src/test/screenshots/gallery.tsv
 backlog=docs/backlog.md
 parser=arcanum-parser/src/commonMain/kotlin/arcanum/parser/OracleParser.kt
+sentences=${parser%/*}/Sentences.kt
+phrases=${parser%/*}/Phrases.kt
 # Branches add gallery rows at the end, so they clash there; both sides' rows are kept, ordered by number, unless both
 # used one number (a person picks then). Branches delete the backlog items they built, so neighbouring deletions clash; a
 # line either side deleted goes, one either side added stays. Lanes bump the parser's VERSION, so they clash on that line:
-# when it is the file's only conflict, VERSION becomes the higher of the two plus one (scripts/lib/version-merge.py).
+# when it is the file's only conflict, VERSION becomes the higher of the two plus one (scripts/lib/version-merge.py). Set
+# lanes add their rules at the same spot of the parser's long lists: when neither side changed or deleted a line there,
+# both additions are kept, master's (and those of the merges before this one) first (scripts/lib/additions-merge.py). The
+# first rule that reads a sentence wins, so that order can be wrong: the parser suites, which run on the merge, show it.
 # A conflict in any other file (or anything else in these) leaves the merge for a person.
 resolved() {
-    local file files how
+    local file files how line lines=()
     files=$(git -C "$wt" diff --name-only --diff-filter=U)
-    for file in $files; do case $file in "$gallery"|"$backlog"|"$parser") ;; *) return 1 ;; esac; done
+    for file in $files; do
+        case $file in "$gallery"|"$backlog"|"$parser"|"$sentences"|"$phrases") ;; *) return 1 ;; esac
+    done
     for file in $files; do
         case $file in
             "$gallery") python3 "$wt/scripts/lib/gallery-merge.py" "$wt/$gallery" 2>>"$log" || return 1
@@ -197,17 +210,21 @@ resolved() {
                 python3 "$wt/scripts/lib/backlog-merge.py" "$wt/$backlog" 2>>"$log" || return 1
                 how="both sides' built items gone, new items kept" ;;
             "$parser") how=$(python3 "$gate_lib/version-merge.py" "$wt/$parser" 2>>"$log") || return 1 ;;
+            *) how=$(python3 "$gate_lib/additions-merge.py" "$wt/$file" 2>>"$log") || return 1 ;;
         esac
         git -C "$wt" add "$file" || return 1
-        say "resolved $file: $how"
+        lines+=("resolved $file: $how")
     done
+    for line in "${lines[@]}"; do say "$line"; done # not before every file is: a merge left for a person has none resolved
 }
 merged() { # merged <commit> <message>: the commit merged onto the verify worktree's HEAD; after a conflict the worktree
     # is back where it was, $conflicts names the files and $clash says why gallery.tsv's rows couldn't be kept
     conflicts=; clash=
-    git -C "$wt" merge -q --no-ff --no-edit -m "$2" "$1" >>"$log" 2>&1 && return 0
-    { resolved && git -C "$wt" commit -q --no-edit >>"$log" 2>&1; } && return 0
+    # diff3: additions-merge.py needs the base part in the markers. Asking for it afterwards (git checkout
+    # --conflict=diff3) merges the file again with another diff algorithm, which can cut the conflicts elsewhere.
+    git -C "$wt" -c merge.conflictStyle=diff3 merge -q --no-ff --no-edit -m "$2" "$1" >>"$log" 2>&1 && return 0
     conflicts=$(git -C "$wt" diff --name-only --diff-filter=U | tr '\n' ' ')
+    { resolved && git -C "$wt" commit -q --no-edit >>"$log" 2>&1; } && return 0
     clash=$(tail -1 "$log" | grep '^gallery.tsv:')
     git -C "$wt" merge --abort >/dev/null 2>&1
     return 1
@@ -318,6 +335,7 @@ PY
 
 slot=${ATW_GRADLE_SLOT:-$wt/arcanum-tools/set-work/bin/gradle-slot.sh}
 n=0
+broke= # the log of the stage that failed last
 # Over a long gate the gate's own Kotlin daemon can outgrow its heap and spend its time collecting garbage: a
 # compile hung on it for 1h40m, another failed "GC overhead limit exceeded" (2026-12-15, three set lanes at once);
 # 5 GB ran out compiling the whole parser and engine test suites while set lanes built (2026-12-22), so 7 GB.
@@ -359,6 +377,22 @@ stage() { # stage <name> <gradle arguments...>: fails (after saying why) when th
     set -- "-Pkotlin.daemon.jvmargs=-Xmx7g -Datw.kotlin.daemon=merge-gate" "$@"
     run_slot "$@"
     rc=$?
+    # A Kotlin daemon killed mid-compile (the build slice's memory cap) makes the plugin fall back to compiling without
+    # it, and that compile can succeed with no classes at all: the test task after it then runs no tests and the build
+    # still passes (2026-12-24). So a run whose log says so runs once more, with the Kotlin caches and compiled classes
+    # cleared (or the empty output counts as up to date); losing the daemon again fails the stage.
+    if grep -q 'Connection to the Kotlin daemon has been unexpectedly lost' "$out"; then
+        say "[$name] the Kotlin daemon was lost mid-compile after $(( (SECONDS - t0) / 60 ))m $(( (SECONDS - t0) % 60 ))s (its fallback compile can leave no classes and run no tests): clearing build/kotlin and build/classes and running the stage once more"
+        mv "$out" "$out.daemon-lost"
+        pgrep -f -- '^[^ ]*/java .*-Datw.kotlin.daemon=merge-gate .*KotlinCompileDaemon' | xargs -r kill
+        find "$wt" \( -path '*/build/kotlin' -o -path '*/build/classes' \) -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +
+        run_slot "$@"
+        rc=$?
+        if grep -q 'Connection to the Kotlin daemon has been unexpectedly lost' "$out"; then
+            say "[$name] the Kotlin daemon was lost mid-compile again: failing the stage, as its tests may not have run"
+            [ $rc != 0 ] || rc=1
+        fi
+    fi
     # The kept worktree's Kotlin incremental caches can go stale after a large merge ("Incremental compilation failed");
     # that says nothing about the branch, so the caches are cleared and the stage runs once more, its time included.
     if [ $rc != 0 ] && grep -q 'Incremental compilation failed' "$out"; then
@@ -412,6 +446,7 @@ stage() { # stage <name> <gradle arguments...>: fails (after saying why) when th
     local waited; waited=$(sed -n 's/^gradle-slot: waited \([0-9]*\)s.*/\1/p' "$out" | head -1)
     say "[$name] $([ $rc = 0 ] && echo passed || echo "FAILED (exit $rc)") in $(( (SECONDS - t0) / 60 ))m $(( (SECONDS - t0) % 60 ))s${waited:+ (${waited}s of it waiting for a build slot)}"
     [ $rc = 0 ] && return 0
+    broke=$out
     {
         echo "---- $out (failed tests and Gradle's reason; the whole log is there)"
         grep -E ' FAILED$|^e: ' "$out" | grep -v '^> Task' | head -40
@@ -471,6 +506,29 @@ failed() { # this gate's own merge failed a check
     say "total $(( (SECONDS - begin) / 60 ))m $(( (SECONDS - begin) % 60 ))s"
     exit 5
 }
+# Which request broke the checks they all failed together: the only one whose own merge changes a file the failure names,
+# by a failed test (its file, or the one it tests), a compile error or a check of the repository's own; its place in B and
+# those files. Fails when that can't be told, or more than one could be it (scripts/lib/train-culprit.py). It is a guess:
+# about one failure in five names such a file at all, most are old tests that none of the merges changed. A wrong guess
+# costs one more run and merges nothing untested, as the others and the one left out all still have to pass.
+culprit() {
+    local i
+    for i in "${!B[@]}"; do git diff --name-only "${C[$i]}" "${C[$((i + 1))]}" | sed "s/^/$i /"; done |
+        python3 "$gate_lib/train-culprit.py" "$broke" "$wt" 2>>"$log"
+}
+aside() { # this gate's own request broke the checks: the lock goes to the others' gates, one of which serves the rest of
+    # them together, and this gate waits for it again, to run alone
+    local dir
+    for dir in "${claimed[@]}"; do rm -f "$dir/claim"; done
+    : >"$req/alone"
+    claimed=() B=("$req")
+    logs
+    serving=
+    shown=$(wc -l <"$log")
+    flock -u 7
+    sleep 2 # those waiting for the lock get it first
+    take
+}
 
 # Every check passed: master moves to exactly the tested commit, through the checkout that has master checked out (so
 # its files follow), or directly when none has. Not while the gate of a request in the batch has stopped (TaskStop,
@@ -520,8 +578,18 @@ while :; do
             if waiting "$dir"; then kept+=("$dir"); else say "${msg_of[$dir]} is left out: its gate has stopped; the others are merged again without it and checked again"; fi
         done
         B=("${kept[@]}")
+    elif [ ${#B[@]} = 1 ]; then
+        failed
+    elif read -r at files < <(culprit); then
+        say "the checks failed on the ${#B[@]} merges together, and only ${msg_of[${B[$at]}]} changes what failed ($files): the others are merged again without it and checked again, and it runs alone"
+        if [ "$at" = 0 ]; then
+            aside
+        else
+            back "${B[$at]}"
+            unset "B[$at]"
+            B=("${B[@]}")
+        fi
     else
-        [ ${#B[@]} -gt 1 ] || failed
         # Which merge broke them is unknown: each request runs alone, as before the train.
         say "the checks failed on the ${#B[@]} merges together: each request runs alone now, as before the train, the serving gate's (pid $$) first, the others each by its own gate"
         for dir in "${B[@]:1}"; do back "$dir"; done

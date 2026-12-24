@@ -6,6 +6,7 @@ import arcanum.api.Zone
 import arcanum.engine.Outcome
 import arcanum.engine.Perform
 import arcanum.engine.Progress
+import arcanum.engine.action.PlannedEvent
 import arcanum.engine.casting.Casting
 import arcanum.engine.casting.Snapshot
 import arcanum.engine.change.Change
@@ -13,9 +14,11 @@ import arcanum.engine.change.Changes
 import arcanum.engine.change.GameEvent
 import arcanum.engine.change.Meaning
 import arcanum.engine.change.Recorder
+import arcanum.engine.combat.Combat
 import arcanum.engine.decision.Continuation
 import arcanum.engine.input.Input
 import arcanum.engine.state.CombatState
+import arcanum.engine.state.EffectObject
 import arcanum.engine.state.GameState
 import arcanum.engine.state.ObjectId
 import arcanum.engine.state.PlayerId
@@ -108,7 +111,7 @@ internal object GameEnd {
                 // CR 800.4g, h: their open decision goes to whoever decides it now, as the flow will ask it again (a cost
                 // they were choosing whether to pay stays open for "no", 800.4f)
                 val d = keep.decision
-                val asked = when (val r = LeftPlayers.redirect(s, d)) {
+                val asked = when (val r = LeftPlayers.redirect(s, d, (keep.continuation as? Continuation.Resolving)?.let { it.left ?: s.stackItems[it.item] })) {
                     is LeftPlayers.Redirect.To -> keep.copy(decision = LeftPlayers.reassigned(d, d.id, r.player))
                     is LeftPlayers.Redirect.ChosenBy -> keep.copy(decision = arcanum.engine.decision.Decision.ChoosePlayer(d.id, r.chooser, d.source, r.options))
                     else -> keep
@@ -156,71 +159,52 @@ internal object GameEnd {
         return Outcome(recorder.changes.toList(), null)
     }
 
-    /** An open flow can go on unless the Stack item it resolves has left the game. */
-    private fun stillOpen(s: GameState, c: Continuation): Boolean =
-        c !is Continuation.Resolving || c.item in s.stackItems || (c.left != null && !s.player(c.left.controller).lost)
+    /** An open flow can go on unless the Stack item it resolves has left the game, or the player who left was declaring attackers or
+     * blockers (paying for them). */
+    private fun stillOpen(s: GameState, c: Continuation): Boolean = when (c) {
+        is Continuation.Resolving -> c.item in s.stackItems || (c.left != null && !s.player(c.left.controller).lost)
+        is Continuation.Event -> (c.planned as? PlannedEvent.DeclareAttackers ?: c.planned as? PlannedEvent.DeclareBlockers)
+            ?.let { !s.player(it.controller).lost } ?: true
+        else -> true
+    }
 
-    /** Players who lost in a game that goes on leave it (CR 800.4a): checked with the state-based actions. */
+    /**
+     * Players who lost in a game that goes on leave it (CR 800.4a): checked with the state-based actions. One who left already may be left
+     * controlling an object as the effect giving another player control of it ends: it is exiled (CR 800.4c), and nothing else of leaving
+     * happens again.
+     */
     fun leaveLost(recorder: Recorder) {
         val s = recorder.state
         if (over(s)) return
-        s.players.filter { it.lost && inGame(s, it.id) }.forEach { leave(recorder, it.id) }
+        s.players.filter { it.lost && inGame(s, it.id) }.map { it.id }.forEach { p ->
+            if (s.priority.holder == p || owned(s, p).isNotEmpty()) leave(recorder, p) else endWhatIsTheirs(recorder, p)
+        }
     }
 
+    private fun owned(s: GameState, p: PlayerId): List<ObjectId> = s.objects.values.filter { it.owner == p && it.zone != Zone.Outside }.map { it.id }
+
     private fun inGame(s: GameState, p: PlayerId): Boolean =
-        s.objects.values.any { (it.owner == p && it.zone != Zone.Outside) || it.controller == p } ||
-            s.stackItems.values.any { it.controller == p } || s.triggered.any { it.controller == p } ||
-            s.effects.values.any { it.controller == p && it.mechanics.any { m -> m is Mechanic.ControlledBy } } ||
-            s.delayedTriggers.values.any { it.controller == p }
+        s.priority.holder == p || owned(s, p).isNotEmpty() || s.stackItems.values.any { it.controller == p } ||
+            s.triggered.any { it.controller == p && !it.oneShot } || s.delayedTriggers.values.any { it.controller == p && !it.oneShot } ||
+            Snapshot(s).let { snap -> givingControl(snap, p).isNotEmpty() || s.battlefield.any { snap.board.controller(it) == p } }
+
+    /** The effects that give [p] control of objects, whoever made them (CR 800.4a). */
+    private fun givingControl(snap: Snapshot, p: PlayerId): List<EffectObject> = snap.state.effects.values.filter { e ->
+        e.mechanics.any { m -> m is Mechanic.ControlledBy && p in snap.evaluator(e.controller, self = e.source, names = e.names).players(m.players) }
+    }
 
     /**
-     * [player] leaves the game (CR 800.4a): effects giving them control end; every object they own leaves the game
-     * (to outside the game; their tokens then cease to exist, CR 704.5d); their abilities and copies on the Stack cease to
-     * exist; what they still control is exiled. Their waiting and delayed triggers are dropped (CR 800.4d). Priority they
-     * held passes to the next player (CR 800.4a); passes made so far keep counting, theirs aside. An active player's turn
-     * goes on without them (CR 800.4j). The initiative they had passes on (CR 727.4); their face-down permanents, spells and
+     * [player] leaves the game (CR 800.4a): effects giving them control end, whoever made them, and those they made giving others control go
+     * on; every object they own leaves the game (to outside the game; their tokens then cease to exist, CR 704.5d); their abilities and
+     * copies on the Stack cease to exist; what they still control is exiled. Their waiting and delayed triggers are dropped (CR 800.4d), but
+     * not the second one-shot effect of an "until" (CR 610.3): it is no triggered ability, and what they exiled "until" something of theirs
+     * left returns. Priority they held passes to the next player (CR 800.4a); passes made so far keep counting, theirs aside. An active
+     * player's turn goes on without them (CR 800.4j). The initiative they had passes on (CR 727.4); their face-down permanents, spells and
      * conspiracies are revealed (CR 708.9, 702.106e).
      */
     fun leave(recorder: Recorder, player: PlayerId) {
+        endWhatIsTheirs(recorder, player)
         val s = recorder.state
-        s.effects.values.filter { it.controller == player && it.mechanics.any { m -> m is Mechanic.ControlledBy } }
-            .forEach { recorder.record(Change.EffectRemoved(it)) }
-        s.delayedTriggers.values.filter { it.controller == player }
-            .forEach { recorder.record(Change.DelayedTriggerRemoved(it, listOf(Meaning.EffectEnded))) }
-        passInitiative(recorder, player)
-        // Their abilities and copies of spells on the Stack cease to exist
-        s.stack.filter { it is ObjectId.StackItem && s.stackItems[it]?.controller == player }.reversed().forEach { id ->
-            recorder.record(Change.StackItemRemoved(s.stackItems.getValue(id), s.stack.indexOf(id)))
-        }
-        // CR 708.9: their face-down permanents and spells are revealed to all players; CR 702.106e: so are their face-down
-        // conspiracies in the command zone
-        revealFaceDown(recorder, player)
-        // Every object they own leaves the game
-        val owned = s.objects.values.filter { it.owner == player && it.zone != Zone.Outside }.map { it.id }
-        removeSpells(recorder, owned)
-        if (owned.isNotEmpty()) recorder.record(Changes.move(s, owned, Zone.Outside))
-        // What they still control is exiled
-        val snap = Snapshot(s)
-        val controlled = s.battlefield.filter { snap.board.controller(it) == player } +
-            s.stack.filter { it is ObjectId.Card && s.stackItems[it]?.controller == player }
-        removeSpells(recorder, controlled)
-        if (controlled.isNotEmpty()) recorder.record(Changes.move(s, controlled, Zone.Exile))
-        // CR 800.4d: their triggered abilities aren't put on the Stack
-        val triggers = s.triggered.filter { it.controller != player }
-        if (triggers.size != s.triggered.size) recorder.record(Change.TriggersWaiting(s.triggered.toList(), triggers))
-        // Combat goes on without what left
-        s.combat?.let { c ->
-            val after = c.copy(
-                attackers = c.attackers.filter { s.obj(it.id) != null },
-                blockers = c.blockers.filter { s.obj(it.id) != null }.map { b -> b.copy(attackers = b.attackers.filter { s.obj(it) != null }) },
-                firstStrikers = c.firstStrikers?.filter { s.obj(it) != null },
-            )
-            if (after != c) recorder.record(Change.Combat(c, after))
-        }
-        // CR 800.4j: an active player who left declares no attackers
-        if (s.turn.active == player && s.turn.step == TurnStep.DeclareAttackers && s.combat == null) {
-            recorder.record(Change.Combat(null, CombatState(), listOf(Meaning.AttackersDeclared)))
-        }
         val p = s.priority
         val holder = p.holder ?: return
         val after = if (holder == player) {
@@ -232,6 +216,49 @@ internal object GameEnd {
         if (after != p) recorder.record(Changes.priority(s, after, if (after.holder != holder) listOf(Meaning.PriorityGranted) else emptyList()))
     }
 
+    /** [leave] but for the priority: what [player], who has lost, has in the game leaves it or ends. */
+    private fun endWhatIsTheirs(recorder: Recorder, player: PlayerId) {
+        val s = recorder.state
+        givingControl(Snapshot(s), player).forEach { recorder.record(Change.EffectRemoved(it)) }
+        s.delayedTriggers.values.filter { it.controller == player && !it.oneShot }
+            .forEach { recorder.record(Change.DelayedTriggerRemoved(it, listOf(Meaning.EffectEnded))) }
+        passInitiative(recorder, player)
+        // Their abilities and copies of spells on the Stack cease to exist
+        s.stack.filter { it is ObjectId.StackItem && s.stackItems[it]?.controller == player }.reversed().forEach { id ->
+            recorder.record(Change.StackItemRemoved(s.stackItems.getValue(id), s.stack.indexOf(id)))
+        }
+        // CR 708.9: their face-down permanents and spells are revealed to all players; CR 702.106e: so are their face-down
+        // conspiracies in the command zone
+        revealFaceDown(recorder, player)
+        // Every object they own leaves the game
+        val owned = owned(s, player)
+        removeSpells(recorder, owned)
+        if (owned.isNotEmpty()) recorder.record(Changes.move(s, owned, Zone.Outside))
+        // What they still control is exiled
+        val snap = Snapshot(s)
+        val controlled = s.battlefield.filter { snap.board.controller(it) == player } +
+            s.stack.filter { it is ObjectId.Card && s.stackItems[it]?.controller == player }
+        removeSpells(recorder, controlled)
+        if (controlled.isNotEmpty()) recorder.record(Changes.move(s, controlled, Zone.Exile))
+        // CR 800.4d: their triggered abilities aren't put on the Stack
+        val triggers = s.triggered.filter { it.controller != player || it.oneShot }
+        if (triggers.size != s.triggered.size) recorder.record(Change.TriggersWaiting(s.triggered.toList(), triggers))
+        // Combat goes on without what left
+        s.combat?.let { c ->
+            val after = c.copy(
+                attackers = c.attackers.filter { s.obj(it.id) != null },
+                blockers = c.blockers.filter { s.obj(it.id) != null }.map { b -> b.copy(attackers = b.attackers.filter { s.obj(it) != null }) },
+                firstStrikers = c.firstStrikers?.filter { s.obj(it) != null },
+            )
+            if (after != c) recorder.record(Change.Combat(c, after))
+        }
+        Combat.defenderLeft(recorder)
+        // CR 800.4j: an active player who left declares no attackers
+        if (s.turn.active == player && s.turn.step == TurnStep.DeclareAttackers && s.combat == null) {
+            recorder.record(Change.Combat(null, CombatState(), listOf(Meaning.AttackersDeclared)))
+        }
+    }
+
     /** [owner]'s face-down permanents, spells and conspiracies are revealed to all players (CR 708.9, 702.106e). */
     private fun revealFaceDown(recorder: Recorder, owner: PlayerId) {
         val faceDown = recorder.state.objects.values.filter { it.owner == owner && it.faceDown && (it.zone == Zone.Battlefield ||
@@ -240,14 +267,15 @@ internal object GameEnd {
     }
 
     /** CR 727.4: when [player], leaving, has the initiative, the active player takes it at the same time; if the active player is
-     * the one leaving, the next player in turn order does. Taking it is a [GameEvent.TookInitiative] (its venture into Undercity
+     * leaving too or has left, the next player in turn order after them does. Taking it is a [GameEvent.TookInitiative] (its venture into Undercity
      * triggers, CR 727.2). */
     private fun passInitiative(recorder: Recorder, player: PlayerId) {
         val s = recorder.state
         val initiative = arcanum.api.Designation.Initiative
         if (initiative !in s.player(player).designations) return
         recorder.record(arcanum.engine.change.Changes.designation(player, initiative, false))
-        val taker = s.turn.active.takeIf { it != player && !s.player(it).lost } ?: Priority.nextPlayer(s, player)
+        // cr 20, CR 800.4j: the next player in turn order is counted from the active player, who is leaving or gone
+        val taker = s.turn.active.takeIf { it != player && !s.player(it).lost } ?: Priority.nextPlayer(s, s.turn.active)
         if (taker == player) return
         recorder.record(arcanum.engine.change.Changes.designation(taker, initiative, true))
         recorder.record(Change.Happened(GameEvent.TookInitiative(taker)))

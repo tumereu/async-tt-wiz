@@ -99,7 +99,7 @@ internal object StateBasedActions {
         val destroyed = mutableListOf<ObjectId>()
         val unattach = mutableListOf<ObjectId>()
         val unbestow = mutableListOf<ObjectId>()
-        val removedCounters = mutableListOf<Triple<ObjectId, CounterKind, Int>>()
+        val cancelling = mutableListOf<ObjectId>()
         val sacrificed = mutableListOf<ObjectId>()
 
         // CR 704.5a, b, c: a player with 0 or less life, who drew from an empty library, or with 10 or more poison
@@ -150,7 +150,8 @@ internal object StateBasedActions {
             if (c.isType(CardType.Battle) && o.counters(CounterKind.Defense) <= 0 && !arcanum.engine.combat.Battles.siegeWaits(state, view, id))
                 toGraveyard += id
             // CR 704.5m: an Aura attached to an illegal object or player, or not attached
-            if (c.subtypes.any { it.name == "Aura" } && !c.isType(CardType.Creature)) {
+            // cr 12, CR 303.4d: an Aura that's also a creature first becomes unattached (704.5p, below), then, not attached, is put there too
+            if (c.subtypes.any { it.name == "Aura" } && (!c.isType(CardType.Creature) || o.attachedTo == null)) {
                 // CR 702.103f: a bestowed Aura attached illegally or unattached becomes unattached and stops being
                 // bestowed (an exception to 704.5m)
                 if (!auraLegal(act, id)) { if (o.bestowed) unbestow += id else toGraveyard += id }
@@ -170,7 +171,7 @@ internal object StateBasedActions {
             // CR 704.5q: +1/+1 and -1/-1 counters annihilate
             val plus = o.counters(CounterKind.PowerToughness(1, 1))
             val minus = o.counters(CounterKind.PowerToughness(-1, -1))
-            if (plus > 0 && minus > 0) removedCounters += Triple(id, CounterKind.PowerToughness(1, 1), minOf(plus, minus))
+            if (plus > 0 && minus > 0) cancelling += id
             // CR 715.4: a Saga with lore counters at least its final chapter, and no chapter ability waiting or on the Stack
             if (c.subtypes.any { it.name == "Saga" }) {
                 val final = c.abilities.mapNotNull { ((it.ability as? Ability.Triggered)?.trigger as? Trigger.Chapter)?.chapters?.maxOrNull() }.maxOrNull()
@@ -207,26 +208,35 @@ internal object StateBasedActions {
                 toGraveyard += ids.filter { it != kept }
             }
 
+        // aer chunk 02: CR 614.1a, 704.7: "If you would lose the game, instead exile this creature and …": one replacement for every reason the
+        // player would lose now. Its instructions run first; an object they moved isn't there for this check's other actions (a creature with
+        // lethal damage exiled so isn't destroyed: a move skips what is gone, the rest is for what is still [there])
+        val lost = losers.mapNotNull { (player, reason) -> Actions.loss(act, null, player, reason) }
         // CR 704.3: all at once
-        losers.forEach { (player, reason) -> act.record(Change.Lost(player, null, reason)) }
+        lost.forEach(act::record)
         emptyDraws.forEach { p -> act.record(Change.EmptyLibraryDraw(p, true, false)) }
         if (strayTokens.isNotEmpty()) act.record(Change.Removed(strayTokens.map { Placed(it, state.positionOf(it.id)) }
             .sortedByDescending { it.index }.let { placed -> recomputeIndexes(act, placed) }))
-        removedCounters.forEach { (id, plus, n) ->
-            act.record(Changes.counters(act.state, TargetRef.Object(id), plus, -n, listOf(Meaning.StateBased)))
-            act.record(Changes.counters(act.state, TargetRef.Object(id), CounterKind.PowerToughness(-1, -1), -n, listOf(Meaning.StateBased)))
-        }
-        unattach.forEach { Actions.attach(act, it, null) }
-        unbestow.forEach { id ->
-            if (act.state.objOrThrow(id).attachedTo != null) Actions.attach(act, id, null)
-            Bestow.cease(act, id)
-        }
         val graveyard = toGraveyard.distinct()
         val destroyable = destroyed.distinct().filter { it !in graveyard && view[it]?.has { m -> m == Mechanic.Indestructible } != true }
         val moves = graveyard.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.StateBased)) } +
             destroyable.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.StateBased, Meaning.Destroyed)) } +
             sacrificed.filter { it !in graveyard && it !in destroyable }.map { PlannedMove(it, Zone.Graveyard, meanings = listOf(Meaning.StateBased, Meaning.Sacrificed)) }
+        // cr 12, CR 704.8: the permanents that leave are moved before this check's other actions are recorded, so what is known of them (undying's
+        // +1/+1 counter, the Equipment attached to them) is from before any of those: only what is still there loses counters or is unattached
         if (moves.isNotEmpty()) Actions.move(act, null, moves)
+        fun there(id: ObjectId) = act.state.obj(id)?.zone == Zone.Battlefield
+        cancelling.filter(::there).forEach { id ->
+            val plus = CounterKind.PowerToughness(1, 1)
+            val minus = CounterKind.PowerToughness(-1, -1)
+            val n = act.state.objOrThrow(id).let { minOf(it.counters(plus), it.counters(minus)) }
+            if (n > 0) listOf(plus, minus).forEach { act.record(Changes.counters(act.state, TargetRef.Object(id), it, -n, listOf(Meaning.StateBased))) }
+        }
+        unattach.filter(::there).forEach { Actions.attach(act, it, null) }
+        unbestow.filter(::there).forEach { id ->
+            if (act.state.objOrThrow(id).attachedTo != null) Actions.attach(act, id, null)
+            Bestow.cease(act, id)
+        }
         // cr 08: damage from a source with deathtouch counts only for the check after it (CR 704.5h): a creature it didn't destroy (an
         // indestructible one) isn't destroyed for it later
         act.state.battlefield.mapNotNull { act.state.obj(it) }.filter { it.deathtouchDamage }.forEach {
@@ -264,30 +274,28 @@ internal object StateBasedActions {
         return canEnchant(act, id, view[id]?.controller ?: o.owner, enchant, host)
     }
 
-    /** rvr fixes, CR 701.3b: whether the permanent [id] can be attached to [host] as it is: an Aura as its enchant abilities allow, an
+    /** rvr fixes, CR 701.3a, b: whether the permanent [id] can be attached to [host] as it is: an Aura as its enchant abilities allow, an
      * Equipment to a creature (or as its abilities allow, CR 301.5c), a Fortification to a land (CR 301.6), without protection from it
-     * (CR 702.16c, d). Anything else (a creature among them) goes wherever an effect attaches it. */
+     * (CR 702.16c, d). cr 21: nothing else can be, nor an Aura or Fortification that's also a creature (CR 303.4d, 301.6), nor an Equipment
+     * that's one, unless it has reconfigure (CR 301.5c). */
     internal fun canBeAttached(act: Act, id: ObjectId, host: TargetRef): Boolean {
         val view = act.view()
-        val c = view[id]?.characteristics ?: return true
-        if (c.isType(CardType.Creature)) return true
-        val aura = c.subtypes.any { it.name == "Aura" }
-        val equipment = c.subtypes.any { it.name == "Equipment" }
-        val fortification = c.subtypes.any { it.name == "Fortification" }
-        if (aura) return canEnchant(act, id, view[id]?.controller ?: act.state.objOrThrow(id).owner,
+        val c = view[id]?.characteristics ?: return false
+        val creature = c.isType(CardType.Creature)
+        if (c.subtypes.any { it.name == "Aura" }) return !creature && canEnchant(act, id, view[id]?.controller ?: act.state.objOrThrow(id).owner,
             view[id]?.mechanics.orEmpty().mapNotNull { a -> (a.mechanic as? Mechanic.CanEnchant)?.what }, host)
-        if (!equipment && !fortification) return true
+        val equipment = c.subtypes.any { it.name == "Equipment" } && (!creature || c.hasKeyword(arcanum.api.Keyword.Reconfigure))
+        val fortification = c.subtypes.any { it.name == "Fortification" } && !creature
         val hostId = (host as? TargetRef.Object)?.id ?: return false
         val hostChars = view[hostId]?.characteristics
-        return hostId != id && act.state.obj(hostId)?.zone == Zone.Battlefield && when {
-            equipment -> hostChars?.isType(CardType.Creature) == true || canAttachTo(act, id, hostId)
-            else -> hostChars?.isType(CardType.Land) == true
-        } && !protectedFrom(act, host, id)
+        return hostId != id && act.state.obj(hostId)?.let { it.zone == Zone.Battlefield && !it.phasedOut } == true &&
+            (equipment && (hostChars?.isType(CardType.Creature) == true || canAttachTo(act, id, hostId)) ||
+                fortification && hostChars?.isType(CardType.Land) == true) && !protectedFrom(act, host, id)
     }
 
     /**
      * CR 303.4d, 303.4f, 704.5m: whether Aura [aura], controlled by [controller] and with enchant abilities allowing
-     * [enchant], can be attached to [host]: a permanent other than itself or a player still in the game, each of [enchant]
+     * [enchant], can be attached to [host]: a permanent (not a phased-out one, CR 702.26b) other than itself or a player still in the game, each of [enchant]
      * allowing it, without protection from the Aura (CR 702.16c). Also asked of an Aura about to enter (CR 303.4f, i).
      */
     internal fun canEnchant(
@@ -296,7 +304,7 @@ internal object StateBasedActions {
     ): Boolean {
         val e = arcanum.engine.query.Evaluator(board, Context(controller, aura))
         return when (host) {
-            is TargetRef.Object -> act.state.obj(host.id)?.zone == Zone.Battlefield && host.id != aura && enchant.all { what ->
+            is TargetRef.Object -> act.state.obj(host.id)?.let { it.zone == Zone.Battlefield && !it.phasedOut } == true && host.id != aura && enchant.all { what ->
                 when (what) {
                     is TargetKind.Objects -> e.matches(what.filter, host.id)
                     is TargetKind.Either -> e.matches(what.objects, host.id)

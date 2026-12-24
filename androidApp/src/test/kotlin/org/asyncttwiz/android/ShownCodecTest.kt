@@ -79,8 +79,8 @@ class ShownCodecTest {
         assertEquals(a.version, b.version)
         assertEquals(a.status, b.status, "$at: status")
         assertEquals(listOf(a.locked, a.behind, a.drafting, a.needsReload, a.pausing, a.takingBack, a.olderComplete, a.branchStop,
-            a.ownActionShown, a.ownStepHeld, a.landingUnknown), listOf(b.locked, b.behind, b.drafting, b.needsReload, b.pausing, b.takingBack,
-            b.olderComplete, b.branchStop, b.ownActionShown, b.ownStepHeld, b.landingUnknown), "$at: flags")
+            a.ownActionShown, a.ownStepHeld, a.landingUnknown, a.answerFollows), listOf(b.locked, b.behind, b.drafting, b.needsReload, b.pausing,
+            b.takingBack, b.olderComplete, b.branchStop, b.ownActionShown, b.ownStepHeld, b.landingUnknown, b.answerFollows), "$at: flags")
         // TRN-119, TRN-164: the rest point and the landing of the device's own steps cross with their status and board
         assertEquals(listOf(a.rest?.status, a.rest?.revealOnWay, a.landing?.status, a.landing?.revealOnWay),
             listOf(b.rest?.status, b.rest?.revealOnWay, b.landing?.status, b.landing?.revealOnWay), "$at: rest point and landing")

@@ -76,7 +76,8 @@ class StxChunk05ConditionsAndCastingTest {
                 Step.Choose(Choice.Objects(and(inZone(Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.Is(opponent))), n(0), null), bind = "chosen", chooser = opponent),
                 doing(Effect.Discard(opponent, n(1), ObjectFilter.Any, objects = Objects.Bound("chosen"), postBind = "discarded")),
                 doing(Effect.Draw(opponent, Value.Count(Objects.Bound("discarded"))))),
-            search(cardFilter, max = 3),
+            // CR 701.23d: "up to": fewer than three may be found
+            doing(Effect.Search(Players.You, cardFilter, max = n(3), zones = listOf(Zone.Library), bind = "found", searcher = Players.You, min = n(0))),
             move(Objects.Bound("found"), Zone.Hand),
             shuffle,
             doing(Effect.Discard(Players.You, n(3), ObjectFilter.Any, random = true)),

@@ -14,11 +14,13 @@ internal object Control {
     private val COMBAT = setOf(TurnStep.BeginningOfCombat, TurnStep.DeclareAttackers, TurnStep.DeclareBlockers, TurnStep.CombatDamage,
         TurnStep.EndOfCombat)
 
-    /** The control in force now: this turn's (CR 724.1), only in its combat phase when limited to it (724.2), while both
-     * players are in the game (CR 800.4a). A player controlling themselves decides as usual (724.9). */
-    fun inForce(state: GameState): PlayerControl? = state.turn.controlled?.takeIf { c ->
-        (!c.combatOnly || state.turn.step in COMBAT) && c.player != c.controller &&
-            state.players.any { it.id == c.player && !it.lost } && state.players.any { it.id == c.controller && !it.lost }
+    /** The control in force now: the last created of this turn's (CR 724.1, 724.1a) that hasn't ended with its controller leaving the
+     * game (CR 800.4a) and, limited to the combat phase (724.2), is in it. A player controlling themselves decides as usual (724.9). */
+    fun inForce(state: GameState): PlayerControl? {
+        val last = state.turn.controlled ?: return null
+        fun inGame(p: PlayerId) = state.players.any { it.id == p && !it.lost }
+        return (state.turn.controlledBefore + last).lastOrNull { (!it.combatOnly || state.turn.step in COMBAT) && inGame(it.controller) }
+            ?.takeIf { it.player != it.controller && inGame(it.player) }
     }
 
     /** Who makes [player]'s choices and decisions now (CR 724.5): their controller while controlled, else themselves; a

@@ -77,7 +77,29 @@ while :; do
       ((SECONDS - begin > 0)) && echo "gradle-slot: waited $((SECONDS - begin))s for a build slot" >&2
       rm -f "$ticket"
       restart_bloated_kotlin_daemon
-      ./scripts/gradle.sh "$@"; rc=$?; flock -u 9; ((suite && !filtered)) && flock -u 8; exit $rc
+      # Stale Kotlin incremental caches ("Incremental compilation failed") say nothing about the change: the caches are
+      # cleared and the build runs once more in the same slot, as the merge gate does (workers lost hours to it, 2026-12-24).
+      out=$(mktemp "$L/gradle-out.XXXXXX")
+      ./scripts/gradle.sh "$@" 2>&1 | tee "$out"; rc=${PIPESTATUS[0]}
+      # A Kotlin daemon killed mid-compile makes the plugin compile without it, which can succeed with no classes, so the
+      # tests after it run none and the build passes (2026-12-24): once more with the caches and classes cleared, and
+      # losing the daemon again fails the build.
+      if grep -q 'Connection to the Kotlin daemon has been unexpectedly lost' "$out"; then
+        echo "gradle-slot: the Kotlin daemon was lost mid-compile (its fallback compile can leave no classes and run no tests): clearing build/kotlin and build/classes and running once more" >&2
+        find . \( -path '*/build/kotlin' -o -path '*/build/classes' \) -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +
+        ./scripts/gradle.sh "$@" 2>&1 | tee "$out"; rc=${PIPESTATUS[0]}
+        if grep -q 'Connection to the Kotlin daemon has been unexpectedly lost' "$out"; then
+          echo "gradle-slot: the Kotlin daemon was lost mid-compile again: failing, as the tests may not have run" >&2
+          [ "$rc" != 0 ] || rc=1
+        fi
+      fi
+      if [ "$rc" != 0 ] && grep -q 'Incremental compilation failed' "$out"; then
+        echo "gradle-slot: stale Kotlin build cache: clearing build/kotlin and running once more" >&2
+        find . -path '*/build/kotlin' -type d -prune -not -path '*/node_modules/*' -exec rm -rf {} +
+        ./scripts/gradle.sh "$@"; rc=$?
+      fi
+      rm -f "$out"
+      flock -u 9; ((suite && !filtered)) && flock -u 8; exit $rc
     fi
   done
   ((SECONDS > end)) && { echo "No Gradle slot (or android-suite lock) free for 3 hours" >&2; exit 75; }

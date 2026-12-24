@@ -230,6 +230,12 @@ sealed interface ObjectFilter {
 
     /** A spell or ability that targets something in [objects] or [players] ("spells that target you"). */
     @Serializable @SerialName("targets") data class Targets(val objects: Objects? = null, val players: Players? = null) : ObjectFilter
+    // grn fixes
+    /** An object one of [spell] could target ("other creatures that spell could target"): a legal target now for each target it was put on
+     * the Stack with, every instance of the word "target" it has a target for (CR 707.10d, 115.3), as its controller would choose it: of that
+     * target's quality, not the spell or ability itself (CR 115.5), not hexproof, shroud or protected from it (CR 702.11, 702.18, 702.16). A
+     * spell or ability that has left the Stack is judged as it last existed there (CR 608.2h). */
+    @Serializable @SerialName("could-be-targeted-by") data class CouldBeTargetedBy(val spell: Objects) : ObjectFilter
     /** Attached to something in [objects] ("Auras attached to it") or has attachments matching [attachments]
      * ("enchanted creatures"); or attached to one of [toPlayers] ("Curses attached to you", an Aura enchanting a player, CR 303.4e). */
     @Serializable @SerialName("attached") data class Attached(val to: Objects? = null, val attachments: ObjectFilter? = null, val toPlayers: Players? = null) : ObjectFilter

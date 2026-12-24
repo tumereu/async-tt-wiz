@@ -163,7 +163,8 @@ class WoeChunk08ConditionsAndCostsTest {
         ) to abilities(
             Keyword.Trample,
             triggered(diesSelf, doing(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Graveyard, PlayKind.Cast, resultingSpell = adventure,
-                holder = PlayerFilter.You)), Affected.Objects(Objects.EventObject(EventRole.After)), Duration.UntilEndOfYourNextTurn))),
+                // aer fixes: only in "your graveyard" (CR 109.5)
+                holder = PlayerFilter.You)), Affected.Objects(Objects.Where(Objects.EventObject(EventRole.After), inYourGraveyard())), Duration.UntilEndOfYourNextTurn))),
         ),
         card(name = "Grim Murmurs", cost = "{1}{B}", type = "Sorcery — Adventure",
             text = "You draw a card and you lose 1 life. (Then exile this card. You may cast the creature later from exile.)",
@@ -207,7 +208,7 @@ class WoeChunk08ConditionsAndCostsTest {
             spell(
                 doing(Effect.Move(target("permanent"), Destination(Zone.Exile), preBind = "exiled permanent")),
                 doing(Effect.Search(player, ObjectFilter.SameNameAs(exiled), max = count(and(ObjectFilter.OwnedBy(PlayerFilter.Is(player)),
-                    ObjectFilter.Or(zones.map { ObjectFilter.InZone(it) }))), zones = zones, bind = "found", searcher = Players.You)),
+                    ObjectFilter.Or(zones.map { ObjectFilter.InZone(it) }))), zones = zones, bind = "found", searcher = Players.You, min = n(0))),
                 Step.Bind(Objects.Where(Objects.Bound("found"), inZone(Zone.Hand)), "from hand"),
                 move(Objects.Bound("found"), Zone.Exile),
                 doing(Effect.Shuffle(player)),

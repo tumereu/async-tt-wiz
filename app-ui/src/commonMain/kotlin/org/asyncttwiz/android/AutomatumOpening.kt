@@ -53,7 +53,7 @@ fun OpeningKeepHost(toolkit: TableToolkitController, play: TableBoard, scene: Ta
             Text(AutomatumOpening.title(owed), fontWeight = FontWeight.Bold, fontSize = 15.sp)
             ChoiceHintText(AutomatumOpening.hint(owed, desktopLayout()))
             TwoAreaChoice(state, cards, ChoiceArea("Keep", areaIcon("Keep")), ChoiceArea("Bottom", areaIcon("Bottom")), inspector,
-                Modifier.fillMaxWidth())
+                Modifier.fillMaxWidth(), one = owed == 1)
         }
     }
     ChoiceInspection(inspector, play, viewer)

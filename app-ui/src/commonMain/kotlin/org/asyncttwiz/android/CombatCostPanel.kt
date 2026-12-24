@@ -135,12 +135,13 @@ fun CombatCostPanel(toolkit: TableToolkitController, play: TableBoard) {
     val inspector = remember { ChoiceInspector() }
     var hidden by remember { mutableStateOf(false) }
     val what = if (attackers) "attack" else "block"
+    val notAllowed = shown.draftRefusal?.let(toolkit::named)
     // TRN-114: Attack (Block) is the main button, greyed with why while it can't be made yet
     val refusal = when {
         flows.busy -> SharedFlowController.COSTS_WORKING
         !loaded -> SharedFlowController.COSTS_WORKING
         payment != null && !flows.paid -> SharedFlowController.owed(due.orEmpty(), flows.mana.isEmpty())
-        else -> shown.draftRefusal
+        else -> notAllowed
     }
     LaunchedEffect(play.board.turn.number, optional.map { it.paid }, required.size, due, refusal) {
         AppLog.info("combat", "Costs panel shows: optional ${optional.map { "${it.card} ${it.cost.label}${if (it.paid) " paid" else ""}" }}, " +
@@ -160,7 +161,7 @@ fun CombatCostPanel(toolkit: TableToolkitController, play: TableBoard) {
     }) {
         ChoiceHead(title, null, inspector)
         // CMB-098 (owner, 2026-11-26): an exert is no cost (CR 701.43): "you may", not "you may pay"
-        if (optional.isNotEmpty()) Section("As they attack, you may", "${PointerWords.tap(desktopLayout())} a card to pay its cost, again not to.") {
+        if (optional.isNotEmpty()) Section("As they attack, you may", PointerWords.tap(desktopLayout()).let { "$it a card to do this, ${it.lowercase()} it again not to." }) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (row in optional) OptionalCard(play, viewer, row, inspector) {
                     AppLog.info("combat", "Costs panel: ${row.card}'s ${row.cost.label} ${if (row.paid) "no longer paid" else "paid"}")
@@ -179,7 +180,7 @@ fun CombatCostPanel(toolkit: TableToolkitController, play: TableBoard) {
             style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold))
         if (payment != null && due != null) CostsMana(flows, play, payment, due)
         // CMB-075, TRN-063: an unpayable total (or another refusal of the engine's) is said here as on the main button
-        if (payment == null || flows.paid) shown.draftRefusal?.let {
+        if (payment == null || flows.paid) notAllowed?.let {
             CardText(it, Modifier.semantics { contentDescription = "Can't $what: $it" }, color = Color(0xffb3261e),
                 style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium))
         }
@@ -214,9 +215,11 @@ private fun OptionalCard(play: TableBoard, viewer: String, row: OptionalRow, ins
 @Composable
 private fun RequiredCard(play: TableBoard, viewer: String, cardId: String, cost: CombatCostShown, inspector: ChoiceInspector) {
     val card = choiceCard(play, viewer, "required/$cardId/${cost.label}/${cost.source}", cardId, true, combatName(play, cardId))
+    val locate = LocalBoardLocate.current
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         ChoiceCardFace(card, Modifier.semantics { contentDescription = "${card.name} pays ${cost.label}" }
-            .choiceCardGestures(card.key, tap = {}, hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved))
+            .choiceCardGestures(card.key, tap = { locate.flashOnBattlefield(cardId, "a creature paying a cost to attack or block") },
+                hold = { inspector.hold(card, it) }, keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved))
         Surface(shape = RoundedCornerShape(6.dp), color = Color.White, border = BorderStroke(1.5.dp, AutotapAmber)) {
             CardText(cost.label, Modifier.padding(horizontal = 4.dp), style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold,
                 color = Color(0xff7a4a00)), maxLines = 1)

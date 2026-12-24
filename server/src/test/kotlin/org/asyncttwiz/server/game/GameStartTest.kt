@@ -142,9 +142,10 @@ class GameStartTest {
         }
     }
 
-    // LOB-290 (owner, 2026-12-22): Alice gets Ready in the lobby while Bob, who has accepted, isn't: Bob's feed tells him "Alice
-    // is ready · waiting for you in the lobby" (a Your move notice, no reminder); none comes before Bob has accepted the
-    // invitation; Alice withdrawing her Ready withdraws it, and it comes again with her next Ready
+    // LOB-290, LOB-075 (owner, 2026-12-22; its reminder 2026-12-23): Alice gets Ready in the lobby while Bob, who has accepted,
+    // isn't: Bob's feed tells him "Alice is ready · waiting for you in the lobby" (a Your move notice); none comes before Bob has
+    // accepted the invitation; its reminder comes as a move's does, "Alice is waiting for you in the lobby" (a Reminders notice);
+    // Alice withdrawing her Ready withdraws both, and the notice comes again with her next Ready
     @Test fun `a Ready in the lobby tells the other player they are waited for until it is withdrawn`() {
         FreshDatabase().start().use { db ->
             FoundationMigrations.migrate(db.settings)
@@ -154,7 +155,9 @@ class GameStartTest {
                 val activity = org.asyncttwiz.server.activity.ActivityService(runtime)
                 val game = game(runtime, a, b); val games = GameService(runtime)
                 val owner = Stream(games, a, game); val recipient = Stream(games, b, game)
-                fun notice() = activity.page(b, null).readyNotices!!.singleOrNull { it.kind == ActivityKind.GAME && it.gameId == game.id }
+                fun notices() = activity.page(b, null).readyNotices!!.filter { it.kind == ActivityKind.GAME && it.gameId == game.id }
+                fun notice() = notices().singleOrNull { it.notice?.reminder != true }
+                fun reminder() = notices().singleOrNull { it.notice?.reminder == true }
                 owner.execute(owner.select(deck(runtime, a)))
                 assertEquals("accepted", owner.execute(GameAction.Ready).outcome)
                 assertNull(notice(), "Bob hasn't joined the game yet: his invitation tells him of it")
@@ -174,12 +177,17 @@ class GameStartTest {
                     org.asyncttwiz.server.activity.ActivityService.remindDue(org.jooq.impl.DSL.using(connection, org.jooq.SQLDialect.POSTGRES),
                         java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC).plusHours(1))
                 }
-                assertEquals(0, number(db, "SELECT count(*) FROM activity_summary WHERE reminder_activity_id IS NOT NULL"), "no reminder")
+                val reminded = reminder()!!
+                assertTrue(reminded.notice!!.lobbyWaiting); assertTrue(reminded.notice!!.yourMove)
+                assertNull(reminded.notice!!.resumeAt, "no point in a game to resume at")
+                assertEquals("WaitA is waiting for you in the lobby", ActivityTexts.gameText(reminded.notice!!))
+                assertEquals(NotificationKind.Reminders, NotificationKind.of(reminded))
                 // Alice withdraws her Ready: nothing waits for Bob any more
                 owner.execute(GameAction.WithdrawReady)
                 assertNull(notice(), "withdrawn with her Ready")
+                assertNull(reminder(), "its reminder too")
                 assertEquals(0, number(db, "SELECT count(*) FROM activity_summary WHERE kind='GAME' AND game_id='${game.id}' " +
-                    "AND account_id='${b.account.accountId}' AND (seen_through < activity_id OR opponent_ready)"))
+                    "AND account_id='${b.account.accountId}' AND (seen_through < activity_id OR opponent_ready OR reminder_activity_id IS NOT NULL)"))
                 // Her next Ready tells him again; opening the lobby (a heartbeat) sees it
                 assertEquals("accepted", owner.execute(GameAction.Ready).outcome)
                 assertTrue(notice()!!.notice!!.lobbyWaiting)

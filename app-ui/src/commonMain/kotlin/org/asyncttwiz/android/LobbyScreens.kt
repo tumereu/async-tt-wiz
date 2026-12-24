@@ -181,7 +181,9 @@ fun WaitingLobby(controller: LobbyController, accountId: String, hamburger: (() 
             // LOB-271 (owner, 2026-11-22): the game's chat before it starts, with the unread dot (LOB-163)
             state.detail?.takeIf(::gameChatOpen)?.let { game -> LobbyChatButton(controller, game, accountId) }
             state.detail?.takeIf(controller::offersSetupCancellation)?.let { game ->
-                ScreenIconButton("Cancel game", "cancel", { controller.requestCancelSetup(game) }, danger = true)
+                // LOB-026: Delete game once a match of it has ended
+                val words = SetupRemovalWords(game)
+                ScreenIconButton(words.action, words.icon, { controller.requestCancelSetup(game) }, danger = true)
             }
         }
         // LOB-035 (game history §3.1): the lobby's two tabs, Lobby and History
@@ -420,6 +422,8 @@ fun Modifier.gameRowActions(controller: LobbyController, game: GameSummary, enab
     /** WEB-047 (§5, D7): the desktop layout, where a right-click on the row does what holding it does. */
     desktop: Boolean = false, open: () -> Unit): Modifier {
     val cancel = controller.offersSetupCancellation(game)
+    // LOB-026: a game back in its lobby after a match is deleted, not cancelled
+    val cancelling = SetupRemovalWords(game).action
     val delete = controller.offersGameDeletion(game)
     // LOB-148 (owner, 2026-11-22): the menu's Chat also before the game starts (setup, preparing)
     val chat = controller.offersListChat(game)
@@ -430,7 +434,7 @@ fun Modifier.gameRowActions(controller: LobbyController, game: GameSummary, enab
     }
     // Ahead of the row's click, so the right button never opens the game
     val rightClick = if (!desktop) Modifier else Modifier.desktopControl(listOf(game, enabled, cancel, delete, chat), onRight = {
-        AppLog.info("lobby", "Right-click on the game row ${game.id}: ${if (enabled && hold != null) if (cancel) "Cancel game" else if (delete) "Delete game" else "Chat" else "no game actions"}")
+        AppLog.info("lobby", "Right-click on the game row ${game.id}: ${if (enabled && hold != null) if (cancel) cancelling else if (delete) "Delete game" else "Chat" else "no game actions"}")
         if (enabled) hold?.invoke()
     })
     // Section 3.6: opening a game reads card records; greyed while they install
@@ -438,7 +442,7 @@ fun Modifier.gameRowActions(controller: LobbyController, game: GameSummary, enab
         onLongClickLabel = if (cancel || delete || chat) "Game actions" else null,
         onLongClick = hold)
         .semantics {
-            if (cancel) customActions = listOf(CustomAccessibilityAction("Cancel game") {
+            if (cancel) customActions = listOf(CustomAccessibilityAction(cancelling) {
                 controller.requestCancelSetup(game); true
             })
             else if (delete) customActions = listOf(CustomAccessibilityAction("Delete game") {
@@ -451,9 +455,10 @@ fun Modifier.gameRowActions(controller: LobbyController, game: GameSummary, enab
 fun SetupCancellationDialogs(controller: LobbyController) {
     val cancellation = controller.setupCancellation
     cancellation.context?.let { game ->
+        val words = SetupRemovalWords(game)
         ScreenDialog(cancellation::dismissContext, Modifier.widthIn(max = 300.dp), title = game.gameName,
             close = "Close game actions", actions = {
-                DialogMainButton("Cancel game", { controller.requestCancelSetup(game) }, danger = true, icon = "cancel")
+                DialogMainButton(words.action, { controller.requestCancelSetup(game) }, danger = true, icon = words.icon)
             }) {
             // LOB-148 (owner, 2026-11-22): the game's chat before it starts, with its unread count
             if (controller.offersListChat(game)) GameRowChatButton(controller, game, cancellation::dismissContext)
@@ -462,12 +467,14 @@ fun SetupCancellationDialogs(controller: LobbyController) {
     cancellation.confirmation?.let { game ->
         val connected = game.id in controller.state.connectedGames
         val pending = game.id in controller.state.pendingGames
+        // LOB-026 (owner, 2026-12-23): a game whose match has ended is deleted, its finished matches kept in the stats
+        val words = SetupRemovalWords(game)
         ScreenDialog(cancellation::dismiss, busyMessage = if (pending) "Checking game outcome…" else null,
-            error = cancellation.error, dismissError = cancellation::clearError, title = "Cancel ${game.gameName}?", actions = {
+            error = cancellation.error, dismissError = cancellation::clearError, title = words.title, actions = {
                 DialogCancelButton("Keep game", cancellation::dismiss)
-                DialogMainButton("Cancel game", controller::confirmCancelSetup, enabled = connected && !pending, danger = true, icon = "cancel")
+                DialogMainButton(words.action, controller::confirmCancelSetup, enabled = connected && !pending, danger = true, icon = words.icon)
             }) {
-            Text("Removes this unstarted game and its pending invitation.")
+            Text(words.text)
             Box(Modifier.fillMaxWidth().height(36.dp)) {
                 if (!connected) Text("Disconnected. Reconnect to check the game.", style = MaterialTheme.typography.bodySmall, maxLines = 2)
             }

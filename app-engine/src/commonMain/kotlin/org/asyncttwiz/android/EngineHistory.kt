@@ -76,7 +76,8 @@ object EngineEventText {
 
     /**
      * HIS-283 (problem report FGB6Z9, owner 2026-12-12): [text] with each coin flip [event] made after it, in order, by who flipped
-     * and how it came out ("Bob's Ember Reliquary's ability resolved · Bob lost the flip", "You won the flip"), for both players.
+     * and how it came out ("Bob's Ember Reliquary's ability resolved · Bob lost the flip", "You won the flip"; a flip nobody calls, "Bob
+     * flipped a coin: heads"), for both players.
      */
     private fun coinFlips(text: String, event: GameEvent, viewer: String, names: Map<String, String>): String {
         val flips = EngineChanges.coinFlips(event)
@@ -84,9 +85,14 @@ object EngineEventText {
         return (listOf(text).filter { it.isNotEmpty() } + flips.map { coinFlipText(it, viewer, names) }).joinToString(" · ")
     }
 
-    /** HIS-283: one coin flip's words from [viewer]'s side: "You won the flip", "Bob lost the flip". */
+    /** HIS-283: one coin flip's words from [viewer]'s side: "You won the flip", "Bob lost the flip"; (owner, 2026-12-23) a flip that only
+     * asks heads or tails, which nobody wins or loses (CR 705.2), how it came up: "Bob flipped a coin: heads", "You flipped a coin: tails". */
     fun coinFlipText(flip: CoinFlip, viewer: String, names: Map<String, String>): String =
-        "${coinFlipper(flip, viewer, names)} ${if (flip.won) "won" else "lost"} the flip"
+        if (flip.called) "${coinFlipper(flip, viewer, names)} ${if (flip.won) "won" else "lost"} the flip"
+        else "${coinFlipper(flip, viewer, names)} flipped a coin: ${coinSide(flip)}"
+
+    /** HIS-283, TBL-249: the side a flip nobody calls came up (CR 705.2): "heads" or "tails". */
+    fun coinSide(flip: CoinFlip): String = if (flip.won) "heads" else "tails"
 
     /** TBL-249: who flipped, as the event texts name players: "You" for [viewer], else the player's name. */
     fun coinFlipper(flip: CoinFlip, viewer: String, names: Map<String, String>): String =
@@ -226,6 +232,10 @@ object EngineEventText {
             // their library", a card the reader couldn't see as "a card"); a pile with its cards
             is Answer.Option -> libraryPlace(event, step, decision, a.chosen, who, viewer, names)?.let { it + assumed }
                 ?: pileWords(event, decision, a.chosen, state, viewer, sight)?.let { "$who chose $it$secretly$assumed" }
+                // A player among the options (assist, CR 702.132a) by name, never their account id
+                ?: state?.players?.firstOrNull { it.id.value == a.chosen }?.let { "$who chose ${player(it.id)}$secretly$assumed" }
+                // STK-182: a way to pay a cost by what its payer does: "Bob chose to sacrifice a creature"
+                ?: wayWords(a.chosen, who == "You")?.let { "$who chose to $it$secretly$assumed" }
                 ?: "$who chose ${chosenWords(decision, a, ::objects, ::player)}$secretly$assumed"
             is Answer.ManaPayment -> "$who paid ${(decision as? Decision.ManaPayment)?.cost ?: "mana"}$assumed"
             is Answer.Targets -> if (a.chosen.isEmpty()) "$who chose no targets$assumed"
@@ -249,12 +259,25 @@ object EngineEventText {
     internal fun declined(text: String, reader: Boolean): String? {
         val m = Regex("""(?:^|[,.;—]\s*)[Yy]ou may (.+)""").find(text.trim()) ?: return null
         val rest = m.groupValues[1].substringBefore(". ").trim().removeSuffix(".").trim().takeIf { it.isNotEmpty() } ?: return null
-        if (reader) return rest
-        // Another player's: their words for "you" (the subject before control, own, cast…; else the object)
-        return rest.replace(Regex("""\byourself\b"""), "themselves").replace(Regex("""\byour\b"""), "their")
-            .replace(Regex("""\byou (control|own|cast|controlled|owned|do|did|don't|didn't|may|can|would|could|had|have)\b""")) { "they ${it.groupValues[1]}" }
-            .replace(Regex("""\byou\b"""), "them")
+        return theirs(rest, reader)
     }
+
+    /** [words] said to "you" from the reader's side: the [reader]'s own as they are, another player's with their words for "you" (the subject
+     * before control, own, cast…; else the object). */
+    private fun theirs(words: String, reader: Boolean): String = if (reader) words
+        else words.replace(Regex("""\byourself\b"""), "themselves").replace(Regex("""\byour\b"""), "their")
+            .replace(Regex("""\byou (control|own|cast|controlled|owned|do|did|don't|didn't|may|can|would|could|had|have|draw|drew)\b""")) { "they ${it.groupValues[1]}" }
+            .replace(Regex("""\byou\b"""), "them")
+
+    /**
+     * STK-182, HIS-288 (owner, 2026-12-24): an option that says what its chooser does, as a way to pay a cost does ("Sacrifice a creature", "Pay 5
+     * life"), as "<who> chose to …" ends, from the reader's side: "tap an untapped artifact they control" of another player's; null for any other
+     * option ("trample").
+     */
+    private fun wayWords(option: String, reader: Boolean): String? =
+        if (WAY.containsMatchIn(option)) theirs(option.replaceFirstChar { it.lowercase() }, reader) else null
+
+    private val WAY = Regex("""^(?:pay|sacrifice|discard|exile|tap|untap|return|reveal|put|remove|get|mill) \S""", RegexOption.IGNORE_CASE)
 
     /**
      * HIS-288 (owner, 2026-12-15): an answer putting a card on the top or the bottom of a library ("Its owner puts it on their choice of the
@@ -323,6 +346,9 @@ object EngineEventText {
         } ?: answer.chosen
         is Answer.Number -> (decision as? Decision.Announce)?.let { "${it.name} = ${answer.value}" } ?: "${answer.value}"
         is Answer.ColorChoice -> answer.color.toString().lowercase()
+        // STK-263: "Bob chose red and green", every colour named (five at most)
+        is Answer.Colors -> answer.chosen.map { it.toString().lowercase() }.let { c ->
+            if (c.size <= 1) c.firstOrNull() ?: "no colour" else c.dropLast(1).joinToString(", ") + " and " + c.last() }
         is Answer.SubtypeChoice -> answer.subtype.name
         is Answer.CardTypeChoice -> answer.cardType.toString().lowercase()
         is Answer.CardName -> answer.name
@@ -1074,8 +1100,9 @@ object EngineEventText {
     }
 }
 
-/** HIS-283, TBL-249: a coin flip an event made: [player] (an account id) flipped and [won] or lost the flip (CR 705). */
-data class CoinFlip(val player: String, val won: Boolean)
+/** HIS-283, TBL-249: a coin flip an event made: [player] (an account id) flipped and [won] or lost the flip (CR 705); not [called], a
+ * flip that only asks heads or tails, which nobody wins or loses (CR 705.2): [won] then says it came up heads. */
+data class CoinFlip(val player: String, val won: Boolean, val called: Boolean = true)
 
 /** HIS-240: a name in an event text ([EngineEventText.marks]) and whose it is ([owner], an account id), which colours it. */
 data class EventTextMark(val text: String, val owner: String)
@@ -1254,9 +1281,10 @@ object EngineChanges {
             ptAfter.keys.filterTo(HashSet()) { ptBefore[it] != null && ptBefore[it] != ptAfter[it] }, playerChips))
     }.distinctBy { it.key }
 
-    /** HIS-283, TBL-249 (problem report FGB6Z9): the coins [event] flipped, in order: who flipped (an account id) and whether they won. */
+    /** HIS-283, TBL-249 (problem report FGB6Z9): the coins [event] flipped, in order: who flipped (an account id) and whether they won
+     * (a flip nobody calls: whether it came up heads, CR 705.2). */
     fun coinFlips(event: GameEvent): List<CoinFlip> = event.engine?.changes.orEmpty().mapNotNull { c ->
-        ((c as? Change.Happened)?.event as? arcanum.engine.change.GameEvent.CoinFlipped)?.let { CoinFlip(it.player.value, it.won) }
+        ((c as? Change.Happened)?.event as? arcanum.engine.change.GameEvent.CoinFlipped)?.let { CoinFlip(it.player.value, it.won, it.called) }
     }
 
     /**

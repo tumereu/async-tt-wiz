@@ -275,7 +275,8 @@ private sealed interface Op {
     data object LoseAllLandTypes : Op
     data class Colors(val colors: List<Color>, val add: Boolean) : Op
     data class Gain(val abilities: List<AbilityInstance>) : Op
-    data class Lose(val keyword: KeywordKind?) : Op
+    /** rix chunk 03: [exceptMana], all but the mana abilities (CR 605.1a, 605.1b). */
+    data class Lose(val keyword: KeywordKind?, val exceptMana: Boolean = false) : Op
     data class CantHave(val keyword: KeywordKind) : Op
     data class SetPT(val power: Int?, val toughness: Int?) : Op
     data class ModifyPT(val power: Int, val toughness: Int) : Op
@@ -659,7 +660,9 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                 else evaluator(board, e).objects(a.objects)
             else -> emptyList()
         }
-        return ids.filter { it in board.work && state.obj(it)?.phasedOut != true }.toSet()
+        // reaudit cr 13: a followed spell's card applies only as the permanent it became
+        return ids.filter { it in board.work && state.obj(it)?.phasedOut != true && !arcanum.engine.resolution.Effects.followedElsewhere(state, e.locked, it) }
+            .toSet()
     }
 
     private fun resolve(board: WorkBoard, e: ContinuousEffect, layer: Layer): Resolved {
@@ -673,7 +676,8 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
     private fun op(board: WorkBoard, e: ContinuousEffect, index: Int, mechanic: Mechanic, id: ObjectId): Op? {
         val ev = evaluator(board, e, affected = id)
         return when (mechanic) {
-            is Mechanic.ControlledBy -> ev.players(mechanic.players).firstOrNull()?.let { Op.Control(it) }
+            // reaudit cr 16, CR 800.4a, b: nothing gives control to a player who has left the game
+            is Mechanic.ControlledBy -> ev.players(mechanic.players).firstOrNull()?.takeUnless { state.hasLeft(it) }?.let { Op.Control(it) }
             is Mechanic.SetTypes -> Op.Types(
                 mechanic.add, mechanic.addSubtypes.flatMap { ev.subtypes(it) }, mechanic.addSupertypes, mechanic.remove,
                 mechanic.replaceTypes, mechanic.replaceSubtypes, mechanic.removeSupertypes, mechanic.removeSubtypes.flatMap { ev.subtypes(it) },
@@ -698,7 +702,7 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
                     // lci: "You may activate each of those abilities only once each turn" (CR 602.5b)
                     .map { AbilityInstance(limited(it.ability, mechanic.perTurn), AbilityOrigin.Borrowed(from, it.origin), e.timestamp) }
             })
-            is Mechanic.LoseAbilities -> Op.Lose(mechanic.keyword)
+            is Mechanic.LoseAbilities -> Op.Lose(mechanic.keyword, mechanic.exceptMana)
             is Mechanic.CantHaveAbility -> Op.CantHave(mechanic.keyword)
             is Mechanic.SetPowerToughness -> Op.SetPT(mechanic.power?.let { ev.value(it) }, mechanic.toughness?.let { ev.value(it) })
             is Mechanic.ModifyPowerToughness -> Op.ModifyPT(ev.value(mechanic.power), ev.value(mechanic.toughness))
@@ -766,7 +770,11 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             Op.LoseAllLandTypes -> p.copy(chars = c.copy(subtypes = c.subtypes.filterNot { Subtypes.kindOf(it) == SubtypeKind.Land }))
             is Op.Colors -> p.copy(chars = c.copy(colors = Color.all.filter { it in op.colors || (op.add && it in c.colors) }))
             is Op.Gain -> p.copy(chars = c.copy(abilities = c.abilities + op.abilities.filterNot { it.isKeywordIn(p.cantHave) }))
-            is Op.Lose -> p.copy(chars = c.copy(abilities = if (op.keyword == null) emptyList() else c.abilities.without(op.keyword)))
+            is Op.Lose -> p.copy(chars = c.copy(abilities = when {
+                op.keyword != null -> c.abilities.without(op.keyword)
+                op.exceptMana -> c.abilities.filter { it.ability.isManaAbility() }
+                else -> emptyList()
+            }))
             is Op.CantHave -> p.copy(chars = c.copy(abilities = c.abilities.without(op.keyword)), cantHave = p.cantHave + op.keyword)
             is Op.SetPT -> p.copy(chars = c.copy(power = op.power ?: c.power, toughness = op.toughness ?: c.toughness))
             is Op.ModifyPT -> p.copy(chars = c.copy(power = (c.power ?: 0) + op.power, toughness = (c.toughness ?: 0) + op.toughness))
@@ -847,7 +855,8 @@ internal class LayerRun(private val state: GameState, private val traced: Set<Ob
             when {
                 // fra: an effect on a spell and the permanent it becomes ("the next spell you cast this turn can't be countered",
                 // CR 400.7d) applies to the objects it locked
-                !Layers.isRule(mechanic) && affects == null && e.locked != null -> e.locked!!.filter { it in board.work }
+                !Layers.isRule(mechanic) && affects == null && e.locked != null -> e.locked!!
+                    .filter { it in board.work && !arcanum.engine.resolution.Effects.followedElsewhere(state, e.locked, it) }
                     .forEach { objectMechanics.getOrPut(it) { mutableListOf() } += applied }
                 Layers.isRule(mechanic) || affects == null || affects is Affected.NextSpells -> rules += applied
                 affects is Affected.Players -> (lockedPlayers ?: evaluator(board, e).players(affects.players)).forEach { p ->

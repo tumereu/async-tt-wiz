@@ -44,7 +44,8 @@ fun TableToolkitScreen(toolkit: TableToolkitController, play: TableBoard, game: 
     // Macros (owner 2026-12-06): recording and the saved macros, for Table actions
     val macros = rememberMacroAccess(LocalEngineRoutes.current)
     // STK-220 (fault NWYSEB): every panel's Inspect on this table names the players
-    CompositionLocalProvider(LocalPlayerNames provides names, LocalAutoplay provides autoplay) {
+    // STK-262: the Stack list's taps flash a source on the battlefield as the panels' do
+    CompositionLocalProvider(LocalPlayerNames provides names, LocalAutoplay provides autoplay, LocalBoardLocate provides toolkit.locate) {
     CompositionLocalProvider(LocalInlinePopupAnchor provides InlinePopupAnchor(popup?.id ?: "table",
         popup?.bounds, popup?.owner == null || popup.owner == toolkit.viewer),
         LocalPlayerAccounts provides listOf(game.inviter, game.recipient).associateBy { it.accountId }) {

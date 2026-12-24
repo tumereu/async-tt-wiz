@@ -17,6 +17,7 @@ import arcanum.engine.setup.startGame
 import arcanum.engine.state.GameState
 import arcanum.engine.state.LoggedChange
 import arcanum.engine.state.ObjectId
+import arcanum.engine.state.ObjectStatus
 import arcanum.engine.state.PlayerId
 import arcanum.engine.turn.LoopKey
 import kotlinx.serialization.json.Json
@@ -300,7 +301,7 @@ class ViewerKeyTest {
                 val named = named(change)
                 val before = s.deepCopy()
                 s.apply(change)
-                if (kind in NO_POSITION) continue
+                if (kind in NO_POSITION || onlyWhenItTransformed(change)) continue
                 // Only what Alice may see (some object it names visible to her before or after it, or none named at all)
                 if (named.isNotEmpty() && named.none { it in visible || it in Host.visible(s, alice.id) }) continue
                 seen += kind
@@ -310,6 +311,10 @@ class ViewerKeyTest {
             }
         }
     }
+
+    /** A permanent that transformed before transforms again: when it last did so (CR 701.27g) is a timestamp; the other face up is its own change. */
+    private fun onlyWhenItTransformed(change: Change): Boolean =
+        change is Change.ObjectStatusChanged && change.before is ObjectStatus.LastTransformed && change.after is ObjectStatus.LastTransformed
 
     /** The objects [change] names (its JSON's object ids). */
     private fun named(change: Change): Set<ObjectId> {

@@ -45,11 +45,12 @@ internal object Dft {
     val ATTACKS_WHILE_SADDLED = Regex("""(.+) attacks while saddled""")
     val ENTERS_AND_WHENEVER_IT_ATTACKS_WHILE_SADDLED = Regex("""(.+) enters and whenever it attacks while saddled""")
     // dft chunk 05
-    val SADDLES_OR_CREWS_DURING_YOUR_MAIN_PHASE = Regex("""(.+) saddles a Mount or crews a Vehicle during your main phase""")
+    // kld chunk 02: also "this creature crews a Vehicle" (crew only, any time)
+    val SADDLES_OR_CREWS = Regex("""(.+?) (saddles a Mount or crews a Vehicle|crews a Vehicle)( during your main phase)?""")
     val SADDLES_AND_CREWS_AS_THOUGH_GREATER = Regex("""(.+?) (saddles Mounts and )?crews Vehicles as though its power were (\d+) greater\.""")
     // khm chunk 09: also Giant Ox, "This creature crews Vehicles using its toughness rather than its power." (crew only)
     val SADDLES_AND_CREWS_USING_TOUGHNESS = Regex("""(.+?) (saddles Mounts and )?crews Vehicles using its toughness rather than its power\.""")
-    val THAT_MOUNT_OR_VEHICLE = Regex("""That Mount or Vehicle (.+)""")
+    val THAT_MOUNT_OR_VEHICLE = Regex("""That (?:Mount or )?Vehicle (.+)""")
     val CREATE_X_TOKENS_THEY_HAVE = Regex("""Create X (\d+/\d+ .+? creature) tokens\. The tokens have "(.+)"\.?""")
     // dft chunk 06
     val RETURN_THEN_REDUCE_SPEED = Regex("""Return target (.+?) to its owner's hand\. If that opponent's speed is greater than each other player's speed, reduce that opponent's speed by (\w+)\. This effect can't reduce their speed below (\d+)\.""")
@@ -82,7 +83,8 @@ internal object Dft {
     val EXCHANGE_CONTROL_OF_TARGETS = Regex("""Exchange control of target (.+?) and target (.+)\.""")
     // otj chunk 01: also ", except it's a Shapeshifter Rogue in addition to its other types"
     val MAY_ENTER_AS_COPY = Regex("""You may have (.+?) enter as a copy of an? (.+?)(?:, except (.+))?\.""")
-    val ALL_LOSE_THEN_DESTROY_ALL = Regex("""All (.+?) lose (\w+) until end of turn, then destroy all (.+)\.""")
+    // hou chunk 06: Hour of Devastation, also without the destroy ("All creatures lose indestructible until end of turn.")
+    val ALL_LOSE_THEN_DESTROY_ALL = Regex("""All (.+?) lose (\w+) until end of turn(?:, then destroy all (.+))?\.""")
     val CREATE_X_TOKENS_WITH_QUOTED = Regex("""[Cc]reate X (\d+/\d+ .+? creature) tokens with "(.+)"\.?""")
     val WITH_MANA_VALUE_X = Regex("""(.+) with mana value X""")
     // dft chunk 11

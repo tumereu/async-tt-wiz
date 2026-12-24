@@ -40,7 +40,7 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
     /** Priority, responding, resolution and triggers through Automatum (I2b): shared flows; while one waits for an
      * answer nothing else changes (D32). */
     val flows = SharedFlowController(viewer, { current()?.takeIf { enabled() } },
-        { if (it == SharedFlowController.BUSY || it == REVEAL_BUSY) busyShake(it) else error = it },
+        { if (it == SharedFlowController.BUSY || it == REVEAL_BUSY) busyShake(it) else error = it?.let(::named) },
         automatumWork, tokenArt = tokenArt, autotap = { cast.autotap }, engineSend = engine?.let { e -> e::send },
         takeBacks = { engine?.takeBacks() ?: 0L }, lastTakeBack = { engine?.lastTakeBack().orEmpty() },
         // TBL-118, STK-049 (review 147a9c5af6): a tap on a payment's source that no longer pays it shakes the card
@@ -85,7 +85,10 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
     private fun arrowStep(play: TableBoard): AutomatumStep = AutomatumStep.of(play, engine?.control() == true)
     /** Combat through Automatum (I3 on today's lanes): declarations, passing on to the damage, early divisions. */
     val combat = CombatController({ current()?.takeIf { enabled() } }, { submit(it) }, automatumWork,
-        { error }, { error = it }, board = { current() }, game = { (engine as? EngineTableRoutes)?.engine })
+        ::explained, board = { current() }, game = { (engine as? EngineTableRoutes)?.engine }, submitEarly = ::submitEarly,
+        named = ::named)
+    /** TBL-212: a declaration's refusal [text] with the players it names called by name ([combatWords]). */
+    fun named(text: String): String = current()?.let { combatWords(text, it, viewer, (engine as? EngineTableRoutes)?.opponentName) } ?: text
     /** Bumped when hand plays worked out in the background are ready, so the hand menu shows them (SYS-025). */
     private var handPlaysReady by mutableStateOf(0)
 
@@ -360,8 +363,32 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         return unit.lastOrNull { it in payable && it !in paying } ?: unit.firstOrNull { it in paying } ?: card
     }
 
+    /** TBL-250, SYS-212: the viewer's choice whose panel or bar is open on [play] now, in a few words, the same through all its steps (a
+     * cast's modes, then its targets; one source's questions after each other); null when none is. */
+    fun openChoice(play: TableBoard): String? = when {
+        cast.open -> "the cast of ${cast.castCard}"
+        // HIS-110, HIS-112: the other player's reveal panel comes first, and so does what leads to the choice; STK-268: what a recorded choice means too
+        revealing() || engine?.choiceHeld() != null || engine?.askingMeaning() == true -> null
+        combat.costPanelOpen(play) -> "the combat costs"
+        else -> flows.answering?.let { "the choice of ${it.source ?: it.id.value}" }
+    }
+
+    /**
+     * TBL-250, SYS-212 (owner, 2026-12-24): the cards the viewer can pick on the table for the open choice on [play] now: its legal
+     * targets (or permanents to choose) not picked yet, or the sources a tap adds to its payment; none without an open choice. What
+     * the hidden-choices glow counts and the table pans to: whatever else should count as something to pick joins here.
+     */
+    fun choicePicks(play: TableBoard): Set<String> = when {
+        openChoice(play) == null -> emptySet()
+        cast.targeting || flows.targeting -> cast.glow(play) + flows.glow(play) - cast.pickedGlow(play) - flows.pickedGlow(play)
+        paying -> payableSources() - paySources()
+        else -> emptySet()
+    }
+
     /** Closes the ability chips (a tap elsewhere, an activation). */
     fun closeAbilities() { abilityCard = null; heldAbility = null }
+    /** SYS-212: what "Pan to show choices" remembers of the open choice; the table's own, as [layoutState] (kept when it is made anew). */
+    val choicePan = ChoicePan()
     val layoutState = mutableStateOf(TableLayoutState())
     /** The table's layout without its camera ([withoutCamera]): what composition reads of the layout, so a pan or zoom step
      * (a change of the camera alone) recomposes nothing (web frame rate, 2026-11-15). */
@@ -429,6 +456,17 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         AppLog.info("table", "Shake of $id: $text")
         shaking = Shake(id, ++shakes, text)
         refusedTap()
+    }
+    /** TBL-212: the engine's reason [why] for a refusal in combat, worked out a moment after it: it takes the place of the words [said]
+     * meanwhile, in the bubble of the shake (the card doesn't shake again) or in the message, while they are the last ones said. */
+    private fun explained(said: String, why: String) {
+        val shaken = shaking
+        when {
+            error == said -> error = why
+            error == null && shaken?.reason == said -> shaking = shaken.copy(reason = why)
+            else -> { AppLog.info("combat", "The reason for \"$said\" came too late to show: $why"); return }
+        }
+        AppLog.info("combat", "The reason for \"$said\": $why")
     }
     /** SYS-012, SYS-053: bumped to shake the main button, for a refusal made on it or on nothing the table shows. */
     var mainShakes by mutableIntStateOf(0); private set
@@ -763,6 +801,12 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         return true
     }
 
+    /** STK-034: whether an early answer can be given now: the player is at the table, though the game waits for the other player. */
+    fun answersEarly(): Boolean = atTable() && current() != null
+
+    /** STK-034: an early answer goes out while the game waits for the other player, when nothing else of the viewer's does ([enabled]). */
+    private fun submitEarly(action: PlayAction): Boolean = answersEarly() && enqueue(action, DeviceRandom.uuid())
+
     fun dismiss() { panel = null; player = null; capture = null; popupItem = null; stackTargeting = false; closeAbilities() }
     fun dismissTapUi() = dismiss()
     val hasBackOverlay get() = peek != null || capture != null || player != null ||
@@ -792,8 +836,20 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         val entry = play.board.stackEffects.singleOrNull { it.id == entryId } ?: return
         val item = TableItem("card/$entryId", TableBounds(0f, 0f, 0f, 0f), "Stack entry", "", zone = PlayZone.STACK,
             kind = TableItemKind.CARD, cardId = entryId, sourceId = entry.sourceId)
-        if (cast.targeting) cast.tapTarget(item) else flows.tapTarget(item)
+        val casting = cast.targeting
+        val taken = if (casting) cast.tapTarget(item) else flows.tapTarget(item)
+        // TBL-118, TBL-212: one that isn't taken says why, and the list stays to pick from
+        if (!taken) { shake(item.id, notPicked(casting)); return }
         dismiss()
+    }
+
+    /** TBL-118, TBL-212, STK-047: why a tap on a table item isn't taken while targets are picked ([casting]: the cast's, else the shared
+     * flow's choice). While the choice's last answer is still worked out that is why, whatever was tapped: a legal target isn't
+     * called illegal (independent review, 2026-12-24). */
+    private fun notPicked(casting: Boolean): String = when {
+        !casting && flows.busy -> CAST_WORKING
+        cast.targeting || flows.answering is arcanum.engine.decision.Decision.Targets -> NOT_A_TARGET
+        else -> NOT_A_CHOICE
     }
 
     /** Open information is a personal route, not a shared View/Reveal reference display.
@@ -878,12 +934,13 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
                 return
             }
             // UI review round 2 #4 (I-D46 b): a tap on anything that isn't a legal target shakes it
-            val taken = if (cast.targeting || castGlowing) cast.tapTarget(item) else flows.tapTarget(item)
+            val casting = cast.targeting || castGlowing
+            val taken = if (casting) cast.tapTarget(item) else flows.tapTarget(item)
+            val why = if (taken) null else notPicked(casting)
             // CMB-003 (owner playtest 2026-11-21): a combat copy's tap while targets are picked is its creature's
             if (item.viewport == "combat") AppLog.info("table", "Target tap on combat copy ${item.cardId} of ${item.sourceId}: " +
-                if (taken) "picked" else "not a legal target, shaken")
-            if (taken == false) shake(item.id, if (cast.targeting || flows.answering is arcanum.engine.decision.Decision.Targets) NOT_A_TARGET
-                else NOT_A_CHOICE)
+                (why?.let { "not taken, shaken: $it" } ?: "picked"))
+            if (why != null) shake(item.id, why)
             return
         }
         val play = current() ?: return
@@ -923,9 +980,10 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
             if (card != null && tapSource(card)) return
         }
         // CMB-040 (owner, 2026-11-05): while waiting for the defender's blocks, taps place blocks to assume as they would
-        engine?.assuming()?.let { placed -> if (assumeTap(placed, play, item)) { dismiss(); return } }
+        val tapped = item.cardId ?: item.id
+        engine?.assuming()?.let { placed -> if (combatTapped(tapped) { assumeTap(placed, play, item) }) { dismiss(); return } }
         // CMB-028, CMB-032, CMB-034: with Automatum on a tap in combat stages, blocks or selects
-        if (combatTap(play, item)) { dismiss(); return }
+        if (combatTapped(tapped) { combatTap(play, item) }) { dismiss(); return }
         // TBL-122: one tap on a battlefield card activates its ability, or opens the chips of several; else its menu
         if (item.kind == TableItemKind.CARD && item.zone == PlayZone.BATTLEFIELD && item.viewport != "combat" &&
             !item.viewport.startsWith("cardPanel/") && !item.projection) {
@@ -1019,8 +1077,14 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         val target = gestureTarget(intent)
         // CMB-040: one of the defender's creatures dragged onto an attacker's pair while waiting for their blocks
         val placed = engine?.assuming()
-        if (placed != null && intent is TableIntent.Move && intent.drag && intent.destination is TableDestination.Combat)
-            return assumeDrag(placed, intent).also { if (!it && target != null) shake(target, CANT_BLOCK_THERE) }
+        if (placed != null && intent is TableIntent.Move && intent.drag && intent.destination is TableDestination.Combat) {
+            error = null
+            val done = assumeDrag(placed, intent)
+            val why = error
+            // TBL-212: the refusal's own words, as the defender's own drag has them (none: the drop was on no attacker)
+            if (!done && target != null && (why == null || refusal(why))) shake(target, why ?: CANT_BLOCK_THERE)
+            return done
+        }
         if (target == null) return handleIntent(intent)
         // ZON-095, ZON-137 (owner, 2026-12-01): a card of the viewer's inert hand row (dimmed under a panel of theirs, or lit
         // while nobody holds priority) takes no double taps or drags: nothing done, no shake
@@ -1274,7 +1338,7 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
             }
             if (!attacking) {
                 if (card !in choices.blocks && !creature(play, card)) return false
-                if (card !in choices.blocks) { error = "${combatName(play, card)} can't block now."; return true }
+                if (card !in choices.blocks) { error = combat.noBlockRefusal(play, card); return true }
                 // CMB-034 (owner, 2026-11-06): a placed blocker's copy tapped while selected leaves combat
                 val placed = CombatStackRules.occurrences(area).filter { it.sourceId == card }
                 if (copy && placed.isNotEmpty() && combat.selected == card) { combat.clearSelection(); return removeBlocker(placed.map { it.id }) }
@@ -1296,6 +1360,20 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
     }
 
     /**
+     * TBL-118, TBL-212: a tap in combat ([act]) on the card [id]: refused, it shakes the card and says why in its bubble, as a refused drag of
+     * it does ([handleGesture]); what isn't a refusal (still working out) keeps its message. True when the tap did something or was refused.
+     */
+    private fun combatTapped(id: String, act: () -> Boolean): Boolean {
+        val before = error
+        error = null
+        val done = act()
+        val why = error
+        if (why == null) { if (!done) error = before; return done }
+        if (refusal(why)) shake(id, why)
+        return true
+    }
+
+    /**
      * CMB-034, CMB-040 (owner, 2026-11-08): a tap at [point] on the slot of an attacker with a creature selected as the blocker
      * to place: it blocks that attacker, as tapping the attacker does. False when the tap is no such thing.
      */
@@ -1309,9 +1387,9 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         if (combat.working(shown)) { error = CombatController.WORKING_OUT; return true }
         val choices = shown.choices
         if (choices.declaring == null || choices.attackers || blocker !in choices.blocks) return false
-        if (placed != null) assumeBlock(placed, play, blocker, pair, toggle = true)
-        else if (enabled() && viewer == choices.declaring) block(play, blocker, pair)
-        else return false
+        if (placed == null && !(enabled() && viewer == choices.declaring)) return false
+        // Refused, the creature picked shakes, as it does dragged there
+        combatTapped(blocker) { if (placed != null) assumeBlock(placed, play, blocker, pair, toggle = true) else block(play, blocker, pair) }
         return true
     }
 
@@ -1343,7 +1421,7 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         if (!attacking && controllerOf(play, card) == defender) {
             if (card !in choices.blocks) {
                 if (!creature(play, card)) return false
-                error = "${combatName(play, card)} can't block now."; return true
+                error = combat.noBlockRefusal(play, card); return true
             }
             // CMB-040 (owner, 2026-11-06): a placed blocker's copy is selected first; tapped selected, its blocks go
             val copy = item.viewport == "combat"

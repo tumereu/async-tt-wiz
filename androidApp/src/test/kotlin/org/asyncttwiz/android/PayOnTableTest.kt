@@ -127,6 +127,11 @@ class PayOnTableTest {
         assertEquals(setOf(mountain), toolkit.paySources())
         captureShot("$SCREENSHOTS/questions/pay-on-table.png",
             "Alice cast her Ember Tollkeeper, whose trigger asks \"you may pay {1}\": a slim bar \"Pay {1}\" over the sentence with \"Paid\" beside it and Don't pay, the Mountain Autotap chose outlined in amber on the table with its {R} corner chip, and Pay on the main button.")
+        // STK-176, TRN-114 (independent review, 2026-12-24: Pay went away with the bar): hidden with its eye, Pay stays on the main button
+        compose.onNodeWithContentDescription("Hide bar").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Pay on the table").assertDoesNotExist()
+        compose.onNode(hasTestTag("main-button") and hasContentDescription("Pay")).assertIsEnabled()
     }
 
     // STK-230, STK-049, STK-142: the slim bar of Ember Tollkeeper's "you may pay {1}" shows the trigger's whole text with what it asks

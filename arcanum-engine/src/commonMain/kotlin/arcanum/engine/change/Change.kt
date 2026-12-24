@@ -650,6 +650,10 @@ sealed interface Meaning {
     // tmt
     /** Tapped to pay the cost of [vehicle]'s crew ability: it crewed that Vehicle (CR 702.122b, c). */
     @Serializable @SerialName("crewed") data class Crewed(val vehicle: ObjectId) : Meaning
+    // emn
+    /** Sacrificed by the player casting [spell] while they cast it: for one of its costs or for a mana ability activated to pay them (CR 601.2g, h; what
+     * [arcanum.api.EventPattern.Sacrifice.whileCasting] reads). */
+    @Serializable @SerialName("while-casting") data class WhileCasting(val spell: ObjectId) : Meaning
     @Serializable @SerialName("priority-passed") data object PriorityPassed : Meaning
     @Serializable @SerialName("priority-granted") data object PriorityGranted : Meaning
     @Serializable @SerialName("turn-began") data object TurnBegan : Meaning

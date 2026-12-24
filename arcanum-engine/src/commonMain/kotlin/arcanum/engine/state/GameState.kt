@@ -147,6 +147,11 @@ data class GameState internal constructor(
     /** Every other player still in the game (CR 102.2, 102.3: no teams). */
     fun opponents(of: PlayerId): List<PlayerId> = players.filter { it.id != of && !it.lost }.map { it.id }
 
+    // reaudit cr 16
+    /** Whether [player] has left a game that goes on (CR 800.4): nothing comes under their control any more (800.4b). In a game that is
+     * over nobody has left it. */
+    internal fun hasLeft(player: PlayerId): Boolean = players.any { it.id == player && it.lost } && players.count { !it.lost } > 1
+
     // ---- Objects and zones
 
     fun obj(id: ObjectId): GameObject? = objects[id]
@@ -167,6 +172,18 @@ data class GameState internal constructor(
         Zone.Graveyard -> player(requireNotNull(owner) { "graveyard needs an owner" }).graveyard
         Zone.Outside -> player(requireNotNull(owner) { "outside needs an owner" }).outside
     }
+
+    /** The cards in a hand, library, graveyard or exile, in the order of [zone]: neither a token that left the battlefield, which is there until
+     * state-based actions are next checked (CR 108.2b, 111.7), nor a copy of a card (CR 109.1, 723.3c), is a card there (CR 109.2a). Any other
+     * zone as it is: its objects needn't be cards. */
+    internal fun cardsIn(zone: Zone, owner: PlayerId?): List<ObjectId> {
+        val ids = zone(zone, owner)
+        if (zone == Zone.Battlefield || zone == Zone.Stack || zone == Zone.Command) return ids
+        return if (ids.all { isCard(it) }) ids else ids.filter { isCard(it) }
+    }
+
+    /** Whether [id], in a zone other than the battlefield, the Stack or the command zone, is a card ([cardsIn]). */
+    internal fun isCard(id: ObjectId): Boolean = objects[id]?.let { !it.token && !it.copyOfCard } ?: true
 
     /** The objects (cards, tokens, Stack-only items excluded) of a zone, in its order. */
     fun objectsIn(zone: Zone, owner: PlayerId? = null): List<GameObject> =

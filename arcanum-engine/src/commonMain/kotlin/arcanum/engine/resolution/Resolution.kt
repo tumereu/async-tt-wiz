@@ -81,7 +81,13 @@ internal object Resolution {
         return item.modes.flatMap { instructions.modes?.options?.getOrNull(it)?.instructions?.steps.orEmpty() } + instructions.steps
     }
 
-    fun causeOf(item: StackItem) = Cause(item.controller, selfOf(item), item, item.id.toString())
+    fun causeOf(act: Act, item: StackItem) = Cause(controllerOf(act, item), selfOf(item), item, item.id.toString())
+
+    /** reaudit cr 13, CR 112.2, 109.5: the controller of [item] now, its "you": a spell's (or a copy's) is the player who put it on the Stack
+     * ([StackItem.controller]) unless an effect gave another player control of it (its controller after layer 2, CR 613.1b); an ability's
+     * stays the player who activated it or controlled its source as it triggered (CR 113.8). */
+    fun controllerOf(act: Act, item: StackItem): arcanum.engine.state.PlayerId =
+        if (item.kind == StackItemKind.Spell || item.kind is StackItemKind.SpellCopy) act.controllerOf(item.id) ?: item.controller else item.controller
 
     // gtc
     /**
@@ -118,7 +124,7 @@ internal object Resolution {
             val item = c.left ?: recorder.state.stackItems[c.item] ?: return Progress.Done
             val steps = stepsOf(item)
             val mark = recorder.changes.size
-            val act = Act(recorder, Asker(c.answers, "${c.item}/${c.step}"))
+            val act = Act(recorder, Asker(c.answers, "${c.item}/${c.step}")).also { it.resolving = item; it.searches = c.searches }
             try {
                 // dsk gaps: "Do this only once each turn" (CR 603.2h): once its action was taken this turn, it does nothing
                 val once = (item.ability as? Ability.Triggered)?.takeIf { it.actionOncePerTurn } != null
@@ -127,14 +133,14 @@ internal object Resolution {
                     continue
                 }
                 if (c.step < steps.size) {
-                    val scope = Scope(act, causeOf(item), modeNames(item, c.step, c.names), item.event)
+                    val scope = Scope(act, causeOf(act, item), modeNames(item, c.step, c.names), item.event)
                     Steps.run(scope, steps[c.step])
                     if (once && c.step == actionStep(steps) && actionDone(steps[c.step], scope, changedSince(recorder, mark))) {
                         actionTakenBy(act, item)
                     }
                     // Its card may have left the Stack (CR 400.7): the item stays with the flow for the steps left
                     val left = c.left ?: item.takeIf { it.id !in recorder.state.stackItems }
-                    c = c.copy(step = c.step + 1, names = scope.names, answers = emptyList(), left = left)
+                    c = c.copy(step = c.step + 1, names = scope.names, answers = emptyList(), left = left, searches = act.searches)
                 } else {
                     if (c.left == null) finish(act, item, fizzled = false)
                     return Progress.Done
@@ -184,6 +190,8 @@ internal object Resolution {
         val instructions = Replacements.instructionsOf(item.ability) ?: Instructions()
         val slots = instructions.targets + item.modes.flatMap { instructions.modes?.options?.getOrNull(it)?.instructions?.targets.orEmpty() }
         val source = selfOf(item)
+        // reaudit cr 13, CR 112.2, 608.2b: targets are checked for the spell's controller now (a player who gained control of it)
+        val controller = controllerOf(act, item)
         var names = item.names
         item.announced.forEach { (name, value) -> names = names.with(name, NamedValue.Number(value)) }
         var anyTargets = false
@@ -204,7 +212,7 @@ internal object Resolution {
                 if (slot == null) when (ref) {
                     is TargetRef.Object -> act.state.obj(ref.id) != null || ref.id in act.state.stackItems
                     is TargetRef.Player -> !act.state.player(ref.id).lost
-                } else Targeting.legal(act, slot, ref, item.controller, source, chosenNames, item, chosenFor?.getOrNull(i))
+                } else Targeting.legal(act, slot, ref, controller, source, chosenNames, item, chosenFor?.getOrNull(i))
             }
             if (legal.isNotEmpty()) anyLegal = true
             names = names.with(slotName, NamedValue.Targets(legal))
@@ -223,7 +231,7 @@ internal object Resolution {
             fizzles()
             return null
         }
-        val e = act.evaluator(Context(item.controller, source, names, event = item.event, stackItem = item))
+        val e = act.evaluator(Context(controller, source, names, event = item.event, stackItem = item))
         (item.ability as? Ability.Triggered)?.interveningIf?.let { condition ->
             if (!e.holds(condition)) {
                 act.record(Change.StackItemRemoved(item, act.state.stack.indexOf(item.id), emptyList()))
@@ -284,36 +292,42 @@ internal object Resolution {
         // sos: paradigm reads which names resolved earlier this game (CR 702.192a): counted once the spell has finished resolving
         val resolvedNames = if (fizzled || (item.kind != StackItemKind.Spell && item.kind !is StackItemKind.SpellCopy)) emptyList()
             else act.view()[item.id]?.characteristics?.name?.split(" // ").orEmpty()
+        // reaudit cr 13, CR 112.2: resolved by its controller as it resolves
+        val resolver = controllerOf(act, item)
         finishLeaving(act, item, fizzled)
         resolvedNames.forEach { name ->
             val key = arcanum.engine.query.Evaluator.resolvedKey(name)
-            val before = act.state.ledgers[item.controller]?.get(key) ?: 0
-            act.record(Change.Ledger(item.controller, key, before, before + 1))
+            val before = act.state.ledgers[resolver]?.get(key) ?: 0
+            act.record(Change.Ledger(resolver, key, before, before + 1))
         }
     }
 
     /** dmr sweep: the delayed triggered abilities the resolving permanent spell's static abilities create as the permanent it becomes
-     * enters ([Mechanic.DelayedTriggerAsEnters], CR 608.3g: dash, blitz), read from the spell, controlled by its controller; "this" in
-     * them is the spell, [arcanum.api.Objects.SelfAfter] the permanent. Each is made with its timestamp once the permanent has entered. */
+     * enters ([Mechanic.DelayedTriggerAsEnters], CR 608.3g: dash, blitz), read from the spell, controlled by its controller as it resolves
+     * (CR 603.7d); "this" in them is the spell, [arcanum.api.Objects.SelfAfter] the permanent. Each is made with its timestamp once the
+     * permanent has entered. */
     private fun delayedAsEnters(act: Act, item: StackItem): List<(Long) -> Change> {
         val wanted = act.view()[item.id]?.characteristics?.abilities.orEmpty().mapNotNull { it.ability as? Ability.Static }
             .flatMap { it.mechanics.filterIsInstance<Mechanic.DelayedTriggerAsEnters>() }
         if (wanted.isEmpty()) return emptyList()
-        val e = act.evaluator(Context(item.controller, item.id))
+        val controller = controllerOf(act, item)
+        val e = act.evaluator(Context(controller, item.id))
         val snapshot = act.snapshot(item.id)
         return wanted.filter { m -> m.condition?.let { e.holds(it) } ?: true }.map { m -> { ts: Long ->
             Change.DelayedTriggerAdded(arcanum.engine.state.DelayedTrigger(
                 id = arcanum.engine.state.EffectId("D$ts"), trigger = m.trigger, instructions = m.instructions, source = item.id,
-                controller = item.controller, timestamp = ts, createdTurn = act.state.turn.number, snapshots = listOfNotNull(snapshot)))
+                controller = controller, timestamp = ts, createdTurn = act.state.turn.number, snapshots = listOfNotNull(snapshot)))
         } }
     }
 
     private fun finishLeaving(act: Act, item: StackItem, fizzled: Boolean) {
         val meaning = if (fizzled) Meaning.Fizzled else Meaning.Resolved
+        // reaudit cr 13, CR 112.2: its controller as it resolves, and what it does as theirs (before it leaves the Stack)
+        val cause = causeOf(act, item)
         // CR 702.50a: epic's spell abilities, the last of the spell's instructions
-        if (!fizzled) arcanum.engine.epic.Epic.resolves(act, item)
+        if (!fizzled) arcanum.engine.epic.Epic.resolves(act, item, cause.controller)
         val card = act.state.obj(item.id)
-        if (!fizzled && givesGift(act, item)) act.record(Change.Happened(arcanum.engine.change.GameEvent.KeywordActionDone(arcanum.api.KeywordActionKind.GiveGift, item.controller)))
+        if (!fizzled && givesGift(act, item)) act.record(Change.Happened(arcanum.engine.change.GameEvent.KeywordActionDone(arcanum.api.KeywordActionKind.GiveGift, cause.controller)))
         // ltr chunk 13: CR 715.2c: the final chapter ability of a Saga resolved
         if (!fizzled) (item.ability as? Ability.Triggered)?.trigger?.let { it as? arcanum.api.Trigger.Chapter }?.let { chapter ->
             val saga = item.source ?: return@let
@@ -332,7 +346,9 @@ internal object Resolution {
             if (c != null && values != null && PERMANENT_TYPES.any { c.isType(it) }) {
                 val attachTo = if (c.subtypes.any { it.name == "Aura" }) item.targets.values.flatten().firstOrNull() else null
                 act.record(Change.StackItemRemoved(item, act.state.stack.indexOf(item.id), listOf(meaning)))
-                Actions.createTokens(act, causeOf(item), values, 1, item.controller, attachTo = attachTo,
+                // CR 110.2b, 111.13: under the player who put the copy on the Stack by default; an effect that gave another player control of
+                // it, or changed it, goes on applying to the token ([Actions.createTokensTogether])
+                Actions.createTokens(act, cause, values, 1, item.controller, attachTo = attachTo,
                     fromSpellCopy = item.cast)
                 return
             }
@@ -346,13 +362,13 @@ internal object Resolution {
         act.record(Change.StackItemRemoved(item, null, listOf(meaning)))
         if (permanent && !fizzled) {
             // CR 702.140c: a mutating creature spell with a legal target merges with it instead of entering
-            if (arcanum.engine.mutate.Mutate.mutating(card) && arcanum.engine.mutate.Mutate.resolve(act, item, card)) return
+            if (arcanum.engine.mutate.Mutate.mutating(card) && arcanum.engine.mutate.Mutate.resolve(act, item, card, cause.controller)) return
             val attachTo = if (c.subtypes.any { it.name == "Aura" }) item.targets.values.flatten().firstOrNull() else null
             // msh: sneak (CR 702.190b): tapped and attacking what the returned creature attacked
             val sneaked = card.castOrNone.alternative?.keyword == arcanum.api.Keyword.Sneak.Kind
             val attacking = if (!sneaked) null else (item.names[arcanum.api.KeywordExpansions.SNEAK_RETURNED] as? NamedValue.Objects)?.ids
                 ?.let { returned -> arcanum.engine.combat.Combat.lastTarget(act.state, returned) }
-                ?: act.state.opponents(item.controller).firstOrNull()?.let { TargetRef.Player(it) }.takeIf { sneaked }
+                ?: act.state.opponents(cause.controller).firstOrNull()?.let { TargetRef.Player(it) }.takeIf { sneaked }
             // CR 708.4: a face-down spell enters face down
             // ecl: cards a cost of the spell kept for the permanent ("the exiled card", CR 607.2a)
             val memory = Bindings(item.names.values.filterKeys { it.startsWith(arcanum.engine.casting.Payment.REMEMBERED) }
@@ -360,6 +376,8 @@ internal object Resolution {
                 // spm: the names a keyword's cost made ("the returned creature" of web-slinging) stay with the permanent
                 item.names.values.filterKeys { it in arcanum.api.KeywordExpansions.COST_NAMES })
             val delayed = delayedAsEnters(act, item)
+            // CR 608.3a, 110.2b: under the spell's controller: the player who put it on the Stack by default, and an effect that gave another
+            // player control of the spell (or changed it) goes on applying to the permanent (CR 400.7a; Effects.applyMechanics follows it)
             val entered = Actions.move(act, null, listOf(PlannedMove(item.id, Zone.Battlefield, controller = item.controller,
                 meanings = listOf(Meaning.Resolved), attachTo = attachTo, faceDown = card.faceDown, tapped = sneaked, attacking = attacking, memory = memory)))[item.id]
             if (entered != null && act.state.obj(entered)?.zone == Zone.Battlefield) delayed.forEach { act.record(it(act.state.nextTimestamp())) }
@@ -376,7 +394,7 @@ internal object Resolution {
                     mechanics = listOf(Mechanic.MayPlay(Zone.Exile, if (land) arcanum.api.PlayKind.Play else arcanum.api.PlayKind.Cast, holder = arcanum.api.PlayerFilter.You,
                         resultingSpell = arcanum.api.ObjectFilter.Not(arcanum.api.ObjectFilter.Sub(arcanum.api.Subtype("Adventure"))))),
                     affects = arcanum.api.Affected.Objects(arcanum.api.Objects.Self), locked = listOf(exiled), source = exiled,
-                    controller = item.controller, timestamp = ts, createdTurn = act.state.turn.number,
+                    controller = cause.controller, timestamp = ts, createdTurn = act.state.turn.number,
                     duration = arcanum.api.Duration.Indefinitely,
                 )
             })

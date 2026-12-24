@@ -95,6 +95,30 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     /** Draws begun so far, each one a card was drawn for, a replacement replaced, or an empty library left undone: the player drew
      * as far as "if you do" asks (CR 118.11, 118.12, 121.3). */
     var drawsBegun: Int = 0
+    // emn
+    /** While a spell's total cost is paid (CR 601.2g, h), who is casting it and the spell: what that player sacrifices, for a cost of it or of a mana
+     * ability, is marked [arcanum.engine.change.Meaning.WhileCasting]. */
+    var casting: Pair<arcanum.engine.state.PlayerId, ObjectId>? = null
+    // grn fixes
+    /** Damage events begun so far, each with damage proposed to a player or permanent still there, prevented or replaced too: the source
+     * dealt it as far as "if they do" / "if they don't" asks ("Target opponent may have this deal 4 damage to them. If they don't, …",
+     * CR 118.11, 118.12). */
+    var damageBegun: Int = 0
+
+    // reaudit7 cr 23
+    /** The searches of libraries that go on: those the instructions made since that library was last shuffled. More of them of the same
+     * library are the same search (CR 701.23h). Kept between the steps of a resolution ([arcanum.engine.decision.Continuation.Resolving.searches]). */
+    var searches: List<arcanum.engine.decision.LibrarySearch> = emptyList()
+
+    /** Cards being put on top of their library at the same time as what is happening now: a shuffle leaves them there (CR 701.24g). */
+    var keptOnTop: List<ObjectId> = emptyList()
+        private set
+
+    fun <T> keepingOnTop(cards: List<ObjectId>, block: () -> T): T {
+        val outer = keptOnTop
+        keptOnTop = outer + cards
+        try { return block() } finally { keptOnTop = outer }
+    }
 
     private var viewSize = -1
     private var viewLast: Change? = null
@@ -151,6 +175,11 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
 
     // ---- Decisions (each asked only when there is a choice, P5)
 
+    // reaudit cr 16
+    /** The Stack item whose instructions are being followed (CR 608.2), whose controller decides who makes a choice of its for a player who
+     * left the game (CR 800.4g); null in other flows. */
+    var resolving: arcanum.engine.state.StackItem? = null
+
     /** Asks [decision] through the [asker]; one of a player who left the game is decided as CR 800.4f–h say
      * ([arcanum.engine.setup.LeftPlayers]): a cost not paid, without asking; the next player, or a player the object's
      * controller chooses first, deciding it. */
@@ -187,7 +216,7 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
     private fun askOf(decision: (DecisionId) -> Decision): Answer {
         if (state.players.none { it.lost }) return asker.ask(decision)
         val first = decision(asker.nextId())
-        return when (val r = arcanum.engine.setup.LeftPlayers.redirect(state, first)) {
+        return when (val r = arcanum.engine.setup.LeftPlayers.redirect(state, first, resolving)) {
             null -> asker.ask(decision)
             // A payment they were making isn't handed to anyone else (CR 800.4f): it stays theirs, for the host
             arcanum.engine.setup.LeftPlayers.Redirect.NotPaid -> if (first is Decision.May) Answer.YesNo(false) else asker.ask(decision)
@@ -201,8 +230,8 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         }
     }
 
-    fun yesNo(player: PlayerId, source: ObjectId?, text: String, cost: arcanum.api.Cost? = null): Boolean =
-        (ask { Decision.May(it, player, source, text, cost) } as Answer.YesNo).yes
+    fun yesNo(player: PlayerId, source: ObjectId?, text: String, cost: arcanum.api.Cost? = null, about: List<ObjectId> = emptyList()): Boolean =
+        (ask { Decision.May(it, player, source, text, cost, about = about) } as Answer.YesNo).yes
 
     /** I-D18: [player] is asked a decision the rules leave them no choice in when they turned "Skip when I have no
      * choice" off and the skip depends on cards only they may see ([hiddenDecides]). */
@@ -293,6 +322,23 @@ internal class Act(val recorder: Recorder, val asker: Asker) {
         if (among.size == 1 && (colorsAhead != null || !asksEvery(player))) return among.single()
         colorsAhead?.firstOrNull { it in among }?.let { said -> colorsAhead?.remove(said); return said }
         return (ask { Decision.ChooseColor(it, player, source, among) } as Answer.ColorChoice).color
+    }
+
+    /**
+     * [min] to [max] different colours among [among], chosen at once ([Decision.ChooseColors]; CR 105.1, 106.1a): those [colorsAhead]
+     * says first (a payment's triggered mana abilities, CR 605.4a), the rest asked; all that are offered without asking when no more
+     * are offered than must be chosen.
+     */
+    fun chooseColors(player: PlayerId, source: ObjectId?, among: List<Color>, min: Int, max: Int): List<Color> {
+        val offered = among.distinct()
+        val most = minOf(max, offered.size)
+        val least = minOf(min, most)
+        val said = mutableListOf<Color>()
+        colorsAhead?.let { ahead -> ahead.toList().forEach { c -> if (said.size < most && c in offered && c !in said) { said += c; ahead.remove(c) } } }
+        if (said.isNotEmpty() && said.size >= least) return said
+        val rest = offered - said.toSet()
+        if (rest.size <= least - said.size && (rest.isEmpty() || colorsAhead != null || !asksEvery(player))) return said + rest
+        return said + (ask { Decision.ChooseColors(it, player, source, rest, least - said.size, most - said.size) } as Answer.Colors).chosen
     }
 
     fun chooseNumber(player: PlayerId, source: ObjectId?, min: Int, max: Int?): Int =

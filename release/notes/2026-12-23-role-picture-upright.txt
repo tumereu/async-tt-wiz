@@ -1,0 +1,1 @@
+3: A Role printed upside down on the bottom half of a Role token (such as Young Hero) now shows its picture turned so that half reads the right way up.

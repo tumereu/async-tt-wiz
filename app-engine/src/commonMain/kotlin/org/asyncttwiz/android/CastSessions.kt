@@ -200,7 +200,7 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
             val way = first.ways.indexOfFirst { it.affordable }.coerceAtLeast(0)
             val options = if (way == 0) first else HandCasts.options(src, definitions, viewer, cardId, offered, way, emptyList(), seeds)
                 ?: return Outcome.Drop(cant)
-            val flow = try { CastFlow.start(src, viewer, options.chosen.input, seeds, extras = options.times) }
+            val flow = try { CastFlow.start(src, viewer, options.chosen.input, seeds, extras = options.times, extraKeys = options.extras.map { it.key }) }
                 catch (_: IllegalArgumentException) { return Outcome.Drop(cant) }
             return settle(flow, fresh = true, auto = false, op.autotap, keep = null, ways = listOf(options.chosen.input), hand = options,
                 choosing = options.ways.size > 1 || options.extras.isNotEmpty())
@@ -224,8 +224,8 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
             val play = board()
             val c = op.choices
             val options = HandCasts.options(source(play), AutomatumBoards.definitions(play), viewer, f.cardId,
-                AutomatumBoards.handPlays(play, viewer).of(f.cardId), op.way, op.times, seeds()) ?: return Outcome.Refuse(NOT_ALLOWED)
-            val next = try { f.withChoice(options.chosen.input, options.times) } catch (_: IllegalArgumentException) {
+                AutomatumBoards.handPlays(play, viewer).of(f.cardId), op.way, op.times, seeds(), op.keys) ?: return Outcome.Refuse(NOT_ALLOWED)
+            val next = try { f.withChoice(options.chosen.input, options.times, options.extras.map { it.key }) } catch (_: IllegalArgumentException) {
                 return Outcome.Refuse(NOT_ALLOWED)
             }
             return settle(next, fresh = false, auto = false, c.autotap, c.keep, c.custom, hand = options, picks = c.taps.taps())
@@ -297,7 +297,7 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
                 // A hand card's panel: its ways and extras worked out again on the new board
                 val options = op.hand?.let {
                     HandCasts.options(source(play), AutomatumBoards.definitions(play), viewer, f.cardId,
-                        AutomatumBoards.handPlays(play, viewer).of(f.cardId), it.way, it.times, seeds())
+                        AutomatumBoards.handPlays(play, viewer).of(f.cardId), it.way, it.times, seeds(), it.keys)
                 }
                 settle(f.on(source(play)), fresh = true, auto = false, c.autotap, c.keep, c.custom, clear = false, hand = options, picks = c.taps.taps())
             } catch (_: Exception) {
@@ -343,8 +343,7 @@ class CastSessions(private val viewer: String, private val log: EngineLog = Engi
             val pending = next.pending
             val listed = if (pending != null && pending !is Decision.Targets && pending !is Decision.ManaPayment) next.listedAnswers() else emptyList()
             val paid = if (ahead != null && due != null) ahead.pays(mana) else true
-            // CR 401.5: a library top card changed while this spell is being cast stays out of sight until it is cast
-            val visible = org.asyncttwiz.automatum.LibraryTopSight.sight(next.state, Host.visible(next.state, PlayerId(viewer)))
+            val visible = Host.visible(next.state, PlayerId(viewer))
             val most = mostAnnounced(next)
             val selection = if (pending is Decision.Targets || pending is Decision.ChooseObjects) next.selection(emptyList()) else null
             // STK-024: the engine objects among the payment's sources that lie on the battlefield (tapped on the table)

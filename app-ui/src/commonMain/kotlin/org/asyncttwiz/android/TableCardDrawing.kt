@@ -324,7 +324,7 @@ class TableCardPainter(val density: Float, scene: TableScene, val cache: TableDr
         // when it says something else (a changed P/T, a loyalty or other counter count)
         val fullPicture = !i.covered && i.fullPicture && mode == TableArtworkMode.CUSTOM_CARD
         if (!i.covered && mode == TableArtworkMode.CUSTOM_CARD) clipPath(outline) {
-            drawTableArtwork(requireNotNull(art), TableBounds(x, y, cardWidth, cardHeight))
+            drawTableArtwork(requireNotNull(art), TableBounds(x, y, cardWidth, cardHeight), i.artwork?.turned == true)
             if (!fullPicture || fullPictureCorner(i)) cornerBadge()
         }
         // TBL-139: a full picture's owner-colour border is thin, whatever the card's size
@@ -381,7 +381,7 @@ class TableCardPainter(val density: Float, scene: TableScene, val cache: TableDr
         val artTop = y + titleBand * tz
         val artEnd = y + cardHeight - (40f - artBottom) * tz
         if (mode == TableArtworkMode.ART_CROP && artEnd > artTop) drawTableArtwork(requireNotNull(art),
-            TableBounds(x + 2 * ez, artTop, cardWidth - 4 * ez, artEnd - artTop))
+            TableBounds(x + 2 * ez, artTop, cardWidth - 4 * ez, artEnd - artTop), i.artwork?.turned == true)
         else if (artEnd > artTop) {
             paint.textSize = 17 * z * density
             clipRect(x * density, artTop * density, (x + cardWidth) * density, artEnd * density) {
@@ -449,7 +449,7 @@ class TableCardPainter(val density: Float, scene: TableScene, val cache: TableDr
         drawPath(shape, AbilityTokenColor)
         val art = i.artwork?.key?.let(artwork::get)
         clipPath(shape) {
-            if (art != null) drawTableArtwork(art, body)
+            if (art != null) drawTableArtwork(art, body, i.artwork?.turned == true)
             else {
                 drawRect(AbilityTokenArtColor, xy(body.x, body.y), size(body.width, body.height))
                 paint.textSize = 12 * z * density; paint.color = NativeColors.WHITE

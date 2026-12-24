@@ -32,7 +32,8 @@ class ResolutionBeatTest : E2e() {
     // (three changes, not one) and each resolution followed by its beat before the next resolves
     @Test fun aChainOfThreeTriggersResolvesWithABeatAfterEach() {
         startGame(TestDeck("Mountains", listOf(TestCards.mountain to 40)), TestDeck("Martyrs", listOf(TestCards.martyr to 30, TestCards.reckoning to 10)), bobStarts = true,
-            bobSettings = PlaySettings(assume = org.asyncttwiz.protocol.game.AssumeResolves.Always),
+            // STK-185 (owner, 2026-12-23): Bob in Normal is asked their order (Quick would put three life gains, alike in every order, on)
+            bobSettings = PlaySettings(mode = org.asyncttwiz.protocol.game.ResponseMode.Normal, assume = org.asyncttwiz.protocol.game.AssumeResolves.Always),
             deal = { _, b -> hand(b).count { it == "Ember Martyr" } >= 3 && "Ember Reckoning" in hand(b) })
         HistoryPlaybackPreferences(AppPlatform.current, alice.id).showPlaysMillis = HistoryPlaybackPreferences.DEFAULT_SHOW_PLAYS_MILLIS
         bothOpen()

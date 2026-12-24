@@ -570,8 +570,9 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
 
     /**
      * LOB-290 (owner, 2026-12-22): in the lobby, [actor]'s Ready while [opponent], who has joined the game, isn't Ready
-     * notifies [opponent] that [actor] waits for them there (a "your move" notice, no reminder); once [actor] is no longer
-     * Ready (withdrawn, cleared by a change) that notice is withdrawn. The Ready that starts the game notifies as LOB-077.
+     * notifies [opponent] that [actor] waits for them there (a "your move" notice, reminded as a move is: LOB-075, LOB-076);
+     * once [actor] is no longer Ready (withdrawn, cleared by a change) that notice and its reminder are withdrawn. The Ready
+     * that starts the game notifies as LOB-077.
      */
     private fun lobbyWait(sql: DSLContext, game: UUID, actor: UUID, opponent: UUID, command: GameCommand, summary: GameSummary,
         preparation: org.asyncttwiz.protocol.LobbyPreparation) {
@@ -584,10 +585,10 @@ class GameService @JvmOverloads constructor(private val runtime: ServiceRuntime,
                     game, actor, opponent, summary.invitationState)
                 return
             }
-            org.asyncttwiz.server.activity.ActivityService.record(sql, opponent, ActivityKind.GAME, game, uuid(command.requestId), actor,
-                yourMove = true, opponentReady = true)
-            log.info("Lobby wait game={} account={}: Ready while {} isn't: {} notified that they are waited for", game, actor,
-                opponent, opponent)
+            // LOB-075, LOB-076 (owner, 2026-12-23): reminded as a move is
+            org.asyncttwiz.server.activity.ActivityService.lobbyWaitStarted(sql, opponent, game, uuid(command.requestId), actor)
+            log.info("Lobby wait game={} account={}: Ready while {} isn't: {} notified that they are waited for, reminded in {} s", game,
+                actor, opponent, opponent, org.asyncttwiz.server.activity.ActivityService.REMINDER_SECONDS)
         } else if (!mine) org.asyncttwiz.server.activity.ActivityService.lobbyWaitEnded(sql, opponent, game,
             "$actor no longer Ready after ${command.action.latencyType()}")
     }

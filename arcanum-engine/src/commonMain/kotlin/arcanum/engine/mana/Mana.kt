@@ -137,8 +137,9 @@ internal object Mana {
     fun manaAbilities(snap: Snapshot, id: ObjectId): List<AbilityInstance> =
         snap.view[id]?.characteristics?.abilities.orEmpty().filter { it.ability is Ability.Activated && it.ability.isManaAbility() }
 
-    /** Whether [player] may activate [instance] of [id] now as far as its source and cost go (CR 602.2, 602.5, 605.3a). */
-    fun canActivate(snap: Snapshot, player: PlayerId, id: ObjectId, instance: AbilityInstance): Boolean {
+    /** Whether [player] may activate [instance] of [id] now as far as its source and cost go (CR 602.2, 602.5, 605.3a); cr 41: its own cost, or
+     * [instead] (CR 118.9). */
+    fun canActivate(snap: Snapshot, player: PlayerId, id: ObjectId, instance: AbilityInstance, instead: arcanum.api.Cost? = null): Boolean {
         val ability = instance.ability as? Ability.Activated ?: return false
         if (!functionsFor(snap, player, id, ability)) return false
         val ov = snap.view[id] ?: return false
@@ -148,7 +149,7 @@ internal object Mana {
                 val m = applied.mechanic as? Mechanic.CantActivate ?: return@any false
                 abilityMatches(snap.evaluator(applied.controller, self = applied.source, names = applied.names), m.abilities, ability, id)
             }) return false
-        return ability.cost.parts.all { part -> costPartPossible(snap, player, id, part) }
+        return (instead ?: ability.cost).parts.all { part -> costPartPossible(snap, player, id, part) }
     }
 
     /**
@@ -1031,7 +1032,7 @@ internal object Mana {
                 ManaPaymentWay.TapArtifacts -> untapped(snap, player, CardType.Artifact).filter { it !in exclude }.map { id ->
                     Payer(emptySet(), snow = false, use = ManaUse.Special(way, listOf(id)))
                 }
-                ManaPaymentWay.ExileFromGraveyard -> snap.state.player(player).graveyard.filter { it !in exclude }.map { id ->
+                ManaPaymentWay.ExileFromGraveyard -> snap.state.cardsIn(Zone.Graveyard, player).filter { it !in exclude }.map { id ->
                     Payer(emptySet(), snow = false, use = ManaUse.Special(way, listOf(id)))
                 }
             }
@@ -1178,7 +1179,9 @@ internal object Mana {
 
     private fun use(p: Pick): ManaUse.Ability {
         val s = p.source
-        val colors = p.combination.map { Answer.ColorChoice(it) }
+        // war chunk 04: mana of different colours: its colours are one answer (CR 106.1a); any other combination's a colour each
+        val different = s.yields.any { it.choice && it.combination && it.different }
+        val colors = if (different && p.combination.isNotEmpty()) listOf(Answer.Colors(p.combination)) else p.combination.map { Answer.ColorChoice(it) }
         return ManaUse.Ability(s.id, s.origin, if (s.yields.any { it.choice }) p.color else s.colors.singleOrNull(), answers = s.answers + colors, triggered = p.triggered)
     }
 

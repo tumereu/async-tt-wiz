@@ -98,7 +98,8 @@ internal object Mkm {
     val BASE_PT_PREDICATE = Regex("""has base power and toughness (\d+)/(\d+)""")
     val CANT_BLOCK_PREDICATE = Regex("""can't block (.+)""")
     val CANT_BECOME_PREDICATE = Regex("""can't become (\w+)""")
-    val IS_SUBTYPES_IN_ADDITION_PREDICATE = Regex("""is an? ((?:[A-Z]\w+ )*[A-Z]\w+) in addition to its other types""")
+    // rix chunk 02: Captain's Hook, also "is a Pirate in addition to its other creature types" (it keeps them all, CR 205.1b)
+    val IS_SUBTYPES_IN_ADDITION_PREDICATE = Regex("""is an? ((?:[A-Z]\w+ )*[A-Z]\w+) in addition to its other (?:creature )?types""")
     // mkm chunk 07: "Cloak a card from your hand." (CR 701.58a)
     val CLOAK_FROM_HAND = Regex("""[Cc]loak an? (.+?) from your hand\.""")
     // mkm chunk 07: "Look at the top five cards of your library, cloak two of them, and put the rest on the bottom of your library in a random order."
@@ -183,8 +184,8 @@ internal object Mkm {
     val CARDS_YOU_OWN_IN_EXILE_AND_GRAVEYARD_THAT_ARE = Regex("""the total number of cards you own in exile and in your graveyard that are (.+)""")
     // mkm chunk 10: "target opponent may sacrifice two nonland, nontoken permanents of their choice." (CR 118.12)
     val TARGET_OPPONENT_MAY_SACRIFICE = Regex("""[Tt]arget opponent may sacrifice (.+?) of their choice\.""")
-    // mkm chunk 10: "Tolsimir attacked this combat"
-    val ATTACKED_THIS_COMBAT = Regex("""(.+) attacked this combat""")
+    // mkm chunk 10: "Tolsimir attacked this combat"; aer chunk 01: "this Vehicle attacked or blocked this combat"
+    val ATTACKED_THIS_COMBAT = Regex("""(.+) attacked( or blocked)? this combat""")
     // mkm chunk 10: "They are 5/5 Elemental creatures in addition to their other types." (the cards returned before)
     // eld chunk 06a: also "If X is 6 or more, those permanents are 4/4 creatures in addition to their other types." (no subtype)
     val THEY_ARE_PT_CREATURES_IN_ADDITION = Regex("""(?:If X is (\d+) or more, (?=those ))?(?:They|those permanents) are (\d+)/(\d+) ((?:[A-Z]\w+ )*)creatures in addition to their other types\.""")

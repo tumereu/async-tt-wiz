@@ -726,16 +726,19 @@ object TablePresentation {
         // CMB-042 (owner playtest 2026-11-06): the band is world content, zooming with the battlefields: its cards are
         // exactly the battlefield's
         val combatCard = hudWidth * battlefieldScale
+        // WEB-084: the desktop table's target chips are larger than the phone's, as its cards are
+        val chips = if (desktop != null) DesktopTable.CHIPS else 1f
+        val chipRow = CombatStackPresentation.CHIP_ROW * chips
         val combat = CombatStackPresentation.combat(bandBoard, combatCard,
             combatCard * hudHeight / hudWidth, play.definitions, mapOf(game.inviter.accountId to game.inviter.username, game.recipient.accountId to game.recipient.username), viewer,
             avatars = listOf(game.inviter, game.recipient)
                 .mapNotNull { player -> player.avatar?.let { player.accountId to it } }.toMap(), open = open,
-            attackerSlots = open && attackerSlots, head = "${play.gameId}@${play.nodeId}")
+            attackerSlots = open && attackerSlots, chips = chips, head = "${play.gameId}@${play.nodeId}")
         // CMB-007: the open band pushes the battlefields apart to hold its lanes; collapsed it keeps the chip row's height.
         // Owner playtest 2026-11-11: it grows away from the viewer's battlefield (the lower one), which stays where it is with
         // the collapsed band, so only the other player's moves (up) as it opens and back as it closes
-        val bandHeight = if (open) combat.height + 2 * COMBAT_BAND_PAD else CombatStackPresentation.CHIP_ROW
-        val bandY = worldViewport.height / 2 + CombatStackPresentation.CHIP_ROW / 2 - bandHeight
+        val bandHeight = if (open) combat.height + 2 * COMBAT_BAND_PAD else chipRow
+        val bandY = worldViewport.height / 2 + chipRow / 2 - bandHeight
         val logicalFields = listOf(TableBounds(0f, bandY - fieldHeights[0], worldViewport.width, fieldHeights[0]),
             TableBounds(0f, bandY + bandHeight, worldViewport.width, fieldHeights[1]))
         // TBL-121: an untouched camera in landscape opens on the battlefields' whole height

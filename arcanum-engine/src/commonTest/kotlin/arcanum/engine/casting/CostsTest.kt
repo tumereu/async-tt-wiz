@@ -91,6 +91,23 @@ class CostsTest {
         assertEquals(listOf(PaidCost(null, 1)), facts("Ossein Shards").paid)
     }
 
+    // CR 118.8, 601.2b: the ways of an additional cost say what each takes, with its objects and amount (they read "Sacrifice", "Discard",
+    // "Pay life")
+    @Test
+    fun theWaysOfAnAdditionalCostSayWhatTheyTake() = scenario {
+        fun ways(spell: String): List<String> {
+            perform(Input.Cast(alice.id, card(spell)))
+            answer(Answer.Targets(listOf(arcanum.engine.state.TargetRef.Object(card("Wall of Portents")))))
+            return assertIs<Decision.ChooseOption>(pending).options
+        }
+        alice.battlefield("Swamp", "Swamp", "Swamp", "Elvish Seer")
+        bob.battlefield("Wall of Portents")
+        alice.hand("Ossein Shards", "Hollow Victory", "Forest")
+        assertEquals(listOf("Sacrifice a creature", "Discard a card"), ways("Ossein Shards"))
+        perform(Input.Cancel(alice.id))
+        assertEquals(listOf("Discard a card", "Pay 3 life"), ways("Hollow Victory"))
+    }
+
     // CR 602.2b, 601.2h: a cost's choice of objects names the printed part it pays, so a host can show its phrase: the activated
     // ability's own cost, part 0 ("Sacrifice a creature")
     @Test
@@ -115,7 +132,7 @@ class CostsTest {
         answer(Answer.Targets(listOf(arcanum.engine.state.TargetRef.Object(card("Wall of Portents")))))
         val statics = view()[card("Ossein Shards")]!!.characteristics!!.abilities.filter { inst ->
             (inst.ability as? Ability.Static)?.mechanics?.any { it is Mechanic.AdditionalCost } == true }
-        if (pending is Decision.ChooseOption) answer(Answer.Option("Sacrifice"))
+        if (pending is Decision.ChooseOption) answer(Answer.Option("Sacrifice a creature"))
         assertEquals(statics.single().origin, assertIs<Decision.ChooseObjects>(pending).cost?.ability)
     }
 
@@ -138,7 +155,7 @@ class CostsTest {
         alice.battlefield("Swamp", "Swamp")
         alice.hand("Hollow Victory", "Forest")
         bob.battlefield("Wall of Portents")
-        alice.casts("Hollow Victory", target = "Wall of Portents", option = "Pay life")
+        alice.casts("Hollow Victory", target = "Wall of Portents", option = "Pay 3 life")
         expect {
             alice.life shouldBe 17
             alice.hand has "Forest"

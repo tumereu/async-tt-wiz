@@ -141,11 +141,13 @@ private val MacroInk = Color(0xff26343a)
 private val MacroQuiet = Color(0xff4b5a5f)
 private val MacroRecording = Color(0xffb3261e)
 
-/** [slot]'s card, small, a hold inspecting it. */
+/** [slot]'s card, small, a hold inspecting it. [flashes]: a tap flashes it on the battlefield while it is there (STK-262). */
 @Composable
-private fun SlotCard(play: TableBoard, viewer: String, key: String, slot: MacroSlot, inspector: ChoiceInspector) {
+private fun SlotCard(play: TableBoard, viewer: String, key: String, slot: MacroSlot, inspector: ChoiceInspector, flashes: Boolean = false) {
     val card = macroCard(play, viewer, key, slot)
-    ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = {}, hold = { inspector.hold(card, it) },
+    val locate = LocalBoardLocate.current
+    ChoiceCardFace(card, Modifier.choiceCardGestures(card.key, tap = { if (flashes) locate.flashOnBattlefield(card.cardId, "the card of a recorded choice") },
+        hold = { inspector.hold(card, it) },
         keyHold = { inspector.keyHold(card, it) }, moved = inspector::moved), small = true)
 }
 
@@ -220,7 +222,8 @@ private fun MeaningQuestion(routes: EngineTableRoutes, play: TableBoard, viewer:
     }
     RecordShown("${MacroWords.question(pick.slots.size)} ${pick.name}")
     ChoiceHead(MacroWords.question(pick.slots.size), null, inspector,
-        trailing = { for (j in pick.slots.take(4)) SlotCard(play, viewer, "macro/ask/$index/$j", step.slots[j], inspector) }) {
+        // STK-262: above the hand, where the panel steps aside for it; in the review it isn't numbered
+        trailing = { for (j in pick.slots.take(4)) SlotCard(play, viewer, "macro/ask/$index/$j", step.slots[j], inspector, flashes = numbered) }) {
         if (pick.name.isNotEmpty()) ChoiceSourceName(pick.name)
         Text(about, fontSize = 12.sp, lineHeight = 15.sp, color = MacroQuiet)
     }

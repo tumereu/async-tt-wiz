@@ -82,7 +82,14 @@ sealed interface CostPart {
     // snc
     /** Untap tapped objects you control: [what] chooses them ("Untap two tapped creatures you control", CR 118.3, 701.26). */
     @Serializable @SerialName("untap-objects") data class UntapObjects(val what: CostObjects) : CostPart
-    @Serializable @SerialName("sacrifice") data class Sacrifice(val what: CostObjects, val preBind: String? = null, val postBind: String? = null) : CostPart
+    @Serializable @SerialName("sacrifice") data class Sacrifice(
+        val what: CostObjects, val preBind: String? = null, val postBind: String? = null,
+        // emn
+        /** Sacrificed at once with the sacrifice part just before it, both named by one cost ("Sacrifice this creature and any number of other
+         * creatures"): one event (CR 118.1, 608.2f), so "whenever one or more creatures die" triggers once (CR 603.2c). Costs written apart
+         * ("Sacrifice a creature, Sacrifice an artifact") are paid one after another (CR 601.2h). */
+        val together: Boolean = false,
+    ) : CostPart
     @Serializable @SerialName("discard") data class Discard(
         val what: CostObjects, val random: Boolean = false, val preBind: String? = null, val postBind: String? = null,
     ) : CostPart
@@ -94,6 +101,10 @@ sealed interface CostPart {
         /** Zones it may also come from, the payer's own ("from among permanents you control and/or cards in your graveyard", craft,
          * CR 702.167a). Several exile parts remembering under one key add up there. */
         val alsoFrom: List<Zone> = emptyList(),
+        // emn
+        /** Exiled at once with the exile part just before it, both named by one cost ("Exile this card and two other cards named … from your
+         * graveyard"), as [Sacrifice.together]. */
+        val together: Boolean = false,
     ) : CostPart
     // dmr
     /** Put [what] from [from] on the bottom of its owner's library as a cost ("Put three cards from your graveyard on the bottom of your

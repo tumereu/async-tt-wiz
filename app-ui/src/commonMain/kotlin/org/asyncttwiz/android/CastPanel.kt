@@ -329,6 +329,7 @@ private fun CastPanel(cast: CastController, flow: CastShown, play: TableBoard, n
     val ok = remember(flow.activation, flow.begin is Input.PlayLand) { CastOk(actionLabel(flow)) }
     // STK-262: stepping aside too while a card a tap in it asked for blinks on the battlefield, as its eye hides it, its content kept
     val hidden = cast.hidden || LocalBoardLocate.current?.peeking == true
+    TellPanelHidden(hidden)
     val shown by animateFloatAsState(if (hidden) 0f else 1f, tween(180), label = "Cast panel")
     val aside = asideShown("Cast panel aside")
     // WEB-019: hidden, a centred overlay's dimming goes with it

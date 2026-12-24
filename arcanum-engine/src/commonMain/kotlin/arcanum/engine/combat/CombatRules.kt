@@ -56,7 +56,7 @@ internal object CombatRules {
      * was removed from combat (CR 506.4c, 802.2a), else the player it attacks. */
     fun defenderOf(snap: Snapshot, attack: Attacker): PlayerId? = attack.defender ?: defenderOf(snap, attack.target)
 
-    /** Why a creature can't attack or block what it is declared to: the reasons a refusal says by themselves ([words]), else [Otherwise]. */
+    /** Why a creature can't attack or block what it is declared to: the reasons a refusal names, else [Otherwise]. */
     private sealed interface Unable {
         /** CR 508.1a, 509.1a. */
         data object Tapped : Unable
@@ -128,7 +128,7 @@ internal object CombatRules {
      * fewer requirements than a declaration that breaks none could (CR 508.1d). One plain sentence without its period, objects
      * and targets by their ids. */
     fun illegalAttack(
-        snap: Snapshot, player: PlayerId, attacks: List<Attack>, required: Required<AttackRequirement, Attack> = requiredAttack(snap, player),
+        snap: Snapshot, player: PlayerId, attacks: List<Attack>, required: RequiredAttack = requiredAttack(snap, player),
     ): String? {
         attackRestriction(snap, player, attacks)?.let { return it }
         val requirements = required.requirements
@@ -148,17 +148,17 @@ internal object CombatRules {
     fun cantAttackAlone(snap: Snapshot, id: ObjectId): Boolean = mechanics(snap, id).any { it.mechanic == Mechanic.CantAttackAlone }
 
     /** CR 509.1b: [id] can block only with another creature ("can't block alone"). */
-    fun cantBlockAlone(snap: Snapshot, id: ObjectId): Boolean = mechanics(snap, id).any { it.mechanic == Mechanic.CantBlockAlone }
+    private fun cantBlockAlone(snap: Snapshot, id: ObjectId): Boolean = mechanics(snap, id).any { it.mechanic == Mechanic.CantBlockAlone }
 
-    /** The [requirements] on a declaration and the [least] one that obeys as many of them as any legal one can (CR 508.1d, 509.1c), empty
+    /** The [requirements] on a declaration of attackers and the [least] one that obeys as many of them as any legal one can (CR 508.1d), empty
      * when there are none: worked out once for all the declarations tried on one board. */
-    class Required<R, T>(val requirements: List<R>, val least: List<T>)
+    class RequiredAttack(val requirements: List<AttackRequirement>, val least: List<Attack>)
 
-    /** What [player] must attack with (CR 508.1d). Its [Required.least]: creatures that must attack, each attacking what obeys the
+    /** What [player] must attack with (CR 508.1d). Its [RequiredAttack.least]: creatures that must attack, each attacking what obeys the
      * most of its requirements, and only the other creatures the requirements need (one attacking what a requirement on the player
      * names, company for one that can't attack alone). */
-    fun requiredAttack(snap: Snapshot, player: PlayerId): Required<AttackRequirement, Attack> =
-        attackRequirements(snap, player).let { Required(it, if (it.isEmpty()) emptyList() else mostObeyedAttack(snap, player, it)) }
+    fun requiredAttack(snap: Snapshot, player: PlayerId): RequiredAttack =
+        attackRequirements(snap, player).let { RequiredAttack(it, if (it.isEmpty()) emptyList() else mostObeyedAttack(snap, player, it)) }
 
     /** CR 508.1a–c: the restrictions; adding attackers never mends a broken one, except "can't attack alone", checked only
      * on a [whole] declaration (one being built may still get company). */
@@ -391,7 +391,7 @@ internal object CombatRules {
     private const val SEARCH_BUDGET = 20_000
 
     /**
-     * A legal declaration that obeys as many requirements as any can (CR 508.1d, 509.1c): each creature takes one of
+     * A legal declaration that obeys as many requirements as any can (CR 508.1d): each creature takes one of
      * its [choices] (with the requirements that choice obeys) or none; [partial] refuses a declaration no addition could
      * make legal, [whole] checks a complete one. [shared] counts the requirements any creature may obey (xln: one on the
      * player), obeyed once however many do, at most [sharedMost]. Branches that can't beat the best so far are cut.
@@ -478,24 +478,24 @@ internal object CombatRules {
 
     /** Why [blocks] isn't a legal declaration for [player], or null (CR 509.1a–c): it breaks a restriction, or obeys
      * fewer requirements than a declaration that breaks none could (CR 509.1c). A sentence as [illegalAttack]'s. */
-    fun illegalBlock(
-        snap: Snapshot, player: PlayerId, blocks: List<Block>, required: Required<BlockRequirement, Block> = requiredBlock(snap, player),
-    ): String? {
-        blockRestriction(snap, player, blocks, whole = true)?.let { return it }
-        val requirements = required.requirements
-        if (requirements.count { it.obeyedBy(blocks) } >= requirements.count { it.obeyedBy(required.least) }) return null
-        val missed = requirements.first { !it.obeyedBy(blocks) && it.obeyedBy(required.least) }
-        val what = when {
-            missed.anyBlocker -> "be blocked"
-            missed.certain -> "block ${missed.attackers.joinToString(" or ")}"
-            else -> "block"
-        }
-        return "${missed.creature} must $what if able"
-    }
+    fun illegalBlock(snap: Snapshot, player: PlayerId, blocks: List<Block>): String? =
+        blockRestriction(snap, player, blocks, whole = true) ?: BlockRequirements(snap, player).disobeyed(blocks)
 
-    /** What [player] must block (CR 509.1c). A creature able to block several attackers may block several in its [Required.least]. */
-    fun requiredBlock(snap: Snapshot, player: PlayerId): Required<BlockRequirement, Block> =
-        blockRequirements(snap, player).let { Required(it, if (it.isEmpty()) emptyList() else mostObeyedBlock(snap, player, it)) }
+    /**
+     * Declarations of blockers [player] can make, for a host to offer (CR 509.1a–c): first the least one that obeys as many requirements as any
+     * could (no blocks without requirements), then that one with each further block. Emn: with requirements, also one with each block that none of
+     * those has: its creature leaves the block that obeyed a requirement to others. Without them, also one with each block of a creature that can't
+     * block alone, beside another (CR 509.1b).
+     */
+    fun blockDeclarations(snap: Snapshot, player: PlayerId): List<List<Block>> {
+        val rules = BlockRequirements(snap, player)
+        fun legal(d: List<Block>) = blockRestriction(snap, player, d, whole = true) == null && rules.disobeyed(d) == null
+        val listed = (listOf(rules.most) + rules.possible.map { rules.most + it }).distinct().filter { legal(it) }
+        val more = if (rules.none) rules.possible.filter { cantBlockAlone(snap, it.blocker) } else rules.possible
+        if (more.isEmpty()) return listed
+        val offered = listed.flatten().toSet()
+        return listed + more.filter { it !in offered }.mapNotNull { rules.with(it) }.distinct()
+    }
 
     /** CR 509.1a–b: the restrictions; only "except by N or more" ([whole]) can be mended by adding blockers. */
     private fun blockRestriction(snap: Snapshot, player: PlayerId, blocks: List<Block>, whole: Boolean): String? {
@@ -508,6 +508,11 @@ internal object CombatRules {
                 else -> return "${b.blocker} can't block ${b.attacker}"
             }
         }
+        return blockNumbers(snap, blocks, whole)
+    }
+
+    /** The restrictions on how many creatures block and are blocked (CR 509.1a–b), for [blocks] each possible on its own. */
+    private fun blockNumbers(snap: Snapshot, blocks: List<Block>, whole: Boolean): String? {
         blocks.groupBy { it.blocker }.forEach { (blocker, bs) ->
             val capacity = blockCapacity(snap, blocker)
             if (capacity != null && bs.size > capacity) return "$blocker can block only ${creatures(capacity)}"
@@ -529,84 +534,180 @@ internal object CombatRules {
         return null
     }
 
-    /** One requirement on [creature] (CR 509.1c): it blocks one of [attackers] (those it could block; [certain]: only some attackers count);
-     * with [anyBlocker] ("must be blocked if able"), [creature] is the attacker and any creature blocking it obeys. */
-    class BlockRequirement(val creature: ObjectId, val attackers: Set<ObjectId>, val anyBlocker: Boolean = false, val certain: Boolean = false) {
-        fun obeyedBy(blocks: List<Block>) = blocks.any { (anyBlocker || it.blocker == creature) && it.attacker in attackers }
+    /** One requirement (CR 509.1c) on [creature], a creature that must block or an attacker that must be blocked ([words]: "block", "be blocked"): a
+     * declaration obeys it with any of the blocks [by], those that could be made. */
+    private class BlockRequirement(val creature: ObjectId, val words: String, val by: Set<Block>) {
+        fun obeyedBy(blocks: List<Block>) = blocks.any { it in by }
     }
 
-    /** Each "blocks (…) each combat if able" on a creature [player] controls that could block a matching attacker. */
-    private fun blockRequirements(snap: Snapshot, player: PlayerId): List<BlockRequirement> {
-        val attackers = snap.state.combat?.attackers.orEmpty().map { it.id }
-        return snap.state.battlefield.flatMap { id ->
-            mechanics(snap, id).mapNotNull { applied ->
-                val m = applied.mechanic as? Mechanic.MustBlock ?: return@mapNotNull null
-                val e = snap.evaluator(applied.controller, self = applied.source ?: id, names = applied.names)
-                attackers.filter { a -> e.matches(m.attackers, a) && canBlock(snap, player, id, a) }.toSet()
-                    .takeIf { it.isNotEmpty() }?.let { BlockRequirement(id, it, certain = m.attackers != ObjectFilter.Any) }
-            }
-        } + attackers.filter { a ->
-            // "must be blocked if able", when a creature of [player]'s could block it
-            mechanics(snap, a).any { it.mechanic == Mechanic.MustBeBlocked } && snap.state.battlefield.any { canBlock(snap, player, it, a) }
-        }.map { a -> BlockRequirement(a, setOf(a), anyBlocker = true) }
-    }
+    /** The requirements on [player]'s declaration of blockers (CR 509.1c), worked out once for the declarations checked against them. */
+    private class BlockRequirements(private val snap: Snapshot, private val player: PlayerId) {
+        /** Each single block [player]'s creatures could make (CR 509.1a–b). */
+        val possible: List<Block> by lazy {
+            val attackers = snap.state.combat?.attackers.orEmpty().map { it.id }
+            snap.state.battlefield.flatMap { b -> attackers.filter { a -> canBlock(snap, player, b, a) }.map { a -> Block(b, a) } }
+        }
 
-    /** Creatures that must block choose among what they could block; others join only where "except by N or more"
-     * makes a second blocker matter, or to block an attacker that must be blocked. reaudit cr 09, CR 509.1c: a creature able to block
-     * several attackers (CR 509.1a) also chooses among the sets of them it could block at once, each obeying its own requirements; "must be
-     * blocked if able" ones are counted once for the whole declaration, however many creatures block that attacker. */
-    private fun mostObeyedBlock(snap: Snapshot, player: PlayerId, requirements: List<BlockRequirement>): List<Block> {
-        val attackers = snap.state.combat?.attackers.orEmpty().map { it.id }
-        val required = requirements.filter { !it.anyBlocker }.map { it.creature }.distinct()
-        val shared = requirements.filter { it.anyBlocker }
-        val mustBeBlocked = shared.flatMap { it.attackers }
-        val needCompany = attackers.filter { a -> mechanics(snap, a).any { it.mechanic is Mechanic.MinimumBlockers } }
-        // CR 509.1b: "can't block alone" makes a second blocker matter too
-        val alone = snap.state.battlefield.any { cantBlockAlone(snap, it) }
-        val helped = (needCompany + mustBeBlocked + if (alone) attackers else emptyList()).distinct()
-        val helpers = snap.state.battlefield.filter { it !in required && helped.any { a -> canBlock(snap, player, it, a) } }
-        // CR 509.1c: a cost to block needn't be paid to obey a requirement
-        fun free(id: ObjectId, a: ObjectId) = canBlock(snap, player, id, a) && blockCosts(snap, listOf(Block(id, a))).isEmpty()
-        // [id]'s choices among [among]: each one attacker, and the sets of those attackers whose requirements blocking several could obey
-        fun options(id: ObjectId, among: List<ObjectId>): List<Pair<List<Block>, Int>> {
-            val can = among.filter { free(id, it) }
-            val capacity = blockCapacity(snap, id) ?: Int.MAX_VALUE
-            val matter = if (capacity < 2) emptyList() else can.filter { a ->
-                a in needCompany || requirements.any { r -> (r.anyBlocker || r.creature == id) && a in r.attackers }
-            }.take(MULTI_BLOCK_ATTACKERS)
-            return (can.map { listOf(it) } + subsets(matter, capacity)).map { set ->
-                val blocks = set.map { Block(id, it) }
-                blocks to requirements.count { !it.anyBlocker && it.creature == id && it.obeyedBy(blocks) }
+        private val requirements: List<BlockRequirement> = find()
+
+        /** No requirement a block could obey. */
+        val none: Boolean get() = requirements.isEmpty()
+
+        /** The least declaration that obeys as many requirements as any legal one can; empty without requirements. */
+        val most: List<Block> by lazy { if (none) emptyList() else best(emptyList()).orEmpty() }
+        private val mostObeyed: Int by lazy { obeyed(most) }
+
+        private fun obeyed(blocks: List<Block>) = requirements.count { it.obeyedBy(blocks) }
+
+        /** Why [blocks], breaking no restriction, obeys too few requirements, or null: said of one that a legal declaration obeys and this one
+         * doesn't, so doing what it says helps. */
+        fun disobeyed(blocks: List<Block>): String? {
+            if (none || obeyed(blocks) >= mostObeyed) return null
+            val missed = requirements.first { it.obeyedBy(most) && !it.obeyedBy(blocks) }
+            return "${missed.creature} must ${missed.words} if able"
+        }
+
+        /** The least declaration with [block] in it that obeys as many requirements as any legal one can; null when none does. */
+        fun with(block: Block): List<Block>? = best(listOf(block), goal = mostObeyed) ?: atACost(block)
+
+        /** CR 509.1d: [block] with the fewest others its creature or its attacker needs, where what blocks for free isn't enough ([best]) but [player]
+         * can pay for them together. */
+        private fun atACost(block: Block): List<Block>? {
+            val together = maxOf(company(block.attacker), if (cantBlockAlone(snap, block.blocker)) 2 else 1)
+            if (together < 2 || !costly) return null
+            val others = possible.filter { it.blocker != block.blocker && (company(block.attacker) < 2 || it.attacker == block.attacker) }
+            return picks(others, together - 1).map { listOf(block) + it }.firstOrNull { d ->
+                blockNumbers(snap, d, whole = true) == null && disobeyed(d) == null && canPayToBlock(snap, player, d)
             }
         }
-        val choices = required.map { options(it, attackers) } + helpers.map { options(it, helped) }
-        val best = mostObeyed(choices, { blockRestriction(snap, player, it.flatten(), whole = false) == null },
-            { blockRestriction(snap, player, it.flatten(), whole = true) == null },
-            shared = { d -> shared.count { it.obeyedBy(d.flatten()) } }, sharedMost = shared.size)
-        // Only the blocks the requirements need, as for attacks: one creature is enough for an attacker that must be blocked
-        fun obeyed(d: List<Block>) = requirements.count { it.obeyedBy(d) }
-        var least = best.flatten()
-        least.forEach { b ->
-            val without = least - b
-            if (blockRestriction(snap, player, without, whole = true) == null && obeyed(without) == obeyed(least)) least = without
+
+        /** Whether any of the blocks costs something (CR 509.1d). */
+        private val costly: Boolean by lazy { possible.any { blockCosts(snap, listOf(it)).isNotEmpty() } }
+
+        /** What [with] may still search, for all the blocks it is asked about together ([SEARCH_BUDGET]). */
+        private var left = SEARCH_BUDGET
+
+        /** Each "blocks (…) each combat if able" on a creature that could block a matching attacker, and each "must be blocked (by …) if able" on an
+         * attacker such a creature could block: every one of them counts, also two on one creature. */
+        private fun find(): List<BlockRequirement> {
+            val attackers = snap.state.combat?.attackers.orEmpty().map { it.id }
+            fun has(id: ObjectId, required: (Mechanic) -> Boolean) = mechanics(snap, id).any { required(it.mechanic) }
+            if (snap.state.battlefield.none { id -> has(id) { it is Mechanic.MustBlock } } &&
+                attackers.none { id -> has(id) { it == Mechanic.MustBeBlocked || it is Mechanic.MustBeBlockedBy } }) return emptyList()
+            fun requirement(id: ObjectId, words: (List<Block>) -> String, obeys: (Block) -> Boolean) =
+                possible.filter(obeys).takeIf { it.isNotEmpty() }?.let { BlockRequirement(id, words(it), it.toSet()) }
+            return snap.state.battlefield.flatMap { id ->
+                mechanics(snap, id).mapNotNull { applied ->
+                    val m = applied.mechanic as? Mechanic.MustBlock ?: return@mapNotNull null
+                    val e = snap.evaluator(applied.controller, self = applied.source ?: id, names = applied.names)
+                    // Where only some attackers count the refusal names them
+                    requirement(id, { by -> if (m.attackers == ObjectFilter.Any) "block" else "block ${by.joinToString(" or ") { "${it.attacker}" }}" }) {
+                        it.blocker == id && e.matches(m.attackers, it.attacker) }
+                }
+            } + attackers.flatMap { id ->
+                mechanics(snap, id).mapNotNull { applied ->
+                    when (val m = applied.mechanic) {
+                        Mechanic.MustBeBlocked -> requirement(id, { "be blocked" }) { it.attacker == id }
+                        is Mechanic.MustBeBlockedBy -> {
+                            val e = snap.evaluator(applied.controller, self = applied.source ?: id, names = applied.names, affected = id)
+                            requirement(id, { "be blocked by ${arcanum.engine.view.Restrictions.creature(m.blockers)}" }) {
+                                it.attacker == id && e.matches(m.blockers, it.blocker) }
+                        }
+                        else -> null
+                    }
+                }
+            }
         }
-        return least
+
+        /** How many creatures have to block [attacker] at least, if any does (CR 702.111b). */
+        private fun company(attacker: ObjectId): Int = companies.getOrPut(attacker) {
+            mechanics(snap, attacker).mapNotNull { (it.mechanic as? Mechanic.MinimumBlockers)?.count }.maxOrNull() ?: 1
+        }
+        private val companies = HashMap<ObjectId, Int>()
+
+        /** The blocks that can matter: those that obey a requirement, and those of another creature beside one that does, where "except by N or more" or
+         * "can't block alone" (CR 509.1b) asks for company. A cost to block needn't be paid to obey a requirement (CR 509.1c). */
+        private val useful: List<Block> by lazy {
+            val obeying = requirements.flatMap { it.by }.toSet()
+            val shared = obeying.map { it.attacker }.filter { company(it) > 1 }.toSet()
+            val alone = snap.state.battlefield.any { cantBlockAlone(snap, it) }
+            possible.filter { b -> (alone || b in obeying || b.attacker in shared) && blockCosts(snap, listOf(b)).isEmpty() }
+        }
+
+        /** What [b] is worth at most: the requirements it obeys of its blocker, and its share of those on its attacker (all of its company needed). */
+        private fun worth(b: Block): Double =
+            requirements.count { it.creature == b.blocker && b in it.by } + requirements.count { it.creature == b.attacker }.toDouble() / company(b.attacker)
+
+        /** A creature that may block to obey requirements: its [blocks] that can matter, at most [most] of them together. */
+        private class Blocker(val blocks: List<Block>, val most: Int)
+
+        /**
+         * The legal declaration with all of [fixed] in it that obeys the most requirements (CR 509.1c), or the first found that obeys [goal] of them,
+         * without blocks it doesn't need; null when there is none. The creatures take their blocks in turn; branches that can't beat the best so far
+         * are cut.
+         */
+        private fun best(fixed: List<Block>, goal: Int? = null): List<Block>? {
+            val joining = fixed.map { it.attacker }.filter { company(it) > 1 }
+            val blocks = if (joining.isEmpty()) useful
+                else (useful + possible.filter { it.attacker in joining && blockCosts(snap, listOf(it)).isEmpty() }).distinct()
+            val blockers = blocks.filter { it !in fixed }.groupBy { it.blocker }.map { (id, its) ->
+                Blocker(its, minOf(its.size, blockCapacity(snap, id)?.let { n -> n - fixed.count { it.blocker == id } } ?: its.size))
+            }.filter { it.most > 0 }
+            // The most the creatures from each one on could add: the requirements one of them can obey, and what their blocks are worth
+            val last = requirements.associateWith { r -> blockers.indexOfLast { c -> c.blocks.any { it in r.by } } }
+            val rest = DoubleArray(blockers.size + 1)
+            for (i in blockers.indices.reversed()) rest[i] = rest[i + 1] + blockers[i].blocks.map { worth(it) }.sortedDescending().take(blockers[i].most).sum()
+            var found: List<Block>? = null
+            var foundObeyed = (goal ?: 0) - 1
+            var budget = if (goal == null) SEARCH_BUDGET else left
+            var done = false
+            fun search(i: Int, from: Int, made: Int, declared: List<Block>, open: List<BlockRequirement>, soFar: Double) {
+                val now = requirements.size - open.size
+                if (done || budget-- <= 0 || minOf(now + open.count { last.getValue(it) >= i }, (soFar + rest[i] + ROUNDING).toInt()) <= foundObeyed) return
+                if (i == blockers.size) {
+                    if (blockNumbers(snap, declared, whole = true) == null) {
+                        found = declared; foundObeyed = now
+                        done = goal != null
+                    }
+                    return
+                }
+                val c = blockers[i]
+                fun take(k: Int) {
+                    val block = c.blocks[k]
+                    val next = declared + block
+                    if (blockNumbers(snap, next, whole = false) != null) return
+                    val unmet = open.filterNot { block in it.by }
+                    if (made + 1 < c.most) search(i, k + 1, made + 1, next, unmet, soFar + worth(block))
+                    else search(i + 1, 0, 0, next, unmet, soFar + worth(block))
+                }
+                // Beside a blocker that lacks company first, then what obeys the most, then no (more) block, then what only gives company
+                val (obeying, joins) = (from until c.blocks.size).map { k ->
+                    val block = c.blocks[k]
+                    val lacks = declared.count { it.attacker == block.attacker } in 1 until company(block.attacker)
+                    k to if (lacks) Int.MAX_VALUE else open.count { block in it.by }
+                }.partition { it.second > 0 }
+                obeying.sortedByDescending { it.second }.forEach { take(it.first) }
+                search(i + 1, 0, 0, declared, open, soFar)
+                joins.forEach { take(it.first) }
+            }
+            search(0, 0, 0, fixed, requirements.filterNot { it.obeyedBy(fixed) }, fixed.sumOf { worth(it) })
+            if (goal != null) left = budget.coerceAtLeast(0)
+            // Only the blocks it needs: one left out keeps it legal and obeying as many
+            return found?.let { all ->
+                all.filter { it !in fixed }.fold(all) { kept, b ->
+                    val without = kept - b
+                    if (blockNumbers(snap, without, whole = true) == null && obeyed(without) == foundObeyed) without else kept
+                }
+            }?.sortedBy { possible.indexOf(it) }
+        }
     }
 
-    /** The subsets of [items] of two up to [max] of them. */
-    private fun <T> subsets(items: List<T>, max: Int): List<List<T>> {
-        val result = mutableListOf<List<T>>()
-        fun extend(from: Int, chosen: List<T>) {
-            if (chosen.size >= 2) result += chosen
-            if (chosen.size >= max) return
-            for (i in from until items.size) extend(i + 1, chosen + items[i])
-        }
-        extend(0, emptyList())
-        return result
-    }
+    /** The ways to pick [count] of [items]. */
+    private fun <T> picks(items: List<T>, count: Int): Sequence<List<T>> = if (count == 0) sequenceOf(emptyList()) else
+        items.indices.asSequence().flatMap { i -> picks(items.subList(i + 1, items.size), count - 1).map { listOf(items[i]) + it } }
 
-    /** reaudit cr 09: the most attackers whose sets one creature able to block several is tried with (2^n of them). */
-    private const val MULTI_BLOCK_ATTACKERS = 8
+    /** Added to sums of fractions before they are rounded down, so that three thirds are one. */
+    private const val ROUNDING = 1e-6
 
     /** Could [player] block anything at all (P5: nothing to declare otherwise)? */
     fun anyBlocker(snap: Snapshot, player: PlayerId): Boolean {

@@ -363,8 +363,32 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         return unit.lastOrNull { it in payable && it !in paying } ?: unit.firstOrNull { it in paying } ?: card
     }
 
+    /** TBL-250, SYS-212: the viewer's choice whose panel or bar is open on [play] now, in a few words, the same through all its steps (a
+     * cast's modes, then its targets; one source's questions after each other); null when none is. */
+    fun openChoice(play: TableBoard): String? = when {
+        cast.open -> "the cast of ${cast.castCard}"
+        // HIS-110, HIS-112: the other player's reveal panel comes first, and so does what leads to the choice
+        revealing() || engine?.choiceHeld() != null -> null
+        combat.costPanelOpen(play) -> "the combat costs"
+        else -> flows.answering?.let { "the choice of ${it.source ?: it.id.value}" }
+    }
+
+    /**
+     * TBL-250, SYS-212 (owner, 2026-12-24): the cards the viewer can pick on the table for the open choice on [play] now: its legal
+     * targets (or permanents to choose) not picked yet, or the sources a tap adds to its payment; none without an open choice. What
+     * the hidden-choices glow counts and the table pans to: whatever else should count as something to pick joins here.
+     */
+    fun choicePicks(play: TableBoard): Set<String> = when {
+        openChoice(play) == null -> emptySet()
+        cast.targeting || flows.targeting -> cast.glow(play) + flows.glow(play) - cast.pickedGlow(play) - flows.pickedGlow(play)
+        paying -> payableSources() - paySources()
+        else -> emptySet()
+    }
+
     /** Closes the ability chips (a tap elsewhere, an activation). */
     fun closeAbilities() { abilityCard = null; heldAbility = null }
+    /** SYS-212: what "Pan to show choices" remembers of the open choice; the table's own, as [layoutState] (kept when it is made anew). */
+    val choicePan = ChoicePan()
     val layoutState = mutableStateOf(TableLayoutState())
     /** The table's layout without its camera ([withoutCamera]): what composition reads of the layout, so a pan or zoom step
      * (a change of the camera alone) recomposes nothing (web frame rate, 2026-11-15). */

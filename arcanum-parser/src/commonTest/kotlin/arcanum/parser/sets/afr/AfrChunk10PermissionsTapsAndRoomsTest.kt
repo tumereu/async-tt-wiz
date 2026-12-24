@@ -65,8 +65,9 @@ class AfrChunk10PermissionsTapsAndRoomsTest {
             interveningIf = Condition.HappenedThisTurn(EventPattern.LoseLife(PlayerFilter.You), atLeast = 2, measure = Measure.Amount)),
         activated(cost(tap, arcanum.api.CostPart.Exile(arcanum.api.CostObjects.Self, Zone.Battlefield, remember = "exiled"),
             *listOf("Orb of Malgrath", "Claw of Malgrath").map { name ->
+                // CR 118.1, 608.2f: one instruction, so all three are exiled at once
                 arcanum.api.CostPart.Exile(arcanum.api.CostObjects.Choose(and(artifact, you, ObjectFilter.Named(name)), n(1)), Zone.Battlefield,
-                    remember = "exiled")
+                    remember = "exiled", together = true)
             }.toTypedArray()),
             create(arcanum.api.TokenSpec.Defined(creatureToken("Zombie God", listOf(Color.Black), 8, 8, listOf(Keyword.Indestructible),
                 name = "Malgrath").face.copy(supertypes = listOf(arcanum.api.Supertype.Legendary)), triggeredAbilitiesOf = Objects.Bound("exiled")))),

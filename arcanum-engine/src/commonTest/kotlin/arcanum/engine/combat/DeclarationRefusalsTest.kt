@@ -1,6 +1,9 @@
 package arcanum.engine.combat
 
 import arcanum.api.CounterKind
+import arcanum.api.Mechanic
+import arcanum.api.ObjectFilter
+import arcanum.api.Subtype
 import arcanum.api.TurnStep
 import arcanum.engine.cards.Cards
 import arcanum.engine.change.Change
@@ -158,6 +161,20 @@ class DeclarationRefusalsTest {
         toBlockers()
         assertEquals("Illegal block: ${card("Eager Sentry")} must block ${card("Taunting Elk")} if able",
             refused(Input.DeclareBlockers(bob.id, listOf(Block(card("Eager Sentry"), card("Stout Bear"))))))
+    }
+
+    // CR 509.1c: an attacker that must be blocked by a creature of one kind: another creature blocks it, that one blocks something else
+    @Test fun anAttackerThatMustBeBlockedByAKindOfCreature() = scenario {
+        alice.battlefield("Stout Bear", "Reckless Hound")
+        effect(alice, Mechanic.MustBeBlockedBy(ObjectFilter.Sub(Subtype("Spider"))), on = listOf("Stout Bear"))
+        bob.battlefield("Web Weaver", "Moss Rampart")
+        toAttackers()
+        alice.attacks("Stout Bear", "Reckless Hound")
+        toBlockers()
+        assertEquals("Illegal block: ${card("Stout Bear")} must be blocked by a Spider if able", refused(Input.DeclareBlockers(bob.id,
+            listOf(Block(card("Moss Rampart"), card("Stout Bear")), Block(card("Web Weaver"), card("Reckless Hound"))))))
+        bob.blocks("Moss Rampart" to "Reckless Hound", "Web Weaver" to "Stout Bear")
+        assertEquals(2, state.combat!!.blockers.size)
     }
 
     // CR 509.1c: an attacker that must be blocked; CR 509.1a: a creature blocks one attacker

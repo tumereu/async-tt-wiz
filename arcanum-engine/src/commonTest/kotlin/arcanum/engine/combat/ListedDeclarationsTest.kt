@@ -33,6 +33,8 @@ class ListedDeclarationsTest {
         Cards.invent("Listed Packmate", "{1}{R}", "Creature — Wolf", "This creature can't attack or block alone.", "3/2")
         Cards.invent("Listed Twin", "{1}{R}", "Creature — Wolf", "This creature can't attack or block alone.", "2/3")
         Cards.invent("Listed Gate", "{4}{W}", "Enchantment", "Creatures can't attack you.")
+        Cards.invent("Listed Toll", "{1}{W}", "Enchantment", "Creatures can't block unless their controller pays {1} for each blocking creature they control.")
+        Cards.invent("Listed Colossus", "{5}{R}", "Creature — Giant", "This creature can't be blocked except by three or more creatures.", "6/6")
     }
 
     private fun Scenario.toAttackers() = advanceTo(TurnStep.DeclareAttackers)
@@ -111,6 +113,36 @@ class ListedDeclarationsTest {
         toBlockers()
         val attackers = listOf(card("Listed Bear"), card("Listed Ogre"))
         assertEquals(listOf("Listed Packmate", "Listed Twin").flatMap { name -> attackers.map { card(name) to it } }.toSet(), blocks(bob))
+    }
+
+    // CR 509.1b, 702.111b: an attacker that takes three blockers takes the two that can't block alone and one more
+    @Test fun creaturesThatCantBlockAloneJoinTheOthersAnAttackerTakes() = scenario {
+        alice.battlefield("Listed Colossus")
+        bob.battlefield("Listed Packmate", "Listed Twin", "Listed Bear")
+        toAttackers()
+        alice.attacks("Listed Colossus")
+        toBlockers()
+        assertEquals(listOf("Listed Packmate", "Listed Twin", "Listed Bear").map { card(it) to card("Listed Colossus") }.toSet(), blocks(bob))
+    }
+
+    // CR 509.1b, 509.1d: where each blocker costs {1}, a creature that can't block alone blocks beside another when its controller can pay for both
+    @Test fun aCreatureThatCantBlockAloneBlocksBesideOneThatCostsToo() = scenario {
+        alice.battlefield("Listed Ogre", "Listed Toll")
+        bob.battlefield("Listed Packmate", "Listed Bear", "Plains", "Plains")
+        toAttackers()
+        alice.attacks("Listed Ogre")
+        toBlockers()
+        assertEquals(listOf("Listed Packmate", "Listed Bear").map { card(it) to card("Listed Ogre") }.toSet(), blocks(bob))
+    }
+
+    // CR 509.1b, 509.1d: with {1} only the creature that can block alone does
+    @Test fun aCreatureThatCantBlockAloneStaysOutOfWhatItsControllerCantPay() = scenario {
+        alice.battlefield("Listed Ogre", "Listed Toll")
+        bob.battlefield("Listed Packmate", "Listed Bear", "Plains")
+        toAttackers()
+        alice.attacks("Listed Ogre")
+        toBlockers()
+        assertEquals(setOf(card("Listed Bear") to card("Listed Ogre")), blocks(bob))
     }
 
     // CR 508.1d, three players: a creature that must attack Bob, whom nothing can attack, needn't attack Carol instead: declaring no attackers is

@@ -61,14 +61,16 @@ import org.asyncttwiz.appui.screenHeightDp
 fun AboveHand(hand: TableBounds?, place: PromptPlace = PromptPlace.Board, content: @Composable () -> Unit) {
     // WEB-019: on the desktop table a strip bottom-centre or a centred overlay, by [place]
     LocalDesktopGeometry.current?.let { DesktopPrompt(it, place, content); return }
-    val docked = dockedPanelReporter()
+    val docked = rememberDockedPanel()
     val placed = remember { arrayOfNulls<Rect>(1) }
-    Layout(content = content, modifier = Modifier.fillMaxSize().handInFront(placed)) { measurables, constraints ->
+    Layout(content = { CompositionLocalProvider(LocalDockedPanel provides docked, content = content) },
+        modifier = Modifier.fillMaxSize().handInFront(placed)) { measurables, constraints ->
         val bottom = (hand?.y?.dp?.roundToPx() ?: constraints.maxHeight).coerceIn(0, constraints.maxHeight)
         val width = if (constraints.maxWidth > constraints.maxHeight) minOf(LANDSCAPE_WIDTH.roundToPx(), constraints.maxWidth)
             else constraints.maxWidth
         val placeable = measurables.firstOrNull()?.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = bottom))
-        docked((placeable?.height ?: 0).toDp().value)
+        val height = placeable?.height ?: 0
+        docked.stands(TableBounds(0f, (bottom - height).toDp().value, (placeable?.width ?: 0).toDp().value, height.toDp().value))
         placed[0] = placeable?.let { Rect(0f, (bottom - it.height).toFloat(), it.width.toFloat(), bottom.toFloat()) }
         layout(constraints.maxWidth, constraints.maxHeight) { placeable?.place(0, bottom - placeable.height) }
     }
@@ -97,25 +99,70 @@ fun Modifier.handInFront(placed: Array<Rect?>): Modifier {
 }
 
 /**
- * D2 (SYS-041): the heights of the Automatum panels and bars open over the table's bottom, read by the table's pan
- * bounds when a pan starts (personal UI, never state that recomposes anything).
+ * D2 (SYS-041): the Automatum panels and bars open over the table's bottom: their heights, read by the table's pan bounds when a pan
+ * starts, and where each stands, which the battlefields' window follows ([ChoiceWindow], TBL-250). Personal UI.
  */
 class DockedPanels {
     private val heights = mutableMapOf<Any, Float>()
-    /** The tallest open panel's height (dp); 0 with none open. */
+    /** The tallest open panel's height (dp), one hidden with its eye too; 0 with none open. Never state that recomposes anything. */
     val height: Float get() = heights.values.maxOrNull() ?: 0f
     fun report(key: Any, height: Float) { if (height > 0f) heights[key] = height else heights.remove(key) }
+
+    /** TBL-250: an open panel or bar: where it stands (dp on the table; null: a centred overlay, WEB-019), whether it is [hidden] now
+     * (with its eye, or stepping aside for a card's blink, STK-262), and whether it [blocks] the table (an overlay that shows). */
+    data class Place(val bounds: TableBounds?, val hidden: Boolean = false, val blocks: Boolean = false)
+    private val places = LinkedHashMap<Any, Place>()
+    /** [places] as what follows them sees them: changed only when one does, so the measuring that tells of them reads no state. */
+    private var shown by mutableStateOf<List<Place>>(emptyList())
+    val open: List<Place> get() = shown
+    /** Where the panels covering the battlefields stand now. */
+    val covering: List<TableBounds> get() = shown.filter { !it.hidden }.mapNotNull { it.bounds }
+    /** WEB-019: a centred overlay dims the table, which takes no input. */
+    val blocking: Boolean get() = shown.any { it.blocks }
+    fun place(key: Any, place: Place?) {
+        if (places[key] == place) return
+        if (place == null) places.remove(key) else places[key] = place
+        shown = places.values.toList()
+    }
 }
 
 val LocalDockedPanels = compositionLocalOf<DockedPanels?> { null }
 
-/** Reports this docked panel's measured height (dp) to the table's [DockedPanels] while it is open. */
+/** One panel or bar, telling the table's [DockedPanels] ([panels]; null: drawn without a table) of itself while it is open. */
+class DockedPanel(private val panels: DockedPanels?) {
+    private var place = DockedPanels.Place(null)
+    private fun tell(next: DockedPanels.Place) {
+        place = next
+        // Drawing nothing (yet), it isn't open
+        panels?.place(this, next.takeIf { it.bounds == null || it.bounds.height > 0f })
+    }
+    /** Measured: it stands at [bounds] (dp on the table). */
+    fun stands(bounds: TableBounds) { panels?.report(this, bounds.height); tell(place.copy(bounds = bounds)) }
+    /** WEB-019: it is a centred overlay, which [blocks] the table while it shows. */
+    fun overlay(blocks: Boolean) { panels?.report(this, 0f); tell(DockedPanels.Place(null, hidden = !blocks, blocks = blocks)) }
+    fun hidden(now: Boolean) { if (place.bounds != null) tell(place.copy(hidden = now)) else place = place.copy(hidden = now) }
+    fun closed() { place = DockedPanels.Place(null); panels?.report(this, 0f); panels?.place(this, null) }
+}
+
+/** The [DockedPanel] of the panel composing this, open until it leaves. */
 @Composable
-fun dockedPanelReporter(): (Float) -> Unit {
-    val panels = LocalDockedPanels.current ?: return {}
-    val key = remember { Any() }
-    DisposableEffect(panels, key) { onDispose { panels.report(key, 0f) } }
-    return remember(panels, key) { { height: Float -> panels.report(key, height) } }
+fun rememberDockedPanel(): DockedPanel {
+    val panels = LocalDockedPanels.current
+    val panel = remember(panels) { DockedPanel(panels) }
+    DisposableEffect(panel) { onDispose { panel.closed() } }
+    return panel
+}
+
+/** The [DockedPanel] a panel's or bar's content is in, null outside one. */
+val LocalDockedPanel = compositionLocalOf<DockedPanel?> { null }
+
+/** TBL-250: tells the table that the panel composing this is [hidden] now (with its eye, or stepping aside for a card's blink): it covers
+ * nothing of the battlefields then. */
+@Composable
+fun TellPanelHidden(hidden: Boolean) {
+    val panel = LocalDockedPanel.current ?: return
+    SideEffect { panel.hidden(hidden) }
+    DisposableEffect(panel) { onDispose { panel.hidden(false) } }
 }
 
 val LANDSCAPE_WIDTH = 420.dp
@@ -139,6 +186,7 @@ fun AutomatumDockPanel(description: String, hiddenByEye: Boolean, toggleHidden: 
     buttons: @Composable RowScope.() -> Unit = {}, resizable: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     // STK-255, STK-262: stepping aside while a card a tap asked for blinks on the battlefield, as the eye hides it, its content kept
     val hidden = hiddenByEye || LocalBoardLocate.current?.peeking == true
+    TellPanelHidden(hidden)
     val shown by animateFloatAsState(if (hidden) 0f else 1f, tween(180), label = description)
     val aside = asideShown("$description aside")
     // WEB-019: hidden, a centred overlay's dimming goes with it
@@ -192,6 +240,7 @@ fun AutomatumDockBar(description: String, eye: Boolean = false, of: Any? = null,
     // WEB-019, WEB-081: hidden on the desktop table, its strip's go-on in the corner goes with it
     val dim = LocalPromptDim.current
     if (!eye) {
+        TellPanelHidden(peeking)
         if (dim != null) SideEffect { dim.shown = 1f }
         Row(Modifier.steppedAside(aside).fillMaxWidth().heightIn(min = 52.dp).pointerInput(Unit) {}.semantics { contentDescription = description }
             .drawBehind {
@@ -202,6 +251,7 @@ fun AutomatumDockBar(description: String, eye: Boolean = false, of: Any? = null,
     }
     var hiddenByEye by remember(description, of) { mutableStateOf(false) }
     val hidden = hiddenByEye || peeking
+    TellPanelHidden(hidden)
     val shown by animateFloatAsState(if (hidden) 0f else 1f, tween(180), label = description)
     if (dim != null) SideEffect { dim.shown = shown }
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)

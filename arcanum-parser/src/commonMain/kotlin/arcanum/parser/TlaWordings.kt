@@ -64,8 +64,8 @@ internal object TlaPhrases {
 /** Regular expressions of Avatar: The Last Airbender (tla) wordings read in [Sentences]. */
 internal object Tla {
     // tla chunk 01: airbend (CR 701.65), earthbend (CR 701.66), waterbend (CR 701.67), firebending (CR 702.189)
-    // thb chunk 08a: also "up to three" and more
-    val TARGET_PHRASE = Regex("""(up to (?:one|two|three|four|five) |any number of |one or two )?(other |another )?target (.+)""")
+    // thb chunk 08a: also "up to three" and more; emn chunk 03: also "two target creatures" (exactly that many)
+    val TARGET_PHRASE = Regex("""(up to (?:one|two|three|four|five) |any number of |one or two |two |three |four |five )?(other |another )?target (.+)""")
     val AIRBEND = Regex("""[Aa]irbend (.+)\.""")
     val CHOOSE_UP_TO_ONE_THEN_AIRBEND_ALL_OTHER = Regex("""Choose up to one target (\w+), then airbend all other (\w+)\.""")
     val EARTHBEND = Regex("""(?:[Yy]ou )?[Ee]arthbend (\d+|X)\.""")

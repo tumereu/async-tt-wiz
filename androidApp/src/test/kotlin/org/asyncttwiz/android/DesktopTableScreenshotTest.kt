@@ -769,6 +769,46 @@ class DesktopTableScreenshotTest {
             "Alice chose Cinder Charm's damage mode on the desktop table: \"Choose any target\" is a strip at the bottom centre of the battlefields, right on her seat header, while the legal targets glow on the undimmed table.")
     }
 
+    // TBL-250, TBL-251, WEB-019 (owner, 2026-12-24): paying with Autotap off, the cast panel is a strip at the battlefields' bottom centre, over her land
+    // row in the opening view: its top edge glows violet with how many of the lands she could tap it covers. SYS-212, SYS-214: with "Pan to show
+    // choices" on the table pans until they stand above it, and back to the opening view once the cast is cancelled
+    @Test fun aStripOverTheCardsToPickGlowsAtItsTopEdge() {
+        val kit = EngineTableKit()
+        kit.toReadyCub()
+        kit.playLand()
+        kit.toolkit.cast.autotap = false
+        render(kit)
+        val glow = compose.onNodeWithTag(hiddenChoicesTag(WindowSide.Bottom), useUnmergedTree = true)
+        fun cast() {
+            compose.runOnIdle {
+                assertTrue(kit.toolkit.cast.start(kit.atw(kit.hand("Ember Cub").first())), "the cast begins: ${kit.toolkit.error}")
+            }
+            compose.waitForIdle()
+        }
+        fun cancel() { compose.runOnIdle { kit.toolkit.cast.cancel() }; compose.waitForIdle() }
+        cast()
+        assertEquals(2, kit.toolkit.cast.payableSources().size, "her two Mountains")
+        glow.assertTextEquals("+2")
+        val strip = compose.onNodeWithContentDescription("Cast panel").fetchSemanticsNode().boundsInRoot
+        val badge = glow.fetchSemanticsNode().boundsInRoot
+        assertTrue(badge.bottom <= strip.top && badge.bottom > strip.top - 12f && badge.center.x > strip.left && badge.center.x < strip.right,
+            "just above the strip ($strip): $badge")
+        captureShot("$SCREENSHOTS/desktop/hidden-choices.png",
+            "Alice casts an Ember Cub with Autotap off on the desktop table: the cast panel, a strip at the bottom centre of the battlefields, stands over the two Mountains she could tap, so its top edge glows violet with \"+2\".")
+        cancel()
+        glow.assertDoesNotExist()
+        val setting = PanToChoicesPreferences(org.asyncttwiz.appui.AppPlatform.current)
+        setting.enabled = true
+        try {
+            compose.waitForIdle()
+            cast()
+            glow.assertDoesNotExist()
+            assertTrue(kit.toolkit.layoutState.value.camera != TableCamera(), "panned to her Mountains")
+            cancel()
+            assertEquals(TableCamera(), kit.toolkit.layoutState.value.camera, "back at the opening view")
+        } finally { setting.enabled = false }
+    }
+
     // STK-176, TRN-114, WEB-019, WEB-081 (independent review, 2026-12-24: Pay left the main button with the hidden strip): a payment's strip
     // hidden with its eye takes the Pay in its corner with it, while the main button keeps Pay; shown again both are there
     @Test fun aHiddenStripKeepsItsGoOnOnTheMainButtonOnly() {

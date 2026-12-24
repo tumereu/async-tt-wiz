@@ -1,0 +1,1 @@
+3: When two effects would each send a discarded card somewhere else (madness, straight onto the battlefield, exile instead of the graveyard), the one its owner chooses first now decides. Before, the last one did.

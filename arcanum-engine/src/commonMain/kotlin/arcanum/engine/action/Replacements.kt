@@ -169,6 +169,22 @@ internal object Replacements {
         // reaudit cr 07, CR 615.12, 615.8: a replacement applied to the event without being used up by it (a prevention effect applied to
         // damage that can't be prevented prevents none)
         keep: (Replacement, T) -> Boolean = { _, _ -> false },
+        // emn, CR 603.11: whether the event as it ends up is what a replacement applied to it made it (null: it doesn't happen): "when this card is
+        // exiled this way" doesn't trigger when a later replacement put the card elsewhere
+        stands: (Replacement, T?) -> Boolean = { _, _ -> true },
+    ): T? {
+        val made = mutableListOf<Pair<Replacement, WaitingTrigger>>()
+        val result = applyEach(act, cause, initial, affected, about, proposed, modify, instead, made, board, skip, extra, more, eventUses, adjust, used, keep)
+        linked += made.filter { (r, _) -> stands(r, result) }.map { it.second }
+        return result
+    }
+
+    /** [apply]'s replacements one after another; [made]: the linked triggers of those applied. */
+    private fun <T> applyEach(
+        act: Act, cause: Cause?, initial: T, affected: PlayerId, about: ObjectId?, proposed: (T) -> Change?, modify: (T, Replacement, TriggerEvent) -> T?,
+        instead: (Replacement, TriggerEvent) -> Unit, made: MutableList<Pair<Replacement, WaitingTrigger>>, board: (T) -> Board, skip: (Replacement, T) -> Boolean,
+        extra: List<Replacement>, more: (T) -> List<Replacement>, eventUses: MutableSet<arcanum.engine.state.EffectId>?, adjust: (Replacement, T) -> Replacement,
+        used: MutableSet<String>, keep: (Replacement, T) -> Boolean,
     ): T? {
         val all = candidates(act, cause) + extra
         if (all.isEmpty() && more(initial).isEmpty()) return initial
@@ -185,19 +201,19 @@ internal object Replacements {
             // snc fixes: an optional replacement offering several results asks once, "don't replace" among them (CR 614.1a); declined,
             // [modify] gives back the event itself and the replacement isn't applied
             val declinable = declinedInChoice(r)
-            if (r.mechanic.optional && !declinable && !act.yesNo(r.controller, r.source, "Apply ${describe(r)}?")) continue
+            if (r.mechanic.optional && !declinable && !act.yesNo(r.controller, r.source, question(act, r, about))) continue
             if (declinable) {
                 val next = modify(current, r, instance)
                 if (next === current) continue
                 if (!keep(r, current)) useUp(act, r, eventUses)
-                r.mechanic.whenApplied?.let { linked += linkedTrigger(r, it, instance) }
+                r.mechanic.whenApplied?.let { made += r to linkedTrigger(r, it, instance) }
                 current = next ?: return null
                 continue
             }
             if (!keep(r, current)) useUp(act, r, eventUses)
             // spm: an entering copy's linked trigger is made when the copied object is chosen (it names it), and only if one is
             r.mechanic.whenApplied?.takeIf { r.mechanic.modify.none { m -> m is arcanum.api.Modification.EntersAsCopy && m.bind != null } }
-                ?.let { linked += linkedTrigger(r, it, instance) }
+                ?.let { made += r to linkedTrigger(r, it, instance) }
             if (r.mechanic.instead != null) {
                 instead(r, instance)
                 return null
@@ -237,7 +253,7 @@ internal object Replacements {
         }.map { it to drawEvent }
         if (matching.isEmpty()) return false
         val (r, instance) = pick(act, matching, player, null)
-        if (r.mechanic.optional && !act.yesNo(r.controller, r.source, "Apply ${describe(r)}?")) return false
+        if (r.mechanic.optional && !act.yesNo(r.controller, r.source, question(act, r, null))) return false
         useUp(act, r)
         if (r.mechanic.instead != null) instead(r, instance)
         return true
@@ -245,6 +261,7 @@ internal object Replacements {
 
     private fun pick(act: Act, matching: List<Pair<Replacement, TriggerEvent>>, affected: PlayerId, about: ObjectId?): Pair<Replacement, TriggerEvent> {
         matching.firstOrNull { it.first.own }?.let { return it }
+        matching.firstOrNull { (r, _) -> spellsInstruction(r) }?.let { return it }
         matching.firstOrNull { (r, _) -> r.mechanic.modify.any { it is Modification.EntersUnderControlOf } }?.let { return it }
         matching.firstOrNull { (r, _) -> r.mechanic.modify.any { it is Modification.EntersAsCopy } }?.let { return it }
         matching.firstOrNull { (r, _) -> r.mechanic.modify.any { it is Modification.ChangeDestination && it.to.transformed } }?.let { return it }
@@ -313,6 +330,12 @@ internal object Replacements {
     private fun onlyAmount(r: Replacement): Boolean = r.prevention == null && r.mechanic.instead == null && r.mechanic.whenApplied == null &&
         !r.mechanic.optional && r.mechanic.modify.isNotEmpty() && r.mechanic.modify.all { it is Modification.MultiplyAmount || it is Modification.DivideAmount || it is Modification.AddAmount }
 
+    /** cr 18: an instruction of the resolving spell about its own card (cipher's "you may exile this card encoded", CR 702.99a), modelled as a
+     * replacement of its card leaving the Stack for wherever it goes: followed before the card is put anywhere (CR 608.2c, n), so before what
+     * replaces that ("exile it instead", CR 702.34a), without a choice of order. */
+    private fun spellsInstruction(r: Replacement): Boolean = r.effect == null && r.mechanic.instead != null &&
+        (r.mechanic.event as? arcanum.api.EventPattern.ZoneChange)?.let { it.resolving && it.to == null && it.objects == arcanum.api.ObjectFilter.Is(arcanum.api.Objects.Self) } == true
+
     private fun commutes(r: Replacement): Boolean = r.prevention == null && r.mechanic.instead == null && r.mechanic.modify.all {
         it is Modification.EntersTapped || it is Modification.EntersWithCounters || it is Modification.EntersWithAbilities ||
             it is Modification.AsEnters || it is Modification.EntersAs ||
@@ -321,7 +344,14 @@ internal object Replacements {
     }
 
     /** What a player reads for [r]: its ability's printed text, else plain words (API review 3). */
-    private fun describe(r: Replacement): String = r.text ?: if (r.prevention != null) "Prevent damage" else "A replacement effect"
+    fun describe(r: Replacement): String = r.text ?: if (r.prevention != null) "Prevent damage" else "A replacement effect"
+
+    /** The question an optional replacement asks its controller. Emn: about another object than its source it names that one: of two cards discarded at
+     * once, each is asked about ("you may reveal that card and put it on top of your library"). */
+    private fun question(act: Act, r: Replacement, about: ObjectId?): String {
+        val name = about?.takeIf { it != r.source }?.let { act.view()[it]?.characteristics?.name }
+        return if (name == null) "Apply ${describe(r)}?" else "Apply to $name: ${describe(r)}"
+    }
 
     /** A shield with a count ("the next time …", regeneration) is used once more (D26). */
     fun useUp(act: Act, r: Replacement, eventUses: MutableSet<arcanum.engine.state.EffectId>? = null) {

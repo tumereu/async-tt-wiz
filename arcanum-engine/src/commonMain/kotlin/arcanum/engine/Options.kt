@@ -16,7 +16,6 @@ import arcanum.engine.decision.Continuation
 import arcanum.engine.decision.Decision
 import arcanum.engine.decision.Share
 import arcanum.engine.input.Attack
-import arcanum.engine.input.Block
 import arcanum.engine.input.CastWay
 import arcanum.engine.input.Input
 import arcanum.engine.mana.Mana
@@ -599,29 +598,11 @@ internal object Options {
             }
             // reaudit cr 09, CR 802.4: one defending player at a time, in APNAP order
             player == Combat.nextDefender(snap) -> {
-                // CR 509.1c: from the least that obeys the requirements (none without any), one more block, another attacker blocked by a
-                // creature or another creature blocking an attacker in place of one block, or another attacker with another creature
-                // taking over the block left
-                val required = CombatRules.requiredBlock(snap, player)
-                val base = required.least
-                val blocks = s.battlefield.flatMap { b ->
-                    s.combat!!.attackers.filter { CombatRules.canBlock(snap, player, b, it.id) }.map { a -> Block(b, a.id) }
-                }
-                fun legal(d: List<Block>) = CombatRules.illegalBlock(snap, player, d, required) == null &&
+                // CR 509.1c: from the least that obeys the requirements (none without any), one more block, or another way to obey them
+                CombatRules.blockDeclarations(snap, player)
                     // CR 509.1d: a declaration whose cost to block can't be paid isn't made
-                    CombatRules.canPayToBlock(snap, player, d)
-                val others = if (base.isEmpty()) emptyList() else blocks - base.toSet()
-                val replaced = base.flatMap { x -> others.filter { it.blocker == x.blocker || it.attacker == x.attacker }.map { base - x + it } }
-                val mended = base.flatMap { x ->
-                    others.filter { it.blocker == x.blocker }.map { base - x + it }.filter { !legal(it) }.mapNotNull { moved ->
-                        others.filter { it.attacker == x.attacker }.map { o -> moved.filter { it.blocker != o.blocker } + o }.firstOrNull { legal(it) }
-                    }
-                }
-                // CR 509.1b: a creature that can't block alone blocks with the first other one that may join it
-                val joined = if (base.isNotEmpty()) emptyList() else blocks.filter { CombatRules.cantBlockAlone(snap, it.blocker) }.mapNotNull { b ->
-                    blocks.filter { it.blocker != b.blocker }.map { listOf(b, it) }.firstOrNull { legal(it) }
-                }
-                (listOf(base) + blocks.map { base + it } + replaced + mended + joined).distinct().filter { legal(it) }.map { Input.DeclareBlockers(player, it) }
+                    .filter { CombatRules.canPayToBlock(snap, player, it) }
+                    .map { Input.DeclareBlockers(player, it) }
             }
             else -> emptyList()
         }

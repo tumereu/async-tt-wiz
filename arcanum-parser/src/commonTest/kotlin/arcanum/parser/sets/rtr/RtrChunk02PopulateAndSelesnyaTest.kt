@@ -245,7 +245,7 @@ class RtrChunk02PopulateAndSelesnyaTest {
     ) parsesTo abilities(
         static(Objects.Self, Mechanic.CantBeCountered),
         Ability.Static(listOf(Mechanic.Replacement(
-            EventPattern.Discard(ObjectFilter.Is(Objects.Self), PlayerFilter.You, causedBy = ObjectFilter.ControlledBy(PlayerFilter.Opponent)),
+            EventPattern.Discard(ObjectFilter.Is(Objects.Self), PlayerFilter.You, causedBy = ObjectFilter.ControlledBy(PlayerFilter.Opponent), to = Zone.Graveyard),
             modify = listOf(Modification.ChangeDestination(Destination(Zone.Battlefield))))),
             affects = Affected.Objects(Objects.Self), functionsIn = listOf(Zone.Hand)),
     )

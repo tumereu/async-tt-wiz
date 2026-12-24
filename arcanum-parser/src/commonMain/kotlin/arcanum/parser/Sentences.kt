@@ -5660,7 +5660,7 @@ internal class Sentences(
             val zones = listOf(Zone.Graveyard, Zone.Library)
             val all = Value.Count(Objects.Each(Filters.all(filter, ObjectFilter.Or(zones.map { ObjectFilter.InZone(it) }), ObjectFilter.OwnedBy(PlayerFilter.You))))
             context.them = Objects.Bound("exiled")
-            return listOf(Step.Do(Effect.Search(Players.You, filter, max = all, zones = zones, bind = "found", searcher = Players.You)),
+            return listOf(Step.Do(Effect.Search(Players.You, filter, max = all, zones = zones, bind = "found", searcher = Players.You, min = Value.Fixed(0))),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile), postBind = "exiled")),
                 Step.Do(Effect.Shuffle(Players.You)))
         }
@@ -13085,7 +13085,7 @@ internal class Sentences(
             return listOf(Step.ForEach(arcanum.api.Each.Players(Players.Each(if (who == "opponent") PlayerFilter.Opponent else PlayerFilter.Any)), bind = who,
                 together = true, steps = listOf(
                 Step.May(player = player, steps = listOf(
-                    Step.Do(Effect.Search(player, filter, max = Value.Fixed(n), bind = "found", searcher = player, zones = listOf(Zone.Library))),
+                    Step.Do(Effect.Search(player, filter, max = Value.Fixed(n), bind = "found", searcher = player, zones = listOf(Zone.Library), min = if (one) null else upToMin(filter))),
                     Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield, tapped = m.groupValues[5].isNotEmpty()))),
                     Step.Do(Effect.Shuffle(player)))))))
         }
@@ -13120,7 +13120,7 @@ internal class Sentences(
             val filter = Filters.noun(m.groupValues[2].removeArticle()) ?: return null
             return listOf(Step.May(player = player, steps = listOf(
                 Step.Do(Effect.Search(player, filter, bind = "found", searcher = player, max = Value.Fixed(upTo ?: 1), zones = listOf(Zone.Library),
-                    reveal = m.groupValues[3].isNotEmpty())),
+                    reveal = m.groupValues[3].isNotEmpty(), min = upTo?.let { upToMin(filter) })),
                 Step.Do(Effect.Move(Objects.Bound("found"), if (m.groupValues[5].isNotEmpty()) Destination(Zone.Hand)
                     else Destination(Zone.Battlefield, tapped = m.groupValues[4].isNotEmpty(), controller = player))),
                 Step.Do(Effect.Shuffle(player)))))
@@ -15688,7 +15688,7 @@ internal class Sentences(
             return listOf(
                 Step.Do(Effect.Search(player, ObjectFilter.SameNameAs(Objects.Bound("exiled")), max = Value.Count(Objects.Each(Filters.all(
                     ObjectFilter.OwnedBy(PlayerFilter.Is(player)), ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.InZone(Zone.Hand),
-                    ObjectFilter.InZone(Zone.Library)))))), zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You)),
+                    ObjectFilter.InZone(Zone.Library)))))), zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You, min = Value.Fixed(0))),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile))))
         }
         if (sentence == "Then that player shuffles." || sentence == "That player shuffles.")
@@ -19108,7 +19108,7 @@ internal class Sentences(
             val then = if (m.groupValues[4].isEmpty()) emptyList() else effect(m.groupValues[4].replaceFirstChar { it.uppercase() } + ".", context) ?: return null
             return listOf(
                 Step.Do(Effect.Search(Players.You, filter, max = max, reveal = m.groupValues[3].isNotEmpty(),
-                    zones = listOf(Zone.Library), bind = "found", searcher = Players.You)),
+                    zones = listOf(Zone.Library), bind = "found", searcher = Players.You, min = upToMin(filter))),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Hand))),
                 Step.Do(Effect.Shuffle(Players.You))) + then
         }
@@ -19245,7 +19245,7 @@ internal class Sentences(
             val filter = if (plain) ObjectFilter.Any else Filters.noun(m.groupValues[2]) ?: return null
             val n = Numbers.count(if (plain) m.groupValues[3] else m.groupValues[1])?.takeIf { !plain || it >= 2 } ?: return null
             return listOf(Step.Do(Effect.Search(Players.You, filter, max = Value.Fixed(n), reveal = !plain,
-                zones = listOf(Zone.Library), bind = "found", searcher = Players.You)))
+                zones = listOf(Zone.Library), bind = "found", searcher = Players.You, min = if (plain) null else upToMin(filter))))
         }
         if (sentence == "Put one into your hand and the other into your graveyard.") {
             return listOf(
@@ -19286,7 +19286,7 @@ internal class Sentences(
                 ObjectFilter.Or(listOf(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.InZone(Zone.Hand), ObjectFilter.InZone(Zone.Library))))))
             return listOf(
                 Step.Do(Effect.Search(player, ObjectFilter.ChosenName(name), max = all, zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found",
-                    searcher = Players.You)),
+                    searcher = Players.You, min = Value.Fixed(0))),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile))))
         }
         if (sentence == "That player shuffles.") return listOf(Step.Do(Effect.Shuffle(context.player ?: context.lastPlayer ?: return null)))
@@ -20580,7 +20580,7 @@ internal class Sentences(
             val filter = Filters.noun(m.groupValues[2].removeSuffix("s")) ?: return null
             val tapped = m.groupValues[3].isNotEmpty()
             val max = context.thatMuch ?: Value.EventAmount.takeIf { context.event != null } ?: return null
-            val steps = listOf(Step.Do(Effect.Search(Players.You, filter, max = max, zones = listOf(Zone.Library), bind = "found", searcher = Players.You)),
+            val steps = listOf(Step.Do(Effect.Search(Players.You, filter, max = max, zones = listOf(Zone.Library), bind = "found", searcher = Players.You, min = upToMin(filter))),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield, tapped = tapped))), Step.Do(Effect.Shuffle(Players.You)))
             return if (m.groupValues[1].isNotEmpty()) listOf(Step.May(steps, player = Players.You)) else steps
         }
@@ -23442,6 +23442,10 @@ internal class Sentences(
 
     private fun tlaSlot(name: String, filter: ObjectFilter, min: Int = 1, max: Int? = 1) =
         TargetSlot(name, TargetKind.Objects(filter), min = Value.Fixed(min), max = max?.let { Value.Fixed(it) })
+    /** reaudit7 cr 23: [Effect.Search.min] of a search of a hidden zone for "up to" some cards or any number of them: said only for cards of no stated
+     * quality, which must be found otherwise (CR 701.23b, d). */
+    private fun upToMin(filter: ObjectFilter): Value? =
+        Value.Fixed(0).takeIf { filter == ObjectFilter.Any || filter == ObjectFilter.Category(arcanum.api.ObjectCategory.Card) }
     private fun tlaNewSlotName(context: Context, base: String) = if (context.targets.none { it.name == base }) base else nextTargetName(base, context.targets.map { it.name })
     private fun tlaSentence(text: String) = text.replaceFirstChar { it.uppercase() }.let { if (it.endsWith(".")) it else "$it." }
     private fun tlaUntilEndOfTurn(objects: Objects, vararg mechanics: Mechanic) =
@@ -23530,7 +23534,7 @@ internal class Sentences(
             return arcanum.api.Trigger.On(EventPattern.Attack(attackers, target = RecipientFilter(objects = planeswalker, players = PlayerFilter.Any)), oneOrMore = true)
         }
         // tla chunk 02: "an opponent searches their library" (CR 701.23)
-        if (Tla.OPPONENT_SEARCHES.matches(events)) return arcanum.api.Trigger.On(EventPattern.Search(PlayerFilter.Opponent))
+        if (Tla.OPPONENT_SEARCHES.matches(events)) return arcanum.api.Trigger.On(EventPattern.Search(PlayerFilter.Opponent, ownLibrary = true))
         // tla chunk 03: "you sacrifice another permanent" (CR 701.21a: a permanent its controller sacrifices)
         Tla.YOU_SACRIFICE_ANOTHER.matchEntire(events)?.let { m ->
             val kind = if (m.groupValues[1] == "permanent") null else Filters.noun(m.groupValues[1]) ?: return null
@@ -24234,7 +24238,7 @@ internal class Sentences(
             val opponent = context.targetOpponent()
             return listOf(Step.Choose(arcanum.api.Choice.CardName(ObjectFilter.Any), bind = "name", chooser = Players.You),
                 Step.Do(Effect.Search(opponent, ObjectFilter.ChosenName("name"), max = Value.Fixed(Numbers.count(m.groupValues[1]) ?: return null),
-                    zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You)),
+                    zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library), bind = "found", searcher = Players.You, min = Value.Fixed(0))),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile))),
                 Step.Do(Effect.Shuffle(opponent)))
         }
@@ -27877,7 +27881,8 @@ internal class Sentences(
     /** mkm: wordings of several sentences read as one. */
     private fun mkmWhole(text: String, context: Context): List<Step>? {
         // mkm chunk 10: "you may search your graveyard, hand and/or library for a card named Magnifying Glass and/or a card named Thinking Cap and put
-        // them onto the battlefield. If you search your library this way, shuffle." (one of each name at most; no shuffle without the library, CR 701.23)
+        // them onto the battlefield. If you search your library this way, shuffle." (one of each name at most; no shuffle without the library, CR 701.23;
+        // reaudit7 cr 23: "and/or" zones are chosen, and one of the two names is enough where a card must be found, 701.23b)
         Mkm.MAY_SEARCH_ZONES_FOR_NAMED_PUT_ONTO_BATTLEFIELD.matchEntire(text)?.let { m ->
             val zones = m.groupValues[1].split(", ", " and/or ").map { z ->
                 when (z) { "graveyard" -> Zone.Graveyard; "hand" -> Zone.Hand; "library" -> Zone.Library; else -> return null }
@@ -27885,7 +27890,8 @@ internal class Sentences(
             val names = m.groupValues[2].split(" and/or ").map { it.removePrefix("a card named ").takeIf { n -> n != it } ?: return null }
             val filter = names.map { ObjectFilter.Named(it) }.let { it.singleOrNull() ?: ObjectFilter.Or(it) }
             return listOf(Step.May(listOf(
-                Step.Do(Effect.Search(Players.You, filter, max = Value.Fixed(names.size), zones = zones, differentNames = names.size > 1, bind = "found", searcher = Players.You)),
+                Step.Do(Effect.Search(Players.You, filter, max = Value.Fixed(names.size), zones = zones, differentNames = names.size > 1, bind = "found", searcher = Players.You,
+                    zonesChosen = "and/or" in m.groupValues[1], min = Value.Fixed(1).takeIf { names.size > 1 })),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield))),
                 Step.If(arcanum.api.Condition.Searched("found", Zone.Library), then = listOf(Step.Do(Effect.Shuffle(Players.You))))), player = Players.You))
         }
@@ -27958,7 +27964,8 @@ internal class Sentences(
                 Step.ForEach(arcanum.api.Each.Players(Players.Each(PlayerFilter.Any)), bind = "player", together = true, steps = listOf(
                     Step.Choose(arcanum.api.Choice.Objects(lands, Value.Fixed(0), Value.Fixed(1)), bind = "chosen", chooser = Players.You),
                     Step.Do(Effect.Destroy(Objects.Bound("chosen"), preBind = "destroyed")))),
-                Step.ForEach(arcanum.api.Each.Objects(Objects.Bound("destroyed")), bind = "land", steps = listOf(Step.May(listOf(
+                // reaudit7 cr 23: they decide in turn order, then search, put and shuffle at the same time (CR 701.23i, 101.4)
+                Step.ForEach(arcanum.api.Each.Objects(Objects.Bound("destroyed")), bind = "land", together = true, steps = listOf(Step.May(listOf(
                     Step.Do(Effect.Search(controller, basic, max = Value.Fixed(1), reveal = false, zones = listOf(Zone.Library), bind = "found", searcher = controller)),
                     Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Battlefield, tapped = m.groupValues[4].isNotEmpty(), controller = controller))),
                     Step.Do(Effect.Shuffle(controller))), controller))))
@@ -28055,7 +28062,7 @@ internal class Sentences(
                 Step.Choose(arcanum.api.Choice.Objects(Filters.all(ObjectFilter.InZone(Zone.Graveyard), ObjectFilter.OwnedBy(PlayerFilter.Opponent)),
                     Value.Fixed(1), Value.Fixed(1)), bind = "chosen", chooser = Players.You),
                 Step.Do(Effect.Move(Objects.Bound("chosen"), Destination(Zone.Exile), postBind = "exiled")),
-                Step.Do(Effect.Search(owner, ObjectFilter.SameNameAs(Objects.Bound("exiled")), max = all, zones = zones, bind = "found", searcher = Players.You)),
+                Step.Do(Effect.Search(owner, ObjectFilter.SameNameAs(Objects.Bound("exiled")), max = all, zones = zones, bind = "found", searcher = Players.You, min = Value.Fixed(0))),
                 Step.Bind(Objects.Where(Objects.Bound("found"), ObjectFilter.InZone(Zone.Hand)), "fromHand"),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile))),
                 Step.Do(Effect.Shuffle(owner)),
@@ -30265,7 +30272,7 @@ internal class Sentences(
             val zones = if (m.groupValues[1].isEmpty()) listOf(Zone.Library) else listOf(Zone.Library, Zone.Graveyard)
             return listOf(Step.Do(Effect.Search(Players.You, filter, max = Value.Fixed(Numbers.count(m.groupValues[2]) ?: return null), reveal = true,
                     zones = zones, differentNames = names, bind = "found", searcher = Players.You,
-                    differentIn = if (names) null else arcanum.api.NumericProperty.Power)),
+                    differentIn = if (names) null else arcanum.api.NumericProperty.Power, min = if (Zone.Graveyard in zones) Value.Fixed(0) else null)),
                 Step.Choose(arcanum.api.Choice.Objects(ObjectFilter.Any, Value.Fixed(n), Value.Fixed(n), from = found), bind = "chosen", chooser = Players.Each(PlayerFilter.Opponent)),
                 // the rest leave the library before the shuffle, which would make the found cards new objects there
                 Step.Do(Effect.Move(Objects.Except(found, Objects.Bound("chosen")), Destination(if (m.groupValues[7] == "into your hand") Zone.Hand else Zone.Battlefield))),
@@ -31832,7 +31839,7 @@ internal class Sentences(
             val first = if (counter) listOf(Step.Bind(target, bind), Step.Do(Effect.Counter(target)))
                 else listOf(Step.Do(Effect.Move(target, Destination(Zone.Exile), preBind = bind)))
             return first + listOf(
-                Step.Do(Effect.Search(player, ObjectFilter.SameNameAs(Objects.Bound(bind)), max = all, zones = zones, bind = "found", searcher = Players.You)),
+                Step.Do(Effect.Search(player, ObjectFilter.SameNameAs(Objects.Bound(bind)), max = all, zones = zones, bind = "found", searcher = Players.You, min = Value.Fixed(0))),
                 Step.Bind(Objects.Where(Objects.Bound("found"), ObjectFilter.InZone(Zone.Hand)), "from hand"),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile))),
                 Step.Do(Effect.Shuffle(player)),
@@ -32493,7 +32500,7 @@ internal class Sentences(
             val zones = listOf(Zone.Graveyard, Zone.Hand, Zone.Library)
             val all = Value.Count(Objects.Each(Filters.all(ObjectFilter.OwnedBy(PlayerFilter.Is(player)), ObjectFilter.Or(zones.map { ObjectFilter.InZone(it) }))))
             return listOf(Step.Do(Effect.Move(target, Destination(Zone.Exile), postBind = "exiled")),
-                Step.Do(Effect.Search(player, ObjectFilter.SameNameAs(Objects.Bound("exiled")), max = all, zones = zones, bind = "found", searcher = Players.You)),
+                Step.Do(Effect.Search(player, ObjectFilter.SameNameAs(Objects.Bound("exiled")), max = all, zones = zones, bind = "found", searcher = Players.You, min = Value.Fixed(0))),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Exile), postBind = "found exiled")),
                 Step.Do(Effect.Shuffle(player)),
                 Step.Do(Effect.ApplyMechanics(listOf(Mechanic.MayPlay(Zone.Exile, PlayKind.Play, holder = PlayerFilter.You, total = 1, manaAsAnyColorOnly = true)),
@@ -37209,7 +37216,7 @@ internal class Sentences(
         // ecl chunk 14: "Search your library for up to X basic land cards. Reveal those cards, put them into your hand, then shuffle."
         Ecl.SEARCH_UP_TO_X_REVEAL_HAND.matchEntire(text)?.let { m ->
             val filter = Filters.noun(m.groupValues[1].removeSuffix("s")) ?: return null
-            return listOf(Step.Do(Effect.Search(Players.You, filter, max = Value.Announced(name = "X"), reveal = true, zones = listOf(Zone.Library), bind = "found", searcher = Players.You)),
+            return listOf(Step.Do(Effect.Search(Players.You, filter, max = Value.Announced(name = "X"), reveal = true, zones = listOf(Zone.Library), bind = "found", searcher = Players.You, min = upToMin(filter))),
                 Step.Do(Effect.Move(Objects.Bound("found"), Destination(Zone.Hand))), Step.Do(Effect.Shuffle(Players.You)))
         }
         // ecl chunk 06: "Choose a creature type. Other permanents you control of that type gain hexproof and indestructible until end of turn."

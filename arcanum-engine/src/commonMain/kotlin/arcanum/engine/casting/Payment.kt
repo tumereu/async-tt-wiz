@@ -149,6 +149,8 @@ internal object Payment {
         // tla: CR 701.67b: tapping pays only the generic mana of the waterbend cost
         if (specials.filter { it.way == ManaPaymentWay.Waterbend }.sumOf { it.objects.size } > plan.total.waterbend)
             refuse("Tapping pays only the generic mana of the waterbend cost")
+        // reaudit7 cr 23, CR 702.51a, 702.126a, 702.66a: each permanent tapped or card exiled pays for one mana; an already tapped one can't be tapped (701.26a)
+        specials.flatMap { it.objects }.let { ids -> if (ids.toSet().size < ids.size) refuse("One object can't pay for two mana") }
         val board = Plan(recorder.state, plan.c).snap
         val allowedSpecials = Mana.specialPayers(board, player, plan.manaWays)
         val specialPayers = specials.flatMap { use ->

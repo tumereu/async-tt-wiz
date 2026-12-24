@@ -2022,10 +2022,12 @@ internal object Actions {
      */
     fun shuffle(act: Act, player: PlayerId, kept: List<ObjectId> = emptyList(), source: ObjectId? = null) {
         val library = act.state.player(player).library
-        val shuffled = library.filter { it !in kept }
+        act.searches = act.searches.filter { it.library != player } // CR 701.23h: a search after the shuffle is another search
+        val left = kept + act.keptOnTop // CR 701.24b, g
+        val shuffled = library.filter { it !in left }
         val order = if (shuffled.size <= 1) shuffled else act.randomObjects(player, source, shuffled, shuffled.size, library = library)
         val before = library.map { act.state.objOrThrow(it) }
-        val after = library.filter { it in kept }.map { act.state.objOrThrow(it) } +
+        val after = library.filter { it in left }.map { act.state.objOrThrow(it) } +
             order.map { act.state.objOrThrow(it).let { o -> o.copy(id = o.id.next()) } }
         act.record(Change.Shuffle(player, before, after))
     }

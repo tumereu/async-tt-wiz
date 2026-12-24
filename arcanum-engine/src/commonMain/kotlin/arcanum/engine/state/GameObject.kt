@@ -66,9 +66,10 @@ data class GameObject(
     /** Who controls it on the battlefield or the Stack as last noticed: control-changing effects count once [controlSince] has moved. */
     val heldBy: PlayerId get() = controlSince?.player ?: controller ?: owner
 
-    /** A transformed double-faced permanent (CR 712, 701.27h): its back face is up. What it is physically: a permanent
-     * copying a double-faced permanent isn't double-faced (CR 712.7), a token copy of one is (CR 707.8a, its [definition]). */
-    val transformed: Boolean get() = definition.layout == Layout.Transform && face == 1
+    /** A transformed permanent (CR 701.27h): a double-faced one, modal or not (CR 712.1), with its back face up; never a merged
+     * permanent, which isn't double-faced (CR 731.2i). What it is physically: a permanent copying a double-faced permanent isn't
+     * double-faced (CR 712.7), a token copy of one is (CR 707.8a, its [definition]). */
+    val transformed: Boolean get() = (definition.layout == Layout.Transform || definition.layout == Layout.ModalDoubleFaced) && face == 1 && !merged
 
     /** A bestowed Aura spell or permanent (CR 702.103b): cast bestowed, on the Stack or the battlefield, and not ceased
      * to be bestowed (702.103e, f, which clear [CastFacts.alternative]). */

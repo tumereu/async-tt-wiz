@@ -112,9 +112,11 @@ sealed interface Mechanic {
         override val layer: Layer get() = Layer.Ability
         override val stacking: Stacking get() = Stacking.Independent
     }
-    /** Lose all abilities, or the keyword [keyword] ("loses flying"). */
+    /** Lose all abilities, or the keyword [keyword] ("loses flying"). rix chunk 03: [exceptMana], "lose all abilities except mana
+     * abilities": the mana abilities stay (CR 605.1a, 605.1b, 613.1f). */
     @Serializable @SerialName("lose-abilities") data class LoseAbilities(
         @Serializable(with = KeywordKindSerializer::class) val keyword: KeywordKind? = null,
+        val exceptMana: Boolean = false,
     ) : Mechanic {
         override val layer: Layer get() = Layer.Ability
         override val stacking: Stacking get() = Stacking.Independent

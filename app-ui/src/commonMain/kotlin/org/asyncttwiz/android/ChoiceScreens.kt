@@ -161,7 +161,7 @@ data class ObjectsShape(
 
         /** "+1/+1 counters", or "counters" of any kinds. */
         private fun countersOf(property: arcanum.api.NumericProperty.Counters): String = property.kind
-            ?.let { org.asyncttwiz.automatum.ComputedBoard.counterName(org.asyncttwiz.automatum.EngineCodec.counterName(it)).removeSuffix(" counter") + " counters" }
+            ?.let { org.asyncttwiz.automatum.ComputedBoard.counterName(it).removeSuffix(" counter") + " counters" }
             ?: "counters"
 
         /** A choice up to a total says the total: "at least 1" would read as if one card were enough (CR 701.59a, 702.122a). */

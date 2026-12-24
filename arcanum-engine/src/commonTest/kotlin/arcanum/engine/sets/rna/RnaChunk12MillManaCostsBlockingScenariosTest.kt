@@ -203,7 +203,7 @@ class RnaChunk12MillManaCostsBlockingScenariosTest {
         alice.hand(tithe)
         bob.battlefield(Plain.ogre)
         alice.casts(tithe, target = Plain.ogre)
-        option("Pay life")
+        option("Pay 5 life")
         payIfAsked()
         resolveAll()
         expect {
@@ -222,7 +222,7 @@ class RnaChunk12MillManaCostsBlockingScenariosTest {
         bob.battlefield(Plain.ogre)
         alice.casts(tithe, target = Plain.ogre)
         (pending as? Decision.ChooseOption)?.let { d ->
-            assertTrue(d.options.none { it.startsWith("Pay life") }, d.options.toString())
+            assertTrue(d.options.none { "life" in it }, d.options.toString())
             option("Sacrifice")
         }
         if (pending is Decision.ChooseObjects) alice.chooses(Plain.charm)

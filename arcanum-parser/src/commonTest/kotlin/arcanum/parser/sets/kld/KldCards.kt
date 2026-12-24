@@ -253,3 +253,14 @@ val payAnyAmountOfEnergy: List<Step> = listOf(
     Step.Choose(arcanum.api.Choice.Number(n(0), Value.PlayerCounters(Players.You, CounterKind.Energy)), bind = "energy", chooser = Players.You),
     Step.Pay(cost(CostPart.PayEnergy(Value.Bound("energy"))), payer = Players.You, mandatory = true, bind = "energy paid"))
 val energyPaid: Value = Value.Bound("energy")
+
+// ---- Energy payments in triggers (copied from AER's generic ones; CR 107.14, 118.12a, 603.12)
+
+/** "You may pay {E}{E}. If you do, …" */
+fun mayPayEnergy(amount: Int, vararg then: Step): Array<Step> = arrayOf(
+    Step.Pay(cost(payEnergy(amount)), payer = Players.You, bind = "paid"), ifThen(Condition.Did("paid"), *then))
+/** "[Do] unless you pay {E}" (CR 118.12a) */
+fun unlessYouPayEnergy(amount: Int, vararg steps: Step): Array<Step> = arrayOf(
+    Step.Pay(cost(payEnergy(amount)), payer = Players.You, bind = "paid"), ifThen(Condition.Not(Condition.Did("paid")), *steps))
+/** "this creature or another <filter>" as a trigger subject */
+val isSelf: ObjectFilter = ObjectFilter.Is(Objects.Self)

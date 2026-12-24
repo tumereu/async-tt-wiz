@@ -309,7 +309,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
             preview = coordinator.preview
         }) }
     val presenceDot = rememberPresenceDot(runtime.opponentPresence)
-    // D2 (SYS-041): the table pans past an open Automatum panel by its height
+    // D2 (SYS-041): the table pans past an open Automatum panel by its height; TBL-250: which also shrinks the battlefields' window
     val dockedPanels = remember(coordinator) { DockedPanels().also { panels -> coordinator.panelInset = { panels.height } } }
     val computedBoard = rememberComputedBoard(play, accountId)
     // STK-220 (faults HY55HQ, EXFKFB): every Inspect on the table names the players, the other zones' chip's popup too, not only
@@ -409,7 +409,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
         // ZON-079 (owner playtest 2026-11-04 #9): raising or lowering a hand card, opening or closing a battlefield group
         // (TBL-122), a source joining or leaving a payment's pile (STK-024) and the desktop hand card the mouse is on rising
         // (WEB-015) are the only layout changes that animate, at the card move speed; any other layout change (camera, panels)
-        // or a new size jumps ([LaidBefore])
+        // or a new size jumps ([LaidBefore]; SYS-212: but a board coming while the table pans by itself still animates)
         val currentSceneNow by rememberUpdatedState(sceneNow)
         val laidBefore = remember(animation) { LaidBefore(Snapshot.withoutReadObservation { sceneNow.value }) }
         // CMB-001 (owner playtest 2026-11-16): whether the scene animated to last had the combat band open, for the log of
@@ -419,7 +419,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
         val drawnBefore = remember(animation) { arrayOf(targetScene) }
         LaunchedEffect(animation, play.nodeId, runtime.sceneVersion) {
             snapshotFlow { currentSceneNow.value }
-                .map { now -> laidBefore.next(now) }
+                .map { now -> laidBefore.next(now, glided = now.laid.camera == coordinator.glidedTo) }
                 .distinctUntilChangedBy { it.now.scene.animationTargets }
                 .collectLatest { step ->
                     val target = step.now.scene
@@ -532,7 +532,7 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
                 CustomAccessibilityAction("Pan right") { coordinator.panBy(84f, 0f); true },
                 CustomAccessibilityAction("Pan up") { coordinator.panBy(0f, -84f); true },
                 CustomAccessibilityAction("Pan down") { coordinator.panBy(0f, 84f); true },
-                 CustomAccessibilityAction("Fit table") { scene.world?.fit()?.let { layout = layout.copy(camera = it) }; true }
+                 CustomAccessibilityAction("Fit table") { coordinator.fit(); clockEpoch++; true }
             ) + scene.viewports.filter { it.maxScrollY > 0 }.flatMap { p -> listOf(
                 CustomAccessibilityAction("Scroll docks up") { layout = layout.copy(scrollY = layout.scrollY + (p.id to (p.scrollY - 68f).coerceAtLeast(0f))); true },
                 CustomAccessibilityAction("Scroll docks down") { layout = layout.copy(scrollY = layout.scrollY + (p.id to (p.scrollY + 68f).coerceAtMost(p.maxScrollY))); true }
@@ -747,6 +747,10 @@ fun TableSurface(game: GameSummary, play: TableBoard, accountId: String, landsca
             if (toolkit != null && !runtime.reviewing) PaymentCornerChips(toolkit, scene, chipAreas) { item -> rendered.value.items[item.id]?.bounds ?: item.bounds }
             // STK-047 (owner 2026-11-11, which pick is which): what each picked card is for, at its other corner
             if (toolkit != null && !runtime.reviewing) PickRoleChips(toolkit, play, scene, chipAreas) { item -> rendered.value.items[item.id]?.bounds ?: item.bounds }
+            // TBL-250, SYS-212 (owner, 2026-12-24): the open choice's cards out of view: the glow at the window's borders toward them, and
+            // the table's own pans to them ("Pan to show choices")
+            if (toolkit != null) ChoicesInView(toolkit, play, sceneNow, dockedPanels, coordinator, runtime.reviewing, landscape,
+                DEFAULT_CARD_MOVE_SPEED * moveMultiplier, flying = { progress.isRunning })
             // LOB-136, LOB-137 (owner, 2026-11-08): chat messages as speech bubbles at the life squares, over what lies there;
             // last here, so a tap on the other player's takes that tap from the table and its chips
             runtime.chatBubbles?.let { ChatBubblesOverlay(scene, accountId, it, tableWidth, tableHeight) }
@@ -940,15 +944,18 @@ class LaidScene(val scene: TableScene, val laid: TableLayoutState, val size: Pai
 class SceneStep(val now: LaidScene, val navigation: Boolean, val raiseOnly: Boolean, val cameraOnly: Boolean)
 
 /** The scene laid out before ([next] compares each with it, as the table's layout changes). */
-private class LaidBefore(private var before: LaidScene) {
-    fun next(now: LaidScene): SceneStep {
+internal class LaidBefore(private var before: LaidScene) {
+    /** [glided]: the table's own pan left the camera [now] has (SYS-212): alone it jumps as any camera change, but a new board (or
+     * another layout change) in the same step animates as it would without it, never drawn at once for a pan nobody made. */
+    fun next(now: LaidScene, glided: Boolean = false): SceneStep {
         val was = before
         before = now
-        val raiseOnly = was.laid != now.laid &&
-            was.laid.copy(raised = now.laid.raised, expandedGroup = now.laid.expandedGroup, paying = now.laid.paying,
-                hovered = now.laid.hovered) == now.laid
-        val navigation = was.laid != now.laid && !raiseOnly || was.size != now.size
         val cameraOnly = was.inputs === now.inputs && was.size == now.size && was.laid.copy(camera = now.laid.camera) == now.laid
+        val laid = if (glided && !cameraOnly) was.laid.copy(camera = now.laid.camera) else was.laid
+        val raiseOnly = laid != now.laid &&
+            laid.copy(raised = now.laid.raised, expandedGroup = now.laid.expandedGroup, paying = now.laid.paying,
+                hovered = now.laid.hovered) == now.laid
+        val navigation = laid != now.laid && !raiseOnly || was.size != now.size
         return SceneStep(now, navigation, raiseOnly, cameraOnly)
     }
 }

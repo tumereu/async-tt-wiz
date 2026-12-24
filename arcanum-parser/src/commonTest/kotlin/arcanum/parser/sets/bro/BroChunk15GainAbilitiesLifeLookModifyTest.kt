@@ -95,7 +95,7 @@ class BroChunk15GainAbilitiesLifeLookModifyTest {
     ) parsesTo abilities(
         triggered(entersSelf, gainLife(4)),
         Ability.Static(listOf(Mechanic.Replacement(
-            EventPattern.Discard(ObjectFilter.Is(Objects.Self), PlayerFilter.You, causedBy = ObjectFilter.ControlledBy(PlayerFilter.Opponent)),
+            EventPattern.Discard(ObjectFilter.Is(Objects.Self), PlayerFilter.You, causedBy = ObjectFilter.ControlledBy(PlayerFilter.Opponent), to = Zone.Graveyard),
             modify = listOf(Modification.ChangeDestination(Destination(Zone.Battlefield))))),
             affects = Affected.Objects(Objects.Self), functionsIn = listOf(Zone.Hand)),
     )

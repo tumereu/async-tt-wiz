@@ -43,6 +43,11 @@ class CostFallsAfterChoiceOptionsTest {
     private val troll = Cards.invent("Falls Bridge Troll", "{4}{G}", "Creature — Troll",
         "Assist (Another player can pay up to {4} of this spell's cost.)", "4/4")
     private val signet = Cards.invent("Falls Signet", "{2}", "Artifact", "{1}, {T}: Add {W}{U}.")
+    private val procession = Cards.invent("Falls Procession of Light", "{X}{W}", "Instant",
+        "As an additional cost to cast this spell, you may exile any number of white cards from your hand. This spell costs {2} less to cast for each card exiled this way.\n" +
+            "Exile target artifact, creature, or enchantment with mana value X or less.")
+    private val squire = Cards.invent("Falls Pale Squire", "{1}{W}", "Creature — Human", "", "1/1")
+    private val squire2 = Cards.invent("Falls Pale Page", "{1}{W}", "Creature — Human", "", "1/1")
 
     private fun Scenario.casts(player: ScenarioPlayer) =
         Engine.options(state, player.id).filterIsInstance<Input.Cast>().map { nameOf(state.objOrThrow(it.card)) }
@@ -281,4 +286,41 @@ class CostFallsAfterChoiceOptionsTest {
         assertEquals(listOf(ox), offeredTargets())
     }
 
+
+    // CR 601.2b, 601.2f (prod 2026-12-24, play 87f7ade3: the app froze at each Resolve): tapped out, the Procession can't be cast at any X.
+    // The reduction counts the cards its own cost exiles from the hand, so it is at most {2} for each card there: proof at X = 0, not a
+    // search of every X and target on each look at the hand
+    @Test
+    fun aSpellReducedByTheCardsItsCostExilesIsDeniedTappedOutWithoutTryingEveryX() = scenario {
+        alice.hand(procession, growth)
+        bob.battlefield(ox, bear)
+        bob.battlefield(blade)
+        var layers = 0
+        arcanum.engine.EngineProbes.layersWorkedOut = { layers++ }
+        try {
+            assertFalse(procession in casts(alice))
+            assertTrue(arcanum.engine.Host.passCheck(state, alice.id).asSet, "nothing for her to do but pass")
+        } finally {
+            arcanum.engine.EngineProbes.layersWorkedOut = null
+        }
+        assertTrue(layers < 20, "the layers worked out $layers times")
+    }
+
+    // CR 601.2b, 601.2f, 118.7: two white cards exiled take {4} off: with one Plains it is cast at X = 3 on the Ox
+    @Test
+    fun theSameSpellIsListedWhenTheWhiteCardsItCanExilePayForX() = scenario {
+        alice.battlefield("Plains")
+        alice.hand(procession, squire, squire2)
+        bob.battlefield(ox)
+        assertTrue(procession in casts(alice))
+    }
+
+    // CR 601.2b, 601.2f: one white card takes only {2} off: X = 3 costs {1}{W}, more than one Plains
+    @Test
+    fun theSameSpellIsNotListedWhenTooFewCardsCanBeExiled() = scenario {
+        alice.battlefield("Plains")
+        alice.hand(procession, squire)
+        bob.battlefield(ox)
+        assertFalse(procession in casts(alice))
+    }
 }

@@ -35,6 +35,7 @@ class TableToolkitController(val viewer: String, private val state: () -> TableB
         automatumWork, tokenArt = tokenArt, shake = { card, why -> shake(card, why) }, engineSend = engine?.let { e -> e::send },
         revealing = { revealing() }, takeBacks = { engine?.takeBacks() ?: 0L }, lastTakeBack = { engine?.lastTakeBack().orEmpty() },
         rewinds = { engine?.rewinds() ?: 0L },
+        quick = { engine?.quick() == true },
         // The cast's flow session runs beside the game's device (the browser's engine worker), else here
         port = TableCastPort(LocalCastPort(viewer) { w, d -> automatumWork.run(w, d) }) { (engine as? EngineTableRoutes)?.engine })
     /** Priority, responding, resolution and triggers through Automatum (I2b): shared flows; while one waits for an

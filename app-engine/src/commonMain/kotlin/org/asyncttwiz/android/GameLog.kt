@@ -73,7 +73,7 @@ class GameLog(gameId: String, private val me: PlayerId) {
             is Decision.ChooseOption -> "${d.options}" + d.piles?.let { piles -> " piles " +
                 "${piles.first.map { if (d.player == me) "${name(state, it)} ($it)" else "$it" }} / " +
                 if (piles.secondFaceDown) "face down ${piles.second}" else "${piles.second.map { if (d.player == me) "${name(state, it)} ($it)" else "$it" }}" }.orEmpty() +
-                // STK-283: the ways to pay that can't be paid now
+                // STK-284: the ways to pay that can't be paid now
                 if (d.unpayable.isEmpty()) "" else ", can't be paid now: ${d.unpayable}"
             else -> ""
         }

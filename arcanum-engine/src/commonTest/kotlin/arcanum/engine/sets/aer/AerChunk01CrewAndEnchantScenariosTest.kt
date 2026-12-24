@@ -59,6 +59,12 @@ class AerChunk01CrewAndEnchantScenariosTest {
         You may remove a loyalty counter from a planeswalker you control rather than pay this Equipment's equip cost.
         Equip {3} ({3}: Attach to target creature you control. Equip only as a sorcery.)
     """)
+    private val bargain = Cards.invent("Aer Oathbound Bargain", "{1}{U}", "Sorcery", """
+        As an additional cost to cast this spell, remove a loyalty counter from a planeswalker you control or pay {2}.
+        Draw two cards.
+    """)
+    private val reading = Cards.invent("Aer Free Reading", "{U}", "Sorcery",
+        "You may cast an instant or sorcery spell with mana value 3 or less from your hand without paying its mana cost.")
     private val grinder = Cards.invent("Heavywheel Grinder", "{4}", "Artifact — Vehicle", crew(3), "6/6")
     private val rivalGrinder = Cards.invent("Aer01 Rival Grinder", "{4}", "Artifact — Vehicle", crew(3), "6/6")
 
@@ -369,6 +375,29 @@ class AerChunk01CrewAndEnchantScenariosTest {
         alice.battlefield("Plains", "Plains")
         alice.activates(harness)
         assertEquals(emptyList(), decision<Decision.ChooseOption>().unpayable)
+    }
+
+    /** A spell's own cost that a loyalty counter can pay asks the same way, here of a spell cast while another resolves: Alice has no mana left for
+     * the {2}, and the counter isn't taken for her. */
+    // CR 118.8, 601.2b, 608.2g
+    @Test
+    fun aSpellsCostAsksForTheCounterToo() = scenario {
+        alice.battlefield("Island")
+        alice.battlefield(hearthWarden, counters = listOf(loyalty to 3))
+        alice.hand(reading, bargain)
+        alice.library("Plains", "Plains")
+        alice.casts(reading)
+        playOut(bargain)
+        val asked = decision<Decision.ChooseOption>()
+        assertEquals(listOf(COUNTER, "Pay {2}"), asked.options)
+        assertEquals(listOf("Pay {2}"), asked.unpayable)
+        assertEquals(listOf(Answer.Option(COUNTER)), Engine.options(state, alice.id).filterIsInstance<Input.Answer>().map { it.answer })
+        playOut(options = listOf(COUNTER))
+        expect {
+            hearthWarden.counters(loyalty) shouldBe 2
+            alice.hand.size shouldBe 2
+            alice.graveyard has bargain
+        }
     }
 
     /** An optional extra cost with a total to reach is judged the same way: with power 1, teamwork 3 can't be paid, and the question says so. */

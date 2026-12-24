@@ -328,9 +328,11 @@ internal object Actions {
     /**
      * cr 04: [m] as far as the face [o] would enter the battlefield with allows it: a card that isn't double-faced isn't put there transformed
      * (CR 712.11a; a meld card isn't one, CR 713.1), and none enters face up as an instant or sorcery (CR 304.4, 307.4, 712.11b). It stays where
-     * it is (null); one on the Stack is put into its owner's graveyard instead.
+     * it is (null); one on the Stack is put into its owner's graveyard instead. reaudit cr 13: nor does a conspiracy card leave the command zone
+     * or come into the game (CR 315.3, [arcanum.engine.conspiracy.Conspiracies.staysPut]).
      */
     private fun faceEntering(m: PlannedMove, o: GameObject): PlannedMove? {
+        if (arcanum.engine.conspiracy.Conspiracies.staysPut(o, m.to)) return null
         if (m.to != Zone.Battlefield || m.faceDown) return m
         val back = backUp(o, m)
         val face = o.definition.faces.getOrNull(if (back) 1 else o.face)
@@ -1634,6 +1636,14 @@ internal object Actions {
         var stamp = all.maxOf { it.timestamp }
         prepared.forEach { p -> p?.tokens.orEmpty().forEach { t -> p!!.forms[t.id]?.let { form -> stamp += 1
             act.record(Change.EffectAdded(formEffect("E$stamp", form, t.id, t.controller ?: t.owner, stamp, act))) } } }
+        // reaudit cr 13, CR 111.13, 400.7a, 110.2b: a copy of a permanent spell becoming a token: what effects of resolved spells and abilities
+        // changed of the copy, or the control they gave of it, goes on applying to the token, as it enters
+        if (fromSpellCopy != null) cause.item?.id?.takeIf { it is ObjectId.StackItem }?.let { copy ->
+            val token = all.singleOrNull()?.id ?: return@let
+            act.state.effects.values.filter { it.locked?.contains(copy) == true }.forEach { e ->
+                act.record(Change.EffectUpdated(e, e.copy(locked = e.locked.orEmpty() + token)))
+            }
+        }
         act.record(Change.Created(all.mapIndexed { i, o -> Placed(o, start + i) },
             if (fromSpellCopy != null) listOf(Meaning.Resolved, Meaning.Entered) else listOf(Meaning.TokenCreated, Meaning.Entered)))
         prepared.forEach { p ->

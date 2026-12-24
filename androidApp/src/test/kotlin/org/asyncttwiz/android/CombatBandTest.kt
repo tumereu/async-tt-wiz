@@ -7,11 +7,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -24,10 +29,14 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
 import arcanum.api.TurnStep
 import arcanum.engine.Engine
+import arcanum.engine.decision.Answer
+import arcanum.engine.decision.Decision
 import arcanum.engine.input.Block
 import arcanum.engine.input.Input
 import arcanum.engine.state.ObjectId
+import arcanum.engine.state.TargetRef
 import org.asyncttwiz.protocol.CombatRole
+import org.asyncttwiz.protocol.MtgRef
 import org.asyncttwiz.protocol.PlayZone
 import org.asyncttwiz.protocol.TurnPosition
 import org.asyncttwiz.protocol.game.GameDevice
@@ -56,7 +65,7 @@ import kotlin.test.assertTrue
 @Config(sdk = [35], qualifiers = "w412dp-h892dp-port-mdpi")
 class CombatBandTest {
     @get:Rule val compose = createComposeRule()
-    private val k = EngineTableKit()
+    private var k = EngineTableKit()
 
     @After fun forget() = AutomatumBoards.reset()
 
@@ -157,6 +166,7 @@ class CombatBandTest {
         k.tap(k.item(blocker, viewer = k.f.b), k.bobToolkit, k.f.b)
         compose.waitForIdle()
         compose.onAllNodes(hasTestTag(COMBAT_SLOT_TAG) and hasStateDescription("may go here"), useUnmergedTree = true).assertCountEquals(3)
+        assertTrue(framed(blocker, k.f.b), "his Cub framed where it stands")
         captureShot("$SCREENSHOTS/combat-band/blocker-slots-selected.png",
             "Bob tapped his Ember Cub to place it: it is framed violet, the three attackers it may block glow violet and their dashed slots are brighter.")
         val slot = k.scene(k.f.b).combatSlots.first { it.role == CombatRole.BLOCKER }
@@ -165,6 +175,146 @@ class CombatBandTest {
         compose.waitForIdle()
         assertEquals(1, k.bob.device.model.table.blockDraft.orEmpty().size, "the block staged")
         assertEquals(2, k.scene(k.f.b).combatSlots.count { it.role == CombatRole.BLOCKER }, "the filled slot gone")
+    }
+
+    /** Whether [card]'s battlefield card on [viewer]'s table has the picked blocker's violet frame: the pixel in the middle of it, 2 dp out
+     * from the card's left edge. */
+    private fun framed(card: String, viewer: String): Boolean {
+        val b = k.item(card, viewer = viewer).bounds
+        val pixel = compose.onNodeWithContentDescription("Shared table").captureToImage().toPixelMap()[(b.x - 2f).toInt(), b.center.y.toInt()]
+        fun near(a: Float, b: Float) = kotlin.math.abs(a - b) < .04f
+        return near(pixel.red, AutomatumViolet.red) && near(pixel.green, AutomatumViolet.green) && near(pixel.blue, AutomatumViolet.blue)
+    }
+
+    // CMB-034, CMB-032, CMB-071 (independent review, 2026-12-24: only the copies on the band were framed): the creature picked as the blocker to place
+    // is framed in violet where it stands, of a stack of two its topmost one and not the other; tapped again it no longer is
+    @Test fun theCreaturePickedToBlockWithIsFramedWhereItStands() {
+        val pup = EngineGameFixture.Choices.PUP
+        k = EngineTableKit(EngineCombatScenario(EngineGameFixture(creatures = true, bobCards = listOf(pup, "Mountain"))))
+        k.bobMain = { s ->
+            val card = k.scenario.cards(s, k.other, s.player(k.other).hand, pup).firstOrNull()
+            if (card == null || k.scenario.cards(s, k.other, s.battlefield, pup).size >= 2) false
+            else { k.bob.send(k.scenario.cast(s, k.other, Input.Cast(k.other, card))); true }
+        }
+        val attacker = k.toReadyCub()
+        k.bobMain = null
+        k.toAttacks()
+        k.toolkit.combat.show(k.alice.play(), AutomatumBoards.combat(k.alice.play()))
+        attackWith(attacker)
+        val stack = k.scene(k.f.b).battlefieldGroups.single { g -> k.field(pup, k.other).map(k::atw).any { it in g.members } }
+        assertEquals(2, stack.members.size, "his two Pups in one stack")
+        val (under, top) = stack.members
+        render(k.f.b)
+        assertFalse(framed(top, k.f.b) || framed(under, k.f.b), "nothing picked yet")
+        tapAsTheTable(k.item(under, viewer = k.f.b), k.bobToolkit, k.f.b)
+        compose.waitForIdle()
+        assertEquals(top, k.bobToolkit.combat.selected, "a tap on the stack picks its topmost Pup")
+        assertTrue(framed(top, k.f.b), "the picked Pup framed")
+        assertFalse(framed(under, k.f.b), "the other Pup isn't")
+        tapAsTheTable(k.item(top, viewer = k.f.b), k.bobToolkit, k.f.b)
+        compose.waitForIdle()
+        assertNull(k.bobToolkit.combat.selected, "tapped again: no longer picked")
+        assertFalse(framed(top, k.f.b))
+    }
+
+    /** A finger's tap on [item] of [viewer]'s table, dispatched as the table's surface dispatches it: a battlefield card's tap is its
+     * group's ([TableToolkitController.tap]). */
+    private fun tapAsTheTable(item: TableItem, by: TableToolkitController, viewer: String) {
+        lateinit var owner: TableGestureCoordinator
+        owner = TableGestureCoordinator({ intent ->
+            if (intent is TableIntent.Actions) owner.actionItem?.let { by.tap(owner.capturedActions ?: intent, it, k.scene(viewer)) }
+        })
+        owner.update(k.scene(viewer), true)
+        owner.down(item.bounds.center, 0); owner.up(item.bounds.center, 40); owner.tick(1_000)
+    }
+
+    // STK-034, CMB-094, CMB-093, CMB-033, CR 510.1c–d (independent review, 2026-12-24: the panel never opened): Alice divides her Cub's damage
+    // between two blockers, one of which also blocks her other Cub: meanwhile Bob may give that blocker's division, in the panel attached to
+    // the band. Ready gives it, Withdraw takes it back, the eye hides the panel with what is divided kept; when it comes up it is applied
+    // without asking him
+    @Test fun aDivisionStillToComeIsGivenWhileTheOtherPlayerDivides() {
+        val pup = EngineGameFixture.Choices.PUP
+        val twinguard = EngineGameFixture.Choices.TWINGUARD
+        k = EngineTableKit(EngineCombatScenario(EngineGameFixture(creatures = true, bobCards = listOf(pup, twinguard, "Mountain"))))
+        k.bobMain = { s ->
+            val card = listOf(pup, twinguard).filter { k.scenario.cards(s, k.other, s.battlefield, it).isEmpty() }
+                .firstNotNullOfOrNull { k.scenario.cards(s, k.other, s.player(k.other).hand, it).firstOrNull() }
+            if (card != null) k.bob.send(k.scenario.cast(s, k.other, Input.Cast(k.other, card)))
+            card != null
+        }
+        k.toReadyCub()
+        k.castCub()
+        assertTrue(k.toolkit.automatumStep(TableActionIntent.End(k.scope)), "End turn")
+        k.playOn("Alice's Main 1 with two ready Cubs") { k.aliceMain() && k.scenario.creatures(k.state(), k.me, ready = true).size == 2 }
+        k.bobMain = null
+        k.toAttacks()
+        val (first, second) = k.field("Ember Cub")
+        assertTrue(k.toolkit.stage(k.alice.play(), listOf(first, second).map(k::atw), null), "both staged")
+        k.settle()
+        assertTrue(k.toolkit.automatumStep(TableActionIntent.Next(k.scope)), "Attack (2)")
+        k.playOn("Bob declaring blockers", bobActs = false) {
+            Engine.options(k.bob.device.model.engine, k.other, org.asyncttwiz.protocol.game.EnginePreferences.of(k.bob.device.model.engine)).any { it is Input.DeclareBlockers }
+        }
+        val guard = k.field(twinguard, k.other).single()
+        k.bob.send(listOf(Input.DeclareBlockers(k.other, listOf(Block(guard, first), Block(k.field(pup, k.other).single(), first), Block(guard, second)))))
+        k.playOn("Alice dividing her Cub's damage") {
+            if (k.alice.device.status == GameDevice.Status.YourMove && k.state().pending == null && k.state().priority.holder == k.me)
+                k.toolkit.automatumStep(TableActionIntent.Next(k.scope))
+            k.state().pending?.decision is Decision.Divide && k.bob.device.status is GameDevice.Status.Waiting
+        }
+        val dividing = assertIs<Decision.Divide>(k.state().pending?.decision)
+        assertEquals(k.me to first, dividing.player to dividing.source, "Alice divides first")
+        fun bobsTable() { k.settle(bobActs = false); k.bobToolkit.combat.show(k.bob.play(), AutomatumBoards.combat(k.bob.play())); show(k.f.b) }
+        fun given() = k.bob.device.model.table.earlyAnswers.values.toList()
+        fun shares() = assertIs<Answer.Division>(given().single().answer).shares.associate { (it.target as TargetRef.Object).id to it.amount }
+        fun panel() = compose.onAllNodesWithContentDescription("Early division")
+        bobsTable()
+        panel().assertCountEquals(1)
+        compose.onNodeWithText("Ready").assertIsEnabled()
+        compose.onAllNodesWithText("Withdraw").assertCountEquals(0)
+        captureShot("$SCREENSHOTS/combat-band/early-division.png",
+            "Bob's phone: his Ember Twinguard blocks both of Alice's attacking Cubs and she is dividing her first Cub's damage between his two blockers, so his own division, which comes next, is offered already in a panel attached to the band: both damage to the second Cub suggested (his Ash Pup's 1 is enough for the first), Ready to give it.")
+        // Both to the first Cub instead; the eye hides the panel and what is divided is still there after
+        val early = assertNotNull(k.bobToolkit.combat.earlyFor(k.bob.play(), k.f.b, k.f.a, newest = true))
+        val at = early.among.indexOf(MtgRef.Card(k.atw(first), (first as ObjectId.Card).zoneChanges))
+        assertEquals(2, early.suggested[early.among[1 - at]], "both to the second: ${early.suggested}")
+        repeat(2) { compose.onAllNodesWithContentDescription("One less")[1 - at].performClick(); compose.waitForIdle() }
+        compose.onNodeWithText("Ready").assertIsNotEnabled()
+        repeat(2) { compose.onAllNodesWithContentDescription("One more")[at].performClick(); compose.waitForIdle() }
+        compose.onNodeWithContentDescription("Hide early division").performClick()
+        compose.waitForIdle()
+        panel().assertCountEquals(0)
+        compose.onAllNodesWithText("Ready").assertCountEquals(0)
+        compose.onNodeWithContentDescription("Show early division").performClick()
+        compose.waitForIdle()
+        fun top(row: String) = compose.onNodeWithContentDescription(row).fetchSemanticsNode().boundsInRoot.top
+        assertEquals(at == 0, top("Ember Cub: 2") < top("Ember Cub: 0"), "both still on the first Cub")
+        // Ready gives it, Withdraw takes it back
+        compose.onNodeWithText("Ready").assertIsEnabled().performClick()
+        bobsTable()
+        val answer = given().single()
+        assertEquals(k.other, answer.player)
+        assertTrue(answer.key.endsWith(":$guard"), "for his Twinguard: ${answer.key}")
+        assertEquals(mapOf(first to 2, second to 0), shares())
+        compose.onNodeWithText("Ready: applied when your division comes up.").assertExists()
+        compose.onNodeWithText("Ready").assertIsNotEnabled()
+        compose.onNodeWithText("Withdraw").assertIsEnabled().performClick()
+        bobsTable()
+        assertEquals(emptyList(), given(), "withdrawn")
+        compose.onAllNodesWithText("Withdraw").assertCountEquals(0)
+        // Withdrawn, the panel starts from the suggestion again
+        repeat(2) { compose.onAllNodesWithContentDescription("One less")[1 - at].performClick(); compose.waitForIdle() }
+        repeat(2) { compose.onAllNodesWithContentDescription("One more")[at].performClick(); compose.waitForIdle() }
+        compose.onNodeWithText("Ready").performClick()
+        bobsTable()
+        assertEquals(mapOf(first to 2, second to 0), shares(), "given again")
+        assertEquals(given(), k.alice.device.model.table.earlyAnswers.values.toList(), "her phone has it too")
+        // Alice answers: his division is made as he gave it, so her second Cub isn't dealt any damage
+        k.alice.send(listOf(Input.Answer(dividing.id, Answer.Division(dividing.suggested))))
+        k.playOn("the combat damage") { k.state().pending == null && k.state().turn.step != TurnStep.DeclareBlockers }
+        assertEquals(listOf(second), k.field("Ember Cub"), "her second Cub survives")
+        bobsTable()
+        panel().assertCountEquals(0)
     }
 
     // CMB-034, CMB-077, CMB-007 (owner, 2026-11-08): the slots with several attackers in landscape
@@ -913,8 +1063,18 @@ class CombatBandTest {
         val lane = k.scene(k.f.b).combatLabels.single { it.cardId == null }
         val life = lane.value.toInt()
         compose.onNodeWithContentDescription("${bobName()} would go from $life to ${life - 2}").assertExists()
+        // CMB-061 (independent review and owner, 2026-12-24: a red "−2" hung off his life square too): only his chip says it
+        compose.onAllNodesWithContentDescription("Life would change by", substring = true).assertCountEquals(0)
         captureShot("$SCREENSHOTS/combat-band/chip-preview.png",
-            "Bob declares blockers with none placed yet: his target chip at the bottom of the band, mirrored for him, reads his name and $life → ${life - 2} in red, what Alice's unblocked Ember Cub would do to his life.")
+            "Bob declares blockers with none placed yet: his target chip at the bottom of the band, mirrored for him, reads his name and $life → ${life - 2} in red, what Alice's unblocked Ember Cub would do to his life; his life square says nothing of it.")
+        // Alice has no chip on the band: life the preview has her gain (or lose) is still said on her life square
+        val shown = AutomatumBoards.combat(k.bob.play())
+        for (change in listOf(3, -1)) {
+            compose.runOnIdle { k.bobToolkit.combat.show(k.bob.play(), shown.copy(preview = requireNotNull(shown.preview).copy(life = mapOf(k.f.a to change, k.f.b to -2)))) }
+            compose.waitForIdle()
+            compose.onNodeWithContentDescription("Life would change by $change").assertExists()
+            compose.onNodeWithContentDescription("Life would change by -2").assertDoesNotExist()
+        }
     }
 
     // CMB-102 (problem report EZZ6PF; the preview made here to depend on a choice: an attack trigger's target): while Bob declares
@@ -1000,10 +1160,12 @@ class CombatBandTest {
         compose.waitForIdle()
     }
 
-    // CMB-035, CMB-065 (owner notes 2026-11-14): zoomed all the way out, Alice's attacking Cub on the battlefield still carries its
-    // "attacking" chip, its text scaled down with the card, and no chip says whom it attacks or deals damage to (its lane does)
-    @Test fun combatChipsStayAtAnyZoomAndNoneNamesTheTarget() {
+    // CMB-035 (owner, 2026-12-24: every card in combat carried "attacking" or "blocking"): Bob's Cub blocks Alice's attacking one, his table
+    // zoomed all the way out: no card on the battlefields says that it attacks or blocks, and no chip whom she attacks or deals damage
+    // to: the band shows it
+    @Test fun noChipSaysThatACardAttacksOrBlocks() {
         val attacker = aliceDeclaring()
+        val blocker = k.atw(k.field("Ember Cub", k.other).single())
         k.tap(k.item(attacker))
         k.settle()
         assertTrue(k.toolkit.automatumStep(TableActionIntent.Next(k.scope)), "Attack (1)")
@@ -1011,44 +1173,18 @@ class CombatBandTest {
             Engine.options(k.bob.device.model.engine, k.other, org.asyncttwiz.protocol.game.EnginePreferences.of(k.bob.device.model.engine)).any { it is Input.DeclareBlockers }
         }
         k.bobToolkit.combat.show(k.bob.play(), AutomatumBoards.combat(k.bob.play()))
+        k.tap(k.item(blocker, viewer = k.f.b), k.bobToolkit, k.f.b)
+        k.settle(bobActs = false)
+        k.tap(k.scene(k.f.b).items.first { it.viewport == "combat" && it.sourceId == attacker }, k.bobToolkit, k.f.b)
+        k.settle(bobActs = false)
         k.bobToolkit.layoutState.value = k.bobToolkit.layoutState.value.copy(camera = TableCamera(zoom = TablePresentation.MIN_ZOOM))
         render(k.f.b)
-        val card = k.scene(k.f.b).items.first { it.sourceId == attacker && it.zone == org.asyncttwiz.protocol.PlayZone.BATTLEFIELD &&
-            it.viewport != "combat" && !it.projection }
-        assertTrue(card.bounds.width < 44f, "a small card at this zoom: ${card.bounds.width}")
-        compose.onAllNodesWithContentDescription("attacking").assertCountEquals(1)
+        val copies = k.scene(k.f.b).items.filter { it.viewport == "combat" && it.kind == TableItemKind.CARD }.mapNotNull { it.sourceId }
+        assertEquals(setOf(attacker, blocker), copies.toSet(), "both in the band")
+        for (words in listOf("attacking", "blocking")) compose.onAllNodesWithContentDescription(words).assertCountEquals(0)
         compose.onAllNodesWithContentDescription(" → ", substring = true).assertCountEquals(0)
         captureShot("$SCREENSHOTS/combat-band/chips-zoomed-out.png",
-            "Bob declares blockers with his table zoomed all the way out: Alice's attacking Ember Cub on her battlefield keeps its grey \"attacking\" chip, scaled down with the card, and nothing under its copy names whom it attacks.")
-    }
-
-    // CMB-065 (owner, 2026-12-17): the "attacking" chip on Alice's tapped Cub, lying sideways and so drawn wider than tall, takes its
-    // size from the card's own (untapped) width, as keyword badges do: its line as tall as on an untapped card of that size, not
-    // the larger one its drawn width would give
-    @Test fun aTappedCombatantsChipIsSizedByItsUntappedWidth() {
-        val attacker = aliceDeclaring()
-        k.tap(k.item(attacker))
-        k.settle()
-        assertTrue(k.toolkit.automatumStep(TableActionIntent.Next(k.scope)), "Attack (1)")
-        k.playOn("Bob declaring blockers", bobActs = false) {
-            Engine.options(k.bob.device.model.engine, k.other, org.asyncttwiz.protocol.game.EnginePreferences.of(k.bob.device.model.engine)).any { it is Input.DeclareBlockers }
-        }
-        k.bobToolkit.combat.show(k.bob.play(), AutomatumBoards.combat(k.bob.play()))
-        fun card() = k.scene(k.f.b).items.first { it.sourceId == attacker && it.zone == org.asyncttwiz.protocol.PlayZone.BATTLEFIELD &&
-            it.viewport != "combat" && !it.projection }
-        // Zoomed so the card is 34 dp wide untapped: smaller than full size, its chip's words still fitting
-        val camera = k.bobToolkit.layoutState.value.camera
-        val start = card().bounds.let { KeywordBadgeSize.cardWidth(it.width, it.height) }
-        k.bobToolkit.layoutState.value = k.bobToolkit.layoutState.value.copy(camera = camera.copy(zoom = camera.zoom * 34f / start))
-        render(k.f.b)
-        val card = card()
-        assertTrue(card.bounds.width > card.bounds.height, "the attacker lies tapped: ${card.bounds}")
-        val own = KeywordBadgeSize.cardWidth(card.bounds.width, card.bounds.height)
-        fun line(width: Float) = combatChipText("attacking", width) + 2f
-        assertTrue(line(card.bounds.width) - line(own) > 1f, "the drawn width would give a larger chip: ${line(card.bounds.width)}")
-        val chip = compose.onNodeWithContentDescription("attacking", useUnmergedTree = true).fetchSemanticsNode()
-        val height = chip.boundsInRoot.height / compose.density.density
-        assertEquals(line(own), height, .75f, "the chip's height on a card $own dp wide untapped")
+            "Bob declares blockers with his table zoomed all the way out, his Ember Cub blocking Alice's attacking one: neither card on the battlefields says that it attacks or blocks; the band between them shows it with both copies and the arrow.")
     }
 
     // CMB-040, CMB-083, CMB-084, CMB-049 (owner, 2026-11-05): Bob is away when Alice attacks; while she waits for his blocks her table is at
@@ -1081,6 +1217,8 @@ class CombatBandTest {
             "Alice attacks while Bob is away: waiting for his blocks her band has the defender's look: a dashed blocker slot over her Ember Cub, \"Choose blockers\" between the rows, and his creature that may block glowing red-orange.")
         k.tap(k.item(blocker))
         assertEquals(blocker, k.toolkit.combat.selected, "Bob's Cub is the blocker to place")
+        compose.waitForIdle()
+        assertTrue(framed(blocker, k.f.a), "framed where it stands, as on his own table")
         k.tap(k.item(attacker))
         assertEquals(mapOf(blocker to placed.blocks.getValue(blocker)), placed.blocks)
         assertTrue(k.alice.device.session.pending.none { it.assumed?.input is Input.DeclareBlockers }, "nothing assumed yet")
@@ -1104,8 +1242,10 @@ class CombatBandTest {
 
     /** Alice attacked with her ready Cub; Bob, with a Mountain and a Cub of his own, is declaring blockers, the combat worked
      * out on his table. Returns Alice's Cub. */
-    private fun bobDeclaringAgainstOne(): String {
-        val attacker = aliceDeclaring()
+    private fun bobDeclaringAgainstOne(): String = aliceDeclaring().also(::attackWith)
+
+    /** Alice, declaring attackers, attacks with [attacker]; Bob is declaring blockers, the combat worked out on his table. */
+    private fun attackWith(attacker: String) {
         assertTrue(k.toolkit.stage(k.alice.play(), listOf(attacker), null), "the Cub staged")
         k.settle()
         assertTrue(k.toolkit.automatumStep(TableActionIntent.Next(k.scope)), "Attack (1)")
@@ -1113,7 +1253,6 @@ class CombatBandTest {
             Engine.options(k.bob.device.model.engine, k.other, org.asyncttwiz.protocol.game.EnginePreferences.of(k.bob.device.model.engine)).any { it is Input.DeclareBlockers }
         }
         k.bobToolkit.combat.show(k.bob.play(), AutomatumBoards.combat(k.bob.play()))
-        return attacker
     }
 
     /** The cards in [zone] containers of [player] on [play]'s board. */

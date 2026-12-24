@@ -1,0 +1,1 @@
+3: Investigating several times now makes the Clues one at a time, so cards that watch for tokens or add to them see each one.

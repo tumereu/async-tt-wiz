@@ -335,7 +335,7 @@ class Chunk08BurnAndRemovalScenariosTest {
         alice.hand("Hollow Victory", "Forest")
         bob.battlefield("Elvish Hierophant")
 
-        alice.casts("Hollow Victory", target = "Elvish Hierophant", option = "Pay life")
+        alice.casts("Hollow Victory", target = "Elvish Hierophant", option = "Pay 3 life")
         allPass()
 
         expect {

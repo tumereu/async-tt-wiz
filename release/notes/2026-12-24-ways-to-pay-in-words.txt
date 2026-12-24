@@ -1,0 +1,1 @@
+2: When a cost can be paid in more than one way, each button now says what that way takes, such as "Sacrifice a creature" or "Pay 5 life".

@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 323
+    const val VERSION: Int = 327
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -441,7 +441,8 @@ object OracleParser {
             }
             // dsk chunk 07: a later paragraph of a spell that refers to its earlier targets is read with them (CR 113.3a)
             if (instead == null && parsed == null && isSpell && previous is Ability.Spell) {
-                sentences.continuation(line, previous.instructions)?.let { joined ->
+                val before = raws.last().split('\n').map { plainNumbers(dotless(REMINDER.replace(it, "").trim(), self)) }
+                sentences.continuation(line, previous.instructions, before)?.let { joined ->
                     result[result.size - 1] = previous.copy(instructions = joined)
                     raws[raws.size - 1] += "\n" + raw.trim()
                     continue
@@ -989,6 +990,8 @@ object OracleParser {
                 "Cumulative upkeep" -> Keyword.CumulativeUpkeep(cost)
                 // mh3 chunk 11: "Madness—Pay six {C}." (CR 702.35a)
                 "Madness" -> Keyword.Madness(cost)
+                // hou chunk 05: "Eternalize—{3}{U}{U}, Discard a card." (CR 702.129a): a cost that isn't only mana
+                "Eternalize" -> Keyword.Eternalize(cost)
                 else -> Keyword.Escape(cost)
             }
         }
@@ -1144,7 +1147,7 @@ object OracleParser {
     // trk chunk 06: also two words ("Affinity for artifact creatures")
     private val AFFINITY = Regex("""Affinity for (\w+(?: \w+)?)""")
     private val CAST_THIS_TURN = Regex("""(permanents|creatures) that were cast this turn""")
-    private val DASH_COST = Regex("""(Evoke|Escape|Equip|Ward|ward|Warp|Blitz|Cycling|Cumulative upkeep|Madness)—(.+?)\.?""")
+    private val DASH_COST = Regex("""(Evoke|Escape|Equip|Ward|ward|Warp|Blitz|Cycling|Cumulative upkeep|Madness|Eternalize)—(.+?)\.?""")
     // dsk chunk 06
     private val TYPECYCLING = Regex("""([A-Z][a-z]+(?: land)?)cycling (\{.+\})""")
     // hob chunk 06

@@ -125,7 +125,7 @@ class PerObjectChoicePanelTest {
         val first = name(alice, alice.device.model.engine.pending!!.about.single())
         val second = listOf(EngineGameFixture.Choices.GOAT, EngineGameFixture.Choices.ELF_BEAR).single { it != first }
         render(g, alice, g.a)
-        compose.onNodeWithText(perObjectHint(false)).assertExists()
+        compose.onNodeWithText("Answer for each card in turn. Tap a card to find it on the battlefield.").assertExists()
         compose.onNodeWithContentDescription("$first, asked now", useUnmergedTree = true).assertExists()
         compose.onNodeWithText(PER_OBJECT_LATER, useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Remember").assertDoesNotExist()

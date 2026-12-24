@@ -616,15 +616,13 @@ number	item	screenshot	catalog	decisions	sequence
 1007	Random pick border, candidate 1 of 3: amber (the one built)	engine/choice-random-1-amber.png	STK-245		Random pick border colour
 1008	Random pick border, candidate 2 of 3: teal	engine/choice-random-2-teal.png	STK-245		Random pick border colour
 1009	Random pick border, candidate 3 of 3: rose	engine/choice-random-3-rose.png	STK-245		Random pick border colour
-1010	Macro recording band with the chips of the choices	macros/recording.png	STK-246 STK-247		Macros
-1011	Macro review: steps with cards and chips, a choice worth a look outlined	macros/review.png	STK-249 STK-248	ChooseObjects	Macros
-1012	A qualifier chip opened in the review: its choices, This exact one to Any that fits	macros/chip-choices.png	STK-247 STK-248		Macros
-1013	The end of the review: rounds with − and +, Repeat ×N and Cancel	macros/review-rounds.png	STK-249		Macros
+1010	Macro recording bar: the steps counted, the latest in words, the choices with their cards and chips	macros/recording.png	STK-246 STK-271 STK-266		Macros
+1011	Macro review: steps in words with their cards and chips, the rounds and Repeat always in sight	macros/review.png	STK-249 STK-266	ChooseObjects	Macros
+1012	A chip opened in the review: every way a later round may choose	macros/chip-choices.png	STK-248 STK-266 STK-267		Macros
 1014	Own repeat ended: "Repeated 2 times"	macros/repeated.png	STK-252		Macros
-1016	Own repeat stopped: "Stopped after 0 of 10" naming the step and why, with Close	macros/stopped.png	STK-248 STK-252		Macros
-1017	Table actions → Macros: a saved macro with its cards, rounds, Repeat and Delete	macros/list.png	STK-250 TRN-010		Macros
+1016	Own repeat stopped after 2 of 10 rounds, naming the step and why, with Close	macros/stopped.png	STK-252		Macros
+1017	Table actions → Macros: a saved macro with its cards, rounds, Repeat, Review and Delete	macros/list.png	STK-250 STK-270 TRN-010		Macros
 1018	Table actions → Macros with none: how to record one	macros/list-empty.png	STK-250 TRN-010		Macros
-1019	The other player's repeat played back as one band with Skip to end, Skip 10, Stop here	macros/playback.png	HIS-279		Macros
 1020	An explore's nonland card: your reveal panel shows it while "Put it into your graveyard?" waits behind it	engine/reveal-panel-explore.png	HIS-282 HIS-110 HIS-153		Explore reveal
 1021	The other player's explore: their revealed card shows in your panel while their question still waits	engine/reveal-panel-explore-other.png	HIS-282 HIS-110 HIS-150		Explore reveal
 1022	The other player's coin flip on your table: a red chip with a coin in their field, "Bob lost"	engine/coin-flip-lost.png	TBL-249		Coin flip
@@ -672,3 +670,15 @@ number	item	screenshot	catalog	decisions	sequence
 1064	Scoreboard option B (mockup): the score bar, dark	scoreboard-options/b-dark.png	LOB-284		Scoreboard options (mockups)
 1065	Scoreboard option C (mockup): a compact pill, a dot for each game won, light	scoreboard-options/c-light.png	LOB-284		Scoreboard options (mockups)
 1066	Scoreboard option C (mockup): the compact pill, dark	scoreboard-options/c-dark.png	LOB-284		Scoreboard options (mockups)
+1072	Recording: asked which one a later round means, as the choice is made	macros/question.png	STK-247 STK-268		Macros: asked what a choice means
+1073	The same question in landscape, one of three Thopters chosen	macros/question-landscape.png	STK-247 STK-267		Macros: asked what a choice means
+1074	The same question on the desktop table	macros/question-desktop.png	STK-247 STK-267 WEB-019 WEB-032		Macros: asked what a choice means
+1075	The game asks something while recording: its panel alone, the recording bar back after it	macros/panel-while-recording.png	STK-271 STK-044		Macros: asked what a choice means
+1076	A repeat that can't begin: the review says why and marks the step	macros/cant-begin.png	STK-269 STK-249		
+1077	The other player's repeat told over the main button, with the skips	macros/other-player/told.png	HIS-279		Macros: the other player's repeat
+1078	Skip 10 rounds pressed: the same point of the 11th round	macros/other-player/skipped.png	HIS-292		Macros: the other player's repeat
+1079	Resolve pressed there: the next point of the same round	macros/other-player/resolved.png	HIS-279		Macros: the other player's repeat
+1080	Undo pressed: back where Resolve was pressed, nobody asked	macros/other-player/undone.png	HIS-294		Macros: the other player's repeat
+1081	A response there: the repeating player's bar says in which round	macros/other-player/responded.png	STK-252 HIS-279		Macros: the other player's repeat
+1082	The other player's repeat in landscape	macros/other-player/told-landscape.png	HIS-279 STK-044		Macros: the other player's repeat
+1083	The other player's repeat on the desktop table	macros/other-player/told-desktop.png	HIS-279 WEB-019		Macros: the other player's repeat

@@ -854,6 +854,170 @@ class EngineGameServiceTest {
         assertEquals(mark, codec.decodeEvent(f.revisions(f.a, start).last().engineEvent!!).macro)
     }
 
+    /** Alice's repeat of [rounds] rounds as her device makes it, each an artifact's ability activated, her pass and Bob's assumed pass
+     * ([MacroMark] on every event, the first about Bob marked so): the fixture, the event it began after and its events. */
+    private class Repeated(val f: Fixture, val alice: GameSession, val run: String, val events: List<String>, val before: List<String>)
+
+    private fun repeated(runtime: ServiceRuntime, tag: String, rounds: Int): Repeated {
+        val fountain = Cards.invent("Idle Fountain", "{0}", "Artifact", "{0}: You gain 1 life.")
+        val f = Fixture(runtime, engine = true, tag = tag, deck = List(40) { fountain })
+        val alice = f.device(f.a)
+        fun send(submission: Submission): String {
+            f.owner.execute(GameAction.Submit(submission)).let { assertEquals("accepted", it.outcome, "${submission.acts}: ${it.reason} ${it.detail}") }
+            alice.receivedShown(alice.pending.first())
+            return submission.id
+        }
+        val before = mutableListOf<String>()
+        before += send(alice.act(id(), Input.Answer(alice.model.engine.pending!!.decision.id, Answer.Option("Keep"))))
+        before += send(alice.act(id(), Input.Answer(alice.model.engine.pending!!.decision.id, Answer.Option("Keep")), assumed = true))
+        fun passes(done: (arcanum.engine.state.GameState) -> Boolean, mark: (PlayerId) -> org.asyncttwiz.protocol.game.MacroMark? = { null }) = buildList {
+            for (i in 0 until 20) {
+                val state = alice.model.engine
+                if (done(state)) return@buildList
+                val holder = state.priority.holder!!
+                val builder = alice.begin(id())
+                builder.macro = mark(holder)
+                builder.perform(Input.PassPriority(holder), assumedBy = if (holder == f.alice) null else f.alice)
+                builder.answerRandoms()
+                add(send(alice.send()))
+            }
+            fail<Unit>("not reached")
+        }
+        before += passes({ it.turn.active == f.alice && it.turn.step == arcanum.api.TurnStep.PrecombatMain && it.priority.holder == f.alice })
+        before += send(alice.act(id(), Input.Cast(f.alice, alice.model.engine.player(f.alice).hand.first())))
+        before += passes({ it.stack.isEmpty() })
+        val run = alice.tip
+        val events = (1..rounds).flatMap { round ->
+            var told = round > 1
+            val mark = { first: Boolean -> org.asyncttwiz.protocol.game.MacroMark(run, 2, rounds, round, first = first) }
+            val state = alice.model.engine
+            val gain = Engine.options(state, f.alice, org.asyncttwiz.protocol.game.EnginePreferences.of(state)).filterIsInstance<Input.Activate>().first()
+            val builder = alice.begin(id())
+            builder.macro = mark(false)
+            builder.perform(gain)
+            listOf(send(alice.send())) + passes({ it.stack.isEmpty() }) { holder -> mark(!told && holder == f.bob).also { if (holder == f.bob) told = true } }
+        }
+        assertEquals(3 * rounds, events.size, "each round the ability, her pass and his assumed one")
+        return Repeated(f, alice, run, events, before)
+    }
+
+    // HIS-294, HIS-295, HIS-279, SYS-071, TRN-058 (Macros, owner 2026-12-23): Bob, shown Alice's repeat, goes back inside it: his local head alone
+    // moves back, at once and asking nobody, and both players' devices are told so; the line, her head, whose move it is and the
+    // game's activity stay. Not to a point he hasn't been shown, not over anything that isn't the repeat's, and not while an
+    // undo request holds him
+    @Test fun `going back inside the other player's repeat moves only the own local head`() = withService { runtime ->
+        val r = repeated(runtime, "sb", rounds = 3)
+        val f = r.f
+        val b = f.b.account.accountId; val a = f.a.account.accountId
+        val head = r.events.last()
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineSeen(r.events[7])).outcome, "Bob is shown it into the third round")
+        assertEquals("stale", f.recipient.execute(GameAction.EngineStepBack(r.events[8])).reason, "a point not shown to him yet")
+        assertEquals("stale", f.recipient.execute(GameAction.EngineStepBack(id())).reason, "no event of the line")
+        val revision = f.games.head(f.a, f.game.id).summary.revision
+        fun activityAt() = runtime.transaction { c -> org.jooq.impl.DSL.using(c, org.jooq.SQLDialect.POSTGRES)
+            .fetchValue("SELECT activity_at FROM game WHERE id = ?::uuid", f.game.id).toString() }
+        val activity = activityAt()
+        val before = f.snapshot(f.a)
+        val work = f.games.engineGames.seatsWorkedOut.get()
+        checkSkipped = true
+        try {
+            // To before Bob's assumed pass of the second round
+            assertEquals("accepted", f.recipient.execute(GameAction.EngineStepBack(r.events[4])).outcome)
+        } finally { checkSkipped = false }
+        assertEquals(work + 1, f.games.engineGames.seatsWorkedOut.get(), "only his own seat is worked out")
+        val after = f.snapshot(f.a)
+        assertEquals(mapOf(a to before.localHeads[a], b to r.events[4]), after.localHeads)
+        assertEquals(head, after.headId, "the line stays")
+        assertEquals(before.lines to null, after.lines to after.rewindRequest, "no new line, nobody asked")
+        assertEquals(a to a, f.attention(f.a) to f.attention(f.b), "Alice's move still")
+        assertEquals(activity, activityAt(), "no activity of the game's")
+        val told = f.revisions(f.a, revision).single()
+        assertNull(told.engineEvent)
+        assertEquals(b, told.engine!!.steppedBack)
+        assertEquals(r.events[4], told.engine!!.localHeads[b])
+        assertTrue(told.engine!!.events.isEmpty() && told.engine!!.target == null, "nothing taken back")
+        // Shown again, back to where the repeat began, but over nothing of before it
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineSeen(head)).outcome)
+        assertNull(f.revisions(f.a, revision).last().engine!!.steppedBack)
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineStepBack(r.run)).outcome)
+        assertEquals("inapplicable", f.recipient.execute(GameAction.EngineStepBack(r.before.first())).reason)
+        assertEquals(r.run, f.snapshot().localHeads[b])
+        assertEquals("inapplicable", f.owner.execute(GameAction.EngineStepBack(r.events[4])).reason, "her own repeat goes by the undo rules")
+        // His own pass there is the one she assumed: the line stays, and he is past it
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineSeen(r.events[4])).outcome)
+        val pass = Submission(id(), r.events[4], listOf(Act.Perform(Input.PassPriority(f.bob))))
+        assertEquals("accepted", f.recipient.execute(GameAction.Submit(pass)).outcome)
+        assertEquals(r.events[5] to head, f.snapshot().let { it.localHeads[b] to it.headId })
+    }
+
+    // HIS-294 (Macros, owner 2026-12-23): a report another device of Bob's made before it heard that he went back doesn't take him forward again; one made from where he
+    // went back to does, and so does one from a device that knew only an earlier place
+    @Test fun `a report from before a step back does not undo it`() = withService { runtime ->
+        val r = repeated(runtime, "so", rounds = 3)
+        val f = r.f
+        val b = f.b.account.accountId
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineSeen(r.events[7])).outcome)
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineStepBack(r.events[4])).outcome)
+        assertEquals("stale", f.recipient.execute(GameAction.EngineSeen(r.events[8], from = r.events[7])).reason)
+        assertEquals(r.events[4], f.snapshot().localHeads[b])
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineSeen(r.events[5], from = r.events[4])).outcome)
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineSeen(r.events[6], from = r.events[2])).outcome)
+        assertEquals(r.events[6], f.snapshot().localHeads[b])
+    }
+
+    // HIS-296, TRN-137, TRN-046 (Macros, owner 2026-12-23): nobody goes back while what they put on the table could end the game behind them: their device takes back an
+    // open suggestion (or their OK on the result) first
+    @Test fun `a step back waits until the own suggestion is taken back`() = withService { runtime ->
+        val r = repeated(runtime, "sg", rounds = 2)
+        val f = r.f
+        val end = r.events.last()
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineSeen(end)).outcome)
+        val draw = org.asyncttwiz.protocol.game.ResultSuggestion(f.bob, arcanum.engine.setup.GameResult.Draw)
+        val suggested = Submission(id(), end, table = listOf(org.asyncttwiz.protocol.game.TableChange.Suggestion(null, draw)))
+        assertEquals("accepted", f.recipient.execute(GameAction.Submit(suggested)).outcome)
+        assertEquals("inapplicable", f.recipient.execute(GameAction.EngineStepBack(r.events[1])).reason)
+        assertEquals("accepted", f.recipient.execute(GameAction.Submit(Submission(id(), suggested.id,
+            table = listOf(org.asyncttwiz.protocol.game.TableChange.Suggestion(draw, null))))).outcome)
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineStepBack(r.events[1])).outcome)
+        assertEquals(r.events[1], f.snapshot().localHeads[f.b.account.accountId])
+    }
+
+    // HIS-294, HIS-210: while an undo request that holds Bob is open he doesn't go back inside the repeat either
+    @Test fun `an open undo request holds the step back inside a repeat`() = withService { runtime ->
+        val r = repeated(runtime, "sr", rounds = 2)
+        val f = r.f
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineSeen(r.events.last())).outcome)
+        assertEquals("accepted", f.owner.execute(GameAction.EngineRequestRewind(r.events[2], "misclick")).outcome)
+        assertEquals("rewindRequested", f.recipient.execute(GameAction.EngineStepBack(r.events[1])).reason)
+        assertEquals("accepted", f.owner.execute(GameAction.EngineCancelRewind).outcome)
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineStepBack(r.events[1])).outcome)
+    }
+
+    // HIS-294, HIS-295, HIS-084 (Macros, owner 2026-12-23): a device that opens the game after a long repeat was shown holds all of it, so Undo there
+    // goes back inside it as far as to its start; once Alice has done something else he saw, the snapshot holds the usual
+    // events again and the undo rules decide
+    @Test fun `a device opening the game holds the whole repeat it may go back in`() = withService { runtime ->
+        val r = repeated(runtime, "sw", rounds = 30)
+        val f = r.f
+        assertTrue(r.events.size > org.asyncttwiz.protocol.game.GameDevice.KEPT_EVENTS, "more than a device keeps otherwise")
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineSeen(r.events.last())).outcome)
+        fun opened() = f.snapshot(f.b).let { snapshot -> snapshot to org.asyncttwiz.protocol.game.GameDevice.load(snapshot, f.bob) { id() }.first }
+        val (snapshot, device) = opened()
+        val ids = snapshot.events.map { f.codec().decodeEvent(it).id }
+        assertTrue(ids.containsAll(r.events), "every event of the repeat")
+        assertTrue(device.stepsBack(r.run) && device.stepsBack(r.events[40]), "free back to its start")
+        assertFalse(device.stepsBack(r.before.last { it != r.run }))
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineStepBack(r.run)).outcome)
+        // Alice goes on after it, and Bob is shown that too
+        val on = r.alice.act(id(), Input.PassPriority(f.alice))
+        assertEquals("accepted", f.owner.execute(GameAction.Submit(on)).outcome)
+        assertEquals("accepted", f.recipient.execute(GameAction.EngineSeen(on.id)).outcome)
+        assertEquals("inapplicable", f.recipient.execute(GameAction.EngineStepBack(r.events[40])).reason)
+        val (later, usual) = opened()
+        assertFalse(f.codec().decodeEvent(later.events.first()).id == ids.first(), "the usual events again")
+        assertFalse(usual.stepsBack(r.events[80]))
+    }
+
     // STK-236, SYS-071, SYS-173 (Autoplay, owner 2026-12-06): a player's remembered answers are part of their settings for the game, kept on the
     // server outside undo and history: remembering or clearing one is no event (the head stays), their own snapshot holds them, and
     // the other seat learns them at once (snapshots and every revision name each player's), as it learns the response mode

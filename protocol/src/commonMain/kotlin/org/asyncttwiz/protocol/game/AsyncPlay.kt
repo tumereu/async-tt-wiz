@@ -31,10 +31,11 @@ object NextStop {
         for (event in after) {
             val step = event.assumed
             val input = step?.input
-            // Macros (owner 2026-12-06, spec point 9): the other player's repeat plays back as one band, its assumed passes
-            // never a stop by the mode (the band's Stop here makes one on the device)
-            if (input != null && event.macro == null && step.assumedBy != player && aboutPlayer(model.engine, input, step.assumedBy, player) &&
-                stopsAt(model.engine, input, player, mode)) return Stop(at, event.id)
+            // Macros (owner 2026-12-23): another player's repeat always stops the player at its first point of theirs, where they
+            // are told of it; the points after it aren't named here: whoever has got past the first is at the table, and up to
+            // 200 rounds of them would be worked out again after every event
+            if (input != null && step.assumedBy != player && aboutPlayer(model.engine, input, step.assumedBy, player) &&
+                (event.macro?.first ?: stopsAt(model.engine, input, player, mode))) return Stop(at, event.id)
             model.apply(event)
             at = event.id
             if (Engine.result(model.engine) != null && player !in model.table.resultOks) return Stop(at, null)
@@ -84,6 +85,58 @@ object NextStop {
     /** Whether [player]'s own device passes for them on [state] under Auto-skip: [Host.shouldPassFor] with their
      * "Skip when I have no choice" on (the shared state keeps it off). */
     fun passesWithOwnCards(state: GameState, player: PlayerId): Boolean = Host.passCheck(state, player, EnginePreferences.of(state)).ownSkipOn
+}
+
+/**
+ * Macros (owner, 2026-12-23): the player another player's repeat is shown to goes back inside it without asking anybody, to
+ * find the place they want to respond at. Only their own view (their local head) goes back; the main line stays as it is, so
+ * the repeat waits for them there again. Free while everything they go back over is other players' repeats and table-only
+ * events: once the player acted themselves, or saw anything else another player did after the repeat, the Undo rules apply as
+ * ever ([Rewind]). One rule for the server and the device.
+ */
+object StepBack {
+    /** Whether [player] may go back over [event] ([StepBack]): another player's repeat's, or one with no input of a player's in it (table-only, with the
+     * reorder of a new line it may start). */
+    fun passes(event: GameEvent, player: PlayerId): Boolean =
+        event.engine?.steps.orEmpty().none { it.input != null } || event.macro != null && event.author != player.value
+
+    /** Why [player]'s view can't go back over [between] (the main line's events after the point, up to their local head), or
+     * null when it can: naming the event in the way, for the logs. */
+    fun refusal(between: List<GameEvent>, player: PlayerId): String? = when {
+        between.isEmpty() -> "nothing after it was shown"
+        between.none { it.macro != null } -> "no repeat of another player's after it"
+        else -> between.lastOrNull { !passes(it, player) }?.let { "${it.id.take(8)} by ${it.author.take(8)} " +
+            "(${it.engine?.steps?.firstNotNullOfOrNull { s -> s.input }?.toString()?.substringBefore('(')}) isn't part of another player's repeat" }
+    }
+
+    /** The event another player's repeat began after that [player], shown the main line up to [own], may still go back to: their local head is in it, or
+     * just past it; null when there is none. A device opening the game is given the line from there. */
+    fun start(history: GameHistory, own: String, player: PlayerId): String? {
+        val depth = history.store.node(own)?.depth ?: return null
+        val mark = history.store.ancestors(own, (depth - GameDevice.KEPT_EVENTS).coerceAtLeast(0)).asSequence().map { it.event }
+            .takeWhile { passes(it, player) }.firstNotNullOfOrNull { it.macro } ?: return null
+        return mark.run.takeIf { run -> MainLine.after(history, own, run)?.let { refusal(it, player) == null } == true }
+    }
+
+    /** What of [player]'s own stands on [table], as the changes taking it back: their OK on the result (TRN-137, HIS-200), their open
+     * suggestion of one (TRN-046). Either could end the game while they look at the repeat again, so it goes with the step back: their
+     * device takes it back first, and the server refuses a step back while it stands. */
+    fun standing(table: TableState, player: PlayerId): List<TableChange> = listOfNotNull(
+        TableChange.ResultOk(player, false).takeIf { player in table.resultOks },
+        table.suggestion?.takeIf { it.by == player }?.let { TableChange.Suggestion(it, null) })
+
+    /** Whether a report of how far a player was shown ([org.asyncttwiz.protocol.GameAction.EngineSeen]), made while their device knew
+     * their local head at [from], is from before they went back: their local head [own] lies before it on the line. */
+    fun outdated(history: GameHistory, from: String?, own: String): Boolean =
+        from != null && from != own && MainLine.after(history, from, own) != null
+
+    /** How many of [shown]'s last events ([shown]: the main line up to [player]'s local head) they may go back over; 0 when no
+     * repeat of another player's is among them. A device keeps these events, and the server sends them. */
+    fun reach(shown: List<GameEvent>, player: PlayerId): Int {
+        val barred = shown.indexOfLast { !passes(it, player) }
+        val first = (barred + 1 until shown.size).firstOrNull { shown[it].macro != null } ?: return 0
+        return shown.size - first
+    }
 }
 
 /**
@@ -377,7 +430,7 @@ object ResumePoints {
         if (state.turn.number == 0) org.asyncttwiz.protocol.ResumePoint(0, false)
         else org.asyncttwiz.protocol.ResumePoint(state.turn.number, state.turn.active == viewer, position(state.turn.step))
 
-    private fun position(step: arcanum.api.TurnStep): org.asyncttwiz.protocol.TurnPosition = when (step) {
+    fun position(step: arcanum.api.TurnStep): org.asyncttwiz.protocol.TurnPosition = when (step) {
         arcanum.api.TurnStep.Untap -> org.asyncttwiz.protocol.TurnPosition.UNTAP
         arcanum.api.TurnStep.Upkeep -> org.asyncttwiz.protocol.TurnPosition.UPKEEP
         arcanum.api.TurnStep.Draw -> org.asyncttwiz.protocol.TurnPosition.DRAW

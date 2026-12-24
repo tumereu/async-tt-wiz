@@ -90,6 +90,9 @@ class GameSession(base: GameModel, baseId: String, events: List<GameEvent>, loca
     /** The received events past [localHead], not shown yet. */
     val buffered: List<GameEvent> get() = line.subList(shown, line.size).toList()
 
+    /** [buffered] as a view without a copy (a repeat of 200 rounds holds over a thousand), valid until the session changes next. */
+    val ahead: List<GameEvent> get() = line.subList(shown, line.size)
+
     /** Whether events past the local head are waiting to be shown. */
     val behind: Boolean get() = shown < line.size
 
@@ -101,6 +104,9 @@ class GameSession(base: GameModel, baseId: String, events: List<GameEvent>, loca
 
     /** Whether a draft is open ([begin]). */
     val drafting: Boolean get() = draft != null
+
+    /** The engine steps of the open draft so far. */
+    val drafted: List<EngineStep> get() = draft?.engineSteps.orEmpty()
 
     /** Whether [id] is [lineStart] or on [events]. */
     fun knows(id: String): Boolean = id == lineStart || line.any { it.id == id }
@@ -178,6 +184,23 @@ class GameSession(base: GameModel, baseId: String, events: List<GameEvent>, loca
         model.apply(event)
         shown++
         return event
+    }
+
+    /**
+     * Macros (owner, 2026-12-23): the view goes back to the shown main-line event [target]; the line stays as it is, so the
+     * events after it wait to be shown again ([buffered]). Returns those events, oldest first; null when it can't go back
+     * exactly (the caller loads the game again) or isn't at rest there (a draft or events of the device's own are open).
+     */
+    fun stepBack(target: String): List<GameEvent>? {
+        if (draft != null || waiting.isNotEmpty() || superseded.isNotEmpty()) return null
+        val at = indexOf(target)?.takeIf { it < shown - 1 } ?: return null
+        val back = line.subList(at + 1, shown).toList()
+        for (e in back.asReversed()) {
+            model.revert(e)
+            if (model.stale) return null
+        }
+        shown = at + 1
+        return back
     }
 
     /** What [received], [refused] and [rewound] did. */
@@ -436,10 +459,18 @@ class GameSession(base: GameModel, baseId: String, events: List<GameEvent>, loca
     /** The state at [head] (a copy): the shown state with the buffered events applied, or the pending ones at the tip. */
     fun headModel(): GameModel {
         check(draft == null) { "A draft is open" }
-        val copy = model.copy()
-        for (i in shown until line.size) copy.apply(line[i])
-        return copy
+        val kept = headKept?.takeIf { behind && waiting.isEmpty() }?.let { (id, at) -> indexOf(id)?.takeIf { it >= shown - 1 }?.let { it + 1 to at } }
+        headKept = null
+        val (from, at) = kept ?: (shown to model.copy())
+        for (i in from until line.size) at.apply(line[i])
+        if (!behind || waiting.isNotEmpty()) return at
+        headKept = line.last().id to at
+        return at.copy()
     }
+
+    /** The state at [head] worked out last while events wait to be shown, and the event it is at: while the line only grows it is worked out on
+     * from there (another player's repeat of a macro arrives event by event, over a thousand of them). Never handed out. */
+    private var headKept: Pair<String, GameModel>? = null
 
     /** Forgets the events up to [id] (shown, before the local head): [lineStart] moves to it. */
     fun trim(id: String) {

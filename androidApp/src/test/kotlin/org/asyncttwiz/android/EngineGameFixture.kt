@@ -110,6 +110,9 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         const val CRANE = "Ember Crane"
         /** Macros: an artifact with nothing to do, recycled through the graveyard. */
         const val KNICKKNACK = "Ember Knickknack"
+        /** Macros (owner 2026-12-23): makes a Thopter for nothing and sacrifices a creature for a life: a loop that costs nothing, with
+         * several Thopters to choose from. */
+        const val FOUNDRY = "Ember Foundry"
         /** A free 1/1 creature with nothing to do: identical ones lie in one stack (TBL-053). */
         const val PUP = "Ash Pup"
         /** Free Equipment whose equip cost sacrifices a creature (STK-047, STK-142: which pick is which, the target or the sacrifice). */
@@ -307,6 +310,8 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
             "Whenever an artifact you control is put into a graveyard from the battlefield, create a 1/1 colorless Thopter artifact creature token with flying."),
         free("crane", Choices.CRANE, "Artifact", "{1}: Return target artifact card from your graveyard to the battlefield."),
         free("knickknack", Choices.KNICKKNACK, "Artifact", ""),
+        free("foundry", Choices.FOUNDRY, "Artifact",
+            "{0}: Create a 1/1 colorless Thopter artifact creature token with flying.\nSacrifice a creature: You gain 1 life."),
         free("pup", Choices.PUP, "Creature — Elemental Dog", "", "1", "1"),
         free("hauberk", Choices.HAUBERK, "Artifact — Equipment", "Equipped creature gets +4/+2.\nEquip—Sacrifice a creature."),
         Invented(DefinitionFace("rebuke", Choices.REBUKE, typeLine = "Sorcery", manaCost = "{3}{R}", rulesText = REBUKE_TEXT),
@@ -461,7 +466,7 @@ internal class EngineGameFixture(val startingPlayer: String = TableStatesFixture
         p.copy(definitions = (listOf(spark.submitted, mountain.submitted) + listOfNotNull(cub.submitted.takeIf { creatures }) +
             listOfNotNull(herald.submitted.takeIf { heralds }) + listOfNotNull(stride.submitted.takeIf { extraTurns }) +
             listOfNotNull(hound.submitted.takeIf { declaring }, oracle.submitted.takeIf { declaring }) +
-            listOfNotNull(map.submitted.takeIf { dungeons }) + aliceChoices.map { it.submitted } + bobChoices.map { it.submitted } + outside)
+            listOfNotNull(map.submitted.takeIf { dungeons }) + (aliceChoices + bobChoices + handPlaces.values).map { it.submitted } + outside)
             .distinctBy { it.digest }.sortedBy { it.digest },
             board = p.board.copy(cards = cards, stackEffects = emptyList(), combat = null, engineRecords = emptyList(),
                 containers = p.board.containers.map { c ->

@@ -53,24 +53,27 @@ import org.asyncttwiz.appui.screenHeightDp
  * One place for every Automatum panel (UI review #4, decided for the owner 2026-11-03): like the cast panel (I-D47), the
  * table's full width with its bottom exactly on the top of the viewer's hand row [hand] (the table's bottom without one),
  * so the hand is never covered. In landscape it is at most [LANDSCAPE_WIDTH] wide from the left edge, so the combat area and
- * its damage preview in the middle of the wide table stay visible (CMB-029); there [hand] is the bottom bar's part of the hand
+ * its damage preview in the middle of the wide table stay visible (CMB-029; [PromptPlace.MainButton]: from the right edge, over the
+ * main button, HIS-279); there [hand] is the bottom bar's part of the hand
  * ([handRow]), so the panel stands on the bar, and the hand's cards standing over the battlefield are drawn in front of it
- * ([LocalHandFront], STK-044, owner 2026-11-26).
+ * ([LocalHandFront], STK-044, owner 2026-11-26). [givesWay]: it is a macro's bar or question, not one of the panels those are out of the
+ * way of ([DockedPanels.occupied]).
  */
 @Composable
-fun AboveHand(hand: TableBounds?, place: PromptPlace = PromptPlace.Board, content: @Composable () -> Unit) {
+fun AboveHand(hand: TableBounds?, place: PromptPlace = PromptPlace.Board, givesWay: Boolean = false, content: @Composable () -> Unit) {
     // WEB-019: on the desktop table a strip bottom-centre or a centred overlay, by [place]
-    LocalDesktopGeometry.current?.let { DesktopPrompt(it, place, content); return }
-    val docked = dockedPanelReporter()
+    LocalDesktopGeometry.current?.let { DesktopPrompt(it, place, givesWay, content); return }
+    val docked = dockedPanelReporter(givesWay)
     val placed = remember { arrayOfNulls<Rect>(1) }
     Layout(content = content, modifier = Modifier.fillMaxSize().handInFront(placed)) { measurables, constraints ->
         val bottom = (hand?.y?.dp?.roundToPx() ?: constraints.maxHeight).coerceIn(0, constraints.maxHeight)
         val width = if (constraints.maxWidth > constraints.maxHeight) minOf(LANDSCAPE_WIDTH.roundToPx(), constraints.maxWidth)
             else constraints.maxWidth
         val placeable = measurables.firstOrNull()?.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = bottom))
-        docked((placeable?.height ?: 0).toDp().value)
-        placed[0] = placeable?.let { Rect(0f, (bottom - it.height).toFloat(), it.width.toFloat(), bottom.toFloat()) }
-        layout(constraints.maxWidth, constraints.maxHeight) { placeable?.place(0, bottom - placeable.height) }
+        (placeable?.height ?: 0).let { docked(it.toDp().value, it > 0) }
+        val x = if (place == PromptPlace.MainButton) constraints.maxWidth - width else 0
+        placed[0] = placeable?.let { Rect(x.toFloat(), (bottom - it.height).toFloat(), (x + it.width).toFloat(), bottom.toFloat()) }
+        layout(constraints.maxWidth, constraints.maxHeight) { placeable?.place(x, bottom - placeable.height) }
     }
 }
 
@@ -98,24 +101,33 @@ fun Modifier.handInFront(placed: Array<Rect?>): Modifier {
 
 /**
  * D2 (SYS-041): the heights of the Automatum panels and bars open over the table's bottom, read by the table's pan
- * bounds when a pan starts (personal UI, never state that recomposes anything).
+ * bounds when a pan starts (personal UI, never state that recomposes anything). STK-271 (owner, 2026-12-23): only whether one of
+ * the game's own panels is open there at all is state ([occupied]): macros' bars and question are out of its way.
  */
 class DockedPanels {
     private val heights = mutableMapOf<Any, Float>()
+    private val open = mutableSetOf<Any>()
     /** The tallest open panel's height (dp); 0 with none open. */
     val height: Float get() = heights.values.maxOrNull() ?: 0f
-    fun report(key: Any, height: Float) { if (height > 0f) heights[key] = height else heights.remove(key) }
+    /** Whether a panel that doesn't give way itself is open. */
+    var occupied by mutableStateOf(false); private set
+    /** [shown]: the panel [key] draws something and doesn't give way to others. */
+    fun report(key: Any, height: Float, shown: Boolean) {
+        if (height > 0f) heights[key] = height else heights.remove(key)
+        if (if (shown) open.add(key) else open.remove(key)) occupied = open.isNotEmpty()
+    }
 }
 
 val LocalDockedPanels = compositionLocalOf<DockedPanels?> { null }
 
-/** Reports this docked panel's measured height (dp) to the table's [DockedPanels] while it is open. */
+/** Reports this docked panel to the table's [DockedPanels] while it is open: its measured height (dp) and whether it draws anything;
+ * one that [givesWay] itself takes no other's place. */
 @Composable
-fun dockedPanelReporter(): (Float) -> Unit {
-    val panels = LocalDockedPanels.current ?: return {}
+fun dockedPanelReporter(givesWay: Boolean = false): (Float, Boolean) -> Unit {
+    val panels = LocalDockedPanels.current ?: return { _, _ -> }
     val key = remember { Any() }
-    DisposableEffect(panels, key) { onDispose { panels.report(key, 0f) } }
-    return remember(panels, key) { { height: Float -> panels.report(key, height) } }
+    DisposableEffect(panels, key) { onDispose { panels.report(key, 0f, false) } }
+    return remember(panels, key, givesWay) { { height: Float, shown: Boolean -> panels.report(key, height, shown && !givesWay) } }
 }
 
 val LANDSCAPE_WIDTH = 420.dp

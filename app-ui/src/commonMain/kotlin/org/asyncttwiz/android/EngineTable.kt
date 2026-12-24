@@ -103,6 +103,10 @@ interface EngineRoutes {
     /** HIS-110: whether the other player's reveal panel is open: it comes before any choice panel of the viewer's. */
     fun revealing(): Boolean = false
 
+    /** STK-268 (owner, 2026-12-23): whether the viewer, recording a macro, is asked what they mean by a choice just made: it comes before
+     * any choice panel of theirs. */
+    fun askingMeaning(): Boolean = false
+
     /** HIS-112, STK-058, TBL-125 (owner playtest 2026-11-15): why a choice asked while something resolves waits before its
      * panel opens (a play shown still flying or showing, the top entry's arrows, the board's steps up to it), or null. */
     fun choiceHeld(): String? = null
@@ -328,6 +332,8 @@ class EngineTableRoutes(val viewer: String, private val game: () -> EngineGame?,
     override fun control(): Boolean = game()?.observedShown?.settings?.mode == ResponseMode.FullControl
 
     override fun revealing(): Boolean = openReveal() != null
+
+    override fun askingMeaning(): Boolean = game()?.observedShown?.macros?.recording?.let { !it.reviewing && it.ask != null } == true
 
     /** [choiceHeld]'s answer, set by the table (read as snapshot state where it can be). */
     var choiceHold: () -> String? = { null }
@@ -1225,8 +1231,6 @@ fun playbackWait(shown: GameEvent?, delay: Long, mode: ResponseMode, previous: G
     shown.engine == null && shown.table.all { it is TableChange.AttackDraft || it is TableChange.BlockDraft ||
         it is TableChange.EarlyAnswered } -> QUICK_PLAYBACK_MS
     EnginePlaybackPace.leavesStackEntry(shown) -> 0L
-    // HIS-279 (Macros, owner 2026-12-06): the rounds of the other player's repeat go by at a quick pace
-    shown.macro != null -> minOf(delay, QUICK_PLAYBACK_MS)
     else -> delay
 }
 

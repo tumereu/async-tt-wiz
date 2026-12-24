@@ -1,5 +1,9 @@
 package org.asyncttwiz.protocol.game
 
+import arcanum.api.CardType
+import arcanum.api.Mechanic
+import arcanum.api.Zone
+import arcanum.engine.CastScreen
 import arcanum.engine.Engine
 import arcanum.engine.Host
 import arcanum.engine.change.Change
@@ -18,6 +22,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.asyncttwiz.protocol.GameWire
+import org.asyncttwiz.protocol.TurnPosition
 
 /**
  * Macros (owner, 2026-12-06): a recorded round of the player's own actions, repeated. In the rules a repeat is a shortcut
@@ -34,19 +39,20 @@ data class Macro(val id: String, val steps: List<MacroStep>)
  */
 @Serializable
 sealed interface Qualifier {
-    /** "This exact one": that very card, through its zone changes (a persist creature returned, a land sacrificed and returned,
+    /** "Exactly this one": that very card, through its zone changes (a persist creature returned, a land sacrificed and returned,
      * an artifact recycled through the graveyard; CR 400.7), or that token while it exists (CR 704.5d). [id]: as recorded. */
     @Serializable @SerialName("exact") data class ThisExact(val id: ObjectId) : Qualifier
-    /** "Made this round": the [nth] object (in the order they appeared) that entered a zone after step [step]'s input and
-     * before the next step's (a token it created, a card it returned), in the same round. */
-    @Serializable @SerialName("made") data class MadeThisRound(val step: Int, val nth: Int) : Qualifier
-    /** "Newest to enter": among the objects that fit, the one that entered its zone last (its timestamp, CR 613.7). */
-    @Serializable @SerialName("newest") data object Newest : Qualifier
-    /** "Oldest": among the objects that fit, the one that entered its zone first. */
-    @Serializable @SerialName("oldest") data object Oldest : Qualifier
-    /** "Named <name>": any object with that name, cards and tokens alike (the first that fits, as the game lists them). */
+    /** "Made this round": of the objects named [name] (any, with no name) that entered a zone after step [step]'s input and before
+     * the next step's, in the order they appeared, the [nth] from 0 (a token it created, a card it returned), in the same round. */
+    @Serializable @SerialName("made") data class MadeThisRound(val step: Int, val nth: Int, val name: String = "") : Qualifier
+    /** "The [rank]th newest": among the objects named [name] that fit (any that fit, with no name), by when they entered their
+     * zone (their timestamps, CR 613.7), the last one first (owner, 2026-12-23: "kth newest copy"). */
+    @Serializable @SerialName("newest") data class Newest(val rank: Int = 1, val name: String = "") : Qualifier
+    /** "The [rank]th oldest": likewise, the first to enter its zone first (owner, 2026-12-23: "pth oldest copy"). */
+    @Serializable @SerialName("oldest") data class Oldest(val rank: Int = 1, val name: String = "") : Qualifier
+    /** "Any <name>": any object with that name, cards and tokens alike (the first that fits, as the game lists them). */
     @Serializable @SerialName("named") data class Named(val name: String) : Qualifier
-    /** "Any that fits": the first legal one as the game lists them (the same on every device); for a mana payment the game's
+    /** "Anything that fits": the first legal one as the game lists them (the same on every device); for a mana payment the game's
      * suggested payment. */
     @Serializable @SerialName("any") data object AnyFits : Qualifier
     /** "The same answer": a mode, a yes or no, a number, an option or a payment answered as recorded. */
@@ -55,10 +61,12 @@ sealed interface Qualifier {
 
 /**
  * One object a recorded step named: [recorded] as it was, how later rounds choose it ([qualifier]), its [name], the ATW card id
- * to draw it by ([card]; a token's is its engine card id, drawn from its definition), whether it is a [token]. [made]: the step
- * of this round that made it, when one did ("Made this round" offered); [existed]: it was there before the round ("This exact
- * one" offered). [differs]: other qualifiers pick another object at this choice in the recorded round, so the guess is worth a
- * look (spec point 4).
+ * to draw it by ([card]; a token's is its engine card id, drawn from its definition), whether it is a [token]. What else it
+ * was then says how it may be chosen: [made], the step of this round that made it; [newest] and [oldest], its place among the
+ * [copies] of that name there were to choose from (from 1; null where copies have no order to see, as in a hand); [yours], the
+ * player controlled it. [asks] (owner, 2026-12-23): it could be meant in several ways, so the player is asked which: a token,
+ * or a card with another copy to choose beside it. [existed]: it was there before the round. [secret]: another player couldn't
+ * see it as it was chosen (a card in a hand, a face-down one), so no reason they read names it ([MacroCause]).
  */
 @Serializable
 data class MacroSlot(
@@ -69,21 +77,35 @@ data class MacroSlot(
     val token: Boolean = false,
     val made: Qualifier.MadeThisRound? = null,
     val existed: Boolean = true,
-    val differs: Boolean = false,
+    @SerialName("differs") val asks: Boolean = false,
+    val newest: Int? = null,
+    val oldest: Int? = null,
+    val copies: Int = 1,
+    val yours: Boolean = true,
+    val secret: Boolean = false,
 ) {
-    /** The qualifiers a chip offers for it, as the spec lists them ("This exact one" for a token too: once it has left the
-     * battlefield it is gone, CR 704.5d, and the repeat stops there). */
-    val choices: List<Qualifier> get() = listOfNotNull(
-        Qualifier.ThisExact(recorded), made, Qualifier.Newest, Qualifier.Oldest,
-        Qualifier.Named(name).takeIf { name.isNotEmpty() }, Qualifier.AnyFits)
+    /** The ways a later round may choose it that pick it now, the likelier first ("Exactly this one" for a token too: once it has
+     * left the battlefield it is gone, CR 704.5d, and the repeat stops there). */
+    val choices: List<Qualifier> get() = listOfNotNull(made, newest?.let { Qualifier.Newest(it, name) }, oldest?.let { Qualifier.Oldest(it, name) },
+        Qualifier.ThisExact(recorded), Qualifier.Named(name).takeIf { name.isNotEmpty() }, Qualifier.AnyFits)
 }
+
+/**
+ * Objects of one name that a step chose together, answered together (owner, 2026-12-23): the places of their [slots] in the
+ * step's, their [name], how many [copies] there were to choose from, whether the player is asked what they mean ([asks]), and the
+ * [readings]: the ways a later round may choose them, each one qualifier per slot.
+ */
+data class MacroPick(val slots: List<Int>, val name: String, val copies: Int, val asks: Boolean, val readings: List<List<Qualifier>>)
 
 /**
  * One of the player's own inputs in a recorded round: [input] as recorded (its object ids and its decision's id those of the
  * recorded round), [kind] what it is ("Pass", "Cast", "Activate", "PlayLand", "Attack", "Block", or the kind of the decision it
  * answers, [Decision.kind]), each object id in it ([slots], in the order [Macros.objectIds] reads them) and, for an answer
- * that isn't only objects, how its value is answered ([answer]: "The same answer"; a mana payment "Any that fits",
- * the game's suggestion, or "The same answer"). [text]: the step in a few words.
+ * that isn't only objects, how its value is answered ([answer]: "The same answer"; a mana payment "Anything that fits",
+ * the game's suggestion, or "The same answer"). [text]: the step in a few words. [left]: how many objects more than as the round
+ * began the Stack held when the player's next step came, for the last step as the recording ended ([Macros.waiting]): a later
+ * round lets what lies there beyond that resolve before the next step. [idle]: a pass made with nothing on the Stack; any other
+ * let something resolve, and is left out where nothing is there to.
  */
 @Serializable
 data class MacroStep(
@@ -92,7 +114,19 @@ data class MacroStep(
     val slots: List<MacroSlot> = emptyList(),
     val answer: Qualifier? = null,
     val text: String = "",
+    val left: Int = 0,
+    val idle: Boolean = false,
 ) {
+    /** What it chose, by name (a mana payment's sources are the game's suggestion; an object named twice in the step is chosen once). */
+    val picks: List<MacroPick> get() = if (kind == "ManaPayment") emptyList() else slots.indices.distinctBy { slots[it].recorded }
+        .groupBy { slots[it].name to slots[it].yours }.values.map { places ->
+            val members = places.map { slots[it] }
+            fun all(of: (MacroSlot) -> Qualifier?): List<Qualifier>? = members.map { of(it) ?: return null }
+            MacroPick(places, members.first().name, members.maxOf { it.copies }, members.any { it.asks }, listOfNotNull(
+                all { it.made }, all { m -> m.newest?.let { Qualifier.Newest(it, m.name) } }, all { m -> m.oldest?.let { Qualifier.Oldest(it, m.name) } },
+                all { Qualifier.ThisExact(it.recorded) }, all { m -> Qualifier.Named(m.name).takeIf { m.name.isNotEmpty() } }, all { Qualifier.AnyFits }))
+        }
+
     /** The qualifiers its [answer] chip offers (none when it has none). */
     val answerChoices: List<Qualifier> get() = when {
         answer == null -> emptyList()
@@ -104,18 +138,81 @@ data class MacroStep(
 /**
  * What every event of a repeat carries (spec points 8, 9): the repeat it belongs to ([run]), the macro's [steps], the rounds
  * asked for ([rounds], at most [Macros.MAX_ROUNDS]) and the [round] the event is part of. The last event of the repeat says how
- * it ended ([end]), when that was known as it was made.
+ * it ended ([end]), when that was known as it was made. [first] (owner, 2026-12-23): the repeat's first event assumed about its
+ * player (one per other player): their playback always stops there, where they are told of the repeat.
  */
 @Serializable
-data class MacroMark(val run: String, val steps: Int, val rounds: Int, val round: Int, val end: MacroEnd? = null)
+data class MacroMark(val run: String, val steps: Int, val rounds: Int, val round: Int, val end: MacroEnd? = null,
+    val first: Boolean = false)
 
 /** How a repeat ended. */
 @Serializable
 sealed interface MacroEnd {
     /** Every round asked for was made. */
     @Serializable @SerialName("done") data object Done : MacroEnd
-    /** It stopped before the next round, which would have differed, for [reason] (in plain words, naming the step). */
-    @Serializable @SerialName("stopped") data class Stopped(val reason: String) : MacroEnd
+    /** It stopped before the next round, which would have differed, or by hand: [cause]; [reason] the same in plain words without
+     * names, for the logs. */
+    @Serializable @SerialName("stopped") data class Stopped(val reason: String, val cause: MacroCause? = null) : MacroEnd
+}
+
+/**
+ * Why a repeat stopped, or couldn't begin, in parts (owner, 2026-12-23: each player reads it in their own words, [Macros.why]): the
+ * [step] of the macro it is about (from 0; null: none to name) and what was in the way.
+ */
+@Serializable
+sealed interface MacroCause {
+    val step: Int? get() = null
+
+    /** The very [what] chosen is gone (a token that left the battlefield, CR 704.5d). */
+    @Serializable @SerialName("gone") data class Gone(override val step: Int, val what: String) : MacroCause
+    /** Nothing is there that [by] could choose ("no 2nd newest Thopter Token"). */
+    @Serializable @SerialName("none") data class NoneToChoose(override val step: Int, val by: Qualifier) : MacroCause
+    /** [what] is there but can't be chosen, or done with ([doing]: the step's kind). */
+    @Serializable @SerialName("unusable") data class Unusable(override val step: Int, val what: String, val doing: String) : MacroCause
+    /** Two choices of the step come to the same [what]. */
+    @Serializable @SerialName("twice") data class Twice(override val step: Int, val what: String) : MacroCause
+    /** Its cost can't be paid any more. */
+    @Serializable @SerialName("unpayable") data class Unpayable(override val step: Int) : MacroCause
+    /** The rules don't allow [doing] (the step's words) now. */
+    @Serializable @SerialName("refused") data class NotAllowed(override val step: Int, val doing: String) : MacroCause
+    /** The game asks [asked], which it didn't in the recorded round. */
+    @Serializable @SerialName("asked") data class NewQuestion(override val step: Int, val asked: String) : MacroCause
+    /** The game doesn't ask what the step answers ([doing], the step's words). */
+    @Serializable @SerialName("not-asked") data class NoQuestion(override val step: Int, val doing: String) : MacroCause
+    /** After the step, [player], who doesn't repeat it, would have a choice to make: a macro makes nobody else's (owner, 2026-12-12). */
+    @Serializable @SerialName("their-choice") data class TheirChoice(override val step: Int?, val player: PlayerId) : MacroCause
+    /** After the step the game would wait for [player]: their pass can't be assumed. */
+    @Serializable @SerialName("their-move") data class TheirMove(override val step: Int?, val player: PlayerId) : MacroCause
+    /** It would show a hidden card, or a random result, while [player] may still respond (TRN-067). */
+    @Serializable @SerialName("hidden") data class Hidden(override val step: Int, val player: PlayerId) : MacroCause
+    /** After the step the game would go on to [to], the round's other steps still to make. */
+    @Serializable @SerialName("went-on") data class WentOn(override val step: Int?, val to: TurnPosition) : MacroCause
+    /** After the step the game would end. */
+    @Serializable @SerialName("game-end") data class GameEnds(override val step: Int?) : MacroCause
+    /** The game is over. */
+    @Serializable @SerialName("game-over") data object GameOver : MacroCause
+    /** After the step a card would be named that isn't loaded on the player's device. */
+    @Serializable @SerialName("not-loaded") data class NotLoaded(override val step: Int?) : MacroCause
+    /** One round takes more than the game works out at once. */
+    @Serializable @SerialName("endless") data object Endless : MacroCause
+    /** [player] stopped it by hand. */
+    @Serializable @SerialName("by-hand") data class ByHand(val player: PlayerId) : MacroCause
+    /** [player] did something else. */
+    @Serializable @SerialName("acted") data class Acted(val player: PlayerId) : MacroCause
+    /** [player]'s undo (null: something else) took rounds of it back. */
+    @Serializable @SerialName("taken-back") data class TakenBack(val player: PlayerId?) : MacroCause
+    /** A round couldn't be worked out or made (a fault, logged). */
+    @Serializable @SerialName("failed") data object Failed : MacroCause
+    /** The game was loaded again in the middle of it. */
+    @Serializable @SerialName("reloaded") data object Reloaded : MacroCause
+    /** It can't begin: events of the game are still to be shown. */
+    @Serializable @SerialName("behind") data object Behind : MacroCause
+    /** It can't begin: an undo request waits for its answer. */
+    @Serializable @SerialName("request") data object RequestOpen : MacroCause
+    /** It can't begin: something the player began is still open. */
+    @Serializable @SerialName("drafting") data object Drafting : MacroCause
+    /** It can't begin: another repeat, or a recording, goes on. */
+    @Serializable @SerialName("busy") data object Busy : MacroCause
 }
 
 /** What the player asks of macros (Table actions, the recording band, the review panel, the playback band). */
@@ -125,48 +222,81 @@ sealed interface MacroCommand {
     @Serializable @SerialName("record") data object Record : MacroCommand
     /** The recording band's Stop: the review opens. */
     @Serializable @SerialName("stop-recording") data object StopRecording : MacroCommand
-    /** The review's Cancel (or a recording dropped): nothing is saved; what was played stays played. */
+    /** The review's Cancel: nothing of a recording is saved, a saved macro stays; what was played stays played. */
     @Serializable @SerialName("cancel-recording") data object CancelRecording : MacroCommand
-    /** A chip changed: step [step]'s slot [slot] (−1: its answer) chooses by [qualifier]. */
-    @Serializable @SerialName("qualifier") data class SetQualifier(val step: Int, val slot: Int, val qualifier: Qualifier) : MacroCommand
-    /** The review's "Repeat ×N": the macro is saved and repeated [rounds] times. */
+    /** The player's answer to what they mean (while recording, or on a chip of the review): step [step]'s [slots] choose by
+     * [qualifiers], one each; no slots: its answer by the one qualifier. */
+    @Serializable @SerialName("qualifier") data class SetQualifier(val step: Int, val slots: List<Int>, val qualifiers: List<Qualifier>) : MacroCommand
+    /** Table actions → Macros: the saved macro [id] opened for review, its meanings still changeable. */
+    @Serializable @SerialName("review") data class Review(val id: String) : MacroCommand
+    /** The review's "Repeat ×N": the macro is saved and repeated [rounds] times, or the review says why it can't begin. */
     @Serializable @SerialName("repeat") data class Repeat(val rounds: Int) : MacroCommand
     /** Table actions → Macros: the saved macro [id] repeated [rounds] times. */
     @Serializable @SerialName("repeat-saved") data class RepeatSaved(val id: String, val rounds: Int) : MacroCommand
     /** Table actions → Macros: the saved macro [id] deleted. */
     @Serializable @SerialName("delete") data class Delete(val id: String) : MacroCommand
-    /** The own repeat band's Stop: no more rounds are made. */
+    /** The own band's Stop (no more rounds are made) and its Close. */
     @Serializable @SerialName("stop-run") data object StopRun : MacroCommand
-    /** The playback band's "Stop here": playback stops at the next point inside the other player's repeat where you may act. */
-    @Serializable @SerialName("stop-here") data object StopHere : MacroCommand
-    /** The playback band's "Skip 10" ([rounds]) or "Skip to end" (null). */
+    /** The other player's repeat: "Skip N" ([rounds] rounds on, to the same point there) or "Skip to end" (null). */
     @Serializable @SerialName("skip") data class Skip(val rounds: Int?) : MacroCommand
 }
 
 /** What the table shows of macros now (from the device). */
 @Serializable
 data class MacroShown(
-    /** The recording going on ([MacroDraft.reviewing] false) or under review (true). */
+    /** The recording going on ([MacroDraft.reviewing] false), or a macro under review (true). */
     val recording: MacroDraft? = null,
-    /** The player's own repeat going on. */
+    /** The player's own repeat, going on or ended. */
     val run: MacroRunShown? = null,
     /** The other player's repeat being played back. */
     val playback: MacroPlayback? = null,
+    /** Something the player is told of their macros, until they close it. */
+    val notice: MacroNotice? = null,
 )
 
-/** A recorded round's [steps] so far, each with its qualifiers. */
+/**
+ * A round being recorded or a macro under review: its [steps] so far, each with its meanings. [ask]: what the player is asked now;
+ * [tooLong]: more steps than a macro holds ([Macros.MAX_STEPS]); [refused]: why the Repeat just asked for couldn't begin; [saved]:
+ * the saved macro under review (its id), null for a recording.
+ */
 @Serializable
-data class MacroDraft(val steps: List<MacroStep>, val reviewing: Boolean)
+data class MacroDraft(val steps: List<MacroStep>, val reviewing: Boolean, val ask: MacroAsk? = null, val tooLong: Boolean = false,
+    val refused: MacroCause? = null, val saved: String? = null)
 
-/** The player's own repeat: a [steps]-step macro, [rounds] asked, at [round]; once it [ended], how ("Repeated 10 times",
- * "Stopped after 3 of 10: …"), [round] then the rounds made (null: it goes on). */
+/** "Which one do you mean each round?" (owner, 2026-12-23): the choice of step [step] in its [slots] ([MacroStep.picks]); [more]
+ * such questions wait after it. */
 @Serializable
-data class MacroRunShown(val steps: Int, val rounds: Int, val round: Int, val ended: String? = null)
+data class MacroAsk(val step: Int, val slots: List<Int>, val more: Int = 0)
 
-/** The other player's repeat played back: by [author] (an account), a [steps]-step macro ×[rounds], at [round]; [stopping]:
- * "Stop here" was pressed and playback stops at the next point inside it. */
+/**
+ * The player's own repeat: a [steps]-step macro, [rounds] asked, at [round]; once it [ended], how, [round] then the rounds made
+ * (null: it goes on). [answeredBy]: the other player who responded inside it afterwards or meanwhile, in round [round]: the rounds
+ * after it are gone.
+ */
 @Serializable
-data class MacroPlayback(val author: String, val steps: Int, val rounds: Int, val round: Int, val stopping: Boolean = false)
+data class MacroRunShown(val steps: Int, val rounds: Int, val round: Int, val ended: MacroEnd? = null, val answeredBy: PlayerId? = null)
+
+/** What the player is told of their macros outside a repeat ([Macros.said]). */
+@Serializable
+sealed interface MacroNotice {
+    /** The recording is dropped: the point it began at was taken back. */
+    @Serializable @SerialName("dropped") data object Dropped : MacroNotice
+    /** The recording is dropped: it held no step of the player's. */
+    @Serializable @SerialName("empty") data object Empty : MacroNotice
+    /** The recording is dropped: its round holds more steps than a macro may. */
+    @Serializable @SerialName("too-long") data object TooLong : MacroNotice
+    /** No recording can begin, for [cause]. */
+    @Serializable @SerialName("cant-record") data class CantRecord(val cause: MacroCause) : MacroNotice
+    /** A saved macro couldn't begin, for [cause]. */
+    @Serializable @SerialName("cant-repeat") data class CantRepeat(val cause: MacroCause) : MacroNotice
+}
+
+/** The other player's repeat as this player goes through it: by [author] (an account), a [steps]-step macro ×[rounds], at
+ * [round]; [skipping]: a skip goes on once more of its rounds arrive (or a reveal on the way is closed); [more]: rounds that came
+ * are still to show (something to skip). */
+@Serializable
+data class MacroPlayback(val author: String, val steps: Int, val rounds: Int, val round: Int, val skipping: Boolean = false,
+    val more: Boolean = true)
 
 /** How macros are recorded and their steps worked out (owner, 2026-12-06), the same on every device. */
 object Macros {
@@ -180,6 +310,8 @@ object Macros {
     const val MAX_SAVED = 20
     /** The longest text a macro or a mark holds. */
     const val MAX_TEXT = 300
+    /** How many copies of a card are tried for why none of them can be used. */
+    private const val MAX_TRIED = 8
 
     // ---- Object ids in inputs
 
@@ -252,42 +384,71 @@ object Macros {
         return arcanum.engine.Inspect.lastKnown(s, id)?.characteristics?.name ?: ""
     }
 
-    /** When [id] entered its zone on [state] (CR 613.7), for "Newest" and "Oldest": its timestamp, a Stack item's place. */
+    /** When [id] entered its zone on [state] (CR 613.7), for the newest and the oldest: its timestamp, a Stack item's place. */
     private fun entered(state: GameState, id: ObjectId): Long =
         state.obj(id)?.timestamp ?: state.stack.indexOf(id).toLong().takeIf { it >= 0 } ?: Long.MIN_VALUE
 
     // ---- Recording
 
     /**
-     * The player [me]'s own steps among [events], played from [start] (the state the recording began at, used up): each input
-     * they decided (not a random answer, an engine-automatic answer, a forced pass or the host's loop input; their pass the other
-     * player's device assumed for them counts, HIS-232), with its slots'
-     * guesses (spec point 3: an object an earlier step made → "Made this round", one there before the round → "This exact
-     * one"; values → "The same answer"; a mana payment → "Any that fits"). [marks]: each slot also says whether other qualifiers
-     * would choose another object there ([MacroSlot.differs]), which reads the player's options at each action.
+     * Reads a round being recorded as it is played, event by event ([add]), from the state it began at ([m], used up): [steps] are
+     * the player [me]'s own inputs: each one they decided (not a random answer, an engine-automatic answer, a forced pass or the
+     * host's loop input; their pass the other player's device assumed for them counts, HIS-232), with its slots: how later rounds
+     * choose an object is settled only where it can be meant in one way ("Exactly this one"; "Made this round" for what is never
+     * the same twice, as an ability on the Stack), else the player is asked ([MacroSlot.asks]). Values are "The same answer", a mana
+     * payment "Anything that fits".
      */
-    fun record(start: GameModel, events: List<GameEvent>, me: PlayerId, marks: Boolean = false): List<MacroStep> {
-        val m = start
-        val before = m.engine.objects.keys.mapNotNull { (it as? ObjectId.Card)?.card }.toSet()
-        val stackBefore = m.engine.stackItems.keys.toSet()
-        val steps = mutableListOf<MacroStep>()
-        val made = mutableListOf<MutableList<ObjectId>>()
-        for (event in events) {
-            for (step in event.engine?.steps.orEmpty()) {
-                val input = step.input
-                // The other player's device's assumption of the player's own pass is theirs too (HIS-232): a step of the round
-                if (input != null && step.assumedBy != me && own(m, input, me) && steps.size < MAX_STEPS) {
-                    steps += stepOf(m, input, me, made, before, stackBefore, marks)
-                    made += mutableListOf<ObjectId>()
-                }
-                m.changing()
-                step.changes.forEach { m.engine.apply(it) }
-                made.lastOrNull()?.let { list -> newObjects(step.changes).forEach { if (it !in list) list += it } }
-            }
+    class Recorder(private val m: GameModel, private val me: PlayerId) {
+        private val before = m.engine.objects.keys.mapNotNull { (it as? ObjectId.Card)?.card }.toSet()
+        private val stackBefore = m.engine.stackItems.keys.toSet()
+        private val made = mutableListOf<MutableList<ObjectId>>()
+        private val read = mutableListOf<MacroStep>()
+        private val base = waiting(m.engine, me)
+        val steps: List<MacroStep> get() = if (read.isEmpty()) emptyList() else read.dropLast(1) + read.last().copy(left = left())
+
+        /** The player's own inputs past the [MAX_STEPS] a macro holds: the round is too long. */
+        var over = 0
+            private set
+
+        fun add(event: GameEvent) {
+            event.engine?.steps.orEmpty().forEach(::follow)
             for (change in event.table) m.applyTable(change)
             m.afterEvent()
         }
-        return steps
+
+        private fun follow(step: EngineStep) {
+            val input = step.input
+            // The other player's device's assumption of the player's own pass is theirs too (HIS-232): a step of the round
+            if (input != null && step.assumedBy != me && own(m, input, me)) {
+                if (read.size < MAX_STEPS) {
+                    if (read.isNotEmpty()) read[read.lastIndex] = read.last().copy(left = left())
+                    read += stepOf(m, input, me, made, before, stackBefore)
+                    made += mutableListOf<ObjectId>()
+                } else over++
+            }
+            m.changing()
+            step.changes.forEach { m.engine.apply(it) }
+            made.lastOrNull()?.let { list -> newObjects(step.changes).forEach { if (it !in list) list += it } }
+        }
+
+        /** [MacroStep.left] of the last step read, as the Stack is now. */
+        private fun left(): Int = waiting(m.engine, me) - base
+
+        /** Whether the player will be asked what they mean by a choice in [steps], engine steps made after all that was read. */
+        fun asks(steps: List<EngineStep>): Boolean {
+            if (read.size >= MAX_STEPS) return false
+            val next = Recorder(m.copy(), me)
+            steps.forEach(next::follow)
+            return next.read.any { step -> step.picks.any { it.asks } }
+        }
+    }
+
+    /** How many objects of the Stack a pass of [me]'s is still to let resolve: not the top one where they have passed over it already, in
+     * the passes made in succession (CR 117.4). */
+    fun waiting(s: GameState, me: PlayerId): Int {
+        val passed = s.pending == null && s.stack.isNotEmpty() &&
+            s.priority.holder?.let { holder -> s.playersFrom(holder).takeLast(s.priority.passes).any { Host.decider(s, it) == me } } == true
+        return s.stack.size - if (passed) 1 else 0
     }
 
     /** Whether [input] on [model] (before it) is one of [me]'s own decisions a macro records. */
@@ -307,36 +468,80 @@ object Macros {
     }
 
     private fun stepOf(m: GameModel, input: Input, me: PlayerId, made: List<List<ObjectId>>, before: Set<arcanum.engine.state.CardId>,
-        stackBefore: Set<ObjectId>, marks: Boolean): MacroStep {
+        stackBefore: Set<ObjectId>): MacroStep {
         val s = m.engine
         val d = (input as? Input.Answer)?.let { s.pending?.decision }
-        val kind = d?.kind ?: kindOf(input)
         val ids = objectIds(input)
+        val names = ids.map { nameOf(m, it) }
+        val seenBy = if (ids.isEmpty()) emptyList() else s.players.filter { it.id != me }.map { Host.visible(s, it.id, m.view()) }
+        // The objects of one name on one side are chosen together
+        val stood = HashMap<ObjectId, Places>()
+        if (d !is Decision.ManaPayment) for ((i, id) in ids.withIndex()) if (id !in stood)
+            stood += places(m, input, i, ids.filterIndexed { j, other -> names[j] == names[i] && (sideOf(m, other) == me) == (sideOf(m, id) == me) }.distinct(), me)
         val slots = ids.mapIndexed { i, id ->
             val existed = when (id) { is ObjectId.Card -> id.card in before; is ObjectId.StackItem -> id in stackBefore }
-            val madeBy = made.withIndex().lastOrNull { id in it.value }?.let { (k, list) -> Qualifier.MadeThisRound(k, list.indexOf(id)) }
-            val guess: Qualifier = if (existed || madeBy == null) Qualifier.ThisExact(id) else madeBy
-            val obj = s.obj(id)
-            val token = obj?.token == true
-            MacroSlot(id, guess, nameOf(m, id), (id as? ObjectId.Card)?.card?.value, token, madeBy, existed)
-        }.toMutableList()
+            val madeBy = made.withIndex().lastOrNull { id in it.value }?.let { (k, list) ->
+                Qualifier.MadeThisRound(k, list.filter { nameOf(m, it) == names[i] }.indexOf(id), names[i]) }
+            val at = stood[id]
+            MacroSlot(id, if (existed || madeBy == null) Qualifier.ThisExact(id) else madeBy, names[i], (id as? ObjectId.Card)?.card?.value,
+                s.obj(id)?.token == true, madeBy, existed, at?.asks == true, at?.newest, at?.oldest, at?.copies ?: 1,
+                sideOf(m, id) == me, secret = s.obj(id) != null && seenBy.any { id !in it })
+        }
         val answer: Qualifier? = when {
             d is Decision.ManaPayment -> Qualifier.AnyFits
             input is Input.Answer && valueAnswer(input.answer) -> Qualifier.SameAnswer
             else -> null
         }
-        val step = MacroStep(input, kind, slots, answer, textOf(m, input, d))
-        if (!marks || slots.isEmpty() || d is Decision.ManaPayment) return step
-        // Spec point 4: a choice other qualifiers would make otherwise stands out
-        val marked = slots.mapIndexed { i, slot ->
-            val chosen = pick(slot.qualifier, step, i, m, me, made, emptySet())
-            val differs = slot.choices.filter { it != slot.qualifier }.any { q ->
-                val other = pick(q, step, i, m, me, made, emptySet())
-                other is Picked.Object && chosen is Picked.Object && other.id != chosen.id
-            }
-            slot.copy(differs = differs)
+        return MacroStep(input, d?.kind ?: kindOf(input), slots, answer, textOf(m, input, d), idle = input is Input.PassPriority && s.stack.isEmpty())
+    }
+
+    /** Where a chosen object stood among the copies there were to choose from. */
+    private class Places(val newest: Int?, val oldest: Int?, val copies: Int, val asks: Boolean)
+
+    /**
+     * The places of [chosen] (objects of one name [input] names together, slot [slot] the first) among the copies of that name on
+     * their side it could have named: from the newest and from the oldest (CR 613.7), copies alike in everything ([AlikeCards])
+     * taken for each other, so one tapped out of a pile of three alike counts as the newest and as the oldest. No places where
+     * copies have no order a player sees (a hand, a library, a card without a name).
+     */
+    private fun places(m: GameModel, input: Input, slot: Int, chosen: List<ObjectId>, me: PlayerId): Map<ObjectId, Places> {
+        val s = m.engine
+        val first = chosen.first()
+        val name = nameOf(m, first)
+        val zone = s.obj(first)?.zone
+        val token = s.obj(first)?.token == true
+        // The player's options are read only when there is another copy at all
+        val around = if (s.stackItems.containsKey(first)) s.stackItems.keys.toList() else s.objects.values.filter { it.zone == zone }.map { it.id }
+        val copies = if (around.none { it !in chosen && nameOf(m, it) == name }) chosen
+            else (copiesOf(m, name, sideOf(m, first) == me, candidates(input, slot, m, me).orEmpty(), me) + chosen).distinct()
+        val asks = token || copies.any { it !in chosen }
+        val ordered = name.isNotEmpty() && zone != Zone.Hand && zone != Zone.Library
+        if (!ordered) return chosen.associateWith { Places(null, null, copies.size, asks) }
+        val judged = if (copies.size > 1) AlikeCards.of(s, copies) else null
+        fun alike(id: ObjectId): Any = judged?.invoke(id) ?: id
+        val oldestFirst = byAge(s, copies)
+        fun ranks(order: List<ObjectId>): Map<ObjectId, Int> {
+            val free = order.indices.toMutableList()
+            return chosen.associateWith { id -> free.first { alike(order[it]) == alike(id) }.also { free.remove(it) } + 1 }
         }
-        return step.copy(slots = marked)
+        val newest = ranks(oldestFirst.asReversed())
+        val oldest = ranks(oldestFirst)
+        return chosen.associateWith { Places(newest[it], oldest[it], copies.size, asks) }
+    }
+
+    /** Whose [id] is on [m]: its controller, or its owner where nothing has a controller (CR 108.4). */
+    private fun sideOf(m: GameModel, id: ObjectId): PlayerId? =
+        m.engine.stackItems[id]?.controller ?: m.view()[id]?.let { it.controller ?: it.owner } ?: m.engine.obj(id)?.owner
+
+    /** Those of [ids] named [name] (any, with no name) on the same side: [yours] the player [me]'s, else other players'. A copy
+     * is never looked for on the other side than the one chosen in the recorded round. */
+    private fun copiesOf(m: GameModel, name: String, yours: Boolean, ids: List<ObjectId>, me: PlayerId): List<ObjectId> =
+        ids.filter { (name.isEmpty() || nameOf(m, it) == name) && (sideOf(m, it) == me) == yours }
+
+    /** [ids] by when they entered their zone, the first first (made at once: as the game lists them, the same on every device). */
+    private fun byAge(state: GameState, ids: List<ObjectId>): List<ObjectId> {
+        val listed = (state.battlefield + state.stack).withIndex().associate { (i, id) -> id to i }
+        return ids.sortedWith(compareBy({ entered(state, it) }, { listed[it] ?: Int.MAX_VALUE }, { it.toString() }))
     }
 
     /** Whether [answer] holds a value (a mode, yes or no, a number, an option) beside or instead of objects. */
@@ -355,40 +560,73 @@ object Macros {
         else -> "Other"
     }
 
+    /** What a step does, in a few words (its cards are drawn beside them): what is cast or activated, what a choice was asked for,
+     * what a pass lets happen. */
     private fun textOf(m: GameModel, input: Input, d: Decision?): String = when (input) {
-        is Input.PassPriority -> "Pass"
+        is Input.PassPriority -> m.engine.stack.lastOrNull()?.let { "Pass: ${nameOf(m, it).ifEmpty { "the top of the Stack" }} resolves" } ?: "Pass, nothing on the Stack"
         is Input.Cast -> "Cast ${nameOf(m, input.card)}"
         is Input.Activate -> "Activate ${nameOf(m, input.source)}"
         is Input.PlayLand -> "Play ${nameOf(m, input.card)}"
-        is Input.DeclareAttackers -> "Attack"
-        is Input.DeclareBlockers -> "Block"
-        is Input.Answer -> when (d) {
-            is Decision.ChooseObjects -> d.text
-            is Decision.Targets -> "Choose targets"
-            is Decision.May -> "${d.text.trimEnd().removeSuffix(".")}: ${if ((input.answer as? Answer.YesNo)?.yes == true) "Yes" else "No"}"
-            is Decision.ManaPayment -> "Pay ${d.cost}"
-            is Decision.ChooseOption -> (input.answer as? Answer.Option)?.chosen ?: "Choose"
-            is Decision.Modes -> "Modes ${(input.answer as? Answer.Modes)?.chosen?.map { it + 1 }}"
-            is Decision.Announce -> "${d.name} = ${(input.answer as? Answer.Number)?.value}"
-            is Decision.ChooseNumber -> "Number ${(input.answer as? Answer.Number)?.value}"
-            is Decision.OrderTriggers -> "Order triggers"
-            else -> d?.kind ?: "Answer"
+        is Input.DeclareAttackers -> if (input.attacks.isEmpty()) "Attack with nothing" else "Attack"
+        is Input.DeclareBlockers -> if (input.blocks.isEmpty()) "Block with nothing" else "Block"
+        is Input.Answer -> {
+            val from = d?.source?.let { nameOf(m, it) }?.takeIf { it.isNotEmpty() }?.let { " for $it" }.orEmpty()
+            val a = input.answer
+            when (d) {
+                is Decision.ChooseObjects -> d.text
+                is Decision.Targets -> (a as? Answer.Targets)?.chosen?.size.let { n -> if (n == 1) "Choose a target$from" else if (n == 0) "Choose no target$from" else "Choose targets$from" }
+                is Decision.May -> "${d.text.trimEnd().removeSuffix(".")}: ${if ((a as? Answer.YesNo)?.yes == true) "Yes" else "No"}"
+                is Decision.ManaPayment -> "Pay ${d.cost}"
+                is Decision.ChooseOption -> (d.text?.trimEnd()?.removeSuffix(".")?.let { "$it: " } ?: "Choose ") + "“${(a as? Answer.Option)?.chosen}”"
+                is Decision.Modes -> (a as? Answer.Modes)?.chosen.orEmpty().let { chosen -> "Choose$from: " +
+                    chosen.joinToString(" and ") { i -> d.options.firstOrNull { it.index == i }?.text?.trimEnd()?.removeSuffix(".") ?: "mode ${i + 1}" } }
+                is Decision.Announce -> "${d.name} = ${(a as? Answer.Number)?.value}$from"
+                is Decision.ChooseNumber -> "Choose ${(a as? Answer.Number)?.value}$from"
+                is Decision.ChooseColor -> "Choose ${(a as? Answer.ColorChoice)?.color.toString().lowercase()}$from"
+                is Decision.ChooseSubtype -> "Choose ${(a as? Answer.SubtypeChoice)?.subtype}$from"
+                is Decision.ChooseCardType -> "Choose ${(a as? Answer.CardTypeChoice)?.cardType.toString().lowercase()}$from"
+                is Decision.ChooseCardName -> "Name ${(a as? Answer.CardName)?.name}$from"
+                is Decision.ChoosePlayer -> "Choose a player$from"
+                is Decision.Divide -> "Divide ${d.amount}$from"
+                is Decision.OrderTriggers -> "Order the triggers"
+                is Decision.ChooseReplacement -> "Choose which effect applies first"
+                is Decision.LegendRule -> "Keep one ${d.name} (the legend rule)"
+                else -> "Answer$from"
+            }
         }
         else -> kindOf(input)
     }.take(MAX_TEXT)
+
+    /** What the game asks with [d], as a stop's reason says it ("“Sacrifice a creature”", "targets for Opal Mender"). */
+    private fun asked(m: GameModel, d: Decision): String {
+        val from = d.source?.let { nameOf(m, it) }?.takeIf { it.isNotEmpty() }?.let { " for $it" }.orEmpty()
+        return when (d) {
+            is Decision.ChooseObjects -> "“${d.text.trimEnd().removeSuffix(".")}”"
+            is Decision.May -> "“${d.text.trimEnd().removeSuffix(".")}”"
+            is Decision.Targets -> "targets$from"
+            is Decision.Modes -> "modes$from"
+            is Decision.ManaPayment -> "a payment of ${d.cost}$from"
+            is Decision.Announce -> "${d.name}$from"
+            is Decision.OrderTriggers -> "the order of triggers"
+            is Decision.LegendRule -> "which ${d.name} to keep"
+            is Decision.ChooseReplacement -> "which effect applies first"
+            is Decision.Divide -> "a division$from"
+            else -> "a choice$from"
+        }.take(MAX_TEXT)
+    }
 
     // ---- Working a step out in a later round
 
     /** What a step's object choice came to. */
     sealed interface Picked {
         data class Object(val id: ObjectId) : Picked
-        data class Failed(val why: String) : Picked
+        data class Failed(val why: MacroCause) : Picked
     }
 
-    /** What a step came to in a later round: the [input] to make, or a stop ([why]). */
+    /** What a step came to in a later round: the [Made.input] to make, or a stop ([Failed.why]). */
     sealed interface Resolution {
         data class Made(val input: Input) : Resolution
-        data class Failed(val why: String) : Resolution
+        data class Failed(val why: MacroCause) : Resolution
     }
 
     /**
@@ -402,40 +640,52 @@ object Macros {
         val d = s.pending?.decision
         val recorded = step.input
         if (recorded is Input.Answer) {
-            if (d == null) return Resolution.Failed("no question to answer where ${step.text.lowercase()} was")
-            if (d.kind != step.kind) return Resolution.Failed("a different question (${d.kind}) where ${step.kind} was asked")
-        } else {
-            if (d != null) return Resolution.Failed("a new question (${d.kind}) that no step answers")
-            if (s.priority.holder != me) return Resolution.Failed("it isn't your priority")
-        }
-        if (recorded is Input.PassPriority) return Resolution.Made(Input.PassPriority(me))
+            if (d == null) return Resolution.Failed(MacroCause.NoQuestion(index, step.text))
+            if (d.kind != step.kind) return Resolution.Failed(MacroCause.NewQuestion(index, asked(model, d)))
+        } else if (d != null) return Resolution.Failed(MacroCause.NewQuestion(index, asked(model, d)))
+        if (recorded is Input.PassPriority) return Resolution.Made(Input.PassPriority(s.priority.holder ?: me))
         if (d is Decision.ManaPayment && step.answer != Qualifier.SameAnswer) {
-            if (d.suggestion.isEmpty()) return Resolution.Failed("its cost can no longer be paid")
+            if (d.suggestion.isEmpty()) return Resolution.Failed(MacroCause.Unpayable(index))
             return Resolution.Made(Input.Answer(d.id, Answer.ManaPayment(d.suggestion)))
         }
-        val taken = mutableSetOf<ObjectId>()
-        val ids = step.slots.mapIndexed { i, slot ->
-            when (val p = pick(slot.qualifier, step, i, model, me, made, taken)) {
-                is Picked.Object -> p.id.also { taken += it }
+        // The choices that name one object first, then those that take any copy or anything left; an object the step names twice
+        // is chosen once
+        val chosen = HashMap<ObjectId, ObjectId>()
+        val firsts = step.slots.indices.distinctBy { step.slots[it].recorded }
+        for (i in firsts.sortedBy { step.slots[it].qualifier.let { q -> if (q is Qualifier.Named || q == Qualifier.AnyFits) 1 else 0 } }) {
+            when (val p = pick(step.slots[i].qualifier, step, index, i, model, me, made, chosen.values.toSet())) {
+                is Picked.Object -> chosen[step.slots[i].recorded] = p.id
                 is Picked.Failed -> return Resolution.Failed(p.why)
             }
         }
-        return Resolution.Made(substitute(recorded, ids, d?.id))
+        return Resolution.Made(substitute(recorded, step.slots.map { chosen.getValue(it.recorded) }, d?.id))
     }
 
     /**
-     * The objects slot [slot] of [step] may choose on [model] (null: the step doesn't list them, the engine judges): an answer's
-     * from its decision's options, an action's object (its card or source) from the player's options of the same action.
+     * The objects slot [slot] of [recorded] may choose on [model] (null: the step doesn't list them, the engine judges): an answer's
+     * from its decision's options, an action's object (its card or source) from the player's options of the same action, an
+     * attack's or a block's from the creatures that could be named there.
      */
-    fun candidates(step: MacroStep, slot: Int, model: GameModel, me: PlayerId): List<ObjectId>? {
+    fun candidates(recorded: Input, slot: Int, model: GameModel, me: PlayerId): List<ObjectId>? {
         val s = model.engine
-        val recorded = step.input
         if (recorded is Input.Answer) return when (val d = s.pending?.decision) {
             is Decision.Targets -> d.options.filterIsInstance<TargetRef.Object>().map { it.id }
             is Decision.ChooseObjects -> d.options
             is Decision.LegendRule -> d.among
             is Decision.Divide -> d.among.filterIsInstance<TargetRef.Object>().map { it.id }
             else -> null
+        }
+        fun creatures(ready: Boolean) = s.battlefield.filter { id ->
+            val v = model.view()[id]
+            v?.controller == me && v.characteristics?.isType(CardType.Creature) == true && s.obj(id)?.tapped == false &&
+                (!ready || !v.summoningSick || v.has { it == Mechanic.IgnoresSummoningSickness })
+        }
+        when (recorded) {
+            is Input.DeclareAttackers -> return objectIds(recorded).getOrNull(slot)?.let { id ->
+                if (recorded.attacks.any { it.attacker == id }) creatures(ready = true) else if (recorded.attacks.any { id in it.enlisted }) creatures(ready = false) else null }
+            is Input.DeclareBlockers -> return objectIds(recorded).getOrNull(slot)?.let { id ->
+                if (recorded.blocks.any { it.blocker == id }) creatures(ready = false) else s.combat?.attackers?.map { it.id } }
+            else -> {}
         }
         if (slot != 0) return null
         val options by lazy { Engine.options(s, me, model.keptView(), EnginePreferences.of(s)) }
@@ -447,67 +697,196 @@ object Macros {
         }
     }
 
-    /** The object [qualifier] chooses for slot [i] of [step] on [model], not one of [taken] (an answer naming several). */
-    fun pick(qualifier: Qualifier, step: MacroStep, i: Int, model: GameModel, me: PlayerId, made: List<List<ObjectId>>,
+    /** The object [qualifier] chooses for slot [i] of [step] (the macro's [index]th) on [model], none of [taken] (what the step's
+     * other choices came to). */
+    private fun pick(qualifier: Qualifier, step: MacroStep, index: Int, i: Int, model: GameModel, me: PlayerId, made: List<List<ObjectId>>,
         taken: Set<ObjectId>): Picked {
         val s = model.engine
         val slot = step.slots[i]
-        // A token's name may already say so ("Thopter Token")
-        val what = if (slot.token) "the ${slot.name}" + (if (slot.name.endsWith(" Token")) "" else " token") else slot.name.ifEmpty { "the object" }
-        val cands by lazy { candidates(step, i, model, me) }
+        val what = slot.name.takeIf { !slot.secret }.orEmpty().ifEmpty { "card" }
+        val cands by lazy { candidates(step.input, i, model, me) }
         fun fits(id: ObjectId) = cands?.contains(id) != false
-        // What a refused object says: an action's own words, else a choice's
-        val cannot = when (step.input) {
-            is Input.Activate -> "$what's ability can't be activated now"
-            is Input.Cast -> "$what can't be cast now"
-            is Input.PlayLand -> "$what can't be played now"
-            else -> "$what can't be chosen"
+        // CR 601.2h, CR 602.2b: a cast or an activation the game doesn't offer only for its mana is told so
+        fun unpayable(id: ObjectId): Boolean {
+            val input = if (i > 0) return false else when (val r = step.input) {
+                is Input.Activate -> r.copy(source = id)
+                is Input.Cast -> r.copy(card = id)
+                else -> return false
+            }
+            return CastScreen.leftOut(s, input, model.view(), EnginePreferences.of(s)) == CastScreen.MANA_UNPAYABLE
+        }
+        fun none(): Picked = Picked.Failed(
+            if (copiesOf(model, slot.name, slot.yours, s.objects.keys.toList(), me).take(MAX_TRIED).any(::unpayable)) MacroCause.Unpayable(index)
+            else MacroCause.NoneToChoose(index, if (slot.secret) nameless(qualifier) else qualifier))
+        fun these(id: ObjectId): Picked = when {
+            !fits(id) -> Picked.Failed(if (unpayable(id)) MacroCause.Unpayable(index) else MacroCause.Unusable(index, what, step.kind))
+            id in taken -> Picked.Failed(MacroCause.Twice(index, what))
+            else -> Picked.Object(id)
+        }
+        fun ranked(rank: Int, name: String, newest: Boolean): Picked {
+            val pool = copiesOf(model, name, slot.yours, cands ?: return none(), me)
+            val oldestFirst = byAge(s, pool)
+            return (if (newest) oldestFirst.asReversed() else oldestFirst).getOrNull(rank - 1)?.let(::these) ?: none()
         }
         return when (qualifier) {
-            is Qualifier.ThisExact -> {
-                // CR 400.7, CR 704.5d: the card's object now, wherever it went; a token that left the battlefield is gone
-                val now = current(s, qualifier.id) ?: return Picked.Failed("$what is gone")
-                if (!fits(now)) Picked.Failed(cannot) else Picked.Object(now)
-            }
+            // CR 400.7, CR 704.5d: the card's object now, wherever it went; a token that left the battlefield is gone
+            is Qualifier.ThisExact -> current(s, qualifier.id)?.let(::these) ?: Picked.Failed(MacroCause.Gone(index, what))
             is Qualifier.MadeThisRound -> {
-                val id = made.getOrNull(qualifier.step)?.getOrNull(qualifier.nth)
-                    ?: return Picked.Failed("nothing made this round by step ${qualifier.step + 1} to choose")
-                if (!exists(s, id)) Picked.Failed("what step ${qualifier.step + 1} made this round is gone")
-                else if (!fits(id)) Picked.Failed("what step ${qualifier.step + 1} made this round can't be chosen") else Picked.Object(id)
+                val id = made.getOrNull(qualifier.step)?.filter { qualifier.name.isEmpty() || nameOf(model, it) == qualifier.name }?.getOrNull(qualifier.nth)
+                    ?: return none()
+                if (exists(s, id)) these(id) else Picked.Failed(MacroCause.Gone(index, what))
             }
-            Qualifier.Newest, Qualifier.Oldest -> {
-                val pool = (cands ?: return Picked.Failed("nothing to choose $what among")).filter { it !in taken }
-                val chosen = if (qualifier == Qualifier.Newest) pool.maxByOrNull { entered(s, it) } else pool.minByOrNull { entered(s, it) }
-                chosen?.let { Picked.Object(it) } ?: Picked.Failed("nothing fits to choose")
-            }
+            is Qualifier.Newest -> ranked(qualifier.rank, qualifier.name, newest = true)
+            is Qualifier.Oldest -> ranked(qualifier.rank, qualifier.name, newest = false)
             is Qualifier.Named -> {
                 val pool = cands ?: (s.objects.keys + s.stackItems.keys).toList()
-                pool.firstOrNull { it !in taken && nameOf(model, it) == qualifier.name }?.let { Picked.Object(it) }
-                    ?: Picked.Failed("no ${qualifier.name} to choose")
+                copiesOf(model, qualifier.name, slot.yours, pool, me).firstOrNull { it !in taken }?.let { Picked.Object(it) } ?: none()
             }
-            Qualifier.AnyFits -> (cands ?: return Picked.Failed("nothing to choose $what among")).firstOrNull { it !in taken }
-                ?.let { Picked.Object(it) } ?: Picked.Failed("nothing fits to choose")
-            Qualifier.SameAnswer -> current(s, slot.recorded)?.takeIf(::fits)?.let { Picked.Object(it) } ?: Picked.Failed("$what is gone")
+            Qualifier.AnyFits -> cands?.firstOrNull { it !in taken }?.let { Picked.Object(it) } ?: none()
+            Qualifier.SameAnswer -> current(s, slot.recorded)?.let(::these) ?: Picked.Failed(MacroCause.Gone(index, what))
         }
     }
 
     // ---- Words and checks
 
-    /** A qualifier as its chip says it. */
-    fun label(q: Qualifier): String = when (q) {
-        is Qualifier.ThisExact -> "This exact one"
-        is Qualifier.MadeThisRound -> "Made this round"
-        Qualifier.Newest -> "Newest to enter"
-        Qualifier.Oldest -> "Oldest"
-        is Qualifier.Named -> "Named ${q.name}"
-        Qualifier.AnyFits -> "Any that fits"
-        Qualifier.SameAnswer -> "The same answer"
+    /** A qualifier as its chip says it, for one object. */
+    fun label(q: Qualifier): String = label(listOf(q))
+
+    /** One reading of a choice as the question and its chip say it: how a later round chooses the objects chosen together, by
+     * [qualifiers], one each ([MacroPick.readings]): "The 2nd newest", "The 3 oldest", "Made this round, by step 2". */
+    fun label(qualifiers: List<Qualifier>): String {
+        val n = qualifiers.size
+        return when (val q = qualifiers.first()) {
+            is Qualifier.ThisExact -> if (n == 1) "Exactly this one" else "Exactly these $n"
+            is Qualifier.MadeThisRound -> {
+                val made = qualifiers.filterIsInstance<Qualifier.MadeThisRound>()
+                val steps = made.map { it.step + 1 }.distinct().sorted()
+                "Made this round, by ${if (steps.size == 1) "step" else "steps"} ${listed(steps.map { "$it" })}" +
+                    if (n == 1 && q.nth > 0) " (the ${ordinal(q.nth + 1)})" else ""
+            }
+            is Qualifier.Newest -> ranked(qualifiers.map { (it as? Qualifier.Newest)?.rank ?: 1 }, "newest")
+            is Qualifier.Oldest -> ranked(qualifiers.map { (it as? Qualifier.Oldest)?.rank ?: 1 }, "oldest")
+            is Qualifier.Named -> if (n == 1) "Any ${q.name}" else "Any $n named ${q.name}"
+            Qualifier.AnyFits -> if (n == 1) "Anything that fits" else "Any $n that fit"
+            Qualifier.SameAnswer -> "The same answer"
+        }
+    }
+
+    /** How [step]'s answer is given again, as its chip says it: a payment autotapped, or from the same sources. */
+    fun answerLabel(step: MacroStep, q: Qualifier): String = when {
+        step.kind != "ManaPayment" -> label(q)
+        q == Qualifier.SameAnswer -> "The same sources"
+        else -> "Autotap mana"
+    }
+
+    /** "The newest", "The 2nd newest", "The 3 newest", "The newest and the 3rd newest". */
+    private fun ranked(ranks: List<Int>, word: String): String = ranks.sorted().let { r ->
+        if (r.size > 1 && r == (1..r.size).toList()) "The ${r.size} $word"
+        else listed(r.map { if (it == 1) "the $word" else "the ${ordinal(it)} $word" }).replaceFirstChar { it.uppercase() }
+    }
+
+    private fun listed(words: List<String>): String = if (words.size < 2) words.joinToString() else words.dropLast(1).joinToString(", ") + " and " + words.last()
+
+    private fun ordinal(n: Int): String = "$n" + if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
+
+    /**
+     * Why a repeat stopped or can't begin, in plain words ([cause]) as [viewer] reads it: "you" for them, [name]'s words for another
+     * player; its step first ("step 3, …") unless [step] is false.
+     */
+    fun why(cause: MacroCause, viewer: PlayerId?, step: Boolean = true, name: (PlayerId) -> String): String {
+        fun who(p: PlayerId) = if (p == viewer) "you" else name(p)
+        val text = when (cause) {
+            is MacroCause.Gone -> "the ${cause.what} is gone"
+            is MacroCause.NoneToChoose -> when (val q = cause.by) {
+                is Qualifier.MadeThisRound -> "step ${q.step + 1} made no ${q.name.ifEmpty { "such card" }} to choose this time"
+                is Qualifier.Newest -> "there is no ${if (q.rank > 1) "${ordinal(q.rank)} newest " else ""}${q.name.ifEmpty { "card" }} to choose"
+                is Qualifier.Oldest -> "there is no ${if (q.rank > 1) "${ordinal(q.rank)} oldest " else ""}${q.name.ifEmpty { "card" }} to choose"
+                is Qualifier.Named -> "there is no ${q.name.ifEmpty { "such card" }} to choose"
+                else -> "there is nothing to choose"
+            }
+            is MacroCause.Unusable -> when (cause.doing) {
+                "Activate" -> "${cause.what}'s ability can't be activated"
+                "Cast" -> "${cause.what} can't be cast"
+                "PlayLand" -> "${cause.what} can't be played"
+                "Attack" -> "${cause.what} can't attack"
+                "Block" -> "${cause.what} can't block"
+                else -> "${cause.what} can't be chosen"
+            }
+            is MacroCause.Twice -> "it would choose the same ${cause.what} twice"
+            is MacroCause.Unpayable -> "its cost can't be paid"
+            is MacroCause.NotAllowed -> "“${cause.doing}” isn't possible"
+            is MacroCause.NewQuestion -> "the game asks for ${cause.asked}, which it didn't in the recorded round"
+            is MacroCause.NoQuestion -> "the game doesn't ask for “${cause.doing}” this time"
+            is MacroCause.TheirChoice -> "${who(cause.player)} would have a choice to make"
+            is MacroCause.TheirMove -> "it would be ${if (cause.player == viewer) "your" else "${name(cause.player)}'s"} move"
+            is MacroCause.Hidden -> "it would reveal something while ${who(cause.player)} can still respond"
+            is MacroCause.WentOn -> "the game would go on to the next step (${cause.to.label})"
+            is MacroCause.GameEnds -> "the game would end"
+            MacroCause.GameOver -> "the game is over"
+            is MacroCause.NotLoaded -> "a card would be named that isn't loaded"
+            MacroCause.Endless -> "one round doesn't come to an end"
+            is MacroCause.ByHand -> "${who(cause.player)} stopped it"
+            is MacroCause.Acted -> "${who(cause.player)} did something else"
+            is MacroCause.TakenBack -> cause.player?.let { "${who(it)} undid part of it" } ?: "part of it was taken back"
+            MacroCause.Failed -> "a round couldn't be worked out"
+            MacroCause.Reloaded -> "the game was loaded again"
+            MacroCause.Behind -> "there is more of the game to watch first"
+            MacroCause.RequestOpen -> "an undo request waits for its answer"
+            MacroCause.Drafting -> "something you began is still open"
+            MacroCause.Busy -> "another macro is going on"
+        }
+        val after = when (cause) {
+            is MacroCause.TheirChoice, is MacroCause.TheirMove, is MacroCause.WentOn, is MacroCause.GameEnds, is MacroCause.NotLoaded -> "after "
+            else -> ""
+        }
+        return (cause.step?.takeIf { step }?.let { "${after}step ${it + 1}, " } ?: "") + text
+    }
+
+    /** [cause] for the logs, without names. */
+    fun plain(cause: MacroCause): String = why(cause, null) { "the player ${it.value.take(8)}" }.take(MAX_TEXT)
+
+    /** What [notice] tells the player [viewer]. */
+    fun said(notice: MacroNotice, viewer: PlayerId?, name: (PlayerId) -> String): String = when (notice) {
+        MacroNotice.Dropped -> "Recording ended: the point it began at was taken back"
+        MacroNotice.Empty -> "Nothing recorded: you did nothing in between"
+        MacroNotice.TooLong -> "Nothing recorded: the round has more than $MAX_STEPS steps"
+        is MacroNotice.CantRecord -> "Can't record now: ${why(notice.cause, viewer, name = name)}"
+        is MacroNotice.CantRepeat -> "Can't repeat it now: ${why(notice.cause, viewer, name = name)}"
+    }
+
+    /** How the player's own repeat [run] ended, for its band, or null while it goes on. */
+    fun ended(run: MacroRunShown, viewer: PlayerId?, name: (PlayerId) -> String): String? = when {
+        run.answeredBy != null -> "${if (run.answeredBy == viewer) "You" else name(run.answeredBy)} responded in round ${run.round} of ${run.rounds}"
+        else -> ended(run.ended, run.round, run.rounds, viewer, name)
+    }
+
+    /** [step] as its own player reads it: what it does and, of a choice, what was chosen ("Sacrifice Thopter Token", "Choose a target for Opal
+     * Lens: Bob"), a player by [name]. */
+    fun words(step: MacroStep, name: (PlayerId) -> String): String {
+        val said = step.text.trimEnd().removeSuffix(".")
+        val answer = (step.input as? Input.Answer)?.answer
+        val chosen = when (val input = step.input) {
+            is Input.DeclareAttackers -> input.attacks.map { it.attacker }
+            is Input.DeclareBlockers -> input.blocks.map { it.blocker }
+            else -> if (answer is Answer.Objects || answer is Answer.Targets) objectIds(input) else return said
+        }
+        val players = (answer as? Answer.Targets)?.chosen.orEmpty().filterIsInstance<TargetRef.Player>().map { name(it.id) }
+        val objects = step.slots.distinctBy { it.recorded }.filter { it.recorded in chosen }.groupBy { it.name.ifEmpty { "a card without a name" } }
+            .map { (named, all) -> if (all.size > 1) "$named ×${all.size}" else named }
+        val all = (players + objects).joinToString()
+        return when {
+            all.isEmpty() -> if (answer is Answer.Objects) "$said: nothing" else said
+            answer == null -> "$said with $all"
+            // A cost's choice is asked for by its verb alone ("Sacrifice")
+            ' ' in said -> "$said: $all"
+            else -> "$said $all"
+        }
     }
 
     /** For the logs: a macro's steps in a line each. */
     fun describe(macro: Macro): String = macro.steps.withIndex().joinToString("; ") { (i, s) ->
-        "${i + 1} ${s.text}" + s.slots.joinToString("") { " [${it.name} ${it.recorded}: ${label(it.qualifier)}${if (it.differs) " (marked)" else ""}]" } +
-            (s.answer?.let { " {${label(it)}}" } ?: "")
+        "${i + 1} ${s.text}" + s.slots.joinToString("") { " [${it.name} ${it.recorded}: ${label(it.qualifier)}${if (it.asks) " (asked)" else ""}]" } +
+            (s.answer?.let { " {${answerLabel(s, it)}}" } ?: "")
     }
 
     /** Why [macro] can't be saved (too many steps, a text too long), or null. */
@@ -516,8 +895,25 @@ object Macros {
         macro.steps.size > MAX_STEPS -> "More than $MAX_STEPS steps"
         macro.id.length > 64 -> "An id too long"
         macro.steps.any { it.slots.size > MAX_SLOTS } -> "A step naming more than $MAX_SLOTS objects"
-        macro.steps.any { s -> s.text.length > MAX_TEXT || s.slots.any { it.name.length > MAX_TEXT || (it.qualifier as? Qualifier.Named)?.name?.length ?: 0 > MAX_TEXT } } -> "A text too long"
+        macro.steps.any { s -> s.text.length > MAX_TEXT || s.slots.any { it.name.length > MAX_TEXT || nameIn(it.qualifier).length > MAX_TEXT } } -> "A text too long"
+        macro.steps.any { s -> s.slots.any { slot -> slot.qualifier.let { (it as? Qualifier.Newest)?.rank ?: (it as? Qualifier.Oldest)?.rank ?: 1 } < 1 } } -> "A place before the first"
         else -> null
+    }
+
+    private fun nameless(q: Qualifier): Qualifier = when (q) {
+        is Qualifier.Named -> q.copy(name = "")
+        is Qualifier.Newest -> q.copy(name = "")
+        is Qualifier.Oldest -> q.copy(name = "")
+        is Qualifier.MadeThisRound -> q.copy(name = "")
+        else -> q
+    }
+
+    private fun nameIn(q: Qualifier): String = when (q) {
+        is Qualifier.Named -> q.name
+        is Qualifier.Newest -> q.name
+        is Qualifier.Oldest -> q.name
+        is Qualifier.MadeThisRound -> q.name
+        else -> ""
     }
 
     /** Why [settings]' macros can't be kept (too many, one of them broken), or null. */
@@ -528,7 +924,7 @@ object Macros {
     fun problem(mark: MacroMark): String? = when {
         mark.run.isEmpty() || mark.run.length > 64 -> "A repeat id empty or too long"
         mark.rounds !in 1..MAX_ROUNDS -> "A repeat of ${mark.rounds} rounds (at most $MAX_ROUNDS)"
-        // A stop told on an event of its own (not foreseen on the round before it) counts the rounds made: none, at the first
+        // A stop told on an event of its own (by hand, or not foreseen on the round before it) counts the rounds made
         mark.round !in (if (mark.end is MacroEnd.Stopped) 0 else 1)..mark.rounds -> "Round ${mark.round} of ${mark.rounds}"
         mark.steps !in 1..MAX_STEPS -> "A macro of ${mark.steps} steps"
         (mark.end as? MacroEnd.Stopped)?.reason?.length ?: 0 > MAX_TEXT -> "A reason too long"
@@ -538,10 +934,12 @@ object Macros {
     /** "a 6-step macro", "an 8-step macro": [steps] with its article, as the band and the game log say it. */
     fun sized(steps: Int): String = "${if (steps == 8 || steps == 11 || steps == 18 || steps.toString().startsWith("8")) "an" else "a"} $steps-step macro"
 
-    /** The game log's words for how a repeat [mark] ended (on its last event), or null while it goes on. */
-    fun ended(mark: MacroMark): String? = when (val end = mark.end) {
+    /** The game log's words for how a repeat ended, on its last event's [mark], as [viewer] reads them, or null while it goes on. */
+    fun ended(mark: MacroMark, viewer: PlayerId?, name: (PlayerId) -> String): String? = ended(mark.end, mark.round, mark.rounds, viewer, name)
+
+    private fun ended(end: MacroEnd?, round: Int, rounds: Int, viewer: PlayerId?, name: (PlayerId) -> String): String? = when (end) {
         null -> null
-        MacroEnd.Done -> "Repeated ${mark.rounds} ${if (mark.rounds == 1) "time" else "times"}"
-        is MacroEnd.Stopped -> "Stopped after ${mark.round} of ${mark.rounds}: ${end.reason}"
+        MacroEnd.Done -> "Repeated $rounds ${if (rounds == 1) "time" else "times"}"
+        is MacroEnd.Stopped -> "Stopped after $round of $rounds: ${end.cause?.let { why(it, viewer, name = name) } ?: end.reason}"
     }
 }

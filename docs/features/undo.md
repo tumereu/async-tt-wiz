@@ -9,7 +9,8 @@ A tap of Undo takes back your latest own action; holding it opens the Undo dialo
 point of the game. An undo is free when nothing after that point is a real input of the other player's and nothing
 there showed you something new; otherwise the other player must approve it, so an undo never changes a line they are
 on without their consent. The other player's passes (unless a game setting says they count) and the combat staging or early answers that your
-undo doesn't touch never stand in its way. An undo that takes back library cards drawn or seen says that the libraries reshuffle. An undo shows at once, as one animation from the board before to the board after. There
+undo doesn't touch never stand in its way. Inside the other player's repeat of a macro, Undo takes only your own view back,
+to find the place you want to respond at. An undo that takes back library cards drawn or seen says that the libraries reshuffle. An undo shows at once, as one animation from the board before to the board after. There
 is no redo, and undo is only a convenience: no feature works by undoing something.
 
 ## The Undo button
@@ -22,7 +23,10 @@ is no redo, and undo is only a convenience: no feature works by undoing somethin
 - **HIS-275** Undo while you stage attackers or after you attacked takes you back to just before your "To combat" in your main phase; in Control, to your priority at beginning of combat ("You went to attackers"), and the next Undo to your main phase. (owner, 2026-12-04)
 - **HIS-276** After you assumed the other player's blocks, Undo takes back only that assumption: you are placing their blocks again, from none placed, your attack kept. While you are still placing them, Undo takes back your attack. (owner, 2026-12-04)
 - **HIS-277** Undo with your combat damage division open, or after it, takes you to your priority just before your pass into that damage step ("You went to damage"): for the attacker just after the blocks. (owner, 2026-12-04)
-- **HIS-281** Undo after your repeat of a macro (STK-251) takes the whole repeat back as one step, to just before its first round; the recorded round before it is a step of its own. (owner, 2026-12-06)
+- **HIS-281** Undo after your repeat of a macro (STK-251), or while it goes on or its last rounds are still on their way, takes the whole repeat back as one step, to just before its first round; the recorded round before it is a step of its own. (owner, 2026-12-06; owner, 2026-12-23)
+- **HIS-294** Undo while you go through the other player's repeat (HIS-279), or right after it, takes you back to where you last pressed Resolve or a skip in it, at once and asking nobody; again, to the one before. Only your own view goes back: the game stays as it is, and you stand at that choice again, whatever your response mode. (owner, 2026-12-23)
+- **HIS-296** Your OK on the result (TRN-065) and a result you suggested that is still open are taken back with that Undo, so the game can't end while you look at the repeat again; an End turn of yours stops. A suggestion you made after the repeat is what Undo takes back first. (owner, 2026-12-23)
+- **HIS-295** The Undo dialog's points inside that repeat are free the same way. Once you have acted yourself, or seen something else the other player did after the repeat, the usual rules decide (HIS-087). (owner, 2026-12-23)
 - **HIS-278** Undo with your cleanup discard or untap choice open, or after it, takes you to your priority just before your pass into that step ("You went to cleanup", "You went to your turn"); during your End turn, to before End turn as always. (owner, 2026-12-04)
 - **HIS-198** After Undo you land where you acted and your device passes nothing for you there until you act, also when the other player's table-only events (staging, early answers) arrive meanwhile. Undo again goes back past your action before. (r61)
 - **HIS-199** With your cast or activation open (its panel or target bar, nothing sent yet) Undo only drops it, taking nothing back (STK-025). (r61)

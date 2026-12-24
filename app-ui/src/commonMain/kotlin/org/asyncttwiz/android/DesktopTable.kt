@@ -178,11 +178,13 @@ data class DesktopGeometry(val width: Float, val height: Float, val tableRight: 
 val LocalDesktopGeometry = compositionLocalOf<DesktopGeometry?> { null }
 
 /** WEB-019: where a panel goes on the desktop table: [Board] for a decision that needs the board (targets, paying with
- * permanents, picking on the battlefield, a waiting line), [Choice] for one that doesn't (modes, X, ways, a list, a reveal).
- * The phone puts both above the hand (STK-044). */
+ * permanents, picking on the battlefield, a waiting line), [Choice] for one that doesn't (modes, X, ways, a list, a reveal),
+ * [MainButton] for what goes with the main button (HIS-279: the other player's repeat and its skips): over the action area.
+ * The phone puts all above the hand (STK-044), [MainButton] at the right in landscape, over the button. */
 sealed interface PromptPlace {
     data object Board : PromptPlace
     data object Choice : PromptPlace
+    data object MainButton : PromptPlace
 }
 
 /** WEB-019: how visible the table's dimming under a centred overlay is (0 to 1): a panel hidden with its eye (STK-044) takes
@@ -233,6 +235,7 @@ private fun PanelWithGoOn(content: @Composable () -> Unit) {
 /**
  * WEB-019 (owner, decision 28: as in MTG Arena): a panel on the desktop table. [PromptPlace.Board]: a strip bottom-centre of
  * the battlefields, at most [DesktopTable.PROMPT_WIDTH] wide, its bottom on your seat header, so the board stays in view.
+ * [PromptPlace.MainButton]: such a strip at the battlefields' right end, on the action area's top.
  * [PromptPlace.Choice]: a centred overlay [DesktopTable.OVERLAY_WIDTH] wide over the battlefields, the table and the dock
  * dimmed under it and taking no input while it shows (the eye hides it, and the dimming with it); the top row and the action
  * area stay as they are, since the go-on is the main button too; the panel has its go-on in its own bottom right corner as well
@@ -240,21 +243,23 @@ private fun PanelWithGoOn(content: @Composable () -> Unit) {
  * larger than the phone's (owner, desktop playtest 2026-11-14), in its same width.
  */
 @Composable
-fun DesktopPrompt(geometry: DesktopGeometry, place: PromptPlace, content: @Composable () -> Unit) {
-    val docked = dockedPanelReporter()
-    if (place == PromptPlace.Board) {
+fun DesktopPrompt(geometry: DesktopGeometry, place: PromptPlace, givesWay: Boolean = false, content: @Composable () -> Unit) {
+    val docked = dockedPanelReporter(givesWay)
+    if (place == PromptPlace.Board || place == PromptPlace.MainButton) {
+        val atEnd = place == PromptPlace.MainButton
         Layout(content = { DesktopFittedScale(DesktopTable.UI_SCALE) { PanelWithGoOn(content) } }, modifier = Modifier.fillMaxSize()) { measurables, constraints ->
             val bottom = geometry.seatTop.dp.roundToPx().coerceIn(0, constraints.maxHeight)
             val tableRight = geometry.tableRight.dp.roundToPx().coerceAtMost(constraints.maxWidth)
-            val width = minOf(DesktopTable.PROMPT_WIDTH.dp.roundToPx(), tableRight - 16.dp.roundToPx()).coerceAtLeast(0)
+            val widest = if (atEnd) LANDSCAPE_WIDTH * DesktopTable.UI_SCALE else DesktopTable.PROMPT_WIDTH.dp
+            val width = minOf(widest.roundToPx(), tableRight - 16.dp.roundToPx()).coerceAtLeast(0)
             val placeable = measurables.firstOrNull()?.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = bottom))
-            docked((placeable?.height ?: 0).toDp().value)
-            layout(constraints.maxWidth, constraints.maxHeight) { placeable?.place((tableRight - width) / 2, bottom - placeable.height) }
+            (placeable?.height ?: 0).let { docked(it.toDp().value, it > 0) }
+            val x = if (atEnd) tableRight - width - 8.dp.roundToPx() else (tableRight - width) / 2
+            layout(constraints.maxWidth, constraints.maxHeight) { placeable?.place(x, bottom - placeable.height) }
         }
         return
     }
     val dim = remember { PromptDim() }
-    SideEffect { docked(0f) }
     val shade = Color.Black.copy(alpha = OVERLAY_DIM * dim.shown)
     val blocking = dim.shown > .5f
     // The battlefields (your seat header and hand floating over their bottom) and the dock, not the action area (its main
@@ -283,6 +288,8 @@ fun DesktopPrompt(geometry: DesktopGeometry, place: PromptPlace, content: @Compo
             val width = wide.dp.roundToPx()
             val placeable = measurables.firstOrNull()?.measure(Constraints(minWidth = width, maxWidth = width,
                 maxHeight = (room - 32.dp.roundToPx()).coerceAtLeast(0)))
+            // No height: the table doesn't pan past an overlay
+            docked(0f, (placeable?.height ?: 0) > 0)
             layout(constraints.maxWidth, constraints.maxHeight) {
                 placeable?.place((tableRight - width) / 2, ((room - placeable.height) / 2).coerceAtLeast(0))
             }

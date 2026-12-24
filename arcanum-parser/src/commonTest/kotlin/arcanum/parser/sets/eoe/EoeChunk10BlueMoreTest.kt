@@ -112,7 +112,7 @@ class EoeChunk10BlueMoreTest {
                         Effect.AddMana(
                             mana = ManaProduction(
                                 kind = ManaKind.Fixed(mana = ManaCost.parse("{U}")!!),
-                                restriction = and(spellFilter, not(ObjectFilter.WasCast(from = Zone.Hand))),
+                                restriction = and(spellFilter, not(ObjectFilter.And(listOf(ObjectFilter.WasCast(from = Zone.Hand), ObjectFilter.OwnedBy(PlayerFilter.You))))),
                             ),
                             players = Players.You,
                         ),

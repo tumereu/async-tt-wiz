@@ -38903,10 +38903,11 @@ internal class Sentences(
         return null
     }
 
-    /** eoe chunk 08: "cast a spell from anywhere other than your hand" (a spell cast from another zone, CR 601.2a). */
+    /** eoe chunk 08: "cast a spell from anywhere other than your hand" (a spell cast from another zone, CR 601.2a; xln fixes: or from a hand that
+     * isn't yours, another player's card cast from their hand, CR 400.3). */
     private fun eoeSpendUse(use: String): ObjectFilter? = when (use) {
         "cast a spell from anywhere other than your hand" -> Filters.all(ObjectFilter.Category(arcanum.api.ObjectCategory.Spell),
-            ObjectFilter.Not(ObjectFilter.WasCast(Zone.Hand)))
+            Filters.notFromOwnHand())
         else -> null
     }
 

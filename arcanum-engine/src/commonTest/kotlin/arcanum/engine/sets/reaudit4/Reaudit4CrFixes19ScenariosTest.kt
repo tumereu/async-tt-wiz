@@ -254,7 +254,7 @@ class Reaudit4CrFixes19ScenariosTest {
         assertEquals(2, state.player(alice.id).hand.size, "and one for each gift given")
     }
 
-    // ---- 6. A copy of a spell cast for its impending cost (CR 702.176a, 707.10; fixed by CR fixes 18, Actions.ruled)
+    // ---- 6. A copy of a spell cast for its impending cost (CR 702.176a, 707.10; the token's cast facts: Board.castFacts, as in CR fixes 14)
 
     private val overlord = Cards.invent("Briar Overlord C19", "{4}{G}{G}", "Enchantment Creature — Avatar Horror",
         "Impending 4—{1}{G}{G} (If you cast this spell for its impending cost, it enters with four time counters and isn't a creature until the last is removed. At the beginning of your end step, remove a time counter from it.)", "6/5")

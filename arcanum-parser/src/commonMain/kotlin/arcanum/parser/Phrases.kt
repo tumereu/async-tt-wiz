@@ -1128,6 +1128,7 @@ internal object Events {
         LciPhrases.event(text, self)?.let { return it } // lci
         DomPhrases.event(text)?.let { return it } // dom
         AerPhrases.event(text)?.let { return it } // aer
+        SoiPhrases.event(text, self)?.let { return it } // soi
         // bro chunk 05: "you choose to put one or more cards on the bottom of your library while scrying" (CR 701.22a)
         Bro.SCRIED_TO_BOTTOM.matchEntire(text)?.let { m -> return EventPattern.ScriedToBottom(when (m.groupValues[1]) {
             "you" -> PlayerFilter.You
@@ -1540,8 +1541,11 @@ internal object Events {
         }
         // dgm: "this creature attacks a player and isn't blocked" (CR 509.1h); "a player casts a spell from their hand"; "you cast an
         // instant or sorcery spell from your library" (CR 601.2a: from where it was)
+        // hou chunk 04: "this creature attacks and isn't blocked": no creature declared as a blocker for it, whatever it attacks (a player, a
+        // planeswalker or a battle, CR 509.3g)
         Gtc.ATTACKS_A_PLAYER_AND_ISNT_BLOCKED.matchEntire(text)?.let { m ->
-            return EventPattern.AttacksUnblocked(subject(m.groupValues[1], self) ?: return null, target = arcanum.api.RecipientFilter(players = PlayerFilter.Any))
+            return EventPattern.AttacksUnblocked(subject(m.groupValues[1], self) ?: return null,
+                target = arcanum.api.RecipientFilter(players = PlayerFilter.Any).takeIf { m.groupValues[2].isNotEmpty() })
         }
         if (Gtc.PLAYER_CASTS_FROM_HAND.matches(text)) return EventPattern.Cast(ObjectFilter.Any, by = PlayerFilter.Any, from = Zone.Hand)
         Gtc.OPPONENT_CASTS.matchEntire(text)?.let { m ->
@@ -1981,9 +1985,7 @@ internal object Conditions {
             // iko chunk 05b: "The Ozolith has counters on it" (one or more, of any kind)
             return Condition.ObjectMatches(Objects.Self, ObjectFilter.HasCounter(kind, atLeast = if (m.groupValues[2].isEmpty()) 1 else Numbers.count(m.groupValues[2]) ?: return null))
         }
-        // dsk chunk 13: "you sacrificed one or more permanents this turn" (a sacrificed permanent is its controller's, CR 701.21a)
-        if (text == "you sacrificed one or more permanents this turn")
-            return Condition.HappenedThisTurn(EventPattern.Sacrifice(ObjectFilter.ControlledBy(PlayerFilter.You)), atLeast = 1, measure = arcanum.api.Measure.Objects)
+        SoiPhrases.condition(text)?.let { return it } // soi
         // dsk chunk 13: "a land entered the battlefield under your control this turn"; afr chunk 01: "you had a land enter the battlefield under
         // your control this turn"
         ENTERED_UNDER_YOUR_CONTROL_THIS_TURN.matchEntire(text)?.let { m ->
@@ -2725,6 +2727,10 @@ internal object Values {
             val zone = when (m.groupValues[2]) { "library" -> Zone.Library; "hand" -> Zone.Hand; else -> Zone.Graveyard }
             val owner = if (m.groupValues[1] == "your") PlayerFilter.You else PlayerFilter.Is(Players.ControllerOf(its))
             return Value.Count(Objects.Each(Filters.all(ObjectFilter.InZone(zone), ObjectFilter.OwnedBy(owner))))
+        }
+        // soi chunk 02: "the total number of cards in all players' hands", "the number of cards in all graveyards": every player's (CR 402.1, 404.1)
+        Soi.CARDS_IN_EVERY_ZONE.matchEntire(text)?.let { m ->
+            return Value.Count(Objects.Each(ObjectFilter.InZone(when (m.groupValues[1]) { "libraries" -> Zone.Library; "hands" -> Zone.Hand; else -> Zone.Graveyard })))
         }
         // thb chunk 06b: also two colours, "your devotion to white and black" (each mana symbol that is either, CR 700.5a)
         // thb chunk 07a: Nyx Lotus, "your devotion to that color" (the colour chosen before, CR 700.5)

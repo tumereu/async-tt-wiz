@@ -2286,6 +2286,12 @@ internal object Effects {
     private fun keywordAction(scope: Scope, action: KeywordAction, bind: String?) {
         // Connive goes one permanent at a time and says so for each (CR 701.50c)
         if (action is KeywordAction.Connive) return connive(scope, action)
+        // soi chunk 03: investigating twice is investigating, then investigating again (CR 701.16a): each Clue is created by itself, so "whenever one or more
+        // tokens you control enter" triggers for each of them and what replaces creating tokens applies to each; how often is worked out first
+        if (action is KeywordAction.Investigate && action.count != Value.Fixed(1)) {
+            repeat(scope.value(action.count)) { keywordAction(scope, KeywordAction.Investigate(Value.Fixed(1)), bind) }
+            return
+        }
         // afr: a player who can't do it ("can't venture into the dungeon more than once each turn") doesn't, and it isn't done (CR 101.2)
         if (scope.act.view().players[scope.actor]?.mechanics.orEmpty().any { (it.mechanic as? arcanum.api.Mechanic.CantDoKeywordAction)?.action == action.kind }) return
         val done = when (action) {
@@ -2320,8 +2326,6 @@ internal object Effects {
 
     /** One [GameEvent.KeywordActionDone] each: who does [action], and to or with what. */
     private fun doers(scope: Scope, action: KeywordAction): List<Pair<PlayerId, List<ObjectId>>> = when (action) {
-        // CR 701.16a: investigating twice is investigating, then investigating again
-        is KeywordAction.Investigate -> List(scope.value(action.count).coerceAtLeast(0)) { scope.actor to emptyList() }
         // CR 701.50e: conniving 0 is no event; CR 701.50b: one that has left connives as it last existed
         is KeywordAction.Connive -> if (scope.value(action.count) <= 0) emptyList() else scope.objects(action.objects).distinct().mapNotNull(lastControlled(scope))
         // CR 701.63b: enduring 0 is nothing

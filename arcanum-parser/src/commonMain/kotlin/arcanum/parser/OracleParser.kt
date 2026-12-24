@@ -25,7 +25,7 @@ object OracleParser {
      * wording newly read, a definition shaped differently, a fix), so stored definitions made by an older parser are
      * parsed again.
      */
-    const val VERSION: Int = 323
+    const val VERSION: Int = 326
 
     /**
      * Every subtype the pinned Comprehensive Rules list (CR 205.3g–m, 205.3q), as the parser reads them: what a host
@@ -441,7 +441,8 @@ object OracleParser {
             }
             // dsk chunk 07: a later paragraph of a spell that refers to its earlier targets is read with them (CR 113.3a)
             if (instead == null && parsed == null && isSpell && previous is Ability.Spell) {
-                sentences.continuation(line, previous.instructions)?.let { joined ->
+                val before = raws.last().split('\n').map { plainNumbers(dotless(REMINDER.replace(it, "").trim(), self)) }
+                sentences.continuation(line, previous.instructions, before)?.let { joined ->
                     result[result.size - 1] = previous.copy(instructions = joined)
                     raws[raws.size - 1] += "\n" + raw.trim()
                     continue

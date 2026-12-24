@@ -34,7 +34,7 @@ internal object Gtc {
     val REVEAL_UNTIL_INTO_GRAVEYARD = Regex("""(Target player|target player|Each opponent|each opponent|That player|that player) reveals cards from the top of their library until they reveal (a|an|X|two|three|four|five) (.+?) cards?, then puts (?:those cards|all cards revealed this way) into their graveyard\.""")
     val ITS_CONTROLLER_LOSES = Regex("""Its controller loses (\d+) life\.""")
     val ADD_ADDITIONAL = Regex("""Add an additional (\{.\})\.""")
-    val TARGET_PLAYER_SACRIFICES = Regex("""Target player sacrifices (?!all )(.+?)(?: of their choice)?(?:, then gains life equal to that creature's (toughness))?\.""") // inr chunk 09: the player chooses either way, CR 701.21a
+    val TARGET_PLAYER_SACRIFICES = Regex("""(Target player|Target opponent|That player) sacrifices (?!all )(.+?)(?: of their choice)?(?:, then gains life equal to that creature's (toughness))?\.""") // inr chunk 09: the player chooses either way, CR 701.21a
     val ITS_CONTROLLER_MILLS_EQUAL = Regex("""Its controller mills cards equal to that creature's (power|toughness)\.""")
     val EXILE_TOP_THEN_PUT_ONTO_BATTLEFIELD = Regex("""Exile the top (\w+) cards of (that player's|your) library, then put an? (.+?) card from among them onto the battlefield under your control\.""")
     val REMOVE_A_COUNTER_FROM = Regex("""Remove a counter from (target .+)\.""")
@@ -179,7 +179,8 @@ internal object Gtc {
     val ENTER_AS_COPY_EXCEPT_HAS_QUOTED = Regex("""You may have (.+?) enter as a copy of (?:any|an?) (.+?), except it has "(.+)"\.?""")
     // inr chunk 09: madness; otj fixes: plot, "The top card of your library has plot."; mh3 chunk 07: emerge
     val CARDS_HAVE_SCAVENGE = Regex("""(Each .+?|The top card of your library) has (scavenge|madness|plot|emerge)\. The \2 cost is equal to its mana cost\.""")
-    val ATTACKS_A_PLAYER_AND_ISNT_BLOCKED = Regex("""(.+) attacks a player and isn't blocked""")
+    // hou chunk 04: also "this creature attacks and isn't blocked" (whatever it attacks, CR 509.3g)
+    val ATTACKS_A_PLAYER_AND_ISNT_BLOCKED = Regex("""(.+) attacks( a player)? and isn't blocked""")
     val A_CREATURE_BLOCKS = Regex("""an? (.+) blocks""")
     val PLAYER_CASTS_FROM_HAND = Regex("""a player casts a spell from their hand""")
     // mid chunk 10: also "you cast a spell from your graveyard" (in "When this enchantment enters and whenever …")

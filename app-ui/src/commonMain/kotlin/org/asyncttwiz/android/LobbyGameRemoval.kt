@@ -66,6 +66,9 @@ class LobbyGameRemoval(private val scope: LobbyScope, private val accountId: () 
     }
     fun requestCancelSetup(game: GameSummary) {
         if (offersSetupCancellation(game)) {
+            // LOB-026: Cancel game while unstarted, Delete game once a match of it has ended
+            AppLog.info("lobby", "${SetupRemovalWords(game).action} asked for game ${game.id} (round ${game.preparationRound}, " +
+                "a match ended: ${game.matchesPlayed})")
             state = state.copy(gameContext = null, deletion = null)
             setupCancellation.request(game)
         }

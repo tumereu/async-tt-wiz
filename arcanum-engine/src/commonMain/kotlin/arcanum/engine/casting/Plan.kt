@@ -62,6 +62,7 @@ internal sealed interface Question {
         is OneOf -> "OneOf"
         is Objects -> "Objects"
         is ManaColor -> "ManaColor"
+        is ManaColors -> "ManaColors"
         is Player -> "Player"
         is CostChoice -> "CostChoice"
         is CounterPick -> "CounterPick"
@@ -85,6 +86,8 @@ internal sealed interface Question {
     data class OneOf(val key: String, val part: CostPart.OneOf, val labels: List<String>) : Question { override val stage get() = AnnounceStage.Costs }
     data class Objects(val key: String, val choice: Costs.ObjectChoice) : Question { override val stage get() = AnnounceStage.Costs }
     data class ManaColor(val key: String, val among: List<Color>) : Question { override val stage get() = AnnounceStage.Costs }
+    /** war chunk 04: the [count] different colours of "two mana of different colors" among [among], chosen at once (CR 106.1a). */
+    data class ManaColors(val key: String, val among: List<Color>, val count: Int) : Question { override val stage get() = AnnounceStage.Costs }
     /** blb: a player chosen as a cost ("you may choose an opponent", gift, CR 702.174a). */
     /** rvr: also the player who chooses a target of an opponent's choice ([stage] Targets, CR 601.2c). */
     data class Player(val key: String, val among: List<PlayerId>, override val stage: AnnounceStage = AnnounceStage.Costs) : Question
@@ -194,6 +197,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     val overloaded = alternative?.second?.keyword == Keyword.Overload.Kind
     // gtc
     val fused = way.fused
+    /** Cast prototyped (CR 719.3), whatever is paid for it. */
+    val prototyped = way.prototyped || alternative?.second?.keyword == Keyword.Prototype.Kind
     val bestowed = alternative?.second?.keyword == Keyword.Bestow.Kind
     /** Cast for its mutate cost: a mutating creature spell (CR 702.140a). */
     val mutating = alternative?.second?.keyword == Keyword.Mutate.Kind
@@ -281,6 +286,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     val snap: Snapshot = run {
         val paid = provisionalPaid()
         val alternativeKeyword = provisionalAlternative()
+        // cr 15: prototyped for a permission's keyword cost (escape): both are known (CR 118.9a, 719.3b)
+        val prototypedToo = prototyped && alternativeKeyword != Keyword.Prototype.Kind
         base.deepCopy().also { s ->
             s._stackItems[itemId] = item
             if (!isSpell && itemId !in s.stack) s._stack.add(itemId)
@@ -290,7 +297,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             // mid chunk 10: the keyword alternative cost it is cast for, chosen before its costs are paid (CR 601.2b, 601.2h), so mana spendable
             // only "to pay a disturb cost" may pay it
             if (alternativeKeyword != null) s._objects[itemId]?.takeIf { it.cast?.alternative == null }?.let { o ->
-                s._objects[itemId] = o.copy(cast = (o.cast ?: arcanum.engine.state.CastFacts()).copy(alternative = arcanum.engine.state.PaidCost(alternativeKeyword, 1)))
+                s._objects[itemId] = o.copy(cast = (o.cast ?: arcanum.engine.state.CastFacts()).copy(alternative = arcanum.engine.state.PaidCost(alternativeKeyword, 1),
+                    prototypedAsWell = prototypedToo))
             }
         }.let { s -> Snapshot(s) { (if (paid.isEmpty() && alternativeKeyword == null) base.viewCache?.provisional(item) { Layers.view(s) } else null) ?: Layers.view(s) } }
     }
@@ -301,11 +309,12 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     private fun provisionalAlternative(): arcanum.api.KeywordKind? {
         if (!isSpell) return null
         // a permission from a keyword names it: printed on the card's face the cast started from (a disturbed spell is its back face by now)
-        val keyword = alternative?.second?.keyword ?: ((permission?.second as? AbilityOrigin.Expansion)?.root as? AbilityOrigin.Printed)?.let { root ->
-            if (root.card != null) null
-            else (base.obj(itemId)?.definition?.faces?.getOrNull(root.face)?.abilities?.getOrNull(root.index) as? arcanum.api.Keyword)?.kind
-        } ?: return null
-        return keyword
+        val announced = alternative?.second?.keyword
+        if (announced != null && announced != Keyword.Prototype.Kind) return announced
+        (c.what as? Announced.Spell)?.permissionKeyword?.takeIf { permission?.first?.let { it.cost != null || it.withoutPaying } == true }?.let { return it }
+        return ((permission?.second as? AbilityOrigin.Expansion)?.root as? AbilityOrigin.Printed)?.takeIf { it.card == null }?.let { root ->
+            (base.obj(itemId)?.definition?.faces?.getOrNull(root.face)?.abilities?.getOrNull(root.index) as? arcanum.api.Keyword)?.kind
+        } ?: announced
     }
 
     /** mkm: the card's own optional additional costs chosen so far, as they will be recorded once paid. */
@@ -744,7 +753,8 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
     val total: TotalCost by lazy {
         val (increases, reductions, coloredOnlyReductions) = changes()
         val x = choices.announced.mapNotNull { (k, v) -> k.singleOrNull()?.let { it to v } }.toMap()
-        val its = plain.view[itemId]?.characteristics?.manaCost ?: plain.view[sourceId]?.characteristics?.manaCost
+        // cr 15, CR 719.3b: a prototyped spell's mana cost is its prototype's, also in an escape cost "equal to the card's mana cost"
+        val its = (if (prototyped) snap else plain).view[itemId]?.characteristics?.manaCost ?: plain.view[sourceId]?.characteristics?.manaCost
         // isd: "pay its mana cost" of an object the cost chose: read from the choice (CR 601.2b, 601.2f)
         val chosen by lazy { eval.with(eval.ctx.copy(names = eval.ctx.names.with(chosenCostObjects()))) }
         Costs.total(contributions, eval, x, its, { key -> (choices.names[ONE_OF + key] as? NamedValue.Number)?.value },
@@ -1112,7 +1122,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
         return null
     }
 
-    private fun colorQuestion(): Question.ManaColor? {
+    private fun colorQuestion(): Question? {
         val a = ability as? Ability.Activated ?: return null
         a.instructions.steps.forEachIndexed { i, step ->
             val add = (step as? Step.Do)?.effect as? Effect.AddMana ?: return@forEachIndexed
@@ -1121,16 +1131,17 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             val chosen = (choices.names[key] as? NamedValue.Colors)?.colors.orEmpty()
             // "In any combination of colors": a colour for each mana, else one for all of it
             val combination = (add.mana.kind as? ManaKind.Choose)?.combination == true
-            if (choices.names[key] != null && !combination) return@forEachIndexed
+            // war chunk 04: "two mana of different colors": all of its colours are one answer (owner, 2026-12-23)
+            val different = combination && (add.mana.kind as? ManaKind.Choose)?.different == true
+            if (choices.names[key] != null && (!combination || different)) return@forEachIndexed
             val yields = Mana.yields(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(Mana.withChosenColors(a, step)))), manaNames())
             if (combination && chosen.size >= yields.sumOf { it.amount }) return@forEachIndexed
             // thb chunk 07a: an amount that depends on the colour chosen: every colour is offered (CR 605.3b)
             val offered = Mana.colorsChosenFirst(snap, player, sourceId, a.copy(instructions = a.instructions.copy(steps = listOf(Mana.withChosenColors(a, step)))),
                 manaNames()) ?: yields.flatMap { it.colors }.filterNotNull().distinct()
-            // war chunk 04: "two mana of different colors": a colour chosen for one of them isn't offered again (CR 106.1a)
-            val different = (add.mana.kind as? ManaKind.Choose)?.different == true
-            val among = if (different) offered - chosen.toSet() else offered
-            if (among.size > 1 || different && chosen.isNotEmpty() && among.size == 1) return Question.ManaColor(key, among)
+            // CR 106.1a: as many different colours as it makes mana (no more mana than colours to choose from, Mana.yields)
+            if (different) { if (offered.size > 1) return Question.ManaColors(key, offered, yields.sumOf { it.amount }) }
+            else if (offered.size > 1) return Question.ManaColor(key, offered)
         }
         return null
     }
@@ -1189,6 +1200,7 @@ internal class Plan(private val base: GameState, val c: Continuation.Announcing)
             q.choice.total?.let { arcanum.api.Total(it.property, arcanum.api.Value.Fixed(eval.value(it.atLeast)), it.exactly) },
             cost = total.parts.firstOrNull { it.key == q.key }?.at)
         is Question.ManaColor -> Decision.ChooseColor(id, player, sourceId, q.among)
+        is Question.ManaColors -> Decision.ChooseColors(id, player, sourceId, q.among, q.count, q.count)
         is Question.Player -> Decision.ChoosePlayer(id, player, sourceId, q.among)
         is Question.Assist -> Decision.ChooseOption(id, player, sourceId, listOf(NOBODY) + q.among.map { it.value }, "Choose a player to assist")
         is Question.AssistAmount -> Decision.ChooseNumber(id, q.player, sourceId, 0, q.max)

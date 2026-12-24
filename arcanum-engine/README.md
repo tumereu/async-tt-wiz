@@ -159,7 +159,11 @@ seeded random games of cube cards, failing on any open player decision without a
   `Step.Choose.text` when the definition gives one ("Choose an artifact you control." of "a permanent of each permanent
   type"), else its ability's sentence saying "choose", else its "may" sentence; `Decision.ChooseObjects.they` are the players
   its "they" means when not the chooser (`Step.Choose.they`), and `named` puts a host's names for them in brackets after it
-  ("… the nonland permanents they (Bob) control.").
+  ("… the nonland permanents they (Bob) control."). Several different colours are one `Decision.ChooseColors` of `min` to `max`
+  answered at once with `Answer.Colors` ("two mana of different colors", "choose two colors", "the color or colors of your choice",
+  CR 105.1, 106.1a), asked only when there is a choice. Which target "change a target of target spell or ability to this creature"
+  changes is a `Decision.Targets` of slot `Decision.Targets.CHANGED_TARGET` (CR 115.7b), its `source` the spell or ability whose
+  target changes, so a host can name what it changes to: the source of the ability resolving.
 - `view/` — `View`/`ObjectView`/`Characteristics` (`ObjectView.base`: the values after layer 1 only, to compare
   with), `AbilityOrigin` (an ability's path, D42/D44); `Explanation` (`Inspect.explain`, a host's Inspect): the values
   after layer 1, then each continuous effect that changed the object in the order applied, with its layer, timestamp,
@@ -377,7 +381,7 @@ report and replay their inputs on a saved state. The default `EngineTrace.None` 
   card whose target names clash with the spell's not offered), collect evidence as a cost (CR 701.59a), convoke, delve, cost changes (CR 118.7; "the next … spell" effects apply to and are used up by the spells they wait for,
   CR 611.2f), Phyrexian, hybrid, snow, restricted mana;
   mana abilities without the Stack (their other effects at once, what they ask stopping the activation, which is redone with
-  the answers, D29; "in any combination of colors" asks a colour per mana), triggered mana abilities at
+  the answers, D29; "in any combination of colors" asks a colour per mana, "of different colors" all of its colours at once), triggered mana abilities at
   once (CR 605.4a); special actions (CR 116: `casting/SpecialActions` lists what the rules give an object: unlocking a door, turning a manifested or cloaked card or a face-down card's own way up, foretelling; those of keywords are its abilities; any of them pays its cost and runs its steps through the step runner without the Stack, and every way of turning face up is one `Effect.TurnFaceUp`, which ends what `MarkClear.TurnedFaceUp` says); combat:
   declarations with their restrictions and as many requirements as they allow (CR 508.1d, 509.1c; goaded creatures
   attack, a player other than the goader if able, until the goader's next turn, CR 701.15; each "must be blocked (by an Eldrazi) if

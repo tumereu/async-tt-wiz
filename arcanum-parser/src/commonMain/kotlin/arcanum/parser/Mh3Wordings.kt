@@ -239,7 +239,8 @@ internal object Mh3 {
     // mh3 fixes
     /** "Players can't untap more than one nonbasic land during their untap steps." / "You can't untap more than two permanents during your untap
      * step." */
-    val CANT_UNTAP_MORE_THAN = Regex("""(Players|You) can't untap more than (\w+) (.+?) during (?:their|your) untap steps?\.""")
+    // kld chunk 03: also "Your opponents can't untap more than two permanents during their untap steps." (an emblem's)
+    val CANT_UNTAP_MORE_THAN = Regex("""(Players|You|Your opponents) can't untap more than (\w+) (.+?) during (?:their|your) untap steps?\.""")
     val PAY_LIFE_RATHER_THAN_MANA = Regex("""For each \{([WUBRG])\} in a cost, you may pay 2 life rather than pay that mana\.""")
     // rna chunk 05: also "If you do, scry 3 at the beginning of your first upkeep."
     // emn chunk 03: also "the first upkeep" (the game's first, whoever's turn it is)

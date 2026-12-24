@@ -2,8 +2,11 @@ package arcanum.engine.setup
 
 import arcanum.engine.decision.Decision
 import arcanum.engine.decision.DecisionId
+import arcanum.engine.casting.Snapshot
+import arcanum.engine.resolution.Resolution
 import arcanum.engine.state.GameState
 import arcanum.engine.state.PlayerId
+import arcanum.engine.state.StackItem
 
 /**
  * Decisions of a player who left the game (CR 800.4f–h), as a flow asks them ([arcanum.engine.action.Act.ask]):
@@ -24,15 +27,19 @@ internal object LeftPlayers {
         data class ChosenBy(val chooser: PlayerId, val options: List<PlayerId>) : Redirect
     }
 
-    /** How [d] is decided when its player has left the game; null when they haven't (or the host answers it). */
-    fun redirect(s: GameState, d: Decision): Redirect? {
+    /** How [d] is decided when its player has left the game; null when they haven't (or the host answers it). [resolving]: the Stack item
+     * whose instructions ask it, if any. */
+    fun redirect(s: GameState, d: Decision, resolving: StackItem? = null): Redirect? {
         if (!s.player(d.player).lost) return null
         if (d is Decision.Random || d is Decision.NamedCard) return null
         // CR 800.4f: nor a payment they were making: it is never handed to another player (paid with the left player's objects)
         if (d is Decision.May && d.cost != null || d is Decision.ManaPayment) return Redirect.NotPaid
         val left = d.player
-        val controller = d.source?.let { id -> s.obj(id)?.let { it.controller ?: it.owner } ?: s.stackItems[id]?.controller }
-            ?.takeIf { !s.player(it).lost }
+        // reaudit cr 16: the resolving spell's or ability's controller, though its source may have left its zone or changed control since;
+        // another object's (a replacement effect's) is its controller now, or as it last existed (CR 608.2h)
+        val controller = d.source?.let { id ->
+            if (resolving != null && (id == resolving.id || id == Resolution.selfOf(resolving))) resolving.controller else Snapshot(s).board.controller(id)
+        }?.takeIf { !s.player(it).lost }
             ?: return Redirect.To(arcanum.engine.turn.Priority.nextPlayer(s, left))
         val inGame = s.players.filter { !it.lost }.map { it.id }
         val opponents = s.opponents(controller)
@@ -50,6 +57,7 @@ internal object LeftPlayers {
         is Decision.ChooseObjects -> d.copy(id = id, player = player)
         is Decision.ChooseOption -> d.copy(id = id, player = player)
         is Decision.ChooseColor -> d.copy(id = id, player = player)
+        is Decision.ChooseColors -> d.copy(id = id, player = player)
         is Decision.ChooseSubtype -> d.copy(id = id, player = player)
         is Decision.ChooseCardType -> d.copy(id = id, player = player)
         is Decision.ChooseCardName -> d.copy(id = id, player = player)

@@ -1,0 +1,1 @@
+3: When your opponent has waited for you in a game's lobby for a while, you get a reminder, as you do for a move.

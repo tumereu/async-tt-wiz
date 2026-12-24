@@ -138,6 +138,11 @@ data class GameState internal constructor(
     /** Every other player still in the game (CR 102.2, 102.3: no teams). */
     fun opponents(of: PlayerId): List<PlayerId> = players.filter { it.id != of && !it.lost }.map { it.id }
 
+    // reaudit cr 16
+    /** Whether [player] has left a game that goes on (CR 800.4): nothing comes under their control any more (800.4b). In a game that is
+     * over nobody has left it. */
+    internal fun hasLeft(player: PlayerId): Boolean = players.any { it.id == player && it.lost } && players.count { !it.lost } > 1
+
     // ---- Objects and zones
 
     fun obj(id: ObjectId): GameObject? = objects[id]

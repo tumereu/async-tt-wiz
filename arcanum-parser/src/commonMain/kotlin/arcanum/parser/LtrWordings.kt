@@ -44,7 +44,7 @@ internal object Ltr {
     val IF_MAY_EXILE_THIS_FROM_GRAVEYARD = Regex("""(Whenever .+?), if (.+?), you may exile this card from your graveyard\. If you do, (.+)""")
     val SHUFFLE_TARGET_CARDS_INTO_LIBRARY = Regex("""Shuffle (any number of target .+?) from your graveyard into your library\.(?: (.+))?""")
     val CAST_SPELLS_THIS_TURN_AS_THOUGH_FLASH = Regex("""You may cast (.+?) this turn as though they had flash\.""")
-    val UNTAP_N_OTHER_TARGET = Regex("""Untap (two|three) other target (.+)\.""")
+    val UNTAP_N_OTHER_TARGET = Regex("""Untap (${Numbers.WORD_PATTERN}) (other )?target (.+)\.""") // hou chunk 02: also without "other"
     val IF_IT_WAS_A_SPELL = Regex("""If it was an? (.+?) spell, (.+)""")
     val TARGET_OPPONENT_GAINS_CONTROL_IF_THEY_DO = Regex("""Target opponent gains control of (target .+?)\. If they do, (.+)""")
     val REMOVE_FROM_COMBAT = Regex("""[Rr]emove (.+?) from combat\.""")
@@ -90,7 +90,8 @@ internal object Ltr {
     val DAMAGE_CANT_BE_PREVENTED_THIS_TURN = Regex("""Damage can't be prevented this turn\.""")
     val X_DAMAGE_AND_ONE_TO_EACH_OTHER_SAME_CONTROLLER = Regex("""(.+?) deals (\w+) damage to target creature and (\w+) damage to each other creature with the same controller\.""")
     val IT_DEALS_DAMAGE_TO_EACH_BLOCKING_IT = Regex("""[Ii]t deals (\w+) damage to each creature blocking it\.""")
-    val CONTROL_CREATURE_WITH_GREATEST_POWER = Regex("""you control a creature with the greatest power among creatures on the battlefield""")
+    // kld chunk 03: also "you control the artifact with the greatest mana value or tied for the greatest mana value" (Padeem), any noun and number
+    val CONTROL_CREATURE_WITH_GREATEST_POWER = Regex("""you control (?:a|the) (\w+) with the greatest (power|toughness|mana value)(?: among (\w+) on the battlefield| or tied for the greatest (power|toughness|mana value))""")
     val COPY_ANY_NUMBER_OF_TARGET_SPELLS = Regex("""Copy any number of target (.+?) spells\. You may choose new targets for the copies\.""")
     val AMASS_WHEN_YOU_DO = Regex("""Amass (\w+) (\w+)\. When you do, (.+)""")
     val UNTIL_EOT_GAIN_CONTROL_OF_TARGET = Regex("""[Uu]ntil end of turn, gain control of (target .+?)\. (.+)""")
@@ -287,10 +288,18 @@ internal object LtrPhrases {
                 Value.Fixed(m.groupValues[1].toInt()))
         }
         // ltr chunk 07: "you control a creature with the greatest power among creatures on the battlefield" (ties count, CR 208.1)
-        if (Ltr.CONTROL_CREATURE_WITH_GREATEST_POWER.matches(text)) {
-            val creature = ObjectFilter.Type(arcanum.api.CardType.Creature)
-            return arcanum.api.Condition.Exists(Filters.all(creature, ObjectFilter.ControlledBy(arcanum.api.PlayerFilter.You), ObjectFilter.Power(Comparison.AtLeast,
-                Value.Of(arcanum.api.NumericProperty.Power, arcanum.api.Objects.Each(creature), arcanum.api.Combine.Greatest))), atLeast = 1)
+        // kld chunk 03: Padeem, "you control the artifact with the greatest mana value or tied for the greatest mana value": one of yours has a
+        // number no other has more of; you control none: false, however small the others' numbers (CR 202.3)
+        Ltr.CONTROL_CREATURE_WITH_GREATEST_POWER.matchEntire(text)?.takeIf { (it.groupValues[3].isEmpty() || it.groupValues[3] == it.groupValues[1] + "s") &&
+            (it.groupValues[4].isEmpty() || it.groupValues[4] == it.groupValues[2]) }?.let { m ->
+            val noun = Filters.noun(m.groupValues[1]) ?: return@let
+            fun greatest(p: arcanum.api.NumericProperty) = Value.Of(p, arcanum.api.Objects.Each(noun), arcanum.api.Combine.Greatest)
+            val number = when (m.groupValues[2]) {
+                "power" -> ObjectFilter.Power(Comparison.AtLeast, greatest(arcanum.api.NumericProperty.Power))
+                "toughness" -> ObjectFilter.Toughness(Comparison.AtLeast, greatest(arcanum.api.NumericProperty.Toughness))
+                else -> ObjectFilter.ManaValue(Comparison.AtLeast, greatest(arcanum.api.NumericProperty.ManaValue))
+            }
+            return arcanum.api.Condition.Exists(Filters.all(noun, ObjectFilter.ControlledBy(arcanum.api.PlayerFilter.You), number), atLeast = 1)
         }
         // ltr chunk 13: "there are four or more lore counters among Sagas you control"
         Ltr.LORE_COUNTERS_AMONG_SAGAS.matchEntire(text)?.let { m ->

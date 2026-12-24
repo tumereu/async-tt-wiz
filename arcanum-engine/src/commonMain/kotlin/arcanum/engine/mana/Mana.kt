@@ -1113,7 +1113,9 @@ internal object Mana {
 
     private fun use(p: Pick): ManaUse.Ability {
         val s = p.source
-        val colors = p.combination.map { Answer.ColorChoice(it) }
+        // war chunk 04: mana of different colours: its colours are one answer (CR 106.1a); any other combination's a colour each
+        val different = s.yields.any { it.choice && it.combination && it.different }
+        val colors = if (different && p.combination.isNotEmpty()) listOf(Answer.Colors(p.combination)) else p.combination.map { Answer.ColorChoice(it) }
         return ManaUse.Ability(s.id, s.origin, if (s.yields.any { it.choice }) p.color else s.colors.singleOrNull(), answers = s.answers + colors, triggered = p.triggered)
     }
 

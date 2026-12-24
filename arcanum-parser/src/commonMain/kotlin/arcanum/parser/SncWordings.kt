@@ -32,7 +32,9 @@ internal object Snc {
     // snc chunk 05: "All creatures attack enchanted creature's controller each combat if able."
     val ALL_ATTACK_ATTACHED_CONTROLLER = Regex("""All (creatures) attack (?:enchanted|equipped) creature's controller each combat if able\.""")
     // snc chunk 05: "Equipped permanent isn't a planeswalker and is a creature in addition to its other types."
-    val ATTACHED_ISNT_AND_IS_ADDITION = Regex("""(?:Enchanted|Equipped) permanent isn't an? (\w+) and is an? (\w+) in addition to its other types\.""")
+    // aer chunk 01: also without a type it loses: "Enchanted permanent is a creature in addition to its other types."
+    val ATTACHED_IS_IN_ADDITION =
+        Regex("""(?:Enchanted|Equipped) (?:permanent|artifact|creature|land) (?:isn't an? (\w+) and )?is an? (\w+) in addition to its other types\.""")
     // snc chunk 06: "any opponent may tap an untapped creature they control."
     val ANY_OPPONENT_MAY_TAP = Regex("""[Aa]ny opponent may (tap an untapped .+?) they control\.""")
     // snc chunk 06: "If you would create one or more tokens, you may instead create that many 2/2 green Cat creature tokens with haste or that
@@ -71,7 +73,7 @@ internal object Snc {
     // snc fixes: "Casualty X. The copy isn't legendary and has starting loyalty X."
     val CASUALTY_X = Regex("""Casualty X\.(?: The copy (isn't legendary)?(?: and )?(has starting loyalty X)?\.)?""")
     // snc chunk 09: "Put a +1/+1 counter on each creature you control and a loyalty counter on each planeswalker you control."
-    val PUT_COUNTERS_ON_EACH_AND_EACH = Regex("""[Pp]ut (an? \S+ counter on each .+?) and (an? \S+ counter on each .+)\.""")
+    val PUT_COUNTERS_ON_EACH_AND_EACH = Regex("""[Pp]ut (\w+ \S+ counters? on each .+?) and (\w+ \S+ counters? on each .+)\.""") // aer chunk 02: also several of each
     // snc chunk 09: "When it deals excess damage this way, destroy target artifact or enchantment an opponent controls with mana value less than or
     // equal to that amount of excess damage."
     val WHEN_IT_DEALS_EXCESS_DESTROY = Regex("""When it deals excess damage this way, destroy target (.+?) with mana value less than or equal to that amount of excess damage\.""")

@@ -288,8 +288,9 @@ class FinChunk03SummonSagasTest {
         chapter(2, doing(Effect.CreateDelayedTrigger(youCast(and(creature, spellFilter)), Instructions(steps = listOf(
             doing(Effect.SpellGets(thatSpell, listOf(Mechanic.Replacement(EventPattern.ZoneChange(ObjectFilter.Is(Objects.Affected), to = Zone.Battlefield),
                 modify = listOf(Modification.EntersWithCounters(p1p1, n(1))))))))), Duration.EndOfTurn))),
-        chapter(3, ifThen(Condition.Compare(Value.Of(NumericProperty.Power, Objects.Each(creatureYouControl), Combine.Greatest), Comparison.AtLeast,
-            Value.Of(NumericProperty.Power, Objects.Each(creature), Combine.Greatest)), draw(1))),
+        // kld chunk 03: a creature you control with no greater power on the battlefield; none of yours: no card (CR 208.1)
+        chapter(3, ifThen(Condition.Exists(and(creature, you, ObjectFilter.Power(Comparison.AtLeast,
+            Value.Of(NumericProperty.Power, Objects.Each(creature), Combine.Greatest))), atLeast = 1), draw(1))),
     )
 
     @Test

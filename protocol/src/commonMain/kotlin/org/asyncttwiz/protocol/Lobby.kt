@@ -31,7 +31,11 @@ import kotlinx.serialization.Serializable
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val podOrphaned: Boolean = false,
     /** DRF-342, LOB-284 (owner, 2026-12-14): a pod game's match: the pod's match length and the game's finished games. Null
      * outside a pod and in a game a cancelled draft orphaned ([podOrphaned]); kept once its pod is gone (DRF-042). */
-    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val podMatch: PodMatch? = null)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val podMatch: PodMatch? = null,
+    /** LOB-026 (owner, 2026-12-23): a match of the game has ended (it is back in its lobby, or plays another), so removing it
+     * from its lobby deletes a played game, not an unstarted one; its finished matches stay in the players' stats. Omitted
+     * when false. */
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER) val matchesPlayed: Boolean = false)
 
 /**
  * TRN-065 (owner 2026-11-09): how the last match ended, after a concession or an accepted suggestion, kept from its end until

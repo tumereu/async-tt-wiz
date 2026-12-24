@@ -37,6 +37,8 @@ internal object Casts {
     fun castByEffect(scope: Scope, effect: Effect.Cast) {
         val act = scope.act
         val caster = scope.players(effect.caster).firstOrNull() ?: scope.actor
+        // reaudit cr 16, CR 800.4b: nothing goes on the Stack or the battlefield under a player who has left the game
+        if (act.state.hasLeft(caster)) return scope.bind(effect.bind, NamedValue.Objects(emptyList()))
         val cast = mutableListOf<ObjectId>()
         val all = scope.objects(effect.objects).filter { act.state.obj(it) != null }
         // neo fixes: "a creature spell from among …": the caster chooses among the cards that would make such a spell, a face-down card only if

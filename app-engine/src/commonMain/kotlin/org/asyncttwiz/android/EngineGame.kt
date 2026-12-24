@@ -697,10 +697,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
      */
     private fun table(projected: EngineProjection.Board, model: GameModel, nodeId: String, viewer: String = me,
         sight: org.asyncttwiz.automatum.ReplaySight? = null): TableBoard {
-        val seen = sight?.visible ?: runCatching { model.visible(PlayerId(viewer)) }.getOrDefault(emptySet())
-        logLibraryTops(model, viewer, nodeId, seen, sight != null)
-        // CR 401.5: what [LibraryTopSight] withholds while a spell is being cast stays out of sight
-        val visible = org.asyncttwiz.automatum.LibraryTopSight.sight(model.engine, seen)
+        val visible = sight?.visible ?: runCatching { model.visible(PlayerId(viewer)) }.getOrDefault(emptySet())
+        logLibraryTops(model, viewer, nodeId, visible, sight != null)
         val engine = org.asyncttwiz.protocol.game.EngineView(model.engine, model.table, PlayerId(viewer), visible)
         val values = EngineBoardValues.make(projected, gameId, engine.state, viewer, runCatching { model.view() }.getOrNull(), visible, worker,
             engine.table, lines)
@@ -935,7 +933,8 @@ class EngineGame(val gameId: String, val me: String, base: PlayState, snapshot: 
         if (flips.isNotEmpty()) {
             coinFeed = (coinFeed + flips.map { ShownCoin(++coinSerial, it) }).takeLast(MAX_COIN_FEED)
             AppLog.info("game", "Coin flips shown with transition ${transition.serial}${if (corrected != null) " (a board corrected after a lost race)" else ""}: " +
-                flips.joinToString { "${it.player.take(8)} ${if (it.won) "won" else "lost"}" } + "; feed up to ${coinSerial}")
+                flips.joinToString { "${it.player.take(8)} ${if (!it.called) (if (it.won) "heads" else "tails") else if (it.won) "won" else "lost"}" } +
+                "; feed up to ${coinSerial}")
         }
         pt = ptAfter
         loaded = false

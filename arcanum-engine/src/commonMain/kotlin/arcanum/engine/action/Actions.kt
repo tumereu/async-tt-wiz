@@ -155,6 +155,7 @@ internal object Actions {
         act.changingZones = outerChanging + planned.map { it.id }
         val replaced = try { planned.mapNotNull { plan ->
             val o = act.obj(plan.id) ?: return@mapNotNull null
+            if (underLeftPlayer(act, plan)) return@mapNotNull null
             val pm = faceEntering(plan, o) ?: return@mapNotNull null
             // reaudit cr 07, CR 614.12: entering, it is judged by other objects' replacements as it will exist on the battlefield ("Creatures your
             // opponents control enter tapped"): under the player it enters under, face down, as the copy it enters as, back face up; worked out
@@ -221,6 +222,7 @@ internal object Actions {
         // CR 303.4f, g, i: what each Aura put onto the battlefield (not resolving as an Aura spell) will enchant
         // one: "Permanent cards in graveyards can't enter the battlefield": such a card stays where it is (CR 101.2)
         val final = replaced.filterNot { it.to == Zone.Battlefield && act.view()[it.id]?.has { m -> m == Mechanic.CantEnterBattlefield } == true }
+            .filterNot { underLeftPlayer(act, it) }
             .mapNotNull { pm -> faceEntering(pm, act.state.objOrThrow(pm.id)) }
             .mapNotNull { auraEntering(act, it) }
         // cr 03, CR 701.3d, 702.103f: a bestowed Aura attached to a permanent that leaves the battlefield becomes unattached as it leaves and
@@ -283,9 +285,11 @@ internal object Actions {
     /**
      * cr 04: [m] as far as the face [o] would enter the battlefield with allows it: a card that isn't double-faced isn't put there transformed
      * (CR 712.11a; a meld card isn't one, CR 713.1), and none enters face up as an instant or sorcery (CR 304.4, 307.4, 712.11b). It stays where
-     * it is (null); one on the Stack is put into its owner's graveyard instead.
+     * it is (null); one on the Stack is put into its owner's graveyard instead. reaudit cr 13: nor does a conspiracy card leave the command zone
+     * or come into the game (CR 315.3, [arcanum.engine.conspiracy.Conspiracies.staysPut]).
      */
     private fun faceEntering(m: PlannedMove, o: GameObject): PlannedMove? {
+        if (arcanum.engine.conspiracy.Conspiracies.staysPut(o, m.to)) return null
         if (m.to != Zone.Battlefield || m.faceDown) return m
         val back = backUp(o, m)
         val face = o.definition.faces.getOrNull(if (back) 1 else o.face)
@@ -1390,6 +1394,18 @@ internal object Actions {
         return if (replaced) 0 else final
     }
 
+    /**
+     * aer chunk 02: [player] would lose the game for [reason] (CR 104.3): the loss, for the caller to record, or null when a replacement took its
+     * place ("If you would lose the game, instead …", CR 614.1a, [arcanum.api.EventPattern.LoseGame]) and its instructions have run.
+     */
+    fun loss(act: Act, cause: Cause?, player: PlayerId, reason: arcanum.engine.setup.LossReason): Change.Lost? {
+        val linked = mutableListOf<WaitingTrigger>()
+        val lost = Replacements.apply(act, cause, Change.Lost(player, null, reason), player, null, proposed = { it }, modify = { lost, _, _ -> lost },
+            instead = { r, instance -> runInstead(act, r, instance) }, linked = linked)
+        Replacements.addLinked(act, linked)
+        return lost
+    }
+
     /** mh3: [player] can't lose life (CR 119.8). */
     fun cantLoseLife(act: Act, player: PlayerId): Boolean =
         act.view().players[player]?.mechanics.orEmpty().any { it.mechanic == Mechanic.CantLoseLife }
@@ -1517,6 +1533,12 @@ internal object Actions {
                 if (cause == null) c else c.causedBy(arcanum.engine.change.CausedBy(cause.source, null, cause.controller, cause.item?.id)) })
         }
 
+    // reaudit cr 16
+    /** CR 800.4b: whether [m] would put its object onto the battlefield or the Stack under the control of a player who has left the game:
+     * it stays in its zone. */
+    private fun underLeftPlayer(act: Act, m: PlannedMove): Boolean = (m.to == Zone.Battlefield || m.to == Zone.Stack) &&
+        (m.controller ?: act.obj(m.id)?.owner)?.let { act.state.hasLeft(it) } == true
+
     // ---- Tokens (CR 111)
 
     /**
@@ -1559,7 +1581,8 @@ internal object Actions {
     ): List<List<ObjectId>> {
         var skip = 0
         val prepared = requests.map { r ->
-            prepareTokens(act, cause, r.values, r.count, r.controller, r.tapped, r.attachTo, r.withCounters, fromSpellCopy, skip)
+            // reaudit cr 16, CR 800.4b, d: no token is created under the control of a player who has left the game
+            if (act.state.hasLeft(r.controller)) null else prepareTokens(act, cause, r.values, r.count, r.controller, r.tapped, r.attachTo, r.withCounters, fromSpellCopy, skip)
                 ?.also { p -> skip = (p.tokens.maxOf { it.timestamp } - act.state.nextTimestamp() + 1).toInt() }
         }
         val all = stampedInTurnOrder(act, prepared.flatMap { it?.tokens.orEmpty() })
@@ -1569,6 +1592,14 @@ internal object Actions {
         var stamp = all.maxOf { it.timestamp }
         prepared.forEach { p -> p?.tokens.orEmpty().forEach { t -> p!!.forms[t.id]?.let { form -> stamp += 1
             act.record(Change.EffectAdded(formEffect("E$stamp", form, t.id, t.controller ?: t.owner, stamp, act))) } } }
+        // reaudit cr 13, CR 111.13, 400.7a, 110.2b: a copy of a permanent spell becoming a token: what effects of resolved spells and abilities
+        // changed of the copy, or the control they gave of it, goes on applying to the token, as it enters
+        if (fromSpellCopy != null) cause.item?.id?.takeIf { it is ObjectId.StackItem }?.let { copy ->
+            val token = all.singleOrNull()?.id ?: return@let
+            act.state.effects.values.filter { it.locked?.contains(copy) == true }.forEach { e ->
+                act.record(Change.EffectUpdated(e, e.copy(locked = e.locked.orEmpty() + token)))
+            }
+        }
         act.record(Change.Created(all.mapIndexed { i, o -> Placed(o, start + i) },
             if (fromSpellCopy != null) listOf(Meaning.Resolved, Meaning.Entered) else listOf(Meaning.TokenCreated, Meaning.Entered)))
         prepared.forEach { p ->
@@ -1936,9 +1967,10 @@ internal object Actions {
      * they draw in this turn, each [Mechanic.RevealFirstDraw] that applies reveals it, if they choose to (CR 701.20a, 701.20c), as that
      * ability's object's reveal ([arcanum.engine.change.CausedBy.source]: only that object's "Whenever you reveal … this way" triggers on it,
      * CR 607.2h): the card's own, working in the hand (miracle, CR 702.94a), then those on the player (God-Eternal Kefnet). A draw outside a
-     * turn (the opening hand, CR 103.5) or one a replacement sent elsewhere reveals nothing. Each is asked as a choice of the card as it was
-     * in the library, an object of the position the decision waits in (the draw is redone once answered, D29), shown to the drawing player
-     * only; no text names it. */
+     * turn (the opening hand, CR 103.5) or one a replacement sent elsewhere reveals nothing. Each is asked as a yes or no about the card as it
+     * was in the library, an object of the position the decision waits in (the draw is redone once answered, D29): only that one card can be
+     * offered, cards being drawn one at a time (CR 121.2); miracle's of the card itself (its source), another's of its ability's object about
+     * the card ([Decision.May.about]); no text names it. */
     private fun revealAsDrawn(act: Act, player: PlayerId, drawn: ObjectId, card: ObjectId) {
         if (act.state.turn.number < 1 || act.state.obj(card)?.zone != Zone.Hand) return
         val view = act.view()
@@ -1947,8 +1979,10 @@ internal object Actions {
         val given = view.players[player]?.mechanics.orEmpty().filter { it.mechanic is Mechanic.RevealFirstDraw }.mapNotNull { it.source }
         if (own.isEmpty() && given.isEmpty() || drawsThisTurn(act, player) != 1) return
         (own + given).forEach { source ->
-            val text = if (source == card) "Reveal this card as you draw it" else "Reveal the first card you draw each turn as you draw it"
-            if (act.chooseObjects(player, if (source == card) drawn else source, listOf(drawn), 0, 1, text).isEmpty()) return@forEach
+            val itself = source == card
+            // The ability's own "you may" sentence (miracle's, CR 702.94a, as it asks of this one card)
+            val text = if (itself) "You may reveal this card as you draw it." else "You may reveal the first card you draw each turn as you draw it."
+            if (!act.yesNo(player, if (itself) drawn else source, text, about = if (itself) emptyList() else listOf(drawn))) return@forEach
             act.record(Change.Happened(arcanum.engine.change.GameEvent.Revealed(player, listOf(card)),
                 arcanum.engine.change.CausedBy(source, act.view()[source]?.characteristics?.name, player)))
         }

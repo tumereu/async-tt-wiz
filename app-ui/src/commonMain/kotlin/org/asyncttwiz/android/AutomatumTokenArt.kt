@@ -4,6 +4,7 @@ import org.asyncttwiz.automatum.TokenArt
 import org.asyncttwiz.automatum.TokenArtQuery
 import org.asyncttwiz.automatum.TokenPicture
 import org.asyncttwiz.storage.CardCatalog
+import org.asyncttwiz.storage.upsideDownHalf
 import kotlin.concurrent.Volatile
 import org.asyncttwiz.appui.Synchronized
 import org.asyncttwiz.appui.concurrentMapOf
@@ -38,18 +39,21 @@ class CatalogTokenArt(private val repository: () -> CardCatalog) : TokenArt {
                     val printing = side ?: catalog.tokenArt(token.face, token.sourceName, token.sourcePrintingId) { lookedAt = it }
                     val id = printing?.scryfallId.orEmpty()
                     val sideName = printing?.side?.ifEmpty { "a" }
+                    // SYS-072: the upside-down half of a flip-layout token printing is drawn turned 180°
+                    val turned = printing?.upsideDownHalf() == true
                     AppLog.info("automatum", "Token picture of ${describe(token)}: " + when {
                         printing == null -> "no matching token in the card records, the plain frame (looked at: ${lookedAt ?: "nothing"})"
                         id.isEmpty() -> "${printing.name} of ${printing.set} ${printing.number} has no picture, the plain frame"
                         else -> "$id side $sideName (${printing.name} of ${printing.set} ${printing.number}" +
-                            (if (side != null) ", the other side of ${token.otherSideOf})" else if (sideName != "a") ", its side of that face)" else ")")
+                            (if (side != null) ", the other side of ${token.otherSideOf})" else if (sideName != "a") ", its side of that face)" else ")") +
+                            (if (turned) ", the upside-down half of a flip-layout printing: turned 180°" else "")
                     })
                     if (id.isNotEmpty()) TokenPictures.found(id, token.face.name)
                     // Owner rule (2026-11-19, N25; LOB-283): a picture missing once the card records answered is a fault, reported with what was asked
                     else org.asyncttwiz.protocol.Faults.report("CatalogTokenArt", "token without a picture in the card records",
                         mapOf("token" to describe(token), "typeLine" to token.face.typeLine, "found" to (printing?.let { "${it.name} ${it.set} ${it.number}" } ?: "none"),
                             "lookedAt" to (lookedAt ?: "nothing").take(600)))
-                    (if (printing != null && id.isNotEmpty()) TokenPicture(id, printing.side, printing.id) else null) to Unit
+                    (if (printing != null && id.isNotEmpty()) TokenPicture(id, printing.side, printing.id, turned) else null) to Unit
                 }.first
             }
         } catch (problem: Exception) {

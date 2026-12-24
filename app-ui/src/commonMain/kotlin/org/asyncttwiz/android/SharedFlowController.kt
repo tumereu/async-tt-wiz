@@ -616,7 +616,7 @@ class SharedFlowController(
      * the other player sees that player's hidden cards only as hidden cards. An option that has left (STK-060) shows what it was.
      * Problem report JN5UQN: an option the same engine step made before asking (connive's drawn card, CR 701.50a: the step is
      * redone with the answer, so the state holds that card as it was before the step, in its owner's library) is shown to the
-     * deciding player when it is their own card in a zone that isn't public, and when it was face up in a public one (a creature
+     * deciding player when it is their own card in a zone that isn't public, and when everyone saw it as it moved (a creature
      * sacrificed for the first of two spells, whose Adventure may be the second, CR 608.2g). */
     override fun shown(id: ObjectId): Boolean {
         val flow = view ?: return false
@@ -634,7 +634,7 @@ class SharedFlowController(
             val key = "${flow.decision?.id?.value}/$id"
             if (loggedMade.add(key)) AppLog.info("decision", "Choice ${flow.decision?.id?.value} offers $id, made in the same step before " +
                 "it was asked (${before?.definition?.faces?.firstOrNull()?.name ?: "no such card"}, now ${before?.zone}): " +
-                if (seen) "shown face up, as it was there" else if (own) "shown to its owner face up" else "hidden")
+                if (seen) "seen by everyone, shown face up" else if (own) "shown to its owner face up" else "hidden")
             return own || seen
         }
         return deciding && obj != null && obj.zone !in PUBLIC_ZONES

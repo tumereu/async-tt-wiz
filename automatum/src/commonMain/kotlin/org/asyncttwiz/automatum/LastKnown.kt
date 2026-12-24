@@ -29,10 +29,11 @@ object LastKnown {
 
     /** Whether [id], an object the step waiting for an answer made before it asked, is public: a creature sacrificed for a spell's
      * cost, offered as the card it now is in the graveyard (CR 400.7, 608.2g). The step is redone with the answer, so [state] holds
-     * that card as it was before the step, where everyone saw it face up. False while [id] exists. */
+     * that card as it was before the step: face up in a public zone, or a face-down permanent or spell, revealed to all players as
+     * it left (CR 708.9). False while [id] exists. */
     fun publicBefore(state: GameState, id: ObjectId): Boolean {
         if (id !is ObjectId.Card || state.obj(id) != null) return false
         val before = state.objects.values.firstOrNull { it.card == id.card } ?: return false
-        return before.zone in PUBLIC && !before.faceDown
+        return before.zone in PUBLIC && (!before.faceDown || before.zone == Zone.Battlefield || before.zone == Zone.Stack)
     }
 }

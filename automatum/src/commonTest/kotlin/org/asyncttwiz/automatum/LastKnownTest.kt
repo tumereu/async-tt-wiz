@@ -49,7 +49,8 @@ class LastKnownTest {
 
     // STK-189, CR 608.2g, 601.2h, 716.3a: the second of two spells is chosen once the first has been cast, from the graveyard as it is
     // then: the creature sacrificed for the first one's cost is offered there, for its Adventure. The step is redone with the
-    // answer, so the state still has it on the battlefield, where everyone saw it; a card discarded for the cost was in a hand
+    // answer, so the state still has it on the battlefield, where everyone saw it. A face-down one was revealed as it left
+    // (CR 708.9); a card discarded for the cost came from a hand
     @Test fun aCardTheWaitingStepMovedIsPublicWhenItWasSeenBefore() {
         val brute = Cards.inventFaces("Adventure", face("Hearthside Brute", "{2}{R}", "Creature — Giant", "", "4/3", null, null),
             face("Toss Embers", "{1}{R}", "Instant — Adventure", "You gain 2 life.", null, null, null))
@@ -61,6 +62,12 @@ class LastKnownTest {
         assertEquals(listOf<ObjectId>(table.obj(sacrificed).next()), assertIs<Decision.ChooseObjects>(sacrifice.pending?.decision).options)
         assertTrue(LastKnown.publicBefore(sacrifice, table.obj(sacrificed).next()), "the Brute was on the battlefield")
         assertFalse(LastKnown.publicBefore(sacrifice, table.obj(sacrificed)), "the Brute as it still is")
+        val hidden = EngineTable()
+        val (manifested) = hidden.put(alice, Zone.Battlefield, draught)
+        hidden.update(manifested) { it.copy(faceDown = true) }
+        val revealed = secondChoice(hidden, offering)
+        assertEquals(listOf<ObjectId>(hidden.obj(manifested).next()), assertIs<Decision.ChooseObjects>(revealed.pending?.decision).options)
+        assertTrue(LastKnown.publicBefore(revealed, hidden.obj(manifested).next()), "the face-down Draught was revealed as it was sacrificed")
         val other = EngineTable()
         val (discarded) = other.put(alice, Zone.Hand, draught)
         val discard = secondChoice(other, wager)

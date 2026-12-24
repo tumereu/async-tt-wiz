@@ -1738,9 +1738,9 @@ internal object Effects {
         }
         // fin: CR 400.7j: a target the effect moved to a public zone ("return target card to the battlefield. It gains haste") is found
         // as the new object
-        val lockedObjects = locked ?: if (layered && affects is Affected.Objects) e.objects(affects.objects).map { id ->
+        val lockedObjects = (locked ?: if (layered && affects is Affected.Objects) e.objects(affects.objects).map { id ->
             if (affects.objects is Objects.Target) arcanum.engine.query.Lki.newObject(act.state, id) ?: id else id
-        } else null
+        } else null)?.let { followingSpells(act.state, it) }
         val lockedPlayers = (affects as? Affected.Players)?.let { e.players(it.players) }
         // CR 707.2b: a copy effect has the original's copiable values as it starts; changing the original later doesn't change it
         val copiedValues = fixed.filterIsInstance<Mechanic.CopyOf>().firstOrNull()?.let { copy ->
@@ -1771,6 +1771,28 @@ internal object Effects {
 
     /** Marks an effect on a spell and the permanent it becomes ([Effect.SpellGets], CR 400.7d): its names hold both. */
     const val FOLLOWS_SPELL = "\$follows-spell"
+
+    /** reaudit cr 13, CR 400.7a, 110.2b, 112.4: the objects an effect is locked to ([ids]), each spell's card on the Stack followed by the object it
+     * becomes next, so a change of a permanent spell's characteristics or controller goes on applying to the permanent that spell becomes. The
+     * view applies it to that next object only as that permanent, on the battlefield ([arcanum.engine.view.Layers]): not to the card a countered
+     * spell becomes in a graveyard (CR 400.7). */
+    fun followingSpells(state: arcanum.engine.state.GameState, ids: List<ObjectId>): List<ObjectId> {
+        if (ids.none { spellCard(state, it) }) return ids
+        return ids.flatMap { id -> if (spellCard(state, id)) listOf(id, (id as ObjectId.Card).next()) else listOf(id) }.distinct()
+    }
+
+    private fun spellCard(state: arcanum.engine.state.GameState, id: ObjectId): Boolean =
+        id is ObjectId.Card && state.obj(id)?.zone == Zone.Stack && state.stackItems[id]?.kind == arcanum.engine.state.StackItemKind.Spell
+
+    /** reaudit cr 13, CR 400.7, 400.7a: whether [id], locked by an effect ([locked]) as the object a spell's card becomes next ([followingSpells],
+     * the cast-time grants that follow a spell too), is that card somewhere it isn't followed: neither the permanent the spell became nor a spell
+     * cast from where the card was (CR 400.7g), but the card a countered spell became in a graveyard, a hand or exile. */
+    fun followedElsewhere(state: arcanum.engine.state.GameState, locked: List<ObjectId>?, id: ObjectId): Boolean {
+        val card = id as? ObjectId.Card ?: return false
+        if (locked == null || card.zoneChanges == 0 || ObjectId.Card(card.card, card.zoneChanges - 1) !in locked) return false
+        val zone = state.obj(id)?.zone
+        return zone != Zone.Battlefield && zone != Zone.Stack
+    }
 
 
     /** Fixes a mechanic's numbers when they don't depend on each affected object (CR 608.2h, 611.2c). */
@@ -1957,14 +1979,16 @@ internal object Effects {
             val instructions = arcanum.engine.action.Replacements.instructionsOf(item.ability) ?: return@forEach
             val slots = instructions.targets + item.modes.flatMap { m -> instructions.modes?.options?.getOrNull(m)?.instructions?.targets.orEmpty() }
             val fixed = effect.to?.let { scope.objects(it).firstOrNull() }
-            val e = act.evaluator(arcanum.engine.query.Context(item.controller, item.source, item.names, stackItem = item))
+            // reaudit cr 13, CR 112.2, 115.7: legal for its controller now (one who just gained control of it, "and you may choose new targets for it")
+            val controller = Resolution.controllerOf(act, item)
+            val e = act.evaluator(arcanum.engine.query.Context(controller, item.source, item.names, stackItem = item))
             // mh2: "The new targets can't be you or a permanent you control"
             fun allowed(refs: List<TargetRef>) = effect.notTo?.let { not -> refs.filter { ref -> !excluded(scope, not, ref) } } ?: refs
             // a slot sees the other slots' targets as they now are ("another target", "target creature that player controls", CR 115.7e)
-            fun legal(s: arcanum.api.TargetSlot, now: Map<String, List<TargetRef>>) = allowed(Targeting.options(act, s, item.controller, item.source,
+            fun legal(s: arcanum.api.TargetSlot, now: Map<String, List<TargetRef>>) = allowed(Targeting.options(act, s, controller, item.source,
                 now.entries.filter { it.key != s.name }.fold(item.names) { b, (k, v) -> b.with(k, NamedValue.Targets(v)) }, chosen = now, self = id))
             val targets: Map<String, List<TargetRef>> = when {
-                fixed != null -> changeATargetTo(act, chooser, id, item, slots, TargetRef.Object(fixed), e)
+                fixed != null -> changeATargetTo(act, chooser, id, item, slots, TargetRef.Object(fixed), e, controller)
                 // mh2: "reselect the targets at random" (CR 115.7d): the host picks, a die with a side for each legal target
                 effect.atRandom -> item.targets.mapValues { (slot, chosen) ->
                     val s = slots.firstOrNull { it.name == slot } ?: return@mapValues chosen
@@ -2039,14 +2063,14 @@ internal object Effects {
      * may take (a legal target there, not already one, the final set legal, CR 115.7a, e); unchanged when none. */
     private fun changeATargetTo(
         act: arcanum.engine.action.Act, chooser: arcanum.engine.state.PlayerId, id: arcanum.engine.state.ObjectId, item: StackItem,
-        slots: List<arcanum.api.TargetSlot>, fixed: TargetRef, e: Evaluator,
+        slots: List<arcanum.api.TargetSlot>, fixed: TargetRef, e: Evaluator, controller: arcanum.engine.state.PlayerId,
     ): Map<String, List<TargetRef>> {
         fun replaced(slot: String, i: Int) = item.targets + (slot to item.targets[slot]!!.toMutableList().also { it[i] = fixed })
         val places = item.targets.flatMap { (slot, chosen) ->
             val s = slots.firstOrNull { it.name == slot }
             if (s == null || fixed in chosen || (fixed as? TargetRef.Object)?.id == id) emptyList()
             else chosen.indices.filter { i -> finalRefusal(slots, replaced(slot, i), e) == null &&
-                Targeting.legal(act, s, fixed, item.controller, item.source, item.names, item, item.targetPlayers[slot]?.getOrNull(i)) }.map { slot to it }
+                Targeting.legal(act, s, fixed, controller, item.source, item.names, item, item.targetPlayers[slot]?.getOrNull(i)) }.map { slot to it }
         }
         val refs = places.map { (slot, i) -> item.targets[slot]!![i] }.distinct()
         val ref = if (refs.size <= 1) refs.firstOrNull() ?: return item.targets else act.chooseTargets(chooser, id, CHANGED_TARGET_SLOT, refs, 1, 1).single()

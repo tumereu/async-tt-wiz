@@ -133,7 +133,7 @@ internal data class Context(
     /** reaudit cr 09: the X [tested] is judged with, as a value its caster could announce for it (CR 601.3a, 202.3e), wherever it is. */
     val prospectiveX: Int? = null,
     /** mkm fix: the object an event of the history is read as, as it was at that event (CR 603.4: "if a face-down creature entered
-     * … this turn" is about the creature as it entered, not as it is now): its statuses and, when it was face down then and isn't
+     * … this turn" is about the creature as it entered, not as it is now): its controller, its statuses and, when it was face down then and isn't
      * now, its face-down characteristics (CR 708.2a). */
     val asOf: GameObject? = null,
     // reaudit2 fixes 05
@@ -615,7 +615,9 @@ internal class Evaluator(val board: Board, val ctx: Context) {
             is ObjectFilter.Shares -> objects(filter.objects).filter { it != id }.let { others ->
                 if (filter.each) others.isNotEmpty() && others.all { shares(filter.quality, id, it) } else others.any { shares(filter.quality, id, it) } }
             // msh: a card tested as the spell it would be is controlled by the player who would cast it (CR 601.2a)
-            is ObjectFilter.ControlledBy -> (controllerOf(id) ?: prospectiveCastFrom(id)?.let { ctx.caster ?: ctx.you })?.let { matches(filter.players, it) } ?: false
+            // emn chunk 12: an object of the history read as of its entering is its controller's then ("if a planeswalker entered the battlefield
+            // under your control this turn": not that of a player who took it since, CR 110.2, 603.4)
+            is ObjectFilter.ControlledBy -> (then?.controller ?: controllerOf(id) ?: prospectiveCastFrom(id)?.let { ctx.caster ?: ctx.you })?.let { matches(filter.players, it) } ?: false
             is ObjectFilter.OwnedBy -> ownerOf(id)?.let { matches(filter.players, it) } ?: false
             is ObjectFilter.ProtectedBy -> state.obj(id)?.protector?.let { matches(filter.players, it) } ?: false
             // emn chunk 01: "a creature card put into a graveyard this way" is never a token put there with it (CR 108.2b, 109.2a)

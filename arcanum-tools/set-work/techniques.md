@@ -27,7 +27,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - A delayed trigger made by a triggered ability ("return it at the beginning of the next end step") has its own event:
   bind the outer event's object first (`Step.Bind(EventObject(After), "<name>")`) and use `Bound` inside (CR 603.7c);
   a step-begins delayed trigger does it itself (`Sentences.delayedEventReferences`: the target named before, else a
-  `Step.Bind` of the event role), so a rule reading it needs no own bind.
+  `Step.Bind` of the event role), so a rule reading it needs no own bind. A sentence after one that makes a delayed
+  trigger keeps the outer "it" (what the delayed body binds exists only as that trigger resolves); "[A] at end of
+  combat, then [B]." puts both in the delayed trigger.
 - "[A], then [B]" where A moves a target to exile, graveyard or battlefield binds the moved object (`Sentences.
   movedTargetThen`): "it"/"that card" in B is it (CR 400.7j). "Its mana value" after "you may put target ... If you do"
   is the target (CR 608.2h).
@@ -55,6 +57,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   (CR 608.2h). In a self-enters/leaves trigger "that creature"/"its controller" after a target is the target
   (`Context.targetInSelfZoneChange`); a self-dies trigger's "X is its power" is `EventObject(Before)` and its "you may exile
   this card" the graveyard card (`SelfAfter`, CR 400.7), so a later "When you do" can happen.
+- "It" as an instruction's subject ("It deals damage equal to its power to ...") has one reading, `Sentences.itSubject`
+  (the trigger's other object, else what the instructions named or targeted before, else this object; CR 608.2c, 608.2h),
+  asked before a rule adds its own target slots; "its <number>" reads `Context.its()`. New rules use both.
 - "that spell" in a cast-or-copy trigger is `EventObject(EventRole.Object)`. "Each opponent may X. If they don't/do, Y" runs
   Y per opponent inside the loop, whatever Y's subject (CR 608.2c). "for each ..., <one token/draw/damage/life/mill/discard/
   counter instruction>" is that instruction with the count as its amount (`Sentences.scaledByCount`), never a `Repeat`.
@@ -115,7 +120,10 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - "If ... would ... this turn, ... instead." or "Until end of turn, if ... instead." inside an effect is a replacement
   lasting until end of turn; an amount in it ("plus X") is fixed as the effect resolves (CR 608.2h).
 - "permanent spell" and "permanent card" (in a graveyard, hand, library) mean permanent types (CR 110.4a-b), never
-  `Category(Permanent)`, which matches only the battlefield: go through `Filters.noun`/`Filters.spellKind`.
+  `Category(Permanent)`, which matches only the battlefield: go through `Filters.noun`/`Filters.spellKind`, a searched
+  card's noun through `Filters.searchedCard`. An ability's source named by a card type ("activated abilities of
+  artifacts", "abilities of creatures you control cost {1} less") is a permanent unless the words say card, spell,
+  source or permanent (CR 109.2): every rule naming one reads it with `Filters.abilitySource`/`abilitySourceOf`.
 - Ability-word patterns accept digits ("Descend 4 — ..."); "<player> <keyword action>s" = `ForEach` over that player.
 - A trigger with several events ("when you cycle this card or cycle another card") works in each event's own zone
   (`Functioning.eventZones`, CR 113.6): the self event from hand or stack, the other object's only on the battlefield.
@@ -322,7 +330,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
 - Target-group limits (single graveyard, same controller, sharing, different) are one check for spells, activated and
   triggered abilities, copies and changed targets; a trigger with no legal group is removed (CR 603.3d). A divided
   amount caps its slot's targets at the amount (CR 601.2d); zero targets for "up to" stays legal (CR 115.6). Test them on a
-  trigger too. A mark is read with `state.obj(card(x))?.marks?.contains(ObjectMark.Suspected)`.
+  trigger too. A per-player slot ("for each opponent, ... target permanent that player controls") skips a player with
+  nothing to target while another has one, on spells and abilities alike (CR 601.2c). A mark is read with
+  `state.obj(card(x))?.marks?.contains(ObjectMark.Suspected)`.
 - A step that runs without priority (untap-step choices, end-step triggers): loop `resolve()` while `pending == null`.
   After answering a resolving trigger, `while (state.stack.isNotEmpty() && pending == null) allPass()`: a plain `allPass()`
   on an empty Stack moves to the next step. Same-kind replacements ask `Decision.ChooseReplacement` (`Answer.Replacement(i)`).
@@ -359,9 +369,9 @@ signatures are in `<plan>/helpers.md`; set-specific helpers live in each set's `
   controller the order one at a time: answer with `alice.chooses(name)`.
 - Player names in `target(...)`/`defender =` are lowercase ("carol"); `card(x)` inside `expect {}` is a
   CardRef. `battlefield(...)` doesn't apply "enters with N counters": pass `counters =`. Coin flips: `scenario(seed = n)`.
-- "Put onto the battlefield tapped and attacking" asks its controller `Decision.Targets` slot "attacking" when several
-  players, planeswalkers or battles could be attacked (CR 508.4). A mana ability's choice of objects counting its mana
-  is asked on activation.
+- "Put onto the battlefield tapped and attacking" (or a token "that's attacking") asks its controller `Decision.Targets`
+  slot "attacking", once per object, when several players, planeswalkers or battles could be attacked (CR 508.4). A mana
+  ability's choice of objects counting its mana is asked on activation.
 - Engine facts: a search for N plain cards in a hidden zone finds min(N, available) (CR 701.23d), so give the library
   more cards when the test needs the choice; a cost or effect moving a library card makes an ability no mana ability
   (CR 605.1a); an "instead" replacement of one card in a multi-card move replaces only that card (CR 614.6).

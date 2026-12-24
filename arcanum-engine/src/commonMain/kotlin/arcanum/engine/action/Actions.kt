@@ -1039,8 +1039,9 @@ internal object Actions {
         // CR 614.5: still part of the event, so with the replacements already applied to it, which don't apply again
         val redirected = mutableListOf<Pair<DamageDealt, Set<String>>>()
         val proposedParts = parts.filter { it.amount > 0 }
-        // grn fixes, CR 118.12: damage proposed is damage the player had it deal, however much of it is then prevented or replaced
-        if (proposedParts.any { recipientExists(act, it.recipient) }) act.damageBegun++
+        // grn fixes, CR 118.12: damage proposed is damage the player had it deal, however much of it is then prevented or replaced; aer fixes: 0 damage
+        // too, which deals none (CR 120.8) but was chosen as much as a cost of 0 is paid (CR 118.5)
+        if (parts.any { recipientExists(act, it.recipient) }) act.damageBegun++
         // cr 41, CR 122.1c, 615.13: a shield counter's prevention effect prevents all the damage dealt to its permanent at once, though the counter goes
         // with the first of it
         val counters = shieldCounters(act)

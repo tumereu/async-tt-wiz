@@ -1,0 +1,1 @@
+3: Searching follows the rules more closely: looking for several cards counts as one search, you can take fewer when a card says "up to", a matching card in a graveyard can't be passed over, and you choose which zones to search when a card says "and/or".

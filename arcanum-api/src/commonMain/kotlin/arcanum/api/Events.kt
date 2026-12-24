@@ -238,7 +238,9 @@ sealed interface EventPattern {
     /** A player matching [players] mills cards (CR 701.17); the event's amount is how many ("If an opponent would mill one or more cards"). */
     @Serializable @SerialName("mill") data class Mill(val players: PlayerFilter) : EventPattern
     @Serializable @SerialName("turned-face-up") data class TurnedFaceUp(val objects: ObjectFilter) : EventPattern
-    @Serializable @SerialName("search") data class Search(val players: PlayerFilter) : EventPattern
+    /** A player matching [players] searches a library (CR 701.23), once however many cards or instructions the search has before the library is
+     * shuffled (701.23h). reaudit7 cr 23: [ownLibrary], only their own ("whenever an opponent searches their library"), not another player's. */
+    @Serializable @SerialName("search") data class Search(val players: PlayerFilter, val ownLibrary: Boolean = false) : EventPattern
     // war fixes
     /** A player matching [players] reveals a card matching [cards] (CR 701.20a), once for each card revealed; role object (the card where it
      * is), [Players.EventPlayer] the player who revealed it. [thisWay]: only a reveal made by this object's own [Mechanic.RevealFirstDraw]

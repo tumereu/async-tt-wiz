@@ -245,6 +245,7 @@ internal object Replacements {
 
     private fun pick(act: Act, matching: List<Pair<Replacement, TriggerEvent>>, affected: PlayerId, about: ObjectId?): Pair<Replacement, TriggerEvent> {
         matching.firstOrNull { it.first.own }?.let { return it }
+        matching.firstOrNull { (r, _) -> spellsInstruction(r) }?.let { return it }
         matching.firstOrNull { (r, _) -> r.mechanic.modify.any { it is Modification.EntersUnderControlOf } }?.let { return it }
         matching.firstOrNull { (r, _) -> r.mechanic.modify.any { it is Modification.EntersAsCopy } }?.let { return it }
         matching.firstOrNull { (r, _) -> r.mechanic.modify.any { it is Modification.ChangeDestination && it.to.transformed } }?.let { return it }
@@ -313,6 +314,12 @@ internal object Replacements {
     private fun onlyAmount(r: Replacement): Boolean = r.prevention == null && r.mechanic.instead == null && r.mechanic.whenApplied == null &&
         !r.mechanic.optional && r.mechanic.modify.isNotEmpty() && r.mechanic.modify.all { it is Modification.MultiplyAmount || it is Modification.DivideAmount || it is Modification.AddAmount }
 
+    /** cr 18: an instruction of the resolving spell about its own card (cipher's "you may exile this card encoded", CR 702.99a), modelled as a
+     * replacement of its card leaving the Stack for wherever it goes: followed before the card is put anywhere (CR 608.2c, n), so before what
+     * replaces that ("exile it instead", CR 702.34a), without a choice of order. */
+    private fun spellsInstruction(r: Replacement): Boolean = r.effect == null && r.mechanic.instead != null &&
+        (r.mechanic.event as? arcanum.api.EventPattern.ZoneChange)?.let { it.resolving && it.to == null && it.objects == arcanum.api.ObjectFilter.Is(arcanum.api.Objects.Self) } == true
+
     private fun commutes(r: Replacement): Boolean = r.prevention == null && r.mechanic.instead == null && r.mechanic.modify.all {
         it is Modification.EntersTapped || it is Modification.EntersWithCounters || it is Modification.EntersWithAbilities ||
             it is Modification.AsEnters || it is Modification.EntersAs ||
@@ -321,7 +328,7 @@ internal object Replacements {
     }
 
     /** What a player reads for [r]: its ability's printed text, else plain words (API review 3). */
-    private fun describe(r: Replacement): String = r.text ?: if (r.prevention != null) "Prevent damage" else "A replacement effect"
+    fun describe(r: Replacement): String = r.text ?: if (r.prevention != null) "Prevent damage" else "A replacement effect"
 
     /** A shield with a count ("the next time …", regeneration) is used once more (D26). */
     fun useUp(act: Act, r: Replacement, eventUses: MutableSet<arcanum.engine.state.EffectId>? = null) {

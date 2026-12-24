@@ -16985,7 +16985,8 @@ internal class Sentences(
             ?: tryWhole(::rnaWhole) /* rna */
             ?: tryWhole(::domWhole) /* dom */
             ?: tryWhole(::aerWhole) /* aer */
-            ?: tryWhole(::kldWhole) /* kld */ else null
+            ?: tryWhole(::kldWhole) /* kld */
+            else null
         if (whole == null) while (context.targets.size > wholeFrom) context.targets.removeAt(context.targets.lastIndex)
         return whole
     }
